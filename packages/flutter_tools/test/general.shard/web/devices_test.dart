@@ -18,6 +18,7 @@ import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/web_context.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/device_vm_service_discovery_for_attach.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
@@ -31,7 +32,6 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 
@@ -74,7 +74,7 @@ WebDevices _createWebDevices({
 }
 
 void main() {
-  testWithoutContext('No web devices listed if feature is disabled', () async {
+  test('No web devices listed if feature is disabled', () async {
     final WebDevices webDevices = _createWebDevices(featureFlags: TestFeatureFlags());
 
     expect(await webDevices.pollingGetDevices(), isEmpty);
@@ -90,23 +90,20 @@ void main() {
     );
   }
 
-  testWithoutContext(
-    'Successive calls of ChromiumDevice.stopApp() do not try to close chrome',
-    () async {
-      final _FakeChromiumDevice chromiumDevice = getFakeChromiumDevice();
+  test('Successive calls of ChromiumDevice.stopApp() do not try to close chrome', () async {
+    final _FakeChromiumDevice chromiumDevice = getFakeChromiumDevice();
 
-      await chromiumDevice.startApp(
-        null,
-        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-        platformArgs: <String, Object?>{'uri': '/'},
-      );
+    await chromiumDevice.startApp(
+      null,
+      debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      platformArgs: <String, Object?>{'uri': '/'},
+    );
 
-      await chromiumDevice.stopApp(null);
-      await chromiumDevice.stopApp(null);
-    },
-  );
+    await chromiumDevice.stopApp(null);
+    await chromiumDevice.stopApp(null);
+  });
 
-  testWithoutContext('GoogleChromeDevice defaults', () async {
+  test('GoogleChromeDevice defaults', () async {
     final launcher = TestChromiumLauncher();
 
     final chromeDevice = GoogleChromeDevice(
@@ -126,7 +123,7 @@ void main() {
     expect(chromeDevice.supportsScreenshot, false);
     expect(await chromeDevice.isLocalEmulator, false);
     final DeviceLogReader logReader = chromeDevice.getLogReader();
-    expect(logReader, isA<WebDeviceLogReader>());
+    expect(logReader, isA<NoOpDeviceLogReader>());
     expect(chromeDevice.getLogReader(), same(logReader));
     expect(await chromeDevice.portForwarder!.forward(1), 1);
 
@@ -136,7 +133,7 @@ void main() {
     expect(chromeDevice.supportsRuntimeMode(BuildMode.jitRelease), false);
   });
 
-  testWithoutContext('MicrosoftEdge defaults', () async {
+  test('MicrosoftEdge defaults', () async {
     final launcher = TestChromiumLauncher();
 
     final chromeDevice = MicrosoftEdgeDevice(
@@ -155,7 +152,7 @@ void main() {
     expect(chromeDevice.supportsScreenshot, false);
     expect(await chromeDevice.isLocalEmulator, false);
     final DeviceLogReader logReader = chromeDevice.getLogReader();
-    expect(logReader, isA<WebDeviceLogReader>());
+    expect(logReader, isA<NoOpDeviceLogReader>());
     expect(chromeDevice.getLogReader(), same(logReader));
     expect(await chromeDevice.portForwarder!.forward(1), 1);
 
@@ -165,7 +162,7 @@ void main() {
     expect(chromeDevice.supportsRuntimeMode(BuildMode.jitRelease), false);
   });
 
-  testWithoutContext('Server defaults', () async {
+  test('Server defaults', () async {
     final device = WebServerDevice(logger: BufferLogger.test());
 
     expect(device.name, 'Web Server');
@@ -177,7 +174,7 @@ void main() {
     expect(device.supportsScreenshot, false);
     expect(await device.isLocalEmulator, false);
     final DeviceLogReader logReader = device.getLogReader();
-    expect(logReader, isA<WebDeviceLogReader>());
+    expect(logReader, isA<NoOpDeviceLogReader>());
     expect(device.getLogReader(), same(logReader));
     expect(await device.portForwarder!.forward(1), 1);
 
@@ -187,7 +184,7 @@ void main() {
     expect(device.supportsRuntimeMode(BuildMode.jitRelease), false);
   });
 
-  testWithoutContext('ChromiumDevice accepts null package', () async {
+  test('ChromiumDevice accepts null package', () async {
     final fs = MemoryFileSystem.test();
     final platform = FakePlatform();
     final pm = FakeProcessManager.any();
@@ -218,44 +215,41 @@ void main() {
     );
   });
 
-  testWithoutContext('Chrome device is listed when Chrome can be run', () async {
+  test('Chrome device is listed when Chrome can be run', () async {
     final WebDevices webDevices = _createWebDevices();
 
     expect(await webDevices.pollingGetDevices(), contains(isA<GoogleChromeDevice>()));
   });
 
-  testWithoutContext('Has well known device ids chrome, edge, and web-server', () async {
+  test('Has well known device ids chrome, edge, and web-server', () async {
     final WebDevices webDevices = _createWebDevices();
 
     expect(webDevices.wellKnownIds, <String>['chrome', 'web-server', 'edge']);
   });
 
-  testWithoutContext('Chrome device is not listed when Chrome cannot be run', () async {
+  test('Chrome device is not listed when Chrome cannot be run', () async {
     final processManager = FakeProcessManager.empty();
-    processManager.excludedExecutables = <String>{kLinuxExecutable};
+    processManager.excludedExecutables = <String>{kLinuxExecutable, ...kLinuxChromiumExecutables};
     final WebDevices webDevices = _createWebDevices(processManager: processManager);
 
     expect(await webDevices.pollingGetDevices(), isNot(contains(isA<GoogleChromeDevice>())));
   });
 
-  testWithoutContext('Web Server device is listed if enabled via showWebServerDevice', () async {
+  test('Web Server device is listed if enabled via showWebServerDevice', () async {
     WebServerDevice.showWebServerDevice = true;
     final WebDevices webDevices = _createWebDevices();
 
     expect(await webDevices.pollingGetDevices(), contains(isA<WebServerDevice>()));
   });
 
-  testWithoutContext(
-    'Web Server device is not listed if disabled via showWebServerDevice',
-    () async {
-      WebServerDevice.showWebServerDevice = false;
-      final WebDevices webDevices = _createWebDevices();
+  test('Web Server device is not listed if disabled via showWebServerDevice', () async {
+    WebServerDevice.showWebServerDevice = false;
+    final WebDevices webDevices = _createWebDevices();
 
-      expect(await webDevices.pollingGetDevices(), isNot(contains(isA<WebServerDevice>())));
-    },
-  );
+    expect(await webDevices.pollingGetDevices(), isNot(contains(isA<WebServerDevice>())));
+  });
 
-  testWithoutContext('Chrome invokes version command on non-Windows platforms', () async {
+  test('Chrome invokes version command on non-Windows platforms', () async {
     final processManager = FakeProcessManager.list(<FakeCommand>[
       const FakeCommand(command: <String>[kLinuxExecutable, '--version'], stdout: 'ABC'),
     ]);
@@ -273,7 +267,26 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('Chrome and Edge version check invokes registry query on windows.', () async {
+  test('Chrome uses chromium on linux when google-chrome cannot be run', () async {
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      const FakeCommand(
+        command: <String>['chromium', '--version'],
+        stdout: 'Chromium 120.0.6099.224',
+      ),
+    ]);
+    processManager.excludedExecutables = <String>{kLinuxExecutable};
+    final WebDevices webDevices = _createWebDevices(processManager: processManager);
+
+    final GoogleChromeDevice chromeDevice = (await webDevices.pollingGetDevices())
+        .whereType<GoogleChromeDevice>()
+        .first;
+
+    expect(await chromeDevice.isSupported(), true);
+    expect(await chromeDevice.sdkNameAndVersion, 'Chromium 120.0.6099.224');
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('Chrome and Edge version check invokes registry query on windows.', () async {
     final processManager = FakeProcessManager.list(<FakeCommand>[
       const FakeCommand(
         command: <String>[
@@ -313,7 +326,7 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('Chrome and Edge version check handles missing registry on Windows', () async {
+  test('Chrome and Edge version check handles missing registry on Windows', () async {
     final processManager = FakeProcessManager.empty();
     processManager.excludedExecutables.add('reg');
 
@@ -351,7 +364,66 @@ void main() {
     expect(await chromeDevice.sdkNameAndVersion, 'unknown');
   });
 
-  testWithoutContext('Edge is not supported on versions less than 73', () async {
+  test(
+    'Chrome and Edge resolve Windows version from install directory without invoking reg',
+    () async {
+      final fs = MemoryFileSystem.test(style: FileSystemStyle.windows);
+      final Directory chromeDir = fs.directory(r'C:\Program Files\Google\Chrome\Application')
+        ..createSync(recursive: true);
+      chromeDir.childFile('chrome.exe').createSync();
+      chromeDir.childDirectory('99.0.4844.51').createSync();
+      chromeDir.childDirectory('131.0.6778.109').createSync();
+      chromeDir.childDirectory('131.0.6778.99').createSync();
+      chromeDir.childDirectory('200.0.6778').createSync();
+      chromeDir.childDirectory('SetupMetrics').createSync();
+
+      final Directory edgeDir = fs.directory(r'C:\Program Files (x86)\Microsoft\Edge\Application')
+        ..createSync(recursive: true);
+      edgeDir.childFile('msedge.exe').createSync();
+      edgeDir.childDirectory('131.0.2903.70').createSync();
+
+      final platform = FakePlatform(
+        operatingSystem: 'windows',
+        environment: <String, String>{
+          'PROGRAMFILES': r'C:\Program Files',
+          'PROGRAMFILES(X86)': r'C:\Program Files (x86)',
+        },
+      );
+      final processManager = FakeProcessManager.empty();
+
+      final WebDevices webDevices = _createWebDevices(
+        fileSystem: fs,
+        platform: platform,
+        processManager: processManager,
+      );
+
+      final List<Device> devices = await webDevices.pollingGetDevices();
+      final GoogleChromeDevice chromeDevice = devices.whereType<GoogleChromeDevice>().single;
+      final MicrosoftEdgeDevice edgeDevice = devices.whereType<MicrosoftEdgeDevice>().single;
+
+      expect(await chromeDevice.sdkNameAndVersion, 'Google Chrome 131.0.6778.109');
+      expect(await edgeDevice.sdkNameAndVersion, 'Microsoft Edge 131.0.2903.70');
+      expect(processManager, hasNoRemainingExpectations);
+    },
+  );
+
+  test('Edge does not invoke reg when Edge executable is unsupported on Windows', () async {
+    final fs = MemoryFileSystem.test(style: FileSystemStyle.windows);
+    final platform = FakePlatform(operatingSystem: 'windows', environment: <String, String>{});
+    final processManager = FakeProcessManager.empty()
+      ..excludedExecutables.add(r'.\Microsoft\Edge\Application\msedge.exe');
+
+    final WebDevices webDevices = _createWebDevices(
+      fileSystem: fs,
+      platform: platform,
+      processManager: processManager,
+    );
+
+    expect((await webDevices.pollingGetDevices()).whereType<MicrosoftEdgeDevice>(), isEmpty);
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('Edge is not supported on versions less than 73', () async {
     final processManager = FakeProcessManager.list(<FakeCommand>[
       const FakeCommand(
         command: <String>[
@@ -372,7 +444,7 @@ void main() {
     expect((await webDevices.pollingGetDevices()).whereType<MicrosoftEdgeDevice>(), isEmpty);
   });
 
-  testWithoutContext('Edge is not support on non-windows platform', () async {
+  test('Edge is not support on non-windows platform', () async {
     final WebDevices webDevices = _createWebDevices(processManager: FakeProcessManager.empty());
 
     expect((await webDevices.pollingGetDevices()).whereType<MicrosoftEdgeDevice>(), isEmpty);
@@ -388,7 +460,7 @@ void main() {
   @isTest
   void testWebLaunchUrl(String description, {required String url, required Matcher matcher}) {
     // ignore: unnecessary_parenthesis – Prevent IDEs from showing a run button.
-    (testWithoutContext)(description, () async {
+    (test)(description, () async {
       final _FakeChromiumDevice chromiumDevice = getFakeChromiumDevice();
 
       await expectLater(
@@ -424,7 +496,7 @@ void main() {
   );
 
   group('WebDeviceLogReader', () {
-    testWithoutContext(
+    test(
       'provideVmService streams Stdout and Stderr preserving whitespace and cleans up on dispose',
       () async {
         final stdoutController = StreamController<vm_service.Event>.broadcast();
@@ -435,9 +507,13 @@ void main() {
           onStderrEvent: stderrController.stream,
           onStreamListen: (String streamId) {
             listenedStreams.add(streamId);
-            if (streamId == vm_service.EventStreams.kStderr) {
-              // Verify RPCError when already subscribed is ignored.
-              throw vm_service.RPCError('streamListen', 103, 'Stream already subscribed');
+            if (streamId == vm_service.EventStreams.kStdout) {
+              // Verify RPCError when already subscribed is ignored and subscription continues.
+              throw vm_service.RPCError(
+                'streamListen',
+                vm_service.RPCErrorKind.kStreamAlreadySubscribed.code,
+                'Stream already subscribed',
+              );
             }
           },
         );
@@ -480,18 +556,66 @@ void main() {
         await stderrController.close();
       },
     );
+
+    test('provideVmService rethrows non-already-subscribed RPCError', () async {
+      final stdoutController = StreamController<vm_service.Event>.broadcast();
+      final stderrController = StreamController<vm_service.Event>.broadcast();
+      final vmService = _FakeVmService(
+        onStdoutEvent: stdoutController.stream,
+        onStderrEvent: stderrController.stream,
+        onStreamListen: (String streamId) {
+          throw vm_service.RPCError(
+            'streamListen',
+            vm_service.RPCErrorKind.kInternalError.code,
+            'Internal error',
+          );
+        },
+      );
+      final logReader = WebDeviceLogReader('test-app');
+
+      await expectLater(
+        () => logReader.provideVmService(_FakeFlutterVmService(vmService)),
+        throwsA(
+          isA<vm_service.RPCError>().having(
+            (vm_service.RPCError error) => error.code,
+            'code',
+            vm_service.RPCErrorKind.kInternalError.code,
+          ),
+        ),
+      );
+
+      await logReader.dispose();
+      await stdoutController.close();
+      await stderrController.close();
+    });
   });
 
   group('WebDevice.createFlutterDevice', () {
-    testWithoutContext('throws StateError when webFlutterDeviceBuilder is null', () async {
-      final toolContext = FakeToolContext(
+    late BufferLogger logger;
+    late FakeToolContext toolContext;
+    late FlutterProject flutterProject;
+
+    setUp(() {
+      final fs = MemoryFileSystem.test();
+      logger = BufferLogger.test();
+      toolContext = FakeToolContext(
         artifacts: Artifacts.test(),
+        fs: fs,
+        logger: logger,
         processManager: FakeProcessManager.any(),
       );
-      final device = WebServerDevice(logger: BufferLogger.test());
+      flutterProject = FlutterProject.fromDirectoryTest(fs.currentDirectory);
+    });
+
+    test('throws StateError when webFlutterDeviceBuilder is null', () async {
+      final device = WebServerDevice(logger: logger);
 
       await expectLater(
-        () => device.createFlutterDevice(buildInfo: BuildInfo.debug, toolContext: toolContext),
+        () => device.createFlutterDevice(
+          buildInfo: BuildInfo.debug,
+          flutterProject: flutterProject,
+          toolContext: toolContext,
+        ),
         throwsA(
           isA<StateError>().having(
             (StateError error) => error.message,
@@ -502,60 +626,75 @@ void main() {
       );
     });
 
-    testWithoutContext(
-      'throws StateError when builder is provided without flutterProject',
+    test(
+      'returns WebDeviceLogReader only while active and keeps attach discovery non-blocking',
       () async {
-        final toolContext = FakeToolContext(
-          artifacts: Artifacts.test(),
-          processManager: FakeProcessManager.any(),
-        );
         final device = WebServerDevice(
-          logger: BufferLogger.test(),
-          webFlutterDeviceBuilder: (
-            Device device, {
-            required BuildInfo buildInfo,
-            required DevelopmentShaderCompiler developmentShaderCompiler,
-            required FlutterProject flutterProject,
-            required ResidentCompiler? generator,
-            required TargetPlatform targetPlatform,
-            required ToolContext toolContext,
-            Map<String, Object?> platformArgs = const <String, Object?>{},
-            UrlTunneller? urlTunneller,
-            String? userIdentifier,
-            WebDebugConfig webConfig = const WebDebugConfig(),
-          }) => throw AssertionError('Should not be called'),
+          logger: logger,
+          webFlutterDeviceBuilder:
+              (
+                Device device, {
+                required BuildInfo buildInfo,
+                required DevelopmentShaderCompiler developmentShaderCompiler,
+                required FlutterProject flutterProject,
+                required ResidentCompiler? generator,
+                required TargetPlatform targetPlatform,
+                required ToolContext toolContext,
+                Map<String, Object?> platformArgs = const <String, Object?>{},
+                UrlTunneller? urlTunneller,
+                String? userIdentifier,
+                WebDebugConfig webConfig = const WebDebugConfig(),
+              }) => FlutterDevice(
+                device,
+                buildInfo: buildInfo,
+                developmentShaderCompiler: developmentShaderCompiler,
+                generator: generator,
+                targetPlatform: targetPlatform,
+                toolContext: toolContext,
+                userIdentifier: userIdentifier,
+              ),
         );
 
-        await expectLater(
-          () => device.createFlutterDevice(buildInfo: BuildInfo.debug, toolContext: toolContext),
-          throwsA(
-            isA<StateError>().having(
-              (StateError error) => error.message,
-              'message',
-              'flutterProject is required when webFlutterDeviceBuilder is provided.',
-            ),
-          ),
+        // Before createFlutterDevice, getLogReader returns a non-blocking NoOpDeviceLogReader.
+        final DeviceLogReader initialLogReader = device.getLogReader();
+        expect(initialLogReader, isA<NoOpDeviceLogReader>());
+        await expectLater(initialLogReader.logLines, emitsDone);
+
+        await device.createFlutterDevice(
+          buildInfo: BuildInfo.debug,
+          flutterProject: flutterProject,
+          toolContext: toolContext,
         );
+
+        // After createFlutterDevice with a builder, getLogReader returns WebDeviceLogReader.
+        final DeviceLogReader activeLogReader = device.getLogReader();
+        expect(activeLogReader, isA<WebDeviceLogReader>());
+        expect(device.getLogReader(), same(activeLogReader));
+
+        // Attach VM service discovery uses a NoOpDeviceLogReader so it completes immediately
+        // instead of hanging on the active WebDeviceLogReader.
+        final VMServiceDiscoveryForAttach discovery = device.getVMServiceDiscoveryForAttach(
+          ipv6: false,
+          logger: logger,
+        );
+        await expectLater(discovery.uris, emitsDone);
+
+        // After dispose, getLogReader reverts to NoOpDeviceLogReader and the web reader closes.
+        final Future<void> activeLogLinesDone = expectLater(activeLogReader.logLines, emitsDone);
+        await device.dispose();
+        await activeLogLinesDone;
+        expect(device.getLogReader(), isA<NoOpDeviceLogReader>());
       },
     );
 
-    // Uses testUsingContext because FlutterDevice.createCompilers reads the
-    // ambient residentCompilerFactory.
-    testUsingContext('invokes builder with generator and urlTunneller gated by buildMode, useWasm, and enableExposeUrl', () async {
-      final toolContext = FakeToolContext(
-        artifacts: Artifacts.test(),
-        processManager: FakeProcessManager.any(),
-      );
-      final FlutterProject flutterProject = FlutterProject.fromDirectoryTest(
-        toolContext.fs.currentDirectory,
-      );
+    test('invokes builder with generator and urlTunneller gated by buildMode, useWasm, and enableExposeUrl', () async {
       Future<String> fakeTunneller(String url) async => url;
 
       ResidentCompiler? capturedGenerator;
       UrlTunneller? capturedTunneller;
       WebDebugConfig? capturedWebConfig;
       final device = WebServerDevice(
-        logger: BufferLogger.test(),
+        logger: logger,
         webFlutterDeviceBuilder:
             (
               Device device, {
@@ -614,6 +753,8 @@ void main() {
       expect(capturedGenerator, isNull);
       expect(capturedTunneller, isNull);
       expect(capturedWebConfig?.useWasm, isTrue);
+
+      await device.dispose();
     });
   });
 }

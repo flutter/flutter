@@ -723,18 +723,23 @@ abstract class Device {
   }
 
   /// Creates a [FlutterDevice] configured to run a Flutter application on this device.
+  ///
+  /// Subclasses may use [debuggingOptions], [flutterProject], [platformArgs],
+  /// and [urlTunneller] to construct platform-specific devices.
   Future<FlutterDevice> createFlutterDevice({
     required BuildInfo buildInfo,
+    required FlutterProject flutterProject,
     required ToolContext toolContext,
     DebuggingOptions? debuggingOptions,
-    FlutterProject? flutterProject,
     Map<String, Object?> platformArgs = const <String, Object?>{},
+    ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
     TargetModel? targetModelOverride,
     UrlTunneller? urlTunneller,
     String? userIdentifier,
   }) => FlutterDevice.createDefault(
     this,
     buildInfo: buildInfo,
+    residentCompilerFactory: residentCompilerFactory,
     targetModelOverride: targetModelOverride,
     toolContext: toolContext,
     userIdentifier: userIdentifier,
@@ -1146,14 +1151,8 @@ class DebuggingOptions {
   final List<PlatformDebuggingOptions> platformOptions;
 
   /// Returns the first entry in [platformOptions] of type [T], or `null` if none is present.
-  T? platformOption<T extends PlatformDebuggingOptions>() {
-    for (final PlatformDebuggingOptions options in platformOptions) {
-      if (options is T) {
-        return options;
-      }
-    }
-    return null;
-  }
+  T? platformOption<T extends PlatformDebuggingOptions>() =>
+      platformOptions.whereType<T>().firstOrNull;
 
   final ImpellerStatus enableImpeller;
   final bool enableFlutterGpu;
@@ -1293,8 +1292,7 @@ class DebuggingOptions {
   static DebuggingOptions fromJson(
     Map<String, Object?> json,
     BuildInfo buildInfo, {
-    List<PlatformDebuggingOptionsParser> platformOptionParsers =
-        const <PlatformDebuggingOptionsParser>[],
+    required List<PlatformDebuggingOptionsParser> platformOptionParsers,
   }) => DebuggingOptions._(
     buildInfo: buildInfo,
     debuggingEnabled: json['debuggingEnabled']! as bool,
