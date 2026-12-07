@@ -405,7 +405,7 @@ class _FakeViewRasterizer extends ViewRasterizer {
 
   @override
   Future<void> rasterize(
-    List<DisplayCanvas> Function() getDisplayCanvases,
+    List<DisplayCanvas> displayCanvases,
     List<ui.Picture> pictures,
     FrameTimingRecorder? recorder,
   ) async {}

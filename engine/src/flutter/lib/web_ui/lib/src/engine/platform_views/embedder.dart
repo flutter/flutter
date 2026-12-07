@@ -55,6 +55,10 @@ class PlatformViewEmbedder {
   /// Returns the most recent composition. Only used in tests.
   Composition get debugActiveComposition => _activeComposition;
 
+  /// The platform view IDs in the order committed by the last frame.
+  @visibleForTesting
+  Iterable<int> get debugActiveCompositionOrder => _activeCompositionOrder;
+
   /// If [debugOverlayOptimizationBounds] is true, this canvas will draw
   /// semitransparent rectangles showing the computed bounds of the platform
   /// views and pictures in the scene.
@@ -95,16 +99,8 @@ class PlatformViewEmbedder {
 
   /// Prepares to composite [viewId].
   void compositeEmbeddedView(int viewId) {
-    // Ensure platform view with `viewId` is injected into the `rasterizer.view`.
-    rasterizer.view.dom.injectPlatformView(viewId);
-
     _compositionOrder.add(viewId);
     _context.sceneElements.add(PlatformViewSceneElement(viewId));
-
-    if (_viewsToRecomposite.contains(viewId)) {
-      _compositeWithParams(viewId, _currentCompositionParams[viewId]!);
-      _viewsToRecomposite.remove(viewId);
-    }
   }
 
   void _compositeWithParams(int platformViewId, EmbeddedViewParams params) {
@@ -283,11 +279,11 @@ class PlatformViewEmbedder {
     _context.optimizedComposition = composition;
     // Create new picture recorders for the optimized canvases and record
     // which pictures go in which canvas.
-    final optimizedCanvasRecorders = <LayerPictureRecorder>[];
+    final optimizedCanvasRecorders = <EnginePictureRecorder>[];
     final optimizedCanvases = <LayerCanvas>[];
     final pictureToOptimizedCanvasMap = <PictureLayer, LayerCanvas>{};
     for (final CompositionCanvas canvas in composition.canvases) {
-      final pictureRecorder = ui.PictureRecorder() as LayerPictureRecorder;
+      final pictureRecorder = EnginePictureRecorder();
       optimizedCanvasRecorders.add(pictureRecorder);
       final layerCanvas =
           ui.Canvas(pictureRecorder, ui.Offset.zero & _frameSize.toSize()) as LayerCanvas;
@@ -308,102 +304,165 @@ class PlatformViewEmbedder {
     return _context.pictureToOptimizedCanvasMap![picture]!;
   }
 
+  /// Rasterizes the frame before publishing its platform views and canvas order.
+  ///
+  /// The previous composition stays in place while rasterization is pending.
+  /// If rasterization fails, newly leased canvases are released. When provided,
+  /// [recorder] records the frame's raster timing.
   Future<void> submitFrame(FrameTimingRecorder? recorder) async {
-    final Composition composition = _context.optimizedComposition!;
-    final List<ui.Picture> picturesToRasterize = _context.optimizedCanvasRecorders!
-        .map((ui.PictureRecorder recorder) => recorder.endRecording())
-        .toList();
+    final EmbedderFrameContext frameContext = _context;
+    final Composition composition = frameContext.optimizedComposition!;
+    // Lease new canvases without removing or reordering the visible composition.
+    // Its DOM stays in place while asynchronous rasterization runs.
+    List<int>? indexMap = composition.equalsForCompositing(_activeComposition)
+        ? null
+        : _getIndexMapFromPreviousComposition(_activeComposition, composition);
+    final displayCanvases = <DisplayCanvas>[];
+    List<DisplayCanvas>? allocatedCanvases;
+    final picturesToRasterize = <ui.Picture>[];
 
-    // The DOM is updated for the new composition only when the rasterizer is
-    // about to display the new pictures. If the DOM were updated before an
-    // asynchronous rasterization (for example, with multi-threaded Skwasm),
-    // the browser could paint a frame where canvases are added, removed, or
-    // reordered around platform views but still show the previous frame's
-    // pictures, which looks like a flash.
-    List<DisplayCanvas> prepareDisplayCanvases() {
-      _updateDomForNewComposition(composition);
-      if (composition.equalsForCompositing(_activeComposition)) {
-        // Copy the display canvases to the new composition.
-        for (var i = 0; i < composition.canvases.length; i++) {
-          composition.canvases[i].displayCanvas = _activeComposition.canvases[i].displayCanvas;
-          _activeComposition.canvases[i].displayCanvas = null;
+    try {
+      for (var i = 0; i < composition.entities.length; i++) {
+        final CompositionEntity entity = composition.entities[i];
+        if (entity is! CompositionCanvas) {
+          continue;
         }
-      }
-      _activeComposition = composition;
-      return composition.canvases.map((CompositionCanvas canvas) => canvas.displayCanvas!).toList();
-    }
-
-    await rasterizer.rasterize(prepareDisplayCanvases, picturesToRasterize, recorder);
-    for (final picture in picturesToRasterize) {
-      picture.dispose();
-    }
-
-    for (final LayerPictureRecorder recorder in _context.measuringPictureRecorders.values) {
-      if (recorder.isRecording) {
-        recorder.endRecording();
-      }
-    }
-
-    // Draw the computed bounds for pictures and platform views if overlay
-    // optimization debugging is enabled.
-    if (debugOverlayOptimizationBounds) {
-      debugBoundsCanvas ??= rasterizer.displayFactory.getCanvas();
-      final boundsRecorder = ui.PictureRecorder();
-      final boundsCanvas = ui.Canvas(boundsRecorder, ui.Offset.zero & _frameSize.toSize());
-      final platformViewBoundsPaint = ui.Paint()..color = const ui.Color.fromARGB(100, 0, 255, 0);
-      final pictureBoundsPaint = ui.Paint()..color = const ui.Color.fromARGB(100, 0, 0, 255);
-      for (final CompositionEntity entity in _activeComposition.entities) {
-        if (entity is CompositionPlatformView) {
-          if (entity.debugComputedBounds != null) {
-            boundsCanvas.drawRect(entity.debugComputedBounds!, platformViewBoundsPaint);
-          }
-        } else if (entity is CompositionCanvas) {
-          for (final PictureLayer picture in entity.pictures) {
-            boundsCanvas.drawRect(picture.sceneBounds!, pictureBoundsPaint);
-          }
+        final int previousIndex = indexMap == null ? i : indexMap[i];
+        if (previousIndex == -1) {
+          entity.displayCanvas = rasterizer.getOverlay();
+          (allocatedCanvases ??= <DisplayCanvas>[]).add(entity.displayCanvas!);
+        } else {
+          entity.displayCanvas =
+              (_activeComposition.entities[previousIndex] as CompositionCanvas).displayCanvas;
         }
+        displayCanvases.add(entity.displayCanvas!);
       }
-      await rasterizer.rasterize(() => <DisplayCanvas>[debugBoundsCanvas!], <ui.Picture>[
-        boundsRecorder.endRecording(),
-      ], null);
-      sceneHost.append(debugBoundsCanvas!.hostElement);
-    }
-
-    // Reset the context.
-    _context = EmbedderFrameContext();
-    if (listEquals(_compositionOrder, _activeCompositionOrder)) {
+      for (final ui.PictureRecorder pictureRecorder in frameContext.optimizedCanvasRecorders!) {
+        picturesToRasterize.add(pictureRecorder.endRecording());
+      }
+      await rasterizer.rasterize(displayCanvases, picturesToRasterize, recorder);
+    } catch (_) {
+      if (!rasterizer.isDisposed) {
+        allocatedCanvases?.forEach(rasterizer.releaseOverlay);
+      }
+      _context = EmbedderFrameContext();
       _compositionOrder.clear();
+      rethrow;
+    } finally {
+      for (final picture in picturesToRasterize) {
+        picture.dispose();
+      }
+      frameContext.disposeRecorders();
+    }
+    if (rasterizer.isDisposed) {
+      // The factory still owns both the active and newly allocated canvases.
       return;
     }
 
-    final unusedViews = Set<int>.from(_activeCompositionOrder);
-    _activeCompositionOrder.clear();
-
-    List<int>? debugInvalidViewIds;
-
-    for (var i = 0; i < _compositionOrder.length; i++) {
-      final int viewId = _compositionOrder[i];
-
-      final bool isViewInvalid = !PlatformViewManager.instance.knowsViewId(viewId);
-      if (isViewInvalid) {
-        debugInvalidViewIds ??= <int>[];
-        debugInvalidViewIds.add(viewId);
+    // Publish platform-view parameters and DOM order after rasterization.
+    Set<int>? invalidViewIds;
+    for (final int viewId in _compositionOrder) {
+      if (!PlatformViewManager.instance.knowsViewId(viewId)) {
+        (invalidViewIds ??= <int>{}).add(viewId);
+        disposeView(viewId);
         continue;
       }
-
-      _activeCompositionOrder.add(viewId);
-      unusedViews.remove(viewId);
+      rasterizer.view.dom.injectPlatformView(viewId);
+      if (_viewsToRecomposite.remove(viewId)) {
+        _compositeWithParams(viewId, _currentCompositionParams[viewId]!);
+      }
+      // Disposing a view can detach its root even when the composition order
+      // stays the same. Keep the canvas indices and reconcile the DOM.
+      if (indexMap == null && _viewClipChains[viewId]?.root.parentNode != sceneHost) {
+        indexMap = List<int>.generate(composition.entities.length, (int index) => index);
+      }
     }
-
-    _compositionOrder.clear();
-
-    unusedViews.forEach(disposeView);
-
-    if (debugInvalidViewIds != null && debugInvalidViewIds.isNotEmpty) {
-      printWarning(
-        'Cannot render platform views: ${debugInvalidViewIds.join(', ')}. '
-        'These views have not been created, or they have been deleted.',
+    if (invalidViewIds != null) {
+      indexMap ??= List<int>.generate(composition.entities.length, (int index) => index);
+      _prunePlatformViews(
+        composition,
+        invalidViewIds,
+        indexMap: indexMap,
+        reason: 'These views have not been created, or they have been deleted.',
       );
+    }
+    if (indexMap == null) {
+      // The new composition now owns the same canvases in the same DOM order.
+      for (final CompositionEntity entity in _activeComposition.entities) {
+        if (entity is CompositionCanvas) {
+          entity.displayCanvas = null;
+        }
+      }
+    } else {
+      _updateDomForNewComposition(composition, indexMap);
+    }
+    _activeComposition = composition;
+    if (!listEquals(_compositionOrder, _activeCompositionOrder)) {
+      final unusedViews = Set<int>.of(_activeCompositionOrder)..removeAll(_compositionOrder);
+      unusedViews.forEach(disposeView);
+      _activeCompositionOrder
+        ..clear()
+        ..addAll(_compositionOrder);
+    }
+    _compositionOrder.clear();
+    _context = EmbedderFrameContext();
+
+    if (debugOverlayOptimizationBounds) {
+      await _drawDebugBounds();
+    }
+  }
+
+  void _prunePlatformViews(
+    Composition composition,
+    Set<int> viewIds, {
+    List<int>? indexMap,
+    required String reason,
+  }) {
+    bool isPrunedView(CompositionEntity entity) =>
+        entity is CompositionPlatformView && viewIds.contains(entity.viewId);
+
+    if (indexMap != null) {
+      // Preserve the indices of canvases leased before rasterization.
+      for (int i = composition.entities.length - 1; i >= 0; i--) {
+        if (isPrunedView(composition.entities[i])) {
+          indexMap.removeAt(i);
+        }
+      }
+    }
+    composition.entities.removeWhere(isPrunedView);
+    _compositionOrder.removeWhere(viewIds.contains);
+    printWarning('Cannot render platform views: ${viewIds.join(', ')}. $reason');
+  }
+
+  Future<void> _drawDebugBounds() async {
+    debugBoundsCanvas ??= rasterizer.getOverlay();
+    final boundsRecorder = ui.PictureRecorder();
+    final boundsCanvas = ui.Canvas(boundsRecorder, ui.Offset.zero & _frameSize.toSize());
+    final platformViewBoundsPaint = ui.Paint()..color = const ui.Color.fromARGB(100, 0, 255, 0);
+    final pictureBoundsPaint = ui.Paint()..color = const ui.Color.fromARGB(100, 0, 0, 255);
+    for (final CompositionEntity entity in _activeComposition.entities) {
+      if (entity is CompositionPlatformView) {
+        if (entity.debugComputedBounds != null) {
+          boundsCanvas.drawRect(entity.debugComputedBounds!, platformViewBoundsPaint);
+        }
+      } else if (entity is CompositionCanvas) {
+        for (final PictureLayer picture in entity.pictures) {
+          boundsCanvas.drawRect(picture.sceneBounds!, pictureBoundsPaint);
+        }
+      }
+    }
+    final ui.Picture boundsPicture = boundsRecorder.endRecording();
+    try {
+      await rasterizer.rasterize(
+        <DisplayCanvas>[debugBoundsCanvas!],
+        <ui.Picture>[boundsPicture],
+        null,
+      );
+    } finally {
+      boundsPicture.dispose();
+    }
+    if (!rasterizer.isDisposed) {
+      sceneHost.append(debugBoundsCanvas!.hostElement);
     }
   }
 
@@ -461,11 +520,7 @@ class PlatformViewEmbedder {
     return result;
   }
 
-  void _updateDomForNewComposition(Composition composition) {
-    if (composition.equalsForCompositing(_activeComposition)) {
-      // The composition has not changed, so no DOM manipulation is needed.
-      return;
-    }
+  void _updateDomForNewComposition(Composition composition, List<int> indexMap) {
     // A canvas needs to be stacked as an overlay (and thus styled with
     // `position: absolute`) whenever it shares the composition with a
     // platform view, since the platform view's DOM element sits between
@@ -479,7 +534,6 @@ class PlatformViewEmbedder {
       (CompositionEntity entity) => entity is CompositionPlatformView,
     );
     final bool needsOverlayPositioning = hasPlatformViews || composition.canvases.length > 1;
-    final List<int> indexMap = _getIndexMapFromPreviousComposition(_activeComposition, composition);
     final List<int> existingIndexMap = indexMap.where((int index) => index != -1).toList();
 
     final List<int> staticElements = longestIncreasingSubsequence(existingIndexMap);
@@ -509,22 +563,13 @@ class PlatformViewEmbedder {
       }
     }
 
-    // Updates [canvas] (located in [index] in the next composition) to have a
-    // display canvas, either taken from the associated canvas in the previous
-    // composition, or newly created.
-    void updateCompositionCanvasWithDisplay(CompositionCanvas canvas, int index) {
-      // Does [nextEntity] correspond with a canvas in the previous composition?
-      // If so, then the canvas in the previous composition had an associated
-      //display canvas. Use this display canvas for [nextEntity].
+    // Clear the previous composition's reference if this display canvas was
+    // reused, then apply the positioning for the new composition.
+    void handoffDisplayCanvas(CompositionCanvas canvas, int index) {
       if (indexMap[index] != -1) {
         final CompositionEntity previousEntity = _activeComposition.entities[indexMap[index]];
         assert(previousEntity is CompositionCanvas && previousEntity.displayCanvas != null);
-        canvas.displayCanvas = (previousEntity as CompositionCanvas).displayCanvas;
-        previousEntity.displayCanvas = null;
-      } else {
-        // There is no corresponding canvas in the previous composition. So this
-        // canvas needs a display canvas.
-        canvas.displayCanvas = rasterizer.getOverlay();
+        (previousEntity as CompositionCanvas).displayCanvas = null;
       }
       canvas.displayCanvas!.setIsOverlay(needsOverlayPositioning);
     }
@@ -533,73 +578,48 @@ class PlatformViewEmbedder {
     // composited. They are left out of the DOM.
     final missingViewIds = <int>{};
 
-    // At this point, the DOM contains the static elements and the elements from
-    // the previous composition which need to move. We iterate over the static
-    // elements and insert the elements which come before them into the DOM.
-    var staticElementIndex = 0;
-    var nextCompositionIndex = 0;
-    while (staticElementIndex < staticElements.length) {
-      final int staticElementIndexInActiveComposition = staticElements[staticElementIndex];
-      final DomElement? staticDomElement = _getElement(
-        _activeComposition.entities[staticElementIndexInActiveComposition],
-      );
-      if (staticDomElement == null) {
-        // This view is not in the DOM, so it can't position other elements.
-        // Use the next static element instead.
-        staticElementIndex++;
-        continue;
+    void placeEntity(int index, {DomElement? before}) {
+      final CompositionEntity entity = composition.entities[index];
+      if (entity is CompositionCanvas) {
+        handoffDisplayCanvas(entity, index);
       }
-      // Go through next composition elements until we reach the static element.
-      while (indexMap[nextCompositionIndex] != staticElementIndexInActiveComposition) {
-        final CompositionEntity nextEntity = composition.entities[nextCompositionIndex];
-        if (nextEntity is CompositionCanvas) {
-          updateCompositionCanvasWithDisplay(nextEntity, nextCompositionIndex);
-        }
-        final DomElement? nextDomElement = _getElement(nextEntity);
-        if (nextDomElement != null) {
-          sceneHost.insertBefore(nextDomElement, staticDomElement);
-        } else if (nextEntity is CompositionPlatformView) {
-          missingViewIds.add(nextEntity.viewId);
-        }
-        nextCompositionIndex++;
+      final DomElement? element = _getElement(entity);
+      if (element != null) {
+        // Passing null appends the element to the scene.
+        sceneHost.insertBefore(element, before);
+      } else if (entity is CompositionPlatformView) {
+        missingViewIds.add(entity.viewId);
       }
-      if (composition.entities[nextCompositionIndex] is CompositionCanvas) {
-        updateCompositionCanvasWithDisplay(
-          composition.entities[nextCompositionIndex] as CompositionCanvas,
-          nextCompositionIndex,
-        );
-      }
-      // Also increment the next composition index because this is the static
-      // element.
-      nextCompositionIndex++;
-      staticElementIndex++;
     }
 
-    // Add the leftover entities.
+    // Insert moving elements before the next static element in the scene.
+    var nextCompositionIndex = 0;
+    for (final previousIndex in staticElements) {
+      final DomElement? staticDomElement = _getElement(_activeComposition.entities[previousIndex]);
+      if (staticDomElement == null || staticDomElement.parentNode != sceneHost) {
+        continue;
+      }
+      while (indexMap[nextCompositionIndex] != previousIndex) {
+        placeEntity(nextCompositionIndex, before: staticDomElement);
+        nextCompositionIndex++;
+      }
+      final CompositionEntity staticEntity = composition.entities[nextCompositionIndex];
+      if (staticEntity is CompositionCanvas) {
+        handoffDisplayCanvas(staticEntity, nextCompositionIndex);
+      }
+      nextCompositionIndex++;
+    }
+
     while (nextCompositionIndex < composition.entities.length) {
-      final CompositionEntity nextEntity = composition.entities[nextCompositionIndex];
-      if (nextEntity is CompositionCanvas) {
-        updateCompositionCanvasWithDisplay(nextEntity, nextCompositionIndex);
-      }
-      final DomElement? nextDomElement = _getElement(nextEntity);
-      if (nextDomElement != null) {
-        sceneHost.append(nextDomElement);
-      } else if (nextEntity is CompositionPlatformView) {
-        missingViewIds.add(nextEntity.viewId);
-      }
+      placeEntity(nextCompositionIndex);
       nextCompositionIndex++;
     }
 
     if (missingViewIds.isNotEmpty) {
-      // Drop the skipped views, so the next frame doesn't expect them to be
-      // in the DOM.
-      composition.entities.removeWhere(
-        (CompositionEntity entity) =>
-            entity is CompositionPlatformView && missingViewIds.contains(entity.viewId),
-      );
-      printWarning(
-        'Cannot render platform views: ${missingViewIds.join(', ')}. '
-        'These views were disposed while they were being composited.',
+      _prunePlatformViews(
+        composition,
+        missingViewIds,
+        reason: 'These views were disposed while they were being composited.',
       );
     }
   }
@@ -668,9 +688,11 @@ class PlatformViewEmbedder {
     element.remove();
   }
 
-  /// Disposes the state of this view embedder.
+  /// Detaches the current composition immediately. The rasterizer owns the
+  /// display canvases and releases them once the pending frame completes.
   void dispose() {
     _viewClipChains.keys.toList().forEach(disposeView);
+    _context.disposeRecorders();
     _context = EmbedderFrameContext();
     _currentCompositionParams.clear();
     _viewClipChains.clear();
@@ -678,11 +700,9 @@ class PlatformViewEmbedder {
     _activeCompositionOrder.clear();
     _compositionOrder.clear();
     for (final CompositionCanvas canvas in _activeComposition.canvases) {
-      canvas.displayCanvas?.dispose();
       canvas.displayCanvas?.hostElement.remove();
     }
     _activeComposition = Composition();
-    debugBoundsCanvas?.dispose();
     debugBoundsCanvas?.hostElement.remove();
     debugBoundsCanvas = null;
   }
@@ -691,6 +711,7 @@ class PlatformViewEmbedder {
   void debugClear() {
     dispose();
     rasterizer.removeOverlaysFromDom();
+    rasterizer.releaseOverlays();
   }
 }
 
@@ -869,8 +890,8 @@ class PlatformViewSceneElement extends SceneElement {
 class EmbedderFrameContext {
   /// Picture recorders which were created to measure the final bounds of the
   /// picture in the scene.
-  final Map<PictureLayer, LayerPictureRecorder> measuringPictureRecorders =
-      <PictureLayer, LayerPictureRecorder>{};
+  final Map<PictureLayer, EnginePictureRecorder> measuringPictureRecorders =
+      <PictureLayer, EnginePictureRecorder>{};
 
   /// List of picture recorders and platform view ids in the order they were
   /// painted.
@@ -882,7 +903,7 @@ class EmbedderFrameContext {
 
   /// The picture recorders for the optimized composition. This is set by
   /// calling [optimizeComposition].
-  List<LayerPictureRecorder>? optimizedCanvasRecorders;
+  List<EnginePictureRecorder>? optimizedCanvasRecorders;
 
   /// The Canvases which will be drawn into in the optimized composition. This
   /// is set by calling [optimizeComposition].
@@ -892,4 +913,16 @@ class EmbedderFrameContext {
   /// into in the optimized composition. This is set by calling
   /// [optimizeComposition].
   Map<PictureLayer, LayerCanvas>? pictureToOptimizedCanvasMap;
+
+  /// Ends recordings left open when preparation or canvas allocation is interrupted.
+  void disposeRecorders() {
+    optimizedCanvasRecorders?.forEach(_disposeRecording);
+    measuringPictureRecorders.values.forEach(_disposeRecording);
+  }
+
+  static void _disposeRecording(ui.PictureRecorder recorder) {
+    if (recorder.isRecording) {
+      recorder.endRecording().dispose();
+    }
+  }
 }

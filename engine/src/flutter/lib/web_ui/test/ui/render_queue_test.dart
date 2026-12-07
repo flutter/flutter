@@ -45,7 +45,7 @@ class HoldingRasterizer extends ViewRasterizer {
 
   @override
   Future<void> rasterize(
-    List<DisplayCanvas> Function() getDisplayCanvases,
+    List<DisplayCanvas> displayCanvases,
     List<ui.Picture> pictures,
     FrameTimingRecorder? recorder,
   ) async {
@@ -60,7 +60,6 @@ class HoldingRasterizer extends ViewRasterizer {
     if (rasterizeCompleter != null) {
       await rasterizeCompleter!.future;
     }
-    getDisplayCanvases();
     recorder?.recordRasterFinish();
   }
 }
@@ -702,7 +701,7 @@ void testMain() {
     rightBranch.dispose();
     sharedLayer.dispose();
 
-    final LayerPicture sharedPicture =
+    final EnginePicture sharedPicture =
         ((sharedLayer as ContainerLayer).children.single as PictureLayer).picture;
     expect(sharedPicture.isDisposed, isFalse);
 

@@ -13,6 +13,8 @@
 #include <mutex>
 #include <thread>
 
+#include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
+#include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_framebuffer.h"
 #include "flutter/shell/platform/linux/fl_view_renderer.h"
 #include "flutter/shell/platform/linux/testing/fl_test_gtk_logs.h"
@@ -20,6 +22,9 @@
 #include "flutter/shell/platform/linux/testing/mock_epoxy.h"
 #include "flutter/shell/platform/linux/testing/mock_gtk.h"
 #include "flutter/shell/platform/linux/testing/mock_wayland.h"
+
+// MOCK_ENGINE_PROC is leaky by design
+// NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
 
 class FlViewRendererSubsurfaceTest : public flutter::testing::LinuxTest {
  protected:
@@ -191,3 +196,176 @@ TEST_F(FlViewRendererSubsurfaceTest, ResizeWhilePresentIsBlocked) {
   fl_gtk_widget_destroy(toplevel);
   flutter::testing::fl_mock_wayland_free_surface(parent_surface);
 }
+
+class FlViewRendererSubsurfaceScalingTest
+    : public FlViewRendererSubsurfaceTest {
+ protected:
+  FlViewRendererSubsurfaceScalingTest()
+      : display{
+            GDK_DISPLAY(g_object_new(gdk_wayland_display_get_type(), nullptr))},
+        window{
+            GDK_WINDOW(g_object_new(gdk_wayland_window_get_type(), nullptr))},
+        parent_surface{flutter::testing::fl_mock_wayland_get_surface()},
+        renderer{fl_view_renderer_subsurface_new(engine, FALSE)},
+        toplevel{gtk_offscreen_window_new()} {
+    ON_CALL(gtk, gtk_widget_get_display(::testing::_))
+        .WillByDefault(::testing::Return(display));
+    ON_CALL(gtk, gdk_wayland_display_get_wl_display(display))
+        .WillByDefault(
+            ::testing::Return(flutter::testing::fl_mock_wayland_get_display()));
+    ON_CALL(gtk, gtk_widget_get_window(::testing::_))
+        .WillByDefault(::testing::Return(window));
+    ON_CALL(gtk, gdk_wayland_window_get_wl_surface(window))
+        .WillByDefault(::testing::Return(parent_surface));
+
+    gtk_container_add(GTK_CONTAINER(toplevel), GTK_WIDGET(renderer));
+
+    StartEngine();
+
+    // Count the number of frames that are scheduled.
+    fl_engine_get_embedder_api(engine)->ScheduleFrame =
+        MOCK_ENGINE_PROC(ScheduleFrame, ([this](auto engine) {
+                           this->scheduled_frames++;
+                           return kSuccess;
+                         }));
+  }
+
+  ~FlViewRendererSubsurfaceScalingTest() {
+    while (g_main_context_iteration(nullptr, FALSE)) {
+    }
+
+    fl_gtk_widget_destroy(toplevel);
+    flutter::testing::fl_mock_wayland_free_surface(parent_surface);
+  }
+
+  void present_frame(size_t logical_width,
+                     size_t logical_height,
+                     size_t scale) {
+    g_autoptr(FlFramebuffer) framebuffer =
+        fl_framebuffer_new(GL_RGB, logical_width, logical_height, FALSE);
+    FlutterBackingStore backing_store = {
+        .type = kFlutterBackingStoreTypeOpenGL,
+        .open_gl = {.framebuffer = {.user_data = framebuffer}}};
+    FlutterLayer layer = {
+        .type = kFlutterLayerContentTypeBackingStore,
+        .backing_store = &backing_store,
+        .offset = {0, 0},
+        .size = {static_cast<double>(logical_width * scale),
+                 static_cast<double>(logical_height * scale)}};
+    const FlutterLayer* layers[1] = {&layer};
+    fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1);
+  }
+
+  ::testing::NiceMock<flutter::testing::MockEpoxy> epoxy;
+  ::testing::NiceMock<flutter::testing::MockWayland> wayland;
+
+  GdkDisplay* display;
+  GdkWindow* window;
+  struct wl_surface* parent_surface;
+  FlViewRendererSubsurface* renderer;
+  GtkWidget* toplevel;
+
+  int scheduled_frames = 0;
+};
+
+TEST_F(FlViewRendererSubsurfaceScalingTest, ScaleChangeRecreatesEGL) {
+  // Set scale of 2x by default.
+  constexpr size_t scale_x2 = 2;
+  ON_CALL(gtk, gtk_widget_get_scale_factor)
+      .WillByDefault(::testing::Return(scale_x2));
+
+  constexpr size_t width = 100;
+  constexpr size_t height = 100;
+  gtk_widget_set_size_request(GTK_WIDGET(renderer), width, height);
+
+  gtk_widget_show_all(toplevel);
+
+  // Native window sized in device pixels.
+  EXPECT_CALL(wayland, EGLWindowCreate(200, 200)).Times(1);
+  // Surface notified of scale.
+  EXPECT_CALL(wayland, SurfaceSetBufferScale(2)).Times(1);
+
+  present_frame(width, height, scale_x2);
+
+  // Clear expectations to try again with the updated scale.
+  ASSERT_TRUE(::testing::Mock::VerifyAndClearExpectations(&wayland));
+
+  constexpr size_t scale_x1 = 1;
+  ON_CALL(gtk, gtk_widget_get_scale_factor)
+      .WillByDefault(::testing::Return(scale_x1));
+
+  // Notification handler must schedule another frame.
+  scheduled_frames = 0;
+  g_object_notify(G_OBJECT(renderer), "scale-factor");
+  EXPECT_EQ(scheduled_frames, 1);
+
+  // Native window sized in device pixels.
+  EXPECT_CALL(wayland, EGLWindowCreate(100, 100)).Times(1);
+  // Surface notified of scale.
+  EXPECT_CALL(wayland, SurfaceSetBufferScale(1)).Times(1);
+
+  present_frame(width, height, scale_x1);
+}
+
+TEST_F(FlViewRendererSubsurfaceScalingTest,
+       ScaleChangeBeforeFirstFrameUsesLatestScale) {
+  // Set scale of 2x by default.
+  constexpr size_t scale_x2 = 2;
+  ON_CALL(gtk, gtk_widget_get_scale_factor)
+      .WillByDefault(::testing::Return(scale_x2));
+
+  constexpr size_t width = 100;
+  constexpr size_t height = 100;
+  gtk_widget_set_size_request(GTK_WIDGET(renderer), width, height);
+
+  gtk_widget_show_all(toplevel);
+
+  // Change the scale before first render.
+  constexpr size_t scale_x1 = 1;
+  ON_CALL(gtk, gtk_widget_get_scale_factor)
+      .WillByDefault(::testing::Return(scale_x1));
+  g_object_notify(G_OBJECT(renderer), "scale-factor");
+
+  // Native window sized in device pixels.
+  EXPECT_CALL(wayland, EGLWindowCreate(100, 100)).Times(1);
+  // Surface notified of scale.
+  EXPECT_CALL(wayland, SurfaceSetBufferScale(1)).Times(1);
+
+  present_frame(width, height, scale_x1);
+}
+
+TEST_F(FlViewRendererSubsurfaceScalingTest, ScaleChangeDuplicateIsIgnored) {
+  // Set scale of 2x by default.
+  constexpr size_t scale_x2 = 2;
+  ON_CALL(gtk, gtk_widget_get_scale_factor)
+      .WillByDefault(::testing::Return(scale_x2));
+
+  constexpr size_t width = 100;
+  constexpr size_t height = 100;
+  gtk_widget_set_size_request(GTK_WIDGET(renderer), width, height);
+
+  gtk_widget_show_all(toplevel);
+
+  // Native window sized in device pixels.
+  EXPECT_CALL(wayland, EGLWindowCreate(200, 200)).Times(1);
+  // Surface notified of scale.
+  EXPECT_CALL(wayland, SurfaceSetBufferScale(2));
+
+  present_frame(width, height, scale_x2);
+
+  // Clear expectations to try again with the updated scale.
+  ASSERT_TRUE(::testing::Mock::VerifyAndClearExpectations(&wayland));
+
+  // Re-emit scale notification, even though scale is the same
+  scheduled_frames = 0;
+  g_object_notify(G_OBJECT(renderer), "scale-factor");
+  EXPECT_EQ(scheduled_frames, 0);
+
+  // Native window sized in device pixels.
+  EXPECT_CALL(wayland, EGLWindowCreate(::testing::_, ::testing::_)).Times(0);
+  // Surface notified of scale.
+  EXPECT_CALL(wayland, SurfaceSetBufferScale(::testing::_)).Times(0);
+
+  present_frame(width, height, scale_x2);
+}
+// NOLINTEND(clang-analyzer-core.StackAddressEscape)

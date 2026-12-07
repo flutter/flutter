@@ -69,7 +69,7 @@ class TestViewRasterizer extends ViewRasterizer {
 
   @override
   Future<void> rasterize(
-    List<DisplayCanvas> Function() getDisplayCanvases,
+    List<DisplayCanvas> canvases,
     List<ui.Picture> pictures,
     FrameTimingRecorder? recorder,
   ) {
