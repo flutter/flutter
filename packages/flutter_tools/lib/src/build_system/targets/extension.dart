@@ -12,9 +12,7 @@ import '../../base/logger.dart';
 import '../../build_info.dart';
 import '../../convert.dart';
 import '../../experimental/extension_build_manager.dart';
-import '../../flutter_plugins.dart';
 import '../../plugins.dart';
-import '../../project.dart';
 import '../build_system.dart';
 import '../depfile.dart';
 import '../exceptions.dart';
@@ -184,8 +182,8 @@ class ExtensionTarget extends Target {
   /// Static input sources for this target.
   ///
   /// [resolveInputs] resolves the concrete input files at build time by
-  /// supplying [BuildMode] from the build [Environment] to mode-dependent
-  /// artifacts.
+  /// supplying [BuildMode] and any `defines[kTargetPlatform]` override from the
+  /// build [Environment] to mode- and platform-dependent artifacts.
   @override
   late final List<Source> inputs = assembleTarget.inputs
       .map(
@@ -200,8 +198,8 @@ class ExtensionTarget extends Target {
   /// Static output sources for this target.
   ///
   /// [resolveOutputs] resolves the concrete output files at build time by
-  /// supplying [BuildMode] from the build [Environment] to mode-dependent
-  /// artifacts.
+  /// supplying [BuildMode] and any `defines[kTargetPlatform]` override from the
+  /// build [Environment] to mode- and platform-dependent artifacts.
   @override
   late final List<Source> outputs = assembleTarget.outputs
       .map(
@@ -414,16 +412,15 @@ const _supportedOutputDirPlaceholders = <String>{
 /// Relative paths are resolved relative to [projectDir].
 /// Throws a [ToolExit] if [ExtensionBuildTarget.outputDir] contains an
 /// unsupported `{...}` placeholder or uses `{TARGET_PLATFORM}` when
-/// [ExtensionBuildTarget.targetPlatforms] is empty and [targetPlatform] is `null`.
+/// [targetPlatform] is `null`.
 Directory resolveExtensionOutputDir({
   required BuildMode buildMode,
   required Directory buildOutputDir,
   required FileSystem fileSystem,
   required Directory projectDir,
   required ExtensionBuildTarget target,
-  String? targetPlatform,
+  required String? targetPlatform,
 }) {
-  final String? resolvedTargetPlatform = targetPlatform ?? target.targetPlatforms.firstOrNull;
   for (final RegExpMatch match in _placeholderRegex.allMatches(target.outputDir)) {
     final String? placeholder = match[0];
     if (!_supportedOutputDirPlaceholders.contains(placeholder)) {
@@ -431,10 +428,10 @@ Directory resolveExtensionOutputDir({
         'Unsupported placeholder "$placeholder" in outputDir "${target.outputDir}" for build target "${target.name}".',
       );
     }
-    if (placeholder == BuiltInPlaceholders.targetPlatform && resolvedTargetPlatform == null) {
+    if (placeholder == BuiltInPlaceholders.targetPlatform && targetPlatform == null) {
       throwToolExit(
         'Placeholder "${BuiltInPlaceholders.targetPlatform}" in outputDir "${target.outputDir}" '
-        'requires targetPlatform to be set on build target "${target.name}".',
+        'requires targetPlatforms to be set on build target "${target.name}".',
       );
     }
   }
@@ -442,8 +439,8 @@ Directory resolveExtensionOutputDir({
       .replaceAll(BuiltInPlaceholders.outputDir, buildOutputDir.path)
       .replaceAll(BuiltInPlaceholders.projectDir, projectDir.path)
       .replaceAll(BuiltInPlaceholders.buildMode, buildMode.cliName);
-  if (resolvedTargetPlatform != null) {
-    outputPath = outputPath.replaceAll(BuiltInPlaceholders.targetPlatform, resolvedTargetPlatform);
+  if (targetPlatform != null) {
+    outputPath = outputPath.replaceAll(BuiltInPlaceholders.targetPlatform, targetPlatform);
   }
   if (fileSystem.path.isRelative(outputPath)) {
     outputPath = fileSystem.path.join(projectDir.path, outputPath);
@@ -469,16 +466,15 @@ Map<String, String> resolveExtensionBuildTargetArtifacts({
   required Artifacts artifacts,
   required BuildMode buildMode,
   required ExtensionBuildTarget target,
-  String? targetPlatform,
+  required String? targetPlatform,
 }) {
-  final String? resolvedPlatformName = targetPlatform ?? target.targetPlatforms.firstOrNull;
-  final TargetPlatform? resolvedPlatform = _tryResolveTargetPlatform(resolvedPlatformName);
+  final TargetPlatform? resolvedPlatform = _tryResolveTargetPlatform(targetPlatform);
   final resolvedArtifacts = <String, String>{};
   for (final ExtensionArtifact artifact in target.artifacts) {
     final Artifact resolvedArtifact = _resolveArtifact(artifact);
     if (resolvedPlatform == null && !_targetPlatformIndependentArtifacts.contains(artifact)) {
-      final reason = resolvedPlatformName != null
-          ? 'targets out-of-tree platform "$resolvedPlatformName"'
+      final reason = targetPlatform != null
+          ? 'targets out-of-tree platform "$targetPlatform"'
           : 'does not specify a targetPlatform';
       throwToolExit(
         'Artifact "${artifact.name}" requires a built-in target platform, '
@@ -498,37 +494,6 @@ Map<String, String> resolveExtensionBuildTargetArtifacts({
   return resolvedArtifacts;
 }
 
-/// Resolves [ExtensionPlugin]s for [target] in [project] when
-/// [ExtensionBuildTarget.pluginPlatformKey] is configured.
-///
-/// Returns an empty list if [ExtensionBuildTarget.pluginPlatformKey] is unset
-/// or [project] has no `pubspec.yaml`. When [releaseMode] is `true`,
-/// dev-only plugin dependencies are excluded.
-Future<List<ExtensionPlugin>> resolveExtensionBuildTargetPlugins({
-  required Logger logger,
-  required FlutterProject project,
-  required bool releaseMode,
-  required ExtensionBuildTarget target,
-}) async {
-  final String? pluginPlatformKey = target.pluginPlatformKey;
-  if (pluginPlatformKey == null || !project.pubspecFile.existsSync()) {
-    return const <ExtensionPlugin>[];
-  }
-  final List<Plugin> foundPlugins = await findPlugins(
-    project,
-    extraPlatformKeys: <String>[pluginPlatformKey],
-    logger: logger,
-    throwOnError: false,
-  );
-  return resolveExtensionPluginsForPlatform(
-    foundPlugins,
-    pluginPlatformKey,
-    fileSystem: project.directory.fileSystem,
-    includeDevDependencies: !releaseMode,
-    logger: logger,
-  );
-}
-
 /// Resolves all engine and host artifact inputs declared on [target] using
 /// [artifacts] and [buildMode].
 ///
@@ -541,10 +506,9 @@ Map<String, String> resolveExtensionAssembleTargetArtifacts({
   required Artifacts artifacts,
   required BuildMode buildMode,
   required ExtensionAssembleTarget target,
-  String? targetPlatform,
+  required String targetPlatform,
 }) {
-  final String resolvedPlatformName = targetPlatform ?? target.targetPlatform;
-  final TargetPlatform? defaultTargetPlatform = _tryResolveTargetPlatform(resolvedPlatformName);
+  final TargetPlatform? defaultTargetPlatform = _tryResolveTargetPlatform(targetPlatform);
   final resolvedArtifacts = <String, String>{};
   for (final ExtensionSource input in target.inputs) {
     switch (input) {
@@ -560,7 +524,7 @@ Map<String, String> resolveExtensionAssembleTargetArtifacts({
           artifact: artifact,
           defaultTargetPlatform: defaultTargetPlatform,
           sourcePlatform: platform,
-          targetPlatformName: resolvedPlatformName,
+          targetPlatformName: targetPlatform,
         );
         final String path = artifacts.getArtifactPath(
           resolvedArtifact,

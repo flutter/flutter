@@ -1292,15 +1292,7 @@ class FakeEmulatorManager extends Fake implements EmulatorManager {
 
 class FakeExtensionManager extends Fake implements ExtensionManager {
   @override
-  bool isDisabled = false;
-
-  @override
-  bool get isDisposed => false;
-
-  @override
-  void disable() {
-    isDisabled = true;
-  }
+  void disable() {}
 }
 
 class _FakeAndroidBuilder extends Fake implements AndroidBuilder {}

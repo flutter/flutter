@@ -12,7 +12,6 @@ import 'package:package_config/package_config.dart';
 
 import '../base/common.dart';
 import '../base/config.dart';
-import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../build_info.dart'
     show kExtensionBuildTarget, kExtensionPluginPlatformKey, kTargetPlatform;
@@ -64,20 +63,11 @@ base class ExtensionBuildManager {
   final _buildTargetToConnection = <String, ExtensionConnection>{};
   final _assembleTargetToConnection = <String, ExtensionConnection>{};
 
-  /// Deletes `.dart_tool/flutter_build/extension_plugins.stamp` under
-  /// [projectDir] if present (for example, when `flutter create --overwrite`
-  /// re-scaffolds platform runner directories).
-  void deletePluginsStamp(Directory projectDir) {
-    ExtensionPluginInjector.deletePluginsStamp(projectDir);
-  }
-
   /// Invokes `BuildService.injectPlugins` for each extension-declared platform
-  /// whose runner directory exists under [project] when stamp inputs have
-  /// changed relative to `.dart_tool/flutter_build/extension_plugins.stamp`.
+  /// whose runner directory exists under [project].
   ///
-  /// Initialization, discovery, or RPC failures log a warning and skip writing
-  /// `extension_plugins.stamp` so subsequent runs retry without blocking
-  /// `pub get` or `create`.
+  /// Initialization, discovery, or RPC failures log a warning so `pub get` and
+  /// `create` still succeed.
   Future<void> injectPlugins(
     FlutterProject project, {
     PackageConfig? packageConfig,

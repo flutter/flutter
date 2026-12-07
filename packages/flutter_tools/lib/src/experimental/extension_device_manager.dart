@@ -24,6 +24,7 @@ import '../cache.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
 import '../emulator.dart';
+import '../flutter_plugins.dart';
 import '../project.dart';
 import '../vmservice.dart';
 import 'extension_build_manager.dart';

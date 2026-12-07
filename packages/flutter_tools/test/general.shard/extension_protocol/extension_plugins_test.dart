@@ -183,7 +183,6 @@ typedef _CustomPluginProject = ({
   List<ExtensionPlugin> expectedCustomPlugins,
   _TrackingExtensionManager extensionManager,
   StreamIterator<Object?> events,
-  Directory projectDir,
   FlutterProjectFactory projectFactory,
 });
 
@@ -235,12 +234,10 @@ environment:
   }
 
   group('CustomPlatformPlugin and plugin discovery', () {
-    test(
-      'parses custom platform keys including null pluginClass, none, and C++ qualified names',
-      () {
-        final Plugin plugin = _parsePlugin(
-          'camera_custom',
-          '''
+    test('parses custom platform keys including null pluginClass and C++ qualified names', () {
+      final Plugin plugin = _parsePlugin(
+        'camera_custom',
+        '''
 platforms:
   custom_os:
     pluginClass: my_ns::sub_ns::CameraCustomPlugin
@@ -252,51 +249,37 @@ platforms:
         - alpha
         - 42
 ''',
-          extraPlatformKeys: const <String>{'custom_os'},
-        );
+        extraPlatformKeys: const <String>{'custom_os'},
+      );
 
-        final PluginPlatform? platform = plugin.platforms['custom_os'];
-        expect(platform, isA<CustomPlatformPlugin>());
-        final custom = platform! as CustomPlatformPlugin;
-        expect(custom.name, 'camera_custom');
-        expect(custom.platformKey, 'custom_os');
-        expect(custom.dartPluginClass, 'CameraCustomDart');
-        expect(custom.dartFileName, 'src/camera_custom.dart');
-        expect(custom.hasMethodChannel(), isTrue);
-        expect(custom.hasFfi(), isTrue);
-        expect(plugin.pluginDartClassPlatforms['custom_os'], (
-          dartClass: 'CameraCustomDart',
-          dartFileName: 'src/camera_custom.dart',
-        ));
+      final PluginPlatform? platform = plugin.platforms['custom_os'];
+      expect(platform, isA<CustomPlatformPlugin>());
+      final custom = platform! as CustomPlatformPlugin;
+      expect(custom.name, 'camera_custom');
+      expect(custom.platformKey, 'custom_os');
+      expect(custom.dartPluginClass, 'CameraCustomDart');
+      expect(custom.dartFileName, 'src/camera_custom.dart');
+      expect(custom.hasMethodChannel(), isTrue);
+      expect(custom.hasFfi(), isTrue);
+      expect(plugin.pluginDartClassPlatforms['custom_os'], (
+        dartClass: 'CameraCustomDart',
+        dartFileName: 'src/camera_custom.dart',
+      ));
 
-        final Plugin nullPlugin = _parsePlugin(
-          'dart_only_custom',
-          '''
+      final Plugin nullPlugin = _parsePlugin(
+        'dart_only_custom',
+        '''
 platforms:
   custom_os:
     pluginClass: null
     dartPluginClass: DartOnlyCustom
 ''',
-          extraPlatformKeys: const <String>{'custom_os'},
-        );
-        final nullCustom = nullPlugin.platforms['custom_os']! as CustomPlatformPlugin;
-        expect(nullCustom.hasMethodChannel(), isFalse);
-        expect(nullCustom.dartPluginClass, 'DartOnlyCustom');
-
-        final Plugin nonePlugin = _parsePlugin(
-          'none_custom',
-          '''
-platforms:
-  custom_os:
-    pluginClass: none
-    dartPluginClass: NoneCustom
-''',
-          extraPlatformKeys: const <String>{'custom_os'},
-        );
-        final noneCustom = nonePlugin.platforms['custom_os']! as CustomPlatformPlugin;
-        expect(noneCustom.dartPluginClass, 'NoneCustom');
-      },
-    );
+        extraPlatformKeys: const <String>{'custom_os'},
+      );
+      final nullCustom = nullPlugin.platforms['custom_os']! as CustomPlatformPlugin;
+      expect(nullCustom.hasMethodChannel(), isFalse);
+      expect(nullCustom.dartPluginClass, 'DartOnlyCustom');
+    });
 
     test('ignores non-built-in platform entries when extraPlatformKeys is omitted', () {
       final Plugin plugin = _parsePlugin('hybrid_plugin', '''
@@ -909,7 +892,6 @@ flutter:
         expectedCustomPlugins: expectedCustomPlugins,
         extensionManager: extensionManager,
         events: events,
-        projectDir: projectDir,
         projectFactory: projectFactory,
       );
     }

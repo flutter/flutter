@@ -5,17 +5,11 @@
 import 'dart:async';
 import 'dart:isolate';
 
-import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
-import 'package:flutter_tools/src/base/config.dart';
-import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/cache.dart';
-import 'package:flutter_tools/src/commands/create.dart';
-import 'package:flutter_tools/src/convert.dart';
-import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
@@ -38,10 +32,6 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_flutter_command_runner.dart';
-import '../../src/throwing_pub.dart';
-
-const _kExtensionStampRelativePath = '.dart_tool/flutter_build/extension_plugins.stamp';
-const _kDillStampRelativePath = '.dart_tool/flutter_tools/extensions/my_ext/extension.dill.stamp';
 
 final class _SimpleBuildTarget extends BuildTarget {
   const _SimpleBuildTarget({required this.name, this.pluginPlatformKey})
@@ -64,19 +54,13 @@ final class _SimpleBuildTarget extends BuildTarget {
 
 final class _TestPluginBuildService extends BuildService {
   _TestPluginBuildService({
-    this._buildTargets = const <BuildTarget>[],
-    this.pluginPlatforms = const <ExtensionPluginPlatform>{},
+    this.buildTargets = const <BuildTarget>[],
     this.onInject,
+    this.pluginPlatforms = const <ExtensionPluginPlatform>{},
   });
 
-  final List<BuildTarget> _buildTargets;
-  int buildTargetsGetterCalls = 0;
-
   @override
-  List<BuildTarget> get buildTargets {
-    buildTargetsGetterCalls += 1;
-    return _buildTargets;
-  }
+  final List<BuildTarget> buildTargets;
 
   @override
   final Set<ExtensionPluginPlatform> pluginPlatforms;
@@ -92,8 +76,9 @@ final class _TestPluginBuildService extends BuildService {
 final class _CountingFakeConnection extends Fake implements ExtensionConnection {
   _CountingFakeConnection({
     required this.extensionName,
-    this.platformsResult,
     this.getPluginPlatformsError,
+    this.injectPluginsError,
+    this.platformsResult,
   }) : capabilities = ToolExtensionCapabilities(
          extensionName: extensionName,
          services: const <String>[BuildService.serviceNamespace],
@@ -111,6 +96,7 @@ final class _CountingFakeConnection extends Fake implements ExtensionConnection 
 
   int getPluginPlatformsCalls = 0;
   int injectPluginsCalls = 0;
+  final injectPluginsTimeouts = <Duration?>[];
   final receivedInjectionContexts = <ExtensionPluginInjectionContext>[];
 
   @override
@@ -128,6 +114,7 @@ final class _CountingFakeConnection extends Fake implements ExtensionConnection 
     }
     if (method == BuildService.injectPluginsMethod) {
       injectPluginsCalls += 1;
+      injectPluginsTimeouts.add(timeout);
       if (injectPluginsError != null) {
         throw injectPluginsError!;
       }
@@ -146,24 +133,8 @@ final class _CountingFakeExtensionManager extends Fake implements ExtensionManag
   @override
   List<ExtensionConnection> connections;
 
-  @override
-  bool isDisabled = false;
-
-  @override
-  bool isDisposed = false;
-
   Error? initError;
   int ensureInitializedCalls = 0;
-
-  @override
-  void disable() {
-    isDisabled = true;
-  }
-
-  @override
-  Future<void> dispose() async {
-    isDisposed = true;
-  }
 
   @override
   Future<void> ensureInitialized() async {
@@ -182,7 +153,6 @@ final class _RecordingInjectBuildManager extends ExtensionBuildManager {
       );
 
   final injectedProjects = <FlutterProject>[];
-  final deletedStampDirs = <String>[];
 
   @override
   Future<void> injectPlugins(
@@ -193,29 +163,6 @@ final class _RecordingInjectBuildManager extends ExtensionBuildManager {
     bool releaseMode = false,
   }) async {
     injectedProjects.add(project);
-  }
-
-  @override
-  void deletePluginsStamp(Directory projectDir) {
-    deletedStampDirs.add(projectDir.path);
-    super.deletePluginsStamp(projectDir);
-  }
-}
-
-final class _FakeWritingPub extends Fake implements Pub {
-  @override
-  Future<void> get({
-    required PubContext context,
-    required FlutterProject project,
-    bool checkUpToDate = false,
-    bool enforceLockfile = false,
-    String? flutterRootOverride,
-    bool offline = false,
-    PubOutputMode outputMode = PubOutputMode.all,
-    bool shouldSkipThirdPartyGenerator = true,
-    bool upgrade = false,
-  }) async {
-    writePackageConfigFiles(directory: project.directory, mainLibName: project.manifest.appName);
   }
 }
 
@@ -357,46 +304,7 @@ _createIsolatedBuildManager({
 
 void main() {
   group('BuildService.pluginPlatforms RPC and validation', () {
-    test('returns declared pluginPlatforms and validates BuildTarget.pluginPlatformKey', () async {
-      final logger = BufferLogger.test();
-      final (
-        :ExtensionBuildManager buildManager,
-        extensionManager: _,
-      ) = _createIsolatedBuildManager(
-        extensionName: 'elinux_ext',
-        pluginPlatforms: <ExtensionPluginPlatform>{
-          ExtensionPluginPlatform(key: 'linux', runnerDirectory: 'elinux'),
-          ExtensionPluginPlatform(key: 'custom_dart_only'),
-        },
-        buildTargets: const <BuildTarget>[
-          _SimpleBuildTarget(name: 'elinux-app', pluginPlatformKey: 'linux'),
-          _SimpleBuildTarget(name: 'custom-dart', pluginPlatformKey: 'custom_dart_only'),
-        ],
-        logger: logger,
-      );
-
-      final List<ExtensionBuildTarget> targets = await buildManager.getBuildTargets();
-      expect(
-        targets.map((ExtensionBuildTarget t) => t.name),
-        containsAll(<String>['elinux-app', 'custom-dart']),
-      );
-
-      final fileSystem = MemoryFileSystem.test();
-      final Directory appDir = _createAppWithPlugins(fileSystem);
-      appDir.childDirectory('elinux').createSync();
-      await buildManager.injectPlugins(FlutterProject.fromDirectoryTest(appDir));
-      final stamp = json.decode(
-        appDir.childFile(_kExtensionStampRelativePath).readAsStringSync(),
-      ) as Map<String, Object?>;
-      expect(
-        ExtensionPluginPlatform.listFromJson(stamp['declaredPlatforms']),
-        equals(<ExtensionPluginPlatform>[
-          ExtensionPluginPlatform(key: 'linux', runnerDirectory: 'elinux'),
-        ]),
-      );
-    });
-
-    test('validates BuildTarget.pluginPlatformKey against non-empty pluginPlatforms and reads buildTargets once', () async {
+    test('validates BuildTarget.pluginPlatformKey against non-empty pluginPlatforms', () async {
       final mismatchService = _TestPluginBuildService(
         pluginPlatforms: <ExtensionPluginPlatform>{
           ExtensionPluginPlatform(key: 'tizen', runnerDirectory: 'tizen'),
@@ -416,7 +324,6 @@ void main() {
           ),
         ),
       );
-      expect(mismatchService.buildTargetsGetterCalls, 1);
 
       final standaloneService = _TestPluginBuildService(
         buildTargets: const <BuildTarget>[
@@ -430,7 +337,6 @@ void main() {
       );
       expect(targets, hasLength(1));
       expect(targets.single.pluginPlatformKey, 'custom_os');
-      expect(standaloneService.buildTargetsGetterCalls, 1);
     });
   });
 
@@ -485,17 +391,23 @@ void main() {
         connB,
       ], logger).injectPlugins(FlutterProject.fromDirectoryTest(appDir));
 
-      final stamp = json.decode(
-        appDir.childFile(_kExtensionStampRelativePath).readAsStringSync(),
-      ) as Map<String, Object?>;
       expect(
-        ExtensionPluginPlatform.listFromJson(stamp['declaredPlatforms']),
-        equals(<ExtensionPluginPlatform>[
-          ExtensionPluginPlatform(key: 'linux', runnerDirectory: 'ELinux'),
-          ExtensionPluginPlatform(key: 'android', runnerDirectory: 'aosp'),
-          ExtensionPluginPlatform(key: 'linux', runnerDirectory: 'my_linux'),
-          ExtensionPluginPlatform(key: 'tizen', runnerDirectory: 'tizen'),
-          ExtensionPluginPlatform(key: 'tizen_tv', runnerDirectory: 'tizen_tv'),
+        connA.receivedInjectionContexts
+            .map((ExtensionPluginInjectionContext c) => (c.pluginPlatformKey, c.runnerDirectory))
+            .toList(),
+        equals(<(String, Uri)>[
+          ('linux', appDir.childDirectory('ELinux').absolute.uri),
+          ('android', appDir.childDirectory('aosp').absolute.uri),
+          ('tizen', appDir.childDirectory('tizen').absolute.uri),
+        ]),
+      );
+      expect(
+        connB.receivedInjectionContexts
+            .map((ExtensionPluginInjectionContext c) => (c.pluginPlatformKey, c.runnerDirectory))
+            .toList(),
+        equals(<(String, Uri)>[
+          ('linux', appDir.childDirectory('my_linux').absolute.uri),
+          ('tizen_tv', appDir.childDirectory('tizen_tv').absolute.uri),
         ]),
       );
       for (final expected in const <String>[
@@ -514,34 +426,37 @@ void main() {
       }
     });
 
-    test('warns and skips stamp on malformed getPluginPlatforms responses', () async {
-      final fileSystem = MemoryFileSystem.test();
-      final Directory appDir = _createAppWithPlugins(fileSystem);
-      final FlutterProject project = FlutterProject.fromDirectoryTest(appDir);
+    test(
+      'warns on malformed getPluginPlatforms responses without invoking injectPlugins',
+      () async {
+        final fileSystem = MemoryFileSystem.test();
+        final Directory appDir = _createAppWithPlugins(fileSystem);
+        final FlutterProject project = FlutterProject.fromDirectoryTest(appDir);
 
-      for (final invalidRunner in const <String>[
-        '../escape',
-        '/etc/passwd',
-        r'a\b',
-        'linux.',
-        'linux ',
-        'CON',
-      ]) {
-        final logger = BufferLogger.test();
-        final conn = _CountingFakeConnection(
-          extensionName: 'bad_ext',
-          platformsResult: <Object?>[
-            <String, Object?>{'key': 'custom_os', 'runnerDirectory': invalidRunner},
-          ],
-        );
-        await _createBuildManager(<ExtensionConnection>[conn], logger).injectPlugins(project);
-        expect(logger.warningText, contains('"$invalidRunner"'));
-        expect(appDir.childFile(_kExtensionStampRelativePath).existsSync(), isFalse);
-      }
-    });
+        for (final invalidRunner in const <String>[
+          '../escape',
+          '/etc/passwd',
+          r'a\b',
+          'linux.',
+          'linux ',
+          'CON',
+        ]) {
+          final logger = BufferLogger.test();
+          final conn = _CountingFakeConnection(
+            extensionName: 'bad_ext',
+            platformsResult: <Object?>[
+              <String, Object?>{'key': 'custom_os', 'runnerDirectory': invalidRunner},
+            ],
+          );
+          await _createBuildManager(<ExtensionConnection>[conn], logger).injectPlugins(project);
+          expect(logger.warningText, contains('"$invalidRunner"'));
+          expect(conn.injectPluginsCalls, 0);
+        }
+      },
+    );
   });
 
-  group('ExtensionBuildManager.injectPlugins end-to-end and stamp caching', () {
+  group('ExtensionBuildManager.injectPlugins end-to-end and error handling', () {
     test(
       'invokes RPC only for existing runner dirs with resolved plugins and absolute URIs',
       () async {
@@ -599,9 +514,20 @@ void main() {
           pluginPlatforms: <ExtensionPluginPlatform>{
             ExtensionPluginPlatform(key: 'linux', runnerDirectory: 'elinux'),
             ExtensionPluginPlatform(key: 'custom_os', runnerDirectory: 'missing_runner'),
+            ExtensionPluginPlatform(key: 'custom_dart_only'),
           },
+          buildTargets: const <BuildTarget>[
+            _SimpleBuildTarget(name: 'elinux-app', pluginPlatformKey: 'linux'),
+            _SimpleBuildTarget(name: 'custom-dart', pluginPlatformKey: 'custom_dart_only'),
+          ],
           injectedPort: receivedPort.sendPort,
           logger: logger,
+        );
+
+        final List<ExtensionBuildTarget> targets = await buildManager.getBuildTargets();
+        expect(
+          targets.map((ExtensionBuildTarget t) => t.name),
+          containsAll(<String>['elinux-app', 'custom-dart']),
         );
 
         await buildManager.injectPlugins(relativeProject, releaseMode: true);
@@ -620,19 +546,16 @@ void main() {
           equals(<String>['linux_sensor']),
         );
         expect(context.plugins.single.configuration['pluginClass'], 'LinuxSensorPlugin');
-        expect(appDir.childFile(_kExtensionStampRelativePath).existsSync(), isTrue);
       },
     );
 
-    test('returns early without initializing or poisoning stamp when flag is off, disabled (--no-extensions), or disposed', () async {
+    test('returns early without initializing when tool extensions feature flag is off', () async {
       final fileSystem = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final Directory appDir = _createAppWithPlugins(fileSystem);
       appDir.childDirectory('tizen').createSync();
       final FlutterProject project = FlutterProject.fromDirectoryTest(appDir);
-      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
 
-      // 1. Feature flag off.
       final flagOffManager = _CountingFakeExtensionManager();
       await ExtensionBuildManager(
         extensionManager: flagOffManager,
@@ -640,116 +563,6 @@ void main() {
         logger: logger,
       ).injectPlugins(project);
       expect(flagOffManager.ensureInitializedCalls, 0);
-      expect(appDir.childFile(_kExtensionStampRelativePath).existsSync(), isFalse);
-
-      // 2. --no-extensions (`ExtensionManager.disable()`).
-      final disabledManager = ExtensionManager(
-        featureFlags: featureFlags,
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
-      )..disable();
-      await ExtensionBuildManager(
-        extensionManager: disabledManager,
-        featureFlags: featureFlags,
-        logger: logger,
-      ).injectPlugins(project);
-      expect(disabledManager.isInitialized, isFalse);
-      expect(appDir.childFile(_kExtensionStampRelativePath).existsSync(), isFalse);
-
-      // 3. Disposed ExtensionManager.
-      final disposedManager = ExtensionManager(
-        featureFlags: featureFlags,
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
-      );
-      await disposedManager.dispose();
-      await ExtensionBuildManager(
-        extensionManager: disposedManager,
-        featureFlags: featureFlags,
-        logger: logger,
-      ).injectPlugins(project);
-      expect(appDir.childFile(_kExtensionStampRelativePath).existsSync(), isFalse);
-
-      // 4. Subsequent normal run still performs injection.
-      final conn = _CountingFakeConnection(
-        extensionName: 'tizen_ext',
-        platformsResult: <Object?>[
-          ExtensionPluginPlatform(key: 'tizen', runnerDirectory: 'tizen').toMap(),
-        ],
-      );
-      await _createBuildManager(<ExtensionConnection>[conn], logger).injectPlugins(project);
-      expect(conn.injectPluginsCalls, 1);
-      expect(appDir.childFile(_kExtensionStampRelativePath).existsSync(), isTrue);
-    });
-
-    test('warm hit skips isolate initialization across fresh managers', () async {
-      final fileSystem = MemoryFileSystem.test();
-      final logger = BufferLogger.test();
-      final Directory appDir = _createAppWithPlugins(fileSystem);
-      appDir.childDirectory('tizen').createSync();
-      final FlutterProject project = FlutterProject.fromDirectoryTest(appDir);
-      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-
-      final conn1 = _CountingFakeConnection(
-        extensionName: 'tizen_ext',
-        platformsResult: <Object?>[
-          ExtensionPluginPlatform(key: 'tizen', runnerDirectory: 'tizen').toMap(),
-        ],
-      );
-      final manager1 = _CountingFakeExtensionManager(connections: <ExtensionConnection>[conn1]);
-      final buildManager1 = ExtensionBuildManager(
-        extensionManager: manager1,
-        featureFlags: featureFlags,
-        logger: logger,
-      );
-
-      await buildManager1.injectPlugins(project);
-      expect(manager1.ensureInitializedCalls, 1);
-      expect(conn1.getPluginPlatformsCalls, 1);
-      expect(conn1.injectPluginsCalls, 1);
-
-      // Warm run on same manager makes zero additional RPC calls.
-      await buildManager1.injectPlugins(project);
-      expect(manager1.ensureInitializedCalls, 1);
-      expect(conn1.getPluginPlatformsCalls, 1);
-      expect(conn1.injectPluginsCalls, 1);
-
-      // Warm run on brand-new manager skips ensureInitialized and RPCs.
-      final conn2 = _CountingFakeConnection(
-        extensionName: 'tizen_ext',
-        platformsResult: <Object?>[
-          ExtensionPluginPlatform(key: 'tizen', runnerDirectory: 'tizen').toMap(),
-        ],
-      );
-      final manager2 = _CountingFakeExtensionManager(connections: <ExtensionConnection>[conn2]);
-      await ExtensionBuildManager(
-        extensionManager: manager2,
-        featureFlags: featureFlags,
-        logger: logger,
-      ).injectPlugins(project);
-      expect(manager2.ensureInitializedCalls, 0);
-      expect(conn2.getPluginPlatformsCalls, 0);
-      expect(conn2.injectPluginsCalls, 0);
-
-      // Zero BuildService extensions still writes an empty declaredPlatforms stamp.
-      final FlutterProject emptyProject = FlutterProject.fromDirectoryTest(
-        _createAppWithPlugins(fileSystem, appPath: '/workspace/no_build_ext'),
-      );
-      final emptyManager1 = _CountingFakeExtensionManager();
-      await ExtensionBuildManager(
-        extensionManager: emptyManager1,
-        featureFlags: featureFlags,
-        logger: logger,
-      ).injectPlugins(emptyProject);
-      expect(emptyManager1.ensureInitializedCalls, 1);
-
-      final emptyManager2 = _CountingFakeExtensionManager();
-      await ExtensionBuildManager(
-        extensionManager: emptyManager2,
-        featureFlags: featureFlags,
-        logger: logger,
-      ).injectPlugins(emptyProject);
-      expect(emptyManager2.ensureInitializedCalls, 0);
     });
 
     test('gracefully skips extensions returning METHOD_NOT_FOUND for getPluginPlatforms', () async {
@@ -776,173 +589,6 @@ void main() {
       expect(legacyConn.getPluginPlatformsCalls, 1);
       expect(conn.injectPluginsCalls, 1);
       expect(logger.warningText, isEmpty);
-      expect(appDir.childFile(_kExtensionStampRelativePath).existsSync(), isTrue);
-    });
-
-    test('invalidates stamp when tracked inputs change', () async {
-      final fileSystem = MemoryFileSystem.test();
-      final logger = BufferLogger.test();
-      final Directory localPluginDir = _writePluginPackage(
-        fileSystem,
-        path: '/workspace/local_plugin',
-        name: 'local_plugin',
-        platforms: const <String, Map<String, Object?>>{
-          'tizen': <String, Object?>{'pluginClass': 'LocalV1'},
-        },
-      );
-      final Directory appDir = _createAppWithPlugins(
-        fileSystem,
-        pathDependencies: <String, String>{'local_plugin': localPluginDir.path},
-      );
-      appDir.childDirectory('tizen').createSync();
-      final File dillStamp = appDir.childFile(_kDillStampRelativePath)
-        ..createSync(recursive: true)
-        ..writeAsStringSync('{"buildToken":"v1"}');
-      final FlutterProject project = FlutterProject.fromDirectoryTest(appDir);
-
-      final conn = _CountingFakeConnection(
-        extensionName: 'tizen_ext',
-        platformsResult: <Object?>[
-          ExtensionPluginPlatform(key: 'tizen', runnerDirectory: 'tizen').toMap(),
-          ExtensionPluginPlatform(key: 'elinux', runnerDirectory: 'elinux').toMap(),
-        ],
-      );
-      final ExtensionBuildManager buildManager = _createBuildManager(<ExtensionConnection>[
-        conn,
-      ], logger);
-
-      await buildManager.injectPlugins(project);
-      expect(conn.injectPluginsCalls, 1);
-
-      final invalidations = <({int delta, String label, void Function() mutate, bool releaseMode})>[
-        (
-          label: 'package_config.json edit with .dill.stamp present',
-          delta: 1,
-          releaseMode: false,
-          mutate: () {
-            final File f = appDir.childDirectory('.dart_tool').childFile('package_config.json');
-            f.writeAsStringSync('${f.readAsStringSync()}\n');
-          },
-        ),
-        (
-          label: 'project pubspec.yaml edit',
-          delta: 1,
-          releaseMode: false,
-          mutate: () {
-            final File f = appDir.childFile('pubspec.yaml');
-            f.writeAsStringSync('${f.readAsStringSync()}version: 1.0.1\n');
-          },
-        ),
-        (
-          label: 'local path plugin pubspec.yaml edit',
-          delta: 1,
-          releaseMode: false,
-          mutate: () {
-            _writePluginPackage(
-              fileSystem,
-              path: localPluginDir.path,
-              name: 'local_plugin',
-              platforms: const <String, Map<String, Object?>>{
-                'tizen': <String, Object?>{'pluginClass': 'LocalV2'},
-              },
-            );
-          },
-        ),
-        (
-          label: 'new runner directory created',
-          delta: 2,
-          releaseMode: false,
-          mutate: () => appDir.childDirectory('elinux').createSync(),
-        ),
-        (label: 'releaseMode change', delta: 2, releaseMode: true, mutate: () {}),
-        (
-          label: '.dill.stamp edit',
-          delta: 2,
-          releaseMode: true,
-          mutate: () => dillStamp.writeAsStringSync('{"buildToken":"v2"}'),
-        ),
-        (
-          label: '.flutter-plugins-dependencies edit',
-          delta: 2,
-          releaseMode: true,
-          mutate: () =>
-              appDir.childFile('.flutter-plugins-dependencies').writeAsStringSync('{"plugins":{}}'),
-        ),
-      ];
-
-      var expectedCalls = 1;
-      for (final (:int delta, :String label, :void Function() mutate, :bool releaseMode)
-          in invalidations) {
-        mutate();
-        await buildManager.injectPlugins(project, releaseMode: releaseMode);
-        expectedCalls += delta;
-        expect(conn.injectPluginsCalls, expectedCalls, reason: label);
-      }
-      expect(
-        conn.receivedInjectionContexts.last.plugins.single.configuration['pluginClass'],
-        'LocalV2',
-      );
-    });
-
-    test('skips packages inside extraData.pubCache while hashing local pub/cache paths', () async {
-      final fileSystem = MemoryFileSystem.test();
-      final logger = BufferLogger.test();
-      final Directory customPubCacheDir = fileSystem.directory('/opt/dart_cache')
-        ..createSync(recursive: true);
-      final Directory hostedPluginDir = _writePluginPackage(
-        fileSystem,
-        path: '/opt/dart_cache/hosted/pub.dev/hosted_plugin-1.0.0',
-        name: 'hosted_plugin',
-        platforms: const <String, Map<String, Object?>>{
-          'tizen': <String, Object?>{'pluginClass': 'HostedV1'},
-        },
-      );
-      final Directory localPubCacheNamedDir = _writePluginPackage(
-        fileSystem,
-        path: '/workspace/pub/cache/local_plugin',
-        name: 'local_plugin',
-        platforms: const <String, Map<String, Object?>>{
-          'tizen': <String, Object?>{'pluginClass': 'LocalV1'},
-        },
-      );
-      final Directory appDir = _createAppWithPlugins(
-        fileSystem,
-        pathDependencies: <String, String>{
-          'hosted_plugin': hostedPluginDir.path,
-          'local_plugin': localPubCacheNamedDir.path,
-        },
-      );
-      appDir.childDirectory('tizen').createSync();
-      final File pkgConfigFile = appDir
-          .childDirectory('.dart_tool')
-          .childFile('package_config.json');
-      final pkgConfigJson = json.decode(pkgConfigFile.readAsStringSync()) as Map<String, Object?>;
-      pkgConfigJson['pubCache'] = customPubCacheDir.uri.toString();
-      pkgConfigFile.writeAsStringSync(json.encode(pkgConfigJson));
-
-      final conn = _CountingFakeConnection(
-        extensionName: 'tizen_ext',
-        platformsResult: <Object?>[
-          ExtensionPluginPlatform(key: 'tizen', runnerDirectory: 'tizen').toMap(),
-        ],
-      );
-      final ExtensionBuildManager buildManager = _createBuildManager(<ExtensionConnection>[
-        conn,
-      ], logger);
-      final FlutterProject project = FlutterProject.fromDirectoryTest(appDir);
-
-      await buildManager.injectPlugins(project);
-      expect(conn.injectPluginsCalls, 1);
-
-      hostedPluginDir.childFile('pubspec.yaml').writeAsStringSync('name: hosted_plugin\n');
-      await buildManager.injectPlugins(project);
-      expect(conn.injectPluginsCalls, 1);
-
-      localPubCacheNamedDir
-          .childFile('pubspec.yaml')
-          .writeAsStringSync('name: local_plugin\nversion: 2.0.0\n');
-      await buildManager.injectPlugins(project);
-      expect(conn.injectPluginsCalls, 2);
     });
 
     test('normalizes nested runner paths and URIs on Windows', () async {
@@ -965,6 +611,7 @@ void main() {
         winConn,
       ], logger).injectPlugins(FlutterProject.fromDirectoryTest(winAppDir));
       expect(winConn.injectPluginsCalls, 1);
+      expect(winConn.injectPluginsTimeouts, equals(<Duration?>[null]));
       expect(
         winConn.receivedInjectionContexts.single.runnerDirectory,
         equals(winAppDir.childDirectory(r'platforms\elinux').absolute.uri),
@@ -972,130 +619,53 @@ void main() {
     });
 
     test(
-      'deletes stale stamp on failed injectPlugins RPC so releaseMode revert re-injects',
+      'logs warnings and continues on init, getPluginPlatforms, and injectPlugins errors',
       () async {
         final fileSystem = MemoryFileSystem.test();
         final logger = BufferLogger.test();
         final Directory appDir = _createAppWithPlugins(fileSystem);
         appDir.childDirectory('tizen').createSync();
         final FlutterProject project = FlutterProject.fromDirectoryTest(appDir);
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
 
-        final conn = _CountingFakeConnection(
+        // 1. ensureInitialized failure logs a warning without throwing.
+        await ExtensionBuildManager(
+          extensionManager: _CountingFakeExtensionManager(
+            initError: StateError('isolate startup failed'),
+          ),
+          featureFlags: featureFlags,
+          logger: logger,
+        ).injectPlugins(project);
+        expect(logger.warningText, contains('isolate startup failed'));
+
+        // 2. getPluginPlatforms RPC failure logs a warning without throwing.
+        final failingPlatformsConn = _CountingFakeConnection(
+          extensionName: 'broken_platforms_ext',
+          getPluginPlatformsError: const ToolExtensionException('getPluginPlatforms crashed'),
+        );
+        await _createBuildManager(<ExtensionConnection>[
+          failingPlatformsConn,
+        ], logger).injectPlugins(project);
+        expect(logger.warningText, contains('getPluginPlatforms crashed'));
+
+        // 3. injectPlugins RPC failure logs a warning without throwing.
+        final failingInjectConn = _CountingFakeConnection(
           extensionName: 'flaky_ext',
           platformsResult: <Object?>[
             ExtensionPluginPlatform(key: 'tizen', runnerDirectory: 'tizen').toMap(),
           ],
+          injectPluginsError: const ToolExtensionException('temporary injection failure'),
         );
-        final ExtensionBuildManager buildManager = _createBuildManager(<ExtensionConnection>[
-          conn,
-        ], logger);
-
-        await buildManager.injectPlugins(project);
-        expect(conn.injectPluginsCalls, 1);
-        expect(appDir.childFile(_kExtensionStampRelativePath).existsSync(), isTrue);
-
-        conn.injectPluginsError = const ToolExtensionException('temporary injection failure');
-        await buildManager.injectPlugins(project, releaseMode: true);
+        await _createBuildManager(<ExtensionConnection>[
+          failingInjectConn,
+        ], logger).injectPlugins(project);
+        expect(failingInjectConn.injectPluginsCalls, 1);
         expect(logger.warningText, contains('temporary injection failure'));
-        expect(appDir.childFile(_kExtensionStampRelativePath).existsSync(), isFalse);
-        expect(conn.injectPluginsCalls, 2);
-
-        // Reverting to releaseMode: false must re-run injection instead of a false warm hit.
-        conn.injectPluginsError = null;
-        await buildManager.injectPlugins(project);
-        expect(conn.injectPluginsCalls, 3);
-        expect(appDir.childFile(_kExtensionStampRelativePath).existsSync(), isTrue);
-
-        await buildManager.injectPlugins(project);
-        expect(conn.injectPluginsCalls, 3);
       },
     );
-
-    test('soft-fails on init, getPluginPlatforms, malformed package_config, and ErrorHandlingFileSystem I/O errors', () async {
-      final fileSystem = MemoryFileSystem.test();
-      final logger = BufferLogger.test();
-      final Directory appDir = _createAppWithPlugins(fileSystem);
-      appDir.childDirectory('tizen').createSync();
-      final FlutterProject project = FlutterProject.fromDirectoryTest(appDir);
-      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-
-      // 1. ensureInitialized failure soft-fails without writing stamp.
-      await ExtensionBuildManager(
-        extensionManager: _CountingFakeExtensionManager(
-          initError: StateError('isolate startup failed'),
-        ),
-        featureFlags: featureFlags,
-        logger: logger,
-      ).injectPlugins(project);
-      expect(logger.warningText, contains('isolate startup failed'));
-      expect(appDir.childFile(_kExtensionStampRelativePath).existsSync(), isFalse);
-
-      // 2. getPluginPlatforms RPC failure soft-fails without writing stamp.
-      final failingConn = _CountingFakeConnection(
-        extensionName: 'broken_platforms_ext',
-        getPluginPlatformsError: const ToolExtensionException('getPluginPlatforms crashed'),
-      );
-      await _createBuildManager(<ExtensionConnection>[failingConn], logger).injectPlugins(project);
-      expect(logger.warningText, contains('getPluginPlatforms crashed'));
-      expect(appDir.childFile(_kExtensionStampRelativePath).existsSync(), isFalse);
-
-      // 3. Duplicate package names in package_config.json (PackageConfigError)
-      // do not crash stamp hashing.
-      appDir
-          .childDirectory('.dart_tool')
-          .childFile('package_config.json')
-          .writeAsStringSync(
-            json.encode(<String, Object?>{
-              'configVersion': 2,
-              'packages': <Object?>[
-                <String, Object?>{'name': 'dup_pkg', 'rootUri': '../dup_a', 'packageUri': 'lib/'},
-                <String, Object?>{'name': 'dup_pkg', 'rootUri': '../dup_b', 'packageUri': 'lib/'},
-              ],
-            }),
-          );
-      final conn = _CountingFakeConnection(
-        extensionName: 'tizen_ext',
-        platformsResult: <Object?>[
-          ExtensionPluginPlatform(key: 'tizen', runnerDirectory: 'tizen').toMap(),
-        ],
-      );
-      await _createBuildManager(<ExtensionConnection>[conn], logger).injectPlugins(project);
-      expect(conn.injectPluginsCalls, 1);
-      expect(appDir.childFile(_kExtensionStampRelativePath).existsSync(), isTrue);
-
-      // 4. ErrorHandlingFileSystem I/O errors during stamp read/write do not
-      // turn into ToolExit.
-      var failStampIo = false;
-      final errorHandlingFs = ErrorHandlingFileSystem(
-        delegate: MemoryFileSystem.test(
-          opHandle: (String context, FileSystemOp operation) {
-            if (failStampIo && context.endsWith('extension_plugins.stamp')) {
-              throw FileSystemException('Permission denied', context);
-            }
-          },
-        ),
-        platform: FakePlatform(),
-      );
-      final Directory ehAppDir = _createAppWithPlugins(errorHandlingFs);
-      ehAppDir.childDirectory('tizen').createSync();
-      ehAppDir.childFile(_kExtensionStampRelativePath)
-        ..createSync(recursive: true)
-        ..writeAsStringSync('unreadable');
-      failStampIo = true;
-      final ehConn = _CountingFakeConnection(
-        extensionName: 'tizen_ext',
-        platformsResult: <Object?>[
-          ExtensionPluginPlatform(key: 'tizen', runnerDirectory: 'tizen').toMap(),
-        ],
-      );
-      await _createBuildManager(<ExtensionConnection>[
-        ehConn,
-      ], logger).injectPlugins(FlutterProject.fromDirectoryTest(ehAppDir));
-      expect(ehConn.injectPluginsCalls, 1);
-    });
   });
 
-  group('Host wiring: FlutterProject, FlutterCommand, and CreateCommand', () {
+  group('Host wiring: FlutterProject and FlutterCommand', () {
     test('FlutterProject.ensureReadyForPlatformSpecificTooling invokes injectPlugins once for apps and skips plugins', () async {
       final fileSystem = MemoryFileSystem.test();
       final logger = BufferLogger.test();
@@ -1199,129 +769,6 @@ void main() {
         );
         await runner.run(<String>['regen-test']);
         expect(recorder.injectedProjects, hasLength(1));
-      },
-    );
-
-    test(
-      'CreateCommand --overwrite deletes stamps and pub-enabled create invokes injectPlugins',
-      () async {
-        Cache.disableLocking();
-        addTearDown(Cache.enableLocking);
-        final fs = MemoryFileSystem.test();
-        final logger = BufferLogger.test();
-        final platform = FakePlatform(environment: <String, String>{});
-        final processManager = FakeProcessManager.any();
-        final cache = Cache.test(
-          flutterRoot: 'flutter',
-          rootOverride: fs.directory('flutter'),
-          fileSystem: fs,
-          logger: logger,
-          platform: platform,
-          processManager: processManager,
-        );
-        final config = Config.test(name: Config.kFlutterSettings, logger: logger);
-
-        for (final filePath in <String>[
-          fs.path.join('flutter', 'packages', 'flutter', 'pubspec.yaml'),
-          fs.path.join('flutter', 'packages', 'flutter_driver', 'pubspec.yaml'),
-          fs.path.join('flutter', 'packages', 'flutter_test', 'pubspec.yaml'),
-          fs.path.join('flutter', 'bin', 'cache', 'artifacts', 'gradle_wrapper', 'wrapper'),
-          fs.path.join('flutter', 'pubspec.lock'),
-          fs.path.join('flutter', 'version'),
-        ]) {
-          final File file = fs.file(filePath)..createSync(recursive: true);
-          if (filePath.endsWith('pubspec.yaml')) {
-            file.writeAsStringSync('dependencies: {}\n');
-          } else if (filePath.endsWith('pubspec.lock')) {
-            file.writeAsStringSync('packages: {}\n');
-          }
-        }
-        for (final templatePath in <String>[
-          fs.path.join('flutter', 'packages', 'flutter_tools', 'templates', 'app'),
-          fs.path.join('flutter', 'packages', 'flutter_tools', 'templates', 'app_integration_test'),
-          fs.path.join('flutter', 'packages', 'flutter_tools', 'templates', 'app_test_widget'),
-          fs.path.join('flutter', 'packages', 'flutter_tools', 'templates', 'app_shared'),
-        ]) {
-          fs.directory(templatePath).createSync(recursive: true);
-          fs
-              .directory(templatePath)
-              .childFile('pubspec.yaml.tmpl')
-              .writeAsStringSync('name: {{projectName}}\ndependencies: {}\n');
-        }
-        final Directory templateImagesDirectory = fs.directory('flutter_template_images')
-          ..createSync(recursive: true);
-        writePackageConfigFiles(
-          directory: fs.directory(fs.path.join('flutter', 'packages', 'flutter_tools')),
-          mainLibName: 'flutter_tools',
-          packages: <String, String>{'flutter_template_images': templateImagesDirectory.path},
-        );
-        fs.file(
-            fs.path.join(
-              'flutter',
-              'packages',
-              'flutter_tools',
-              'templates',
-              'template_manifest.json',
-            ),
-          )
-          ..createSync(recursive: true)
-          ..writeAsStringSync('{"files":[]}');
-
-        final Directory projectDir = fs.directory('my_app')..createSync(recursive: true);
-        final Directory exampleDir = projectDir.childDirectory('example')
-          ..createSync(recursive: true);
-        final File rootStamp = projectDir.childFile(_kExtensionStampRelativePath)
-          ..createSync(recursive: true)
-          ..writeAsStringSync('stale-root');
-        final File exampleStamp = exampleDir.childFile(_kExtensionStampRelativePath)
-          ..createSync(recursive: true)
-          ..writeAsStringSync('stale-example');
-
-        final recorder = _RecordingInjectBuildManager(logger: logger);
-        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-        final toolContext = FakeToolContext(
-          cache: cache,
-          config: config,
-          fs: fs,
-          logger: logger,
-          platform: platform,
-          processManager: processManager,
-        );
-
-        Future<void> runCreate(List<String> args, {Pub pub = const ThrowingPub()}) {
-          final command = CreateCommand(
-            androidContext: FakeAndroidContext(),
-            appleContext: FakeAppleContext(),
-            extensionBuildManager: recorder,
-            featureFlags: featureFlags,
-            pub: pub,
-            templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
-            templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
-          );
-          final CommandRunner<void> runner = createTestCommandRunner(
-            command,
-            null,
-            toolContext,
-            featureFlags,
-            pub,
-          );
-          return runner.run(<String>['create', ...args]);
-        }
-
-        await runCreate(<String>['--no-pub', 'my_app']);
-        expect(rootStamp.existsSync(), isTrue);
-        expect(exampleStamp.existsSync(), isTrue);
-        expect(recorder.deletedStampDirs, isEmpty);
-
-        await runCreate(<String>['--no-pub', '--overwrite', 'my_app']);
-        expect(rootStamp.existsSync(), isFalse);
-        expect(exampleStamp.existsSync(), isFalse);
-        expect(recorder.deletedStampDirs, hasLength(2));
-
-        await runCreate(<String>['--overwrite', 'my_app'], pub: _FakeWritingPub());
-        expect(recorder.injectedProjects, hasLength(1));
-        expect(recorder.injectedProjects.single.directory.path, equals(projectDir.absolute.path));
       },
     );
   });

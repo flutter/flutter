@@ -2,7 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter_tools_core/flutter_tools_core.dart' show ExtensionPlugin;
+import 'package:flutter_tools_core/flutter_tools_core.dart'
+    show ExtensionBuildTarget, ExtensionPlugin;
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:path/path.dart' as path; // flutter_ignore: package_path_import
@@ -1744,29 +1745,59 @@ List<ExtensionPlugin> resolveExtensionPluginsForPlatform(
     platformKey,
     logger: logger,
   );
-  return <ExtensionPlugin>[
-    for (final Plugin plugin in resolved)
+  final result = <ExtensionPlugin>[];
+  for (final plugin in resolved) {
+    final Map<String, Object?> configuration;
+    if (plugin.rawPlatformConfigurations[platformKey] case final YamlMap yaml) {
+      try {
+        configuration = yamlMapToPlatformConfiguration(yaml);
+      } on FormatException catch (e) {
+        throwToolExit(
+          'Invalid "$platformKey" plugin specification in "${plugin.name}": ${e.message}',
+        );
+      }
+    } else {
+      configuration = const <String, Object?>{};
+    }
+    result.add(
       ExtensionPlugin(
         name: plugin.name,
         path: fileSystem.directory(plugin.path).absolute.uri,
-        configuration: switch (plugin.rawPlatformConfigurations[platformKey]) {
-          final YamlMap yaml => _convertPlatformConfiguration(yaml, plugin.name, platformKey),
-          null => const <String, Object?>{},
-        },
+        configuration: configuration,
       ),
-  ];
+    );
+  }
+  return result;
 }
 
-Map<String, Object?> _convertPlatformConfiguration(
-  YamlMap yaml,
-  String pluginName,
-  String platformKey,
-) {
-  try {
-    return yamlMapToPlatformConfiguration(yaml);
-  } on FormatException catch (e) {
-    throwToolExit('Invalid "$platformKey" plugin specification in "$pluginName": ${e.message}');
+/// Resolves [ExtensionPlugin]s for [target] in [project] when
+/// [ExtensionBuildTarget.pluginPlatformKey] is configured.
+///
+/// Returns an empty list if [ExtensionBuildTarget.pluginPlatformKey] is unset
+/// or [project] has no `pubspec.yaml`. When [releaseMode] is `true`,
+/// dev-only plugin dependencies are excluded.
+Future<List<ExtensionPlugin>> resolveExtensionBuildTargetPlugins({
+  required Logger logger,
+  required FlutterProject project,
+  required bool releaseMode,
+  required ExtensionBuildTarget target,
+}) async {
+  final String? pluginPlatformKey = target.pluginPlatformKey;
+  if (pluginPlatformKey == null || !project.pubspecFile.existsSync()) {
+    return const <ExtensionPlugin>[];
   }
+  final List<Plugin> foundPlugins = await findPlugins(
+    project,
+    extraPlatformKeys: <String>[pluginPlatformKey],
+    logger: logger,
+  );
+  return resolveExtensionPluginsForPlatform(
+    foundPlugins,
+    pluginPlatformKey,
+    fileSystem: project.directory.fileSystem,
+    includeDevDependencies: !releaseMode,
+    logger: logger,
+  );
 }
 
 /// Resolves the plugin implementations for all platforms.
