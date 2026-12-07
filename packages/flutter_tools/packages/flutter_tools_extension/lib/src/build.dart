@@ -234,7 +234,7 @@ abstract base class BuildService extends ToolExtensionService {
     return result.toMap();
   }
 
-  Future<Map<String, Object?>> _assembleRpc(Map<String, Object?> params) async {
+  Future<void> _assembleRpc(Map<String, Object?> params) async {
     final (String targetName, ExtensionAssembleContext context) = _parseTargetRequest(
       params,
       ExtensionAssembleContext.fromJson,
@@ -246,6 +246,5 @@ abstract base class BuildService extends ToolExtensionService {
       throw ToolExtensionException('Unknown assemble target: $targetName');
     }
     await target.build(context);
-    return <String, Object?>{};
   }
 }

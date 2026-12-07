@@ -17,14 +17,17 @@ import 'extension_discovery.dart';
 import 'extension_manager.dart';
 
 /// Parses a list of `KEY=VALUE` [dartDefines] strings into a map, splitting
-/// on the first `=` character.
+/// on the first `=` character and ignoring empty entries or empty keys.
 Map<String, String> parseExtensionDartDefines(List<String> dartDefines) {
   final result = <String, String>{};
   for (final define in dartDefines) {
+    if (define.isEmpty) {
+      continue;
+    }
     final int separatorIndex = define.indexOf('=');
     if (separatorIndex == -1) {
       result[define] = '';
-    } else {
+    } else if (separatorIndex > 0) {
       result[define.substring(0, separatorIndex)] = define.substring(separatorIndex + 1);
     }
   }
@@ -203,21 +206,18 @@ base class ExtensionBuildManager {
       if (name.isEmpty) {
         continue;
       }
-      snapshot[name] = switch (_config?.getValue(name)) {
-        final bool value => value,
-        _ => enabledByDefault,
-      };
+      final Object? persisted = _config?.getValue(name);
+      snapshot[name] = persisted is bool ? persisted : enabledByDefault;
     }
     for (final ConfigOption(:String name, :String? value) in configOptions) {
       if (name.isEmpty) {
         continue;
       }
-      final String? resolved = switch (_config?.getValue(name)) {
-        final String persisted => persisted,
-        _ => value,
-      };
-      if (resolved != null) {
-        snapshot[name] = resolved;
+      final Object? persisted = _config?.getValue(name);
+      if (persisted is String) {
+        snapshot[name] = persisted;
+      } else if (value != null) {
+        snapshot[name] = value;
       }
     }
     return snapshot;
@@ -235,11 +235,7 @@ base class ExtensionBuildManager {
     final ExtensionConnection connection = await _resolveTargetConnection(
       codeSizeDirectory: context.codeSizeDirectory,
       connectionMap: _buildTargetToConnection,
-      ensureTargetsLoaded: () async {
-        if (_cachedBuildTargets == null) {
-          await getBuildTargets();
-        }
-      },
+      ensureTargetsLoaded: getBuildTargets,
       flutterRoot: context.flutterRoot,
       outputDir: context.outputDir,
       projectRoot: context.projectRoot,
@@ -281,15 +277,11 @@ base class ExtensionBuildManager {
     required ExtensionAssembleContext context,
     required String targetName,
   }) async {
-    _validateDirectoryUri(context.buildDir, 'buildDir');
     final ExtensionConnection connection = await _resolveTargetConnection(
+      buildDir: context.buildDir,
       codeSizeDirectory: context.codeSizeDirectory,
       connectionMap: _assembleTargetToConnection,
-      ensureTargetsLoaded: () async {
-        if (_cachedAssembleTargets == null) {
-          await getAssembleTargets();
-        }
-      },
+      ensureTargetsLoaded: getAssembleTargets,
       flutterRoot: context.flutterRoot,
       outputDir: context.outputDir,
       projectRoot: context.projectRoot,
@@ -324,9 +316,13 @@ base class ExtensionBuildManager {
     required Uri projectRoot,
     required String targetKind,
     required String targetName,
+    Uri? buildDir,
     Uri? codeSizeDirectory,
     Uri? splitDebugInfo,
   }) async {
+    if (buildDir != null) {
+      _validateDirectoryUri(buildDir, 'buildDir');
+    }
     _validateDirectoryUri(projectRoot, 'projectRoot');
     _validateDirectoryUri(outputDir, 'outputDir');
     _validateDirectoryUri(flutterRoot, 'flutterRoot');

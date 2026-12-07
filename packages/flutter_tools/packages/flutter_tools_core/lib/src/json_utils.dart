@@ -183,18 +183,6 @@ extension ExtensionJsonParsing on Map<String, Object?> {
     return rawUri == null ? null : _parseDirectoryUri(rawUri, key);
   }
 
-  /// Extracts an absolute `file:` file [Uri] (without a trailing slash) from
-  /// this JSON map, throwing a [FormatException] if the key is missing, not a
-  /// [String], or not a valid file URI.
-  Uri fileUri(String key) {
-    final String rawUri = requiredField<String>(key);
-    final Uri? uri = Uri.tryParse(rawUri);
-    if (uri != null && uri.isValidFileUri) {
-      return uri;
-    }
-    throw FormatException('Invalid "$key": expected absolute file: URI without trailing slash.');
-  }
-
   /// Extracts a required non-root absolute `file:` artifact [Uri] (file or
   /// bundle directory) from this JSON map, throwing a [FormatException] if the
   /// key is missing, not a [String], or not a valid artifact URI.

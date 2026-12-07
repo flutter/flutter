@@ -406,12 +406,10 @@ class AssembleCommand extends FlutterCommand {
     Set<String> visited,
     List<ExtensionTarget> out,
   ) {
-    if (!visited.add(root.name)) {
+    if (root is! ExtensionTarget || !visited.add(root.name)) {
       return;
     }
-    if (root is ExtensionTarget) {
-      out.add(root);
-    }
+    out.add(root);
     for (final Target dep in root.dependencies) {
       _collectExtensionTargets(dep, visited, out);
     }
@@ -422,10 +420,9 @@ class AssembleCommand extends FlutterCommand {
     final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
     final List<Target> targets = await createTargets();
     final extensionDefines = <String, String>{};
-    if (_extensionBuildManager case final ExtensionBuildManager extensionBuildManager?) {
-      final visited = <String>{
-        for (final Target defaultTarget in _kDefaultTargets) defaultTarget.name,
-      };
+    final ExtensionBuildManager? extensionBuildManager = _extensionBuildManager;
+    if (extensionBuildManager != null) {
+      final visited = <String>{};
       final extensionTargets = <ExtensionTarget>[];
       for (final target in targets) {
         _collectExtensionTargets(target, visited, extensionTargets);

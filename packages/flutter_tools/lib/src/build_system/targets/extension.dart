@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:collection';
+
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode, Depfile;
 
 import '../../artifacts.dart';
@@ -21,6 +23,15 @@ import '../exceptions.dart';
 /// cached `flutter assemble` outputs.
 const kExtensionConfigDefines = 'ExtensionConfigDefines';
 
+/// Reserved built-in and host-managed [Environment.defines] keys excluded from
+/// [ExtensionAssembleContext.extraDefines].
+///
+/// Includes keys already surfaced as dedicated typed fields on
+/// [ExtensionAssembleContext] (such as [kBuildMode], [kDartDefines], and
+/// [kExtensionConfigDefines]) as well as host-internal or unsupported built-in
+/// defines ([kDeferredComponents], [kFileSystemRoots], [kFileSystemScheme],
+/// [kFrontendServerStarterPath], and [kUseLocalCanvasKitFlag]), so
+/// `extraDefines` only forwards remaining custom `-dKey=Value` defines.
 const _standardAssembleDefineKeys = <String>{
   kBuildMode,
   kBuildName,
@@ -65,14 +76,12 @@ Uri? resolveOptionalDirectoryUri(
 /// target name and configuration key) into a JSON string suitable for
 /// [Environment.defines].
 String encodeExtensionConfigDefines(Map<String, Map<String, Object?>> targetConfigurations) {
-  final List<String> sortedTargets = targetConfigurations.keys.toList()..sort();
-  final sorted = <String, Map<String, Object?>>{};
-  for (final targetName in sortedTargets) {
-    final Map<String, Object?> config = targetConfigurations[targetName]!;
-    final List<String> sortedKeys = config.keys.toList()..sort();
-    sorted[targetName] = <String, Object?>{for (final String key in sortedKeys) key: config[key]};
-  }
-  return json.encode(sorted);
+  return json.encode(
+    SplayTreeMap<String, Object?>.of(<String, Object?>{
+      for (final MapEntry(:String key, :Map<String, Object?> value) in targetConfigurations.entries)
+        key: SplayTreeMap<String, Object?>.of(value),
+    }),
+  );
 }
 
 /// Decodes [targetName]'s configuration map from a per-target
@@ -205,6 +214,7 @@ class ExtensionTarget extends Target {
       :Map<String, String> defines,
       :DepfileService depFileService,
       :FileSystem fileSystem,
+      :Directory flutterRootDir,
       :Logger logger,
       :Directory outputDir,
       :Directory projectDir,
@@ -228,44 +238,6 @@ class ExtensionTarget extends Target {
       target: assembleTarget,
     );
 
-    final String? flavor = defines[kFlavor];
-    final String? buildName = defines[kBuildName];
-    final String? buildNumber = defines[kBuildNumber];
-    final Map<String, String> dartDefines = parseExtensionDartDefines(
-      decodeDartDefines(defines, kDartDefines),
-    );
-    final dartObfuscation = defines[kDartObfuscation] == 'true';
-    final Uri? splitDebugInfo = resolveOptionalDirectoryUri(
-      defines[kSplitDebugInfo],
-      baseDir: projectDir,
-      fileSystem: fileSystem,
-    );
-    final Uri? codeSizeDirectory = resolveOptionalDirectoryUri(
-      defines[kCodeSizeDirectory],
-      baseDir: projectDir,
-      fileSystem: fileSystem,
-    );
-    final List<String> extraFrontEndOptions = decodeCommaSeparated(defines, kExtraFrontEndOptions);
-    final List<String> extraGenSnapshotOptions = decodeCommaSeparated(
-      defines,
-      kExtraGenSnapshotOptions,
-    );
-    final bool trackWidgetCreation =
-        mode == BuildMode.debug && defines[kTrackWidgetCreation] != 'false';
-    final bool treeShakeIcons =
-        mode != BuildMode.debug &&
-        (defines[kIconTreeShakerFlag] != null
-            ? defines[kIconTreeShakerFlag] == 'true'
-            : mode.isPrecompiled);
-    final Map<String, Object?> configuration = decodeExtensionConfigDefines(
-      defines[kExtensionConfigDefines],
-      targetName: assembleTarget.name,
-    );
-    final extraDefines = <String, String>{
-      for (final MapEntry(:String key, :String value) in defines.entries)
-        if (!_standardAssembleDefineKeys.contains(key)) key: value,
-    };
-
     // Unlike built-in targets, extensions may not rewrite every declared
     // depfile on a rebuild. Delete stale ones so the existence check below
     // catches a missing depfile instead of reusing dependencies from a prior
@@ -279,25 +251,43 @@ class ExtensionTarget extends Target {
         context: ExtensionAssembleContext(
           buildDir: buildDir.uri,
           buildMode: mode,
-          buildName: buildName,
-          buildNumber: buildNumber,
-          codeSizeDirectory: codeSizeDirectory,
-          configuration: configuration,
-          dartDefines: dartDefines,
-          dartObfuscation: dartObfuscation,
-          extraDefines: extraDefines,
-          extraFrontEndOptions: extraFrontEndOptions,
-          extraGenSnapshotOptions: extraGenSnapshotOptions,
-          flavor: flavor,
-          flutterRoot: environment.flutterRootDir.uri,
+          buildName: defines[kBuildName],
+          buildNumber: defines[kBuildNumber],
+          codeSizeDirectory: resolveOptionalDirectoryUri(
+            defines[kCodeSizeDirectory],
+            baseDir: projectDir,
+            fileSystem: fileSystem,
+          ),
+          configuration: decodeExtensionConfigDefines(
+            defines[kExtensionConfigDefines],
+            targetName: assembleTarget.name,
+          ),
+          dartDefines: parseExtensionDartDefines(decodeDartDefines(defines, kDartDefines)),
+          dartObfuscation: defines[kDartObfuscation] == 'true',
+          extraDefines: <String, String>{
+            for (final MapEntry(:String key, :String value) in defines.entries)
+              if (!_standardAssembleDefineKeys.contains(key)) key: value,
+          },
+          extraFrontEndOptions: decodeCommaSeparated(defines, kExtraFrontEndOptions),
+          extraGenSnapshotOptions: decodeCommaSeparated(defines, kExtraGenSnapshotOptions),
+          flavor: defines[kFlavor],
+          flutterRoot: flutterRootDir.uri,
           mainPath: mainPath,
           outputDir: outputDir.uri,
           projectRoot: projectDir.uri,
           resolvedArtifacts: resolvedArtifacts,
-          splitDebugInfo: splitDebugInfo,
+          splitDebugInfo: resolveOptionalDirectoryUri(
+            defines[kSplitDebugInfo],
+            baseDir: projectDir,
+            fileSystem: fileSystem,
+          ),
           targetPlatform: assembleTarget.targetPlatform,
-          trackWidgetCreation: trackWidgetCreation,
-          treeShakeIcons: treeShakeIcons,
+          trackWidgetCreation: mode == BuildMode.debug && defines[kTrackWidgetCreation] != 'false',
+          treeShakeIcons:
+              mode != BuildMode.debug &&
+              (defines[kIconTreeShakerFlag] != null
+                  ? defines[kIconTreeShakerFlag] == 'true'
+                  : mode.isPrecompiled),
         ),
         targetName: assembleTarget.name,
       );

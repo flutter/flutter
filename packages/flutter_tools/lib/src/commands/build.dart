@@ -22,8 +22,8 @@ import '../context/apple_context.dart';
 import '../context/tool_context.dart';
 import '../experimental/extension_build_manager.dart';
 import '../features.dart';
+import '../flutter_manifest.dart';
 import '../macos/xcode.dart';
-import '../project.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart' show FlutterGlobalOptions;
 import '../template.dart';
@@ -304,7 +304,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
     final ToolContext(:Artifacts artifacts, :Cache cache, :Config config, :FileSystem fs) =
         toolContext;
     final Directory projectDir = fs.currentDirectory;
-    final FlutterProject flutterProject = project;
+    final FlutterManifest manifest = project.manifest;
     final BuildInfo buildInfo = await getBuildInfo();
     final Directory outputDir = resolveExtensionOutputDir(
       buildMode: buildInfo.mode,
@@ -322,18 +322,13 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
       final String id when id.isNotEmpty => id,
       _ => null,
     };
-    final Uri? splitDebugInfo = resolveOptionalDirectoryUri(
-      buildInfo.splitDebugInfoPath,
-      baseDir: projectDir,
-      fileSystem: fs,
-    );
 
     try {
       await _buildManager.build(
         context: ExtensionBuildContext(
           buildMode: buildInfo.mode,
-          buildName: buildInfo.buildName ?? flutterProject.manifest.buildName,
-          buildNumber: buildInfo.buildNumber ?? flutterProject.manifest.buildNumber,
+          buildName: buildInfo.buildName ?? manifest.buildName,
+          buildNumber: buildInfo.buildNumber ?? manifest.buildNumber,
           dartDefines: parseExtensionDartDefines(buildInfo.dartDefines),
           dartObfuscation: buildInfo.dartObfuscation,
           extraFrontEndOptions: buildInfo.extraFrontEndOptions,
@@ -344,7 +339,11 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
           outputDir: outputDir.uri,
           projectRoot: projectDir.uri,
           resolvedArtifacts: resolvedArtifacts,
-          splitDebugInfo: splitDebugInfo,
+          splitDebugInfo: resolveOptionalDirectoryUri(
+            buildInfo.splitDebugInfoPath,
+            baseDir: projectDir,
+            fileSystem: fs,
+          ),
           targetDeviceId: targetDeviceId,
           targetPlatform: target.targetPlatform,
           trackWidgetCreation: buildInfo.mode == BuildMode.debug && buildInfo.trackWidgetCreation,

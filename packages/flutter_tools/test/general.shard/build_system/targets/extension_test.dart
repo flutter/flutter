@@ -1082,5 +1082,9 @@ void main() {
     );
     expect(decodeExtensionConfigDefines(null, targetName: 'target'), isEmpty);
     expect(decodeExtensionConfigDefines('not-json', targetName: 'target'), isEmpty);
+    expect(
+      parseExtensionDartDefines(const <String>['', '=ignored', 'KEY=val=ue', 'BARE']),
+      equals(const <String, String>{'KEY': 'val=ue', 'BARE': ''}),
+    );
   });
 }

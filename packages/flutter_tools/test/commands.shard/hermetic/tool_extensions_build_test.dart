@@ -493,26 +493,17 @@ ExtensionEntryPoint _createSecondaryCapturingExtensionEntryPoint(SendPort captur
   };
 }
 
-final class _DomainErrorBuildTarget extends BuildTarget {
-  const _DomainErrorBuildTarget()
-    : super(
-        description: 'Custom target throwing ToolExtensionException',
-        outputDir: '${BuiltInPlaceholders.outputDir}/custom_os',
-        targetPlatform: 'linux-x64',
-      );
-
-  @override
-  String get name => 'custom-os-bundle';
-
-  @override
-  Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
-    throw const ToolExtensionException('Custom compiler missing.');
-  }
-}
-
 final class _DomainErrorBuildService extends BuildService {
   @override
-  List<BuildTarget> get buildTargets => const <BuildTarget>[_DomainErrorBuildTarget()];
+  List<BuildTarget> get buildTargets => const <BuildTarget>[
+    _TestBuildTarget(
+      description: 'Custom target throwing ToolExtensionException',
+      errorMessage: 'Custom compiler missing.',
+      name: 'custom-os-bundle',
+      outputDir: '${BuiltInPlaceholders.outputDir}/custom_os',
+      shouldSucceed: false,
+    ),
+  ];
 
   @override
   List<AssembleTarget> get assembleTargets => const <AssembleTarget>[

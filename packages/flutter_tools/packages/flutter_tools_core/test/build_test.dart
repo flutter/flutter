@@ -715,6 +715,7 @@ void main() {
           const <String, Object?>{'codeSizeDirectory': 'file:///project/size_no_slash'},
           const <String, Object?>{'splitDebugInfo': 'file:///project/symbols_no_slash'},
           const <String, Object?>{'splitDebugInfo': 'relative/symbols/'},
+          const <String, Object?>{'configuration': 'not-a-map'},
           const <String, Object?>{
             'configuration': <String, Object?>{'unset': null},
           },
@@ -763,6 +764,7 @@ void main() {
         );
 
         final Map<String, Object?> map = context.toMap();
+        expect(context, isNot(isA<ExtensionBuildContext>()));
         expect(map.containsKey('targetDeviceId'), isFalse);
 
         final parsed = ExtensionAssembleContext.fromJson(map);
