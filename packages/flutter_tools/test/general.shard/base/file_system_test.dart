@@ -420,7 +420,7 @@ void main() {
   });
 
   group('FileSystemLocking.runLocked', () {
-    const contentionCases = <(String, String, OSError?)>[
+    const retryCases = <(String, String, OSError?)>[
       ('macos EACCES', 'macos', OSError('Permission denied', 13)),
       ('macos EAGAIN', 'macos', OSError('Resource temporarily unavailable', 35)),
       ('linux EAGAIN', 'linux', OSError('Resource temporarily unavailable', 11)),
@@ -431,8 +431,8 @@ void main() {
       ('OSError with noErrorCode', 'macos', OSError('Lock failed')),
     ];
 
-    for (final (String label, String os, OSError? osError) in contentionCases) {
-      test('retries on lock contention ($label) and succeeds once released', () async {
+    for (final (String label, String os, OSError? osError) in retryCases) {
+      test('retries on $label and succeeds once released', () async {
         var remainingFailures = 2;
         final fs = _LockingTestFileSystem(
           MemoryFileSystem.test(),

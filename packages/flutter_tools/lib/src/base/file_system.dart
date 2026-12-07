@@ -329,7 +329,10 @@ extension FileSystemLocking on FileSystem {
         }
         if (lockFailed) {
           final int? errorCode = e.osError?.errorCode;
-          final bool isContention = switch (errorCode) {
+          // Only proceed without the lock for errors known not to be contention. When
+          // the OS error code is missing or the platform is unrecognized, keep retrying
+          // as before.
+          final bool shouldRetry = switch (errorCode) {
             null || OSError.noErrorCode => true,
             _ when platform.isMacOS => errorCode == _kPosixEacces || errorCode == _kMacOSEagain,
             _ when platform.isLinux => errorCode == _kLinuxEagain || errorCode == _kPosixEacces,
@@ -337,7 +340,7 @@ extension FileSystemLocking on FileSystem {
               errorCode == _kWindowsSharingViolation || errorCode == _kWindowsLockViolation,
             _ => true,
           };
-          if (!isContention) {
+          if (!shouldRetry) {
             logger?.printTrace(
               'Unable to acquire lock for ${lockFile.path} ($e); proceeding without lock.',
             );
