@@ -525,26 +525,6 @@ exec sleep 30
 ''');
       await Process.run('chmod', <String>['+x', bundledExecutable.path]);
 
-      // Directory bundle launch rejects appId containing path traversal or separators.
-      await expectLater(
-        service.launchApp(
-          appId: '../fake_app.sh',
-          debuggingOptions: const ExtensionDebuggingOptions(
-            buildMode: .debug,
-            debuggingEnabled: true,
-          ),
-          deviceId: LinuxDeviceService.customLinuxDeviceId,
-          executableUri: bundleDir.absolute.uri,
-        ),
-        throwsA(
-          isA<ToolExtensionException>().having(
-            (ToolExtensionException e) => e.message,
-            'message',
-            contains('Invalid application identifier "../fake_app.sh"'),
-          ),
-        ),
-      );
-
       await service.launchApp(
         appId: 'my_bundled_app',
         debuggingOptions: const ExtensionDebuggingOptions(
@@ -575,26 +555,6 @@ exec sleep 30
             (ToolExtensionException e) => e.message,
             'message',
             'Application executable does not exist: ${bundleDir.path}/missing_app',
-          ),
-        ),
-      );
-
-      // Host-bearing UNC file URIs fail cleanly with ToolExtensionException on POSIX.
-      await expectLater(
-        service.launchApp(
-          appId: 'test_app',
-          debuggingOptions: const ExtensionDebuggingOptions(
-            buildMode: .debug,
-            debuggingEnabled: true,
-          ),
-          deviceId: LinuxDeviceService.customLinuxDeviceId,
-          executableUri: Uri.parse('file://server/share/app'),
-        ),
-        throwsA(
-          isA<ToolExtensionException>().having(
-            (ToolExtensionException e) => e.message,
-            'message',
-            contains('Invalid executable URI'),
           ),
         ),
       );

@@ -654,11 +654,6 @@ flutter:
         final (_, _, _, List<Device> devices) = await setUpTestDevices();
         final Device device = devices.firstWhere((Device d) => d.id == 'fake_test_device');
 
-        await expectLater(
-          device.startApp(null, debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug)),
-          throwsStateError,
-        );
-
         final appPackage = ExtensionBackedApplicationPackage(id: 'test_app');
         final LaunchResult launchResult = await device.startApp(
           appPackage,

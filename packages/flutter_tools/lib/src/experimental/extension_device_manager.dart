@@ -823,19 +823,8 @@ class ExtensionBackedDevice extends Device {
 
     if (applicationBinary != null) {
       final Uri resolvedBundleUri = bundleUri!;
-      final FileSystemEntity? artifactEntity = _resolveArtifactEntity(
-        _fileSystem,
-        resolvedBundleUri,
-      );
-      if (artifactEntity == null) {
-        logger.printError(
-          'Invalid application bundle URI returned by extension "${connection.extensionName}": '
-          '$resolvedBundleUri',
-        );
-        return null;
-      }
       return PrebuiltExtensionBackedApplicationPackage(
-        applicationPackage: artifactEntity,
+        applicationPackage: _resolveArtifactEntity(_fileSystem, resolvedBundleUri),
         bundleUri: resolvedBundleUri,
         id: appId,
         name: applicationBinary.basename,
@@ -886,7 +875,7 @@ class ExtensionBackedDevice extends Device {
   Uri? installBundleUri(ApplicationPackage app) {
     final Uri? bundleUri = app is ExtensionBackedApplicationPackage ? app.bundleUri : null;
     final String? bundlePath = bundleUri != null && bundleUri.isValidArtifactUri
-        ? _tryFromFileUri(_fileSystem, bundleUri)
+        ? _fileSystem.path.fromUri(bundleUri)
         : null;
     if (bundlePath != null &&
         (_fileSystem.isFileSync(bundlePath) || _fileSystem.isDirectorySync(bundlePath))) {
@@ -903,9 +892,6 @@ class ExtensionBackedDevice extends Device {
     return null;
   }
 
-  static String? _tryFromFileUri(FileSystem fs, Uri uri) =>
-      fs.path.style.name != 'windows' && uri.host.isNotEmpty ? null : fs.path.fromUri(uri);
-
   static Uri _resolveArtifactUri(FileSystem fs, File entity) {
     final String normalizedPath = fs.path.normalize(entity.absolute.path);
     return fs.isDirectorySync(normalizedPath)
@@ -913,11 +899,8 @@ class ExtensionBackedDevice extends Device {
         : fs.file(normalizedPath).uri;
   }
 
-  static FileSystemEntity? _resolveArtifactEntity(FileSystem fs, Uri uri) {
-    final String? path = _tryFromFileUri(fs, uri);
-    if (path == null) {
-      return null;
-    }
+  static FileSystemEntity _resolveArtifactEntity(FileSystem fs, Uri uri) {
+    final String path = fs.path.fromUri(uri);
     if (uri.path.endsWith('/') || fs.isDirectorySync(path)) {
       return fs.directory(path);
     }
@@ -960,7 +943,7 @@ class ExtensionBackedDevice extends Device {
 
   @override
   Future<LaunchResult> startApp(
-    ApplicationPackage? package, {
+    ApplicationPackage package, {
     required DebuggingOptions debuggingOptions,
     bool ipv6 = false,
     String? mainPath,
@@ -969,9 +952,6 @@ class ExtensionBackedDevice extends Device {
     String? route,
     String? userIdentifier,
   }) async {
-    if (package == null) {
-      throw StateError('Cannot start an application on $name without an ApplicationPackage.');
-    }
     if (package.id.isEmpty) {
       logger.printError('Cannot launch an application with an empty ID on $name.');
       return LaunchResult.failed();

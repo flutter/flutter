@@ -1005,11 +1005,6 @@ void main() {
       );
       addTearDown(device.dispose);
 
-      await expectLater(
-        device.startApp(null, debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug)),
-        throwsStateError,
-      );
-
       final LaunchResult result = await device.startApp(
         ExtensionBackedApplicationPackage(id: 'test_app'),
         debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
@@ -2454,40 +2449,6 @@ void main() {
         'Failed to uninstall application "com.example.app" from '
         '"ext-device-1" ("domain_error_extension"): App is system-protected.',
       );
-
-      // Host-bearing UNC file URIs fail cleanly on POSIX hosts instead of throwing UnsupportedError.
-      void uncBundleEntryPoint(SendPort sendPort) {
-        unawaited(
-          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
-            _TestDeviceService(
-              onResolveApplication: (ExtensionApplicationResolutionContext _) async =>
-                  ExtensionApplicationPackage(
-                    appId: 'com.example.unc',
-                    bundleUri: Uri.parse('file://server/share/app.pkg'),
-                  ),
-            ),
-          ], extensionName: 'unc_extension'),
-        );
-      }
-
-      final (_, ExtensionBackedDevice uncDevice) = await spawnDevice(uncBundleEntryPoint);
-      logger.clear();
-      expect(
-        await uncDevice.resolveApplicationPackage(
-          applicationBinary: bundleFile,
-          buildInfo: BuildInfo.debug,
-        ),
-        isNull,
-      );
-      expect(logger.errorText, contains('Invalid application bundle URI'));
-
-      logger.clear();
-      final uncPkg = ExtensionBackedApplicationPackage(
-        bundleUri: Uri.parse('file://server/share/app.pkg'),
-        id: 'com.example.unc',
-      );
-      expect(uncDevice.installBundleUri(uncPkg), isNull);
-      expect(logger.errorText, contains('Application bundle for "com.example.unc" was not found'));
 
       // Default DeviceService throws UnsupportedError across the real isolate RPC boundary.
       void defaultEntryPoint(SendPort sendPort) {
