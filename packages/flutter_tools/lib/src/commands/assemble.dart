@@ -4,12 +4,7 @@
 
 import 'package:args/args.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart'
-    show
-        ExtensionAssembleTarget,
-        ExtensionBuildContext,
-        ExtensionBuildTarget,
-        ExtensionNativeAssetsConfig,
-        ToolExtensionException;
+    show ExtensionAssembleTarget, ToolExtensionException;
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -30,7 +25,6 @@ import '../build_system/targets/extension.dart';
 import '../build_system/targets/ios.dart';
 import '../build_system/targets/linux.dart';
 import '../build_system/targets/macos.dart';
-import '../build_system/targets/native_assets.dart';
 import '../build_system/targets/windows.dart';
 import '../cache.dart';
 import '../context/android_context.dart';
@@ -48,7 +42,6 @@ import '../windows/visual_studio.dart';
 var _kDefaultTargets = <Target>[
   // Shared targets
   const CopyAssets(),
-  const InstallCodeAssets(),
   const KernelSnapshot(),
   const AotElfProfile(TargetPlatform.android_arm),
   const AotElfRelease(TargetPlatform.android_arm),
@@ -234,8 +227,8 @@ class AssembleCommand extends FlutterCommand {
   Future<Map<String, String>> _resolveAssembleDefines() async {
     if (hasExtensionPlatformDefines(_cliDefines) && !_featureFlags.isToolExtensionsEnabled) {
       throwToolExit(
-        'Extension platform defines ("$kExtensionBuildTarget", "$kExtensionNativeAssetsConfigs", '
-        '"$kExtensionPluginPlatformKey") require the tool extensions feature to be enabled '
+        'Extension platform defines ("$kExtensionBuildTarget", "$kExtensionPluginPlatformKey") '
+        'require the tool extensions feature to be enabled '
         '(set FLUTTER_TOOL_EXTENSIONS=true or run "flutter config --enable-tool-extensions").',
       );
     }
@@ -355,104 +348,8 @@ class AssembleCommand extends FlutterCommand {
     return _parseDefines(<String>[...getValue(_define), ...decodedDefines]);
   }
 
-  Directory _resolveOutputDirectory() {
-    final FileSystem fs = toolContext.fs;
-    String? output = getValue(_output);
-    if (output == null) {
-      throwToolExit('--output directory is required for assemble.');
-    }
-    // If path is relative, make it absolute from flutter project.
-    if (fs.path.isRelative(output)) {
-      output = fs.path.join(project.directory.path, output);
-    }
-    return fs.directory(output);
-  }
-
-  bool _hasNativeAssetsTarget(List<Target> targets) {
-    final visited = <String>{};
-    final queue = List<Target>.of(targets);
-    while (queue.isNotEmpty) {
-      final Target current = queue.removeLast();
-      if (!visited.add(current.name)) {
-        continue;
-      }
-      if (current is BuildHooks) {
-        return true;
-      }
-      queue.addAll(current.dependencies);
-    }
-    return false;
-  }
-
-  Future<Map<String, String>> _resolveNativeAssetsDefines({
-    required Map<String, String> assembleDefines,
-    required ExtensionBuildManager extensionBuildManager,
-    required Directory outputDir,
-    required List<Target> targets,
-  }) async {
-    final String? buildTargetName = assembleDefines[kExtensionBuildTarget]?.trim();
-    if (!_featureFlags.isNativeAssetsEnabled ||
-        buildTargetName == null ||
-        buildTargetName.isEmpty ||
-        (assembleDefines[kExtensionNativeAssetsConfigs]?.trim().isNotEmpty ?? false) ||
-        !_hasNativeAssetsTarget(targets)) {
-      return const <String, String>{};
-    }
-    final ExtensionBuildTarget matchedTarget = extensionBuildManager.cachedTargets.firstWhere(
-      (ExtensionBuildTarget t) => t.name == buildTargetName,
-    );
-    final ToolContext(:Artifacts artifacts, :Cache cache, :FileSystem fs) = toolContext;
-    final ParsedAssembleContextDefines parsed = parseAssembleContextDefines(
-      assembleDefines,
-      fileSystem: fs,
-      projectDir: project.directory,
-    );
-    final String? rawTargetPlatform = assembleDefines[kTargetPlatform]?.trim();
-    final String? targetPlatform = (rawTargetPlatform != null && rawTargetPlatform.isNotEmpty)
-        ? rawTargetPlatform
-        : null;
-    final List<ExtensionNativeAssetsConfig> configs = await extensionBuildManager
-        .resolveNativeAssetsConfig(
-          context: ExtensionBuildContext(
-            buildMode: parsed.buildMode,
-            buildName: parsed.buildName,
-            buildNumber: parsed.buildNumber,
-            codeSizeDirectory: parsed.codeSizeDirectory,
-            dartDefines: parsed.dartDefines,
-            dartObfuscation: parsed.dartObfuscation,
-            extraFrontEndOptions: parsed.extraFrontEndOptions,
-            extraGenSnapshotOptions: parsed.extraGenSnapshotOptions,
-            flavor: parsed.flavor,
-            flutterRoot: fs.directory(cache.flutterRoot).uri,
-            mainPath: parsed.mainPath,
-            outputDir: outputDir.uri,
-            projectRoot: project.directory.uri,
-            resolvedArtifacts: resolveExtensionBuildTargetArtifacts(
-              artifacts: artifacts,
-              buildMode: parsed.buildMode,
-              target: matchedTarget,
-              targetPlatform: targetPlatform,
-            ),
-            splitDebugInfo: parsed.splitDebugInfo,
-            targetPlatform: targetPlatform,
-            trackWidgetCreation: parsed.trackWidgetCreation,
-            treeShakeIcons: parsed.treeShakeIcons,
-          ),
-          targetName: matchedTarget.name,
-        );
-    if (configs.isEmpty) {
-      return const <String, String>{};
-    }
-    return <String, String>{
-      kExtensionNativeAssetsConfigs: encodeExtensionNativeAssetsConfigs(configs),
-    };
-  }
-
   /// The environmental configuration for a build invocation.
-  Environment _createEnvironment({
-    required Map<String, String> defines,
-    required Directory outputDir,
-  }) {
+  Environment _createEnvironment({required Map<String, String> defines}) {
     final ToolContext(
       :Artifacts artifacts,
       :Cache cache,
@@ -464,9 +361,17 @@ class AssembleCommand extends FlutterCommand {
       :FlutterProjectFactory projectFactory,
     ) = toolContext;
     final FlutterProject project = this.project;
+    String? output = getValue(_output);
+    if (output == null) {
+      throwToolExit('--output directory is required for assemble.');
+    }
+    // If path is relative, make it absolute from flutter project.
+    if (fs.path.isRelative(output)) {
+      output = fs.path.join(project.directory.path, output);
+    }
 
     return Environment(
-      outputDir: outputDir,
+      outputDir: fs.directory(output),
       buildDir: project.directory.childDirectory('.dart_tool').childDirectory('flutter_build'),
       projectDir: project.directory,
       packageConfigPath: packageConfigPath(),
@@ -548,8 +453,7 @@ class AssembleCommand extends FlutterCommand {
     final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
     final Map<String, String> assembleDefines = await _assembleDefines;
     final List<Target> targets = await createTargets();
-    final Directory outputDir = _resolveOutputDirectory();
-    final extraDefines = <String, String>{};
+    final targetConfigDefines = <String, String>{};
     if (_extensionBuildManager case final ExtensionBuildManager extensionBuildManager?) {
       final visited = <String>{
         for (final Target defaultTarget in _kDefaultTargets) defaultTarget.name,
@@ -576,22 +480,14 @@ class AssembleCommand extends FlutterCommand {
           }
         }
         if (targetConfigs.isNotEmpty) {
-          extraDefines[kExtensionConfigDefines] = encodeExtensionConfigDefines(targetConfigs);
+          targetConfigDefines[kExtensionConfigDefines] = encodeExtensionConfigDefines(
+            targetConfigs,
+          );
         }
       }
-
-      extraDefines.addAll(
-        await _resolveNativeAssetsDefines(
-          assembleDefines: assembleDefines,
-          extensionBuildManager: extensionBuildManager,
-          outputDir: outputDir,
-          targets: targets,
-        ),
-      );
     }
     final Environment environment = _createEnvironment(
-      defines: <String, String>{...assembleDefines, ...extraDefines},
-      outputDir: outputDir,
+      defines: <String, String>{...assembleDefines, ...targetConfigDefines},
     );
     final nonDeferredTargets = <Target>[];
     final List<Target> deferredTargets = <AndroidAotDeferredComponentsBundle>[];

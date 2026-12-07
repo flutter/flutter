@@ -54,14 +54,6 @@ abstract base class BuildTarget {
   ///   `--target-platform` CLI option defaulting to `targetPlatforms.first`.
   final Set<String> targetPlatforms;
 
-  /// Custom boolean CLI flags registered on `flutter build <name>` and
-  /// passed via [ExtensionBuildContext.buildFlags].
-  List<ExtensionFlag> get flags => const <ExtensionFlag>[];
-
-  /// Custom single-value CLI options registered on `flutter build <name>` and
-  /// passed via [ExtensionBuildContext.buildOptions].
-  List<ExtensionOption> get options => const <ExtensionOption>[];
-
   /// Compilation modes supported by this target on `flutter build <name>`
   /// (registering `--debug`, `--profile`, and `--release` flags accordingly).
   Set<BuildMode> get supportedBuildModes => const <BuildMode>{.debug, .profile, .release};
@@ -72,6 +64,8 @@ abstract base class BuildTarget {
 
   /// Whether this target supports `--analyze-size` and
   /// `--code-size-directory` on `flutter build <name>`.
+  ///
+  /// Setting this to `true` requires at least one entry in [targetPlatforms].
   bool get supportsSizeAnalysis => false;
 
   /// Engine artifacts required by this build target, resolved for the active
@@ -226,10 +220,8 @@ abstract base class BuildService extends ToolExtensionService {
           (BuildTarget target) => ExtensionBuildTarget(
             artifacts: target.artifacts,
             description: target.description,
-            flags: target.flags,
             hostArtifacts: target.hostArtifacts,
             name: target.name,
-            options: target.options,
             outputDir: target.outputDir,
             pluginPlatformKey: target.pluginPlatformKey,
             supportedBuildModes: target.supportedBuildModes,

@@ -727,6 +727,7 @@ void main() {
           BuiltInArtifacts.icuData,
         },
       ),
+      targetPlatform: 'custom-embedder-arm64',
     );
     expect(
       resolvedIndependent,
@@ -747,6 +748,7 @@ void main() {
           targetPlatforms: const <String>{'custom-embedder-arm64'},
           artifacts: const <ExtensionArtifact>{BuiltInArtifacts.genSnapshot},
         ),
+        targetPlatform: 'custom-embedder-arm64',
       ),
       throwsToolExit(
         message:
@@ -765,6 +767,7 @@ void main() {
           outputDir: '{OUTPUT_DIR}/agnostic',
           artifacts: const <ExtensionArtifact>{BuiltInArtifacts.genSnapshot},
         ),
+        targetPlatform: null,
       ),
       throwsToolExit(
         message:
@@ -808,6 +811,7 @@ void main() {
             outputDir: pattern,
             targetPlatforms: const <String>{'linux-x64'},
           ),
+          targetPlatform: 'linux-x64',
         );
         expect(resolved.path, equals(expectedPath));
       });
@@ -827,6 +831,7 @@ void main() {
           outputDir: '{OUTPUT_DIR}/custom/{BUILD_MODE}',
           targetPlatforms: const <String>{'linux-x64'},
         ),
+        targetPlatform: 'linux-x64',
       );
       expect(resolved.path, equals('/home/user/{client}/project/build/custom/profile'));
     });
@@ -846,6 +851,7 @@ void main() {
             outputDir: '{BUILD_DIR}/custom-out',
             targetPlatforms: const <String>{'linux-x64'},
           ),
+          targetPlatform: 'linux-x64',
         ),
         throwsToolExit(
           message: 'Unsupported placeholder "{BUILD_DIR}" in outputDir "{BUILD_DIR}/custom-out" for build target "custom-target".',
@@ -866,6 +872,7 @@ void main() {
           name: 'agnostic-target',
           outputDir: '{OUTPUT_DIR}/agnostic/{BUILD_MODE}',
         ),
+        targetPlatform: null,
       );
       expect(resolved.path, equals('/project/build/agnostic/release'));
 
@@ -880,11 +887,12 @@ void main() {
             name: 'agnostic-target',
             outputDir: '{OUTPUT_DIR}/{TARGET_PLATFORM}/{BUILD_MODE}',
           ),
+          targetPlatform: null,
         ),
         throwsToolExit(
           message:
               'Placeholder "{TARGET_PLATFORM}" in outputDir "{OUTPUT_DIR}/{TARGET_PLATFORM}/{BUILD_MODE}" '
-              'requires targetPlatform to be set on build target "agnostic-target".',
+              'requires targetPlatforms to be set on build target "agnostic-target".',
         ),
       );
     });
@@ -913,6 +921,7 @@ void main() {
       artifacts: artifacts,
       buildMode: .debug,
       target: buildTarget,
+      targetPlatform: 'linux-x64',
     );
     expect(
       resolvedBuild.keys,
@@ -946,6 +955,7 @@ void main() {
       artifacts: artifacts,
       buildMode: .debug,
       target: assembleTarget,
+      targetPlatform: 'linux-x64',
     );
     expect(resolvedAssemble, equals(resolvedBuild));
 

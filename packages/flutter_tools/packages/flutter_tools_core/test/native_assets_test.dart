@@ -6,10 +6,6 @@ import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('BuiltInTargets.installCodeAssets matches install_code_assets', () {
-    expect(BuiltInTargets.installCodeAssets, 'install_code_assets');
-  });
-
   group('ExtensionLinkModePreference', () {
     test('wireName and fromWireName round-trip all values', () {
       const expectedWireNames = <ExtensionLinkModePreference, String>{

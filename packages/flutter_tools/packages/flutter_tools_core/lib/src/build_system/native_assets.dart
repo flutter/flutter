@@ -256,8 +256,8 @@ final class ExtensionNativeAssetsConfig {
   }
 
   /// Deserializes a list of [ExtensionNativeAssetsConfig] objects from JSON or RPC data.
-  static List<ExtensionNativeAssetsConfig> listFromJson(Object? raw) {
-    if (raw case final List<Object?> list) {
+  static List<ExtensionNativeAssetsConfig> listFromJson(Object? rpcResult) {
+    if (rpcResult case final List<Object?> list) {
       return <ExtensionNativeAssetsConfig>[
         for (final Object? item in list)
           switch (item) {
@@ -270,7 +270,8 @@ final class ExtensionNativeAssetsConfig {
       ];
     }
     throw FormatException(
-      'Invalid ExtensionNativeAssetsConfig list: expected List<Object?>, got ${raw.runtimeType}.',
+      'Invalid ExtensionNativeAssetsConfig list: '
+      'expected List<Object?>, got ${rpcResult.runtimeType}.',
     );
   }
 

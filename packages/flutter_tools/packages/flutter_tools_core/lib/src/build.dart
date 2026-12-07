@@ -4,7 +4,6 @@
 
 /// @docImport 'build_system/build_context.dart';
 /// @docImport 'build_system/depfile.dart';
-/// @docImport 'build_system/plugins.dart';
 library;
 
 import 'package:collection/collection.dart';
@@ -13,7 +12,6 @@ import 'package:meta/meta.dart';
 import 'build_system/constants.dart';
 import 'build_system/source.dart';
 import 'json_utils.dart';
-import 'options.dart';
 
 export 'build_system/build_context.dart';
 export 'build_system/constants.dart';
@@ -105,16 +103,18 @@ class ExtensionBuildTarget {
     required this.name,
     required this.outputDir,
     this.artifacts = const <ExtensionArtifact>{},
-    this.flags = const <ExtensionFlag>[],
     this.hostArtifacts = const <ExtensionHostArtifact>{},
-    this.options = const <ExtensionOption>[],
     this.pluginPlatformKey,
-    this.supportedBuildModes = const <BuildMode>{.debug, .profile, .release},
+    this.supportedBuildModes = _defaultSupportedBuildModes,
     this.supportsFlavors = false,
     this.supportsSizeAnalysis = false,
     this.targetPlatforms = const <String>{},
   }) : assert(isValidName(name), 'Invalid build target name "$name". $_invalidNameMessage'),
        assert(supportedBuildModes.isNotEmpty, 'supportedBuildModes must not be empty.'),
+       assert(
+         !supportsSizeAnalysis || targetPlatforms.isNotEmpty,
+         _invalidSupportsSizeAnalysisMessage,
+       ),
        assert(targetPlatforms.every(_isValidFileName), _invalidTargetPlatformMessage),
        assert(
          pluginPlatformKey == null || isValidPluginPlatformKey(pluginPlatformKey),
@@ -127,28 +127,22 @@ class ExtensionBuildTarget {
     if (!isValidName(name)) {
       throw FormatException('Invalid "$nameKey" field: "$name". $_invalidNameMessage');
     }
-    final Set<BuildMode> supportedBuildModes;
-    if (json[supportedBuildModesKey] == null) {
-      supportedBuildModes = const <BuildMode>{.debug, .profile, .release};
-    } else {
-      final modes = <BuildMode>{};
-      for (final String rawMode in json.stringIterable(supportedBuildModesKey)) {
-        try {
-          modes.add(BuildMode.fromCliName(rawMode));
-        } on ArgumentError {
-          throw FormatException(
-            'Invalid "$supportedBuildModesKey" element in ExtensionBuildTarget: "$rawMode".',
-          );
-        }
-      }
-      if (modes.isEmpty) {
-        throw const FormatException(
-          'Invalid "$supportedBuildModesKey" in ExtensionBuildTarget: must not be empty.',
+    final modes = <BuildMode>{};
+    for (final String rawMode in json.stringIterable(supportedBuildModesKey)) {
+      try {
+        modes.add(BuildMode.fromCliName(rawMode));
+      } on ArgumentError {
+        throw FormatException(
+          'Invalid "$supportedBuildModesKey" element in ExtensionBuildTarget: "$rawMode".',
         );
       }
-      supportedBuildModes = Set<BuildMode>.unmodifiable(modes);
     }
-    final Set<String> targetPlatforms = json.stringSet(targetPlatformsKey, rejectEmpty: true);
+    if (modes.isEmpty) {
+      throw const FormatException(
+        'Invalid "$supportedBuildModesKey" in ExtensionBuildTarget: must not be empty.',
+      );
+    }
+    final Set<String> targetPlatforms = json.stringSet(targetPlatformsKey);
     for (final platform in targetPlatforms) {
       if (!_isValidFileName(platform)) {
         throw FormatException(
@@ -162,6 +156,16 @@ class ExtensionBuildTarget {
         'Invalid "$pluginPlatformKeyKey" field: "$pluginPlatformKey". $invalidPluginPlatformKeyMessage',
       );
     }
+    final bool supportsSizeAnalysis = json.optionalField<bool>(
+      supportsSizeAnalysisKey,
+      defaultValue: false,
+    );
+    if (supportsSizeAnalysis && targetPlatforms.isEmpty) {
+      throw const FormatException(
+        'Invalid "$supportsSizeAnalysisKey" in ExtensionBuildTarget: '
+        '$_invalidSupportsSizeAnalysisMessage',
+      );
+    }
     return ExtensionBuildTarget(
       description: json.requiredField<String>(descriptionKey),
       name: name,
@@ -169,24 +173,25 @@ class ExtensionBuildTarget {
       artifacts: <ExtensionArtifact>{
         for (final String name in json.stringIterable(artifactsKey)) ExtensionArtifact(name),
       },
-      flags: ExtensionFlag.listFromJson(json[flagsKey]),
       hostArtifacts: <ExtensionHostArtifact>{
         for (final String name in json.stringIterable(hostArtifactsKey))
           ExtensionHostArtifact(name),
       },
-      options: ExtensionOption.listFromJson(json[optionsKey]),
       pluginPlatformKey: pluginPlatformKey,
-      supportedBuildModes: supportedBuildModes,
+      supportedBuildModes: Set<BuildMode>.unmodifiable(modes),
       supportsFlavors: json.optionalField<bool>(supportsFlavorsKey, defaultValue: false),
-      supportsSizeAnalysis: json.optionalField<bool>(supportsSizeAnalysisKey, defaultValue: false),
+      supportsSizeAnalysis: supportsSizeAnalysis,
       targetPlatforms: targetPlatforms,
     );
   }
 
+  static const _defaultSupportedBuildModes = <BuildMode>{.debug, .profile, .release};
   static final _validNamePattern = RegExp(r'^[a-z][a-z0-9_-]*$');
   static const String _invalidNameMessage =
       'Build target names must start with a lowercase ASCII letter and contain '
       'only lowercase ASCII letters, digits, underscores, and hyphens.';
+  static const String _invalidSupportsSizeAnalysisMessage =
+      'supportsSizeAnalysis requires at least one entry in targetPlatforms.';
   static const String _invalidTargetPlatformMessage =
       'Target platform names must be non-empty single path segments without path separators.';
 
@@ -215,17 +220,11 @@ class ExtensionBuildTarget {
   /// Map key for [description].
   static const String descriptionKey = 'description';
 
-  /// Map key for [flags].
-  static const String flagsKey = 'flags';
-
   /// Map key for [hostArtifacts].
   static const String hostArtifactsKey = 'hostArtifacts';
 
   /// Map key for [name].
   static const String nameKey = 'name';
-
-  /// Map key for [options].
-  static const String optionsKey = 'options';
 
   /// Map key for [outputDir].
   static const String outputDirKey = 'outputDir';
@@ -280,12 +279,6 @@ class ExtensionBuildTarget {
   /// target platform and [BuildMode].
   final Set<ExtensionArtifact> artifacts;
 
-  /// Custom boolean CLI flags exposed on `flutter build <name>`.
-  final List<ExtensionFlag> flags;
-
-  /// Custom string CLI options exposed on `flutter build <name>`.
-  final List<ExtensionOption> options;
-
   /// Compilation modes supported by this target on `flutter build <name>`.
   final Set<BuildMode> supportedBuildModes;
 
@@ -294,6 +287,8 @@ class ExtensionBuildTarget {
 
   /// Whether this target supports `--analyze-size` and `--code-size-directory`
   /// on `flutter build <name>`.
+  ///
+  /// Setting this to `true` requires at least one entry in [targetPlatforms].
   final bool supportsSizeAnalysis;
 
   /// Host-side build tool or library artifacts required by this build target.
@@ -318,25 +313,23 @@ class ExtensionBuildTarget {
 
   /// Serializes the build target to a JSON-serializable map.
   Map<String, Object?> toMap() => <String, Object?>{
-    artifactsKey: artifacts.map((ExtensionArtifact a) => a.name).toList(),
     descriptionKey: description,
-    if (flags.isNotEmpty) flagsKey: flags.map((ExtensionFlag f) => f.toMap()).toList(),
-    hostArtifactsKey: hostArtifacts.map((ExtensionHostArtifact a) => a.name).toList(),
     nameKey: name,
-    if (options.isNotEmpty) optionsKey: options.map((ExtensionOption o) => o.toMap()).toList(),
+    if (targetPlatforms.isNotEmpty) targetPlatformsKey: targetPlatforms.toList(),
+    artifactsKey: artifacts.map((ExtensionArtifact a) => a.name).toList(),
+    hostArtifactsKey: hostArtifacts.map((ExtensionHostArtifact a) => a.name).toList(),
     outputDirKey: outputDir,
     pluginPlatformKeyKey: ?pluginPlatformKey,
     supportedBuildModesKey: supportedBuildModes.map((BuildMode m) => m.cliName).toList(),
     if (supportsFlavors) supportsFlavorsKey: supportsFlavors,
     if (supportsSizeAnalysis) supportsSizeAnalysisKey: supportsSizeAnalysis,
-    if (targetPlatforms.isNotEmpty) targetPlatformsKey: targetPlatforms.toList(),
   };
 
   @override
   String toString() =>
       'ExtensionBuildTarget(name: $name, targetPlatforms: $targetPlatforms, '
       'description: $description, artifacts: $artifacts, '
-      'hostArtifacts: $hostArtifacts, flags: $flags, options: $options, '
+      'hostArtifacts: $hostArtifacts, '
       'supportedBuildModes: $supportedBuildModes, supportsFlavors: $supportsFlavors, '
       'supportsSizeAnalysis: $supportsSizeAnalysis, outputDir: $outputDir, '
       'pluginPlatformKey: $pluginPlatformKey)';
@@ -351,8 +344,6 @@ class ExtensionBuildTarget {
             other.outputDir == outputDir &&
             other.pluginPlatformKey == pluginPlatformKey &&
             _setEquality.equals(other.artifacts, artifacts) &&
-            _listEquality.equals(other.flags, flags) &&
-            _listEquality.equals(other.options, options) &&
             _setEquality.equals(other.supportedBuildModes, supportedBuildModes) &&
             other.supportsFlavors == supportsFlavors &&
             other.supportsSizeAnalysis == supportsSizeAnalysis &&
@@ -367,8 +358,6 @@ class ExtensionBuildTarget {
     outputDir,
     pluginPlatformKey,
     Object.hashAllUnordered(artifacts),
-    Object.hashAll(flags),
-    Object.hashAll(options),
     Object.hashAllUnordered(supportedBuildModes),
     supportsFlavors,
     supportsSizeAnalysis,
@@ -555,7 +544,7 @@ class ExtensionAssembleTarget {
 @immutable
 class ExtensionBuildResult {
   const ExtensionBuildResult({
-    this.aotSnapshotFileName = 'libapp.so',
+    this.aotSnapshotFileName = _defaultAotSnapshotFileName,
     this.bundleDirectoryUri,
     this.executableUri,
   }) : assert(aotSnapshotFileName != '');
@@ -568,7 +557,7 @@ class ExtensionBuildResult {
   factory ExtensionBuildResult.fromJson(Map<String, Object?> json) {
     final String aotSnapshotFileName = json.optionalField<String>(
       aotSnapshotFileNameKey,
-      defaultValue: 'libapp.so',
+      defaultValue: _defaultAotSnapshotFileName,
     );
     if (!_isValidFileName(aotSnapshotFileName)) {
       throw const FormatException(
@@ -582,6 +571,8 @@ class ExtensionBuildResult {
       executableUri: json.nullableArtifactUri(executableUriKey),
     );
   }
+
+  static const String _defaultAotSnapshotFileName = 'libapp.so';
 
   /// Map key for [aotSnapshotFileName].
   static const String aotSnapshotFileNameKey = 'aotSnapshotFileName';
@@ -605,7 +596,8 @@ class ExtensionBuildResult {
 
   /// Serializes the build result to a JSON-serializable map.
   Map<String, Object?> toMap() => <String, Object?>{
-    aotSnapshotFileNameKey: aotSnapshotFileName,
+    if (aotSnapshotFileName != _defaultAotSnapshotFileName)
+      aotSnapshotFileNameKey: aotSnapshotFileName,
     bundleDirectoryUriKey: ?bundleDirectoryUri?.toString(),
     executableUriKey: ?executableUri?.toString(),
   };

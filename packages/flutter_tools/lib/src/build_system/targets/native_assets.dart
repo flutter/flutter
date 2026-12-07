@@ -22,13 +22,10 @@ import '../../convert.dart';
 import '../../dart/package_map.dart';
 import '../../isolated/native_assets/dart_hook_result.dart';
 import '../../isolated/native_assets/native_assets.dart';
-import '../../isolated/native_assets/targets.dart'
-    show CustomNativeAssetTargetConfig, resolveCustomNativeAssetConfigs;
 import '../build_system.dart';
 import '../depfile.dart';
 import '../exceptions.dart' show MissingDefineException;
 import 'common.dart';
-import 'extension.dart' show hasExtensionPlatformDefines, resolveTargetPlatform;
 
 enum HookPlatform { native, web }
 
@@ -345,40 +342,23 @@ class InstallCodeAssets extends Target {
     // native_asset.yaml that can be used by the final AOT compilation.
     final Uri nativeAssetsFileUri = environment.buildDir.childFile(nativeAssetsFilename).uri;
 
-    final List<CustomNativeAssetTargetConfig> customConfigs = resolveCustomNativeAssetConfigs(
-      environment.defines,
-    );
-    final List<File> installedFiles;
-    if (customConfigs.isNotEmpty || targetPlatform == TargetPlatform.unsupported) {
-      installedFiles = await installCustomCodeAssets(
-        dartHookResult: combinedResult,
-        fileSystem: fileSystem,
-        logger: environment.logger,
-        nativeAssetsFileUri: nativeAssetsFileUri,
-        nativeAssetsOutputDir: environment.outputDir.childDirectory('native_assets'),
-        targets: environment.featureFlags.isNativeAssetsEnabled
-            ? customConfigs
-            : const <CustomNativeAssetTargetConfig>[],
-      );
-    } else {
-      Uri targetUri = environment.outputDir.childDirectory('native_assets').uri;
-      if (targetPlatform.os case .linux || .windows) {
-        // Avoid needing migration for CMake files, keep old directory structure.
-        targetUri = targetUri.resolve('${targetPlatform.osName}/');
-      }
-
-      installedFiles = await installCodeAssets(
-        dartHookResult: combinedResult,
-        environmentDefines: environment.defines,
-        targetPlatform: targetPlatform,
-        projectUri: projectUri,
-        fileSystem: fileSystem,
-        logger: environment.logger,
-        processManager: environment.processManager,
-        nativeAssetsFileUri: nativeAssetsFileUri,
-        targetUri: targetUri,
-      );
+    Uri targetUri = environment.outputDir.childDirectory('native_assets').uri;
+    if (targetPlatform.os case .linux || .windows) {
+      // Avoid needing migration for CMake files, keep old directory structure.
+      targetUri = targetUri.resolve('${targetPlatform.osName}/');
     }
+
+    final List<File> installedFiles = await installCodeAssets(
+      dartHookResult: combinedResult,
+      environmentDefines: environment.defines,
+      targetPlatform: targetPlatform,
+      projectUri: projectUri,
+      fileSystem: fileSystem,
+      logger: environment.logger,
+      processManager: environment.processManager,
+      nativeAssetsFileUri: nativeAssetsFileUri,
+      targetUri: targetUri,
+    );
     assert(fileSystem.file(nativeAssetsFileUri).existsSync());
 
     final depfile = Depfile(<File>[
@@ -420,13 +400,6 @@ class InstallCodeAssets extends Target {
 }
 
 TargetPlatform _getTargetPlatformFromEnvironment(Environment environment, String name) {
-  final (:TargetPlatform? builtIn, :String? custom) = resolveTargetPlatform(environment.defines);
-  if (builtIn != null) {
-    return builtIn;
-  }
-  if (custom != null || hasExtensionPlatformDefines(environment.defines)) {
-    return TargetPlatform.unsupported;
-  }
   final String? targetPlatformEnvironment = environment.defines[kTargetPlatform];
   if (targetPlatformEnvironment == null) {
     throw MissingDefineException(kTargetPlatform, name);

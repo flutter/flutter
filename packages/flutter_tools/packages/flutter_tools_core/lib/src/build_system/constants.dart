@@ -100,14 +100,4 @@ abstract final class BuiltInTargets {
 
   /// Copies the application's assets to `{BUILD_DIR}/flutter_assets`.
   static const String copyAssets = 'copy_assets';
-
-  /// Installs native code assets built by Dart build and link hooks into
-  /// `{OUTPUT_DIR}/native_assets/<targetOs>/<targetArchitecture>/` and writes
-  /// `{BUILD_DIR}/native_assets.json`.
-  ///
-  /// Extension [ExtensionAssembleTarget]s should copy
-  /// `{BUILD_DIR}/native_assets.json` into
-  /// `flutter_assets/NativeAssetsManifest.json`, matching built-in platform
-  /// targets.
-  static const String installCodeAssets = 'install_code_assets';
 }
