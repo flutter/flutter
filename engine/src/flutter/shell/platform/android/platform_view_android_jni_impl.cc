@@ -1749,17 +1749,133 @@ void PlatformViewAndroidJNIImpl::HardwareBufferClose(
   FML_CHECK(fml::jni::CheckException(env));
 }
 
-void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayPlatformView(
-    int view_id,
-    int x,
-    int y,
-    int width,
-    int height,
-    int viewWidth,
-    int viewHeight,
-    MutatorsStack mutators_stack) {
-  JNIEnv* env = fml::jni::AttachCurrentThread();
-  auto java_object = java_object_.get(env);
+namespace {
+
+// Converts a DisplayList path into an android.graphics.Path via JNI, tracking
+// whether all JNI operations succeeded without throwing an exception.
+class AndroidPathReceiver final : public DlPathReceiver {
+ public:
+  explicit AndroidPathReceiver(JNIEnv* env)
+      : env_(env),
+        android_path_(env, env->NewObject(path_class->obj(), path_constructor)),
+        valid_(fml::jni::CheckException(env) && !android_path_.is_null()) {}
+
+  void SetFillType(DlPathFillType type) {
+    if (!valid_) {
+      return;
+    }
+    jfieldID fill_type_field_id;
+    switch (type) {
+      case DlPathFillType::kOdd:
+        fill_type_field_id = g_path_fill_type_even_odd_field;
+        break;
+      case DlPathFillType::kNonZero:
+        fill_type_field_id = g_path_fill_type_winding_field;
+        break;
+      default:
+        // DlPathFillType does not have corresponding kInverseEvenOdd or
+        // kInverseWinding fill types.
+        return;
+    }
+
+    // Get the static enum field value (Path.FillType.WINDING or
+    // Path.FillType.EVEN_ODD).
+    fml::jni::ScopedJavaLocalRef<jobject> fill_type_enum(
+        env_, env_->GetStaticObjectField(g_path_fill_type_class->obj(),
+                                         fill_type_field_id));
+    if (!fml::jni::CheckException(env_) || fill_type_enum.is_null()) {
+      valid_ = false;
+      return;
+    }
+
+    // Call Path.setFillType(Path.FillType).
+    env_->CallVoidMethod(android_path_.obj(), path_set_fill_type_method,
+                         fill_type_enum.obj());
+    valid_ = fml::jni::CheckException(env_);
+  }
+
+  void MoveTo(const DlPoint& p2, bool will_be_closed) override {
+    if (!valid_) {
+      return;
+    }
+    env_->CallVoidMethod(android_path_.obj(), path_move_to_method, p2.x, p2.y);
+    valid_ = fml::jni::CheckException(env_);
+  }
+
+  void LineTo(const DlPoint& p2) override {
+    if (!valid_) {
+      return;
+    }
+    env_->CallVoidMethod(android_path_.obj(), path_line_to_method, p2.x, p2.y);
+    valid_ = fml::jni::CheckException(env_);
+  }
+
+  void QuadTo(const DlPoint& cp, const DlPoint& p2) override {
+    if (!valid_) {
+      return;
+    }
+    env_->CallVoidMethod(android_path_.obj(), path_quad_to_method,  //
+                         cp.x, cp.y, p2.x, p2.y);
+    valid_ = fml::jni::CheckException(env_);
+  }
+
+  bool ConicTo(const DlPoint& cp, const DlPoint& p2, DlScalar weight) override {
+    if (!valid_) {
+      // Return true to stop DlPath::Dispatch from decomposing into QuadTo calls
+      // after a failure has already occurred.
+      return true;
+    }
+    if (!path_conic_to_method) {
+      return false;
+    }
+    env_->CallVoidMethod(android_path_.obj(), path_conic_to_method,  //
+                         cp.x, cp.y, p2.x, p2.y, weight);
+    valid_ = fml::jni::CheckException(env_);
+    return true;
+  }
+
+  void CubicTo(const DlPoint& cp1,
+               const DlPoint& cp2,
+               const DlPoint& p2) override {
+    if (!valid_) {
+      return;
+    }
+    env_->CallVoidMethod(android_path_.obj(), path_cubic_to_method,  //
+                         cp1.x, cp1.y, cp2.x, cp2.y, p2.x, p2.y);
+    valid_ = fml::jni::CheckException(env_);
+  }
+
+  void Close() override {
+    if (!valid_) {
+      return;
+    }
+    env_->CallVoidMethod(android_path_.obj(), path_close_method);
+    valid_ = fml::jni::CheckException(env_);
+  }
+
+  bool IsValid() const { return valid_; }
+  jobject Path() const { return android_path_.obj(); }
+
+ private:
+  JNIEnv* env_;
+  fml::jni::ScopedJavaLocalRef<jobject> android_path_;
+  bool valid_;
+};
+
+void DispatchDisplayPlatformView(
+    JNIEnv* env,
+    const fml::jni::JavaObjectWeakGlobalRef& weak_java_object,
+    jmethodID display_method,
+    int32_t view_id,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    int32_t viewWidth,
+    int32_t viewHeight,
+    const MutatorsStack& mutators_stack) {
+  fml::jni::ScopedJavaLocalFrame scoped_local_frame(env);
+  auto java_object = weak_java_object.get(env);
   if (java_object.is_null()) {
     return;
   }
@@ -1767,25 +1883,41 @@ void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayPlatformView(
   fml::jni::ScopedJavaLocalRef<jobject> mutatorsStack(
       env, env->NewObject(g_mutators_stack_class->obj(),
                           g_mutators_stack_init_method));
+  if (!fml::jni::CheckException(env) || mutatorsStack.is_null()) {
+    return;
+  }
 
-  std::vector<std::shared_ptr<Mutator>>::const_iterator iter =
-      mutators_stack.Begin();
-  while (iter != mutators_stack.End()) {
+  // Row-major 3x3 affine matrix element count for android.graphics.Matrix.
+  constexpr jsize kAndroidMatrixElementCount = 9;
+  // Four corner (x, y) radii pairs for FlutterMutatorsStack.pushClipRRect.
+  constexpr jsize kRoundRectRadiiCount = 8;
+
+  for (auto iter = mutators_stack.Begin(); iter != mutators_stack.End();
+       ++iter) {
     switch ((*iter)->GetType()) {
       case MutatorType::kTransform: {
         const DlMatrix& matrix = (*iter)->GetMatrix();
-        DlScalar matrix_array[9]{
+        DlScalar matrix_array[kAndroidMatrixElementCount]{
             matrix.m[0], matrix.m[4], matrix.m[12],  //
             matrix.m[1], matrix.m[5], matrix.m[13],  //
             matrix.m[3], matrix.m[7], matrix.m[15],
         };
         fml::jni::ScopedJavaLocalRef<jfloatArray> transformMatrix(
-            env, env->NewFloatArray(9));
-
-        env->SetFloatArrayRegion(transformMatrix.obj(), 0, 9, matrix_array);
+            env, env->NewFloatArray(kAndroidMatrixElementCount));
+        if (!fml::jni::CheckException(env) || transformMatrix.is_null()) {
+          return;
+        }
+        env->SetFloatArrayRegion(transformMatrix.obj(), 0,
+                                 kAndroidMatrixElementCount, matrix_array);
+        if (!fml::jni::CheckException(env)) {
+          return;
+        }
         env->CallVoidMethod(mutatorsStack.obj(),
                             g_mutators_stack_push_transform_method,
                             transformMatrix.obj());
+        if (!fml::jni::CheckException(env)) {
+          return;
+        }
         break;
       }
       case MutatorType::kClipRect: {
@@ -1796,43 +1928,34 @@ void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayPlatformView(
                             rect.GetTop(),    //
                             rect.GetRight(),  //
                             rect.GetBottom());
+        if (!fml::jni::CheckException(env)) {
+          return;
+        }
         break;
       }
-      case MutatorType::kClipRRect: {
-        const DlRoundRect& rrect = (*iter)->GetRRect();
-        const DlRect& rect = rrect.GetBounds();
-        const DlRoundingRadii radii = rrect.GetRadii();
-        SkScalar radiis[8] = {
-            radii.top_left.width,     radii.top_left.height,
-            radii.top_right.width,    radii.top_right.height,
-            radii.bottom_right.width, radii.bottom_right.height,
-            radii.bottom_left.width,  radii.bottom_left.height,
-        };
-        fml::jni::ScopedJavaLocalRef<jfloatArray> radiisArray(
-            env, env->NewFloatArray(8));
-        env->SetFloatArrayRegion(radiisArray.obj(), 0, 8, radiis);
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_cliprrect_method,
-                            rect.GetLeft(),    //
-                            rect.GetTop(),     //
-                            rect.GetRight(),   //
-                            rect.GetBottom(),  //
-                            radiisArray.obj());
-        break;
-      }
+      case MutatorType::kClipRRect:
       case MutatorType::kClipRSE: {
-        const DlRoundRect& rrect = (*iter)->GetRSEApproximation();
+        const DlRoundRect& rrect = (*iter)->GetType() == MutatorType::kClipRRect
+                                       ? (*iter)->GetRRect()
+                                       : (*iter)->GetRSEApproximation();
         const DlRect& rect = rrect.GetBounds();
-        const DlRoundingRadii radii = rrect.GetRadii();
-        SkScalar radiis[8] = {
+        const DlRoundingRadii& radii = rrect.GetRadii();
+        SkScalar radiis[kRoundRectRadiiCount] = {
             radii.top_left.width,     radii.top_left.height,
             radii.top_right.width,    radii.top_right.height,
             radii.bottom_right.width, radii.bottom_right.height,
             radii.bottom_left.width,  radii.bottom_left.height,
         };
         fml::jni::ScopedJavaLocalRef<jfloatArray> radiisArray(
-            env, env->NewFloatArray(8));
-        env->SetFloatArrayRegion(radiisArray.obj(), 0, 8, radiis);
+            env, env->NewFloatArray(kRoundRectRadiiCount));
+        if (!fml::jni::CheckException(env) || radiisArray.is_null()) {
+          return;
+        }
+        env->SetFloatArrayRegion(radiisArray.obj(), 0, kRoundRectRadiiCount,
+                                 radiis);
+        if (!fml::jni::CheckException(env)) {
+          return;
+        }
         env->CallVoidMethod(mutatorsStack.obj(),
                             g_mutators_stack_push_cliprrect_method,
                             rect.GetLeft(),    //
@@ -1840,12 +1963,52 @@ void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayPlatformView(
                             rect.GetRight(),   //
                             rect.GetBottom(),  //
                             radiisArray.obj());
+        if (!fml::jni::CheckException(env)) {
+          return;
+        }
+        break;
+      }
+      case MutatorType::kOpacity: {
+        float opacity = (*iter)->GetAlphaFloat();
+        env->CallVoidMethod(mutatorsStack.obj(),
+                            g_mutators_stack_push_opacity_method, opacity);
+        if (!fml::jni::CheckException(env)) {
+          return;
+        }
+        break;
+      }
+      case MutatorType::kClipPath: {
+        auto& dlPath = (*iter)->GetPath();
+        // The layer mutator mechanism should have already caught and
+        // redirected these simplified path cases, which is important because
+        // the conics they generate (in the case of oval and rrect) will
+        // not match the results of an impeller path conversion very closely.
+        FML_DCHECK(!dlPath.IsRect());
+        FML_DCHECK(!dlPath.IsOval());
+        FML_DCHECK(!dlPath.IsRoundRect());
+
+        // Define and populate an Android Path with data from the DlPath.
+        AndroidPathReceiver receiver(env);
+        receiver.SetFillType(dlPath.GetFillType());
+
+        // TODO(flar): https://github.com/flutter/flutter/issues/164808
+        // Need to convert the fill type to the Android enum and
+        // call setFillType on the path...
+        dlPath.Dispatch(receiver);
+        if (!receiver.IsValid()) {
+          return;
+        }
+
+        env->CallVoidMethod(mutatorsStack.obj(),
+                            g_mutators_stack_push_clippath_method,
+                            receiver.Path());
+        if (!fml::jni::CheckException(env)) {
+          return;
+        }
         break;
       }
       // TODO(cyanglaz): Implement other mutators.
       // https://github.com/flutter/flutter/issues/58426
-      case MutatorType::kClipPath:
-      case MutatorType::kOpacity:
       case MutatorType::kBackdropFilter:
       case MutatorType::kBackdropClipRect:
       case MutatorType::kBackdropClipRRect:
@@ -1853,14 +2016,28 @@ void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayPlatformView(
       case MutatorType::kBackdropClipPath:
         break;
     }
-    ++iter;
   }
 
-  env->CallVoidMethod(java_object.obj(), g_on_display_platform_view_method,
-                      view_id, x, y, width, height, viewWidth, viewHeight,
-                      mutatorsStack.obj());
+  env->CallVoidMethod(java_object.obj(), display_method, view_id, x, y, width,
+                      height, viewWidth, viewHeight, mutatorsStack.obj());
+  fml::jni::CheckException(env);
+}
 
-  FML_CHECK(fml::jni::CheckException(env));
+}  // namespace
+
+void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayPlatformView(
+    int view_id,
+    int x,
+    int y,
+    int width,
+    int height,
+    int viewWidth,
+    int viewHeight,
+    MutatorsStack mutators_stack) {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+  DispatchDisplayPlatformView(
+      env, java_object_, g_on_display_platform_view_method, view_id, x, y,
+      width, height, viewWidth, viewHeight, mutators_stack);
 }
 
 void PlatformViewAndroidJNIImpl::FlutterViewDisplayOverlaySurface(
@@ -2198,79 +2375,6 @@ void PlatformViewAndroidJNIImpl::destroyOverlaySurface2() {
   FML_CHECK(fml::jni::CheckException(env));
 }
 
-namespace {
-class AndroidPathReceiver final : public DlPathReceiver {
- public:
-  explicit AndroidPathReceiver(JNIEnv* env)
-      : env_(env),
-        android_path_(env,
-                      env->NewObject(path_class->obj(), path_constructor)) {}
-
-  void SetFillType(DlPathFillType type) {
-    jfieldID fill_type_field_id;
-    switch (type) {
-      case DlPathFillType::kOdd:
-        fill_type_field_id = g_path_fill_type_even_odd_field;
-        break;
-      case DlPathFillType::kNonZero:
-        fill_type_field_id = g_path_fill_type_winding_field;
-        break;
-      default:
-        // DlPathFillType does not have corresponding kInverseEvenOdd or
-        // kInverseWinding fill types.
-        return;
-    }
-
-    // Get the static enum field value (Path.FillType.WINDING or
-    // Path.FillType.EVEN_ODD)
-    fml::jni::ScopedJavaLocalRef<jobject> fill_type_enum(
-        env_, env_->GetStaticObjectField(g_path_fill_type_class->obj(),
-                                         fill_type_field_id));
-    FML_CHECK(fml::jni::CheckException(env_));
-    FML_CHECK(!fill_type_enum.is_null());
-
-    // Call Path.setFillType(Path.FillType)
-    env_->CallVoidMethod(android_path_.obj(), path_set_fill_type_method,
-                         fill_type_enum.obj());
-    FML_CHECK(fml::jni::CheckException(env_));
-  }
-
-  void MoveTo(const DlPoint& p2, bool will_be_closed) override {
-    env_->CallVoidMethod(android_path_.obj(), path_move_to_method, p2.x, p2.y);
-  }
-  void LineTo(const DlPoint& p2) override {
-    env_->CallVoidMethod(android_path_.obj(), path_line_to_method, p2.x, p2.y);
-  }
-  void QuadTo(const DlPoint& cp, const DlPoint& p2) override {
-    env_->CallVoidMethod(android_path_.obj(), path_quad_to_method,  //
-                         cp.x, cp.y, p2.x, p2.y);
-  }
-  bool ConicTo(const DlPoint& cp, const DlPoint& p2, DlScalar weight) override {
-    if (!path_conic_to_method) {
-      return false;
-    }
-    env_->CallVoidMethod(android_path_.obj(), path_conic_to_method,  //
-                         cp.x, cp.y, p2.x, p2.y, weight);
-    return true;
-  }
-  void CubicTo(const DlPoint& cp1,
-               const DlPoint& cp2,
-               const DlPoint& p2) override {
-    env_->CallVoidMethod(android_path_.obj(), path_cubic_to_method,  //
-                         cp1.x, cp1.y, cp2.x, cp2.y, p2.x, p2.y);
-  }
-  void Close() override {
-    env_->CallVoidMethod(android_path_.obj(), path_close_method);
-  }
-
-  jobject Path() const { return android_path_.obj(); }
-
- private:
-  JNIEnv* env_;
-  fml::jni::ScopedJavaLocalRef<jobject> android_path_;
-};
-}  // namespace
-
 void PlatformViewAndroidJNIImpl::onDisplayPlatformView2(
     int32_t view_id,
     int32_t x,
@@ -2281,136 +2385,9 @@ void PlatformViewAndroidJNIImpl::onDisplayPlatformView2(
     int32_t viewHeight,
     MutatorsStack mutators_stack) {
   JNIEnv* env = fml::jni::AttachCurrentThread();
-  auto java_object = java_object_.get(env);
-  if (java_object.is_null()) {
-    return;
-  }
-
-  fml::jni::ScopedJavaLocalRef<jobject> mutatorsStack(
-      env, env->NewObject(g_mutators_stack_class->obj(),
-                          g_mutators_stack_init_method));
-
-  std::vector<std::shared_ptr<Mutator>>::const_iterator iter =
-      mutators_stack.Begin();
-  while (iter != mutators_stack.End()) {
-    switch ((*iter)->GetType()) {
-      case MutatorType::kTransform: {
-        const DlMatrix& matrix = (*iter)->GetMatrix();
-        DlScalar matrix_array[9]{
-            matrix.m[0], matrix.m[4], matrix.m[12],  //
-            matrix.m[1], matrix.m[5], matrix.m[13],  //
-            matrix.m[3], matrix.m[7], matrix.m[15],
-        };
-        fml::jni::ScopedJavaLocalRef<jfloatArray> transformMatrix(
-            env, env->NewFloatArray(9));
-
-        env->SetFloatArrayRegion(transformMatrix.obj(), 0, 9, matrix_array);
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_transform_method,
-                            transformMatrix.obj());
-        break;
-      }
-      case MutatorType::kClipRect: {
-        const DlRect& rect = (*iter)->GetRect();
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_cliprect_method,
-                            rect.GetLeft(),   //
-                            rect.GetTop(),    //
-                            rect.GetRight(),  //
-                            rect.GetBottom());
-        break;
-      }
-      case MutatorType::kClipRRect: {
-        const DlRoundRect& rrect = (*iter)->GetRRect();
-        const DlRect& rect = rrect.GetBounds();
-        const DlRoundingRadii& radii = rrect.GetRadii();
-        SkScalar radiis[8] = {
-            radii.top_left.width,     radii.top_left.height,
-            radii.top_right.width,    radii.top_right.height,
-            radii.bottom_right.width, radii.bottom_right.height,
-            radii.bottom_left.width,  radii.bottom_left.height,
-        };
-        fml::jni::ScopedJavaLocalRef<jfloatArray> radiisArray(
-            env, env->NewFloatArray(8));
-        env->SetFloatArrayRegion(radiisArray.obj(), 0, 8, radiis);
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_cliprrect_method,
-                            rect.GetLeft(),    //
-                            rect.GetTop(),     //
-                            rect.GetRight(),   //
-                            rect.GetBottom(),  //
-                            radiisArray.obj());
-        break;
-      }
-      case MutatorType::kClipRSE: {
-        const DlRoundRect& rrect = (*iter)->GetRSEApproximation();
-        const DlRect& rect = rrect.GetBounds();
-        const DlRoundingRadii& radii = rrect.GetRadii();
-        SkScalar radiis[8] = {
-            radii.top_left.width,     radii.top_left.height,
-            radii.top_right.width,    radii.top_right.height,
-            radii.bottom_right.width, radii.bottom_right.height,
-            radii.bottom_left.width,  radii.bottom_left.height,
-        };
-        fml::jni::ScopedJavaLocalRef<jfloatArray> radiisArray(
-            env, env->NewFloatArray(8));
-        env->SetFloatArrayRegion(radiisArray.obj(), 0, 8, radiis);
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_cliprrect_method,
-                            rect.GetLeft(),    //
-                            rect.GetTop(),     //
-                            rect.GetRight(),   //
-                            rect.GetBottom(),  //
-                            radiisArray.obj());
-        break;
-      }
-      case MutatorType::kOpacity: {
-        float opacity = (*iter)->GetAlphaFloat();
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_opacity_method, opacity);
-        break;
-      }
-      case MutatorType::kClipPath: {
-        auto& dlPath = (*iter)->GetPath();
-        // The layer mutator mechanism should have already caught and
-        // redirected these simplified path cases, which is important because
-        // the conics they generate (in the case of oval and rrect) will
-        // not match the results of an impeller path conversion very closely.
-        FML_DCHECK(!dlPath.IsRect());
-        FML_DCHECK(!dlPath.IsOval());
-        FML_DCHECK(!dlPath.IsRoundRect());
-
-        // Define and populate an Android Path with data from the DlPath
-        AndroidPathReceiver receiver(env);
-        receiver.SetFillType(dlPath.GetFillType());
-
-        // TODO(flar): https://github.com/flutter/flutter/issues/164808
-        // Need to convert the fill type to the Android enum and
-        // call setFillType on the path...
-        dlPath.Dispatch(receiver);
-
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_clippath_method,
-                            receiver.Path());
-        break;
-      }
-      // TODO(cyanglaz): Implement other mutators.
-      // https://github.com/flutter/flutter/issues/58426
-      case MutatorType::kBackdropFilter:
-      case MutatorType::kBackdropClipRect:
-      case MutatorType::kBackdropClipRRect:
-      case MutatorType::kBackdropClipRSuperellipse:
-      case MutatorType::kBackdropClipPath:
-        break;
-    }
-    ++iter;
-  }
-
-  env->CallVoidMethod(java_object.obj(), g_on_display_platform_view2_method,
-                      view_id, x, y, width, height, viewWidth, viewHeight,
-                      mutatorsStack.obj());
-
-  FML_CHECK(fml::jni::CheckException(env));
+  DispatchDisplayPlatformView(
+      env, java_object_, g_on_display_platform_view2_method, view_id, x, y,
+      width, height, viewWidth, viewHeight, mutators_stack);
 }
 
 void PlatformViewAndroidJNIImpl::hidePlatformView2(int32_t view_id) {
