@@ -11,6 +11,8 @@ Future<void> main() async {
       PluginTest('macos', <String>['--platforms=macos']).call,
       // Test that Dart-only plugins are supported.
       PluginTest('macos', <String>['--platforms=macos'], dartOnlyPlugin: true).call,
+      // Test that FFI plugins are supported.
+      PluginTest('macos', <String>['--platforms=macos'], ffiPlugin: true).call,
     ]),
   );
 }

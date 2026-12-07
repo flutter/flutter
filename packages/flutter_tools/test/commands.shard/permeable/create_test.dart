@@ -4074,6 +4074,22 @@ void main() {
     );
   });
 
+  test('show an error message when recreating an existing plugin_ffi project', () async {
+    projectDir.createSync(recursive: true);
+    projectDir.childFile('.metadata').writeAsStringSync('''
+version:
+  revision: b59b226a49391949247e3d6122e34bb001049ae4
+  channel: stable
+project_type: plugin_ffi
+''');
+    final CreateCommand command = createCreateCommand();
+    final CommandRunner<void> runner = _createCommandRunner(command);
+    await expectLater(
+      runner.run(<String>['create', '--no-pub', projectDir.path]),
+      throwsToolExit(message: 'The template plugin_ffi is no longer available'),
+    );
+  });
+
   test('package_ffi template generates tool/ffigen.dart instead of ffigen.yaml', () async {
     final CreateCommand command = createCreateCommand(
       featureFlags: TestFeatureFlags(isNativeAssetsEnabled: true),

@@ -19,6 +19,8 @@ Future<void> main() async {
       ).call,
       // Test that Dart-only plugins are supported.
       PluginTest('ios', <String>['--platforms=ios'], dartOnlyPlugin: true).call,
+      // Test that FFI plugins are supported.
+      PluginTest('ios', <String>['--platforms=ios'], ffiPlugin: true).call,
     ]),
   );
 }

@@ -281,12 +281,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
       }
       switch (parsedTemplate) {
         case RemovedFlutterTemplateType():
-          throwToolExit(
-            'The template ${parsedTemplate.cliName} is no longer available. For '
-            'your convenience the former help text is repeated below with context '
-            'about the removal and other possible resources:\n\n'
-            '${parsedTemplate.helpText}',
-          );
+          throwToolExit(_removedTemplateMessage(parsedTemplate));
         case FlutterTemplateType():
           template = parsedTemplate;
       }
@@ -296,6 +291,16 @@ class CreateCommand extends FlutterCommand with CreateBase {
     if (projectDir.existsSync() && projectDir.listSync().isNotEmpty) {
       detectedProjectType = determineTemplateType();
       if (detectedProjectType == null && metadataExists) {
+        final File metadataFile = toolContext.fs.file(
+          toolContext.fs.path.join(projectDir.absolute.path, FlutterProjectMetadata.kFileName),
+        );
+        final RemovedFlutterTemplateType? removedType = FlutterProjectMetadata(
+          metadataFile,
+          toolContext.logger,
+        ).removedProjectType;
+        if (removedType != null) {
+          throwToolExit(_removedTemplateMessage(removedType));
+        }
         // We can only be definitive that this is the wrong type if the .metadata file
         // exists and contains a type that we don't understand, or doesn't contain a type.
         throwToolExit(
@@ -316,6 +321,12 @@ class CreateCommand extends FlutterCommand with CreateBase {
     }
     return template;
   }
+
+  String _removedTemplateMessage(RemovedFlutterTemplateType removedTemplate) =>
+      'The template ${removedTemplate.cliName} is no longer available. For '
+      'your convenience the former help text is repeated below with context '
+      'about the removal and other possible resources:\n\n'
+      '${removedTemplate.helpText}';
 
   @override
   Future<FlutterCommandResult> runCommand() async {
@@ -906,7 +917,6 @@ Your $application code is in $relativeAppMain.
       platforms: platforms,
       templateContext: templateContext,
       withFfi: true,
-      withFfiPackage: true,
     );
 
     generatedCount += await generateApp(
@@ -925,7 +935,6 @@ Your $application code is in $relativeAppMain.
     required List<String> platforms,
     required Map<String, Object?> templateContext,
     bool withFfi = false,
-    bool withFfiPackage = false,
     bool withPackage = false,
   }) {
     final organization =
@@ -952,7 +961,6 @@ Your $application code is in $relativeAppMain.
       'withPluginHook': true,
       if (withPackage) 'withPackage': true,
       if (withFfi) 'withFfi': true,
-      if (withFfiPackage) 'withFfiPackage': true,
     };
   }
 

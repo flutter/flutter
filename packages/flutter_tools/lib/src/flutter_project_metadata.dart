@@ -196,10 +196,15 @@ class FlutterProjectMetadata {
       final ParsedFlutterTemplateType? templateType = ParsedFlutterTemplateType.fromCliName(
         yamlRoot['project_type'] as String,
       );
-      _projectType = switch (templateType) {
-        RemovedFlutterTemplateType() || null => null,
-        FlutterTemplateType() => templateType,
-      };
+      switch (templateType) {
+        case RemovedFlutterTemplateType():
+          _projectType = null;
+          _removedProjectType = templateType;
+        case FlutterTemplateType():
+          _projectType = templateType;
+        case null:
+          _projectType = null;
+      }
     }
     final Object? migrationYaml = yamlRoot['migration'];
     if (migrationYaml is YamlMap) {
@@ -228,6 +233,12 @@ class FlutterProjectMetadata {
 
   ParsedFlutterTemplateType? _projectType;
   ParsedFlutterTemplateType? get projectType => _projectType;
+
+  RemovedFlutterTemplateType? _removedProjectType;
+
+  /// The removed template type recorded in `.metadata`, if `project_type`
+  /// names a [RemovedFlutterTemplateType].
+  RemovedFlutterTemplateType? get removedProjectType => _removedProjectType;
 
   /// Metadata and configuration for the migrate command.
   MigrateConfig migrateConfig;

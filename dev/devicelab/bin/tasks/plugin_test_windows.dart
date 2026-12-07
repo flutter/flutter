@@ -11,6 +11,8 @@ Future<void> main() async {
       PluginTest('windows', <String>['--platforms=windows']).call,
       // Test that Dart-only plugins are supported.
       PluginTest('windows', <String>['--platforms=windows'], dartOnlyPlugin: true).call,
+      // Test that FFI plugins are supported.
+      PluginTest('windows', <String>['--platforms=windows'], ffiPlugin: true).call,
     ]),
   );
 }

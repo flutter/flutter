@@ -11,23 +11,27 @@ import 'test_utils.dart';
 
 void main() {
   late Directory tempDirPluginMethodChannels;
+  late Directory tempDirPluginFfi;
 
   setUp(() async {
     tempDirPluginMethodChannels = createResolvedTempDirectorySync('flutter_plugin_test.');
+    tempDirPluginFfi = createResolvedTempDirectorySync('flutter_ffi_plugin_test.');
   });
 
   tearDown(() async {
     tryToDelete(tempDirPluginMethodChannels);
+    tryToDelete(tempDirPluginFfi);
   });
 
-  /// Creates a plugin from [template] in [tempDir] and returns its example app.
-  Directory createPluginExampleApp({required String template, required Directory tempDir}) {
-    final testName = '${template}_test';
+  /// Creates a plugin from the `plugin` template in [tempDir] and returns its
+  /// example app.
+  Directory createPluginExampleApp({required Directory tempDir}) {
+    const testName = 'plugin_test';
     final ProcessResult result = processManager.runSync(<String>[
       flutterBin,
       ...getLocalEngineArguments(),
       'create',
-      '--template=$template',
+      '--template=plugin',
       '--platforms=android',
       testName,
     ], workingDirectory: tempDir.path);
@@ -39,9 +43,55 @@ void main() {
     return tempDir.childDirectory(testName).childDirectory('example');
   }
 
-  Future<void> testPlugin({required String template, required Directory tempDir}) async {
-    final Directory exampleAppDir = createPluginExampleApp(template: template, tempDir: tempDir);
+  /// Copies the checked-in legacy FFI plugin fixture into [tempDir], creates an
+  /// Android example app that depends on it, and returns the example app.
+  Directory createFfiPluginExampleApp({required Directory tempDir}) {
+    final Directory fixtureSource = fileSystem
+        .directory(getFlutterRoot())
+        .childDirectory('dev')
+        .childDirectory('integration_tests')
+        .childDirectory('ffi_plugin');
+    final Directory pluginDir = tempDir.childDirectory('ffi_plugin');
+    copyDirectory(
+      fixtureSource,
+      pluginDir,
+      shouldCopyDirectory: (Directory dir) =>
+          dir.basename != '.dart_tool' && dir.basename != 'build',
+    );
+    final File pluginPubspec = pluginDir.childFile('pubspec.yaml');
+    pluginPubspec.writeAsStringSync(
+      pluginPubspec.readAsStringSync().replaceAll(
+        RegExp(r'^resolution: workspace\r?\n', multiLine: true),
+        '',
+      ),
+    );
+    final ProcessResult result = processManager.runSync(<String>[
+      flutterBin,
+      ...getLocalEngineArguments(),
+      'create',
+      '--template=app',
+      '--platforms=android',
+      'example',
+    ], workingDirectory: pluginDir.path);
+    if (result.exitCode != 0) {
+      throw Exception(
+        'flutter create failed: ${result.exitCode}\n${result.stderr}\n${result.stdout}',
+      );
+    }
+    final Directory exampleDir = pluginDir.childDirectory('example');
+    final File examplePubspec = exampleDir.childFile('pubspec.yaml');
+    final String pubspecContent = examplePubspec.readAsStringSync().replaceAll('\r\n', '\n');
+    expect(pubspecContent, contains('\ndependencies:\n'));
+    examplePubspec.writeAsStringSync(
+      pubspecContent.replaceFirst(
+        '\ndependencies:\n',
+        '\ndependencies:\n  ffi_plugin:\n    path: ../\n',
+      ),
+    );
+    return exampleDir;
+  }
 
+  Future<void> testPlugin({required Directory exampleAppDir, bool isFfiPlugin = false}) async {
     // Add build type settings that AGP rejects in a library, to check that they
     // are not copied onto library plugins.
     // Regression test for https://github.com/flutter/flutter/issues/196412.
@@ -103,6 +153,11 @@ android {
     );
     expect(exampleApk, exists);
 
+    if (isFfiPlugin) {
+      // Does not support AGP 3.3.0.
+      return;
+    }
+
     // The staging build type minifies the app. Check that R8 keeps the plugin
     // classes.
     final Directory exampleAndroidDir = exampleAppDir.childDirectory('android');
@@ -160,13 +215,9 @@ android.useAndroidX=true''');
     expect(exampleApk, exists);
   }
 
-  /// Builds the example app of a [template] plugin as an APK and an app bundle
-  /// with `android.newDsl` and `android.builtInKotlin` enabled.
-  Future<void> testPluginWithNewDslAndBuiltInKotlin({
-    required String template,
-    required Directory tempDir,
-  }) async {
-    final Directory exampleAppDir = createPluginExampleApp(template: template, tempDir: tempDir);
+  /// Builds [exampleAppDir] as an APK and an app bundle with `android.newDsl`
+  /// and `android.builtInKotlin` enabled.
+  Future<void> testPluginWithNewDslAndBuiltInKotlin({required Directory exampleAppDir}) async {
     final File gradleProperties = exampleAppDir
         .childDirectory('android')
         .childFile('gradle.properties');
@@ -226,13 +277,25 @@ android.useAndroidX=true''');
   }
 
   test('plugin example can be built using current Flutter Gradle plugin', () async {
-    await testPlugin(template: 'plugin', tempDir: tempDirPluginMethodChannels);
+    await testPlugin(exampleAppDir: createPluginExampleApp(tempDir: tempDirPluginMethodChannels));
+  });
+
+  test('FFI plugin example can be built using current Flutter Gradle plugin', () async {
+    await testPlugin(
+      exampleAppDir: createFfiPluginExampleApp(tempDir: tempDirPluginFfi),
+      isFfiPlugin: true,
+    );
   });
 
   test('plugin example builds with android.newDsl and android.builtInKotlin enabled', () async {
     await testPluginWithNewDslAndBuiltInKotlin(
-      template: 'plugin',
-      tempDir: tempDirPluginMethodChannels,
+      exampleAppDir: createPluginExampleApp(tempDir: tempDirPluginMethodChannels),
+    );
+  });
+
+  test('FFI plugin example builds with android.newDsl and android.builtInKotlin enabled', () async {
+    await testPluginWithNewDslAndBuiltInKotlin(
+      exampleAppDir: createFfiPluginExampleApp(tempDir: tempDirPluginFfi),
     );
   });
 }

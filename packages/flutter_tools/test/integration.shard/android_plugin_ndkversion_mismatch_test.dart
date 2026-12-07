@@ -37,7 +37,7 @@ void main() {
         .childFile('build.gradle.kts');
     expect(pluginGradleFile, exists);
 
-    final String pluginBuildGradle = pluginGradleFile.readAsStringSync();
+    final String pluginBuildGradle = pluginGradleFile.readAsStringSync().replaceAll('\r\n', '\n');
 
     // Configure plugin ndkVersion to 21.4.7075529.
     final String newPluginGradleFile = pluginBuildGradle.replaceFirst(
@@ -52,7 +52,7 @@ void main() {
     // Remove integration_test so test_plugin is the only plugin requiring a
     // specific Android NDK version.
     final File examplePubspecFile = pluginExampleAppDir.childFile('pubspec.yaml');
-    final String examplePubspec = examplePubspecFile.readAsStringSync();
+    final String examplePubspec = examplePubspecFile.readAsStringSync().replaceAll('\r\n', '\n');
     final String updatedExamplePubspec = examplePubspec.replaceFirst(
       '  integration_test:\n    sdk: flutter\n',
       '',

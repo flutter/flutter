@@ -399,7 +399,6 @@ mixin CreateBase on FlutterCommand {
       'pluginDartClass': projectNameUpperCamelCase,
       'pluginProjectUUID': const Uuid().v4().toUpperCase(),
       'withFfi': withFfiPackage,
-      'withFfiPackage': withFfiPackage,
       'withPlatformChannelPluginHook': withPlatformChannelPluginHook,
       'withSwiftPackageManager': withSwiftPackageManager,
       'withPluginHook': withFfiPackage || withPlatformChannelPluginHook || withPackage,
