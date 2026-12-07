@@ -480,6 +480,7 @@ if (is_win) {
     "//build/config/win:default_incremental_linking",
     "//build/config/win:sdk_link",
     "//build/config/win:common_linker_setup",
+    "//build/config/win:delay_loads",
 
     # Default to console-mode apps. Most of our targets are tests and such
     # that shouldn't use the windows subsystem.
