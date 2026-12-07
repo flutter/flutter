@@ -115,13 +115,20 @@ class WindowManagerBodyState extends State<WindowManagerBody> {
   }
 
   Future<void> onAddWindowPressed() async {
+    final MethodChannel? channel = viewChannel;
+    if (channel == null) {
+      setState(() {
+        windowStatus = 'Error: Platform view channel is not initialized';
+      });
+      return;
+    }
     if (windowStatus != null) {
       setState(() {
         windowStatus = null;
       });
     }
     try {
-      await viewChannel?.invokeMethod<void>('addWindow');
+      await channel.invokeMethod<void>('addWindow');
       if (!mounted) {
         return;
       }

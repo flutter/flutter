@@ -121,6 +121,7 @@ public class SimplePlatformView implements PlatformView, MethodChannel.MethodCal
             }
         });
         button.setOnClickListener(v -> {
+            button.setOnClickListener(null);
             windowManager.removeView(button);
             methodChannel.invokeMethod("onWindowClicked", null);
         });
