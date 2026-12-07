@@ -158,10 +158,13 @@ void main() {
   group('throws ToolExit on Windows', () {
     const kDeviceFull = 112;
     const kFilenameExcedRange = 206;
+    const kDirectoryNameInvalid = 267; // Win32 ERROR_DIRECTORY.
     const kUserMappedSectionOpened = 1224;
     const kUserPermissionDenied = 5;
     const kWriteProtect = 19;
     const kPrivilegeNotHeld = 1314;
+    const kInsufficientSystemResources = 1450;
+    const kPagingFileTooSmall = 1455;
     const kFatalDeviceHardwareError = 483;
     const kDeviceDoesNotExist = 433;
     const kReparseTagInvalid = 4393;
@@ -363,6 +366,122 @@ void main() {
       expect(() => file.createSync(), throwsToolExit(message: expectedMessage));
     });
 
+    test('when directory name is invalid', () async {
+      final fileSystem = ErrorHandlingFileSystem(
+        delegate: MemoryFileSystem.test(opHandle: exceptionHandler.opHandle),
+        platform: windowsPlatform,
+      );
+      final Directory directory = fileSystem.directory('directory');
+      final File file = fileSystem.file('file');
+
+      exceptionHandler.addError(
+        directory,
+        FileSystemOp.exists,
+        FileSystemException('', directory.path, const OSError('', kDirectoryNameInvalid)),
+      );
+      exceptionHandler.addError(
+        directory,
+        FileSystemOp.create,
+        FileSystemException('', directory.path, const OSError('', kDirectoryNameInvalid)),
+      );
+      exceptionHandler.addError(
+        file,
+        FileSystemOp.read,
+        FileSystemException('', file.path, const OSError('', kDirectoryNameInvalid)),
+      );
+      exceptionHandler.addError(
+        file,
+        FileSystemOp.write,
+        FileSystemException('', file.path, const OSError('', kDirectoryNameInvalid)),
+      );
+      exceptionHandler.addError(
+        file,
+        FileSystemOp.open,
+        FileSystemException('', file.path, const OSError('', kDirectoryNameInvalid)),
+      );
+      exceptionHandler.addError(
+        file,
+        FileSystemOp.create,
+        FileSystemException('', file.path, const OSError('', kDirectoryNameInvalid)),
+      );
+
+      expect(directory.existsSync(), isFalse);
+      // ignore: avoid_slow_async_io
+      expect(await directory.exists(), isFalse);
+
+      expect(
+        () => directory.createSync(),
+        throwsToolExit(
+          message:
+              'Flutter failed to create a directory at "directory". The directory name is invalid.',
+        ),
+      );
+      await expectLater(
+        () => directory.create(),
+        throwsToolExit(
+          message:
+              'Flutter failed to create a directory at "directory". The directory name is invalid.',
+        ),
+      );
+
+      final listingDirectory = ErrorHandlingDirectory(
+        platform: windowsPlatform,
+        fileSystem: fileSystem,
+        delegate: _ThrowsOnListDirectory('directory', kDirectoryNameInvalid),
+      );
+      expect(
+        () => listingDirectory.listSync(),
+        throwsToolExit(
+          message:
+              'Flutter failed to list directory at "directory". The directory name is invalid.',
+        ),
+      );
+      await expectLater(
+        () => listingDirectory.list().toList(),
+        throwsToolExit(
+          message:
+              'Flutter failed to list directory at "directory". The directory name is invalid.',
+        ),
+      );
+
+      expect(
+        () => file.readAsStringSync(),
+        throwsToolExit(
+          message: 'Flutter failed to read a file at "file". The directory name is invalid.',
+        ),
+      );
+      await expectLater(
+        () => file.readAsString(),
+        throwsToolExit(
+          message: 'Flutter failed to read file at "file". The directory name is invalid.',
+        ),
+      );
+      expect(
+        () => file.writeAsStringSync(''),
+        throwsToolExit(
+          message: 'Flutter failed to write to a file at "file". The directory name is invalid.',
+        ),
+      );
+      await expectLater(
+        () => file.writeAsString(''),
+        throwsToolExit(
+          message: 'Flutter failed to write to a file at "file". The directory name is invalid.',
+        ),
+      );
+      expect(
+        () => file.openSync(),
+        throwsToolExit(
+          message: 'Flutter failed to open a file at "file". The directory name is invalid.',
+        ),
+      );
+      expect(
+        () => file.createSync(),
+        throwsToolExit(
+          message: 'Flutter failed to create file at "file". The directory name is invalid.',
+        ),
+      );
+    });
+
     test('when creating a temporary dir on a full device', () async {
       final fileSystem = ErrorHandlingFileSystem(
         delegate: MemoryFileSystem.test(opHandle: exceptionHandler.opHandle),
@@ -478,6 +597,47 @@ void main() {
       expect(() => file.openSync(), throwsToolExit(message: expectedMessage));
       expect(() => file.createSync(), throwsToolExit(message: expectedMessage));
     });
+
+    for (final (name, errorCode) in const <(String, int)>[
+      ('insufficient system resources', kInsufficientSystemResources),
+      ('paging file too small', kPagingFileTooSmall),
+    ]) {
+      test('when $name ($errorCode)', () async {
+        final fileSystem = ErrorHandlingFileSystem(
+          delegate: MemoryFileSystem.test(opHandle: exceptionHandler.opHandle),
+          platform: windowsPlatform,
+        );
+        final File file = fileSystem.file('file');
+
+        exceptionHandler.addError(
+          file,
+          FileSystemOp.write,
+          FileSystemException('', file.path, OSError('', errorCode)),
+        );
+        exceptionHandler.addError(
+          file,
+          FileSystemOp.open,
+          FileSystemException('', file.path, OSError('', errorCode)),
+        );
+        exceptionHandler.addError(
+          file,
+          FileSystemOp.create,
+          FileSystemException('', file.path, OSError('', errorCode)),
+        );
+
+        const expectedMessage =
+            'Your system is running low on available memory or paging file space.';
+        await expectLater(
+          () => file.writeAsBytes(<int>[0]),
+          throwsToolExit(message: expectedMessage),
+        );
+        await expectLater(() => file.writeAsString(''), throwsToolExit(message: expectedMessage));
+        expect(() => file.writeAsBytesSync(<int>[0]), throwsToolExit(message: expectedMessage));
+        expect(() => file.writeAsStringSync(''), throwsToolExit(message: expectedMessage));
+        expect(() => file.openSync(), throwsToolExit(message: expectedMessage));
+        expect(() => file.createSync(), throwsToolExit(message: expectedMessage));
+      });
+    }
 
     test('when a file or directory contains an invalid reparse point', () async {
       final fileSystem = ErrorHandlingFileSystem(
@@ -1420,10 +1580,13 @@ Please ensure that the SDK and/or project is installed in a location that has re
   group('ProcessManager on windows throws tool exit', () {
     const kDeviceFull = 112;
     const kFilenameExcedRange = 206;
+    const kDirectoryNameInvalid = 267; // Win32 ERROR_DIRECTORY.
     const kUserMappedSectionOpened = 1224;
     const kUserPermissionDenied = 5;
     const kApplicationControlPolicyBlocked = 4551;
     const kAccessDisabledByPolicy = 1260;
+    const kInsufficientSystemResources = 1450;
+    const kPagingFileTooSmall = 1455;
     const kSystemIntegrityPolicyViolation = 454;
 
     test('when PackageProcess throws an exception containing non-executable bits', () {
@@ -1670,6 +1833,61 @@ Please ensure that the SDK and/or project is installed in a location that has re
       );
     });
 
+    test('when directory name is invalid', () async {
+      final fakeProcessManager = FakeProcessManager.list(<FakeCommand>[
+        const FakeCommand(
+          command: <String>['foo', '--bar'],
+          exception: ProcessException(
+            'foo',
+            <String>['--bar'],
+            'The directory name is invalid.',
+            kDirectoryNameInvalid,
+          ),
+        ),
+        const FakeCommand(
+          command: <String>['foo', '--bar'],
+          exception: ProcessException(
+            'foo',
+            <String>['--bar'],
+            'The directory name is invalid.',
+            kDirectoryNameInvalid,
+          ),
+        ),
+        const FakeCommand(
+          command: <String>['foo', '--bar'],
+          exception: ProcessException(
+            'foo',
+            <String>['--bar'],
+            'The directory name is invalid.',
+            kDirectoryNameInvalid,
+          ),
+        ),
+      ]);
+
+      final ProcessManager processManager = createProcessManager(
+        delegate: fakeProcessManager,
+        platform: windowsPlatform,
+      );
+
+      const expectedMessage =
+          'Flutter failed to run "foo --bar". The directory name is invalid.\n'
+          'ProcessException: The directory name is invalid.\n'
+          '  Command: foo --bar\n'
+          'Please ensure that the directory path is valid and refers to a directory.';
+      await expectLater(
+        () => processManager.start(<String>['foo', '--bar']),
+        throwsToolExit(message: expectedMessage),
+      );
+      await expectLater(
+        () => processManager.run(<String>['foo', '--bar']),
+        throwsToolExit(message: expectedMessage),
+      );
+      expect(
+        () => processManager.runSync(<String>['foo', '--bar']),
+        throwsToolExit(message: expectedMessage),
+      );
+    });
+
     for (final (name, errorCode) in const <(String, int)>[
       ('Windows Application Control policy', kApplicationControlPolicyBlocked),
       ('Windows group policy', kAccessDisabledByPolicy),
@@ -1704,6 +1922,44 @@ Please ensure that the SDK and/or project is installed in a location that has re
         );
         expect(
           () async => processManager.run(<String>['foo']),
+          throwsToolExit(message: expectedMessage),
+        );
+        expect(
+          () => processManager.runSync(<String>['foo']),
+          throwsToolExit(message: expectedMessage),
+        );
+      });
+    }
+
+    for (final (name, errorCode) in const <(String, int)>[
+      ('insufficient system resources', kInsufficientSystemResources),
+      ('paging file too small', kPagingFileTooSmall),
+    ]) {
+      test('when $name ($errorCode)', () async {
+        final fakeProcessManager = FakeProcessManager.list(
+          List<FakeCommand>.filled(
+            3,
+            FakeCommand(
+              command: const <String>['foo'],
+              exception: ProcessException('foo', const <String>[], 'Low memory', errorCode),
+            ),
+            growable: true,
+          ),
+        );
+
+        final ProcessManager processManager = createProcessManager(
+          delegate: fakeProcessManager,
+          platform: windowsPlatform,
+        );
+
+        const expectedMessage =
+            'Your system is running low on available memory or paging file space.';
+        await expectLater(
+          () => processManager.start(<String>['foo']),
+          throwsToolExit(message: expectedMessage),
+        );
+        await expectLater(
+          () => processManager.run(<String>['foo']),
           throwsToolExit(message: expectedMessage),
         );
         expect(
@@ -2340,48 +2596,46 @@ Please ensure that the SDK and/or project is installed in a location that has re
       overrideWindowsRetryBackoffs = originalBackoffs;
     });
 
-    test('recovers from transient lock during retry loop (sync)', () {
-      attemptsLeft = 3; // Fails 3 times, succeeds on 4th (attempt index 3)
+    ErrorHandlingFileSystem createFileSystemWithTransientErrors({
+      required int errorCode,
+      required int failures,
+      required FileSystemOp targetOp,
+      required String targetPath,
+    }) {
+      attemptsLeft = failures;
       final memoryFileSystem = MemoryFileSystem.test(
         opHandle: (String path, FileSystemOp op) {
-          if (path == '/file' && op == FileSystemOp.write) {
-            if (attemptsLeft > 0) {
-              attemptsLeft--;
-              throw const FileSystemException(
-                '',
-                '/file',
-                OSError('', 32),
-              ); // ERROR_SHARING_VIOLATION
-            }
+          if (path == targetPath && op == targetOp && attemptsLeft > 0) {
+            attemptsLeft--;
+            throw FileSystemException('', targetPath, OSError('', errorCode));
           }
         },
       );
-      fileSystem = ErrorHandlingFileSystem(delegate: memoryFileSystem, platform: windowsPlatform);
+      return ErrorHandlingFileSystem(delegate: memoryFileSystem, platform: windowsPlatform);
+    }
+
+    test('recovers from transient lock during retry loop (sync)', () {
+      fileSystem = createFileSystemWithTransientErrors(
+        errorCode: kSystemCodeSharingViolation,
+        failures: 3,
+        targetOp: .write,
+        targetPath: '/file',
+      );
       final File file = fileSystem.file('/file');
 
       // This should succeed because we succeed after 3 attempts (within the 5 attempts max)
       file.writeAsStringSync('content');
       expect(attemptsLeft, 0);
-      expect(memoryFileSystem.file('/file').readAsStringSync(), 'content');
+      expect(file.readAsStringSync(), 'content');
     });
 
     test('fails after 5 transient locks and throws ToolExit (sync)', () {
-      attemptsLeft = 6; // Fails 6 times
-      final memoryFileSystem = MemoryFileSystem.test(
-        opHandle: (String path, FileSystemOp op) {
-          if (path == '/file' && op == FileSystemOp.write) {
-            if (attemptsLeft > 0) {
-              attemptsLeft--;
-              throw const FileSystemException(
-                '',
-                '/file',
-                OSError('', 32),
-              ); // ERROR_SHARING_VIOLATION
-            }
-          }
-        },
+      fileSystem = createFileSystemWithTransientErrors(
+        errorCode: kSystemCodeSharingViolation,
+        failures: 6,
+        targetOp: .write,
+        targetPath: '/file',
       );
-      fileSystem = ErrorHandlingFileSystem(delegate: memoryFileSystem, platform: windowsPlatform);
       final File file = fileSystem.file('/file');
 
       expect(
@@ -2391,28 +2645,87 @@ Please ensure that the SDK and/or project is installed in a location that has re
     });
 
     test('recovers from transient lock during retry loop (async)', () async {
-      attemptsLeft = 3; // Fails 3 times, succeeds on 4th (attempt index 3)
-      final memoryFileSystem = MemoryFileSystem.test(
-        opHandle: (String path, FileSystemOp op) {
-          if (path == '/file' && op == FileSystemOp.write) {
-            if (attemptsLeft > 0) {
-              attemptsLeft--;
-              throw const FileSystemException(
-                '',
-                '/file',
-                OSError('', 32),
-              ); // ERROR_SHARING_VIOLATION
-            }
-          }
-        },
+      fileSystem = createFileSystemWithTransientErrors(
+        errorCode: kSystemCodeSharingViolation,
+        failures: 3,
+        targetOp: .write,
+        targetPath: '/file',
       );
-      fileSystem = ErrorHandlingFileSystem(delegate: memoryFileSystem, platform: windowsPlatform);
       final File file = fileSystem.file('/file');
 
       // This should succeed because we succeed after 3 attempts (within the 5 attempts max)
       await file.writeAsString('content');
       expect(attemptsLeft, 0);
-      expect(memoryFileSystem.file('/file').readAsStringSync(), 'content');
+      expect(file.readAsStringSync(), 'content');
+    });
+
+    test('recovers from ERROR_DIR_NOT_EMPTY on directory deletion during retry loop (sync)', () {
+      fileSystem = createFileSystemWithTransientErrors(
+        errorCode: kSystemCodeDirNotEmpty,
+        failures: 3,
+        targetOp: .delete,
+        targetPath: '/dir',
+      );
+      final Directory directory = fileSystem.directory('/dir')..createSync();
+
+      directory.deleteSync(recursive: true);
+      expect(attemptsLeft, 0);
+      expect(directory, isNot(exists));
+    });
+
+    test('fails after 5 ERROR_DIR_NOT_EMPTY attempts and throws ToolExit (sync)', () {
+      fileSystem = createFileSystemWithTransientErrors(
+        errorCode: kSystemCodeDirNotEmpty,
+        failures: 6,
+        targetOp: .delete,
+        targetPath: '/dir',
+      );
+      final Directory directory = fileSystem.directory('/dir')..createSync();
+
+      expect(
+        () => directory.deleteSync(recursive: true),
+        throwsToolExit(message: 'The file is being used by another program'),
+      );
+      expect(attemptsLeft, 0);
+    });
+
+    test(
+      'recovers from ERROR_DIR_NOT_EMPTY on directory deletion during retry loop (async)',
+      () async {
+        fileSystem = createFileSystemWithTransientErrors(
+          errorCode: kSystemCodeDirNotEmpty,
+          failures: 3,
+          targetOp: .delete,
+          targetPath: '/dir',
+        );
+        final Directory directory = fileSystem.directory('/dir')..createSync();
+
+        await directory.delete(recursive: true);
+        expect(attemptsLeft, 0);
+        expect(directory, isNot(exists));
+      },
+    );
+
+    test('does not retry ERROR_DIR_NOT_EMPTY on non-recursive deletion', () {
+      fileSystem = createFileSystemWithTransientErrors(
+        errorCode: kSystemCodeDirNotEmpty,
+        failures: 6,
+        targetOp: .delete,
+        targetPath: '/dir',
+      );
+      final Directory directory = fileSystem.directory('/dir')..createSync();
+
+      expect(
+        () => directory.deleteSync(),
+        throwsA(
+          isA<FileSystemException>().having(
+            (FileSystemException e) => e.osError?.errorCode,
+            'errorCode',
+            kSystemCodeDirNotEmpty,
+          ),
+        ),
+      );
+      expect(attemptsLeft, 5); // Only executed once, no retries performed
     });
   });
 
@@ -2492,6 +2805,27 @@ class ThrowsOnCurrentDirectoryFileSystem extends Fake implements FileSystem {
 
   @override
   Directory get currentDirectory => throw FileSystemException('', '', OSError('', errorCode));
+}
+
+class _ThrowsOnListDirectory extends Fake implements io.Directory {
+  _ThrowsOnListDirectory(this.path, this.errorCode);
+
+  @override
+  final String path;
+
+  final int errorCode;
+
+  @override
+  List<io.FileSystemEntity> listSync({bool recursive = false, bool followLinks = true}) {
+    throw FileSystemException('Directory listing failed', path, OSError('', errorCode));
+  }
+
+  @override
+  Stream<io.FileSystemEntity> list({bool recursive = false, bool followLinks = true}) {
+    return Stream<io.FileSystemEntity>.error(
+      FileSystemException('Directory listing failed', path, OSError('', errorCode)),
+    );
+  }
 }
 
 class FakeFileSystem extends Fake implements FileSystem {

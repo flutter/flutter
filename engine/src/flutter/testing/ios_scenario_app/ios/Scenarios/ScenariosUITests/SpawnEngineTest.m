@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #import "GoldenPlatformViewTests.h"
+#import "XCUIApplication+Scenarios.h"
 
 @interface SpawnEngineTest : XCTestCase
 @end
@@ -12,8 +13,8 @@
 - (void)testSpawnEngineWorks {
   self.continueAfterFailure = NO;
 
-  XCUIApplication* application = [[XCUIApplication alloc] init];
-  application.launchArguments = @[ @"--spawn-engine-works" ];
+  XCUIApplication* application =
+      [XCUIApplication scenariosApplicationWithLaunchArguments:@[ @"--spawn-engine-works" ]];
   [application launch];
 
   XCUIElement* addTextField = application.textFields[@"ready"];
