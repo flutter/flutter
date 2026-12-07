@@ -5565,6 +5565,39 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   [self waitForExpectations:@[ drained ] timeout:30];
 }
 
+- (void)testOverlayContentsScaleFollowsDevicePixelRatio {
+  FlutterEngine* engine = [self createRunningEngine];
+  FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      [self createOverlayTestControllerWithFlutterView:flutterView];
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
+                                                         engine.platformView->GetIosContext(),
+                                                         GetCurrentThreadTaskRunner());
+
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  CALayer* overlayLayer = OverlayLayerForClippingView(
+      FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]"));
+  XCTAssertNotNil(overlayLayer);
+  XCTAssertEqual(overlayLayer.contentsScale, 2.0);
+
+  // Verify that when the device pixel ratio changes, the same overlay layer is displayed at the new
+  // scale, without animating.
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:3.0
+                          paintOverlay:YES];
+  XCTAssertEqual(OverlayLayerForClippingView(
+                     FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]")),
+                 overlayLayer);
+  XCTAssertEqual(overlayLayer.contentsScale, 3.0);
+  XCTAssertEqual(overlayLayer.rasterizationScale, 3.0);
+  XCTAssertNil(overlayLayer.animationKeys);
+}
+
 - (void)testSubmitFrameWithoutFlutterViewCompositesOnceFlutterViewIsSet {
   FlutterEngine* engine = [self createRunningEngine];
   FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
