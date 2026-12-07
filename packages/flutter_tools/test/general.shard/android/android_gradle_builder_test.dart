@@ -16,6 +16,7 @@ import 'package:flutter_tools/src/android/gradle_errors.dart';
 import 'package:flutter_tools/src/android/gradle_utils.dart';
 import 'package:flutter_tools/src/android/java.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/common.dart' show ToolExit;
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
@@ -34,7 +35,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
+import '../../src/fakes.dart' hide FakeProcess;
 
 const minimalV2EmbeddingManifest = r'''
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -3218,6 +3219,84 @@ Gradle Crashed
       expect(processManager, hasNoRemainingExpectations);
     });
 
+    Future<void> runFailedApkBuild({
+      required String gradleVersion,
+      required _FailingGradleProcessManager failingProcessManager,
+    }) async {
+      final AndroidGradleBuilder builder = createBuilder(
+        java: FakeJava(),
+        logger: logger,
+        processManager: failingProcessManager,
+        artifacts: Artifacts.test(),
+        gradleUtils: FakeGradleUtils(),
+        platform: FakePlatform(),
+      );
+
+      // Java .properties files escape ':' as '\:' (matching what Gradle writes).
+      fileSystem.file('android/gradle/wrapper/gradle-wrapper.properties')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          r'distributionUrl=https\://github.com/gradle/gradle-distributions/'
+          'releases/download/v$gradleVersion/gradle-$gradleVersion-all.zip',
+        );
+
+      fileSystem.file('android/build.gradle').createSync(recursive: true);
+      fileSystem.directory('android').childFile('gradle.properties').createSync(recursive: true);
+      fileSystem.directory('android').childDirectory('app').childFile('build.gradle')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('apply from: irrelevant/flutter.gradle');
+
+      final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
+      project.android.appManifestFile
+        ..createSync(recursive: true)
+        ..writeAsStringSync(minimalV2EmbeddingManifest);
+
+      await builder.buildApk(
+        project: project,
+        androidBuildInfo: const AndroidBuildInfo(BuildInfo.debug),
+        target: 'lib/main.dart',
+      );
+    }
+
+    test('build apk does not report Java/Gradle incompatibility for a compatible Gradle version '
+        'served from a URL with hyphens (#197706)', () async {
+      final failingProcessManager = _FailingGradleProcessManager();
+
+      await expectLater(
+        () => runFailedApkBuild(
+          gradleVersion: templateDefaultGradleVersion,
+          failingProcessManager: failingProcessManager,
+        ),
+        throwsToolExit(message: 'Gradle task assembleDebug failed with exit code 1'),
+      );
+      expect(failingProcessManager.startCalls, 1);
+      expect(logger.warningText, isEmpty);
+    });
+
+    test('build apk reports Java/Gradle incompatibility for an incompatible Gradle version '
+        'served from a URL with hyphens (#197706)', () async {
+      final failingProcessManager = _FailingGradleProcessManager();
+      const incompatibleGradleVersion = '7.0';
+
+      await expectLater(
+        () => runFailedApkBuild(
+          gradleVersion: incompatibleGradleVersion,
+          failingProcessManager: failingProcessManager,
+        ),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            allOf(
+              contains('Java/Gradle incompatibility'),
+              contains('Gradle $incompatibleGradleVersion'),
+            ),
+          ),
+        ),
+      );
+      expect(failingProcessManager.startCalls, 1);
+    });
+
     test(
       'build apk succeeds when Java and Gradle versions are incompatible but Gradle build succeeds',
       () async {
@@ -3431,4 +3510,24 @@ class FakeGradleUtils extends Fake implements GradleUtils {
 class FakeAndroidStudio extends Fake implements AndroidStudio {
   @override
   String get javaPath => '/android-studio/jbr';
+}
+
+/// A [ProcessManager] fake that fails any `gradlew` invocation with exit code 1
+/// without coupling tests to the exact Gradle flags passed by the builder.
+class _FailingGradleProcessManager extends Fake implements ProcessManager {
+  int startCalls = 0;
+
+  @override
+  Future<Process> start(
+    List<Object> command, {
+    String? workingDirectory,
+    Map<String, String>? environment,
+    bool includeParentEnvironment = true,
+    bool runInShell = false,
+    ProcessStartMode mode = ProcessStartMode.normal,
+  }) async {
+    expect(command.first, 'gradlew');
+    startCalls++;
+    return FakeProcess(exitCode: 1);
+  }
 }
