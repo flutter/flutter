@@ -178,7 +178,8 @@ void main() {
     bool hasWorkspace = true,
     void Function(List<String> command)? onRun,
     List<String>? additionalCommandArguments,
-    String? hostPlatformArch = 'x86_64',
+    String hostPlatformArch = 'x86_64',
+    String? destination,
   }) {
     final FlutterProject flutterProject = FlutterProject.fromDirectoryTest(
       fileSystem.currentDirectory,
@@ -186,10 +187,11 @@ void main() {
     final Directory flutterBuildDir = fileSystem.directory(
       getMacOSBuildDirectory(config: Config.test(), fileSystem: fileSystem),
     );
-    // A null hostPlatformArch expects the generic destination in debug too.
-    final destination = configuration == 'Debug' && hostPlatformArch != null
-        ? 'platform=macOS,arch=$hostPlatformArch'
-        : 'generic/platform=macOS';
+    final String expectedDestination =
+        destination ??
+        (configuration == 'Debug'
+            ? 'platform=macOS,arch=$hostPlatformArch'
+            : 'generic/platform=macOS');
     return FakeCommand(
       command: <String>[
         '/usr/bin/env',
@@ -206,7 +208,7 @@ void main() {
         '-derivedDataPath',
         flutterBuildDir.absolute.path,
         '-destination',
-        destination,
+        expectedDestination,
         'OBJROOT=${fileSystem.path.join(flutterBuildDir.absolute.path, 'Build', 'Intermediates.noindex')}',
         'SYMROOT=${fileSystem.path.join(flutterBuildDir.absolute.path, 'Build', 'Products')}',
         if (verbose) 'VERBOSE_SCRIPT_LOGGING=YES' else '-quiet',
@@ -823,7 +825,28 @@ STDERR STUFF
     ).run(const <String>['build', 'macos', '--debug', '--no-pub']);
   });
 
-  test('Build with generic destination in debug mode if host arch is in EXCLUDED_ARCHS', () async {
+  test(
+    'Build with platform-only destination in debug mode if host arch is in EXCLUDED_ARCHS',
+    () async {
+      createMinimalMockProjectFiles();
+
+      await createBuildRunner(
+        osUtils: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          setUpFakeXcodeBuildHandler(
+            'Debug',
+            destination: 'platform=macOS',
+            additionalCommandArguments: <String>['EXCLUDED_ARCHS=arm64'],
+          ),
+        ]),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
+          overrides: <String, String>{'EXCLUDED_ARCHS': 'arm64'},
+        ),
+      ).run(const <String>['build', 'macos', '--debug', '--no-pub']);
+    },
+  );
+
+  test('Build with platform-only destination in debug mode if EXCLUDED_ARCHS is set', () async {
     createMinimalMockProjectFiles();
 
     await createBuildRunner(
@@ -831,12 +854,12 @@ STDERR STUFF
       processManager: FakeProcessManager.list(<FakeCommand>[
         setUpFakeXcodeBuildHandler(
           'Debug',
-          hostPlatformArch: null,
-          additionalCommandArguments: <String>['EXCLUDED_ARCHS=arm64'],
+          destination: 'platform=macOS',
+          additionalCommandArguments: <String>['EXCLUDED_ARCHS=x86_64'],
         ),
       ]),
       xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
-        overrides: <String, String>{'EXCLUDED_ARCHS': 'arm64'},
+        overrides: <String, String>{'EXCLUDED_ARCHS': 'x86_64'},
       ),
     ).run(const <String>['build', 'macos', '--debug', '--no-pub']);
   });
