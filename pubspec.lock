@@ -1018,10 +1018,10 @@ packages:
     dependency: transitive
     description:
       name: skills_lint
-      sha256: b7af62b95189d9f80c397c13133bb9a5dfae079cc18a7e3236ab3ea2d79edc41
+      sha256: a9b2b01de67d5bcd642ed2aa980a8146bad72a1ad8fb1fa13eaa7395086cc9c5
       url: "https://pub.dev"
     source: hosted
-    version: "0.5.3"
+    version: "0.5.4"
   sky_engine:
     dependency: transitive
     description: flutter
