@@ -1291,6 +1291,10 @@ class _SelectableTextContainerDelegate extends StaticSelectionContainerDelegate 
     return a.right > b.right ? 1 : -1;
   }
 
+  static final String _placeholderCharacter = String.fromCharCode(
+    PlaceholderSpan.placeholderCodeUnit,
+  );
+
   /// Returns the offset in [paragraph] where the run of text that contains
   /// `offset` starts.
   ///
@@ -1303,8 +1307,7 @@ class _SelectableTextContainerDelegate extends StaticSelectionContainerDelegate 
       return 0;
     }
     final String text = paragraph.text.toPlainText(includeSemanticsLabels: false);
-    final placeholder = String.fromCharCode(PlaceholderSpan.placeholderCodeUnit);
-    return text.lastIndexOf(placeholder, offset - 1) + 1;
+    return text.lastIndexOf(_placeholderCharacter, offset - 1) + 1;
   }
 
   /// This method calculates a local [SelectedContentRange] based on the list
