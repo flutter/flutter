@@ -1,9 +1,9 @@
 # Flutter's third-party forks
 
 Flutter's engine depends on third-party libraries hosted as mirrors on
-Git-on-Borg (`flutter.googlesource.com/third_party/*`). For some dependencies
-(e.g. ANGLE), Flutter also maintains local patch branches on top of upstream
-commits.
+[`flutter.googlesource.com/third_party/`](https://flutter.googlesource.com/third_party/).
+For some dependencies (e.g. ANGLE), Flutter also maintains local patch branches
+on top of upstream commits.
 
 ## Repositories
 
@@ -40,13 +40,13 @@ controls from `Public-Projects`:
 * **Upload CLs for review:** Anyone signed into
   <https://flutter-review.googlesource.com> can push to `refs/for/refs/heads/*`.
 * **Approve, merge, and create branches:** Restricted to members of the Flutter
-  Git-on-Borg host ACLs.
+  organization.
 
 If you need review, submit, or branch-creation permissions on
 `flutter.googlesource.com`, ask in `#hackers-infra` on
 [Discord](../contributing/Chat.md). See
 [Contributor access](../contributing/Contributor-access.md#access-to-luci-recipes-and-configuration-repositories)
-for details on how Googlers grant GoB host ACL access via `gob-ctl`.
+for details on how Googlers grant permissions.
 
 ## Making changes
 
