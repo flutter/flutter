@@ -48,7 +48,7 @@ final class PlatformViewOverlay: NSObject, @unchecked Sendable {
 final class PlatformViewFrame: NSObject, @unchecked Sendable {
 
   /// The platform views in the frame, in composition order.
-  let layers: [FlutterPlatformViewLayer]
+  let layers: [PlatformViewLayer]
 
   /// The overlays in the frame, keyed by the ID of the platform view that each one is painted above.
   let overlays: [Int64: PlatformViewOverlay]
@@ -74,7 +74,7 @@ final class PlatformViewFrame: NSObject, @unchecked Sendable {
 
   @objc(initWithLayers:overlays:unusedOverlayLayers:devicePixelRatio:present:)
   init(
-    layers: [FlutterPlatformViewLayer], overlays: [Int64: PlatformViewOverlay],
+    layers: [PlatformViewLayer], overlays: [Int64: PlatformViewOverlay],
     unusedOverlayLayers: [CALayer], devicePixelRatio: CGFloat, present: @escaping () -> Void
   ) {
     self.layers = layers
