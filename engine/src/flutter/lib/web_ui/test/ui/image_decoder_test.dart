@@ -331,10 +331,11 @@ Future<void> testMain() async {
     final BitmapSize size = await decoder.decodeFirstFrameSize();
     expect(size.width, 1);
     expect(size.height, 1);
-    expect(decoder.debugPendingFrame, isNotNull);
+    final VideoFrame keptFrame = decoder.debugPendingFrame!;
 
     final VideoFrame frame = await decoder.getNextFrame();
     addTearDown(() => frame.close());
+    expect(frame, same(keptFrame));
     expect(decoder.debugPendingFrame, isNull);
     expect(frame.displayWidth, 1);
     expect(frame.displayHeight, 1);
