@@ -2318,7 +2318,8 @@ flutter:
       expect(device.defersServiceProtocolConnection, false);
       expect(device.alwaysReloadSources, false);
       expect(device.hotRestartTimingVariableName, 'restart');
-      expect(device.supportsColdRestart, false);
+      expect(device.supportsRestart(hotMode: true), true);
+      expect(device.supportsRestart(hotMode: false), false);
       expect(device.supportsPerformanceOverlay, true);
       expect(device.supportsVmServiceScreenshot, false);
       expect(device.supportsDebugRuntime, true);
@@ -2329,12 +2330,21 @@ flutter:
       expect(device.usesHotRunner(hotMode: true), true);
       expect(device.usesHotRunner(hotMode: false), false);
       expect(device.extraFrontEndOptionsForCache(buildInfo), <String>['--extra']);
-      expect(await device.performHotRestart(), isNull);
       expect(await device.takeVmServiceScreenshot(), isNull);
       expect(
         () => device.handleConnectionException(Exception('boom'), StackTrace.current),
         throwsA(isA<Exception>()),
       );
+
+      final releaseDevice = FlutterDevice(
+        FakeDevice(),
+        buildInfo: BuildInfo.release,
+        developmentShaderCompiler: const FakeShaderCompiler(),
+        generator: FakeResidentCompiler(),
+        targetPlatform: TargetPlatform.android_arm,
+        toolContext: toolContext,
+      );
+      expect(releaseDevice.supportsRestart(hotMode: true), false);
 
       final ColdRunner coldRunner = createColdRunner(
         <FlutterDevice>[device],
@@ -2342,7 +2352,7 @@ flutter:
         target: 'main.dart',
         toolContext: toolContext,
       );
-      expect(() => device.restartCold(coldRunner: coldRunner), throwsA(isA<StateError>()));
+      expect(await device.performRestart(runner: coldRunner), isNull);
 
       final vmServiceHost = FakeVmServiceHost(
         requests: <VmServiceExpectation>[
@@ -2360,6 +2370,49 @@ flutter:
       );
       expect(vmServiceHost.hasRemainingExpectations, false);
     });
+
+    for (final (String description, void Function()? onDestroy, bool expectTrace)
+        in <(String, void Function()?, bool)>[
+          ('destroys devFS and disposes underlying device', null, false),
+          (
+            'traces devFS destroy errors and still disposes underlying device',
+            () => throw Exception('destroy boom'),
+            true,
+          ),
+        ]) {
+      test('FlutterDevice.dispose $description', () async {
+        final fs = MemoryFileSystem.test();
+        final logger = BufferLogger.test();
+        final toolContext = FakeToolContext(
+          artifacts: Artifacts.test(),
+          cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
+          fs: fs,
+          logger: logger,
+        );
+        final rawDevice = FakeDevice();
+        final devFS = _RecordingDestroyDevFS(onDestroy: onDestroy);
+        final device = FlutterDevice(
+          rawDevice,
+          buildInfo: BuildInfo.debug,
+          developmentShaderCompiler: const FakeShaderCompiler(),
+          generator: FakeResidentCompiler(),
+          targetPlatform: TargetPlatform.android_arm,
+          toolContext: toolContext,
+        )..devFS = devFS;
+
+        await device.dispose();
+
+        expect(devFS.destroyCount, 1);
+        expect(device.devFS, isNull);
+        expect(rawDevice.disposed, true);
+        expect(
+          logger.traceText,
+          expectTrace
+              ? contains('Ignored error while cleaning up DevFS:')
+              : isNot(contains('Ignored error while cleaning up DevFS:')),
+        );
+      });
+    }
 
     test(
       'WebDevice.createFlutterDevice returns WebCapabilityFlutterDevice with web overrides',
@@ -2402,6 +2455,7 @@ flutter:
         );
         expect(wasmDevice, isA<WebCapabilityFlutterDevice>());
         expect(wasmDevice.supportsDebugRuntime, false);
+        expect(wasmDevice.supportsRestart(hotMode: true), false);
         expect(wasmDevice.launchDevToolsInBrowser(), false);
 
         final jsDevice = WebCapabilityFlutterDevice(
@@ -2415,6 +2469,7 @@ flutter:
         expect(jsDevice.supportsPerformanceOverlay, false);
         expect(jsDevice.supportsVmServiceScreenshot, true);
         expect(jsDevice.supportsDebugRuntime, true);
+        expect(jsDevice.supportsRestart(hotMode: true), true);
         expect(jsDevice.supportsProfileServiceProtocol, false);
         expect(jsDevice.usesSharedDartPluginRegistry, false);
         expect(jsDevice.supportsShaderReload, false);
@@ -2486,6 +2541,19 @@ class _LifecycleFakeFlutterDevice extends FakeFlutterDevice {
   @override
   Future<void> exitApps({Duration timeoutDelay = const Duration(seconds: 10)}) async {
     onExitApps?.call();
+  }
+}
+
+class _RecordingDestroyDevFS extends FakeDevFS {
+  _RecordingDestroyDevFS({this.onDestroy});
+
+  final void Function()? onDestroy;
+  int destroyCount = 0;
+
+  @override
+  Future<void> destroy() async {
+    destroyCount += 1;
+    onDestroy?.call();
   }
 }
 

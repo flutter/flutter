@@ -55,14 +55,16 @@ class FlutterDevice {
   FlutterDevice(
     this.device, {
     required this.buildInfo,
+    required this._toolContext,
     required this.developmentShaderCompiler,
     required this.generator,
     required this.targetPlatform,
-    required this.toolContext,
     @visibleForTesting this.logFlushDelay = const Duration(milliseconds: 500),
     this.userIdentifier,
     @visibleForTesting this._vmServiceConnector = connectToVmService,
   });
+
+  static const _kDevFsDestroyTimeout = Duration(milliseconds: 250);
 
   final Duration logFlushDelay;
 
@@ -162,7 +164,7 @@ class FlutterDevice {
   final Device? device;
   final ResidentCompiler? generator;
   final BuildInfo buildInfo;
-  final ToolContext toolContext;
+  final ToolContext _toolContext;
   final String? userIdentifier;
   final DevelopmentShaderCompiler developmentShaderCompiler;
   final VMServiceConnector _vmServiceConnector;
@@ -200,7 +202,7 @@ class FlutterDevice {
       :FileSystem fs,
       :Logger logger,
       :FlutterProjectFactory projectFactory,
-    ) = toolContext;
+    ) = _toolContext;
     this.vmServiceUri ??= Future<Uri>.value(vmServiceUri);
     // FYI, this message is used as a sentinel in tests.
     logger.printTrace('Connecting to service protocol: $vmServiceUri');
@@ -363,13 +365,13 @@ class FlutterDevice {
       fsName,
       rootDirectory,
       buildMode: buildInfo.mode,
-      toolContext: toolContext,
+      toolContext: _toolContext,
     );
     return devFS!.create();
   }
 
   Future<void> startEchoingDeviceLog(DebuggingOptions debuggingOptions) async {
-    final Logger logger = toolContext.logger;
+    final Logger logger = _toolContext.logger;
     if (_loggingSubscription != null) {
       return;
     }
@@ -408,7 +410,7 @@ class FlutterDevice {
 
   Future<int> runHot({required HotRunner hotRunner, String? route}) async {
     final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        toolContext;
+        _toolContext;
     final prebuiltMode = hotRunner.applicationBinary != null;
     final String modeName = hotRunner.debuggingOptions.buildInfo.mode.friendlyName;
     logger.printStatus(
@@ -469,7 +471,7 @@ class FlutterDevice {
 
   Future<int> runCold({required ColdRunner coldRunner, String? route}) async {
     final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        toolContext;
+        _toolContext;
     final TargetPlatform targetPlatform = await device!.targetPlatform;
     package = await coldRunner.applicationPackageFactory.getPackageForPlatform(
       targetPlatform,
@@ -540,7 +542,7 @@ class FlutterDevice {
     required PackageConfig packageConfig,
   }) async {
     final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        toolContext;
+        _toolContext;
     final Status devFSStatus = logger.startProgress(
       'Syncing files to device ${device!.displayName}...',
       progressId: 'devFS.update',
@@ -620,10 +622,22 @@ class FlutterDevice {
   /// The `Event.timing` `variableName` recorded on a successful hot restart.
   String get hotRestartTimingVariableName => 'restart';
 
-  /// Performs a device-specific hot restart when non-null (`true` if an active
+  /// Whether this device supports restarting the application under a runner
+  /// configured with [hotMode].
+  ///
+  /// Defaults to requiring [hotMode], a debug build, [supportsDebugRuntime],
+  /// and [Device.supportsHotRestart]. Subclasses (such as web) may override
+  /// this to allow full rebuild-and-reload restarts when [hotMode] is `false`.
+  bool supportsRestart({required bool hotMode}) =>
+      hotMode && buildInfo.isDebug && supportsDebugRuntime && (device?.supportsHotRestart ?? false);
+
+  /// Performs a device-specific restart when non-null (`true` if an active
   /// client was restarted, `false` if no client was connected), or returns
   /// `null` to use [HotRunner]'s standard VM isolate restart flow.
-  Future<bool?> performHotRestart() async => null;
+  ///
+  /// Subclasses that return `true` from [supportsRestart] when `hotMode` is
+  /// `false` must return a non-null result when called by [ColdRunner].
+  Future<bool?> performRestart({required ResidentRunner runner}) async => null;
 
   /// Reloads sources for all active isolates on this device, or returns `null`
   /// when recompilation succeeded while no client is connected.
@@ -637,14 +651,6 @@ class FlutterDevice {
       for (final vm_service.IsolateRef isolateRef in vm.isolates!)
         vmService!.service.reloadSources(isolateRef.id!, pause: pause, rootLibUri: deviceEntryUri),
     ];
-  }
-
-  /// Whether this device supports restarting while running under [ColdRunner].
-  bool get supportsColdRestart => false;
-
-  /// Recompiles and restarts the application while running under [ColdRunner].
-  Future<void> restartCold({required ColdRunner coldRunner}) {
-    throw StateError('Cold restart is not supported by ${device?.displayName}.');
   }
 
   /// Whether this device supports the Flutter performance overlay.
@@ -714,7 +720,7 @@ class FlutterDevice {
       return;
     }
     final ToolContext(:Config config, :FileSystem fs, :Logger logger, :Platform platform) =
-        toolContext;
+        _toolContext;
     final Uri deviceAssetsDirectoryUri = currentDevFS.baseUri!.resolveUri(
       fs.path.toUri(getAssetBuildDirectory(config, fs)),
     );
@@ -739,8 +745,36 @@ class FlutterDevice {
     currentDevFS.hasSetAssetDirectory = true;
   }
 
-  /// Releases any resources owned by this [FlutterDevice] wrapper.
-  Future<void> dispose() async {}
+  /// Destroys and clears [devFS], timing out and tracing any errors so exit
+  /// paths cannot hang on a disconnected device.
+  Future<void> destroyDevFS() async {
+    final DevFS? currentDevFS = devFS;
+    devFS = null;
+    if (currentDevFS == null) {
+      return;
+    }
+    // Cleanup the devFS, but don't wait indefinitely.
+    // We ignore any errors, because it's not clear what we would do anyway.
+    await currentDevFS
+        .destroy()
+        .timeout(_kDevFsDestroyTimeout)
+        .then<void>(
+          (Object? _) {},
+          onError: (Object? error, StackTrace stackTrace) {
+            _toolContext.logger.printTrace(
+              'Ignored error while cleaning up DevFS: $error\n$stackTrace',
+            );
+          },
+        );
+  }
+
+  /// Releases resources owned by this [FlutterDevice], including its [devFS]
+  /// and underlying [device].
+  @mustCallSuper
+  Future<void> dispose() async {
+    await destroyDevFS();
+    await device?.dispose();
+  }
 }
 
 /// A subset of the [ResidentRunner] for delegating to attached flutter devices.
@@ -1312,12 +1346,8 @@ abstract class ResidentRunner extends ResidentHandlers {
   bool get exited => _exited;
 
   @override
-  bool get supportsRestart {
-    return isRunningDebug &&
-        flutterDevices.every((FlutterDevice? device) {
-          return device!.device!.supportsHotRestart;
-        });
-  }
+  bool get supportsRestart =>
+      flutterDevices.every((FlutterDevice? device) => device!.supportsRestart(hotMode: hotMode));
 
   @override
   bool get canHotReload => hotMode;

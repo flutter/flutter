@@ -241,6 +241,12 @@ class _FakeHotCompatibleFlutterDevice extends Fake implements FlutterDevice {
   bool get usesSharedDartPluginRegistry => true;
 
   @override
+  Future<void> destroyDevFS() async {
+    await devFS?.destroy();
+    devFS = null;
+  }
+
+  @override
   Future<void> dispose() async {}
 
   @override

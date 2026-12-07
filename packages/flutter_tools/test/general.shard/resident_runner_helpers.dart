@@ -390,8 +390,10 @@ class FakeFlutterDevice extends Fake implements FlutterDevice {
   @override
   String hotRestartTimingVariableName = 'restart';
 
+  bool canRestart = true;
+
   @override
-  bool supportsColdRestart = false;
+  bool supportsRestart({required bool hotMode}) => hotMode && canRestart;
 
   @override
   bool supportsPerformanceOverlay = true;
@@ -427,7 +429,7 @@ class FakeFlutterDevice extends Fake implements FlutterDevice {
       extraFrontEndOptionsForCacheOverride ?? buildInfo.extraFrontEndOptions;
 
   @override
-  Future<bool?> performHotRestart() async => null;
+  Future<bool?> performRestart({required ResidentRunner runner}) async => null;
 
   @override
   Future<List<Future<vm_service.ReloadReport>>?> reloadDeviceSources(
@@ -468,7 +470,14 @@ class FakeFlutterDevice extends Fake implements FlutterDevice {
   }
 
   @override
-  Future<void> dispose() async {}
+  Future<void> destroyDevFS() async {
+    await devFS?.destroy();
+  }
+
+  @override
+  Future<void> dispose() async {
+    await device?.dispose();
+  }
 
   @override
   Future<void> stopEchoingDeviceLog() async {}

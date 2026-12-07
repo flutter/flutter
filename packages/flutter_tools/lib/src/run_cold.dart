@@ -54,10 +54,6 @@ class ColdRunner extends ResidentRunner {
   bool get reloadIsRestart => supportsRestart;
 
   @override
-  bool get supportsRestart =>
-      flutterDevices.every((FlutterDevice device) => device.supportsColdRestart);
-
-  @override
   bool get supportsDetach => _didAttach;
 
   @override
@@ -108,7 +104,8 @@ class ColdRunner extends ResidentRunner {
         ),
       );
     } else if (!supportsServiceProtocol &&
-        (flutterDevice.defersServiceProtocolConnection || flutterDevice.supportsColdRestart)) {
+        (flutterDevice.defersServiceProtocolConnection ||
+            flutterDevice.supportsRestart(hotMode: false))) {
       connectionInfoCompleter?.complete(DebugConnectionInfo());
     }
 
@@ -174,7 +171,10 @@ class ColdRunner extends ResidentRunner {
     );
     try {
       for (final FlutterDevice device in flutterDevices) {
-        await device.restartCold(coldRunner: this);
+        final bool? restarted = await device.performRestart(runner: this);
+        if (restarted == null) {
+          throw StateError('Cold restart is not supported by ${device.device?.displayName}.');
+        }
       }
     } on ToolExit {
       return OperationResult(1, 'Failed to recompile application.');
@@ -232,8 +232,6 @@ class ColdRunner extends ResidentRunner {
   Future<void> cleanupAtFinish() async {
     for (final FlutterDevice flutterDevice in flutterDevices) {
       await flutterDevice.dispose();
-      await flutterDevice.devFS?.destroy();
-      await flutterDevice.device!.dispose();
     }
     await stopEchoingDeviceLog();
   }

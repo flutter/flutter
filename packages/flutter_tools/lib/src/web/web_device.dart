@@ -207,8 +207,12 @@ abstract class WebDevice extends Device {
   }
 }
 
-/// A [FlutterDevice] for web targets that overrides platform capability hooks
-/// before the web runner cutover.
+/// A temporary [FlutterDevice] returned by [WebDevice.createFlutterDevice] when
+/// no [WebFlutterDeviceBuilder] is configured.
+///
+/// Overrides web-specific capability hooks (DWDS screenshots, direct extension
+/// RPC dispatch, DDC front-end cache flags, and Wasm/profile runtime checks)
+/// until a full web-backed [FlutterDevice] implementation is wired in.
 @internal
 class WebCapabilityFlutterDevice extends FlutterDevice {
   WebCapabilityFlutterDevice(
