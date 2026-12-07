@@ -574,6 +574,69 @@ Future<List<File>> installCodeAssets({
   return <File>[fileSystem.file(nativeAssetsFileUri), ...installedFiles];
 }
 
+/// Installs native code assets for custom extension targets configured via
+/// `ExtensionNativeAssetsConfigs`.
+///
+/// Stages each target's bundled dynamic libraries and static archives
+/// ([StaticLinking]) under `{nativeAssetsOutputDir}/<os>/<arch>/` and clears
+/// only that ABI's directory so sibling ABIs are preserved. Static archives are
+/// staged for link-time consumption and omitted from `NativeAssetsManifest.json`.
+Future<List<File>> installCustomCodeAssets({
+  required DartHooksResult dartHookResult,
+  required FileSystem fileSystem,
+  required Logger logger,
+  required Uri nativeAssetsFileUri,
+  required Directory nativeAssetsOutputDir,
+  required List<CustomNativeAssetTargetConfig> targets,
+}) async {
+  final allLocations = <FlutterCodeAsset, FlutterCodeAssetTargetLocation>{};
+  final installedFiles = <File>[];
+
+  for (final CustomNativeAssetTargetConfig(:Architecture architecture, :OS os) in targets) {
+    final Directory targetDir = nativeAssetsOutputDir
+        .childDirectory(os.name)
+        .childDirectory(architecture.name);
+    final Uri targetUri = targetDir.uri;
+    assert(
+      !fileSystem.path.isWithin(targetDir.path, fileSystem.file(nativeAssetsFileUri).path),
+      'nativeAssetsFileUri ($nativeAssetsFileUri) must be outside targetUri ($targetUri).',
+    );
+
+    final runtimeAssets = <FlutterCodeAsset>[];
+    final staticAssets = <FlutterCodeAsset>[];
+    for (final FlutterCodeAsset asset in dartHookResult.codeAssets) {
+      if (asset.os != os || asset.architecture != architecture) {
+        continue;
+      }
+      if (asset.codeAsset.linkMode is StaticLinking) {
+        staticAssets.add(asset);
+      } else {
+        runtimeAssets.add(asset);
+      }
+    }
+    final Map<FlutterCodeAsset, FlutterCodeAssetTargetLocation> assetTargetLocations =
+        _assetTargetLocationsWindowsLinux(runtimeAssets, null);
+    allLocations.addAll(assetTargetLocations);
+
+    await _prepareCleanTargetDirectory(targetDir);
+
+    final filesToCopy = <(Uri, Uri)>[
+      ..._bundledFileCopies(assetTargetLocations),
+      for (final FlutterCodeAsset asset in staticAssets)
+        (asset.codeAsset.file!, Uri(path: asset.codeAsset.file!.pathSegments.last)),
+    ];
+    if (filesToCopy.isNotEmpty) {
+      logger.printTrace('Copying native assets to ${targetDir.path}.');
+      installedFiles.addAll(await _copyNativeCodeAssetsFlat(targetUri, filesToCopy, fileSystem));
+      logger.printTrace('Copying native assets done.');
+    }
+  }
+
+  final manifest = NativeAssetsManifest.fromTargetLocations(allLocations);
+  await _writeNativeAssetsJson(manifest, nativeAssetsFileUri, fileSystem, logger: logger);
+  return <File>[fileSystem.file(nativeAssetsFileUri), ...installedFiles];
+}
+
 /// Programmatic API to be used by Dart launchers to invoke native builds.
 ///
 /// It enables mocking `package:hooks_runner` package.
@@ -805,7 +868,10 @@ Map<FlutterCodeAsset, FlutterCodeAssetTargetLocation> _assetTargetLocationsWindo
         final bundlePath = Uri(path: fileName);
         final Uri runtimeUri = absolutePath != null ? absolutePath.resolve(fileName) : bundlePath;
         return FlutterCodeAssetTargetLocation(
-          runtimePath: NativeAssetAbsolutePath.fromFileUri(runtimeUri),
+          runtimePath: NativeAssetAbsolutePath.fromFileUri(
+            runtimeUri,
+            windows: asset.os == OS.windows,
+          ),
           bundlePath: bundlePath,
         );
       }),
@@ -852,28 +918,22 @@ Future<List<File>> _copyNativeCodeAssetsForOS(
   };
 
   final Directory targetDir = fileSystem.directory(targetUri);
-  if (!targetDir.existsSync()) {
-    targetDir.createSync(recursive: true);
-  }
-  for (final FileSystemEntity entity in await targetDir.list(followLinks: false).toList()) {
-    ErrorHandlingFileSystem.deleteIfExists(entity, recursive: true);
-  }
+  await _prepareCleanTargetDirectory(targetDir);
 
   if (assetTargetLocations.isEmpty) {
     return const <File>[];
   }
 
-  logger.printTrace('Copying native assets to ${targetUri.toFilePath()}.');
+  logger.printTrace('Copying native assets to ${targetDir.path}.');
   final processUtils = ProcessUtils(processManager: processManager, logger: logger);
   final List<File> installedFiles;
   switch (targetOS) {
     case OS.windows:
     case OS.linux:
       assert(codesignIdentity == null);
-      installedFiles = await _copyNativeCodeAssetsToBundleOnWindowsLinux(
+      installedFiles = await _copyNativeCodeAssetsFlat(
         targetUri,
-        assetTargetLocations,
-        buildMode,
+        _bundledFileCopies(assetTargetLocations),
         fileSystem,
       );
     case OS.macOS:
@@ -969,23 +1029,32 @@ Future<LinkResult> _link(
   return linkResult;
 }
 
-Future<List<File>> _copyNativeCodeAssetsToBundleOnWindowsLinux(
-  Uri targetUri,
+Future<void> _prepareCleanTargetDirectory(Directory targetDir) async {
+  if (!targetDir.existsSync()) {
+    targetDir.createSync(recursive: true);
+  }
+  for (final FileSystemEntity entity in await targetDir.list(followLinks: false).toList()) {
+    ErrorHandlingFileSystem.deleteIfExists(entity, recursive: true);
+  }
+}
+
+Iterable<(Uri source, Uri relativeTarget)> _bundledFileCopies(
   Map<FlutterCodeAsset, FlutterCodeAssetTargetLocation> assetTargetLocations,
-  BuildMode buildMode,
+) => <(Uri, Uri)>[
+  for (final MapEntry(:FlutterCodeAsset key, :FlutterCodeAssetTargetLocation value)
+      in assetTargetLocations.entries)
+    if (key.codeAsset.linkMode is DynamicLoadingBundled) (key.codeAsset.file!, value.bundlePath!),
+];
+
+Future<List<File>> _copyNativeCodeAssetsFlat(
+  Uri targetUri,
+  Iterable<(Uri source, Uri relativeTarget)> filesToCopy,
   FileSystem fileSystem,
 ) async {
-  assert(assetTargetLocations.isNotEmpty);
-
   final installedFiles = <File>[];
-  for (final MapEntry<FlutterCodeAsset, FlutterCodeAssetTargetLocation> assetMapping
-      in assetTargetLocations.entries) {
-    final Uri source = assetMapping.key.codeAsset.file!;
-    final Uri target = assetMapping.value.bundlePath!;
-    final Uri assetTargetUri = targetUri.resolveUri(target);
-    final String targetFullPath = assetTargetUri.toFilePath();
-    final File installedFile = await fileSystem.file(source).copy(targetFullPath);
-    installedFiles.add(installedFile);
+  for (final (Uri source, Uri relativeTarget) in filesToCopy) {
+    final Uri assetTargetUri = targetUri.resolveUri(relativeTarget);
+    installedFiles.add(await fileSystem.file(source).copy(fileSystem.file(assetTargetUri).path));
   }
   return installedFiles;
 }

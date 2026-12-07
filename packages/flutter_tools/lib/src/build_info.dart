@@ -1137,6 +1137,10 @@ const kExtensionPluginPlatformKey = 'ExtensionPluginPlatformKey';
 /// plugin defines in `flutter assemble`.
 const kExtensionBuildTarget = 'ExtensionBuildTarget';
 
+/// Base64-encoded UTF-8 JSON list of `ExtensionNativeAssetsConfig` maps for
+/// Dart build and link hooks (base64 avoids `-d` comma-splitting).
+const kExtensionNativeAssetsConfigs = 'ExtensionNativeAssetsConfigs';
+
 final Converter<String, String> _defineEncoder = utf8.encoder.fuse(base64.encoder);
 final Converter<String, String> _defineDecoder = base64.decoder.fuse(utf8.decoder);
 
