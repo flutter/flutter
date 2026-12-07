@@ -69,7 +69,7 @@ final class PlatformViewsController: NSObject {
     [String: FlutterPlatformViewGestureRecognizersBlockingPolicy] = [:]
 
   /// The platform views keyed by view ID.
-  private var platformViews: [Int64: FlutterPlatformViewInfo] = [:]
+  private var platformViews: [Int64: PlatformViewInfo] = [:]
 
   /// The IDs of views to be disposed, as requested via the `dispose` method channel call.
   ///
@@ -256,7 +256,7 @@ final class PlatformViewsController: NSObject {
     let clippingView = ChildClippingView(frame: .zero)
     clippingView.addSubview(touchInterceptor)
 
-    platformViews[viewId] = FlutterPlatformViewInfo(
+    platformViews[viewId] = PlatformViewInfo(
       view: embeddedView, touchInterceptor: touchInterceptor, rootView: clippingView)
 
     result(nil)
@@ -310,7 +310,7 @@ final class PlatformViewsController: NSObject {
   /// If there is no such platform view, this method reports an error to `result` and returns nil.
   private func platformViewInfo(
     forGestureCall call: FlutterMethodCall, result: FlutterResult
-  ) -> FlutterPlatformViewInfo? {
+  ) -> PlatformViewInfo? {
     let args = call.arguments as? [String: Any] ?? [:]
     let viewId = (args["id"] as? NSNumber)?.int64Value ?? 0
 
@@ -361,7 +361,7 @@ final class PlatformViewsController: NSObject {
   /// Returns -1 if no such platform view is found.
   @objc func firstResponderPlatformViewId() -> Int {
     for (viewId, info) in platformViews
-    where info.rootView.flt_hasFirstResponderInViewHierarchySubtree {
+    where info.rootView.hasFirstResponderInViewHierarchySubtree {
       return Int(viewId)
     }
     return -1
