@@ -66,13 +66,16 @@ void testMain() {
     });
 
     group('clearPlatformView', () {
-      test('removes the content from the DOM once pending frames are rendered', () async {
-        contentManager.registerFactory(viewType, (int id) => createDomHTMLDivElement());
-        final DomElement view = contentManager.renderContent(viewType, viewId, null);
-        final DomElement host = createDomHTMLDivElement()..append(view);
+      late DomElement view;
+      late DomElement host;
+      late RenderQueue queue;
+      late ui.Scene scene;
 
-        // Pretend a frame is being rendered, like the frame without the
-        // platform view that the framework renders right before disposing it.
+      setUp(() {
+        contentManager.registerFactory(viewType, (int id) => createDomHTMLDivElement());
+        view = contentManager.renderContent(viewType, viewId, null);
+        host = createDomHTMLDivElement()..append(view);
+
         final flutterView = EngineFlutterView(
           EnginePlatformDispatcher.instance,
           createDomHTMLDivElement(),
@@ -81,24 +84,89 @@ void testMain() {
         final rasterizer = _FakeViewRasterizer(flutterView);
         renderer.rasterizers[flutterView.viewId] = rasterizer;
         addTearDown(() => renderer.rasterizers.remove(flutterView.viewId));
-        final RenderQueue queue = rasterizer.queue;
-        final ui.Scene scene = ui.SceneBuilder().build();
+        queue = rasterizer.queue;
+        addTearDown(() {
+          queue.current = null;
+          queue.next = null;
+        });
+        scene = ui.SceneBuilder().build();
         addTearDown(scene.dispose);
-        final completer = Completer<void>();
-        queue.current = (
-          scene: scene,
-          size: const ui.Size(10, 10),
-          completer: completer,
-          recorder: null,
-        );
+      });
+
+      RenderRequest request() =>
+          (scene: scene, size: const ui.Size(10, 10), completer: Completer<void>(), recorder: null);
+
+      // Finishes the current frame and starts the next one, the same way the
+      // render loop does.
+      Future<void> finishCurrentFrame() async {
+        queue.current!.completer.complete();
+        queue.current = queue.next;
+        queue.next = null;
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      test('removes the content from the DOM once pending frames are rendered', () async {
+        // Pretend a frame is being rendered, like the frame without the
+        // platform view that the framework renders right before disposing it.
+        queue.current = request();
 
         contentManager.clearPlatformView(viewId);
 
         expect(contentManager.knowsViewId(viewId), isFalse);
         expect(view.parentNode, host);
 
-        // Finish the frame the same way the render loop does.
-        completer.complete();
+        await finishCurrentFrame();
+
+        expect(view.parentNode, isNull);
+      });
+
+      test('removes the content right away when no frames are pending', () {
+        contentManager.clearPlatformView(viewId);
+
+        expect(view.parentNode, isNull);
+      });
+
+      test('waits for the frame queued after the one being rendered', () async {
+        queue.current = request();
+        queue.next = request();
+
+        contentManager.clearPlatformView(viewId);
+
+        await finishCurrentFrame();
+        expect(view.parentNode, host);
+
+        await finishCurrentFrame();
+        expect(view.parentNode, isNull);
+      });
+
+      test('waits for the frame that replaced the queued frame', () async {
+        queue.current = request();
+        queue.next = request();
+
+        contentManager.clearPlatformView(viewId);
+
+        // A newer frame replaces the queued one, which completes without being
+        // rendered, like in `renderScene`.
+        final RenderRequest dropped = queue.next!;
+        queue.next = request();
+        dropped.completer.complete();
+        await Future<void>.delayed(Duration.zero);
+        expect(view.parentNode, host);
+
+        await finishCurrentFrame();
+        expect(view.parentNode, host);
+
+        await finishCurrentFrame();
+        expect(view.parentNode, isNull);
+      });
+
+      test('removes the content when a pending frame fails to render', () async {
+        final RenderRequest pending = request();
+        queue.current = pending;
+
+        contentManager.clearPlatformView(viewId);
+
+        pending.completer.completeError(Exception('Rendering failed'));
         queue.current = null;
         await Future<void>.delayed(Duration.zero);
 
@@ -106,41 +174,17 @@ void testMain() {
       });
 
       test('does not wait for frames requested after the view is cleared', () async {
-        contentManager.registerFactory(viewType, (int id) => createDomHTMLDivElement());
-        final DomElement view = contentManager.renderContent(viewType, viewId, null);
-        final DomElement host = createDomHTMLDivElement()..append(view);
-
-        final flutterView = EngineFlutterView(
-          EnginePlatformDispatcher.instance,
-          createDomHTMLDivElement(),
-        );
-        addTearDown(flutterView.dispose);
-        final rasterizer = _FakeViewRasterizer(flutterView);
-        renderer.rasterizers[flutterView.viewId] = rasterizer;
-        addTearDown(() => renderer.rasterizers.remove(flutterView.viewId));
-        final RenderQueue queue = rasterizer.queue;
-        final ui.Scene scene = ui.SceneBuilder().build();
-        addTearDown(scene.dispose);
-        RenderRequest request() => (
-          scene: scene,
-          size: const ui.Size(10, 10),
-          completer: Completer<void>(),
-          recorder: null,
-        );
-
-        final RenderRequest pending = request();
-        queue.current = pending;
+        queue.current = request();
 
         contentManager.clearPlatformView(viewId);
         expect(view.parentNode, host);
 
         // Keep rendering, like during an animation. The view is removed once
         // the frame that was pending when it was cleared is on screen.
-        pending.completer.complete();
-        queue.current = request();
-        addTearDown(() => queue.current = null);
-        await Future<void>.delayed(Duration.zero);
+        queue.next = request();
+        await finishCurrentFrame();
 
+        expect(queue.current, isNotNull);
         expect(view.parentNode, isNull);
       });
     });
