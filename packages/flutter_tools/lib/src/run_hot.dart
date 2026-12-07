@@ -157,9 +157,6 @@ class HotRunner extends ResidentRunner {
   bool get supportsDetach => stopAppDuringCleanup;
 
   @override
-  bool get supportsRestart => hotMode && super.supportsRestart;
-
-  @override
   bool get reloadIsRestart => false;
 
   Future<void> _calculateTargetPlatform() async {
@@ -527,9 +524,6 @@ class HotRunner extends ResidentRunner {
       fullRestart: true,
       targetPlatforms: _targetPlatforms,
     );
-    for (final FlutterDevice device in flutterDevices) {
-      device.onInitialDevFSUpdate(report, analytics: analytics);
-    }
     if (!report.success) {
       logger.printError('Failed to compile application.');
       appFailedToStart();
@@ -666,28 +660,9 @@ class HotRunner extends ResidentRunner {
     }
   }
 
-  Future<void> _cleanupDevFS() async {
-    final futures = <Future<void>>[];
-    for (final FlutterDevice device in flutterDevices) {
-      if (device.devFS != null) {
-        // Cleanup the devFS, but don't wait indefinitely.
-        // We ignore any errors, because it's not clear what we would do anyway.
-        futures.add(
-          device.devFS!
-              .destroy()
-              .timeout(const Duration(milliseconds: 250))
-              .then<void>(
-                (Object? _) {},
-                onError: (Object? error, StackTrace stackTrace) {
-                  logger.printTrace('Ignored error while cleaning up DevFS: $error\n$stackTrace');
-                },
-              ),
-        );
-      }
-      device.devFS = null;
-    }
-    await Future.wait(futures);
-  }
+  Future<void> _cleanupDevFS() => Future.wait<void>(<Future<void>>[
+    for (final FlutterDevice device in flutterDevices) device.destroyDevFS(),
+  ]);
 
   Future<void> _launchInView(FlutterDevice device, Uri main, Uri assetsDirectory) async {
     final List<FlutterView> views = await device.vmService!.getFlutterViews();
@@ -738,7 +713,7 @@ class HotRunner extends ResidentRunner {
     var restartedAnyClient = false;
     final nativeDevices = <FlutterDevice>[];
     for (final FlutterDevice? device in flutterDevices) {
-      final bool? customRestart = await device!.performHotRestart();
+      final bool? customRestart = await device!.performRestart(runner: this);
       if (customRestart != null) {
         restartedAnyClient = restartedAnyClient || customRestart;
       } else {
@@ -1283,9 +1258,6 @@ class HotRunner extends ResidentRunner {
   @override
   Future<void> cleanupAfterSignal() async {
     await stopEchoingDeviceLog();
-    for (final FlutterDevice? flutterDevice in flutterDevices) {
-      await flutterDevice!.dispose();
-    }
     await hotRunnerConfig.runPreShutdownOperations();
     await shutdownDartDevelopmentService();
     if (stopAppDuringCleanup) {
@@ -1296,9 +1268,6 @@ class HotRunner extends ResidentRunner {
 
   @override
   Future<void> preExit() async {
-    for (final FlutterDevice? flutterDevice in flutterDevices) {
-      await flutterDevice!.dispose();
-    }
     await _cleanupDevFS();
     await hotRunnerConfig.runPreShutdownOperations();
     await super.preExit();
@@ -1311,9 +1280,7 @@ class HotRunner extends ResidentRunner {
         await flutterDevice.exitApps();
       }
       await flutterDevice!.dispose();
-      await flutterDevice.device!.dispose();
     }
-    await _cleanupDevFS();
     await stopEchoingDeviceLog();
   }
 }

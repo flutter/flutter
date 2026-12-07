@@ -1364,8 +1364,15 @@ MakeRenderTargetFromBackingStoreImpeller(
       resolve_tex_desc, metal->texture.texture,
       [callback = metal->texture.destruction_callback,
        user_data = metal->texture.user_data]() { callback(user_data); });
-  if (!resolve_tex) {
-    FML_LOG(ERROR) << "Could not wrap embedder supplied Metal render texture.";
+  if (!resolve_tex || !resolve_tex->IsValid()) {
+    // A wrapped texture is invalid when the embedder's texture disagrees with
+    // the requested backing store size. Rendering into it would leave the
+    // render target without a color attachment and crash the raster thread
+    // (https://github.com/flutter/flutter/issues/185394); skip the layer.
+    FML_LOG(ERROR) << "Could not wrap embedder supplied Metal render texture "
+                      "(requested "
+                   << size.width << "x" << size.height
+                   << ", texture is invalid or has a different size).";
     return nullptr;
   }
 
@@ -1385,7 +1392,7 @@ MakeRenderTargetFromBackingStoreImpeller(
   auto msaa_tex =
       aiks_context->GetContext()->GetResourceAllocator()->CreateTexture(
           msaa_tex_desc);
-  if (!msaa_tex) {
+  if (!msaa_tex || !msaa_tex->IsValid()) {
     FML_LOG(ERROR) << "Could not allocate MSAA color texture.";
     return nullptr;
   }
@@ -1808,7 +1815,6 @@ using UniqueLoadedElf = std::unique_ptr<Dart_LoadedElf, LoadedElfDeleter>;
 
 struct _FlutterEngineAOTData {
   UniqueLoadedElf loaded_elf = nullptr;
-  fml::RefPtr<fml::NativeLibrary> native_library = nullptr;
   const uint8_t* vm_snapshot_data = nullptr;
   const uint8_t* vm_snapshot_instrs = nullptr;
   const uint8_t* vm_isolate_data = nullptr;
@@ -1863,45 +1869,6 @@ FlutterEngineResult FlutterEngineCreateAOTData(
 
       *data_out = aot_data.release();
       return kSuccess;
-    }
-    case kFlutterEngineAOTDataSourceTypeDllPath: {
-// TODO(team-windows): Support PE/COFF AOT snapshots for Windows Arm64.
-// See: https://github.com/flutter/flutter/issues/190897
-#if FML_OS_WIN && FML_ARCH_CPU_X86_64
-      if (!source->dll_path || !fml::IsFile(source->dll_path)) {
-        return LOG_EMBEDDER_ERROR(kInvalidArguments,
-                                  "Invalid DLL path specified.");
-      }
-
-      auto native_library = fml::NativeLibrary::Create(source->dll_path);
-      if (!native_library) {
-        return LOG_EMBEDDER_ERROR(kInvalidArguments,
-                                  "Could not load DLL path specified.");
-      }
-
-      auto aot_data = std::make_unique<_FlutterEngineAOTData>();
-      aot_data->native_library = std::move(native_library);
-      aot_data->vm_snapshot_data =
-          aot_data->native_library->ResolveSymbol("_kDartSnapshotData");
-      aot_data->vm_snapshot_instrs =
-          aot_data->native_library->ResolveSymbol("_kDartSnapshotText");
-      aot_data->vm_isolate_data = aot_data->vm_snapshot_data;
-      aot_data->vm_isolate_instrs = aot_data->vm_snapshot_instrs;
-
-      if (aot_data->vm_snapshot_data == nullptr ||
-          aot_data->vm_snapshot_instrs == nullptr) {
-        return LOG_EMBEDDER_ERROR(
-            kInvalidArguments,
-            "Could not resolve required AOT snapshot symbols from DLL.");
-      }
-
-      *data_out = aot_data.release();
-      return kSuccess;
-#else   // FML_OS_WIN && FML_ARCH_CPU_X86_64
-      return LOG_EMBEDDER_ERROR(
-          kInvalidArguments,
-          "DLL AOT data sources are only supported on Windows x64.");
-#endif  // FML_OS_WIN && FML_ARCH_CPU_X86_64
     }
   }
 
