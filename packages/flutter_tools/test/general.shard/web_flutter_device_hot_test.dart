@@ -92,7 +92,9 @@ const _kStartPausedAttachExpectations = <VmServiceExpectation>[
     method: 'setFlag',
     args: <String, Object>{'name': 'pause_isolates_on_start', 'value': 'true'},
   ),
-  ..._kAttachExpectations,
+  // Direct WebFlutterDevice construction bypasses WebDevice.createFlutterDevice,
+  // so WebServerDevice.getLogReader returns NoOpDeviceLogReader.
+  ..._kAttachIsolateExpectations,
 ];
 
 void main() {
@@ -213,7 +215,7 @@ void main() {
   }
 
   group('startup and attach', () {
-    testWithoutContext('marks WebDevFS ready before startApp, completes appStartedCompleter before '
+    test('marks WebDevFS ready before startApp, completes appStartedCompleter before '
         'connectionInfoCompleter, preserves WebDeviceLogReader whitespace, and wires DTD and '
         'vmserviceOutFile', () async {
       fakeVmServiceHost = FakeVmServiceHost(
@@ -304,49 +306,46 @@ void main() {
       expect(await runFuture, 0);
     });
 
-    testWithoutContext(
-      'sets pause_isolates_on_start and gates runMain on kResume with --start-paused',
-      () async {
-        fakeVmServiceHost = FakeVmServiceHost(
-          requests: <VmServiceExpectation>[
-            ..._kStartPausedAttachExpectations,
-            const FakeVmServiceRequest(
-              method: 'streamListen',
-              args: <String, Object>{'streamId': 'Debug'},
-            ),
-            FakeVmServiceStreamResponse(
-              streamId: 'Debug',
-              event: vm_service.Event(kind: vm_service.EventKind.kResume, timestamp: 0),
-            ),
-          ],
-        );
-        final webServerDevice = WebServerDevice(logger: logger);
-        final (HotRunner runner, _) = createWebHotRunner(
-          device: webServerDevice,
-          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, startPaused: true),
-        );
+    test('sets pause_isolates_on_start and gates runMain on kResume with --start-paused', () async {
+      fakeVmServiceHost = FakeVmServiceHost(
+        requests: <VmServiceExpectation>[
+          ..._kStartPausedAttachExpectations,
+          const FakeVmServiceRequest(
+            method: 'streamListen',
+            args: <String, Object>{'streamId': 'Debug'},
+          ),
+          FakeVmServiceStreamResponse(
+            streamId: 'Debug',
+            event: vm_service.Event(kind: vm_service.EventKind.kResume, timestamp: 0),
+          ),
+        ],
+      );
+      final webServerDevice = WebServerDevice(logger: logger);
+      final (HotRunner runner, _) = createWebHotRunner(
+        device: webServerDevice,
+        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, startPaused: true),
+      );
 
-        final connectionInfoCompleter = Completer<DebugConnectionInfo>();
-        final Future<int> runFuture = runner.run(connectionInfoCompleter: connectionInfoCompleter);
-        await connectionInfoCompleter.future;
+      final connectionInfoCompleter = Completer<DebugConnectionInfo>();
+      final Future<int> runFuture = runner.run(connectionInfoCompleter: connectionInfoCompleter);
+      await connectionInfoCompleter.future;
 
-        expect(fakeWebDevFS.lastUseDebugExtension, isTrue);
-        expect(appConnection.ranMain, isFalse);
+      expect(fakeWebDevFS.lastUseDebugExtension, isTrue);
+      expect(appConnection.ranMain, isFalse);
 
-        await runner.flutterDevices.single.vmService!.service.streamListen(
-          vm_service.EventStreams.kDebug,
-        );
-        await pumpEventQueue();
+      await runner.flutterDevices.single.vmService!.service.streamListen(
+        vm_service.EventStreams.kDebug,
+      );
+      await pumpEventQueue();
 
-        expect(appConnection.ranMain, isTrue);
-        expect(fakeVmServiceHost.hasRemainingExpectations, isFalse);
+      expect(appConnection.ranMain, isTrue);
+      expect(fakeVmServiceHost.hasRemainingExpectations, isFalse);
 
-        await runner.exit();
-        expect(await runFuture, 0);
-      },
-    );
+      await runner.exit();
+      expect(await runFuture, 0);
+    });
 
-    testWithoutContext('reloadSources RPC propagates RPCError when hot reload fails', () async {
+    test('reloadSources RPC propagates RPCError when hot reload fails', () async {
       final serviceInput = StreamController<String>();
       final serviceOutput = StreamController<String>.broadcast();
       final outgoingResponses = <Map<String, Object?>>[];
@@ -415,79 +414,76 @@ void main() {
       await serviceOutput.close();
     });
 
-    testWithoutContext(
-      'logs missing web/ hint, respects no-launch-chrome, skips dart_plugin_registrant.dart, '
-      'and forwards projectRootPath manifestPath and flavor to assetBundle',
-      () async {
-        fileSystem.directory('web').deleteSync(recursive: true);
-        fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
-        final Directory projectDir = fileSystem.directory('/custom_project')..createSync();
-        projectDir.childFile('pubspec.yaml').writeAsStringSync('name: custom_project\n');
-        projectDir.childFile('lib/main.dart').createSync(recursive: true);
-        writePackageConfigFiles(
-          directory: projectDir,
-          mainLibName: 'custom_project',
-          packages: <String, String>{'path_provider_linux': '../../path_provider_linux'},
-        );
-        final File dartPluginRegistrant =
-            projectDir
+    test('logs missing web/ hint, respects no-launch-chrome, skips dart_plugin_registrant.dart, '
+        'and forwards projectRootPath manifestPath and flavor to assetBundle', () async {
+      fileSystem.directory('web').deleteSync(recursive: true);
+      fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
+      final Directory projectDir = fileSystem.directory('/custom_project')..createSync();
+      projectDir.childFile('pubspec.yaml').writeAsStringSync('name: custom_project\n');
+      projectDir.childFile('lib/main.dart').createSync(recursive: true);
+      writePackageConfigFiles(
+        directory: projectDir,
+        mainLibName: 'custom_project',
+        packages: <String, String>{'path_provider_linux': '../../path_provider_linux'},
+      );
+      final File dartPluginRegistrant =
+          projectDir
+              .childDirectory('.dart_tool')
+              .childDirectory('flutter_build')
+              .childFile('dart_plugin_registrant.dart')
+            ..createSync(recursive: true);
+
+      final FlutterProject project = FlutterProject.fromDirectoryTest(projectDir);
+      final chromeDevice = FakeChromeDevice();
+      final assetBundleFactory = FakeAssetBundleFactory();
+
+      final (HotRunner runner, WebFlutterDevice webDevice) = createWebHotRunner(
+        assetBundleFactory: assetBundleFactory,
+        device: chromeDevice,
+        debuggingOptions: DebuggingOptions.enabled(
+          BuildInfo(
+            .debug,
+            'staging',
+            treeShakeIcons: false,
+            packageConfigPath: projectDir
                 .childDirectory('.dart_tool')
-                .childDirectory('flutter_build')
-                .childFile('dart_plugin_registrant.dart')
-              ..createSync(recursive: true);
-
-        final FlutterProject project = FlutterProject.fromDirectoryTest(projectDir);
-        final chromeDevice = FakeChromeDevice();
-        final assetBundleFactory = FakeAssetBundleFactory();
-
-        final (HotRunner runner, WebFlutterDevice webDevice) = createWebHotRunner(
-          assetBundleFactory: assetBundleFactory,
-          device: chromeDevice,
-          debuggingOptions: DebuggingOptions.enabled(
-            BuildInfo(
-              .debug,
-              'staging',
-              treeShakeIcons: false,
-              packageConfigPath: projectDir
-                  .childDirectory('.dart_tool')
-                  .childFile('package_config.json')
-                  .path,
-            ),
-            platformOptions: const <PlatformDebuggingOptions>[
-              WebDebugConfig(
-                devServerConfig: WebDevServerConfig(
-                  https: HttpsConfig(certPath: 'cert.pem', certKeyPath: 'key.pem'),
-                ),
-              ),
-            ],
+                .childFile('package_config.json')
+                .path,
           ),
-          flutterProject: project,
-          platformArgs: const <String, Object?>{'no-launch-chrome': true},
-          projectRootPath: projectDir.path,
-          stayResident: false,
-          target: projectDir.childDirectory('lib').childFile('main.dart').path,
-        );
+          platformOptions: const <PlatformDebuggingOptions>[
+            WebDebugConfig(
+              devServerConfig: WebDevServerConfig(
+                https: HttpsConfig(certPath: 'cert.pem', certKeyPath: 'key.pem'),
+              ),
+            ),
+          ],
+        ),
+        flutterProject: project,
+        platformArgs: const <String, Object?>{'no-launch-chrome': true},
+        projectRootPath: projectDir.path,
+        stayResident: false,
+        target: projectDir.childDirectory('lib').childFile('main.dart').path,
+      );
 
-        expect(webDevice.useDwdsWebSocketConnection, isTrue);
-        expect(runner.generateDartPluginRegistry, isFalse);
+      expect(webDevice.useDwdsWebSocketConnection, isTrue);
+      expect(runner.generateDartPluginRegistry, isFalse);
 
-        expect(await runner.run(), 0);
+      expect(await runner.run(), 0);
 
-        expect(
-          logger.statusText,
-          contains('This application is not configured to build on the web.'),
-        );
-        expect(chromeDevice.lastPlatformArgs!['no-launch-chrome'], isTrue);
-        expect(chromeDevice.lastPlatformArgs!['uri'], 'https://localhost:12345');
-        expect(dartPluginRegistrant.existsSync(), isTrue);
-        expect(assetBundleFactory.bundle.lastNeedsBuildManifestPath, project.pubspecFile.path);
-        expect(assetBundleFactory.bundle.lastBuildManifestPath, project.pubspecFile.path);
-        expect(assetBundleFactory.bundle.lastFlavor, 'staging');
-      },
-    );
+      expect(
+        logger.statusText,
+        contains('This application is not configured to build on the web.'),
+      );
+      expect(chromeDevice.lastPlatformArgs!['no-launch-chrome'], isTrue);
+      expect(chromeDevice.lastPlatformArgs!['uri'], 'https://localhost:12345');
+      expect(dartPluginRegistrant.existsSync(), isTrue);
+      expect(assetBundleFactory.bundle.lastNeedsBuildManifestPath, project.pubspecFile.path);
+      expect(assetBundleFactory.bundle.lastBuildManifestPath, project.pubspecFile.path);
+      expect(assetBundleFactory.bundle.lastFlavor, 'staging');
+    });
 
     for (final invalidPort in <int>[65536, -1]) {
-      testWithoutContext('throws ToolExit on invalid devServerConfig port $invalidPort', () async {
+      test('throws ToolExit on invalid devServerConfig port $invalidPort', () async {
         final (HotRunner runner, _) = createWebHotRunner(
           debuggingOptions: DebuggingOptions.enabled(
             BuildInfo.debug,
@@ -504,7 +500,7 @@ void main() {
     }
 
     for (final deprecatedJsInterop in <bool?>[true, false, null]) {
-      testWithoutContext('caches initial app.dill and sends DDC compile analytics when '
+      test('caches initial app.dill and sends DDC compile analytics when '
           'deprecatedJsInterop is $deprecatedJsInterop', () async {
         fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
         final buildInfo = BuildInfo(
@@ -563,7 +559,7 @@ void main() {
       });
     }
 
-    testWithoutContext(
+    test(
       'caches initial app.dill with kDdcLibraryBundleFlags when trackWidgetCreation is true',
       () async {
         fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
@@ -585,44 +581,41 @@ void main() {
     );
 
     for (final deprecatedJsInterop in <bool?>[true, false, null]) {
-      testWithoutContext(
-        'calls appFailedToStart and sends failure analytics on initial DDC compile failure '
-        'when deprecatedJsInterop is $deprecatedJsInterop',
-        () async {
-          fakeWebDevFS.report = UpdateFSReport();
-          final (HotRunner runner, _) = createWebHotRunner(
-            debuggingOptions: DebuggingOptions.enabled(
-              BuildInfo(
-                .debug,
-                null,
-                treeShakeIcons: false,
-                packageConfigPath: '.dart_tool/package_config.json',
-                deprecatedJsInterop: deprecatedJsInterop,
-              ),
+      test('calls appFailedToStart and sends failure analytics on initial DDC compile failure '
+          'when deprecatedJsInterop is $deprecatedJsInterop', () async {
+        fakeWebDevFS.report = UpdateFSReport();
+        final (HotRunner runner, _) = createWebHotRunner(
+          debuggingOptions: DebuggingOptions.enabled(
+            BuildInfo(
+              .debug,
+              null,
+              treeShakeIcons: false,
+              packageConfigPath: '.dart_tool/package_config.json',
+              deprecatedJsInterop: deprecatedJsInterop,
             ),
-          );
+          ),
+        );
 
-          expect(await runner.run(), 1);
-          expect(await runner.waitForAppToFinish(), 1);
-          expect(logger.errorText, contains('Failed to compile application.'));
-          if (deprecatedJsInterop == null) {
-            expect(fakeAnalytics.sentEvents, isEmpty);
-          } else {
-            expect(fakeAnalytics.sentEvents, <Event>[
-              Event.flutterBuildInfo(
-                label: 'web-compile',
-                buildType: 'web',
-                command: 'run',
-                settings: 'deprecatedJsInterop: $deprecatedJsInterop; web-compiler: ddc;',
-                error: 'ddc-compile-failure',
-              ),
-            ]);
-          }
-        },
-      );
+        expect(await runner.run(), 1);
+        expect(await runner.waitForAppToFinish(), 1);
+        expect(logger.errorText, contains('Failed to compile application.'));
+        if (deprecatedJsInterop == null) {
+          expect(fakeAnalytics.sentEvents, isEmpty);
+        } else {
+          expect(fakeAnalytics.sentEvents, <Event>[
+            Event.flutterBuildInfo(
+              label: 'web-compile',
+              buildType: 'web',
+              command: 'run',
+              settings: 'deprecatedJsInterop: $deprecatedJsInterop; web-compiler: ddc;',
+              error: 'ddc-compile-failure',
+            ),
+          ]);
+        }
+      });
     }
 
-    testWithoutContext('formats Flutter.Error extension events and logs invalid Flutter.Error payloads', () async {
+    test('formats Flutter.Error extension events and logs invalid Flutter.Error payloads', () async {
       fakeWebDevice.name = 'Chromez';
       final requests = <VmServiceExpectation>[
         ..._kAttachExpectations,
@@ -744,7 +737,7 @@ void main() {
       expect(await runFuture, 0);
     });
 
-    testWithoutContext(
+    test(
       'sends app.webLaunchUrl events and sets useDwdsWebSocketConnection for Chrome vs WebServer',
       () async {
         fakeWebDevFS.baseUri = Uri.parse('http://localhost:8765/app/');
@@ -767,7 +760,9 @@ void main() {
           processManager: FakeProcessManager.any(),
         );
 
-        fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
+        // Direct WebFlutterDevice construction bypasses WebDevice.createFlutterDevice,
+        // so GoogleChromeDevice.getLogReader returns NoOpDeviceLogReader.
+        fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachIsolateExpectations.toList());
         final (HotRunner chromeRunner, WebFlutterDevice chromeWebDevice) = createWebHotRunner(
           device: chromeDevice,
           stayResident: false,
@@ -794,7 +789,7 @@ void main() {
               )
               ..baseUri = Uri.parse('http://localhost:8765/app/')
               ..report = UpdateFSReport(success: true);
-        fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
+        fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachIsolateExpectations.toList());
         final webServerDevice = WebServerDevice(logger: logger);
         final (HotRunner serverRunner, WebFlutterDevice serverWebDevice) = createWebHotRunner(
           device: webServerDevice,
@@ -817,7 +812,7 @@ void main() {
       },
     );
 
-    testWithoutContext('generates localizations when l10n.yaml exists without generating dart_plugin_registrant.dart', () async {
+    test('generates localizations when l10n.yaml exists without generating dart_plugin_registrant.dart', () async {
       fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
       fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
         ..createSync(recursive: true)
@@ -871,7 +866,7 @@ flutter:
       expect(dartPluginRegistrant.readAsStringSync(), isEmpty);
     });
 
-    testWithoutContext(
+    test(
       'respects hotMode: false (--debug --no-hot) in printHelp and service registration',
       () async {
         final (HotRunner defaultRunner, _) = createWebHotRunner();
@@ -932,41 +927,35 @@ flutter:
       },
     );
 
-    testWithoutContext(
-      'throws StateError on attach() when device defers service protocol connection',
-      () async {
-        final (HotRunner runner, _) = createWebHotRunner();
-        await expectLater(runner.attach(), throwsStateError);
-      },
-    );
+    test('throws StateError on attach() when device defers service protocol connection', () async {
+      final (HotRunner runner, _) = createWebHotRunner();
+      await expectLater(runner.attach(), throwsStateError);
+    });
 
-    testWithoutContext(
-      'throws ToolExit on mixed or multi-web device lists with deferred connections',
-      () async {
-        final nativeDevice = hot_shared.FakeFlutterDevice(hot_shared.FakeDevice());
-        final (HotRunner mixedRunner, _) = createWebHotRunner(
-          additionalDevices: <FlutterDevice>[nativeDevice],
-        );
-        await expectLater(mixedRunner.run(), throwsToolExit());
-        await expectLater(mixedRunner.restart(), throwsToolExit());
+    test('throws ToolExit on mixed or multi-web device lists with deferred connections', () async {
+      final nativeDevice = hot_shared.FakeFlutterDevice(hot_shared.FakeDevice());
+      final (HotRunner mixedRunner, _) = createWebHotRunner(
+        additionalDevices: <FlutterDevice>[nativeDevice],
+      );
+      await expectLater(mixedRunner.run(), throwsToolExit());
+      await expectLater(mixedRunner.restart(), throwsToolExit());
 
-        final secondWebDevice = WebFlutterDevice(
-          FakeWebDevice(),
-          buildInfo: BuildInfo.debug,
-          developmentShaderCompiler: const FakeShaderCompiler(),
-          flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
-          generator: residentCompiler,
-          targetPlatform: TargetPlatform.web_javascript,
-          templateRenderer: const MustacheTemplateRenderer(),
-          toolContext: createToolContext(),
-        )..devFS = fakeWebDevFS;
-        final (HotRunner multiWebRunner, _) = createWebHotRunner(
-          additionalDevices: <FlutterDevice>[secondWebDevice],
-        );
-        await expectLater(multiWebRunner.run(), throwsToolExit());
-        await expectLater(multiWebRunner.restart(fullRestart: true), throwsToolExit());
-      },
-    );
+      final secondWebDevice = WebFlutterDevice(
+        FakeWebDevice(),
+        buildInfo: BuildInfo.debug,
+        developmentShaderCompiler: const FakeShaderCompiler(),
+        flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
+        generator: residentCompiler,
+        targetPlatform: TargetPlatform.web_javascript,
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: createToolContext(),
+      )..devFS = fakeWebDevFS;
+      final (HotRunner multiWebRunner, _) = createWebHotRunner(
+        additionalDevices: <FlutterDevice>[secondWebDevice],
+      );
+      await expectLater(multiWebRunner.run(), throwsToolExit());
+      await expectLater(multiWebRunner.restart(fullRestart: true), throwsToolExit());
+    });
   });
 
   group('deferred connection exception mapping', () {
@@ -1023,7 +1012,7 @@ flutter:
           String? expectedLoggedError,
         )
         in connectionCases) {
-      testWithoutContext('maps $name to ToolExit', () async {
+      test('maps $name to ToolExit', () async {
         fakeWebDevFS.exception = buildError();
         final (HotRunner runner, _) = createWebHotRunner();
 
@@ -1037,7 +1026,7 @@ flutter:
       });
     }
 
-    testWithoutContext('rethrows unknown Exception after marking appFailedToStart', () async {
+    test('rethrows unknown Exception after marking appFailedToStart', () async {
       fakeWebDevFS.exception = Exception('unexpected dwds exception');
       final (HotRunner runner, _) = createWebHotRunner();
 
@@ -1045,7 +1034,7 @@ flutter:
       expect(await runner.waitForAppToFinish(), 1);
     });
 
-    testWithoutContext('rethrows non-Exception Error untouched', () async {
+    test('rethrows non-Exception Error untouched', () async {
       fakeWebDevFS.error = StateError('unexpected state error');
       final (HotRunner runner, _) = createWebHotRunner();
 
@@ -1054,126 +1043,120 @@ flutter:
   });
 
   group('hot reload', () {
-    testWithoutContext(
-      'reloads sources, evicts dirty assets without setAssetDirectory or shader eviction, '
-      'reassembles isolate, and reports timing analytics',
-      () async {
-        fakeVmServiceHost = FakeVmServiceHost(
-          requests: <VmServiceExpectation>[
-            ..._kAttachExpectations,
-            FakeVmServiceRequest(method: 'getVM', jsonResponse: fakeVM.toJson()),
-            const FakeVmServiceRequest(
-              method: kReloadSourcesServiceName,
-              args: <String, Object>{'isolateId': _kIsolateId},
-              jsonResponse: <String, Object>{'type': 'ReloadReport', 'success': true},
-            ),
-            listViews,
-            const FakeVmServiceRequest(
-              method: '_flutter.reloadAssetFonts',
-              args: <String, Object>{'isolateId': _kIsolateId, 'viewId': _kViewId},
-              jsonResponse: <String, Object>{'type': 'Success'},
-            ),
-            const FakeVmServiceRequest(
-              method: 'ext.flutter.evict',
-              args: <String, Object>{'isolateId': _kIsolateId, 'value': 'assets/logo.png'},
-              jsonResponse: <String, Object>{'type': 'Success'},
-            ),
-            listViews,
-            const FakeVmServiceRequest(
-              method: 'ext.flutter.reassemble',
-              args: <String, Object>{'isolateId': _kIsolateId},
-              jsonResponse: <String, Object>{'type': 'Success'},
-            ),
-          ],
-        );
+    test('reloads sources, evicts dirty assets without setAssetDirectory or shader eviction, '
+        'reassembles isolate, and reports timing analytics', () async {
+      fakeVmServiceHost = FakeVmServiceHost(
+        requests: <VmServiceExpectation>[
+          ..._kAttachExpectations,
+          FakeVmServiceRequest(method: 'getVM', jsonResponse: fakeVM.toJson()),
+          const FakeVmServiceRequest(
+            method: kReloadSourcesServiceName,
+            args: <String, Object>{'isolateId': _kIsolateId},
+            jsonResponse: <String, Object>{'type': 'ReloadReport', 'success': true},
+          ),
+          listViews,
+          const FakeVmServiceRequest(
+            method: '_flutter.reloadAssetFonts',
+            args: <String, Object>{'isolateId': _kIsolateId, 'viewId': _kViewId},
+            jsonResponse: <String, Object>{'type': 'Success'},
+          ),
+          const FakeVmServiceRequest(
+            method: 'ext.flutter.evict',
+            args: <String, Object>{'isolateId': _kIsolateId, 'value': 'assets/logo.png'},
+            jsonResponse: <String, Object>{'type': 'Success'},
+          ),
+          listViews,
+          const FakeVmServiceRequest(
+            method: 'ext.flutter.reassemble',
+            args: <String, Object>{'isolateId': _kIsolateId},
+            jsonResponse: <String, Object>{'type': 'Success'},
+          ),
+        ],
+      );
 
-        fakeWebDevFS.assetPathsToEvict.add('assets/logo.png');
-        fakeWebDevFS.shaderPathsToEvict.add('shaders/ink.frag');
-        fakeWebDevFS.didUpdateFontManifest = true;
+      fakeWebDevFS.assetPathsToEvict.add('assets/logo.png');
+      fakeWebDevFS.shaderPathsToEvict.add('shaders/ink.frag');
+      fakeWebDevFS.didUpdateFontManifest = true;
 
-        final (HotRunner runner, _) = createWebHotRunner();
-        final connectionInfoCompleter = Completer<DebugConnectionInfo>();
-        final Future<int> runFuture = runner.run(connectionInfoCompleter: connectionInfoCompleter);
-        await connectionInfoCompleter.future;
+      final (HotRunner runner, _) = createWebHotRunner();
+      final connectionInfoCompleter = Completer<DebugConnectionInfo>();
+      final Future<int> runFuture = runner.run(connectionInfoCompleter: connectionInfoCompleter);
+      await connectionInfoCompleter.future;
 
-        expect(fakeWebDevFS.resetCompilerHistory, <bool>[true]);
+      expect(fakeWebDevFS.resetCompilerHistory, <bool>[true]);
 
-        final OperationResult reloadOk = await runner.restart();
-        expect(reloadOk.isOk, isTrue);
-        expect(fakeWebDevFS.resetCompilerHistory, <bool>[true, false]);
-        expect(fakeWebDevFS.assetPathsToEvict, isEmpty);
-        expect(fakeWebDevFS.shaderPathsToEvict, isEmpty);
-        expect(fakeWebDevFS.didUpdateFontManifest, isFalse);
-        expect(logger.statusText, matches(r'Reloaded application in \d+ms'));
-        expect(
-          fakeAnalytics.sentEvents,
-          containsAll(<Event>[
-            Event.timing(workflow: 'hot', variableName: 'reload', elapsedMilliseconds: 0),
-            Event.hotRunnerInfo(
-              label: 'reload',
-              targetPlatform: 'web-javascript',
-              sdkName: 'Flutter Tools',
-              emulator: false,
-              fullRestart: false,
-              overallTimeInMs: 0,
-              finalLibraryCount: 0,
-              syncedLibraryCount: 0,
-              syncedClassesCount: 0,
-              syncedProceduresCount: 0,
-              syncedBytes: 0,
-              invalidatedSourcesCount: 0,
-              transferTimeInMs: 0,
-              compileTimeInMs: 0,
-              findInvalidatedTimeInMs: 0,
-              scannedSourcesCount: 0,
-              reassembleTimeInMs: 0,
-              reloadVMTimeInMs: 0,
-            ),
-          ]),
-        );
-        expect(fakeVmServiceHost.hasRemainingExpectations, isFalse);
+      final OperationResult reloadOk = await runner.restart();
+      expect(reloadOk.isOk, isTrue);
+      expect(fakeWebDevFS.resetCompilerHistory, <bool>[true, false]);
+      expect(fakeWebDevFS.assetPathsToEvict, isEmpty);
+      expect(fakeWebDevFS.shaderPathsToEvict, isEmpty);
+      expect(fakeWebDevFS.didUpdateFontManifest, isFalse);
+      expect(logger.statusText, matches(r'Reloaded application in \d+ms'));
+      expect(
+        fakeAnalytics.sentEvents,
+        containsAll(<Event>[
+          Event.timing(workflow: 'hot', variableName: 'reload', elapsedMilliseconds: 0),
+          Event.hotRunnerInfo(
+            label: 'reload',
+            targetPlatform: 'web-javascript',
+            sdkName: 'Flutter Tools',
+            emulator: false,
+            fullRestart: false,
+            overallTimeInMs: 0,
+            finalLibraryCount: 0,
+            syncedLibraryCount: 0,
+            syncedClassesCount: 0,
+            syncedProceduresCount: 0,
+            syncedBytes: 0,
+            invalidatedSourcesCount: 0,
+            transferTimeInMs: 0,
+            compileTimeInMs: 0,
+            findInvalidatedTimeInMs: 0,
+            scannedSourcesCount: 0,
+            reassembleTimeInMs: 0,
+            reloadVMTimeInMs: 0,
+          ),
+        ]),
+      );
+      expect(fakeVmServiceHost.hasRemainingExpectations, isFalse);
 
-        await runner.exit();
-        expect(await runFuture, 0);
-      },
-    );
+      await runner.exit();
+      expect(await runFuture, 0);
+    });
 
-    testWithoutContext(
-      'skips getIsolatePauseEvent and proceeds directly to flutterReassemble on web',
-      () async {
-        fakeVmServiceHost = FakeVmServiceHost(
-          requests: <VmServiceExpectation>[
-            ..._kAttachExpectations,
-            FakeVmServiceRequest(method: 'getVM', jsonResponse: fakeVM.toJson()),
-            const FakeVmServiceRequest(
-              method: kReloadSourcesServiceName,
-              args: <String, Object>{'isolateId': _kIsolateId},
-              jsonResponse: <String, Object>{'type': 'ReloadReport', 'success': true},
-            ),
-            listViews,
-            const FakeVmServiceRequest(
-              method: 'ext.flutter.reassemble',
-              args: <String, Object>{'isolateId': _kIsolateId},
-              jsonResponse: <String, Object>{'type': 'Success'},
-            ),
-          ],
-        );
+    test('skips getIsolatePauseEvent and proceeds directly to flutterReassemble on web', () async {
+      fakeVmServiceHost = FakeVmServiceHost(
+        requests: <VmServiceExpectation>[
+          ..._kAttachExpectations,
+          FakeVmServiceRequest(method: 'getVM', jsonResponse: fakeVM.toJson()),
+          const FakeVmServiceRequest(
+            method: kReloadSourcesServiceName,
+            args: <String, Object>{'isolateId': _kIsolateId},
+            jsonResponse: <String, Object>{'type': 'ReloadReport', 'success': true},
+          ),
+          listViews,
+          const FakeVmServiceRequest(
+            method: 'ext.flutter.reassemble',
+            args: <String, Object>{'isolateId': _kIsolateId},
+            jsonResponse: <String, Object>{'type': 'Success'},
+          ),
+        ],
+      );
 
-        final (HotRunner runner, _) = createWebHotRunner();
-        final connectionInfoCompleter = Completer<DebugConnectionInfo>();
-        final Future<int> runFuture = runner.run(connectionInfoCompleter: connectionInfoCompleter);
-        await connectionInfoCompleter.future;
+      final (HotRunner runner, _) = createWebHotRunner();
+      final connectionInfoCompleter = Completer<DebugConnectionInfo>();
+      final Future<int> runFuture = runner.run(connectionInfoCompleter: connectionInfoCompleter);
+      await connectionInfoCompleter.future;
 
-        final OperationResult reloadResult = await runner.restart();
-        expect(reloadResult.isOk, isTrue);
-        expect(fakeVmServiceHost.hasRemainingExpectations, isFalse);
+      final OperationResult reloadResult = await runner.restart();
+      expect(reloadResult.isOk, isTrue);
+      expect(fakeVmServiceHost.hasRemainingExpectations, isFalse);
 
-        await runner.exit();
-        expect(await runFuture, 0);
-      },
-    );
+      await runner.exit();
+      expect(await runFuture, 0);
+    });
 
-    testWithoutContext(
+    test(
       'rejects compiler and sends reload-reject analytics on compile-time hot reload rejection',
       () async {
         fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
@@ -1204,7 +1187,7 @@ flutter:
       },
     );
 
-    testWithoutContext('surfaces runtime ReloadReport rejection notices', () async {
+    test('surfaces runtime ReloadReport rejection notices', () async {
       fakeVmServiceHost = FakeVmServiceHost(
         requests: <VmServiceExpectation>[
           ..._kAttachExpectations,
@@ -1238,7 +1221,7 @@ flutter:
       expect(await runFuture, 0);
     });
 
-    testWithoutContext('returns non-zero OperationResult when flutterReassemble fails', () async {
+    test('returns non-zero OperationResult when flutterReassemble fails', () async {
       fakeVmServiceHost = FakeVmServiceHost(
         requests: <VmServiceExpectation>[
           ..._kAttachExpectations,
@@ -1273,7 +1256,7 @@ flutter:
   });
 
   group('hot restart', () {
-    testWithoutContext('restarts without resetting compiler, honors registered service method, '
+    test('restarts without resetting compiler, honors registered service method, '
         'supports non-lib entrypoints, and cleans up generated entrypoint dir on exit', () async {
       fileSystem.file(fileSystem.path.join('web', 'custom_main.dart')).createSync(recursive: true);
       fakeVmServiceHost = FakeVmServiceHost(
@@ -1357,7 +1340,7 @@ flutter:
       expect(generatedEntrypoint.parent.existsSync(), isFalse);
     });
 
-    testWithoutContext('honors HotRunnerConfig setup and shutdown hooks', () async {
+    test('honors HotRunnerConfig setup and shutdown hooks', () async {
       fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
       final configHooks = hot_shared.TestHotRunnerConfig(
         successfulHotReloadSetup: false,
@@ -1381,7 +1364,7 @@ flutter:
       expect(configHooks.shutdownHookCalled, isTrue);
     });
 
-    testWithoutContext(
+    test(
       'rejects compiler and sends restart-failed analytics when hot restart recompile fails',
       () async {
         fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
@@ -1412,10 +1395,10 @@ flutter:
       },
     );
 
-    testWithoutContext('treats non-RPCError Failed hotRestart response as non-fatal and recovers after failed recompile', () async {
+    test('treats non-RPCError Failed hotRestart response as non-fatal and recovers after failed recompile', () async {
       fakeVmServiceHost = FakeVmServiceHost(
         requests: <VmServiceExpectation>[
-          ..._kAttachExpectations,
+          ..._kAttachIsolateExpectations,
           const FakeVmServiceRequest(
             method: kHotRestartServiceName,
             jsonResponse: <String, Object>{'type': 'Failed'},
@@ -1450,7 +1433,7 @@ flutter:
       expect(await runFuture, 0);
     });
 
-    testWithoutContext('marks internal RPCError during hot restart as fatal', () async {
+    test('marks internal RPCError during hot restart as fatal', () async {
       fakeVmServiceHost = FakeVmServiceHost(
         requests: <VmServiceExpectation>[
           ..._kAttachExpectations,
@@ -1477,7 +1460,7 @@ flutter:
   });
 
   group('zero connected clients and concurrency', () {
-    testWithoutContext(
+    test(
       'prints kNoClientConnectedMessage before any client attaches and guards concurrent restarts',
       () async {
         fakeWebDevFS.autoConnect = false;
@@ -1501,71 +1484,66 @@ flutter:
       },
     );
 
-    testWithoutContext(
-      'guards performHotRestart and reloadDeviceSources on vmService == null mid-attach',
-      () async {
-        final serviceInput = StreamController<String>();
-        final serviceOutput = StreamController<String>.broadcast();
-        final pauseAttach = Completer<void>();
-        final reachedServiceStream = Completer<void>();
-        final StreamSubscription<String> outputSub = serviceOutput.stream.listen((
-          String data,
-        ) async {
-          final decoded = json.decode(data) as Map<String, Object?>;
-          final method = decoded['method'] as String?;
-          final params = decoded['params'] as Map<String, Object?>?;
-          if (method == 'streamListen' && params?['streamId'] == 'Service') {
-            reachedServiceStream.complete();
-            await pauseAttach.future;
-          }
-          serviceInput.add(
-            json.encode(<String, Object?>{
-              'jsonrpc': '2.0',
-              'id': decoded['id'],
-              'result': <String, Object>{'type': 'Success'},
-            }),
-          );
-        });
+    test('guards performRestart and reloadDeviceSources on vmService == null mid-attach', () async {
+      final serviceInput = StreamController<String>();
+      final serviceOutput = StreamController<String>.broadcast();
+      final pauseAttach = Completer<void>();
+      final reachedServiceStream = Completer<void>();
+      final StreamSubscription<String> outputSub = serviceOutput.stream.listen((String data) async {
+        final decoded = json.decode(data) as Map<String, Object?>;
+        final method = decoded['method'] as String?;
+        final params = decoded['params'] as Map<String, Object?>?;
+        if (method == 'streamListen' && params?['streamId'] == 'Service') {
+          reachedServiceStream.complete();
+          await pauseAttach.future;
+        }
+        serviceInput.add(
+          json.encode(<String, Object?>{
+            'jsonrpc': '2.0',
+            'id': decoded['id'],
+            'result': <String, Object>{'type': 'Success'},
+          }),
+        );
+      });
 
-        final customVmService = vm_service.VmService(serviceInput.stream, serviceOutput.add);
-        final customDebugConnection = FakeDebugConnection()
-          ..customVmService = customVmService
-          ..uri = _kDefaultWsUri;
-        fakeWebDevFS = FakeWebDevFS(
-          defaultResultBuilder: () =>
-              ConnectionResult(appConnection, customDebugConnection, customVmService),
-        )..report = UpdateFSReport(success: true);
+      final customVmService = vm_service.VmService(serviceInput.stream, serviceOutput.add);
+      final customDebugConnection = FakeDebugConnection()
+        ..customVmService = customVmService
+        ..uri = _kDefaultWsUri;
+      fakeWebDevFS = FakeWebDevFS(
+        defaultResultBuilder: () =>
+            ConnectionResult(appConnection, customDebugConnection, customVmService),
+      )..report = UpdateFSReport(success: true);
 
-        final (HotRunner runner, WebFlutterDevice webDevice) = createWebHotRunner();
-        final connectionInfoCompleter = Completer<DebugConnectionInfo>();
-        final Future<int> runFuture = runner.run(connectionInfoCompleter: connectionInfoCompleter);
+      final (HotRunner runner, WebFlutterDevice webDevice) = createWebHotRunner();
+      final connectionInfoCompleter = Completer<DebugConnectionInfo>();
+      final Future<int> runFuture = runner.run(connectionInfoCompleter: connectionInfoCompleter);
 
-        // Wait until _connectDebug has resolved and attachDeferredConnection is mid-await
-        // before vmService is assigned.
-        await reachedServiceStream.future;
-        expect(webDevice.vmService, isNull);
+      // Wait until _connectDebug has resolved and attachDeferredConnection is mid-await
+      // before vmService is assigned.
+      await reachedServiceStream.future;
+      expect(webDevice.vmService, isNull);
 
-        final OperationResult midAttachReload = await runner.restart();
-        expect(midAttachReload.isOk, isTrue);
-        expect(midAttachReload.noClientsConnected, isTrue);
+      final OperationResult midAttachReload = await runner.restart();
+      expect(midAttachReload.isOk, isTrue);
+      expect(midAttachReload.noClientsConnected, isTrue);
 
-        final OperationResult midAttachRestart = await runner.restart(fullRestart: true);
-        expect(midAttachRestart.isOk, isTrue);
-        expect(midAttachRestart.noClientsConnected, isTrue);
+      final OperationResult midAttachRestart = await runner.restart(fullRestart: true);
+      expect(midAttachRestart.isOk, isTrue);
+      expect(midAttachRestart.noClientsConnected, isTrue);
 
-        pauseAttach.complete();
-        await connectionInfoCompleter.future;
-        expect(webDevice.vmService, isNotNull);
+      pauseAttach.complete();
+      await connectionInfoCompleter.future;
+      expect(webDevice.vmService, isNotNull);
 
-        await runner.exit();
-        expect(await runFuture, 0);
-        await outputSub.cancel();
-        await serviceInput.close();
-        await serviceOutput.close();
-      },
-    );
+      await runner.exit();
+      expect(await runFuture, 0);
+      await outputSub.cancel();
+      await serviceInput.close();
+      await serviceOutput.close();
+    });
 
-    testWithoutContext(
+    test(
       'aborts attach without setting vmService or leaking subscriptions when disposed mid-attach',
       () async {
         final serviceInput = StreamController<String>();
@@ -1629,7 +1607,7 @@ flutter:
       },
     );
 
-    testWithoutContext('tolerates empty isolates on hot reload', () async {
+    test('tolerates empty isolates on hot reload', () async {
       final emptyIsolatesVM = vm_service.VM(
         isolates: <vm_service.IsolateRef>[],
         pid: 1,
@@ -1666,17 +1644,45 @@ flutter:
       expect(await runFuture, 0);
     });
 
-    testWithoutContext(
-      'tolerates kIsolateCannotReload on hot reload when no client is connected',
-      () async {
+    test('tolerates kIsolateCannotReload on hot reload when no client is connected', () async {
+      fakeVmServiceHost = FakeVmServiceHost(
+        requests: <VmServiceExpectation>[
+          ..._kAttachExpectations,
+          FakeVmServiceRequest(method: 'getVM', jsonResponse: fakeVM.toJson()),
+          FakeVmServiceRequest(
+            method: kReloadSourcesServiceName,
+            args: const <String, Object>{'isolateId': _kIsolateId},
+            error: FakeRPCError(code: vm_service.RPCErrorKind.kIsolateCannotReload.code),
+          ),
+        ],
+      );
+
+      final (HotRunner runner, _) = createWebHotRunner();
+      final connectionInfo = Completer<DebugConnectionInfo>();
+      final Future<int> runFuture = runner.run(connectionInfoCompleter: connectionInfo);
+      await connectionInfo.future;
+
+      final OperationResult result = await runner.restart();
+      expect(result.isOk, isTrue);
+      expect(logger.statusText, contains(kNoClientConnectedMessage));
+      expect(fakeAnalytics.sentEvents, isEmpty);
+      expect(fakeVmServiceHost.hasRemainingExpectations, isFalse);
+
+      await runner.exit();
+      expect(await runFuture, 0);
+    });
+
+    for (final (String errorName, int errorCode) in <(String, int)>[
+      ('kIsolateCannotReload', vm_service.RPCErrorKind.kIsolateCannotReload.code),
+      ('kServerError', vm_service.RPCErrorKind.kServerError.code),
+    ]) {
+      test('tolerates $errorName on hot restart when no client is connected', () async {
         fakeVmServiceHost = FakeVmServiceHost(
           requests: <VmServiceExpectation>[
             ..._kAttachExpectations,
-            FakeVmServiceRequest(method: 'getVM', jsonResponse: fakeVM.toJson()),
             FakeVmServiceRequest(
-              method: kReloadSourcesServiceName,
-              args: const <String, Object>{'isolateId': _kIsolateId},
-              error: FakeRPCError(code: vm_service.RPCErrorKind.kIsolateCannotReload.code),
+              method: kHotRestartServiceName,
+              error: FakeRPCError(code: errorCode),
             ),
           ],
         );
@@ -1686,7 +1692,7 @@ flutter:
         final Future<int> runFuture = runner.run(connectionInfoCompleter: connectionInfo);
         await connectionInfo.future;
 
-        final OperationResult result = await runner.restart();
+        final OperationResult result = await runner.restart(fullRestart: true);
         expect(result.isOk, isTrue);
         expect(logger.statusText, contains(kNoClientConnectedMessage));
         expect(fakeAnalytics.sentEvents, isEmpty);
@@ -1694,46 +1700,12 @@ flutter:
 
         await runner.exit();
         expect(await runFuture, 0);
-      },
-    );
-
-    for (final (String errorName, int errorCode) in <(String, int)>[
-      ('kIsolateCannotReload', vm_service.RPCErrorKind.kIsolateCannotReload.code),
-      ('kServerError', vm_service.RPCErrorKind.kServerError.code),
-    ]) {
-      testWithoutContext(
-        'tolerates $errorName on hot restart when no client is connected',
-        () async {
-          fakeVmServiceHost = FakeVmServiceHost(
-            requests: <VmServiceExpectation>[
-              ..._kAttachExpectations,
-              FakeVmServiceRequest(
-                method: kHotRestartServiceName,
-                error: FakeRPCError(code: errorCode),
-              ),
-            ],
-          );
-
-          final (HotRunner runner, _) = createWebHotRunner();
-          final connectionInfo = Completer<DebugConnectionInfo>();
-          final Future<int> runFuture = runner.run(connectionInfoCompleter: connectionInfo);
-          await connectionInfo.future;
-
-          final OperationResult result = await runner.restart(fullRestart: true);
-          expect(result.isOk, isTrue);
-          expect(logger.statusText, contains(kNoClientConnectedMessage));
-          expect(fakeAnalytics.sentEvents, isEmpty);
-          expect(fakeVmServiceHost.hasRemainingExpectations, isFalse);
-
-          await runner.exit();
-          expect(await runFuture, 0);
-        },
-      );
+      });
     }
   });
 
   group('shutdown and detach', () {
-    testWithoutContext('triggers onServiceDisconnected and cleans up Chrome tab and DevFS when debugConnection.onDone completes', () async {
+    test('triggers onServiceDisconnected and cleans up Chrome tab and DevFS when debugConnection.onDone completes', () async {
       final chromeConnection = FakeChromeConnection();
       final chromeTab = FakeChromeTab('http://localhost:8080/index.html');
       chromeConnection.tabs.add(chromeTab);
@@ -1755,7 +1727,7 @@ flutter:
         processManager: FakeProcessManager.any(),
       );
 
-      fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
+      fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachIsolateExpectations.toList());
       final (HotRunner runner, _) = createWebHotRunner(device: chromeDevice);
       final connectionInfo = Completer<DebugConnectionInfo>();
       final Future<int> runFuture = runner.run(connectionInfoCompleter: connectionInfo);
@@ -1768,7 +1740,7 @@ flutter:
       expect(fakeWebDevFS.wasDestroyed, isTrue);
     });
 
-    testWithoutContext(
+    test(
       'keeps exit() idempotent without closing debugConnection and rejects post-exit restarts',
       () async {
         fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
@@ -1789,7 +1761,7 @@ flutter:
       },
     );
 
-    testWithoutContext(
+    test(
       'leaves application running when detach() is followed by debugConnection.onDone or exit()',
       () async {
         fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
@@ -1811,74 +1783,71 @@ flutter:
       },
     );
 
-    testWithoutContext(
-      'reports web capabilities, runner selection, and confirmAssetDirectory no-op',
-      () async {
-        final FakeToolContext toolContext = createToolContext();
-        final FlutterProject project = toolContext.projectFactory.fromDirectory(
-          fileSystem.currentDirectory,
-        );
-        WebFlutterDevice makeWebDevice(BuildInfo buildInfo, {bool useWasm = false}) {
-          return WebFlutterDevice(
-            fakeWebDevice,
-            buildInfo: buildInfo,
-            developmentShaderCompiler: const FakeShaderCompiler(),
-            flutterProject: project,
-            generator: residentCompiler,
-            targetPlatform: TargetPlatform.web_javascript,
-            templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
-            webConfig: WebDebugConfig(useWasm: useWasm),
-          );
-        }
-
-        final WebFlutterDevice debugJs = makeWebDevice(BuildInfo.debug);
-        expect(debugJs.supportsPerformanceOverlay, isFalse);
-        expect(debugJs.supportsVmServiceScreenshot, isTrue);
-        expect(debugJs.supportsDebugRuntime, isTrue);
-        expect(debugJs.supportsProfileServiceProtocol, isFalse);
-        expect(debugJs.usesSharedDartPluginRegistry, isFalse);
-        expect(debugJs.supportsShaderReload, isFalse);
-        expect(debugJs.supportsIsolatePauseEventLookup, isFalse);
-        expect(debugJs.usesHotRunner(hotMode: true), isTrue);
-        expect(debugJs.usesHotRunner(hotMode: false), isTrue);
-        expect(debugJs.launchDevToolsInBrowser(), isTrue);
-
-        // confirmAssetDirectory is a no-op on web and does not touch vmService or devFS.
-        await debugJs.confirmAssetDirectory(<FlutterView>[]);
-        expect(fakeWebDevFS.hasSetAssetDirectory, isFalse);
-
-        final WebFlutterDevice debugWasm = makeWebDevice(BuildInfo.debug, useWasm: true);
-        expect(debugWasm.supportsDebugRuntime, isFalse);
-        expect(debugWasm.usesHotRunner(hotMode: true), isFalse);
-        expect(debugWasm.launchDevToolsInBrowser(), isFalse);
-
-        final WebFlutterDevice profileJs = makeWebDevice(BuildInfo.profile);
-        expect(profileJs.supportsDebugRuntime, isTrue);
-        expect(profileJs.usesHotRunner(hotMode: true), isFalse);
-        expect(profileJs.launchDevToolsInBrowser(), isFalse);
-
-        final nativeDevice = FlutterDevice(
+    test('reports web capabilities, runner selection, and confirmAssetDirectory no-op', () async {
+      final FakeToolContext toolContext = createToolContext();
+      final FlutterProject project = toolContext.projectFactory.fromDirectory(
+        fileSystem.currentDirectory,
+      );
+      WebFlutterDevice makeWebDevice(BuildInfo buildInfo, {bool useWasm = false}) {
+        return WebFlutterDevice(
           fakeWebDevice,
-          buildInfo: BuildInfo.debug,
+          buildInfo: buildInfo,
           developmentShaderCompiler: const FakeShaderCompiler(),
+          flutterProject: project,
           generator: residentCompiler,
-          targetPlatform: TargetPlatform.android_arm,
+          targetPlatform: TargetPlatform.web_javascript,
+          templateRenderer: const MustacheTemplateRenderer(),
           toolContext: toolContext,
+          webConfig: WebDebugConfig(useWasm: useWasm),
         );
-        expect(nativeDevice.supportsPerformanceOverlay, isTrue);
-        expect(nativeDevice.supportsVmServiceScreenshot, isFalse);
-        expect(nativeDevice.supportsDebugRuntime, isTrue);
-        expect(nativeDevice.supportsProfileServiceProtocol, isTrue);
-        expect(nativeDevice.usesSharedDartPluginRegistry, isTrue);
-        expect(nativeDevice.supportsShaderReload, isTrue);
-        expect(nativeDevice.supportsIsolatePauseEventLookup, isTrue);
-        expect(nativeDevice.usesHotRunner(hotMode: true), isTrue);
-        expect(nativeDevice.usesHotRunner(hotMode: false), isFalse);
-      },
-    );
+      }
 
-    testWithoutContext('DartDevelopmentService.maybeCallDevToolsUriServiceExtension dispatches extension RPCs polymorphically', () async {
+      final WebFlutterDevice debugJs = makeWebDevice(BuildInfo.debug);
+      expect(debugJs.supportsPerformanceOverlay, isFalse);
+      expect(debugJs.supportsVmServiceScreenshot, isTrue);
+      expect(debugJs.supportsDebugRuntime, isTrue);
+      expect(debugJs.supportsProfileServiceProtocol, isFalse);
+      expect(debugJs.usesSharedDartPluginRegistry, isFalse);
+      expect(debugJs.supportsShaderReload, isFalse);
+      expect(debugJs.supportsIsolatePauseEventLookup, isFalse);
+      expect(debugJs.usesHotRunner(hotMode: true), isTrue);
+      expect(debugJs.usesHotRunner(hotMode: false), isTrue);
+      expect(debugJs.launchDevToolsInBrowser(), isTrue);
+
+      // confirmAssetDirectory is a no-op on web and does not touch vmService or devFS.
+      await debugJs.confirmAssetDirectory(<FlutterView>[]);
+      expect(fakeWebDevFS.hasSetAssetDirectory, isFalse);
+
+      final WebFlutterDevice debugWasm = makeWebDevice(BuildInfo.debug, useWasm: true);
+      expect(debugWasm.supportsDebugRuntime, isFalse);
+      expect(debugWasm.usesHotRunner(hotMode: true), isFalse);
+      expect(debugWasm.launchDevToolsInBrowser(), isFalse);
+
+      final WebFlutterDevice profileJs = makeWebDevice(BuildInfo.profile);
+      expect(profileJs.supportsDebugRuntime, isTrue);
+      expect(profileJs.usesHotRunner(hotMode: true), isFalse);
+      expect(profileJs.launchDevToolsInBrowser(), isFalse);
+
+      final nativeDevice = FlutterDevice(
+        fakeWebDevice,
+        buildInfo: BuildInfo.debug,
+        developmentShaderCompiler: const FakeShaderCompiler(),
+        generator: residentCompiler,
+        targetPlatform: TargetPlatform.android_arm,
+        toolContext: toolContext,
+      );
+      expect(nativeDevice.supportsPerformanceOverlay, isTrue);
+      expect(nativeDevice.supportsVmServiceScreenshot, isFalse);
+      expect(nativeDevice.supportsDebugRuntime, isTrue);
+      expect(nativeDevice.supportsProfileServiceProtocol, isTrue);
+      expect(nativeDevice.usesSharedDartPluginRegistry, isTrue);
+      expect(nativeDevice.supportsShaderReload, isTrue);
+      expect(nativeDevice.supportsIsolatePauseEventLookup, isTrue);
+      expect(nativeDevice.usesHotRunner(hotMode: true), isTrue);
+      expect(nativeDevice.usesHotRunner(hotMode: false), isFalse);
+    });
+
+    test('DartDevelopmentService.maybeCallDevToolsUriServiceExtension dispatches extension RPCs polymorphically', () async {
       const devToolsExtension = 'ext.flutter.activeDevToolsServerAddress';
       final FakeToolContext toolContext = createToolContext();
       final FlutterProject project = toolContext.projectFactory.fromDirectory(

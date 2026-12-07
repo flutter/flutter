@@ -72,12 +72,12 @@ class WebFlutterDevice extends FlutterDevice {
     required super.generator,
     required super.targetPlatform,
     required this._templateRenderer,
-    required super.toolContext,
+    required this._toolContext,
     this._platformArgs = const <String, Object?>{},
     this._urlTunneller,
     super.userIdentifier,
     this._webConfig = const WebDebugConfig(),
-  });
+  }) : super(toolContext: _toolContext);
 
   static const _kNoLaunchChromeArg = 'no-launch-chrome';
   static const _kUriArg = 'uri';
@@ -103,9 +103,11 @@ class WebFlutterDevice extends FlutterDevice {
   final FlutterProject _flutterProject;
   final Map<String, Object?> _platformArgs;
   final TemplateRenderer _templateRenderer;
+  final ToolContext _toolContext;
   final UrlTunneller? _urlTunneller;
   final WebDebugConfig _webConfig;
 
+  late Analytics _analytics;
   late Uri _launchUrl;
   WipConnection? _wipConnection;
   Future<ConnectionResult?>? _connectDebug;
@@ -117,8 +119,8 @@ class WebFlutterDevice extends FlutterDevice {
   var _appStarted = false;
   var _disposed = false;
 
-  FileSystem get _fs => toolContext.fs;
-  Logger get _logger => toolContext.logger;
+  FileSystem get _fs => _toolContext.fs;
+  Logger get _logger => _toolContext.logger;
 
   ChromiumLauncher? get _chromiumLauncher {
     final Device? targetDevice = device;
@@ -151,10 +153,12 @@ class WebFlutterDevice extends FlutterDevice {
   @override
   String get hotRestartTimingVariableName => _kWebIncrementalRestartVariable;
 
-  /// Cold web builds (profile, release, and Wasm) can be rebuilt and reloaded
-  /// in the browser without restarting the tool.
+  /// Cold web builds (profile, release, and Wasm) support rebuild-and-reload
+  /// restarts even when [hotMode] is `false`; debug JS builds defer to
+  /// [FlutterDevice.supportsRestart] so `--no-hot` stays honored.
   @override
-  bool get supportsColdRestart => true;
+  bool supportsRestart({required bool hotMode}) =>
+      !usesHotRunner(hotMode: hotMode) || super.supportsRestart(hotMode: hotMode);
 
   /// The Flutter performance overlay is not supported on web targets.
   @override
@@ -237,6 +241,7 @@ class WebFlutterDevice extends FlutterDevice {
   /// compiler before [HotRunner] runs source generators and the initial build.
   @override
   Future<void> prepareHotLaunch({required HotRunner hotRunner}) async {
+    _analytics = hotRunner.analytics;
     await _prepareLaunch(
       applicationPackageFactory: hotRunner.applicationPackageFactory,
       target: hotRunner.target,
@@ -252,17 +257,6 @@ class WebFlutterDevice extends FlutterDevice {
       runner: hotRunner,
     );
     _resetCompilerOnNextUpdate = true;
-  }
-
-  /// Records DDC initial-compile analytics for deprecated JS interop tracking.
-  @override
-  void onInitialDevFSUpdate(UpdateFSReport report, {required Analytics analytics}) {
-    sendDdcCompileAnalytics(
-      deprecatedJsInterop: buildInfo.deprecatedJsInterop,
-      command: _kRunCommandName,
-      succeeded: report.success,
-      analytics: analytics,
-    );
   }
 
   /// Subscribes to DWDS connections, marks [WebDevFS] ready to serve requests,
@@ -300,7 +294,7 @@ class WebFlutterDevice extends FlutterDevice {
       onConnected(DebugConnectionInfo());
       return;
     }
-    final ToolContext(:FlutterVersion flutterVersion, :Logger logger) = toolContext;
+    final ToolContext(:FlutterVersion flutterVersion, :Logger logger) = _toolContext;
     final DebuggingOptions debuggingOptions = hotRunner.debuggingOptions;
     assert(_connectDebug != null);
     unawaited(
@@ -487,15 +481,35 @@ class WebFlutterDevice extends FlutterDevice {
     } finally {
       devFSStatus.stop();
     }
+    if (resetCompiler) {
+      sendDdcCompileAnalytics(
+        deprecatedJsInterop: buildInfo.deprecatedJsInterop,
+        command: _kRunCommandName,
+        succeeded: report.success,
+        analytics: _analytics,
+      );
+    }
     _logger.printTrace('Synced ${getSizeAsPlatformMB(report.syncedBytes)}.');
     return report;
   }
 
-  /// Invokes DWDS's registered `hotRestart` service method instead of the
-  /// native VM isolate restart flow, returning `false` when no browser client
-  /// is currently connected.
+  /// Rebuilds and reloads the browser page for cold web runs (profile, release,
+  /// and Wasm), or invokes DWDS's registered `hotRestart` service method for
+  /// debug JS runs (returning `false` when no browser client is connected).
   @override
-  Future<bool?> performHotRestart() async {
+  Future<bool?> performRestart({required ResidentRunner runner}) async {
+    if (!usesHotRunner(hotMode: runner.hotMode)) {
+      await _buildWeb(runner);
+      final WipConnection? wipConnection = _wipConnection;
+      if (wipConnection != null) {
+        await wipConnection.sendCommand(_kPageReloadMethod, <String, Object>{
+          _kIgnoreCacheParam: !buildInfo.isDebug,
+        });
+      } else {
+        _logger.printStatus('Recompile complete. Page requires refresh.');
+      }
+      return true;
+    }
     final FlutterVmService? service = vmService;
     if (service == null) {
       return false;
@@ -579,21 +593,6 @@ class WebFlutterDevice extends FlutterDevice {
     }
   }
 
-  /// Rebuilds the cold web bundle and triggers a Chrome DevTools `Page.reload`
-  /// when connected to a tool-launched Chromium tab.
-  @override
-  Future<void> restartCold({required ColdRunner coldRunner}) async {
-    await _buildWeb(coldRunner);
-    final WipConnection? wipConnection = _wipConnection;
-    if (wipConnection != null) {
-      await wipConnection.sendCommand(_kPageReloadMethod, <String, Object>{
-        _kIgnoreCacheParam: !buildInfo.isDebug,
-      });
-    } else {
-      _logger.printStatus('Recompile complete. Page requires refresh.');
-    }
-  }
-
   /// Stops the launched browser application at most once, avoiding duplicate
   /// `stopApp` calls during runner cleanup.
   @override
@@ -610,8 +609,9 @@ class WebFlutterDevice extends FlutterDevice {
   }
 
   /// Marks this device disposed, cancels log and VM Service subscriptions,
-  /// closes any Chrome DevTools tab connection, and deletes the temporary
-  /// generated entrypoint directory.
+  /// closes any Chrome DevTools tab connection, deletes the temporary
+  /// generated entrypoint directory, and delegates DevFS and [device] disposal
+  /// to [FlutterDevice.dispose].
   @override
   Future<void> dispose() async {
     _disposed = true;
@@ -632,6 +632,7 @@ class WebFlutterDevice extends FlutterDevice {
         _logger.printTrace('Failed to clean up temp directory: ${entrypointDirectory.path}');
       }
     }
+    await super.dispose();
   }
 
   void _onServiceEvent(vmservice.Event e) {
@@ -649,7 +650,7 @@ class WebFlutterDevice extends FlutterDevice {
     required ApplicationPackageFactory applicationPackageFactory,
     required String target,
   }) async {
-    final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
+    final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
     package = await applicationPackageFactory.getPackageForPlatform(
       TargetPlatform.web_javascript,
       buildInfo: buildInfo,
@@ -695,7 +696,7 @@ class WebFlutterDevice extends FlutterDevice {
       useLocalCanvasKit: buildInfo.useLocalCanvasKit,
       rootDirectory: _fs.directory(runner.projectRootPath),
       useDwdsWebSocketConnection: useDwdsWebSocketConnection,
-      toolContext: toolContext,
+      toolContext: _toolContext,
       webConfig: _webConfig,
     );
     Uri url = await devFS!.create();
@@ -750,7 +751,7 @@ class WebFlutterDevice extends FlutterDevice {
   /// needed to initialize the Flutter web engine.
   // Keep this in sync with build_system/targets/web.dart.
   Future<Uri> _generateEntrypoint(Uri mainUri, PackageConfig? packageConfig) async {
-    final ToolContext(:Cache cache, :FileSystem fs, :Logger logger) = toolContext;
+    final ToolContext(:Cache cache, :FileSystem fs, :Logger logger) = _toolContext;
     File? result = _generatedEntrypointDirectory?.childFile(_kWebEntrypointFileName);
     if (_generatedEntrypointDirectory == null) {
       _generatedEntrypointDirectory = fs.systemTempDirectory.createTempSync('flutter_tools.')
@@ -796,7 +797,7 @@ class WebFlutterDevice extends FlutterDevice {
 
   /// Compiles the project for cold web execution (profile, release, or Wasm)
   /// using [_webConfig] as the sole configuration source.
-  Future<void> _buildWeb(ColdRunner coldRunner) async {
+  Future<void> _buildWeb(ResidentRunner runner) async {
     final WebDebugConfig(
       :bool nativeNullAssertions,
       :WebRendererMode renderer,
@@ -811,15 +812,15 @@ class WebFlutterDevice extends FlutterDevice {
             deprecatedJsInterop: buildInfo.deprecatedJsInterop,
           );
     final webBuilder = WebBuilder(
-      analytics: coldRunner.analytics,
-      buildSystem: coldRunner.buildSystem,
-      buildTargets: coldRunner.buildTargets,
-      featureFlags: coldRunner.featureFlags,
-      toolContext: toolContext,
+      analytics: runner.analytics,
+      buildSystem: runner.buildSystem,
+      buildTargets: runner.buildTargets,
+      featureFlags: runner.featureFlags,
+      toolContext: _toolContext,
     );
     await webBuilder.buildWeb(
       _flutterProject,
-      coldRunner.target,
+      runner.target,
       buildInfo,
       compilerConfigs: <WebCompilerConfig>[compilerConfig],
       webDefines: webDefines,
