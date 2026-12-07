@@ -26,6 +26,7 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/attach.dart';
 import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
+import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/device_port_forwarder.dart';
 import 'package:flutter_tools/src/device_vm_service_discovery_for_attach.dart';
@@ -49,6 +50,7 @@ import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../../src/common.dart';
 import '../../src/fake_devices.dart';
+import '../../src/fake_http_client.dart';
 import '../../src/fake_process_manager.dart' hide VoidCallback;
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -1067,6 +1069,231 @@ void main() {
 
         await expectLoggerInterruptEndsTask(task, logger);
         await loggerSubscription.cancel();
+      });
+    });
+
+    group('probing host --debug-url', () {
+      const targetPort = 50261;
+      const forwardedHostPort = 42;
+      const authPath = '/xsSxFdf3-el=/';
+      final List<int> validVersionBody = utf8.encode(
+        '{"result":{"type":"Version","major":4,"minor":21}}',
+      );
+
+      late RecordingPortForwarder portForwarder;
+      late FakeAndroidDevice device;
+
+      setUp(() {
+        portForwarder = RecordingPortForwarder(defaultHostPort: forwardedHostPort);
+        device = FakeAndroidDevice(id: '1')
+          ..portForwarder = portForwarder
+          ..dds = FakeDartDevelopmentService();
+        testDeviceManager.devices = <Device>[device];
+      });
+
+      Future<Uri> runAttach(
+        List<String> args, {
+        required HttpClientFactory httpClientFactory,
+      }) async {
+        final hotRunner = FakeHotRunner()
+          ..exited = false
+          ..isWaitingForVmService = false
+          ..onAttach = (
+            Completer<DebugConnectionInfo>? connectionInfoCompleter,
+            Completer<void>? appStartedCompleter,
+            bool enableDevTools,
+          ) async => 0;
+        final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
+        await createCommandRunner(
+          AttachCommand(
+            assetBundleFactory: _FakeAssetBundleFactory(),
+            buildSystem: buildSystem,
+            buildTargets: const BuildTargetsImpl(),
+            devtoolsLauncher: FakeDevtoolsLauncher(),
+            hotRunnerFactory: hotRunnerFactory,
+            httpClientFactory: httpClientFactory,
+            toolContext: createToolContext(),
+            xcode: null,
+          ),
+        ).run(<String>['attach', ...args]);
+        return hotRunnerFactory.devices.single.vmServiceUri!;
+      }
+
+      test('skips port forwarding when loopback VM Service responds on host', () async {
+        final httpClient = FakeHttpClient.list(<FakeRequest>[
+          FakeRequest(
+            Uri.parse('http://127.0.0.1:$targetPort${authPath}getVersion'),
+            response: FakeResponse(body: validVersionBody),
+          ),
+        ]);
+
+        final Uri resolvedUri = await runAttach(<String>[
+          '--debug-url',
+          'http://127.0.0.1:$targetPort$authPath',
+        ], httpClientFactory: () => httpClient);
+
+        expect(resolvedUri, Uri.parse('http://127.0.0.1:$targetPort$authPath'));
+        expect(portForwarder.forwardedPorts, isEmpty);
+      });
+
+      test('normalizes ws scheme and missing trailing slash for reachable host URI', () async {
+        final httpClient = FakeHttpClient.list(<FakeRequest>[
+          FakeRequest(
+            Uri.parse('http://127.0.0.1:$targetPort${authPath}getVersion'),
+            response: FakeResponse(body: validVersionBody),
+          ),
+        ]);
+
+        final Uri resolvedUri = await runAttach(<String>[
+          '--debug-url',
+          'ws://127.0.0.1:$targetPort/xsSxFdf3-el=',
+        ], httpClientFactory: () => httpClient);
+
+        expect(resolvedUri, Uri.parse('http://127.0.0.1:$targetPort$authPath'));
+        expect(portForwarder.forwardedPorts, isEmpty);
+      });
+
+      test('skips port forwarding for reachable localhost and IPv6 loopback URIs', () async {
+        for (final host in const <String>['localhost', '[::1]']) {
+          final httpClient = FakeHttpClient.list(<FakeRequest>[
+            FakeRequest(
+              Uri.parse('http://$host:$targetPort${authPath}getVersion'),
+              response: FakeResponse(body: validVersionBody),
+            ),
+          ]);
+
+          final Uri resolvedUri = await runAttach(<String>[
+            '--debug-url',
+            'http://$host:$targetPort$authPath',
+          ], httpClientFactory: () => httpClient);
+
+          expect(resolvedUri, Uri.parse('http://$host:$targetPort$authPath'));
+          expect(portForwarder.forwardedPorts, isEmpty);
+        }
+      });
+
+      test('falls back to port forwarding on SocketException', () async {
+        final httpClient = FakeHttpClient.list(<FakeRequest>[
+          FakeRequest(
+            Uri.parse('http://127.0.0.1:$targetPort${authPath}getVersion'),
+            responseError: const SocketException('Connection refused'),
+          ),
+        ]);
+
+        final Uri resolvedUri = await runAttach(<String>[
+          '--debug-url',
+          'http://127.0.0.1:$targetPort$authPath',
+        ], httpClientFactory: () => httpClient);
+
+        expect(resolvedUri, Uri.parse('http://127.0.0.1:$forwardedHostPort$authPath'));
+        expect(portForwarder.forwardedPorts, hasLength(1));
+        expect(portForwarder.forwardedPorts.single.devicePort, targetPort);
+      });
+
+      test('falls back to port forwarding on non-200 response such as bad auth code', () async {
+        final httpClient = FakeHttpClient.list(<FakeRequest>[
+          FakeRequest(
+            Uri.parse('http://127.0.0.1:$targetPort${authPath}getVersion'),
+            response: const FakeResponse(statusCode: HttpStatus.forbidden),
+          ),
+        ]);
+
+        final Uri resolvedUri = await runAttach(<String>[
+          '--debug-url',
+          'http://127.0.0.1:$targetPort$authPath',
+        ], httpClientFactory: () => httpClient);
+
+        expect(resolvedUri, Uri.parse('http://127.0.0.1:$forwardedHostPort$authPath'));
+        expect(portForwarder.forwardedPorts, hasLength(1));
+      });
+
+      test('falls back to port forwarding on non-VM-Service or invalid JSON body', () async {
+        for (final body in const <String>['{"status":"ok"}', '<html>not json</html>']) {
+          portForwarder.forwardedPorts.clear();
+          final httpClient = FakeHttpClient.list(<FakeRequest>[
+            FakeRequest(
+              Uri.parse('http://127.0.0.1:$targetPort${authPath}getVersion'),
+              response: FakeResponse(body: utf8.encode(body)),
+            ),
+          ]);
+
+          final Uri resolvedUri = await runAttach(<String>[
+            '--debug-url',
+            'http://127.0.0.1:$targetPort$authPath',
+          ], httpClientFactory: () => httpClient);
+
+          expect(resolvedUri, Uri.parse('http://127.0.0.1:$forwardedHostPort$authPath'));
+          expect(portForwarder.forwardedPorts, hasLength(1));
+        }
+      });
+
+      test('falls back to port forwarding on probe timeout', () async {
+        final httpClient = FakeHttpClient.list(<FakeRequest>[
+          FakeRequest(
+            Uri.parse('http://127.0.0.1:$targetPort${authPath}getVersion'),
+            responseError: TimeoutException('timed out'),
+          ),
+        ]);
+
+        final Uri resolvedUri = await runAttach(<String>[
+          '--debug-url',
+          'http://127.0.0.1:$targetPort$authPath',
+        ], httpClientFactory: () => httpClient);
+
+        expect(resolvedUri, Uri.parse('http://127.0.0.1:$forwardedHostPort$authPath'));
+        expect(portForwarder.forwardedPorts, hasLength(1));
+      });
+
+      test('does not probe non-loopback host', () async {
+        var factoryCalled = false;
+        final Uri resolvedUri = await runAttach(
+          <String>['--debug-url', 'http://192.168.1.2:$targetPort$authPath'],
+          httpClientFactory: () {
+            factoryCalled = true;
+            return FakeHttpClient.any();
+          },
+        );
+
+        expect(factoryCalled, isFalse);
+        expect(resolvedUri, Uri.parse('http://192.168.1.2:$forwardedHostPort$authPath'));
+        expect(portForwarder.forwardedPorts, hasLength(1));
+      });
+
+      test('does not probe when --host-vmservice-port is explicitly provided', () async {
+        var factoryCalled = false;
+        final Uri resolvedUri = await runAttach(
+          <String>[
+            '--debug-url',
+            'http://127.0.0.1:$targetPort$authPath',
+            '--host-vmservice-port',
+            '$forwardedHostPort',
+            '--dds-port',
+            '0',
+          ],
+          httpClientFactory: () {
+            factoryCalled = true;
+            return FakeHttpClient.any();
+          },
+        );
+
+        expect(factoryCalled, isFalse);
+        expect(resolvedUri, Uri.parse('http://127.0.0.1:$forwardedHostPort$authPath'));
+        expect(portForwarder.forwardedPorts, isEmpty);
+      });
+
+      test('does not probe when device uses NoOpDevicePortForwarder', () async {
+        device.portForwarder = const NoOpDevicePortForwarder();
+        var factoryCalled = false;
+        final Uri resolvedUri = await runAttach(
+          <String>['--debug-url', 'http://127.0.0.1:$targetPort$authPath'],
+          httpClientFactory: () {
+            factoryCalled = true;
+            return FakeHttpClient.any();
+          },
+        );
+
+        expect(factoryCalled, isFalse);
+        expect(resolvedUri, Uri.parse('http://127.0.0.1:$targetPort$authPath'));
       });
     });
 

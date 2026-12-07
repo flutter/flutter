@@ -15,6 +15,7 @@ import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/net.dart';
 import '../base/signals.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
@@ -22,8 +23,10 @@ import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
 import '../compile.dart';
 import '../context/tool_context.dart';
+import '../convert.dart';
 import '../daemon.dart';
 import '../device.dart';
+import '../device_port_forwarder.dart';
 import '../device_vm_service_discovery_for_attach.dart';
 import '../features.dart';
 import '../hook_runner.dart' show FlutterHookRunner;
@@ -76,8 +79,10 @@ class AttachCommand extends FlutterCommand {
     super.applicationPackages,
     this._flutterHookRunner,
     HotRunnerFactory? hotRunnerFactory,
+    HttpClientFactory? httpClientFactory,
     super.verboseHelp = false,
   }) : _hotRunnerFactory = hotRunnerFactory ?? HotRunnerFactory(),
+       _httpClientFactory = httpClientFactory ?? HttpClient.new,
        _toolContext = toolContext {
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(defaultToRelease: false, excludeRelease: true),
@@ -133,10 +138,18 @@ class AttachCommand extends FlutterCommand {
         'This parameter is case-insensitive.',
   );
 
+  static const _directProxy = 'DIRECT';
+  static const _hostVmServiceProbeTimeout = Duration(milliseconds: 500);
+  static const _localhostHostname = 'localhost';
+  static const _supportedProbeSchemes = <String>{'http', 'ws'};
+  static const _vmServiceVersionMethod = 'getVersion';
+  static const _vmServiceVersionType = 'Version';
+
   final AssetBundleFactory _assetBundleFactory;
   final DevtoolsLauncher _devtoolsLauncher;
   final FlutterHookRunner? _flutterHookRunner;
   final HotRunnerFactory _hotRunnerFactory;
+  final HttpClientFactory _httpClientFactory;
   final ToolContext _toolContext;
   final BuildSystem _buildSystem;
   final BuildTargets _buildTargets;
@@ -438,13 +451,25 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     final hostname = usesIpv6 ? ipv6Loopback : ipv4Loopback;
     final bool isWirelessIOSDevice = (device is IOSDevice) && device.isWirelesslyConnected;
 
-    if (!isWirelessIOSDevice && (debugPort != null || debugUri != null)) {
+    final Uri? explicitDebugUri = debugUri;
+    if (!isWirelessIOSDevice && (debugPort != null || explicitDebugUri != null)) {
+      final int? configuredHostPort = hostVmservicePort;
+      final DevicePortForwarder? portForwarder = device.portForwarder;
+      if (explicitDebugUri != null &&
+          (configuredHostPort == null || configuredHostPort == 0) &&
+          portForwarder != null &&
+          portForwarder is! NoOpDevicePortForwarder) {
+        final Uri? hostUri = await _probeHostVmServiceUri(explicitDebugUri, logger: logger);
+        if (hostUri != null) {
+          return hostUri;
+        }
+      }
       return buildVMServiceUri(
         device,
-        debugUri?.host ?? hostname,
-        debugPort ?? debugUri!.port,
-        hostVmservicePort,
-        debugUri?.path,
+        explicitDebugUri?.host ?? hostname,
+        debugPort ?? explicitDebugUri!.port,
+        configuredHostPort,
+        explicitDebugUri?.path,
       );
     }
 
@@ -494,6 +519,56 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     } finally {
       discoveryStatus.stop();
     }
+  }
+
+  Future<Uri?> _probeHostVmServiceUri(Uri uri, {required Logger logger}) async {
+    final String host = uri.host;
+    final bool isLoopback =
+        host.toLowerCase() == _localhostHostname ||
+        (InternetAddress.tryParse(host)?.isLoopback ?? false);
+    if (!_supportedProbeSchemes.contains(uri.scheme) || !isLoopback) {
+      return null;
+    }
+    final String path = uri.path.endsWith('/') ? uri.path : '${uri.path}/';
+    final hostUri = Uri(scheme: 'http', host: host, port: uri.port, path: path);
+    final Uri versionUri = hostUri.resolve(_vmServiceVersionMethod);
+    final HttpClient httpClient = _httpClientFactory()
+      ..connectionTimeout = _hostVmServiceProbeTimeout
+      ..findProxy = (_) => _directProxy;
+    Future<bool> probe() async {
+      final HttpClientRequest request = await httpClient.getUrl(versionUri);
+      request.followRedirects = false;
+      final HttpClientResponse response = await request.close();
+      if (response.statusCode != HttpStatus.ok) {
+        return false;
+      }
+      final String body = await response.transform(utf8.decoder).join();
+      final Object? decoded = jsonDecode(body);
+      if (decoded case {'result': {'type': _vmServiceVersionType}}) {
+        return true;
+      }
+      return false;
+    }
+
+    try {
+      if (await probe().timeout(_hostVmServiceProbeTimeout)) {
+        logger.printTrace(
+          'Dart VM Service at $hostUri is already reachable on the host; skipping port forwarding.',
+        );
+        return hostUri;
+      }
+    } on TimeoutException {
+      logger.printTrace('Timed out probing host Dart VM Service at $versionUri.');
+    } on IOException catch (error) {
+      logger.printTrace('Host Dart VM Service probe failed for $versionUri: $error');
+    } on FormatException catch (error) {
+      logger.printTrace(
+        'Host endpoint at $versionUri did not return valid VM Service JSON: $error',
+      );
+    } finally {
+      httpClient.close(force: true);
+    }
+    return null;
   }
 
   bool _isIOSDevice(Device device) {
