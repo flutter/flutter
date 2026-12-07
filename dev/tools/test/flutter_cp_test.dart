@@ -318,6 +318,14 @@ class _FakeCherryPickHelper extends CherryPickHelper {
     if (cmd case ['gh', 'pr', 'create', ...]) {
       return ProcessResult(0, 0, 'https://github.com/flutter/flutter/pull/99999\n', '');
     }
+    if (cmd case [
+      'gh',
+      'api',
+      'repos/flutter/flutter/contents/.github/PR_TEMPLATE/PULL_REQUEST_CP_TEMPLATE.md',
+      ...,
+    ]) {
+      return ProcessResult(0, 0, 'Cherry-pick of #<ORIGINAL_PR_NUMBER>', '');
+    }
     if (cmd case ['gh', 'api', '-X', 'POST', ...]) {
       return ProcessResult(0, 0, '', '');
     }
