@@ -441,6 +441,36 @@ final class _CapturingBuildTarget extends BuildTarget {
   bool get supportsSizeAnalysis => true;
 
   @override
+  List<ExtensionFlag> get flags => const <ExtensionFlag>[
+    ExtensionFlag(help: 'Sign the output bundle.', name: 'sign-bundle'),
+    ExtensionFlag(help: 'Hidden internal flag.', hide: true, name: 'hidden-flag'),
+    ExtensionFlag(
+      deprecated: 'Use --sign-bundle instead.',
+      help: 'Legacy signing flag.',
+      name: 'legacy-sign',
+    ),
+    ExtensionFlag(help: 'Collides with built-in --pub.', name: 'pub'),
+  ];
+
+  @override
+  List<ExtensionOption> get options => const <ExtensionOption>[
+    ExtensionOption(
+      help: 'Select bundle format.',
+      name: 'bundle-format',
+      allowed: <String>['ipk', 'tar'],
+      defaultsTo: 'ipk',
+    ),
+    ExtensionOption(help: 'Optional label omitted when unset.', name: 'optional-label'),
+    ExtensionOption(help: 'Hidden internal option.', hide: true, name: 'hidden-option'),
+    ExtensionOption(
+      deprecated: 'Use --bundle-format instead.',
+      help: 'Legacy format option.',
+      name: 'legacy-format',
+    ),
+    ExtensionOption(help: 'Collides with built-in --flavor.', name: 'flavor'),
+  ];
+
+  @override
   Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
     _capturePort.send(context.toMap());
     return const ExtensionBuildResult();
@@ -1354,7 +1384,7 @@ void main() {
       expect(command.subcommands.containsKey('custom-linux-build'), isTrue);
     });
 
-    test('ExtensionBuildSubCommand wires --target-platform, capabilities, and forwards full ExtensionBuildContext', () async {
+    test('ExtensionBuildSubCommand registers custom flags, options, hide/deprecated behavior, and forwards full ExtensionBuildContext', () async {
       final captureReceivePort = ReceivePort();
       addTearDown(captureReceivePort.close);
       final capturedContexts = <ExtensionBuildContext>[];
@@ -1401,6 +1431,28 @@ void main() {
         verboseHelp: false,
       );
 
+      // Standard --help hides flags and options with hide: true or deprecated != null.
+      final String standardUsage = subCommand.argParser.usage;
+      expect(standardUsage, contains('--[no-]sign-bundle'));
+      expect(standardUsage, contains('--bundle-format'));
+      expect(standardUsage, isNot(contains('--[no-]hidden-flag')));
+      expect(standardUsage, isNot(contains('--[no-]legacy-sign')));
+      expect(standardUsage, isNot(contains('--hidden-option')));
+      expect(standardUsage, isNot(contains('--legacy-format')));
+
+      // --help --verbose shows hidden and deprecated flags/options.
+      final verboseSubCommand = ExtensionBuildSubCommand(
+        buildManager: buildManager,
+        target: target,
+        toolContext: toolContext,
+        verboseHelp: true,
+      );
+      final String verboseUsage = verboseSubCommand.argParser.usage;
+      expect(verboseUsage, contains('--[no-]hidden-flag'));
+      expect(verboseUsage, contains('--[no-]legacy-sign'));
+      expect(verboseUsage, contains('--hidden-option'));
+      expect(verboseUsage, contains('--legacy-format'));
+
       final CommandRunner<void> commandRunner = createTestCommandRunner(
         subCommand,
         null,
@@ -1412,6 +1464,8 @@ void main() {
         '--no-pub',
         '--release',
         '--target-platform=linux-arm64',
+        '--sign-bundle',
+        '--bundle-format=tar',
         '--flavor=production',
         '--build-name=3.4.5',
         '--build-number=12',
@@ -1424,12 +1478,31 @@ void main() {
         '--no-track-widget-creation',
       ]);
 
+      expect(
+        logger.warningText,
+        allOf(
+          contains('Skipping custom build flag "--pub" on build target "capturing-build"'),
+          contains('Skipping custom build option "--flavor" on build target "capturing-build"'),
+          isNot(contains('is deprecated')),
+        ),
+      );
+
       expect(capturedContexts, hasLength(1));
       final ExtensionBuildContext captured = capturedContexts.single;
       expect(captured.buildMode, BuildMode.release);
       expect(captured.mainPath, '/lib/main.dart');
       expect(captured.targetPlatform, 'linux-arm64');
       expect(captured.outputDir, fs.directory('/build/captured/linux-arm64/release').uri);
+      expect(
+        captured.buildFlags,
+        equals(const <String, bool>{
+          'sign-bundle': true,
+          'hidden-flag': false,
+          'legacy-sign': false,
+        }),
+      );
+      // Unset options without defaults ('optional-label', 'hidden-option', 'legacy-format') are omitted.
+      expect(captured.buildOptions, equals(const <String, String>{'bundle-format': 'tar'}));
       expect(captured.flavor, 'production');
       expect(captured.buildName, '3.4.5');
       expect(captured.buildNumber, '12');
@@ -1453,15 +1526,26 @@ void main() {
         }),
       );
 
-      // Omitting --target-platform defaults to targetPlatforms.first, and omitting
+      // Explicitly passing deprecated flag/option emits deprecation warnings,
+      // omitting --target-platform defaults to targetPlatforms.first, and omitting
       // --build-name/--build-number falls back to pubspec.yaml manifest.
+      logger.clear();
       await commandRunner.run(<String>[
         'capturing-build',
         '--no-pub',
         '--release',
+        '--legacy-sign',
+        '--legacy-format=tar',
         '--analyze-size',
         '--code-size-directory=rel_code_size',
       ]);
+      expect(
+        logger.warningText,
+        allOf(
+          contains('Warning: "--legacy-sign" is deprecated: Use --sign-bundle instead.'),
+          contains('Warning: "--legacy-format" is deprecated: Use --bundle-format instead.'),
+        ),
+      );
       expect(capturedContexts, hasLength(2));
       expect(capturedContexts[1].targetPlatform, 'linux-x64');
       expect(capturedContexts[1].buildName, '2.4.6');
@@ -1613,6 +1697,109 @@ void main() {
             featureFlags,
           ).run(<String>['no-size-target', '--no-pub', '--analyze-size']),
           throwsA(isA<UsageException>()),
+        );
+      },
+    );
+
+    test('ExtensionBuildSubCommand enforces mandatory custom options and allows --help', () async {
+      final buildManager = _RecordingExtensionBuildManager();
+      final toolContext = FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final mandatoryTarget = ExtensionBuildTarget(
+        description: 'Target with mandatory option.',
+        name: 'mandatory-target',
+        options: const <ExtensionOption>[
+          ExtensionOption(help: 'Required signing identity.', mandatory: true, name: 'sign-id'),
+        ],
+        outputDir: '{OUTPUT_DIR}/mandatory/{BUILD_MODE}',
+        targetPlatforms: const <String>{'linux-x64'},
+      );
+      CommandRunner<void> createRunner() => createTestCommandRunner(
+        ExtensionBuildSubCommand(
+          buildManager: buildManager,
+          target: mandatoryTarget,
+          toolContext: toolContext,
+          verboseHelp: false,
+        ),
+        null,
+        toolContext,
+        featureFlags,
+      );
+
+      await expectLater(
+        () => createRunner().run(<String>['mandatory-target', '--no-pub']),
+        throwsA(
+          isA<UsageException>().having(
+            (UsageException e) => e.message,
+            'message',
+            contains('Option "--sign-id" is mandatory.'),
+          ),
+        ),
+      );
+      await createRunner().run(<String>['mandatory-target', '--help']);
+      await createRunner().run(<String>['mandatory-target', '--no-pub', '--sign-id=abc']);
+      expect(
+        buildManager.lastBuildContext!.buildOptions,
+        equals(const <String, String>{'sign-id': 'abc'}),
+      );
+    });
+
+    test(
+      'ExtensionBuildSubCommand skips colliding, reserved, and invalid custom flags and options',
+      () async {
+        final buildManager = _RecordingExtensionBuildManager();
+        final collisionLogger = BufferLogger.test();
+        final collisionCtx = FakeToolContext(cache: cache, fs: fs, logger: collisionLogger);
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final collisionTarget = ExtensionBuildTarget(
+          description: 'Target with colliding and invalid CLI flags and options.',
+          flags: const <ExtensionFlag>[
+            ExtensionFlag(help: 'Collides with omitted flavor', name: 'flavor'),
+            ExtensionFlag(help: 'Collides with omitted analyze-size', name: 'analyze-size'),
+            ExtensionFlag(help: 'Hijacks --no-pub', name: 'no-pub'),
+            ExtensionFlag(help: 'Registers no-custom first', name: 'no-custom'),
+            ExtensionFlag(help: 'Negatable custom collides with no-custom', name: 'custom'),
+            ExtensionFlag(help: 'Bad flag', name: '-bad-flag'),
+          ],
+          name: 'collision-cli-target',
+          options: const <ExtensionOption>[
+            ExtensionOption(help: 'Collides with omitted profile', name: 'profile'),
+            ExtensionOption(help: 'Collides with built-in alias', name: 'DartDefines'),
+            ExtensionOption(help: 'Bad option', name: '-bad-option'),
+          ],
+          outputDir: '{OUTPUT_DIR}/collision/{BUILD_MODE}',
+          supportedBuildModes: const <BuildMode>{.debug},
+          targetPlatforms: const <String>{'linux-x64'},
+        );
+
+        await createTestCommandRunner(
+          ExtensionBuildSubCommand(
+            buildManager: buildManager,
+            target: collisionTarget,
+            toolContext: collisionCtx,
+            verboseHelp: false,
+          ),
+          null,
+          collisionCtx,
+          featureFlags,
+        ).run(<String>['collision-cli-target', '--no-pub']);
+
+        expect(
+          collisionLogger.warningText,
+          allOf(<Matcher>[
+            contains('Skipping custom build flag "--flavor"'),
+            contains('Skipping custom build flag "--analyze-size"'),
+            contains('Skipping custom build flag "--no-pub"'),
+            contains('Skipping custom build flag "--custom"'),
+            contains('Skipping custom build option "--profile"'),
+            contains('Skipping custom build option "--DartDefines"'),
+            contains('Skipping invalid custom build flag "---bad-flag"'),
+            contains('Skipping invalid custom build option "---bad-option"'),
+          ]),
+        );
+        expect(
+          buildManager.lastBuildContext!.buildFlags,
+          equals(const <String, bool>{'no-custom': false}),
         );
       },
     );

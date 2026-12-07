@@ -12,6 +12,7 @@ import 'package:meta/meta.dart';
 import 'build_system/constants.dart';
 import 'build_system/source.dart';
 import 'json_utils.dart';
+import 'options.dart';
 
 export 'build_system/build_context.dart';
 export 'build_system/constants.dart';
@@ -102,7 +103,9 @@ class ExtensionBuildTarget {
     required this.name,
     required this.outputDir,
     this.artifacts = const <ExtensionArtifact>{},
+    this.flags = const <ExtensionFlag>[],
     this.hostArtifacts = const <ExtensionHostArtifact>{},
+    this.options = const <ExtensionOption>[],
     this.supportedBuildModes = _defaultSupportedBuildModes,
     this.supportsFlavors = false,
     this.supportsSizeAnalysis = false,
@@ -161,10 +164,12 @@ class ExtensionBuildTarget {
       artifacts: <ExtensionArtifact>{
         for (final String name in json.stringIterable(artifactsKey)) ExtensionArtifact(name),
       },
+      flags: ExtensionFlag.listFromJson(json[flagsKey]),
       hostArtifacts: <ExtensionHostArtifact>{
         for (final String name in json.stringIterable(hostArtifactsKey))
           ExtensionHostArtifact(name),
       },
+      options: ExtensionOption.listFromJson(json[optionsKey]),
       supportedBuildModes: Set<BuildMode>.unmodifiable(modes),
       supportsFlavors: json.optionalField<bool>(supportsFlavorsKey, defaultValue: false),
       supportsSizeAnalysis: supportsSizeAnalysis,
@@ -195,11 +200,17 @@ class ExtensionBuildTarget {
   /// Map key for [description].
   static const String descriptionKey = 'description';
 
+  /// Map key for [flags].
+  static const String flagsKey = 'flags';
+
   /// Map key for [hostArtifacts].
   static const String hostArtifactsKey = 'hostArtifacts';
 
   /// Map key for [name].
   static const String nameKey = 'name';
+
+  /// Map key for [options].
+  static const String optionsKey = 'options';
 
   /// Map key for [outputDir].
   static const String outputDirKey = 'outputDir';
@@ -251,6 +262,12 @@ class ExtensionBuildTarget {
   /// target platform and [BuildMode].
   final Set<ExtensionArtifact> artifacts;
 
+  /// Custom boolean CLI flags exposed on `flutter build <name>`.
+  final List<ExtensionFlag> flags;
+
+  /// Custom string CLI options exposed on `flutter build <name>`.
+  final List<ExtensionOption> options;
+
   /// Compilation modes supported by this target on `flutter build <name>`.
   final Set<BuildMode> supportedBuildModes;
 
@@ -283,7 +300,9 @@ class ExtensionBuildTarget {
     nameKey: name,
     if (targetPlatforms.isNotEmpty) targetPlatformsKey: targetPlatforms.toList(),
     artifactsKey: artifacts.map((ExtensionArtifact a) => a.name).toList(),
+    if (flags.isNotEmpty) flagsKey: flags.map((ExtensionFlag f) => f.toMap()).toList(),
     hostArtifactsKey: hostArtifacts.map((ExtensionHostArtifact a) => a.name).toList(),
+    if (options.isNotEmpty) optionsKey: options.map((ExtensionOption o) => o.toMap()).toList(),
     outputDirKey: outputDir,
     supportedBuildModesKey: supportedBuildModes.map((BuildMode m) => m.cliName).toList(),
     if (supportsFlavors) supportsFlavorsKey: supportsFlavors,
@@ -294,7 +313,7 @@ class ExtensionBuildTarget {
   String toString() =>
       'ExtensionBuildTarget(name: $name, targetPlatforms: $targetPlatforms, '
       'description: $description, artifacts: $artifacts, '
-      'hostArtifacts: $hostArtifacts, '
+      'hostArtifacts: $hostArtifacts, flags: $flags, options: $options, '
       'supportedBuildModes: $supportedBuildModes, supportsFlavors: $supportsFlavors, '
       'supportsSizeAnalysis: $supportsSizeAnalysis, outputDir: $outputDir)';
 
@@ -307,6 +326,8 @@ class ExtensionBuildTarget {
             _stringIterableEquality.equals(other.targetPlatforms, targetPlatforms) &&
             other.outputDir == outputDir &&
             _setEquality.equals(other.artifacts, artifacts) &&
+            _listEquality.equals(other.flags, flags) &&
+            _listEquality.equals(other.options, options) &&
             _setEquality.equals(other.supportedBuildModes, supportedBuildModes) &&
             other.supportsFlavors == supportsFlavors &&
             other.supportsSizeAnalysis == supportsSizeAnalysis &&
@@ -320,6 +341,8 @@ class ExtensionBuildTarget {
     Object.hashAll(targetPlatforms),
     outputDir,
     Object.hashAllUnordered(artifacts),
+    Object.hashAll(flags),
+    Object.hashAll(options),
     Object.hashAllUnordered(supportedBuildModes),
     supportsFlavors,
     supportsSizeAnalysis,

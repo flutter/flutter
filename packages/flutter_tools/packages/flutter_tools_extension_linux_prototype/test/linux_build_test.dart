@@ -88,6 +88,14 @@ void main() {
             BuiltInArtifacts.icuData,
           }),
         );
+        expect(
+          buildTargets.single.flags.map((ExtensionFlag f) => f.name),
+          contains(CustomLinuxBuildTarget.bundleMetadataFlag),
+        );
+        expect(
+          buildTargets.single.options.map((ExtensionOption o) => o.name),
+          contains(CustomLinuxBuildTarget.bundleLabelOption),
+        );
         expect(buildTargets.single.targetPlatforms, equals(const <String>{'linux-x64'}));
 
         final Object? assembleTargetsResult = await handlers['getAssembleTargets']!(
@@ -200,6 +208,77 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'CustomLinuxBuildTarget writes build metadata when bundle-metadata flag is enabled',
+      () async {
+        final Directory tempDir = Directory.systemTemp.createTempSync('linux_build_metadata_test.');
+        addTearDown(() => tempDir.deleteSync(recursive: true));
+
+        final projectDir = Directory('${tempDir.path}/project')..createSync(recursive: true);
+        final linuxDir = Directory('${projectDir.path}/linux')..createSync(recursive: true);
+        File('${linuxDir.path}/CMakeLists.txt').writeAsStringSync('set(BINARY_NAME "demo_app")\n');
+
+        final desktopDir = Directory('${tempDir.path}/desktop')..createSync(recursive: true);
+        File('${desktopDir.path}/libflutter_linux_gtk.so').writeAsStringSync('gtk');
+        final headersDir = Directory('${tempDir.path}/headers')..createSync(recursive: true);
+        final icuFile = File('${tempDir.path}/icudtl.dat')..writeAsStringSync('icu');
+        final outputDir = Directory('${tempDir.path}/output')..createSync(recursive: true);
+
+        final target = CustomLinuxBuildTarget(
+          processRunner: (
+            String executable,
+            List<String> arguments, {
+            Map<String, String>? environment,
+            String? workingDirectory,
+          }) async => 0,
+        );
+        final resolvedArtifacts = <String, String>{
+          LinuxArtifacts.linuxDesktopPath.name: desktopDir.path,
+          LinuxArtifacts.linuxHeaders.name: headersDir.path,
+          BuiltInArtifacts.icuData.name: icuFile.path,
+        };
+        final metadataFile = File.fromUri(
+          outputDir.uri.resolve(CustomLinuxBuildTarget.bundleMetadataFileName),
+        );
+
+        await target.build(
+          ExtensionBuildContext(
+            buildMode: .release,
+            flutterRoot: tempDir.uri,
+            mainPath: '${projectDir.path}/lib/main.dart',
+            outputDir: outputDir.uri,
+            projectRoot: projectDir.uri,
+            resolvedArtifacts: resolvedArtifacts,
+            trackWidgetCreation: false,
+            treeShakeIcons: true,
+          ),
+        );
+        expect(metadataFile.existsSync(), isFalse);
+
+        await target.build(
+          ExtensionBuildContext(
+            buildFlags: const <String, bool>{CustomLinuxBuildTarget.bundleMetadataFlag: true},
+            buildMode: .release,
+            buildOptions: const <String, String>{CustomLinuxBuildTarget.bundleLabelOption: 'rc1'},
+            flavor: 'staging',
+            flutterRoot: tempDir.uri,
+            mainPath: '${projectDir.path}/lib/main.dart',
+            outputDir: outputDir.uri,
+            projectRoot: projectDir.uri,
+            resolvedArtifacts: resolvedArtifacts,
+            targetPlatform: 'linux-x64',
+            trackWidgetCreation: false,
+            treeShakeIcons: true,
+          ),
+        );
+        expect(metadataFile.existsSync(), isTrue);
+        expect(
+          metadataFile.readAsStringSync(),
+          'label=rc1\nflavor=staging\nbuildMode=release\ntargetPlatform=linux-x64\n',
+        );
+      },
+    );
 
     test('CustomLinuxAssembleOnlyDebug fails when required artifacts are missing', () async {
       final Directory tempDir = Directory.systemTemp.createTempSync('linux_build_test_missing.');

@@ -147,7 +147,9 @@ void main() {
           BuiltInArtifacts.icuData,
           BuiltInArtifacts.genSnapshot,
         },
+        flags: const <ExtensionFlag>[ExtensionFlag(help: 'Sign package', name: 'sign')],
         hostArtifacts: const <ExtensionHostArtifact>{BuiltInHostArtifacts.impellerc},
+        options: const <ExtensionOption>[ExtensionOption(help: 'Output format', name: 'format')],
         outputDir: '{OUTPUT_DIR}/linux',
         supportedBuildModes: const <BuildMode>{.debug, .release},
         supportsFlavors: true,
@@ -174,6 +176,8 @@ void main() {
       final parsed = ExtensionBuildTarget.fromJson(map);
       expect(parsed, equals(target));
       expect(parsed.hashCode, equals(target.hashCode));
+      expect(parsed.flags, hasLength(1));
+      expect(parsed.options, hasLength(1));
       expect(parsed.toString(), contains('custom-linux-build'));
       expect(parsed.toString(), contains('outputDir: {OUTPUT_DIR}/linux'));
     });
@@ -189,6 +193,8 @@ void main() {
       expect(parsed.targetPlatforms, isEmpty);
       expect(parsed.description, 'A custom Linux build target.');
       expect(parsed.artifacts, isEmpty);
+      expect(parsed.flags, isEmpty);
+      expect(parsed.options, isEmpty);
       expect(parsed.hostArtifacts, isEmpty);
       expect(parsed.supportedBuildModes, equals(const <BuildMode>{.debug, .profile, .release}));
       expect(parsed.supportsFlavors, isFalse);
@@ -774,6 +780,135 @@ void main() {
     });
   });
 
+  group('ExtensionFlag and ExtensionOption', () {
+    test('ExtensionFlag serializes, deserializes, and implements equality and hashCode', () {
+      const flag = ExtensionFlag(
+        help: 'Enable custom bundling.',
+        name: 'bundle-custom',
+        defaultsTo: true,
+        deprecated: 'Use --new-bundle instead.',
+        hide: true,
+        negatable: false,
+      );
+      final Map<String, Object?> map = flag.toMap();
+      expect(map[ExtensionFlag.nameKey], 'bundle-custom');
+      expect(map[ExtensionFlag.helpKey], 'Enable custom bundling.');
+      expect(map[ExtensionFlag.defaultsToKey], isTrue);
+      expect(map[ExtensionFlag.deprecatedKey], 'Use --new-bundle instead.');
+      expect(map[ExtensionFlag.hideKey], isTrue);
+      expect(map[ExtensionFlag.negatableKey], isFalse);
+
+      final parsed = ExtensionFlag.fromJson(map);
+      expect(parsed, equals(flag));
+      expect(parsed.hashCode, equals(flag.hashCode));
+      expect(parsed.toString(), contains('bundle-custom'));
+
+      const defaultFlag = ExtensionFlag(help: 'Default flag', name: 'default-flag');
+      final Map<String, Object?> defaultMap = defaultFlag.toMap();
+      expect(defaultMap.containsKey(ExtensionFlag.defaultsToKey), isFalse);
+      expect(defaultMap.containsKey(ExtensionFlag.hideKey), isFalse);
+      expect(defaultMap.containsKey(ExtensionFlag.negatableKey), isFalse);
+      expect(ExtensionFlag.fromJson(defaultMap), equals(defaultFlag));
+      expect(defaultFlag, isNot(equals(flag)));
+    });
+
+    test('ExtensionFlag.fromJson and listFromJson validate input', () {
+      final invalidCases = <Map<String, Object?>>[
+        const <String, Object?>{'name': '', 'help': 'h'},
+        const <String, Object?>{'name': 'flag', 'help': 'h', 'defaultsTo': 'yes'},
+        const <String, Object?>{'name': 'flag', 'help': 'h', 'hide': 1},
+      ];
+      for (final json in invalidCases) {
+        expect(() => ExtensionFlag.fromJson(json), throwsFormatException);
+      }
+      expect(ExtensionFlag.listFromJson(null), isEmpty);
+      expect(() => ExtensionFlag.listFromJson('invalid'), throwsFormatException);
+      expect(() => ExtensionFlag.listFromJson(<Object?>[123]), throwsFormatException);
+    });
+
+    test('ExtensionOption serializes, deserializes, and implements equality and hashCode', () {
+      const option = ExtensionOption(
+        help: 'Select compression format.',
+        name: 'compression',
+        allowed: <String>['gzip', 'xz'],
+        allowedHelp: <String, String>{'gzip': 'Fast compression', 'xz': 'High ratio'},
+        defaultsTo: 'gzip',
+        deprecated: 'Use --archive-format instead.',
+        hide: true,
+        valueHelp: 'format',
+      );
+      final Map<String, Object?> map = option.toMap();
+      expect(map[ExtensionOption.nameKey], 'compression');
+      expect(map[ExtensionOption.helpKey], 'Select compression format.');
+      expect(map[ExtensionOption.allowedKey], equals(const <String>['gzip', 'xz']));
+      expect(
+        map[ExtensionOption.allowedHelpKey],
+        equals(const <String, String>{'gzip': 'Fast compression', 'xz': 'High ratio'}),
+      );
+      expect(map[ExtensionOption.defaultsToKey], 'gzip');
+      expect(map[ExtensionOption.deprecatedKey], 'Use --archive-format instead.');
+      expect(map[ExtensionOption.hideKey], isTrue);
+      expect(map.containsKey(ExtensionOption.mandatoryKey), isFalse);
+      expect(map[ExtensionOption.valueHelpKey], 'format');
+
+      final parsed = ExtensionOption.fromJson(map);
+      expect(parsed, equals(option));
+      expect(parsed.hashCode, equals(option.hashCode));
+      expect(parsed.toString(), contains('compression'));
+
+      const mandatoryOption = ExtensionOption(
+        help: 'Required profile.',
+        name: 'profile',
+        mandatory: true,
+      );
+      expect(mandatoryOption.toMap()[ExtensionOption.mandatoryKey], isTrue);
+      expect(ExtensionOption.fromJson(mandatoryOption.toMap()), equals(mandatoryOption));
+
+      const defaultOption = ExtensionOption(help: 'Default option', name: 'default-option');
+      final Map<String, Object?> defaultMap = defaultOption.toMap();
+      expect(defaultMap.containsKey(ExtensionOption.hideKey), isFalse);
+      expect(defaultMap.containsKey(ExtensionOption.mandatoryKey), isFalse);
+      expect(ExtensionOption.fromJson(defaultMap), equals(defaultOption));
+      expect(defaultOption, isNot(equals(option)));
+    });
+
+    test('ExtensionOption constructor asserts and fromJson/listFromJson validate input', () {
+      expect(
+        () => ExtensionOption(help: 'h', name: 'opt', hide: true, mandatory: true),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => ExtensionOption(help: 'h', name: 'opt', deprecated: 'old', mandatory: true),
+        throwsA(isA<AssertionError>()),
+      );
+      final invalidCases = <Map<String, Object?>>[
+        const <String, Object?>{'name': '', 'help': 'h'},
+        const <String, Object?>{'name': 'opt', 'help': 'h', 'allowed': <String>[]},
+        const <String, Object?>{'name': 'opt', 'help': 'h', 'mandatory': 'yes'},
+        const <String, Object?>{'name': 'opt', 'help': 'h', 'mandatory': true, 'defaultsTo': 'val'},
+        const <String, Object?>{'name': 'opt', 'help': 'h', 'mandatory': true, 'hide': true},
+        const <String, Object?>{'name': 'opt', 'help': 'h', 'mandatory': true, 'deprecated': 'old'},
+        const <String, Object?>{
+          'name': 'opt',
+          'help': 'h',
+          'allowed': <String>['a', 'b'],
+          'defaultsTo': 'c',
+        },
+        const <String, Object?>{'name': 'opt', 'help': 'h', 'allowedHelp': 'not-a-map'},
+      ];
+      for (final json in invalidCases) {
+        expect(
+          () => ExtensionOption.fromJson(json),
+          throwsFormatException,
+          reason: 'Expected FormatException for $json',
+        );
+      }
+      expect(ExtensionOption.listFromJson(null), isEmpty);
+      expect(() => ExtensionOption.listFromJson('invalid'), throwsFormatException);
+      expect(() => ExtensionOption.listFromJson(<Object?>[123]), throwsFormatException);
+    });
+  });
+
   group('ExtensionBuildContext and ExtensionAssembleContext', () {
     test('ExtensionBuildContext serializes, deserializes, and checks equality', () {
       final context = ExtensionBuildContext(
@@ -785,8 +920,10 @@ void main() {
         resolvedArtifacts: const <String, String>{'icuData': '/flutter/icudtl.dat'},
         trackWidgetCreation: false,
         treeShakeIcons: true,
+        buildFlags: const <String, bool>{'sign': true},
         buildName: '1.2.3',
         buildNumber: '45',
+        buildOptions: const <String, String>{'format': 'ipk'},
         codeSizeDirectory: Uri.parse('file:///project/build/code_size/'),
         configuration: const <String, Object?>{'enable-custom': true, 'sdk-path': '/opt/sdk'},
         dartDefines: const <String, String>{'API_URL': 'https://example.com'},
@@ -807,7 +944,7 @@ void main() {
     });
 
     test(
-      'ExtensionBuildContext.fromJson validates directory URIs, configuration, and required bools',
+      'ExtensionBuildContext.fromJson validates URIs, buildFlags, buildOptions, config, and bools',
       () {
         const validBaseMap = <String, Object?>{
           'buildMode': 'debug',
@@ -831,6 +968,12 @@ void main() {
           const <String, Object?>{'codeSizeDirectory': 'file:///project/size_no_slash'},
           const <String, Object?>{'splitDebugInfo': 'file:///project/symbols_no_slash'},
           const <String, Object?>{'splitDebugInfo': 'relative/symbols/'},
+          const <String, Object?>{
+            'buildFlags': <String, Object?>{'sign': 'yes'},
+          },
+          const <String, Object?>{
+            'buildOptions': <String, Object?>{'format': null},
+          },
           const <String, Object?>{
             'configuration': <String, Object?>{'unset': null},
           },
@@ -879,6 +1022,8 @@ void main() {
         );
 
         final Map<String, Object?> map = context.toMap();
+        expect(map.containsKey('buildFlags'), isFalse);
+        expect(map.containsKey('buildOptions'), isFalse);
         expect(map.containsKey('targetDeviceId'), isFalse);
 
         final parsed = ExtensionAssembleContext.fromJson(map);

@@ -6,6 +6,15 @@ import 'dart:io';
 
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
+import 'package:meta/meta.dart';
+
+/// Process runner callback used by [CustomLinuxBuildTarget] to invoke build tools.
+typedef LinuxBuildProcessRunner = Future<int> Function(
+  String executable,
+  List<String> arguments, {
+  Map<String, String>? environment,
+  String? workingDirectory,
+});
 
 /// Platform-specific [ExtensionArtifact] constants contributed by the Linux extension.
 abstract final class LinuxArtifacts {
@@ -30,13 +39,24 @@ const String _kGeneratedConfigCmake = 'generated_config.cmake';
 
 /// Top-level Linux build target contributed by the prototype extension.
 final class CustomLinuxBuildTarget extends BuildTarget {
-  const CustomLinuxBuildTarget()
+  const CustomLinuxBuildTarget({@visibleForTesting this._processRunner = _runProcess})
     : super(
         description: 'A custom Linux build target from prototype extension.',
         outputDir:
             '${BuiltInPlaceholders.outputDir}/$_kCustomLinuxOutputSubdir/${BuiltInPlaceholders.buildMode}',
         targetPlatforms: const <String>{_kLinuxX64Platform},
       );
+
+  final LinuxBuildProcessRunner _processRunner;
+
+  /// Custom build flag to write a build metadata marker file in the output directory.
+  static const String bundleMetadataFlag = 'bundle-metadata';
+
+  /// Custom build option to specify a custom bundle label in the metadata marker file.
+  static const String bundleLabelOption = 'bundle-label';
+
+  /// Marker filename written when [bundleMetadataFlag] is enabled.
+  static const String bundleMetadataFileName = 'build_metadata.txt';
 
   @override
   String get name => LinuxBuildService.customLinuxBuildTargetName;
@@ -47,6 +67,23 @@ final class CustomLinuxBuildTarget extends BuildTarget {
     LinuxArtifacts.linuxDesktopPath,
     BuiltInArtifacts.icuData,
   };
+
+  @override
+  List<ExtensionFlag> get flags => const <ExtensionFlag>[
+    ExtensionFlag(
+      help: 'Whether to write a build metadata file to the output directory.',
+      name: bundleMetadataFlag,
+    ),
+  ];
+
+  @override
+  List<ExtensionOption> get options => const <ExtensionOption>[
+    ExtensionOption(
+      help: 'Optional label written to the build metadata file.',
+      name: bundleLabelOption,
+      valueHelp: 'label',
+    ),
+  ];
 
   @override
   Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
@@ -96,9 +133,19 @@ list(APPEND FLUTTER_TOOL_ENVIRONMENT
       outputDir.createSync(recursive: true);
     }
 
+    if (context.buildFlags[bundleMetadataFlag] ?? false) {
+      final metadataFile = File.fromUri(outputDir.uri.resolve(bundleMetadataFileName));
+      await metadataFile.writeAsString(
+        'label=${context.buildOptions[bundleLabelOption] ?? ''}\n'
+        'flavor=${context.flavor ?? ''}\n'
+        'buildMode=${context.buildMode.cliName}\n'
+        'targetPlatform=${context.targetPlatform ?? _kLinuxX64Platform}\n',
+      );
+    }
+
     // TODO(bkonyi): Route extension build output through the host logger.
     stdout.writeln('Running cmake...');
-    final int cmakeExitCode = await _runProcess(
+    final int cmakeExitCode = await _processRunner(
       'cmake',
       <String>[
         '-G',
@@ -116,7 +163,11 @@ list(APPEND FLUTTER_TOOL_ENVIRONMENT
 
     // TODO(bkonyi): Route extension build output through the host logger.
     stdout.writeln('Running ninja...');
-    final int ninjaExitCode = await _runProcess('ninja', <String>['-C', outputDir.path, 'install']);
+    final int ninjaExitCode = await _processRunner('ninja', <String>[
+      '-C',
+      outputDir.path,
+      'install',
+    ]);
     if (ninjaExitCode != 0) {
       throw ToolExtensionException('ninja failed with exit code $ninjaExitCode.');
     }
