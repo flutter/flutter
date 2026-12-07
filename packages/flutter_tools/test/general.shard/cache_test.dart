@@ -1053,7 +1053,7 @@ void main() {
       cache,
       platform: FakePlatform(operatingSystem: 'macos'),
     );
-    iosUsbArtifacts.location.createSync();
+    iosUsbArtifacts.location.createSync(recursive: true);
     final File ideviceSyslogFile = iosUsbArtifacts.location.childFile('idevicesyslog')
       ..createSync();
 
@@ -1072,7 +1072,7 @@ void main() {
       cache,
       platform: FakePlatform(operatingSystem: 'macos'),
     );
-    iosUsbArtifacts.location.createSync();
+    iosUsbArtifacts.location.createSync(recursive: true);
     final File iproxy = iosUsbArtifacts.location.childFile('iproxy')..createSync();
 
     expect(iosUsbArtifacts.isUpToDateInner(fileSystem), true);
@@ -1090,7 +1090,7 @@ void main() {
       cache,
       platform: FakePlatform(operatingSystem: 'macos'),
     );
-    iosUsbArtifacts.location.createSync();
+    iosUsbArtifacts.location.createSync(recursive: true);
 
     expect(iosUsbArtifacts.isUpToDateInner(fileSystem), true);
   });
@@ -1734,6 +1734,62 @@ void main() {
     expect(dartSdkVersionFormat.allMatches(currentDartSdkVersion).length, 1);
   });
 
+  // Regression test for https://github.com/flutter/flutter/issues/188450.
+  group('Dart SDK cache integrity', () {
+    late FileSystem fileSystem;
+    late Cache cache;
+    late File versionFile;
+
+    setUp(() {
+      fileSystem = MemoryFileSystem.test();
+      cache = Cache.test(
+        fileSystem: fileSystem,
+        logger: BufferLogger.test(),
+        processManager: FakeProcessManager.empty(),
+      );
+      versionFile = (cache.getCacheDir(
+        'dart-sdk/bin/resources/devtools',
+        shouldCreate: false,
+      )..createSync(recursive: true)).childFile('version.json');
+    });
+
+    test('returns devToolsVersion when version.json is valid', () {
+      versionFile.writeAsStringSync('{"version": "2.3.4"}');
+
+      expect(cache.devToolsVersion, '2.3.4');
+    });
+
+    test('throws ToolExit when version.json is missing', () {
+      expect(
+        () => cache.devToolsVersion,
+        throwsToolExit(
+          message:
+              'Could not read the DevTools version from ${versionFile.path}.\n'
+              'The Dart SDK cache appears to be incomplete or corrupted (often caused '
+              'by antivirus software quarantining files).\n'
+              'Please delete ${cache.getRoot().path} and re-run your command to re-download the Dart SDK. '
+              'If this issue persists, add your Flutter SDK directory to your antivirus exclusions.',
+        ),
+      );
+    });
+
+    for (final content in const <String>[
+      '{invalid json}',
+      '[]',
+      '{"not-version": "1.0.0"}',
+      '{"version": 123}',
+    ]) {
+      test('throws ToolExit when version.json contains $content', () {
+        versionFile.writeAsStringSync(content);
+
+        expect(
+          () => cache.devToolsVersion,
+          throwsToolExit(message: 'Could not read the DevTools version from ${versionFile.path}.'),
+        );
+      });
+    }
+  });
+
   group('AndroidMavenArtifacts', () {
     MemoryFileSystem? memoryFileSystem;
     Cache? cache;
@@ -1828,6 +1884,45 @@ void main() {
 
       expect(await mavenArtifacts.isUpToDate(memoryFileSystem!), isFalse);
     });
+  });
+
+  test('read-only cache lookups and isUpToDateInner do not create cache directories', () {
+    final fs = MemoryFileSystem.test();
+    final platform = FakePlatform();
+    final testCache = Cache.test(
+      fileSystem: fs,
+      platform: platform,
+      processManager: FakeProcessManager.empty(),
+    );
+
+    testCache.getCacheArtifacts();
+    testCache.getArtifactDirectory('engine');
+    expect(FlutterSdk(testCache, platform: platform).isUpToDateInner(fs), isFalse);
+    expect(GradleWrapper(testCache).isUpToDateInner(fs), isFalse);
+    expect(fs.directory('/bin/cache/artifacts').existsSync(), isFalse);
+    expect(fs.directory('/bin/cache/pkg').existsSync(), isFalse);
+  });
+
+  test('CachedArtifact.update creates bin/cache/artifacts with 755 permissions only for artifacts under it', () async {
+    final fs = MemoryFileSystem.test();
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      const FakeCommand(command: <String>['chmod', '755', '/bin/cache/artifacts']),
+    ]);
+    final testCache = Cache.test(fileSystem: fs, processManager: processManager);
+    await FakeSimpleArtifact(testCache)
+        .update(FakeArtifactUpdater(), BufferLogger.test(), fs, FakeOperatingSystemUtils());
+    expect(processManager.hasRemainingExpectations, isFalse);
+
+    final webFs = MemoryFileSystem.test();
+    webFs.file('/bin/cache/engine.stamp')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('1234');
+    final webProcessManager = FakeProcessManager.empty();
+    final webCache = Cache.test(fileSystem: webFs, processManager: webProcessManager);
+    await FlutterWebSdk(webCache)
+        .update(FakeArtifactUpdater(), BufferLogger.test(), webFs, FakeOperatingSystemUtils());
+    expect(webFs.directory('/bin/cache/artifacts').existsSync(), isFalse);
+    expect(webProcessManager.hasRemainingExpectations, isFalse);
   });
 
   test('Cache.flutterRoot precedence prefers explicit flutterRoot, then rootOverride, then defaultFlutterRoot', () {

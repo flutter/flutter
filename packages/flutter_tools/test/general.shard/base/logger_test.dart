@@ -275,7 +275,36 @@ void main() {
     expect(() => asLogger<MachineOutputLogger>(notifyingLogger), throwsStateError);
   });
 
-  group('AppContext', () {
+  test('PrefixedErrorLogger prefixes every non-empty line of an error', () {
+    final bufferLogger = BufferLogger.test();
+    final logger = PrefixedErrorLogger(bufferLogger);
+
+    logger.printError('Building assets for package:foo failed.\n\nException: bar');
+
+    expect(
+      bufferLogger.errorText,
+      '[ERROR] Building assets for package:foo failed.\n\n[ERROR] Exception: bar\n',
+    );
+  });
+
+  test('PrefixedErrorLogger prefixes every line of a stack trace', () {
+    final bufferLogger = BufferLogger.test();
+    final logger = PrefixedErrorLogger(bufferLogger);
+
+    logger.printError(
+      'Exception: bar',
+      stackTrace: StackTrace.fromString('#0      main (foo.dart:1:1)\n#1      run (bar.dart:2:2)'),
+    );
+
+    expect(
+      bufferLogger.errorText,
+      '[ERROR] Exception: bar\n'
+      '[ERROR] #0      main (foo.dart:1:1)\n'
+      '[ERROR] #1      run (bar.dart:2:2)\n',
+    );
+  });
+
+  group('VerboseLogger', () {
     late FakeStopwatch fakeStopWatch;
 
     setUp(() {

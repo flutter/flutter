@@ -13,6 +13,7 @@
 #include "flutter/fml/mapping.h"
 #include "flutter/fml/unique_fd.h"
 #include "impeller/base/backend_cast.h"
+#include "impeller/base/thread.h"
 #include "impeller/core/formats.h"
 #include "impeller/core/runtime_types.h"
 #include "impeller/renderer/backend/vulkan/capabilities_vk.h"
@@ -51,13 +52,18 @@ class DescriptorPoolVK;
 
 class IdleWaiterVK : public IdleWaiter {
  public:
-  explicit IdleWaiterVK(std::weak_ptr<DeviceHolderVK> device_holder)
-      : device_holder_(std::move(device_holder)) {}
+  IdleWaiterVK(std::weak_ptr<DeviceHolderVK> device_holder,
+               std::shared_ptr<Mutex> queue_mutex)
+      : device_holder_(std::move(device_holder)),
+        queue_mutex_(std::move(queue_mutex)) {}
 
   void WaitIdle() const override {
     std::shared_ptr<DeviceHolderVK> strong_device_holder_ =
         device_holder_.lock();
     if (strong_device_holder_ && strong_device_holder_->GetDevice()) {
+      // vkDeviceWaitIdle requires external synchronization of all of the
+      // device's queues. See |ContextVK::WaitIdle|.
+      Lock lock(*queue_mutex_);
       [[maybe_unused]] auto result =
           strong_device_holder_->GetDevice().waitIdle();
     }
@@ -65,6 +71,7 @@ class IdleWaiterVK : public IdleWaiter {
 
  private:
   std::weak_ptr<DeviceHolderVK> device_holder_;
+  std::shared_ptr<Mutex> queue_mutex_;
 };
 
 class ContextVK final : public Context,
@@ -237,6 +244,19 @@ class ContextVK final : public Context,
 
   const vk::Device& GetDevice() const;
 
+  //----------------------------------------------------------------------------
+  /// @brief      Calls `vkDeviceWaitIdle` while holding exclusive access to all
+  ///             of the context's queues.
+  ///
+  ///             The Vulkan specification requires host access to every
+  ///             `VkQueue` created from the device to be externally
+  ///             synchronized for the duration of `vkDeviceWaitIdle`. Queues
+  ///             are submitted to concurrently from multiple threads (raster,
+  ///             IO, workers), so never call `vkDeviceWaitIdle` directly; use
+  ///             this method instead.
+  ///
+  vk::Result WaitIdle() const;
+
   const std::unique_ptr<DriverInfoVK>& GetDriverInfo() const;
 
   const std::shared_ptr<fml::ConcurrentTaskRunner>
@@ -337,6 +357,8 @@ class ContextVK final : public Context,
   std::shared_ptr<SamplerLibraryVK> sampler_library_;
   std::shared_ptr<PipelineLibraryVK> pipeline_library_;
   std::shared_ptr<YUVConversionLibraryVK> yuv_conversion_library_;
+  // Shared by every queue and by device-wide waits. See |WaitIdle|.
+  const std::shared_ptr<Mutex> queue_mutex_ = std::make_shared<Mutex>();
   QueuesVK queues_;
   std::shared_ptr<const Capabilities> device_capabilities_;
   std::shared_ptr<FenceWaiterVK> fence_waiter_;
