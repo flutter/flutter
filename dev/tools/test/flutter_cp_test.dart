@@ -26,8 +26,7 @@ vonarian\tgit@github.com:Vonarian/flutter.git (push)
 
       expect(parseRemotes(remoteOutput, login: 'bkonyi'), (
         upstream: 'upstream',
-        fork: 'fork',
-        forkOwner: 'bkonyi',
+        fork: (name: 'fork', owner: 'bkonyi'),
       ));
     });
 
@@ -43,8 +42,7 @@ zoe\tgit@github.com:zoe/flutter.git (push)
 
       expect(parseRemotes(remoteOutput, login: 'Alice'), (
         upstream: 'upstream',
-        fork: 'origin',
-        forkOwner: 'alice',
+        fork: (name: 'origin', owner: 'alice'),
       ));
     });
 
@@ -62,12 +60,11 @@ zebra\tgit@github.com:other2/flutter.git (push)
 
       expect(parseRemotes(remoteOutput, login: 'bkonyi'), (
         upstream: 'origin',
-        fork: 'myremote',
-        forkOwner: 'bkonyi',
+        fork: (name: 'myremote', owner: 'bkonyi'),
       ));
     });
 
-    test('falls back to upstream when no remote matches login', () {
+    test('returns null fork when no remote matches login', () {
       const remoteOutput = '''
 origin\tgit@github.com:flutter/flutter.git (fetch)
 origin\tgit@github.com:flutter/flutter.git (push)
@@ -75,11 +72,20 @@ vonarian\tgit@github.com:Vonarian/flutter.git (fetch)
 vonarian\tgit@github.com:Vonarian/flutter.git (push)
 ''';
 
-      expect(parseRemotes(remoteOutput, login: 'bkonyi'), (
-        upstream: 'origin',
-        fork: 'origin',
-        forkOwner: '',
-      ));
+      expect(parseRemotes(remoteOutput, login: 'bkonyi'), (upstream: 'origin', fork: null));
+    });
+
+    test('returns null fork for renamed forks and custom SSH host aliases', () {
+      const remoteOutput = '''
+origin\thttps://github.com/flutter/flutter.git (fetch)
+origin\thttps://github.com/flutter/flutter.git (push)
+renamed\tgit@github.com:bkonyi/flutter-fork.git (fetch)
+renamed\tgit@github.com:bkonyi/flutter-fork.git (push)
+work\tgit@github-work:bkonyi/flutter.git (fetch)
+work\tgit@github-work:bkonyi/flutter.git (push)
+''';
+
+      expect(parseRemotes(remoteOutput, login: 'bkonyi'), (upstream: 'origin', fork: null));
     });
 
     test('ignores non-flutter repositories and non-GitHub remotes', () {
@@ -108,8 +114,7 @@ upstream\thttps://github.com/flutter/extra/flutter.git (push)
 
       expect(parseRemotes(remoteOutput, login: 'bkonyi'), (
         upstream: 'origin',
-        fork: 'myfork',
-        forkOwner: 'bkonyi',
+        fork: (name: 'myfork', owner: 'bkonyi'),
       ));
     });
 
@@ -123,8 +128,7 @@ upstream\tssh://git@ssh.github.com:443/flutter/flutter.git (push)
 
       expect(parseRemotes(remoteOutput, login: 'bkonyi'), (
         upstream: 'upstream',
-        fork: 'origin',
-        forkOwner: 'bkonyi',
+        fork: (name: 'origin', owner: 'bkonyi'),
       ));
     });
 
@@ -136,11 +140,7 @@ origin\thttps://github.com/flutter/flutter.git (fetch)
 origin\thttps://github.com/flutter/flutter.git (push)
 ''';
 
-      expect(parseRemotes(remoteOutput, login: 'bkonyi'), (
-        upstream: 'upstream',
-        fork: 'upstream',
-        forkOwner: '',
-      ));
+      expect(parseRemotes(remoteOutput, login: 'bkonyi'), (upstream: 'upstream', fork: null));
     });
 
     test('supports single remote fetching upstream and pushing to user fork', () {
@@ -151,8 +151,7 @@ origin\tgit@github.com:bkonyi/flutter.git (push)
 
       expect(parseRemotes(remoteOutput, login: 'bkonyi'), (
         upstream: 'origin',
-        fork: 'origin',
-        forkOwner: 'bkonyi',
+        fork: (name: 'origin', owner: 'bkonyi'),
       ));
     });
 
@@ -168,8 +167,7 @@ origin\tno_push (push)
 
       expect(parseRemotes(withFallbackFork, login: 'bkonyi'), (
         upstream: 'origin',
-        fork: 'myfork',
-        forkOwner: 'bkonyi',
+        fork: (name: 'myfork', owner: 'bkonyi'),
       ));
 
       const onlyNoPushFork = '''
@@ -179,11 +177,7 @@ origin\thttps://github.com/flutter/flutter.git (fetch)
 origin\tno_push (push)
 ''';
 
-      expect(parseRemotes(onlyNoPushFork, login: 'bkonyi'), (
-        upstream: 'origin',
-        fork: 'origin',
-        forkOwner: '',
-      ));
+      expect(parseRemotes(onlyNoPushFork, login: 'bkonyi'), (upstream: 'origin', fork: null));
     });
   });
 
@@ -201,58 +195,102 @@ origin\thttps://github.com/flutter/flutter.git (push)
       final helper = _FakeCherryPickHelper(remoteOutput: remoteOutput, ghUserLogin: 'bkonyi\n');
       expect(await helper.detectRemotes(), (
         upstream: 'origin',
-        fork: 'myremote',
-        forkOwner: 'bkonyi',
+        fork: (name: 'myremote', owner: 'bkonyi'),
       ));
       expect(await helper.detectRemotes(), (
         upstream: 'origin',
-        fork: 'myremote',
-        forkOwner: 'bkonyi',
+        fork: (name: 'myremote', owner: 'bkonyi'),
       ));
       expect(helper.recordedCommands, hasLength(2));
     });
   });
 
-  group('CherryPickHelper.pushAndCreatePr', () {
-    test('passes --head when single remote fetches upstream and pushes to user fork', () async {
-      const remoteOutput = '''
-origin\thttps://github.com/flutter/flutter.git (fetch)
-origin\tgit@github.com:bkonyi/flutter.git (push)
-''';
-
-      final helper = _FakeCherryPickHelper(remoteOutput: remoteOutput, ghUserLogin: 'bkonyi\n')
-        ..originalPrData = <String, Object?>{'title': 'Fix widget crash'};
-
-      expect(await helper.pushAndCreatePr('flutter-3.41-candidate.0'), 99999);
-      expect(
-        helper.recordedCommands,
-        containsAllInOrder(<Object>[
-          <String>['git', 'push', '-u', 'origin', 'HEAD', '--force'],
-          containsAllInOrder(<String>[
-            'gh',
-            'pr',
-            'create',
-            '--head',
-            'bkonyi:cherry-pick-12345-to-stable',
-          ]),
-        ]),
-      );
-    });
-
-    test('omits --head when no user fork remote exists', () async {
-      const remoteOutput = '''
+  group('CherryPickHelper manual CP fork requirement', () {
+    const upstreamOnlyRemotes = '''
 origin\thttps://github.com/flutter/flutter.git (fetch)
 origin\thttps://github.com/flutter/flutter.git (push)
 ''';
 
-      final helper = _FakeCherryPickHelper(remoteOutput: remoteOutput, ghUserLogin: 'bkonyi\n')
-        ..originalPrData = <String, Object?>{'title': 'Fix widget crash'};
+    test(
+      'pushAndCreatePr passes --head when single remote fetches upstream and pushes to user fork',
+      () async {
+        const remoteOutput = '''
+origin\thttps://github.com/flutter/flutter.git (fetch)
+origin\tgit@github.com:bkonyi/flutter.git (push)
+''';
 
-      expect(await helper.pushAndCreatePr('flutter-3.41-candidate.0'), 99999);
-      final List<String> prCreateCmd = helper.recordedCommands.firstWhere(
-        (List<String> cmd) => cmd.length >= 3 && cmd[0] == 'gh' && cmd[1] == 'pr',
+        final helper = _FakeCherryPickHelper(remoteOutput: remoteOutput, ghUserLogin: 'bkonyi\n')
+          ..originalPrData = <String, Object?>{'title': 'Fix widget crash'};
+
+        expect(await helper.pushAndCreatePr('flutter-3.41-candidate.0'), 99999);
+        expect(
+          helper.recordedCommands,
+          containsAllInOrder(<Object>[
+            <String>['git', 'push', '-u', 'origin', 'HEAD', '--force'],
+            containsAllInOrder(<String>[
+              'gh',
+              'pr',
+              'create',
+              '--head',
+              'bkonyi:cherry-pick-12345-to-stable',
+            ]),
+          ]),
+        );
+      },
+    );
+
+    test('pushAndCreatePr fails fast without pushing when no user fork remote exists', () async {
+      final helper = _FakeCherryPickHelper(
+        remoteOutput: upstreamOnlyRemotes,
+        ghUserLogin: 'bkonyi\n',
+      )..originalPrData = <String, Object?>{'title': 'Fix widget crash'};
+
+      await expectLater(
+        () => helper.pushAndCreatePr('flutter-3.41-candidate.0'),
+        throwsA(
+          isA<StateError>().having(
+            (StateError e) => e.message,
+            'message',
+            allOf(contains('bkonyi/flutter'), contains('git remote add')),
+          ),
+        ),
       );
-      expect(prCreateCmd, isNot(contains('--head')));
+      expect(helper.recordedCommands, <List<String>>[
+        <String>['git', 'remote', '-v'],
+        <String>['gh', 'api', 'user', '--jq', '.login'],
+      ]);
+    });
+
+    test('startManualCp fails fast before fetching or checking out when no fork exists', () async {
+      final helper = _FakeCherryPickHelper(
+        remoteOutput: upstreamOnlyRemotes,
+        ghUserLogin: 'bkonyi\n',
+      );
+
+      await expectLater(
+        () => helper.startManualCp('flutter-3.41-candidate.0'),
+        throwsA(isA<StateError>()),
+      );
+      expect(helper.recordedCommands, <List<String>>[
+        <String>['git', 'remote', '-v'],
+        <String>['gh', 'api', 'user', '--jq', '.login'],
+      ]);
+    });
+
+    test('continueManualCp fails fast before continuing cherry-pick when no fork exists', () async {
+      final helper = _FakeCherryPickHelper(
+        remoteOutput: upstreamOnlyRemotes,
+        ghUserLogin: 'bkonyi\n',
+      );
+
+      await expectLater(
+        () => helper.continueManualCp('flutter-3.41-candidate.0'),
+        throwsA(isA<StateError>()),
+      );
+      expect(helper.recordedCommands, <List<String>>[
+        <String>['git', 'remote', '-v'],
+        <String>['gh', 'api', 'user', '--jq', '.login'],
+      ]);
     });
   });
 }
