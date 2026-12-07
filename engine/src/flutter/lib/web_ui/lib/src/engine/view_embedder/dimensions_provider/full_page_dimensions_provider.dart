@@ -133,7 +133,7 @@ class FullPageDimensionsProvider extends DimensionsProvider {
   @override
   ViewPadding computeKeyboardInsets(double physicalHeight, bool isEditingOnMobile) {
     final DomVisualViewport? viewport = domWindow.visualViewport;
-    late double logicalHeight;
+    final double logicalHeight;
 
     if (viewport != null) {
       if (ui_web.browser.operatingSystem == ui_web.OperatingSystem.iOs && !isEditingOnMobile) {

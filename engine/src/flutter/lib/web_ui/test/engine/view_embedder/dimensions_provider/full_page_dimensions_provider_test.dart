@@ -104,6 +104,24 @@ void doTests() {
 
       expect(computed.bottom, 0);
     });
+
+    test('computeKeyboardInsets uses the scale after the layout', () {
+      final double physicalHeight = 839 * domWindow.devicePixelRatio;
+      fake(
+        'height',
+        JSObject()..setProperty(
+          'get'.toJS,
+          (() {
+            fakeValue('scale', 1);
+            return 839.toJS;
+          }).toJS,
+        ),
+      );
+
+      final ViewPadding computed = provider.computeKeyboardInsets(physicalHeight, false);
+
+      expect(computed.bottom, 0);
+    });
   });
 
   group('computeKeyboardInsets', () {
