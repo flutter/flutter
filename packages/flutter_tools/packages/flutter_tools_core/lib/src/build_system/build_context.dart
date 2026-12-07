@@ -131,6 +131,10 @@ class ExtensionBuildContext {
   final String? buildNumber;
 
   /// Directory `file:` URI where code size analysis files should be written, if requested.
+  ///
+  /// When non-null, the extension should instruct `gen_snapshot` to write
+  /// `snapshot.<targetPlatform>.json` and `trace.<targetPlatform>.json` into
+  /// this directory so the host can run code size analysis on the built bundle.
   final Uri? codeSizeDirectory;
 
   /// Snapshot of the extension's owned `flutter config` settings (`bool` for
@@ -348,6 +352,10 @@ class ExtensionAssembleContext {
   final String? buildNumber;
 
   /// Directory `file:` URI where code size analysis files should be written, if requested.
+  ///
+  /// When non-null, the extension should instruct `gen_snapshot` to write
+  /// `snapshot.<targetPlatform>.json` and `trace.<targetPlatform>.json` into
+  /// this directory so the host can run code size analysis on the built bundle.
   final Uri? codeSizeDirectory;
 
   /// Snapshot of the extension's owned `flutter config` settings hashed into assemble inputs.

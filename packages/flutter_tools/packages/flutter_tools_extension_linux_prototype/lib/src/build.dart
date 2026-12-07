@@ -29,14 +29,13 @@ const String _kAppDill = 'app.dill';
 const String _kGeneratedConfigCmake = 'generated_config.cmake';
 
 /// Top-level Linux build target contributed by the prototype extension.
-// TODO(bkonyi): Support target-platform agnostic BuildTargets, https://github.com/flutter/flutter/issues/194810.
 final class CustomLinuxBuildTarget extends BuildTarget {
   const CustomLinuxBuildTarget()
     : super(
         description: 'A custom Linux build target from prototype extension.',
         outputDir:
             '${BuiltInPlaceholders.outputDir}/$_kCustomLinuxOutputSubdir/${BuiltInPlaceholders.buildMode}',
-        targetPlatform: _kLinuxX64Platform,
+        targetPlatforms: const <String>{_kLinuxX64Platform},
       );
 
   @override
@@ -105,7 +104,7 @@ list(APPEND FLUTTER_TOOL_ENVIRONMENT
         '-G',
         'Ninja',
         '-DCMAKE_BUILD_TYPE=${context.buildMode.uppercaseName}',
-        '-DFLUTTER_TARGET_PLATFORM=$_kLinuxX64Platform',
+        '-DFLUTTER_TARGET_PLATFORM=${context.targetPlatform ?? _kLinuxX64Platform}',
         '${projectDir.path}/linux',
       ],
       workingDirectory: outputDir.path,
@@ -126,7 +125,9 @@ list(APPEND FLUTTER_TOOL_ENVIRONMENT
     if (appName == null) {
       throw const ToolExtensionException('Could not find BINARY_NAME in linux/CMakeLists.txt.');
     }
+    final bundleDir = Directory('${outputDir.path}/$_kBundleDir');
     return ExtensionBuildResult(
+      bundleDirectoryUri: bundleDir.absolute.uri,
       executableUri: customLinuxBundleExecutableUri(
         binaryName: appName,
         outputDir: outputDir.absolute.uri,

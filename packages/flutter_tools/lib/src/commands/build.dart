@@ -8,6 +8,7 @@ import 'package:meta/meta.dart';
 import '../android/android_builder.dart';
 import '../android/gradle.dart';
 import '../artifacts.dart';
+import '../base/analyze_size.dart';
 import '../base/common.dart' show throwToolExit;
 import '../base/config.dart';
 import '../base/file_system.dart';
@@ -20,6 +21,7 @@ import '../cache.dart';
 import '../context/android_context.dart';
 import '../context/apple_context.dart';
 import '../context/tool_context.dart';
+import '../convert.dart';
 import '../experimental/extension_build_manager.dart';
 import '../features.dart';
 import '../macos/xcode.dart';
@@ -276,17 +278,42 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
     required super.toolContext,
     required super.verboseHelp,
   }) : super(logger: toolContext.logger) {
-    registerOptionBundle(const BuildModeOptionsBundle());
+    final Set<BuildMode> supportedModes = target.supportedBuildModes;
+    defaultBuildMode = const <BuildMode>[
+      .release,
+      .debug,
+      .profile,
+    ].firstWhere(supportedModes.contains, orElse: () => supportedModes.first);
     registerOptionBundle(const CommonBuildOptionsBundle());
     registerOptionBundle(const DartCompileOptionsBundle());
-    argParser.addDescriptors(const <OptionDescriptor<Object?>>[
+    argParser.addDescriptors(<OptionDescriptor<Object?>>[
+      if (supportedModes.contains(BuildMode.debug)) CommonOptions.debugMode,
+      if (supportedModes.contains(BuildMode.profile)) CommonOptions.profileMode,
+      if (supportedModes.contains(BuildMode.release)) CommonOptions.releaseMode,
+      if (supportedModes.contains(BuildMode.jitRelease)) CommonOptions.jitReleaseMode,
+      if (target.supportsFlavors) BuildInfoOptions.flavor,
       BuildInfoOptions.splitDebugInfo,
       BuildInfoOptions.obfuscate,
       BuildInfoOptions.extraFrontEndOptions,
       BuildInfoOptions.extraGenSnapshotOptions,
       BuildInfoOptions.trackWidgetCreation,
+      if (target.supportsSizeAnalysis) ...const <OptionDescriptor<Object?>>[
+        BuildInfoOptions.analyzeSize,
+        BuildInfoOptions.codeSizeDirectory,
+      ],
     ], verboseHelp: verboseHelp);
+
+    if (target.targetPlatforms.length > 1) {
+      argParser.addOption(
+        _targetPlatformOption,
+        allowed: target.targetPlatforms,
+        defaultsTo: target.targetPlatforms.first,
+        help: 'The target platform for which the app is compiled.',
+      );
+    }
   }
+
+  static const String _targetPlatformOption = 'target-platform';
 
   final ExtensionBuildManager _buildManager;
 
@@ -301,22 +328,32 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:Artifacts artifacts, :Cache cache, :Config config, :FileSystem fs) =
-        toolContext;
+    final ToolContext(
+      :Artifacts artifacts,
+      :Cache cache,
+      :Config config,
+      :FileSystem fs,
+      :FileSystemUtils fileSystemUtils,
+    ) = toolContext;
     final Directory projectDir = fs.currentDirectory;
     final FlutterProject flutterProject = project;
     final BuildInfo buildInfo = await getBuildInfo();
+    final String? selectedTargetPlatform = target.targetPlatforms.length > 1
+        ? stringArg(_targetPlatformOption)
+        : target.targetPlatforms.firstOrNull;
     final Directory outputDir = resolveExtensionOutputDir(
       buildMode: buildInfo.mode,
       buildOutputDir: projectDir.childDirectory(getBuildDirectory(config, fs)),
       fileSystem: fs,
       projectDir: projectDir,
       target: target,
+      targetPlatform: selectedTargetPlatform,
     );
     final Map<String, String> resolvedArtifacts = resolveExtensionBuildTargetArtifacts(
       artifacts: artifacts,
       buildMode: buildInfo.mode,
       target: target,
+      targetPlatform: selectedTargetPlatform,
     );
     final String? targetDeviceId = switch (globalResults?[FlutterGlobalOptions.kDeviceIdOption]) {
       final String id when id.isNotEmpty => id,
@@ -327,18 +364,30 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
       baseDir: projectDir,
       fileSystem: fs,
     );
+    final Uri? codeSizeDirectory = resolveOptionalDirectoryUri(
+      buildInfo.codeSizeDirectory,
+      baseDir: projectDir,
+      fileSystem: fs,
+    );
+    final Map<String, String> dartDefines = parseExtensionDartDefines(buildInfo.dartDefines);
+    // Clear any manifest default-flavor injected by getBuildInfo() when flavors are unsupported.
+    if (!target.supportsFlavors) {
+      dartDefines.remove(kAppFlavor);
+    }
 
+    final ExtensionBuildResult result;
     try {
-      await _buildManager.build(
+      result = await _buildManager.build(
         context: ExtensionBuildContext(
           buildMode: buildInfo.mode,
           buildName: buildInfo.buildName ?? flutterProject.manifest.buildName,
           buildNumber: buildInfo.buildNumber ?? flutterProject.manifest.buildNumber,
-          dartDefines: parseExtensionDartDefines(buildInfo.dartDefines),
+          codeSizeDirectory: codeSizeDirectory,
+          dartDefines: dartDefines,
           dartObfuscation: buildInfo.dartObfuscation,
           extraFrontEndOptions: buildInfo.extraFrontEndOptions,
           extraGenSnapshotOptions: buildInfo.extraGenSnapshotOptions,
-          flavor: buildInfo.flavor,
+          flavor: target.supportsFlavors ? buildInfo.flavor : null,
           flutterRoot: fs.directory(cache.flutterRoot).uri,
           mainPath: fs.file(targetFile).absolute.path,
           outputDir: outputDir.uri,
@@ -346,7 +395,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
           resolvedArtifacts: resolvedArtifacts,
           splitDebugInfo: splitDebugInfo,
           targetDeviceId: targetDeviceId,
-          targetPlatform: target.targetPlatform,
+          targetPlatform: selectedTargetPlatform,
           trackWidgetCreation: buildInfo.mode == BuildMode.debug && buildInfo.trackWidgetCreation,
           treeShakeIcons: buildInfo.treeShakeIcons,
         ),
@@ -354,6 +403,58 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
       );
     } on ToolExtensionException catch (e) {
       throwToolExit(e.message.isNotEmpty ? 'Build failed: ${e.message}' : 'Build failed.');
+    }
+
+    final Uri? bundleDirectoryUri = result.bundleDirectoryUri;
+    if (codeSizeDirectory != null && bundleDirectoryUri != null) {
+      final String analysisPlatform = selectedTargetPlatform!;
+      final Directory codeSizeDir = fs.directory(codeSizeDirectory);
+      final File codeSizeFile = codeSizeDir.childFile('snapshot.$analysisPlatform.json');
+      final File precompilerTrace = codeSizeDir.childFile('trace.$analysisPlatform.json');
+      if (!codeSizeFile.existsSync() || !precompilerTrace.existsSync()) {
+        throwToolExit(
+          'Code size analysis failed for "${target.name}": expected '
+          '"${codeSizeFile.basename}" and "${precompilerTrace.basename}" in '
+          '"${codeSizeDir.path}".',
+        );
+      }
+      final Directory bundleDir = fs.directory(bundleDirectoryUri);
+      final bool hasAotSnapshot =
+          bundleDir.existsSync() &&
+          bundleDir
+              .listSync(recursive: true, followLinks: false)
+              .whereType<File>()
+              .any((File file) => file.basename == result.aotSnapshotFileName);
+      if (!hasAotSnapshot) {
+        throwToolExit(
+          'Code size analysis failed for "${target.name}": could not find AOT snapshot '
+          '"${result.aotSnapshotFileName}" in bundle directory "${bundleDir.path}".',
+        );
+      }
+      final sizeAnalyzer = SizeAnalyzer(
+        fileSystem: fs,
+        logger: logger,
+        analytics: analytics,
+        appFilenamePattern: result.aotSnapshotFileName,
+      );
+      final Map<String, Object?> output = await sizeAnalyzer.analyzeAotSnapshot(
+        aotSnapshot: codeSizeFile,
+        outputDirectory: bundleDir,
+        precompilerTrace: precompilerTrace,
+        type: target.name,
+      );
+      final File outputFile = fileSystemUtils.getUniqueFile(
+        fs.directory(fileSystemUtils.homeDirPath).childDirectory('.flutter-devtools'),
+        '$analysisPlatform-code-size-analysis',
+        'json',
+      )..writeAsStringSync(jsonEncode(output));
+      logger.printStatus(
+        'A summary of your ${target.name} bundle analysis can be found at: ${outputFile.path}',
+      );
+      logger.printStatus(
+        '\nTo analyze your app size in Dart DevTools, run the following command:\n'
+        'dart devtools --appSizeBase=${outputFile.path}',
+      );
     }
 
     return FlutterCommandResult.success();

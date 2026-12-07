@@ -1008,18 +1008,22 @@ class ExtensionBackedDevice extends Device {
     final Directory buildOutputDir = projectDir.childDirectory(
       _config != null ? getBuildDirectory(_config, _fileSystem) : 'build',
     );
+    final String? selectedTargetPlatform =
+        _targetDevice.targetPlatform ?? target.targetPlatforms.firstOrNull;
     final Directory outputDir = resolveExtensionOutputDir(
       buildMode: buildMode,
       buildOutputDir: buildOutputDir,
       fileSystem: _fileSystem,
       projectDir: projectDir,
       target: target,
+      targetPlatform: selectedTargetPlatform,
     );
     final Map<String, String> resolvedArtifacts = _artifacts != null
         ? resolveExtensionBuildTargetArtifacts(
             artifacts: _artifacts,
             buildMode: buildMode,
             target: target,
+            targetPlatform: selectedTargetPlatform,
           )
         : const <String, String>{};
 
@@ -1036,7 +1040,7 @@ class ExtensionBackedDevice extends Device {
           projectRoot: projectDir.uri,
           resolvedArtifacts: resolvedArtifacts,
           targetDeviceId: id,
-          targetPlatform: _targetDevice.targetPlatform ?? target.targetPlatform,
+          targetPlatform: selectedTargetPlatform,
           trackWidgetCreation:
               buildMode == BuildMode.debug && debuggingOptions.buildInfo.trackWidgetCreation,
           treeShakeIcons: debuggingOptions.buildInfo.treeShakeIcons,

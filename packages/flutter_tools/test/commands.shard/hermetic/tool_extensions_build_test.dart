@@ -9,6 +9,7 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
@@ -30,8 +31,19 @@ import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
 
+const _sampleAotSizeJson = '''
+[
+  {
+    "l": "dart:core",
+    "c": "RangeError",
+    "n": "[Optimized] new RangeError.range",
+    "s": 3920
+  }
+]
+''';
+
 final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
-  _RecordingExtensionBuildManager()
+  _RecordingExtensionBuildManager({this.resultToReturn = const ExtensionBuildResult()})
     : super(
         extensionManager: ExtensionManager(
           featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
@@ -42,6 +54,7 @@ final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
         logger: BufferLogger.test(),
       );
 
+  final ExtensionBuildResult resultToReturn;
   ExtensionBuildContext? lastBuildContext;
   String? lastTargetName;
 
@@ -52,7 +65,7 @@ final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
   }) async {
     lastBuildContext = context;
     lastTargetName = targetName;
-    return const ExtensionBuildResult();
+    return resultToReturn;
   }
 }
 
@@ -130,7 +143,7 @@ final class _TestBuildTarget extends BuildTarget {
     this.errorMessage,
     super.outputDir = '${BuiltInPlaceholders.outputDir}/custom',
     this.shouldSucceed = true,
-    super.targetPlatform = 'linux-x64',
+    super.targetPlatforms = const <String>{'linux-x64'},
   });
 
   @override
@@ -194,7 +207,7 @@ final class _SucceedingBuildService extends BuildService {
       description: 'Hermetic platform-agnostic build target.',
       name: 'custom-agnostic-build',
       outputDir: '${BuiltInPlaceholders.outputDir}/agnostic/${BuiltInPlaceholders.buildMode}',
-      targetPlatform: null,
+      targetPlatforms: <String>{},
     ),
   ];
 
@@ -227,7 +240,7 @@ final class _FailingAndConflictingBuildService extends BuildService {
     _TestBuildTarget(
       description: 'Custom build target with custom embedder platform.',
       name: 'custom-platform-build',
-      targetPlatform: 'custom-embedder-arm64',
+      targetPlatforms: <String>{'custom-embedder-arm64'},
       artifacts: <ExtensionArtifact>{BuiltInArtifacts.icuData},
     ),
     _TestBuildTarget(
@@ -279,7 +292,8 @@ final class _InvalidTargetBuildService extends ToolExtensionService {
           'description': 'Target with invalid name',
           'name': 'Invalid-Name',
           'outputDir': '{OUTPUT_DIR}',
-          'targetPlatform': 'linux-x64',
+          'supportedBuildModes': const <String>['debug'],
+          'targetPlatforms': const <String>['linux-x64'],
         },
       ],
     };
@@ -412,13 +426,19 @@ final class _CapturingBuildTarget extends BuildTarget {
         description: 'Capturing build target.',
         outputDir:
             '${BuiltInPlaceholders.outputDir}/captured/${BuiltInPlaceholders.targetPlatform}/${BuiltInPlaceholders.buildMode}',
-        targetPlatform: 'linux-x64',
+        targetPlatforms: const <String>{'linux-x64', 'linux-arm64'},
       );
 
   final SendPort _capturePort;
 
   @override
   String get name => 'capturing-build';
+
+  @override
+  bool get supportsFlavors => true;
+
+  @override
+  bool get supportsSizeAnalysis => true;
 
   @override
   Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
@@ -498,7 +518,7 @@ final class _DomainErrorBuildTarget extends BuildTarget {
     : super(
         description: 'Custom target throwing ToolExtensionException',
         outputDir: '${BuiltInPlaceholders.outputDir}/custom_os',
-        targetPlatform: 'linux-x64',
+        targetPlatforms: const <String>{'linux-x64'},
       );
 
   @override
@@ -1069,7 +1089,7 @@ void main() {
         name: 'custom-hermetic-build',
         outputDir:
             '${BuiltInPlaceholders.outputDir}/custom/${BuiltInPlaceholders.targetPlatform}/${BuiltInPlaceholders.buildMode}',
-        targetPlatform: 'linux-x64',
+        targetPlatforms: const <String>{'linux-x64'},
       );
       final toolContext = FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
@@ -1107,7 +1127,7 @@ void main() {
         name: 'custom-hermetic-build',
         outputDir:
             '${BuiltInPlaceholders.outputDir}/custom/${BuiltInPlaceholders.targetPlatform}/${BuiltInPlaceholders.buildMode}',
-        targetPlatform: 'linux-x64',
+        targetPlatforms: const <String>{'linux-x64'},
       );
       final config = Config.test()..setValue('build-dir', 'custom_build_root');
       final toolContext = FakeToolContext(
@@ -1144,7 +1164,7 @@ void main() {
           description: 'Custom hermetic build target.',
           name: 'custom-hermetic-build',
           outputDir: '${BuiltInPlaceholders.buildDir}/custom',
-          targetPlatform: 'linux-x64',
+          targetPlatforms: const <String>{'linux-x64'},
         );
         final toolContext = FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
@@ -1334,125 +1354,380 @@ void main() {
       expect(command.subcommands.containsKey('custom-linux-build'), isTrue);
     });
 
-    test(
-      'ExtensionBuildSubCommand forwards full ExtensionBuildContext and extension configuration',
-      () async {
-        final captureReceivePort = ReceivePort();
-        addTearDown(captureReceivePort.close);
-        final capturedContexts = <ExtensionBuildContext>[];
-        captureReceivePort.listen((Object? message) {
-          if (message case final Map<String, Object?> map) {
-            capturedContexts.add(ExtensionBuildContext.fromJson(map));
-          }
-        });
+    test('ExtensionBuildSubCommand wires --target-platform, capabilities, and forwards full ExtensionBuildContext', () async {
+      final captureReceivePort = ReceivePort();
+      addTearDown(captureReceivePort.close);
+      final capturedContexts = <ExtensionBuildContext>[];
+      captureReceivePort.listen((Object? message) {
+        if (message case final Map<String, Object?> map) {
+          capturedContexts.add(ExtensionBuildContext.fromJson(map));
+        }
+      });
 
-        final logger = BufferLogger.test();
-        final config = Config.test()
-          ..setValue('enable-custom-embedder', false)
-          ..setValue('custom-embedder-sdk', '/opt/custom-sdk')
-          ..setValue('unset-embedder-profile', true);
-        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-        final (
-          ExtensionManager manager,
-          ExtensionBuildManager buildManager,
-        ) = _createTestBuildManager(
-          config: config,
-          entryPoints: <ExtensionEntryPoint>[
-            _createCapturingExtensionEntryPoint(captureReceivePort.sendPort),
-          ],
-          featureFlags: featureFlags,
-          logger: logger,
-        );
-        addTearDown(manager.dispose);
-        final toolContext = FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          config: config,
-          fs: fs,
-          logger: logger,
-          processManager: FakeProcessManager.any(),
-        );
+      final logger = BufferLogger.test();
+      final config = Config.test()
+        ..setValue('enable-custom-embedder', false)
+        ..setValue('custom-embedder-sdk', '/opt/custom-sdk')
+        ..setValue('unset-embedder-profile', true);
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final (
+        ExtensionManager manager,
+        ExtensionBuildManager buildManager,
+      ) = _createTestBuildManager(
+        config: config,
+        entryPoints: <ExtensionEntryPoint>[
+          _createCapturingExtensionEntryPoint(captureReceivePort.sendPort),
+        ],
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+      addTearDown(manager.dispose);
+      final toolContext = FakeToolContext(
+        artifacts: Artifacts.test(fileSystem: fs),
+        cache: Cache.test(processManager: FakeProcessManager.any()),
+        config: config,
+        fs: fs,
+        logger: logger,
+        processManager: FakeProcessManager.any(),
+      );
 
-        final ExtensionBuildTarget target = (await buildManager.getBuildTargets()).singleWhere(
-          (ExtensionBuildTarget t) => t.name == 'capturing-build',
-        );
-        final subCommand = ExtensionBuildSubCommand(
+      final ExtensionBuildTarget target = (await buildManager.getBuildTargets()).singleWhere(
+        (ExtensionBuildTarget t) => t.name == 'capturing-build',
+      );
+      final subCommand = ExtensionBuildSubCommand(
+        buildManager: buildManager,
+        target: target,
+        toolContext: toolContext,
+        verboseHelp: false,
+      );
+
+      final CommandRunner<void> commandRunner = createTestCommandRunner(
+        subCommand,
+        null,
+        toolContext,
+        featureFlags,
+      );
+      await commandRunner.run(<String>[
+        'capturing-build',
+        '--no-pub',
+        '--release',
+        '--target-platform=linux-arm64',
+        '--flavor=production',
+        '--build-name=3.4.5',
+        '--build-number=12',
+        '--dart-define=ENV=prod',
+        '--obfuscate',
+        '--split-debug-info=rel_symbols',
+        '--extra-front-end-options=--fe1,--fe2',
+        '--extra-gen-snapshot-options=--gs1',
+        '--no-tree-shake-icons',
+        '--no-track-widget-creation',
+      ]);
+
+      expect(capturedContexts, hasLength(1));
+      final ExtensionBuildContext captured = capturedContexts.single;
+      expect(captured.buildMode, BuildMode.release);
+      expect(captured.mainPath, '/lib/main.dart');
+      expect(captured.targetPlatform, 'linux-arm64');
+      expect(captured.outputDir, fs.directory('/build/captured/linux-arm64/release').uri);
+      expect(captured.flavor, 'production');
+      expect(captured.buildName, '3.4.5');
+      expect(captured.buildNumber, '12');
+      expect(captured.dartDefines, containsPair('ENV', 'prod'));
+      expect(captured.dartDefines, containsPair('FLUTTER_APP_FLAVOR', 'production'));
+      expect(captured.dartObfuscation, isTrue);
+      expect(captured.splitDebugInfo, Uri.parse('file:///rel_symbols/'));
+      expect(captured.codeSizeDirectory, isNull);
+      expect(captured.extraFrontEndOptions, equals(const <String>['--fe1', '--fe2']));
+      expect(captured.extraGenSnapshotOptions, equals(const <String>['--gs1']));
+      expect(captured.treeShakeIcons, isFalse);
+      expect(captured.trackWidgetCreation, isFalse);
+      expect(captured.targetDeviceId, isNull);
+      // FeatureFlag resolves persisted bool false; ConfigOption resolves persisted
+      // String and omits unset or non-String keys.
+      expect(
+        captured.configuration,
+        equals(const <String, Object?>{
+          'enable-custom-embedder': false,
+          'custom-embedder-sdk': '/opt/custom-sdk',
+        }),
+      );
+
+      // Omitting --target-platform defaults to targetPlatforms.first, and omitting
+      // --build-name/--build-number falls back to pubspec.yaml manifest.
+      await commandRunner.run(<String>[
+        'capturing-build',
+        '--no-pub',
+        '--release',
+        '--analyze-size',
+        '--code-size-directory=rel_code_size',
+      ]);
+      expect(capturedContexts, hasLength(2));
+      expect(capturedContexts[1].targetPlatform, 'linux-x64');
+      expect(capturedContexts[1].buildName, '2.4.6');
+      expect(capturedContexts[1].buildNumber, '88');
+      expect(capturedContexts[1].codeSizeDirectory, Uri.parse('file:///rel_code_size/'));
+      expect(capturedContexts[1].trackWidgetCreation, isFalse);
+      expect(capturedContexts[1].treeShakeIcons, isTrue);
+
+      await commandRunner.run(<String>[
+        '-d',
+        'custom-device-1',
+        'capturing-build',
+        '--no-pub',
+        '--debug',
+      ]);
+      expect(capturedContexts, hasLength(3));
+      expect(capturedContexts[2].targetDeviceId, 'custom-device-1');
+      expect(capturedContexts[2].trackWidgetCreation, isTrue);
+      expect(capturedContexts[2].treeShakeIcons, isFalse);
+    });
+
+    test('ExtensionBuildSubCommand gates unsupported build modes and falls back to supported defaultBuildMode', () async {
+      final buildManager = _RecordingExtensionBuildManager();
+      final toolContext = FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final debugOnlyTarget = ExtensionBuildTarget(
+        description: 'Debug-only restricted target.',
+        name: 'restricted-target',
+        outputDir: '{OUTPUT_DIR}/restricted/{BUILD_MODE}',
+        supportedBuildModes: const <BuildMode>{.debug},
+        targetPlatforms: const <String>{'linux-x64'},
+      );
+      CommandRunner<void> createRunner() => createTestCommandRunner(
+        ExtensionBuildSubCommand(
           buildManager: buildManager,
-          target: target,
+          target: debugOnlyTarget,
           toolContext: toolContext,
           verboseHelp: false,
+        ),
+        null,
+        toolContext,
+        featureFlags,
+      );
+
+      for (final modeFlag in const <String>['--release', '--profile']) {
+        await expectLater(
+          () => createRunner().run(<String>['restricted-target', '--no-pub', modeFlag]),
+          throwsA(isA<UsageException>()),
+        );
+      }
+
+      await createRunner().run(<String>['restricted-target', '--no-pub']);
+      expect(buildManager.lastBuildContext!.buildMode, BuildMode.debug);
+    });
+
+    test('ExtensionBuildSubCommand omits --target-platform for single-platform targets', () async {
+      final buildManager = _RecordingExtensionBuildManager();
+      final toolContext = FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final singlePlatformTarget = ExtensionBuildTarget(
+        description: 'Single-platform target.',
+        name: 'single-platform-target',
+        outputDir: '{OUTPUT_DIR}/single/{BUILD_MODE}',
+        targetPlatforms: const <String>{'linux-x64'},
+      );
+      CommandRunner<void> createRunner() => createTestCommandRunner(
+        ExtensionBuildSubCommand(
+          buildManager: buildManager,
+          target: singlePlatformTarget,
+          toolContext: toolContext,
+          verboseHelp: false,
+        ),
+        null,
+        toolContext,
+        featureFlags,
+      );
+
+      await expectLater(
+        () => createRunner().run(<String>[
+          'single-platform-target',
+          '--no-pub',
+          '--target-platform=linux-x64',
+        ]),
+        throwsA(isA<UsageException>()),
+      );
+
+      await createRunner().run(<String>['single-platform-target', '--no-pub']);
+      expect(buildManager.lastBuildContext!.targetPlatform, 'linux-x64');
+    });
+
+    test('ExtensionBuildSubCommand gates --flavor and suppresses manifest default-flavor when supportsFlavors is false', () async {
+      fs
+          .file('/pubspec.yaml')
+          .writeAsStringSync('name: test_app\nflutter:\n  default-flavor: staging\n');
+      final buildManager = _RecordingExtensionBuildManager();
+      final toolContext = FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final noFlavorTarget = ExtensionBuildTarget(
+        description: 'Target without flavor support.',
+        name: 'no-flavor-target',
+        outputDir: '{OUTPUT_DIR}/no_flavor/{BUILD_MODE}',
+        targetPlatforms: const <String>{'linux-x64'},
+      );
+      CommandRunner<void> createRunner() => createTestCommandRunner(
+        ExtensionBuildSubCommand(
+          buildManager: buildManager,
+          target: noFlavorTarget,
+          toolContext: toolContext,
+          verboseHelp: false,
+        ),
+        null,
+        toolContext,
+        featureFlags,
+      );
+
+      await expectLater(
+        () => createRunner().run(<String>['no-flavor-target', '--no-pub', '--flavor=dev']),
+        throwsA(isA<UsageException>()),
+      );
+
+      await createRunner().run(<String>['no-flavor-target', '--no-pub']);
+      expect(buildManager.lastBuildContext!.flavor, isNull);
+      expect(buildManager.lastBuildContext!.dartDefines.containsKey('FLUTTER_APP_FLAVOR'), isFalse);
+    });
+
+    test(
+      'ExtensionBuildSubCommand rejects --analyze-size when supportsSizeAnalysis is false',
+      () async {
+        final buildManager = _RecordingExtensionBuildManager();
+        final toolContext = FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test());
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final noSizeTarget = ExtensionBuildTarget(
+          description: 'Target without size analysis support.',
+          name: 'no-size-target',
+          outputDir: '{OUTPUT_DIR}/no_size/{BUILD_MODE}',
+          targetPlatforms: const <String>{'linux-x64'},
         );
 
-        final CommandRunner<void> commandRunner = createTestCommandRunner(
-          subCommand,
+        await expectLater(
+          () => createTestCommandRunner(
+            ExtensionBuildSubCommand(
+              buildManager: buildManager,
+              target: noSizeTarget,
+              toolContext: toolContext,
+              verboseHelp: false,
+            ),
+            null,
+            toolContext,
+            featureFlags,
+          ).run(<String>['no-size-target', '--no-pub', '--analyze-size']),
+          throwsA(isA<UsageException>()),
+        );
+      },
+    );
+
+    group('ExtensionBuildSubCommand code size analysis', () {
+      late Directory bundleDir;
+      late Directory codeSizeDir;
+      late BufferLogger logger;
+      late ExtensionBuildTarget sizeTarget;
+      late FakeToolContext toolContext;
+      late TestFeatureFlags featureFlags;
+
+      setUp(() {
+        logger = BufferLogger.test();
+        final platform = FakePlatform(environment: const <String, String>{'HOME': '/home/tester'});
+        fs.directory('/home/tester').createSync(recursive: true);
+        bundleDir = fs.directory('/build/size_target/release/bundle')..createSync(recursive: true);
+        bundleDir.childDirectory('lib').childFile('custom_app.so')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(List<int>.filled(2048, 1));
+        codeSizeDir = fs.directory('/code_size')..createSync(recursive: true);
+        codeSizeDir.childFile('snapshot.linux-x64.json').writeAsStringSync(_sampleAotSizeJson);
+        codeSizeDir.childFile('trace.linux-x64.json').writeAsStringSync('{}');
+        sizeTarget = ExtensionBuildTarget(
+          description: 'Target supporting code size analysis.',
+          name: 'size-target',
+          outputDir: '{OUTPUT_DIR}/size_target/{BUILD_MODE}',
+          supportsSizeAnalysis: true,
+          targetPlatforms: const <String>{'linux-x64'},
+        );
+        toolContext = FakeToolContext(cache: cache, fs: fs, logger: logger, platform: platform);
+        featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      });
+
+      Future<void> runSizeBuild(ExtensionBuildManager manager, String codeSizePath) {
+        return createTestCommandRunner(
+          ExtensionBuildSubCommand(
+            buildManager: manager,
+            target: sizeTarget,
+            toolContext: toolContext,
+            verboseHelp: false,
+          ),
           null,
           toolContext,
           featureFlags,
-        );
-        await commandRunner.run(<String>[
-          'capturing-build',
+        ).run(<String>[
+          'size-target',
           '--no-pub',
           '--release',
-          '--build-name=3.4.5',
-          '--build-number=12',
-          '--dart-define=ENV=prod',
-          '--obfuscate',
-          '--split-debug-info=rel_symbols',
-          '--extra-front-end-options=--fe1,--fe2',
-          '--extra-gen-snapshot-options=--gs1',
-          '--no-tree-shake-icons',
-          '--no-track-widget-creation',
+          '--analyze-size',
+          '--code-size-directory=$codeSizePath',
         ]);
+      }
 
-        expect(capturedContexts, hasLength(1));
-        final ExtensionBuildContext captured = capturedContexts.single;
-        expect(captured.buildMode, BuildMode.release);
-        expect(captured.mainPath, '/lib/main.dart');
-        expect(captured.targetPlatform, 'linux-x64');
-        expect(captured.outputDir, fs.directory('/build/captured/linux-x64/release').uri);
-        expect(captured.flavor, isNull);
-        expect(captured.buildName, '3.4.5');
-        expect(captured.buildNumber, '12');
-        expect(captured.dartDefines, containsPair('ENV', 'prod'));
-        expect(captured.dartObfuscation, isTrue);
-        expect(captured.splitDebugInfo, Uri.parse('file:///rel_symbols/'));
-        expect(captured.codeSizeDirectory, isNull);
-        expect(captured.extraFrontEndOptions, equals(const <String>['--fe1', '--fe2']));
-        expect(captured.extraGenSnapshotOptions, equals(const <String>['--gs1']));
-        expect(captured.treeShakeIcons, isFalse);
-        expect(captured.trackWidgetCreation, isFalse);
-        expect(captured.targetDeviceId, isNull);
-        // FeatureFlag resolves persisted bool false; ConfigOption resolves persisted
-        // String and omits unset or non-String keys.
-        expect(
-          captured.configuration,
-          equals(const <String, Object?>{
-            'enable-custom-embedder': false,
-            'custom-embedder-sdk': '/opt/custom-sdk',
-          }),
+      test(
+        'runs SizeAnalyzer when supportsSizeAnalysis and bundleDirectoryUri are active',
+        () async {
+          final buildManager = _RecordingExtensionBuildManager(
+            resultToReturn: ExtensionBuildResult(
+              aotSnapshotFileName: 'custom_app.so',
+              bundleDirectoryUri: bundleDir.uri,
+            ),
+          );
+          await runSizeBuild(buildManager, codeSizeDir.path);
+
+          expect(
+            buildManager.lastBuildContext!.codeSizeDirectory,
+            equals(Uri.parse('file:///code_size/')),
+          );
+          final File analysisJson = fs.file(
+            '/home/tester/.flutter-devtools/linux-x64-code-size-analysis_01.json',
+          );
+          expect(analysisJson.existsSync(), isTrue);
+          expect(
+            logger.statusText,
+            contains('A summary of your size-target bundle analysis can be found at:'),
+          );
+        },
+      );
+
+      test('throws ToolExit when code size snapshot or trace files are missing', () async {
+        final buildManager = _RecordingExtensionBuildManager(
+          resultToReturn: ExtensionBuildResult(
+            aotSnapshotFileName: 'custom_app.so',
+            bundleDirectoryUri: bundleDir.uri,
+          ),
         );
+        final Directory emptyCodeSizeDir = fs.directory('/empty_code_size')..createSync();
+        await expectLater(
+          () => runSizeBuild(buildManager, emptyCodeSizeDir.path),
+          throwsToolExit(
+            message:
+                'Code size analysis failed for "size-target": expected '
+                '"snapshot.linux-x64.json" and "trace.linux-x64.json"',
+          ),
+        );
+      });
 
-        // Omitting --build-name/--build-number falls back to pubspec.yaml manifest.
-        await commandRunner.run(<String>['capturing-build', '--no-pub', '--release']);
-        expect(capturedContexts, hasLength(2));
-        expect(capturedContexts[1].buildName, '2.4.6');
-        expect(capturedContexts[1].buildNumber, '88');
-        expect(capturedContexts[1].trackWidgetCreation, isFalse);
-        expect(capturedContexts[1].treeShakeIcons, isTrue);
-
-        await commandRunner.run(<String>[
-          '-d',
-          'custom-device-1',
-          'capturing-build',
-          '--no-pub',
-          '--debug',
-        ]);
-        expect(capturedContexts, hasLength(3));
-        expect(capturedContexts[2].targetDeviceId, 'custom-device-1');
-        expect(capturedContexts[2].trackWidgetCreation, isTrue);
-        expect(capturedContexts[2].treeShakeIcons, isFalse);
-      },
-    );
+      test('throws ToolExit when AOT snapshot file is missing from bundleDirectoryUri', () async {
+        final missingAotBuildManager = _RecordingExtensionBuildManager(
+          resultToReturn: ExtensionBuildResult(
+            aotSnapshotFileName: 'missing_snapshot.so',
+            bundleDirectoryUri: bundleDir.uri,
+          ),
+        );
+        await expectLater(
+          () => runSizeBuild(missingAotBuildManager, codeSizeDir.path),
+          throwsToolExit(
+            message:
+                'Code size analysis failed for "size-target": could not find AOT snapshot '
+                '"missing_snapshot.so"',
+          ),
+        );
+      });
+    });
 
     test('AssembleCommand hashes extension configuration into Environment.defines and isolates configurations across multiple extensions', () async {
       final captureReceivePort = ReceivePort();
