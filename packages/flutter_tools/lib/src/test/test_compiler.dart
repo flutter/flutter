@@ -125,7 +125,7 @@ class TestCompiler {
     this.buildInfo = buildInfo.copyWith(initializeFromDill: testFilePath);
     final ToolContext(:FileSystem fs, :Logger logger) = _toolContext;
     // Compiler maintains and updates single incremental dill file.
-    // Incremental compilation requests done for each test copy that file away
+    // Incremental compilation requests done for each test move that file away
     // for independent execution.
     final Directory outputDillDirectory = fs.systemTempDirectory.createTempSync(
       'flutter_test_compiler.',
@@ -313,7 +313,6 @@ class TestCompiler {
           if (shouldCopyDillFile) {
             final String path = request.mainUri.toFilePath(windows: platform.isWindows);
             final File outputFile = fs.file(outputPath);
-            final File kernelReadyToRun = await outputFile.copy('$path.dill');
             final File testCache = fs.file(testFilePath);
             if (firstCompile ||
                 !testCache.existsSync() ||
@@ -325,6 +324,16 @@ class TestCompiler {
                 testCache.parent.createSync(recursive: true);
               }
               await outputFile.copy(testFilePath);
+            }
+            // The compiler writes a full dill on every request (it is reset
+            // below), so move it instead of copying it to avoid writing every
+            // kernel twice.
+            File kernelReadyToRun;
+            try {
+              kernelReadyToRun = await outputFile.rename('$path.dill');
+            } on FileSystemException {
+              // For example, when the destination is on another device.
+              kernelReadyToRun = await outputFile.copy('$path.dill');
             }
             result = TestCompilerComplete(
               outputPath: kernelReadyToRun.path,
