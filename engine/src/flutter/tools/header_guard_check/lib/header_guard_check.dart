@@ -189,6 +189,7 @@ final ArgParser _parser = ArgParser()
             'engine/src/flutter/buildtools',
             'engine/src/flutter/impeller/compiler/code_gen_template.h',
             'engine/src/flutter/prebuilts',
+            'engine/src/flutter/shell/platform/linux_next/third_party',
             'engine/src/flutter/third_party',
           ]
         : null,

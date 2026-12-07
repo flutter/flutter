@@ -1,0 +1,86 @@
+// Copyright 2013 The Flutter Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+#ifndef FLUTTER_SHELL_PLATFORM_LINUX_NEXT_WAYLAND_WAYLAND_OBJECT_H_
+#define FLUTTER_SHELL_PLATFORM_LINUX_NEXT_WAYLAND_WAYLAND_OBJECT_H_
+
+#include <memory>
+
+#include "flutter/shell/platform/linux_next/third_party/wayland_protocols/wayland-client-protocol.h"
+#include "flutter/shell/platform/linux_next/third_party/wayland_protocols/xdg-shell-client-protocol.h"
+
+namespace flutter {
+
+// Destroys Wayland objects with |Function|.
+template <auto Function>
+struct WaylandDestroyFunction {
+  template <typename T>
+  void operator()(T* object) const {
+    Function(object);
+  }
+};
+
+// The function that destroys each type of Wayland object.
+template <typename T>
+struct WaylandDeleter;
+template <>
+struct WaylandDeleter<wl_display>
+    : WaylandDestroyFunction<wl_display_disconnect> {};
+template <>
+struct WaylandDeleter<wl_event_queue>
+    : WaylandDestroyFunction<wl_event_queue_destroy> {};
+template <>
+struct WaylandDeleter<wl_registry>
+    : WaylandDestroyFunction<wl_registry_destroy> {};
+template <>
+struct WaylandDeleter<wl_compositor>
+    : WaylandDestroyFunction<wl_compositor_destroy> {};
+template <>
+struct WaylandDeleter<wl_shm> : WaylandDestroyFunction<wl_shm_destroy> {};
+template <>
+struct WaylandDeleter<wl_shm_pool>
+    : WaylandDestroyFunction<wl_shm_pool_destroy> {};
+template <>
+struct WaylandDeleter<wl_buffer> : WaylandDestroyFunction<wl_buffer_destroy> {};
+template <>
+struct WaylandDeleter<wl_surface> : WaylandDestroyFunction<wl_surface_destroy> {
+};
+template <>
+struct WaylandDeleter<xdg_wm_base>
+    : WaylandDestroyFunction<xdg_wm_base_destroy> {};
+template <>
+struct WaylandDeleter<xdg_surface>
+    : WaylandDestroyFunction<xdg_surface_destroy> {};
+template <>
+struct WaylandDeleter<xdg_toplevel>
+    : WaylandDestroyFunction<xdg_toplevel_destroy> {};
+
+// An owned Wayland object, destroyed when this goes out of scope.
+//
+// Objects must be destroyed before the wl_display they were created from, and
+// child objects (e.g. an xdg_toplevel) before their parent (e.g. the
+// xdg_surface). Class members are destroyed in reverse order, so parents must
+// be declared first.
+//
+// Proxy wrappers share the type of the object they wrap, but must be
+// destroyed with wl_proxy_wrapper_destroy, so can't be held in this.
+template <typename T>
+using WaylandObject = std::unique_ptr<T, WaylandDeleter<T>>;
+
+// Owning handles for the Wayland objects the embedder uses.
+using WlDisplay = WaylandObject<wl_display>;
+using WlEventQueue = WaylandObject<wl_event_queue>;
+using WlRegistry = WaylandObject<wl_registry>;
+using WlCompositor = WaylandObject<wl_compositor>;
+using WlShm = WaylandObject<wl_shm>;
+using WlShmPool = WaylandObject<wl_shm_pool>;
+using WlBuffer = WaylandObject<wl_buffer>;
+using WlSurface = WaylandObject<wl_surface>;
+using XdgWmBase = WaylandObject<xdg_wm_base>;
+using XdgSurface = WaylandObject<xdg_surface>;
+using XdgToplevel = WaylandObject<xdg_toplevel>;
+
+}  // namespace flutter
+
+#endif  // FLUTTER_SHELL_PLATFORM_LINUX_NEXT_WAYLAND_WAYLAND_OBJECT_H_

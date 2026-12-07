@@ -20,6 +20,8 @@
 namespace flutter {
 
 namespace {
+constexpr int kMaxEvents = 16;
+
 // Reads and discards the counter from an eventfd or timerfd.
 void DrainFd(int fd) {
   uint64_t value;
@@ -39,10 +41,10 @@ EventLoop::EventLoop()
 
   epoll_event event = {};
   event.events = EPOLLIN;
-  event.data.fd = wake_fd_.get();
+  event.data.u64 = kWakeId;
   FML_CHECK(epoll_ctl(epoll_fd_.get(), EPOLL_CTL_ADD, wake_fd_.get(), &event) ==
             0);
-  event.data.fd = timer_fd_.get();
+  event.data.u64 = kTimerId;
   FML_CHECK(
       epoll_ctl(epoll_fd_.get(), EPOLL_CTL_ADD, timer_fd_.get(), &event) == 0);
 }
@@ -68,6 +70,38 @@ void EventLoop::PostTask(Task task, TimePoint target_time) {
   }
 }
 
+void EventLoop::AddSource(Source* source) {
+  FML_DCHECK(RunsTasksOnCurrentThread());
+  uint64_t id = next_id_++;
+  epoll_event event = {};
+  event.events = EPOLLIN;
+  event.data.u64 = id;
+  if (epoll_ctl(epoll_fd_.get(), EPOLL_CTL_ADD, source->GetFd(), &event) != 0) {
+    FML_LOG(ERROR) << "Failed to add event loop source: " << strerror(errno);
+    return;
+  }
+  sources_.emplace_back(id, source);
+}
+
+void EventLoop::RemoveSource(Source* source) {
+  FML_DCHECK(RunsTasksOnCurrentThread());
+  auto it =
+      std::find_if(sources_.begin(), sources_.end(),
+                   [source](const auto& s) { return s.second == source; });
+  if (it == sources_.end()) {
+    return;
+  }
+  epoll_ctl(epoll_fd_.get(), EPOLL_CTL_DEL, source->GetFd(), nullptr);
+
+  // Removing while iterating would invalidate the loop over the sources, so
+  // the entry is cleared and erased once iteration completes.
+  if (iterate_depth_ > 0) {
+    it->second = nullptr;
+  } else {
+    sources_.erase(it);
+  }
+}
+
 void EventLoop::Run() {
   FML_DCHECK(RunsTasksOnCurrentThread());
   while (!quit_) {
@@ -83,6 +117,17 @@ void EventLoop::Quit() {
 
 void EventLoop::Iterate(bool may_block) {
   FML_DCHECK(RunsTasksOnCurrentThread());
+  iterate_depth_++;
+
+  // Only the sources present at the start are prepared and dispatched. Indexes
+  // are used as sources may be added while iterating.
+  size_t n_sources = sources_.size();
+  for (size_t i = 0; i < n_sources; i++) {
+    Source* source = sources_[i].second;
+    if (source != nullptr) {
+      source->Prepare();
+    }
+  }
 
   int timeout = 0;
   if (may_block && !quit_) {
@@ -100,7 +145,6 @@ void EventLoop::Iterate(bool may_block) {
     }
   }
 
-  constexpr int kMaxEvents = 2;
   epoll_event events[kMaxEvents];
   int n_events = FML_HANDLE_EINTR(
       epoll_wait(epoll_fd_.get(), events, kMaxEvents, timeout));
@@ -108,8 +152,30 @@ void EventLoop::Iterate(bool may_block) {
     FML_LOG(ERROR) << "Failed to wait for events: " << strerror(errno);
     n_events = 0;
   }
+
   for (int i = 0; i < n_events; i++) {
-    DrainFd(events[i].data.fd);
+    uint64_t id = events[i].data.u64;
+    if (id == kWakeId) {
+      DrainFd(wake_fd_.get());
+    } else if (id == kTimerId) {
+      DrainFd(timer_fd_.get());
+    }
+  }
+
+  for (size_t i = 0; i < n_sources; i++) {
+    auto [id, source] = sources_[i];
+    if (source == nullptr) {
+      continue;
+    }
+    bool is_ready = std::any_of(
+        events, events + n_events,
+        [id = id](const epoll_event& e) { return e.data.u64 == id; });
+    source->Dispatch(is_ready);
+  }
+
+  iterate_depth_--;
+  if (iterate_depth_ == 0) {
+    std::erase_if(sources_, [](const auto& s) { return s.second == nullptr; });
   }
 
   RunExpiredTasks();

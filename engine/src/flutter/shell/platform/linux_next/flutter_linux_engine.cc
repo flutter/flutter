@@ -8,6 +8,7 @@
 
 #include "flutter/fml/logging.h"
 #include "flutter/shell/platform/common/engine_switches.h"
+#include "flutter/shell/platform/linux_next/flutter_linux_view.h"
 
 namespace flutter {
 
@@ -26,6 +27,20 @@ EventLoop::TimePoint ToEventLoopTime(uint64_t target_time_nanos,
 
 }  // namespace
 
+std::unique_ptr<FlutterLinuxEngine> FlutterLinuxEngine::Create(
+    FlutterLinuxApplication* application,
+    Properties properties,
+    FlutterLinuxResult* result) {
+  std::unique_ptr<FlutterLinuxEngine> engine(
+      new FlutterLinuxEngine(application, std::move(properties)));
+  if (!engine->Initialize()) {
+    *result = kFlutterLinuxResultFailed;
+    return nullptr;
+  }
+  *result = kFlutterLinuxResultSuccess;
+  return engine;
+}
+
 FlutterLinuxEngine::FlutterLinuxEngine(FlutterLinuxApplication* application,
                                        Properties properties)
     : application_(application), properties_(std::move(properties)) {
@@ -38,15 +53,29 @@ FlutterLinuxEngine::~FlutterLinuxEngine() {
     embedder_api_.Shutdown(engine_);
     engine_ = nullptr;
   }
+  // The engine has stopped rendering, so the buffers can be freed before the
+  // contexts they were created in.
+  compositor_.reset();
+  egl_.reset();
   if (aot_data_ != nullptr) {
     embedder_api_.CollectAOTData(aot_data_);
   }
 }
 
-bool FlutterLinuxEngine::Run() {
+bool FlutterLinuxEngine::Initialize() {
+  egl_ = EGLManager::Create(application_->gpu()->display());
+  if (!egl_) {
+    return false;
+  }
+  compositor_ =
+      std::make_unique<Compositor>(egl_.get(), application_->display());
+  return true;
+}
+
+FlutterLinuxResult FlutterLinuxEngine::Run() {
   if (running()) {
     FML_LOG(ERROR) << "Engine is already running";
-    return false;
+    return kFlutterLinuxResultInvalidState;
   }
 
   if (embedder_api_.RunsAOTCompiledDartCode() && aot_data_ == nullptr) {
@@ -56,7 +85,7 @@ bool FlutterLinuxEngine::Run() {
     source.elf_path = elf_path.c_str();
     if (embedder_api_.CreateAOTData(&source, &aot_data_) != kSuccess) {
       FML_LOG(ERROR) << "Unable to load AOT data from " << elf_path;
-      return false;
+      return kFlutterLinuxResultFailed;
     }
   }
 
@@ -118,23 +147,119 @@ bool FlutterLinuxEngine::Run() {
   args.custom_task_runners = &custom_task_runners;
   args.aot_data = aot_data_;
 
-  // There are no views to draw to yet, so frames are discarded.
-  FlutterRendererConfig renderer_config = {};
-  renderer_config.type = kSoftware;
-  renderer_config.software.struct_size = sizeof(FlutterSoftwareRendererConfig);
-  renderer_config.software.surface_present_callback =
-      [](void* user_data, const void* allocation, size_t row_bytes,
-         size_t height) { return true; };
+  FlutterRendererConfig renderer_config = GetRendererConfig();
+
+  FlutterCompositor compositor = {};
+  compositor_->GetFlutterCompositor(&compositor);
+  args.compositor = &compositor;
 
   FlutterEngineResult result = embedder_api_.Run(
       FLUTTER_ENGINE_VERSION, &renderer_config, &args, this, &engine_);
   if (result != kSuccess || engine_ == nullptr) {
     FML_LOG(ERROR) << "Failed to start Flutter engine: error " << result;
     engine_ = nullptr;
-    return false;
+    return kFlutterLinuxResultFailed;
   }
 
-  return true;
+  for (const auto& [view_id, view] : views_) {
+    AddViewToEngine(view);
+  }
+
+  return kFlutterLinuxResultSuccess;
+}
+
+std::unique_ptr<FlutterLinuxView> FlutterLinuxEngine::CreateView(
+    int width,
+    int height,
+    FlutterLinuxResult* result) {
+  FlutterViewId view_id = next_view_id_++;
+  Window::Params params;
+  params.width = width;
+  params.height = height;
+  params.application_id = application_->application_id();
+  std::unique_ptr<FlutterLinuxView> view =
+      FlutterLinuxView::Create(this, view_id, params);
+  if (!view) {
+    FML_LOG(ERROR) << "Failed to create window for view " << view_id;
+    *result = kFlutterLinuxResultFailed;
+    return nullptr;
+  }
+  *result = kFlutterLinuxResultSuccess;
+
+  views_[view_id] = view.get();
+  compositor_->AddView(view_id, view.get());
+  if (running()) {
+    AddViewToEngine(view.get());
+  }
+  return view;
+}
+
+void FlutterLinuxEngine::AddViewToEngine(FlutterLinuxView* view) {
+  FlutterWindowMetricsEvent metrics = view->GetWindowMetrics();
+  // The implicit view always exists in the engine, so it's "added" by giving
+  // it a size.
+  if (view->view_id() == kImplicitViewId) {
+    SendWindowMetrics(metrics);
+    return;
+  }
+
+  FlutterAddViewInfo info = {};
+  info.struct_size = sizeof(FlutterAddViewInfo);
+  info.view_id = view->view_id();
+  info.view_metrics = &metrics;
+  info.add_view_callback = [](const FlutterAddViewResult* result) {
+    if (!result->added) {
+      FML_LOG(ERROR) << "Failed to add view to engine";
+    }
+  };
+  if (embedder_api_.AddView(engine_, &info) != kSuccess) {
+    FML_LOG(ERROR) << "Failed to add view " << view->view_id();
+  }
+}
+
+void FlutterLinuxEngine::RemoveView(FlutterLinuxView* view) {
+  // Once removed from the compositor no frames are shown in the view, so
+  // there is no need to wait for the engine to finish with it.
+  compositor_->RemoveView(view->view_id());
+  if (running()) {
+    RemoveViewFromEngine(view);
+  }
+  views_.erase(view->view_id());
+}
+
+void FlutterLinuxEngine::RemoveViewFromEngine(FlutterLinuxView* view) {
+  // The implicit view can't be removed from the engine, so it's "removed" by
+  // making it empty. The engine doesn't render empty views, so this stops
+  // frames for it being rendered into buffers that are never shown.
+  if (view->view_id() == kImplicitViewId) {
+    FlutterWindowMetricsEvent metrics = view->GetWindowMetrics();
+    metrics.width = 0;
+    metrics.height = 0;
+    SendWindowMetrics(metrics);
+    return;
+  }
+
+  FlutterRemoveViewInfo info = {};
+  info.struct_size = sizeof(FlutterRemoveViewInfo);
+  info.view_id = view->view_id();
+  info.remove_view_callback = [](const FlutterRemoveViewResult* result) {};
+  if (embedder_api_.RemoveView(engine_, &info) != kSuccess) {
+    FML_LOG(ERROR) << "Failed to remove view " << view->view_id();
+  }
+}
+
+void FlutterLinuxEngine::SendWindowMetrics(
+    const FlutterWindowMetricsEvent& event) {
+  if (engine_ == nullptr) {
+    return;
+  }
+  embedder_api_.SendWindowMetricsEvent(engine_, &event);
+}
+
+void FlutterLinuxEngine::OnViewCloseRequested(FlutterLinuxView* view) {
+  // Views are created by the application's runner, so closing any of them
+  // ends the application.
+  application_->Quit();
 }
 
 void FlutterLinuxEngine::PostFlutterTask(FlutterTask task,
@@ -159,6 +284,35 @@ void FlutterLinuxEngine::HandlePlatformMessage(
   }
   embedder_api_.SendPlatformMessageResponse(engine_, message->response_handle,
                                             nullptr, 0);
+}
+
+FlutterRendererConfig FlutterLinuxEngine::GetRendererConfig() {
+  FML_LOG(INFO) << "Rendering with OpenGL ES on "
+                << (egl_->gl_renderer().empty() ? "unknown GPU"
+                                                : egl_->gl_renderer());
+
+  FlutterRendererConfig config = {};
+  config.type = kOpenGL;
+  config.open_gl.struct_size = sizeof(FlutterOpenGLRendererConfig);
+  config.open_gl.make_current = [](void* user_data) -> bool {
+    return static_cast<FlutterLinuxEngine*>(user_data)
+        ->egl_->MakeRenderContextCurrent();
+  };
+  config.open_gl.clear_current = [](void* user_data) -> bool {
+    return static_cast<FlutterLinuxEngine*>(user_data)->egl_->ClearCurrent();
+  };
+  // Frames are presented by the compositor, so these are never used.
+  config.open_gl.present = [](void* user_data) -> bool { return true; };
+  config.open_gl.fbo_callback = [](void* user_data) -> uint32_t { return 0; };
+  config.open_gl.make_resource_current = [](void* user_data) -> bool {
+    return static_cast<FlutterLinuxEngine*>(user_data)
+        ->egl_->MakeResourceContextCurrent();
+  };
+  config.open_gl.gl_proc_resolver = [](void* user_data,
+                                       const char* name) -> void* {
+    return reinterpret_cast<void*>(eglGetProcAddress(name));
+  };
+  return config;
 }
 
 }  // namespace flutter

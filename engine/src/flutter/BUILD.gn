@@ -300,6 +300,7 @@ group("unittests") {
       if (is_linux) {
         public_deps += [
           "//flutter/shell/platform/linux:flutter_linux_unittests",
+          "//flutter/shell/platform/linux_next:flutter_linux_next_egl_unittests",
           "//flutter/shell/platform/linux_next:flutter_linux_next_unittests",
         ]
         if (build_glfw_shell) {
