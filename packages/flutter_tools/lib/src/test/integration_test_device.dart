@@ -11,9 +11,9 @@ import '../application_package.dart';
 import '../artifacts.dart';
 import '../base/dds.dart';
 import '../base/logger.dart';
-import '../build_info.dart';
 import '../context/tool_context.dart';
 import '../device.dart';
+import '../experimental/extension_device_manager.dart';
 import '../version.dart';
 import '../vmservice.dart';
 import 'test_device.dart';
@@ -24,21 +24,25 @@ const kIntegrationTestMethod = 'ext.flutter.integrationTest';
 
 class IntegrationTestTestDevice extends TestDevice {
   IntegrationTestTestDevice({
-    required this.id,
-    required this.device,
-    required this.debuggingOptions,
-    required this.userIdentifier,
+    required this.applicationPackageFactory,
     required this.compileExpression,
+    required this.debuggingOptions,
+    required this.device,
+    required this.id,
     required super.toolContext,
+    required this.userIdentifier,
     this.ddsShutdownTimeout = const Duration(seconds: 5),
+    this._vmServiceConnector = connectToVmService,
   });
 
+  final ApplicationPackageFactory applicationPackageFactory;
   final int id;
   final Device device;
   final DebuggingOptions debuggingOptions;
   final String? userIdentifier;
   final CompileExpression? compileExpression;
   final Duration ddsShutdownTimeout;
+  final VMServiceConnector _vmServiceConnector;
   late final _ddsLauncher = DartDevelopmentService(logger: toolContext.logger);
 
   ApplicationPackage? _applicationPackage;
@@ -52,13 +56,15 @@ class IntegrationTestTestDevice extends TestDevice {
   Future<StreamChannel<String>> start(String entrypointPath) async {
     final ToolContext(:Artifacts artifacts, :FlutterVersion flutterVersion, :Logger logger) =
         toolContext;
-    final TargetPlatform targetPlatform = await device.targetPlatform;
-    _applicationPackage = await ApplicationPackageFactory.instance?.getPackageForPlatform(
-      targetPlatform,
+    _applicationPackage = await applicationPackageFactory.getPackageForDevice(
+      device,
       buildInfo: debuggingOptions.buildInfo,
     );
     final ApplicationPackage? package = _applicationPackage;
     if (package == null) {
+      final Object targetPlatform = device is ExtensionBackedDevice
+          ? await device.targetPlatformDisplayName
+          : await device.targetPlatform;
       throw TestDeviceException('No application found for $targetPlatform.', StackTrace.current);
     }
 
@@ -101,7 +107,7 @@ class IntegrationTestTestDevice extends TestDevice {
 
     logger.printTrace('test $id: Connecting to vm service');
     final FlutterVmService vmService =
-        await connectToVmService(
+        await _vmServiceConnector(
           vmServiceUri!,
           compileExpression: compileExpression,
           flutterVersion: flutterVersion,

@@ -13,7 +13,11 @@
 #include "flutter/fml/logging.h"
 #include "flutter/fml/message_loop.h"
 #include "flutter/fml/thread.h"
+#include "flutter/shell/common/rasterizer.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner+FML.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/profiler_metrics_ios.h"
 #include "flutter/shell/profiling/sampling_profiler.h"
 
@@ -100,11 +104,32 @@ flutter::ThreadHost MakeThreadHost(NSString* thread_label) {
   return (flutter::ThreadHost){host_config};
 }
 
+void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSString* libraryURI) {
+  if (libraryURI) {
+    FML_DCHECK(entrypoint) << "Must specify entrypoint if specifying library";
+    settings->advisory_script_entrypoint = entrypoint.UTF8String;
+    settings->advisory_script_uri = libraryURI.UTF8String;
+  } else if (entrypoint) {
+    settings->advisory_script_entrypoint = entrypoint.UTF8String;
+    settings->advisory_script_uri = std::string("main.dart");
+  } else {
+    settings->advisory_script_entrypoint = std::string("main");
+    settings->advisory_script_uri = std::string("main.dart");
+  }
+}
+
 }  // namespace
 
 @implementation FlutterShell {
+  // Explicit ivars are destroyed in reverse declaration order, matching -destroyShell. ~Shell
+  // posts tasks to the raster and IO threads and waits for them, so _shell is declared after
+  // _threadHost. Raster thread callbacks can read the task runner wrappers until the shell is
+  // gone, so they are declared first.
+  FlutterFMLTaskRunner* _platformTaskRunner;
+  FlutterFMLTaskRunner* _rasterTaskRunner;
   std::shared_ptr<flutter::ThreadHost> _threadHost;
   std::shared_ptr<flutter::SamplingProfiler> _profiler;
+  std::unique_ptr<flutter::Shell> _shell;
 }
 
 - (instancetype)init {
@@ -150,6 +175,113 @@ flutter::ThreadHost MakeThreadHost(NSString* thread_label) {
 
 - (const flutter::ThreadHost*)threadHost {
   return _threadHost.get();
+}
+
+#pragma mark - Shell
+
+- (BOOL)isShellRunning {
+  return _shell != nullptr;
+}
+
+- (flutter::Shell&)shell {
+  FML_DCHECK(_shell);
+  return *_shell;
+}
+
+- (flutter::PlatformViewIOS*)platformView {
+  if (!_shell) {
+    return nullptr;
+  }
+  // Static-cast safe since this class always creates PlatformViewIOS instances.
+  return static_cast<flutter::PlatformViewIOS*>(_shell->GetPlatformView().get());
+}
+
+- (std::unique_ptr<flutter::Shell>)createShellWithSettings:(flutter::Settings)settings
+                                              platformData:
+                                                  (const flutter::PlatformData&)platformData
+                                                entrypoint:(NSString*)entrypoint
+                                                libraryURI:(NSString*)libraryURI {
+  FML_DCHECK(!_shell);
+  id<FlutterEngineBackendDelegate> delegate = self.delegate;
+  FML_DCHECK(delegate);
+
+  SetEntryPoint(&settings, entrypoint, libraryURI);
+
+  [self createThreadHostWithLabelPrefix:delegate.labelPrefix];
+
+  // Shell::Create invokes this callback synchronously and does not retain it, so a strong capture
+  // would be safe today. Capture weakly anyway so the backend's lifetime never depends on it.
+  __weak FlutterShell* weakSelf = self;
+  flutter::Shell::CreateCallback<flutter::PlatformView> on_create_platform_view =
+      [weakSelf](flutter::Shell& shell) {
+        id<FlutterEngineBackendDelegate> delegate = weakSelf.delegate;
+        if (!delegate) {
+          return std::unique_ptr<flutter::PlatformViewIOS>();
+        }
+        [delegate recreatePlatformViewsController];
+        delegate.platformViewsController.taskRunner = [[FlutterFMLTaskRunner alloc]
+            initWithTaskRunner:shell.GetTaskRunners().GetPlatformTaskRunner()];
+        return std::make_unique<flutter::PlatformViewIOS>(shell, delegate.platformViewsController,
+                                                          shell.GetTaskRunners(),
+                                                          shell.GetIsGpuDisabledSyncSwitch());
+      };
+
+  flutter::Shell::CreateCallback<flutter::Rasterizer> on_create_rasterizer =
+      [](flutter::Shell& shell) { return std::make_unique<flutter::Rasterizer>(shell); };
+
+  // The platform and UI threads are always merged on iOS, so the UI task runner is the platform
+  // thread's task runner.
+  fml::RefPtr<fml::TaskRunner> platform_runner = fml::MessageLoop::GetCurrent().GetTaskRunner();
+  flutter::TaskRunners task_runners(_threadLabel.UTF8String,                      // label
+                                    platform_runner,                              // platform
+                                    _threadHost->raster_thread->GetTaskRunner(),  // raster
+                                    platform_runner,                              // ui
+                                    _threadHost->io_thread->GetTaskRunner()       // io
+  );
+
+  // Create the shell. This is a blocking operation.
+  return flutter::Shell::Create(
+      /*platform_data=*/platformData,
+      /*task_runners=*/task_runners,
+      /*settings=*/settings,
+      /*on_create_platform_view=*/on_create_platform_view,
+      /*on_create_rasterizer=*/on_create_rasterizer,
+      /*is_gpu_disabled=*/delegate.isGpuDisabled);
+}
+
+- (void)adoptShell:(std::unique_ptr<flutter::Shell>)shell {
+  FML_DCHECK(shell);
+  FML_DCHECK(!_shell);
+  _shell = std::move(shell);
+  [self adoptTaskRunners:_shell->GetTaskRunners()];
+}
+
+- (void)destroyShell {
+  // The shell must be destroyed before the threads it posts to during teardown, and before the
+  // task runner wrappers, which raster thread callbacks can read until the shell is gone.
+  _shell.reset();
+  [self destroyThreadHost];
+  [self resetTaskRunners];
+}
+
+#pragma mark - Task runners
+
+- (void)adoptTaskRunners:(const flutter::TaskRunners&)taskRunners {
+  FML_DCHECK(!_platformTaskRunner && !_rasterTaskRunner);
+  _platformTaskRunner =
+      [[FlutterFMLTaskRunner alloc] initWithTaskRunner:taskRunners.GetPlatformTaskRunner()];
+  _rasterTaskRunner =
+      [[FlutterFMLTaskRunner alloc] initWithTaskRunner:taskRunners.GetRasterTaskRunner()];
+}
+
+- (void)resetTaskRunners {
+  _platformTaskRunner = nil;
+  _rasterTaskRunner = nil;
+}
+
+- (FlutterFMLTaskRunner*)uiTaskRunner {
+  // The platform and UI threads are always merged on iOS.
+  return _platformTaskRunner;
 }
 
 @end

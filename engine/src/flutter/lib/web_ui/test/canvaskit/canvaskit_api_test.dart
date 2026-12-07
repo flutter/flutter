@@ -1420,7 +1420,7 @@ void _canvasTests() {
       Float32List.fromList(<double>[0, 0, 1, 1]),
       SkPaint()..setColorInt(0xAAFFFFFF),
     );
-    final picture = CkPicture(otherRecorder.finishRecordingAsPicture());
+    final picture = EnginePicture(CkPicture(otherRecorder.finishRecordingAsPicture()));
     final image = await picture.toImage(1, 1) as EngineImage;
     final ByteData rawData = (await image.toByteData())!;
     expect(rawData.lengthInBytes, greaterThan(0));
@@ -1632,7 +1632,13 @@ void _paragraphTests() {
     expect(lineMetrics.isHardBreak, isTrue);
     expectAlmost(lineMetrics.baseline, 78.6);
     expectAlmost(lineMetrics.height, 108);
-    expectAlmost(lineMetrics.left, 2.5);
+    // The line starts with letterSpacing 5 and ends with an unspaced "!", so capping the line
+    // shift by the half spacing of the visually last cluster reduces left from 2.5 to 0.
+    // TODO(Rusino): Expect only 0 once https://github.com/flutter/flutter/issues/184815 rolls in.
+    expect(
+      lineMetrics.left,
+      anyOf(within<double>(distance: 0.025, from: 2.5), within<double>(distance: 0.025, from: 0)),
+    );
     expectAlmost(lineMetrics.width, 263);
     expect(lineMetrics.lineNumber, 0);
 
