@@ -10,6 +10,7 @@ import static org.mockito.Mockito.*;
 
 import android.content.Context;
 import android.graphics.Matrix;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -268,6 +269,49 @@ public class FlutterMutatorViewTest {
     view.onTouchEvent(moveEvent);
     assertEquals(moveEvent, lastRequestedEvent[0]);
     assertFalse(view.getFlutterWonGesture());
+  }
+
+  @Test
+  public void readyToDisplay_skipsSetLayoutParamsAndInvalidatesWhenGeometryUnchanged() {
+    final int[] setLayoutParamsCount = {0};
+    final int[] invalidateCount = {0};
+    final FlutterMutatorView view =
+        new FlutterMutatorView(ctx) {
+          @Override
+          public void setLayoutParams(ViewGroup.LayoutParams params) {
+            setLayoutParamsCount[0]++;
+            super.setLayoutParams(params);
+          }
+
+          @Override
+          public void invalidate() {
+            invalidateCount[0]++;
+            super.invalidate();
+          }
+        };
+
+    final FlutterMutatorsStack stack1 = new FlutterMutatorsStack();
+    final FlutterMutatorsStack stack2 = new FlutterMutatorsStack();
+
+    view.readyToDisplay(stack1, /*left=*/ 10, /*top=*/ 20, /*width=*/ 100, /*height=*/ 200);
+    assertEquals(1, setLayoutParamsCount[0]);
+    final FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) view.getLayoutParams();
+    assertEquals(100, params.width);
+    assertEquals(200, params.height);
+    assertEquals(10, params.leftMargin);
+    assertEquals(20, params.topMargin);
+    assertEquals(Gravity.LEFT | Gravity.TOP, params.gravity);
+
+    final int invalidateBeforeUnchanged = invalidateCount[0];
+    // Same geometry with a new mutator stack must skip setLayoutParams() and still invalidate().
+    view.readyToDisplay(stack2, /*left=*/ 10, /*top=*/ 20, /*width=*/ 100, /*height=*/ 200);
+    assertEquals(1, setLayoutParamsCount[0]);
+    assertTrue(invalidateCount[0] > invalidateBeforeUnchanged);
+
+    // Changing bounds updates layout params again.
+    view.readyToDisplay(stack2, /*left=*/ 15, /*top=*/ 20, /*width=*/ 100, /*height=*/ 200);
+    assertEquals(2, setLayoutParamsCount[0]);
+    assertEquals(15, ((FrameLayout.LayoutParams) view.getLayoutParams()).leftMargin);
   }
 
   @Implements(ViewGroup.class)

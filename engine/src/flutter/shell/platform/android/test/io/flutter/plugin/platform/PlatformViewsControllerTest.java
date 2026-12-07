@@ -16,11 +16,13 @@ import android.content.res.AssetManager;
 import android.graphics.SurfaceTexture;
 import android.media.Image;
 import android.util.SparseArray;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.FrameLayout;
 import android.widget.FrameLayout.LayoutParams;
@@ -1810,6 +1812,118 @@ public class PlatformViewsControllerTest {
 
     platformViewsController.destroyOverlaySurfaces();
     verify(flutterView, never()).removeView(overlayImageView);
+  }
+
+  @Test
+  @Config(
+      shadows = {
+        ShadowFlutterSurfaceView.class,
+        ShadowFlutterJNI.class,
+        ShadowPlatformTaskQueue.class
+      })
+  public void onDisplayPlatformView_setsLeftTopGravityAndSkipsRedundantLayoutParams() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final int platformViewId = 0;
+
+    final int[] setLayoutParamsCount = {0};
+    final View embeddedView =
+        new View(ApplicationProvider.getApplicationContext()) {
+          @Override
+          public void setLayoutParams(ViewGroup.LayoutParams params) {
+            setLayoutParamsCount[0]++;
+            super.setLayoutParams(params);
+          }
+        };
+    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    final PlatformView platformView = mock(PlatformView.class);
+    when(platformView.getView()).thenReturn(embeddedView);
+    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
+    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
+
+    final FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+    jni.onFirstFrame();
+
+    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
+
+    platformViewsController.onBeginFrame();
+    platformViewsController.onDisplayPlatformView(
+        platformViewId, 10, 20, 100, 200, 100, 200, new FlutterMutatorsStack());
+    final int countAfterFrame1 = setLayoutParamsCount[0];
+    assertTrue(countAfterFrame1 >= 1);
+    final FrameLayout.LayoutParams params =
+        (FrameLayout.LayoutParams) embeddedView.getLayoutParams();
+    assertEquals(100, params.width);
+    assertEquals(200, params.height);
+    assertEquals(Gravity.LEFT | Gravity.TOP, params.gravity);
+
+    // Identical view size on the next frame must not trigger another setLayoutParams().
+    platformViewsController.onBeginFrame();
+    platformViewsController.onDisplayPlatformView(
+        platformViewId, 10, 20, 100, 200, 100, 200, new FlutterMutatorsStack());
+    assertEquals(countAfterFrame1, setLayoutParamsCount[0]);
+
+    // Changing viewWidth updates layout params with LEFT | TOP gravity preserved.
+    platformViewsController.onBeginFrame();
+    platformViewsController.onDisplayPlatformView(
+        platformViewId, 10, 20, 120, 200, 120, 200, new FlutterMutatorsStack());
+    assertEquals(countAfterFrame1 + 1, setLayoutParamsCount[0]);
+    final FrameLayout.LayoutParams updated =
+        (FrameLayout.LayoutParams) embeddedView.getLayoutParams();
+    assertEquals(120, updated.width);
+    assertEquals(Gravity.LEFT | Gravity.TOP, updated.gravity);
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterSurfaceView.class, ShadowFlutterJNI.class})
+  public void onDisplayOverlaySurface_setsLeftTopGravityAndSkipsRedundantLayoutParams() {
+    final PlatformViewsController platformViewsController = new PlatformViewsController();
+    final FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    platformViewsController.setFlutterJNI(jni);
+    attach(jni, platformViewsController);
+
+    final FlutterView flutterView = mock(FlutterView.class);
+    platformViewsController.attachToView(flutterView);
+
+    final ViewGroup.LayoutParams[] currentParams = {null};
+    final PlatformOverlayView overlayImageView = mock(PlatformOverlayView.class);
+    doAnswer(
+            invocation -> {
+              currentParams[0] = invocation.getArgument(0);
+              return null;
+            })
+        .when(overlayImageView)
+        .setLayoutParams(any(ViewGroup.LayoutParams.class));
+    when(overlayImageView.getLayoutParams()).thenAnswer(invocation -> currentParams[0]);
+
+    final FlutterOverlaySurface overlaySurface =
+        platformViewsController.createOverlaySurface(overlayImageView);
+
+    platformViewsController.onDisplayOverlaySurface(
+        overlaySurface.getId(), /* x=*/ 12, /* y=*/ 34, /* width=*/ 50, /* height=*/ 60);
+    verify(overlayImageView, times(1)).setLayoutParams(any(FrameLayout.LayoutParams.class));
+    final FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) currentParams[0];
+    assertNotNull(params);
+    assertEquals(50, params.width);
+    assertEquals(60, params.height);
+    assertEquals(12, params.leftMargin);
+    assertEquals(34, params.topMargin);
+    assertEquals(Gravity.LEFT | Gravity.TOP, params.gravity);
+
+    // Same bounds on the next frame must not call setLayoutParams() again.
+    platformViewsController.onDisplayOverlaySurface(
+        overlaySurface.getId(), /* x=*/ 12, /* y=*/ 34, /* width=*/ 50, /* height=*/ 60);
+    verify(overlayImageView, times(1)).setLayoutParams(any(FrameLayout.LayoutParams.class));
+
+    // Moving the overlay updates layout params.
+    platformViewsController.onDisplayOverlaySurface(
+        overlaySurface.getId(), /* x=*/ 20, /* y=*/ 34, /* width=*/ 50, /* height=*/ 60);
+    verify(overlayImageView, times(2)).setLayoutParams(any(FrameLayout.LayoutParams.class));
+    assertEquals(20, ((FrameLayout.LayoutParams) currentParams[0]).leftMargin);
+    assertEquals(Gravity.LEFT | Gravity.TOP, ((FrameLayout.LayoutParams) currentParams[0]).gravity);
   }
 
   @Test

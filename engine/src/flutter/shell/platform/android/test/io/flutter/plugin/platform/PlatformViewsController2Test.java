@@ -15,12 +15,14 @@ import android.graphics.SurfaceTexture;
 import android.media.Image;
 import android.util.SparseArray;
 import android.view.AttachedSurfaceControl;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceControl;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 import androidx.test.core.app.ApplicationProvider;
@@ -1167,6 +1169,56 @@ public class PlatformViewsController2Test {
     assertEquals(Arrays.asList(rasterTx2), ShadowRecordingTransaction.merged);
 
     ShadowLooper.idleMainLooper();
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void onDisplayPlatformView_skipsRedundantLayoutParamsWhenSizeUnchanged() {
+    final PlatformViewsController2 controller = new PlatformViewsController2();
+    controller.setRegistry(new PlatformViewRegistryImpl());
+
+    final int[] setLayoutParamsCount = {0};
+    final View embeddedView =
+        new View(ApplicationProvider.getApplicationContext()) {
+          @Override
+          public void setLayoutParams(ViewGroup.LayoutParams params) {
+            setLayoutParamsCount[0]++;
+            super.setLayoutParams(params);
+          }
+        };
+    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    final PlatformView pv = mock(PlatformView.class);
+    when(pv.getView()).thenReturn(embeddedView);
+    when(viewFactory.create(any(), anyInt(), any())).thenReturn(pv);
+    controller.getRegistry().registerViewFactory("testType", viewFactory);
+
+    final FlutterJNI jni = new FlutterJNI();
+    jni.attachToNative();
+    final FlutterView flutterView = attach(jni, controller);
+    controller.attachToView(flutterView);
+
+    createPlatformView(jni, controller, 1, "testType");
+
+    controller.onDisplayPlatformView(1, 5, 10, 80, 90, 80, 90, new FlutterMutatorsStack());
+    final int countAfterFrame1 = setLayoutParamsCount[0];
+    assertTrue(countAfterFrame1 >= 1);
+    final FrameLayout.LayoutParams params =
+        (FrameLayout.LayoutParams) embeddedView.getLayoutParams();
+    assertEquals(80, params.width);
+    assertEquals(90, params.height);
+    assertEquals(Gravity.LEFT | Gravity.TOP, params.gravity);
+
+    // Same view size on the next frame must not trigger another setLayoutParams().
+    controller.onDisplayPlatformView(1, 5, 10, 80, 90, 80, 90, new FlutterMutatorsStack());
+    assertEquals(countAfterFrame1, setLayoutParamsCount[0]);
+
+    // Changing viewHeight updates layout params again.
+    controller.onDisplayPlatformView(1, 5, 10, 80, 110, 80, 110, new FlutterMutatorsStack());
+    assertEquals(countAfterFrame1 + 1, setLayoutParamsCount[0]);
+    assertEquals(110, ((FrameLayout.LayoutParams) embeddedView.getLayoutParams()).height);
+    assertEquals(
+        Gravity.LEFT | Gravity.TOP,
+        ((FrameLayout.LayoutParams) embeddedView.getLayoutParams()).gravity);
   }
 
   private static ByteBuffer encodeMethodCall(MethodCall call) {

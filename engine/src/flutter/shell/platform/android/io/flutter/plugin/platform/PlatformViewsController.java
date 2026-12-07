@@ -1265,11 +1265,16 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
     parentView.setVisibility(View.VISIBLE);
     parentView.bringToFront();
 
-    final FrameLayout.LayoutParams layoutParams =
-        new FrameLayout.LayoutParams(viewWidth, viewHeight);
     final View view = platformViews.get(viewId).getView();
     if (view != null) {
-      view.setLayoutParams(layoutParams);
+      final int gravity = Gravity.LEFT | Gravity.TOP;
+      final ViewGroup.LayoutParams existing = view.getLayoutParams();
+      if (!(existing instanceof FrameLayout.LayoutParams)
+          || existing.width != viewWidth
+          || existing.height != viewHeight
+          || ((FrameLayout.LayoutParams) existing).gravity != gravity) {
+        view.setLayoutParams(new FrameLayout.LayoutParams(viewWidth, viewHeight, gravity));
+      }
       view.bringToFront();
     }
     currentFrameUsedPlatformViewIds.add(viewId);
@@ -1296,10 +1301,20 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
       flutterView.addView(overlayView);
     }
 
-    FrameLayout.LayoutParams layoutParams = new FrameLayout.LayoutParams(width, height);
-    layoutParams.leftMargin = x;
-    layoutParams.topMargin = y;
-    overlayView.setLayoutParams(layoutParams);
+    final int gravity = Gravity.LEFT | Gravity.TOP;
+    final ViewGroup.LayoutParams existing = overlayView.getLayoutParams();
+    if (!(existing instanceof FrameLayout.LayoutParams)
+        || existing.width != width
+        || existing.height != height
+        || ((FrameLayout.LayoutParams) existing).leftMargin != x
+        || ((FrameLayout.LayoutParams) existing).topMargin != y
+        || ((FrameLayout.LayoutParams) existing).gravity != gravity) {
+      final FrameLayout.LayoutParams layoutParams =
+          new FrameLayout.LayoutParams(width, height, gravity);
+      layoutParams.leftMargin = x;
+      layoutParams.topMargin = y;
+      overlayView.setLayoutParams(layoutParams);
+    }
     overlayView.setVisibility(View.VISIBLE);
     overlayView.bringToFront();
     currentFrameUsedOverlayLayerIds.add(id);

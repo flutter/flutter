@@ -15,6 +15,7 @@ import android.graphics.Path;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.FrameLayout;
@@ -104,11 +105,22 @@ public class FlutterMutatorView extends FrameLayout {
     this.mutatorsStack = mutatorsStack;
     this.left = left;
     this.top = top;
-    FrameLayout.LayoutParams layoutParams =
-        new FrameLayout.LayoutParams(width, height, Gravity.LEFT | Gravity.TOP);
-    layoutParams.leftMargin = left;
-    layoutParams.topMargin = top;
-    setLayoutParams(layoutParams);
+    final int gravity = Gravity.LEFT | Gravity.TOP;
+    final ViewGroup.LayoutParams existing = getLayoutParams();
+    if (!(existing instanceof FrameLayout.LayoutParams)
+        || existing.width != width
+        || existing.height != height
+        || ((FrameLayout.LayoutParams) existing).leftMargin != left
+        || ((FrameLayout.LayoutParams) existing).topMargin != top
+        || ((FrameLayout.LayoutParams) existing).gravity != gravity) {
+      final FrameLayout.LayoutParams layoutParams =
+          new FrameLayout.LayoutParams(width, height, gravity);
+      layoutParams.leftMargin = left;
+      layoutParams.topMargin = top;
+      setLayoutParams(layoutParams);
+    } else {
+      invalidate();
+    }
     setWillNotDraw(false);
   }
 
