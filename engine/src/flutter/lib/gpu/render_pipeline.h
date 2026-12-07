@@ -10,6 +10,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 
 #include "flutter/lib/gpu/context.h"
@@ -17,12 +18,15 @@
 #include "flutter/lib/gpu/pipeline_state.h"
 #include "flutter/lib/gpu/shader.h"
 #include "flutter/lib/ui/dart_wrapper.h"
+#include "impeller/renderer/capabilities.h"
 #include "impeller/renderer/context.h"
 #include "impeller/renderer/pipeline.h"
 #include "impeller/renderer/pipeline_descriptor.h"
 #include "impeller/renderer/vertex_descriptor.h"
 #include "third_party/abseil-cpp/absl/container/flat_hash_map.h"
 #include "third_party/abseil-cpp/absl/container/flat_hash_set.h"
+#include "third_party/abseil-cpp/absl/status/status.h"
+#include "third_party/abseil-cpp/absl/status/statusor.h"
 
 namespace flutter {
 namespace gpu {
@@ -130,6 +134,29 @@ class RenderPipeline : public RefCountedDartWrappable<RenderPipeline> {
 /// deep inside backend pipeline compilation with no useful signal).
 const char* ValidateRenderPipelineShaderStages(const Shader& vertex_shader,
                                                const Shader& fragment_shader);
+
+/// Builds the vertex descriptor for a Dart `VertexLayout`, which arrives
+/// packed as rows of `[strideInBytes, attributeCount, stepMode]` per buffer,
+/// rows of `[offsetInBytes, formatIndex, nameByteLength]` per attribute, and
+/// the attribute names concatenated.
+///
+/// Returns an error message suitable for a Dart exception when the layout is
+/// malformed, names an input [vertex_shader] does not declare, uses a format
+/// [capabilities] does not support, or pairs a format with an input of
+/// another scalar class.
+absl::StatusOr<std::shared_ptr<impeller::VertexDescriptor>>
+BuildCustomVertexDescriptor(const Shader& vertex_shader,
+                            const impeller::Capabilities& capabilities,
+                            std::span<const int32_t> buffer_layouts,
+                            std::span<const int32_t> attributes,
+                            std::span<const char> attribute_names);
+
+/// Checks the layout [vertex_shader] declares, which a pipeline created
+/// without a Dart `VertexLayout` uses, for formats [capabilities] does not
+/// support.
+absl::Status ValidateDefaultVertexLayout(
+    const Shader& vertex_shader,
+    const impeller::Capabilities& capabilities);
 
 }  // namespace gpu
 }  // namespace flutter
