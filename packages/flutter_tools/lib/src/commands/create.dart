@@ -603,6 +603,10 @@ class CreateCommand extends FlutterCommand with CreateBase {
     }
 
     _generatePubspecLock(relativeDir, flutterRoot: flutterRoot);
+    if (overwrite) {
+      extensionBuildManager?.deletePluginsStamp(relativeDir);
+      extensionBuildManager?.deletePluginsStamp(relativeDir.childDirectory('example'));
+    }
 
     if (shouldCallPubGet) {
       projectFactory.invalidate(relativeDir);

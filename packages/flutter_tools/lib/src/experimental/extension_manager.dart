@@ -35,8 +35,14 @@ class ExtensionManager {
   final FeatureFlags _featureFlags;
   bool get isInitialized => _isInitialized;
   bool _isInitialized = false;
+
+  /// Whether tool extensions have been explicitly disabled for this invocation
+  /// (for example, when `--no-extensions` is passed).
+  bool get isDisabled => _isDisabled;
   bool _isDisabled = false;
-  bool get _isDisposed => _disposeFuture != null;
+
+  /// Whether [dispose] has been called on this manager.
+  bool get isDisposed => _disposeFuture != null;
   Future<void>? _initFuture;
   Future<void>? _disposeFuture;
   final _diagnosticsExtensions = <DiagnosticsExtension>[];
@@ -54,7 +60,7 @@ class ExtensionManager {
   ///
   /// Returns immediately as a no-op if [dispose] has already been called.
   Future<void> ensureInitialized() async {
-    if (_isDisposed) {
+    if (isDisposed) {
       return;
     }
     await (_initFuture ??= _doInitialize());
@@ -70,7 +76,7 @@ class ExtensionManager {
 
   /// Active extension connections compatible with [hostPlatform].
   List<ExtensionConnection> get connections =>
-      _isDisposed ? const <ExtensionConnection>[] : _discovery.connections;
+      isDisposed ? const <ExtensionConnection>[] : _discovery.connections;
 
   /// The operating system name of the host platform (e.g. `'linux'`, `'macos'`, `'windows'`).
   String get hostPlatformName => hostPlatform.osName == 'darwin' ? 'macos' : hostPlatform.osName;
@@ -83,7 +89,7 @@ class ExtensionManager {
   Future<void> initialize({
     List<ExtensionEntryPoint> entryPoints = const <ExtensionEntryPoint>[],
   }) async {
-    if (_isDisposed) {
+    if (isDisposed) {
       return;
     }
     assert(_initFuture == null, 'initialize() cannot be called after initialization has started.');
@@ -100,7 +106,7 @@ class ExtensionManager {
         entryPoint,
         logger: _logger,
       );
-      if (_isDisposed) {
+      if (isDisposed) {
         await connection.dispose();
         return;
       }
@@ -116,7 +122,7 @@ class ExtensionManager {
           '(supported platforms: ${connection.capabilities.supportedPlatforms}); disposing connection.',
         );
         await connection.dispose();
-        if (_isDisposed) {
+        if (isDisposed) {
           return;
         }
       }
@@ -125,7 +131,7 @@ class ExtensionManager {
       if (connection.capabilities.services.contains(DiagnosticsExtension.serviceNamespace)) {
         final client = DiagnosticsExtensionClient(connection, logger: _logger);
         await client.fetchTitle();
-        if (_isDisposed) {
+        if (isDisposed) {
           return;
         }
         _diagnosticsExtensions.add(client);
@@ -133,7 +139,7 @@ class ExtensionManager {
       if (connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
         final client = ConfigurationExtensionClient(connection, logger: _logger);
         await client.fetchTitle();
-        if (_isDisposed) {
+        if (isDisposed) {
           return;
         }
         _configurationExtensions.add(client);
@@ -148,7 +154,7 @@ class ExtensionManager {
   /// Active [DiagnosticsExtension] proxies for extensions supporting `'diagnostics'`.
   List<DiagnosticsExtension> get diagnosticsExtensions {
     assert(
-      _isInitialized || _isDisposed,
+      _isInitialized || isDisposed,
       'ExtensionManager.ensureInitialized() must be called before accessing diagnosticsExtensions.',
     );
     return List<DiagnosticsExtension>.unmodifiable(_diagnosticsExtensions);
@@ -157,7 +163,7 @@ class ExtensionManager {
   /// Active [ConfigurationExtension] proxies for extensions supporting `'config'`.
   List<ConfigurationExtension> get configurationExtensions {
     assert(
-      _isInitialized || _isDisposed,
+      _isInitialized || isDisposed,
       'ExtensionManager.ensureInitialized() must be called before accessing configurationExtensions.',
     );
     return List<ConfigurationExtension>.unmodifiable(_configurationExtensions);
@@ -166,7 +172,7 @@ class ExtensionManager {
   /// Active [DeviceService] proxies for extensions supporting `'device'`.
   List<DeviceService> get deviceExtensions {
     assert(
-      _isInitialized || _isDisposed,
+      _isInitialized || isDisposed,
       'ExtensionManager.ensureInitialized() must be called before accessing deviceExtensions.',
     );
     return List<DeviceService>.unmodifiable(_deviceExtensions);
