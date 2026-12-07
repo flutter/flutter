@@ -188,7 +188,12 @@ static void SetStatusBarStyleForSharedApplication(UIStatusBarStyle style) {
     [self hideSystemContextMenu];
     result(nil);
   } else if ([method isEqualToString:@"Magnifier.showSystemMagnifier"]) {
-    result([self showSystemMagnifier:args]);
+    if (@available(iOS 17.0, *)) {
+      result(@([self showSystemMagnifier:args]));
+    } else {
+      // This iOS version has no system loupe.
+      result(nil);
+    }
   } else if ([method isEqualToString:@"Magnifier.hideSystemMagnifier"]) {
     [self hideSystemMagnifier];
     result(nil);
@@ -217,34 +222,33 @@ static void SetStatusBarStyleForSharedApplication(UIStatusBarStyle style) {
 }
 
 // Shows the system loupe at the gesture position, or moves it if it is already shown. The
-// arguments are in the coordinate space of the Flutter view. Returns @YES if the loupe is shown,
-// @NO if it could not be shown, and nil if this iOS version has no system loupe.
-- (NSNumber*)showSystemMagnifier:(NSDictionary*)args {
-  if (@available(iOS 17.0, *)) {
-    UIView* view = self.engine.viewController.viewIfLoaded;
-    if (!view) {
-      return @NO;
-    }
-    NSDictionary* encodedPosition = args[@"position"];
-    NSDictionary* encodedCaretRect = args[@"caretRect"];
-    CGPoint position =
-        CGPointMake([encodedPosition[@"x"] doubleValue], [encodedPosition[@"y"] doubleValue]);
-    CGRect caretRect = CGRectMake(
-        [encodedCaretRect[@"x"] doubleValue], [encodedCaretRect[@"y"] doubleValue],
-        [encodedCaretRect[@"width"] doubleValue], [encodedCaretRect[@"height"] doubleValue]);
-    UIView* cursorView = [self placeLoupeCursorViewInView:view atRect:caretRect];
-    if (!self.loupeSession) {
-      self.loupeSession = [UITextLoupeSession beginLoupeSessionAtPoint:position
-                                               fromSelectionWidgetView:cursorView
-                                                                inView:view];
-      if (!self.loupeSession) {
-        return @NO;
-      }
-    }
-    [self.loupeSession moveToPoint:position withCaretRect:caretRect trackingCaret:YES];
-    return @YES;
+// arguments are in the coordinate space of the Flutter view. Returns YES if the loupe is shown and
+// NO if it could not be shown.
+- (BOOL)showSystemMagnifier:(NSDictionary*)args API_AVAILABLE(ios(17.0)) {
+  UIView* view = self.engine.viewController.viewIfLoaded;
+  if (!view) {
+    return NO;
   }
-  return nil;
+  NSDictionary* encodedPosition = args[@"position"];
+  NSDictionary* encodedCaretRect = args[@"caretRect"];
+  CGPoint position =
+      CGPointMake([encodedPosition[@"x"] doubleValue], [encodedPosition[@"y"] doubleValue]);
+  CGRect caretRect = CGRectMake(
+      [encodedCaretRect[@"x"] doubleValue], [encodedCaretRect[@"y"] doubleValue],
+      [encodedCaretRect[@"width"] doubleValue], [encodedCaretRect[@"height"] doubleValue]);
+  UIView* cursorView = [self placeLoupeCursorViewInView:view atRect:caretRect];
+  if (!self.loupeSession) {
+    // Before iOS 17.4 there is no public cursor view, so cursorView is nil. The loupe still shows
+    // without a selection widget view; only the way it opens is different.
+    self.loupeSession = [UITextLoupeSession beginLoupeSessionAtPoint:position
+                                             fromSelectionWidgetView:cursorView
+                                                              inView:view];
+    if (!self.loupeSession) {
+      return NO;
+    }
+  }
+  [self.loupeSession moveToPoint:position withCaretRect:caretRect trackingCaret:YES];
+  return YES;
 }
 
 - (void)hideSystemMagnifier {
