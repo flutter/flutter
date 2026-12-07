@@ -100,20 +100,7 @@ CGRect ConvertRectToGlobal(SemanticsObject* reference, CGRect local_rect) {
   return UIAccessibilityConvertFrameToScreenCoordinates(result, containerView);
 }
 
-int ScrollableSemanticsActions() {
-  if (@available(iOS 27.0, *)) {
-    return flutter::kScrollableSemanticsActions |
-           static_cast<int32_t>(flutter::SemanticsAction::kScrollToOffset);
-  } else {
-    return flutter::kScrollableSemanticsActions;
-  }
-}
-
 }  // namespace
-
-@interface UIAccessibilityElement (FlutterAccessibilityPrivate)
-- (nullable id)_accessibilityHitTest:(CGPoint)point withEvent:(nullable UIEvent*)event;
-@end
 
 @interface FlutterSwitchSemanticsObject ()
 @property(nonatomic, retain, readonly) UISwitch* nativeSwitch;
@@ -202,29 +189,23 @@ int ScrollableSemanticsActions() {
 }
 
 - (BOOL)isAccessibilityElement {
-  if (@available(iOS 27.0, *)) {
-    if ([self hasChildren]) {
-      return NO;
-    }
+  if ([self hasChildren]) {
+    return NO;
   }
   return [super isAccessibilityElement];
 }
 
 - (id)accessibilityContainer {
-  if (@available(iOS 27.0, *)) {
-    if (!self.bridge) {
-      return nil;
-    }
-    // `FlutterScrollableSemanticsObject` itself does not appear in the UIKit
-    // accessibility tree (`nativeAccessibility` is `self.scrollView`), so UIKit
-    // queries `[self.scrollView accessibilityContainer]` instead when this node is
-    // a leaf. This method is only called by the bridge when this node acts as a
-    // container for children or is the root semantics node.
-    FML_DCHECK([self hasChildren] || self.uid == kRootNodeId);
-    return self.scrollView;
-  } else {
-    return [super accessibilityContainer];
+  if (!self.bridge) {
+    return nil;
   }
+  // `FlutterScrollableSemanticsObject` itself does not appear in the UIKit
+  // accessibility tree (`nativeAccessibility` is `self.scrollView`), so UIKit
+  // queries `[self.scrollView accessibilityContainer]` instead when this node is
+  // a leaf. This method is only called by the bridge when this node acts as a
+  // container for children or is the root semantics node.
+  FML_DCHECK([self hasChildren] || self.uid == kRootNodeId);
+  return self.scrollView;
 }
 
 // private methods
@@ -565,7 +546,17 @@ int ScrollableSemanticsActions() {
     return false;
   }
 
-  return [self isFocusable];
+  // If the node is scrollable AND hidden OR
+  // The node has a label, value, or hint OR
+  // The node has non-scrolling related actions.
+  //
+  // The kIsHidden flag set with the scrollable flag means this node is now
+  // hidden but still is a valid target for a11y focus in the tree, e.g. a list
+  // item that is currently off screen but the a11y navigation needs to know
+  // about.
+  return (self.node.flags.hasImplicitScrolling && self.node.flags.isHidden) ||
+         !self.node.label.empty() || !self.node.value.empty() || !self.node.hint.empty() ||
+         (self.node.actions & ~flutter::kScrollableSemanticsActions) != 0;
 }
 
 - (NSString*)accessibilityLanguage {
@@ -578,20 +569,6 @@ int ScrollableSemanticsActions() {
     return @(self.node.locale.data());
   }
   return bridge->GetDefaultLocale();
-}
-
-- (bool)isFocusable {
-  // If the node is scrollable AND hidden OR
-  // The node has a label, value, or hint OR
-  // The node has non-scrolling related actions.
-  //
-  // The kIsHidden flag set with the scrollable flag means this node is now
-  // hidden but still is a valid target for a11y focus in the tree, e.g. a list
-  // item that is currently off screen but the a11y navigation needs to know
-  // about.
-  return (self.node.flags.hasImplicitScrolling && self.node.flags.isHidden) ||
-         !self.node.label.empty() || !self.node.value.empty() || !self.node.hint.empty() ||
-         (self.node.actions & ~ScrollableSemanticsActions()) != 0;
 }
 
 - (void)collectRoutes:(NSMutableArray<SemanticsObject*>*)edges {
@@ -659,41 +636,24 @@ int ScrollableSemanticsActions() {
 
 // Finds the first eligiable semantics object in hit test order.
 - (id)search:(CGPoint)point {
-  if (@available(iOS 27.0, *)) {
-    if (![self containsPoint:point]) {
-      return nil;
-    }
-    // Search children in hit test order.
-    for (SemanticsObject* child in _childrenInHitTestOrder) {
-      id childSearchResult = [child search:point];
-      if (childSearchResult != nil) {
-        return childSearchResult;
-      }
-    }
-    // Check if the current semantic object should be returned. Hidden elements
-    // (e.g. off-screen or obscured scroll children that still report a non-empty
-    // accessibilityFrame for VoiceOver linear navigation) cannot gain focus via
-    // touch exploration.
-    if (!self.node.flags.isHidden && [self isAccessibilityElement]) {
-      return self.nativeAccessibility;
-    }
-    return nil;
-  } else {
-    // Search children in hit test order.
-    for (SemanticsObject* child in _childrenInHitTestOrder) {
-      if ([child containsPoint:point]) {
-        id childSearchResult = [child search:point];
-        if (childSearchResult != nil) {
-          return childSearchResult;
-        }
-      }
-    }
-    // Check if the current semantic object should be returned.
-    if ([self containsPoint:point] && [self isFocusable]) {
-      return self.nativeAccessibility;
-    }
+  if (![self containsPoint:point]) {
     return nil;
   }
+  // Search children in hit test order.
+  for (SemanticsObject* child in _childrenInHitTestOrder) {
+    id childSearchResult = [child search:point];
+    if (childSearchResult != nil) {
+      return childSearchResult;
+    }
+  }
+  // Check if the current semantic object should be returned. Hidden elements
+  // (e.g. off-screen or obscured scroll children that still report a non-empty
+  // accessibilityFrame for VoiceOver linear navigation) cannot gain focus via
+  // touch exploration.
+  if (!self.node.flags.isHidden && [self isAccessibilityElement]) {
+    return self.nativeAccessibility;
+  }
+  return nil;
 }
 
 // iOS uses this method to determine the hittest results when users touch
@@ -712,21 +672,14 @@ int ScrollableSemanticsActions() {
 // TODO(LongCatIsLooong): Replace this private override with a public equivalent.
 // https://github.com/flutter/flutter/issues/195775.
 - (id)_accessibilityHitTest:(CGPoint)point withEvent:(UIEvent*)event {
-  if (@available(iOS 27.0, *)) {
-    UIView* containerView = [self bridgeView];
-    if (!containerView) {
-      return nil;
-    }
-    CGPoint globalPoint = UIAccessibilityConvertFrameToScreenCoordinates(
-                              CGRectMake(point.x, point.y, 0, 0), containerView)
-                              .origin;
-    return [self search:globalPoint];
-  } else {
-    if (!self.bridge) {
-      return nil;
-    }
-    return [self search:point];
+  UIView* containerView = [self bridgeView];
+  if (!containerView) {
+    return nil;
   }
+  CGPoint globalPoint = UIAccessibilityConvertFrameToScreenCoordinates(
+                            CGRectMake(point.x, point.y, 0, 0), containerView)
+                            .origin;
+  return [self search:globalPoint];
 }
 
 // iOS calls this method when this item is swipe-to-focusd in VoiceOver.
@@ -810,14 +763,7 @@ int ScrollableSemanticsActions() {
   if (!self.bridge) {
     return CGRectZero;
   }
-  if (@available(iOS 27.0, *)) {
-    return [self globalRect];
-  } else {
-    if (self.node.flags.isHidden) {
-      return [super accessibilityFrame];
-    }
-    return [self globalRect];
-  }
+  return [self globalRect];
 }
 
 - (CGRect)globalRect {
@@ -963,7 +909,7 @@ int ScrollableSemanticsActions() {
 
   // Return true only if the node contains actions other than system, scroll, or
   // dismiss actions.
-  if ((self.node.actions & ~(flutter::kSystemActions | ScrollableSemanticsActions() |
+  if ((self.node.actions & ~(flutter::kSystemActions | flutter::kScrollableSemanticsActions |
                              static_cast<int32_t>(flutter::SemanticsAction::kDismiss))) != 0) {
     return true;
   }
@@ -1148,14 +1094,7 @@ int ScrollableSemanticsActions() {
 }
 
 - (id)_accessibilityHitTest:(CGPoint)point withEvent:(UIEvent*)event {
-  if (@available(iOS 27.0, *)) {
-    return [self.semanticsObject _accessibilityHitTest:point withEvent:event];
-  } else {
-    if ([UIAccessibilityElement instancesRespondToSelector:_cmd]) {
-      return [super _accessibilityHitTest:point withEvent:event];
-    }
-    return nil;
-  }
+  return [self.semanticsObject _accessibilityHitTest:point withEvent:event];
 }
 
 @end
