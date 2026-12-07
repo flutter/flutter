@@ -38,6 +38,7 @@ import '../web/memory_fs.dart';
 import '../web/module_metadata.dart';
 import '../web/web_constants.dart';
 import 'test_compiler.dart';
+import 'test_config.dart';
 import 'test_golden_comparator.dart';
 import 'test_time_recorder.dart';
 
@@ -51,6 +52,62 @@ import 'test_time_recorder.dart';
 /// launch, and the tool deletes that directory when it exits. The code that
 /// creates the directory carries a matching warning.
 const _kStaticAssetCacheControl = 'public, max-age=3600';
+
+const Set<String> _loopbackHosts = <String>{'localhost', '127.0.0.1', '::1'};
+
+bool _isLoopbackHostHeader(String hostHeader) {
+  final Uri? uri = Uri.tryParse('http://$hostHeader');
+  return uri != null &&
+      uri.userInfo.isEmpty &&
+      uri.path.isEmpty &&
+      !uri.hasQuery &&
+      !uri.hasFragment &&
+      _loopbackHosts.contains(uri.host);
+}
+
+/// Middleware that only forwards requests addressed to a loopback host and origin.
+shelf.Middleware _loopbackHostMiddleware() {
+  return (shelf.Handler innerHandler) {
+    return (shelf.Request request) {
+      final String? hostHeader = request.headers[HttpHeaders.hostHeader];
+      final bool validHost = hostHeader != null
+          ? _isLoopbackHostHeader(hostHeader)
+          : _loopbackHosts.contains(request.requestedUri.host);
+      if (!validHost) {
+        return shelf.Response.forbidden('Invalid Host header.');
+      }
+      final String? originHeader = request.headers['origin'];
+      if (originHeader != null) {
+        final Uri? origin = Uri.tryParse(originHeader);
+        if (origin == null ||
+            (origin.scheme != 'http' && origin.scheme != 'https') ||
+            origin.userInfo.isNotEmpty ||
+            origin.path.isNotEmpty ||
+            origin.hasQuery ||
+            origin.hasFragment ||
+            !_loopbackHosts.contains(origin.host)) {
+          return shelf.Response.forbidden('Invalid Origin header.');
+        }
+      }
+      return innerHandler(request);
+    };
+  };
+}
+
+File? _resolveFileInDirectory(Directory root, Iterable<String> segments) {
+  final FileSystem fileSystem = root.fileSystem;
+  if (!root.existsSync() || segments.any((String s) => s.isEmpty || s.contains('\u0000'))) {
+    return null;
+  }
+  final String rootPath = fileSystem.path.normalize(fileSystem.path.absolute(root.path));
+  final String filePath = fileSystem.path.normalize(
+    fileSystem.path.joinAll(<String>[rootPath, ...segments]),
+  );
+  if (!fileSystem.path.isWithin(rootPath, filePath) || !fileSystem.isFileSync(filePath)) {
+    return null;
+  }
+  return fileSystem.file(filePath);
+}
 
 shelf.Response _cachedFileResponse(
   File file, {
@@ -68,31 +125,31 @@ shelf.Response _cachedFileResponse(
   );
 }
 
-shelf.Handler createDirectoryHandler(Directory directory, {required bool crossOriginIsolated}) {
-  final resolver = mime.MimeTypeResolver();
-  final FileSystem fileSystem = directory.fileSystem;
-  return (shelf.Request request) async {
-    String uriPath = request.requestedUri.path;
+shelf.Response _serveFileFromDirectory(
+  Directory directory,
+  Iterable<String> segments, {
+  required bool crossOriginIsolated,
+}) {
+  final File? file = _resolveFileInDirectory(directory, segments);
+  if (file == null) {
+    return shelf.Response.notFound('Not Found');
+  }
+  final bool needsCrossOriginIsolated = crossOriginIsolated && file.path.endsWith('.html');
+  return _cachedFileResponse(
+    file,
+    contentType: mime.lookupMimeType(file.path),
+    extraHeaders: needsCrossOriginIsolated
+        ? kCrossOriginIsolationHeaders
+        : const <String, String>{},
+  );
+}
 
-    // Strip any leading slashes
-    if (uriPath.startsWith('/')) {
-      uriPath = uriPath.substring(1);
-    }
-    final String filePath = fileSystem.path.join(directory.path, uriPath);
-    final File file = fileSystem.file(filePath);
-    if (!file.existsSync()) {
-      return shelf.Response.notFound('Not Found');
-    }
-    final String? contentType = resolver.lookup(file.path);
-    final bool needsCrossOriginIsolated = crossOriginIsolated && uriPath.endsWith('.html');
-    return _cachedFileResponse(
-      file,
-      contentType: contentType,
-      extraHeaders: needsCrossOriginIsolated
-          ? kCrossOriginIsolationHeaders
-          : const <String, String>{},
-    );
-  };
+shelf.Handler createDirectoryHandler(Directory directory, {required bool crossOriginIsolated}) {
+  return (shelf.Request request) => _serveFileFromDirectory(
+    directory,
+    request.url.pathSegments,
+    crossOriginIsolated: crossOriginIsolated,
+  );
 }
 
 /// Unsupported for general Flutter developers.
@@ -142,7 +199,9 @@ class FlutterWebPlatform extends PlatformPlugin {
           ),
         )
         .add(_packageFilesHandler);
-    _server.mount(cascade.handler);
+    _server.mount(
+      const shelf.Pipeline().addMiddleware(_loopbackHostMiddleware()).addHandler(cascade.handler),
+    );
     _testGoldenComparator = TestGoldenComparator(
       compilerFactory: () => TestCompiler(
         buildInfo,
@@ -422,58 +481,126 @@ window.\$dartLoader.loader.nextAttempt();
   }
 
   FutureOr<shelf.Response> _packageFilesHandler(shelf.Request request) async {
-    if (request.requestedUri.pathSegments.first == 'packages') {
-      final Uri? fileUri = buildInfo.packageConfig.resolve(
-        Uri(scheme: 'package', pathSegments: request.requestedUri.pathSegments.skip(1)),
+    final List<String> segments = request.url.pathSegments;
+    if (segments.length < 3 || segments.first != 'packages') {
+      return shelf.Response.notFound('Not Found');
+    }
+    final Package? package = buildInfo.packageConfig[segments[1]];
+    if (package == null) {
+      return shelf.Response.notFound('Not Found');
+    }
+    return _serveFileFromDirectory(
+      _fileSystem.directory(_fileSystem.path.fromUri(package.packageUriRoot)),
+      segments.skip(2),
+      crossOriginIsolated: crossOriginIsolation,
+    );
+  }
+
+  Uri? _validatedGoldenTestUri(Uri testUri, Uri goldenKey) {
+    if (testUri.scheme != 'file') {
+      return null;
+    }
+    final String testPath;
+    try {
+      testPath = _fileSystem.path.fromUri(testUri);
+    } on UnsupportedError {
+      return null;
+    } on ArgumentError {
+      return null;
+    }
+    if (testPath.contains('\u0000') || !_fileSystem.isFileSync(testPath)) {
+      return null;
+    }
+    final String realRoot;
+    final String realTestPath;
+    try {
+      realRoot = _fileSystem.directory(_root).resolveSymbolicLinksSync();
+      realTestPath = _fileSystem.file(testPath).resolveSymbolicLinksSync();
+    } on FileSystemException {
+      return null;
+    }
+    if (!_fileSystem.path.isWithin(realRoot, realTestPath)) {
+      return null;
+    }
+    final File realTestFile = _fileSystem.file(realTestPath);
+    if (goldenKey.hasScheme) {
+      // Reject `file:` URIs and single-letter schemes (Windows drive letters
+      // like `C:/...`), which are local paths rather than custom comparator
+      // schemes.
+      if (goldenKey.scheme == 'file' ||
+          goldenKey.scheme.length == 1 ||
+          goldenKey.pathSegments.any((String s) => s.contains('\u0000'))) {
+        return null;
+      }
+      final File? testConfigFile = findTestConfigFile(realTestFile, _logger);
+      if (testConfigFile == null) {
+        return null;
+      }
+      final String realConfigPath;
+      try {
+        realConfigPath = testConfigFile.resolveSymbolicLinksSync();
+      } on FileSystemException {
+        return null;
+      }
+      return _fileSystem.path.isWithin(realRoot, realConfigPath) ? realTestFile.uri : null;
+    }
+    if (goldenKey.hasAuthority ||
+        goldenKey.path.isEmpty ||
+        goldenKey.path.startsWith('/') ||
+        goldenKey.pathSegments.any(
+          (String s) => s.isEmpty || s.contains('\u0000') || s.contains('/') || s.contains(r'\'),
+        )) {
+      return null;
+    }
+    // Resolve symlinks on each existing prefix step-by-step because the target
+    // golden file (or new subdirectories) may not exist yet under
+    // `--update-goldens`, while an existing parent symlink could still point
+    // outside `realRoot`.
+    String resolvedGoldenPath = _fileSystem.path.dirname(realTestPath);
+    for (final String segment in goldenKey.pathSegments) {
+      resolvedGoldenPath = _fileSystem.path.normalize(
+        _fileSystem.path.join(resolvedGoldenPath, segment),
       );
-      if (fileUri != null) {
-        final String dirname = _fileSystem.path.dirname(fileUri.toFilePath());
-        final String basename = _fileSystem.path.basename(fileUri.toFilePath());
-        final shelf.Handler handler = createDirectoryHandler(
-          _fileSystem.directory(dirname),
-          crossOriginIsolated: crossOriginIsolation,
-        );
-        final modifiedRequest = shelf.Request(
-          request.method,
-          request.requestedUri.replace(path: basename),
-          protocolVersion: request.protocolVersion,
-          headers: request.headers,
-          handlerPath: request.handlerPath,
-          url: request.url.replace(path: basename),
-          encoding: request.encoding,
-          context: request.context,
-        );
-        return handler(modifiedRequest);
+      if (_fileSystem.typeSync(resolvedGoldenPath, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        try {
+          resolvedGoldenPath = _fileSystem.file(resolvedGoldenPath).resolveSymbolicLinksSync();
+        } on FileSystemException {
+          return null;
+        }
       }
     }
-    return shelf.Response.notFound('Not Found');
+    return _fileSystem.path.isWithin(realRoot, resolvedGoldenPath) ? realTestFile.uri : null;
   }
 
   Future<shelf.Response> _goldenFileHandler(shelf.Request request) async {
-    if (request.url.path.contains('flutter_goldens')) {
-      final body = json.decode(await request.readAsString()) as Map<String, Object?>;
-      final Uri goldenKey = Uri.parse(body['key']! as String);
-      final Uri testUri = Uri.parse(body['testUri']! as String);
-      Uint8List bytes;
-
-      if (body.containsKey('bytes')) {
-        bytes = base64.decode(body['bytes']! as String);
-      } else {
-        return shelf.Response.ok('Request must contain bytes in the body.');
-      }
-      if (updateGoldens) {
-        return switch (await _testGoldenComparator.update(testUri, bytes, goldenKey)) {
-          TestGoldenUpdateDone() => shelf.Response.ok('true'),
-          TestGoldenUpdateError(error: final String error) => shelf.Response.ok(error),
-        };
-      } else {
-        return switch (await _testGoldenComparator.compare(testUri, bytes, goldenKey)) {
-          TestGoldenComparisonDone(matched: final bool matched) => shelf.Response.ok('$matched'),
-          TestGoldenComparisonError(error: final String error) => shelf.Response.ok(error),
-        };
-      }
-    } else {
+    if (request.method != 'POST' || request.url.pathSegments.lastOrNull != 'flutter_goldens') {
       return shelf.Response.notFound('Not Found');
+    }
+    final body = json.decode(await request.readAsString()) as Map<String, Object?>;
+    final Uri goldenKey = Uri.parse(body['key']! as String);
+    final Uri testUri = Uri.parse(body['testUri']! as String);
+    final Uri? resolvedTestUri = _validatedGoldenTestUri(testUri, goldenKey);
+    if (resolvedTestUri == null) {
+      return shelf.Response.forbidden('Golden target must be within the project root.');
+    }
+    Uint8List bytes;
+
+    if (body.containsKey('bytes')) {
+      bytes = base64.decode(body['bytes']! as String);
+    } else {
+      return shelf.Response.ok('Request must contain bytes in the body.');
+    }
+    if (updateGoldens) {
+      return switch (await _testGoldenComparator.update(resolvedTestUri, bytes, goldenKey)) {
+        TestGoldenUpdateDone() => shelf.Response.ok('true'),
+        TestGoldenUpdateError(error: final String error) => shelf.Response.ok(error),
+      };
+    } else {
+      return switch (await _testGoldenComparator.compare(resolvedTestUri, bytes, goldenKey)) {
+        TestGoldenComparisonDone(matched: final bool matched) => shelf.Response.ok('$matched'),
+        TestGoldenComparisonError(error: final String error) => shelf.Response.ok(error),
+      };
     }
   }
 
@@ -481,18 +608,14 @@ window.\$dartLoader.loader.nextAttempt();
   /// cause test flakiness due to reliance on network.
   shelf.Response _localCanvasKitHandler(shelf.Request request) {
     final List<String> pathSegments = request.url.pathSegments;
-    final String canvasKitPath = _canvasKitPath;
-    final String filePath = _fileSystem.path.joinAll(<String>[
-      canvasKitPath,
-      ...pathSegments.skip(1),
-    ]);
-    if (pathSegments.firstOrNull != 'canvaskit' ||
-        !_fileSystem.path.isWithin(canvasKitPath, filePath) ||
-        !_fileSystem.isFileSync(filePath)) {
+    final File? canvasKitFile = pathSegments.firstOrNull == 'canvaskit'
+        ? _resolveFileInDirectory(_fileSystem.directory(_canvasKitPath), pathSegments.skip(1))
+        : null;
+    if (canvasKitFile == null) {
       return shelf.Response.notFound('Not a CanvasKit file request');
     }
 
-    final String extension = _fileSystem.path.extension(filePath);
+    final String extension = _fileSystem.path.extension(canvasKitFile.path);
     String contentType;
     switch (extension) {
       case '.js':
@@ -505,7 +628,6 @@ window.\$dartLoader.loader.nextAttempt();
         return shelf.Response.internalServerError(body: error);
     }
 
-    final File canvasKitFile = _fileSystem.file(filePath);
     return _cachedFileResponse(canvasKitFile, contentType: contentType);
   }
 
@@ -530,9 +652,10 @@ window.\$dartLoader.loader.nextAttempt();
 
   // A handler that serves wrapper files used to bootstrap tests.
   shelf.Response _wrapperHandler(shelf.Request request) {
-    final String path = _fileSystem.path.fromUri(request.url);
-    if (path.endsWith('.html')) {
-      final test = '${_fileSystem.path.withoutExtension(path)}.dart';
+    final List<String> segments = request.url.pathSegments;
+    if (segments.isNotEmpty && !segments.contains('') && segments.last.endsWith('.html')) {
+      final String path = segments.join('/');
+      final test = '${path.substring(0, path.length - '.html'.length)}.dart';
       // TODO(vegorov): this should probably be part of Wasm bootstrapping
       // script when compiling for testing (just like it is part of DDC runtime)
       final bumpStackTraceLimit = useWasm ? 'Error.stackTraceLimit = Infinity;' : '';
@@ -551,7 +674,7 @@ window.\$dartLoader.loader.nextAttempt();
         ${_makeBuildConfigString()}
       ]
     }
-    window.testSelector = "$test";
+    window.testSelector = ${jsonEncode(test).replaceAll('<', r'\u003c')};
     _flutter.loader.load({
       config: {
         canvasKitBaseUrl: "/canvaskit/",

@@ -28,12 +28,14 @@ import 'cache.dart';
 import 'context/android_context.dart';
 import 'context/apple_context.dart';
 import 'context/tool_context.dart';
+import 'context/web_context.dart';
 import 'custom_devices/custom_device_workflow.dart';
 import 'device.dart';
 import 'doctor_validator.dart';
 import 'experimental/diagnostics.dart';
 import 'experimental/extension_manager.dart';
 import 'features.dart';
+import 'flutter_features.dart';
 import 'http_host_validator.dart';
 import 'ios/ios_workflow.dart';
 import 'ios/simulators.dart';
@@ -46,7 +48,6 @@ import 'macos/xcode_validator.dart';
 import 'proxy_validator.dart';
 import 'tester/flutter_tester.dart';
 import 'version.dart';
-import 'web/chrome.dart';
 import 'web/web_validator.dart';
 import 'web/workflow.dart';
 import 'windows/visual_studio.dart';
@@ -67,6 +68,7 @@ abstract class DoctorValidatorsProvider {
     required AppleContext appleContext,
     required FeatureFlags featureFlags,
     required ToolContext toolContext,
+    required WebContext webContext,
     required WindowsWorkflow windowsWorkflow,
     DeviceManager? deviceManager,
     ExtensionManager? extensionManager,
@@ -81,6 +83,7 @@ abstract class DoctorValidatorsProvider {
       featureFlags: featureFlags,
       httpClientFactory: httpClientFactory,
       toolContext: toolContext,
+      webContext: webContext,
       windowsWorkflow: windowsWorkflow,
     );
   }
@@ -96,6 +99,7 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
     required this._appleContext,
     required this.featureFlags,
     required this._toolContext,
+    required this._webContext,
     required this.windowsWorkflow,
     this._deviceManager,
     this.extensionManager,
@@ -112,13 +116,12 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
   final ExtensionManager? extensionManager;
   final HttpClientFactory? _httpClientFactory;
   final ToolContext _toolContext;
+  final WebContext _webContext;
   final WindowsWorkflow windowsWorkflow;
 
   Platform get _platform => _toolContext.platform;
 
   late final linuxWorkflow = LinuxWorkflow(platform: _platform, featureFlags: featureFlags);
-
-  late final webWorkflow = WebWorkflow(platform: _platform, featureFlags: featureFlags);
 
   late final macOSWorkflow = MacOSWorkflow(platform: _platform, featureFlags: featureFlags);
 
@@ -179,6 +182,7 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
       :IOSWorkflow iosWorkflow,
       :Xcode xcode,
     ) = _appleContext;
+    final WebWorkflow webWorkflow = _webContext.webWorkflow;
     final proxyValidator = ProxyValidator(platform: platform);
     return _validators = <DoctorValidator>[
       FlutterValidator(
@@ -217,17 +221,7 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
           cocoapodsValidator,
         ]),
       if (webWorkflow.appliesToHostPlatform)
-        ChromeValidator(
-          chromiumLauncher: ChromiumLauncher(
-            browserFinder: findChromeExecutable,
-            fileSystem: fs,
-            operatingSystemUtils: os,
-            platform: platform,
-            processManager: processManager,
-            logger: logger,
-          ),
-          platform: platform,
-        ),
+        ChromeValidator(chromiumLauncher: _webContext.chromiumLauncher, platform: platform),
       if (linuxWorkflow.appliesToHostPlatform)
         LinuxDoctorValidator(processManager: processManager, userMessages: userMessages),
       if (extensionManager case final ExtensionManager manager)
@@ -252,6 +246,7 @@ class _DefaultDoctorValidatorsProvider implements DoctorValidatorsProvider {
   @override
   List<Workflow> get workflows {
     final IOSWorkflow iosWorkflow = _appleContext.iosWorkflow;
+    final WebWorkflow webWorkflow = _webContext.webWorkflow;
     return _workflows ??= <Workflow>[
       if (iosWorkflow.appliesToHostPlatform) iosWorkflow,
       if (androidWorkflow.appliesToHostPlatform) androidWorkflow,
@@ -277,6 +272,7 @@ class Doctor {
     required this._clock,
     required this._logger,
     required this.validatorsProviderBuilder,
+    this._stopwatchFactory = const StopwatchFactory(),
   });
 
   final Cache _cache;
@@ -284,6 +280,7 @@ class Doctor {
   final SystemClock _clock;
   final Analytics _analytics;
   final DoctorValidatorsProviderBuilder validatorsProviderBuilder;
+  final StopwatchFactory _stopwatchFactory;
 
   late final DoctorValidatorsProvider _validatorsProvider = validatorsProviderBuilder();
 
@@ -298,40 +295,54 @@ class Doctor {
     final List<DoctorValidator> validatorList = extensionManager != null
         ? validatorsProviderBuilder(extensionManager: extensionManager).validators
         : validators;
-    return <ValidatorTask>[
-      for (final DoctorValidator validator in validatorList)
-        ValidatorTask(
-          validator,
-          // We use an asyncGuard() here to be absolutely certain that
-          // DoctorValidators do not result in an uncaught exception. Since the
-          // Future returned by the asyncGuard() is not awaited, we pass an
-          // onError callback to it and translate errors into ValidationResults.
-          asyncGuard<ValidationResult>(
-            () {
-              final timeoutCompleter = Completer<ValidationResult>();
-              final timer = Timer(doctorDuration, () {
-                timeoutCompleter.completeError(
-                  Exception(
-                    '${validator.title} exceeded maximum allowed duration of $doctorDuration',
-                  ),
-                );
-              });
-              final Future<ValidationResult> validatorFuture = validator.validate();
-              return Future.any<ValidationResult>(<Future<ValidationResult>>[
-                validatorFuture,
-                // This future can only complete with an error
-                timeoutCompleter.future,
-              ]).then((ValidationResult result) async {
-                timer.cancel();
-                return result;
-              });
-            },
-            onError: (Object exception, StackTrace stackTrace) {
-              return ValidationResult.crash(exception, stackTrace);
-            },
+    final tasks = <ValidatorTask>[];
+    for (final validator in validatorList) {
+      late final ValidatorTask task;
+      task = ValidatorTask(
+        validator,
+        // We use an asyncGuard() here to be absolutely certain that
+        // DoctorValidators do not result in an uncaught exception. Since the
+        // Future returned by the asyncGuard() is not awaited, we pass an
+        // onError callback to it and translate errors into ValidationResults.
+        asyncGuard<ValidationResult>(
+          () => _runValidator(
+            validator,
+            onComplete: (Duration elapsed) => task.executionTime = elapsed,
           ),
+          onError: (Object exception, StackTrace stackTrace) {
+            return validator.createCrashResult(exception, stackTrace);
+          },
         ),
-    ];
+      );
+      tasks.add(task);
+    }
+    return tasks;
+  }
+
+  Future<ValidationResult> _runValidator(
+    DoctorValidator validator, {
+    required void Function(Duration) onComplete,
+  }) async {
+    final timeoutCompleter = Completer<ValidationResult>();
+    final timer = Timer(doctorDuration, () {
+      timeoutCompleter.completeError(
+        Exception('${validator.title} exceeded maximum allowed duration of $doctorDuration'),
+      );
+    });
+    final Stopwatch stopwatch = _stopwatchFactory.createStopwatch(validator.title)..start();
+    final ValidationResult result;
+    try {
+      result = await Future.any<ValidationResult>(<Future<ValidationResult>>[
+        validator.validate(),
+        // This future can only complete with an error
+        timeoutCompleter.future,
+      ]);
+    } finally {
+      timer.cancel();
+      stopwatch.stop();
+    }
+    onComplete(stopwatch.elapsed);
+    return result;
   }
 
   List<Workflow> get workflows => _validatorsProvider.workflows;
@@ -388,7 +399,7 @@ class Doctor {
         result = await validatorTask.result;
         status.stop();
       } on Exception catch (exception, stackTrace) {
-        result = ValidationResult.crash(exception, stackTrace);
+        result = validator.createCrashResult(exception, stackTrace);
         status.cancel();
       }
 
@@ -443,7 +454,7 @@ class Doctor {
       }
 
       final String executionDuration = () {
-        final Duration? executionTime = result.executionTime;
+        final Duration? executionTime = validatorTask.executionTime;
         if (!verbose || executionTime == null) {
           return '';
         }
@@ -577,7 +588,7 @@ class FlutterValidator extends DoctorValidator {
       _validateRequiredBinaries(flutterRoot).forEach(messages.add);
       messages.add(_getFlutterUpstreamMessage(version));
       if (gitUrl != null) {
-        messages.add(ValidationMessage(flutterGitUrl(gitUrl)));
+        messages.add(ValidationMessage(flutterGitUrl(sanitizeGitUrl(gitUrl))));
       }
       messages.add(
         ValidationMessage(
@@ -599,18 +610,24 @@ class FlutterValidator extends DoctorValidator {
       if (storageBaseUrl != null) {
         messages.add(ValidationMessage(flutterMirrorURL(storageBaseUrl)));
       }
+      // Evaluate feature flags against the version resolved above, which may
+      // have refreshed the channel from git (e.g. via fetchTagsAndGetVersion).
+      final FeatureFlags resolvedFeatureFlags = switch (_featureFlags) {
+        final FlutterFeatureFlags flags => flags.withFlutterVersion(version),
+        _ => _featureFlags,
+      };
       // Add feature flags that are either enabled, or disabled compared to the default setting.
       final featureFlags = <String>[
-        ..._featureFlags.allConfigurableFeatures
+        ...resolvedFeatureFlags.allConfigurableFeatures
             .where((Feature f) {
-              final bool enabled = _featureFlags.isEnabled(f);
+              final bool enabled = resolvedFeatureFlags.isEnabled(f);
               final bool defaults = f.getSettingForChannel(version.channel).enabledByDefault;
               return enabled || enabled != defaults;
             })
             .map((Feature f) {
               // SAFETY: allConfigurableFeatures only returns features with a non-null configSetting
               String setting = f.configSetting!;
-              if (!_featureFlags.isEnabled(f)) {
+              if (!resolvedFeatureFlags.isEnabled(f)) {
                 setting = 'no-$setting';
               }
               return setting;
@@ -630,12 +647,6 @@ class FlutterValidator extends DoctorValidator {
       buffer.writeln(flutterBinariesDoNotRun);
       if (_platform.isLinux) {
         buffer.writeln(flutterBinariesLinuxRepairCommands);
-      } else if (_platform.isMacOS &&
-          _operatingSystemUtils.hostPlatform == HostPlatform.darwin_arm64) {
-        buffer.writeln(
-          'Flutter requires the Rosetta translation environment on ARM Macs. Try running:',
-        );
-        buffer.writeln('  sudo softwareupdate --install-rosetta --agree-to-license');
       }
       messages.add(ValidationMessage.error(buffer.toString()));
     }
