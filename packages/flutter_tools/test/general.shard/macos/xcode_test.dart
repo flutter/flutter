@@ -183,34 +183,29 @@ void main() {
           expect(logger.traceText, contains('ProcessException'));
         });
 
-        test('does not cache timeout so subsequent check can succeed', () async {
-          final hungCompleter = Completer<void>();
-          fakeProcessManager.addCommands(<FakeCommand>[
+        test('awaits simctl exit asynchronously before resolving', () async {
+          final completer = Completer<void>();
+          fakeProcessManager.addCommand(
             FakeCommand(
               command: const <String>['xcrun', 'simctl', 'list', 'devices', 'booted'],
-              completer: hungCompleter,
+              completer: completer,
             ),
-            const FakeCommand(command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted']),
-          ]);
+          );
           final xcode = Xcode.test(
-            toolContext: FakeToolContext.macosHost(
-              logger: logger,
-              processManager: fakeProcessManager,
-            ),
+            toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
             xcodeProjectInterpreter: xcodeProjectInterpreter,
           );
 
-          expect(
-            await xcode.checkSimctlInstalled(timeout: const Duration(milliseconds: 50)),
-            isFalse,
-          );
-          expect(hungCompleter.isCompleted, isTrue);
-          expect(logger.statusText, isEmpty);
-          expect(logger.errorText, isEmpty);
-          expect(logger.traceText, contains('timed out'));
+          bool? installed;
+          final Future<void> check = xcode.checkSimctlInstalled().then((bool value) {
+            installed = value;
+          });
+          await pumpEventQueue();
+          expect(installed, isNull);
 
-          expect(await xcode.checkSimctlInstalled(timeout: const Duration(seconds: 5)), isTrue);
-          expect(await xcode.checkSimctlInstalled(timeout: const Duration(seconds: 5)), isTrue);
+          completer.complete();
+          await check;
+          expect(installed, isTrue);
           expect(fakeProcessManager, hasNoRemainingExpectations);
         });
       });

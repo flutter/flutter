@@ -165,27 +165,12 @@ class Xcode {
     return _isSimctlInstalled ?? false;
   }
 
-  /// Asynchronously verifies that `simctl` is installed by trying to run it.
-  ///
-  /// Unlike [isSimctlInstalled], this does not block the Dart isolate and
-  /// supports an optional [timeout]. A timeout returns `false` without caching
-  /// the failure so later checks can succeed once CoreSimulator responds.
-  Future<bool> checkSimctlInstalled({Duration? timeout}) async {
-    if (_isSimctlInstalled != null) {
-      return _isSimctlInstalled!;
-    }
-    final ToolContext(:Logger logger, :ProcessUtils processUtils) = _toolContext;
-    final List<String> command = _simctlInstalledCommand();
-    try {
-      final RunResult result = await processUtils.run(command, timeout: timeout);
-      return _isSimctlInstalled = result.exitCode == 0;
-    } on ProcessTimedOutException catch (error) {
-      logger.printTrace('$command timed out: $error');
-      return false;
-    } on ProcessException catch (error) {
-      logger.printTrace('$command failed with $error');
-      return _isSimctlInstalled = false;
-    }
+  /// Asynchronously verifies that `simctl` is installed by trying to run it
+  /// without blocking the Dart isolate.
+  Future<bool> checkSimctlInstalled() async {
+    return _isSimctlInstalled ??= await _toolContext.processUtils.exitsHappy(
+      _simctlInstalledCommand(),
+    );
   }
 
   bool? _isDevicectlInstalled;

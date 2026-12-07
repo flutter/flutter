@@ -43,7 +43,6 @@ import 'plist_parser.dart';
 import 'xcodeproj.dart';
 
 const iosSimulatorId = 'apple_ios_simulator';
-const _defaultSimctlTimeout = Duration(seconds: 30);
 
 class IOSSimulators extends PollingDeviceDiscovery {
   IOSSimulators({
@@ -66,7 +65,7 @@ class IOSSimulators extends PollingDeviceDiscovery {
   Future<List<Device>> pollingGetDevices({
     Duration? timeout,
     bool forWirelessDiscovery = false,
-  }) async => _iosSimulatorUtils.getAttachedDevices(timeout: timeout ?? _defaultSimctlTimeout);
+  }) async => _iosSimulatorUtils.getAttachedDevices();
 
   @override
   List<String> get wellKnownIds => const <String>[];
@@ -103,16 +102,15 @@ class IOSSimulatorUtils {
   final TemplateRenderer _templateRenderer;
   final ToolContext _toolContext;
 
-  Future<List<IOSSimulator>> getAttachedDevices({Duration? timeout}) async {
-    if (!_xcode.isInstalledAndMeetsVersionCheck ||
-        !await _xcode.checkSimctlInstalled(timeout: timeout)) {
+  Future<List<IOSSimulator>> getAttachedDevices() async {
+    if (!_xcode.isInstalledAndMeetsVersionCheck) {
       return <IOSSimulator>[];
     }
 
     final ToolContext(:Logger logger, :OperatingSystemUtils os) = _toolContext;
     final CpuArch cpuArch = os.hostPlatform.cpuArch;
 
-    final List<BootedSimDevice> connected = await _simControl.getConnectedDevices(timeout: timeout);
+    final List<BootedSimDevice> connected = await _simControl.getConnectedDevices();
     return connected
         .map<IOSSimulator?>((BootedSimDevice device) {
           final BootedSimDevice(:String? udid, :String? name) = device;
@@ -166,7 +164,7 @@ class SimControl {
 
   /// Runs `simctl list --json` and returns the JSON of
   /// the corresponding section.
-  Future<Map<String, Object?>> _listBootedDevices({Duration? timeout}) async {
+  Future<Map<String, Object?>> _listBootedDevices() async {
     // Sample output from `simctl list available booted --json`:
     //
     // {
@@ -209,10 +207,7 @@ class SimControl {
     _logger.printTrace(command.join(' '));
     final RunResult results;
     try {
-      results = await _processUtils.run(command, timeout: timeout);
-    } on ProcessTimedOutException catch (exception) {
-      _logger.printTrace('Timed out executing simctl:\n$exception');
-      return <String, Map<String, Object?>>{};
+      results = await _processUtils.run(command);
     } on Exception catch (exception) {
       _logger.printError('Error executing simctl:\n$exception');
       return <String, Map<String, Object?>>{};
@@ -238,13 +233,13 @@ class SimControl {
   }
 
   /// Returns all the connected simulator devices.
-  Future<List<BootedSimDevice>> getConnectedDevices({Duration? timeout}) async {
-    if (!await _xcode.checkSimctlInstalled(timeout: timeout)) {
+  Future<List<BootedSimDevice>> getConnectedDevices() async {
+    if (!await _xcode.checkSimctlInstalled()) {
       _logger.printTrace('Skipping iOS simulator discovery because simctl is not available.');
       return <BootedSimDevice>[];
     }
 
-    final Map<String, Object?> devicesSection = await _listBootedDevices(timeout: timeout);
+    final Map<String, Object?> devicesSection = await _listBootedDevices();
 
     return <BootedSimDevice>[
       for (final String deviceCategory in devicesSection.keys)
