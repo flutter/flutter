@@ -2315,6 +2315,27 @@ class _TabBarViewState extends State<TabBarView> {
     _warpUnderwayCount += 1;
     await _pageController!.animateToPage(page, duration: duration, curve: curve);
     _warpUnderwayCount -= 1;
+    if (_warpUnderwayCount == 0) {
+      _syncControllerIndexWithPage();
+    }
+  }
+
+  // The scroll notification that ends an interrupted animation is ignored
+  // while _warpUnderwayCount is positive, so the controller index can be left
+  // behind the page. Sync it once the animation has completed and the page
+  // is idle.
+  void _syncControllerIndexWithPage() {
+    if (!mounted || !_controllerIsValid || !_pageController!.hasClients) {
+      return;
+    }
+    if (_pageController!.position.isScrollingNotifier.value) {
+      return;
+    }
+    final int page = _pageController!.page!.round();
+    if (page != _controller!.index) {
+      _controller!.index = page;
+      _currentIndex = page;
+    }
   }
 
   @override
