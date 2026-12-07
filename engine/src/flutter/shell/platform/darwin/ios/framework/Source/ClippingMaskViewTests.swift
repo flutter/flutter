@@ -7,10 +7,6 @@ import UIKit
 
 @testable import InternalFlutterSwift
 
-// The Swift names of the types under test, which are still implemented in Objective-C.
-private typealias ClippingMaskView = FlutterClippingMaskView
-private typealias ClippingMaskViewPool = FlutterClippingMaskViewPool
-
 /// The frame of the mask views in these tests.
 private let maskViewFrame = CGRect(x: 0, y: 0, width: 100, height: 100)
 

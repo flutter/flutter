@@ -74,6 +74,7 @@ source_set("InternalFlutterSwift") {
   ]
   sources = [
     "framework/Source/AccessibilityFeatures.swift",
+    "framework/Source/ClippingMaskView.swift",
     "framework/Source/ConnectionCollection.swift",
     "framework/Source/DisplayLinkManager.swift",
     "framework/Source/KeyboardInsetManager.swift",

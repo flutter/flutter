@@ -18,66 +18,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// A UIView that acts as a clipping mask for the |ChildClippingView|.
-//
-// On the [UIView drawRect:] method, this view performs a series of clipping operations and sets the
-// alpha channel to the final resulting area to be 1; it also sets the "clipped out" area's alpha
-// channel to be 0.
-//
-// When a UIView sets a |FlutterClippingMaskView| as its `maskView`, the alpha channel of the UIView
-// is replaced with the alpha channel of the |FlutterClippingMaskView|.
-@interface FlutterClippingMaskView : UIView
-
-- (instancetype)initWithFrame:(CGRect)frame devicePixelRatio:(CGFloat)devicePixelRatio;
-
-- (void)reset;
-
-// Adds a clip rect operation to the queue.
-//
-// The `clipRect` is transformed with the `matrix` before adding to the queue.
-- (void)clipRect:(CGRect)clipRect matrix:(CATransform3D)matrix;
-
-// Adds a clip rrect operation to the queue.
-//
-// The rounded rect described by `clipRect` and `radii` is transformed with the `matrix` before
-// adding to the queue.
-- (void)clipRRect:(CGRect)clipRect
-            radii:(FlutterPlatformViewCornerRadii)radii
-           matrix:(CATransform3D)matrix;
-
-// Adds a clip path operation to the queue.
-//
-// The `path` is transformed with the `matrix` before adding to the queue.
-- (void)clipPath:(CGPathRef)path matrix:(CATransform3D)matrix;
-
-@end
-
-// A pool that provides |FlutterClippingMaskView|s.
-//
-// The pool has a capacity that can be set in the initializer.
-// When requesting a FlutterClippingMaskView, the pool will first try to reuse an available maskView
-// in the pool. If there are none available, a new FlutterClippingMaskView is constructed. If the
-// capacity is reached, the newly constructed FlutterClippingMaskView is not added to the pool.
-//
-// Call |insertViewToPoolIfNeeded:| to return a maskView to the pool.
-@interface FlutterClippingMaskViewPool : NSObject
-
-// Initialize the pool with `capacity`. When the `capacity` is reached, a FlutterClippingMaskView is
-// constructed when requested, and it is not added to the pool.
-- (instancetype)initWithCapacity:(NSInteger)capacity;
-
-// Reuse a maskView from the pool, or allocate a new one.
-//
-// `devicePixelRatio` is the number of physical pixels per point that the mask view converts its
-// clips with.
-- (FlutterClippingMaskView*)getMaskViewWithFrame:(CGRect)frame
-                                devicePixelRatio:(CGFloat)devicePixelRatio;
-
-// Insert the `maskView` into the pool.
-- (void)insertViewToPoolIfNeeded:(FlutterClippingMaskView*)maskView;
-
-@end
-
 // An object represents a blur filter.
 //
 // This object produces a `backdropFilterView`.
