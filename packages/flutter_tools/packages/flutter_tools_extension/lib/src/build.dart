@@ -17,11 +17,8 @@ import 'protocol_base/service.dart';
 /// subcommands via [BuildService.buildTargets].
 @immutable
 abstract base class BuildTarget {
-  const BuildTarget({
-    required this.description,
-    required this.outputDir,
-    this.targetPlatforms = const <String>{},
-  });
+  const BuildTarget({required this.description, required this.outputDir, this.targetPlatform})
+    : assert(targetPlatform == null || targetPlatform != '');
 
   /// The user-readable name of the target (exposed as `flutter build <name>`).
   ///
@@ -31,6 +28,21 @@ abstract base class BuildTarget {
   /// Description of what this target builds.
   final String description;
 
+  /// The target platform identifier (e.g. `'linux-x64'`, `'custom-embedder-arm64'`),
+  /// or `null` if this target is platform-agnostic.
+  ///
+  /// This is an open [String] rather than an enum so that extensions for custom
+  /// embedders can declare platform identifiers that are not built into Flutter.
+  /// Used to substitute [BuiltInPlaceholders.targetPlatform] in [outputDir], and as the
+  /// default artifact platform when it matches a built-in Flutter target platform.
+  ///
+  /// When `null`, [outputDir] must not reference
+  /// [BuiltInPlaceholders.targetPlatform], and only target-platform-independent
+  /// engine artifacts ([BuiltInArtifacts.flutterPatchedSdkPath] and
+  /// [BuiltInArtifacts.icuData]) can be resolved in [artifacts].
+  // TODO(bkonyi): Replace with declared supported target platforms on BuildTarget and a selected target platform on ExtensionBuildContext, https://github.com/flutter/flutter/issues/194810.
+  final String? targetPlatform;
+
   /// The directory pattern used by `flutter build` to determine this target's
   /// output directory, for example
   /// `'${BuiltInPlaceholders.outputDir}/custom/${BuiltInPlaceholders.targetPlatform}/${BuiltInPlaceholders.buildMode}'`.
@@ -39,43 +51,11 @@ abstract base class BuildTarget {
   /// output root from `flutter config --build-dir`, defaulting to
   /// `<project>/build`), [BuiltInPlaceholders.projectDir],
   /// [BuiltInPlaceholders.buildMode], and [BuiltInPlaceholders.targetPlatform]
-  /// (when [targetPlatforms] is non-empty).
+  /// (when [targetPlatform] is non-null).
   final String outputDir;
 
-  /// Supported target platform identifiers for this build target, preserving
-  /// insertion order.
-  ///
-  /// * When empty (`const <String>{}`), no `--target-platform` CLI option is
-  ///   registered and [ExtensionBuildContext.targetPlatform] is `null`.
-  /// * When containing a single platform, `targetPlatforms.single` is passed
-  ///   automatically as [ExtensionBuildContext.targetPlatform] without adding a
-  ///   redundant `--target-platform` CLI option.
-  /// * When containing multiple platforms, `flutter build <name>` registers a
-  ///   `--target-platform` CLI option defaulting to `targetPlatforms.first`.
-  final Set<String> targetPlatforms;
-
-  /// Custom boolean CLI flags registered on `flutter build <name>` and
-  /// passed via [ExtensionBuildContext.buildFlags].
-  List<ExtensionFlag> get flags => const <ExtensionFlag>[];
-
-  /// Custom single-value CLI options registered on `flutter build <name>` and
-  /// passed via [ExtensionBuildContext.buildOptions].
-  List<ExtensionOption> get options => const <ExtensionOption>[];
-
-  /// Compilation modes supported by this target on `flutter build <name>`
-  /// (registering `--debug`, `--profile`, and `--release` flags accordingly).
-  Set<BuildMode> get supportedBuildModes => const <BuildMode>{.debug, .profile, .release};
-
-  /// Whether this target supports `--flavor` on `flutter build <name>`
-  /// (passing the parsed value via [ExtensionBuildContext.flavor]).
-  bool get supportsFlavors => false;
-
-  /// Whether this target supports `--analyze-size` and
-  /// `--code-size-directory` on `flutter build <name>`.
-  bool get supportsSizeAnalysis => false;
-
-  /// Engine artifacts required by this build target, resolved for the active
-  /// target platform and [BuildMode].
+  /// Engine artifacts required by this build target, resolved for [targetPlatform]
+  /// and the active [BuildMode].
   Set<ExtensionArtifact> get artifacts => const <ExtensionArtifact>{};
 
   /// Host-side build tool or library artifacts required by this build target.
@@ -203,15 +183,10 @@ abstract base class BuildService extends ToolExtensionService {
           (BuildTarget target) => ExtensionBuildTarget(
             artifacts: target.artifacts,
             description: target.description,
-            flags: target.flags,
             hostArtifacts: target.hostArtifacts,
             name: target.name,
-            options: target.options,
             outputDir: target.outputDir,
-            supportedBuildModes: target.supportedBuildModes,
-            supportsFlavors: target.supportsFlavors,
-            supportsSizeAnalysis: target.supportsSizeAnalysis,
-            targetPlatforms: target.targetPlatforms,
+            targetPlatform: target.targetPlatform,
           ).toMap(),
         )
         .toList();

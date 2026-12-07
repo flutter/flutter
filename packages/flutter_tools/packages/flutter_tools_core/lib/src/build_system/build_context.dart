@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport '../options.dart';
-library;
-
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
@@ -26,10 +23,8 @@ class ExtensionBuildContext {
     required this.resolvedArtifacts,
     required this.trackWidgetCreation,
     required this.treeShakeIcons,
-    this.buildFlags = const <String, bool>{},
     this.buildName,
     this.buildNumber,
-    this.buildOptions = const <String, String>{},
     this.codeSizeDirectory,
     this.configuration = const <String, Object?>{},
     this.dartDefines = const <String, String>{},
@@ -52,10 +47,8 @@ class ExtensionBuildContext {
     resolvedArtifacts: json.stringMap(resolvedArtifactsKey),
     trackWidgetCreation: json.requiredField<bool>(trackWidgetCreationKey),
     treeShakeIcons: json.requiredField<bool>(treeShakeIconsKey),
-    buildFlags: _parseOptionalBoolMap(json, buildFlagsKey),
     buildName: json.nullableField<String>(buildNameKey),
     buildNumber: json.nullableField<String>(buildNumberKey),
-    buildOptions: _parseOptionalStringMap(json, buildOptionsKey),
     codeSizeDirectory: json.nullableDirectoryUri(codeSizeDirectoryKey),
     configuration: _parseOptionalConfigurationMap(json, configurationKey),
     dartDefines: _parseOptionalStringMap(json, dartDefinesKey),
@@ -68,9 +61,6 @@ class ExtensionBuildContext {
     targetPlatform: json.nullableField<String>(targetPlatformKey),
   );
 
-  /// Map key for [buildFlags].
-  static const String buildFlagsKey = 'buildFlags';
-
   /// Map key for [buildMode].
   static const String buildModeKey = 'buildMode';
 
@@ -79,9 +69,6 @@ class ExtensionBuildContext {
 
   /// Map key for [buildNumber].
   static const String buildNumberKey = 'buildNumber';
-
-  /// Map key for [buildOptions].
-  static const String buildOptionsKey = 'buildOptions';
 
   /// Map key for [codeSizeDirectory].
   static const String codeSizeDirectoryKey = 'codeSizeDirectory';
@@ -134,9 +121,6 @@ class ExtensionBuildContext {
   /// Map key for [treeShakeIcons].
   static const String treeShakeIconsKey = 'treeShakeIcons';
 
-  /// Values of custom [ExtensionFlag]s registered by the build target.
-  final Map<String, bool> buildFlags;
-
   /// The compilation mode for the build.
   final BuildMode buildMode;
 
@@ -145,10 +129,6 @@ class ExtensionBuildContext {
 
   /// The build number (e.g. `'42'`), if specified.
   final String? buildNumber;
-
-  /// Values of custom [ExtensionOption]s registered by the build target,
-  /// omitting options that were neither passed nor given a default.
-  final Map<String, String> buildOptions;
 
   /// Directory `file:` URI where code size analysis files should be written, if requested.
   final Uri? codeSizeDirectory;
@@ -206,11 +186,9 @@ class ExtensionBuildContext {
 
   /// Serializes this [ExtensionBuildContext] to a JSON-serializable map.
   Map<String, Object?> toMap() => <String, Object?>{
-    if (buildFlags.isNotEmpty) buildFlagsKey: buildFlags,
     buildModeKey: buildMode.cliName,
     buildNameKey: ?buildName,
     buildNumberKey: ?buildNumber,
-    if (buildOptions.isNotEmpty) buildOptionsKey: buildOptions,
     codeSizeDirectoryKey: ?codeSizeDirectory?.toString(),
     if (configuration.isNotEmpty) configurationKey: configuration,
     if (dartDefines.isNotEmpty) dartDefinesKey: dartDefines,
@@ -241,8 +219,7 @@ class ExtensionBuildContext {
       'splitDebugInfo: $splitDebugInfo, codeSizeDirectory: $codeSizeDirectory, '
       'extraFrontEndOptions: $extraFrontEndOptions, '
       'extraGenSnapshotOptions: $extraGenSnapshotOptions, '
-      'targetDeviceId: $targetDeviceId, configuration: $configuration, '
-      'buildFlags: $buildFlags, buildOptions: $buildOptions)';
+      'targetDeviceId: $targetDeviceId, configuration: $configuration)';
 
   @override
   bool operator ==(Object other) {
@@ -256,10 +233,8 @@ class ExtensionBuildContext {
             _mapEquality.equals(other.resolvedArtifacts, resolvedArtifacts) &&
             other.trackWidgetCreation == trackWidgetCreation &&
             other.treeShakeIcons == treeShakeIcons &&
-            _mapEquality.equals(other.buildFlags, buildFlags) &&
             other.buildName == buildName &&
             other.buildNumber == buildNumber &&
-            _mapEquality.equals(other.buildOptions, buildOptions) &&
             other.codeSizeDirectory == codeSizeDirectory &&
             _mapEquality.equals(other.configuration, configuration) &&
             _mapEquality.equals(other.dartDefines, dartDefines) &&
@@ -282,10 +257,8 @@ class ExtensionBuildContext {
     _mapEquality.hash(resolvedArtifacts),
     trackWidgetCreation,
     treeShakeIcons,
-    _mapEquality.hash(buildFlags),
     buildName,
     buildNumber,
-    _mapEquality.hash(buildOptions),
     codeSizeDirectory,
     _mapEquality.hash(configuration),
     _mapEquality.hash(dartDefines),
@@ -541,22 +514,6 @@ Map<String, Object?> _parseOptionalConfigurationMap(Map<String, Object?> json, S
         final bool _ || final String _ => value,
         _ => throw FormatException(
           'Invalid "$key" entry for "$entryKey": expected bool or String, got ${value.runtimeType}.',
-        ),
-      },
-  };
-}
-
-Map<String, bool> _parseOptionalBoolMap(Map<String, Object?> json, String key) {
-  final Map<String, Object?>? raw = json.nullableField<Map<String, Object?>>(key);
-  if (raw == null) {
-    return const <String, bool>{};
-  }
-  return <String, bool>{
-    for (final MapEntry(key: String entryKey, :Object? value) in raw.entries)
-      entryKey: switch (value) {
-        final bool v => v,
-        _ => throw FormatException(
-          'Invalid "$key" entry for "$entryKey": expected bool, got ${value.runtimeType}.',
         ),
       },
   };

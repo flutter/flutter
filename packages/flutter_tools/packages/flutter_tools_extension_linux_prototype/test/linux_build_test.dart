@@ -88,15 +88,7 @@ void main() {
             BuiltInArtifacts.icuData,
           }),
         );
-        expect(
-          buildTargets.single.flags.map((ExtensionFlag f) => f.name),
-          contains(CustomLinuxBuildTarget.bundleMetadataFlag),
-        );
-        expect(
-          buildTargets.single.options.map((ExtensionOption o) => o.name),
-          contains(CustomLinuxBuildTarget.bundleLabelOption),
-        );
-        expect(buildTargets.single.targetPlatforms, equals(const <String>{'linux-x64'}));
+        expect(buildTargets.single.targetPlatform, 'linux-x64');
 
         final Object? assembleTargetsResult = await handlers['getAssembleTargets']!(
           const <String, Object?>{},

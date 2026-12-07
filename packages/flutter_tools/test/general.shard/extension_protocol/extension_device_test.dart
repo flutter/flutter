@@ -333,7 +333,7 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
                description: 'Custom Linux Build',
                name: 'custom-linux-build',
                outputDir: '{OUTPUT_DIR}/linux',
-               targetPlatforms: const <String>{'linux-x64'},
+               targetPlatform: 'linux-x64',
              ),
            ];
 

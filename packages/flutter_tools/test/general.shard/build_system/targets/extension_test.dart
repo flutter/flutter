@@ -721,7 +721,7 @@ void main() {
         description: 'Out-of-tree build target with target-independent artifacts',
         name: 'custom-target',
         outputDir: '{OUTPUT_DIR}/custom',
-        targetPlatforms: const <String>{'custom-embedder-arm64'},
+        targetPlatform: 'custom-embedder-arm64',
         artifacts: const <ExtensionArtifact>{
           BuiltInArtifacts.flutterPatchedSdkPath,
           BuiltInArtifacts.icuData,
@@ -744,7 +744,7 @@ void main() {
           description: 'Out-of-tree build target with genSnapshot',
           name: 'custom-target',
           outputDir: '{OUTPUT_DIR}/custom',
-          targetPlatforms: const <String>{'custom-embedder-arm64'},
+          targetPlatform: 'custom-embedder-arm64',
           artifacts: const <ExtensionArtifact>{BuiltInArtifacts.genSnapshot},
         ),
       ),
@@ -806,7 +806,7 @@ void main() {
             description: 'description',
             name: 'custom-target',
             outputDir: pattern,
-            targetPlatforms: const <String>{'linux-x64'},
+            targetPlatform: 'linux-x64',
           ),
         );
         expect(resolved.path, equals(expectedPath));
@@ -825,7 +825,7 @@ void main() {
           description: 'description',
           name: 'custom-target',
           outputDir: '{OUTPUT_DIR}/custom/{BUILD_MODE}',
-          targetPlatforms: const <String>{'linux-x64'},
+          targetPlatform: 'linux-x64',
         ),
       );
       expect(resolved.path, equals('/home/user/{client}/project/build/custom/profile'));
@@ -844,7 +844,7 @@ void main() {
             description: 'description',
             name: 'custom-target',
             outputDir: '{BUILD_DIR}/custom-out',
-            targetPlatforms: const <String>{'linux-x64'},
+            targetPlatform: 'linux-x64',
           ),
         ),
         throwsToolExit(
@@ -853,7 +853,7 @@ void main() {
       );
     });
 
-    test('resolves outputDir without {TARGET_PLATFORM} when targetPlatforms is empty and throws ToolExit if {TARGET_PLATFORM} is used', () {
+    test('resolves outputDir without {TARGET_PLATFORM} when targetPlatform is null and throws ToolExit if {TARGET_PLATFORM} is used', () {
       final Directory projectDir = fileSystem.directory('/project');
       final Directory buildOutputDir = projectDir.childDirectory('build');
       final Directory resolved = resolveExtensionOutputDir(
@@ -895,7 +895,7 @@ void main() {
       description: 'Contract check build target',
       name: 'contract-build-target',
       outputDir: '{OUTPUT_DIR}/contract-build',
-      targetPlatforms: const <String>{'linux-x64'},
+      targetPlatform: 'linux-x64',
       artifacts: const <ExtensionArtifact>{
         BuiltInArtifacts.flutterPatchedSdkPath,
         BuiltInArtifacts.genSnapshot,
@@ -991,7 +991,7 @@ void main() {
     final ExtensionAssembleContext context = buildManager.invokedContext!;
     expect(context.buildMode, BuildMode.release);
     expect(context.mainPath, '/lib/custom_main.dart');
-    expect(context.targetPlatform, 'linux-arm64');
+    expect(context.targetPlatform, 'linux-x64');
     expect(context.flavor, 'staging');
     expect(context.buildName, '2.0.0');
     expect(context.buildNumber, '99');
@@ -1063,73 +1063,6 @@ void main() {
     final ExtensionAssembleContext debugContext = buildManager.invokedContext!;
     expect(debugContext.trackWidgetCreation, isTrue);
     expect(debugContext.treeShakeIcons, isFalse);
-  });
-
-  test('resolveExtensionOutputDir and resolveExtensionBuildTargetArtifacts honor targetPlatform override', () {
-    final Directory projectDir = fileSystem.directory('/project');
-    final Directory buildOutputDir = projectDir.childDirectory('build');
-    final target = ExtensionBuildTarget(
-      description: 'Multi-arch target',
-      name: 'multi-arch',
-      outputDir: '{OUTPUT_DIR}/{TARGET_PLATFORM}/{BUILD_MODE}',
-      targetPlatforms: const <String>{'linux-x64', 'linux-arm64'},
-      artifacts: const <ExtensionArtifact>{BuiltInArtifacts.genSnapshot},
-    );
-
-    final Directory resolvedDir = resolveExtensionOutputDir(
-      buildMode: .release,
-      buildOutputDir: buildOutputDir,
-      fileSystem: fileSystem,
-      projectDir: projectDir,
-      target: target,
-      targetPlatform: 'linux-arm64',
-    );
-    expect(resolvedDir.path, equals('/project/build/linux-arm64/release'));
-
-    final Map<String, String> resolvedArtifacts = resolveExtensionBuildTargetArtifacts(
-      artifacts: artifacts,
-      buildMode: .release,
-      target: target,
-      targetPlatform: 'linux-arm64',
-    );
-    expect(
-      resolvedArtifacts[BuiltInArtifacts.genSnapshot.name],
-      equals('Artifact.genSnapshot.TargetPlatform.linux_arm64.release'),
-    );
-  });
-
-  test('ExtensionTarget resolveInputs and build honor defines[kTargetPlatform] override', () async {
-    final buildManager = FakeExtensionBuildManager();
-    final ExtensionTarget target = _createTarget(
-      buildManager: buildManager,
-      inputs: const <ExtensionSource>[ExtensionSource.artifact(BuiltInArtifacts.genSnapshot)],
-    );
-    final overrideEnvironment = Environment.test(
-      fileSystem.currentDirectory,
-      defines: <String, String>{
-        kBuildMode: BuildMode.release.cliName,
-        kTargetPlatform: 'linux-arm64',
-      },
-      inputs: <String, String>{},
-      fileSystem: fileSystem,
-      logger: BufferLogger.test(),
-      artifacts: artifacts,
-      featureFlags: TestFeatureFlags(),
-      processManager: FakeProcessManager.any(),
-    );
-
-    final ResolvedFiles resolvedInputs = target.resolveInputs(overrideEnvironment);
-    expect(
-      resolvedInputs.sources.map((File f) => f.path),
-      contains('Artifact.genSnapshot.TargetPlatform.linux_arm64.release'),
-    );
-
-    await target.build(overrideEnvironment);
-    expect(buildManager.invokedContext!.targetPlatform, 'linux-arm64');
-    expect(
-      buildManager.invokedContext!.resolvedArtifacts[BuiltInArtifacts.genSnapshot.name],
-      equals('Artifact.genSnapshot.TargetPlatform.linux_arm64.release'),
-    );
   });
 
   test('resolveOptionalDirectoryUri normalizes dot-dot segments and relative baseDir', () {
