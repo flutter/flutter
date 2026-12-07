@@ -39,6 +39,7 @@ import 'compile.dart';
 import 'context/tool_context.dart';
 import 'devfs.dart';
 import 'device.dart';
+import 'experimental/extension_device_manager.dart';
 import 'features.dart' show FeatureFlags;
 import 'hook_runner.dart' show FlutterHookRunner;
 import 'ios/application_package.dart';
@@ -418,15 +419,21 @@ class FlutterDevice {
       'on ${device!.displayName} in $modeName mode...',
     );
 
-    final TargetPlatform targetPlatform = await device!.targetPlatform;
-    package = await hotRunner.applicationPackageFactory.getPackageForPlatform(
-      targetPlatform,
+    package = await hotRunner.applicationPackageFactory.getPackageForDevice(
+      device!,
       buildInfo: hotRunner.debuggingOptions.buildInfo,
       applicationBinary: hotRunner.applicationBinary,
     );
     final ApplicationPackage? applicationPackage = package;
 
     if (applicationPackage == null) {
+      if (device case final ExtensionBackedDevice extensionDevice) {
+        logger.printError(
+          'No application found for ${await extensionDevice.targetPlatformDisplayName}.',
+        );
+        return 1;
+      }
+      final TargetPlatform targetPlatform = await device!.targetPlatform;
       var message = 'No application found for $targetPlatform.';
       final String? hint = await getMissingPackageHintForPlatform(
         targetPlatform,
@@ -472,15 +479,21 @@ class FlutterDevice {
   Future<int> runCold({required ColdRunner coldRunner, String? route}) async {
     final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
         _toolContext;
-    final TargetPlatform targetPlatform = await device!.targetPlatform;
-    package = await coldRunner.applicationPackageFactory.getPackageForPlatform(
-      targetPlatform,
+    package = await coldRunner.applicationPackageFactory.getPackageForDevice(
+      device!,
       buildInfo: coldRunner.debuggingOptions.buildInfo,
       applicationBinary: coldRunner.applicationBinary,
     );
     final ApplicationPackage? applicationPackage = package;
 
     if (applicationPackage == null) {
+      if (device case final ExtensionBackedDevice extensionDevice) {
+        logger.printError(
+          'No application found for ${await extensionDevice.targetPlatformDisplayName}.',
+        );
+        return 1;
+      }
+      final TargetPlatform targetPlatform = await device!.targetPlatform;
       var message = 'No application found for $targetPlatform.';
       final String? hint = await getMissingPackageHintForPlatform(
         targetPlatform,

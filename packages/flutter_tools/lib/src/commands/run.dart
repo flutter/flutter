@@ -44,7 +44,8 @@ import '../web/web_runner.dart';
 import 'daemon.dart';
 
 /// Shared logic between `flutter run` and `flutter drive` commands.
-abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
+abstract class RunCommandBase extends FlutterCommand
+    with PubAndToolingCommandMixin, DeviceBasedDevelopmentArtifacts {
   RunCommandBase({
     required this.assetBundleFactory,
     required this.buildSystem,

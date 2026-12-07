@@ -112,7 +112,7 @@ NS_ASSUME_NONNULL_BEGIN
 // Composites the platform view described by `layer`.
 //
 // This method sets the frames of the view's |ChildClippingView| and |FlutterTouchInterceptingView|,
-// then applies the layer's mutators.
+// then applies the layer's mutations.
 //
 // It divides by `devicePixelRatio` to convert the layer from physical pixels to points.
 - (void)compositeLayer:(FlutterPlatformViewLayer*)layer devicePixelRatio:(CGFloat)devicePixelRatio;
