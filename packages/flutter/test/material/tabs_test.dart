@@ -9794,4 +9794,59 @@ void main() {
       reason: 'Indicator should repaint when switching tabs',
     );
   });
+
+  testWidgets(
+    'TabBarView keeps TabController in sync when touched right after tapping a non-adjacent tab',
+    (WidgetTester tester) async {
+      final TabController controller = TabController(length: 3, vsync: const TestVSync());
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NestedScrollView(
+              headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) {
+                return <Widget>[
+                  SliverToBoxAdapter(
+                    child: TabBar(
+                      controller: controller,
+                      tabs: const <Widget>[
+                        Tab(text: 'A'),
+                        Tab(text: 'B'),
+                        Tab(text: 'C'),
+                      ],
+                    ),
+                  ),
+                ];
+              },
+              body: TabBarView(
+                controller: controller,
+                children: const <Widget>[
+                  Center(child: Text('page A')),
+                  Center(child: Text('page B')),
+                  Center(child: Text('page C')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('C'));
+      await tester.pump();
+      // Touch the page content before it has started to move.
+      final TestGesture gesture = await tester.startGesture(
+        tester.getCenter(find.byType(TabBarView)),
+      );
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      final ScrollableState scrollable = tester.state<ScrollableState>(
+        find.descendant(of: find.byType(TabBarView), matching: find.byType(Scrollable)),
+      );
+      final int page = (scrollable.position.pixels / scrollable.position.viewportDimension).round();
+      expect(controller.index, page);
+    },
+  );
 }
