@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #import <XCTest/XCTest.h>
+#import "XCUIApplication+Scenarios.h"
 
 static const CGFloat kCompareAccuracy = 0.001;
 
@@ -22,8 +23,8 @@ static const CGFloat kCompareAccuracy = 0.001;
 // +--------+  | A |
 //             +---+
 - (void)testNoOverlay {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view-no-overlay-intersection" ];
+  XCUIApplication* app = [XCUIApplication
+      scenariosApplicationWithLaunchArguments:@[ @"--platform-view-no-overlay-intersection" ]];
   [app launch];
 
   XCUIElement* platform_view = app.otherElements[@"platform_view[0]"];
@@ -44,8 +45,8 @@ static const CGFloat kCompareAccuracy = 0.001;
 // |           +---+ |
 // +-----------------+
 - (void)testOneOverlay {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view" ];
+  XCUIApplication* app =
+      [XCUIApplication scenariosApplicationWithLaunchArguments:@[ @"--platform-view" ]];
   [app launch];
 
   XCUIElement* platform_view = app.otherElements[@"platform_view[0]"];
@@ -78,8 +79,8 @@ static const CGFloat kCompareAccuracy = 0.001;
 // +-----------| A |-+
 //             +---+
 - (void)testOneOverlayPartialIntersection {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view-partial-intersection" ];
+  XCUIApplication* app = [XCUIApplication
+      scenariosApplicationWithLaunchArguments:@[ @"--platform-view-partial-intersection" ]];
   [app launch];
 
   XCUIElement* platform_view = app.otherElements[@"platform_view[0]"];
@@ -115,8 +116,8 @@ static const CGFloat kCompareAccuracy = 0.001;
 // +----------|     |---+
 //            +-----+
 - (void)testTwoIntersectingOverlays {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view-two-intersecting-overlays" ];
+  XCUIApplication* app = [XCUIApplication
+      scenariosApplicationWithLaunchArguments:@[ @"--platform-view-two-intersecting-overlays" ]];
   [app launch];
 
   XCUIElement* platform_view = app.otherElements[@"platform_view[0]"];
@@ -144,8 +145,9 @@ static const CGFloat kCompareAccuracy = 0.001;
 // | +---+         +-----+   |
 // +-------------------------+
 - (void)testOneOverlayAndTwoIntersectingOverlays {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view-one-overlay-two-intersecting-overlays" ];
+  XCUIApplication* app = [XCUIApplication scenariosApplicationWithLaunchArguments:@[
+    @"--platform-view-one-overlay-two-intersecting-overlays"
+  ]];
   [app launch];
 
   XCUIElement* platform_view = app.otherElements[@"platform_view[0]"];
@@ -184,8 +186,8 @@ static const CGFloat kCompareAccuracy = 0.001;
 // | PV     |
 // +--------+
 - (void)testMultiplePlatformViewsWithoutOverlays {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view-multiple-without-overlays" ];
+  XCUIApplication* app = [XCUIApplication
+      scenariosApplicationWithLaunchArguments:@[ @"--platform-view-multiple-without-overlays" ]];
   [app launch];
 
   XCUIElement* platform_view1 = app.otherElements[@"platform_view[0]"];
@@ -216,8 +218,9 @@ static const CGFloat kCompareAccuracy = 0.001;
 // | PV  +----+ |
 // +------------+
 - (void)testMultiplePlatformViewsWithOverlays {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view-multiple-background-foreground" ];
+  XCUIApplication* app = [XCUIApplication scenariosApplicationWithLaunchArguments:@[
+    @"--platform-view-multiple-background-foreground"
+  ]];
   [app launch];
 
   XCUIElement* platform_view1 = app.otherElements[@"platform_view[0]"];
@@ -260,8 +263,8 @@ static const CGFloat kCompareAccuracy = 0.001;
 // +-|   D   |-----------+
 //   +-------+
 - (void)testPlatformViewsMaxOverlays {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view-max-overlays" ];
+  XCUIApplication* app = [XCUIApplication
+      scenariosApplicationWithLaunchArguments:@[ @"--platform-view-max-overlays" ]];
   [app launch];
 
   XCUIElement* platform_view = app.otherElements[@"platform_view[0]"];
@@ -298,8 +301,9 @@ static const CGFloat kCompareAccuracy = 0.001;
 //      | D  |
 //      +----+
 - (void)testPlatformViewsWithAdjacentSurroundingLayersAndFractionalCoordinate {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view-surrounding-layers-fractional-coordinate" ];
+  XCUIApplication* app = [XCUIApplication scenariosApplicationWithLaunchArguments:@[
+    @"--platform-view-surrounding-layers-fractional-coordinate"
+  ]];
   [app launch];
 
   XCUIElement* platform_view = app.otherElements[@"platform_view[0]"];
@@ -324,8 +328,9 @@ static const CGFloat kCompareAccuracy = 0.001;
 //      |     |
 //      +-----+
 - (void)testPlatformViewsWithPartialIntersectionAndFractionalCoordinate {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view-partial-intersection-fractional-coordinate" ];
+  XCUIApplication* app = [XCUIApplication scenariosApplicationWithLaunchArguments:@[
+    @"--platform-view-partial-intersection-fractional-coordinate"
+  ]];
   [app launch];
 
   XCUIElement* platform_view = app.otherElements[@"platform_view[0]"];
