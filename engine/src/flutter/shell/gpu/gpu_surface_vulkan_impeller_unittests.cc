@@ -17,6 +17,7 @@
 #include "impeller/renderer/backend/vulkan/surface_context_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/surface_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/swapchain_vk.h"
+#include "impeller/renderer/backend/vulkan/swapchain/transients_cache_vk.h"
 #include "impeller/renderer/backend/vulkan/texture_wrapper_vk.h"
 
 namespace flutter {
@@ -164,8 +165,8 @@ TEST(GPUSurfaceVulkanImpeller, TakesTransientsFromTheContext) {
     impeller::TextureDescriptor desc;
     desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
     desc.size = size;
-    auto transients =
-        context->GetSwapchainTransients(desc, /*enable_msaa=*/true);
+    auto transients = context->GetSwapchainTransients(
+        desc, impeller::TransientsMSAA::kEnabled);
     return transients ? transients->GetMSAATexture() : nullptr;
   };
 

@@ -110,9 +110,10 @@ extern const intptr_t kPlatformStrongDillSize;
 #include "impeller/renderer/backend/vulkan/context_vk.h"            // nogncheck
 #include "impeller/renderer/backend/vulkan/formats_vk.h"            // nogncheck
 #include "impeller/renderer/backend/vulkan/swapchain/surface_vk.h"  // nogncheck
-#include "impeller/renderer/backend/vulkan/texture_wrapper_vk.h"    // nogncheck
-#include "impeller/renderer/context.h"                              // nogncheck
-#include "impeller/renderer/render_target.h"                        // nogncheck
+#include "impeller/renderer/backend/vulkan/swapchain/transients_cache_vk.h"  // nogncheck
+#include "impeller/renderer/backend/vulkan/texture_wrapper_vk.h"  // nogncheck
+#include "impeller/renderer/context.h"                            // nogncheck
+#include "impeller/renderer/render_target.h"                      // nogncheck
 #endif  // IMPELLER_SUPPORTS_RENDERING
 #endif  // SHELL_ENABLE_VULKAN
 
@@ -1317,8 +1318,15 @@ MakeRenderTargetFromBackingStoreImpeller(
   // shared with every other render target of this size and format: an
   // embedder that hands out a new backing store each frame would otherwise
   // allocate a full set of them every frame.
+  auto transients = vk_context.GetSwapchainTransients(
+      desc, impeller::TransientsMSAA::kEnabled);
+  if (!transients) {
+    FML_LOG(ERROR) << "Could not get transient attachments for the embedder "
+                      "supplied Vulkan image.";
+    return nullptr;
+  }
   auto surface = impeller::SurfaceVK::WrapSwapchainImage(
-      vk_context, texture_source, []() -> bool { return true; });
+      transients, texture_source, []() -> bool { return true; });
   if (!surface) {
     FML_LOG(ERROR) << "Could not wrap embedder supplied Vulkan image as a "
                       "surface.";

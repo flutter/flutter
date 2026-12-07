@@ -17,7 +17,7 @@ TransientsCacheVK::~TransientsCacheVK() = default;
 
 std::shared_ptr<SwapchainTransientsVK> TransientsCacheVK::GetTransients(
     const TextureDescriptor& desc,
-    bool enable_msaa) {
+    TransientsMSAA msaa) {
   // Declared before the lock so that it is destroyed after it.
   std::vector<Entry> dropped;
   Lock lock(mutex_);
@@ -30,46 +30,48 @@ std::shared_ptr<SwapchainTransientsVK> TransientsCacheVK::GetTransients(
   std::shared_ptr<SwapchainTransientsVK> hit;
   for (auto& entry : entries_) {
     if (entry.format == desc.format && entry.size == desc.size &&
-        entry.enable_msaa == enable_msaa) {
+        entry.msaa == msaa) {
       entry.last_used = request;
       hit = entry.transients;
       break;
     }
   }
-  DropIdle(request, dropped);
+  dropped = DropIdle(request);
   if (hit) {
     return hit;
   }
 
-  EvictIfFull(dropped);
+  EvictIfFull(&dropped);
   Entry& entry = entries_.emplace_back();
   entry.format = desc.format;
   entry.size = desc.size;
-  entry.enable_msaa = enable_msaa;
+  entry.msaa = msaa;
   entry.last_used = request;
-  entry.transients =
-      std::make_shared<SwapchainTransientsVK>(context_, desc, enable_msaa);
+  entry.transients = std::make_shared<SwapchainTransientsVK>(
+      context_, desc, msaa == TransientsMSAA::kEnabled);
   return entry.transients;
 }
 
-void TransientsCacheVK::DropIdle(uint64_t request,
-                                 std::vector<Entry>& dropped) {
+std::vector<TransientsCacheVK::Entry> TransientsCacheVK::DropIdle(
+    uint64_t request) {
   auto idle = std::partition(
       entries_.begin(), entries_.end(), [request](const Entry& entry) {
         return request - entry.last_used <= kMaxIdleRequests;
       });
-  std::move(idle, entries_.end(), std::back_inserter(dropped));
+  std::vector<Entry> dropped(std::make_move_iterator(idle),
+                             std::make_move_iterator(entries_.end()));
   entries_.erase(idle, entries_.end());
+  return dropped;
 }
 
-void TransientsCacheVK::EvictIfFull(std::vector<Entry>& dropped) {
+void TransientsCacheVK::EvictIfFull(std::vector<Entry>* dropped) {
   if (entries_.size() < kMaxEntries) {
     return;
   }
   auto oldest = std::min_element(
       entries_.begin(), entries_.end(),
       [](const Entry& a, const Entry& b) { return a.last_used < b.last_used; });
-  dropped.push_back(std::move(*oldest));
+  dropped->push_back(std::move(*oldest));
   entries_.erase(oldest);
 }
 

@@ -18,6 +18,12 @@ namespace impeller {
 
 class Context;
 
+/// Whether a set of transients has a multisampled color attachment.
+enum class TransientsMSAA {
+  kDisabled,
+  kEnabled,
+};
+
 //------------------------------------------------------------------------------
 /// @brief      Shares the transient attachments (MSAA color and
 ///             depth-stencil) of render targets that wrap an image Impeller
@@ -75,7 +81,7 @@ class TransientsCacheVK {
   ///
   std::shared_ptr<SwapchainTransientsVK> GetTransients(
       const TextureDescriptor& desc,
-      bool enable_msaa);
+      TransientsMSAA msaa);
 
   //----------------------------------------------------------------------------
   /// @brief      Drops every cached set. Sets still held by a render target are
@@ -97,7 +103,7 @@ class TransientsCacheVK {
   struct Entry {
     PixelFormat format = PixelFormat::kUnknown;
     ISize size;
-    bool enable_msaa = false;
+    TransientsMSAA msaa = TransientsMSAA::kDisabled;
     uint64_t last_used = 0u;
     std::shared_ptr<SwapchainTransientsVK> transients;
   };
@@ -108,11 +114,10 @@ class TransientsCacheVK {
   uint64_t request_count_ IPLR_GUARDED_BY(mutex_) = 0u;
   bool is_shut_down_ IPLR_GUARDED_BY(mutex_) = false;
 
-  // Both move what they remove into `dropped`, which the caller destroys after
+  // Both hand back what they remove, for the caller to destroy after
   // unlocking: freeing the textures takes the allocator's lock.
-  void DropIdle(uint64_t request, std::vector<Entry>& dropped)
-      IPLR_REQUIRES(mutex_);
-  void EvictIfFull(std::vector<Entry>& dropped) IPLR_REQUIRES(mutex_);
+  std::vector<Entry> DropIdle(uint64_t request) IPLR_REQUIRES(mutex_);
+  void EvictIfFull(std::vector<Entry>* dropped) IPLR_REQUIRES(mutex_);
 };
 
 }  // namespace impeller

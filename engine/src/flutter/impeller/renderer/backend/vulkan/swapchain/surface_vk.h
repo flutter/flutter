@@ -28,17 +28,6 @@ class SurfaceVK final : public Surface {
       const std::shared_ptr<TextureSourceVK>& swapchain_image,
       SwapCallback swap_callback);
 
-  /// @brief Wrap the swapchain image as above, with the MSAA and
-  ///        depth+stencil attachments for its size and format taken from
-  ///        `context`'s shared cache (`ContextVK::GetSwapchainTransients`).
-  ///        Null if the cache has none to give: an empty size, or a context
-  ///        that has been shut down.
-  static std::unique_ptr<SurfaceVK> WrapSwapchainImage(
-      const ContextVK& context,
-      const std::shared_ptr<TextureSourceVK>& swapchain_image,
-      SwapCallback swap_callback,
-      bool enable_msaa = true);
-
   // |Surface|
   ~SurfaceVK() override;
 

@@ -16,6 +16,7 @@
 #include "impeller/renderer/backend/vulkan/context_vk.h"
 #include "impeller/renderer/backend/vulkan/surface_context_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/surface_vk.h"
+#include "impeller/renderer/backend/vulkan/swapchain/transients_cache_vk.h"
 #include "impeller/renderer/backend/vulkan/texture_wrapper_vk.h"
 #include "impeller/renderer/render_target.h"
 #include "impeller/renderer/surface.h"
@@ -171,8 +172,15 @@ std::unique_ptr<SurfaceFrame> GPUSurfaceVulkanImpeller::AcquireFrame(
       return nullptr;
     }
 
+    auto transients = context_vk.GetSwapchainTransients(
+        desc, impeller::TransientsMSAA::kEnabled);
+    if (!transients) {
+      FML_LOG(ERROR) << "Could not get transient attachments for the "
+                        "swapchain image.";
+      return nullptr;
+    }
     auto surface = impeller::SurfaceVK::WrapSwapchainImage(
-        context_vk, wrapped_onscreen, [&]() -> bool { return true; });
+        transients, wrapped_onscreen, [&]() -> bool { return true; });
     if (!surface) {
       return nullptr;
     }

@@ -45,6 +45,7 @@ class ResourceManagerVK;
 class SurfaceContextVK;
 class SwapchainTransientsVK;
 class TransientsCacheVK;
+enum class TransientsMSAA;
 class GPUTracerVK;
 class DescriptorPoolRecyclerVK;
 class CommandQueueVK;
@@ -302,10 +303,15 @@ class ContextVK final : public Context,
   ///
   std::shared_ptr<SwapchainTransientsVK> GetSwapchainTransients(
       const TextureDescriptor& desc,
-      bool enable_msaa) const;
+      TransientsMSAA msaa) const;
 
   // |Context|
   void ClearCachedTransients() override;
+
+  /// The cache behind `GetSwapchainTransients`. For tests.
+  const TransientsCacheVK* GetTransientsCacheForTesting() const {
+    return transients_cache_.get();
+  }
 
   /// @brief Whether the Android Surface control based swapchain should be
   ///        enabled
@@ -372,10 +378,6 @@ class ContextVK final : public Context,
   std::shared_ptr<GPUTracerVK> gpu_tracer_;
   std::shared_ptr<CommandQueue> command_queue_vk_;
   std::shared_ptr<const IdleWaiter> idle_waiter_vk_;
-  // Must stay declared after `allocator_` and `resource_manager_`. The
-  // embedder path never calls `Shutdown`, so destruction order is all that
-  // releases the cached textures before the allocator and resource manager
-  // that free them go away.
   std::unique_ptr<TransientsCacheVK> transients_cache_;
   WorkaroundsVK workarounds_;
 
