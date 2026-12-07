@@ -80,6 +80,7 @@ source_set("InternalFlutterSwift") {
     "framework/Source/KeyboardInsetManager.swift",
     "framework/Source/LaunchEngine.swift",
     "framework/Source/PlatformViewFilter.swift",
+    "framework/Source/PlatformViewFrame.swift",
     "framework/Source/PlatformViewInfo.swift",
     "framework/Source/PlatformViewMutator.swift",
     "framework/Source/PlatformViewsController.swift",
@@ -93,7 +94,6 @@ source_set("InternalFlutterSwift") {
   public = _flutter_framework_headers + framework_common_headers + [
              # Imported by the bridging header. These are defined in
              # :flutter_framework_source.
-             "framework/Source/FlutterPlatformViewFrame.h",
              "framework/Source/FlutterPlatformViewLayer.h",
              "framework/Source/FlutterPlatformViews_Internal.h",
              "framework/Source/FlutterView.h",
@@ -143,8 +143,6 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterMetalLayer.mm",
     "framework/Source/FlutterPlatformPlugin.h",
     "framework/Source/FlutterPlatformPlugin.mm",
-    "framework/Source/FlutterPlatformViewFrame.h",
-    "framework/Source/FlutterPlatformViewFrame.m",
     "framework/Source/FlutterPlatformViewLayer.h",
     "framework/Source/FlutterPlatformViewLayer.m",
     "framework/Source/FlutterPlatformViews_Internal.h",
