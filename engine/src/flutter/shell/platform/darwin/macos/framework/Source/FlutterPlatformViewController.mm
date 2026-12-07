@@ -6,6 +6,8 @@
 
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterPlatformViewController.h"
 
+#import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
+
 @implementation FlutterPlatformViewController {
   // NSDictionary maps platform view type identifiers to FlutterPlatformViewFactories.
   NSMutableDictionary<NSString*, NSObject<FlutterPlatformViewFactory>*>* _platformViewFactories;
@@ -54,6 +56,21 @@
   }
 
   NSView* platform_view = [factory createWithViewIdentifier:viewId arguments:args];
+
+  // Even though `createWithViewIdentifier:arguments:` is declared nonnull, some plugins return nil
+  // from it. Report an error.
+  if (platform_view == nil) {
+    NSString* message = [NSString
+        stringWithFormat:@"The FlutterPlatformViewFactory for view type '%@' returned nil from "
+                         @"createWithViewIdentifier:arguments:.",
+                         viewType];
+    [FlutterLogger logError:message];
+    result([FlutterError errorWithCode:@"invalid_platform_view"
+                               message:message
+                               details:[NSString stringWithFormat:@"view id: '%lld'", viewId]]);
+    return;
+  }
+
   // Flutter compositing requires CALayer-backed platform views.
   // Force the platform view to be backed by a CALayer.
   [platform_view setWantsLayer:YES];

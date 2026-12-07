@@ -290,7 +290,7 @@ Widget myPartPreview() => Container();
       final FlutterWidgetPreviewDetails preview = previews.previews.first;
       if (preview.functionName != 'myPartPreview') {
         throw StateError(
-          'Wrong preview function detected in Parts test! Found: ${preview.functionName}',
+          r'Wrong preview function detected in Parts test! Found: ${preview.functionName}',
         );
       }
     });

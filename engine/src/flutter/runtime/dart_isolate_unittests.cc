@@ -2,11 +2,17 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+
 #include "flutter/fml/mapping.h"
 #include "flutter/fml/synchronization/count_down_latch.h"
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/lib/ui/window/platform_message.h"
 #include "flutter/runtime/dart_isolate.h"
+#include "flutter/runtime/dart_service_isolate.h"
 #include "flutter/runtime/dart_vm.h"
 #include "flutter/runtime/dart_vm_lifecycle.h"
 #include "flutter/runtime/isolate_configuration.h"
@@ -398,12 +404,31 @@ TEST_F(DartIsolateTest, CanReceiveArguments) {
 }
 
 TEST_F(DartIsolateTest, CanCreateServiceIsolate) {
-#if (FLUTTER_RUNTIME_MODE != FLUTTER_RUNTIME_MODE_DEBUG) && \
-    (FLUTTER_RUNTIME_MODE != FLUTTER_RUNTIME_MODE_PROFILE)
-  GTEST_SKIP();
-#endif
+  FLUTTER_GTEST_SKIP_RELEASE();
   ASSERT_FALSE(DartVMRef::IsInstanceRunning());
   fml::AutoResetWaitableEvent service_isolate_latch;
+  struct ServerUriState {
+    fml::AutoResetWaitableEvent latch;
+    std::atomic<bool> armed{false};
+    std::mutex mutex;
+    bool notified = false;
+    std::string uri;
+  };
+  auto state = std::make_shared<ServerUriState>();
+  auto callback_handle = DartServiceIsolate::AddServerStatusCallback(
+      [state](const std::string& uri) {
+        if (!state->armed.load()) {
+          return;
+        }
+        std::scoped_lock lock(state->mutex);
+        if (!state->notified) {
+          state->notified = true;
+          state->uri = uri;
+          state->latch.Signal();
+        }
+      });
+  ASSERT_NE(callback_handle, 0);
+  state->armed.store(true);
   auto settings = CreateSettingsForFixture();
   settings.enable_vm_service = true;
   settings.vm_service_port = 0;
@@ -429,6 +454,12 @@ TEST_F(DartIsolateTest, CanCreateServiceIsolate) {
   ASSERT_TRUE(isolate);
   ASSERT_EQ(isolate->get()->GetPhase(), DartIsolate::Phase::Running);
   service_isolate_latch.Wait();
+  state->latch.Wait();
+  ASSERT_TRUE(DartServiceIsolate::RemoveServerStatusCallback(callback_handle));
+  {
+    std::scoped_lock lock(state->mutex);
+    ASSERT_EQ(state->uri.rfind("http://127.0.0.1:", 0), 0u);
+  }
 }
 
 TEST_F(DartIsolateTest,
