@@ -15,7 +15,7 @@ class AccessibilityEvaluationTestBinding extends AutomatedTestWidgetsFlutterBind
     return _instance ??= AccessibilityEvaluationTestBinding();
   }
 
-  final Map<String, ServiceExtensionCallback> extensions = <String, ServiceExtensionCallback>{};
+  final Map<String, ServiceExtensionCallback> extensions = {};
 
   @override
   @protected
