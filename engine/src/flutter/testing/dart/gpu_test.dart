@@ -428,6 +428,42 @@ void main() async {
     expect(view0.buffer, equals(view1.buffer));
   }, skip: !(impellerEnabled && flutterGpuEnabled));
 
+  test('HostBuffer.emplace starts a new block when a write would cross the end of one', () async {
+    final int alignment = math.max(
+      gpu.gpuContext.minimumUniformByteAlignment,
+      gpu.gpuContext.minimumStorageBufferByteAlignment,
+    );
+    final gpu.HostBuffer hostBuffer = gpu.gpuContext.createHostBuffer(
+      blockLengthInBytes: 4 * alignment,
+    );
+
+    final gpu.BufferView first = hostBuffer.emplace(ByteData(3 * alignment));
+    final gpu.BufferView second = hostBuffer.emplace(ByteData(2 * alignment));
+
+    expect(second.buffer, isNot(equals(first.buffer)));
+    expect(second.offsetInBytes, 0);
+    expect(second.lengthInBytes, 2 * alignment);
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('HostBuffer reuses the blocks it moves into after N frames', () async {
+    final gpu.HostBuffer hostBuffer = gpu.gpuContext.createHostBuffer(blockLengthInBytes: 1024);
+
+    final List<gpu.DeviceBuffer> rolloverBlocks = <gpu.DeviceBuffer>[];
+    for (var frame = 0; frame < 2 * hostBuffer.frameCount; frame++) {
+      hostBuffer.emplace(ByteData(1024));
+      final gpu.BufferView view = hostBuffer.emplace(ByteData(4));
+      // The view covers the write, not the rest of the block.
+      expect(view.offsetInBytes, 0);
+      expect(view.lengthInBytes, 4);
+      rolloverBlocks.add(view.buffer);
+      hostBuffer.reset();
+    }
+
+    for (var frame = 0; frame < hostBuffer.frameCount; frame++) {
+      expect(rolloverBlocks[frame + hostBuffer.frameCount], same(rolloverBlocks[frame]));
+    }
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
   test('GpuContext.createDeviceBuffer', () async {
     final gpu.DeviceBuffer deviceBuffer = gpu.gpuContext.createDeviceBuffer(
       gpu.StorageMode.hostVisible,
@@ -3162,6 +3198,53 @@ void main() async {
 
     expect(() => state.renderPass.bindVertexBuffer(vertices, slot: -1), throwsRangeError);
     expect(() => state.renderPass.bindVertexBuffer(vertices, slot: 16), throwsRangeError);
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('bindVertexBuffer and bindIndexBuffer reject views outside their buffer', () async {
+    final RenderPassState state = createSimpleRenderPass();
+    final gpu.DeviceBuffer buffer = gpu.gpuContext.createDeviceBuffer(
+      gpu.StorageMode.hostVisible,
+      24,
+    );
+
+    for (final gpu.BufferView view in <gpu.BufferView>[
+      gpu.BufferView(buffer, offsetInBytes: 8, lengthInBytes: 24),
+      gpu.BufferView(buffer, offsetInBytes: -4, lengthInBytes: 8),
+      gpu.BufferView(buffer, offsetInBytes: 0, lengthInBytes: -1),
+    ]) {
+      expect(() => state.renderPass.bindVertexBuffer(view), throwsRangeError);
+      expect(() => state.renderPass.bindIndexBuffer(view, gpu.IndexType.int16), throwsRangeError);
+    }
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('drawIndexed rejects more indices than the bound index buffer holds', () async {
+    final RenderPassState state = createSimpleRenderPass();
+    final gpu.RenderPipeline pipeline = await createUnlitRenderPipeline();
+    state.renderPass.bindPipeline(pipeline);
+
+    final gpu.HostBuffer transients = gpu.gpuContext.createHostBuffer();
+    state.renderPass.bindVertexBuffer(
+      transients.emplace(float32(<double>[-0.5, 0.5, 0.0, -0.5, 0.5, 0.5])),
+    );
+    state.renderPass.bindUniform(
+      pipeline.vertexShader.getUniformSlot('VertInfo'),
+      transients.emplace(unlitUBO(Matrix4.identity(), Colors.lime)),
+    );
+
+    // Three 16-bit indices.
+    state.renderPass.bindIndexBuffer(
+      transients.emplace(Uint16List.fromList(<int>[0, 1, 2]).buffer.asByteData()),
+      gpu.IndexType.int16,
+    );
+    expect(() => state.renderPass.drawIndexed(4), throwsRangeError);
+    state.renderPass.drawIndexed(3);
+
+    // The same six bytes hold one 32-bit index.
+    state.renderPass.bindIndexBuffer(
+      transients.emplace(Uint16List.fromList(<int>[0, 1, 2]).buffer.asByteData()),
+      gpu.IndexType.int32,
+    );
+    expect(() => state.renderPass.drawIndexed(2), throwsRangeError);
   }, skip: !(impellerEnabled && flutterGpuEnabled));
 
   test('draw throws StateError on sparse vertex buffer bindings', () async {

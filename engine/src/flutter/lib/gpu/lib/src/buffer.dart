@@ -279,31 +279,24 @@ base class HostBuffer {
     }
 
     final int alignment = _emplacementAlignment;
-    int padding = alignment - (_offsetCursor % alignment);
-    // If the padding is the full alignment size, then we're already aligned.
-    // So reset the padding to zero.
-    padding %= alignment;
-    if (_offsetCursor + padding >= blockLengthInBytes) {
-      DeviceBuffer buffer = _allocateNewBlock(blockLengthInBytes);
-      _buffers[_frameCursor].add(buffer);
+    int offset = (_offsetCursor + alignment - 1) ~/ alignment * alignment;
+    if (offset >= blockLengthInBytes ||
+        offset + bytes.lengthInBytes > blockLengthInBytes) {
+      // Move to the frame's next block, reusing the one an earlier frame
+      // allocated at this position.
       _bufferCursor++;
-      _offsetCursor = bytes.lengthInBytes;
-
-      return BufferView(
-        buffer,
-        offsetInBytes: 0,
-        lengthInBytes: blockLengthInBytes,
-      );
+      final List<DeviceBuffer> frame = _buffers[_frameCursor];
+      if (_bufferCursor == frame.length) {
+        frame.add(_allocateNewBlock(blockLengthInBytes));
+      }
+      offset = 0;
     }
-
-    _offsetCursor += padding;
-    final view = BufferView(
+    _offsetCursor = offset + bytes.lengthInBytes;
+    return BufferView(
       _buffers[_frameCursor][_bufferCursor],
-      offsetInBytes: _offsetCursor,
+      offsetInBytes: offset,
       lengthInBytes: bytes.lengthInBytes,
     );
-    _offsetCursor += bytes.lengthInBytes;
-    return view;
   }
 
   /// Append byte data to the end of the [HostBuffer] and produce a [BufferView]
