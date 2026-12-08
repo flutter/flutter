@@ -1039,6 +1039,7 @@ class _PageViewState extends State<PageView> {
         controller: _controller,
         physics: physics,
         restorationId: widget.restorationId,
+        clipBehavior: widget.clipBehavior,
         hitTestBehavior: widget.hitTestBehavior,
         scrollBehavior:
             widget.scrollBehavior ?? ScrollConfiguration.of(context).copyWith(scrollbars: false),
