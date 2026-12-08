@@ -5595,7 +5595,22 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   @override
   _RenderObjectSemantics get owner => this;
 
-  _RenderObjectSemantics? parentInSemanticsTree;
+  /// The parent that defines this fragment's semantics coordinate and clip space.
+  _RenderObjectSemantics? get parentInSemanticsTree => _parentInSemanticsTree;
+  _RenderObjectSemantics? _parentInSemanticsTree;
+  set parentInSemanticsTree(_RenderObjectSemantics? value) {
+    if (_parentInSemanticsTree == value) {
+      return;
+    }
+    _parentInSemanticsTree = value;
+    // A different semantics parent changes the coordinate and clip space even
+    // when this render object has not changed size or configuration.
+    geometry = null;
+    markNeedsBuild();
+    if (value != null) {
+      renderObject.owner?._nodesNeedingSemanticsGeometryUpdate.add(renderObject);
+    }
+  }
 
   // Parent in render object order.
   _RenderObjectSemantics? get parent => renderObject.parent?._semantics;
