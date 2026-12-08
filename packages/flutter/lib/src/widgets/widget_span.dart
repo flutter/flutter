@@ -189,7 +189,7 @@ class WidgetSpan extends PlaceholderSpan {
   @override
   InlineSpan? getSpanForPositionVisitor(TextPosition position, Accumulator offset) {
     final int endOffset = offset.value + 1;
-    if (position.offset == offset.value ||
+    if ((position.offset == offset.value && position.affinity == TextAffinity.downstream) ||
         (position.offset == endOffset && position.affinity == TextAffinity.upstream)) {
       return this;
     }

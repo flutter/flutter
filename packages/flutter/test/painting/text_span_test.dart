@@ -309,6 +309,12 @@ void main() {
     const second = WidgetSpan(child: SizedBox(width: 20, height: 20));
     const textSpan = TextSpan(children: <InlineSpan>[first, second]);
 
+    expect(textSpan.getSpanForPosition(const TextPosition(offset: 0)), same(first));
+    expect(
+      textSpan.getSpanForPosition(const TextPosition(offset: 0, affinity: TextAffinity.upstream)),
+      isNull,
+    );
+
     // Affinity selects the WidgetSpan on the corresponding side of the boundary.
     expect(
       textSpan.getSpanForPosition(const TextPosition(offset: 1, affinity: TextAffinity.upstream)),
