@@ -365,7 +365,8 @@ class FlutterProject {
   /// are ignored during matching.
   ///
   /// Supports exact relative paths, single-level glob patterns (e.g. `packages/*`),
-  /// and recursive multi-level directory descent (`**`).
+  /// and recursive multi-level directory descent (`**`). The workspace [root]
+  /// directory itself is never included in the returned list.
   static List<Directory> resolveWorkspacePattern(Directory root, String pattern) {
     final List<String> segments = pattern
         .replaceAll(r'\', '/')
@@ -410,7 +411,9 @@ class FlutterProject {
       }
     }
 
-    return currentDirs;
+    return currentDirs
+        .where((Directory dir) => !root.fileSystem.path.equals(dir.path, root.path))
+        .toList();
   }
 
   /// Recursively collects all subdirectories under [dir], excluding hidden

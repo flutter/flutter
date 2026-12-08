@@ -2220,6 +2220,88 @@ resolution: workspace
           fs.path.canonicalize(parentProject.directory.path),
         );
       });
+
+      test('does not recurse infinitely when workspace uses ** glob pattern', () {
+        final FileSystem fs = getFileSystemForPlatform();
+        final Directory directory = fs.directory('myproject');
+        directory.childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: parent
+flutter:
+workspace:
+- '**'
+''');
+        directory.childDirectory('child1').childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: child1
+flutter:
+resolution: workspace
+''');
+        directory.childDirectory('packages').childDirectory('child2').childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: child2
+flutter:
+resolution: workspace
+''');
+
+        final projectFactory = FlutterProjectFactory(
+          config: FakeConfig(),
+          fileSystem: fs,
+          logger: logger,
+        );
+
+        expect(
+          projectFactory
+              .fromDirectory(directory)
+              .workspaceProjects
+              .map((FlutterProject subproject) => subproject.manifest.appName)
+              .toSet(),
+          <String>{'child1', 'child2'},
+        );
+        expect(
+          FlutterProject.fromDirectory(directory, logger: logger).workspaceProjects
+              .map((FlutterProject subproject) => subproject.manifest.appName)
+              .toSet(),
+          <String>{'child1', 'child2'},
+        );
+      });
+
+      test('preserves zero-depth ** matches like **/child without including root', () {
+        final FileSystem fs = getFileSystemForPlatform();
+        final Directory directory = fs.directory('myproject');
+        directory.childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: parent
+flutter:
+workspace:
+- '**/child'
+''');
+        directory.childDirectory('child').childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: direct_child
+flutter:
+resolution: workspace
+''');
+        directory.childDirectory('nested').childDirectory('child').childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: nested_child
+flutter:
+resolution: workspace
+''');
+
+        expect(
+          FlutterProject.fromDirectory(directory, logger: logger).workspaceProjects
+              .map((FlutterProject subproject) => subproject.manifest.appName)
+              .toSet(),
+          <String>{'direct_child', 'nested_child'},
+        );
+      });
     });
   });
 
