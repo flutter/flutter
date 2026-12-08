@@ -12,6 +12,7 @@
 #include "flutter/common/settings.h"
 #include "flutter/common/task_runners.h"
 #include "flutter/shell/common/platform_view.h"
+#include "flutter/shell/common/run_configuration.h"
 #include "flutter/shell/common/shell.h"
 #include "flutter/shell/common/thread_host.h"
 #include "flutter/shell/platform/darwin/ios/platform_view_ios.h"
@@ -43,6 +44,15 @@ NS_ASSUME_NONNULL_BEGIN
                                                 entrypoint:(nullable NSString*)entrypoint
                                                 libraryURI:(nullable NSString*)libraryURI;
 
+/// Spawns a shell from `parent`, sharing its thread host, profiler, and IOSContext.
+///
+/// Must be called on the main thread. `parent` must have a running shell, and this backend must
+/// not already own a shell or thread host. The returned shell is not owned by this backend until
+/// it is passed to `adoptShell:`.
+- (std::unique_ptr<flutter::Shell>)spawnShellFromBackend:(FlutterShell*)parent
+                                        runConfiguration:(flutter::RunConfiguration)configuration
+                                            initialRoute:(nullable NSString*)initialRoute;
+
 /// Takes ownership of `shell` and creates the task runner wrappers from it.
 ///
 /// This backend must not already own a shell.
@@ -56,6 +66,11 @@ NS_ASSUME_NONNULL_BEGIN
 ///
 /// Must be called on the main thread. Replaces any existing thread host.
 - (void)createThreadHostWithLabelPrefix:(NSString*)labelPrefix;
+
+/// Shares `backend`'s thread host and profiler with this backend. Used by spawned engines.
+///
+/// This backend must not already have a thread host.
+- (void)inheritSharedResourcesFromBackend:(FlutterShell*)backend;
 
 /// Releases the profiler, then the thread host.
 ///
