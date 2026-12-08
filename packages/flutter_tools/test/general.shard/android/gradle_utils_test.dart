@@ -1154,6 +1154,52 @@ pluginManagement {
             r'distributionUrl=https\://services.gradle.org/distributions/gradle-8.1-rc-3-all.zip';
         expect(parseGradleVersionFromDistributionUrl(distributionUrl), '8.1');
       });
+
+      // https://github.com/flutter/flutter/issues/197706
+      const urlToVersion = <String, String?>{
+        r'distributionUrl=https\://services.gradle.org/distributions/gradle-9.5.0-bin.zip': '9.5.0',
+        r'distributionUrl=https\://services.gradle.org/distributions/gradle-9.5.0-all.zip': '9.5.0',
+        r'distributionUrl=https\://github.com/gradle/gradle-distributions/releases/download/v9.5.0/gradle-9.5.0-all.zip':
+            '9.5.0',
+        r'distributionUrl=https\://my-mirror.corp.example/gradle/gradle-9.5.0-bin.zip': '9.5.0',
+        r'distributionUrl=https\://artifacts.example/repo/gradle-dists/gradle-9.5.0-bin.zip':
+            '9.5.0',
+        r'distributionUrl=file\:///opt/gradle-dists/gradle-9.5.0-bin.zip': '9.5.0',
+        r'distributionUrl=gradle-9.5.0-bin.zip': '9.5.0',
+        r'distributionUrl = gradle-9.5.0-bin.zip': '9.5.0',
+        r'distributionUrl=..\gradle-9.5.0-bin.zip': '9.5.0',
+        r'distributionUrl=https\://proxy.example/gradle-9.5.0-bin.zip?token=abc': '9.5.0',
+        r'distributionUrl=https\://proxy.example/gradle-9.5.0-bin.zip#fragment': '9.5.0',
+        r'distributionUrl=https\://my-mirror.example/gradle-8.0-bin/gradle-9.5.0-bin.zip': '9.5.0',
+        r'distributionUrl=https\://services.gradle.org/distributions/gradle-9.6-rc-1-bin.zip':
+            '9.6',
+        r'distributionUrl=https\://services.gradle.org/distributions/gradle-9.0-milestone-3-bin.zip':
+            '9.0',
+        r'distributionUrl=https\://services.gradle.org/distributions-snapshots/gradle-9.6-20261201000000+0000-bin.zip':
+            '9.6',
+        r'distributionUrl=https\://services.gradle.org/distributions/gradle-9.5.0-20261201-all.zip':
+            '9.5.0',
+        r'distributionUrl=http\://nexus.example/gradle/gradle-bin/7.4/gradle-bin-7.4.zip': '7.4',
+        r'distributionUrl=https\://nexus.example/gradle/gradle-bin/6.8.3/gradle-bin-6.8.3-bin.zip':
+            '6.8.3',
+        r'distributionUrl=https\://nexus.example/gradle/gradle-all-8.14.3.zip': '8.14.3',
+        r'distributionUrl=https\://jfrog.example\:443/artifactory/gradle-remote/gradle-9.5.0-bin.zip':
+            '9.5.0',
+        // Not a Gradle distribution file name: unknown, never a guess.
+        r'distributionUrl=https\://my-mirror.example/dists/custom-build.zip': null,
+        r'distributionUrl=https\://my-mirror.example/gradle-dists/latest.zip': null,
+        r'distributionUrl=https\://my-mirror.example/gradle-8.0-bin/custom.zip': null,
+        r'distributionUrl=https\://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip':
+            null,
+        r'distributionUrl=https\://repo.example/nebula-gradle/6.1.7/nebula-gradle-6.1.7-all.zip':
+            null,
+      };
+      for (final MapEntry<String, String?>(key: String url, value: String? version)
+          in urlToVersion.entries) {
+        test('parses $version from $url', () {
+          expect(parseGradleVersionFromDistributionUrl(url), version);
+        });
+      }
     });
 
     group('validates java/gradle versions', () {
