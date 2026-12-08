@@ -13,7 +13,7 @@ dependencies:
 
   flutter:
     sdk: flutter
-  intl: ^0.20.3
+  intl4x: ^1.0.1
   path: ^1.9.1
 
 dev_dependencies:

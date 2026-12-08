@@ -11,7 +11,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file/file.dart';
-import 'package:intl/intl.dart' as intl;
+import 'package:intl4x/locale.dart' as intl_locale;
+import 'package:intl4x/number_format.dart' as intl_number;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path; // flutter_ignore: package_path_import
 import 'package:stack_trace/stack_trace.dart';
@@ -81,8 +82,15 @@ String toPrettyJson(Object jsonable) {
   return '$value\n';
 }
 
-final _singleDigitPrecision = intl.NumberFormat('0.0');
-final _decimalPattern = intl.NumberFormat.decimalPattern();
+final intl_locale.Locale _enUsLocale = intl_locale.Locale.parse('en-US');
+final intl_number.NumberFormat _singleDigitPrecision = intl_number.NumberFormat(
+  locale: _enUsLocale,
+  digits: const intl_number.Digits.withFractionDigits(minimum: 1, maximum: 1),
+  useGrouping: intl_number.Grouping.never,
+);
+final intl_number.NumberFormat _decimalPattern = intl_number.NumberFormat(
+  locale: _enUsLocale,
+);
 
 String getElapsedAsMinutesOrSeconds(Duration duration) {
   if (duration.inMinutes < 1) {

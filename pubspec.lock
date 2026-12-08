@@ -574,6 +574,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.2"
+  icu4x:
+    dependency: transitive
+    description:
+      name: icu4x
+      sha256: f674621a4b299f7747d9fbf347e9e1a19ff4af8d86d859944bfe9d87e258302b
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.3.2"
   image:
     dependency: transitive
     description:
@@ -583,13 +591,21 @@ packages:
     source: hosted
     version: "4.3.0"
   intl:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: intl
       sha256: "1ca20c894b1717686a2319b8548763d812bc0aabdac580420a44c5178c57a867"
       url: "https://pub.dev"
     source: hosted
     version: "0.20.3"
+  intl4x:
+    dependency: "direct main"
+    description:
+      name: intl4x
+      sha256: "8d6c5c5cda94d23ffade4fa716551512e46c79a3c92dd1983a94309749574bdd"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.1"
   io:
     dependency: "direct main"
     description:
@@ -1147,6 +1163,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.6.21"
+  timezone:
+    dependency: transitive
+    description:
+      name: timezone
+      sha256: "9f4e5a1a0e4fef7dd3424842c0575db01bfb7a11730e8d55753fcd5c5c98767b"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.11.2"
   typed_data:
     dependency: "direct main"
     description:

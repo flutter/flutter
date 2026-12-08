@@ -8,7 +8,7 @@ const fileTemplate = '''
 @(requiresFoundationImport)
 import 'package:flutter/widgets.dart';
 @(localizationsPackageImport)
-import 'package:intl/intl.dart' as intl;
+import 'package:intl4x/locale.dart' as intl_locale;
 
 @(messageClassImports)
 
@@ -41,7 +41,7 @@ import 'package:intl/intl.dart' as intl;
 ///   # Internationalization support.
 ///   flutter_localizations:
 ///     sdk: flutter
-///   intl: any # Use the pinned version from flutter_localizations
+///   intl4x: any # Use the pinned version from flutter_localizations
 ///
 ///   # Rest of dependencies
 /// ```
@@ -66,9 +66,14 @@ import 'package:intl/intl.dart' as intl;
 /// be consistent with the languages listed in the @(class).supportedLocales
 /// property.
 abstract class @(class) {
-  @(class)(String locale) : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+  @(class)(String locale)
+      : intlLocale = intl_locale.Locale.parse(locale.replaceAll('_', '-')),
+        localeName = intl_locale.Locale.parse(locale.replaceAll('_', '-'))
+            .toLanguageTag()
+            .replaceAll('-', '_');
 
   final String localeName;
+  final intl_locale.Locale intlLocale;
 
   static @(class)@(canBeNullable) of(BuildContext context) {
     return Localizations.of<@(class)>(context, @(class))@(needsNullCheck);
@@ -100,28 +105,13 @@ abstract class @(class) {
 @(delegateClass)
 ''';
 
-const numberFormatPositionalTemplate = '''
-    final intl.NumberFormat @(placeholder)NumberFormat = intl.NumberFormat.@(format)(localeName);
-    final String @(placeholder)String = @(placeholder)NumberFormat.format(@(placeholder));
-''';
-
-const numberFormatNamedTemplate = '''
-    final intl.NumberFormat @(placeholder)NumberFormat = intl.NumberFormat.@(format)(
-      locale: localeName,
-      @(parameters)
-    );
+const numberFormatTemplate = '''
+    final intl_number.NumberFormat @(placeholder)NumberFormat = @(formatter);
     final String @(placeholder)String = @(placeholder)NumberFormat.format(@(placeholder));
 ''';
 
 const dateFormatTemplate = '''
-    final intl.DateFormat @(placeholder)DateFormat = intl.DateFormat.@(format)(localeName)@(addedFormats);
-    final String @(placeholder)String = @(placeholder)DateFormat.format(@(placeholder));
-''';
-
-const dateFormatAddFormatTemplate = '''.add_@(format)()''';
-
-const dateFormatCustomTemplate = '''
-    final intl.DateFormat @(placeholder)DateFormat = intl.DateFormat(@(format), localeName);
+    final @(formatterType) @(placeholder)DateFormat = @(formatter);
     final String @(placeholder)String = @(placeholder)DateFormat.format(@(placeholder));
 ''';
 
@@ -146,26 +136,28 @@ const methodWithNamedParameterTemplate = '''
   }''';
 
 const pluralVariableTemplate = '''
-    String @(varName) = @(explicitPluralCases)intl.Intl.pluralLogic(
+    String @(varName) = @(explicitPluralCases)intl_plural.PluralRules(locale: intlLocale).select(
       @(count),
-      locale: localeName,
 @(pluralLogicArgs)
     );''';
 
 const selectVariableTemplate = '''
-    String @(varName) = intl.Intl.selectLogic(
-      @(choice),
-      {
+    String @(varName) = switch (@(choice)) {
 @(selectCases)
-      },
-    );''';
+    };''';
 
 const dateVariableTemplate = '''
-    String @(varName) = intl.DateFormat.@(formatType)(localeName).format(@(argument));''';
+    String @(varName) = @(formatter).format(@(argument));''';
 
 const classFileTemplate = '''
 @(header)// ignore: unused_import
-import 'package:intl/intl.dart' as intl;
+import 'package:intl4x/datetime_format.dart' as intl_datetime;
+// ignore: unused_import
+import 'package:intl4x/locale.dart' as intl_locale;
+// ignore: unused_import
+import 'package:intl4x/number_format.dart' as intl_number;
+// ignore: unused_import
+import 'package:intl4x/plural_rules.dart' as intl_plural;
 import '@(fileName)';
 
 // ignore_for_file: type=lint

@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:intl4x/datetime_format.dart';
 
 import '../../gallery_localizations.dart';
 import 'material_demo_types.dart';
@@ -144,7 +144,7 @@ class _PickerDemoState extends State<PickerDemo> with RestorationMixin {
   }
 
   String get _labelText {
-    final yMMMd = DateFormat.yMMMd();
+    final yMMMd = DateTimeFormat.yearMonthDay(length: DateTimeLength.medium);
     return switch (widget.type) {
       PickerDemoType.date => yMMMd.format(_fromDate.value),
       PickerDemoType.time => _fromTime.value.format(context),

@@ -18,7 +18,7 @@ dependencies:
   flutter_localized_locales: any
   flutter_staggered_grid_view: any
   google_fonts: any
-  intl: any
+  intl4x: any
   provider: any
   scoped_model: any
   url_launcher: any

@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:analyzer/dart/ast/token.dart';
-import 'package:intl/locale.dart';
+import 'package:intl4x/locale.dart' as intl_locale;
 
 import '../base/common.dart';
 import '../base/file_system.dart';
@@ -687,17 +687,17 @@ class AppResourceBundle {
     String? fileNameLocale;
 
     // First, try parsing the whole filename as a locale.
-    Locale? parserResult = Locale.tryParse(fileName);
-    if (parserResult != null && _iso639Languages.contains(parserResult.languageCode)) {
-      fileNameLocale = parserResult.toString().replaceAll('-', '_');
+    intl_locale.Locale? parserResult = _tryParseLocale(fileName);
+    if (parserResult != null && _iso639Languages.contains(parserResult.language)) {
+      fileNameLocale = parserResult.toLanguageTag().replaceAll('-', '_');
     } else {
       // If that fails, look for underscores and try parsing after each one.
       for (var index = 0; index < fileName.length; index += 1) {
         if (fileName[index] == '_') {
-          parserResult = Locale.tryParse(fileName.substring(index + 1));
-          if (parserResult != null && _iso639Languages.contains(parserResult.languageCode)) {
+          parserResult = _tryParseLocale(fileName.substring(index + 1));
+          if (parserResult != null && _iso639Languages.contains(parserResult.language)) {
             // The parsed result uses dashes ('-'), but we want underscores ('_').
-            fileNameLocale = parserResult.toString().replaceAll('-', '_');
+            fileNameLocale = parserResult.toLanguageTag().replaceAll('-', '_');
             break;
           }
         }
@@ -1023,3 +1023,12 @@ final _iso639Languages = <String>{
   'zh',
   'zu',
 };
+
+intl_locale.Locale? _tryParseLocale(String tag) {
+  // TODO(intl4x): Replace with Locale.tryParse once available.
+  try {
+    return intl_locale.Locale.parse(tag.replaceAll('_', '-'));
+  } on Object {
+    return null;
+  }
+}

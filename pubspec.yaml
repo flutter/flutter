@@ -128,7 +128,7 @@ dependencies:
   http: 1.6.0
   http_multi_server: 3.2.3
   http_parser: 4.1.2
-  intl: ^0.20.3
+  intl4x: ^1.0.1
   io: 1.1.0
   json_annotation: 4.12.0
   leak_tracker: 11.0.2

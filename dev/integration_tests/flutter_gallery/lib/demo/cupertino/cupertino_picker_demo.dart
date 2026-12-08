@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:flutter/cupertino.dart';
-import 'package:intl/intl.dart';
+import 'package:intl4x/datetime_format.dart';
 
 import '../../gallery/demo.dart';
 import 'cupertino_navigation_demo.dart' show coolColorNames;
@@ -183,7 +183,7 @@ class _CupertinoPickerDemoState extends State<CupertinoPickerDemo> {
         children: <Widget>[
           const Text('Date'),
           Text(
-            DateFormat.yMMMMd().format(date),
+            DateTimeFormat.yearMonthDay(length: DateTimeLength.long).format(date),
             style: TextStyle(
               color: CupertinoDynamicColor.resolve(CupertinoColors.inactiveGray, context),
             ),
@@ -217,7 +217,7 @@ class _CupertinoPickerDemoState extends State<CupertinoPickerDemo> {
         children: <Widget>[
           const Text('Time'),
           Text(
-            DateFormat.jm().format(time),
+            DateTimeFormat.time(timePrecision: TimePrecision.minute).format(time),
             style: TextStyle(
               color: CupertinoDynamicColor.resolve(CupertinoColors.inactiveGray, context),
             ),
@@ -250,7 +250,10 @@ class _CupertinoPickerDemoState extends State<CupertinoPickerDemo> {
         children: <Widget>[
           const Text('Date and Time'),
           Text(
-            DateFormat.yMMMd().add_jm().format(dateTime),
+            DateTimeFormat.yearMonthDayTime(
+              length: DateTimeLength.medium,
+              timePrecision: TimePrecision.minute,
+            ).format(dateTime),
             style: TextStyle(
               color: CupertinoDynamicColor.resolve(CupertinoColors.inactiveGray, context),
             ),

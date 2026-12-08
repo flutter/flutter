@@ -3,31 +3,50 @@
 // found in the LICENSE file.
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:intl4x/datetime_format.dart' hide Locale;
+import 'package:intl4x/locale.dart' as intl_locale;
+import 'package:intl4x/number_format.dart' hide Locale;
 
 import '../../data/gallery_options.dart';
 
-/// Get the locale string for the context.
-String locale(BuildContext context) => GalleryOptions.of(context).locale.toString();
+/// Get the locale for the context.
+intl_locale.Locale? locale(BuildContext context) {
+  final Locale? currentLocale = GalleryOptions.of(context).locale;
+  return currentLocale != null ? intl_locale.Locale.parse(currentLocale.toLanguageTag()) : null;
+}
 
 /// Currency formatter for USD.
+// TODO(intl4x): NumberFormat.currency is not implemented on native yet.
 NumberFormat usdWithSignFormat(BuildContext context, {int decimalDigits = 2}) {
-  return NumberFormat.currency(locale: locale(context), name: r'$', decimalDigits: decimalDigits);
+  return NumberFormat.currency(
+    locale: locale(context),
+    currency: 'USD',
+    currencyDisplay: CurrencyDisplay.narrowSymbol,
+    digits: Digits.withFractionDigits(minimum: decimalDigits, maximum: decimalDigits),
+  );
 }
 
 /// Percent formatter with two decimal points.
+// TODO(intl4x): NumberFormat.percent is not implemented on native yet.
 NumberFormat percentFormat(BuildContext context, {int decimalDigits = 2}) {
-  return NumberFormat.decimalPercentPattern(locale: locale(context), decimalDigits: decimalDigits);
+  return NumberFormat.percent(
+    locale: locale(context),
+    digits: Digits.withFractionDigits(minimum: decimalDigits, maximum: decimalDigits),
+  );
 }
 
 /// Date formatter with year / number month / day.
-DateFormat shortDateFormat(BuildContext context) => DateFormat.yMd(locale(context));
+DateTimeFormatter shortDateFormat(BuildContext context) =>
+    DateTimeFormat.yearMonthDay(locale: locale(context), length: DateTimeLength.short);
 
 /// Date formatter with year / month / day.
-DateFormat longDateFormat(BuildContext context) => DateFormat.yMMMMd(locale(context));
+DateTimeFormatter longDateFormat(BuildContext context) =>
+    DateTimeFormat.yearMonthDay(locale: locale(context), length: DateTimeLength.long);
 
 /// Date formatter with abbreviated month and day.
-DateFormat dateFormatAbbreviatedMonthDay(BuildContext context) => DateFormat.MMMd(locale(context));
+DateTimeFormatter dateFormatAbbreviatedMonthDay(BuildContext context) =>
+    DateTimeFormat.monthDay(locale: locale(context), length: DateTimeLength.medium);
 
 /// Date formatter with year and abbreviated month.
-DateFormat dateFormatMonthYear(BuildContext context) => DateFormat.yMMM(locale(context));
+DateTimeFormatter dateFormatMonthYear(BuildContext context) =>
+    DateTimeFormat.yearMonth(locale: locale(context), length: DateTimeLength.medium);
