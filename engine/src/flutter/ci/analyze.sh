@@ -80,3 +80,7 @@ do
   echo "Running $testFile"
   (cd "$FLUTTER_DIR"; FLUTTER_DIR="$FLUTTER_DIR" "$DART" --enable-asserts $testFile)
 done
+
+# Run web_ui VM tests.
+echo "Running web_ui VM tests"
+(cd "$FLUTTER_DIR/lib/web_ui"; "$DART" --suppress-analytics test --reporter=expanded test/felt)
