@@ -58,8 +58,8 @@ class AppleContext {
   final XcodeProjectInterpreter Function() _xcodeProjectInterpreterBuilder;
 }
 
-/// Temporary provider for [AppleContext] during top-down composable context
-/// migration.
+/// Temporary provider for [AppleContext] during the composable context
+/// migration (https://github.com/flutter/flutter/issues/197621).
 abstract interface class AppleContextProvider {
   AppleContext get appleContext;
 }

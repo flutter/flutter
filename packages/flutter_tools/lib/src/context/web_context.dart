@@ -50,7 +50,8 @@ class WebContext {
   final WebWorkflow Function() _webWorkflowBuilder;
 }
 
-/// Provides access to [WebContext] from a composable context.
+/// Temporary provider for [WebContext] during the composable context
+/// migration (https://github.com/flutter/flutter/issues/197621).
 abstract interface class WebContextProvider {
   WebContext get webContext;
 }

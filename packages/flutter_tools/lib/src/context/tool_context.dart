@@ -160,8 +160,8 @@ class ToolContext {
   FileSystemUtils get fileSystemUtils => FileSystemUtils(fileSystem: fs, platform: platform);
 }
 
-/// Temporary provider for [ToolContext] during top-down composable context
-/// migration.
+/// Temporary provider for [ToolContext] during the composable context
+/// migration (https://github.com/flutter/flutter/issues/197621).
 abstract interface class ToolContextProvider {
   ToolContext get toolContext;
 }

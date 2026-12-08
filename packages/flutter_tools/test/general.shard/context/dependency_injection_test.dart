@@ -756,7 +756,7 @@ void main() {
       expect(deps.webRunnerFactory, isNull);
     });
 
-    test('visualStudio returns a fresh instance per call unless overridden', () async {
+    test('visualStudio returns a cached instance unless overridden', () async {
       final ToolDependencies deps = await ToolDependencies.bootstrap(
         fs: fs,
         logger: logger,
@@ -767,7 +767,7 @@ void main() {
 
       final VisualStudio first = deps.visualStudio;
       final VisualStudio second = deps.visualStudio;
-      expect(identical(first, second), isFalse);
+      expect(identical(first, second), isTrue);
 
       final override = _FakeVisualStudio();
       final ToolDependencies overriddenDeps = await ToolDependencies.bootstrap(

@@ -7,8 +7,8 @@ import '../android/android_studio.dart';
 import '../android/gradle_utils.dart';
 import '../android/java.dart';
 
-/// Temporary provider for [AndroidContext] during top-down composable context
-/// migration.
+/// Temporary provider for [AndroidContext] during the composable context
+/// migration (https://github.com/flutter/flutter/issues/197621).
 abstract interface class AndroidContextProvider {
   AndroidContext get androidContext;
 }

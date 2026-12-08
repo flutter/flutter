@@ -314,7 +314,7 @@ class ToolDependencies
       templatePathProvider = other.templatePathProvider,
       templateRenderer = other.templateRenderer,
       toolContext = other.toolContext,
-      _visualStudioBuilder = other._visualStudioBuilder,
+      _visualStudioBuilder = (() => other.visualStudio),
       webContext = other.webContext,
       webRunnerFactory = other.webRunnerFactory,
       windowsWorkflow = other.windowsWorkflow,
@@ -444,7 +444,7 @@ class ToolDependencies
   final FeatureFlags featureFlags;
 
   @override
-  FileSystemUtils get fileSystemUtils => FileSystemUtils(fileSystem: fs, platform: platform);
+  late final FileSystemUtils fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
 
   /// Runner for Dart build and link hooks when supported by the embedder.
   @override
@@ -557,10 +557,10 @@ class ToolDependencies
   @override
   UserMessages get userMessages => toolContext.userMessages;
 
-  /// Returns a fresh [VisualStudio] instance per call (unless explicitly
+  /// Lazily creates and caches the [VisualStudio] instance (unless explicitly
   /// overridden via a builder).
   @override
-  VisualStudio get visualStudio =>
+  late final VisualStudio visualStudio =
       _visualStudioBuilder?.call() ?? VisualStudio(toolContext: toolContext);
 
   /// Sub-context containing web platform services.
