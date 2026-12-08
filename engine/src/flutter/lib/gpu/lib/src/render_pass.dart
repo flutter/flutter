@@ -840,7 +840,8 @@ base class RenderPass extends NativeFieldWrapperClass1
     RangeError.checkNotNegative(view.offsetInBytes, 'offsetInBytes');
     RangeError.checkNotNegative(view.lengthInBytes, 'lengthInBytes');
     final int size = view.buffer.sizeInBytes;
-    if (view.offsetInBytes + view.lengthInBytes > size) {
+    // Compared without adding, so a huge offset cannot wrap past the check.
+    if (view.lengthInBytes > size - view.offsetInBytes) {
       throw RangeError(
         'BufferView (offsetInBytes: ${view.offsetInBytes}, lengthInBytes: '
         '${view.lengthInBytes}) ends past the end of its $size byte buffer',

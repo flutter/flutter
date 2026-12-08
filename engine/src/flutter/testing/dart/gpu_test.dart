@@ -3211,6 +3211,8 @@ void main() async {
       gpu.BufferView(buffer, offsetInBytes: 8, lengthInBytes: 24),
       gpu.BufferView(buffer, offsetInBytes: -4, lengthInBytes: 8),
       gpu.BufferView(buffer, offsetInBytes: 0, lengthInBytes: -1),
+      // The end of this view wraps past the largest int.
+      gpu.BufferView(buffer, offsetInBytes: 0x7FFFFFFFFFFFFFF0, lengthInBytes: 32),
     ]) {
       expect(() => state.renderPass.bindVertexBuffer(view), throwsRangeError);
       expect(() => state.renderPass.bindIndexBuffer(view, gpu.IndexType.int16), throwsRangeError);
