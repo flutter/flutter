@@ -10,6 +10,9 @@
 #include "flutter/shell/platform/linux_next/third_party/wayland_protocols/wayland-client-protocol.h"
 #include "flutter/shell/platform/linux_next/third_party/wayland_protocols/xdg-shell-client-protocol.h"
 
+// Uses the core protocol, so is included after it.
+#include "flutter/shell/platform/linux_next/third_party/wayland_protocols/linux-dmabuf-v1-client-protocol.h"
+
 namespace flutter {
 
 // Destroys Wayland objects with |Function|.
@@ -55,6 +58,15 @@ struct WaylandDeleter<xdg_surface>
 template <>
 struct WaylandDeleter<xdg_toplevel>
     : WaylandDestroyFunction<xdg_toplevel_destroy> {};
+template <>
+struct WaylandDeleter<zwp_linux_dmabuf_v1>
+    : WaylandDestroyFunction<zwp_linux_dmabuf_v1_destroy> {};
+template <>
+struct WaylandDeleter<zwp_linux_dmabuf_feedback_v1>
+    : WaylandDestroyFunction<zwp_linux_dmabuf_feedback_v1_destroy> {};
+template <>
+struct WaylandDeleter<zwp_linux_buffer_params_v1>
+    : WaylandDestroyFunction<zwp_linux_buffer_params_v1_destroy> {};
 
 // An owned Wayland object, destroyed when this goes out of scope.
 //
@@ -80,6 +92,9 @@ using WlSurface = WaylandObject<wl_surface>;
 using XdgWmBase = WaylandObject<xdg_wm_base>;
 using XdgSurface = WaylandObject<xdg_surface>;
 using XdgToplevel = WaylandObject<xdg_toplevel>;
+using ZwpLinuxDmabufV1 = WaylandObject<zwp_linux_dmabuf_v1>;
+using ZwpLinuxDmabufFeedbackV1 = WaylandObject<zwp_linux_dmabuf_feedback_v1>;
+using ZwpLinuxBufferParamsV1 = WaylandObject<zwp_linux_buffer_params_v1>;
 
 }  // namespace flutter
 

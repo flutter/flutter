@@ -52,10 +52,10 @@ class RenderBuffer {
  protected:
   RenderBuffer(EGLManager* egl, int width, int height);
 
-  // Creates the framebuffer with the renderbuffer |color| as its color
-  // attachment. If |depth_stencil| is true a depth/stencil attachment is
-  // added.
-  bool CreateFramebuffer(GLuint color, bool depth_stencil);
+  // Creates the framebuffer with |color| as its color attachment, where
+  // |color_target| is GL_TEXTURE_2D or GL_RENDERBUFFER. If |depth_stencil| is
+  // true a depth/stencil attachment is added.
+  bool CreateFramebuffer(GLenum color_target, GLuint color, bool depth_stencil);
 
   // Sets the Wayland buffer.
   void SetBuffer(WlBuffer buffer);

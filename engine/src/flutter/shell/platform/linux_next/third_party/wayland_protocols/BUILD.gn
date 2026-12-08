@@ -17,11 +17,13 @@ source_set("wayland_protocols") {
   visibility = [ "//flutter/shell/platform/linux_next/*" ]
 
   public = [
+    "linux-dmabuf-v1-client-protocol.h",
     "wayland-client-protocol.h",
     "xdg-shell-client-protocol.h",
   ]
 
   sources = [
+    "linux-dmabuf-v1-protocol.c",
     "wayland-protocol.c",
     "xdg-shell-protocol.c",
   ]

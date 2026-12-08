@@ -16,7 +16,8 @@ std::unique_ptr<FlutterLinuxApplication> FlutterLinuxApplication::Create(
     return nullptr;
   }
 
-  application->gpu_ = GpuDevice::Create();
+  // Render on the same GPU as the compositor, so buffers can be shared.
+  application->gpu_ = GpuDevice::Create(application->display_->main_device());
   if (application->gpu_ == nullptr) {
     *result = kFlutterLinuxResultNoGpu;
     return nullptr;

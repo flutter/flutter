@@ -72,6 +72,8 @@ source_set("flutter_linux_sources") {
     "gpu_device.h",
     "render_buffer.cc",
     "render_buffer.h",
+    "wayland/dmabuf_buffer.cc",
+    "wayland/dmabuf_buffer.h",
     "wayland/shm_buffer.cc",
     "wayland/shm_buffer.h",
     "wayland/wayland_display.cc",

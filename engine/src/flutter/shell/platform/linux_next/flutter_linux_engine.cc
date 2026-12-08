@@ -67,8 +67,8 @@ bool FlutterLinuxEngine::Initialize() {
   if (!egl_) {
     return false;
   }
-  compositor_ =
-      std::make_unique<Compositor>(egl_.get(), application_->display());
+  compositor_ = std::make_unique<Compositor>(application_->gpu(), egl_.get(),
+                                             application_->display());
   return true;
 }
 

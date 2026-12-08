@@ -8,10 +8,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
+#include <mutex>
 
 #include "flutter/fml/eintr_wrapper.h"
 #include "flutter/fml/logging.h"
 #include "flutter/shell/platform/linux_next/flutter_linux_view.h"
+#include "flutter/shell/platform/linux_next/wayland/dmabuf_buffer.h"
 #include "flutter/shell/platform/linux_next/wayland/shm_buffer.h"
 
 namespace flutter {
@@ -47,13 +50,43 @@ class ScopedRenderContext {
   bool made_current_;
 };
 
+// Warns once, as copying frames is a notable reduction in performance.
+void WarnShmFallback(const char* reason) {
+  static std::once_flag once;
+  std::call_once(once, [reason]() {
+    fprintf(stderr,
+            "Flutter: linux_dmabuf is not available (%s), falling back to "
+            "wl_shm. Frames will be copied from the GPU, which reduces "
+            "performance.\n",
+            reason);
+  });
+}
+
 }  // namespace
 
-Compositor::Compositor(EGLManager* egl, WaylandDisplay* display)
-    : egl_(egl), display_(display) {
+Compositor::Compositor(GpuDevice* gpu, EGLManager* egl, WaylandDisplay* display)
+    : gpu_(gpu), egl_(egl), display_(display) {
   queue_ = wl_display_create_queue(display_->display());
   shm_wrapper_ = static_cast<wl_shm*>(wl_proxy_create_wrapper(display_->shm()));
   wl_proxy_set_queue(reinterpret_cast<wl_proxy*>(shm_wrapper_), queue_);
+
+  const char* unsupported_reason = nullptr;
+  if (display_->dmabuf() == nullptr) {
+    unsupported_reason = "the Wayland compositor does not support it";
+  } else if (!gpu_->supports_dmabuf_import()) {
+    unsupported_reason = "EGL does not support EGL_EXT_image_dma_buf_import";
+  } else if (display_->GetModifiers(DmabufBuffer::kFormat).empty()) {
+    unsupported_reason = "the Wayland compositor does not support ARGB8888";
+  }
+  if (unsupported_reason != nullptr) {
+    WarnShmFallback(unsupported_reason);
+    return;
+  }
+
+  use_dmabuf_ = true;
+  dmabuf_wrapper_ = static_cast<zwp_linux_dmabuf_v1*>(
+      wl_proxy_create_wrapper(display_->dmabuf()));
+  wl_proxy_set_queue(reinterpret_cast<wl_proxy*>(dmabuf_wrapper_), queue_);
 }
 
 Compositor::~Compositor() {
@@ -65,6 +98,9 @@ Compositor::~Compositor() {
     egl_->ClearCurrent();
   }
 
+  if (dmabuf_wrapper_ != nullptr) {
+    wl_proxy_wrapper_destroy(dmabuf_wrapper_);
+  }
   wl_proxy_wrapper_destroy(shm_wrapper_);
   wl_event_queue_destroy(queue_);
 }
@@ -165,6 +201,9 @@ bool Compositor::Present(FlutterViewId view_id,
   if (!buffer->PrepareToPresent()) {
     return false;
   }
+  // Submit the rendering commands. The compositor waits for them to complete
+  // using the implicit fences on the dmabufs.
+  glFlush();
   buffer->set_busy(true);
   it->second->PresentBuffer(buffer);
   return true;
@@ -212,9 +251,7 @@ Compositor::PoolBuffer* Compositor::GetBuffer(FlutterViewId view_id,
     return pool_buffer;
   }
 
-  // Impeller needs a depth/stencil attachment, and Skia may use the stencil.
-  std::unique_ptr<RenderBuffer> buffer =
-      ShmBuffer::Create(egl_, shm_wrapper_, width, height, true);
+  std::unique_ptr<RenderBuffer> buffer = AllocateBuffer(width, height);
   if (!buffer) {
     return nullptr;
   }
@@ -222,6 +259,30 @@ Compositor::PoolBuffer* Compositor::GetBuffer(FlutterViewId view_id,
   new_buffer->buffer = std::move(buffer);
   pool.push_back(std::move(new_buffer));
   return pool.back().get();
+}
+
+std::unique_ptr<RenderBuffer> Compositor::AllocateBuffer(int width,
+                                                         int height) {
+  // Impeller needs a depth/stencil attachment, and Skia may use the stencil.
+  constexpr bool kDepthStencil = true;
+  if (use_dmabuf_) {
+    std::unique_ptr<RenderBuffer> buffer = DmabufBuffer::Create(
+        gpu_, egl_, display_->display(), queue_, dmabuf_wrapper_,
+        display_->GetModifiers(DmabufBuffer::kFormat), width, height,
+        kDepthStencil);
+    if (buffer) {
+      dmabuf_allocated_ = true;
+      return buffer;
+    }
+    // Once dmabufs work, a failure is likely to be temporary (e.g. out of
+    // memory), so don't switch to the slower path.
+    if (dmabuf_allocated_) {
+      return nullptr;
+    }
+    WarnShmFallback("a buffer could not be allocated");
+    use_dmabuf_ = false;
+  }
+  return ShmBuffer::Create(egl_, shm_wrapper_, width, height, kDepthStencil);
 }
 
 Compositor::PoolBuffer* Compositor::FindFreeBuffer(

@@ -32,11 +32,18 @@ RenderBuffer::~RenderBuffer() {
   }
 }
 
-bool RenderBuffer::CreateFramebuffer(GLuint color, bool depth_stencil) {
+bool RenderBuffer::CreateFramebuffer(GLenum color_target,
+                                     GLuint color,
+                                     bool depth_stencil) {
   glGenFramebuffers(1, &framebuffer_);
   glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
-  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                            GL_RENDERBUFFER, color);
+  if (color_target == GL_RENDERBUFFER) {
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                              GL_RENDERBUFFER, color);
+  } else {
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, color_target,
+                           color, 0);
+  }
   if (depth_stencil) {
     glGenRenderbuffers(1, &depth_stencil_);
     glBindRenderbuffer(GL_RENDERBUFFER, depth_stencil_);

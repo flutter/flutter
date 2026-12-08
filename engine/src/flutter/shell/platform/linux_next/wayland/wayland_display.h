@@ -5,8 +5,14 @@
 #ifndef FLUTTER_SHELL_PLATFORM_LINUX_NEXT_WAYLAND_WAYLAND_DISPLAY_H_
 #define FLUTTER_SHELL_PLATFORM_LINUX_NEXT_WAYLAND_WAYLAND_DISPLAY_H_
 
+#include <sys/types.h>
+
+#include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
+#include <optional>
+#include <vector>
 
 #include "flutter/fml/macros.h"
 #include "flutter/shell/platform/linux_next/event_loop.h"
@@ -33,6 +39,17 @@ class WaylandDisplay : public EventLoop::Source {
   wl_compositor* compositor() const { return compositor_.get(); }
   wl_shm* shm() const { return shm_.get(); }
   xdg_wm_base* wm_base() const { return wm_base_.get(); }
+
+  // The dmabuf interface, or nullptr if the compositor doesn't support
+  // sharing buffers as dmabufs.
+  zwp_linux_dmabuf_v1* dmabuf() const { return dmabuf_.get(); }
+
+  // The device the compositor prefers buffers to be allocated on, if known.
+  std::optional<dev_t> main_device() const { return main_device_; }
+
+  // Returns the modifiers the compositor supports for dmabufs of |format|, a
+  // DRM fourcc. Empty if the format isn't supported.
+  std::vector<uint64_t> GetModifiers(uint32_t format) const;
 
   // Creates a top-level window. |delegate| must outlive the window.
   std::unique_ptr<Window> CreateWindow(Window::Delegate* delegate,
@@ -70,8 +87,49 @@ class WaylandDisplay : public EventLoop::Source {
                                    uint32_t name);
   static void WmBasePing(void* data, xdg_wm_base* wm_base, uint32_t serial);
 
+  // Records that the compositor supports dmabufs of |format| with |modifier|.
+  void AddModifier(uint32_t format, uint64_t modifier);
+
+  static void DmabufFormat(void* data,
+                           zwp_linux_dmabuf_v1* dmabuf,
+                           uint32_t format);
+  static void DmabufModifier(void* data,
+                             zwp_linux_dmabuf_v1* dmabuf,
+                             uint32_t format,
+                             uint32_t modifier_hi,
+                             uint32_t modifier_lo);
+  static void FeedbackDone(void* data, zwp_linux_dmabuf_feedback_v1* feedback);
+  static void FeedbackFormatTable(void* data,
+                                  zwp_linux_dmabuf_feedback_v1* feedback,
+                                  int32_t fd,
+                                  uint32_t size);
+  static void FeedbackMainDevice(void* data,
+                                 zwp_linux_dmabuf_feedback_v1* feedback,
+                                 wl_array* device);
+  static void FeedbackTrancheDone(void* data,
+                                  zwp_linux_dmabuf_feedback_v1* feedback);
+  static void FeedbackTrancheTargetDevice(
+      void* data,
+      zwp_linux_dmabuf_feedback_v1* feedback,
+      wl_array* device);
+  static void FeedbackTrancheFormats(void* data,
+                                     zwp_linux_dmabuf_feedback_v1* feedback,
+                                     wl_array* indices);
+  static void FeedbackTrancheFlags(void* data,
+                                   zwp_linux_dmabuf_feedback_v1* feedback,
+                                   uint32_t flags);
+
   static const wl_registry_listener kRegistryListener;
   static const xdg_wm_base_listener kWmBaseListener;
+  static const zwp_linux_dmabuf_v1_listener kDmabufListener;
+  static const zwp_linux_dmabuf_feedback_v1_listener kFeedbackListener;
+
+  // An entry in the dmabuf feedback format table.
+  struct FormatTableEntry {
+    uint32_t format;
+    uint32_t padding;
+    uint64_t modifier;
+  };
 
   EventLoop* event_loop_;
 
@@ -81,6 +139,15 @@ class WaylandDisplay : public EventLoop::Source {
   WlCompositor compositor_;
   WlShm shm_;
   XdgWmBase wm_base_;
+  ZwpLinuxDmabufV1 dmabuf_;
+
+  std::optional<dev_t> main_device_;
+
+  // The format table from dmabuf feedback, only kept while it is received.
+  std::vector<FormatTableEntry> format_table_;
+
+  // The modifiers the compositor supports for each format.
+  std::map<uint32_t, std::vector<uint64_t>> modifiers_;
 
   // True between preparing to read events and reading or cancelling.
   bool read_prepared_ = false;

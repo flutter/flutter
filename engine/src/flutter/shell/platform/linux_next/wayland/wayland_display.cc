@@ -4,6 +4,9 @@
 
 #include "flutter/shell/platform/linux_next/wayland/wayland_display.h"
 
+#include <sys/mman.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
@@ -25,6 +28,13 @@ constexpr uint32_t kMinCompositorVersion = 4;
 constexpr uint32_t kMaxCompositorVersion = 4;
 constexpr uint32_t kMaxWmBaseVersion = 1;
 constexpr uint32_t kMaxShmVersion = 1;
+constexpr uint32_t kMaxDmabufVersion = 4;
+
+// Minimum version of zwp_linux_dmabuf_v1 used, for modifier support.
+constexpr uint32_t kMinDmabufVersion = 3;
+
+// First version of zwp_linux_dmabuf_v1 that supports feedback.
+constexpr uint32_t kDmabufFeedbackVersion = 4;
 
 template <typename T>
 WaylandObject<T> Bind(wl_registry* registry,
@@ -45,6 +55,22 @@ const wl_registry_listener WaylandDisplay::kRegistryListener = {
 
 const xdg_wm_base_listener WaylandDisplay::kWmBaseListener = {
     .ping = WmBasePing,
+};
+
+const zwp_linux_dmabuf_v1_listener WaylandDisplay::kDmabufListener = {
+    .format = DmabufFormat,
+    .modifier = DmabufModifier,
+};
+
+const zwp_linux_dmabuf_feedback_v1_listener WaylandDisplay::kFeedbackListener =
+    {
+        .done = FeedbackDone,
+        .format_table = FeedbackFormatTable,
+        .main_device = FeedbackMainDevice,
+        .tranche_done = FeedbackTrancheDone,
+        .tranche_target_device = FeedbackTrancheTargetDevice,
+        .tranche_formats = FeedbackTrancheFormats,
+        .tranche_flags = FeedbackTrancheFlags,
 };
 
 std::unique_ptr<WaylandDisplay> WaylandDisplay::Create(
@@ -99,8 +125,36 @@ FlutterLinuxResult WaylandDisplay::Initialize() {
     return kFlutterLinuxResultUnsupportedDisplay;
   }
 
+  // A second roundtrip receives the formats that can be shared as dmabufs.
+  if (dmabuf_ != nullptr) {
+    ZwpLinuxDmabufFeedbackV1 feedback;
+    if (zwp_linux_dmabuf_v1_get_version(dmabuf_.get()) >=
+        kDmabufFeedbackVersion) {
+      feedback.reset(zwp_linux_dmabuf_v1_get_default_feedback(dmabuf_.get()));
+      zwp_linux_dmabuf_feedback_v1_add_listener(feedback.get(),
+                                                &kFeedbackListener, this);
+    } else {
+      zwp_linux_dmabuf_v1_add_listener(dmabuf_.get(), &kDmabufListener, this);
+    }
+    int roundtrip_result = wl_display_roundtrip(display_.get());
+    feedback.reset();
+    format_table_.clear();
+    if (roundtrip_result < 0) {
+      FML_LOG(ERROR) << "Failed to get Wayland buffer formats";
+      return kFlutterLinuxResultFailed;
+    }
+  }
+
   event_loop_->AddSource(this);
   return kFlutterLinuxResultSuccess;
+}
+
+std::vector<uint64_t> WaylandDisplay::GetModifiers(uint32_t format) const {
+  auto it = modifiers_.find(format);
+  if (it == modifiers_.end()) {
+    return {};
+  }
+  return it->second;
 }
 
 std::unique_ptr<Window> WaylandDisplay::CreateWindow(
@@ -192,6 +246,12 @@ void WaylandDisplay::RegistryGlobal(void* data,
   } else if (strcmp(interface, wl_shm_interface.name) == 0) {
     self->shm_ = Bind<wl_shm>(registry, name, &wl_shm_interface, version,
                               kMaxShmVersion);
+  } else if (strcmp(interface, zwp_linux_dmabuf_v1_interface.name) == 0) {
+    if (version >= kMinDmabufVersion) {
+      self->dmabuf_ = Bind<zwp_linux_dmabuf_v1>(registry, name,
+                                                &zwp_linux_dmabuf_v1_interface,
+                                                version, kMaxDmabufVersion);
+    }
   }
 }
 
@@ -204,5 +264,89 @@ void WaylandDisplay::WmBasePing(void* data,
                                 uint32_t serial) {
   xdg_wm_base_pong(wm_base, serial);
 }
+
+void WaylandDisplay::AddModifier(uint32_t format, uint64_t modifier) {
+  std::vector<uint64_t>& modifiers = modifiers_[format];
+  if (std::find(modifiers.begin(), modifiers.end(), modifier) ==
+      modifiers.end()) {
+    modifiers.push_back(modifier);
+  }
+}
+
+void WaylandDisplay::DmabufFormat(void* data,
+                                  zwp_linux_dmabuf_v1* dmabuf,
+                                  uint32_t format) {
+  // Deprecated, modifier events are sent for every format.
+}
+
+void WaylandDisplay::DmabufModifier(void* data,
+                                    zwp_linux_dmabuf_v1* dmabuf,
+                                    uint32_t format,
+                                    uint32_t modifier_hi,
+                                    uint32_t modifier_lo) {
+  static_cast<WaylandDisplay*>(data)->AddModifier(
+      format, (static_cast<uint64_t>(modifier_hi) << 32) | modifier_lo);
+}
+
+void WaylandDisplay::FeedbackDone(void* data,
+                                  zwp_linux_dmabuf_feedback_v1* feedback) {}
+
+void WaylandDisplay::FeedbackFormatTable(void* data,
+                                         zwp_linux_dmabuf_feedback_v1* feedback,
+                                         int32_t fd,
+                                         uint32_t size) {
+  auto* self = static_cast<WaylandDisplay*>(data);
+  self->format_table_.clear();
+  void* table = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+  close(fd);
+  if (table == MAP_FAILED) {
+    FML_LOG(ERROR) << "Failed to map dmabuf format table: " << strerror(errno);
+    return;
+  }
+  auto* entries = static_cast<const FormatTableEntry*>(table);
+  self->format_table_.assign(entries,
+                             entries + size / sizeof(FormatTableEntry));
+  munmap(table, size);
+}
+
+void WaylandDisplay::FeedbackMainDevice(void* data,
+                                        zwp_linux_dmabuf_feedback_v1* feedback,
+                                        wl_array* device) {
+  dev_t dev;
+  if (device->size != sizeof(dev)) {
+    return;
+  }
+  memcpy(&dev, device->data, sizeof(dev));
+  static_cast<WaylandDisplay*>(data)->main_device_ = dev;
+}
+
+void WaylandDisplay::FeedbackTrancheDone(
+    void* data,
+    zwp_linux_dmabuf_feedback_v1* feedback) {}
+
+void WaylandDisplay::FeedbackTrancheTargetDevice(
+    void* data,
+    zwp_linux_dmabuf_feedback_v1* feedback,
+    wl_array* device) {}
+
+void WaylandDisplay::FeedbackTrancheFormats(
+    void* data,
+    zwp_linux_dmabuf_feedback_v1* feedback,
+    wl_array* indices) {
+  auto* self = static_cast<WaylandDisplay*>(data);
+  const auto* index = static_cast<const uint16_t*>(indices->data);
+  size_t n_indices = indices->size / sizeof(uint16_t);
+  for (size_t i = 0; i < n_indices; i++) {
+    if (index[i] < self->format_table_.size()) {
+      const FormatTableEntry& entry = self->format_table_[index[i]];
+      self->AddModifier(entry.format, entry.modifier);
+    }
+  }
+}
+
+void WaylandDisplay::FeedbackTrancheFlags(
+    void* data,
+    zwp_linux_dmabuf_feedback_v1* feedback,
+    uint32_t flags) {}
 
 }  // namespace flutter

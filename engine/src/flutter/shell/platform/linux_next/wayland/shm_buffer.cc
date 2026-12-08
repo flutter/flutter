@@ -73,7 +73,7 @@ bool ShmBuffer::Initialize(wl_shm* shm, bool depth_stencil) {
   glBindRenderbuffer(GL_RENDERBUFFER, color_);
   glRenderbufferStorage(GL_RENDERBUFFER, kGLFormat, width(), height());
   glBindRenderbuffer(GL_RENDERBUFFER, 0);
-  if (!CreateFramebuffer(color_, depth_stencil)) {
+  if (!CreateFramebuffer(GL_RENDERBUFFER, color_, depth_stencil)) {
     return false;
   }
 
