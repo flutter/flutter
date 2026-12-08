@@ -208,6 +208,27 @@ void main() {
           expect(installed, isTrue);
           expect(fakeProcessManager, hasNoRemainingExpectations);
         });
+
+        test('deduplicates concurrent calls into a single simctl invocation', () async {
+          final completer = Completer<void>();
+          fakeProcessManager.addCommand(
+            FakeCommand(
+              command: const <String>['xcrun', 'simctl', 'list', 'devices', 'booted'],
+              completer: completer,
+            ),
+          );
+          final xcode = Xcode.test(
+            toolContext: FakeToolContext.macosHost(processManager: fakeProcessManager),
+            xcodeProjectInterpreter: xcodeProjectInterpreter,
+          );
+
+          final Future<bool> first = xcode.checkSimctlInstalled();
+          final Future<bool> second = xcode.checkSimctlInstalled();
+          completer.complete();
+
+          expect(await Future.wait(<Future<bool>>[first, second]), <bool>[true, true]);
+          expect(fakeProcessManager, hasNoRemainingExpectations);
+        });
       });
 
       group('isDevicectlInstalled', () {
