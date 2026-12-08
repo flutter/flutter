@@ -117,11 +117,20 @@ final RegExp _pluginDeclarationRegExp = gradlePluginIdVersionRegExp(
   requireClosingQuote: true,
 );
 
+/// Matches uncommented AGP references in `settings.gradle(.kts)` so multi-AGP
+/// builds (such as `com.android.dynamic-feature` or a sibling
+/// `com.android.library`) and version-catalog aliases prevent a partial upgrade.
+final _otherAgpDeclarationRegExp = RegExp(
+  r'''(?<=^[^/*\r\n]*)(?:\bcom\.android\.(?:application|library|dynamic-feature|test|lint|asset-pack|asset-pack-bundle|fused-library)\b|\bandroid\.(?:application|library|dynamic-feature|test)\b|\bandroid(?:Application|Library|DynamicFeature|Test)\b)''',
+  multiLine: true,
+);
+
 /// Matches uncommented KGP references in `settings.gradle(.kts)` so shorthand or
-/// catalog declarations such as `kotlin("android")` or
-/// `alias(libs.plugins.kotlin.android)` prevent a false template match.
+/// catalog declarations such as `kotlin("android")`,
+/// `alias(libs.plugins.kotlin.android)`, or `alias(libs.plugins.kotlinAndroid)`
+/// prevent a false template match.
 final _otherKgpDeclarationRegExp = RegExp(
-  r'''(?<=^[^/*\r\n]*)(?:\bkotlin\(\s*["']android["']\s*\)|\borg\.jetbrains\.kotlin\.android\b|\bkotlin\.android\b)''',
+  r'''(?<=^[^/*\r\n]*)(?:\bkotlin\(\s*["']android["']\s*\)|\borg\.jetbrains\.kotlin\.android\b|\bkotlin\.android\b|\bkotlinAndroid\b)''',
   multiLine: true,
 );
 
@@ -144,7 +153,8 @@ final _otherKgpDeclarationRegExp = RegExp(
 ///    no `distributionSha256Sum`.
 ///  * `settings.gradle(.kts)` has exactly one matched AGP plugin declaration
 ///    (`com.android.application` or `com.android.library`), at most one matched
-///    KGP plugin declaration, and no unrecognized uncommented KGP references.
+///    KGP plugin declaration, and no unrecognized uncommented AGP or KGP
+///    references.
 ///    (Requiring unique matches also avoids rewriting an unstarred multi-line
 ///    block comment that sits beside an active declaration.)
 ///  * The tuple `(gradle, agp, kgp)` matches an entry in
@@ -245,13 +255,19 @@ class TemplateDependencyVersionMigration extends ProjectMigrator {
       }
       return;
     }
+    final bool hasUnrecognizedAgp = _otherAgpDeclarationRegExp
+        .allMatches(settingsContents)
+        .any(
+          (RegExpMatch m) =>
+              !agpMatches.any((RegExpMatch a) => m.start >= a.start && m.end <= a.end),
+        );
     final bool hasUnrecognizedKgp = _otherKgpDeclarationRegExp
         .allMatches(settingsContents)
         .any(
           (RegExpMatch m) =>
               !kgpMatches.any((RegExpMatch k) => m.start >= k.start && m.end <= k.end),
         );
-    if (hasUnrecognizedKgp) {
+    if (hasUnrecognizedAgp || hasUnrecognizedKgp) {
       return;
     }
 

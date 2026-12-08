@@ -212,15 +212,16 @@ void main() {
         gradleProperties: gradlePropertiesContent(),
       );
 
-      await TemplateDependencyVersionMigration(project.android, logger).migrate();
+      await TemplateDependencyVersionMigration(
+        project.android,
+        logger,
+        targetModuleAgp: '9.2.1',
+      ).migrate();
 
       expect(wrapperFile.readAsStringSync(), gradleWrapper(templateDefaultGradleVersion));
       expect(
         settingsFile.readAsStringSync(),
-        moduleHostSettingsGroovy(
-          agp: templateAndroidGradlePluginVersionForModule,
-          kgp: templateKotlinGradlePluginVersion,
-        ),
+        moduleHostSettingsGroovy(agp: '9.2.1', kgp: templateKotlinGradlePluginVersion),
       );
     });
 
@@ -296,6 +297,51 @@ void main() {
       expect(settingsFile.readAsStringSync(), settings);
       expect(logger.statusText, isEmpty);
       expect(logger.traceText, contains('minimum supported versions'));
+    });
+
+    test('upgrades when only Gradle or only KGP is below its error minimum', () async {
+      const cases = <String, TemplateDependencyVersions>{
+        'only Gradle below error minimum': (
+          flutterRelease: 'gradle-only-low',
+          gradle: '9.1.0',
+          agp: errorAgpMinVersion,
+          kgp: errorKgpMinVersion,
+        ),
+        'only KGP below error minimum': (
+          flutterRelease: 'kgp-only-low',
+          gradle: errorGradleMinVersion,
+          agp: errorAgpMinVersion,
+          kgp: '2.4.0',
+        ),
+      };
+
+      for (final MapEntry<String, TemplateDependencyVersions> entry in cases.entries) {
+        final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+          wrapper: gradleWrapper(entry.value.gradle),
+          settings: appSettingsKts(agp: entry.value.agp, kgp: entry.value.kgp),
+          gradleProperties: gradlePropertiesContent(),
+        );
+
+        await TemplateDependencyVersionMigration(
+          project.android,
+          logger,
+          historicalVersions: <TemplateDependencyVersions>[entry.value],
+        ).migrate();
+
+        expect(
+          wrapperFile.readAsStringSync(),
+          gradleWrapper(templateDefaultGradleVersion),
+          reason: entry.key,
+        );
+        expect(
+          settingsFile.readAsStringSync(),
+          appSettingsKts(
+            agp: templateAndroidGradlePluginVersion,
+            kgp: templateKotlinGradlePluginVersion,
+          ),
+          reason: entry.key,
+        );
+      }
     });
 
     test('does not migrate projects pinned exactly at error minimums (warn-only)', () async {
@@ -396,6 +442,37 @@ plugins {
     id("com.android.application") version "9.1.0" apply false
     id("org.jetbrains.kotlin.android") version "2.4.0" apply false
     alias(libs.plugins.kotlin.android) apply false
+}
+''',
+        'deferred component com.android.dynamic-feature': '''
+plugins {
+    id("com.android.application") version "9.1.0" apply false
+    id("com.android.dynamic-feature") version "9.1.0" apply false
+    id("org.jetbrains.kotlin.android") version "2.4.0" apply false
+}
+''',
+        'sibling variable-version com.android.library': '''
+plugins {
+    id("com.android.application") version "9.1.0" apply false
+    id("com.android.library") version agpVersion apply false
+    id("org.jetbrains.kotlin.android") version "2.4.0" apply false
+}
+''',
+        'extra version catalog AGP library alias': '''
+plugins {
+    id("com.android.application") version "9.1.0" apply false
+    alias(libs.plugins.android.library) apply false
+    id("org.jetbrains.kotlin.android") version "2.4.0" apply false
+}
+''',
+        'unstarred block comment with camelCase catalog aliases': '''
+plugins {
+    /*
+    id("com.android.application") version "9.1.0" apply false
+    id("org.jetbrains.kotlin.android") version "2.4.0" apply false
+    */
+    alias(libs.plugins.androidApplication)
+    alias(libs.plugins.kotlinAndroid)
 }
 ''',
       };
@@ -721,30 +798,63 @@ plugins {
       expect(logger.statusText, isEmpty);
     });
 
-    test('skips when target would cross major versions or become incompatible', () async {
-      const TemplateDependencyVersions crossMajorTarget = (
-        flutterRelease: 'agp10',
-        gradle: '10.0.0',
-        agp: '10.0.0',
-        kgp: '2.4.20',
-      );
-      final String wrapper = gradleWrapper('9.1.0');
-      final String settings = appSettingsKts(agp: '9.0.1', kgp: '2.3.20');
-      final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
-        wrapper: wrapper,
-        settings: settings,
-        gradleProperties: gradlePropertiesContent(),
-      );
+    test(
+      'skips when target would cross major versions, downgrade, or become incompatible',
+      () async {
+        // Base on Flutter 3.47 (9.3.1 / 9.1.0 / 2.4.0) so a KGP-only downgrade
+        // to (9.5.0 / 9.1.0 / 2.3.20) passes Gradle/AGP/KGP compatibility
+        // checks and is rejected solely by the no-downgrade guard.
+        const targets = <String, TemplateDependencyVersions>{
+          'cross major version': (
+            flutterRelease: 'agp10',
+            gradle: '10.0.0',
+            agp: '10.0.0',
+            kgp: '2.4.20',
+          ),
+          'downgrade KGP': (
+            flutterRelease: 'downgrade-kgp',
+            gradle: '9.5.0',
+            agp: '9.1.0',
+            kgp: '2.3.20',
+          ),
+          'target AGP requires newer Gradle than target Gradle': (
+            flutterRelease: 'incompatible-gradle',
+            gradle: '9.3.1',
+            agp: '9.3.1',
+            kgp: '2.4.20',
+          ),
+          'target AGP incompatible with target KGP': (
+            flutterRelease: 'incompatible-kgp',
+            gradle: '9.5.0',
+            agp: '9.3.1',
+            kgp: '2.4.0',
+          ),
+        };
+        final String wrapper = gradleWrapper('9.3.1');
+        final String settings = appSettingsKts(agp: '9.1.0', kgp: '2.4.0');
 
-      await TemplateDependencyVersionMigration(
-        project.android,
-        logger,
-        targetVersions: crossMajorTarget,
-      ).migrate();
+        for (final MapEntry<String, TemplateDependencyVersions> entry in targets.entries) {
+          final (
+            :File wrapperFile,
+            :File settingsFile,
+            gradlePropertiesFile: _,
+          ) = writeProjectFiles(
+            wrapper: wrapper,
+            settings: settings,
+            gradleProperties: gradlePropertiesContent(),
+          );
 
-      expect(wrapperFile.readAsStringSync(), wrapper);
-      expect(settingsFile.readAsStringSync(), settings);
-    });
+          await TemplateDependencyVersionMigration(
+            project.android,
+            logger,
+            targetVersions: entry.value,
+          ).migrate();
+
+          expect(wrapperFile.readAsStringSync(), wrapper, reason: entry.key);
+          expect(settingsFile.readAsStringSync(), settings, reason: entry.key);
+        }
+      },
+    );
 
     test(
       'constants stay in sync with DependencyVersionChecker.kt and devicelab smoke tests',
