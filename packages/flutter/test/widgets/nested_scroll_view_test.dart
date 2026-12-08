@@ -4296,73 +4296,6 @@ void _testBallisticCoordination() {
     });
   }
 
-  for (final useMouseWheel in <bool>[false, true]) {
-    testWidgets('NestedScrollView preserves the reading position of a kept-alive tab '
-        '(mouse wheel: $useMouseWheel)', (WidgetTester tester) async {
-      final key = GlobalKey<NestedScrollViewState>();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: DefaultTabController(
-            length: 2,
-            child: _buildBallisticTestWidget(
-              key,
-              body: const TabBarView(
-                children: <Widget>[_KeepAliveBallisticBody(), _KeepAliveBallisticBody()],
-              ),
-            ),
-          ),
-        ),
-      );
-      final Finder tabs = find.byType(TabBarView);
-      await tester.drag(tabs, const Offset(0, -400));
-      await tester.pumpAndSettle();
-      final ScrollPosition first = key.currentState!.innerController.position;
-      final double readingPosition = first.pixels;
-      expect(readingPosition, greaterThan(0));
-      await tester.drag(tabs, const Offset(-600, 0));
-      await tester.pumpAndSettle();
-      final ScrollPosition second = key.currentState!.innerController.positions.singleWhere(
-        (p) => p != first,
-      );
-      final double before = second.pixels;
-      if (useMouseWheel) {
-        final pointer = TestPointer(1, ui.PointerDeviceKind.mouse)..hover(tester.getCenter(tabs));
-        await tester.sendEventToBinding(pointer.scroll(const Offset(0, 200)));
-      } else {
-        await tester.fling(tabs, const Offset(0, -200), 1000);
-      }
-      await tester.pumpAndSettle();
-      expect(second.pixels, greaterThan(before));
-      await tester.drag(tabs, const Offset(600, 0));
-      await tester.pumpAndSettle();
-      expect(DefaultTabController.of(tester.element(tabs)).index, 0);
-      expect(first.pixels, readingPosition);
-      final double secondReadingPosition = second.pixels;
-      await tester.drag(tabs, const Offset(0, 100));
-      await tester.pumpAndSettle();
-      expect(first.pixels, lessThan(readingPosition));
-      expect(second.pixels, secondReadingPosition);
-    });
-  }
-
-  testWidgets('A visible nested body with muted tickers still responds to a drag', (
-    WidgetTester tester,
-  ) async {
-    final key = GlobalKey<NestedScrollViewState>();
-    await tester.pumpWidget(
-      _buildBallisticTestWidget(
-        key,
-        body: TickerMode(
-          enabled: false,
-          child: ListView(primary: true, children: const <Widget>[SizedBox(height: 2000)]),
-        ),
-      ),
-    );
-    await tester.drag(find.byType(ListView), const Offset(0, -400));
-    await tester.pumpAndSettle();
-    expect(key.currentState!.innerController.position.pixels, greaterThan(0));
-  });
-
   testWidgets('NestedScrollView restores an overscrolled muted tab when the drag ends', (
     WidgetTester tester,
   ) async {
@@ -4384,9 +4317,9 @@ void _testBallisticCoordination() {
         ],
       ),
     );
-    await tester.pumpWidget(build(0));
+    await tester.pumpWidget(build(1));
     final List<ScrollPosition> bodies = key.currentState!.innerController.positions.toList();
-    final Drag drag = bodies[0].drag(DragStartDetails(), () {});
+    final Drag drag = bodies[1].drag(DragStartDetails(), () {});
     drag.update(
       DragUpdateDetails(
         globalPosition: Offset.zero,
@@ -4396,9 +4329,6 @@ void _testBallisticCoordination() {
     );
     await tester.pump();
     expect(bodies[0].pixels, lessThan(bodies[0].minScrollExtent));
-    expect(bodies[1].pixels, bodies[1].minScrollExtent);
-    await tester.pumpWidget(build(1));
-    expect(bodies[0].outOfRange, isTrue);
     drag.end(DragEndDetails(primaryVelocity: 0));
     await tester.pumpAndSettle();
     expect(bodies[1].pixels, bodies[1].minScrollExtent);

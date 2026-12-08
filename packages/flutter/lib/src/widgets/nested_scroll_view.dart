@@ -680,9 +680,6 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
     return _innerController.nestedPositions;
   }
 
-  Iterable<_NestedScrollPosition> get _onstageInnerPositions =>
-      _innerPositions.where((position) => position._isOnstage);
-
   bool get canScrollBody {
     final _NestedScrollPosition? outer = _outerPosition;
     if (outer == null) {
@@ -768,9 +765,11 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
   @override
   void goBallistic(double velocity, {Set<_NestedScrollPosition> settledBodies = const {}}) {
     _outerPosition!.correctPixelsIfOutOfRange();
+    // A muted body cannot apply a ballistic trajectory to its offset. Take a
+    // new snapshot of eligible bodies whenever a fling starts or restarts.
     final bodies = <_NestedScrollPosition>[
-      for (final position in _onstageInnerPositions)
-        if (position._tickerMode.value.enabled) position,
+      for (final _NestedScrollPosition position in _innerPositions)
+        if (position._tickersEnabled) position,
     ];
     _beginBallisticActivities(velocity, bodies, settledBodies);
     // A muted body cannot spring back. End its drag activity before jumping,
@@ -926,18 +925,17 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
     goIdle();
     updateUserScrollDirection(delta < 0.0 ? ScrollDirection.forward : ScrollDirection.reverse);
 
-    final List<_NestedScrollPosition> innerPositions = _onstageInnerPositions.toList();
     // Handle notifications. Even if only one position actually receives
     // the delta, the NestedScrollView's intention is to treat multiple
     // ScrollPositions as one.
     _outerPosition!.isScrollingNotifier.value = true;
     _outerPosition!.didStartScroll();
-    for (final position in innerPositions) {
+    for (final _NestedScrollPosition position in _innerPositions) {
       position.isScrollingNotifier.value = true;
       position.didStartScroll();
     }
 
-    if (innerPositions.isEmpty) {
+    if (_innerPositions.isEmpty) {
       // Does not enter overscroll.
       _outerPosition!.applyClampedPointerSignalUpdate(delta);
     } else if (delta > 0.0) {
@@ -945,7 +943,7 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
       // Prioritize getting rid of any inner overscroll, and then the outer
       // view, so that the app bar will scroll out of the way asap.
       var outerDelta = delta;
-      for (final position in innerPositions) {
+      for (final _NestedScrollPosition position in _innerPositions) {
         if (position.pixels < 0.0) {
           // This inner position is in overscroll.
           final double potentialOuterDelta = position.applyClampedPointerSignalUpdate(delta);
@@ -958,7 +956,7 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
       if (outerDelta != 0.0) {
         final double innerDelta = _outerPosition!.applyClampedPointerSignalUpdate(outerDelta);
         if (innerDelta != 0.0) {
-          for (final position in innerPositions) {
+          for (final _NestedScrollPosition position in _innerPositions) {
             position.applyClampedPointerSignalUpdate(innerDelta);
           }
         }
@@ -976,7 +974,7 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
         // any leftover delta after this will be passed on to the outer
         // scrollable by the outerDelta.
         var outerDelta = 0.0; // it will go negative if it changes
-        for (final position in innerPositions) {
+        for (final _NestedScrollPosition position in _innerPositions) {
           final double overscroll = position.applyClampedPointerSignalUpdate(innerDelta);
           outerDelta = math.min(outerDelta, overscroll);
         }
@@ -987,7 +985,7 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
     }
 
     _outerPosition!.didEndScroll();
-    for (final position in innerPositions) {
+    for (final _NestedScrollPosition position in _innerPositions) {
       position.didEndScroll();
     }
     goBallistic(0.0);
@@ -1031,15 +1029,14 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
   void applyUserOffset(double delta) {
     updateUserScrollDirection(delta > 0.0 ? ScrollDirection.forward : ScrollDirection.reverse);
     assert(delta != 0.0);
-    final List<_NestedScrollPosition> innerPositions = _onstageInnerPositions.toList();
-    if (innerPositions.isEmpty) {
+    if (_innerPositions.isEmpty) {
       _outerPosition!.applyFullDragUpdate(delta);
     } else if (delta < 0.0) {
       // Dragging "up"
       // Prioritize getting rid of any inner overscroll, and then the outer
       // view, so that the app bar will scroll out of the way asap.
       var outerDelta = delta;
-      for (final position in innerPositions) {
+      for (final _NestedScrollPosition position in _innerPositions) {
         if (position.pixels < 0.0) {
           // This inner position is in overscroll.
           final double potentialOuterDelta = position.applyClampedDragUpdate(delta);
@@ -1052,7 +1049,7 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
       if (outerDelta.abs() > precisionErrorTolerance) {
         final double innerDelta = _outerPosition!.applyClampedDragUpdate(outerDelta);
         if (innerDelta != 0.0) {
-          for (final position in innerPositions) {
+          for (final _NestedScrollPosition position in _innerPositions) {
             position.applyFullDragUpdate(innerDelta);
           }
         }
@@ -1071,6 +1068,7 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
         // scrollable by the outerDelta.
         var outerDelta = 0.0; // it will go positive if it changes
         final overscrolls = <double>[];
+        final List<_NestedScrollPosition> innerPositions = _innerPositions.toList();
         for (final position in innerPositions) {
           final double overscroll = position.applyClampedDragUpdate(innerDelta);
           outerDelta = math.max(outerDelta, overscroll);
@@ -1187,8 +1185,7 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
     super.oldPosition,
     super.debugLabel,
     required this.coordinator,
-  }) : _tickerMode = TickerMode.getValuesNotifier(context.storageContext),
-       _visibilityAncestors = _findVisibilityAncestors(context.storageContext) {
+  }) : _tickerMode = TickerMode.getValuesNotifier(context.storageContext) {
     if (!hasPixels) {
       correctPixels(initialPixels);
     }
@@ -1359,36 +1356,7 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
   // A removed scrollable can stay attached until the end of the frame. Read
   // its current ticker mode without looking up an ancestor after deactivation.
   final ValueListenable<TickerModeData> _tickerMode;
-
-  // These ancestors can hide a body without detaching its scroll position.
-  // Find them while the scrollable is active and read their current state
-  // when handling input or restarting a fling during layout.
-  final List<RenderObject> _visibilityAncestors;
-
-  static List<RenderObject> _findVisibilityAncestors(BuildContext context) {
-    final ancestors = <RenderObject>[];
-    for (
-      RenderObject? node = context.findAncestorRenderObjectOfType<RenderObject>();
-      node != null && node is! RenderNestedScrollViewViewport;
-      node = node.parent
-    ) {
-      if (node is RenderOffstage || node.parentData is KeepAliveParentDataMixin) {
-        ancestors.add(node);
-      }
-    }
-    return ancestors;
-  }
-
-  bool get _isOnstage {
-    for (final RenderObject node in _visibilityAncestors) {
-      final ParentData? data = node.parentData;
-      if ((node is RenderOffstage && node.offstage) ||
-          (data is KeepAliveParentDataMixin && data.keptAlive)) {
-        return false;
-      }
-    }
-    return true;
-  }
+  bool get _tickersEnabled => _tickerMode.value.enabled;
 
   DrivenScrollActivity createDrivenScrollActivity(double to, Duration duration, Curve curve) {
     return DrivenScrollActivity(
