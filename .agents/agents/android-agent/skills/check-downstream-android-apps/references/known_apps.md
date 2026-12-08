@@ -61,7 +61,9 @@ Use this list when running [check-downstream-android-apps](../SKILL.md).
     `BUZZ_ANDROID_RELEASE_SIGNING=external` is exported (with all
     `BUZZ_ANDROID_UPLOAD_*` variables unset).
 - **Android verification commands** (with `FLUTTER_BIN` pointing at the local
-  `<flutter_repo>/bin/flutter` and `JAVA_HOME` matching CI):
+  `<flutter_repo>/bin/flutter`, a compatible resolved Flutter JDK checked via
+  `"$FLUTTER_BIN" config --machine`, and `JAVA_HOME` matching CI for direct
+  `./gradlew` runs):
   ```bash
   "$FLUTTER_BIN" pub get
   "$FLUTTER_BIN" build apk --debug --no-pub
@@ -113,7 +115,9 @@ Use this list when running [check-downstream-android-apps](../SKILL.md).
     entry exists only for Dart `flutter test` coverage (not Android Gradle
     builds or lint).
 - **Android verification commands** (with `FLUTTER_DIR` pointing at the local
-  `flutter/flutter` root and `JAVA_HOME` matching CI):
+  `flutter/flutter` root, a compatible resolved Flutter JDK checked via
+  `"$FLUTTER_DIR/bin/flutter" config --machine`, and `JAVA_HOME` matching CI
+  for direct `tools/gradle` invocations inside `tools/check`):
   Full CI Android lane (`--config-only`, `:app:lint`, release APK, release AAB):
   ```bash
   PATH="$FLUTTER_DIR/bin:$PATH" "$FLUTTER_DIR/bin/flutter" pub get

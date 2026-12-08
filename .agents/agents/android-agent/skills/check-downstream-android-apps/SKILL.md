@@ -62,10 +62,14 @@ Android Gradle APK, App Bundle, and lint builds.
    "$FLUTTER_BIN" --version
    ```
    Confirm the version output matches your local branch and SHA.
-3. **Tooling changes:** Editing Flutter CLI Dart sources normally triggers a
-   snapshot rebuild on the next `bin/flutter` invocation. If the cached
-   snapshot is stale or fails to refresh, follow
-   [rebuilding-flutter-tool](../../../../skills/rebuilding-flutter-tool/SKILL.md).
+3. **Tooling changes:** `bin/flutter` caches a compiled `flutter_tools` snapshot
+   keyed on `git rev-parse HEAD` (and `pubspec.yaml` newer than `pubspec.lock`),
+   so uncommitted edits to `flutter_tools` Dart sources do **not** auto-rebuild
+   the snapshot. After any uncommitted `flutter_tools` Dart edit (including
+   during Pathway A fix-and-retest loops), rebuild with
+   [rebuilding-flutter-tool](../../../../skills/rebuilding-flutter-tool/SKILL.md)
+   (or invoke `bin/flutter-dev`) before running downstream checks. Edits to the
+   Flutter Gradle Plugin recompile automatically through Gradle `includeBuild`.
 4. **Engine or Android embedding changes:** `bin/flutter` runs against
    pre-built engine artifacts unless local engine flags are supplied. If the
    change edits engine Java, Kotlin, JNI, or C++ sources, pass
@@ -114,20 +118,29 @@ Android Gradle APK, App Bundle, and lint builds.
    so commands target the app checkout rather than `flutter/flutter`.
 3. **Verify and scope the JDK without changing global config:** Check the app's
    Gradle wrapper distribution and Android CI job for its supported JDK major
-   version (older Gradle releases fail on newer host JDKs). Check
-   `"$FLUTTER_BIN" config --list` for `jdk-dir` first: `flutter` prioritizes
-   `config.jdk-dir` over `JAVA_HOME`, whereas direct `./gradlew` invocations
-   honor `JAVA_HOME` (or `-Dorg.gradle.java.home=...`). Override `JAVA_HOME`
-   or `-Dorg.gradle.java.home` on the command itself when invoking `./gradlew`,
-   and do not run `flutter config --jdk-dir`, which mutates the user's
-   machine-wide settings.
-4. **Generate `android/local.properties` and resolve packages (fail fast):**
+   version (older Gradle releases fail on newer host JDKs). Flutter resolves its
+   Gradle JDK in order: `config.jdk-dir` > Android Studio's bundled JBR >
+   `JAVA_HOME` > `PATH`, and passes that resolved JDK to child Gradle builds
+   (overriding shell `JAVA_HOME`). Inspect the effective JDK with
+   `"$FLUTTER_BIN" config --machine` (or `"$FLUTTER_BIN" doctor -v`) rather
+   than `config --list`, which hides Android Studio's JBR. Use command-scoped
+   `JAVA_HOME` (or `-Dorg.gradle.java.home=...`) for direct `./gradlew` or
+   `tools/gradle` calls (and for `flutter` only when neither `config.jdk-dir`
+   nor an Android Studio JBR is resolved). Do not run `flutter config --jdk-dir`
+   without asking; if the resolved machine JDK is incompatible with the target
+   app's Gradle version, report it as an environment blocker or ask before
+   changing the user's global Flutter config.
+4. **Resolve packages and initialize `android/local.properties` (fail fast):**
    ```bash
    "$FLUTTER_BIN" pub get
    ```
-   This writes `flutter.sdk`, `flutter.versionCode`, and `flutter.versionName`
-   into `android/local.properties` and generates `.dart_tool/package_config.json`
-   so the app's Gradle settings script includes the local Flutter Gradle Plugin.
+   This writes `flutter.sdk` into `android/local.properties` and generates
+   `.dart_tool/package_config.json` so the app's Gradle settings script
+   includes the local Flutter Gradle Plugin. `sdk.dir`, `flutter.versionCode`,
+   `flutter.versionName`, and `android/gradlew` are populated on the first
+   `"$FLUTTER_BIN" build ...` invocation (including
+   `"$FLUTTER_BIN" build apk --config-only`), so run that before invoking
+   `./gradlew` or `tools/gradle` directly on a fresh clone.
    - **Never continue with `--no-pub` after a failed `pub get`:** If the app
      lacks its own `.dart_tool/package_config.json`, `flutter assemble` can
      walk up to an unrelated `.dart_tool/package_config.json` in a parent
