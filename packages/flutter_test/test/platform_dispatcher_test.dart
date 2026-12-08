@@ -215,6 +215,35 @@ void main() {
     expect(testPlatformDispatcher.applicationLocale, isNull);
   });
 
+  testWidgets('TestPlatformDispatcher text spacing overrides can be set again after null', (
+    WidgetTester tester,
+  ) async {
+    final TestPlatformDispatcher dispatcher = tester.platformDispatcher;
+    addTearDown(dispatcher.clearLineHeightScaleFactorOverrideTestValue);
+    addTearDown(dispatcher.clearLetterSpacingOverrideTestValue);
+    addTearDown(dispatcher.clearWordSpacingOverrideTestValue);
+    addTearDown(dispatcher.clearParagraphSpacingOverrideTestValue);
+    addTearDown(dispatcher.resetSystemFontFamily);
+
+    dispatcher.lineHeightScaleFactorOverrideTestValue = null;
+    dispatcher.letterSpacingOverrideTestValue = null;
+    dispatcher.wordSpacingOverrideTestValue = null;
+    dispatcher.paragraphSpacingOverrideTestValue = null;
+    dispatcher.systemFontFamily = null;
+
+    dispatcher.lineHeightScaleFactorOverrideTestValue = 1.5;
+    dispatcher.letterSpacingOverrideTestValue = 0.12;
+    dispatcher.wordSpacingOverrideTestValue = 0.16;
+    dispatcher.paragraphSpacingOverrideTestValue = 2.0;
+    dispatcher.systemFontFamily = 'Roboto';
+
+    expect(dispatcher.lineHeightScaleFactorOverride, 1.5);
+    expect(dispatcher.letterSpacingOverride, 0.12);
+    expect(dispatcher.wordSpacingOverride, 0.16);
+    expect(dispatcher.paragraphSpacingOverride, 2.0);
+    expect(dispatcher.systemFontFamily, 'Roboto');
+  });
+
   testWidgets(
     'TestPlatformDispatcher sends fake locales when WidgetsBindingObserver notifiers are called',
     (WidgetTester tester) async {

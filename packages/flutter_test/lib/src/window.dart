@@ -566,9 +566,7 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   // ignore: avoid_setters_without_getters
   set lineHeightScaleFactorOverrideTestValue(double? lineHeightScaleFactorOverrideTestValue) {
     _lineHeightScaleFactorOverrideTestValue = lineHeightScaleFactorOverrideTestValue;
-    if (lineHeightScaleFactorOverrideTestValue == null) {
-      _forceLineHeightScaleFactorOverrideToBeNull = true;
-    }
+    _forceLineHeightScaleFactorOverrideToBeNull = lineHeightScaleFactorOverrideTestValue == null;
     _handleMetricsChanged();
   }
 
@@ -618,9 +616,7 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   /// ignore: avoid_setters_without_getters
   set letterSpacingOverrideTestValue(double? letterSpacingOverrideTestValue) {
     _letterSpacingOverrideTestValue = letterSpacingOverrideTestValue;
-    if (letterSpacingOverrideTestValue == null) {
-      _forceLetterSpacingOverrideToBeNull = true;
-    }
+    _forceLetterSpacingOverrideToBeNull = letterSpacingOverrideTestValue == null;
     _handleMetricsChanged();
   }
 
@@ -670,9 +666,7 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   /// ignore: avoid_setters_without_getters
   set wordSpacingOverrideTestValue(double? wordSpacingOverrideTestValue) {
     _wordSpacingOverrideTestValue = wordSpacingOverrideTestValue;
-    if (wordSpacingOverrideTestValue == null) {
-      _forceWordSpacingOverrideToBeNull = true;
-    }
+    _forceWordSpacingOverrideToBeNull = wordSpacingOverrideTestValue == null;
     _handleMetricsChanged();
   }
 
@@ -718,9 +712,7 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   /// ignore: avoid_setters_without_getters
   set paragraphSpacingOverrideTestValue(double? paragraphSpacingOverrideTestValue) {
     _paragraphSpacingOverrideTestValue = paragraphSpacingOverrideTestValue;
-    if (paragraphSpacingOverrideTestValue == null) {
-      _forceParagraphSpacingOverrideToBeNull = true;
-    }
+    _forceParagraphSpacingOverrideToBeNull = paragraphSpacingOverrideTestValue == null;
     _handleMetricsChanged();
   }
 
@@ -1150,9 +1142,7 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   bool _forceSystemFontFamilyToBeNull = false;
   set systemFontFamily(String? value) {
     _systemFontFamily = value;
-    if (value == null) {
-      _forceSystemFontFamilyToBeNull = true;
-    }
+    _forceSystemFontFamilyToBeNull = value == null;
     onSystemFontFamilyChanged?.call();
   }
 
