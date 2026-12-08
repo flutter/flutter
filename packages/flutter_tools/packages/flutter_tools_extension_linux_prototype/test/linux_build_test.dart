@@ -28,6 +28,34 @@ void main() {
       );
     });
 
+    test('customLinuxBundleExecutableUri normalizes outputDir and encodes URI metacharacters', () {
+      final Uri withoutTrailingSlash = customLinuxBundleExecutableUri(
+        binaryName: 'my_app',
+        outputDir: Uri.parse('file:///project/build/out'),
+      );
+      final Uri withTrailingSlash = customLinuxBundleExecutableUri(
+        binaryName: 'my_app',
+        outputDir: Uri.parse('file:///project/build/out/'),
+      );
+      expect(withoutTrailingSlash, Uri.parse('file:///project/build/out/bundle/my_app'));
+      expect(withTrailingSlash, withoutTrailingSlash);
+
+      const specialBinaryName = 'my#app?v=1%20';
+      final Uri specialUri = customLinuxBundleExecutableUri(
+        binaryName: specialBinaryName,
+        outputDir: Uri.parse('file:///project/build/out'),
+      );
+      expect(specialUri.hasQuery, isFalse);
+      expect(specialUri.hasFragment, isFalse);
+      expect(specialUri.pathSegments, <String>[
+        'project',
+        'build',
+        'out',
+        'bundle',
+        specialBinaryName,
+      ]);
+    });
+
     test(
       'initialize registers getBuildTargets, getAssembleTargets, build, and assemble RPC handlers',
       () async {
@@ -192,7 +220,8 @@ void main() {
       final Directory tempDir = Directory.systemTemp.createTempSync('linux_build_symlink_test.');
       addTearDown(() => tempDir.deleteSync(recursive: true));
 
-      final targetFile = File('${tempDir.path}/target.txt')..writeAsStringSync('target content');
+      final targetFile = File.fromUri(tempDir.uri.resolve('target.txt'))
+        ..writeAsStringSync('target content');
 
       final buildDir = Directory('${tempDir.path}/build_dir')..createSync(recursive: true);
       final assetsDir = Directory('${buildDir.path}/flutter_assets')..createSync(recursive: true);
