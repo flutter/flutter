@@ -218,11 +218,12 @@ if not error.Success():
       return false;
     }
     try {
-      _lldbProcess = _LLDBProcess(
+      final lldbProcess = _LLDBProcess(
         process: await _processUtils.start(<String>[..._xcode.xcrunCommand(), 'lldb']),
         appProcessId: appProcessId,
         logger: _logger,
       );
+      _lldbProcess = lldbProcess;
 
       void printLine(String line) {
         if (_isAttached && !_ignoreLog(line)) {
@@ -238,7 +239,7 @@ if not error.Success():
 
       var processIsStoppedAfterAttaching = false;
       final List<String> stopLogs = [];
-      final StreamSubscription<String> stdoutSubscription = _lldbProcess!.stdout
+      final StreamSubscription<String> stdoutSubscription = lldbProcess.stdout
           .transform(utf8LineDecoder)
           .listen((String line) async {
             // If not manually handling stops or if not attached yet, print the line directly.
@@ -262,11 +263,11 @@ if not error.Success():
             }
             if (line.contains(_targetStoppedPattern)) {
               if (stopLogs.any((log) => log.contains('stop reason = breakpoint'))) {
-                await _lldbProcess?.stdinWriteln(_processContinueCommand);
+                await lldbProcess.stdinWriteln(_processContinueCommand);
               } else {
                 stopLogs.forEach(printLine);
-                await _lldbProcess?.stdinWriteln(_threadBacktraceAllCommand);
-                await _lldbProcess?.stdinWriteln(_detachCommand);
+                await lldbProcess.stdinWriteln(_threadBacktraceAllCommand);
+                await lldbProcess.stdinWriteln(_detachCommand);
                 processIsStoppedAfterAttaching = false;
               }
               return;
@@ -282,7 +283,7 @@ if not error.Success():
             printLine(line);
           });
 
-      final StreamSubscription<String> stderrSubscription = _lldbProcess!.stderr
+      final StreamSubscription<String> stderrSubscription = lldbProcess.stderr
           .transform(utf8LineDecoder)
           .listen((String line) {
             _monitorError(line);
@@ -296,14 +297,16 @@ if not error.Success():
           });
 
       unawaited(
-        _lldbProcess!.exitCode
+        lldbProcess.exitCode
             .then((int status) async {
               _logger.printTrace('lldb exited with code $status');
               await stdoutSubscription.cancel();
               await stderrSubscription.cancel();
             })
             .whenComplete(() async {
-              _lldbProcess = null;
+              if (_lldbProcess == lldbProcess) {
+                _lldbProcess = null;
+              }
             }),
       );
     } on ProcessException catch (exception) {
