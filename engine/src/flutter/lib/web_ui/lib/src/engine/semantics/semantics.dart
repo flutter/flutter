@@ -2607,15 +2607,17 @@ class SemanticsObject {
       chain.add(node);
       node = node._parent;
     }
-    // Fold the transforms from the root down to this node, applied to the
-    // local origin. Matrix storage is column-major, so the transformed
-    // point is storage * (0, 0, 0, 1) at the first step, and in general
-    // each step multiplies the current homogeneous point by the matrix.
+    // Fold the transforms onto the local origin, starting from this node
+    // and moving up to the root: a point in this node's coordinates is
+    // first transformed by this node's own transform, then by its parent's,
+    // and so on, giving M_root * ... * M_parent * M_this * origin. Matrix
+    // storage is column-major, so each step multiplies the current
+    // homogeneous point by the node's matrix.
     var x = 0.0;
     var y = 0.0;
     var z = 0.0;
     var w = 1.0;
-    for (final SemanticsObject ancestor in chain.reversed) {
+    for (final ancestor in chain) {
       final Float32List? m = ancestor._appliedTransform;
       if (m == null) {
         continue;

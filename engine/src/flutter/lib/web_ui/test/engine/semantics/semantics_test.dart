@@ -1616,6 +1616,69 @@ void _testContainer() {
     semantics().semanticsEnabled = false;
   });
 
+  test('focused child relayouts when an ancestor scale transform changes', () async {
+    // The focused child's global offset must be computed by applying its
+    // own transform first, then its ancestors': M_root * ... * M_child * p.
+    // Applying the chain in the opposite order coincides for pure
+    // translations, but under a scaled ancestor it misses the child's
+    // movement: here the ancestor's scale changes 2x -> 3x while all rects
+    // stay the same, so the child's global offset changes even though the
+    // ancestor's translation component (zero, since its rect is at the
+    // origin) does not.
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+    owner().debugFocusedElementRelayoutCount = 0;
+
+    void pumpScaledDialog({required double scale}) {
+      final builder = ui.SemanticsUpdateBuilder();
+      updateNode(
+        builder,
+        transform: Matrix4.identity().toFloat64(),
+        rect: const ui.Rect.fromLTRB(0, 0, 800, 600),
+        childrenInHitTestOrder: Int32List.fromList(<int>[1]),
+        childrenInTraversalOrder: Int32List.fromList(<int>[1]),
+      );
+      updateNode(
+        builder,
+        id: 1,
+        transform: Matrix4.diagonal3Values(scale, scale, 1).toFloat64(),
+        rect: const ui.Rect.fromLTRB(0, 0, 400, 300),
+        childrenInHitTestOrder: Int32List.fromList(<int>[2]),
+        childrenInTraversalOrder: Int32List.fromList(<int>[2]),
+      );
+      updateNode(
+        builder,
+        id: 2,
+        flags: const ui.SemanticsFlags(isFocused: ui.Tristate.isTrue),
+        transform: Matrix4.identity().toFloat64(),
+        rect: const ui.Rect.fromLTRB(20, 30, 380, 86),
+        label: 'Switch',
+      );
+      owner().updateSemantics(builder.build());
+    }
+
+    pumpScaledDialog(scale: 2);
+    final DomElement dialogElement = owner().semanticsHost.querySelector(
+      '#${kFlutterSemanticNodePrefix}1',
+    )!;
+    final DomElement switchElement = owner().semanticsHost.querySelector(
+      '#${kFlutterSemanticNodePrefix}2',
+    )!;
+    expect(domDocument.activeElement, switchElement);
+    expect(dialogElement.style.transform, 'matrix(2, 0, 0, 2, 0, 0)');
+    expect(owner().debugFocusedElementRelayoutCount, 0);
+
+    pumpScaledDialog(scale: 3);
+
+    expect(dialogElement.style.transform, 'matrix(3, 0, 0, 3, 0, 0)');
+    expect(owner().debugFocusedElementRelayoutCount, 1);
+    expect(domDocument.activeElement, switchElement);
+    expect(switchElement.style.width, '360px');
+
+    semantics().semanticsEnabled = false;
+  });
+
   test('renders in traversal order, hit-tests in reverse z-index order', () async {
     semantics()
       ..debugOverrideTimestampFunction(() => _testTime)
