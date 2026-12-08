@@ -32,14 +32,26 @@ Future<void> testMain() async {
     final DomElement host1 = createHostElement(rect);
     final view1 = EngineFlutterView(EnginePlatformDispatcher.instance, host1);
     EnginePlatformDispatcher.instance.viewManager.registerView(view1);
+    addTearDown(() {
+      EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view1.viewId);
+      host1.remove();
+    });
 
     final DomElement host2 = createHostElement(rect);
     final view2 = EngineFlutterView(EnginePlatformDispatcher.instance, host2);
     EnginePlatformDispatcher.instance.viewManager.registerView(view2);
+    addTearDown(() {
+      EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view2.viewId);
+      host2.remove();
+    });
 
     final DomElement host3 = createHostElement(rect);
     final view3 = EngineFlutterView(EnginePlatformDispatcher.instance, host3);
     EnginePlatformDispatcher.instance.viewManager.registerView(view3);
+    addTearDown(() {
+      EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view3.viewId);
+      host3.remove();
+    });
 
     await Future.wait([
       renderer.renderScene(paintRect(rect, red), view1, size: view1.physicalSize),
@@ -51,13 +63,6 @@ Future<void> testMain() async {
       'ui_multiview_rects.png',
       region: ui.Rect.fromLTRB(0, 0, rect.width, rect.height * 3),
     );
-
-    EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view1.viewId);
-    EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view2.viewId);
-    EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view3.viewId);
-    host1.remove();
-    host2.remove();
-    host3.remove();
   });
 
   group('dumpDebugInfo', () {
@@ -92,40 +97,23 @@ Future<void> testMain() async {
       'verticesCount',
     };
 
-    final registeredViews = <EngineFlutterView>[];
-    final hostElements = <DomElement>[];
-    final createdScenes = <ui.Scene>[];
-
     EngineFlutterView registerTestView(ui.Rect rect) {
       final DomElement host = createHostElement(rect);
-      hostElements.add(host);
       final view = EngineFlutterView(EnginePlatformDispatcher.instance, host);
       EnginePlatformDispatcher.instance.viewManager.registerView(view);
-      registeredViews.add(view);
+      addTearDown(() {
+        EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view.viewId);
+        host.remove();
+      });
       return view;
     }
-
-    tearDown(() {
-      debugDownloadDebugInfoOverride = null;
-      for (final view in registeredViews) {
-        EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view.viewId);
-      }
-      registeredViews.clear();
-      for (final host in hostElements) {
-        host.remove();
-      }
-      hostElements.clear();
-      for (final scene in createdScenes) {
-        scene.dispose();
-      }
-      createdScenes.clear();
-    });
 
     test('dumps sequential scene payloads and skips unrendered views', () async {
       final dumps = <(String, Map<String, dynamic>)>[];
       debugDownloadDebugInfoOverride = (String filePrefix, Map<String, dynamic> json) {
         dumps.add((filePrefix, json));
       };
+      addTearDown(() => debugDownloadDebugInfoOverride = null);
 
       const rect = ui.Rect.fromLTRB(0, 0, 100, 100);
       final EngineFlutterView renderedView1 = registerTestView(rect);
@@ -143,10 +131,9 @@ Future<void> testMain() async {
       dumps.clear();
 
       final ui.Scene scene1 = paintRect(rect, red);
+      addTearDown(scene1.dispose);
       final ui.Scene scene2 = paintRect(rect, blue);
-      createdScenes
-        ..add(scene1)
-        ..add(scene2);
+      addTearDown(scene2.dispose);
 
       await Future.wait(<Future<void>>[
         renderer.renderScene(scene1, renderedView1, size: renderedView1.physicalSize),
@@ -155,26 +142,23 @@ Future<void> testMain() async {
 
       renderer.dumpDebugInfo();
 
+      final List<(String, Map<String, dynamic>)> sceneDumps;
       if (renderer.rendererTag == 'skwasm') {
-        expect(dumps.map((entry) => entry.$1), <String>[
-          'live_object_counts',
-          'flutter-scene0',
-          'flutter-scene1',
-        ]);
-        final Map<String, dynamic> counts = dumps[0].$2;
+        expect(dumps, isNotEmpty);
+        expect(dumps.first.$1, 'live_object_counts');
+        final Map<String, dynamic> counts = dumps.first.$2;
         expect(counts.keys.toSet(), skwasmLiveObjectCountKeys);
         expect(counts.values, everyElement(isA<int>()));
-        expect(dumps[1].$2['type'], 'root');
-        expect(dumps[1].$2['children'], isNotEmpty);
-        expect(dumps[2].$2['type'], 'root');
-        expect(dumps[2].$2['children'], isNotEmpty);
+        sceneDumps = dumps.sublist(1);
       } else {
         expect(renderer.rendererTag, 'canvaskit');
-        expect(dumps.map((entry) => entry.$1), <String>['flutter-scene0', 'flutter-scene1']);
-        expect(dumps[0].$2['type'], 'root');
-        expect(dumps[0].$2['children'], isNotEmpty);
-        expect(dumps[1].$2['type'], 'root');
-        expect(dumps[1].$2['children'], isNotEmpty);
+        sceneDumps = dumps;
+      }
+
+      expect(sceneDumps.map((entry) => entry.$1), <String>['flutter-scene0', 'flutter-scene1']);
+      for (final (_, Map<String, dynamic> sceneJson) in sceneDumps) {
+        expect(sceneJson['type'], 'root');
+        expect(sceneJson['children'], isNotEmpty);
       }
     });
   });
