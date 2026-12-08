@@ -7,6 +7,8 @@
 
 #include <jni.h>
 
+#include "flutter/fml/platform/android/jni_util.h"
+
 namespace flutter {
 
 class MockJavaVM : public JavaVM {
@@ -22,6 +24,17 @@ class MockJavaVM : public JavaVM {
   }
 
   void SetJNIEnv(JNIEnv* env) { env_ = env; }
+
+  // Returns the process-wide MockJavaVM registered with fml::jni::InitJavaVM so
+  // multiple test suites in the same test binary can safely share a single JVM.
+  static MockJavaVM& SharedInstance() {
+    static MockJavaVM* instance = [] {
+      auto* vm = new MockJavaVM();
+      fml::jni::InitJavaVM(vm);
+      return vm;
+    }();
+    return *instance;
+  }
 
  private:
   static jint DoDestroyJavaVM(JavaVM* vm) { return JNI_OK; }

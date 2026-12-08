@@ -37,21 +37,13 @@ class PlatformViewAndroidJNIImplTest : public ::testing::Test {
   }
 
  private:
-  friend class MockJNIEnvProvider;
-  static MockJavaVM jvm_;
   static void SetUpJVM();
 };
 
-MockJavaVM PlatformViewAndroidJNIImplTest::jvm_;
-
 class MockJNIEnvProvider {
  public:
-  MockJNIEnvProvider() {
-    PlatformViewAndroidJNIImplTest::jvm_.SetJNIEnv(&env_);
-  }
-  ~MockJNIEnvProvider() {
-    PlatformViewAndroidJNIImplTest::jvm_.SetJNIEnv(nullptr);
-  }
+  MockJNIEnvProvider() { MockJavaVM::SharedInstance().SetJNIEnv(&env_); }
+  ~MockJNIEnvProvider() { MockJavaVM::SharedInstance().SetJNIEnv(nullptr); }
   MockJNIEnv& env() { return env_; }
 
  private:
@@ -59,8 +51,6 @@ class MockJNIEnvProvider {
 };
 
 void PlatformViewAndroidJNIImplTest::SetUpJVM() {
-  fml::jni::InitJavaVM(&jvm_);
-
   MockJNIEnvProvider env_provider;
   MockJNIEnv& mock_env = env_provider.env();
 
