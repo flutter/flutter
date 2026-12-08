@@ -8,6 +8,7 @@ import 'dart:isolate';
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/application_package.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -17,25 +18,37 @@ import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/devices.dart';
+import 'package:flutter_tools/src/commands/install.dart';
 import 'package:flutter_tools/src/commands/logs.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/drive/drive_service.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/runner/flutter_command.dart';
+import 'package:flutter_tools/src/test/integration_test_device.dart';
+import 'package:flutter_tools/src/test/test_device.dart';
+import 'package:flutter_tools/src/version.dart';
+import 'package:flutter_tools/src/vmservice.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart'
     show
         BuiltInPlaceholders,
+        ExtensionApplicationPackage,
+        ExtensionApplicationResolutionContext,
         ExtensionBuildResult,
         ExtensionDebuggingOptions,
         ExtensionFlutterProject,
-        TargetDevice;
+        TargetDevice,
+        ToolExtensionException;
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/fake_process_manager.dart';
+import '../../src/fake_vm_services.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -44,7 +57,7 @@ final class _TestBuildTarget extends BuildTarget {
     required super.description,
     required this.name,
     this.errorMessage,
-    this.executableUri,
+    this.eventSendPort,
     super.outputDir = '${BuiltInPlaceholders.outputDir}/custom',
     this.shouldSucceed = true,
   }) : super(targetPlatform: 'linux-x64');
@@ -53,35 +66,54 @@ final class _TestBuildTarget extends BuildTarget {
   final String name;
 
   final String? errorMessage;
-  final Uri? executableUri;
+  final SendPort? eventSendPort;
   final bool shouldSucceed;
 
   @override
   Future<ExtensionBuildResult> build(ExtensionBuildContext context) async {
+    eventSendPort?.send(<String, Object?>{
+      'event': 'build',
+      'buildMode': context.buildMode.name,
+      'mainPath': context.mainPath,
+    });
     return shouldSucceed
-        ? ExtensionBuildResult(success: true, executableUri: executableUri)
+        ? ExtensionBuildResult(
+            success: true,
+            executableUri: Uri.parse('file:///tmp/fake_bundle/${context.buildMode.name}/app'),
+          )
         : ExtensionBuildResult(success: false, errorMessage: errorMessage ?? 'Build failed.');
   }
 }
 
 final class _FakeTestBuildService extends BuildService {
+  _FakeTestBuildService({this.eventSendPort});
+
+  final SendPort? eventSendPort;
+
   @override
   List<BuildTarget> get buildTargets => <BuildTarget>[
     _TestBuildTarget(
       description: 'Fake test build target',
+      eventSendPort: eventSendPort,
       name: 'fake-test-build',
-      executableUri: Uri.parse('file:///tmp/fake_bundle/app'),
     ),
-    const _TestBuildTarget(
+    _TestBuildTarget(
       description: 'Fake failing build target',
+      errorMessage: 'Simulated build error',
+      eventSendPort: eventSendPort,
       name: 'fake-failing-build',
       shouldSucceed: false,
-      errorMessage: 'Simulated build error',
     ),
   ];
 }
 
 final class _FakeTestDeviceService extends DeviceService {
+  _FakeTestDeviceService({this.eventSendPort});
+
+  static const resolvedAppId = 'com.example.custom_test_app';
+
+  final SendPort? eventSendPort;
+  final _installedAppIds = <String>{};
   final _runningDevices = <String>{};
 
   @override
@@ -94,12 +126,19 @@ final class _FakeTestDeviceService extends DeviceService {
         buildTarget: 'fake-test-build',
         ephemeral: false,
         sdkNameAndVersion: 'Fake OS 1.0',
-        targetPlatform: 'linux-x64',
+        supportsInstall: true,
+        targetPlatform: 'custom-embedder-arm64',
       ),
       TargetDevice(
         category: Category.desktop,
         id: 'no_target_device',
         name: 'No Target Device',
+        ephemeral: false,
+      ),
+      TargetDevice(
+        category: Category.desktop,
+        id: 'no_install_device',
+        name: 'No Install Device',
         ephemeral: false,
       ),
       TargetDevice(
@@ -133,6 +172,53 @@ final class _FakeTestDeviceService extends DeviceService {
   }) async => deviceId == 'fake_test_device';
 
   @override
+  Future<ExtensionApplicationPackage?> resolveApplication(
+    ExtensionApplicationResolutionContext context,
+  ) async {
+    final flavorSegment = context.flavor != null ? '${context.flavor}/' : '';
+    return ExtensionApplicationPackage(
+      appId: resolvedAppId,
+      bundleUri:
+          context.applicationBinaryUri ??
+          context.project.buildDirectory.resolve(
+            'custom_os/$flavorSegment${context.buildMode.cliName}/app.pkg',
+          ),
+    );
+  }
+
+  @override
+  Future<void> installApp({
+    required Uri bundleUri,
+    required String deviceId,
+    bool prebuiltApplication = false,
+  }) async {
+    if (deviceId != 'fake_test_device') {
+      throw ToolExtensionException('Simulated install error on $deviceId');
+    }
+    _installedAppIds.add(resolvedAppId);
+    eventSendPort?.send(<String, Object?>{
+      'event': 'install',
+      'bundleUri': bundleUri.toString(),
+      'prebuiltApplication': prebuiltApplication,
+    });
+  }
+
+  @override
+  Future<bool> isAppInstalled({required String appId, required String deviceId}) async {
+    eventSendPort?.send(<String, Object?>{'event': 'isAppInstalled', 'appId': appId});
+    return deviceId == 'fake_test_device' && _installedAppIds.contains(appId);
+  }
+
+  @override
+  Future<void> uninstallApp({required String appId, required String deviceId}) async {
+    eventSendPort?.send(<String, Object?>{'event': 'uninstall', 'appId': appId});
+    if (deviceId != 'fake_test_device') {
+      throw ToolExtensionException('Simulated uninstall error on $deviceId');
+    }
+    _installedAppIds.remove(appId);
+  }
+
+  @override
   Future<bool> launchApp({
     required ExtensionDebuggingOptions debuggingOptions,
     required String deviceId,
@@ -140,7 +226,7 @@ final class _FakeTestDeviceService extends DeviceService {
   }) async {
     if (deviceId == 'fake_test_device') {
       final bool launched =
-          executableUri == Uri.file('/tmp/fake_bundle/app') &&
+          executableUri == Uri.file('/tmp/fake_bundle/debug/app') &&
           debuggingOptions ==
               const ExtensionDebuggingOptions(buildMode: .debug, debuggingEnabled: true);
       if (launched) {
@@ -165,6 +251,7 @@ final class _FakeTestDeviceService extends DeviceService {
 
   @override
   Future<bool> stopApp({required String deviceId}) async {
+    eventSendPort?.send(<String, Object?>{'event': 'stopApp', 'deviceId': deviceId});
     return _runningDevices.remove(deviceId);
   }
 }
@@ -225,6 +312,19 @@ void _fakeAppLaunchExtensionEntryPoint(SendPort sendPort) {
     <ToolExtensionService>[_FakeTestBuildService(), _FakeTestDeviceService()],
     supportedPlatforms: const <String>{'linux'},
   );
+}
+
+ExtensionEntryPoint _createInstallTestEntryPoint(SendPort eventSendPort) {
+  return (SendPort sendPort) {
+    ToolExtensionEntryPoint.run(
+      sendPort,
+      <ToolExtensionService>[
+        _FakeTestBuildService(eventSendPort: eventSendPort),
+        _FakeTestDeviceService(eventSendPort: eventSendPort),
+      ],
+      supportedPlatforms: const <String>{'linux'},
+    );
+  };
 }
 
 void main() {
@@ -630,6 +730,355 @@ flutter:
         },
       );
     });
+
+    group('InstallCommand, Drive, and IntegrationTest on ExtensionBackedDevice', () {
+      late MemoryFileSystem fileSystem;
+      late BufferLogger logger;
+      late ReceivePort eventPort;
+      late List<Map<String, Object?>> recordedEvents;
+      late ExtensionManager extensionManager;
+      late FakeToolContext toolContext;
+      late TestDeviceManager deviceManager;
+
+      setUp(() {
+        fileSystem = MemoryFileSystem.test();
+        fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: test_app\n');
+        logger = BufferLogger.test();
+        recordedEvents = <Map<String, Object?>>[];
+        eventPort = ReceivePort();
+        eventPort.listen((Object? message) {
+          if (message case final Map<String, Object?> map) {
+            recordedEvents.add(map);
+          }
+        });
+
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final cache = Cache.test(processManager: FakeProcessManager.any(), fileSystem: fileSystem);
+        final config = Config.test();
+        toolContext = FakeToolContext(
+          cache: cache,
+          config: config,
+          fs: fileSystem,
+          logger: logger,
+          processManager: FakeProcessManager.any(),
+          projectFactory: FlutterProjectFactory(
+            config: config,
+            fileSystem: fileSystem,
+            logger: logger,
+          ),
+        );
+        extensionManager = ExtensionManager(
+          entryPoints: <ExtensionEntryPoint>[_createInstallTestEntryPoint(eventPort.sendPort)],
+          featureFlags: featureFlags,
+          hostPlatform: HostPlatform.linux_x64,
+          logger: logger,
+        );
+        deviceManager = TestDeviceManager(
+          discoverers: <DeviceDiscovery>[
+            ExtensionDevices(
+              cache: cache,
+              config: config,
+              extensionBuildManager: ExtensionBuildManager(
+                extensionManager: extensionManager,
+                featureFlags: featureFlags,
+                logger: logger,
+              ),
+              extensionManager: extensionManager,
+              fileSystem: fileSystem,
+              logger: logger,
+            ),
+          ],
+          fileSystem: fileSystem,
+          logger: logger,
+        );
+      });
+
+      tearDown(() async {
+        eventPort.close();
+        await extensionManager.dispose();
+      });
+
+      TestFlutterCommandRunner createRunnerWith(FlutterCommand command) {
+        return TestFlutterCommandRunner(
+          deviceManager: deviceManager,
+          doctor: FakeDoctor(),
+          featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+          toolContext: toolContext,
+        )..addCommand(command);
+      }
+
+      test('InstallCommand installs prebuilt file and directory bundles and handles --uninstall-only', () async {
+        final File prebuiltFile = fileSystem.file('prebuilt.bin')..createSync();
+        final Directory prebuiltDir = fileSystem.directory('prebuilt_dir.app')..createSync();
+        final TestFlutterCommandRunner runner = createRunnerWith(
+          InstallCommand(
+            applicationPackages: _FakeApplicationPackageFactory(),
+            toolContext: toolContext,
+            verboseHelp: false,
+          ),
+        );
+
+        await runner.run(<String>[
+          'install',
+          '-d',
+          'fake_test_device',
+          '--use-application-binary=prebuilt.bin',
+        ]);
+        await pumpEventQueue();
+        expect(
+          logger.statusText,
+          contains('Installing prebuilt.bin to Fake Test Extension Device...'),
+        );
+        expect(recordedEvents.where((Map<String, Object?> e) => e['event'] == 'build'), isEmpty);
+        expect(
+          recordedEvents,
+          containsAll(<Object>[
+            <String, Object?>{
+              'event': 'isAppInstalled',
+              'appId': _FakeTestDeviceService.resolvedAppId,
+            },
+            <String, Object?>{
+              'event': 'install',
+              'bundleUri': prebuiltFile.absolute.uri.toString(),
+              'prebuiltApplication': true,
+            },
+          ]),
+        );
+
+        // Re-install detects installed app and uninstalls it first; --uninstall-only removes then skips.
+        logger.clear();
+        await runner.run(<String>[
+          'install',
+          '-d',
+          'fake_test_device',
+          '--use-application-binary=prebuilt_dir.app',
+        ]);
+        await pumpEventQueue();
+        expect(logger.statusText, contains('Uninstalling old version...'));
+        expect(
+          recordedEvents,
+          containsAll(<Object>[
+            <String, Object?>{'event': 'uninstall', 'appId': _FakeTestDeviceService.resolvedAppId},
+            <String, Object?>{
+              'event': 'install',
+              'bundleUri': prebuiltDir.absolute.uri.toString(),
+              'prebuiltApplication': true,
+            },
+          ]),
+        );
+
+        logger.clear();
+        await runner.run(<String>['install', '-d', 'fake_test_device', '--uninstall-only']);
+        expect(
+          logger.statusText,
+          contains(
+            'Uninstalling ${_FakeTestDeviceService.resolvedAppId} from Fake Test Extension Device...',
+          ),
+        );
+        logger.clear();
+        await runner.run(<String>['install', '-d', 'fake_test_device', '--uninstall-only']);
+        expect(
+          logger.statusText,
+          contains(
+            '${_FakeTestDeviceService.resolvedAppId} not found on Fake Test Extension Device, skipping uninstall',
+          ),
+        );
+      });
+
+      test('InstallCommand preserves installed app when built bundle is missing, then installs once built', () async {
+        fileSystem.file('prebuilt.bin').createSync();
+        final TestFlutterCommandRunner runner = createRunnerWith(
+          InstallCommand(
+            applicationPackages: _FakeApplicationPackageFactory(),
+            toolContext: toolContext,
+            verboseHelp: false,
+          ),
+        );
+
+        await runner.run(<String>[
+          'install',
+          '-d',
+          'fake_test_device',
+          '--use-application-binary=prebuilt.bin',
+        ]);
+        await pumpEventQueue();
+        recordedEvents.clear();
+        logger.clear();
+
+        await expectLater(
+          runner.run(<String>['install', '-d', 'fake_test_device', '--flavor', 'prod']),
+          throwsToolExit(message: 'Install failed'),
+        );
+        await pumpEventQueue();
+        expect(
+          logger.errorText,
+          contains(
+            'Run "flutter build fake-test-build" first, or pass "--use-application-binary".',
+          ),
+        );
+        expect(
+          recordedEvents.where(
+            (Map<String, Object?> e) =>
+                e['event'] == 'build' ||
+                e['event'] == 'isAppInstalled' ||
+                e['event'] == 'uninstall',
+          ),
+          isEmpty,
+        );
+
+        logger.clear();
+        final File builtBundle =
+            fileSystem.currentDirectory
+                .childDirectory('build')
+                .childDirectory('custom_os')
+                .childDirectory('prod')
+                .childDirectory('release')
+                .childFile('app.pkg')
+              ..createSync(recursive: true);
+        await runner.run(<String>['install', '-d', 'fake_test_device', '--flavor', 'prod']);
+        await pumpEventQueue();
+        expect(logger.statusText, contains('Uninstalling old version...'));
+        expect(
+          recordedEvents,
+          contains(
+            equals(<String, Object?>{
+              'event': 'install',
+              'bundleUri': builtBundle.absolute.uri.toString(),
+              'prebuiltApplication': false,
+            }),
+          ),
+        );
+      });
+
+      test('InstallCommand throws ToolExit when supportsInstall is false', () async {
+        final TestFlutterCommandRunner runner = createRunnerWith(
+          InstallCommand(
+            applicationPackages: _FakeApplicationPackageFactory(),
+            toolContext: toolContext,
+            verboseHelp: false,
+          ),
+        );
+        await expectLater(
+          runner.run(<String>['install', '-d', 'no_install_device']),
+          throwsToolExit(message: 'flutter install is not supported on No Install Device'),
+        );
+      });
+
+      test('installApp treats supportsInstall false ExtensionBackedDevice as no-op without missing-bundle error', () async {
+        final List<Device> devices = await deviceManager.getDevices();
+        final Device noInstallDevice = devices.firstWhere(
+          (Device d) => d.id == 'no_install_device',
+        );
+
+        final bool installed = await installApp(
+          noInstallDevice,
+          ExtensionBackedApplicationPackage(id: 'test_app'),
+          logger: logger,
+        );
+        expect(installed, isTrue);
+        expect(logger.errorText, isEmpty);
+        expect(recordedEvents, isEmpty);
+      });
+
+      test('FlutterDriverService resolves extension package and tears down cleanly', () async {
+        final List<Device> devices = await deviceManager.getDevices();
+        final Device device = devices.firstWhere((Device d) => d.id == 'fake_test_device');
+        final fakeVmServiceHost = FakeVmServiceHost(requests: const <VmServiceExpectation>[]);
+        final driver = FlutterDriverService(
+          applicationPackageFactory: _FakeApplicationPackageFactory(),
+          dartSdkPath: 'dart',
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          toolContext: toolContext,
+          vmServiceConnector: (
+            Uri httpUri, {
+            ReloadSources? reloadSources,
+            Restart? restart,
+            CompileExpression? compileExpression,
+            FlutterProject? flutterProject,
+            FlutterVersion? flutterVersion,
+            PrintStructuredErrorLogMethod? printStructuredErrorLogMethod,
+            CompressionOptions compression = CompressionOptions.compressionDefault,
+            Device? device,
+            required Logger logger,
+          }) async => fakeVmServiceHost.vmService,
+        );
+
+        await driver.start(
+          BuildInfo.debug,
+          device,
+          DebuggingOptions.enabled(BuildInfo.debug, enableDds: false),
+          mainPath: 'test_driver/app.dart',
+        );
+        await driver.stop();
+        await pumpEventQueue();
+        expect(logger.errorText, isEmpty);
+        expect(
+          recordedEvents,
+          containsAll(<Object>[
+            <String, Object?>{'event': 'stopApp', 'deviceId': 'fake_test_device'},
+            <String, Object?>{'event': 'uninstall', 'appId': _FakeTestDeviceService.resolvedAppId},
+          ]),
+        );
+      });
+
+      test('IntegrationTestTestDevice resolves extension package and tears down cleanly', () async {
+        final List<Device> devices = await deviceManager.getDevices();
+        final Device device = devices.firstWhere((Device d) => d.id == 'fake_test_device');
+        expect(await device.targetPlatform, TargetPlatform.unsupported);
+
+        final testDevice = IntegrationTestTestDevice(
+          applicationPackageFactory: _FakeApplicationPackageFactory(),
+          compileExpression: null,
+          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, enableDds: false),
+          device: device,
+          id: 1,
+          toolContext: toolContext,
+          userIdentifier: null,
+          vmServiceConnector:
+              (
+                Uri httpUri, {
+                ReloadSources? reloadSources,
+                Restart? restart,
+                CompileExpression? compileExpression,
+                FlutterProject? flutterProject,
+                FlutterVersion? flutterVersion,
+                PrintStructuredErrorLogMethod? printStructuredErrorLogMethod,
+                CompressionOptions compression = CompressionOptions.compressionDefault,
+                Device? device,
+                required Logger logger,
+              }) async => throw TestDeviceException(
+                'Simulated VM service connect stop',
+                StackTrace.current,
+              ),
+        );
+
+        await expectLater(
+          testDevice.start('/tmp/flutter_test_listener.1234/listener.dart'),
+          throwsA(
+            isA<TestDeviceException>().having(
+              (TestDeviceException e) => e.message,
+              'message',
+              'Simulated VM service connect stop',
+            ),
+          ),
+        );
+        await testDevice.kill();
+        await pumpEventQueue();
+
+        expect(
+          recordedEvents,
+          containsAll(<Object>[
+            <String, Object?>{
+              'event': 'build',
+              'buildMode': 'debug',
+              'mainPath': '/tmp/flutter_test_listener.1234/listener.dart',
+            },
+            <String, Object?>{'event': 'stopApp', 'deviceId': 'fake_test_device'},
+            <String, Object?>{'event': 'uninstall', 'appId': _FakeTestDeviceService.resolvedAppId},
+          ]),
+        );
+      });
+    });
   });
 }
 
@@ -683,10 +1132,7 @@ class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageF
     BuildInfo? buildInfo,
     File? applicationBinary,
   }) async {
-    if (platform == TargetPlatform.unsupported) {
-      throw UnsupportedError('Unexpected target platform $platform');
-    }
-    return null;
+    throw UnsupportedError('Unexpected getPackageForPlatform($platform) on extension device');
   }
 }
 
