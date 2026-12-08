@@ -81,7 +81,7 @@ typedef RenderResult = ({
   int rasterEndMicros,
 });
 
-class SkwasmSurface implements OffscreenSurface {
+class SkwasmSurface extends OffscreenSurface {
   factory SkwasmSurface(OffscreenCanvasProvider canvasProvider) {
     final SurfaceHandle handle = withStackScope<SurfaceHandle>((StackScope scope) {
       return surfaceCreate();
@@ -210,7 +210,7 @@ class SkwasmSurface implements OffscreenSurface {
   }
 
   @override
-  void dispose() {
+  void disposeResources() {
     surfaceDestroy(handle);
   }
 
@@ -232,7 +232,7 @@ class SkwasmSurface implements OffscreenSurface {
           .allocPointerArray(pictures.length)
           .cast<PictureHandle>();
       for (var i = 0; i < pictures.length; i++) {
-        pictureHandles[i] = (pictures[i] as SkwasmPicture).handle;
+        pictureHandles[i] = ((pictures[i] as EnginePicture).backendPicture as SkwasmPicture).handle;
       }
       return surfaceRenderPictures(
         handle,

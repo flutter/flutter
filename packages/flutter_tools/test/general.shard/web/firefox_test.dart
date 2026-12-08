@@ -34,7 +34,6 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart' hide StackTrace;
 
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
 
@@ -127,21 +126,23 @@ class _FakeServer implements shelf.Server {
 
 void main() {
   group('findFirefoxExecutable', () {
-    testWithoutContext('respects FIREFOX_EXECUTABLE environment variable', () {
+    test('respects FIREFOX_EXECUTABLE environment variable', () {
       final fs = MemoryFileSystem.test();
+      final processManager = FakeProcessManager.empty();
       final platform = FakePlatform(
         environment: <String, String>{kFirefoxEnvironment: '/custom/firefox'},
       );
 
-      expect(findFirefoxExecutable(platform, fs), '/custom/firefox');
+      expect(findFirefoxExecutable(platform, fs, processManager), '/custom/firefox');
     });
 
-    testWithoutContext('defaults to platform-specific executable when unset', () {
+    test('defaults to platform-specific executable when unset', () {
       final fs = MemoryFileSystem.test();
+      final processManager = FakeProcessManager.empty();
 
-      expect(findFirefoxExecutable(FakePlatform(), fs), kLinuxFirefoxExecutable);
+      expect(findFirefoxExecutable(FakePlatform(), fs, processManager), kLinuxFirefoxExecutable);
       expect(
-        findFirefoxExecutable(FakePlatform(operatingSystem: 'macos'), fs),
+        findFirefoxExecutable(FakePlatform(operatingSystem: 'macos'), fs, processManager),
         kMacOSFirefoxExecutable,
       );
     });
@@ -158,7 +159,7 @@ void main() {
       processManager = FakeProcessManager.empty();
     });
 
-    testWithoutContext('creates isolated user.js profile, passes headless and custom flags, and deletes profile on close', () async {
+    test('creates isolated user.js profile, passes headless and custom flags, and deletes profile on close', () async {
       final exitCompleter = Completer<void>();
       const profilePath = '/.tmp_rand0/flutter_tools_firefox_profile.rand0';
       final platform = FakePlatform(
@@ -226,7 +227,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('omits --headless and MOZ_HEADLESS when headless is false', () async {
+    test('omits --headless and MOZ_HEADLESS when headless is false', () async {
       final exitCompleter = Completer<void>();
       const profilePath = '/.tmp_rand0/flutter_tools_firefox_profile.rand0';
       final platform = FakePlatform(
@@ -271,7 +272,7 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('escalates from SIGTERM to SIGKILL if Firefox does not exit promptly', () {
+    test('escalates from SIGTERM to SIGKILL if Firefox does not exit promptly', () {
       FakeAsync().run((FakeAsync time) {
         final Directory profileDir = fileSystem.systemTempDirectory.createTempSync('ff.');
         final process = FakeProcess(duration: const Duration(seconds: 7));
@@ -292,7 +293,7 @@ void main() {
   });
 
   group('matchesWebSuitePlatform', () {
-    testWithoutContext('filters @TestOn selectors accurately for Firefox and Chrome', () {
+    test('filters @TestOn selectors accurately for Firefox and Chrome', () {
       final fs = MemoryFileSystem.test();
       final File vmOnlyTest = fs.file('vm_only_test.dart')
         ..writeAsStringSync("@TestOn('!browser')\nlibrary;\nvoid main() {}\n");
@@ -316,7 +317,7 @@ void main() {
   });
 
   group('FlutterWebPlatform Firefox wiring', () {
-    testUsingContext('serves full CanvasKit variant, wasmAllowList, require-corp COI headers, and forwards Firefox flags without Chrome flags', () async {
+    test('serves full CanvasKit variant, wasmAllowList, require-corp COI headers, and forwards Firefox flags without Chrome flags', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final artifacts = Artifacts.test(fileSystem: fs);
@@ -393,7 +394,7 @@ void main() {
       await webPlatform.close();
     });
 
-    testWithoutContext(
+    test(
       'BrowserManager.start closes browser and throws ToolExit when WebSocket connection times out',
       () {
         FakeAsync().run((FakeAsync time) {
@@ -423,7 +424,7 @@ void main() {
       },
     );
 
-    testWithoutContext(
+    test(
       'TestGoldenComparator.close tolerates pre-deleted temp directory during concurrent shutdown',
       () async {
         final fs = MemoryFileSystem.test();

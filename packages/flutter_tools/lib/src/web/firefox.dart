@@ -56,7 +56,11 @@ user_pref("toolkit.shutdown.fastShutdownStage", 3);
 /// Find the Firefox executable on the current platform.
 ///
 /// Does not verify whether the executable exists.
-String findFirefoxExecutable(Platform platform, FileSystem fileSystem) {
+String findFirefoxExecutable(
+  Platform platform,
+  FileSystem fileSystem,
+  ProcessManager processManager,
+) {
   if (platform.environment.containsKey(kFirefoxEnvironment)) {
     return platform.environment[kFirefoxEnvironment]!;
   }
@@ -99,7 +103,7 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
 
   /// Whether we can locate the Firefox executable.
   bool canFindExecutable() {
-    final String firefox = _browserFinder(_platform, _fileSystem);
+    final String firefox = _browserFinder(_platform, _fileSystem, _processManager);
     try {
       return _processManager.canRun(firefox);
     } on ArgumentError {
@@ -108,7 +112,7 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
   }
 
   /// The executable this launcher will use.
-  String findExecutable() => _browserFinder(_platform, _fileSystem);
+  String findExecutable() => _browserFinder(_platform, _fileSystem, _processManager);
 
   @override
   Future<Firefox> launch(

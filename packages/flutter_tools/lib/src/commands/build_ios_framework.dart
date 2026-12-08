@@ -612,6 +612,7 @@ class BuildIOSFrameworkCommand extends BuildFrameworkCommand {
           getIosBuildDirectory(config: config, fileSystem: fs),
           buildInfo.mode,
           cocoaPods: appleContext.cocoaPods,
+          featureFlags: runner!.featureFlags,
           templateRenderer: templateRenderer,
           toolContext: toolContext,
           forceCocoaPodsOnly: true,
@@ -838,9 +839,9 @@ end
 
     try {
       for (final EnvironmentType sdkType in EnvironmentType.values) {
-        final Directory outputBuildDirectory = switch (sdkType) {
-          EnvironmentType.physical => iPhoneBuildOutput,
-          EnvironmentType.simulator => simulatorBuildOutput,
+        final (Directory outputBuildDirectory, XcodeSdk sdk) = switch (sdkType) {
+          EnvironmentType.physical => (iPhoneBuildOutput, XcodeSdk.IPhoneOS),
+          EnvironmentType.simulator => (simulatorBuildOutput, XcodeSdk.IPhoneSimulator),
         };
         frameworks.add(outputBuildDirectory.childDirectory(appFrameworkName));
         final environment = Environment(
@@ -857,7 +858,7 @@ end
               sdkType,
               artifacts,
             ).map((CpuArch e) => e.darwinArchName).join(' '),
-            kSdkRoot: await xcode.sdkLocation(sdkType),
+            kSdkRoot: await xcode.sdkLocation(sdk),
             ...buildInfo.toBuildSystemEnvironment(),
           },
           artifacts: artifacts,
@@ -867,6 +868,7 @@ end
           platform: platform,
           analytics: analytics,
           androidSdkBuilder: null,
+          featureFlags: runner!.featureFlags,
           projectFactory: projectFactory,
           visualStudio: null,
           xcode: xcode,

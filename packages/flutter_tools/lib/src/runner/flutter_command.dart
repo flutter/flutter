@@ -10,7 +10,6 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../application_package.dart';
 import '../base/common.dart';
-import '../base/context.dart';
 import '../base/file_system.dart';
 import '../base/io.dart' as io;
 import '../base/io.dart';
@@ -34,7 +33,6 @@ import '../doctor.dart';
 import '../features.dart';
 import '../flutter_plugins.dart';
 import '../package_graph.dart';
-import '../persistent_tool_state.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
 import '../reporting/unified_analytics.dart';
@@ -183,6 +181,7 @@ abstract final class FlutterCommandCategory {
 abstract class FlutterCommand extends Command<void> {
   FlutterCommand({
     required this.toolContext,
+    this._applicationPackages,
     this.verboseHelp = false,
     this._outputPreferences,
     DeviceManager? deviceManager,
@@ -209,7 +208,6 @@ abstract class FlutterCommand extends Command<void> {
   UserMessages get _userMessages => toolContext.userMessages;
   PreRunValidator get _preRunValidator => toolContext.preRunValidator;
   OperatingSystemUtils get _os => toolContext.os;
-  PersistentToolState? get _persistentToolState => toolContext.persistentToolState;
   Platform get _platform => toolContext.platform;
   FileSystem get _fs => toolContext.fs;
   FlutterProjectFactory get _projectFactory => toolContext.projectFactory;
@@ -217,12 +215,6 @@ abstract class FlutterCommand extends Command<void> {
   Cache get _cache => toolContext.cache;
   FlutterVersion get _flutterVersion => toolContext.flutterVersion;
   FileSystemUtils get _fsUtils => toolContext.fileSystemUtils;
-
-  /// The currently executing command (or sub-command).
-
-  ///
-  /// Will be `null` until the top-most command has begun execution.
-  static FlutterCommand? get current => context.get<FlutterCommand>();
 
   /// The option name for a custom VM Service port.
   static const vmServicePortOption = 'vm-service-port';
@@ -292,8 +284,6 @@ abstract class FlutterCommand extends Command<void> {
 
   DeprecationBehavior get deprecationBehavior => DeprecationBehavior.none;
 
-  bool get shouldRunPub => hasOption(CommonOptions.pub) && getValue(CommonOptions.pub);
-
   bool get outputMachineFormat => getValue(CommonOptions.machine);
 
   bool get shouldUpdateCache => true;
@@ -301,11 +291,6 @@ abstract class FlutterCommand extends Command<void> {
   bool get deprecated => false;
 
   ProcessInfo get processInfo => toolContext.processInfo;
-
-  /// When the command runs and this is true, trigger an async process to
-  /// discover devices from discoverers that support wireless devices for an
-  /// extended amount of time and refresh the device cache with the results.
-  bool get refreshWirelessDevices => false;
 
   @override
   bool get hidden => deprecated;
@@ -481,9 +466,6 @@ abstract class FlutterCommand extends Command<void> {
   bool? get ipv6 =>
       hasOption(DebuggingOptionDescriptors.ipv6) ? getValue(DebuggingOptionDescriptors.ipv6) : null;
 
-  /// Whether it is safe for this command to use a cached pub invocation.
-  bool get cachePubGet => true;
-
   late final Duration? deviceDiscoveryTimeout = () {
     if (wasParsed(CommonOptions.deviceTimeout)) {
       final int? timeoutSeconds = int.tryParse(getValue(CommonOptions.deviceTimeout)!);
@@ -507,13 +489,6 @@ abstract class FlutterCommand extends Command<void> {
     }
     return null;
   }
-
-  late final _targetDevices = TargetDevices(
-    deviceManager: _deviceManager!,
-    doctor: _doctor!,
-    toolContext: toolContext,
-    deviceConnectionInterface: deviceConnectionInterface,
-  );
 
   /// Configures the default build mode and excluded build modes for this command.
   void configureBuildModes({
@@ -854,41 +829,35 @@ abstract class FlutterCommand extends Command<void> {
   /// and [runCommand] to execute the command
   /// so that this method can record and report the overall time to analytics.
   @override
-  Future<void> run() {
+  Future<void> run() async {
     final DateTime startTime = _clock.now();
 
-    return context.run<void>(
-      name: 'command',
-      overrides: <Type, Generator>{FlutterCommand: () => this},
-      body: () async {
-        if (hasOption(CommonOptions.fatalWarnings)) {
-          _logger.fatalWarnings = getValue(CommonOptions.fatalWarnings);
-        }
-        _printDeprecationWarning();
-        final String? commandPath = await usagePath;
-        if (commandPath != null) {
-          _registerSignalHandlers(commandPath, startTime);
-        }
-        var commandResult = FlutterCommandResult.fail();
-        try {
-          commandResult = await verifyThenRunCommand(commandPath);
-        } finally {
-          final DateTime endTime = _clock.now();
-          _logger.printTrace(
-            _userMessages.flutterElapsedTime(
-              name,
-              getElapsedAsMilliseconds(endTime.difference(startTime)),
-            ),
-          );
-          if (commandPath != null) {
-            _sendPostUsage(commandPath, commandResult, startTime, endTime);
-          }
-          if (hasOption(CommonOptions.fatalWarnings)) {
-            _logger.checkForFatalLogs();
-          }
-        }
-      },
-    );
+    if (hasOption(CommonOptions.fatalWarnings)) {
+      _logger.fatalWarnings = getValue(CommonOptions.fatalWarnings);
+    }
+    _printDeprecationWarning();
+    final String? commandPath = await usagePath;
+    if (commandPath != null) {
+      _registerSignalHandlers(commandPath, startTime);
+    }
+    var commandResult = FlutterCommandResult.fail();
+    try {
+      commandResult = await verifyThenRunCommand(commandPath);
+    } finally {
+      final DateTime endTime = _clock.now();
+      _logger.printTrace(
+        _userMessages.flutterElapsedTime(
+          name,
+          getElapsedAsMilliseconds(endTime.difference(startTime)),
+        ),
+      );
+      if (commandPath != null) {
+        _sendPostUsage(commandPath, commandResult, startTime, endTime);
+      }
+      if (hasOption(CommonOptions.fatalWarnings)) {
+        _logger.checkForFatalLogs();
+      }
+    }
   }
 
   @override
@@ -1177,35 +1146,27 @@ abstract class FlutterCommand extends Command<void> {
       }
     }
 
-    final PersistentToolState? persistentToolState = _persistentToolState;
-    if (_os.hostPlatform == HostPlatform.darwin_x64 &&
-        (persistentToolState?.shouldShowIntelMacWarning ?? true)) {
+    if (_os.hostPlatform == .darwin_x64) {
+      // This is about the host machine rather than the project, so it should
+      // not fail commands that treat warnings as fatal.
       _logger.printWarning(
         'Flutter is deprecating support for Intel-based Macs. '
         'A future version of Flutter will require an Apple Silicon Mac to build applications.',
+        fatal: false,
       );
-      persistentToolState?.shouldShowIntelMacWarning = false;
     }
 
-    if (refreshWirelessDevices) {
-      _targetDevices.startExtendedWirelessDeviceDiscovery(
-        deviceDiscoveryTimeout: deviceDiscoveryTimeout,
-      );
-    }
+    beforeVerify();
 
     final FlutterProject project;
     try {
-      project = await _updateCacheAndRunPubGet();
+      project = await _updateCacheAndValidate();
+      await afterCacheUpdateInsideLock(project);
     } finally {
       _cache.releaseLock();
     }
 
-    if (regeneratePlatformSpecificToolingDuringVerify) {
-      await regeneratePlatformSpecificToolingIfApplicable(
-        project,
-        releaseMode: getBuildMode().isRelease,
-      );
-    }
+    await afterCacheLockReleased(project);
 
     if (commandPath != null) {
       _analytics.send(await unifiedAnalyticsUsageValues(commandPath));
@@ -1214,8 +1175,28 @@ abstract class FlutterCommand extends Command<void> {
     return runCommand();
   }
 
-  Future<FlutterProject> _updateCacheAndRunPubGet() async {
-    // Populate the cache. We call this before pub get below so that the
+  /// Synchronous hook called during [verifyThenRunCommand] after pre-run
+  /// validation and initial warnings, before updating the cache and running
+  /// [validateCommand].
+  @protected
+  @mustCallSuper
+  void beforeVerify() {}
+
+  /// Hook called after the cache is updated and [validateCommand] succeeds,
+  /// while the cache lock is still held.
+  @protected
+  @mustCallSuper
+  Future<void> afterCacheUpdateInsideLock(FlutterProject project) async {}
+
+  /// Hook called after the cache lock has been released, before analytics are
+  /// sent and [runCommand] executes.
+  @protected
+  @mustCallSuper
+  Future<void> afterCacheLockReleased(FlutterProject project) async {}
+
+  Future<FlutterProject> _updateCacheAndValidate() async {
+    // Populate the cache before pub get runs in
+    // PubAndToolingCommandMixin.afterCacheUpdateInsideLock so that the
     // sky_engine package is available in the flutter cache for pub to find.
     if (shouldUpdateCache) {
       // First always update universal artifacts, as some of these (e.g.
@@ -1231,15 +1212,105 @@ abstract class FlutterCommand extends Command<void> {
     final FlutterProject project = _projectFactory.fromDirectory(_fs.currentDirectory);
     project.checkForDeprecation(deprecationBehavior: deprecationBehavior);
 
-    if (shouldRunPub) {
-      await pub.get(
-        context: PubContext.getVerifyContext(name),
-        project: project,
-        checkUpToDate: cachePubGet,
-      );
-    }
     return project;
   }
+
+  /// The set of development artifacts required for this command.
+  ///
+  /// Defaults to an empty set. Including [DevelopmentArtifact.universal] is
+  /// not required as it is always updated.
+  Future<Set<DevelopmentArtifact>> get requiredArtifacts async => const <DevelopmentArtifact>{};
+
+  /// Subclasses must implement this to execute the command.
+  /// Optionally provide a [FlutterCommandResult] to send more details about the
+  /// execution for analytics.
+  Future<FlutterCommandResult> runCommand();
+
+  @protected
+  @mustCallSuper
+  Future<void> validateCommand() async {
+    if (_requiresPubspecYaml && !wasParsed(CommonOptions.packages)) {
+      // Don't expect a pubspec.yaml file if the user passed in an explicit package_config.json file path.
+
+      // If there is no pubspec in the current directory, look in the parent
+      // until one can be found.
+      final String? path = findProjectRoot(_fs, _fs.currentDirectory.path);
+      if (path == null) {
+        throwToolExit(_userMessages.flutterNoPubspec);
+      }
+      if (path != _fs.currentDirectory.path) {
+        _fs.currentDirectory = path;
+        _logger.printStatus('Changing current working directory to: ${_fs.currentDirectory.path}');
+      }
+    }
+
+    if (hasOption(CommonOptions.target)) {
+      final String targetPath = targetFile;
+      if (!_fs.isFileSync(targetPath)) {
+        throwToolExit(_userMessages.flutterTargetFileMissing(targetPath));
+      }
+    }
+  }
+
+  @override
+  String get usage {
+    final String usageWithoutDescription = super.usage.substring(
+      // The description plus two newlines.
+      description.length + 2,
+    );
+    final String help = <String>[
+      if (deprecated)
+        '${_logger.terminal.warningMark} Deprecated. This command will be removed in a future version of Flutter.',
+      description,
+      '',
+      'Global options:',
+      '${runner?.argParser.usage}',
+      '',
+      usageWithoutDescription,
+    ].join('\n');
+    return help;
+  }
+
+  ApplicationPackageFactory get applicationPackages =>
+      _applicationPackages ?? runner!.applicationPackageFactory;
+  set applicationPackages(ApplicationPackageFactory? value) {
+    _applicationPackages = value;
+  }
+
+  ApplicationPackageFactory? _applicationPackages;
+
+  /// Gets the parsed command-line flag named [name] as a `bool`.
+  ///
+  /// If no flag named [name] was added to the [ArgParser], an [ArgumentError]
+  /// will be thrown.
+  bool boolArg(String name, {bool global = false}) {
+    return (global ? globalResults : argResults)!.flag(name);
+  }
+
+  /// Gets the parsed command-line option named [name] as a `String`.
+  ///
+  /// If no option named [name] was added to the [ArgParser], an [ArgumentError]
+  /// will be thrown.
+  String? stringArg(String name, {bool global = false}) {
+    return (global ? globalResults : argResults)!.option(name);
+  }
+
+  /// Gets the parsed command-line option named [name] as `List<String>`.
+  List<String> stringsArg(String name, {bool global = false}) {
+    return (global ? globalResults : argResults)!.multiOption(name);
+  }
+}
+
+/// A mixin for [FlutterCommand]s that run `pub get` and regenerate
+/// platform-specific project tooling during [verifyThenRunCommand].
+///
+/// Any command registering [CommonOptions.pub] must mix this in; otherwise
+/// `--pub` will be silently ignored.
+mixin PubAndToolingCommandMixin on FlutterCommand {
+  bool get shouldRunPub => hasOption(CommonOptions.pub) && getValue(CommonOptions.pub);
+
+  /// Whether it is safe for this command to use a cached pub invocation.
+  bool get cachePubGet => true;
 
   /// Whether to run [FlutterProject.regeneratePlatformSpecificTooling] in [verifyThenRunCommand].
   ///
@@ -1248,6 +1319,29 @@ abstract class FlutterCommand extends Command<void> {
   /// calling [FlutterProject.regeneratePlatformSpecificTooling] manually when applicable.
   @visibleForOverriding
   bool get regeneratePlatformSpecificToolingDuringVerify => true;
+
+  @override
+  Future<void> afterCacheUpdateInsideLock(FlutterProject project) async {
+    await super.afterCacheUpdateInsideLock(project);
+    if (shouldRunPub) {
+      await runner!.pub.get(
+        context: PubContext.getVerifyContext(name),
+        project: project,
+        checkUpToDate: cachePubGet,
+      );
+    }
+  }
+
+  @override
+  Future<void> afterCacheLockReleased(FlutterProject project) async {
+    await super.afterCacheLockReleased(project);
+    if (regeneratePlatformSpecificToolingDuringVerify) {
+      await regeneratePlatformSpecificToolingIfApplicable(
+        project,
+        releaseMode: getBuildMode().isRelease,
+      );
+    }
+  }
 
   /// Runs [FlutterProject.regeneratePlatformSpecificTooling] for [project] with appropriate configuration.
   ///
@@ -1297,20 +1391,35 @@ abstract class FlutterCommand extends Command<void> {
       pubspecCache: pubspecCache,
       packageGraph: packageGraph,
       packageConfig: packageConfig,
+      templatePathProvider: commandRunner.templatePathProvider,
       templateRenderer: commandRunner.templateRenderer,
     );
   }
+}
 
-  /// The set of development artifacts required for this command.
-  ///
-  /// Defaults to an empty set. Including [DevelopmentArtifact.universal] is
-  /// not required as it is always updated.
-  Future<Set<DevelopmentArtifact>> get requiredArtifacts async => const <DevelopmentArtifact>{};
+/// A mixin for [FlutterCommand]s that discover target [Device]s.
+mixin TargetDevicesCommandMixin on FlutterCommand {
+  /// When the command runs and this is true, trigger an async process to
+  /// discover devices from discoverers that support wireless devices for an
+  /// extended amount of time and refresh the device cache with the results.
+  bool get refreshWirelessDevices => false;
 
-  /// Subclasses must implement this to execute the command.
-  /// Optionally provide a [FlutterCommandResult] to send more details about the
-  /// execution for analytics.
-  Future<FlutterCommandResult> runCommand();
+  late final _targetDevices = TargetDevices(
+    deviceManager: _deviceManager!,
+    doctor: _doctor!,
+    toolContext: toolContext,
+    deviceConnectionInterface: deviceConnectionInterface,
+  );
+
+  @override
+  void beforeVerify() {
+    super.beforeVerify();
+    if (refreshWirelessDevices) {
+      _targetDevices.startExtendedWirelessDeviceDiscovery(
+        deviceDiscoveryTimeout: deviceDiscoveryTimeout,
+      );
+    }
+  }
 
   /// Find and return all target [Device]s based upon currently connected
   /// devices and criteria entered by the user on the command line.
@@ -1355,81 +1464,6 @@ abstract class FlutterCommand extends Command<void> {
     }
     return deviceList.single;
   }
-
-  @protected
-  @mustCallSuper
-  Future<void> validateCommand() async {
-    if (_requiresPubspecYaml && !wasParsed(CommonOptions.packages)) {
-      // Don't expect a pubspec.yaml file if the user passed in an explicit package_config.json file path.
-
-      // If there is no pubspec in the current directory, look in the parent
-      // until one can be found.
-      final String? path = findProjectRoot(_fs, _fs.currentDirectory.path);
-      if (path == null) {
-        throwToolExit(_userMessages.flutterNoPubspec);
-      }
-      if (path != _fs.currentDirectory.path) {
-        _fs.currentDirectory = path;
-        _logger.printStatus('Changing current working directory to: ${_fs.currentDirectory.path}');
-      }
-    }
-
-    if (hasOption(CommonOptions.target)) {
-      final String targetPath = targetFile;
-      if (!_fs.isFileSync(targetPath)) {
-        throwToolExit(_userMessages.flutterTargetFileMissing(targetPath));
-      }
-    }
-  }
-
-  @override
-  String get usage {
-    final String usageWithoutDescription = super.usage.substring(
-      // The description plus two newlines.
-      description.length + 2,
-    );
-    final String help = <String>[
-      if (deprecated)
-        '${_logger.terminal.warningMark} Deprecated. This command will be removed in a future version of Flutter.',
-      description,
-      '',
-      'Global options:',
-      '${runner?.argParser.usage}',
-      '',
-      usageWithoutDescription,
-    ].join('\n');
-    return help;
-  }
-
-  // TODO(bkonyi): Remove once commands using ApplicationPackageFactory are migrated to explicit dependency injection, https://github.com/flutter/flutter/issues/47161.
-  ApplicationPackageFactory? get applicationPackages =>
-      _applicationPackages ?? ApplicationPackageFactory.instance;
-  set applicationPackages(ApplicationPackageFactory? value) {
-    _applicationPackages = value;
-  }
-
-  ApplicationPackageFactory? _applicationPackages;
-
-  /// Gets the parsed command-line flag named [name] as a `bool`.
-  ///
-  /// If no flag named [name] was added to the [ArgParser], an [ArgumentError]
-  /// will be thrown.
-  bool boolArg(String name, {bool global = false}) {
-    return (global ? globalResults : argResults)!.flag(name);
-  }
-
-  /// Gets the parsed command-line option named [name] as a `String`.
-  ///
-  /// If no option named [name] was added to the [ArgParser], an [ArgumentError]
-  /// will be thrown.
-  String? stringArg(String name, {bool global = false}) {
-    return (global ? globalResults : argResults)!.option(name);
-  }
-
-  /// Gets the parsed command-line option named [name] as `List<String>`.
-  List<String> stringsArg(String name, {bool global = false}) {
-    return (global ? globalResults : argResults)!.multiOption(name);
-  }
 }
 
 /// A mixin which applies an implementation of [requiredArtifacts] that only
@@ -1452,7 +1486,7 @@ mixin DeviceBasedDevelopmentArtifacts on FlutterCommand {
       final TargetPlatform targetPlatform = await device.targetPlatform;
       final DevelopmentArtifact? developmentArtifact = artifactFromTargetPlatform(
         targetPlatform,
-        runner?.featureFlags ?? featureFlags,
+        runner!.featureFlags,
       );
       if (developmentArtifact != null) {
         artifacts.add(developmentArtifact);
