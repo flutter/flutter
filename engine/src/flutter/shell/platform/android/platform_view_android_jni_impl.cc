@@ -1613,9 +1613,6 @@ void DispatchDisplayPlatformView(
 
   fml::jni::ScopedJavaLocalRef<jobject> java_mutators_stack =
       AndroidMutatorsMapper::ToJavaMutatorsStack(env, mutators_stack);
-  if (java_mutators_stack.is_null()) {
-    return;
-  }
 
   // Explicit jint casts match the (IIIIIIIL...)V JNI signature on variadic
   // CallVoidMethod (which performs no compile-time argument type checking).

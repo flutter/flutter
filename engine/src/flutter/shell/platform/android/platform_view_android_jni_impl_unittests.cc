@@ -2,7 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <csignal>
 #include <cstdint>
+#include <cstdlib>
 #include <unordered_map>
 #include <vector>
 
@@ -570,83 +572,92 @@ TEST_F(PlatformViewAndroidJNIImplTest,
   EXPECT_EQ(tracker.ActiveCount(), 0u);
 }
 
-TEST_F(PlatformViewAndroidJNIImplTest,
-       DisplayPlatformViewAbortsCleanlyOnPathException) {
-  MockJNIEnvProvider env_provider;
-  MockJNIEnv& mock_env = env_provider.env();
-  LocalRefTracker tracker;
-  tracker.InstallDefaults(mock_env);
+class PlatformViewAndroidJNIImplDeathTest
+    : public PlatformViewAndroidJNIImplTest {};
 
-  const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
-  const jmethodID kStubMethodId = reinterpret_cast<jmethodID>(0x2002);
-
-  fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env, kFlutterJniObj);
-  PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
-
-  DlPathBuilder path_builder;
-  path_builder.SetFillType(DlPathFillType::kOdd)
-      .MoveTo({0.0f, 0.0f})
-      .LineTo({10.0f, 5.0f})
-      .Close();
-  MutatorsStack stack;
-  stack.PushClipPath(path_builder.TakePath());
-
+TEST_F(PlatformViewAndroidJNIImplDeathTest,
+       DisplayPlatformViewFailsFastOnPathException) {
   for (int variant = 0; variant < 2; ++variant) {
-    bool pending_exception = false;
-    int new_object_calls = 0;
-    jobject mutators_stack_obj = nullptr;
+    // On Android, FML_CHECK logs to logcat rather than stderr before calling
+    // abort(), so assert SIGABRT directly.
+    EXPECT_EXIT(
+        {
+          MockJNIEnvProvider env_provider;
+          MockJNIEnv& mock_env = env_provider.env();
+          LocalRefTracker tracker;
+          tracker.InstallDefaults(mock_env);
 
-    EXPECT_CALL(mock_env, FindClass(_))
-        .WillRepeatedly([&](const char*) -> jclass {
-          return tracker.AllocateNew<jclass>();
-        });
-    EXPECT_CALL(mock_env, GetMethodID(_, _, _))
-        .WillRepeatedly(Return(kStubMethodId));
-    EXPECT_CALL(mock_env, NewObjectV(_, _, _))
-        .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
-          ++new_object_calls;
-          if (new_object_calls == 1) {
-            mutators_stack_obj = tracker.AllocateNew<jobject>();
-            return mutators_stack_obj;
+          const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
+          const jmethodID kStubMethodId = reinterpret_cast<jmethodID>(0x2002);
+
+          fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env,
+                                                            kFlutterJniObj);
+          PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
+
+          DlPathBuilder path_builder;
+          path_builder.SetFillType(DlPathFillType::kOdd)
+              .MoveTo({0.0f, 0.0f})
+              .LineTo({10.0f, 5.0f})
+              .Close();
+          MutatorsStack stack;
+          stack.PushClipPath(path_builder.TakePath());
+
+          bool pending_exception = false;
+          int new_object_calls = 0;
+          jobject mutators_stack_obj = nullptr;
+
+          EXPECT_CALL(mock_env, FindClass(_))
+              .WillRepeatedly([&](const char*) -> jclass {
+                return tracker.AllocateNew<jclass>();
+              });
+          EXPECT_CALL(mock_env, GetMethodID(_, _, _))
+              .WillRepeatedly(Return(kStubMethodId));
+          EXPECT_CALL(mock_env, NewObjectV(_, _, _))
+              .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
+                ++new_object_calls;
+                if (new_object_calls == 1) {
+                  mutators_stack_obj = tracker.AllocateNew<jobject>();
+                  return mutators_stack_obj;
+                }
+                if (new_object_calls == 2) {
+                  // Simulate android.graphics.Path.<init> throwing an
+                  // exception.
+                  pending_exception = true;
+                  return nullptr;
+                }
+                return tracker.AllocateNew<jobject>();
+              });
+          EXPECT_CALL(mock_env, ExceptionCheck())
+              .WillRepeatedly([&]() -> jboolean {
+                return pending_exception ? JNI_TRUE : JNI_FALSE;
+              });
+          EXPECT_CALL(mock_env, ExceptionOccurred())
+              .WillOnce([&]() -> jthrowable {
+                return tracker.AllocateNew<jthrowable>();
+              });
+          EXPECT_CALL(mock_env, ExceptionClear()).WillOnce([&]() {
+            pending_exception = false;
+          });
+          EXPECT_CALL(mock_env, CallObjectMethodV(_, _, _))
+              .WillRepeatedly(Return(nullptr));
+          // Must fail fast before calling pushClipPath or
+          // onDisplayPlatformView.
+          EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
+              .WillRepeatedly([&](jobject obj, jmethodID, va_list) {
+                if (obj == kFlutterJniObj || obj == mutators_stack_obj) {
+                  std::_Exit(0);
+                }
+              });
+
+          if (variant == 0) {
+            android_jni.FlutterViewOnDisplayPlatformView(1, 0, 0, 100, 100, 100,
+                                                         100, stack);
+          } else {
+            android_jni.onDisplayPlatformView2(1, 0, 0, 100, 100, 100, 100,
+                                               stack);
           }
-          if (new_object_calls == 2) {
-            // Simulate android.graphics.Path.<init> throwing an exception.
-            pending_exception = true;
-            return nullptr;
-          }
-          return tracker.AllocateNew<jobject>();
-        });
-    EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly([&]() -> jboolean {
-      return pending_exception ? JNI_TRUE : JNI_FALSE;
-    });
-    EXPECT_CALL(mock_env, ExceptionOccurred()).WillOnce([&]() -> jthrowable {
-      return tracker.AllocateNew<jthrowable>();
-    });
-    EXPECT_CALL(mock_env, ExceptionClear()).WillOnce([&]() {
-      pending_exception = false;
-    });
-    EXPECT_CALL(mock_env, CallObjectMethodV(_, _, _))
-        .WillRepeatedly(Return(nullptr));
-    // Must not call SetFillType or invoke onDisplayPlatformView after failure.
-    EXPECT_CALL(mock_env, GetStaticObjectField(_, _)).Times(0);
-    EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
-        .WillRepeatedly([&](jobject obj, jmethodID, va_list) {
-          EXPECT_NE(obj, kFlutterJniObj);
-          EXPECT_NE(obj, mutators_stack_obj);
-        });
-
-    if (variant == 0) {
-      android_jni.FlutterViewOnDisplayPlatformView(1, 0, 0, 100, 100, 100, 100,
-                                                   stack);
-    } else {
-      android_jni.onDisplayPlatformView2(1, 0, 0, 100, 100, 100, 100, stack);
-    }
-
-    EXPECT_FALSE(pending_exception);
-    EXPECT_EQ(tracker.frames.size(), 1u);
-    EXPECT_EQ(tracker.ActiveCount(), 0u);
-    ::testing::Mock::VerifyAndClearExpectations(&mock_env);
-    tracker.InstallDefaults(mock_env);
+        },
+        ::testing::KilledBySignal(SIGABRT), "");
   }
 }
 

@@ -4,8 +4,10 @@
 
 #include "flutter/shell/platform/android/android_mutators_mapper.h"
 
+#include <csignal>
 #include <cstdarg>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <unordered_map>
@@ -571,224 +573,247 @@ TEST(AndroidMutatorsMapperTest,
   EXPECT_EQ(tracker.ActiveCount(), 0u);
 }
 
-TEST(AndroidMutatorsMapperTest,
-     BuildJavaMutatorsStackAbortsCleanlyOnPathInitException) {
-  ScopedMockJNIEnv env_scope;
-  MockJNIEnv& mock_env = env_scope.env();
-  LocalRefTracker tracker;
-  tracker.InstallDefaults(mock_env);
+TEST(AndroidMutatorsMapperDeathTest,
+     BuildJavaMutatorsStackFailsFastOnPathInitException) {
+  // On Android, FML_CHECK logs to logcat rather than stderr before calling
+  // abort(), so assert SIGABRT directly.
+  EXPECT_EXIT(
+      {
+        ScopedMockJNIEnv env_scope;
+        MockJNIEnv& mock_env = env_scope.env();
+        LocalRefTracker tracker;
+        tracker.InstallDefaults(mock_env);
 
-  StubJniHandles handles;
-  handles.InstallLookupMocks(mock_env, tracker, /*include_conic_to=*/true);
-  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
+        StubJniHandles handles;
+        handles.InstallLookupMocks(mock_env, tracker,
+                                   /*include_conic_to=*/true);
+        EXPECT_CALL(mock_env, ExceptionCheck())
+            .WillRepeatedly(Return(JNI_FALSE));
 
-  auto mapper = AndroidMutatorsMapper::Create(&mock_env);
-  ASSERT_NE(mapper, nullptr);
+        auto mapper = AndroidMutatorsMapper::Create(&mock_env);
+        ASSERT_NE(mapper, nullptr);
 
-  ::testing::Mock::VerifyAndClearExpectations(&mock_env);
-  tracker.InstallDefaults(mock_env);
+        ::testing::Mock::VerifyAndClearExpectations(&mock_env);
+        tracker.InstallDefaults(mock_env);
 
-  bool pending_exception = false;
-  InstallExceptionFormattingMocks(mock_env, tracker, pending_exception);
+        bool pending_exception = false;
+        InstallExceptionFormattingMocks(mock_env, tracker, pending_exception);
 
-  jobject mutators_stack_obj = nullptr;
-  int new_object_calls = 0;
-  EXPECT_CALL(mock_env, NewObjectV(_, _, _))
-      .WillRepeatedly([&](jclass clazz, jmethodID method, va_list) -> jobject {
-        ++new_object_calls;
-        if (new_object_calls == 1) {
-          mutators_stack_obj = tracker.AllocateNew<jobject>();
-          return mutators_stack_obj;
-        }
-        if (new_object_calls == 2) {
-          // Simulate android.graphics.Path.<init> throwing an exception.
-          pending_exception = true;
-          return nullptr;
-        }
-        return tracker.AllocateNew<jobject>();
-      });
-  // Must not read Path.FillType or call any Path / pushClipPath methods.
-  EXPECT_CALL(mock_env, GetStaticObjectField(_, _)).Times(0);
-  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
-      .WillRepeatedly([&](jobject obj, jmethodID, va_list) {
-        EXPECT_NE(obj, mutators_stack_obj);
-      });
+        jobject mutators_stack_obj = nullptr;
+        int new_object_calls = 0;
+        EXPECT_CALL(mock_env, NewObjectV(_, _, _))
+            .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
+              ++new_object_calls;
+              if (new_object_calls == 1) {
+                mutators_stack_obj = tracker.AllocateNew<jobject>();
+                return mutators_stack_obj;
+              }
+              if (new_object_calls == 2) {
+                // Simulate android.graphics.Path.<init> throwing an exception.
+                pending_exception = true;
+                return nullptr;
+              }
+              return tracker.AllocateNew<jobject>();
+            });
+        // If any Path or pushClipPath method runs after the exception instead
+        // of aborting immediately, exit 0 so EXPECT_DEATH fails.
+        EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
+            .WillRepeatedly([&](jobject obj, jmethodID, va_list) {
+              if (obj == mutators_stack_obj) {
+                std::_Exit(0);
+              }
+            });
 
-  DlPathBuilder path_builder;
-  path_builder.SetFillType(DlPathFillType::kOdd)
-      .MoveTo({0.0f, 0.0f})
-      .LineTo({10.0f, 5.0f})
-      .Close();
-  MutatorsStack stack;
-  stack.PushClipPath(path_builder.TakePath());
+        DlPathBuilder path_builder;
+        path_builder.SetFillType(DlPathFillType::kOdd)
+            .MoveTo({0.0f, 0.0f})
+            .LineTo({10.0f, 5.0f})
+            .Close();
+        MutatorsStack stack;
+        stack.PushClipPath(path_builder.TakePath());
 
-  auto java_stack = mapper->BuildJavaMutatorsStack(&mock_env, stack);
-  EXPECT_TRUE(java_stack.is_null());
-  EXPECT_FALSE(pending_exception);
-  EXPECT_EQ(tracker.ActiveCount(), 0u);
+        (void)mapper->BuildJavaMutatorsStack(&mock_env, stack);
+      },
+      ::testing::KilledBySignal(SIGABRT), "");
 }
 
-TEST(AndroidMutatorsMapperTest,
-     BuildJavaMutatorsStackAbortsCleanlyOnMidPathException) {
-  ScopedMockJNIEnv env_scope;
-  MockJNIEnv& mock_env = env_scope.env();
-  LocalRefTracker tracker;
-  tracker.InstallDefaults(mock_env);
+TEST(AndroidMutatorsMapperDeathTest,
+     BuildJavaMutatorsStackFailsFastOnMidPathException) {
+  EXPECT_EXIT(
+      {
+        ScopedMockJNIEnv env_scope;
+        MockJNIEnv& mock_env = env_scope.env();
+        LocalRefTracker tracker;
+        tracker.InstallDefaults(mock_env);
 
-  StubJniHandles handles;
-  handles.InstallLookupMocks(mock_env, tracker, /*include_conic_to=*/true);
-  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
+        StubJniHandles handles;
+        handles.InstallLookupMocks(mock_env, tracker,
+                                   /*include_conic_to=*/true);
+        EXPECT_CALL(mock_env, ExceptionCheck())
+            .WillRepeatedly(Return(JNI_FALSE));
 
-  auto mapper = AndroidMutatorsMapper::Create(&mock_env);
-  ASSERT_NE(mapper, nullptr);
+        auto mapper = AndroidMutatorsMapper::Create(&mock_env);
+        ASSERT_NE(mapper, nullptr);
 
-  ::testing::Mock::VerifyAndClearExpectations(&mock_env);
-  tracker.InstallDefaults(mock_env);
+        ::testing::Mock::VerifyAndClearExpectations(&mock_env);
+        tracker.InstallDefaults(mock_env);
 
-  bool pending_exception = false;
-  InstallExceptionFormattingMocks(mock_env, tracker, pending_exception);
+        bool pending_exception = false;
+        InstallExceptionFormattingMocks(mock_env, tracker, pending_exception);
 
-  jobject mutators_stack_obj = nullptr;
-  jobject path_obj = nullptr;
-  int new_object_calls = 0;
-  EXPECT_CALL(mock_env, NewObjectV(_, _, _))
-      .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
-        ++new_object_calls;
-        if (new_object_calls == 1) {
-          mutators_stack_obj = tracker.AllocateNew<jobject>();
-          return mutators_stack_obj;
-        }
-        if (new_object_calls == 2) {
-          path_obj = tracker.AllocateNew<jobject>();
-          return path_obj;
-        }
-        return tracker.AllocateNew<jobject>();
-      });
-  EXPECT_CALL(mock_env, GetStaticObjectField(_, _)).Times(0);
+        jobject mutators_stack_obj = nullptr;
+        jobject path_obj = nullptr;
+        int new_object_calls = 0;
+        EXPECT_CALL(mock_env, NewObjectV(_, _, _))
+            .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
+              ++new_object_calls;
+              if (new_object_calls == 1) {
+                mutators_stack_obj = tracker.AllocateNew<jobject>();
+                return mutators_stack_obj;
+              }
+              if (new_object_calls == 2) {
+                path_obj = tracker.AllocateNew<jobject>();
+                return path_obj;
+              }
+              return tracker.AllocateNew<jobject>();
+            });
 
-  int move_to_calls = 0;
-  int post_failure_path_calls = 0;
-  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
-      .WillRepeatedly([&](jobject obj, jmethodID method, va_list) {
-        if (obj == path_obj) {
-          if (method == handles.path_set_fill_type) {
-            return;
-          }
-          if (method == handles.path_move_to) {
-            ++move_to_calls;
-            // Simulate Path.moveTo throwing an exception.
-            pending_exception = true;
-            return;
-          }
-          ++post_failure_path_calls;
-        } else if (obj == mutators_stack_obj) {
-          ADD_FAILURE() << "pushClipPath must not be called after path error";
-        }
-      });
+        EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
+            .WillRepeatedly([&](jobject obj, jmethodID method, va_list) {
+              if (obj == path_obj) {
+                if (method == handles.path_set_fill_type) {
+                  return;
+                }
+                if (method == handles.path_move_to) {
+                  // Simulate Path.moveTo throwing an exception.
+                  pending_exception = true;
+                  return;
+                }
+                // Any subsequent Path call means we failed to abort
+                // immediately.
+                std::_Exit(0);
+              } else if (obj == mutators_stack_obj) {
+                std::_Exit(0);
+              }
+            });
 
-  DlPathBuilder path_builder;
-  path_builder.SetFillType(DlPathFillType::kNonZero)
-      .MoveTo({0.0f, 0.0f})
-      .LineTo({10.0f, 5.0f})
-      .ConicCurveTo({15.0f, 10.0f}, {20.0f, 0.0f}, 0.707f)
-      .Close();
-  MutatorsStack stack;
-  stack.PushClipPath(path_builder.TakePath());
+        DlPathBuilder path_builder;
+        path_builder.SetFillType(DlPathFillType::kNonZero)
+            .MoveTo({0.0f, 0.0f})
+            .LineTo({10.0f, 5.0f})
+            .ConicCurveTo({15.0f, 10.0f}, {20.0f, 0.0f}, 0.707f)
+            .Close();
+        MutatorsStack stack;
+        stack.PushClipPath(path_builder.TakePath());
 
-  auto java_stack = mapper->BuildJavaMutatorsStack(&mock_env, stack);
-  EXPECT_TRUE(java_stack.is_null());
-  EXPECT_FALSE(pending_exception);
-  EXPECT_EQ(move_to_calls, 1);
-  EXPECT_EQ(post_failure_path_calls, 0);
-  EXPECT_EQ(tracker.ActiveCount(), 0u);
+        (void)mapper->BuildJavaMutatorsStack(&mock_env, stack);
+      },
+      ::testing::KilledBySignal(SIGABRT), "");
 }
 
-TEST(AndroidMutatorsMapperTest,
-     BuildJavaMutatorsStackAbortsCleanlyOnFloatArrayAllocationException) {
-  ScopedMockJNIEnv env_scope;
-  MockJNIEnv& mock_env = env_scope.env();
-  LocalRefTracker tracker;
-  tracker.InstallDefaults(mock_env);
+TEST(AndroidMutatorsMapperDeathTest,
+     BuildJavaMutatorsStackFailsFastOnFloatArrayAllocationException) {
+  EXPECT_EXIT(
+      {
+        ScopedMockJNIEnv env_scope;
+        MockJNIEnv& mock_env = env_scope.env();
+        LocalRefTracker tracker;
+        tracker.InstallDefaults(mock_env);
 
-  StubJniHandles handles;
-  handles.InstallLookupMocks(mock_env, tracker, /*include_conic_to=*/true);
-  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
+        StubJniHandles handles;
+        handles.InstallLookupMocks(mock_env, tracker,
+                                   /*include_conic_to=*/true);
+        EXPECT_CALL(mock_env, ExceptionCheck())
+            .WillRepeatedly(Return(JNI_FALSE));
 
-  auto mapper = AndroidMutatorsMapper::Create(&mock_env);
-  ASSERT_NE(mapper, nullptr);
+        auto mapper = AndroidMutatorsMapper::Create(&mock_env);
+        ASSERT_NE(mapper, nullptr);
 
-  ::testing::Mock::VerifyAndClearExpectations(&mock_env);
-  tracker.InstallDefaults(mock_env);
+        ::testing::Mock::VerifyAndClearExpectations(&mock_env);
+        tracker.InstallDefaults(mock_env);
 
-  bool pending_exception = false;
-  InstallExceptionFormattingMocks(mock_env, tracker, pending_exception);
+        bool pending_exception = false;
+        InstallExceptionFormattingMocks(mock_env, tracker, pending_exception);
 
-  jobject mutators_stack_obj = nullptr;
-  int new_object_calls = 0;
-  EXPECT_CALL(mock_env, NewObjectV(_, _, _))
-      .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
-        ++new_object_calls;
-        if (new_object_calls == 1) {
-          mutators_stack_obj = tracker.AllocateNew<jobject>();
-          return mutators_stack_obj;
-        }
-        return tracker.AllocateNew<jobject>();
-      });
-  EXPECT_CALL(mock_env, NewFloatArray(_)).WillOnce([&](jsize) -> jfloatArray {
-    // Simulate OOM during jfloatArray allocation.
-    pending_exception = true;
-    return nullptr;
-  });
-  EXPECT_CALL(mock_env, SetFloatArrayRegion(_, _, _, _)).Times(0);
-  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
-      .WillRepeatedly([&](jobject obj, jmethodID, va_list) {
-        EXPECT_NE(obj, mutators_stack_obj);
-      });
+        jobject mutators_stack_obj = nullptr;
+        int new_object_calls = 0;
+        EXPECT_CALL(mock_env, NewObjectV(_, _, _))
+            .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
+              ++new_object_calls;
+              if (new_object_calls == 1) {
+                mutators_stack_obj = tracker.AllocateNew<jobject>();
+                return mutators_stack_obj;
+              }
+              return tracker.AllocateNew<jobject>();
+            });
+        EXPECT_CALL(mock_env, NewFloatArray(_))
+            .WillOnce([&](jsize) -> jfloatArray {
+              // Simulate OOM during jfloatArray allocation.
+              pending_exception = true;
+              return nullptr;
+            });
+        // Any follow-up array or pushTransform call means we didn't fail fast.
+        EXPECT_CALL(mock_env, SetFloatArrayRegion(_, _, _, _))
+            .WillRepeatedly([](jfloatArray, jsize, jsize, const jfloat*) {
+              std::_Exit(0);
+            });
+        EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
+            .WillRepeatedly([&](jobject obj, jmethodID, va_list) {
+              if (obj == mutators_stack_obj) {
+                std::_Exit(0);
+              }
+            });
 
-  MutatorsStack stack;
-  stack.PushTransform(DlMatrix::MakeTranslation({1.0f, 2.0f}));
+        MutatorsStack stack;
+        stack.PushTransform(DlMatrix::MakeTranslation({1.0f, 2.0f}));
 
-  auto java_stack = mapper->BuildJavaMutatorsStack(&mock_env, stack);
-  EXPECT_TRUE(java_stack.is_null());
-  EXPECT_FALSE(pending_exception);
-  EXPECT_EQ(tracker.ActiveCount(), 0u);
+        (void)mapper->BuildJavaMutatorsStack(&mock_env, stack);
+      },
+      ::testing::KilledBySignal(SIGABRT), "");
 }
 
-TEST(AndroidMutatorsMapperTest,
-     BuildJavaMutatorsStackAbortsWhenExceptionAlreadyPending) {
-  ScopedMockJNIEnv env_scope;
-  MockJNIEnv& mock_env = env_scope.env();
-  LocalRefTracker tracker;
-  tracker.InstallDefaults(mock_env);
+TEST(AndroidMutatorsMapperDeathTest,
+     BuildJavaMutatorsStackFailsFastWhenExceptionAlreadyPending) {
+  EXPECT_EXIT(
+      {
+        ScopedMockJNIEnv env_scope;
+        MockJNIEnv& mock_env = env_scope.env();
+        LocalRefTracker tracker;
+        tracker.InstallDefaults(mock_env);
 
-  StubJniHandles handles;
-  handles.InstallLookupMocks(mock_env, tracker, /*include_conic_to=*/true);
-  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
+        StubJniHandles handles;
+        handles.InstallLookupMocks(mock_env, tracker,
+                                   /*include_conic_to=*/true);
+        EXPECT_CALL(mock_env, ExceptionCheck())
+            .WillRepeatedly(Return(JNI_FALSE));
 
-  auto mapper = AndroidMutatorsMapper::Create(&mock_env);
-  ASSERT_NE(mapper, nullptr);
+        auto mapper = AndroidMutatorsMapper::Create(&mock_env);
+        ASSERT_NE(mapper, nullptr);
 
-  ::testing::Mock::VerifyAndClearExpectations(&mock_env);
-  tracker.InstallDefaults(mock_env);
+        ::testing::Mock::VerifyAndClearExpectations(&mock_env);
+        tracker.InstallDefaults(mock_env);
 
-  bool pending_exception = true;
-  InstallExceptionFormattingMocks(mock_env, tracker, pending_exception);
-  EXPECT_CALL(mock_env, NewObjectV(_, _, _))
-      .WillRepeatedly([&](jclass clazz, jmethodID, va_list) -> jobject {
-        // Only exception-formatting objects may be allocated, never
-        // FlutterMutatorsStack.
-        EXPECT_NE(clazz, handles.mutators_stack_class);
-        return tracker.AllocateNew<jobject>();
-      });
-  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _)).WillRepeatedly(Return());
+        bool pending_exception = true;
+        InstallExceptionFormattingMocks(mock_env, tracker, pending_exception);
+        EXPECT_CALL(mock_env, NewObjectV(_, _, _))
+            .WillRepeatedly([&](jclass clazz, jmethodID, va_list) -> jobject {
+              // Must abort before attempting to allocate FlutterMutatorsStack.
+              if (clazz == handles.mutators_stack_class) {
+                std::_Exit(0);
+              }
+              return tracker.AllocateNew<jobject>();
+            });
+        EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
+            .WillRepeatedly(Return());
 
-  MutatorsStack stack;
-  stack.PushOpacity(128);
+        MutatorsStack stack;
+        // Arbitrary non-opaque alpha value (128/255) to populate the stack.
+        constexpr uint8_t kHalfAlpha = 128;
+        stack.PushOpacity(kHalfAlpha);
 
-  auto java_stack = mapper->BuildJavaMutatorsStack(&mock_env, stack);
-  EXPECT_TRUE(java_stack.is_null());
-  EXPECT_FALSE(pending_exception);
-  EXPECT_EQ(tracker.ActiveCount(), 0u);
+        (void)mapper->BuildJavaMutatorsStack(&mock_env, stack);
+      },
+      ::testing::KilledBySignal(SIGABRT), "");
 }
 
 }  // namespace

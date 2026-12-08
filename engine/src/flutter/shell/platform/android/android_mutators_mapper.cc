@@ -39,8 +39,9 @@ struct AndroidMutatorsMapper::JniBindings {
   fml::jni::ScopedJavaGlobalRef<jobject> path_fill_type_even_odd;
 };
 
-// Converts a DisplayList path into an android.graphics.Path via JNI, tracking
-// whether all JNI operations succeeded without throwing an exception.
+// Converts a DisplayList path into an android.graphics.Path via JNI, failing
+// fast on any JNI exception so no subsequent JNI call runs with a pending
+// exception.
 class AndroidMutatorsMapper::PathReceiver final : public DlPathReceiver {
  public:
   PathReceiver(JNIEnv* env, const AndroidMutatorsMapper::JniBindings& bindings)
@@ -48,13 +49,12 @@ class AndroidMutatorsMapper::PathReceiver final : public DlPathReceiver {
         bindings_(bindings),
         android_path_(env,
                       env->NewObject(bindings.path_class.obj(),
-                                     bindings.path_constructor)),
-        valid_(fml::jni::CheckException(env) && !android_path_.is_null()) {}
+                                     bindings.path_constructor)) {
+    FML_CHECK(fml::jni::CheckException(env_));
+    FML_CHECK(!android_path_.is_null());
+  }
 
   void SetFillType(DlPathFillType type) {
-    if (!valid_) {
-      return;
-    }
     jobject fill_type_enum = nullptr;
     switch (type) {
       case DlPathFillType::kOdd:
@@ -72,45 +72,31 @@ class AndroidMutatorsMapper::PathReceiver final : public DlPathReceiver {
     // Call Path.setFillType(Path.FillType) with the cached enum singleton.
     env_->CallVoidMethod(android_path_.obj(),
                          bindings_.path_set_fill_type_method, fill_type_enum);
-    valid_ = fml::jni::CheckException(env_);
+    FML_CHECK(fml::jni::CheckException(env_));
   }
 
   void MoveTo(const DlPoint& p2, bool will_be_closed) override {
-    if (!valid_) {
-      return;
-    }
     // Explicit jfloat casts guard variadic CallVoidMethod against ABI drift
     // from the (FF)V JNI signature (C variadic calls perform no type checks).
     env_->CallVoidMethod(android_path_.obj(), bindings_.path_move_to_method,
                          static_cast<jfloat>(p2.x), static_cast<jfloat>(p2.y));
-    valid_ = fml::jni::CheckException(env_);
+    FML_CHECK(fml::jni::CheckException(env_));
   }
 
   void LineTo(const DlPoint& p2) override {
-    if (!valid_) {
-      return;
-    }
     env_->CallVoidMethod(android_path_.obj(), bindings_.path_line_to_method,
                          static_cast<jfloat>(p2.x), static_cast<jfloat>(p2.y));
-    valid_ = fml::jni::CheckException(env_);
+    FML_CHECK(fml::jni::CheckException(env_));
   }
 
   void QuadTo(const DlPoint& cp, const DlPoint& p2) override {
-    if (!valid_) {
-      return;
-    }
     env_->CallVoidMethod(android_path_.obj(), bindings_.path_quad_to_method,
                          static_cast<jfloat>(cp.x), static_cast<jfloat>(cp.y),
                          static_cast<jfloat>(p2.x), static_cast<jfloat>(p2.y));
-    valid_ = fml::jni::CheckException(env_);
+    FML_CHECK(fml::jni::CheckException(env_));
   }
 
   bool ConicTo(const DlPoint& cp, const DlPoint& p2, DlScalar weight) override {
-    if (!valid_) {
-      // Return true to stop DlPath::Dispatch from decomposing into QuadTo calls
-      // after a failure has already occurred.
-      return true;
-    }
     if (bindings_.path_conic_to_method == nullptr) {
       return false;
     }
@@ -118,39 +104,31 @@ class AndroidMutatorsMapper::PathReceiver final : public DlPathReceiver {
                          static_cast<jfloat>(cp.x), static_cast<jfloat>(cp.y),
                          static_cast<jfloat>(p2.x), static_cast<jfloat>(p2.y),
                          static_cast<jfloat>(weight));
-    valid_ = fml::jni::CheckException(env_);
+    FML_CHECK(fml::jni::CheckException(env_));
     return true;
   }
 
   void CubicTo(const DlPoint& cp1,
                const DlPoint& cp2,
                const DlPoint& p2) override {
-    if (!valid_) {
-      return;
-    }
     env_->CallVoidMethod(android_path_.obj(), bindings_.path_cubic_to_method,
                          static_cast<jfloat>(cp1.x), static_cast<jfloat>(cp1.y),
                          static_cast<jfloat>(cp2.x), static_cast<jfloat>(cp2.y),
                          static_cast<jfloat>(p2.x), static_cast<jfloat>(p2.y));
-    valid_ = fml::jni::CheckException(env_);
+    FML_CHECK(fml::jni::CheckException(env_));
   }
 
   void Close() override {
-    if (!valid_) {
-      return;
-    }
     env_->CallVoidMethod(android_path_.obj(), bindings_.path_close_method);
-    valid_ = fml::jni::CheckException(env_);
+    FML_CHECK(fml::jni::CheckException(env_));
   }
 
-  bool IsValid() const { return valid_; }
   jobject Path() const { return android_path_.obj(); }
 
  private:
   JNIEnv* env_;
   const AndroidMutatorsMapper::JniBindings& bindings_;
   fml::jni::ScopedJavaLocalRef<jobject> android_path_;
-  bool valid_;
 };
 
 namespace {
@@ -386,10 +364,7 @@ fml::jni::ScopedJavaLocalRef<jobject>
 AndroidMutatorsMapper::ToJavaMutatorsStack(
     JNIEnv* env,
     const MutatorsStack& mutators_stack) {
-  FML_DCHECK(g_mutators_mapper != nullptr);
-  if (g_mutators_mapper == nullptr) {
-    return fml::jni::ScopedJavaLocalRef<jobject>();
-  }
+  FML_CHECK(g_mutators_mapper != nullptr);
   return g_mutators_mapper->BuildJavaMutatorsStack(env, mutators_stack);
 }
 
@@ -397,30 +372,23 @@ fml::jni::ScopedJavaLocalRef<jobject>
 AndroidMutatorsMapper::BuildJavaMutatorsStack(
     JNIEnv* env,
     const MutatorsStack& mutators_stack) const {
-  if (env == nullptr || bindings_ == nullptr) {
-    return fml::jni::ScopedJavaLocalRef<jobject>();
-  }
-  // JNI forbids calling NewObject while an exception is already pending.
-  if (!fml::jni::CheckException(env)) {
-    return fml::jni::ScopedJavaLocalRef<jobject>();
-  }
+  FML_CHECK(env != nullptr);
+  FML_CHECK(bindings_ != nullptr);
+  // Fail fast if a JNI exception is already pending on entry; JNI forbids
+  // calling NewObject with a pending exception.
+  FML_CHECK(fml::jni::CheckException(env));
 
   fml::jni::ScopedJavaLocalRef<jobject> java_mutators_stack(
       env, env->NewObject(bindings_->mutators_stack_class.obj(),
                           bindings_->mutators_stack_init_method));
-  if (!fml::jni::CheckException(env) || java_mutators_stack.is_null()) {
-    java_mutators_stack.Reset();
-    return java_mutators_stack;
-  }
+  FML_CHECK(fml::jni::CheckException(env));
+  FML_CHECK(!java_mutators_stack.is_null());
 
-  if (!PopulateJavaMutatorsStack(env, java_mutators_stack.obj(),
-                                 mutators_stack)) {
-    java_mutators_stack.Reset();
-  }
+  PopulateJavaMutatorsStack(env, java_mutators_stack.obj(), mutators_stack);
   return java_mutators_stack;
 }
 
-bool AndroidMutatorsMapper::PopulateJavaMutatorsStack(
+void AndroidMutatorsMapper::PopulateJavaMutatorsStack(
     JNIEnv* env,
     jobject java_mutators_stack,
     const MutatorsStack& mutators_stack) const {
@@ -448,20 +416,15 @@ bool AndroidMutatorsMapper::PopulateJavaMutatorsStack(
         };
         fml::jni::ScopedJavaLocalRef<jfloatArray> transform_matrix(
             env, env->NewFloatArray(kAndroidMatrixElementCount));
-        if (!fml::jni::CheckException(env) || transform_matrix.is_null()) {
-          return false;
-        }
+        FML_CHECK(fml::jni::CheckException(env));
+        FML_CHECK(!transform_matrix.is_null());
         env->SetFloatArrayRegion(transform_matrix.obj(), 0,
                                  kAndroidMatrixElementCount, matrix_array);
-        if (!fml::jni::CheckException(env)) {
-          return false;
-        }
+        FML_CHECK(fml::jni::CheckException(env));
         env->CallVoidMethod(java_mutators_stack,
                             bindings_->mutators_stack_push_transform_method,
                             transform_matrix.obj());
-        if (!fml::jni::CheckException(env)) {
-          return false;
-        }
+        FML_CHECK(fml::jni::CheckException(env));
         break;
       }
       case MutatorType::kClipRect: {
@@ -472,9 +435,7 @@ bool AndroidMutatorsMapper::PopulateJavaMutatorsStack(
                             static_cast<jfloat>(rect.GetTop()),
                             static_cast<jfloat>(rect.GetRight()),
                             static_cast<jfloat>(rect.GetBottom()));
-        if (!fml::jni::CheckException(env)) {
-          return false;
-        }
+        FML_CHECK(fml::jni::CheckException(env));
         break;
       }
       case MutatorType::kClipRRect:
@@ -496,14 +457,11 @@ bool AndroidMutatorsMapper::PopulateJavaMutatorsStack(
         };
         fml::jni::ScopedJavaLocalRef<jfloatArray> radiis_array(
             env, env->NewFloatArray(kRoundRectRadiiCount));
-        if (!fml::jni::CheckException(env) || radiis_array.is_null()) {
-          return false;
-        }
+        FML_CHECK(fml::jni::CheckException(env));
+        FML_CHECK(!radiis_array.is_null());
         env->SetFloatArrayRegion(radiis_array.obj(), 0, kRoundRectRadiiCount,
                                  radiis);
-        if (!fml::jni::CheckException(env)) {
-          return false;
-        }
+        FML_CHECK(fml::jni::CheckException(env));
         env->CallVoidMethod(java_mutators_stack,
                             bindings_->mutators_stack_push_cliprrect_method,
                             static_cast<jfloat>(rect.GetLeft()),
@@ -511,9 +469,7 @@ bool AndroidMutatorsMapper::PopulateJavaMutatorsStack(
                             static_cast<jfloat>(rect.GetRight()),
                             static_cast<jfloat>(rect.GetBottom()),
                             radiis_array.obj());
-        if (!fml::jni::CheckException(env)) {
-          return false;
-        }
+        FML_CHECK(fml::jni::CheckException(env));
         break;
       }
       case MutatorType::kOpacity: {
@@ -521,9 +477,7 @@ bool AndroidMutatorsMapper::PopulateJavaMutatorsStack(
         env->CallVoidMethod(java_mutators_stack,
                             bindings_->mutators_stack_push_opacity_method,
                             opacity);
-        if (!fml::jni::CheckException(env)) {
-          return false;
-        }
+        FML_CHECK(fml::jni::CheckException(env));
         break;
       }
       case MutatorType::kClipPath: {
@@ -540,16 +494,11 @@ bool AndroidMutatorsMapper::PopulateJavaMutatorsStack(
         PathReceiver receiver(env, *bindings_);
         receiver.SetFillType(dl_path.GetFillType());
         dl_path.Dispatch(receiver);
-        if (!receiver.IsValid()) {
-          return false;
-        }
 
         env->CallVoidMethod(java_mutators_stack,
                             bindings_->mutators_stack_push_clippath_method,
                             receiver.Path());
-        if (!fml::jni::CheckException(env)) {
-          return false;
-        }
+        FML_CHECK(fml::jni::CheckException(env));
         break;
       }
       // TODO(cyanglaz): Implement other mutators.
@@ -562,7 +511,6 @@ bool AndroidMutatorsMapper::PopulateJavaMutatorsStack(
         break;
     }
   }
-  return true;
 }
 
 }  // namespace flutter

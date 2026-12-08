@@ -37,8 +37,8 @@ class AndroidMutatorsMapper {
   static std::unique_ptr<AndroidMutatorsMapper> Create(JNIEnv* env);
 
   // Builds a Java FlutterMutatorsStack using the process-wide mapper registered
-  // via Register(). Returns a null local ref if Register() has not succeeded or
-  // if any JNI allocation or method call fails (after clearing the exception).
+  // via Register(). Fails fast (FML_CHECK) if Register() has not succeeded or
+  // if any JNI allocation or method call throws an exception.
   static fml::jni::ScopedJavaLocalRef<jobject> ToJavaMutatorsStack(
       JNIEnv* env,
       const MutatorsStack& mutators_stack);
@@ -46,8 +46,8 @@ class AndroidMutatorsMapper {
   ~AndroidMutatorsMapper();
 
   // Builds a Java FlutterMutatorsStack populated from |mutators_stack| using
-  // this mapper's JNI bindings. Returns a null local ref (after clearing any
-  // pending JNI exception) if any JNI allocation or method call fails.
+  // this mapper's JNI bindings. Fails fast (FML_CHECK) if a JNI exception is
+  // already pending on entry or if any JNI allocation or method call fails.
   fml::jni::ScopedJavaLocalRef<jobject> BuildJavaMutatorsStack(
       JNIEnv* env,
       const MutatorsStack& mutators_stack) const;
@@ -58,7 +58,7 @@ class AndroidMutatorsMapper {
 
   explicit AndroidMutatorsMapper(std::unique_ptr<JniBindings> bindings);
 
-  bool PopulateJavaMutatorsStack(JNIEnv* env,
+  void PopulateJavaMutatorsStack(JNIEnv* env,
                                  jobject java_mutators_stack,
                                  const MutatorsStack& mutators_stack) const;
 
