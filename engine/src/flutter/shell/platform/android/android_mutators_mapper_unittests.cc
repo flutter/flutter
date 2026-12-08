@@ -7,7 +7,6 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstring>
-#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -23,7 +22,6 @@ namespace testing {
 namespace {
 
 using ::testing::_;
-using ::testing::ElementsAre;
 using ::testing::FloatEq;
 using ::testing::Return;
 using ::testing::ReturnArg;
@@ -91,38 +89,44 @@ struct LocalRefTracker {
   }
 };
 
-// Distinct synthetic JNI handles so tests can verify exact method/field routing
-// rather than only total call counts.
+// Reader for inspecting native-endian encoded mutator streams in tests.
+class ByteBufferReader {
+ public:
+  ByteBufferReader(const uint8_t* data, size_t size)
+      : data_(data), size_(size) {}
+
+  int32_t ReadInt32() {
+    EXPECT_LE(offset_ + sizeof(int32_t), size_);
+    int32_t value = 0;
+    std::memcpy(&value, data_ + offset_, sizeof(int32_t));
+    offset_ += sizeof(int32_t);
+    return value;
+  }
+
+  float ReadFloat() {
+    EXPECT_LE(offset_ + sizeof(float), size_);
+    float value = 0.0f;
+    std::memcpy(&value, data_ + offset_, sizeof(float));
+    offset_ += sizeof(float);
+    return value;
+  }
+
+  bool AtEnd() const { return offset_ == size_; }
+  size_t remaining() const { return size_ - offset_; }
+
+ private:
+  const uint8_t* data_;
+  size_t size_;
+  size_t offset_ = 0;
+};
+
 struct StubJniHandles {
   const jclass mutators_stack_class = reinterpret_cast<jclass>(0x1001);
-  const jclass path_class = reinterpret_cast<jclass>(0x1002);
-  const jclass path_fill_type_class = reinterpret_cast<jclass>(0x1003);
-
   const jmethodID mutators_stack_init = reinterpret_cast<jmethodID>(0x2001);
-  const jmethodID push_transform = reinterpret_cast<jmethodID>(0x2002);
-  const jmethodID push_clip_rect = reinterpret_cast<jmethodID>(0x2003);
-  const jmethodID push_clip_rrect = reinterpret_cast<jmethodID>(0x2004);
-  const jmethodID push_opacity = reinterpret_cast<jmethodID>(0x2005);
-  const jmethodID push_clip_path = reinterpret_cast<jmethodID>(0x2006);
-
-  const jmethodID path_init = reinterpret_cast<jmethodID>(0x3001);
-  const jmethodID path_set_fill_type = reinterpret_cast<jmethodID>(0x3002);
-  const jmethodID path_move_to = reinterpret_cast<jmethodID>(0x3003);
-  const jmethodID path_line_to = reinterpret_cast<jmethodID>(0x3004);
-  const jmethodID path_quad_to = reinterpret_cast<jmethodID>(0x3005);
-  const jmethodID path_cubic_to = reinterpret_cast<jmethodID>(0x3006);
-  const jmethodID path_conic_to = reinterpret_cast<jmethodID>(0x3007);
-  const jmethodID path_close = reinterpret_cast<jmethodID>(0x3008);
-
-  const jfieldID fill_type_winding = reinterpret_cast<jfieldID>(0x4001);
-  const jfieldID fill_type_even_odd = reinterpret_cast<jfieldID>(0x4002);
-  const jobject fill_type_winding_obj = reinterpret_cast<jobject>(0x4101);
-  const jobject fill_type_even_odd_obj = reinterpret_cast<jobject>(0x4102);
+  const jmethodID from_byte_buffer = reinterpret_cast<jmethodID>(0x2002);
 
   void InstallLookupMocks(MockJNIEnv& mock_env,
-                          LocalRefTracker& tracker,
-                          bool include_conic_to,
-                          bool* pending_exception = nullptr) const {
+                          LocalRefTracker& tracker) const {
     EXPECT_CALL(mock_env, FindClass(_))
         .WillRepeatedly([&, this](const char* name) -> jclass {
           if (std::strcmp(name,
@@ -131,100 +135,30 @@ struct StubJniHandles {
             tracker.active[mutators_stack_class] += 1;
             return mutators_stack_class;
           }
-          if (std::strcmp(name, "android/graphics/Path") == 0) {
-            tracker.active[path_class] += 1;
-            return path_class;
-          }
-          if (std::strcmp(name, "android/graphics/Path$FillType") == 0) {
-            tracker.active[path_fill_type_class] += 1;
-            return path_fill_type_class;
-          }
           return nullptr;
         });
 
     EXPECT_CALL(mock_env, GetMethodID(_, _, _))
-        .WillRepeatedly(
-            [this, include_conic_to, pending_exception](
-                jclass clazz, const char* name, const char* sig) -> jmethodID {
-              if (clazz == mutators_stack_class) {
-                if (std::strcmp(name, "<init>") == 0) {
-                  return mutators_stack_init;
-                }
-                if (std::strcmp(name, "pushTransform") == 0) {
-                  return push_transform;
-                }
-                if (std::strcmp(name, "pushClipRect") == 0) {
-                  return push_clip_rect;
-                }
-                if (std::strcmp(name, "pushClipRRect") == 0) {
-                  return push_clip_rrect;
-                }
-                if (std::strcmp(name, "pushOpacity") == 0) {
-                  return push_opacity;
-                }
-                if (std::strcmp(name, "pushClipPath") == 0) {
-                  return push_clip_path;
-                }
-              } else if (clazz == path_class) {
-                if (std::strcmp(name, "<init>") == 0) {
-                  return path_init;
-                }
-                if (std::strcmp(name, "setFillType") == 0) {
-                  return path_set_fill_type;
-                }
-                if (std::strcmp(name, "moveTo") == 0) {
-                  return path_move_to;
-                }
-                if (std::strcmp(name, "lineTo") == 0) {
-                  return path_line_to;
-                }
-                if (std::strcmp(name, "quadTo") == 0) {
-                  return path_quad_to;
-                }
-                if (std::strcmp(name, "cubicTo") == 0) {
-                  return path_cubic_to;
-                }
-                if (std::strcmp(name, "conicTo") == 0) {
-                  if (!include_conic_to) {
-                    if (pending_exception != nullptr) {
-                      *pending_exception = true;
-                    }
-                    return nullptr;
-                  }
-                  return path_conic_to;
-                }
-                if (std::strcmp(name, "close") == 0) {
-                  return path_close;
-                }
-              }
-              return nullptr;
-            });
-
-    EXPECT_CALL(mock_env, GetStaticFieldID(_, _, _))
         .WillRepeatedly([this](jclass clazz, const char* name,
-                               const char* sig) -> jfieldID {
-          if (clazz == path_fill_type_class) {
-            if (std::strcmp(name, "WINDING") == 0) {
-              return fill_type_winding;
-            }
-            if (std::strcmp(name, "EVEN_ODD") == 0) {
-              return fill_type_even_odd;
-            }
+                               const char* sig) -> jmethodID {
+          if (clazz == mutators_stack_class &&
+              std::strcmp(name, "<init>") == 0 &&
+              std::strcmp(sig, "()V") == 0) {
+            return mutators_stack_init;
           }
           return nullptr;
         });
 
-    EXPECT_CALL(mock_env, GetStaticObjectField(_, _))
-        .WillRepeatedly([&, this](jclass clazz, jfieldID field_id) -> jobject {
-          if (clazz == path_fill_type_class) {
-            if (field_id == fill_type_winding) {
-              tracker.active[fill_type_winding_obj] += 1;
-              return fill_type_winding_obj;
-            }
-            if (field_id == fill_type_even_odd) {
-              tracker.active[fill_type_even_odd_obj] += 1;
-              return fill_type_even_odd_obj;
-            }
+    EXPECT_CALL(mock_env, GetStaticMethodID(_, _, _))
+        .WillRepeatedly([this](jclass clazz, const char* name,
+                               const char* sig) -> jmethodID {
+          if (clazz == mutators_stack_class &&
+              std::strcmp(name, "fromByteBuffer") == 0 &&
+              std::strcmp(sig,
+                          "(Ljava/nio/ByteBuffer;)"
+                          "Lio/flutter/embedding/engine/mutatorsstack/"
+                          "FlutterMutatorsStack;") == 0) {
+            return from_byte_buffer;
           }
           return nullptr;
         });
@@ -288,6 +222,39 @@ TEST(AndroidMutatorsMapperTest,
   EXPECT_EQ(tracker.ActiveCount(), 0u);
 }
 
+TEST(AndroidMutatorsMapperTest,
+     CreateReturnsNullWhenFromByteBufferMethodIsMissing) {
+  ScopedMockJNIEnv env_scope;
+  MockJNIEnv& mock_env = env_scope.env();
+  LocalRefTracker tracker;
+  tracker.InstallDefaults(mock_env);
+
+  StubJniHandles handles;
+  bool pending_exception = false;
+  EXPECT_CALL(mock_env, FindClass(_)).WillOnce([&](const char*) -> jclass {
+    tracker.active[handles.mutators_stack_class] += 1;
+    return handles.mutators_stack_class;
+  });
+  EXPECT_CALL(mock_env, GetMethodID(_, _, _))
+      .WillOnce(Return(handles.mutators_stack_init));
+  EXPECT_CALL(mock_env, GetStaticMethodID(_, _, _))
+      .WillOnce([&](jclass, const char*, const char*) -> jmethodID {
+        pending_exception = true;
+        return nullptr;
+      });
+  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly([&]() -> jboolean {
+    return pending_exception ? JNI_TRUE : JNI_FALSE;
+  });
+  EXPECT_CALL(mock_env, ExceptionDescribe()).WillOnce(Return());
+  EXPECT_CALL(mock_env, ExceptionClear()).WillOnce([&]() {
+    pending_exception = false;
+  });
+
+  EXPECT_EQ(AndroidMutatorsMapper::Create(&mock_env), nullptr);
+  EXPECT_FALSE(pending_exception);
+  EXPECT_EQ(tracker.ActiveCount(), 0u);
+}
+
 TEST(AndroidMutatorsMapperTest, CreateReturnsNullWhenExceptionAlreadyPending) {
   ScopedMockJNIEnv env_scope;
   MockJNIEnv& mock_env = env_scope.env();
@@ -301,160 +268,14 @@ TEST(AndroidMutatorsMapperTest, CreateReturnsNullWhenExceptionAlreadyPending) {
         return tracker.AllocateNew<jobject>();
       });
   EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _)).WillRepeatedly(Return());
-  // Must not look up Path$FillType fields when an exception is already pending.
-  EXPECT_CALL(mock_env, GetStaticFieldID(_, _, _)).Times(0);
+  EXPECT_CALL(mock_env, GetStaticMethodID(_, _, _)).Times(0);
 
   EXPECT_EQ(AndroidMutatorsMapper::Create(&mock_env), nullptr);
   EXPECT_FALSE(pending_exception);
   EXPECT_EQ(tracker.ActiveCount(), 0u);
 }
 
-TEST(AndroidMutatorsMapperTest, CreateSucceedsWhenConicToIsMissing) {
-  ScopedMockJNIEnv env_scope;
-  MockJNIEnv& mock_env = env_scope.env();
-  LocalRefTracker tracker;
-  tracker.InstallDefaults(mock_env);
-
-  StubJniHandles handles;
-  bool pending_exception = false;
-  handles.InstallLookupMocks(mock_env, tracker, /*include_conic_to=*/false,
-                             &pending_exception);
-  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly([&]() -> jboolean {
-    return pending_exception ? JNI_TRUE : JNI_FALSE;
-  });
-  // Optional Path.conicTo lookup on API < 34 must clear silently without
-  // spamming logcat via ExceptionDescribe.
-  EXPECT_CALL(mock_env, ExceptionDescribe()).Times(0);
-  EXPECT_CALL(mock_env, ExceptionClear()).WillOnce([&]() {
-    pending_exception = false;
-  });
-
-  auto mapper = AndroidMutatorsMapper::Create(&mock_env);
-  ASSERT_NE(mapper, nullptr);
-  EXPECT_FALSE(pending_exception);
-  EXPECT_EQ(tracker.ActiveCount(), 0u);
-}
-
-TEST(AndroidMutatorsMapperTest,
-     BuildJavaMutatorsStackForwardsAllMutatorTypesWithExactArguments) {
-  ScopedMockJNIEnv env_scope;
-  MockJNIEnv& mock_env = env_scope.env();
-  LocalRefTracker tracker;
-  tracker.InstallDefaults(mock_env);
-
-  StubJniHandles handles;
-  handles.InstallLookupMocks(mock_env, tracker, /*include_conic_to=*/true);
-  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
-
-  auto mapper = AndroidMutatorsMapper::Create(&mock_env);
-  ASSERT_NE(mapper, nullptr);
-  EXPECT_EQ(tracker.ActiveCount(), 0u);
-
-  jobject mutators_stack_obj = nullptr;
-  jobject path_obj = nullptr;
-  std::unordered_map<jfloatArray, std::vector<float>> float_arrays;
-
-  EXPECT_CALL(mock_env, NewObjectV(_, _, _))
-      .Times(2)
-      .WillOnce([&](jclass clazz, jmethodID method, va_list) -> jobject {
-        EXPECT_EQ(clazz, handles.mutators_stack_class);
-        EXPECT_EQ(method, handles.mutators_stack_init);
-        mutators_stack_obj = tracker.AllocateNew<jobject>();
-        return mutators_stack_obj;
-      })
-      .WillOnce([&](jclass clazz, jmethodID method, va_list) -> jobject {
-        EXPECT_EQ(clazz, handles.path_class);
-        EXPECT_EQ(method, handles.path_init);
-        path_obj = tracker.AllocateNew<jobject>();
-        return path_obj;
-      });
-  // Path.FillType enum constants are cached during Create(), so no per-frame
-  // GetStaticObjectField call should occur.
-  EXPECT_CALL(mock_env, GetStaticObjectField(_, _)).Times(0);
-  EXPECT_CALL(mock_env, NewFloatArray(_))
-      .WillRepeatedly([&](jsize len) -> jfloatArray {
-        auto arr = tracker.AllocateNew<jfloatArray>();
-        float_arrays[arr].resize(static_cast<size_t>(len));
-        return arr;
-      });
-  EXPECT_CALL(mock_env, SetFloatArrayRegion(_, _, _, _))
-      .WillRepeatedly(
-          [&](jfloatArray arr, jsize start, jsize len, const jfloat* buf) {
-            ASSERT_EQ(start, 0);
-            auto& storage = float_arrays.at(arr);
-            ASSERT_EQ(storage.size(), static_cast<size_t>(len));
-            std::copy(buf, buf + len, storage.begin());
-          });
-
-  std::vector<float> pushed_transform;
-  std::vector<float> pushed_clip_rect;
-  int clip_rrect_calls = 0;
-  float pushed_opacity = -1.0f;
-  jobject pushed_clip_path = nullptr;
-  int set_fill_type_calls = 0;
-  int move_to_calls = 0;
-  int line_to_calls = 0;
-  int quad_to_calls = 0;
-  int conic_to_calls = 0;
-  int cubic_to_calls = 0;
-  int close_calls = 0;
-
-  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
-      .WillRepeatedly([&](jobject obj, jmethodID method, va_list args) {
-        if (obj == mutators_stack_obj) {
-          if (method == handles.push_transform) {
-            auto arr = va_arg(args, jfloatArray);
-            pushed_transform = float_arrays.at(arr);
-          } else if (method == handles.push_clip_rect) {
-            // float promotes to double in C variadic calls.
-            pushed_clip_rect = {
-                static_cast<float>(va_arg(args, double)),
-                static_cast<float>(va_arg(args, double)),
-                static_cast<float>(va_arg(args, double)),
-                static_cast<float>(va_arg(args, double)),
-            };
-          } else if (method == handles.push_clip_rrect) {
-            ++clip_rrect_calls;
-            (void)va_arg(args, double);
-            (void)va_arg(args, double);
-            (void)va_arg(args, double);
-            (void)va_arg(args, double);
-            auto radii_arr = va_arg(args, jfloatArray);
-            EXPECT_THAT(
-                float_arrays.at(radii_arr),
-                ElementsAre(4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f));
-          } else if (method == handles.push_opacity) {
-            pushed_opacity = static_cast<float>(va_arg(args, double));
-          } else if (method == handles.push_clip_path) {
-            pushed_clip_path = va_arg(args, jobject);
-          } else {
-            ADD_FAILURE() << "Unexpected FlutterMutatorsStack method: "
-                          << method;
-          }
-        } else if (obj == path_obj) {
-          if (method == handles.path_set_fill_type) {
-            EXPECT_EQ(va_arg(args, jobject), handles.fill_type_even_odd_obj);
-            ++set_fill_type_calls;
-          } else if (method == handles.path_move_to) {
-            ++move_to_calls;
-          } else if (method == handles.path_line_to) {
-            ++line_to_calls;
-          } else if (method == handles.path_quad_to) {
-            ++quad_to_calls;
-          } else if (method == handles.path_conic_to) {
-            ++conic_to_calls;
-          } else if (method == handles.path_cubic_to) {
-            ++cubic_to_calls;
-          } else if (method == handles.path_close) {
-            ++close_calls;
-          } else {
-            ADD_FAILURE() << "Unexpected Path method: " << method;
-          }
-        } else {
-          ADD_FAILURE() << "Unexpected receiver object: " << obj;
-        }
-      });
-
+TEST(AndroidMutatorsMapperTest, EncodeMutatorsStackSerializesAllMutatorTypes) {
   DlPathBuilder path_builder;
   path_builder.SetFillType(DlPathFillType::kOdd)
       .MoveTo({0.0f, 0.0f})
@@ -470,89 +291,106 @@ TEST(AndroidMutatorsMapperTest,
   stack.PushClipRRect(
       DlRoundRect::MakeRectRadius(DlRect::MakeLTRB(0, 0, 20, 20), 4.0f));
   stack.PushClipRSE(DlRoundSuperellipse::MakeRectRadius(
-      DlRect::MakeLTRB(0, 0, 20, 20), 4.0f));
+      DlRect::MakeLTRB(0, 0, 20, 20), 5.0f));
   // Opacity byte 128 out of 255 (~0.502f).
   constexpr uint8_t kHalfAlpha = 128;
   stack.PushOpacity(kHalfAlpha);
   stack.PushClipPath(path_builder.TakePath());
 
-  {
-    auto java_stack = mapper->BuildJavaMutatorsStack(&mock_env, stack);
-    ASSERT_FALSE(java_stack.is_null());
-    EXPECT_EQ(java_stack.obj(), mutators_stack_obj);
-    // Only the returned FlutterMutatorsStack local ref remains alive.
-    EXPECT_EQ(tracker.ActiveCount(), 1u);
+  const std::vector<uint8_t> encoded =
+      AndroidMutatorsMapper::EncodeMutatorsStack(stack, /*allow_conics=*/true);
+  ByteBufferReader reader(encoded.data(), encoded.size());
+
+  // 1. Transform
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kOpTransform);
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(1.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(2.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(1.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(3.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(1.0f));
+
+  // 2. ClipRect
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kOpClipRect);
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(1.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(2.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(40.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(50.0f));
+
+  // 3. ClipRRect
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kOpClipRRect);
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(20.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(20.0f));
+  for (int i = 0; i < 8; ++i) {
+    EXPECT_THAT(reader.ReadFloat(), FloatEq(4.0f));
   }
 
-  EXPECT_EQ(tracker.ActiveCount(), 0u);
-  EXPECT_THAT(pushed_transform, ElementsAre(1.0f, 0.0f, 2.0f, 0.0f, 1.0f, 3.0f,
-                                            0.0f, 0.0f, 1.0f));
-  EXPECT_THAT(pushed_clip_rect, ElementsAre(1.0f, 2.0f, 40.0f, 50.0f));
-  EXPECT_EQ(clip_rrect_calls, 2);
-  EXPECT_THAT(pushed_opacity, FloatEq(kHalfAlpha / 255.0f));
-  EXPECT_EQ(pushed_clip_path, path_obj);
-  EXPECT_EQ(set_fill_type_calls, 1);
-  EXPECT_EQ(move_to_calls, 1);
-  // Explicit LineTo plus implicit closing LineTo synthesized by SkPath::Iter.
-  EXPECT_EQ(line_to_calls, 2);
-  EXPECT_EQ(quad_to_calls, 1);
-  EXPECT_EQ(conic_to_calls, 1);
-  EXPECT_EQ(cubic_to_calls, 1);
-  EXPECT_EQ(close_calls, 1);
+  // 4. ClipRSE (serialized as ClipRRect approximation)
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kOpClipRRect);
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(20.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(20.0f));
+  for (int i = 0; i < 8; ++i) {
+    EXPECT_THAT(reader.ReadFloat(), FloatEq(5.0f));
+  }
+
+  // 5. Opacity
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kOpOpacity);
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(kHalfAlpha / 255.0f));
+
+  // 6. ClipPath (7 verbs: move, line, quad, conic, cubic, implicit close line,
+  // close)
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kOpClipPath);
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kPathFillTypeEvenOdd);
+  const int32_t verb_count = reader.ReadInt32();
+  EXPECT_EQ(verb_count, 7);
+
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kPathVerbMove);
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.0f));
+
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kPathVerbLine);
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(10.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(5.0f));
+
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kPathVerbQuad);
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(15.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(20.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(10.0f));
+
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kPathVerbConic);
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(25.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(15.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(30.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(10.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.707f));
+
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kPathVerbCubic);
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(35.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(40.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(20.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(50.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(10.0f));
+
+  // Implicit closing LineTo synthesized by SkPath::Iter before Close.
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kPathVerbLine);
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.0f));
+  EXPECT_THAT(reader.ReadFloat(), FloatEq(0.0f));
+
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kPathVerbClose);
+  EXPECT_TRUE(reader.AtEnd());
 }
 
 TEST(AndroidMutatorsMapperTest,
-     BuildJavaMutatorsStackDecomposesConicsWhenConicToUnavailable) {
-  ScopedMockJNIEnv env_scope;
-  MockJNIEnv& mock_env = env_scope.env();
-  LocalRefTracker tracker;
-  tracker.InstallDefaults(mock_env);
-
-  StubJniHandles handles;
-  bool pending_exception = false;
-  handles.InstallLookupMocks(mock_env, tracker, /*include_conic_to=*/false,
-                             &pending_exception);
-  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly([&]() -> jboolean {
-    return pending_exception ? JNI_TRUE : JNI_FALSE;
-  });
-  EXPECT_CALL(mock_env, ExceptionClear()).WillOnce([&]() {
-    pending_exception = false;
-  });
-
-  auto mapper = AndroidMutatorsMapper::Create(&mock_env);
-  ASSERT_NE(mapper, nullptr);
-
-  jobject mutators_stack_obj = nullptr;
-  jobject path_obj = nullptr;
-  EXPECT_CALL(mock_env, NewObjectV(_, _, _))
-      .Times(2)
-      .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
-        mutators_stack_obj = tracker.AllocateNew<jobject>();
-        return mutators_stack_obj;
-      })
-      .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
-        path_obj = tracker.AllocateNew<jobject>();
-        return path_obj;
-      });
-  EXPECT_CALL(mock_env, GetStaticObjectField(_, _)).Times(0);
-
-  int quad_to_calls = 0;
-  int conic_to_calls = 0;
-  int push_clip_path_calls = 0;
-  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
-      .WillRepeatedly([&](jobject obj, jmethodID method, va_list) {
-        if (obj == path_obj) {
-          if (method == handles.path_quad_to) {
-            ++quad_to_calls;
-          } else if (method == handles.path_conic_to) {
-            ++conic_to_calls;
-          }
-        } else if (obj == mutators_stack_obj &&
-                   method == handles.push_clip_path) {
-          ++push_clip_path_calls;
-        }
-      });
-
+     EncodeMutatorsStackDecomposesConicsWhenDisallowed) {
   DlPathBuilder path_builder;
   path_builder.MoveTo({0.0f, 0.0f})
       .ConicCurveTo({10.0f, 20.0f}, {20.0f, 0.0f}, 0.707f)
@@ -560,29 +398,163 @@ TEST(AndroidMutatorsMapperTest,
   MutatorsStack stack;
   stack.PushClipPath(path_builder.TakePath());
 
+  const std::vector<uint8_t> encoded =
+      AndroidMutatorsMapper::EncodeMutatorsStack(stack, /*allow_conics=*/false);
+  ByteBufferReader reader(encoded.data(), encoded.size());
+
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kOpClipPath);
+  EXPECT_EQ(reader.ReadInt32(), AndroidMutatorsMapper::kPathFillTypeNonZero);
+  const int32_t verb_count = reader.ReadInt32();
+  EXPECT_GT(verb_count, 2);
+
+  int quad_verbs = 0;
+  int conic_verbs = 0;
+  for (int32_t i = 0; i < verb_count; ++i) {
+    const int32_t verb = reader.ReadInt32();
+    switch (verb) {
+      case AndroidMutatorsMapper::kPathVerbMove:
+      case AndroidMutatorsMapper::kPathVerbLine:
+        reader.ReadFloat();
+        reader.ReadFloat();
+        break;
+      case AndroidMutatorsMapper::kPathVerbQuad:
+        ++quad_verbs;
+        for (int f = 0; f < 4; ++f) {
+          reader.ReadFloat();
+        }
+        break;
+      case AndroidMutatorsMapper::kPathVerbConic:
+        ++conic_verbs;
+        for (int f = 0; f < 5; ++f) {
+          reader.ReadFloat();
+        }
+        break;
+      case AndroidMutatorsMapper::kPathVerbClose:
+        break;
+      default:
+        ADD_FAILURE() << "Unexpected verb: " << verb;
+        break;
+    }
+  }
+  EXPECT_EQ(conic_verbs, 0);
+  EXPECT_GT(quad_verbs, 0);
+  EXPECT_TRUE(reader.AtEnd());
+}
+
+TEST(AndroidMutatorsMapperTest,
+     BuildJavaMutatorsStackUsesInitFastPathForEmptyStack) {
+  ScopedMockJNIEnv env_scope;
+  MockJNIEnv& mock_env = env_scope.env();
+  LocalRefTracker tracker;
+  tracker.InstallDefaults(mock_env);
+
+  StubJniHandles handles;
+  handles.InstallLookupMocks(mock_env, tracker);
+  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
+
+  auto mapper = AndroidMutatorsMapper::Create(&mock_env, /*allow_conics=*/true);
+  ASSERT_NE(mapper, nullptr);
+
+  jobject empty_stack_obj = nullptr;
+  EXPECT_CALL(mock_env, NewObjectV(handles.mutators_stack_class,
+                                   handles.mutators_stack_init, _))
+      .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
+        empty_stack_obj = tracker.AllocateNew<jobject>();
+        return empty_stack_obj;
+      });
+  EXPECT_CALL(mock_env, NewDirectByteBuffer(_, _)).Times(0);
+  EXPECT_CALL(mock_env, CallStaticObjectMethodV(_, _, _)).Times(0);
+
+  MutatorsStack empty_stack;
+  {
+    auto java_stack = mapper->BuildJavaMutatorsStack(&mock_env, empty_stack);
+    ASSERT_FALSE(java_stack.is_null());
+    EXPECT_EQ(java_stack.obj(), empty_stack_obj);
+    EXPECT_EQ(tracker.ActiveCount(), 1u);
+  }
+  EXPECT_EQ(tracker.ActiveCount(), 0u);
+}
+
+TEST(AndroidMutatorsMapperTest,
+     BuildJavaMutatorsStackBatchesIntoSingleDirectByteBufferCallAndSpillsHeap) {
+  ScopedMockJNIEnv env_scope;
+  MockJNIEnv& mock_env = env_scope.env();
+  LocalRefTracker tracker;
+  tracker.InstallDefaults(mock_env);
+
+  StubJniHandles handles;
+  handles.InstallLookupMocks(mock_env, tracker);
+  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
+
+  auto mapper = AndroidMutatorsMapper::Create(&mock_env, /*allow_conics=*/true);
+  ASSERT_NE(mapper, nullptr);
+
+  // Build a 40-vertex polygon clip path (> 480 bytes) so ByteBufferWriter
+  // exercises its heap spill beyond the 256-byte inline stack buffer.
+  DlPathBuilder path_builder;
+  path_builder.MoveTo({0.0f, 0.0f});
+  constexpr int kPolygonSides = 40;
+  for (int i = 1; i <= kPolygonSides; ++i) {
+    path_builder.LineTo({static_cast<float>(i), static_cast<float>(i * 2)});
+  }
+  path_builder.Close();
+
+  MutatorsStack stack;
+  stack.PushTransform(DlMatrix::MakeTranslation({4.0f, 8.0f}));
+  stack.PushClipPath(path_builder.TakePath());
+
+  const std::vector<uint8_t> expected_bytes =
+      AndroidMutatorsMapper::EncodeMutatorsStack(stack, /*allow_conics=*/true);
+  ASSERT_GT(expected_bytes.size(), 256u);
+
+  jobject direct_buffer_obj = nullptr;
+  jobject result_stack_obj = nullptr;
+  std::vector<uint8_t> captured_bytes;
+
+  EXPECT_CALL(mock_env, NewObjectV(_, _, _)).Times(0);
+  EXPECT_CALL(mock_env, NewFloatArray(_)).Times(0);
+  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _)).Times(0);
+  EXPECT_CALL(mock_env, NewDirectByteBuffer(_, _))
+      .WillOnce([&](void* address, jlong capacity) -> jobject {
+        EXPECT_NE(address, nullptr);
+        EXPECT_EQ(capacity, static_cast<jlong>(expected_bytes.size()));
+        const auto* ptr = static_cast<const uint8_t*>(address);
+        captured_bytes.assign(ptr, ptr + capacity);
+        direct_buffer_obj = tracker.AllocateNew<jobject>();
+        return direct_buffer_obj;
+      });
+  EXPECT_CALL(mock_env, CallStaticObjectMethodV(handles.mutators_stack_class,
+                                                handles.from_byte_buffer, _))
+      .WillOnce([&](jclass, jmethodID, va_list args) -> jobject {
+        EXPECT_EQ(va_arg(args, jobject), direct_buffer_obj);
+        result_stack_obj = tracker.AllocateNew<jobject>();
+        return result_stack_obj;
+      });
+
   {
     auto java_stack = mapper->BuildJavaMutatorsStack(&mock_env, stack);
     ASSERT_FALSE(java_stack.is_null());
+    EXPECT_EQ(java_stack.obj(), result_stack_obj);
+    // The temporary DirectByteBuffer local ref must already be released; only
+    // the returned FlutterMutatorsStack local ref remains alive.
+    EXPECT_EQ(tracker.ActiveCount(), 1u);
   }
-
-  EXPECT_EQ(conic_to_calls, 0);
-  EXPECT_GT(quad_to_calls, 0);
-  EXPECT_EQ(push_clip_path_calls, 1);
   EXPECT_EQ(tracker.ActiveCount(), 0u);
+  EXPECT_EQ(captured_bytes, expected_bytes);
 }
 
 TEST(AndroidMutatorsMapperTest,
-     BuildJavaMutatorsStackAbortsCleanlyOnPathInitException) {
+     BuildJavaMutatorsStackAbortsCleanlyOnDirectByteBufferException) {
   ScopedMockJNIEnv env_scope;
   MockJNIEnv& mock_env = env_scope.env();
   LocalRefTracker tracker;
   tracker.InstallDefaults(mock_env);
 
   StubJniHandles handles;
-  handles.InstallLookupMocks(mock_env, tracker, /*include_conic_to=*/true);
+  handles.InstallLookupMocks(mock_env, tracker);
   EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
 
-  auto mapper = AndroidMutatorsMapper::Create(&mock_env);
+  auto mapper = AndroidMutatorsMapper::Create(&mock_env, /*allow_conics=*/true);
   ASSERT_NE(mapper, nullptr);
 
   ::testing::Mock::VerifyAndClearExpectations(&mock_env);
@@ -590,37 +562,20 @@ TEST(AndroidMutatorsMapperTest,
 
   bool pending_exception = false;
   InstallExceptionFormattingMocks(mock_env, tracker, pending_exception);
-
-  jobject mutators_stack_obj = nullptr;
-  int new_object_calls = 0;
   EXPECT_CALL(mock_env, NewObjectV(_, _, _))
-      .WillRepeatedly([&](jclass clazz, jmethodID method, va_list) -> jobject {
-        ++new_object_calls;
-        if (new_object_calls == 1) {
-          mutators_stack_obj = tracker.AllocateNew<jobject>();
-          return mutators_stack_obj;
-        }
-        if (new_object_calls == 2) {
-          // Simulate android.graphics.Path.<init> throwing an exception.
-          pending_exception = true;
-          return nullptr;
-        }
+      .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
         return tracker.AllocateNew<jobject>();
       });
-  // Must not read Path.FillType or call any Path / pushClipPath methods.
-  EXPECT_CALL(mock_env, GetStaticObjectField(_, _)).Times(0);
-  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
-      .WillRepeatedly([&](jobject obj, jmethodID, va_list) {
-        EXPECT_NE(obj, mutators_stack_obj);
+  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _)).WillRepeatedly(Return());
+  EXPECT_CALL(mock_env, NewDirectByteBuffer(_, _))
+      .WillOnce([&](void*, jlong) -> jobject {
+        pending_exception = true;
+        return nullptr;
       });
+  EXPECT_CALL(mock_env, CallStaticObjectMethodV(_, _, _)).Times(0);
 
-  DlPathBuilder path_builder;
-  path_builder.SetFillType(DlPathFillType::kOdd)
-      .MoveTo({0.0f, 0.0f})
-      .LineTo({10.0f, 5.0f})
-      .Close();
   MutatorsStack stack;
-  stack.PushClipPath(path_builder.TakePath());
+  stack.PushOpacity(128);
 
   auto java_stack = mapper->BuildJavaMutatorsStack(&mock_env, stack);
   EXPECT_TRUE(java_stack.is_null());
@@ -629,17 +584,17 @@ TEST(AndroidMutatorsMapperTest,
 }
 
 TEST(AndroidMutatorsMapperTest,
-     BuildJavaMutatorsStackAbortsCleanlyOnMidPathException) {
+     BuildJavaMutatorsStackAbortsCleanlyOnFromByteBufferException) {
   ScopedMockJNIEnv env_scope;
   MockJNIEnv& mock_env = env_scope.env();
   LocalRefTracker tracker;
   tracker.InstallDefaults(mock_env);
 
   StubJniHandles handles;
-  handles.InstallLookupMocks(mock_env, tracker, /*include_conic_to=*/true);
+  handles.InstallLookupMocks(mock_env, tracker);
   EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
 
-  auto mapper = AndroidMutatorsMapper::Create(&mock_env);
+  auto mapper = AndroidMutatorsMapper::Create(&mock_env, /*allow_conics=*/true);
   ASSERT_NE(mapper, nullptr);
 
   ::testing::Mock::VerifyAndClearExpectations(&mock_env);
@@ -647,106 +602,23 @@ TEST(AndroidMutatorsMapperTest,
 
   bool pending_exception = false;
   InstallExceptionFormattingMocks(mock_env, tracker, pending_exception);
-
-  jobject mutators_stack_obj = nullptr;
-  jobject path_obj = nullptr;
-  int new_object_calls = 0;
   EXPECT_CALL(mock_env, NewObjectV(_, _, _))
       .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
-        ++new_object_calls;
-        if (new_object_calls == 1) {
-          mutators_stack_obj = tracker.AllocateNew<jobject>();
-          return mutators_stack_obj;
-        }
-        if (new_object_calls == 2) {
-          path_obj = tracker.AllocateNew<jobject>();
-          return path_obj;
-        }
         return tracker.AllocateNew<jobject>();
       });
-  EXPECT_CALL(mock_env, GetStaticObjectField(_, _)).Times(0);
-
-  int move_to_calls = 0;
-  int post_failure_path_calls = 0;
-  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
-      .WillRepeatedly([&](jobject obj, jmethodID method, va_list) {
-        if (obj == path_obj) {
-          if (method == handles.path_set_fill_type) {
-            return;
-          }
-          if (method == handles.path_move_to) {
-            ++move_to_calls;
-            // Simulate Path.moveTo throwing an exception.
-            pending_exception = true;
-            return;
-          }
-          ++post_failure_path_calls;
-        } else if (obj == mutators_stack_obj) {
-          ADD_FAILURE() << "pushClipPath must not be called after path error";
-        }
-      });
-
-  DlPathBuilder path_builder;
-  path_builder.SetFillType(DlPathFillType::kNonZero)
-      .MoveTo({0.0f, 0.0f})
-      .LineTo({10.0f, 5.0f})
-      .ConicCurveTo({15.0f, 10.0f}, {20.0f, 0.0f}, 0.707f)
-      .Close();
-  MutatorsStack stack;
-  stack.PushClipPath(path_builder.TakePath());
-
-  auto java_stack = mapper->BuildJavaMutatorsStack(&mock_env, stack);
-  EXPECT_TRUE(java_stack.is_null());
-  EXPECT_FALSE(pending_exception);
-  EXPECT_EQ(move_to_calls, 1);
-  EXPECT_EQ(post_failure_path_calls, 0);
-  EXPECT_EQ(tracker.ActiveCount(), 0u);
-}
-
-TEST(AndroidMutatorsMapperTest,
-     BuildJavaMutatorsStackAbortsCleanlyOnFloatArrayAllocationException) {
-  ScopedMockJNIEnv env_scope;
-  MockJNIEnv& mock_env = env_scope.env();
-  LocalRefTracker tracker;
-  tracker.InstallDefaults(mock_env);
-
-  StubJniHandles handles;
-  handles.InstallLookupMocks(mock_env, tracker, /*include_conic_to=*/true);
-  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
-
-  auto mapper = AndroidMutatorsMapper::Create(&mock_env);
-  ASSERT_NE(mapper, nullptr);
-
-  ::testing::Mock::VerifyAndClearExpectations(&mock_env);
-  tracker.InstallDefaults(mock_env);
-
-  bool pending_exception = false;
-  InstallExceptionFormattingMocks(mock_env, tracker, pending_exception);
-
-  jobject mutators_stack_obj = nullptr;
-  int new_object_calls = 0;
-  EXPECT_CALL(mock_env, NewObjectV(_, _, _))
-      .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
-        ++new_object_calls;
-        if (new_object_calls == 1) {
-          mutators_stack_obj = tracker.AllocateNew<jobject>();
-          return mutators_stack_obj;
-        }
+  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _)).WillRepeatedly(Return());
+  EXPECT_CALL(mock_env, NewDirectByteBuffer(_, _))
+      .WillOnce([&](void*, jlong) -> jobject {
         return tracker.AllocateNew<jobject>();
       });
-  EXPECT_CALL(mock_env, NewFloatArray(_)).WillOnce([&](jsize) -> jfloatArray {
-    // Simulate OOM during jfloatArray allocation.
-    pending_exception = true;
-    return nullptr;
-  });
-  EXPECT_CALL(mock_env, SetFloatArrayRegion(_, _, _, _)).Times(0);
-  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
-      .WillRepeatedly([&](jobject obj, jmethodID, va_list) {
-        EXPECT_NE(obj, mutators_stack_obj);
+  EXPECT_CALL(mock_env, CallStaticObjectMethodV(_, _, _))
+      .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
+        pending_exception = true;
+        return nullptr;
       });
 
   MutatorsStack stack;
-  stack.PushTransform(DlMatrix::MakeTranslation({1.0f, 2.0f}));
+  stack.PushOpacity(128);
 
   auto java_stack = mapper->BuildJavaMutatorsStack(&mock_env, stack);
   EXPECT_TRUE(java_stack.is_null());
@@ -762,10 +634,10 @@ TEST(AndroidMutatorsMapperTest,
   tracker.InstallDefaults(mock_env);
 
   StubJniHandles handles;
-  handles.InstallLookupMocks(mock_env, tracker, /*include_conic_to=*/true);
+  handles.InstallLookupMocks(mock_env, tracker);
   EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
 
-  auto mapper = AndroidMutatorsMapper::Create(&mock_env);
+  auto mapper = AndroidMutatorsMapper::Create(&mock_env, /*allow_conics=*/true);
   ASSERT_NE(mapper, nullptr);
 
   ::testing::Mock::VerifyAndClearExpectations(&mock_env);
@@ -775,11 +647,11 @@ TEST(AndroidMutatorsMapperTest,
   InstallExceptionFormattingMocks(mock_env, tracker, pending_exception);
   EXPECT_CALL(mock_env, NewObjectV(_, _, _))
       .WillRepeatedly([&](jclass clazz, jmethodID, va_list) -> jobject {
-        // Only exception-formatting objects may be allocated, never
-        // FlutterMutatorsStack.
         EXPECT_NE(clazz, handles.mutators_stack_class);
         return tracker.AllocateNew<jobject>();
       });
+  EXPECT_CALL(mock_env, NewDirectByteBuffer(_, _)).Times(0);
+  EXPECT_CALL(mock_env, CallStaticObjectMethodV(_, _, _)).Times(0);
   EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _)).WillRepeatedly(Return());
 
   MutatorsStack stack;

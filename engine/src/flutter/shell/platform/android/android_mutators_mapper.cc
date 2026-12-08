@@ -4,6 +4,10 @@
 
 #include "flutter/shell/platform/android/android_mutators_mapper.h"
 
+#include <android/api-level.h>
+
+#include <algorithm>
+#include <cstring>
 #include <utility>
 
 #include "flutter/display_list/geometry/dl_path.h"
@@ -15,145 +19,18 @@ namespace flutter {
 struct AndroidMutatorsMapper::JniBindings {
   fml::jni::ScopedJavaGlobalRef<jclass> mutators_stack_class;
   jmethodID mutators_stack_init_method = nullptr;
-  jmethodID mutators_stack_push_transform_method = nullptr;
-  jmethodID mutators_stack_push_cliprect_method = nullptr;
-  jmethodID mutators_stack_push_cliprrect_method = nullptr;
-  jmethodID mutators_stack_push_opacity_method = nullptr;
-  jmethodID mutators_stack_push_clippath_method = nullptr;
-
-  fml::jni::ScopedJavaGlobalRef<jclass> path_class;
-  jmethodID path_constructor = nullptr;
-  jmethodID path_set_fill_type_method = nullptr;
-  jmethodID path_move_to_method = nullptr;
-  jmethodID path_line_to_method = nullptr;
-  jmethodID path_quad_to_method = nullptr;
-  jmethodID path_cubic_to_method = nullptr;
-  jmethodID path_conic_to_method = nullptr;
-  jmethodID path_close_method = nullptr;
-
-  // Path.FillType.WINDING and EVEN_ODD are immutable Java enum singletons.
-  // Caching them directly as global refs during Register() avoids a per-frame
-  // GetStaticObjectField JNI call and local-ref round-trip for every ClipPath,
-  // and lets us drop the Path$FillType class global ref (net +1 global ref).
-  fml::jni::ScopedJavaGlobalRef<jobject> path_fill_type_winding;
-  fml::jni::ScopedJavaGlobalRef<jobject> path_fill_type_even_odd;
-};
-
-// Converts a DisplayList path into an android.graphics.Path via JNI, tracking
-// whether all JNI operations succeeded without throwing an exception.
-class AndroidMutatorsMapper::PathReceiver final : public DlPathReceiver {
- public:
-  PathReceiver(JNIEnv* env, const AndroidMutatorsMapper::JniBindings& bindings)
-      : env_(env),
-        bindings_(bindings),
-        android_path_(env,
-                      env->NewObject(bindings.path_class.obj(),
-                                     bindings.path_constructor)),
-        valid_(fml::jni::CheckException(env) && !android_path_.is_null()) {}
-
-  void SetFillType(DlPathFillType type) {
-    if (!valid_) {
-      return;
-    }
-    jobject fill_type_enum = nullptr;
-    switch (type) {
-      case DlPathFillType::kOdd:
-        fill_type_enum = bindings_.path_fill_type_even_odd.obj();
-        break;
-      case DlPathFillType::kNonZero:
-        fill_type_enum = bindings_.path_fill_type_winding.obj();
-        break;
-      default:
-        // DlPathFillType does not have corresponding kInverseEvenOdd or
-        // kInverseWinding fill types.
-        return;
-    }
-
-    // Call Path.setFillType(Path.FillType) with the cached enum singleton.
-    env_->CallVoidMethod(android_path_.obj(),
-                         bindings_.path_set_fill_type_method, fill_type_enum);
-    valid_ = fml::jni::CheckException(env_);
-  }
-
-  void MoveTo(const DlPoint& p2, bool will_be_closed) override {
-    if (!valid_) {
-      return;
-    }
-    // Explicit jfloat casts guard variadic CallVoidMethod against ABI drift
-    // from the (FF)V JNI signature (C variadic calls perform no type checks).
-    env_->CallVoidMethod(android_path_.obj(), bindings_.path_move_to_method,
-                         static_cast<jfloat>(p2.x), static_cast<jfloat>(p2.y));
-    valid_ = fml::jni::CheckException(env_);
-  }
-
-  void LineTo(const DlPoint& p2) override {
-    if (!valid_) {
-      return;
-    }
-    env_->CallVoidMethod(android_path_.obj(), bindings_.path_line_to_method,
-                         static_cast<jfloat>(p2.x), static_cast<jfloat>(p2.y));
-    valid_ = fml::jni::CheckException(env_);
-  }
-
-  void QuadTo(const DlPoint& cp, const DlPoint& p2) override {
-    if (!valid_) {
-      return;
-    }
-    env_->CallVoidMethod(android_path_.obj(), bindings_.path_quad_to_method,
-                         static_cast<jfloat>(cp.x), static_cast<jfloat>(cp.y),
-                         static_cast<jfloat>(p2.x), static_cast<jfloat>(p2.y));
-    valid_ = fml::jni::CheckException(env_);
-  }
-
-  bool ConicTo(const DlPoint& cp, const DlPoint& p2, DlScalar weight) override {
-    if (!valid_) {
-      // Return true to stop DlPath::Dispatch from decomposing into QuadTo calls
-      // after a failure has already occurred.
-      return true;
-    }
-    if (bindings_.path_conic_to_method == nullptr) {
-      return false;
-    }
-    env_->CallVoidMethod(android_path_.obj(), bindings_.path_conic_to_method,
-                         static_cast<jfloat>(cp.x), static_cast<jfloat>(cp.y),
-                         static_cast<jfloat>(p2.x), static_cast<jfloat>(p2.y),
-                         static_cast<jfloat>(weight));
-    valid_ = fml::jni::CheckException(env_);
-    return true;
-  }
-
-  void CubicTo(const DlPoint& cp1,
-               const DlPoint& cp2,
-               const DlPoint& p2) override {
-    if (!valid_) {
-      return;
-    }
-    env_->CallVoidMethod(android_path_.obj(), bindings_.path_cubic_to_method,
-                         static_cast<jfloat>(cp1.x), static_cast<jfloat>(cp1.y),
-                         static_cast<jfloat>(cp2.x), static_cast<jfloat>(cp2.y),
-                         static_cast<jfloat>(p2.x), static_cast<jfloat>(p2.y));
-    valid_ = fml::jni::CheckException(env_);
-  }
-
-  void Close() override {
-    if (!valid_) {
-      return;
-    }
-    env_->CallVoidMethod(android_path_.obj(), bindings_.path_close_method);
-    valid_ = fml::jni::CheckException(env_);
-  }
-
-  bool IsValid() const { return valid_; }
-  jobject Path() const { return android_path_.obj(); }
-
- private:
-  JNIEnv* env_;
-  const AndroidMutatorsMapper::JniBindings& bindings_;
-  fml::jni::ScopedJavaLocalRef<jobject> android_path_;
-  bool valid_;
+  jmethodID mutators_stack_from_byte_buffer_method = nullptr;
+  bool allow_conics = false;
 };
 
 namespace {
+
+// android.graphics.Path.conicTo was introduced in Android 14 (API 34).
+constexpr int kMinApiLevelPathConicTo = 34;
+
+// Stack buffer capacity covering typical mutator stacks (several transforms
+// and rect/rrect clips) without heap allocation before spilling to std::vector.
+constexpr size_t kInlineBufferBytes = 256;
 
 // Process-wide registered mapper written once during single-threaded JNI_OnLoad
 // before engine threads call ToJavaMutatorsStack. Intentionally not destroyed
@@ -202,30 +79,238 @@ bool FindMethodId(JNIEnv* env,
   return true;
 }
 
-bool FindStaticObjectFieldGlobalRef(
-    JNIEnv* env,
-    jclass clazz,
-    const char* field_name,
-    const char* signature,
-    const char* error_message,
-    fml::jni::ScopedJavaGlobalRef<jobject>* out_ref) {
-  jfieldID field_id = env->GetStaticFieldID(clazz, field_name, signature);
-  if (field_id == nullptr) {
-    LogAndClearRequiredLookupException(env, error_message);
-    return false;
-  }
-  fml::jni::ScopedJavaLocalRef<jobject> local_value(
-      env, env->GetStaticObjectField(clazz, field_id));
-  if (local_value.is_null() || fml::jni::HasException(env)) {
-    LogAndClearRequiredLookupException(env, error_message);
-    return false;
-  }
-  out_ref->Reset(env, local_value.obj());
-  if (out_ref->is_null()) {
+bool FindStaticMethodId(JNIEnv* env,
+                        jclass clazz,
+                        const char* method_name,
+                        const char* signature,
+                        const char* error_message,
+                        jmethodID* out_method) {
+  *out_method = env->GetStaticMethodID(clazz, method_name, signature);
+  if (*out_method == nullptr) {
     LogAndClearRequiredLookupException(env, error_message);
     return false;
   }
   return true;
+}
+
+// Writes 4-byte aligned native-endian int32/jfloat records into an inline stack
+// buffer, spilling to heap storage only for large payloads (e.g. complex
+// paths).
+class ByteBufferWriter {
+ public:
+  void WriteInt32(int32_t value) { AppendBytes(&value, sizeof(value)); }
+
+  void WriteFloat(jfloat value) { AppendBytes(&value, sizeof(value)); }
+
+  size_t ReserveInt32() {
+    const size_t offset = size_;
+    WriteInt32(0);
+    return offset;
+  }
+
+  void PatchInt32(size_t offset, int32_t value) {
+    FML_DCHECK(offset + sizeof(value) <= size_);
+    std::memcpy(data() + offset, &value, sizeof(value));
+  }
+
+  uint8_t* data() {
+    return heap_storage_.empty() ? inline_storage_ : heap_storage_.data();
+  }
+
+  const uint8_t* data() const {
+    return heap_storage_.empty() ? inline_storage_ : heap_storage_.data();
+  }
+
+  size_t size() const { return size_; }
+  bool empty() const { return size_ == 0; }
+
+ private:
+  void AppendBytes(const void* src, size_t len) {
+    const size_t new_size = size_ + len;
+    if (heap_storage_.empty() && new_size <= kInlineBufferBytes) {
+      std::memcpy(inline_storage_ + size_, src, len);
+      size_ = new_size;
+      return;
+    }
+    if (heap_storage_.empty()) {
+      // Double capacity on first spill to amortize growth for long clip paths.
+      heap_storage_.reserve(std::max(new_size, kInlineBufferBytes * 2));
+      heap_storage_.insert(heap_storage_.end(), inline_storage_,
+                           inline_storage_ + size_);
+    }
+    const auto* bytes = static_cast<const uint8_t*>(src);
+    heap_storage_.insert(heap_storage_.end(), bytes, bytes + len);
+    size_ = heap_storage_.size();
+  }
+
+  alignas(int32_t) uint8_t inline_storage_[kInlineBufferBytes] = {};
+  std::vector<uint8_t> heap_storage_;
+  size_t size_ = 0;
+};
+
+// Serializes DisplayList path verbs directly into a ByteBufferWriter with zero
+// JNI crossings during DlPath::Dispatch.
+class PathEncoder final : public DlPathReceiver {
+ public:
+  PathEncoder(ByteBufferWriter& writer, bool allow_conics)
+      : writer_(writer), allow_conics_(allow_conics) {}
+
+  void MoveTo(const DlPoint& p2, bool will_be_closed) override {
+    writer_.WriteInt32(AndroidMutatorsMapper::kPathVerbMove);
+    writer_.WriteFloat(static_cast<jfloat>(p2.x));
+    writer_.WriteFloat(static_cast<jfloat>(p2.y));
+    ++verb_count_;
+  }
+
+  void LineTo(const DlPoint& p2) override {
+    writer_.WriteInt32(AndroidMutatorsMapper::kPathVerbLine);
+    writer_.WriteFloat(static_cast<jfloat>(p2.x));
+    writer_.WriteFloat(static_cast<jfloat>(p2.y));
+    ++verb_count_;
+  }
+
+  void QuadTo(const DlPoint& cp, const DlPoint& p2) override {
+    writer_.WriteInt32(AndroidMutatorsMapper::kPathVerbQuad);
+    writer_.WriteFloat(static_cast<jfloat>(cp.x));
+    writer_.WriteFloat(static_cast<jfloat>(cp.y));
+    writer_.WriteFloat(static_cast<jfloat>(p2.x));
+    writer_.WriteFloat(static_cast<jfloat>(p2.y));
+    ++verb_count_;
+  }
+
+  bool ConicTo(const DlPoint& cp, const DlPoint& p2, DlScalar weight) override {
+    if (!allow_conics_) {
+      // Return false so DlPath::Dispatch decomposes conics into QuadTo calls
+      // for Android API levels below 34.
+      return false;
+    }
+    writer_.WriteInt32(AndroidMutatorsMapper::kPathVerbConic);
+    writer_.WriteFloat(static_cast<jfloat>(cp.x));
+    writer_.WriteFloat(static_cast<jfloat>(cp.y));
+    writer_.WriteFloat(static_cast<jfloat>(p2.x));
+    writer_.WriteFloat(static_cast<jfloat>(p2.y));
+    writer_.WriteFloat(static_cast<jfloat>(weight));
+    ++verb_count_;
+    return true;
+  }
+
+  void CubicTo(const DlPoint& cp1,
+               const DlPoint& cp2,
+               const DlPoint& p2) override {
+    writer_.WriteInt32(AndroidMutatorsMapper::kPathVerbCubic);
+    writer_.WriteFloat(static_cast<jfloat>(cp1.x));
+    writer_.WriteFloat(static_cast<jfloat>(cp1.y));
+    writer_.WriteFloat(static_cast<jfloat>(cp2.x));
+    writer_.WriteFloat(static_cast<jfloat>(cp2.y));
+    writer_.WriteFloat(static_cast<jfloat>(p2.x));
+    writer_.WriteFloat(static_cast<jfloat>(p2.y));
+    ++verb_count_;
+  }
+
+  void Close() override {
+    writer_.WriteInt32(AndroidMutatorsMapper::kPathVerbClose);
+    ++verb_count_;
+  }
+
+  int32_t verb_count() const { return verb_count_; }
+
+ private:
+  ByteBufferWriter& writer_;
+  const bool allow_conics_;
+  int32_t verb_count_ = 0;
+};
+
+void EncodeIntoWriter(const MutatorsStack& mutators_stack,
+                      bool allow_conics,
+                      ByteBufferWriter& writer) {
+  for (auto iter = mutators_stack.Begin(); iter != mutators_stack.End();
+       ++iter) {
+    switch ((*iter)->GetType()) {
+      case MutatorType::kTransform: {
+        const DlMatrix& matrix = (*iter)->GetMatrix();
+        writer.WriteInt32(AndroidMutatorsMapper::kOpTransform);
+        // Row-major 3x3 affine matrix elements matching
+        // android.graphics.Matrix.
+        writer.WriteFloat(static_cast<jfloat>(matrix.m[0]));
+        writer.WriteFloat(static_cast<jfloat>(matrix.m[4]));
+        writer.WriteFloat(static_cast<jfloat>(matrix.m[12]));
+        writer.WriteFloat(static_cast<jfloat>(matrix.m[1]));
+        writer.WriteFloat(static_cast<jfloat>(matrix.m[5]));
+        writer.WriteFloat(static_cast<jfloat>(matrix.m[13]));
+        writer.WriteFloat(static_cast<jfloat>(matrix.m[3]));
+        writer.WriteFloat(static_cast<jfloat>(matrix.m[7]));
+        writer.WriteFloat(static_cast<jfloat>(matrix.m[15]));
+        break;
+      }
+      case MutatorType::kClipRect: {
+        const DlRect& rect = (*iter)->GetRect();
+        writer.WriteInt32(AndroidMutatorsMapper::kOpClipRect);
+        writer.WriteFloat(static_cast<jfloat>(rect.GetLeft()));
+        writer.WriteFloat(static_cast<jfloat>(rect.GetTop()));
+        writer.WriteFloat(static_cast<jfloat>(rect.GetRight()));
+        writer.WriteFloat(static_cast<jfloat>(rect.GetBottom()));
+        break;
+      }
+      case MutatorType::kClipRRect:
+      case MutatorType::kClipRSE: {
+        const DlRoundRect& rrect = (*iter)->GetType() == MutatorType::kClipRRect
+                                       ? (*iter)->GetRRect()
+                                       : (*iter)->GetRSEApproximation();
+        const DlRect& rect = rrect.GetBounds();
+        const DlRoundingRadii& radii = rrect.GetRadii();
+        writer.WriteInt32(AndroidMutatorsMapper::kOpClipRRect);
+        writer.WriteFloat(static_cast<jfloat>(rect.GetLeft()));
+        writer.WriteFloat(static_cast<jfloat>(rect.GetTop()));
+        writer.WriteFloat(static_cast<jfloat>(rect.GetRight()));
+        writer.WriteFloat(static_cast<jfloat>(rect.GetBottom()));
+        writer.WriteFloat(static_cast<jfloat>(radii.top_left.width));
+        writer.WriteFloat(static_cast<jfloat>(radii.top_left.height));
+        writer.WriteFloat(static_cast<jfloat>(radii.top_right.width));
+        writer.WriteFloat(static_cast<jfloat>(radii.top_right.height));
+        writer.WriteFloat(static_cast<jfloat>(radii.bottom_right.width));
+        writer.WriteFloat(static_cast<jfloat>(radii.bottom_right.height));
+        writer.WriteFloat(static_cast<jfloat>(radii.bottom_left.width));
+        writer.WriteFloat(static_cast<jfloat>(radii.bottom_left.height));
+        break;
+      }
+      case MutatorType::kOpacity: {
+        writer.WriteInt32(AndroidMutatorsMapper::kOpOpacity);
+        writer.WriteFloat(static_cast<jfloat>((*iter)->GetAlphaFloat()));
+        break;
+      }
+      case MutatorType::kClipPath: {
+        const auto& dl_path = (*iter)->GetPath();
+        // The layer mutator mechanism should have already caught and
+        // redirected these simplified path cases, which is important because
+        // the conics they generate (in the case of oval and rrect) will
+        // not match the results of an impeller path conversion very closely.
+        FML_DCHECK(!dl_path.IsRect());
+        FML_DCHECK(!dl_path.IsOval());
+        FML_DCHECK(!dl_path.IsRoundRect());
+
+        writer.WriteInt32(AndroidMutatorsMapper::kOpClipPath);
+        const int32_t fill_type =
+            dl_path.GetFillType() == DlPathFillType::kOdd
+                ? AndroidMutatorsMapper::kPathFillTypeEvenOdd
+                : AndroidMutatorsMapper::kPathFillTypeNonZero;
+        writer.WriteInt32(fill_type);
+        const size_t verb_count_offset = writer.ReserveInt32();
+
+        PathEncoder encoder(writer, allow_conics);
+        dl_path.Dispatch(encoder);
+        writer.PatchInt32(verb_count_offset, encoder.verb_count());
+        break;
+      }
+      // TODO(cyanglaz): Implement other mutators.
+      // https://github.com/flutter/flutter/issues/58426
+      case MutatorType::kBackdropFilter:
+      case MutatorType::kBackdropClipRect:
+      case MutatorType::kBackdropClipRRect:
+      case MutatorType::kBackdropClipRSuperellipse:
+      case MutatorType::kBackdropClipPath:
+        break;
+    }
+  }
 }
 
 }  // namespace
@@ -238,6 +323,12 @@ AndroidMutatorsMapper::~AndroidMutatorsMapper() = default;
 
 std::unique_ptr<AndroidMutatorsMapper> AndroidMutatorsMapper::Create(
     JNIEnv* env) {
+  return Create(env, android_get_device_api_level() >= kMinApiLevelPathConicTo);
+}
+
+std::unique_ptr<AndroidMutatorsMapper> AndroidMutatorsMapper::Create(
+    JNIEnv* env,
+    bool allow_conics) {
   if (env == nullptr) {
     FML_LOG(ERROR) << "No JNIEnv provided";
     return nullptr;
@@ -248,6 +339,7 @@ std::unique_ptr<AndroidMutatorsMapper> AndroidMutatorsMapper::Create(
   }
 
   auto bindings = std::make_unique<JniBindings>();
+  bindings->allow_conics = allow_conics;
 
   if (!FindClassGlobalRef(
           env, "io/flutter/embedding/engine/mutatorsstack/FlutterMutatorsStack",
@@ -260,111 +352,12 @@ std::unique_ptr<AndroidMutatorsMapper> AndroidMutatorsMapper::Create(
                     &bindings->mutators_stack_init_method)) {
     return nullptr;
   }
-  if (!FindMethodId(
-          env, bindings->mutators_stack_class.obj(), "pushTransform", "([F)V",
-          "Could not locate FlutterMutatorsStack.pushTransform method",
-          &bindings->mutators_stack_push_transform_method)) {
-    return nullptr;
-  }
-  if (!FindMethodId(env, bindings->mutators_stack_class.obj(), "pushClipRect",
-                    "(FFFF)V",
-                    "Could not locate FlutterMutatorsStack.pushClipRect method",
-                    &bindings->mutators_stack_push_cliprect_method)) {
-    return nullptr;
-  }
-  if (!FindMethodId(
-          env, bindings->mutators_stack_class.obj(), "pushClipRRect",
-          "(FFFF[F)V",
-          "Could not locate FlutterMutatorsStack.pushClipRRect method",
-          &bindings->mutators_stack_push_cliprrect_method)) {
-    return nullptr;
-  }
-  if (!FindMethodId(env, bindings->mutators_stack_class.obj(), "pushOpacity",
-                    "(F)V",
-                    "Could not locate FlutterMutatorsStack.pushOpacity method",
-                    &bindings->mutators_stack_push_opacity_method)) {
-    return nullptr;
-  }
-  if (!FindMethodId(env, bindings->mutators_stack_class.obj(), "pushClipPath",
-                    "(Landroid/graphics/Path;)V",
-                    "Could not locate FlutterMutatorsStack.pushClipPath method",
-                    &bindings->mutators_stack_push_clippath_method)) {
-    return nullptr;
-  }
-
-  // Android Path class and methods.
-  if (!FindClassGlobalRef(env, "android/graphics/Path",
-                          "Could not locate android.graphics.Path class",
-                          &bindings->path_class)) {
-    return nullptr;
-  }
-  if (!FindMethodId(env, bindings->path_class.obj(), "<init>", "()V",
-                    "Could not locate android.graphics.Path constructor",
-                    &bindings->path_constructor)) {
-    return nullptr;
-  }
-  if (!FindMethodId(env, bindings->path_class.obj(), "setFillType",
-                    "(Landroid/graphics/Path$FillType;)V",
-                    "Could not locate android.graphics.Path.setFillType method",
-                    &bindings->path_set_fill_type_method)) {
-    return nullptr;
-  }
-  if (!FindMethodId(env, bindings->path_class.obj(), "moveTo", "(FF)V",
-                    "Could not locate android.graphics.Path.moveTo method",
-                    &bindings->path_move_to_method)) {
-    return nullptr;
-  }
-  if (!FindMethodId(env, bindings->path_class.obj(), "lineTo", "(FF)V",
-                    "Could not locate android.graphics.Path.lineTo method",
-                    &bindings->path_line_to_method)) {
-    return nullptr;
-  }
-  if (!FindMethodId(env, bindings->path_class.obj(), "quadTo", "(FFFF)V",
-                    "Could not locate android.graphics.Path.quadTo method",
-                    &bindings->path_quad_to_method)) {
-    return nullptr;
-  }
-  if (!FindMethodId(env, bindings->path_class.obj(), "cubicTo", "(FFFFFF)V",
-                    "Could not locate android.graphics.Path.cubicTo method",
-                    &bindings->path_cubic_to_method)) {
-    return nullptr;
-  }
-
-  bindings->path_conic_to_method =
-      env->GetMethodID(bindings->path_class.obj(), "conicTo", "(FFFFF)V");
-  if (bindings->path_conic_to_method == nullptr) {
-    // Path.conicTo was added in API 34; clear the expected NoSuchMethodError
-    // silently on older Android versions so logcat is not spammed.
-    fml::jni::ClearException(env, /*silent=*/true);
-  }
-
-  if (!FindMethodId(env, bindings->path_class.obj(), "close", "()V",
-                    "Could not locate android.graphics.Path.close method",
-                    &bindings->path_close_method)) {
-    return nullptr;
-  }
-
-  // Resolve Path.FillType only as a temporary local ref; we retain global refs
-  // to the two immutable enum constants directly instead of holding the class.
-  fml::jni::ScopedJavaLocalRef<jclass> path_fill_type_class(
-      env, env->FindClass("android/graphics/Path$FillType"));
-  if (path_fill_type_class.is_null()) {
-    LogAndClearRequiredLookupException(
-        env, "Could not locate android.graphics.Path$FillType class");
-    return nullptr;
-  }
-  if (!FindStaticObjectFieldGlobalRef(
-          env, path_fill_type_class.obj(), "WINDING",
-          "Landroid/graphics/Path$FillType;",
-          "Could not locate Path.FillType.WINDING field",
-          &bindings->path_fill_type_winding)) {
-    return nullptr;
-  }
-  if (!FindStaticObjectFieldGlobalRef(
-          env, path_fill_type_class.obj(), "EVEN_ODD",
-          "Landroid/graphics/Path$FillType;",
-          "Could not locate Path.FillType.EVEN_ODD field",
-          &bindings->path_fill_type_even_odd)) {
+  if (!FindStaticMethodId(
+          env, bindings->mutators_stack_class.obj(), "fromByteBuffer",
+          "(Ljava/nio/ByteBuffer;)"
+          "Lio/flutter/embedding/engine/mutatorsstack/FlutterMutatorsStack;",
+          "Could not locate FlutterMutatorsStack.fromByteBuffer method",
+          &bindings->mutators_stack_from_byte_buffer_method)) {
     return nullptr;
   }
 
@@ -393,6 +386,14 @@ AndroidMutatorsMapper::ToJavaMutatorsStack(
   return g_mutators_mapper->BuildJavaMutatorsStack(env, mutators_stack);
 }
 
+std::vector<uint8_t> AndroidMutatorsMapper::EncodeMutatorsStack(
+    const MutatorsStack& mutators_stack,
+    bool allow_conics) {
+  ByteBufferWriter writer;
+  EncodeIntoWriter(mutators_stack, allow_conics, writer);
+  return std::vector<uint8_t>(writer.data(), writer.data() + writer.size());
+}
+
 fml::jni::ScopedJavaLocalRef<jobject>
 AndroidMutatorsMapper::BuildJavaMutatorsStack(
     JNIEnv* env,
@@ -400,169 +401,42 @@ AndroidMutatorsMapper::BuildJavaMutatorsStack(
   if (env == nullptr || bindings_ == nullptr) {
     return fml::jni::ScopedJavaLocalRef<jobject>();
   }
-  // JNI forbids calling NewObject while an exception is already pending.
+  // JNI forbids calling NewObject/NewDirectByteBuffer with a pending exception.
   if (!fml::jni::CheckException(env)) {
     return fml::jni::ScopedJavaLocalRef<jobject>();
   }
 
-  fml::jni::ScopedJavaLocalRef<jobject> java_mutators_stack(
-      env, env->NewObject(bindings_->mutators_stack_class.obj(),
-                          bindings_->mutators_stack_init_method));
-  if (!fml::jni::CheckException(env) || java_mutators_stack.is_null()) {
-    java_mutators_stack.Reset();
-    return java_mutators_stack;
+  // Declared before direct_buffer so the backing memory outlives the
+  // NewDirectByteBuffer local reference and synchronous fromByteBuffer call.
+  ByteBufferWriter writer;
+  EncodeIntoWriter(mutators_stack, bindings_->allow_conics, writer);
+
+  if (writer.empty()) {
+    fml::jni::ScopedJavaLocalRef<jobject> empty_stack(
+        env, env->NewObject(bindings_->mutators_stack_class.obj(),
+                            bindings_->mutators_stack_init_method));
+    if (!fml::jni::CheckException(env) || empty_stack.is_null()) {
+      empty_stack.Reset();
+    }
+    return empty_stack;
   }
 
-  if (!PopulateJavaMutatorsStack(env, java_mutators_stack.obj(),
-                                 mutators_stack)) {
+  fml::jni::ScopedJavaLocalRef<jobject> direct_buffer(
+      env, env->NewDirectByteBuffer(writer.data(),
+                                    static_cast<jlong>(writer.size())));
+  if (!fml::jni::CheckException(env) || direct_buffer.is_null()) {
+    return fml::jni::ScopedJavaLocalRef<jobject>();
+  }
+
+  fml::jni::ScopedJavaLocalRef<jobject> java_mutators_stack(
+      env, env->CallStaticObjectMethod(
+               bindings_->mutators_stack_class.obj(),
+               bindings_->mutators_stack_from_byte_buffer_method,
+               direct_buffer.obj()));
+  if (!fml::jni::CheckException(env) || java_mutators_stack.is_null()) {
     java_mutators_stack.Reset();
   }
   return java_mutators_stack;
-}
-
-bool AndroidMutatorsMapper::PopulateJavaMutatorsStack(
-    JNIEnv* env,
-    jobject java_mutators_stack,
-    const MutatorsStack& mutators_stack) const {
-  // Row-major 3x3 affine matrix element count for android.graphics.Matrix.
-  constexpr jsize kAndroidMatrixElementCount = 9;
-  // Four corner (x, y) radii pairs for FlutterMutatorsStack.pushClipRRect.
-  constexpr jsize kRoundRectRadiiCount = 8;
-
-  for (auto iter = mutators_stack.Begin(); iter != mutators_stack.End();
-       ++iter) {
-    switch ((*iter)->GetType()) {
-      case MutatorType::kTransform: {
-        const DlMatrix& matrix = (*iter)->GetMatrix();
-        // Use explicit jfloat storage to match SetFloatArrayRegion's JNI ABI.
-        const jfloat matrix_array[kAndroidMatrixElementCount]{
-            static_cast<jfloat>(matrix.m[0]),
-            static_cast<jfloat>(matrix.m[4]),
-            static_cast<jfloat>(matrix.m[12]),
-            static_cast<jfloat>(matrix.m[1]),
-            static_cast<jfloat>(matrix.m[5]),
-            static_cast<jfloat>(matrix.m[13]),
-            static_cast<jfloat>(matrix.m[3]),
-            static_cast<jfloat>(matrix.m[7]),
-            static_cast<jfloat>(matrix.m[15]),
-        };
-        fml::jni::ScopedJavaLocalRef<jfloatArray> transform_matrix(
-            env, env->NewFloatArray(kAndroidMatrixElementCount));
-        if (!fml::jni::CheckException(env) || transform_matrix.is_null()) {
-          return false;
-        }
-        env->SetFloatArrayRegion(transform_matrix.obj(), 0,
-                                 kAndroidMatrixElementCount, matrix_array);
-        if (!fml::jni::CheckException(env)) {
-          return false;
-        }
-        env->CallVoidMethod(java_mutators_stack,
-                            bindings_->mutators_stack_push_transform_method,
-                            transform_matrix.obj());
-        if (!fml::jni::CheckException(env)) {
-          return false;
-        }
-        break;
-      }
-      case MutatorType::kClipRect: {
-        const DlRect& rect = (*iter)->GetRect();
-        env->CallVoidMethod(java_mutators_stack,
-                            bindings_->mutators_stack_push_cliprect_method,
-                            static_cast<jfloat>(rect.GetLeft()),
-                            static_cast<jfloat>(rect.GetTop()),
-                            static_cast<jfloat>(rect.GetRight()),
-                            static_cast<jfloat>(rect.GetBottom()));
-        if (!fml::jni::CheckException(env)) {
-          return false;
-        }
-        break;
-      }
-      case MutatorType::kClipRRect:
-      case MutatorType::kClipRSE: {
-        const DlRoundRect& rrect = (*iter)->GetType() == MutatorType::kClipRRect
-                                       ? (*iter)->GetRRect()
-                                       : (*iter)->GetRSEApproximation();
-        const DlRect& rect = rrect.GetBounds();
-        const DlRoundingRadii& radii = rrect.GetRadii();
-        const jfloat radiis[kRoundRectRadiiCount] = {
-            static_cast<jfloat>(radii.top_left.width),
-            static_cast<jfloat>(radii.top_left.height),
-            static_cast<jfloat>(radii.top_right.width),
-            static_cast<jfloat>(radii.top_right.height),
-            static_cast<jfloat>(radii.bottom_right.width),
-            static_cast<jfloat>(radii.bottom_right.height),
-            static_cast<jfloat>(radii.bottom_left.width),
-            static_cast<jfloat>(radii.bottom_left.height),
-        };
-        fml::jni::ScopedJavaLocalRef<jfloatArray> radiis_array(
-            env, env->NewFloatArray(kRoundRectRadiiCount));
-        if (!fml::jni::CheckException(env) || radiis_array.is_null()) {
-          return false;
-        }
-        env->SetFloatArrayRegion(radiis_array.obj(), 0, kRoundRectRadiiCount,
-                                 radiis);
-        if (!fml::jni::CheckException(env)) {
-          return false;
-        }
-        env->CallVoidMethod(java_mutators_stack,
-                            bindings_->mutators_stack_push_cliprrect_method,
-                            static_cast<jfloat>(rect.GetLeft()),
-                            static_cast<jfloat>(rect.GetTop()),
-                            static_cast<jfloat>(rect.GetRight()),
-                            static_cast<jfloat>(rect.GetBottom()),
-                            radiis_array.obj());
-        if (!fml::jni::CheckException(env)) {
-          return false;
-        }
-        break;
-      }
-      case MutatorType::kOpacity: {
-        const jfloat opacity = static_cast<jfloat>((*iter)->GetAlphaFloat());
-        env->CallVoidMethod(java_mutators_stack,
-                            bindings_->mutators_stack_push_opacity_method,
-                            opacity);
-        if (!fml::jni::CheckException(env)) {
-          return false;
-        }
-        break;
-      }
-      case MutatorType::kClipPath: {
-        auto& dl_path = (*iter)->GetPath();
-        // The layer mutator mechanism should have already caught and
-        // redirected these simplified path cases, which is important because
-        // the conics they generate (in the case of oval and rrect) will
-        // not match the results of an impeller path conversion very closely.
-        FML_DCHECK(!dl_path.IsRect());
-        FML_DCHECK(!dl_path.IsOval());
-        FML_DCHECK(!dl_path.IsRoundRect());
-
-        // Define and populate an Android Path with data from the DlPath.
-        PathReceiver receiver(env, *bindings_);
-        receiver.SetFillType(dl_path.GetFillType());
-        dl_path.Dispatch(receiver);
-        if (!receiver.IsValid()) {
-          return false;
-        }
-
-        env->CallVoidMethod(java_mutators_stack,
-                            bindings_->mutators_stack_push_clippath_method,
-                            receiver.Path());
-        if (!fml::jni::CheckException(env)) {
-          return false;
-        }
-        break;
-      }
-      // TODO(cyanglaz): Implement other mutators.
-      // https://github.com/flutter/flutter/issues/58426
-      case MutatorType::kBackdropFilter:
-      case MutatorType::kBackdropClipRect:
-      case MutatorType::kBackdropClipRRect:
-      case MutatorType::kBackdropClipRSuperellipse:
-      case MutatorType::kBackdropClipPath:
-        break;
-    }
-  }
-  return true;
 }
 
 }  // namespace flutter

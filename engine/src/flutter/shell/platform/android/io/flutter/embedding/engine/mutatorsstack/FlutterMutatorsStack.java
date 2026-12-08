@@ -4,12 +4,17 @@
 
 package io.flutter.embedding.engine.mutatorsstack;
 
+import static io.flutter.Build.API_LEVELS;
+
 import android.graphics.Matrix;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.os.Build;
 import androidx.annotation.Keep;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -149,6 +154,37 @@ public class FlutterMutatorsStack {
     }
   }
 
+  // Wire opcodes for the native-endian binary stream decoded by fromByteBuffer().
+  // Must stay in sync with AndroidMutatorsMapper in C++.
+  /* package */ static final int OP_TRANSFORM = 0;
+  /* package */ static final int OP_CLIP_RECT = 1;
+  /* package */ static final int OP_CLIP_RRECT = 2;
+  /* package */ static final int OP_OPACITY = 3;
+  /* package */ static final int OP_CLIP_PATH = 4;
+
+  /* package */ static final int PATH_FILL_TYPE_NON_ZERO = 0;
+  /* package */ static final int PATH_FILL_TYPE_EVEN_ODD = 1;
+
+  /* package */ static final int PATH_VERB_MOVE = 0;
+  /* package */ static final int PATH_VERB_LINE = 1;
+  /* package */ static final int PATH_VERB_QUAD = 2;
+  /* package */ static final int PATH_VERB_CONIC = 3;
+  /* package */ static final int PATH_VERB_CUBIC = 4;
+  /* package */ static final int PATH_VERB_CLOSE = 5;
+
+  // Byte and element counts for validating ByteBuffer payloads before reads.
+  private static final int BYTES_PER_INT = 4;
+  private static final int BYTES_PER_FLOAT = 4;
+  private static final int TRANSFORM_FLOAT_COUNT = 9;
+  private static final int CLIP_RECT_FLOAT_COUNT = 4;
+  private static final int CLIP_RRECT_RADII_COUNT = 8;
+  private static final int CLIP_RRECT_FLOAT_COUNT = CLIP_RECT_FLOAT_COUNT + CLIP_RRECT_RADII_COUNT;
+  private static final int PATH_MOVE_FLOAT_COUNT = 2;
+  private static final int PATH_LINE_FLOAT_COUNT = 2;
+  private static final int PATH_QUAD_FLOAT_COUNT = 4;
+  private static final int PATH_CONIC_FLOAT_COUNT = 5;
+  private static final int PATH_CUBIC_FLOAT_COUNT = 6;
+
   private @NonNull List<FlutterMutator> mutators;
 
   private List<Path> finalClippingPaths;
@@ -161,6 +197,144 @@ public class FlutterMutatorsStack {
     finalMatrix = new Matrix();
     finalClippingPaths = new ArrayList<Path>();
     finalOpacity = 1.f;
+  }
+
+  /**
+   * Decodes a batch-encoded {@link ByteBuffer} of platform view mutators (in native byte order)
+   * into a {@link FlutterMutatorsStack} in a single JNI call.
+   *
+   * <p>The buffer is consumed synchronously from its current position to its limit via a slice; the
+   * caller's buffer position and byte order are not modified, and no reference to {@code buffer} is
+   * retained after this method returns.
+   *
+   * @throws IllegalArgumentException if the buffer is truncated, contains an unknown opcode, fill
+   *     type, or path verb, or encodes a conic verb on Android API levels below 34.
+   */
+  @NonNull
+  public static FlutterMutatorsStack fromByteBuffer(@NonNull ByteBuffer buffer) {
+    final FlutterMutatorsStack stack = new FlutterMutatorsStack();
+    final ByteBuffer view = buffer.slice().order(ByteOrder.nativeOrder());
+    while (view.hasRemaining()) {
+      requireRemaining(view, BYTES_PER_INT, "mutator opcode");
+      final int opcode = view.getInt();
+      switch (opcode) {
+        case OP_TRANSFORM:
+          requireRemaining(view, TRANSFORM_FLOAT_COUNT * BYTES_PER_FLOAT, "transform matrix");
+          final float[] matrix = new float[TRANSFORM_FLOAT_COUNT];
+          for (int i = 0; i < TRANSFORM_FLOAT_COUNT; i++) {
+            matrix[i] = view.getFloat();
+          }
+          stack.pushTransform(matrix);
+          break;
+        case OP_CLIP_RECT:
+          requireRemaining(view, CLIP_RECT_FLOAT_COUNT * BYTES_PER_FLOAT, "clip rect");
+          stack.pushClipRect(view.getFloat(), view.getFloat(), view.getFloat(), view.getFloat());
+          break;
+        case OP_CLIP_RRECT:
+          requireRemaining(view, CLIP_RRECT_FLOAT_COUNT * BYTES_PER_FLOAT, "clip rrect");
+          final float left = view.getFloat();
+          final float top = view.getFloat();
+          final float right = view.getFloat();
+          final float bottom = view.getFloat();
+          final float[] radiis = new float[CLIP_RRECT_RADII_COUNT];
+          for (int i = 0; i < CLIP_RRECT_RADII_COUNT; i++) {
+            radiis[i] = view.getFloat();
+          }
+          stack.pushClipRRect(left, top, right, bottom, radiis);
+          break;
+        case OP_OPACITY:
+          requireRemaining(view, BYTES_PER_FLOAT, "opacity");
+          stack.pushOpacity(view.getFloat());
+          break;
+        case OP_CLIP_PATH:
+          stack.pushClipPath(decodePath(view));
+          break;
+        default:
+          throw new IllegalArgumentException("Unknown mutator opcode: " + opcode);
+      }
+    }
+    return stack;
+  }
+
+  private static void requireRemaining(
+      @NonNull ByteBuffer view, int requiredBytes, @NonNull String label) {
+    if (view.remaining() < requiredBytes) {
+      throw new IllegalArgumentException(
+          "Truncated mutators buffer while reading "
+              + label
+              + ": needed "
+              + requiredBytes
+              + " bytes, had "
+              + view.remaining());
+    }
+  }
+
+  @NonNull
+  private static Path decodePath(@NonNull ByteBuffer view) {
+    requireRemaining(view, 2 * BYTES_PER_INT, "clip path header");
+    final int fillType = view.getInt();
+    final int verbCount = view.getInt();
+    if (verbCount < 0) {
+      throw new IllegalArgumentException("Negative path verb count: " + verbCount);
+    }
+
+    final Path path = new Path();
+    switch (fillType) {
+      case PATH_FILL_TYPE_NON_ZERO:
+        path.setFillType(Path.FillType.WINDING);
+        break;
+      case PATH_FILL_TYPE_EVEN_ODD:
+        path.setFillType(Path.FillType.EVEN_ODD);
+        break;
+      default:
+        throw new IllegalArgumentException("Unknown path fill type: " + fillType);
+    }
+
+    for (int i = 0; i < verbCount; i++) {
+      requireRemaining(view, BYTES_PER_INT, "path verb");
+      final int verb = view.getInt();
+      switch (verb) {
+        case PATH_VERB_MOVE:
+          requireRemaining(view, PATH_MOVE_FLOAT_COUNT * BYTES_PER_FLOAT, "moveTo");
+          path.moveTo(view.getFloat(), view.getFloat());
+          break;
+        case PATH_VERB_LINE:
+          requireRemaining(view, PATH_LINE_FLOAT_COUNT * BYTES_PER_FLOAT, "lineTo");
+          path.lineTo(view.getFloat(), view.getFloat());
+          break;
+        case PATH_VERB_QUAD:
+          requireRemaining(view, PATH_QUAD_FLOAT_COUNT * BYTES_PER_FLOAT, "quadTo");
+          path.quadTo(view.getFloat(), view.getFloat(), view.getFloat(), view.getFloat());
+          break;
+        case PATH_VERB_CONIC:
+          requireRemaining(view, PATH_CONIC_FLOAT_COUNT * BYTES_PER_FLOAT, "conicTo");
+          if (Build.VERSION.SDK_INT < API_LEVELS.API_34) {
+            throw new IllegalArgumentException(
+                "Conic path verbs require Android API 34+ (current SDK_INT="
+                    + Build.VERSION.SDK_INT
+                    + ")");
+          }
+          path.conicTo(
+              view.getFloat(), view.getFloat(), view.getFloat(), view.getFloat(), view.getFloat());
+          break;
+        case PATH_VERB_CUBIC:
+          requireRemaining(view, PATH_CUBIC_FLOAT_COUNT * BYTES_PER_FLOAT, "cubicTo");
+          path.cubicTo(
+              view.getFloat(),
+              view.getFloat(),
+              view.getFloat(),
+              view.getFloat(),
+              view.getFloat(),
+              view.getFloat());
+          break;
+        case PATH_VERB_CLOSE:
+          path.close();
+          break;
+        default:
+          throw new IllegalArgumentException("Unknown path verb: " + verb);
+      }
+    }
+    return path;
   }
 
   /**
