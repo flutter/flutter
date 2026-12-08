@@ -6,7 +6,10 @@
 #define FML_USED_ON_EMBEDDER
 
 #include <atomic>
+#include <mutex>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include <EGL/egl.h>
@@ -56,6 +59,64 @@ TEST_F(EmbedderTest, CanCreateOpenGLRenderingEngine) {
   builder.SetSurface(DlISize(1, 1));
   auto engine = builder.LaunchEngine();
   ASSERT_TRUE(engine.is_valid());
+}
+
+namespace {
+
+class ResourceReleaseTestContext final : public EmbedderTestContextGL {
+ public:
+  explicit ResourceReleaseTestContext(std::string assets_path)
+      : EmbedderTestContextGL(std::move(assets_path)) {
+    FlutterOpenGLRendererConfig& config = GetRendererConfig().open_gl;
+    make_resource_ = config.make_resource_current;
+    clear_current_ = config.clear_current;
+    config.make_resource_current = [](void* data) {
+      auto* self = static_cast<ResourceReleaseTestContext*>(
+          static_cast<EmbedderTestContext*>(data));
+      const bool current = self->make_resource_(data);
+      if (current) {
+        std::scoped_lock lock(self->mutex_);
+        self->resource_thread_ = std::this_thread::get_id();
+        self->resource_current.store(true);
+      }
+      return current;
+    };
+    config.clear_current = [](void* data) {
+      auto* self = static_cast<ResourceReleaseTestContext*>(
+          static_cast<EmbedderTestContext*>(data));
+      const bool cleared = self->clear_current_(data);
+      std::scoped_lock lock(self->mutex_);
+      if (cleared && self->resource_thread_ == std::this_thread::get_id()) {
+        self->resource_current.store(false);
+        self->resource_released.store(true);
+      }
+      return cleared;
+    };
+  }
+  std::atomic<bool> resource_current = false;
+  std::atomic<bool> resource_released = false;
+
+ private:
+  BoolCallback make_resource_;
+  BoolCallback clear_current_;
+  std::mutex mutex_;
+  std::thread::id resource_thread_;
+};
+
+}  // namespace
+
+TEST_F(EmbedderTest, ShutdownReleasesOpenGLResourceContextOnItsThread) {
+  ResourceReleaseTestContext context(GetFixturesDirectory());
+  EmbedderConfigBuilder builder(context);
+  builder.AddCommandLineArgument("--enable-impeller=false");
+  builder.SetSurface(DlISize(1, 1));
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+  ASSERT_TRUE(context.resource_current.load());
+  ASSERT_FALSE(context.resource_released.load());
+  engine.reset();
+  EXPECT_TRUE(context.resource_released.load());
+  EXPECT_FALSE(context.resource_current.load());
 }
 
 //------------------------------------------------------------------------------
@@ -1679,8 +1740,16 @@ TEST_P(EmbedderTestMultiBackend,
           backing_store.did_update = true;
           ConfigureBackingStore(backing_store, backend, true);
 
+          // Skia clears the whole frame into the root slice before painting,
+          // so its root region is the full surface. Impeller does not record
+          // that clear, so its region is the one picture actually drawn there,
+          // which sits at (10, 10).
+          // TODO(https://github.com/flutter/flutter/issues/192973): Expect the
+          // same region from both once they agree.
           FlutterRect paint_region_rects[] = {
-              FlutterRectMakeLTRB(0, 0, 800, 600),
+              backend == EmbedderTestContextType::kVulkanImpellerContext
+                  ? FlutterRectMakeLTRB(10, 10, 800, 600)
+                  : FlutterRectMakeLTRB(0, 0, 800, 600),
           };
           FlutterRegion paint_region = {
               .struct_size = sizeof(FlutterRegion),
@@ -5548,7 +5617,8 @@ INSTANTIATE_TEST_SUITE_P(
     EmbedderTestGlVk,
     EmbedderTestMultiBackend,
     ::testing::Values(EmbedderTestContextType::kOpenGLContext,
-                      EmbedderTestContextType::kVulkanContext));
+                      EmbedderTestContextType::kVulkanContext,
+                      EmbedderTestContextType::kVulkanImpellerContext));
 
 }  // namespace flutter::testing
 
