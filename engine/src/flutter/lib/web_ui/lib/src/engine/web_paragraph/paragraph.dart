@@ -773,24 +773,31 @@ abstract class ShapedText {
 }
 
 class _NativeShapedText implements ShapedText {
-  _NativeShapedText(DomCanvasRenderingContext2D context, String text)
-    : _shapedText = context.shapeText(text),
-      // TODO(jlavrova): Read font bounding box from ShapedText once Chromium CL 8845845 lands.
-      // Blink computes fontBoundingBoxAscent/Descent from the primary font and baseline only, so
-      // measuring an empty string avoids shaping the span text a second time.
-      _fontMetrics = context.measureText('');
+  factory _NativeShapedText(DomCanvasRenderingContext2D context, String text) {
+    final DomShapedText shapedText = context.shapeText(text);
+    // TODO(jlavrova): Read font bounding box from ShapedText once Chromium CL 8845845 lands.
+    // Blink computes fontBoundingBoxAscent/Descent from the primary font and baseline only, so
+    // measuring an empty string avoids shaping the span text a second time.
+    final DomTextMetrics fontMetrics = context.measureText('');
+    return _NativeShapedText._(
+      shapedText,
+      fontMetrics.fontBoundingBoxAscent,
+      fontMetrics.fontBoundingBoxDescent,
+    );
+  }
+
+  _NativeShapedText._(this._shapedText, this.fontBoundingBoxAscent, this.fontBoundingBoxDescent);
 
   final DomShapedText _shapedText;
-  final DomTextMetrics _fontMetrics;
+
+  @override
+  final double fontBoundingBoxAscent;
+
+  @override
+  final double fontBoundingBoxDescent;
 
   @override
   double get width => _shapedText.width;
-
-  @override
-  double get fontBoundingBoxAscent => _fontMetrics.fontBoundingBoxAscent;
-
-  @override
-  double get fontBoundingBoxDescent => _fontMetrics.fontBoundingBoxDescent;
 
   @override
   List<DomGlyphRun> glyphClusters() => _shapedText.glyphClusters();
