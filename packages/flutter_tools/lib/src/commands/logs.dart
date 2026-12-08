@@ -14,7 +14,7 @@ import '../device.dart';
 import '../runner/flutter_command.dart';
 
 /// Show log output for running Flutter apps.
-class LogsCommand extends FlutterCommand {
+class LogsCommand extends FlutterCommand with TargetDevicesCommandMixin {
   LogsCommand({
     required super.toolContext,
     ApplicationPackageFactory? applicationPackageFactory,
