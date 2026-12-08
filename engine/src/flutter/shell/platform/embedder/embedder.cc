@@ -5,6 +5,7 @@
 #define FML_USED_ON_EMBEDDER
 #define RAPIDJSON_HAS_STDSTRING 1
 
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <memory>
@@ -1774,6 +1775,12 @@ InferExternalViewEmbedderFromArgs(const FlutterCompositor* compositor,
       flutter::DlIRect damage;
       for (size_t i = 0; i < existing_damage.num_rects; i++) {
         const FlutterRect& rect = existing_damage.damage[i];
+        if (!std::isfinite(rect.left) || !std::isfinite(rect.top) ||
+            !std::isfinite(rect.right) || !std::isfinite(rect.bottom)) {
+          FML_LOG(ERROR) << "The existing damage has a rect that is not "
+                            "finite: repainting the whole view.";
+          return std::nullopt;
+        }
         damage =
             damage.Union(flutter::DlIRect::RoundOut(flutter::DlRect::MakeLTRB(
                 rect.left, rect.top, rect.right, rect.bottom)));

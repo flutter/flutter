@@ -4,6 +4,7 @@
 
 #define FML_USED_ON_EMBEDDER
 
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1089,6 +1090,24 @@ TEST_F(EmbedderTest, CompositorPartialRepaintRepaintsExistingDamage) {
   ExpectRect(
       PaintedRegionOfSecondFrame(context, compositor, "render_changing_box"),
       {.left = 10, .top = 10, .right = 250, .bottom = 150});
+}
+
+TEST_F(EmbedderTest, CompositorPartialRepaintRepaintsWholeOnInvalidDamage) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  EmbedderTestBackingStoreProducerSoftware producer(
+      nullptr,
+      EmbedderTestBackingStoreProducer::RenderTargetType::kSoftwareBuffer);
+  PartialRepaintCompositor compositor(&producer);
+  compositor.existing_damage = {
+      {.left = 100,
+       .top = std::numeric_limits<double>::quiet_NaN(),
+       .right = 150,
+       .bottom = 150},
+  };
+
+  EXPECT_FALSE(
+      PaintedRegionOfSecondFrame(context, compositor, "render_changing_box")
+          .has_value());
 }
 
 TEST_F(EmbedderTest, CompositorPartialRepaintRepaintsAViewItLost) {
