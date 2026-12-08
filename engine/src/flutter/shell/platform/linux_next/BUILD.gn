@@ -70,6 +70,9 @@ source_set("flutter_linux_sources") {
     "flutter_linux_view.h",
     "gpu_device.cc",
     "gpu_device.h",
+    "input_handler.h",
+    "pointer_event_converter.cc",
+    "pointer_event_converter.h",
     "render_buffer.cc",
     "render_buffer.h",
     "wayland/dmabuf_buffer.cc",
@@ -81,6 +84,8 @@ source_set("flutter_linux_sources") {
     "wayland/wayland_object.h",
     "wayland/wayland_output.cc",
     "wayland/wayland_output.h",
+    "wayland/wayland_seat.cc",
+    "wayland/wayland_seat.h",
     "wayland/wayland_window.cc",
     "wayland/wayland_window.h",
     "window.h",
@@ -155,6 +160,8 @@ executable("flutter_linux_next_unittests") {
     "event_loop_unittests.cc",
     "flutter_linux_application_unittests.cc",
     "flutter_linux_engine_unittests.cc",
+    "pointer_event_converter_unittests.cc",
+    "wayland/wayland_seat_unittests.cc",
     "wayland/wayland_window_unittests.cc",
   ]
 

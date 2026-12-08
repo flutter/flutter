@@ -8,6 +8,8 @@
 #include <cmath>
 #include <string>
 
+#include "flutter/shell/platform/linux_next/input_handler.h"
+
 namespace flutter {
 
 class RenderBuffer;
@@ -53,6 +55,11 @@ class Window {
   int physical_height() const { return std::lround(height() * scale()); }
 
   virtual void SetTitle(const std::string& title) = 0;
+
+  // Sends input events on the window to |handler|, or stops sending them if
+  // |handler| is nullptr. The handler must be removed before it is
+  // destroyed.
+  virtual void SetInputHandler(InputHandler* handler) = 0;
 
   // Shows |buffer| in the window. The buffer is rendered with OpenGL
   // conventions (bottom row first).

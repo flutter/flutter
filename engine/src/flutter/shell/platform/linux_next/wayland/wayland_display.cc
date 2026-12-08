@@ -32,6 +32,7 @@ constexpr uint32_t kMaxDmabufVersion = 4;
 constexpr uint32_t kMaxViewporterVersion = 1;
 constexpr uint32_t kMaxFractionalScaleManagerVersion = 1;
 constexpr uint32_t kMaxOutputVersion = 3;
+constexpr uint32_t kMaxSeatVersion = 5;
 
 // Minimum version of zwp_linux_dmabuf_v1 used, for modifier support.
 constexpr uint32_t kMinDmabufVersion = 3;
@@ -266,6 +267,13 @@ void WaylandDisplay::RegistryGlobal(void* data,
     self->fractional_scale_manager_ = Bind<wp_fractional_scale_manager_v1>(
         registry, name, &wp_fractional_scale_manager_v1_interface, version,
         kMaxFractionalScaleManagerVersion);
+  } else if (strcmp(interface, wl_seat_interface.name) == 0) {
+    // Only the first seat is used, which covers almost all systems.
+    if (!self->seat_) {
+      self->seat_name_ = name;
+      self->seat_ = std::make_unique<WaylandSeat>(Bind<wl_seat>(
+          registry, name, &wl_seat_interface, version, kMaxSeatVersion));
+    }
   }
 }
 
@@ -273,6 +281,9 @@ void WaylandDisplay::RegistryGlobalRemove(void* data,
                                           wl_registry* registry,
                                           uint32_t name) {
   auto* self = static_cast<WaylandDisplay*>(data);
+  if (self->seat_ && name == self->seat_name_) {
+    self->seat_.reset();
+  }
   if (self->outputs_.erase(name) > 0) {
     self->NotifyOutputsChanged();
   }

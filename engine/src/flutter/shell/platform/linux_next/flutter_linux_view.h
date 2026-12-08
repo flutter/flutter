@@ -9,6 +9,7 @@
 
 #include "flutter/fml/macros.h"
 #include "flutter/shell/platform/embedder/embedder.h"
+#include "flutter/shell/platform/linux_next/pointer_event_converter.h"
 #include "flutter/shell/platform/linux_next/window.h"
 
 namespace flutter {
@@ -18,7 +19,8 @@ class FlutterLinuxEngine;
 // A window that shows the output of an engine for one of its views.
 //
 // Must be used on the platform thread, except where noted.
-class FlutterLinuxView : public Window::Delegate {
+class FlutterLinuxView : public Window::Delegate,
+                         public PointerEventConverter::Delegate {
  public:
   // Creates a view of |engine| with |view_id|, in a window created with
   // |params|. |engine| must outlive the view. Returns nullptr on failure.
@@ -53,11 +55,19 @@ class FlutterLinuxView : public Window::Delegate {
   // |Window::Delegate|
   void OnWindowClose() override;
 
+  // |PointerEventConverter::Delegate|
+  double GetPointerScale() override;
+
+  // |PointerEventConverter::Delegate|
+  void SendPointerEvents(const FlutterPointerEvent* events,
+                         size_t count) override;
+
  private:
   FlutterLinuxView(FlutterLinuxEngine* engine, FlutterViewId view_id);
 
   FlutterLinuxEngine* engine_;
   FlutterViewId view_id_;
+  PointerEventConverter pointer_converter_;
   std::unique_ptr<Window> window_;
 
   // Tasks posted to the platform thread hold a weak reference to this, so

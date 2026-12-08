@@ -61,6 +61,28 @@ struct WaylandDeleter<wl_output> {
   }
 };
 template <>
+struct WaylandDeleter<wl_seat> {
+  void operator()(wl_seat* seat) const {
+    // Releasing tells the compositor the object is no longer used, but is
+    // only supported from version 5.
+    if (wl_seat_get_version(seat) >= WL_SEAT_RELEASE_SINCE_VERSION) {
+      wl_seat_release(seat);
+    } else {
+      wl_seat_destroy(seat);
+    }
+  }
+};
+template <>
+struct WaylandDeleter<wl_pointer> {
+  void operator()(wl_pointer* pointer) const {
+    if (wl_pointer_get_version(pointer) >= WL_POINTER_RELEASE_SINCE_VERSION) {
+      wl_pointer_release(pointer);
+    } else {
+      wl_pointer_destroy(pointer);
+    }
+  }
+};
+template <>
 struct WaylandDeleter<wl_surface> : WaylandDestroyFunction<wl_surface_destroy> {
 };
 template <>
@@ -115,6 +137,8 @@ using WlShm = WaylandObject<wl_shm>;
 using WlShmPool = WaylandObject<wl_shm_pool>;
 using WlBuffer = WaylandObject<wl_buffer>;
 using WlOutput = WaylandObject<wl_output>;
+using WlSeat = WaylandObject<wl_seat>;
+using WlPointer = WaylandObject<wl_pointer>;
 using WlSurface = WaylandObject<wl_surface>;
 using XdgWmBase = WaylandObject<xdg_wm_base>;
 using XdgSurface = WaylandObject<xdg_surface>;

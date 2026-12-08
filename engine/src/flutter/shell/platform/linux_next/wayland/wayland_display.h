@@ -19,6 +19,7 @@
 #include "flutter/shell/platform/linux_next/public/flutter_linux_result.h"
 #include "flutter/shell/platform/linux_next/wayland/wayland_object.h"
 #include "flutter/shell/platform/linux_next/wayland/wayland_output.h"
+#include "flutter/shell/platform/linux_next/wayland/wayland_seat.h"
 #include "flutter/shell/platform/linux_next/window.h"
 
 namespace flutter {
@@ -59,6 +60,9 @@ class WaylandDisplay : public EventLoop::Source {
   wp_fractional_scale_manager_v1* fractional_scale_manager() const {
     return fractional_scale_manager_.get();
   }
+
+  // The user's input devices, or nullptr if there are none.
+  WaylandSeat* seat() const { return seat_.get(); }
 
   // The device the compositor prefers buffers to be allocated on, if known.
   std::optional<dev_t> main_device() const { return main_device_; }
@@ -179,6 +183,9 @@ class WaylandDisplay : public EventLoop::Source {
   // The outputs, by registry name.
   std::map<uint32_t, std::unique_ptr<WaylandOutput>> outputs_;
   std::vector<OutputObserver*> output_observers_;
+
+  std::unique_ptr<WaylandSeat> seat_;
+  uint32_t seat_name_ = 0;
 
   std::optional<dev_t> main_device_;
 

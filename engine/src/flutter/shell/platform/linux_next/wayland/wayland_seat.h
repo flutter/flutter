@@ -1,0 +1,103 @@
+// Copyright 2013 The Flutter Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+#ifndef FLUTTER_SHELL_PLATFORM_LINUX_NEXT_WAYLAND_WAYLAND_SEAT_H_
+#define FLUTTER_SHELL_PLATFORM_LINUX_NEXT_WAYLAND_WAYLAND_SEAT_H_
+
+#include <cstdint>
+#include <map>
+
+#include "flutter/fml/macros.h"
+#include "flutter/shell/platform/linux_next/input_handler.h"
+#include "flutter/shell/platform/linux_next/wayland/wayland_object.h"
+
+namespace flutter {
+
+// The input devices of a user, which send events to the surface that has
+// focus.
+class WaylandSeat {
+ public:
+  explicit WaylandSeat(WlSeat seat);
+  ~WaylandSeat();
+
+  // Sends input events on |surface| to |handler|, or stops sending them if
+  // |handler| is nullptr. The handler must be removed before it or the
+  // surface is destroyed.
+  void SetInputHandler(wl_surface* surface, InputHandler* handler);
+
+ private:
+  // Returns the handler for |surface|, or nullptr if it has none.
+  InputHandler* HandlerFor(wl_surface* surface) const;
+
+  // Records |time| as the time of the scroll in the current frame.
+  void AddScroll(uint32_t time);
+
+  // Sends the scrolling accumulated in the current pointer frame.
+  void FlushScroll();
+
+  static void SeatCapabilities(void* data,
+                               wl_seat* seat,
+                               uint32_t capabilities);
+  static void SeatName(void* data, wl_seat* seat, const char* name);
+  static void PointerEnter(void* data,
+                           wl_pointer* pointer,
+                           uint32_t serial,
+                           wl_surface* surface,
+                           wl_fixed_t x,
+                           wl_fixed_t y);
+  static void PointerLeave(void* data,
+                           wl_pointer* pointer,
+                           uint32_t serial,
+                           wl_surface* surface);
+  static void PointerMotion(void* data,
+                            wl_pointer* pointer,
+                            uint32_t time,
+                            wl_fixed_t x,
+                            wl_fixed_t y);
+  static void PointerButton(void* data,
+                            wl_pointer* pointer,
+                            uint32_t serial,
+                            uint32_t time,
+                            uint32_t button,
+                            uint32_t state);
+  static void PointerAxis(void* data,
+                          wl_pointer* pointer,
+                          uint32_t time,
+                          uint32_t axis,
+                          wl_fixed_t value);
+  static void PointerFrame(void* data, wl_pointer* pointer);
+  static void PointerAxisSource(void* data,
+                                wl_pointer* pointer,
+                                uint32_t axis_source);
+  static void PointerAxisStop(void* data,
+                              wl_pointer* pointer,
+                              uint32_t time,
+                              uint32_t axis);
+  static void PointerAxisDiscrete(void* data,
+                                  wl_pointer* pointer,
+                                  uint32_t axis,
+                                  int32_t discrete);
+
+  static const wl_seat_listener kSeatListener;
+  static const wl_pointer_listener kPointerListener;
+
+  WlSeat seat_;
+  WlPointer pointer_;
+
+  std::map<wl_surface*, InputHandler*> handlers_;
+
+  // The surface the pointer is over, or nullptr.
+  wl_surface* pointer_focus_ = nullptr;
+
+  // The scrolling in the current pointer frame, if any.
+  bool has_scroll_ = false;
+  PointerScroll scroll_;
+  uint64_t scroll_time_ = 0;
+
+  FML_DISALLOW_COPY_AND_ASSIGN(WaylandSeat);
+};
+
+}  // namespace flutter
+
+#endif  // FLUTTER_SHELL_PLATFORM_LINUX_NEXT_WAYLAND_WAYLAND_SEAT_H_

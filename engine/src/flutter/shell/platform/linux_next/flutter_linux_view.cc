@@ -18,12 +18,13 @@ std::unique_ptr<FlutterLinuxView> FlutterLinuxView::Create(
   if (!view->window_) {
     return nullptr;
   }
+  view->window_->SetInputHandler(&view->pointer_converter_);
   return view;
 }
 
 FlutterLinuxView::FlutterLinuxView(FlutterLinuxEngine* engine,
                                    FlutterViewId view_id)
-    : engine_(engine), view_id_(view_id) {}
+    : engine_(engine), view_id_(view_id), pointer_converter_(this, view_id) {}
 
 FlutterLinuxView::~FlutterLinuxView() {
   // Destroy the window while the view can still act as its delegate.
@@ -65,6 +66,15 @@ void FlutterLinuxView::OnWindowClose() {
           engine_->OnViewCloseRequested(this);
         }
       });
+}
+
+double FlutterLinuxView::GetPointerScale() {
+  return window_->scale();
+}
+
+void FlutterLinuxView::SendPointerEvents(const FlutterPointerEvent* events,
+                                         size_t count) {
+  engine_->SendPointerEvents(events, count);
 }
 
 }  // namespace flutter

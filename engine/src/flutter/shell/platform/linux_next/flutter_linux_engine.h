@@ -79,6 +79,9 @@ class FlutterLinuxEngine {
   // Tells the engine the size and scale of a view.
   void SendWindowMetrics(const FlutterWindowMetricsEvent& event);
 
+  // Sends pointer events to the engine.
+  void SendPointerEvents(const FlutterPointerEvent* events, size_t count);
+
   // Called when the user requests |view| be closed.
   void OnViewCloseRequested(FlutterLinuxView* view);
 

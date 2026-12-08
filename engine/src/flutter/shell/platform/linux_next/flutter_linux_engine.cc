@@ -256,6 +256,14 @@ void FlutterLinuxEngine::SendWindowMetrics(
   embedder_api_.SendWindowMetricsEvent(engine_, &event);
 }
 
+void FlutterLinuxEngine::SendPointerEvents(const FlutterPointerEvent* events,
+                                           size_t count) {
+  if (engine_ == nullptr || count == 0) {
+    return;
+  }
+  embedder_api_.SendPointerEvent(engine_, events, count);
+}
+
 void FlutterLinuxEngine::OnViewCloseRequested(FlutterLinuxView* view) {
   // Views are created by the application's runner, so closing any of them
   // ends the application.

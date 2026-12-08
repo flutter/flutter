@@ -39,6 +39,7 @@ class WaylandWindow : public Window, public WaylandDisplay::OutputObserver {
   int height() const override { return height_; }
   double scale() const override { return scale_; }
   void SetTitle(const std::string& title) override;
+  void SetInputHandler(InputHandler* handler) override;
   void Present(RenderBuffer* buffer) override;
 
   // |WaylandDisplay::OutputObserver|
