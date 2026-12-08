@@ -67,14 +67,68 @@ private func alpha(at point: CGPoint, in maskView: ClippingMaskView) -> UInt8 {
 @MainActor
 @Suite struct ClippingMaskViewPoolTests {
 
+  /// The device pixel ratio to create mask views with. The pool doesn't depend on its value.
+  private let devicePixelRatio: CGFloat = 2
+
+  /// Verifies that the pool reuses the mask views returned to it, with the new frame.
+  @Test func reusesViewsAfterRecycle() {
+    let pool = ClippingMaskViewPool(capacity: 2)
+    let view1 = pool.dequeueMaskView(frame: .zero, devicePixelRatio: devicePixelRatio)
+    let view2 = pool.dequeueMaskView(frame: .zero, devicePixelRatio: devicePixelRatio)
+    pool.recycle(view1)
+    pool.recycle(view2)
+    let newRect = CGRect(x: 0, y: 0, width: 10, height: 10)
+    let view3 = pool.dequeueMaskView(frame: newRect, devicePixelRatio: devicePixelRatio)
+    let view4 = pool.dequeueMaskView(frame: newRect, devicePixelRatio: devicePixelRatio)
+
+    // view3 and view4 can be view1 and view2 in either order.
+    #expect(Set([view1, view2]) == Set([view3, view4]))
+    #expect(view3.frame == newRect)
+    #expect(view4.frame == newRect)
+  }
+
+  /// Verifies that the pool keeps at most `capacity` mask views, and creates new ones once it has
+  /// none left.
+  @Test func keepsAtMostCapacityMaskViews() {
+    let pool = ClippingMaskViewPool(capacity: 2)
+    let views = (0..<3).map { _ in
+      pool.dequeueMaskView(frame: .zero, devicePixelRatio: devicePixelRatio)
+    }
+    for view in views {
+      pool.recycle(view)
+    }
+
+    let dequeuedViews = (0..<3).map { _ in
+      pool.dequeueMaskView(frame: .zero, devicePixelRatio: devicePixelRatio)
+    }
+
+    // Two of the views come from the pool, and the third is new.
+    #expect(Set(dequeuedViews).count == 3)
+    #expect(Set(dequeuedViews).intersection(views).count == 2)
+  }
+
+  /// Verifies that the pool doesn't keep its mask views alive once it's released.
+  @Test func maskViewsReleasedWhenPoolIsReleased() {
+    weak var weakView: UIView?
+    autoreleasepool {
+      let pool = ClippingMaskViewPool(capacity: 2)
+      let view = pool.dequeueMaskView(frame: .zero, devicePixelRatio: devicePixelRatio)
+      pool.recycle(view)
+      weakView = view
+      // The pool keeps the view alive.
+      #expect(weakView != nil)
+    }
+    #expect(weakView == nil)
+  }
+
   /// Verifies that a mask view reused from the pool doesn't keep its previous clips.
   @Test func reusedMaskViewHasNoPreviousClips() throws {
     let pool = ClippingMaskViewPool(capacity: 1)
-    let maskView = pool.getMaskView(withFrame: maskViewFrame, devicePixelRatio: 1)
+    let maskView = pool.dequeueMaskView(frame: maskViewFrame, devicePixelRatio: 1)
     maskView.clipRect(CGRect(x: 0, y: 0, width: 10, height: 10), matrix: CATransform3DIdentity)
-    pool.insertView(toPoolIfNeeded: maskView)
+    pool.recycle(maskView)
 
-    let reusedMaskView = pool.getMaskView(withFrame: maskViewFrame, devicePixelRatio: 1)
+    let reusedMaskView = pool.dequeueMaskView(frame: maskViewFrame, devicePixelRatio: 1)
     try #require(reusedMaskView === maskView)
     reusedMaskView.clipRect(
       CGRect(x: 25, y: 25, width: 50, height: 50), matrix: CATransform3DIdentity)
@@ -87,10 +141,10 @@ private func alpha(at point: CGPoint, in maskView: ClippingMaskView) -> UInt8 {
   /// ratio.
   @Test func reusedMaskViewUsesTheNewDevicePixelRatio() throws {
     let pool = ClippingMaskViewPool(capacity: 1)
-    let maskView = pool.getMaskView(withFrame: maskViewFrame, devicePixelRatio: 1)
-    pool.insertView(toPoolIfNeeded: maskView)
+    let maskView = pool.dequeueMaskView(frame: maskViewFrame, devicePixelRatio: 1)
+    pool.recycle(maskView)
 
-    let reusedMaskView = pool.getMaskView(withFrame: maskViewFrame, devicePixelRatio: 2)
+    let reusedMaskView = pool.dequeueMaskView(frame: maskViewFrame, devicePixelRatio: 2)
     try #require(reusedMaskView === maskView)
     // In physical pixels. With a device pixel ratio of 2, this is (25, 25, 50, 50) in points.
     reusedMaskView.clipRect(
