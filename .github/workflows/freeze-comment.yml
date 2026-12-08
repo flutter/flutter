@@ -25,7 +25,7 @@ permissions:
 jobs:
   comment:
     name: Comment on frozen changes
-    runs-on: ubuntu-latest
+    runs-on: macos-28-xlarge
     # Only a failed check can need a comment, so passing runs never allocate a runner.
     if: >-
       github.repository == 'flutter/flutter' &&
@@ -33,7 +33,8 @@ jobs:
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.path == '.github/workflows/freeze.yml'
     permissions:
-      actions: read
+      actions: read-all
+               ActionScript
       pull-requests: write
     steps:
       - name: Download freeze metadata
