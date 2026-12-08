@@ -989,7 +989,11 @@ class ExtensionBackedDevice extends Device {
       return LaunchResult.failed();
     }
 
-    final String targetMainPath = mainPath ?? 'lib/main.dart';
+    final Directory projectDir = _fileSystem.currentDirectory;
+    final String targetMainPath = _fileSystem
+        .file(mainPath ?? _fileSystem.path.join('lib', 'main.dart'))
+        .absolute
+        .path;
     logger.printTrace('Building application using extension target "$buildTargetName"...');
 
     final List<ExtensionBuildTarget> targets = await _buildManager.getBuildTargets();
@@ -1001,53 +1005,54 @@ class ExtensionBackedDevice extends Device {
       return LaunchResult.failed();
     }
 
-    final Directory projectDir = _fileSystem.currentDirectory;
     final Directory buildOutputDir = projectDir.childDirectory(
       _config != null ? getBuildDirectory(_config, _fileSystem) : 'build',
     );
-    final Directory outputDir = target.outputDir.contains('{')
-        ? resolveExtensionOutputDir(
-            buildMode: buildMode,
-            buildOutputDir: buildOutputDir,
-            fileSystem: _fileSystem,
-            projectDir: projectDir,
-            target: target,
-          )
-        : _fileSystem.directory(
-            _fileSystem.path.isRelative(target.outputDir)
-                ? _fileSystem.path.join(projectDir.path, target.outputDir)
-                : target.outputDir,
-          );
+    final String? selectedTargetPlatform =
+        _targetDevice.targetPlatform ?? target.targetPlatforms.firstOrNull;
+    final Directory outputDir = resolveExtensionOutputDir(
+      buildMode: buildMode,
+      buildOutputDir: buildOutputDir,
+      fileSystem: _fileSystem,
+      projectDir: projectDir,
+      target: target,
+      targetPlatform: selectedTargetPlatform,
+    );
     final Map<String, String> resolvedArtifacts = _artifacts != null
         ? resolveExtensionBuildTargetArtifacts(
             artifacts: _artifacts,
             buildMode: buildMode,
             target: target,
+            targetPlatform: selectedTargetPlatform,
           )
         : const <String, String>{};
 
     final String flutterRootPath = _cache?.flutterRoot ?? projectDir.path;
 
-    final ExtensionBuildResult result = await _buildManager.build(
-      buildMode: buildMode,
-      flutterRoot: _fileSystem.directory(flutterRootPath).uri,
-      mainPath: targetMainPath,
-      outputDir: outputDir.uri,
-      projectRoot: projectDir.uri,
-      resolvedArtifacts: resolvedArtifacts,
-      targetName: buildTargetName,
-    );
-    if (!result.success) {
-      final String? errorMessage = result.errorMessage;
-      logger.printError(
-        errorMessage != null && errorMessage.isNotEmpty
-            ? 'Build failed: $errorMessage'
-            : 'Build failed.',
+    final ExtensionBuildResult result;
+    try {
+      result = await _buildManager.build(
+        context: ExtensionBuildContext(
+          buildMode: buildMode,
+          flutterRoot: _fileSystem.directory(flutterRootPath).uri,
+          mainPath: targetMainPath,
+          outputDir: outputDir.uri,
+          projectRoot: projectDir.uri,
+          resolvedArtifacts: resolvedArtifacts,
+          targetDeviceId: id,
+          targetPlatform: selectedTargetPlatform,
+          trackWidgetCreation:
+              buildMode == BuildMode.debug && debuggingOptions.buildInfo.trackWidgetCreation,
+          treeShakeIcons: debuggingOptions.buildInfo.treeShakeIcons,
+        ),
+        targetName: buildTargetName,
       );
+    } on ToolExtensionException catch (e) {
+      logger.printError(e.message.isNotEmpty ? 'Build failed: ${e.message}' : 'Build failed.');
       return LaunchResult.failed();
     }
     final Uri? executableUri = result.executableUri;
-    if (executableUri == null || !executableUri.isValidFileUri) {
+    if (executableUri == null || !executableUri.isValidArtifactUri) {
       logger.printError(
         'Extension build target "$buildTargetName" did not return a valid executableUri.',
       );
