@@ -19,17 +19,18 @@ const bool _kUsingMSAA = bool.fromEnvironment('flutter.canvaskit.msaa');
 /// management and Skia object creation.
 abstract class CkSurface extends Surface {
   CkSurface(this._canvasProvider) {
-    _canvas = _canvasProvider.acquireCanvas(_currentSize, onContextLost: onContextLost);
+    _canvas = _canvasProvider.acquireCanvas(_initialCanvasSize, onContextLost: onContextLost);
     _maybeAttachCanvasToDom();
     _initialize();
   }
+
+  /// The size of the canvas acquired when the surface is created.
+  static const BitmapSize _initialCanvasSize = BitmapSize(1, 1);
 
   final CanvasProvider _canvasProvider;
 
   @override
   bool get supportsPngEncoding => true;
-
-  BitmapSize _currentSize = const BitmapSize(1, 1);
 
   /// The underlying Skia surface object.
   SkSurface? get skSurface => _skSurface;
@@ -94,6 +95,9 @@ abstract class CkSurface extends Surface {
   /// Returns the WebGL context for [canvas].
   WebGLContext _webGlContextOf(DomEventTarget canvas);
 
+  /// The current size of [canvas] in physical pixels.
+  BitmapSize get _canvasSize;
+
   /// A [Future] which completes when the [Surface] is initialized and ready to
   /// render pictures.
   @override
@@ -128,11 +132,14 @@ abstract class CkSurface extends Surface {
       return;
     }
     assert(!isSoftware, 'Received a webglcontextlost event while in software rendering mode.');
-    final DomEventTarget newCanvas = _canvasProvider.acquireCanvas(
-      _currentSize,
-      onContextLost: onContextLost,
-    );
     try {
+      // Recover at the lost canvas's size, which may differ from the last
+      // requested size if a resize failed.
+      final BitmapSize size = _canvasSize;
+      final DomEventTarget newCanvas = _canvasProvider.acquireCanvas(
+        size,
+        onContextLost: onContextLost,
+      );
       _replaceCanvas(newCanvas);
     } catch (e, s) {
       printWarning('Error recovering from context loss: $e\n$s');
@@ -211,22 +218,52 @@ abstract class CkSurface extends Surface {
     _recreateSkSurface();
   }
 
-  void _recreateWebGlSkSurface() {
-    _skSurface?.dispose();
-    // Clear the disposed surface so that it is not disposed again if creating
-    // the new one throws.
+  /// Disposes the current [_skSurface], if any.
+  void _disposeSkSurface() {
+    // Clear the field before disposing so it never retains a deleted handle,
+    // even if `dispose` throws.
+    final SkSurface? previousSurface = _skSurface;
     _skSurface = null;
-    _skSurface = canvasKit.MakeOnScreenGLSurface(
-      _grContext!,
-      _currentSize.width.toDouble(),
-      _currentSize.height.toDouble(),
-      SkColorSpaceSRGB,
-      0,
-      0,
-    );
-    if (_skSurface == null) {
-      throw Exception('Failed to initialize CanvasKit SkSurface.');
+    if (previousSurface == null) {
+      return;
     }
+    try {
+      previousSurface.dispose();
+    } catch (error, stackTrace) {
+      rethrowOrWrapJsError(error, stackTrace, 'Failed to dispose CanvasKit SkSurface');
+    }
+  }
+
+  /// Replaces the current [_skSurface] with the surface returned by
+  /// [createSurface].
+  void _replaceSkSurface(SkSurface? Function() createSurface) {
+    _disposeSkSurface();
+    final SkSurface? newSurface;
+    try {
+      newSurface = createSurface();
+    } catch (error, stackTrace) {
+      rethrowOrWrapJsError(error, stackTrace, 'Failed to create CanvasKit SkSurface');
+    }
+    if (newSurface == null) {
+      throw StateError('Failed to initialize CanvasKit SkSurface.');
+    }
+    _skSurface = newSurface;
+  }
+
+  /// Replaces the current [_skSurface] with a WebGL-backed surface sized to
+  /// [canvas].
+  void _recreateWebGlSkSurface() {
+    final BitmapSize size = _canvasSize;
+    _replaceSkSurface(
+      () => canvasKit.MakeOnScreenGLSurface(
+        _grContext!,
+        size.width.toDouble(),
+        size.height.toDouble(),
+        SkColorSpaceSRGB,
+        0,
+        0,
+      ),
+    );
   }
 
   /// Creates a software-rendered [SkSurface], replacing [canvas] first if it
@@ -241,33 +278,32 @@ abstract class CkSurface extends Surface {
         'WARNING: Falling back to CPU-only rendering. Reason: $_fallbackToSoftwareReason',
       );
     }
-    _skSurface?.dispose();
-    // Clear the disposed surface so that it is not disposed again if creating
-    // the new one throws.
-    _skSurface = null;
-    _skSurface = _createSoftwareSkSurface();
-    if (_skSurface == null) {
-      throw Exception('Failed to initialize CanvasKit SkSurface.');
-    }
+    _replaceSkSurface(_createSoftwareSkSurface);
   }
 
   /// Creates an SkSurface for software rendering. This is used when WebGl is not
   /// supported or when it fails to initialize.
-  SkSurface _createSoftwareSkSurface();
+  SkSurface? _createSoftwareSkSurface();
 
   /// Releases [canvas] and acquires a fresh one without a WebGL context so
   /// CanvasKit's software backend can obtain a 2D rendering context on it.
   void _swapCanvasForSoftwareRendering() {
+    // Read the size before releasing the current canvas.
+    final BitmapSize size = _canvasSize;
     _releaseCanvas();
-    _canvas = _canvasProvider.acquireCanvas(_currentSize, onContextLost: onContextLost);
+    _canvas = _canvasProvider.acquireCanvas(size, onContextLost: onContextLost);
     _maybeAttachCanvasToDom();
   }
 
   /// Releases the current [canvas], along with its WebGL context and the Skia
   /// objects backed by it.
   void _releaseCanvas() {
-    _skSurface?.dispose();
-    _skSurface = null;
+    try {
+      _disposeSkSurface();
+    } catch (_) {
+      // Releasing the canvas must complete even if disposing the surface
+      // throws; `_disposeSkSurface` has already cleared the field.
+    }
     try {
       _grContext?.releaseResourcesAndAbandonContext();
       _grContext?.delete();
@@ -317,29 +353,37 @@ abstract class CkSurface extends Surface {
     // A zero-sized canvas cannot back a WebGL SkSurface and would force the
     // surface into a permanent software fallback, so never go below 1x1.
     final clampedSize = BitmapSize(math.max(1, size.width), math.max(1, size.height));
-    if (_skSurface != null &&
-        _currentSize == clampedSize &&
+    final SkSurface? surface = _skSurface;
+    if (surface != null &&
+        surface.width().toInt() == clampedSize.width &&
+        surface.height().toInt() == clampedSize.height &&
         devicePixelRatio == _currentDevicePixelRatio) {
       return;
     }
-    final BitmapSize previousSize = _currentSize;
-    final double previousDevicePixelRatio = _currentDevicePixelRatio;
-    _currentDevicePixelRatio = devicePixelRatio;
-    _currentSize = clampedSize;
+    final BitmapSize previousSize = _canvasSize;
     try {
       _resizeCanvas(clampedSize, previousSize);
-    } catch (_) {
-      // Keep the recorded state in sync with the surface that is still in use.
-      _currentSize = previousSize;
-      _currentDevicePixelRatio = previousDevicePixelRatio;
+    } catch (e) {
+      // An `UnsupportedError` means `_resizeCanvas` left a usable surface at
+      // the previous size. After any other failure, dispose the SkSurface so
+      // it never disagrees with its canvas or retains an invalid handle.
+      if (e is! UnsupportedError) {
+        try {
+          _disposeSkSurface();
+        } catch (_) {
+          // Preserve the primary resize error.
+        }
+      }
       rethrow;
     }
+    _currentDevicePixelRatio = devicePixelRatio;
   }
 
   /// Resizes the underlying canvas to [size] and recreates the Skia surface.
   ///
-  /// [previousSize] is the size the surface had before this call. If this
-  /// method throws, the surface must be left usable at [previousSize].
+  /// [previousSize] is the size the canvas had before this call. If this
+  /// method throws an [UnsupportedError], the surface must be left usable at
+  /// [previousSize]. After any other error, [setSize] disposes the surface.
   ///
   /// Subclasses in this library may override this if their underlying canvas
   /// type requires re-allocation or context recreation instead of in-place
@@ -415,7 +459,10 @@ abstract class CkSurface extends Surface {
     final paint = ui.Paint();
 
     canvas.drawImage(engineImage, ui.Offset.zero, paint);
-    final SkImage snapshot = skSurface.makeImageSnapshot();
+    final SkImage? snapshot = skSurface.makeImageSnapshot();
+    if (snapshot == null) {
+      return null;
+    }
 
     try {
       if (format == ui.ImageByteFormat.rawRgba || format == ui.ImageByteFormat.rawStraightRgba) {
@@ -480,28 +527,106 @@ class CkOffscreenSurface extends CkSurface implements OffscreenSurface {
   }
 
   @override
-  SkSurface _createSoftwareSkSurface() {
+  SkSurface? _createSoftwareSkSurface() {
     return canvasKit.MakeOffscreenSWCanvasSurface(canvas as DomOffscreenCanvas);
   }
+
+  bool _transferToImageBitmapFailed = false;
+
+  bool get _shouldUseTransferToImageBitmap => !_transferToImageBitmapFailed && !isChrome137OrOlder;
 
   @override
   Future<List<DomImageBitmap>> rasterizeToImageBitmaps(
     BitmapSize size,
     List<ui.Picture> pictures,
   ) async {
+    checkCreateImageBitmapSupport();
     await _initialized.future;
-    // Everything from here until all bitmaps have been requested must be
-    // synchronous so that no other operation can resize or draw into the
-    // canvas in between. `createImageBitmap` copies the canvas contents at the
-    // time it is called; only the resolution of the returned promise is
-    // asynchronous.
+    if (isDisposed) {
+      return <DomImageBitmap>[];
+    }
+    // Everything up to bitmap capture (or initiating `createImageBitmap`) must
+    // be synchronous so that no other operation can resize or draw into the
+    // canvas in between.
     setSize(size);
-    final bitmapFutures = <Future<DomImageBitmap>>[];
+    if (!_shouldUseTransferToImageBitmap) {
+      return _rasterizeViaCreateImageBitmap(pictures);
+    }
+
+    final List<DomImageBitmap>? bitmaps = _tryCaptureBitmaps(pictures);
+    if (bitmaps != null) {
+      return bitmaps;
+    }
+    if (!_shouldUseTransferToImageBitmap) {
+      return _rasterizeViaCreateImageBitmap(pictures);
+    }
+
+    // Context lost: retry on a fresh canvas.
+    onContextLost();
+    final List<DomImageBitmap>? retriedBitmaps = _tryCaptureBitmaps(pictures);
+    if (retriedBitmaps != null) {
+      return retriedBitmaps;
+    }
+    if (!_shouldUseTransferToImageBitmap) {
+      return _rasterizeViaCreateImageBitmap(pictures);
+    }
+
+    // Lost again: fall back to software rendering.
+    _markWebGlFailed('WebGL context remained lost after recovery.');
+    _recreateSkSurface();
+    final List<DomImageBitmap>? softwareBitmaps = _tryCaptureBitmaps(pictures);
+    if (softwareBitmaps != null) {
+      return softwareBitmaps;
+    }
+    return _rasterizeViaCreateImageBitmap(pictures);
+  }
+
+  /// Draws [pictures] and transfers each into a [DomImageBitmap], or closes any
+  /// partial bitmaps and returns `null` if the WebGL context was lost or
+  /// `transferToImageBitmap()` failed on a live context.
+  ///
+  /// Blink throws `InvalidStateError` from `transferToImageBitmap()` on a lost
+  /// WebGL context, whereas Gecko and WebKit silently return a blank bitmap, so
+  /// `isContextLost()` is checked explicitly as well.
+  List<DomImageBitmap>? _tryCaptureBitmaps(List<ui.Picture> pictures) {
+    final offscreenCanvas = canvas as DomOffscreenCanvas;
+    final WebGLContext? gl = supportsWebGl ? _webGlContextOf(offscreenCanvas) : null;
+    final bitmaps = <DomImageBitmap>[];
     for (final picture in pictures) {
       _drawPicture(picture as EnginePicture);
-      bitmapFutures.add(createImageBitmap(_canvas));
+      if (gl != null && gl.isContextLost()) {
+        _closeBitmaps(bitmaps);
+        return null;
+      }
+      try {
+        bitmaps.add(offscreenCanvas.transferToImageBitmap());
+      } catch (_) {
+        _closeBitmaps(bitmaps);
+        if (gl == null || !gl.isContextLost()) {
+          _transferToImageBitmapFailed = true;
+        }
+        return null;
+      }
     }
-    return Future.wait(bitmapFutures);
+    return bitmaps;
+  }
+
+  Future<List<DomImageBitmap>> _rasterizeViaCreateImageBitmap(List<ui.Picture> pictures) {
+    if (supportsWebGl && _webGlContextOf(canvas).isContextLost()) {
+      onContextLost();
+    }
+    final snapshotPromises = <Future<DomImageBitmap>>[];
+    for (final picture in pictures) {
+      _drawPicture(picture as EnginePicture);
+      snapshotPromises.add(createImageBitmap(canvasImageSource));
+    }
+    return Future.wait(snapshotPromises);
+  }
+
+  static void _closeBitmaps(List<DomImageBitmap> bitmaps) {
+    for (final bitmap in bitmaps) {
+      bitmap.close();
+    }
   }
 
   @override
@@ -566,11 +691,12 @@ class CkOffscreenSurface extends CkSurface implements OffscreenSurface {
       return;
     }
 
-    final WebGLContext gl = (canvas as DomOffscreenCanvas).getGlContext(webGLVersion);
+    final DomEventTarget oldCanvas = canvas;
+    final WebGLContext initialGl = (oldCanvas as DomOffscreenCanvas).getGlContext(webGLVersion);
     // A lost context reports no parameters; skip validation and let the
     // zero-sized drawing buffer below route to recovery on a fresh canvas.
-    if (!gl.isContextLost()) {
-      final int maxTextureSize = gl.getParameter(gl.maxTextureSize);
+    if (!initialGl.isContextLost()) {
+      final int maxTextureSize = initialGl.getParameter(initialGl.maxTextureSize);
       if (size.width > maxTextureSize || size.height > maxTextureSize) {
         throw UnsupportedError(
           'Requested dimensions ${size.width}x${size.height} exceed '
@@ -579,7 +705,8 @@ class CkOffscreenSurface extends CkSurface implements OffscreenSurface {
       }
     }
 
-    _canvasProvider.resizeCanvas(canvas, size);
+    _canvasProvider.resizeCanvas(oldCanvas, size);
+    final WebGLContext gl = oldCanvas.getGlContext(webGLVersion);
 
     if (gl.drawingBufferWidth >= size.width && gl.drawingBufferHeight >= size.height) {
       _recreateSkSurface();
@@ -612,16 +739,18 @@ class CkOffscreenSurface extends CkSurface implements OffscreenSurface {
   ///
   /// The old canvas and its context are torn down by [_releaseCanvas] before
   /// the new canvas is acquired.
-  ///
-  /// This also records [size] as the current size, because the new Skia
-  /// surface is created at [_currentSize].
   void _replaceCanvasWithSize(BitmapSize size) {
-    _currentSize = size;
     _releaseCanvas();
 
     _canvas = _canvasProvider.acquireCanvas(size, onContextLost: onContextLost);
     _maybeAttachCanvasToDom();
     _createSkiaObjects();
+  }
+
+  @override
+  BitmapSize get _canvasSize {
+    final offscreenCanvas = canvas as DomOffscreenCanvas;
+    return BitmapSize((offscreenCanvas.width ?? 0).toInt(), (offscreenCanvas.height ?? 0).toInt());
   }
 }
 
@@ -635,7 +764,7 @@ class CkOnscreenSurface extends CkSurface implements OnscreenSurface {
   }
 
   @override
-  SkSurface _createSoftwareSkSurface() {
+  SkSurface? _createSoftwareSkSurface() {
     return canvasKit.MakeSWCanvasSurface(canvas as DomHTMLCanvasElement);
   }
 
@@ -653,6 +782,12 @@ class CkOnscreenSurface extends CkSurface implements OnscreenSurface {
   @override
   WebGLContext _webGlContextOf(DomEventTarget canvas) =>
       (canvas as DomHTMLCanvasElement).getGlContext(webGLVersion);
+
+  @override
+  BitmapSize get _canvasSize {
+    final htmlCanvas = canvas as DomHTMLCanvasElement;
+    return BitmapSize((htmlCanvas.width ?? 0).toInt(), (htmlCanvas.height ?? 0).toInt());
+  }
 
   @override
   bool get isConnected =>

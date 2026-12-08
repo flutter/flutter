@@ -8,9 +8,8 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:ui/src/engine.dart';
-import 'package:ui/src/engine/skwasm/skwasm_impl.dart'
-    // ignore: deprecated_web_configuration, https://github.com/dart-lang/sdk/issues/61464
-    if (dart.library.html) 'package:ui/src/engine/skwasm/skwasm_stub.dart';
+import 'package:ui/src/engine/skwasm/skwasm_stub.dart'
+    if (dart.library.ffi) 'package:ui/src/engine/skwasm/skwasm_impl.dart';
 import 'package:ui/ui.dart' as ui;
 import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
@@ -500,8 +499,9 @@ abstract class Renderer {
     _onViewCreatedListener.cancel();
     _onViewDisposedListener.cancel();
     rasterizers.values.forEach(_disposeRasterizer);
+    // The rasterizer also owns pictureToImageSurface, which Skwasm shares with
+    // any frames that are still rasterizing.
     rasterizer.dispose();
-    pictureToImageSurface.dispose();
   }
 
   /// Clears the state of this renderer. Used in tests.

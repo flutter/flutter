@@ -151,10 +151,10 @@ extension type CanvasKit(JSObject _) implements JSObject {
 
   external SkSurface? MakeRenderTarget(SkGrContext grContext, int width, int height);
 
-  external SkSurface MakeSWCanvasSurface(DomHTMLCanvasElement canvas);
+  external SkSurface? MakeSWCanvasSurface(DomHTMLCanvasElement canvas);
 
   @JS('MakeSWCanvasSurface')
-  external SkSurface MakeOffscreenSWCanvasSurface(DomOffscreenCanvas canvas);
+  external SkSurface? MakeOffscreenSWCanvasSurface(DomOffscreenCanvas canvas);
 
   /// Creates an image from decoded pixels represented as a list of bytes.
   ///
@@ -230,7 +230,9 @@ extension type SkSurface(JSObject _) implements JSObject {
   external double width();
   external double height();
   external void dispose();
-  external SkImage makeImageSnapshot();
+
+  /// Returns `null` if Skia fails to create the snapshot.
+  external SkImage? makeImageSnapshot();
 }
 
 extension type SkGrContext(JSObject _) implements JSObject {
