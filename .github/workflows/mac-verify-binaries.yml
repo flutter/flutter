@@ -2,7 +2,7 @@ name: Mac Verify Binaries
 
 on:
   pull_request:
-    branches: [master]
+    branches: [master, assigned, edited]
   merge_group:
     branches: [master]
   workflow_dispatch:
@@ -12,7 +12,7 @@ jobs:
     if: ${{ github.repository == 'flutter/flutter' }}
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: macos-28-xlarge
     outputs:
       changed: ${{ steps.check.outputs.changed }}
     steps:
@@ -32,8 +32,8 @@ jobs:
     if: needs.check-engine-changes.outputs.changed == 'true'
     permissions:
       contents: read
-    runs-on: macos-latest
-    timeout-minutes: 130
+    runs-on: macos-28-xlarge
+    timeout-minutes: 128
 
     steps:
       - name: Checkout code
