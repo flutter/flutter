@@ -370,8 +370,6 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
                                                             initialRoute:nil];
   XCTAssertNotEqual(spawned.get(), nullptr);
 
-  // Spawning shares the thread host and configures the child's platform views controller,
-  // while shell ownership stays un-adopted until -adoptShell:.
   XCTAssertEqual(child.threadHost, parent.threadHost);
   XCTAssertEqualObjects(child.threadLabel, parent.threadLabel);
   XCTAssertEqual(childDelegate.recreateCount, 1u);

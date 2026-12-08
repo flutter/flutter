@@ -12,7 +12,6 @@
 #include <string>
 
 #include "flutter/fml/logging.h"
-#include "flutter/fml/memory/weak_ptr.h"
 #include "flutter/fml/message_loop.h"
 #include "flutter/fml/thread.h"
 #include "flutter/shell/common/rasterizer.h"
@@ -261,16 +260,12 @@ void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSString* 
   id<FlutterEngineBackendDelegate> delegate = self.delegate;
   FML_DCHECK(delegate);
 
-  fml::WeakPtr<flutter::PlatformView> platform_view = parent->_shell->GetPlatformView();
-  FML_DCHECK(platform_view);
-  // Static-cast safe since this class always creates PlatformViewIOS instances.
-  flutter::PlatformViewIOS* ios_platform_view =
-      static_cast<flutter::PlatformViewIOS*>(platform_view.get());
+  flutter::PlatformViewIOS* ios_platform_view = parent.platformView;
+  FML_DCHECK(ios_platform_view);
   std::shared_ptr<flutter::IOSContext> context = ios_platform_view->GetIosContext();
   FML_DCHECK(context);
 
-  // Lambda captures by pointers to ObjC objects are fine here because the
-  // create call is synchronous.
+  // Shell::Spawn invokes this callback synchronously and does not retain it.
   flutter::Shell::CreateCallback<flutter::PlatformView> on_create_platform_view =
       [delegate, context](flutter::Shell& shell) {
         [delegate recreatePlatformViewsController];
