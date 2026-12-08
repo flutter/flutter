@@ -927,6 +927,34 @@ void main() {
     );
   });
 
+  test('multi-line style property stays on one line in a dense parent', () {
+    // Regression test for https://github.com/flutter/flutter/issues/39753.
+    final tree = TestTree(
+      style: DiagnosticsTreeStyle.sparse,
+      children: <TestTree>[
+        TestTree(
+          name: 'dense',
+          style: DiagnosticsTreeStyle.dense,
+          properties: <DiagnosticsNode>[
+            StringProperty('before', 'a'),
+            TestTree(properties: <DiagnosticsNode>[StringProperty('hidden', 'value')])
+                .toDiagnosticsNode(name: 'span', style: DiagnosticsTreeStyle.transition),
+            StringProperty('after', 'b'),
+          ],
+        ),
+      ],
+    );
+
+    expect(tree, hasAGoodToStringDeep);
+    expect(
+      tree.toDiagnosticsNode().toStringDeep(),
+      equalsIgnoringHashCodes(
+        'TestTree#00000\n'
+        ' └child dense: TestTree#00000(before: "a", span: TestTree#00000, after: "b")\n',
+      ),
+    );
+  });
+
   test('describeEnum test', () {
     expect(describeEnum(ExampleEnum.hello), equals('hello'));
     expect(describeEnum(ExampleEnum.world), equals('world'));
