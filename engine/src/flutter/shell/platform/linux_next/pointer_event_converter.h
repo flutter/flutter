@@ -32,6 +32,10 @@ class PointerEventConverter : public InputHandler {
     // Sends events to the engine.
     virtual void SendPointerEvents(const FlutterPointerEvent* events,
                                    size_t count) = 0;
+
+    // Called when the mouse pointer enters the view, which must set the
+    // cursor.
+    virtual void OnPointerEntered() = 0;
   };
 
   // |delegate| must outlive the converter.

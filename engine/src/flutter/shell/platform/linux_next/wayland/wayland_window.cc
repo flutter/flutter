@@ -150,6 +150,13 @@ void WaylandWindow::SetInputHandler(InputHandler* handler) {
   }
 }
 
+void WaylandWindow::SetCursor(uint32_t shape) {
+  WaylandSeat* seat = display_->seat();
+  if (seat != nullptr && seat->pointer_focus() == surface_.get()) {
+    seat->SetCursor(shape);
+  }
+}
+
 void WaylandWindow::Present(RenderBuffer* buffer) {
   std::lock_guard<std::mutex> lock(surface_mutex_);
   wl_surface_attach(surface_.get(), buffer->buffer(), 0, 0);

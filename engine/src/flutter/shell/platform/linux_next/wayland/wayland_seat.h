@@ -14,17 +14,28 @@
 
 namespace flutter {
 
+class WaylandDisplay;
+
 // The input devices of a user, which send events to the surface that has
 // focus.
 class WaylandSeat {
  public:
-  explicit WaylandSeat(WlSeat seat);
+  // Takes ownership of |seat|. |display| must outlive the seat.
+  WaylandSeat(WaylandDisplay* display, WlSeat seat);
   ~WaylandSeat();
 
   // Sends input events on |surface| to |handler|, or stops sending them if
   // |handler| is nullptr. The handler must be removed before it or the
   // surface is destroyed.
   void SetInputHandler(wl_surface* surface, InputHandler* handler);
+
+  // The surface the pointer is over, or nullptr.
+  wl_surface* pointer_focus() const { return pointer_focus_; }
+
+  // Sets the cursor shown over the surface the pointer is over. |shape| is a
+  // wp_cursor_shape_device_v1 shape, or kHiddenCursorShape. The cursor is
+  // unchanged if the compositor doesn't support cursor shapes.
+  void SetCursor(uint32_t shape);
 
  private:
   // Returns the handler for |surface|, or nullptr if it has none.
@@ -82,13 +93,17 @@ class WaylandSeat {
   static const wl_seat_listener kSeatListener;
   static const wl_pointer_listener kPointerListener;
 
+  WaylandDisplay* display_;
   WlSeat seat_;
   WlPointer pointer_;
+  WpCursorShapeDeviceV1 cursor_shape_device_;
 
   std::map<wl_surface*, InputHandler*> handlers_;
 
-  // The surface the pointer is over, or nullptr.
+  // The surface the pointer is over, or nullptr, and the serial of the
+  // event where it entered, which is needed to set the cursor.
   wl_surface* pointer_focus_ = nullptr;
+  uint32_t enter_serial_ = 0;
 
   // The scrolling in the current pointer frame, if any.
   bool has_scroll_ = false;

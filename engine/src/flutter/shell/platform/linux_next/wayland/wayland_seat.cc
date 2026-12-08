@@ -6,6 +6,8 @@
 
 #include <ctime>
 
+#include "flutter/shell/platform/linux_next/wayland/wayland_display.h"
+
 namespace flutter {
 
 namespace {
@@ -48,7 +50,8 @@ const wl_pointer_listener WaylandSeat::kPointerListener = {
     .axis_discrete = PointerAxisDiscrete,
 };
 
-WaylandSeat::WaylandSeat(WlSeat seat) : seat_(std::move(seat)) {
+WaylandSeat::WaylandSeat(WaylandDisplay* display, WlSeat seat)
+    : display_(display), seat_(std::move(seat)) {
   wl_seat_add_listener(seat_.get(), &kSeatListener, this);
 }
 
@@ -64,6 +67,26 @@ void WaylandSeat::SetInputHandler(wl_surface* surface, InputHandler* handler) {
     pointer_focus_ = nullptr;
     has_scroll_ = false;
   }
+}
+
+void WaylandSeat::SetCursor(uint32_t shape) {
+  if (!pointer_ || pointer_focus_ == nullptr) {
+    return;
+  }
+  if (shape == kHiddenCursorShape) {
+    wl_pointer_set_cursor(pointer_.get(), enter_serial_, nullptr, 0, 0);
+    return;
+  }
+  wp_cursor_shape_manager_v1* manager = display_->cursor_shape_manager();
+  if (manager == nullptr) {
+    return;
+  }
+  if (!cursor_shape_device_) {
+    cursor_shape_device_.reset(
+        wp_cursor_shape_manager_v1_get_pointer(manager, pointer_.get()));
+  }
+  wp_cursor_shape_device_v1_set_shape(cursor_shape_device_.get(), enter_serial_,
+                                      shape);
 }
 
 InputHandler* WaylandSeat::HandlerFor(wl_surface* surface) const {
@@ -100,6 +123,7 @@ void WaylandSeat::SeatCapabilities(void* data,
     wl_pointer_add_listener(self->pointer_.get(), &kPointerListener, self);
   } else if (!has_pointer && self->pointer_) {
     InputHandler* handler = self->HandlerFor(self->pointer_focus_);
+    self->cursor_shape_device_.reset();
     self->pointer_.reset();
     self->pointer_focus_ = nullptr;
     self->has_scroll_ = false;
@@ -119,11 +143,16 @@ void WaylandSeat::PointerEnter(void* data,
                                wl_fixed_t y) {
   auto* self = static_cast<WaylandSeat*>(data);
   self->pointer_focus_ = surface;
+  self->enter_serial_ = serial;
   self->has_scroll_ = false;
   InputHandler* handler = self->HandlerFor(surface);
   if (handler != nullptr) {
+    // The handler sets the cursor.
     handler->OnPointerEnter(MonotonicMillis() * 1000, wl_fixed_to_double(x),
                             wl_fixed_to_double(y));
+  } else {
+    // The cursor is undefined until it is set.
+    self->SetCursor(WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT);
   }
 }
 

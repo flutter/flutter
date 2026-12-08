@@ -77,4 +77,8 @@ void FlutterLinuxView::SendPointerEvents(const FlutterPointerEvent* events,
   engine_->SendPointerEvents(events, count);
 }
 
+void FlutterLinuxView::OnPointerEntered() {
+  window_->SetCursor(engine_->cursor());
+}
+
 }  // namespace flutter

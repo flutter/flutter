@@ -46,6 +46,9 @@ FlutterLinuxEngine::FlutterLinuxEngine(FlutterLinuxApplication* application,
     : application_(application), properties_(std::move(properties)) {
   embedder_api_.struct_size = sizeof(FlutterEngineProcTable);
   FlutterEngineGetProcAddresses(&embedder_api_);
+
+  mouse_cursor_plugin_ = std::make_unique<MouseCursorPlugin>(
+      this, [this](uint32_t shape) { OnCursorChanged(shape); });
 }
 
 FlutterLinuxEngine::~FlutterLinuxEngine() {
@@ -283,15 +286,64 @@ void FlutterLinuxEngine::PostFlutterTask(FlutterTask task,
       target_time);
 }
 
+void FlutterLinuxEngine::SetMessageHandler(const std::string& channel,
+                                           MessageHandler handler) {
+  if (handler) {
+    message_handlers_[channel] = std::move(handler);
+  } else {
+    message_handlers_.erase(channel);
+  }
+}
+
 void FlutterLinuxEngine::HandlePlatformMessage(
     const FlutterPlatformMessage* message) {
-  // No channels are implemented yet. An empty response tells the framework
-  // the message wasn't handled.
-  if (message->response_handle == nullptr) {
+  // Sends the response to the message exactly once. If the handler drops
+  // the response without sending it, an empty response is sent so the
+  // framework knows the message was not handled.
+  class Responder {
+   public:
+    Responder(FlutterLinuxEngine* engine,
+              const FlutterPlatformMessageResponseHandle* handle)
+        : engine_(engine), alive_(engine->alive_), handle_(handle) {}
+    ~Responder() { Respond({}); }
+
+    void Respond(const std::vector<uint8_t>& response) {
+      if (handle_ == nullptr) {
+        return;
+      }
+      const FlutterPlatformMessageResponseHandle* handle = handle_;
+      handle_ = nullptr;
+      if (alive_.expired() || engine_->engine_ == nullptr) {
+        return;
+      }
+      engine_->embedder_api_.SendPlatformMessageResponse(
+          engine_->engine_, handle, response.data(), response.size());
+    }
+
+   private:
+    FlutterLinuxEngine* engine_;
+    std::weak_ptr<bool> alive_;
+    const FlutterPlatformMessageResponseHandle* handle_;
+  };
+  auto responder = std::make_shared<Responder>(this, message->response_handle);
+
+  auto it = message_handlers_.find(message->channel);
+  if (it == message_handlers_.end()) {
     return;
   }
-  embedder_api_.SendPlatformMessageResponse(engine_, message->response_handle,
-                                            nullptr, 0);
+  // Copied so the handler can replace itself.
+  MessageHandler handler = it->second;
+  handler(message->message, message->message_size,
+          [responder](const std::vector<uint8_t>& response) {
+            responder->Respond(response);
+          });
+}
+
+void FlutterLinuxEngine::OnCursorChanged(uint32_t shape) {
+  // Only the window the pointer is over changes its cursor.
+  for (const auto& [view_id, view] : views_) {
+    view->window()->SetCursor(shape);
+  }
 }
 
 FlutterRendererConfig FlutterLinuxEngine::GetRendererConfig() {

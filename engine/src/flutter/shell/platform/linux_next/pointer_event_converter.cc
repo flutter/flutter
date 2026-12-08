@@ -51,6 +51,7 @@ void PointerEventConverter::OnPointerEnter(uint64_t time, double x, double y) {
   pointer_x_ = x;
   pointer_y_ = y;
   buttons_ = 0;
+  delegate_->OnPointerEntered();
   QueueMouseEvent(kAdd, time);
   SendEvents();
 }

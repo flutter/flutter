@@ -61,6 +61,12 @@ class WaylandDisplay : public EventLoop::Source {
     return fractional_scale_manager_.get();
   }
 
+  // The interface for setting the cursor, or nullptr if the compositor
+  // doesn't support cursor shapes.
+  wp_cursor_shape_manager_v1* cursor_shape_manager() const {
+    return cursor_shape_manager_.get();
+  }
+
   // The user's input devices, or nullptr if there are none.
   WaylandSeat* seat() const { return seat_.get(); }
 
@@ -179,6 +185,7 @@ class WaylandDisplay : public EventLoop::Source {
   ZwpLinuxDmabufV1 dmabuf_;
   WpViewporter viewporter_;
   WpFractionalScaleManagerV1 fractional_scale_manager_;
+  WpCursorShapeManagerV1 cursor_shape_manager_;
 
   // The outputs, by registry name.
   std::map<uint32_t, std::unique_ptr<WaylandOutput>> outputs_;

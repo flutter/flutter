@@ -17,16 +17,20 @@ source_set("wayland_protocols") {
   visibility = [ "//flutter/shell/platform/linux_next/*" ]
 
   public = [
+    "cursor-shape-v1-client-protocol.h",
     "fractional-scale-v1-client-protocol.h",
     "linux-dmabuf-v1-client-protocol.h",
+    "tablet-v2-client-protocol.h",
     "viewporter-client-protocol.h",
     "wayland-client-protocol.h",
     "xdg-shell-client-protocol.h",
   ]
 
   sources = [
+    "cursor-shape-v1-protocol.c",
     "fractional-scale-v1-protocol.c",
     "linux-dmabuf-v1-protocol.c",
+    "tablet-v2-protocol.c",
     "viewporter-protocol.c",
     "wayland-protocol.c",
     "xdg-shell-protocol.c",

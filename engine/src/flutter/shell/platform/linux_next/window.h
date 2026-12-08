@@ -61,6 +61,12 @@ class Window {
   // destroyed.
   virtual void SetInputHandler(InputHandler* handler) = 0;
 
+  // Sets the cursor shown while the pointer is over the window. |shape| is
+  // a wp_cursor_shape_device_v1 shape, or kHiddenCursorShape. Does nothing
+  // if the pointer is not over the window, so the cursor must be set again
+  // when the pointer enters.
+  virtual void SetCursor(uint32_t shape) = 0;
+
   // Shows |buffer| in the window. The buffer is rendered with OpenGL
   // conventions (bottom row first).
   //

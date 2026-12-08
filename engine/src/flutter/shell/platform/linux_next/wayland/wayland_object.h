@@ -11,6 +11,7 @@
 #include "flutter/shell/platform/linux_next/third_party/wayland_protocols/xdg-shell-client-protocol.h"
 
 // Use the core protocol, so are included after it.
+#include "flutter/shell/platform/linux_next/third_party/wayland_protocols/cursor-shape-v1-client-protocol.h"
 #include "flutter/shell/platform/linux_next/third_party/wayland_protocols/fractional-scale-v1-client-protocol.h"
 #include "flutter/shell/platform/linux_next/third_party/wayland_protocols/linux-dmabuf-v1-client-protocol.h"
 #include "flutter/shell/platform/linux_next/third_party/wayland_protocols/viewporter-client-protocol.h"
@@ -115,6 +116,12 @@ struct WaylandDeleter<wp_fractional_scale_manager_v1>
 template <>
 struct WaylandDeleter<wp_fractional_scale_v1>
     : WaylandDestroyFunction<wp_fractional_scale_v1_destroy> {};
+template <>
+struct WaylandDeleter<wp_cursor_shape_manager_v1>
+    : WaylandDestroyFunction<wp_cursor_shape_manager_v1_destroy> {};
+template <>
+struct WaylandDeleter<wp_cursor_shape_device_v1>
+    : WaylandDestroyFunction<wp_cursor_shape_device_v1_destroy> {};
 
 // An owned Wayland object, destroyed when this goes out of scope.
 //
@@ -151,6 +158,8 @@ using WpViewport = WaylandObject<wp_viewport>;
 using WpFractionalScaleManagerV1 =
     WaylandObject<wp_fractional_scale_manager_v1>;
 using WpFractionalScaleV1 = WaylandObject<wp_fractional_scale_v1>;
+using WpCursorShapeManagerV1 = WaylandObject<wp_cursor_shape_manager_v1>;
+using WpCursorShapeDeviceV1 = WaylandObject<wp_cursor_shape_device_v1>;
 
 }  // namespace flutter
 

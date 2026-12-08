@@ -62,6 +62,9 @@ class FlutterLinuxView : public Window::Delegate,
   void SendPointerEvents(const FlutterPointerEvent* events,
                          size_t count) override;
 
+  // |PointerEventConverter::Delegate|
+  void OnPointerEntered() override;
+
  private:
   FlutterLinuxView(FlutterLinuxEngine* engine, FlutterViewId view_id);
 

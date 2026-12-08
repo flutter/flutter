@@ -16,6 +16,8 @@
 #include "flutter/shell/platform/linux_next/compositor.h"
 #include "flutter/shell/platform/linux_next/egl_manager.h"
 #include "flutter/shell/platform/linux_next/flutter_linux_application.h"
+#include "flutter/shell/platform/linux_next/mouse_cursor_plugin.h"
+#include "flutter/shell/platform/linux_next/platform_messenger.h"
 #include "flutter/shell/platform/linux_next/public/flutter_linux_result.h"
 
 namespace flutter {
@@ -30,7 +32,7 @@ constexpr FlutterViewId kImplicitViewId = 0;
 
 // An instance of the Flutter engine, running on the platform thread of an
 // application.
-class FlutterLinuxEngine {
+class FlutterLinuxEngine : public PlatformMessenger {
  public:
   struct Properties {
     std::filesystem::path assets_path;
@@ -47,7 +49,7 @@ class FlutterLinuxEngine {
       Properties properties,
       FlutterLinuxResult* result);
 
-  ~FlutterLinuxEngine();
+  ~FlutterLinuxEngine() override;
 
   // Starts running Dart code.
   //
@@ -85,6 +87,14 @@ class FlutterLinuxEngine {
   // Called when the user requests |view| be closed.
   void OnViewCloseRequested(FlutterLinuxView* view);
 
+  // The cursor to show over the engine's views, a wp_cursor_shape_device_v1
+  // shape or kHiddenCursorShape.
+  uint32_t cursor() const { return mouse_cursor_plugin_->cursor(); }
+
+  // |PlatformMessenger|
+  void SetMessageHandler(const std::string& channel,
+                         MessageHandler handler) override;
+
  private:
   FlutterLinuxEngine(FlutterLinuxApplication* application,
                      Properties properties);
@@ -106,6 +116,9 @@ class FlutterLinuxEngine {
   // Handles a message sent from the framework.
   void HandlePlatformMessage(const FlutterPlatformMessage* message);
 
+  // Shows the cursor the framework requested.
+  void OnCursorChanged(uint32_t shape);
+
   FlutterLinuxApplication* application_;
   Properties properties_;
   FlutterEngineProcTable embedder_api_ = {};
@@ -119,6 +132,12 @@ class FlutterLinuxEngine {
   // The views of this engine, which are owned by their creators.
   std::map<FlutterViewId, FlutterLinuxView*> views_;
   FlutterViewId next_view_id_ = 0;
+
+  // Handlers for messages from the framework, by channel. Declared before
+  // the plugins so they can remove their handlers when destroyed.
+  std::map<std::string, MessageHandler> message_handlers_;
+
+  std::unique_ptr<MouseCursorPlugin> mouse_cursor_plugin_;
 
   // Tasks scheduled on the event loop hold a weak reference to this, so they
   // don't run after the engine is destroyed.

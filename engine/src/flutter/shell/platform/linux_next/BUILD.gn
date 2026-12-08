@@ -71,6 +71,9 @@ source_set("flutter_linux_sources") {
     "gpu_device.cc",
     "gpu_device.h",
     "input_handler.h",
+    "mouse_cursor_plugin.cc",
+    "mouse_cursor_plugin.h",
+    "platform_messenger.h",
     "pointer_event_converter.cc",
     "pointer_event_converter.h",
     "render_buffer.cc",
@@ -115,6 +118,7 @@ source_set("flutter_linux_sources") {
   deps = [
     "//flutter/fml",
     "//flutter/shell/platform/common:common_cpp_switches",
+    "//flutter/shell/platform/common/client_wrapper:standard_codec",
     "//flutter/shell/platform/embedder:embedder_headers",
   ]
 }
@@ -160,7 +164,9 @@ executable("flutter_linux_next_unittests") {
     "event_loop_unittests.cc",
     "flutter_linux_application_unittests.cc",
     "flutter_linux_engine_unittests.cc",
+    "mouse_cursor_plugin_unittests.cc",
     "pointer_event_converter_unittests.cc",
+    "testing/fake_platform_messenger.h",
     "wayland/wayland_seat_unittests.cc",
     "wayland/wayland_window_unittests.cc",
   ]
@@ -171,6 +177,7 @@ executable("flutter_linux_next_unittests") {
     ":fake_wayland_compositor",
     ":flutter_linux_next_fixtures",
     ":flutter_linux_sources",
+    "//flutter/shell/platform/common/client_wrapper:standard_codec",
     "//flutter/shell/platform/embedder:embedder_as_internal_library",
     "//flutter/shell/platform/embedder:embedder_test_utils",
     "//flutter/testing",
