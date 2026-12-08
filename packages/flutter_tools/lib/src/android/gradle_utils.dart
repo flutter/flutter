@@ -64,6 +64,9 @@ const targetSdkVersion = '36';
 const ndkVersion = '28.2.13676358';
 final minBuildToolsVersion = Version(28, 0, 3);
 // Align with packages/flutter_tools/gradle/src/main/kotlin/DependencyVersionChecker.kt.
+const errorGradleMinVersion = '9.3.1';
+const errorAgpMinVersion = '9.1.1';
+const errorKgpMinVersion = '2.4.10';
 final errorJavaMinVersionAndroid = Version(17, 0, 0);
 final warnJavaMinVersionAndroid = Version(17, 0, 0);
 
@@ -140,32 +143,47 @@ final _androidGradlePluginRegExpFromDependencies = RegExp(
   multiLine: true,
 );
 
+/// Builds a multiline [RegExp] matching uncommented Gradle `id(...) version "..."`
+/// declarations for any plugin identifier in [pluginIds].
+///
+/// Uses a line-anchored `(?<=^[^/*\r\n]*)` lookbehind to skip `//` line
+/// comments, inline `/* ... */` prefixes, and `*`-prefixed block comment lines.
+/// Captures named groups `prefix`, `quote`, `id`, and `version`.
+RegExp gradlePluginIdVersionRegExp(
+  Iterable<String> pluginIds, {
+  String versionPattern = r'\d+(?:\.\d+){1,2}',
+  bool requireClosingQuote = false,
+}) {
+  final String escapedIds = pluginIds.map(RegExp.escape).join('|');
+  final closing = requireClosingQuote ? r'(?=\k<quote>)' : r'\)?';
+  return RegExp(
+    r'(?<=^[^/*\r\n]*)'
+    r'''(?<prefix>\bid\b\s*\(?(?<quote>['"])'''
+    '(?<id>$escapedIds)'
+    r'\k<quote>\)?\s+version\s*\(?\s*\k<quote>)'
+    '(?<version>$versionPattern)$closing',
+    multiLine: true,
+  );
+}
+
 // AGP can be defined in the plugins block of [build.gradle],
 // [build.gradle.kts], [settings.gradle], or [settings.gradle.kts].
 // Expected content:
 // Groovy DSL with single quotes - id 'com.android.application' version '{{agpVersion}}'
 // Groovy DSL with double quotes - id "com.android.application" version "{{agpVersion}}"
 // Kotlin DSL - id("com.android.application") version "{{agpVersion}}"
-// `(?<=^[^/]*)` is a positive look behind to ensure that the line is not commented out.
-// `?<version>` is used to name the version group which helps with extraction.
-// `\k<quote>` takes advanatage of the precviously declared `(?<quote>['"])` for reuse.
-final _androidGradlePluginRegExpFromId = RegExp(
-  r"""\b(?:id)\b(?<=^[^/]*)\s*\(?(?<quote>['"])com\.android\.application\k<quote>\)?\s+version\s+\k<quote>(?<version>\d+(\.\d+){1,2})\)?""",
-  multiLine: true,
-);
+final RegExp _androidGradlePluginRegExpFromId = gradlePluginIdVersionRegExp(const <String>[
+  'com.android.application',
+]);
 
 // KGP is defined in several places this code only checks in plugins block
 // of [settings.gradle] and [settings.gradle.kts].
 // Expected content:
 // Groovy DSL - id "org.jetbrains.kotlin.android" version "{{kgpVersion}}"
 // Kotlin DSL - id("org.jetbrains.kotlin.android") version "{{kgpVersion}}"
-// `(?<=^[^/]*)` is a positive look behind to ensure that the line is not commented out.
-// `?<version>` is used to name the version group which helps with extraction.
-// `\k<quote>` takes advanatage of the precviously declared `(?<quote>['"])` for reuse.
-final _kotlinGradlePluginRegExpFromId = RegExp(
-  r"""\b(?:id)\b(?<=^[^/]*)\s*\(?(?<quote>['"])org\.jetbrains\.kotlin\.android\k<quote>\)?\s+version\s+\k<quote>(?<version>\d+(\.\d+){1,2})\)?""",
-  multiLine: true,
-);
+final RegExp _kotlinGradlePluginRegExpFromId = gradlePluginIdVersionRegExp(const <String>[
+  'org.jetbrains.kotlin.android',
+]);
 
 // Expected content format (with lines above and below).
 // Version can have 2 or 3 numbers.

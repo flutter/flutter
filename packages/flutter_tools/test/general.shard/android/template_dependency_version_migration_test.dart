@@ -13,10 +13,13 @@ import 'package:flutter_tools/src/project.dart';
 import '../../src/common.dart';
 import '../../src/fakes.dart' show FakeSignals;
 
-/// `settings.gradle.kts` as written by the app template, with the AGP and KGP
-/// versions filled in.
-String appSettingsKts({required String agp, required String kgp}) =>
-    '''
+/// `settings.gradle.kts` as written by the app template, with AGP and optional
+/// KGP versions filled in.
+String appSettingsKts({required String agp, String? kgp, String lineEnding = '\n'}) {
+  final kgpLine = kgp == null
+      ? ''
+      : '    id("org.jetbrains.kotlin.android") version "$kgp" apply false\n';
+  return '''
 pluginManagement {
     val flutterSdkPath =
         run {
@@ -39,16 +42,20 @@ pluginManagement {
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
     id("com.android.application") version "$agp" apply false
-    id("org.jetbrains.kotlin.android") version "$kgp" apply false
-}
+$kgpLine}
 
 include(":app")
-''';
+'''
+      .replaceAll('\n', lineEnding);
+}
 
 /// `settings.gradle` as written by the add-to-app module template, which is
 /// what an editable host app (`flutter make-host-app-editable`) contains.
-String moduleHostSettingsGroovy({required String agp, required String kgp}) =>
-    '''
+String moduleHostSettingsGroovy({required String agp, String? kgp}) {
+  final kgpLine = kgp == null
+      ? ''
+      : '    id "org.jetbrains.kotlin.android" version "$kgp" apply false\n';
+  return '''
 // Generated file. Do not edit.
 
 pluginManagement {
@@ -72,8 +79,7 @@ pluginManagement {
 plugins {
     id "dev.flutter.flutter-plugin-loader" version "1.0.0"
     id "com.android.library" version "$agp" apply false
-    id "org.jetbrains.kotlin.android" version "$kgp" apply false
-}
+$kgpLine}
 
 include ':app'
 
@@ -81,770 +87,668 @@ rootProject.name = 'android_generated'
 setBinding(new Binding([gradle: this]))
 evaluate(new File(settingsDir, 'include_flutter.groovy'))
 ''';
+}
 
-/// `gradle-wrapper.properties` as written by the app template.
-String gradleWrapper(String gradle, {String distribution = 'all'}) =>
+String gradleWrapper(String version, {String distribution = 'all', String lineEnding = '\n'}) =>
     '''
 distributionBase=GRADLE_USER_HOME
 distributionPath=wrapper/dists
 zipStoreBase=GRADLE_USER_HOME
 zipStorePath=wrapper/dists
-distributionUrl=https\\://services.gradle.org/distributions/gradle-$gradle-$distribution.zip
-''';
+distributionUrl=https\\://services.gradle.org/distributions/gradle-$version-$distribution.zip
+'''
+        .replaceAll('\n', lineEnding);
+
+String gradlePropertiesContent({bool? builtInKotlin = false}) => '''
+org.gradle.jvmargs=-Xmx8G -XX:MaxMetaspaceSize=4G -XX:ReservedCodeCacheSize=512m -XX:+HeapDumpOnOutOfMemoryError
+android.useAndroidX=true
+android.newDsl=false
+${builtInKotlin == null ? '' : 'android.builtInKotlin=$builtInKotlin\n'}''';
 
 void main() {
   group('TemplateDependencyVersionMigration', () {
     late MemoryFileSystem fileSystem;
     late BufferLogger logger;
-    late AndroidProject project;
-    late File settingsKts;
-    late File wrapper;
+    late FlutterProject project;
 
     setUp(() {
       fileSystem = MemoryFileSystem.test();
       logger = BufferLogger.test();
-      fileSystem.currentDirectory.childDirectory('android').createSync();
-      project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory).android;
-      settingsKts = project.hostAppGradleRoot.childFile('settings.gradle.kts');
-      wrapper =
-          project.hostAppGradleRoot
-              .childDirectory(gradleDirectoryName)
-              .childDirectory(gradleWrapperDirectoryName)
-              .childFile(gradleWrapperPropertiesFilename)
-            ..createSync(recursive: true);
+      project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
     });
 
-    Future<void> migrate({Logger? withLogger}) async {
-      await TemplateDependencyVersionMigration(project, withLogger ?? logger).migrate();
+    ({File wrapperFile, File settingsFile, File gradlePropertiesFile}) writeProjectFiles({
+      String? wrapper,
+      String? settings,
+      String settingsFilename = 'settings.gradle.kts',
+      String? gradleProperties,
+    }) {
+      final File wrapperFile = fileSystem.file('android/gradle/wrapper/gradle-wrapper.properties');
+      if (wrapper != null) {
+        wrapperFile
+          ..createSync(recursive: true)
+          ..writeAsStringSync(wrapper);
+      }
+      final File settingsFile = fileSystem.file('android/$settingsFilename');
+      if (settings != null) {
+        settingsFile
+          ..createSync(recursive: true)
+          ..writeAsStringSync(settings);
+      }
+      final File gradlePropertiesFile = fileSystem.file('android/gradle.properties');
+      if (gradleProperties != null) {
+        gradlePropertiesFile
+          ..createSync(recursive: true)
+          ..writeAsStringSync(gradleProperties);
+      }
+      return (
+        wrapperFile: wrapperFile,
+        settingsFile: settingsFile,
+        gradlePropertiesFile: gradlePropertiesFile,
+      );
     }
 
-    test('upgrades a project created with Flutter 3.47', () async {
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.1.0', kgp: '2.4.0'));
-      wrapper.writeAsStringSync(gradleWrapper('9.3.1'));
+    test('upgrades a Flutter 3.44 app template atomically and is idempotent', () async {
+      final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+        wrapper: gradleWrapper('9.1.0'),
+        settings: appSettingsKts(agp: '9.0.1', kgp: '2.3.20'),
+        gradleProperties: gradlePropertiesContent(),
+      );
 
-      await migrate();
+      final migration = TemplateDependencyVersionMigration(project.android, logger);
+      await migration.migrate();
 
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.3.1', kgp: '2.4.20'));
-      expect(wrapper.readAsStringSync(), gradleWrapper('9.5.0'));
-      // Gradle 9.3.1 is still at the error minimum, so the Gradle opt-out
-      // guidance must not tell developers to pass
-      // --android-skip-build-dependency-validation.
+      expect(wrapperFile.readAsStringSync(), gradleWrapper(templateDefaultGradleVersion));
       expect(
-        logger.statusText,
-        contains(
-          'Upgraded Gradle from 9.3.1 to 9.5.0, '
-          'the lowest version that Flutter supports without a warning. '
-          'To keep the previous version, undo the change and add a comment '
-          "containing '$gradleWrapperUpgradeOptOutFlag' to gradle-wrapper.properties.",
+        settingsFile.readAsStringSync(),
+        appSettingsKts(
+          agp: templateAndroidGradlePluginVersion,
+          kgp: templateKotlinGradlePluginVersion,
         ),
       );
       expect(
         logger.statusText,
         contains(
-          'Upgraded the Android Gradle Plugin from 9.1.0 to 9.3.1, '
-          'the lowest version that Flutter supports without a warning.',
+          'Gradle 9.1.0 -> $templateDefaultGradleVersion, '
+          'AGP 9.0.1 -> $templateAndroidGradlePluginVersion, '
+          'KGP 2.3.20 -> $templateKotlinGradlePluginVersion',
         ),
       );
+      expect(logger.statusText, contains(gradleWrapperUpgradeOptOutFlag));
+      expect(logger.statusText, contains(pluginVersionOptOutFlag));
+      expect(logger.statusText, contains('--android-skip-build-dependency-validation'));
+
+      logger.clear();
+      await migration.migrate();
+      expect(logger.statusText, isEmpty);
+      expect(wrapperFile.readAsStringSync(), gradleWrapper(templateDefaultGradleVersion));
+    });
+
+    test('upgrades a Flutter 3.47 app template past warn versions', () async {
+      final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+        wrapper: gradleWrapper('9.3.1'),
+        settings: appSettingsKts(agp: '9.1.0', kgp: '2.4.0'),
+        gradleProperties: gradlePropertiesContent(),
+      );
+
+      await TemplateDependencyVersionMigration(project.android, logger).migrate();
+
+      expect(wrapperFile.readAsStringSync(), gradleWrapper(templateDefaultGradleVersion));
       expect(
-        logger.statusText,
-        contains(
-          'Upgraded the Kotlin Gradle Plugin from 2.4.0 to 2.4.20, '
-          'the lowest version that Flutter supports without a warning.',
+        settingsFile.readAsStringSync(),
+        appSettingsKts(
+          agp: templateAndroidGradlePluginVersion,
+          kgp: templateKotlinGradlePluginVersion,
         ),
       );
+      expect(logger.statusText, contains('3.47'));
+    });
+
+    test('upgrades editable add-to-app module templates (com.android.library)', () async {
+      final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+        wrapper: gradleWrapper('9.3.1'),
+        settings: moduleHostSettingsGroovy(agp: '9.1.0', kgp: '2.4.0'),
+        settingsFilename: 'settings.gradle',
+        gradleProperties: gradlePropertiesContent(),
+      );
+
+      await TemplateDependencyVersionMigration(project.android, logger).migrate();
+
+      expect(wrapperFile.readAsStringSync(), gradleWrapper(templateDefaultGradleVersion));
       expect(
-        logger.statusText,
-        contains(
-          'To keep the previous versions, undo the change, '
-          "add a comment containing '$pluginVersionOptOutFlag' to settings.gradle.kts, "
-          'and build with --android-skip-build-dependency-validation.',
+        settingsFile.readAsStringSync(),
+        moduleHostSettingsGroovy(
+          agp: templateAndroidGradlePluginVersionForModule,
+          kgp: templateKotlinGradlePluginVersion,
         ),
       );
     });
 
-    test('upgrades a project created with Flutter 3.44', () async {
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.0.1', kgp: '2.3.20'));
-      wrapper.writeAsStringSync(gradleWrapper('9.1.0'));
-
-      await migrate();
-
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.3.1', kgp: '2.4.20'));
-      expect(wrapper.readAsStringSync(), gradleWrapper('9.5.0'));
-      // Gradle 9.1.0 is below the error minimum, so the guidance mentions
-      // --android-skip-build-dependency-validation.
-      expect(
-        logger.statusText,
-        contains(
-          'Upgraded Gradle from 9.1.0 to 9.5.0, '
-          'the lowest version that Flutter supports without a warning. '
-          'To keep the previous version, undo the change, add a comment '
-          "containing '$gradleWrapperUpgradeOptOutFlag' to gradle-wrapper.properties, "
-          'and build with --android-skip-build-dependency-validation.',
-        ),
+    test('preserves Groovy single quotes, Kotlin version(...) syntax, bin distribution, CRLF, and plugin order', () async {
+      const settings =
+          'plugins {\r\n'
+          '    id("org.jetbrains.kotlin.android") version("2.4.0") apply false\r\n'
+          "    id 'com.android.application' version '9.1.0' apply false\r\n"
+          '}\r\n';
+      final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+        wrapper: gradleWrapper('9.3.1', distribution: 'bin', lineEnding: '\r\n'),
+        settings: settings,
+        settingsFilename: 'settings.gradle',
+        gradleProperties: gradlePropertiesContent(),
       );
-      expect(logger.statusText, contains('Upgraded the Android Gradle Plugin from 9.0.1 to 9.3.1'));
+
+      await TemplateDependencyVersionMigration(project.android, logger).migrate();
+
       expect(
-        logger.statusText,
-        contains('Upgraded the Kotlin Gradle Plugin from 2.3.20 to 2.4.20'),
+        wrapperFile.readAsStringSync(),
+        gradleWrapper(templateDefaultGradleVersion, distribution: 'bin', lineEnding: '\r\n'),
       );
-    });
-
-    test('upgrades an editable add-to-app host created with Flutter 3.47', () async {
-      final File settingsGroovy = project.hostAppGradleRoot.childFile('settings.gradle')
-        ..writeAsStringSync(moduleHostSettingsGroovy(agp: '9.1.0', kgp: '2.4.0'));
-      wrapper.writeAsStringSync(gradleWrapper('9.3.1'));
-
-      await migrate();
-
       expect(
-        settingsGroovy.readAsStringSync(),
-        moduleHostSettingsGroovy(agp: '9.3.1', kgp: '2.4.20'),
+        settingsFile.readAsStringSync(),
+        'plugins {\r\n'
+        '    id("org.jetbrains.kotlin.android") version("$templateKotlinGradlePluginVersion") apply false\r\n'
+        "    id 'com.android.application' version '$templateAndroidGradlePluginVersion' apply false\r\n"
+        '}\r\n',
       );
     });
 
-    test('upgrades single-quoted Groovy declarations', () async {
-      final File settingsGroovy = project.hostAppGradleRoot.childFile('settings.gradle')
-        ..writeAsStringSync('''
-plugins {
-    id 'com.android.application' version '9.1.0' apply false
-    id 'org.jetbrains.kotlin.android' version '2.4.0' apply false
-}
-''');
-      wrapper.writeAsStringSync(gradleWrapper('9.3.1'));
-
-      await migrate();
-
-      expect(settingsGroovy.readAsStringSync(), '''
-plugins {
-    id 'com.android.application' version '9.3.1' apply false
-    id 'org.jetbrains.kotlin.android' version '2.4.20' apply false
-}
-''');
-    });
-
-    test('upgrades a Gradle bin distribution', () async {
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.0.1', kgp: '2.3.20'));
-      wrapper.writeAsStringSync(gradleWrapper('9.1.0', distribution: 'bin'));
-
-      await migrate();
-
-      expect(wrapper.readAsStringSync(), gradleWrapper('9.5.0', distribution: 'bin'));
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.3.1', kgp: '2.4.20'));
-    });
-
-    test('leaves a project created with the current templates unchanged', () async {
+    test('leaves current Flutter 3.50 template untouched', () async {
+      final String wrapper = gradleWrapper(templateDefaultGradleVersion);
       final String settings = appSettingsKts(
         agp: templateAndroidGradlePluginVersion,
         kgp: templateKotlinGradlePluginVersion,
       );
-      final String wrapperContents = gradleWrapper(templateDefaultGradleVersion);
-      settingsKts.writeAsStringSync(settings);
-      wrapper.writeAsStringSync(wrapperContents);
-
-      await migrate();
-
-      expect(settingsKts.readAsStringSync(), settings);
-      expect(wrapper.readAsStringSync(), wrapperContents);
-      expect(logger.statusText, isEmpty);
-    });
-
-    test('leaves versions that no template wrote unchanged', () async {
-      final String settings = appSettingsKts(agp: '9.2.0', kgp: '2.4.5');
-      final String wrapperContents = gradleWrapper('9.2.1');
-      settingsKts.writeAsStringSync(settings);
-      wrapper.writeAsStringSync(wrapperContents);
-
-      await migrate();
-
-      expect(settingsKts.readAsStringSync(), settings);
-      expect(wrapper.readAsStringSync(), wrapperContents);
-      expect(logger.statusText, isEmpty);
-    });
-
-    test('does not upgrade across a major AGP version', () async {
-      // Flutter 3.41 templates. Moving to AGP 9 requires the migration in
-      // https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin,
-      // so this migration leaves AGP 8 projects alone.
-      final String settings = appSettingsKts(agp: '8.11.1', kgp: '2.2.20');
-      final String wrapperContents = gradleWrapper('8.14');
-      settingsKts.writeAsStringSync(settings);
-      wrapper.writeAsStringSync(wrapperContents);
-
-      await migrate();
-
-      expect(settingsKts.readAsStringSync(), settings);
-      expect(wrapper.readAsStringSync(), wrapperContents);
-      expect(logger.statusText, isEmpty);
-    });
-
-    test('upgrades KGP but not AGP when the Gradle version is too old for the new AGP', () async {
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.1.0', kgp: '2.4.0'));
-      // Not a version that a template wrote, so it isn't upgraded.
-      wrapper.writeAsStringSync(gradleWrapper('9.2.0'));
-
-      await migrate();
-
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.1.0', kgp: '2.4.20'));
-      expect(wrapper.readAsStringSync(), gradleWrapper('9.2.0'));
-      expect(
-        logger.traceText,
-        contains(
-          'AGP 9.3.1 requires Gradle 9.5.0 or later, and the project uses Gradle 9.2.0, '
-          'so the Android Gradle Plugin is not upgraded.',
-        ),
+      final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+        wrapper: wrapper,
+        settings: settings,
+        gradleProperties: gradlePropertiesContent(),
       );
-      // Only one plugin was upgraded, so the message uses singular "version".
-      expect(
-        logger.statusText,
-        contains(
-          'To keep the previous version, undo the change, '
-          "add a comment containing '$pluginVersionOptOutFlag' to settings.gradle.kts, "
-          'and build with --android-skip-build-dependency-validation.',
-        ),
-      );
+
+      await TemplateDependencyVersionMigration(project.android, logger).migrate();
+
+      expect(wrapperFile.readAsStringSync(), wrapper);
+      expect(settingsFile.readAsStringSync(), settings);
+      expect(logger.statusText, isEmpty);
     });
 
-    test('upgrades KGP but not AGP when the Gradle version is unknown', () async {
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.1.0', kgp: '2.4.0'));
-      wrapper.deleteSync();
+    test('does not forcibly migrate warn-only template versions', () async {
+      const TemplateDependencyVersions warnOnlyEntry = (
+        flutterRelease: 'warn-only-test',
+        gradle: '9.4.0',
+        agp: '9.2.0',
+        kgp: '2.4.15',
+      );
+      final String wrapper = gradleWrapper(warnOnlyEntry.gradle);
+      final String settings = appSettingsKts(agp: warnOnlyEntry.agp, kgp: warnOnlyEntry.kgp);
+      final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+        wrapper: wrapper,
+        settings: settings,
+        gradleProperties: gradlePropertiesContent(),
+      );
 
-      await migrate();
+      await TemplateDependencyVersionMigration(
+        project.android,
+        logger,
+        historicalVersions: const <TemplateDependencyVersions>[warnOnlyEntry],
+      ).migrate();
 
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.1.0', kgp: '2.4.20'));
-      expect(logger.traceText, contains('the project uses Gradle of an unknown version'));
+      expect(wrapperFile.readAsStringSync(), wrapper);
+      expect(settingsFile.readAsStringSync(), settings);
+      expect(logger.statusText, isEmpty);
+      expect(logger.traceText, contains('minimum supported versions'));
+    });
+
+    test('does not migrate projects pinned exactly at error minimums (warn-only)', () async {
+      const TemplateDependencyVersions atMinEntry = (
+        flutterRelease: 'at-min-test',
+        gradle: errorGradleMinVersion,
+        agp: errorAgpMinVersion,
+        kgp: errorKgpMinVersion,
+      );
+      final String wrapper = gradleWrapper(atMinEntry.gradle);
+      final String settings = appSettingsKts(agp: atMinEntry.agp, kgp: atMinEntry.kgp);
+      final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+        wrapper: wrapper,
+        settings: settings,
+        gradleProperties: gradlePropertiesContent(),
+      );
+
+      await TemplateDependencyVersionMigration(
+        project.android,
+        logger,
+        historicalVersions: const <TemplateDependencyVersions>[atMinEntry],
+      ).migrate();
+
+      expect(wrapperFile.readAsStringSync(), wrapper);
+      expect(settingsFile.readAsStringSync(), settings);
+      expect(logger.statusText, isEmpty);
+    });
+
+    test('does not migrate mixed or customized dependency tuples', () async {
+      const cases = <String, ({String gradle, String agp, String kgp})>{
+        '3.47 Gradle with 3.44 AGP and KGP': (gradle: '9.3.1', agp: '9.0.1', kgp: '2.3.20'),
+        '3.47 Gradle and AGP with custom KGP': (gradle: '9.3.1', agp: '9.1.0', kgp: '2.4.20'),
+        'custom Gradle with 3.47 AGP and KGP': (gradle: '9.4.0', agp: '9.1.0', kgp: '2.4.0'),
+        '3.47 Gradle with custom AGP and 3.44 KGP': (gradle: '9.3.1', agp: '9.1.1', kgp: '2.3.20'),
+        'Flutter 3.41 AGP 8 template': (gradle: '8.14', agp: '8.11.1', kgp: '2.2.20'),
+        'AGP pre-release suffix': (gradle: '9.3.1', agp: '9.1.0-alpha01', kgp: '2.4.0'),
+        'variable interpolation': (gradle: '9.3.1', agp: r'$agpVersion', kgp: '2.4.0'),
+      };
+
+      for (final MapEntry<String, ({String gradle, String agp, String kgp})> entry
+          in cases.entries) {
+        final String wrapper = gradleWrapper(entry.value.gradle);
+        final String settings = appSettingsKts(agp: entry.value.agp, kgp: entry.value.kgp);
+        final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+          wrapper: wrapper,
+          settings: settings,
+          gradleProperties: gradlePropertiesContent(),
+        );
+
+        await TemplateDependencyVersionMigration(project.android, logger).migrate();
+
+        expect(wrapperFile.readAsStringSync(), wrapper, reason: entry.key);
+        expect(settingsFile.readAsStringSync(), settings, reason: entry.key);
+      }
+    });
+
+    test('skips mirrors, pre-release Gradle zips, query strings, and duplicate URLs', () async {
+      const wrappers = <String, String>{
+        'mirror URL': 'distributionUrl=https\\://mirror.example.com/gradle/gradle-9.1.0-all.zip\n',
+        'Gradle release candidate': 'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.1.0-rc-1-all.zip\n',
+        'trailing query string': 'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.1.0-all.zip?token=1\n',
+        'duplicate distributionUrl lines':
+            'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.1.0-all.zip\n'
+            'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.5.0-all.zip\n',
+      };
+
+      final String settings = appSettingsKts(agp: '9.0.1', kgp: '2.3.20');
+      for (final MapEntry<String, String> entry in wrappers.entries) {
+        final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+          wrapper: entry.value,
+          settings: settings,
+          gradleProperties: gradlePropertiesContent(),
+        );
+
+        await TemplateDependencyVersionMigration(project.android, logger).migrate();
+
+        expect(wrapperFile.readAsStringSync(), entry.value, reason: entry.key);
+        expect(settingsFile.readAsStringSync(), settings, reason: entry.key);
+      }
+    });
+
+    test('skips version catalog aliases and kotlin("android") shorthand', () async {
+      const settingsVariants = <String, String>{
+        'version catalog AGP': '''
+plugins {
+    alias(libs.plugins.android.application)
+    id("org.jetbrains.kotlin.android") version "2.4.0" apply false
+}
+''',
+        'kotlin("android") shorthand': '''
+plugins {
+    id("com.android.application") version "9.1.0" apply false
+    kotlin("android") version "2.4.0" apply false
+}
+''',
+        'extra version catalog KGP alias': '''
+plugins {
+    id("com.android.application") version "9.1.0" apply false
+    id("org.jetbrains.kotlin.android") version "2.4.0" apply false
+    alias(libs.plugins.kotlin.android) apply false
+}
+''',
+      };
+
+      final String wrapper = gradleWrapper('9.3.1');
+      for (final MapEntry<String, String> entry in settingsVariants.entries) {
+        final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+          wrapper: wrapper,
+          settings: entry.value,
+          gradleProperties: gradlePropertiesContent(),
+        );
+
+        await TemplateDependencyVersionMigration(project.android, logger).migrate();
+
+        expect(wrapperFile.readAsStringSync(), wrapper, reason: entry.key);
+        expect(settingsFile.readAsStringSync(), entry.value, reason: entry.key);
+      }
+    });
+
+    test('ignores line comments, inline block comments, and starred block comments', () async {
+      const settings = '''
+plugins {
+    // id("com.android.application") version "9.0.1" apply false
+    /* id("org.jetbrains.kotlin.android") version "2.3.20" apply false */
+    /*
+     * id("com.android.application") version "9.0.1" apply false
+     * id("org.jetbrains.kotlin.android") version "2.3.20" apply false
+     */
+    id("com.android.application") version "9.1.0" apply false // active AGP
+    id("org.jetbrains.kotlin.android") version "2.4.0" apply false
+}
+''';
+      final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+        wrapper: gradleWrapper('9.3.1'),
+        settings: settings,
+        gradleProperties: gradlePropertiesContent(),
+      );
+
+      await TemplateDependencyVersionMigration(project.android, logger).migrate();
+
+      expect(wrapperFile.readAsStringSync(), gradleWrapper(templateDefaultGradleVersion));
+      expect(settingsFile.readAsStringSync(), '''
+plugins {
+    // id("com.android.application") version "9.0.1" apply false
+    /* id("org.jetbrains.kotlin.android") version "2.3.20" apply false */
+    /*
+     * id("com.android.application") version "9.0.1" apply false
+     * id("org.jetbrains.kotlin.android") version "2.3.20" apply false
+     */
+    id("com.android.application") version "$templateAndroidGradlePluginVersion" apply false // active AGP
+    id("org.jetbrains.kotlin.android") version "$templateKotlinGradlePluginVersion" apply false
+}
+''');
     });
 
     test(
-      'does not upgrade AGP when the Gradle distribution is not on services.gradle.org',
+      'bails out safely on duplicate plugin declarations including unstarred block comments',
       () async {
-        settingsKts.writeAsStringSync(appSettingsKts(agp: '9.1.0', kgp: '2.4.0'));
-        const mirroredWrapper =
-            'distributionUrl=https\\://example.com/mirror/gradle-9.3.1-all.zip\n';
-        wrapper.writeAsStringSync(mirroredWrapper);
+        const settings = '''
+plugins {
+    /*
+    id("com.android.application") version "9.1.0" apply false
+    */
+    id("com.android.application") version "9.1.0" apply false
+    id("org.jetbrains.kotlin.android") version "2.4.0" apply false
+}
+''';
+        final String wrapper = gradleWrapper('9.3.1');
+        final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+          wrapper: wrapper,
+          settings: settings,
+          gradleProperties: gradlePropertiesContent(),
+        );
 
-        await migrate();
+        await TemplateDependencyVersionMigration(project.android, logger).migrate();
 
-        // The Gradle version can't be read from a mirror URL, so AGP is left
-        // alone rather than risking an AGP and Gradle mismatch.
-        expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.1.0', kgp: '2.4.20'));
-        expect(wrapper.readAsStringSync(), mirroredWrapper);
+        expect(wrapperFile.readAsStringSync(), wrapper);
+        expect(settingsFile.readAsStringSync(), settings);
+        expect(logger.traceText, contains('multiple AGP or KGP'));
       },
     );
 
-    test('falls back AGP to minimumAgpUpgradeTarget when developer-pinned KGP is incompatible '
-        'with templateAgpUpgradeTarget', () async {
-      // KGP 2.4.10 is developer-pinned (not in templateKgpVersionsToUpgrade)
-      // and supports AGP up to 9.2.x (compatible with 9.1.1, not 9.3.1).
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.1.0', kgp: '2.4.10'));
-      wrapper.writeAsStringSync(gradleWrapper('9.3.1'));
+    test('honors opt-out flags and distributionSha256Sum atomically across both files', () async {
+      final String baseWrapper = gradleWrapper('9.1.0');
+      final String baseSettings = appSettingsKts(agp: '9.0.1', kgp: '2.3.20');
 
-      await migrate();
+      final cases = <String, ({String wrapper, String settings})>{
+        'Gradle wrapper opt-out flag': (
+          wrapper: '$baseWrapper# $gradleWrapperUpgradeOptOutFlag\n',
+          settings: baseSettings,
+        ),
+        'settings opt-out flag': (
+          wrapper: baseWrapper,
+          settings: '// $pluginVersionOptOutFlag\n$baseSettings',
+        ),
+        'distributionSha256Sum with =': (
+          wrapper: '${baseWrapper}distributionSha256Sum=abc123\n',
+          settings: baseSettings,
+        ),
+        'distributionSha256Sum with :': (
+          wrapper: '${baseWrapper}distributionSha256Sum: abc123\n',
+          settings: baseSettings,
+        ),
+      };
 
-      expect(wrapper.readAsStringSync(), gradleWrapper('9.5.0'));
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.1.1', kgp: '2.4.10'));
-      expect(
-        logger.traceText,
-        contains(
-          'AGP 9.3.1 is not compatible with Kotlin Gradle Plugin 2.4.10, '
-          'so the Android Gradle Plugin is upgraded to 9.1.1 at most.',
-        ),
-      );
-      expect(
-        logger.statusText,
-        contains(
-          'Upgraded the Android Gradle Plugin from 9.1.0 to 9.1.1, the minimum version '
-          'that Flutter supports. To remove the warning, upgrade the Kotlin Gradle Plugin '
-          'to 2.4.20 or later and the Android Gradle Plugin to 9.3.1 or later.',
-        ),
-      );
-      expect(logger.statusText, contains('To keep the previous version,'));
+      for (final MapEntry<String, ({String wrapper, String settings})> entry in cases.entries) {
+        final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+          wrapper: entry.value.wrapper,
+          settings: entry.value.settings,
+          gradleProperties: gradlePropertiesContent(),
+        );
+
+        await TemplateDependencyVersionMigration(project.android, logger).migrate();
+
+        expect(wrapperFile.readAsStringSync(), entry.value.wrapper, reason: entry.key);
+        expect(settingsFile.readAsStringSync(), entry.value.settings, reason: entry.key);
+      }
     });
 
-    test(
-      'leaves AGP unchanged when developer-pinned KGP is incompatible with all AGP targets',
-      () async {
-        // KGP 2.2.20 supports AGP up to 8.11.x, so neither 9.3.1 nor 9.1.1 is
-        // compatible.
-        settingsKts.writeAsStringSync(appSettingsKts(agp: '9.1.0', kgp: '2.2.20'));
-        wrapper.writeAsStringSync(gradleWrapper(templateDefaultGradleVersion));
+    group('builtInKotlin handling', () {
+      test('skips 3.47 template when android.builtInKotlin=true (with or without KGP)', () async {
+        final String wrapper = gradleWrapper('9.3.1');
+        for (final kgp in <String?>['2.4.0', null]) {
+          final String settings = appSettingsKts(agp: '9.1.0', kgp: kgp);
+          final (
+            :File wrapperFile,
+            :File settingsFile,
+            gradlePropertiesFile: _,
+          ) = writeProjectFiles(
+            wrapper: wrapper,
+            settings: settings,
+            gradleProperties: gradlePropertiesContent(builtInKotlin: true),
+          );
 
-        await migrate();
+          await TemplateDependencyVersionMigration(project.android, logger).migrate();
 
-        expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.1.0', kgp: '2.2.20'));
-        expect(logger.statusText, isEmpty);
+          expect(wrapperFile.readAsStringSync(), wrapper);
+          expect(settingsFile.readAsStringSync(), settings);
+        }
+      });
+
+      test('skips 3.47 template when gradle.properties omits android.builtInKotlin (AGP 9 default is true)', () async {
+        final String wrapper = gradleWrapper('9.3.1');
+        final String settings = appSettingsKts(agp: '9.1.0', kgp: '2.4.0');
+        final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+          wrapper: wrapper,
+          settings: settings,
+          gradleProperties: gradlePropertiesContent(builtInKotlin: null),
+        );
+
+        await TemplateDependencyVersionMigration(project.android, logger).migrate();
+
+        expect(wrapperFile.readAsStringSync(), wrapper);
+        expect(settingsFile.readAsStringSync(), settings);
+      });
+
+      test('uses the last uncommented android.builtInKotlin entry in gradle.properties', () async {
+        final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+          wrapper: gradleWrapper('9.3.1'),
+          settings: appSettingsKts(agp: '9.1.0', kgp: '2.4.0'),
+          gradleProperties:
+              'android.builtInKotlin=true\n'
+              'android.builtInKotlin = false\n'
+              '# android.builtInKotlin=true\n',
+        );
+
+        await TemplateDependencyVersionMigration(project.android, logger).migrate();
+
+        expect(wrapperFile.readAsStringSync(), gradleWrapper(templateDefaultGradleVersion));
         expect(
-          logger.traceText,
-          contains(
-            'AGP 9.3.1 is not compatible with Kotlin Gradle Plugin 2.2.20, '
-            'so the Android Gradle Plugin is not upgraded.',
+          settingsFile.readAsStringSync(),
+          appSettingsKts(
+            agp: templateAndroidGradlePluginVersion,
+            kgp: templateKotlinGradlePluginVersion,
           ),
         );
-      },
-    );
+      });
 
-    test('honors the Gradle wrapper opt-out flag', () async {
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.0.1', kgp: '2.3.20'));
-      final wrapperContents = '${gradleWrapper('9.1.0')}# $gradleWrapperUpgradeOptOutFlag\n';
-      wrapper.writeAsStringSync(wrapperContents);
+      test(
+        'upgrades future built-in Kotlin templates (kgp: null) when builtInKotlin is enabled',
+        () async {
+          const TemplateDependencyVersions oldBuiltIn = (
+            flutterRelease: 'future-old',
+            gradle: '9.3.1',
+            agp: '9.1.0',
+            kgp: null,
+          );
+          const TemplateDependencyVersions newBuiltIn = (
+            flutterRelease: 'future-new',
+            gradle: '9.5.0',
+            agp: '9.3.1',
+            kgp: null,
+          );
+          final (
+            :File wrapperFile,
+            :File settingsFile,
+            gradlePropertiesFile: _,
+          ) = writeProjectFiles(
+            wrapper: gradleWrapper('9.3.1'),
+            settings: appSettingsKts(agp: '9.1.0'),
+            gradleProperties: gradlePropertiesContent(builtInKotlin: true),
+          );
 
-      await migrate();
+          await TemplateDependencyVersionMigration(
+            project.android,
+            logger,
+            historicalVersions: const <TemplateDependencyVersions>[oldBuiltIn],
+            targetVersions: newBuiltIn,
+          ).migrate();
 
-      expect(wrapper.readAsStringSync(), wrapperContents);
-      // AGP 9.1.1 and 9.3.1 need a newer Gradle, so AGP is left alone too.
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.0.1', kgp: '2.4.20'));
-      expect(logger.traceText, contains(gradleWrapperUpgradeOptOutFlag));
-    });
-
-    test('honors the settings opt-out flag', () async {
-      final settings = '// $pluginVersionOptOutFlag\n${appSettingsKts(agp: '9.1.0', kgp: '2.4.0')}';
-      settingsKts.writeAsStringSync(settings);
-      wrapper.writeAsStringSync(gradleWrapper(templateDefaultGradleVersion));
-
-      await migrate();
-
-      expect(settingsKts.readAsStringSync(), settings);
-      expect(logger.statusText, isEmpty);
-      expect(logger.traceText, contains(pluginVersionOptOutFlag));
-    });
-
-    test('leaves commented-out declarations unchanged', () async {
-      const settings = '''
-plugins {
-    // id("com.android.application") version "9.1.0" apply false
-    id("com.android.application") version "9.1.0" apply false // was 9.0.1
-}
-''';
-      settingsKts.writeAsStringSync(settings);
-      wrapper.writeAsStringSync(gradleWrapper('9.3.1'));
-
-      await migrate();
-
-      expect(settingsKts.readAsStringSync(), '''
-plugins {
-    // id("com.android.application") version "9.1.0" apply false
-    id("com.android.application") version "9.3.1" apply false // was 9.0.1
-}
-''');
-    });
-
-    test('leaves declarations in starred and unstarred block comments unchanged', () async {
-      const settings = '''
-plugins {
-    /*
-     * id("com.android.application") version "9.1.0" apply false
-     */
-    /*
-        id("com.android.application") version "9.1.0" apply false
-        id("org.jetbrains.kotlin.android") version "2.4.0" apply false
-    */
-    /* id("com.android.application") version "9.1.0" apply false */
-    /* comment */ id("org.jetbrains.kotlin.android") version "2.4.0" apply false
-    // don't let /* in a line comment start a block comment
-    id("com.android.application") version "9.1.0" apply false
-    myid("com.android.application") version "9.1.0" apply false
-}
-''';
-      settingsKts.writeAsStringSync(settings);
-      wrapper.writeAsStringSync(gradleWrapper(templateDefaultGradleVersion));
-
-      await migrate();
-
-      expect(settingsKts.readAsStringSync(), '''
-plugins {
-    /*
-     * id("com.android.application") version "9.1.0" apply false
-     */
-    /*
-        id("com.android.application") version "9.1.0" apply false
-        id("org.jetbrains.kotlin.android") version "2.4.0" apply false
-    */
-    /* id("com.android.application") version "9.1.0" apply false */
-    /* comment */ id("org.jetbrains.kotlin.android") version "2.4.20" apply false
-    // don't let /* in a line comment start a block comment
-    id("com.android.application") version "9.3.1" apply false
-    myid("com.android.application") version "9.1.0" apply false
-}
-''');
-    });
-
-    test('leaves version catalog declarations unchanged', () async {
-      const settings = '''
-plugins {
-    id("dev.flutter.flutter-plugin-loader") version "1.0.0"
-    alias(libs.plugins.android.application) apply false
-    alias(libs.plugins.kotlin.android) apply false
-}
-''';
-      settingsKts.writeAsStringSync(settings);
-      wrapper.writeAsStringSync(gradleWrapper(templateDefaultGradleVersion));
-
-      await migrate();
-
-      expect(settingsKts.readAsStringSync(), settings);
-      expect(logger.statusText, isEmpty);
-    });
-
-    test('leaves versions from variables unchanged', () async {
-      const settings = r'''
-val agpVersion = "9.1.0"
-plugins {
-    id("com.android.application") version agpVersion apply false
-    id("org.jetbrains.kotlin.android") version "${extra["kotlinVersion"]}" apply false
-}
-''';
-      settingsKts.writeAsStringSync(settings);
-      wrapper.writeAsStringSync(gradleWrapper(templateDefaultGradleVersion));
-
-      await migrate();
-
-      expect(settingsKts.readAsStringSync(), settings);
-      expect(logger.statusText, isEmpty);
-    });
-
-    test('does not change other plugins with matching versions', () async {
-      const settings = '''
-plugins {
-    id("com.google.gms.google-services") version "9.1.0" apply false
-    id("org.jetbrains.kotlin.plugin.compose") version "2.4.0" apply false
-}
-''';
-      settingsKts.writeAsStringSync(settings);
-      wrapper.writeAsStringSync(gradleWrapper('9.3.1'));
-
-      await migrate();
-
-      expect(settingsKts.readAsStringSync(), settings);
-    });
-
-    test('is idempotent', () async {
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.0.1', kgp: '2.3.20'));
-      wrapper.writeAsStringSync(gradleWrapper('9.1.0'));
-
-      await migrate();
-      final migratedLogger = BufferLogger.test();
-      await migrate(withLogger: migratedLogger);
-
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.3.1', kgp: '2.4.20'));
-      expect(wrapper.readAsStringSync(), gradleWrapper('9.5.0'));
-      expect(migratedLogger.statusText, isEmpty);
-    });
-
-    test('does nothing when files are missing', () async {
-      project.hostAppGradleRoot.deleteSync(recursive: true);
-      project.hostAppGradleRoot.createSync();
-
-      await migrate();
-
-      expect(logger.statusText, isEmpty);
-      expect(logger.traceText, contains('gradle-wrapper.properties not found'));
-      expect(logger.traceText, contains('settings.gradle not found'));
-    });
-
-    test('does not rewrite the settings file when only the Gradle version changes', () async {
-      // A developer-chosen AGP, CRLF line endings, and no trailing newline,
-      // so that any rewrite would change the bytes.
-      const settings =
-          'plugins {\r\n'
-          '    id("com.android.application") version "9.2.0" apply false\r\n'
-          '    id("org.jetbrains.kotlin.android") version "2.4.10" apply false\r\n'
-          '}';
-      settingsKts.writeAsStringSync(settings);
-      wrapper.writeAsStringSync(gradleWrapper('9.1.0'));
-
-      await migrate();
-
-      expect(wrapper.readAsStringSync(), gradleWrapper('9.5.0'));
-      expect(settingsKts.readAsStringSync(), settings);
-      expect(logger.statusText, isNot(contains('settings.gradle.kts')));
-    });
-
-    test(
-      'caps AGP at $minimumAgpUpgradeTarget when KGP uses kotlin("android") shorthand',
-      () async {
-        settingsKts.writeAsStringSync('''
-plugins {
-    id("com.android.application") version "9.1.0" apply false
-    kotlin("android") version "2.4.10" apply false
-}
-''');
-        wrapper.writeAsStringSync(gradleWrapper('9.3.1'));
-
-        await migrate();
-
-        expect(settingsKts.readAsStringSync(), contains('version "$minimumAgpUpgradeTarget"'));
-      },
-    );
-
-    test('caps AGP at $minimumAgpUpgradeTarget when KGP uses a version catalog alias', () async {
-      settingsKts.writeAsStringSync('''
-plugins {
-    id("com.android.application") version "9.1.0" apply false
-    alias(libs.plugins.kotlin.android) apply false
-}
-''');
-      wrapper.writeAsStringSync(gradleWrapper('9.3.1'));
-
-      await migrate();
-
-      expect(settingsKts.readAsStringSync(), contains('version "$minimumAgpUpgradeTarget"'));
-    });
-
-    test('preserves CRLF line endings and missing trailing newline when upgrading', () async {
-      const settings =
-          'plugins {\r\n'
-          '    id("com.android.application") version "9.1.0" apply false\r\n'
-          '    id("org.jetbrains.kotlin.android") version "2.4.0" apply false\r\n'
-          '}';
-      const wrapperContents =
-          'distributionBase=GRADLE_USER_HOME\r\n'
-          r'distributionUrl=https\://services.gradle.org/distributions/gradle-9.3.1-all.zip';
-      settingsKts.writeAsStringSync(settings);
-      wrapper.writeAsStringSync(wrapperContents);
-
-      await migrate();
-
-      expect(
-        settingsKts.readAsStringSync(),
-        'plugins {\r\n'
-        '    id("com.android.application") version "9.3.1" apply false\r\n'
-        '    id("org.jetbrains.kotlin.android") version "2.4.20" apply false\r\n'
-        '}',
+          expect(wrapperFile.readAsStringSync(), gradleWrapper('9.5.0'));
+          expect(settingsFile.readAsStringSync(), appSettingsKts(agp: '9.3.1'));
+          expect(logger.statusText, contains('Gradle 9.3.1 -> 9.5.0, AGP 9.1.0 -> 9.3.1'));
+          expect(logger.statusText, isNot(contains('KGP')));
+        },
       );
-      expect(
-        wrapper.readAsStringSync(),
-        'distributionBase=GRADLE_USER_HOME\r\n'
-        r'distributionUrl=https\://services.gradle.org/distributions/gradle-9.5.0-all.zip',
+
+      test('never migrates across standalone KGP and built-in Kotlin', () async {
+        const TemplateDependencyVersions targetBuiltIn = (
+          flutterRelease: 'future-builtin',
+          gradle: '9.5.0',
+          agp: '9.3.1',
+          kgp: null,
+        );
+        final String wrapper = gradleWrapper('9.3.1');
+        final String settings = appSettingsKts(agp: '9.1.0', kgp: '2.4.0');
+        final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+          wrapper: wrapper,
+          settings: settings,
+          gradleProperties: gradlePropertiesContent(),
+        );
+
+        await TemplateDependencyVersionMigration(
+          project.android,
+          logger,
+          targetVersions: targetBuiltIn,
+        ).migrate();
+
+        expect(wrapperFile.readAsStringSync(), wrapper);
+        expect(settingsFile.readAsStringSync(), settings);
+      });
+    });
+
+    test('only writes settings when Gradle already matches target', () async {
+      const TemplateDependencyVersions sameGradleEntry = (
+        flutterRelease: 'same-gradle',
+        gradle: templateDefaultGradleVersion,
+        agp: '9.1.0',
+        kgp: '2.4.0',
       );
-    });
-
-    test('does not upgrade a Gradle pre-release', () async {
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.0.1', kgp: '2.3.20'));
-      // gradle-9.5.0-rc-1-all.zip doesn't exist, so this must not be rewritten.
-      final String wrapperContents = gradleWrapper('9.1.0', distribution: 'rc-1-all');
-      wrapper.writeAsStringSync(wrapperContents);
-
-      await migrate();
-
-      expect(wrapper.readAsStringSync(), wrapperContents);
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.0.1', kgp: '2.4.20'));
-    });
-
-    test('prefers settings.gradle over settings.gradle.kts, like Gradle', () async {
-      final String ignoredSettings = appSettingsKts(agp: '9.1.0', kgp: '2.4.0');
-      settingsKts.writeAsStringSync(ignoredSettings);
-      final File settingsGroovy = project.hostAppGradleRoot.childFile('settings.gradle')
-        ..writeAsStringSync(moduleHostSettingsGroovy(agp: '9.1.0', kgp: '2.4.0'));
-      wrapper.writeAsStringSync(gradleWrapper('9.3.1'));
-
-      await migrate();
-
-      expect(
-        settingsGroovy.readAsStringSync(),
-        moduleHostSettingsGroovy(agp: '9.3.1', kgp: '2.4.20'),
+      final String wrapper = gradleWrapper(templateDefaultGradleVersion);
+      final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+        wrapper: wrapper,
+        settings: appSettingsKts(agp: '9.1.0', kgp: '2.4.0'),
+        gradleProperties: gradlePropertiesContent(),
       );
-      expect(settingsKts.readAsStringSync(), ignoredSettings);
+
+      await TemplateDependencyVersionMigration(
+        project.android,
+        logger,
+        historicalVersions: const <TemplateDependencyVersions>[sameGradleEntry],
+      ).migrate();
+
+      expect(wrapperFile.readAsStringSync(), wrapper);
+      expect(
+        settingsFile.readAsStringSync(),
+        appSettingsKts(
+          agp: templateAndroidGradlePluginVersion,
+          kgp: templateKotlinGradlePluginVersion,
+        ),
+      );
+      expect(logger.statusText, isNot(contains('Gradle ')));
+      expect(logger.statusText, contains('AGP 9.1.0 -> $templateAndroidGradlePluginVersion'));
     });
 
-    test('does not report upgrades that could not be written', () async {
-      var failWrites = false;
-      final failingFileSystem = MemoryFileSystem.test(
+    test('skips cleanly when wrapper or settings file is missing', () async {
+      final String settings = appSettingsKts(agp: '9.1.0', kgp: '2.4.0');
+      final (wrapperFile: _, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+        settings: settings,
+        gradleProperties: gradlePropertiesContent(),
+      );
+
+      await TemplateDependencyVersionMigration(project.android, logger).migrate();
+      expect(settingsFile.readAsStringSync(), settings);
+      expect(logger.statusText, isEmpty);
+    });
+
+    test('rolls back gradle-wrapper.properties if writing settings fails', () async {
+      var failSettingsWrite = false;
+      var wrapperWrites = 0;
+      final fs = MemoryFileSystem.test(
         opHandle: (String context, FileSystemOp operation) {
-          if (failWrites && operation == FileSystemOp.write) {
-            throw const FileSystemException('Mock write error');
+          if (!failSettingsWrite || operation != FileSystemOp.write) {
+            return;
+          }
+          if (context.endsWith('gradle-wrapper.properties')) {
+            wrapperWrites++;
+          } else if (context.endsWith('settings.gradle.kts')) {
+            throw const FileSystemException('read-only settings');
           }
         },
       );
-      final Directory root = failingFileSystem.currentDirectory.childDirectory('android')
-        ..createSync();
-      final File failingWrapper =
-          root
-              .childDirectory(gradleDirectoryName)
-              .childDirectory(gradleWrapperDirectoryName)
-              .childFile(gradleWrapperPropertiesFilename)
-            ..createSync(recursive: true)
-            ..writeAsStringSync(gradleWrapper('9.1.0'));
-      final File failingSettings = root.childFile('settings.gradle.kts')
-        ..writeAsStringSync(appSettingsKts(agp: '9.0.1', kgp: '2.3.20'));
-      failWrites = true;
+      final FlutterProject rollbackProject = FlutterProject.fromDirectoryTest(fs.currentDirectory);
+      final String originalWrapper = gradleWrapper('9.1.0');
+      final String originalSettings = appSettingsKts(agp: '9.0.1', kgp: '2.3.20');
+      final File rbWrapper = fs.file('android/gradle/wrapper/gradle-wrapper.properties')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(originalWrapper);
+      fs.file('android/settings.gradle.kts')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(originalSettings);
+      fs.file('android/gradle.properties')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(gradlePropertiesContent());
 
-      final AndroidProject failingProject = FlutterProject.fromDirectoryTest(
-        failingFileSystem.currentDirectory,
-      ).android;
-      await TemplateDependencyVersionMigration(failingProject, logger).migrate();
+      failSettingsWrite = true;
+      await TemplateDependencyVersionMigration(rollbackProject.android, logger).migrate();
 
-      // MemoryFileSystem truncates a file before a failed write, as a full disk
-      // can, so only check that the versions weren't upgraded.
-      expect(failingWrapper.readAsStringSync(), isNot(contains('9.5.0')));
-      expect(failingSettings.readAsStringSync(), isNot(contains('9.3.1')));
-      expect(failingSettings.readAsStringSync(), isNot(contains('2.4.20')));
-      expect(logger.errorText, contains('Mock write error'));
-      expect(logger.statusText, isNot(contains('Upgrading')));
-      expect(logger.statusText, isNot(contains('Upgraded')));
+      // One write for the upgrade, plus one write restoring the original contents.
+      expect(wrapperWrites, 2);
+      expect(rbWrapper.readAsStringSync(), originalWrapper);
+      expect(logger.errorText, contains('settings.gradle.kts'));
+      expect(logger.statusText, isEmpty);
+    });
+
+    test('skips when target would cross major versions or become incompatible', () async {
+      const TemplateDependencyVersions crossMajorTarget = (
+        flutterRelease: 'agp10',
+        gradle: '10.0.0',
+        agp: '10.0.0',
+        kgp: '2.4.20',
+      );
+      final String wrapper = gradleWrapper('9.1.0');
+      final String settings = appSettingsKts(agp: '9.0.1', kgp: '2.3.20');
+      final (:File wrapperFile, :File settingsFile, gradlePropertiesFile: _) = writeProjectFiles(
+        wrapper: wrapper,
+        settings: settings,
+        gradleProperties: gradlePropertiesContent(),
+      );
+
+      await TemplateDependencyVersionMigration(
+        project.android,
+        logger,
+        targetVersions: crossMajorTarget,
+      ).migrate();
+
+      expect(wrapperFile.readAsStringSync(), wrapper);
+      expect(settingsFile.readAsStringSync(), settings);
     });
 
     test(
-      'keeps pre-migration Gradle version for AGP compatibility when wrapper write fails',
+      'constants stay in sync with DependencyVersionChecker.kt and devicelab smoke tests',
       () async {
-        var failWrapperWrites = false;
-        final failingFileSystem = MemoryFileSystem.test(
-          opHandle: (String context, FileSystemOp operation) {
-            if (failWrapperWrites &&
-                operation == FileSystemOp.write &&
-                context.endsWith(gradleWrapperPropertiesFilename)) {
-              throw const FileSystemException('Mock wrapper write error');
-            }
-          },
-        );
-        final Directory root = failingFileSystem.currentDirectory.childDirectory('android')
-          ..createSync();
-        root
-            .childDirectory(gradleDirectoryName)
-            .childDirectory(gradleWrapperDirectoryName)
-            .childFile(gradleWrapperPropertiesFilename)
-          ..createSync(recursive: true)
-          ..writeAsStringSync(gradleWrapper('9.3.1'));
-        final File settings = root.childFile('settings.gradle.kts')
-          ..writeAsStringSync(appSettingsKts(agp: '9.1.0', kgp: '2.4.0'));
-        failWrapperWrites = true;
-
-        final AndroidProject failingProject = FlutterProject.fromDirectoryTest(
-          failingFileSystem.currentDirectory,
-        ).android;
-        await TemplateDependencyVersionMigration(failingProject, logger).migrate();
-
-        // Wrapper upgrade from 9.3.1 failed, so AGP falls back to 9.1.1
-        // (compatible with 9.3.1) instead of jumping to 9.3.1.
-        expect(settings.readAsStringSync(), appSettingsKts(agp: '9.1.1', kgp: '2.4.20'));
-        expect(logger.errorText, contains('Mock wrapper write error'));
-        expect(logger.statusText, isNot(contains('Upgrading')));
-        expect(logger.statusText, isNot(contains('Upgraded Gradle')));
-      },
-    );
-
-    test('does not upgrade a Gradle wrapper that pins a checksum', () async {
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.0.1', kgp: '2.3.20'));
-      final wrapperContents = '${gradleWrapper('9.1.0')}distributionSha256Sum=b84e04fa\n';
-      wrapper.writeAsStringSync(wrapperContents);
-
-      await migrate();
-
-      expect(wrapper.readAsStringSync(), wrapperContents);
-      // Gradle stays at 9.1.0, which AGP 9.1.1 and 9.3.1 don't support.
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.0.1', kgp: '2.4.20'));
-      expect(logger.traceText, contains('pins distributionSha256Sum'));
-    });
-
-    test('upgrades AGP to the minimum version when the Gradle wrapper of a Flutter 3.47 '
-        'project pins a checksum', () async {
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.1.0', kgp: '2.4.0'));
-      final wrapperContents = '${gradleWrapper('9.3.1')}distributionSha256Sum=b84e04fa\n';
-      wrapper.writeAsStringSync(wrapperContents);
-
-      await migrate();
-
-      expect(wrapper.readAsStringSync(), wrapperContents);
-      // Gradle stays at 9.3.1, which supports AGP 9.1.1 but not 9.3.1.
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.1.1', kgp: '2.4.20'));
-      expect(
-        logger.statusText,
-        contains(
-          'Upgraded the Android Gradle Plugin from 9.1.0 to 9.1.1, the minimum version '
-          'that Flutter supports. To remove the warning, upgrade Gradle to 9.5.0 or '
-          'later and the Android Gradle Plugin to 9.3.1 or later.',
-        ),
-      );
-      expect(logger.statusText, contains('Upgraded the Kotlin Gradle Plugin from 2.4.0 to 2.4.20'));
-    });
-
-    test('upgrades AGP to the minimum version when a Flutter 3.47 project opts out of '
-        'the Gradle upgrade', () async {
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.1.0', kgp: '2.4.0'));
-      final wrapperContents = '${gradleWrapper('9.3.1')}# $gradleWrapperUpgradeOptOutFlag\n';
-      wrapper.writeAsStringSync(wrapperContents);
-
-      await migrate();
-
-      expect(wrapper.readAsStringSync(), wrapperContents);
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.1.1', kgp: '2.4.20'));
-      expect(logger.statusText, isNot(contains('Upgraded Gradle')));
-    });
-
-    test('upgrades AGP to the minimum version when a developer chose a Gradle version '
-        'between the two AGP requirements', () async {
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.1.0', kgp: '2.4.0'));
-      // Not a version that a template wrote, so it isn't upgraded.
-      wrapper.writeAsStringSync(gradleWrapper('9.4.1'));
-
-      await migrate();
-
-      expect(wrapper.readAsStringSync(), gradleWrapper('9.4.1'));
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.1.1', kgp: '2.4.20'));
-      expect(
-        logger.traceText,
-        contains('so the Android Gradle Plugin is upgraded to 9.1.1 at most.'),
-      );
-    });
-
-    test('upgrades a Flutter 3.44 AGP to 9.3.1 with a newer Gradle', () async {
-      // A developer upgraded Gradle but kept the template AGP.
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.0.1', kgp: '2.3.20'));
-      wrapper.writeAsStringSync(gradleWrapper('9.6.0'));
-
-      await migrate();
-
-      expect(wrapper.readAsStringSync(), gradleWrapper('9.6.0'));
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.3.1', kgp: '2.4.20'));
-    });
-
-    test('upgrades every declaration on a line', () async {
-      final File settingsGroovy = project.hostAppGradleRoot.childFile('settings.gradle')
-        ..writeAsStringSync(
-          "plugins { id 'com.android.application' version '9.1.0' apply false; "
-          "id 'org.jetbrains.kotlin.android' version '2.4.0' apply false }\n",
-        );
-      wrapper.writeAsStringSync(gradleWrapper('9.3.1'));
-
-      await migrate();
-
-      expect(
-        settingsGroovy.readAsStringSync(),
-        "plugins { id 'com.android.application' version '9.3.1' apply false; "
-        "id 'org.jetbrains.kotlin.android' version '2.4.20' apply false }\n",
-      );
-      expect(logger.statusText, contains('Upgraded the Android Gradle Plugin'));
-      expect(logger.statusText, contains('Upgraded the Kotlin Gradle Plugin'));
-    });
-
-    test('does not upgrade AGP when Gradle is a pre-release', () async {
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.1.0', kgp: '2.4.0'));
-      final String wrapperContents = gradleWrapper('9.5.0', distribution: 'rc-1-all');
-      wrapper.writeAsStringSync(wrapperContents);
-
-      await migrate();
-
-      expect(wrapper.readAsStringSync(), wrapperContents);
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.1.0', kgp: '2.4.20'));
-      expect(logger.traceText, contains('the project uses Gradle of an unknown version'));
-    });
-
-    test('does not upgrade a Gradle wrapper that pins a checksum with a space separator', () async {
-      final wrapperContents = '${gradleWrapper('9.3.1')}distributionSha256Sum b84e04fa\n';
-      wrapper.writeAsStringSync(wrapperContents);
-      settingsKts.writeAsStringSync(appSettingsKts(agp: '9.1.0', kgp: '2.4.0'));
-
-      await migrate();
-
-      expect(wrapper.readAsStringSync(), wrapperContents);
-      expect(settingsKts.readAsStringSync(), appSettingsKts(agp: '9.1.1', kgp: '2.4.20'));
-    });
-
-    test(
-      'targets stay in sync with DependencyVersionChecker.kt and devicelab smoke tests',
-      () async {
-        // Keep the ordered version lists and error minimums in sync with
-        // DependencyVersionChecker.kt, so that the migrated project builds
-        // without a warning and the targets don't drift past the versions that
-        // this migration has been verified with.
         final FileSystem localFileSystem = LocalFileSystem.test(signals: FakeSignals());
         final File checker = localFileSystem.file(
           localFileSystem.path.join(
@@ -866,48 +770,58 @@ plugins {
           return '${match!.group(1)}.${match.group(2)}.${match.group(3)}';
         }
 
-        void expectOrderedSameMajor(List<String> versions, String name) {
-          expect(versions, isNotEmpty, reason: '$name must not be empty');
-          final parsed = <Version>[for (final version in versions) Version.parse(version)!];
-          final int major = parsed.first.major;
-          for (var i = 0; i < parsed.length; i++) {
-            expect(
-              parsed[i].major,
-              major,
-              reason: '$name entry ${versions[i]} must stay within major version $major',
-            );
-            if (i > 0) {
-              expect(
-                parsed[i],
-                greaterThan(parsed[i - 1]),
-                reason:
-                    '$name must be in strictly ascending order '
-                    '(${versions[i - 1]} >= ${versions[i]})',
-              );
+        // Target template constants from gradle_utils.dart must match warn*Version.
+        expect(currentTemplateDependencyVersions.gradle, templateDefaultGradleVersion);
+        expect(currentTemplateDependencyVersions.agp, templateAndroidGradlePluginVersion);
+        expect(currentTemplateDependencyVersions.kgp, templateKotlinGradlePluginVersion);
+        expect(templateDefaultGradleVersion, versionOf('warnGradleVersion'));
+        expect(templateAndroidGradlePluginVersion, versionOf('warnAGPVersion'));
+        expect(templateAndroidGradlePluginVersionForModule, versionOf('warnAGPVersion'));
+        expect(templateKotlinGradlePluginVersion, versionOf('warnKGPVersion'));
+
+        // Error minimum constants in gradle_utils.dart must match error*Version.
+        expect(errorGradleMinVersion, versionOf('errorGradleVersion'));
+        expect(errorAgpMinVersion, versionOf('errorAGPVersion'));
+        expect(errorKgpMinVersion, versionOf('errorKGPVersion'));
+
+        // Historical release tuples must stay in the current major series, in
+        // ascending release order, strictly below the current template target.
+        expect(historicalTemplateDependencyVersions, isNotEmpty);
+        final Version targetGradle = Version.parse(currentTemplateDependencyVersions.gradle)!;
+        final Version targetAgp = Version.parse(currentTemplateDependencyVersions.agp)!;
+        final Version? targetKgp = currentTemplateDependencyVersions.kgp == null
+            ? null
+            : Version.parse(currentTemplateDependencyVersions.kgp)!;
+        for (var i = 0; i < historicalTemplateDependencyVersions.length; i++) {
+          final TemplateDependencyVersions entry = historicalTemplateDependencyVersions[i];
+          final Version g = Version.parse(entry.gradle)!;
+          final Version a = Version.parse(entry.agp)!;
+          final Version? k = entry.kgp == null ? null : Version.parse(entry.kgp)!;
+          expect(g.major, targetGradle.major, reason: '${entry.flutterRelease} Gradle major');
+          expect(a.major, targetAgp.major, reason: '${entry.flutterRelease} AGP major');
+          expect(g, lessThanOrEqualTo(targetGradle));
+          expect(a, lessThanOrEqualTo(targetAgp));
+          if (k != null && targetKgp != null) {
+            expect(k.major, targetKgp.major, reason: '${entry.flutterRelease} KGP major');
+            expect(k, lessThanOrEqualTo(targetKgp));
+          }
+          expect(
+            g < targetGradle || a < targetAgp || (k != null && targetKgp != null && k < targetKgp),
+            isTrue,
+            reason: '${entry.flutterRelease} must be older than current template versions',
+          );
+          if (i > 0) {
+            final TemplateDependencyVersions prev = historicalTemplateDependencyVersions[i - 1];
+            expect(g, greaterThanOrEqualTo(Version.parse(prev.gradle)!));
+            expect(a, greaterThanOrEqualTo(Version.parse(prev.agp)!));
+            if (k != null && prev.kgp != null) {
+              expect(k, greaterThanOrEqualTo(Version.parse(prev.kgp)!));
             }
           }
         }
 
-        expectOrderedSameMajor(templateGradleVersions, 'templateGradleVersions');
-        expectOrderedSameMajor(templateAgpVersions, 'templateAgpVersions');
-        expectOrderedSameMajor(templateKgpVersions, 'templateKgpVersions');
-
-        expect(templateGradleVersions.last, versionOf('warnGradleVersion'));
-        expect(minimumGradleVersion, versionOf('errorGradleVersion'));
-        expect(templateAgpVersions.last, versionOf('warnAGPVersion'));
-        expect(minimumAgpUpgradeTarget, versionOf('errorAGPVersion'));
-        expect(templateKgpVersions.last, versionOf('warnKGPVersion'));
-        expect(minimumKgpVersion, versionOf('errorKGPVersion'));
-
-        // The fallback AGP must need an older Gradle than the target AGP, or it
-        // would never be chosen.
-        expect(
-          Version.parse(getGradleVersionFor(minimumAgpUpgradeTarget)),
-          lessThan(Version.parse(getGradleVersionFor(templateAgpUpgradeTarget))!),
-        );
-
         // Keep the hardcoded opt-out flags in the devicelab dependency smoke
-        // tests in sync so they test the pinned version tuples instead of
+        // tests in sync so they test pinned version tuples instead of
         // silently migrating them.
         final File smokeTestDef = localFileSystem.file(
           localFileSystem.path.join(

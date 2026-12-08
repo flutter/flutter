@@ -10,120 +10,85 @@ import '../../base/version.dart';
 import '../../project.dart';
 import '../gradle_utils.dart';
 
-// The upgrade targets are the lowest versions that the Flutter Gradle Plugin
-// accepts without a warning (the `warn*Version` values in
-// DependencyVersionChecker.kt), so that a migrated project builds cleanly and
-// keeps building after the next increase of the minimum versions.
-//
-// Each dependency's known template versions for the current major series are
-// stored as a single append-only list in strictly ascending order: the last
-// entry is the upgrade target, and every earlier entry is upgraded to it. When
-// raising a `warn*Version` within the same major version, append the new
-// version rather than replacing an existing entry. See
-// packages/flutter_tools/lib/src/android/README.md.
-//
-// template_dependency_version_migration_test.dart keeps the lists and error
-// minimums in sync with DependencyVersionChecker.kt.
+/// The Gradle, Android Gradle Plugin (AGP), and Kotlin Gradle Plugin (KGP)
+/// versions written by a Flutter release's Android project templates.
+@visibleForTesting
+typedef TemplateDependencyVersions = ({
+  String flutterRelease,
+  String gradle,
+  String agp,
+  String? kgp,
+});
 
-/// Known template Gradle versions for the current major series, in ascending
-/// order.
+/// Historical Flutter template dependency version sets for the current major
+/// version series (Gradle 9 / AGP 9), in release order.
 ///
-/// The last entry is [templateGradleUpgradeTarget]; earlier entries form
-/// [templateGradleVersionsToUpgrade]. Only template versions are listed, so
-/// that versions chosen by a developer are left alone.
-///  * 9.1.0: Flutter 3.44 and the pre-releases before Flutter 3.47.
-///  * 9.3.1: Flutter 3.47 and the pre-releases before Flutter 3.50.
-///  * 9.5.0: Flutter 3.50 (`warnGradleVersion`).
+/// This list starts at Flutter 3.44, the first stable release on Gradle 9 and
+/// AGP 9. Earlier releases (such as Flutter 3.41 and `3.44.0-0.*.pre`, which
+/// wrote Gradle 8.14, AGP 8.11.1, and KGP 2.2.20) are intentionally omitted
+/// because crossing from AGP 8 to AGP 9 requires separate project changes.
+///
+/// Matching a full release version set (rather than upgrading each dependency
+/// independently) makes it more likely the project was left on Flutter's
+/// template defaults. Developers can still choose those same versions
+/// intentionally, and can opt out with [gradleWrapperUpgradeOptOutFlag] in
+/// `gradle-wrapper.properties` or [pluginVersionOptOutFlag] in
+/// `settings.gradle(.kts)`.
+///
+/// A matched set is upgraded only when at least one of its versions is strictly
+/// below Flutter's minimum supported (`error*MinVersion`) versions in
+/// `gradle_utils.dart`, so warn-only projects are left alone. When upgraded,
+/// the project moves to [currentTemplateDependencyVersions] (the current
+/// template / `warn*Version` versions) so it builds without warnings and
+/// survives the next minimum-version bump.
+///
+/// When raising the template versions in `gradle_utils.dart` within the same
+/// major version, append the previous release's template set here rather than
+/// overwriting an earlier entry. See
+/// `packages/flutter_tools/lib/src/android/README.md`.
+///
+/// `template_dependency_version_migration_test.dart` keeps the target template
+/// constants and `error*MinVersion` constants aligned with
+/// `DependencyVersionChecker.kt`.
 @visibleForTesting
-const templateGradleVersions = <String>['9.1.0', '9.3.1', '9.5.0'];
+const historicalTemplateDependencyVersions = <TemplateDependencyVersions>[
+  (flutterRelease: '3.44 (3.44.0 - 3.46.0-0.3.pre)', gradle: '9.1.0', agp: '9.0.1', kgp: '2.3.20'),
+  (flutterRelease: '3.47 (3.47.0 - 3.49.0-0.2.pre)', gradle: '9.3.1', agp: '9.1.0', kgp: '2.4.0'),
+];
 
-/// Gradle version that projects are upgraded to.
+/// Current Flutter template dependency versions, referenced directly from
+/// `gradle_utils.dart` (with `kgp` nullable so future built-in-Kotlin templates
+/// can omit standalone KGP).
 @visibleForTesting
-String get templateGradleUpgradeTarget => templateGradleVersions.last;
-
-/// Gradle versions that `flutter create` wrote and that are upgraded to
-/// [templateGradleUpgradeTarget].
-@visibleForTesting
-final Set<String> templateGradleVersionsToUpgrade = Set<String>.unmodifiable(
-  templateGradleVersions.sublist(0, templateGradleVersions.length - 1),
+const TemplateDependencyVersions currentTemplateDependencyVersions = (
+  flutterRelease: 'current',
+  gradle: templateDefaultGradleVersion,
+  agp: templateAndroidGradlePluginVersion,
+  kgp: templateKotlinGradlePluginVersion,
 );
-
-/// The minimum Gradle version that Flutter supports (`errorGradleVersion` in
-/// DependencyVersionChecker.kt).
-@visibleForTesting
-const minimumGradleVersion = '9.3.1';
-
-/// Known template Android Gradle Plugin (AGP) versions for the current major
-/// series, in ascending order.
-///
-/// The last entry is [templateAgpUpgradeTarget]; earlier entries form
-/// [templateAgpVersionsToUpgrade].
-///  * 9.0.1: Flutter 3.44 and the pre-releases before Flutter 3.47.
-///  * 9.1.0: Flutter 3.47 and the pre-releases before Flutter 3.50.
-///  * 9.3.1: Flutter 3.50 (`warnAGPVersion`).
-@visibleForTesting
-const templateAgpVersions = <String>['9.0.1', '9.1.0', '9.3.1'];
-
-/// Android Gradle Plugin (AGP) version that projects are upgraded to when
-/// their Gradle and Kotlin Gradle Plugin versions support it.
-@visibleForTesting
-String get templateAgpUpgradeTarget => templateAgpVersions.last;
-
-/// AGP versions that `flutter create` wrote and that are upgraded to
-/// [templateAgpUpgradeTarget] or [minimumAgpUpgradeTarget].
-@visibleForTesting
-final Set<String> templateAgpVersionsToUpgrade = Set<String>.unmodifiable(
-  templateAgpVersions.sublist(0, templateAgpVersions.length - 1),
-);
-
-/// AGP version that projects are upgraded to when their Gradle or KGP version
-/// doesn't support [templateAgpUpgradeTarget], for example because the Gradle
-/// wrapper pins a checksum, opted out of upgrades, or KGP is pinned to an older
-/// version.
-///
-/// The minimum AGP version that Flutter supports (`errorAGPVersion` in
-/// DependencyVersionChecker.kt).
-@visibleForTesting
-const minimumAgpUpgradeTarget = '9.1.1';
-
-/// Known template Kotlin Gradle Plugin (KGP) versions for the current major
-/// series, in ascending order.
-///
-/// The last entry is [templateKgpUpgradeTarget]; earlier entries form
-/// [templateKgpVersionsToUpgrade].
-///  * 2.3.20: Flutter 3.44 and the pre-releases before Flutter 3.47.
-///  * 2.4.0: Flutter 3.47 and the pre-releases before Flutter 3.50.
-///  * 2.4.20: Flutter 3.50 (`warnKGPVersion`).
-@visibleForTesting
-const templateKgpVersions = <String>['2.3.20', '2.4.0', '2.4.20'];
-
-/// Kotlin Gradle Plugin (KGP) version that projects are upgraded to.
-@visibleForTesting
-String get templateKgpUpgradeTarget => templateKgpVersions.last;
-
-/// KGP versions that `flutter create` wrote and that are upgraded to
-/// [templateKgpUpgradeTarget].
-@visibleForTesting
-final Set<String> templateKgpVersionsToUpgrade = Set<String>.unmodifiable(
-  templateKgpVersions.sublist(0, templateKgpVersions.length - 1),
-);
-
-/// The minimum KGP version that Flutter supports (`errorKGPVersion` in
-/// DependencyVersionChecker.kt).
-@visibleForTesting
-const minimumKgpVersion = '2.4.10';
 
 /// Text that can be added anywhere in `settings.gradle` or
-/// `settings.gradle.kts`, for example in a comment, to opt out of AGP and KGP
-/// upgrades in [TemplateDependencyVersionMigration].
+/// `settings.gradle.kts`, for example in a comment, to opt out of
+/// [TemplateDependencyVersionMigration].
 @visibleForTesting
 const pluginVersionOptOutFlag = 'NoFlutterAndroidPluginVersionUpgrade';
+
+const _agpAppPluginId = 'com.android.application';
+const _agpLibraryPluginId = 'com.android.library';
+const _kgpPluginId = 'org.jetbrains.kotlin.android';
 
 /// Gradle distribution types that `flutter create` and `gradle wrapper` write.
 ///
 /// Other suffixes, such as `rc-1-all`, are pre-releases whose upgraded URL
 /// might not exist.
 const _gradleDistributionTypes = <String>{'all', 'bin'};
+
+/// Matches any uncommented `distributionUrl` property line in
+/// `gradle-wrapper.properties`.
+final _anyDistributionUrlLineRegExp = RegExp(r'^\s*distributionUrl(?:\s*[=:]|\s)', multiLine: true);
+
+/// Matches trailing horizontal whitespace at the end of a line.
+final _trailingLineWhitespaceRegExp = RegExp(r'^[ \t\r]*$');
 
 /// Matches an uncommented `distributionSha256Sum` in `gradle-wrapper.properties`,
 /// with any of the separators that Java properties files allow.
@@ -132,423 +97,406 @@ final _distributionSha256SumRegExp = RegExp(
   multiLine: true,
 );
 
-/// Matches KGP plugin declarations whose version is not a literal
-/// `id("org.jetbrains.kotlin.android") version "..."`, such as
-/// `kotlin("android")` or version-catalog aliases like
-/// `alias(libs.plugins.kotlin.android)`.
+/// Matches an uncommented `android.builtInKotlin` property entry in
+/// `gradle.properties` (case-sensitive key, matching Gradle and
+/// `DisableBuiltInKotlinMigration`).
+final _builtInKotlinPropertyRegExp = RegExp(
+  r'^\s*android\.builtInKotlin(?=$|[ \t=:])(?:[ \t]*[=:][ \t]*|[ \t]+)?(.*)$',
+  multiLine: true,
+);
+
+/// Matches uncommented AGP or KGP plugin declarations with a literal quoted
+/// version in `settings.gradle(.kts)`.
+///
+/// Reuses [gradlePluginIdVersionRegExp]'s line-anchored comment lookbehind so
+/// this migrator shares the same comment handling convention as
+/// `gradle_utils.dart`.
+final RegExp _pluginDeclarationRegExp = gradlePluginIdVersionRegExp(
+  const <String>[_agpAppPluginId, _agpLibraryPluginId, _kgpPluginId],
+  versionPattern: r'''[^'"\r\n]+''',
+  requireClosingQuote: true,
+);
+
+/// Matches uncommented KGP references in `settings.gradle(.kts)` so shorthand or
+/// catalog declarations such as `kotlin("android")` or
+/// `alias(libs.plugins.kotlin.android)` prevent a false template match.
 final _otherKgpDeclarationRegExp = RegExp(
-  r'''\bkotlin\(\s*["']android["']\s*\)|\borg\.jetbrains\.kotlin\.android\b|\bkotlin\.android\b''',
+  r'''(?<=^[^/*\r\n]*)(?:\bkotlin\(\s*["']android["']\s*\)|\borg\.jetbrains\.kotlin\.android\b|\bkotlin\.android\b)''',
+  multiLine: true,
 );
 
-/// Matches an AGP or KGP plugin declaration with a literal version in
-/// `settings.gradle(.kts)` after comments have been masked out, such as:
+/// Atomically upgrades a project's Gradle, Android Gradle Plugin (AGP), and
+/// Kotlin Gradle Plugin (KGP) versions when they match an entry in
+/// [historicalTemplateDependencyVersions] that has fallen below Flutter's
+/// minimum supported (`error*MinVersion`) versions.
 ///
-///  * Kotlin DSL: `id("com.android.application") version "9.1.0" apply false`
-///  * Groovy DSL: `id 'com.android.library' version '9.1.0' apply false`
+/// Without this migration, projects created with older templates (such as
+/// Flutter 3.44 or 3.47) fail to build after upgrading Flutter.
 ///
-/// This is separate from the AGP and KGP version regexes in gradle_utils.dart
-/// because it must also match `com.android.library`, which editable add-to-app
-/// host apps declare, and needs the prefix length so that only the version
-/// slice is replaced.
-final _pluginDeclarationRegExp = RegExp(
-  r'''(?<prefix>\bid\s*\(?\s*(?<quote>['"])(?<id>com\.android\.application|com\.android\.library|org\.jetbrains\.kotlin\.android)\k<quote>\s*\)?\s+version\s*\(?\s*\k<quote>)(?<version>[^'"\r\n]+)(?=\k<quote>)''',
-);
-
-/// Returns a copy of [source] of identical length with `// ...` line comments
-/// and `/* ... */` block comments (including unstarred multi-line block
-/// comments) replaced by spaces, while preserving `\r`, `\n`, and string
-/// literals.
-String _maskComments(String source) {
-  final buffer = StringBuffer();
-  final int length = source.length;
-  var i = 0;
-  var inLineComment = false;
-  var inBlockComment = false;
-  String? quoteDelimiter;
-
-  while (i < length) {
-    final int codeUnit = source.codeUnitAt(i);
-    if (inLineComment) {
-      if (codeUnit == 0x0A /* \n */ || codeUnit == 0x0D /* \r */ ) {
-        inLineComment = false;
-        buffer.writeCharCode(codeUnit);
-      } else {
-        buffer.write(' ');
-      }
-      i++;
-      continue;
-    }
-    if (inBlockComment) {
-      if (codeUnit == 0x2A /* * */ && i + 1 < length && source.codeUnitAt(i + 1) == 0x2F /* / */ ) {
-        inBlockComment = false;
-        buffer.write('  ');
-        i += 2;
-      } else if (codeUnit == 0x0A /* \n */ || codeUnit == 0x0D /* \r */ ) {
-        buffer.writeCharCode(codeUnit);
-        i++;
-      } else {
-        buffer.write(' ');
-        i++;
-      }
-      continue;
-    }
-    if (quoteDelimiter != null) {
-      if (quoteDelimiter.length == 1 && codeUnit == 0x5C /* \ */ && i + 1 < length) {
-        buffer.write(source.substring(i, i + 2));
-        i += 2;
-      } else if (quoteDelimiter.length == 1 &&
-          (codeUnit == 0x0A /* \n */ || codeUnit == 0x0D /* \r */ )) {
-        quoteDelimiter = null;
-        buffer.writeCharCode(codeUnit);
-        i++;
-      } else if (source.startsWith(quoteDelimiter, i)) {
-        buffer.write(quoteDelimiter);
-        i += quoteDelimiter.length;
-        quoteDelimiter = null;
-      } else {
-        buffer.writeCharCode(codeUnit);
-        i++;
-      }
-      continue;
-    }
-    if (codeUnit == 0x2F /* / */ && i + 1 < length) {
-      final int next = source.codeUnitAt(i + 1);
-      if (next == 0x2F /* / */ ) {
-        inLineComment = true;
-        buffer.write('  ');
-        i += 2;
-        continue;
-      }
-      if (next == 0x2A /* * */ ) {
-        inBlockComment = true;
-        buffer.write('  ');
-        i += 2;
-        continue;
-      }
-    }
-    if (codeUnit == 0x22 /* " */ ) {
-      if (source.startsWith('"""', i)) {
-        quoteDelimiter = '"""';
-        buffer.write('"""');
-        i += 3;
-      } else {
-        quoteDelimiter = '"';
-        buffer.write('"');
-        i++;
-      }
-      continue;
-    }
-    if (codeUnit == 0x27 /* ' */ ) {
-      if (source.startsWith("'''", i)) {
-        quoteDelimiter = "'''";
-        buffer.write("'''");
-        i += 3;
-      } else {
-        quoteDelimiter = "'";
-        buffer.write("'");
-        i++;
-      }
-      continue;
-    }
-    buffer.writeCharCode(codeUnit);
-    i++;
-  }
-  return buffer.toString();
-}
-
-/// Upgrades the Gradle, Android Gradle Plugin (AGP), and Kotlin Gradle Plugin
-/// (KGP) versions that earlier `flutter create` templates wrote and that are
-/// now below Flutter's warning-free (`warn*Version`) versions.
+/// To avoid forcibly migrating warn-only setups or partially editing customized
+/// projects, this migration runs only when all of the following hold:
 ///
-/// Without this migration, projects created with Flutter 3.44 or 3.47 fail to
-/// build after the developer upgrades Flutter, even though the developer never
-/// chose these versions.
-///
-/// This migration upgrades `gradle-wrapper.properties` first and then
-/// `settings.gradle(.kts)` using the resulting Gradle version and
-/// post-migration KGP version. To avoid surprising developers who manage these
-/// versions themselves, it:
-///
-///  * Only changes the template versions in [templateGradleVersionsToUpgrade],
-///    [templateAgpVersionsToUpgrade], and [templateKgpVersionsToUpgrade], and
-///    stays within the same major version. AGP 8 projects are left alone
-///    because moving to AGP 9 needs other changes.
-///  * Only changes Gradle in a `services.gradle.org` `distributionUrl` using a
-///    standard `all` or `bin` distribution without `distributionSha256Sum`, so
-///    mirrors, pre-releases, and checksum-pinned wrappers are left alone.
-///  * Only changes literal versions in `id(...) version "..."` plugin
-///    declarations in `settings.gradle(.kts)`. Versions from a version catalog
-///    or a variable aren't changed.
-///  * Upgrades AGP to [templateAgpUpgradeTarget] when both the project's
-///    effective Gradle version and post-migration KGP version support it,
-///    otherwise to [minimumAgpUpgradeTarget] when both support that, and
-///    otherwise leaves AGP alone, so that it doesn't create an incompatible
-///    AGP/Gradle/KGP combination.
-///  * Honors [gradleWrapperUpgradeOptOutFlag] in `gradle-wrapper.properties`
-///    and [pluginVersionOptOutFlag] in `settings.gradle(.kts)`.
+///  * Both `gradle-wrapper.properties` and `settings.gradle(.kts)` exist, are
+///    readable, and contain neither [gradleWrapperUpgradeOptOutFlag] nor
+///    [pluginVersionOptOutFlag].
+///  * `gradle-wrapper.properties` has a single uncommented `distributionUrl`
+///    pointing at a standard `all` or `bin` zip on `services.gradle.org` with
+///    no `distributionSha256Sum`.
+///  * `settings.gradle(.kts)` has exactly one matched AGP plugin declaration
+///    (`com.android.application` or `com.android.library`), at most one matched
+///    KGP plugin declaration, and no unrecognized uncommented KGP references.
+///    (Requiring unique matches also avoids rewriting an unstarred multi-line
+///    block comment that sits beside an active declaration.)
+///  * The tuple `(gradle, agp, kgp)` matches an entry in
+///    [historicalTemplateDependencyVersions], and `android.builtInKotlin` in
+///    `gradle.properties` agrees with whether that template omits KGP (default
+///    `true` on AGP 9 when unset; `DisableBuiltInKotlinMigration` runs before
+///    this migrator during builds).
+///  * At least one version in the matched entry is strictly below
+///    [errorGradleMinVersion], [errorAgpMinVersion], or [errorKgpMinVersion].
+///  * Every component stays within the same major version, does not downgrade,
+///    keeps standalone vs. built-in Kotlin unchanged, and satisfies
+///    [getGradleVersionFor] and [validateAgpAndKgp].
 class TemplateDependencyVersionMigration extends ProjectMigrator {
-  TemplateDependencyVersionMigration(AndroidProject project, super.logger) : _project = project;
+  TemplateDependencyVersionMigration(
+    this._project,
+    super.logger, {
+    @visibleForTesting this._historicalVersions = historicalTemplateDependencyVersions,
+    @visibleForTesting this._targetVersions = currentTemplateDependencyVersions,
+    @visibleForTesting this._targetModuleAgp = templateAndroidGradlePluginVersionForModule,
+    @visibleForTesting this._errorGradleMin = errorGradleMinVersion,
+    @visibleForTesting this._errorAgpMin = errorAgpMinVersion,
+    @visibleForTesting this._errorKgpMin = errorKgpMinVersion,
+  });
 
   final AndroidProject _project;
+  final List<TemplateDependencyVersions> _historicalVersions;
+  final TemplateDependencyVersions _targetVersions;
+  final String _targetModuleAgp;
+  final String _errorGradleMin;
+  final String _errorAgpMin;
+  final String _errorKgpMin;
 
   @override
   Future<void> migrate() async {
-    final Version? gradleVersion = _migrateGradleWrapper();
-    _migrateSettings(gradleVersion);
-  }
+    final File wrapperFile = getGradleWrapperFile(_project.hostAppGradleRoot);
+    final File settingsFile = _project.settingsGradleFile;
+    final File gradlePropertiesFile = _project.hostAppGradleRoot.childFile('gradle.properties');
 
-  /// Parses the Gradle version from [contents] when it uses a standard
-  /// `services.gradle.org` distribution, or returns null otherwise.
-  Version? _parseGradleVersion(String contents) {
-    final RegExpMatch? match = gradleOrgVersionMatch.firstMatch(contents);
-    if (match == null || !_gradleDistributionTypes.contains(match.group(2))) {
-      return null;
+    final String? wrapperContents = _readIfExists(wrapperFile);
+    final String? settingsContents = _readIfExists(settingsFile);
+    if (wrapperContents == null || settingsContents == null) {
+      return;
     }
-    return Version.parse(match.group(1));
-  }
 
-  /// Migrates `gradle-wrapper.properties` if needed and returns the effective
-  /// Gradle version on disk afterwards (keeping the pre-migration version if
-  /// the upgrade is skipped or fails to write).
-  Version? _migrateGradleWrapper() {
-    final File gradleWrapperFile = getGradleWrapperFile(_project.hostAppGradleRoot);
-    if (!gradleWrapperFile.existsSync()) {
-      logger.printTrace('${gradleWrapperFile.basename} not found, skipping Gradle upgrade.');
-      return null;
+    final bool? builtInKotlinEnabled = _isBuiltInKotlinEnabled(gradlePropertiesFile);
+    if (builtInKotlinEnabled == null) {
+      return;
     }
-    final String contents;
-    try {
-      contents = gradleWrapperFile.readAsStringSync();
-    } on FileSystemException catch (e) {
-      logger.printTrace('Failed to read ${gradleWrapperFile.basename}: $e');
-      return null;
-    }
-    final Version? currentVersion = _parseGradleVersion(contents);
-    if (contents.contains(gradleWrapperUpgradeOptOutFlag)) {
+
+    if (wrapperContents.contains(gradleWrapperUpgradeOptOutFlag)) {
       logger.printTrace(
-        "Skipping Gradle upgrade because '$gradleWrapperUpgradeOptOutFlag' is in "
-        '${gradleWrapperFile.basename}.',
+        "Skipping template dependency version upgrade because '$gradleWrapperUpgradeOptOutFlag' "
+        'is in ${wrapperFile.basename}.',
       );
-      return currentVersion;
+      return;
     }
-    if (_distributionSha256SumRegExp.hasMatch(contents)) {
-      // The checksum belongs to the current distribution, so changing only the
-      // URL would make the wrapper fail to verify the download.
+    if (settingsContents.contains(pluginVersionOptOutFlag)) {
       logger.printTrace(
-        'Skipping Gradle upgrade because ${gradleWrapperFile.basename} pins '
+        "Skipping template dependency version upgrade because '$pluginVersionOptOutFlag' "
+        'is in ${settingsFile.basename}.',
+      );
+      return;
+    }
+    if (_distributionSha256SumRegExp.hasMatch(wrapperContents)) {
+      // The checksum belongs to the current distribution, so changing the URL
+      // would make the wrapper fail to verify the download.
+      logger.printTrace(
+        'Skipping template dependency version upgrade because ${wrapperFile.basename} pins '
         'distributionSha256Sum.',
       );
-      return currentVersion;
+      return;
     }
 
-    String? fromVersion;
-    final String updated = contents.replaceAllMapped(gradleOrgVersionMatch, (Match match) {
-      final String? version = match.group(1);
-      final String? distribution = match.group(2);
-      if (version == null ||
-          !templateGradleVersionsToUpgrade.contains(version) ||
-          !_gradleDistributionTypes.contains(distribution)) {
-        return match[0]!;
+    final RegExpMatch? gradleMatch = _matchSingleStandardGradleUrl(wrapperContents);
+    if (gradleMatch == null) {
+      return;
+    }
+    final String currentGradle = gradleMatch.group(1)!;
+
+    final List<RegExpMatch> pluginMatches = _pluginDeclarationRegExp
+        .allMatches(settingsContents)
+        .toList();
+    final agpMatches = <RegExpMatch>[];
+    final kgpMatches = <RegExpMatch>[];
+    for (final match in pluginMatches) {
+      if (match.namedGroup('id') == _kgpPluginId) {
+        kgpMatches.add(match);
+      } else {
+        agpMatches.add(match);
       }
-      fromVersion = version;
-      return match[0]!.replaceFirst('gradle-$version-', 'gradle-$templateGradleUpgradeTarget-');
-    });
-    if (fromVersion == null || updated == contents) {
-      return currentVersion;
+    }
+    if (agpMatches.length != 1 || kgpMatches.length > 1) {
+      if (agpMatches.length > 1 || kgpMatches.length > 1) {
+        logger.printTrace(
+          'Found multiple AGP or KGP plugin declarations in ${settingsFile.basename}; '
+          'skipping template dependency version upgrade.',
+        );
+      }
+      return;
+    }
+    final bool hasUnrecognizedKgp = _otherKgpDeclarationRegExp
+        .allMatches(settingsContents)
+        .any(
+          (RegExpMatch m) =>
+              !kgpMatches.any((RegExpMatch k) => m.start >= k.start && m.end <= k.end),
+        );
+    if (hasUnrecognizedKgp) {
+      return;
     }
 
-    try {
-      gradleWrapperFile.writeAsStringSync(updated);
-    } on FileSystemException catch (e) {
-      logger.printError(
-        'Failed to process/migrate ${gradleWrapperFile.basename} during migration: $e',
-      );
-      return currentVersion;
+    final RegExpMatch agpMatch = agpMatches.single;
+    final String agpId = agpMatch.namedGroup('id')!;
+    final String currentAgp = agpMatch.namedGroup('version')!;
+    final RegExpMatch? kgpMatch = kgpMatches.singleOrNull;
+    final String? currentKgp = kgpMatch?.namedGroup('version');
+
+    final TemplateDependencyVersions? versionMatch = _historicalVersions
+        .where(
+          (TemplateDependencyVersions entry) =>
+              entry.gradle == currentGradle && entry.agp == currentAgp && entry.kgp == currentKgp,
+        )
+        .firstOrNull;
+    if (versionMatch == null) {
+      return;
     }
-
-    final bool belowMinimum = Version.parse(fromVersion)! < Version.parse(minimumGradleVersion)!;
-    logger.printStatus(
-      'Upgraded Gradle from $fromVersion to $templateGradleUpgradeTarget, the lowest '
-      'version that Flutter supports without a warning. To keep the previous version, '
-      'undo the change${belowMinimum ? ',' : ' and'} '
-      "add a comment containing '$gradleWrapperUpgradeOptOutFlag' to "
-      '${gradleWrapperFile.basename}'
-      '${belowMinimum ? ', and build with --android-skip-build-dependency-validation.' : '.'}',
-    );
-    return Version.parse(templateGradleUpgradeTarget);
-  }
-
-  /// Migrates AGP and KGP versions in `settings.gradle(.kts)` using the
-  /// effective [gradleVersion] from [_migrateGradleWrapper].
-  void _migrateSettings(Version? gradleVersion) {
-    final File settingsFile = _project.settingsGradleFile;
-    if (!settingsFile.existsSync()) {
+    if ((versionMatch.kgp == null) != builtInKotlinEnabled) {
       logger.printTrace(
-        '${settingsFile.basename} not found, skipping Android Gradle Plugin and '
-        'Kotlin Gradle Plugin upgrade.',
+        'Skipping template dependency version upgrade because android.builtInKotlin is '
+        '${builtInKotlinEnabled ? 'enabled' : 'disabled'}, which does not match the Flutter '
+        '${versionMatch.flutterRelease} template.',
       );
       return;
+    }
+
+    if (!_hasVersionBelowMinimum(versionMatch)) {
+      logger.printTrace(
+        'Matched Flutter ${versionMatch.flutterRelease} template versions, but all meet '
+        "Flutter's minimum supported versions; skipping automatic upgrade.",
+      );
+      return;
+    }
+
+    final String targetGradle = _targetVersions.gradle;
+    final String targetAgp = agpId == _agpLibraryPluginId ? _targetModuleAgp : _targetVersions.agp;
+    final String? targetKgp = _targetVersions.kgp;
+    if (!_canUpgradeTuple(
+      versionMatch,
+      targetGradle: targetGradle,
+      targetAgp: targetAgp,
+      targetKgp: targetKgp,
+    )) {
+      return;
+    }
+
+    final String updatedWrapper = currentGradle == targetGradle
+        ? wrapperContents
+        : wrapperContents.replaceRange(
+            gradleMatch.start,
+            gradleMatch.end,
+            gradleMatch[0]!.replaceFirst('gradle-$currentGradle-', 'gradle-$targetGradle-'),
+          );
+
+    final replacements = <({RegExpMatch match, String target})>[
+      if (currentAgp != targetAgp) (match: agpMatch, target: targetAgp),
+      if (kgpMatch != null && currentKgp != targetKgp) (match: kgpMatch, target: targetKgp!),
+    ]..sort((a, b) => a.match.start.compareTo(b.match.start));
+
+    final String updatedSettings = _replacePluginVersions(settingsContents, replacements);
+    final wrapperChanged = updatedWrapper != wrapperContents;
+    final settingsChanged = updatedSettings != settingsContents;
+    if (!wrapperChanged && !settingsChanged) {
+      return;
+    }
+
+    if (wrapperChanged) {
+      try {
+        wrapperFile.writeAsStringSync(updatedWrapper);
+      } on FileSystemException catch (e) {
+        logger.printError('Failed to process/migrate ${wrapperFile.basename} during migration: $e');
+        return;
+      }
+    }
+    if (settingsChanged) {
+      try {
+        settingsFile.writeAsStringSync(updatedSettings);
+      } on FileSystemException catch (e) {
+        logger.printError(
+          'Failed to process/migrate ${settingsFile.basename} during migration: $e',
+        );
+        if (wrapperChanged) {
+          try {
+            wrapperFile.writeAsStringSync(wrapperContents);
+          } on FileSystemException catch (rollbackError) {
+            logger.printError(
+              'Failed to restore ${wrapperFile.basename} after migration error: $rollbackError',
+            );
+          }
+        }
+        return;
+      }
+    }
+
+    final changes = <String>[
+      if (wrapperChanged) 'Gradle $currentGradle -> $targetGradle',
+      if (currentAgp != targetAgp) 'AGP $currentAgp -> $targetAgp',
+      if (kgpMatch != null && currentKgp != targetKgp) 'KGP $currentKgp -> $targetKgp',
+    ];
+    logger.printStatus(
+      'Upgraded Android build dependencies matching the Flutter ${versionMatch.flutterRelease} '
+      'template (${changes.join(', ')}) because the previous versions are below the minimum '
+      'versions that Flutter supports. The new versions are the lowest versions supported '
+      'without a warning. To keep the previous versions, undo the changes, add a comment '
+      "containing '$gradleWrapperUpgradeOptOutFlag' to ${wrapperFile.basename} (or "
+      "'$pluginVersionOptOutFlag' to ${settingsFile.basename}), and build with "
+      '--android-skip-build-dependency-validation.',
+    );
+  }
+
+  String? _readIfExists(File file) {
+    if (!file.existsSync()) {
+      logger.printTrace(
+        '${file.basename} not found, skipping template dependency version upgrade.',
+      );
+      return null;
+    }
+    try {
+      return file.readAsStringSync();
+    } on FileSystemException catch (e) {
+      logger.printTrace('Failed to read ${file.basename}: $e');
+      return null;
+    }
+  }
+
+  /// Mirrors `FlutterPluginUtils.isBuiltInKotlinEnabled` for AGP 9+: returns
+  /// `true` when `android.builtInKotlin` is unset or its last entry is `true`
+  /// (case-insensitive), `false` otherwise, or `null` if reading fails.
+  bool? _isBuiltInKotlinEnabled(File gradlePropertiesFile) {
+    if (!gradlePropertiesFile.existsSync()) {
+      return true;
     }
     final String contents;
     try {
-      contents = settingsFile.readAsStringSync();
+      contents = gradlePropertiesFile.readAsStringSync();
     } on FileSystemException catch (e) {
-      logger.printTrace('Failed to read ${settingsFile.basename}: $e');
-      return;
+      logger.printTrace('Failed to read ${gradlePropertiesFile.basename}: $e');
+      return null;
     }
-    if (contents.contains(pluginVersionOptOutFlag)) {
-      logger.printTrace(
-        'Skipping Android Gradle Plugin and Kotlin Gradle Plugin upgrade because '
-        "'$pluginVersionOptOutFlag' is in ${settingsFile.basename}.",
-      );
-      return;
-    }
-
-    final String masked = _maskComments(contents);
-    final List<RegExpMatch> matches = _pluginDeclarationRegExp.allMatches(masked).toList();
+    final Iterable<RegExpMatch> matches = _builtInKotlinPropertyRegExp.allMatches(contents);
     if (matches.isEmpty) {
-      return;
+      return true;
     }
+    return matches.last.group(1)!.trim().toLowerCase() == 'true';
+  }
 
-    String? effectiveKgpVersion;
-    var hasUnknownKgp = false;
-    for (final match in matches) {
-      if (match.namedGroup('id') == 'org.jetbrains.kotlin.android') {
-        final String currentKgp = match.namedGroup('version')!;
-        if (currentKgp.contains(r'$') || Version.parse(currentKgp) == null) {
-          hasUnknownKgp = true;
-        } else {
-          effectiveKgpVersion = templateKgpVersionsToUpgrade.contains(currentKgp)
-              ? templateKgpUpgradeTarget
-              : currentKgp;
-        }
-        break;
-      }
+  RegExpMatch? _matchSingleStandardGradleUrl(String contents) {
+    final List<RegExpMatch> allUrlLines = _anyDistributionUrlLineRegExp
+        .allMatches(contents)
+        .toList();
+    if (allUrlLines.length != 1) {
+      return null;
     }
-    if (effectiveKgpVersion == null &&
-        !hasUnknownKgp &&
-        _otherKgpDeclarationRegExp.hasMatch(masked)) {
-      hasUnknownKgp = true;
+    final RegExpMatch? match = gradleOrgVersionMatch.firstMatch(contents);
+    if (match == null ||
+        match.start != allUrlLines.single.start ||
+        !_gradleDistributionTypes.contains(match.group(2))) {
+      return null;
     }
-
-    // Not gradle_utils.validateGradleAndAgp, which also rejects Gradle versions
-    // newer than the newest one Flutter knows about.
-    bool gradleSupports(String agpVersion) =>
-        gradleVersion != null && gradleVersion >= Version.parse(getGradleVersionFor(agpVersion))!;
-    bool kgpSupports(String agpVersion) {
-      if (hasUnknownKgp) {
-        return agpVersion == minimumAgpUpgradeTarget;
-      }
-      return effectiveKgpVersion == null ||
-          validateAgpAndKgp(logger, kgpV: effectiveKgpVersion, agpV: agpVersion);
+    final int lineEnd = contents.indexOf('\n', match.end);
+    final String trailing = contents.substring(match.end, lineEnd < 0 ? contents.length : lineEnd);
+    if (!_trailingLineWhitespaceRegExp.hasMatch(trailing)) {
+      return null;
     }
+    return match;
+  }
 
-    bool supports(String agpVersion) => gradleSupports(agpVersion) && kgpSupports(agpVersion);
+  bool _hasVersionBelowMinimum(TemplateDependencyVersions template) {
+    return _isLessThan(template.gradle, _errorGradleMin) ||
+        _isLessThan(template.agp, _errorAgpMin) ||
+        (template.kgp != null && _isLessThan(template.kgp!, _errorKgpMin));
+  }
 
-    final String? agpTarget = supports(templateAgpUpgradeTarget)
-        ? templateAgpUpgradeTarget
-        : supports(minimumAgpUpgradeTarget)
-        ? minimumAgpUpgradeTarget
-        : null;
-    final bool gradleSupportsTarget = gradleSupports(templateAgpUpgradeTarget);
-    final bool kgpSupportsTarget = kgpSupports(templateAgpUpgradeTarget);
-    if (agpTarget != templateAgpUpgradeTarget) {
-      if (!gradleSupportsTarget) {
-        logger.printTrace(
-          'AGP $templateAgpUpgradeTarget requires Gradle '
-          '${getGradleVersionFor(templateAgpUpgradeTarget)} or later, and the project uses '
-          'Gradle ${gradleVersion ?? 'of an unknown version'}, so the Android Gradle Plugin '
-          '${agpTarget == null ? 'is not upgraded' : 'is upgraded to $agpTarget at most'}.',
-        );
-      }
-      if (!kgpSupportsTarget) {
-        logger.printTrace(
-          'AGP $templateAgpUpgradeTarget is not compatible with Kotlin Gradle Plugin '
-          '${effectiveKgpVersion ?? 'of an unknown version'}, so the Android Gradle Plugin '
-          '${agpTarget == null ? 'is not upgraded' : 'is upgraded to $agpTarget at most'}.',
-        );
-      }
+  bool _canUpgradeTuple(
+    TemplateDependencyVersions from, {
+    required String targetGradle,
+    required String targetAgp,
+    required String? targetKgp,
+  }) {
+    if ((from.kgp == null) != (targetKgp == null)) {
+      logger.printTrace(
+        'Skipping template dependency version upgrade because the target changes whether '
+        'standalone KGP is declared.',
+      );
+      return false;
     }
+    if (!_isSameMajorUpgradeOrEqual(from.gradle, targetGradle) ||
+        !_isSameMajorUpgradeOrEqual(from.agp, targetAgp) ||
+        (from.kgp != null && !_isSameMajorUpgradeOrEqual(from.kgp!, targetKgp!))) {
+      return false;
+    }
+    final Version? parsedTargetGradle = Version.parse(targetGradle);
+    final Version? minGradleForTargetAgp = Version.parse(getGradleVersionFor(targetAgp));
+    if (parsedTargetGradle == null ||
+        minGradleForTargetAgp == null ||
+        parsedTargetGradle < minGradleForTargetAgp) {
+      logger.printTrace(
+        'Skipping template dependency version upgrade because AGP $targetAgp requires Gradle '
+        '${getGradleVersionFor(targetAgp)} or later (target is $targetGradle).',
+      );
+      return false;
+    }
+    if (targetKgp != null && !validateAgpAndKgp(logger, kgpV: targetKgp, agpV: targetAgp)) {
+      logger.printTrace(
+        'Skipping template dependency version upgrade because AGP $targetAgp is not compatible '
+        'with KGP $targetKgp.',
+      );
+      return false;
+    }
+    return true;
+  }
 
+  static bool _isLessThan(String current, String minimum) {
+    final Version? parsedCurrent = Version.parse(current);
+    final Version? parsedMinimum = Version.parse(minimum);
+    return parsedCurrent != null && parsedMinimum != null && parsedCurrent < parsedMinimum;
+  }
+
+  static bool _isSameMajorUpgradeOrEqual(String from, String to) {
+    final Version? parsedFrom = Version.parse(from);
+    final Version? parsedTo = Version.parse(to);
+    return parsedFrom != null &&
+        parsedTo != null &&
+        parsedFrom.major == parsedTo.major &&
+        parsedFrom <= parsedTo;
+  }
+
+  static String _replacePluginVersions(
+    String contents,
+    List<({RegExpMatch match, String target})> replacements,
+  ) {
+    if (replacements.isEmpty) {
+      return contents;
+    }
     final buffer = StringBuffer();
     var lastIndex = 0;
-    final upgrades = <String>[];
-    var anyBelowMinimum = false;
-
-    for (final match in matches) {
-      final String id = match.namedGroup('id')!;
-      final String currentVersion = match.namedGroup('version')!;
-      final String? targetVersion = switch (id) {
-        'org.jetbrains.kotlin.android' when templateKgpVersionsToUpgrade.contains(currentVersion) =>
-          templateKgpUpgradeTarget,
-        'com.android.application' || 'com.android.library'
-            when templateAgpVersionsToUpgrade.contains(currentVersion) =>
-          agpTarget,
-        _ => null,
-      };
-      if (targetVersion == null) {
-        continue;
-      }
-      final isKgp = id == 'org.jetbrains.kotlin.android';
-      final pluginName = isKgp ? 'the Kotlin Gradle Plugin' : 'the Android Gradle Plugin';
-      final String minVersion = isKgp ? minimumKgpVersion : minimumAgpUpgradeTarget;
-      if (Version.parse(currentVersion)! < Version.parse(minVersion)!) {
-        anyBelowMinimum = true;
-      }
-      if (targetVersion == minimumAgpUpgradeTarget) {
-        final String upgradeRequirements;
-        if (!gradleSupportsTarget && !kgpSupportsTarget) {
-          upgradeRequirements =
-              'Gradle to ${getGradleVersionFor(templateAgpUpgradeTarget)} or later, '
-              'the Kotlin Gradle Plugin to $templateKgpUpgradeTarget or later, and '
-              '$pluginName to $templateAgpUpgradeTarget or later';
-        } else if (!kgpSupportsTarget) {
-          upgradeRequirements =
-              'the Kotlin Gradle Plugin to $templateKgpUpgradeTarget or later and '
-              '$pluginName to $templateAgpUpgradeTarget or later';
-        } else {
-          upgradeRequirements =
-              'Gradle to ${getGradleVersionFor(templateAgpUpgradeTarget)} or later and '
-              '$pluginName to $templateAgpUpgradeTarget or later';
-        }
-        upgrades.add(
-          'Upgraded $pluginName from $currentVersion to $targetVersion, the minimum '
-          'version that Flutter supports. To remove the warning, upgrade '
-          '$upgradeRequirements.',
-        );
-      } else {
-        upgrades.add(
-          'Upgraded $pluginName from $currentVersion to $targetVersion, the lowest '
-          'version that Flutter supports without a warning.',
-        );
-      }
+    for (final (:RegExpMatch match, :String target) in replacements) {
       final int versionStart = match.start + match.namedGroup('prefix')!.length;
-      final int versionEnd = match.end;
       buffer
         ..write(contents.substring(lastIndex, versionStart))
-        ..write(targetVersion);
-      lastIndex = versionEnd;
-    }
-
-    if (upgrades.isEmpty) {
-      return;
+        ..write(target);
+      lastIndex = match.end;
     }
     buffer.write(contents.substring(lastIndex));
-    final updated = buffer.toString();
-
-    try {
-      settingsFile.writeAsStringSync(updated);
-    } on FileSystemException catch (e) {
-      logger.printError('Failed to process/migrate ${settingsFile.basename} during migration: $e');
-      return;
-    }
-
-    upgrades.forEach(logger.printStatus);
-    final versionPhrase = upgrades.length == 1 ? 'previous version' : 'previous versions';
-    logger.printStatus(
-      'To keep the $versionPhrase, undo the change${anyBelowMinimum ? ',' : ' and'} '
-      "add a comment containing '$pluginVersionOptOutFlag' to ${settingsFile.basename}"
-      '${anyBelowMinimum ? ', and build with --android-skip-build-dependency-validation.' : '.'}',
-    );
+    return buffer.toString();
   }
 }

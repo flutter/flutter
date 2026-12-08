@@ -69,26 +69,28 @@ preemptively).
 ### Raising the supported versions of AGP, KGP, or Gradle
 When raising a `warn*Version` or `error*Version` in
 [DependencyVersionChecker.kt](../../../gradle/src/main/kotlin/DependencyVersionChecker.kt),
-also update
+also update `gradle_utils.dart` and
 [template_dependency_version_migration.dart](migrations/template_dependency_version_migration.dart),
-which upgrades projects created with older templates.
-`template_dependency_version_migration_test.dart` fails until the version lists
-and error-minimum constants match `DependencyVersionChecker.kt`.
-- When raising a `warn*Version` within the same major version, **append** the
-  new version to the corresponding ordered list (`templateGradleVersions`,
-  `templateAgpVersions`, or `templateKgpVersions`) rather than replacing the
-  previous last entry. The last entry is the upgrade target and every earlier
-  entry is upgraded to it, so appending keeps older template versions (and
-  previously migrated projects) on the upgrade path. Also include any
-  intermediate template versions that shipped in between.
-- When raising an `error*Version`, update `minimumGradleVersion`,
-  `minimumAgpUpgradeTarget`, or `minimumKgpVersion` to match.
-- Keep every upgrade within one major version; moving across a major version
-  usually needs other changes that this migration doesn't make. When a
-  `warn*Version` moves to a new major version (for example, AGP 10.x), either
-  reset that dependency's version list to start the new major series (leaving
-  older-major projects untouched) or key the lists by major version if multiple
-  major series are still supported, and update the sync test accordingly.
+which atomically upgrades projects whose full `(gradle, agp, kgp)` tuple
+matches an older Flutter release template and falls below the `error*Version`
+minimums (projects that only emit warnings are left alone).
+`template_dependency_version_migration_test.dart` fails until the template
+constants and `error*MinVersion` constants in `gradle_utils.dart` match
+`DependencyVersionChecker.kt`.
+- When raising the template / `warn*Version` values within the same major
+  version, **append** the previous release's `(flutterRelease, gradle, agp, kgp)`
+  entry to `historicalTemplateDependencyVersions` rather than overwriting an
+  earlier entry. The upgrade target reads `templateDefaultGradleVersion`,
+  `templateAndroidGradlePluginVersion` (and
+  `templateAndroidGradlePluginVersionForModule`), and
+  `templateKotlinGradlePluginVersion` directly from `gradle_utils.dart`.
+- When raising an `error*Version`, update `errorGradleMinVersion`,
+  `errorAgpMinVersion`, or `errorKgpMinVersion` in `gradle_utils.dart` to match.
+- Keep every upgrade within one major version and without toggling built-in
+  Kotlin; moving across a major version (for example, AGP 10.x) or removing
+  standalone KGP (`kgp: null`) requires separate project changes that this
+  migration intentionally skips. When starting a new major series, record the
+  new series cleanly and update the sync test accordingly.
 
 ### A new version becomes available for...
 
