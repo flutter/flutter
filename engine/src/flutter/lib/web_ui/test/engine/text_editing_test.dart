@@ -3762,6 +3762,8 @@ Future<void> testMain() async {
       owner = HybridTextEditing();
     });
 
+    tearDown(clearForms);
+
     /// A configuration whose autofill group owns the editing element, which is
     /// what makes `placeElement()` go through `placeForm()`.
     InputConfiguration autofillGroupConfig() {
@@ -3780,6 +3782,16 @@ Future<void> testMain() async {
         ),
       );
     }
+
+    test('$GloballyPositionedTextEditingStrategy places the element on the first enable', () {
+      // initializeTextEditing() places the element before it sets isEnabled, so
+      // the check after placeForm() must let placeElement() reach the focus.
+      final strategy = GlobalStrategyRecordingFocus(owner);
+      owner.debugTextEditingStrategyOverride = strategy;
+      strategy.enable(autofillGroupConfig(), onChange: (_, _) {}, onAction: (_) {});
+
+      expect(strategy.focusedBeforeEnabled, isTrue);
+    });
 
     test('$GloballyPositionedTextEditingStrategy does not throw', () {
       final strategy = GlobalStrategyDisablingInPlaceForm(owner);
@@ -5066,6 +5078,20 @@ mixin _DisableInsidePlaceFormMixin on DefaultTextEditingStrategy {
       disableOnNextPlaceForm = false;
       disable();
     }
+  }
+}
+
+class GlobalStrategyRecordingFocus extends GloballyPositionedTextEditingStrategy {
+  GlobalStrategyRecordingFocus(super.owner);
+
+  /// Whether the element got the focus before [isEnabled] was set, which only
+  /// placeElement() does while the strategy initializes.
+  bool focusedBeforeEnabled = false;
+
+  @override
+  void moveFocusToActiveDomElement() {
+    focusedBeforeEnabled |= !isEnabled;
+    super.moveFocusToActiveDomElement();
   }
 }
 

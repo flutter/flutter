@@ -1444,7 +1444,7 @@ class GloballyPositionedTextEditingStrategy extends DefaultTextEditingStrategy {
       // events (like blur). These events might invalidate the current
       // inputConfiguration or disable the strategy before placeForm() returns.
       // Therefore, we must defensively check if the element is still valid/present.
-      if (!isEnabled) {
+      if (domElement == null) {
         return;
       }
       focusedFormElement?.focusWithoutScroll();
@@ -1486,7 +1486,7 @@ class SafariDesktopTextEditingStrategy extends DefaultTextEditingStrategy {
       // events (like blur), and those can disable the strategy before it
       // returns. Everything below dereferences activeDomElement, so bail out
       // rather than throwing on a strategy that is no longer active.
-      if (!isEnabled) {
+      if (domElement == null) {
         return;
       }
       // If domElement is not focused cursor location will not be correct.
