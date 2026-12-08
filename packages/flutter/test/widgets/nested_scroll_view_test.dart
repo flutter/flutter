@@ -6761,6 +6761,40 @@ void _testBallisticCoordination() {
     });
   }
 
+  for (final grows in <bool>[false, true]) {
+    testWidgets('NestedScrollView updates a bottom recovery when content '
+        '${grows ? 'grows' : 'shrinks'} at release', (WidgetTester tester) async {
+      final key = GlobalKey<NestedScrollViewState>();
+      Widget fixture(int count) => _buildBallisticTestWidget(
+        key,
+        body: ListView.builder(
+          physics: const BouncingScrollPhysics(),
+          itemExtent: 50,
+          itemCount: count,
+          itemBuilder: (context, index) => const SizedBox.expand(),
+        ),
+      );
+      await tester.pumpWidget(fixture(50));
+      final ScrollPosition outer = key.currentState!.outerController.position;
+      final ScrollPosition inner = key.currentState!.innerController.position;
+      outer.jumpTo(grows ? 100 : outer.maxScrollExtent);
+      final double releasedAt = inner.maxScrollExtent + 50;
+      inner.setPixels(releasedAt);
+      _flingBallisticBody(inner, 500);
+      await tester.pumpWidget(fixture(grows ? 60 : 40));
+      expect(inner.outOfRange, !grows);
+      if (grows) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(outer.pixels, greaterThan(100));
+        expect(inner.pixels, releasedAt);
+      }
+      await tester.pumpAndSettle();
+      if (!grows) {
+        expect(inner.pixels, inner.maxScrollExtent);
+      }
+    });
+  }
+
   testWidgets('A bodyless header clamps immediately when released after shrinking', (
     WidgetTester tester,
   ) async {

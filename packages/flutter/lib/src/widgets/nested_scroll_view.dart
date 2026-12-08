@@ -2224,6 +2224,10 @@ class _NestedCoordinatedSimulation extends Simulation {
     if ((newMax - combinedMax).abs() <= precisionErrorTolerance) {
       return true;
     }
+    if (_recovering) {
+      // Rebuild the recovery boundary, or resume a fling if the body is now in range.
+      return false;
+    }
     if (_done && outerFinished) {
       // Header movement can resize a settled body's viewport. There is no live
       // segment to reconstruct. Preserve its stop unless changed bounds require
