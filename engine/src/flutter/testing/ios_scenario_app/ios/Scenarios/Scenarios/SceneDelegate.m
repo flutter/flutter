@@ -140,9 +140,10 @@
   } else {
     // No scenario was selected.
     // Bail out immediately on any unrecognized `--` argument and let the user know how to register
-    // a new scenario.
+    // a new scenario. Engine switches passed by the test runner aren't scenarios.
+    NSSet<NSString*>* engineArguments = [NSSet setWithArray:@[ @"--enable-embedder-api" ]];
     for (NSString* argument in processArguments) {
-      if ([argument hasPrefix:@"--"]) {
+      if ([argument hasPrefix:@"--"] && ![engineArguments containsObject:argument]) {
         [NSException raise:NSInvalidArgumentException
                     format:@"Unrecognised scenario argument \"%@\". Add it to scenarioArguments in "
                            @"SceneDelegate.m, and register the scenario in scenarios.dart.",
