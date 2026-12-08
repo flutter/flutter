@@ -1244,9 +1244,9 @@ public class FlutterViewTest {
     assertFalse(reportedUse24HourFormat.get());
     assertFalse(shadowContentResolver.getContentObservers(time1224Uri).isEmpty());
 
-    // Switch to 24-hour format and notify registered observers through ContentResolver.
+    // Switch to 24-hour format; Settings.System.putString notifies registered observers through
+    // ContentResolver.
     Settings.System.putString(contentResolver, Settings.System.TIME_12_24, "24");
-    contentResolver.notifyChange(time1224Uri, null);
     shadowOf(Looper.getMainLooper()).idle();
 
     assertTrue(reportedUse24HourFormat.get());
@@ -1257,7 +1257,6 @@ public class FlutterViewTest {
 
     // Subsequent changes after detach should not dispatch updates.
     Settings.System.putString(contentResolver, Settings.System.TIME_12_24, "12");
-    contentResolver.notifyChange(time1224Uri, null);
     shadowOf(Looper.getMainLooper()).idle();
 
     assertTrue(reportedUse24HourFormat.get());
