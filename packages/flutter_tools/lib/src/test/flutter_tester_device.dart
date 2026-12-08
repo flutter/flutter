@@ -59,6 +59,11 @@ class FlutterTesterTestDevice extends TestDevice {
   final CompileExpression? compileExpression;
   final FontConfigManager fontConfigManager;
   final TestCompilerNativeAssetsBuilder? nativeAssetsBuilder;
+
+  /// Overrides [flutterProject]'s manifest `appName` when running tests for a
+  /// workspace member from another directory (such as the workspace root), so
+  /// `APP_NAME` matches the member package while [flutterProject] stays the
+  /// workspace root for native assets `PATH` lookup.
   final String? appName;
 
   late final _ddsLauncher = DartDevelopmentService(logger: toolContext.logger);

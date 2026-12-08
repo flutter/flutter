@@ -41,6 +41,29 @@ import 'test_time_recorder.dart';
 import 'test_wrapper.dart';
 import 'watcher.dart';
 
+/// The build subdirectory holding compiled assets for `flutter test`.
+const kUnitTestAssetsDirectory = 'unit_test_assets';
+
+/// Returns the most specific workspace project in [project] (including
+/// [project] itself and nested workspace members) whose directory contains
+/// [testPath], or [project] if no workspace member matches.
+FlutterProject resolveTestProject(FlutterProject project, String testPath) {
+  final FileSystem fs = project.directory.fileSystem;
+  final String target = fs.path.canonicalize(testPath);
+  FlutterProject? best;
+  String? bestDir;
+  for (final FlutterProject member in project.workspaceProjects) {
+    final String dir = fs.path.canonicalize(member.directory.path);
+    // Prefer the deeper nested member when workspace entries overlap
+    // (for example, `child` and `child/example`).
+    if (fs.path.isWithin(dir, target) && (bestDir == null || fs.path.isWithin(bestDir, dir))) {
+      best = member;
+      bestDir = dir;
+    }
+  }
+  return best == null ? project : resolveTestProject(best, testPath);
+}
+
 /// The address at which our WebSocket server resides and at which the sky_shell
 /// processes will host the VmService server.
 final _kHosts = <InternetAddressType, InternetAddress>{
@@ -74,7 +97,6 @@ FlutterPlatform installHook({
   String? precompiledDillPath,
   Uri? projectRootDirectory,
   InternetAddressType serverType = .IPv4,
-  Map<String, String>? testAssetDirectories,
   String? testAssetDirectory,
   TestTimeRecorder? testTimeRecorder,
   TestWrapper testWrapper = const TestWrapper(),
@@ -110,7 +132,6 @@ FlutterPlatform installHook({
     precompiledDillFiles: precompiledDillFiles,
     precompiledDillPath: precompiledDillPath,
     projectRootDirectory: projectRootDirectory,
-    testAssetDirectories: testAssetDirectories,
     testAssetDirectory: testAssetDirectory,
     testTimeRecorder: testTimeRecorder,
     updateGoldens: updateGoldens,
@@ -323,7 +344,6 @@ class FlutterPlatform extends PlatformPlugin {
     this.precompiledDillFiles,
     this.precompiledDillPath,
     this.projectRootDirectory,
-    this.testAssetDirectories,
     this.testAssetDirectory,
     this.testTimeRecorder,
     this.updateGoldens,
@@ -359,7 +379,6 @@ class FlutterPlatform extends PlatformPlugin {
   final String? precompiledDillPath;
   final Map<String, String>? precompiledDillFiles;
   final bool? updateGoldens;
-  final Map<String, String>? testAssetDirectories;
   final String? testAssetDirectory;
   final Uri? projectRootDirectory;
   final FlutterProject? flutterProject;
@@ -505,11 +524,17 @@ class FlutterPlatform extends PlatformPlugin {
         vmServiceConnector: _vmServiceConnector,
       );
     }
-    final String? resolvedTestAssetDirectory =
-        testAssetDirectories?[_toolContext.fs.path.canonicalize(testPath)] ?? testAssetDirectory;
-    final String? testAppName = flutterProject == null
+    // Resolve the test's enclosing workspace member once so each test gets
+    // its own member asset bundle (when assets are enabled) and its own
+    // `APP_NAME` (used by `package:flutter_test` to strip `packages/<name>/`
+    // when a package loads its own assets).
+    final FlutterProject? testProject = flutterProject == null
         ? null
-        : resolveTestProject(flutterProject!, testPath).manifest.appName;
+        : resolveTestProject(flutterProject!, testPath);
+    final String? resolvedTestAssetDirectory =
+        testAssetDirectory != null && testProject != null && testProject != flutterProject
+        ? testProject.buildDirectory.childDirectory(kUnitTestAssetsDirectory).path
+        : testAssetDirectory;
     return FlutterTesterTestDevice(
       id: ourTestCount,
       toolContext: _toolContext,
@@ -524,7 +549,7 @@ class FlutterPlatform extends PlatformPlugin {
       compileExpression: _compileExpressionService,
       fontConfigManager: _fontConfigManager,
       nativeAssetsBuilder: nativeAssetsBuilder,
-      appName: testAppName,
+      appName: testProject?.manifest.appName,
     );
   }
 

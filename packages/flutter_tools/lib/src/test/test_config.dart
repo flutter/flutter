@@ -4,7 +4,6 @@
 
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../project.dart';
 
 /// The name of the test configuration file that will be discovered by the
 /// test harness if it exists in the project directory hierarchy.
@@ -35,39 +34,4 @@ File? findTestConfigFile(File testFile, Logger logger) {
     directory = directory.parent;
   }
   return testConfigFile;
-}
-
-/// Returns the most specific workspace project in [rootProject] (including
-/// [rootProject] itself and nested workspace members) whose directory contains
-/// [testPath], or [rootProject] if no workspace project matches.
-FlutterProject resolveTestProject(FlutterProject rootProject, String testPath) {
-  final FileSystem fs = rootProject.directory.fileSystem;
-  final String normalizedTestPath = fs.path.canonicalize(testPath);
-
-  FlutterProject? findDeepest(FlutterProject project) {
-    final String dirPath = fs.path.canonicalize(project.directory.path);
-    if (!fs.path.equals(dirPath, normalizedTestPath) &&
-        !fs.path.isWithin(dirPath, normalizedTestPath)) {
-      return null;
-    }
-    var best = project;
-    var bestPath = dirPath;
-    for (final FlutterProject member in project.workspaceProjects) {
-      if (findDeepest(member) case final FlutterProject candidate) {
-        final String candidatePath = fs.path.canonicalize(candidate.directory.path);
-        if (fs.path.isWithin(bestPath, candidatePath)) {
-          best = candidate;
-          bestPath = candidatePath;
-        }
-      }
-    }
-    return best;
-  }
-
-  final FlutterProject? match = findDeepest(rootProject);
-  if (match != null) {
-    return match;
-  }
-  final FlutterProject? workspaceRoot = rootProject.workspaceRoot;
-  return workspaceRoot == null ? rootProject : findDeepest(workspaceRoot) ?? rootProject;
 }

@@ -510,40 +510,18 @@ void main() {
       const ProcessResultMatcher(),
     );
 
-    const baseArgs = <String>[
-      'test',
-      '--no-color',
-      '--no-version-check',
-      '--no-pub',
-      '--reporter',
-      'compact',
-    ];
-
-    // Single member: own asset + local dependency package asset.
+    // Run multiple workspace members in a single invocation from the workspace
+    // root, exercising own assets, local dependency package assets, and
+    // package-prefixed self-asset lookups (`APP_NAME`).
     expect(
       await processManager.run(<String>[
         flutterBin,
-        ...baseArgs,
-        'apps/app',
-      ], workingDirectory: workspaceRoot.path),
-      ProcessResultMatcher(stdoutPattern: RegExp(r'\+2: All tests passed!')),
-    );
-
-    // Single member loading its own asset with its packages/<name>/ prefix.
-    expect(
-      await processManager.run(<String>[
-        flutterBin,
-        ...baseArgs,
-        'packages/my_assets',
-      ], workingDirectory: workspaceRoot.path),
-      ProcessResultMatcher(stdoutPattern: RegExp(r'\+1: All tests passed!')),
-    );
-
-    // Multiple workspace members in a single invocation.
-    expect(
-      await processManager.run(<String>[
-        flutterBin,
-        ...baseArgs,
+        'test',
+        '--no-color',
+        '--no-version-check',
+        '--no-pub',
+        '--reporter',
+        'compact',
         'apps/app',
         'packages/my_assets',
       ], workingDirectory: workspaceRoot.path),

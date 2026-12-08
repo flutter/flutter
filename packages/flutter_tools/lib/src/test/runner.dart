@@ -69,7 +69,6 @@ class TestExecutionSpecification {
     this.updateGoldens = false,
     this.watcher,
     this.concurrency,
-    this.testAssetDirectories,
     this.testAssetDirectory,
     this.flutterProject,
     this.icudtlPath,
@@ -97,7 +96,6 @@ class TestExecutionSpecification {
   final bool updateGoldens;
   final TestWatcher? watcher;
   final int? concurrency;
-  final Map<String, String>? testAssetDirectories;
   final String? testAssetDirectory;
   final FlutterProject? flutterProject;
   final String? icudtlPath;
@@ -264,7 +262,6 @@ interface class FlutterTestRunner {
       precompiledDillPath: spec.precompiledDillPath,
       projectRootDirectory: fs.currentDirectory.uri,
       serverType: serverType,
-      testAssetDirectories: spec.testAssetDirectories,
       testAssetDirectory: spec.testAssetDirectory,
       testTimeRecorder: spec.testTimeRecorder,
       testWrapper: testWrapper,
