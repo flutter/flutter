@@ -450,6 +450,21 @@ void main() async {
     expect(success, true);
   }, skip: !(impellerEnabled && flutterGpuEnabled));
 
+  test('DeviceBuffer.flush with default arguments uploads the whole buffer', () async {
+    final ByteData vertices = float32(<double>[-1, -1, 3, -1, -1, 3]);
+    final gpu.DeviceBuffer buffer = gpu.gpuContext.createDeviceBuffer(
+      gpu.StorageMode.hostVisible,
+      vertices.lengthInBytes,
+    );
+    expect(buffer.overwrite(vertices), isTrue);
+    buffer.flush();
+
+    final gpu.CommandBuffer commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final gpu.Texture texture = await drawComputedTriangle(commandBuffer, wholeBuffer(buffer));
+    await submitAndWait(commandBuffer);
+    await expectTriangleCoversViewport(texture, covers: true);
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
   test('DeviceBuffer.overwrite fails when out of bounds', () async {
     final gpu.DeviceBuffer deviceBuffer = gpu.gpuContext.createDeviceBuffer(
       gpu.StorageMode.hostVisible,

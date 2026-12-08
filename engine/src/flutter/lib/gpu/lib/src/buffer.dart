@@ -157,7 +157,8 @@ base class DeviceBuffer extends NativeFieldWrapperClass1 {
   /// This method can only be used if the [DeviceBuffer] was created with
   /// [StorageMode.hostVisible]. An exception will be thrown otherwise.
   ///
-  /// If [lengthInBytes] is set to -1, the entire buffer will be flushed.
+  /// If [lengthInBytes] is -1 (the default), the buffer is flushed from
+  /// [offsetInBytes] to its end.
   ///
   /// On devices with coherent host memory (memory shared between the CPU and
   /// GPU), this method is a no-op.
@@ -178,7 +179,11 @@ base class DeviceBuffer extends NativeFieldWrapperClass1 {
         'The provided range must not be too large to fit within the buffer',
       );
     }
-    _flush(offsetInBytes, lengthInBytes);
+    // The engine takes the range as unsigned, so -1 would become SIZE_MAX.
+    _flush(
+      offsetInBytes,
+      lengthInBytes == -1 ? sizeInBytes - offsetInBytes : lengthInBytes,
+    );
   }
 
   @Native<Void Function(Pointer<Void>, Int, Int)>(
