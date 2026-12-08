@@ -1617,8 +1617,13 @@ void DispatchDisplayPlatformView(
     return;
   }
 
-  env->CallVoidMethod(java_object.obj(), display_method, view_id, x, y, width,
-                      height, viewWidth, viewHeight, java_mutators_stack.obj());
+  // Explicit jint casts match the (IIIIIIIL...)V JNI signature on variadic
+  // CallVoidMethod (which performs no compile-time argument type checking).
+  env->CallVoidMethod(java_object.obj(), display_method,
+                      static_cast<jint>(view_id), static_cast<jint>(x),
+                      static_cast<jint>(y), static_cast<jint>(width),
+                      static_cast<jint>(height), static_cast<jint>(viewWidth),
+                      static_cast<jint>(viewHeight), java_mutators_stack.obj());
   FML_CHECK(fml::jni::CheckException(env));
 }
 

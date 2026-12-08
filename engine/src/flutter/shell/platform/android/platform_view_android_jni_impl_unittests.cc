@@ -57,6 +57,7 @@ void PlatformViewAndroidJNIImplTest::SetUpJVM() {
   const jclass kPlaceholderClass = reinterpret_cast<jclass>(100);
   const jfieldID kPlaceholderFieldID = reinterpret_cast<jfieldID>(200);
   const jmethodID kPlaceholderMethodID = reinterpret_cast<jmethodID>(300);
+  const jobject kPlaceholderObject = reinterpret_cast<jobject>(400);
 
   EXPECT_CALL(mock_env, GetObjectRefType(_))
       .WillRepeatedly(Return(JNILocalRefType));
@@ -71,6 +72,8 @@ void PlatformViewAndroidJNIImplTest::SetUpJVM() {
       .WillRepeatedly(Return(kPlaceholderMethodID));
   EXPECT_CALL(mock_env, GetStaticFieldID(_, _, _))
       .WillRepeatedly(Return(kPlaceholderFieldID));
+  EXPECT_CALL(mock_env, GetStaticObjectField(_, _))
+      .WillRepeatedly(Return(kPlaceholderObject));
   EXPECT_CALL(mock_env, GetStaticMethodID(_, _, _))
       .WillRepeatedly(Return(kPlaceholderMethodID));
   EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
@@ -281,6 +284,8 @@ TEST_F(PlatformViewAndroidJNIImplTest, SetViewportMetricsEmptyArrays) {
       .WillRepeatedly(Return(kPlaceholderMethodID));
   EXPECT_CALL(mock_env, GetStaticFieldID(_, _, _))
       .WillRepeatedly(Return(kPlaceholderFieldID));
+  EXPECT_CALL(mock_env, GetStaticObjectField(_, _))
+      .WillRepeatedly(Return(reinterpret_cast<jobject>(400)));
   EXPECT_CALL(mock_env, GetStaticMethodID(_, _, _))
       .WillRepeatedly(Return(kPlaceholderMethodID));
   EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
@@ -507,10 +512,8 @@ TEST_F(PlatformViewAndroidJNIImplTest,
         path_obj = tracker.AllocateNew<jobject>();
         return path_obj;
       });
-  EXPECT_CALL(mock_env, GetStaticObjectField(_, _))
-      .WillOnce([&](jclass, jfieldID) -> jobject {
-        return tracker.AllocateNew<jobject>();
-      });
+  // Path.FillType enum constants are cached at Register() time.
+  EXPECT_CALL(mock_env, GetStaticObjectField(_, _)).Times(0);
   EXPECT_CALL(mock_env, NewFloatArray(_))
       .WillRepeatedly([&](jsize) -> jfloatArray {
         return tracker.AllocateNew<jfloatArray>();
@@ -663,10 +666,7 @@ TEST_F(PlatformViewAndroidJNIImplTest,
       .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
         return tracker.AllocateNew<jobject>();
       });
-  EXPECT_CALL(mock_env, GetStaticObjectField(_, _))
-      .WillOnce([&](jclass, jfieldID) -> jobject {
-        return tracker.AllocateNew<jobject>();
-      });
+  EXPECT_CALL(mock_env, GetStaticObjectField(_, _)).Times(0);
   EXPECT_CALL(mock_env, NewFloatArray(_))
       .WillRepeatedly([&](jsize) -> jfloatArray {
         return tracker.AllocateNew<jfloatArray>();
