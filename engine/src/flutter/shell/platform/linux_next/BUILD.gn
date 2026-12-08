@@ -127,6 +127,25 @@ test_fixtures("flutter_linux_next_fixtures") {
   fixtures = []
 }
 
+source_set("fake_wayland_compositor") {
+  testonly = true
+
+  visibility = [ ":flutter_linux_next_unittests" ]
+
+  sources = [
+    "testing/fake_wayland_compositor.cc",
+    "testing/fake_wayland_compositor.h",
+  ]
+
+  public_configs =
+      [ "//flutter/shell/platform/linux_next/config:wayland_server" ]
+
+  deps = [
+    "//flutter/fml",
+    "//flutter/shell/platform/linux_next/third_party/wayland_protocols",
+  ]
+}
+
 executable("flutter_linux_next_unittests") {
   testonly = true
 
@@ -134,11 +153,13 @@ executable("flutter_linux_next_unittests") {
     "event_loop_unittests.cc",
     "flutter_linux_application_unittests.cc",
     "flutter_linux_engine_unittests.cc",
+    "wayland/wayland_window_unittests.cc",
   ]
 
   public_configs = [ "//flutter:config" ]
 
   deps = [
+    ":fake_wayland_compositor",
     ":flutter_linux_next_fixtures",
     ":flutter_linux_sources",
     "//flutter/shell/platform/embedder:embedder_as_internal_library",

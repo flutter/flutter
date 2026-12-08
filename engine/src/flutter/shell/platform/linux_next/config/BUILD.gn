@@ -22,6 +22,12 @@ _pkg_configs = [
     name = "libdrm"
     packages = [ "libdrm" ]
   },
+
+  # Only used by tests.
+  {
+    name = "wayland_server"
+    packages = [ "wayland-server" ]
+  },
 ]
 
 foreach(pkg, _pkg_configs) {
