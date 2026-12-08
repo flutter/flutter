@@ -4,7 +4,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
+import 'package:intl4x/datetime_format.dart';
 
 // This demo is based on
 // https://material.io/design/components/dialogs.html#full-screen-dialog
@@ -52,7 +52,11 @@ class DateTimeItem extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: <Widget>[
-                    Text(DateFormat('EEE, MMM d yyyy').format(date)),
+                    Text(
+                      DateTimeFormat.yearMonthDayWeekday(
+                        length: DateTimeLength.medium,
+                      ).format(date),
+                    ),
                     const Icon(Icons.arrow_drop_down, color: Colors.black54),
                   ],
                 ),

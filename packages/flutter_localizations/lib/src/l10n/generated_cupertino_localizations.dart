@@ -9,7 +9,8 @@
 import 'dart:collection';
 
 import 'package:flutter/cupertino.dart';
-import 'package:intl/intl.dart' as intl;
+import 'package:intl4x/datetime_format.dart' as intl_datetime;
+import 'package:intl4x/number_format.dart' as intl_number;
 
 import '../cupertino_localizations.dart';
 
@@ -18511,15 +18512,15 @@ final Set<String> kCupertinoSupportedLanguages = HashSet<String>.from(const <Str
 )
 GlobalCupertinoLocalizations? getCupertinoTranslation(
   Locale locale,
-  intl.DateFormat fullYearFormat,
-  intl.DateFormat dayFormat,
-  intl.DateFormat weekdayFormat,
-  intl.DateFormat mediumDateFormat,
-  intl.DateFormat singleDigitHourFormat,
-  intl.DateFormat singleDigitMinuteFormat,
-  intl.DateFormat doubleDigitMinuteFormat,
-  intl.DateFormat singleDigitSecondFormat,
-  intl.NumberFormat decimalFormat,
+  intl_datetime.DateTimeFormatterStandalone fullYearFormat,
+  intl_datetime.DateTimeFormatter dayFormat,
+  intl_datetime.DateTimeFormatter weekdayFormat,
+  intl_datetime.DateTimeFormatter mediumDateFormat,
+  intl_number.NumberFormat singleDigitHourFormat,
+  intl_number.NumberFormat singleDigitMinuteFormat,
+  intl_number.NumberFormat doubleDigitMinuteFormat,
+  intl_number.NumberFormat singleDigitSecondFormat,
+  intl_number.NumberFormat decimalFormat,
 ) {
   switch (locale.languageCode) {
     case 'af':

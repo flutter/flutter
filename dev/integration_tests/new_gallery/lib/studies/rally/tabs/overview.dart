@@ -254,7 +254,7 @@ class _FinancialView extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(left: 16, right: 16),
                     child: SelectableText(
-                      usdWithSignFormat(context).format(total),
+                      usdWithSignFormat(context).format(total!),
                       style: theme.textTheme.bodyLarge!.copyWith(
                         fontSize: 44 / reducedTextScale(context),
                         fontWeight: FontWeight.w600,

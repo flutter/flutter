@@ -2,16 +2,19 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:intl/intl.dart';
 library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart' as intl;
+import 'package:intl4x/calendar.dart' as intl_calendar;
+import 'package:intl4x/datetime_format.dart' as intl_datetime;
+import 'package:intl4x/locale.dart' as intl_locale;
+import 'package:intl4x/number_format.dart' as intl_number;
 
 import 'cupertino_localizations.dart';
 import 'l10n/generated_material_localizations.dart';
-import 'utils/date_localizations.dart' as util;
+import 'utils/date_parser.dart';
+import 'utils/plural_rules.dart' as plural_rules;
 import 'widgets_localizations.dart';
 
 // Examples can assume:
@@ -116,15 +119,15 @@ abstract class GlobalMaterialLocalizations implements MaterialLocalizations {
   });
 
   final String _localeName;
-  final intl.DateFormat _fullYearFormat;
-  final intl.DateFormat _compactDateFormat;
-  final intl.DateFormat _shortDateFormat;
-  final intl.DateFormat _mediumDateFormat;
-  final intl.DateFormat _longDateFormat;
-  final intl.DateFormat _yearMonthFormat;
-  final intl.DateFormat _shortMonthDayFormat;
-  final intl.NumberFormat _decimalFormat;
-  final intl.NumberFormat _twoDigitZeroPaddedFormat;
+  final intl_datetime.DateTimeFormatterStandalone _fullYearFormat;
+  final intl_datetime.DateTimeFormatter _compactDateFormat;
+  final intl_datetime.DateTimeFormatter _shortDateFormat;
+  final intl_datetime.DateTimeFormatter _mediumDateFormat;
+  final intl_datetime.DateTimeFormatter _longDateFormat;
+  final intl_datetime.DateTimeFormatter _yearMonthFormat;
+  final intl_datetime.DateTimeFormatter _shortMonthDayFormat;
+  final intl_number.NumberFormat _decimalFormat;
+  final intl_number.NumberFormat _twoDigitZeroPaddedFormat;
 
   @override
   String formatHour(TimeOfDay timeOfDay, {bool alwaysUse24HourFormat = false}) {
@@ -181,20 +184,40 @@ abstract class GlobalMaterialLocalizations implements MaterialLocalizations {
 
   @override
   DateTime? parseCompactDate(String? inputString) {
-    try {
-      return inputString != null ? _compactDateFormat.parseStrict(inputString) : null;
-    } on FormatException {
-      return null;
-    }
+    return DateParser.parse(inputString, _compactDateFormat);
   }
+
+  static final Map<String, List<String>> _narrowWeekdaysCache = <String, List<String>>{};
 
   @override
   List<String> get narrowWeekdays {
-    return _longDateFormat.dateSymbols.NARROWWEEKDAYS;
+    // TODO(intl4x): Replace with Style.narrow weekday formatting once supported
+    // in intl4x and icu4x.
+    return _narrowWeekdaysCache.putIfAbsent(_localeName, () {
+      final intl_locale.Locale intlLocale = intl_locale.Locale.parse(
+        _localeName.replaceAll('_', '-'),
+      );
+      final intl_datetime.DateTimeFormatter formatter = intl_datetime.DateTimeFormat.weekday(
+        locale: intlLocale,
+        length: intl_datetime.DateTimeLength.short,
+      );
+      return List<String>.unmodifiable(
+        List<String>.generate(7, (int index) {
+          // 2026-07-12 is a Sunday.
+          final String formatted = formatter.format(DateTime.utc(2026, 7, 12 + index));
+          return formatted.isEmpty ? formatted : String.fromCharCode(formatted.runes.first);
+        }),
+      );
+    });
   }
 
   @override
-  int get firstDayOfWeekIndex => (_longDateFormat.dateSymbols.FIRSTDAYOFWEEK + 1) % 7;
+  int get firstDayOfWeekIndex {
+    final intl_locale.Locale intlLocale = intl_locale.Locale.parse(
+      _localeName.replaceAll('_', '-'),
+    );
+    return intl_calendar.Weekday.firstDayOfWeek(intlLocale).isoIndex % 7;
+  }
 
   @override
   String formatDecimal(int number) {
@@ -406,7 +429,7 @@ abstract class GlobalMaterialLocalizations implements MaterialLocalizations {
 
   @override
   String selectedRowCountTitle(int selectedRowCount) {
-    return intl.Intl.pluralLogic(
+    return plural_rules.pluralLogic(
       selectedRowCount,
       zero: selectedRowCountTitleZero,
       one: selectedRowCountTitleOne,
@@ -543,7 +566,7 @@ abstract class GlobalMaterialLocalizations implements MaterialLocalizations {
 
   @override
   String licensesPackageDetailText(int licenseCount) {
-    return intl.Intl.pluralLogic(
+    return plural_rules.pluralLogic(
       licenseCount,
       zero: licensesPackageDetailTextZero,
       one: licensesPackageDetailTextOne,
@@ -652,7 +675,7 @@ abstract class GlobalMaterialLocalizations implements MaterialLocalizations {
 
   @override
   String remainingTextFieldCharacterCount(int remaining) {
-    return intl.Intl.pluralLogic(
+    return plural_rules.pluralLogic(
       remaining,
       zero: remainingTextFieldCharacterCountZero,
       one: remainingTextFieldCharacterCountOne,
@@ -732,60 +755,49 @@ class _MaterialLocalizationsDelegate extends LocalizationsDelegate<MaterialLocal
   Future<MaterialLocalizations> load(Locale locale) {
     assert(isSupported(locale));
     return _loadedTranslations.putIfAbsent(locale, () {
-      util.loadDateIntlDataIfNotLoaded();
+      final intl_locale.Locale intlLocale = intl_locale.Locale.parse(locale.toLanguageTag());
 
-      final String localeName = intl.Intl.canonicalizedLocale(locale.toString());
-      assert(
-        locale.toString() == localeName,
-        'Flutter does not support the non-standard locale form $locale (which '
-        'might be $localeName',
+      final intl_datetime.DateTimeFormatterStandalone fullYearFormat =
+          intl_datetime.DateTimeFormat.year(
+            locale: intlLocale,
+            yearStyle: intl_datetime.YearStyle.full,
+          );
+      final intl_datetime.DateTimeFormatter compactDateFormat =
+          intl_datetime.DateTimeFormat.yearMonthDay(
+            locale: intlLocale,
+            length: intl_datetime.DateTimeLength.short,
+          );
+      final intl_datetime.DateTimeFormatter shortDateFormat =
+          intl_datetime.DateTimeFormat.yearMonthDay(
+            locale: intlLocale,
+            length: intl_datetime.DateTimeLength.medium,
+          );
+      final intl_datetime.DateTimeFormatter mediumDateFormat =
+          intl_datetime.DateTimeFormat.monthDayWeekday(
+            locale: intlLocale,
+            length: intl_datetime.DateTimeLength.medium,
+          );
+      final intl_datetime.DateTimeFormatter longDateFormat =
+          intl_datetime.DateTimeFormat.yearMonthDayWeekday(
+            locale: intlLocale,
+            length: intl_datetime.DateTimeLength.long,
+          );
+      final intl_datetime.DateTimeFormatter yearMonthFormat =
+          intl_datetime.DateTimeFormat.yearMonth(
+            locale: intlLocale,
+            length: intl_datetime.DateTimeLength.long,
+          );
+      final intl_datetime.DateTimeFormatter shortMonthDayFormat =
+          intl_datetime.DateTimeFormat.monthDay(
+            locale: intlLocale,
+            length: intl_datetime.DateTimeLength.medium,
+          );
+      final intl_number.NumberFormat decimalFormat = intl_number.NumberFormat(locale: intlLocale);
+      final intl_number.NumberFormat twoDigitZeroPaddedFormat = intl_number.NumberFormat(
+        locale: intlLocale,
+        minimumIntegerDigits: 2,
+        useGrouping: intl_number.Grouping.never,
       );
-
-      intl.DateFormat fullYearFormat;
-      intl.DateFormat compactDateFormat;
-      intl.DateFormat shortDateFormat;
-      intl.DateFormat mediumDateFormat;
-      intl.DateFormat longDateFormat;
-      intl.DateFormat yearMonthFormat;
-      intl.DateFormat shortMonthDayFormat;
-      if (intl.DateFormat.localeExists(localeName)) {
-        fullYearFormat = intl.DateFormat.y(localeName);
-        compactDateFormat = intl.DateFormat.yMd(localeName);
-        shortDateFormat = intl.DateFormat.yMMMd(localeName);
-        mediumDateFormat = intl.DateFormat.MMMEd(localeName);
-        longDateFormat = intl.DateFormat.yMMMMEEEEd(localeName);
-        yearMonthFormat = intl.DateFormat.yMMMM(localeName);
-        shortMonthDayFormat = intl.DateFormat.MMMd(localeName);
-      } else if (intl.DateFormat.localeExists(locale.languageCode)) {
-        fullYearFormat = intl.DateFormat.y(locale.languageCode);
-        compactDateFormat = intl.DateFormat.yMd(locale.languageCode);
-        shortDateFormat = intl.DateFormat.yMMMd(locale.languageCode);
-        mediumDateFormat = intl.DateFormat.MMMEd(locale.languageCode);
-        longDateFormat = intl.DateFormat.yMMMMEEEEd(locale.languageCode);
-        yearMonthFormat = intl.DateFormat.yMMMM(locale.languageCode);
-        shortMonthDayFormat = intl.DateFormat.MMMd(locale.languageCode);
-      } else {
-        fullYearFormat = intl.DateFormat.y();
-        compactDateFormat = intl.DateFormat.yMd();
-        shortDateFormat = intl.DateFormat.yMMMd();
-        mediumDateFormat = intl.DateFormat.MMMEd();
-        longDateFormat = intl.DateFormat.yMMMMEEEEd();
-        yearMonthFormat = intl.DateFormat.yMMMM();
-        shortMonthDayFormat = intl.DateFormat.MMMd();
-      }
-
-      intl.NumberFormat decimalFormat;
-      intl.NumberFormat twoDigitZeroPaddedFormat;
-      if (intl.NumberFormat.localeExists(localeName)) {
-        decimalFormat = intl.NumberFormat.decimalPattern(localeName);
-        twoDigitZeroPaddedFormat = intl.NumberFormat('00', localeName);
-      } else if (intl.NumberFormat.localeExists(locale.languageCode)) {
-        decimalFormat = intl.NumberFormat.decimalPattern(locale.languageCode);
-        twoDigitZeroPaddedFormat = intl.NumberFormat('00', locale.languageCode);
-      } else {
-        decimalFormat = intl.NumberFormat.decimalPattern();
-        twoDigitZeroPaddedFormat = intl.NumberFormat('00');
-      }
 
       return SynchronousFuture<MaterialLocalizations>(
         getMaterialTranslation(

@@ -10,7 +10,7 @@ dependencies:
   analyzer: any
   args: any
   crypto: any
-  intl: any
+  intl4x: any
   file: any
   flutter_devicelab:
     path: ../devicelab

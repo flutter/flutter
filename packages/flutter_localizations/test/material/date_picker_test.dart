@@ -5,7 +5,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:intl/intl.dart' as intl;
+import 'package:intl4x/locale.dart' as intl_locale;
+import 'package:intl4x/number_format.dart' as intl_number;
 
 void main() {
   late DateTime firstDate;
@@ -19,7 +20,10 @@ void main() {
   });
 
   group(CalendarDatePicker, () {
-    final arabicNumbers = intl.NumberFormat('0', 'ar');
+    final arabicNumbers = intl_number.NumberFormat(
+      locale: intl_locale.Locale.parse('ar'),
+      useGrouping: intl_number.Grouping.never,
+    );
     final testLocales = <Locale, Map<String, dynamic>>{
       // Tests the default.
       const Locale('en', 'US'): <String, dynamic>{

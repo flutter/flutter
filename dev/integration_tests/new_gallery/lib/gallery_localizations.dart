@@ -7,7 +7,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:intl/intl.dart' as intl;
+import 'package:intl4x/locale.dart' as intl_locale;
 
 import 'gallery_localizations_en.dart';
 
@@ -63,9 +63,14 @@ import 'gallery_localizations_en.dart';
 /// be consistent with the languages listed in the GalleryLocalizations.supportedLocales
 /// property.
 abstract class GalleryLocalizations {
-  GalleryLocalizations(String locale) : localeName = intl.Intl.canonicalizedLocale(locale);
+  GalleryLocalizations(String locale)
+    : intlLocale = intl_locale.Locale.parse(locale.replaceAll('_', '-')),
+      localeName = intl_locale.Locale.parse(
+        locale.replaceAll('_', '-'),
+      ).toLanguageTag().replaceAll('-', '_');
 
   final String localeName;
+  final intl_locale.Locale intlLocale;
 
   static GalleryLocalizations? of(BuildContext context) {
     return Localizations.of<GalleryLocalizations>(context, GalleryLocalizations);

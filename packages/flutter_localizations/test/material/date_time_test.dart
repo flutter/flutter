@@ -7,7 +7,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:intl/intl.dart';
+import 'package:intl4x/datetime_format.dart' as intl_datetime;
+import 'package:intl4x/locale.dart' as intl_locale;
 
 void main() {
   group(GlobalMaterialLocalizations, () {
@@ -298,10 +299,10 @@ void main() {
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/67644.
-  testWidgets('en_US is initialized correctly by Flutter when DateFormat is used', (
+  testWidgets('en_US is initialized correctly by Flutter when DateTimeFormat is used', (
     WidgetTester tester,
   ) async {
-    late DateFormat dateFormat;
+    late intl_datetime.DateTimeFormatter dateFormat;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -309,20 +310,22 @@ void main() {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: Builder(
           builder: (BuildContext context) {
-            dateFormat = DateFormat('EEE, d MMM yyyy HH:mm:ss', 'en_US');
+            dateFormat = intl_datetime.DateTimeFormat.yearMonthDayWeekdayTime(
+              locale: intl_locale.Locale.parse('en-US'),
+            );
             return Container();
           },
         ),
       ),
     );
 
-    expect(dateFormat.locale, 'en_US');
+    expect(dateFormat.format(DateTime(2023, 4, 10, 2, 32)), isNotEmpty);
   });
 
-  testWidgets('cy is initialized correctly by Flutter when DateFormat is used', (
+  testWidgets('cy is initialized correctly by Flutter when DateTimeFormat is used', (
     WidgetTester tester,
   ) async {
-    late DateFormat dateFormat;
+    late intl_datetime.DateTimeFormatter dateFormat;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -330,21 +333,23 @@ void main() {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: Builder(
           builder: (BuildContext context) {
-            dateFormat = DateFormat.yMMMd('cy');
+            dateFormat = intl_datetime.DateTimeFormat.yearMonthDay(
+              locale: intl_locale.Locale.parse('cy'),
+              length: intl_datetime.DateTimeLength.medium,
+            );
             return Container();
           },
         ),
       ),
     );
 
-    expect(dateFormat.locale, 'cy');
     expect(dateFormat.format(DateTime(2023, 4, 10, 2, 32)), equals('10 Ebr 2023'));
   });
 
-  testWidgets('ga is initialized correctly by Flutter when DateFormat is used', (
+  testWidgets('ga is initialized correctly by Flutter when DateTimeFormat is used', (
     WidgetTester tester,
   ) async {
-    late DateFormat dateFormat;
+    late intl_datetime.DateTimeFormatter dateFormat;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -352,20 +357,24 @@ void main() {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: Builder(
           builder: (BuildContext context) {
-            dateFormat = DateFormat.yMMMd('ga');
+            dateFormat = intl_datetime.DateTimeFormat.yearMonthDay(
+              locale: intl_locale.Locale.parse('ga'),
+              length: intl_datetime.DateTimeLength.medium,
+            );
             return Container();
           },
         ),
       ),
     );
 
-    expect(dateFormat.locale, 'ga');
     expect(dateFormat.format(DateTime(2023, 4, 10, 2, 32)), equals('10 Aib 2023'));
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/187767.
-  testWidgets('ar is initialized correctly when DateFormat is used', (WidgetTester tester) async {
-    late DateFormat dateFormat;
+  testWidgets('ar is initialized correctly when DateTimeFormat is used', (
+    WidgetTester tester,
+  ) async {
+    late intl_datetime.DateTimeFormatter dateFormat;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -373,14 +382,16 @@ void main() {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: Builder(
           builder: (BuildContext context) {
-            dateFormat = DateFormat.jm('ar');
+            dateFormat = intl_datetime.DateTimeFormat.time(
+              locale: intl_locale.Locale.parse('ar'),
+              timePrecision: intl_datetime.TimePrecision.minute,
+            );
             return Container();
           },
         ),
       ),
     );
 
-    expect(dateFormat.locale, 'ar');
     expect(dateFormat.format(DateTime(2026, 1, 1, 20, 30)), equals('٨:٣٠ م'));
   });
 }

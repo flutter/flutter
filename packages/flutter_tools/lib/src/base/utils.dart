@@ -11,7 +11,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file/file.dart';
-import 'package:intl/intl.dart' as intl;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path; // flutter_ignore: package_path_import
 import 'package:stack_trace/stack_trace.dart';
@@ -81,24 +80,38 @@ String toPrettyJson(Object jsonable) {
   return '$value\n';
 }
 
-final _singleDigitPrecision = intl.NumberFormat('0.0');
-final _decimalPattern = intl.NumberFormat.decimalPattern();
+// TODO(intl4x): Consider intl4x NumberFormat once flutter_tools snapshot builds
+// with native code assets (bin/internal/shared.sh uses raw --snapshot-kind=app-jit).
+String _formatDecimalInt(int value) {
+  final String digits = value.abs().toString();
+  final buffer = StringBuffer();
+  if (value < 0) {
+    buffer.write('-');
+  }
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      buffer.write(',');
+    }
+    buffer.write(digits[i]);
+  }
+  return buffer.toString();
+}
 
 String getElapsedAsMinutesOrSeconds(Duration duration) {
   if (duration.inMinutes < 1) {
     return getElapsedAsSeconds(duration);
   }
   final double minutes = duration.inSeconds / Duration.secondsPerMinute;
-  return '${_singleDigitPrecision.format(minutes)}m';
+  return '${minutes.toStringAsFixed(1)}m';
 }
 
 String getElapsedAsSeconds(Duration duration) {
   final double seconds = duration.inMilliseconds / Duration.millisecondsPerSecond;
-  return '${_singleDigitPrecision.format(seconds)}s';
+  return '${seconds.toStringAsFixed(1)}s';
 }
 
 String getElapsedAsMilliseconds(Duration duration) {
-  return '${_decimalPattern.format(duration.inMilliseconds)}ms';
+  return '${_formatDecimalInt(duration.inMilliseconds)}ms';
 }
 
 /// Return a platform-appropriate [String] representing the size of the given number of bytes.

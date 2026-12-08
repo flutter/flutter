@@ -9,7 +9,7 @@ dependencies:
   flutter:
     sdk: flutter
   collection: any
-  intl: any
+  intl4x: any
   string_scanner: any
   url_launcher: any
   cupertino_icons: any

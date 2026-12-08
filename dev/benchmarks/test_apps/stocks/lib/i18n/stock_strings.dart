@@ -9,7 +9,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:intl/intl.dart' as intl;
+import 'package:intl4x/locale.dart' as intl_locale;
 
 import 'stock_strings_en.dart';
 import 'stock_strings_es.dart';
@@ -43,7 +43,7 @@ import 'stock_strings_es.dart';
 ///   # Internationalization support.
 ///   flutter_localizations:
 ///     sdk: flutter
-///   intl: any # Use the pinned version from flutter_localizations
+///   intl4x: any # Use the pinned version from flutter_localizations
 ///
 ///   # Rest of dependencies
 /// ```
@@ -68,9 +68,14 @@ import 'stock_strings_es.dart';
 /// be consistent with the languages listed in the StockStrings.supportedLocales
 /// property.
 abstract class StockStrings {
-  StockStrings(String locale) : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+  StockStrings(String locale)
+    : intlLocale = intl_locale.Locale.parse(locale.replaceAll('_', '-')),
+      localeName = intl_locale.Locale.parse(locale.replaceAll('_', '-'))
+          .toLanguageTag()
+          .replaceAll('-', '_');
 
   final String localeName;
+  final intl_locale.Locale intlLocale;
 
   static StockStrings of(BuildContext context) {
     return Localizations.of<StockStrings>(context, StockStrings)!;

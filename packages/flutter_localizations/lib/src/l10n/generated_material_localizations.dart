@@ -9,7 +9,8 @@
 import 'dart:collection';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart' as intl;
+import 'package:intl4x/datetime_format.dart' as intl_datetime;
+import 'package:intl4x/number_format.dart' as intl_number;
 
 import '../material_localizations.dart';
 
@@ -47658,15 +47659,15 @@ final Set<String> kMaterialSupportedLanguages = HashSet<String>.from(const <Stri
 )
 GlobalMaterialLocalizations? getMaterialTranslation(
   Locale locale,
-  intl.DateFormat fullYearFormat,
-  intl.DateFormat compactDateFormat,
-  intl.DateFormat shortDateFormat,
-  intl.DateFormat mediumDateFormat,
-  intl.DateFormat longDateFormat,
-  intl.DateFormat yearMonthFormat,
-  intl.DateFormat shortMonthDayFormat,
-  intl.NumberFormat decimalFormat,
-  intl.NumberFormat twoDigitZeroPaddedFormat,
+  intl_datetime.DateTimeFormatterStandalone fullYearFormat,
+  intl_datetime.DateTimeFormatter compactDateFormat,
+  intl_datetime.DateTimeFormatter shortDateFormat,
+  intl_datetime.DateTimeFormatter mediumDateFormat,
+  intl_datetime.DateTimeFormatter longDateFormat,
+  intl_datetime.DateTimeFormatter yearMonthFormat,
+  intl_datetime.DateTimeFormatter shortMonthDayFormat,
+  intl_number.NumberFormat decimalFormat,
+  intl_number.NumberFormat twoDigitZeroPaddedFormat,
 ) {
   switch (locale.languageCode) {
     case 'af':

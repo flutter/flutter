@@ -2,9 +2,28 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:intl/intl.dart' as intl;
+import 'package:intl4x/locale.dart' as intl_locale;
+import 'package:intl4x/plural_rules.dart' as intl_plural;
 
 import 'gallery_localizations.dart';
+
+String _pluralLogic(
+  num count, {
+  required String locale,
+  String? zero,
+  String? one,
+  required String other,
+}) {
+  if (count == 0 && zero != null) {
+    return zero;
+  }
+  if (count == 1 && one != null) {
+    return one;
+  }
+  return intl_plural.PluralRules(
+    locale: intl_locale.Locale.parse(locale.replaceAll('_', '-')),
+  ).select(count, zero: zero, one: one, other: other);
+}
 
 /// The translations for English (`en`).
 class GalleryLocalizationsEn extends GalleryLocalizations {
@@ -296,7 +315,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String rallyAlertsMessageUnassignedTransactions(num count) {
-    final String temp0 = intl.Intl.pluralLogic(
+    final String temp0 = _pluralLogic(
       count,
       locale: localeName,
       other:
@@ -1987,7 +2006,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String shrineCartItemCount(num quantity) {
-    return intl.Intl.pluralLogic(
+    return _pluralLogic(
       quantity,
       locale: localeName,
       other: '$quantity ITEMS',
@@ -2139,7 +2158,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String shrineScreenReaderCart(num quantity) {
-    return intl.Intl.pluralLogic(
+    return _pluralLogic(
       quantity,
       locale: localeName,
       other: 'Shopping cart, $quantity items',
@@ -2185,7 +2204,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String craneHours(num hours) {
-    final String temp0 = intl.Intl.pluralLogic(
+    final String temp0 = _pluralLogic(
       hours,
       locale: localeName,
       other: '${hours}h',
@@ -2196,7 +2215,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String craneMinutes(num minutes) {
-    final String temp0 = intl.Intl.pluralLogic(
+    final String temp0 = _pluralLogic(
       minutes,
       locale: localeName,
       other: '${minutes}m',
@@ -2230,7 +2249,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String craneFlyStops(num numberOfStops) {
-    final String temp0 = intl.Intl.pluralLogic(
+    final String temp0 = _pluralLogic(
       numberOfStops,
       locale: localeName,
       other: '$numberOfStops stops',
@@ -2242,7 +2261,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String craneSleepProperties(num totalProperties) {
-    final String temp0 = intl.Intl.pluralLogic(
+    final String temp0 = _pluralLogic(
       totalProperties,
       locale: localeName,
       other: '$totalProperties Available Properties',
@@ -2254,7 +2273,7 @@ class GalleryLocalizationsEn extends GalleryLocalizations {
 
   @override
   String craneEatRestaurants(num totalRestaurants) {
-    final String temp0 = intl.Intl.pluralLogic(
+    final String temp0 = _pluralLogic(
       totalRestaurants,
       locale: localeName,
       other: '$totalRestaurants Restaurants',
@@ -2915,7 +2934,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String rallyAlertsMessageUnassignedTransactions(num count) {
-    final String temp0 = intl.Intl.pluralLogic(
+    final String temp0 = _pluralLogic(
       count,
       locale: localeName,
       other:
@@ -4606,7 +4625,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String shrineCartItemCount(num quantity) {
-    final String temp0 = intl.Intl.pluralLogic(
+    final String temp0 = _pluralLogic(
       quantity,
       locale: localeName,
       other: '$quantity ITEMS',
@@ -4759,7 +4778,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String shrineScreenReaderCart(num quantity) {
-    final String temp0 = intl.Intl.pluralLogic(
+    final String temp0 = _pluralLogic(
       quantity,
       locale: localeName,
       other: 'Shopping basket, $quantity items',
@@ -4806,7 +4825,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String craneHours(num hours) {
-    final String temp0 = intl.Intl.pluralLogic(
+    final String temp0 = _pluralLogic(
       hours,
       locale: localeName,
       other: '${hours}h',
@@ -4817,7 +4836,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String craneMinutes(num minutes) {
-    final String temp0 = intl.Intl.pluralLogic(
+    final String temp0 = _pluralLogic(
       minutes,
       locale: localeName,
       other: '${minutes}m',
@@ -4851,7 +4870,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String craneFlyStops(num numberOfStops) {
-    final String temp0 = intl.Intl.pluralLogic(
+    final String temp0 = _pluralLogic(
       numberOfStops,
       locale: localeName,
       other: '$numberOfStops stops',
@@ -4863,7 +4882,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String craneSleepProperties(num totalProperties) {
-    final String temp0 = intl.Intl.pluralLogic(
+    final String temp0 = _pluralLogic(
       totalProperties,
       locale: localeName,
       other: '$totalProperties available properties',
@@ -4875,7 +4894,7 @@ class GalleryLocalizationsEnIs extends GalleryLocalizationsEn {
 
   @override
   String craneEatRestaurants(num totalRestaurants) {
-    return intl.Intl.pluralLogic(
+    return _pluralLogic(
       totalRestaurants,
       locale: localeName,
       other: '$totalRestaurants restaurants',

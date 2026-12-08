@@ -4,7 +4,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
-import 'package:intl/intl.dart' as intl;
+import 'package:intl4x/datetime_format.dart' as intl_datetime;
+import 'package:intl4x/number_format.dart' as intl_number;
 
 import '../../../data/gallery_options.dart';
 import '../../../layout/adaptive.dart';
@@ -60,10 +61,10 @@ class RallyLineChartPainter extends CustomPainter {
   final EdgeInsets padding;
 
   // The format for the dates.
-  final intl.DateFormat dateFormat;
+  final intl_datetime.DateTimeFormatter dateFormat;
 
   // The currency format.
-  final intl.NumberFormat numberFormat;
+  final intl_number.NumberFormat numberFormat;
 
   // Events to plot on the line as points.
   final List<DetailedEventData> events;

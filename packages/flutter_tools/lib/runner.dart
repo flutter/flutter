@@ -5,8 +5,6 @@
 import 'dart:async';
 
 import 'package:args/command_runner.dart';
-import 'package:intl/intl.dart' as intl;
-import 'package:intl/intl_standalone.dart' as intl_standalone;
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -115,14 +113,6 @@ Future<int> run(
     verboseHelp: verboseHelp,
   );
   commands(toolDependencies).forEach(runner.addCommand);
-
-  // Initialize the system locale.
-  final String systemLocale = await intl_standalone.findSystemLocale();
-  intl.Intl.defaultLocale = intl.Intl.verifiedLocale(
-    systemLocale,
-    intl.NumberFormat.localeExists,
-    onFailure: (String _) => 'en_US',
-  );
 
   final bool resolvedReportCrashes = reportCrashes ?? !botDetector.isRunningOnBot;
   Future<int> handleError(Object error, StackTrace? stackTrace) => _handleToolError(
