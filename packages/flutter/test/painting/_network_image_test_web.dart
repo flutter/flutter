@@ -21,7 +21,7 @@ import '../image_data.dart';
 import '../widgets/web_platform_view_registry_utils.dart';
 import '_test_http_request.dart';
 
-late ui.Image testImage;
+late final ui.Image testImage;
 
 void runTests() {
   _TestBinding.ensureInitialized();
@@ -31,12 +31,6 @@ void runTests() {
     testImage = await createTestImage();
     fakePlatformViewRegistry = FakePlatformViewRegistry();
     ui_web.debugOverridePlatformViewRegistry(fakePlatformViewRegistry);
-  });
-
-  setUp(() async {
-    if (testImage.debugDisposed) {
-      testImage = await createTestImage();
-    }
   });
 
   tearDown(() {
@@ -1159,7 +1153,7 @@ class _TwoFrameCodec implements ui.Codec {
   Future<ui.FrameInfo> getNextFrame() async {
     _frameNumber += 1;
     await onFrame(_frameNumber);
-    return _TestFrameInfo(testImage);
+    return _TestFrameInfo(testImage.clone());
   }
 
   @override
