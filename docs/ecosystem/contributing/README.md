@@ -138,7 +138,7 @@ If there is already a `NEXT` section, add your change to the existing list:
 
 ### Batched release
 
-Packages that receive a large number of PRs use a batched release model, both to avoid constant conflicts in `CHANGELOG.md` and `pubspec.yaml`, and to avoid constantly having new releases on pub.dev. For packages using batched release, any change that requires a CHANGELOG entry requires a new file in the package's `pending_changes/` directory. To do this without `update-release-info`, copy `template.yaml` to a new file with a descriptive name in the same directory, then edit it to have the correct CHANGELOG entry and version type.
+Packages that receive a large number of PRs use a batched release model, both to avoid constant conflicts in `CHANGELOG.md` and `pubspec.yaml`, and to avoid constantly having new releases on pub.dev. For packages using batched release, any change that requires a CHANGELOG entry requires a new file in the package's `pending_changelogs/` directory. To do this without `update-release-info`, copy `template.yaml` to a new file with a descriptive name in the same directory, then edit it to have the correct CHANGELOG entry and version type.
 
 ### Breaking changes
 
@@ -157,7 +157,7 @@ If there are multiple changes to make in a continuous-release package, they can 
 
 Because batched-release packages do not publish on every commit, they do not need `publish_to: none` to batch breaking changes. Instead, CI fails by default whenever a PR adds or modifies a pending changelog with `version: major` so breaking changes can be reviewed without landing accidentally:
 1. File an issue tracking all of the breaking changes to include in the next major release.
-1. Prepare PRs for all of the changes, including their `pending_changelogs/*.yaml` files with `version: major`. Ensure that they have all been reviewed, but do not land them yet. (CI will fail on the breaking change check, preventing accidental landing.)
+1. Prepare PRs for all of the changes, including their `pending_changelogs/*.yaml` files with `version: major`. Ensure that they have all been reviewed and approved, but do not land them yet. (CI will fail on the breaking change check, preventing accidental landing.)
 1. Once the major release is scheduled and all breaking change PRs are ready to land, add (or ask a reviewer to add) the `override: allow breaking change` label to each PR, re-run the failing check, and land them in the same batch release window.
 1. The next scheduled batch release PR will automatically aggregate all pending changelogs into a single major version bump.
 
