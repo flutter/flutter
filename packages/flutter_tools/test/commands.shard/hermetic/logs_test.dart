@@ -13,10 +13,11 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/logs.dart';
+import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/web/web_device.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -188,6 +189,21 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('exits cleanly on web device without hanging', () async {
+      final webDevice = WebServerDevice(logger: logger);
+      deviceManager.attachedDevices.add(webDevice);
+      final command = LogsCommand(
+        toolContext: toolContext,
+        applicationPackageFactory: FakeApplicationPackageFactory(),
+        sigterm: FakeProcessSignal(),
+        sigint: FakeProcessSignal(),
+      );
+
+      await createRunner(command).run(<String>['-d', WebServerDevice.kWebServerDeviceId, 'logs']);
+
+      expect(webDevice.getLogReader(), isA<NoOpDeviceLogReader>());
     });
   });
 }

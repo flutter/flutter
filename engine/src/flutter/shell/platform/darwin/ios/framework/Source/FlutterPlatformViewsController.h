@@ -5,30 +5,20 @@
 #ifndef FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERPLATFORMVIEWSCONTROLLER_H_
 #define FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERPLATFORMVIEWSCONTROLLER_H_
 
-#include <Metal/Metal.h>
-#include <memory>
-#include <unordered_map>
-#include <unordered_set>
-
-#include "flutter/flow/surface.h"
-#include "flutter/fml/task_runner.h"
-#include "flutter/fml/trace_event.h"
-#include "impeller/base/thread_safety.h"
+#import <Metal/Metal.h>
+#import <UIKit/UIKit.h>
 
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterChannels.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterPlatformViews.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterPlugin.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewResponder.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/overlay_layer_pool.h"
-#import "flutter/shell/platform/darwin/ios/ios_context.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 @class FlutterPlatformViewFrame;
 @class FlutterPlatformViewLayer;
 @class FlutterTouchInterceptingView;
-@class FlutterClippingMaskViewPool;
 
 @interface FlutterPlatformViewsController : NSObject
 
@@ -41,7 +31,18 @@ NS_ASSUME_NONNULL_BEGIN
 ///
 /// `FlutterViewController` sets this when its surface appears, and sets it to nil when the surface
 /// is destroyed.
+///
+/// Must only be accessed on the platform thread.
 @property(nonatomic, weak) UIView* _Nullable flutterView;
+
+/// The pixel format of `flutterView`'s Metal layer.
+///
+/// Returns `MTLPixelFormatBGRA8Unorm` if there is no Flutter view, or its layer isn't a Metal
+/// layer.
+///
+/// `IOSExternalViewEmbedder` creates overlay layers with this pixel format, so that they match the
+/// Flutter view. This may be called on any thread.
+- (MTLPixelFormat)flutterViewPixelFormat;
 
 /// @brief The flutter view controller.
 @property(nonatomic, weak) UIViewController<FlutterViewResponder>* _Nullable flutterViewController;
@@ -70,6 +71,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// @brief Sets the intrinsic content size of the Flutter view to `frameSize`.
 ///
+/// Does nothing if there is no Flutter view.
+///
 /// Must run on the platform thread.
 - (void)performResize:(CGSize)frameSize;
 
@@ -77,6 +80,10 @@ NS_ASSUME_NONNULL_BEGIN
 ///
 /// This method composites only the platform views whose layers in `frame` differ from the layers
 /// they were last composited with.
+///
+/// If there is no Flutter view, this method submits the frame's surfaces but doesn't add any views
+/// to the view hierarchy. Setting `flutterView` clears the platform views' last composited layers,
+/// so the next frame composites all of them.
 ///
 /// Must run on the platform thread.
 - (void)presentFrame:(FlutterPlatformViewFrame*)frame;
@@ -104,7 +111,7 @@ NS_ASSUME_NONNULL_BEGIN
 // Composites the platform view described by `layer`.
 //
 // This method sets the frames of the view's |ChildClippingView| and |FlutterTouchInterceptingView|,
-// then applies the layer's mutators.
+// then applies the layer's mutations.
 //
 // It divides by `devicePixelRatio` to convert the layer from physical pixels to points.
 - (void)compositeLayer:(FlutterPlatformViewLayer*)layer devicePixelRatio:(CGFloat)devicePixelRatio;
