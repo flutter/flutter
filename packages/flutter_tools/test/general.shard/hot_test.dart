@@ -688,6 +688,46 @@ name: my_app
       },
     );
 
+    for (final stayResident in <bool>[false, true]) {
+      test(
+        'deferred run calls exitApps once (${stayResident ? 'resident exit()' : 'stayResident: false'})',
+        () async {
+          final fs = MemoryFileSystem.test();
+          fs.file('lib/main.dart').createSync(recursive: true);
+          fs.file('pubspec.yaml').writeAsStringSync('name: test_app\n');
+          writePackageConfigFiles(directory: fs.currentDirectory, mainLibName: 'test_app');
+
+          final toolContext = FakeToolContext(
+            artifacts: Artifacts.test(),
+            cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
+            fs: fs,
+          );
+          final deferredDevice = _DeferredFlutterDevice(
+            FakeDevice(),
+            events: <String>[],
+            generator: _RecordingResidentCompiler(<String>[]),
+          );
+          final HotRunner runner = createHotRunner(
+            <FlutterDevice>[deferredDevice],
+            debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+            stayResident: stayResident,
+            target: 'lib/main.dart',
+            toolContext: toolContext,
+            buildSystem: _RecordingBuildSystem(<String>[]),
+          );
+
+          final appStartedCompleter = Completer<void>();
+          final Future<int> runFuture = runner.run(appStartedCompleter: appStartedCompleter);
+          await appStartedCompleter.future;
+          if (stayResident) {
+            await runner.exit();
+          }
+          expect(await runFuture, 0);
+          expect(deferredDevice.exitAppsCount, 1);
+        },
+      );
+    }
+
     test('throws ToolExit when multiple devices include a deferred device', () async {
       final fs = MemoryFileSystem.test();
       final toolContext = FakeToolContext(

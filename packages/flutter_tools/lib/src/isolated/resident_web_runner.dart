@@ -48,6 +48,8 @@ import 'devfs_web.dart';
 import 'mustache_template.dart';
 import 'web_expression_compiler.dart';
 
+export '../resident_runner.dart' show kNoClientConnectedMessage;
+
 /// Injectable factory to create a [ResidentWebRunner].
 class DwdsWebRunnerFactory extends WebRunnerFactory {
   @override
@@ -94,8 +96,6 @@ const kExitMessage =
     'Failed to establish connection with the application '
     'instance in Chrome.\nThis can happen if the websocket connection used by the '
     'web tooling is unable to correctly establish a connection, for example due to a firewall.';
-
-const kNoClientConnectedMessage = 'Recompile complete. No client connected.';
 
 class ResidentWebRunner extends ResidentRunner {
   ResidentWebRunner(

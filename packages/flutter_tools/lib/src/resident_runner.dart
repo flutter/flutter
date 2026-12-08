@@ -52,6 +52,8 @@ import 'version.dart';
 import 'vmservice.dart';
 import 'windows/visual_studio.dart';
 
+const kNoClientConnectedMessage = 'Recompile complete. No client connected.';
+
 class FlutterDevice {
   FlutterDevice(
     this.device, {
@@ -1254,6 +1256,7 @@ abstract class ResidentRunner extends ResidentHandlers {
 
   var _exited = false;
   var _detached = false;
+  var _didExitApp = false;
   var _finished = Completer<int>();
   BuildResult? _lastBuild;
 
@@ -1646,6 +1649,10 @@ abstract class ResidentRunner extends ResidentHandlers {
   }
 
   Future<void> exitApp() async {
+    if (_didExitApp) {
+      return;
+    }
+    _didExitApp = true;
     final futures = <Future<void>>[
       for (final FlutterDevice? device in flutterDevices) device!.exitApps(),
     ];
@@ -2112,8 +2119,7 @@ class TerminalHandler {
         return true;
       case 'R':
         // If hot restart is not supported for all devices, ignore the command.
-        if (!residentRunner.supportsRestart ||
-            !(residentRunner.hotMode || residentRunner.reloadIsRestart)) {
+        if (!residentRunner.supportsRestart) {
           return false;
         }
         final OperationResult result = await residentRunner.restart(fullRestart: true);

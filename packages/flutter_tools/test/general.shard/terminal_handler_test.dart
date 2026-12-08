@@ -934,6 +934,17 @@ void main() {
       await terminalHandler.processTerminalInput('R');
     });
 
+    test('R - hotRestart allowed when supportsRestart is true even if hotMode is false', () async {
+      final TerminalHandler terminalHandler = setUpTerminalHandler(<FakeVmServiceRequest>[]);
+      final runner = terminalHandler.residentRunner as FakeResidentRunner
+        ..hotMode = false
+        ..reloadIsRestart = false;
+
+      await terminalHandler.processTerminalInput('R');
+
+      expect(runner.calledRestart, true);
+    });
+
     test('r - hotReload', () async {
       final TerminalHandler terminalHandler = setUpTerminalHandler(<FakeVmServiceRequest>[]);
       final runner = terminalHandler.residentRunner as FakeResidentRunner;

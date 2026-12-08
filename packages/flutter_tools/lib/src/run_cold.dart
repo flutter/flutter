@@ -167,12 +167,14 @@ class ColdRunner extends ResidentRunner {
       'Performing hot restart...',
       progressId: _kHotRestartProgressId,
     );
+    var restartedAnyClient = false;
     try {
       for (final FlutterDevice device in flutterDevices) {
         final bool? restarted = await device.performRestart(runner: this);
         if (restarted == null) {
           throw StateError('Cold restart is not supported by ${device.device?.displayName}.');
         }
+        restartedAnyClient = restartedAnyClient || restarted;
       }
     } on ToolExit {
       return OperationResult(1, 'Failed to recompile application.');
@@ -181,6 +183,11 @@ class ColdRunner extends ResidentRunner {
     } finally {
       _isRestarting = false;
       status.stop();
+    }
+
+    if (!restartedAnyClient) {
+      logger.printStatus(kNoClientConnectedMessage);
+      return OperationResult(0, '', noClientsConnected: true);
     }
 
     final Duration elapsed = systemClock.now().difference(start);
