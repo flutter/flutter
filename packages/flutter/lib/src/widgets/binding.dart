@@ -531,7 +531,8 @@ mixin WidgetsBinding
       _debugShowWidgetInspectorOverrideNotifierObject ??= ValueNotifier<bool>(false);
   ValueNotifier<bool>? _debugShowWidgetInspectorOverrideNotifierObject;
 
-  /// If true, forces the semantics debugger to be visible.
+  /// If true, forces the semantics debugger to be visible in every
+  /// [WidgetsApp].
   ///
   /// Overrides [WidgetsApp.showSemanticsDebugger]. Only has an effect in debug
   /// mode.

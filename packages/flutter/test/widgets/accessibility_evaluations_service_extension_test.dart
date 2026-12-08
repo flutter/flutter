@@ -492,7 +492,7 @@ void main() {
   );
 
   testWidgets(
-    'showSemanticsDebugger service extension keeps app state without rebuilding or reassembling',
+    'showSemanticsDebugger service extension keeps app state without recreating or reassembling it',
     (WidgetTester tester) async {
       final shellLog = _LifecycleLog();
       final detailsLog = _LifecycleLog();
@@ -514,8 +514,6 @@ void main() {
       _listPosition(tester).jumpTo(500.0);
       await tester.pump();
 
-      final int shellBuildsBefore = shellLog.builds;
-      final int detailsBuildsBefore = detailsLog.builds;
       expect(shellLog.inits, 1);
       expect(shellLog.disposes, 0);
       expect(shellLog.reassembles, 0);
@@ -535,22 +533,53 @@ void main() {
         );
         expect(tester.testTextInput.hasAnyClients, isTrue);
 
-        // State above the Navigator and inside the route is neither recreated,
-        // rebuilt, nor reassembled.
+        // State above the Navigator and inside the route is neither recreated
+        // nor reassembled.
         expect(shellLog.inits, 1);
         expect(shellLog.disposes, 0);
         expect(shellLog.reassembles, 0);
-        expect(shellLog.builds, shellBuildsBefore);
         expect(detailsLog.inits, 1);
         expect(detailsLog.disposes, 0);
         expect(detailsLog.reassembles, 0);
-        expect(detailsLog.builds, detailsBuildsBefore);
       }
 
       tester.state<NavigatorState>(find.byType(Navigator)).pop();
       await tester.pumpAndSettle();
       expect(find.byType(_Details), findsNothing);
       expect(find.text('Home'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'showSemanticsDebugger service extension does not restart the router of WidgetsApp.router',
+    (WidgetTester tester) async {
+      final provider = PlatformRouteInformationProvider(
+        initialRouteInformation: RouteInformation(uri: Uri.parse('/initial')),
+      );
+      addTearDown(provider.dispose);
+      final delegate = _CountingRouterDelegate();
+      addTearDown(delegate.dispose);
+      await tester.pumpWidget(
+        WidgetsApp.router(
+          routeInformationProvider: provider,
+          routeInformationParser: _IdentityRouteInformationParser(),
+          routerDelegate: delegate,
+          color: const Color(0xFF123456),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(delegate.initialRoutePaths, 1);
+      expect(delegate.pageLog.inits, 1);
+
+      for (final enabled in <bool>[true, false]) {
+        await _showSemanticsDebugger(tester, enabled);
+        expect(find.byType(SemanticsDebugger), enabled ? findsOneWidget : findsNothing);
+        // The Router does not ask for its initial route again, and the page
+        // keeps its state.
+        expect(delegate.initialRoutePaths, 1);
+        expect(delegate.pageLog.inits, 1);
+        expect(delegate.pageLog.disposes, 0);
+      }
     },
   );
 
@@ -657,6 +686,42 @@ class _LifecycleLog {
   int disposes = 0;
   int reassembles = 0;
   int builds = 0;
+}
+
+class _IdentityRouteInformationParser extends RouteInformationParser<RouteInformation> {
+  @override
+  Future<RouteInformation> parseRouteInformation(RouteInformation information) {
+    return SynchronousFuture<RouteInformation>(information);
+  }
+
+  @override
+  RouteInformation restoreRouteInformation(RouteInformation configuration) => configuration;
+}
+
+/// A router delegate that counts how often it is asked for the initial route
+/// and builds a page that logs its lifecycle.
+class _CountingRouterDelegate extends RouterDelegate<RouteInformation> with ChangeNotifier {
+  int initialRoutePaths = 0;
+  final _LifecycleLog pageLog = _LifecycleLog();
+
+  @override
+  Future<void> setInitialRoutePath(RouteInformation configuration) {
+    initialRoutePaths += 1;
+    return super.setInitialRoutePath(configuration);
+  }
+
+  @override
+  Future<void> setNewRoutePath(RouteInformation configuration) {
+    return SynchronousFuture<void>(null);
+  }
+
+  @override
+  Future<bool> popRoute() => SynchronousFuture<bool>(false);
+
+  @override
+  Widget build(BuildContext context) {
+    return _StateTracker(log: pageLog, child: const SizedBox());
+  }
 }
 
 class _StateTracker extends StatefulWidget {

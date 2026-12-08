@@ -26,6 +26,8 @@ void main() {
     expect(find.byType(PerformanceOverlay), findsNothing);
     expect(find.byType(SemanticsDebugger), findsNothing);
     expect(find.byType(CheckedModeBanner), findsOneWidget);
+    // Support for the semantics debugger override adds no Stack.
+    expect(find.byType(Stack), findsNothing);
   });
 
   testWidgets('showPerformanceOverlayOverride true', (WidgetTester tester) async {
@@ -58,6 +60,7 @@ void main() {
     expect(find.byType(Navigator), findsOneWidget);
     expect(find.byType(SemanticsDebugger), findsOneWidget);
     expect(find.byType(CheckedModeBanner), findsOneWidget);
+    expect(find.byType(Stack), findsNothing);
     WidgetsBinding.instance.debugShowSemanticsDebuggerOverride = false;
   });
 
