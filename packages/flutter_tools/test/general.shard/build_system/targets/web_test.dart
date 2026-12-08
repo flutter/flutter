@@ -406,7 +406,7 @@ _flutter.loader.load();
 
     final Directory assetsDir = environment.outputDir.childDirectory('assets');
     final fontManifest =
-        jsonDecode(assetsDir.childFile('FontManifest.json').readAsStringSync()) as List<dynamic>;
+        jsonDecode(assetsDir.childFile('FontManifest.json').readAsStringSync()) as List<Object?>;
     expect(
       fontManifest,
       contains(
