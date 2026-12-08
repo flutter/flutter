@@ -254,7 +254,9 @@ void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSString* 
 - (std::unique_ptr<flutter::Shell>)spawnShellFromBackend:(FlutterShell*)parent
                                         runConfiguration:(flutter::RunConfiguration)configuration
                                             initialRoute:(NSString*)initialRoute {
+  FML_DCHECK(NSThread.isMainThread);
   FML_DCHECK(!_shell);
+  FML_DCHECK(!_threadHost);
   FML_DCHECK(parent && parent->_shell);
   id<FlutterEngineBackendDelegate> delegate = self.delegate;
   FML_DCHECK(delegate);
