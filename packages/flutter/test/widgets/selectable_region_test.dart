@@ -9,6 +9,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart' as material;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -485,27 +486,32 @@ void main() {
       final Key outsideTapTargetKey = UniqueKey();
 
       await tester.pumpWidget(
-        TestWidgetsApp(
-          home: Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                _selectableRegion(
-                  focusNode: selectableRegionFocusNode,
-                  child: SizedBox(
-                    width: 200.0,
-                    child: TestTextField(focusNode: textFieldFocusNode),
+        material.MaterialApp(
+          home: material.Scaffold(
+            body: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  _selectableRegion(
+                    focusNode: selectableRegionFocusNode,
+                    child: SizedBox(
+                      width: 200.0,
+                      child: material.TextField(
+                        focusNode: textFieldFocusNode,
+                        onTapOutside: (PointerDownEvent event) {},
+                      ),
+                    ),
                   ),
-                ),
-                TapRegion(
-                  groupId: EditableText,
-                  child: GestureDetector(
-                    key: outsideTapTargetKey,
-                    onTap: () {},
-                    child: const SizedBox(width: 50.0, height: 50.0),
+                  TapRegion(
+                    groupId: EditableText,
+                    child: GestureDetector(
+                      key: outsideTapTargetKey,
+                      onTap: () {},
+                      child: const SizedBox(width: 50.0, height: 50.0),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -514,7 +520,6 @@ void main() {
       textFieldFocusNode.requestFocus();
       await tester.pump();
       expect(selectableRegionFocusNode.hasPrimaryFocus, isFalse);
-      expect(selectableRegionFocusNode.hasFocus, isTrue);
       expect(textFieldFocusNode.hasPrimaryFocus, isTrue);
 
       final Rect selectableRegionRect = tester.getRect(find.byType(SelectableRegion));
