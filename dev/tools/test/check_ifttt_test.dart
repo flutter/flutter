@@ -792,6 +792,63 @@ void main() {
       expect(repo.check(base).$1, 1);
     });
 
+    test('a removed block is checked when another block moves to its line', () {
+      repo.write('a.dart', '''
+        // %IF%(a)
+        x
+        // %THEN%(notes.txt)
+        // %IF%(b)
+        y
+        // %THEN%(gradle/Constants.kt)
+        ''');
+      final String base = repo.commit();
+      repo.write('a.dart', '''
+        // %IF%(b)
+        Y
+        // %THEN%(gradle/Constants.kt)
+        ''');
+      repo.replace('gradle/Constants.kt', 'fun unrelated() = 1', 'fun unrelated() = 2');
+      repo.commit();
+      final (int errors, String output) = repo.check(base);
+      expect(errors, 1, reason: output);
+      expect(
+        output,
+        contains(
+          'a.dart:1: error: lines guarded by LINT.IfChange(a) changed, '
+          'but this target did not: notes.txt.',
+        ),
+      );
+      expect(output, contains('2 changed LINT.IfChange block(s)'));
+    });
+
+    test('a removed unlabeled block is checked when another block moves to its line', () {
+      repo.write('a.dart', '''
+        // %IF%
+        x
+        // %THEN%(notes.txt)
+        // %IF%(b)
+        y
+        // %THEN%(gradle/Constants.kt)
+        ''');
+      final String base = repo.commit();
+      repo.write('a.dart', '''
+        // %IF%(b)
+        Y
+        // %THEN%(gradle/Constants.kt)
+        ''');
+      repo.replace('gradle/Constants.kt', 'fun unrelated() = 1', 'fun unrelated() = 2');
+      repo.commit();
+      final (int errors, String output) = repo.check(base);
+      expect(errors, 1, reason: output);
+      expect(
+        output,
+        contains(
+          'a.dart:1: error: lines guarded by LINT.IfChange changed, '
+          'but this target did not: notes.txt.',
+        ),
+      );
+    });
+
     test('a pure rename passes', () {
       repo.git(<String>['mv', 'gradle/Constants.kt', 'gradle/Renamed.kt']);
       repo.commit();

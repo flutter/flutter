@@ -49,24 +49,28 @@ jobs:
 
       # bin/dart downloads the Dart SDK of the engine version that it computes
       # from HEAD. When a pull request changes the engine or DEPS, that version
-      # isn't published yet, so use the base branch's version instead. This
-      # mirrors bin/internal/content_aware_hash.sh. If neither version is
+      # isn't published yet, so use the version of the base branch (HEAD^1)
+      # instead. In the merge queue, HEAD^1 can be an earlier entry whose
+      # engine isn't published either, so fall back to the tip of master.
+      # The hash mirrors bin/internal/content_aware_hash.sh. If no version is
       # published, bin/dart picks the version as usual.
       - name: Find a published engine version
         id: engine
         run: |
           set -euo pipefail
-          version=''
-          for ref in 'HEAD^1' 'HEAD'; do
-            if git rev-parse --verify --quiet "$ref^{commit}" > /dev/null; then
-              hash="$(git ls-tree "$ref" -- DEPS engine bin/internal/release-candidate-branch.version | git hash-object --stdin)"
-              if curl --silent --fail --head --location --output /dev/null \
-                  "https://storage.googleapis.com/flutter_infra_release/flutter/$hash/dart-sdk-linux-x64.zip"; then
-                version="$hash"
-                break
-              fi
-            fi
-          done
+          # Prints the engine version of a commit if its Dart SDK is published.
+          published_version() {
+            local hash
+            git rev-parse --verify --quiet "$1^{commit}" > /dev/null || return 1
+            hash="$(git ls-tree "$1" -- DEPS engine bin/internal/release-candidate-branch.version | git hash-object --stdin)"
+            curl --silent --fail --head --location --output /dev/null \
+              "https://storage.googleapis.com/flutter_infra_release/flutter/$hash/dart-sdk-linux-x64.zip" || return 1
+            echo "$hash"
+          }
+          version="$(published_version 'HEAD^1' || published_version 'HEAD' || true)"
+          if [[ -z "$version" ]] && git fetch --quiet --no-tags --depth=1 origin master; then
+            version="$(published_version FETCH_HEAD || true)"
+          fi
           echo "Engine version: ${version:-(computed by bin/dart)}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

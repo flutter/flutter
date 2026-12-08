@@ -877,8 +877,10 @@ int checkDiff(String repo, String base, String head, Reporter reporter, {String?
   final int structuralErrors = reporter.count - startCount;
 
   // Collect the blocks whose guarded lines changed, keyed to avoid duplicates.
-  // Adding or removing blank lines doesn't count as a change.
-  final triggered = <(String, int), Block>{};
+  // Adding or removing blank lines doesn't count as a change. A removed block
+  // keeps its base line number, so the key says which side the block is from;
+  // otherwise it could replace a head block that now starts on the same line.
+  final triggered = <(String, int, bool), Block>{};
   for (final change in changes) {
     final ParsedFile? oldFile = baseSide.parse(change.oldPath);
     final ParsedFile? newFile = headSide.parse(change.newPath);
@@ -886,7 +888,7 @@ int checkDiff(String repo, String base, String head, Reporter reporter, {String?
       final Set<int> added = newFile.nonBlank(change.addedLines);
       for (final Block block in newFile.blocks) {
         if (block.contains(added)) {
-          triggered[(block.path, block.start)] = block;
+          triggered[(block.path, block.start, false)] = block;
         }
       }
     }
@@ -894,8 +896,12 @@ int checkDiff(String repo, String base, String head, Reporter reporter, {String?
       final Set<int> deleted = oldFile.nonBlank(change.deletedLines);
       for (final Block block in oldFile.blocks) {
         if (change.newPath == null || block.contains(deleted)) {
-          final Block current = _correspondingBlock(block, oldFile, newFile) ?? block;
-          triggered[(current.path, current.start)] = current;
+          final Block? current = _correspondingBlock(block, oldFile, newFile);
+          if (current != null) {
+            triggered[(current.path, current.start, false)] = current;
+          } else {
+            triggered[(block.path, block.start, true)] = block;
+          }
         }
       }
     }
@@ -918,10 +924,14 @@ int checkDiff(String repo, String base, String head, Reporter reporter, {String?
         (oldBlock != null && oldBlock.contains(oldFile!.nonBlank(change.deletedLines)));
   }
 
-  final List<(String, int)> keys = triggered.keys.toList()
-    ..sort(((String, int) a, (String, int) b) {
-      final int byName = a.$1.compareTo(b.$1);
-      return byName != 0 ? byName : a.$2.compareTo(b.$2);
+  final List<(String, int, bool)> keys = triggered.keys.toList()
+    ..sort(((String, int, bool) a, (String, int, bool) b) {
+      final int byPath = a.$1.compareTo(b.$1);
+      if (byPath != 0) {
+        return byPath;
+      }
+      final int byLine = a.$2.compareTo(b.$2);
+      return byLine != 0 ? byLine : (a.$3 ? 1 : 0) - (b.$3 ? 1 : 0);
     });
   var violations = <(Block, List<String>)>[];
   for (final key in keys) {
