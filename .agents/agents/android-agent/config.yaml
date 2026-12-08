@@ -15,4 +15,5 @@ customization_config:
   customization_discovery_config:
     skills:
       inherit_user: true
-      skills_paths: []
+      skills_paths:
+        - workspace_relative: ".agents/agents/android-agent/skills"
