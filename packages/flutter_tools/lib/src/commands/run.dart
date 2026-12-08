@@ -44,7 +44,8 @@ import '../web/web_runner.dart';
 import 'daemon.dart';
 
 /// Shared logic between `flutter run` and `flutter drive` commands.
-abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
+abstract class RunCommandBase extends FlutterCommand
+    with PubAndToolingCommandMixin, TargetDevicesCommandMixin, DeviceBasedDevelopmentArtifacts {
   RunCommandBase({
     required this.assetBundleFactory,
     required this.buildSystem,
@@ -841,13 +842,16 @@ class RunCommand extends RunCommandBase {
       }
     }
 
+    final DebuggingOptions debuggingOptions = await createDebuggingOptions(
+      webDevServerConfig: webDevServerConfig,
+    );
     final flutterDevices = <FlutterDevice>[
       for (final Device device in devices!)
-        await FlutterDevice.create(
-          device,
+        await device.createFlutterDevice(
           buildInfo: buildInfo,
+          debuggingOptions: debuggingOptions,
+          flutterProject: project,
           residentCompilerFactory: residentCompilerFactory,
-          target: targetFile,
           toolContext: toolContext,
           userIdentifier: userIdentifier,
         ),

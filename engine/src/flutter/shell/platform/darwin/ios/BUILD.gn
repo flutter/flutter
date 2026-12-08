@@ -62,6 +62,16 @@ source_set("InternalFlutterSwift") {
     "//flutter/shell/platform/darwin/ios/framework",  # For module.modulemap
   ]
   bridge_header = "InternalFlutterSwift-Bridging-Header.h"
+
+  # When Swift APIs use types from the framework's public headers, the generated
+  # header imports the `Flutter` module.
+  #
+  # The engine's Obj-C code is compiled without modules, so we import the
+  # umbrella header instead.
+  swiftflags = [
+    "--objc-module-header",
+    "Flutter=flutter/shell/platform/darwin/ios/framework/Headers/Flutter.h",
+  ]
   sources = [
     "framework/Source/AccessibilityFeatures.swift",
     "framework/Source/ConnectionCollection.swift",
@@ -121,6 +131,8 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterPlatformViewFrame.m",
     "framework/Source/FlutterPlatformViewLayer.h",
     "framework/Source/FlutterPlatformViewLayer.m",
+    "framework/Source/FlutterPlatformViewMutator.h",
+    "framework/Source/FlutterPlatformViewMutator.mm",
     "framework/Source/FlutterPlatformViews.mm",
     "framework/Source/FlutterPlatformViewsController.h",
     "framework/Source/FlutterPlatformViewsController.mm",
@@ -152,6 +164,7 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterView.mm",
     "framework/Source/FlutterViewController.mm",
     "framework/Source/FlutterViewController_Internal.h",
+    "framework/Source/FlutterViewEngineDelegate.h",
     "framework/Source/FlutterViewResponder.h",
     "framework/Source/KeyCodeMap.g.mm",
     "framework/Source/KeyCodeMap_Internal.h",
@@ -399,7 +412,15 @@ shared_library("create_flutter_framework_dylib") {
 
   output_name = "Flutter"
 
-  ldflags = [ "-Wl,-install_name,@rpath/Flutter.framework/Flutter" ]
+  inputs = [ "//flutter/shell/platform/darwin/common/unexported_symbols.sym" ]
+
+  ldflags = [
+    "-Wl,-install_name,@rpath/Flutter.framework/Flutter",
+    "-Xlinker",
+    "-unexported_symbols_list",
+    "-Xlinker",
+    rebase_path(inputs[0], root_build_dir),
+  ]
 
   public = _flutter_framework_headers
 
