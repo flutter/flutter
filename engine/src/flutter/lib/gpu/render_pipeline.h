@@ -48,15 +48,15 @@ class RenderPipeline : public RefCountedDartWrappable<RenderPipeline> {
          std::shared_future<bool> fragment_registration,
          std::shared_ptr<impeller::VertexDescriptor> vertex_descriptor);
 
-    /// Sets the vertex descriptor and stage entrypoints on [desc], after
+    /// Sets the vertex descriptor and stage entrypoints on `desc`, after
     /// waiting for the shader registrations current when the pipeline was
     /// created. Returns false (after a validation log naming the shader) when
-    /// a registration failed or a stage's function is not in [library].
+    /// a registration failed or a stage's function is not in `library`.
     [[nodiscard]] bool BindToPipelineDescriptor(
         impeller::ShaderLibrary& library,
         impeller::PipelineDescriptor& desc) const;
 
-    /// The backend pipeline for [state], built on first use, or null if it
+    /// The backend pipeline for `state`, built on first use, or null if it
     /// fails to build. Only for use on the replay thread.
     ///
     /// Keyed on plain data so that a state change costs one hash, instead of
@@ -65,7 +65,7 @@ class RenderPipeline : public RefCountedDartWrappable<RenderPipeline> {
         impeller::Context& context,
         const PipelineState& state) const;
 
-    /// Whether the backend failed to build the pipeline for [state], so that
+    /// Whether the backend failed to build the pipeline for `state`, so that
     /// draws with that state fail on the recording thread instead of being
     /// dropped at replay.
     bool HasBuildFailed(const PipelineState& state) const;
@@ -99,9 +99,9 @@ class RenderPipeline : public RefCountedDartWrappable<RenderPipeline> {
 
   ~RenderPipeline() override;
 
-  /// Sets this pipeline's vertex descriptor and stage entrypoints on [desc].
+  /// Sets this pipeline's vertex descriptor and stage entrypoints on `desc`.
   /// Returns false (after a validation log naming the shader) when either
-  /// stage's function cannot be resolved from [library], in which case the
+  /// stage's function cannot be resolved from `library`, in which case the
   /// descriptor must not be used to build a backend pipeline.
   [[nodiscard]] bool BindToPipelineDescriptor(
       impeller::ShaderLibrary& library,
@@ -128,7 +128,7 @@ class RenderPipeline : public RefCountedDartWrappable<RenderPipeline> {
   FML_DISALLOW_COPY_AND_ASSIGN(RenderPipeline);
 };
 
-/// Checks that [vertex_shader] and [fragment_shader] are actually a vertex
+/// Checks that `vertex_shader` and `fragment_shader` are actually a vertex
 /// and a fragment shader, returning an error message suitable for a Dart
 /// exception when they are not (pairing the wrong stages otherwise fails
 /// deep inside backend pipeline compilation with no useful signal).
@@ -141,8 +141,8 @@ const char* ValidateRenderPipelineShaderStages(const Shader& vertex_shader,
 /// the attribute names concatenated.
 ///
 /// Returns an error message suitable for a Dart exception when the layout is
-/// malformed, names an input [vertex_shader] does not declare, uses a format
-/// [capabilities] does not support, or pairs a format with an input of
+/// malformed, names an input `vertex_shader` does not declare, uses a format
+/// `capabilities` does not support, or pairs a format with an input of
 /// another scalar class.
 absl::StatusOr<std::shared_ptr<impeller::VertexDescriptor>>
 BuildCustomVertexDescriptor(const Shader& vertex_shader,
@@ -151,8 +151,8 @@ BuildCustomVertexDescriptor(const Shader& vertex_shader,
                             std::span<const int32_t> attributes,
                             std::span<const char> attribute_names);
 
-/// Checks the layout [vertex_shader] declares, which a pipeline created
-/// without a Dart `VertexLayout` uses, for formats [capabilities] does not
+/// Checks the layout `vertex_shader` declares, which a pipeline created
+/// without a Dart `VertexLayout` uses, for formats `capabilities` does not
 /// support.
 absl::Status ValidateDefaultVertexLayout(
     const Shader& vertex_shader,
