@@ -479,6 +479,231 @@ _flutter.loader.load();
     expect(environment.outputDir.childFile('foo.txt').readAsStringSync(), 'B');
   });
 
+  test('WebReleaseBundle rejects web resources that overwrite generated manifests', () async {
+    environment.defines[kBuildMode] = 'release';
+    final Directory webResources = environment.projectDir.childDirectory('web');
+    webResources.childFile('assets/AssetManifest.bin.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('from web');
+    environment.buildDir.childFile('main.dart.js').createSync();
+    environment.buildDir.childFile('main.dart.js.info.json').createSync();
+    environment.buildDir.childFile('main.dart.js.map').createSync();
+
+    await expectLater(
+      WebReleaseBundle(
+        <WebCompilerConfig>[const JsCompilerConfig()],
+        const NoOpAnalytics(),
+        engineRevision: _kEngineRevision,
+      ).build(environment),
+      throwsToolExit(message: 'web/assets/AssetManifest.bin.json -> assets/AssetManifest.bin.json'),
+    );
+  });
+
+  test('WebReleaseBundle case-insensitive collision check is scoped to Windows/macOS', () async {
+    // Distinct casing is allowed on case-sensitive Linux.
+    environment.defines[kBuildMode] = 'release';
+    final Directory webResources = environment.projectDir.childDirectory('web');
+    webResources.childFile('assets/assetmanifest.bin.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('from web');
+    environment.buildDir.childFile('main.dart.js').createSync();
+    environment.buildDir.childFile('main.dart.js.info.json').createSync();
+    environment.buildDir.childFile('main.dart.js.map').createSync();
+
+    await WebReleaseBundle(
+      <WebCompilerConfig>[const JsCompilerConfig()],
+      const NoOpAnalytics(),
+      engineRevision: _kEngineRevision,
+    ).build(environment);
+
+    expect(
+      environment.outputDir.childFile('assets/assetmanifest.bin.json').readAsStringSync(),
+      'from web',
+    );
+    expect(environment.outputDir.childFile('assets/AssetManifest.bin.json'), exists);
+
+    // Case-only collision is rejected on Windows with native path separators.
+    final FileSystem winFs = ErrorHandlingFileSystem(
+      delegate: MemoryFileSystem.test(style: FileSystemStyle.windows),
+      platform: windows,
+    );
+    winFs.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: foo\n');
+    writePackageConfigFiles(
+      directory: winFs.currentDirectory,
+      mainLibName: 'my_app',
+      packages: <String, String>{'foo': 'foo/'},
+      languageVersions: <String, String>{'foo': '2.7'},
+    );
+    final winEnvironment = Environment.test(
+      winFs.currentDirectory,
+      outputDir: winFs.currentDirectory.childDirectory('build'),
+      defines: <String, String>{kTargetFile: 'lib/main.dart', kBuildMode: 'release'},
+      artifacts: Artifacts.test(fileSystem: winFs),
+      featureFlags: environment.featureFlags,
+      processManager: FakeProcessManager.empty(),
+      logger: BufferLogger.test(),
+      fileSystem: winFs,
+      platform: windows,
+    );
+    winEnvironment.projectDir.childDirectory('web').childFile(r'assets\assetmanifest.bin.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('from web');
+    winEnvironment.buildDir.createSync(recursive: true);
+    winEnvironment.buildDir.childFile('main.dart.js').createSync();
+    winEnvironment.buildDir.childFile('main.dart.js.info.json').createSync();
+    winEnvironment.buildDir.childFile('main.dart.js.map').createSync();
+
+    await expectLater(
+      WebReleaseBundle(
+        <WebCompilerConfig>[const JsCompilerConfig()],
+        const NoOpAnalytics(),
+        engineRevision: _kEngineRevision,
+      ).build(winEnvironment),
+      throwsToolExit(
+        message: r'web\assets\assetmanifest.bin.json -> assets\AssetManifest.bin.json',
+      ),
+    );
+  });
+
+  test(
+    'WebReleaseBundle reports all pubspec asset collisions sorted and leaves no partial outputs',
+    () async {
+      environment.defines[kBuildMode] = 'release';
+      environment.projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: foo
+flutter:
+  assets:
+    - logo.png
+    - banner.png
+''');
+      for (final name in <String>['logo.png', 'banner.png']) {
+        environment.projectDir.childFile(name)
+          ..createSync(recursive: true)
+          ..writeAsStringSync('asset-bytes');
+        environment.projectDir.childDirectory('web').childFile('assets/$name')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('from web');
+      }
+      // Sorts before colliding files; must not be copied before throwing.
+      environment.projectDir.childDirectory('web').childFile('assets/a_unrelated.png')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('from web');
+      environment.buildDir.childFile('main.dart.js').createSync();
+      environment.buildDir.childFile('main.dart.js.info.json').createSync();
+      environment.buildDir.childFile('main.dart.js.map').createSync();
+
+      await expectToolExitLater(
+        WebReleaseBundle(
+          <WebCompilerConfig>[const JsCompilerConfig()],
+          const NoOpAnalytics(),
+          engineRevision: _kEngineRevision,
+        ).build(environment),
+        contains(
+          '  web/assets/banner.png -> assets/banner.png\n'
+          '  web/assets/logo.png -> assets/logo.png',
+        ),
+      );
+      expect(environment.outputDir.childFile('assets/a_unrelated.png'), isNot(exists));
+      expect(environment.buildDir.childFile('web_resources.d'), isNot(exists));
+    },
+  );
+
+  test('WebReleaseBundle copies non-colliding files under web/assets/', () async {
+    environment.defines[kBuildMode] = 'release';
+    environment.projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: foo
+flutter:
+  assets:
+    - assets/logo.png
+''');
+    environment.projectDir.childFile('assets/logo.png')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('flutter-asset');
+    final Directory webResources = environment.projectDir.childDirectory('web');
+    webResources.childFile('assets/logo.png')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('web-logo');
+    webResources.childFile('assets/splash.png')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('web-splash');
+    environment.buildDir.childFile('main.dart.js').createSync();
+    environment.buildDir.childFile('main.dart.js.info.json').createSync();
+    environment.buildDir.childFile('main.dart.js.map').createSync();
+
+    await WebReleaseBundle(
+      <WebCompilerConfig>[const JsCompilerConfig()],
+      const NoOpAnalytics(),
+      engineRevision: _kEngineRevision,
+    ).build(environment);
+
+    expect(
+      environment.outputDir.childFile('assets/assets/logo.png').readAsStringSync(),
+      'flutter-asset',
+    );
+    expect(environment.outputDir.childFile('assets/logo.png').readAsStringSync(), 'web-logo');
+    expect(environment.outputDir.childFile('assets/splash.png').readAsStringSync(), 'web-splash');
+  });
+
+  test(
+    'WebReleaseBundle checks collisions against post-hash paths with --web-content-hash',
+    () async {
+      environment.defines[kBuildMode] = 'release';
+      environment.outputDir.childFile('flutter_bootstrap.js')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('_flutter.buildConfig = {"assetManifest":"placeholder"};\n');
+      environment.projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: foo
+flutter:
+  assets:
+    - logo.png
+''');
+      environment.projectDir.childFile('logo.png')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('logo-bytes');
+      final Directory webResources = environment.projectDir.childDirectory('web');
+      // Pre-hash name does not collide on disk once hashWebAssets renames logo.png.
+      webResources.childFile('assets/logo.png')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('from web');
+      environment.buildDir.childFile('main.dart.01234567.js').createSync();
+      environment.buildDir.childFile('main.dart.01234567.js.map').createSync();
+
+      await WebReleaseBundle(
+        <WebCompilerConfig>[const JsCompilerConfig(webContentHash: true)],
+        const NoOpAnalytics(),
+        engineRevision: _kEngineRevision,
+      ).build(environment);
+
+      expect(environment.outputDir.childFile('assets/logo.png').readAsStringSync(), 'from web');
+
+      // A web/ file matching the actual hashed filename is rejected before copying.
+      final String hashedBasename = computeHashedBasename(
+        'logo.png',
+        computeShortContentHash(utf8.encode('logo-bytes')),
+        fs,
+      );
+      webResources.childFile('assets/a_unrelated.png')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('from web');
+      webResources.childFile('assets/$hashedBasename')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('from web');
+      environment.outputDir.childFile('flutter_bootstrap.js')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('_flutter.buildConfig = {"assetManifest":"placeholder"};\n');
+
+      await expectLater(
+        WebReleaseBundle(
+          <WebCompilerConfig>[const JsCompilerConfig(webContentHash: true)],
+          const NoOpAnalytics(),
+          engineRevision: _kEngineRevision,
+        ).build(environment),
+        throwsToolExit(message: 'web/assets/$hashedBasename -> assets/$hashedBasename'),
+      );
+      expect(environment.outputDir.childFile('assets/a_unrelated.png'), isNot(exists));
+    },
+  );
+
   test('WebReleaseBundle copies over output files when they change', () async {
     final Directory webResources = environment.projectDir.childDirectory('web');
     webResources.childFile('foo.txt')

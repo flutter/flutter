@@ -131,6 +131,8 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterPlatformViewFrame.m",
     "framework/Source/FlutterPlatformViewLayer.h",
     "framework/Source/FlutterPlatformViewLayer.m",
+    "framework/Source/FlutterPlatformViewMutator.h",
+    "framework/Source/FlutterPlatformViewMutator.mm",
     "framework/Source/FlutterPlatformViews.mm",
     "framework/Source/FlutterPlatformViewsController.h",
     "framework/Source/FlutterPlatformViewsController.mm",
@@ -410,7 +412,15 @@ shared_library("create_flutter_framework_dylib") {
 
   output_name = "Flutter"
 
-  ldflags = [ "-Wl,-install_name,@rpath/Flutter.framework/Flutter" ]
+  inputs = [ "//flutter/shell/platform/darwin/common/unexported_symbols.sym" ]
+
+  ldflags = [
+    "-Wl,-install_name,@rpath/Flutter.framework/Flutter",
+    "-Xlinker",
+    "-unexported_symbols_list",
+    "-Xlinker",
+    rebase_path(inputs[0], root_build_dir),
+  ]
 
   public = _flutter_framework_headers
 

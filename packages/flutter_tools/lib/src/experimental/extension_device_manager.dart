@@ -1193,7 +1193,6 @@ class ExtensionEmulators extends EmulatorDiscovery {
   static String _extractErrorDetail(Object error) => switch (error) {
     ToolExtensionException(:final String message) ||
     json_rpc.RpcException(:final String message) => message.trim(),
-    UnsupportedError(:final String? message) => (message ?? '').trim(),
     _ => '$error'.trim(),
   };
 
