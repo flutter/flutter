@@ -805,8 +805,8 @@ Future<void> _decodeImageFromListAsync(Uint8List list, ImageDecoderCallback call
 // Encodes the input pixels into a BMP file that supports transparency.
 //
 // The `pixels` should be the scanlined raw pixels, 4 bytes per pixel, from left
-// to right, then from top to down. The order of the 4 bytes of pixels is
-// decided by `format`.
+// to right, then from top to down. Each row starts `rowBytes` bytes after the
+// previous one. The order of the 4 bytes of pixels is decided by `format`.
 Future<Codec> createBmp(Uint8List pixels, int width, int height, int rowBytes, PixelFormat format) {
   final bool swapRedBlue = switch (format) {
     PixelFormat.bgra8888 => true,
@@ -862,14 +862,18 @@ Future<Codec> createBmp(Uint8List pixels, int width, int height, int rowBytes, P
   bmpData.setUint32(0x42, 0xFF000000, Endian.little);
 
   var destinationByte = headerSize;
-  final combinedPixels = Uint32List.sublistView(pixels);
+  final source = ByteData.sublistView(pixels);
   // BMP is scanlined from bottom to top. Rearrange here.
   for (int rowCount = height - 1; rowCount >= 0; rowCount -= 1) {
-    int sourcePixel = rowCount * rowBytes;
+    int sourceByte = rowCount * rowBytes;
     for (var colCount = 0; colCount < width; colCount += 1) {
-      bmpData.setUint32(destinationByte, combinedPixels[sourcePixel], Endian.little);
+      bmpData.setUint32(
+        destinationByte,
+        source.getUint32(sourceByte, Endian.little),
+        Endian.little,
+      );
       destinationByte += 4;
-      sourcePixel += 1;
+      sourceByte += 4;
     }
   }
 
@@ -1087,7 +1091,7 @@ class ImageDescriptor {
       return instantiateImageCodec(_data!, targetWidth: targetWidth, targetHeight: targetHeight);
     }
 
-    return createBmp(_data!, width, height, _rowBytes ?? width, _format!);
+    return createBmp(_data!, width, height, _rowBytes ?? width * 4, _format!);
   }
 }
 

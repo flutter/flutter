@@ -252,6 +252,58 @@ Future<void> testMain() async {
     imageBuffer.dispose();
   });
 
+  group('ImageDescriptor.raw', () {
+    // Six opaque colors in a 3x2 image, as RGBA bytes. A wrong row stride
+    // shows up as a wrong color.
+    const width = 3;
+    const height = 2;
+    final List<int> rgba = <List<int>>[
+      <int>[0xFF, 0x00, 0x00, 0xFF], // red
+      <int>[0x00, 0xFF, 0x00, 0xFF], // green
+      <int>[0x00, 0x00, 0xFF, 0xFF], // blue
+      <int>[0xFF, 0xFF, 0xFF, 0xFF], // white
+      <int>[0x00, 0x00, 0x00, 0xFF], // black
+      <int>[0xFF, 0xFF, 0x00, 0xFF], // yellow
+    ].expand((List<int> pixel) => pixel).toList();
+
+    Future<List<int>> decode(int? rowBytes) async {
+      final int stride = rowBytes ?? width * 4;
+      final pixels = Uint8List(stride * height);
+      for (var y = 0; y < height; y++) {
+        pixels.setRange(y * stride, y * stride + width * 4, rgba, y * width * 4);
+      }
+      final ui.ImmutableBuffer buffer = await ui.ImmutableBuffer.fromUint8List(pixels);
+      final descriptor = ui.ImageDescriptor.raw(
+        buffer,
+        width: width,
+        height: height,
+        rowBytes: rowBytes,
+        pixelFormat: ui.PixelFormat.rgba8888,
+      );
+      final ui.Codec codec = await descriptor.instantiateCodec();
+      final ui.FrameInfo frameInfo = await codec.getNextFrame();
+      final ByteData? data = await frameInfo.image.toByteData();
+
+      frameInfo.image.dispose();
+      codec.dispose();
+      descriptor.dispose();
+      buffer.dispose();
+      return data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    }
+
+    test('decodes pixels when rowBytes is null', () async {
+      expect(await decode(null), rgba);
+    });
+
+    test('reads rowBytes as bytes', () async {
+      expect(await decode(width * 4), rgba);
+    });
+
+    test('skips row padding', () async {
+      expect(await decode(width * 4 + 8), rgba);
+    });
+  });
+
   group('ImageSource and Picture finalization', () {
     late _MockFinalizer mockFinalizer;
     late Finalizer originalFinalizer;
