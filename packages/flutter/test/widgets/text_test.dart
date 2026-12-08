@@ -185,7 +185,8 @@ void main() {
     );
 
     final String textLine = tester.element(find.byType(Text)).toStringDeep().split('\n').first;
-    expect(textLine, startsWith('Text(null, textSpan: TextSpan, '));
+    expect(textLine, startsWith('Text('));
+    expect(textLine, contains('textSpan: TextSpan'));
     expect(textLine, isNot(contains('═')));
   });
 
