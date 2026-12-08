@@ -85,7 +85,9 @@ object DependencyVersionChecker {
     // Advice for maintainers for other areas of code that are impacted are documented
     // in packages/flutter_tools/lib/src/android/README.md.
 
+    // LINT.IfChange(warnGradleVersion)
     @VisibleForTesting internal val warnGradleVersion: Version = Version(9, 5, 0)
+    // LINT.ThenChange(packages/flutter_tools/lib/src/android/gradle_utils.dart:warnGradleVersion)
 
     @VisibleForTesting internal val errorGradleVersion: Version = Version(9, 3, 1)
 
@@ -94,16 +96,21 @@ object DependencyVersionChecker {
 
     @VisibleForTesting internal val errorJavaVersion: JavaVersion = JavaVersion.VERSION_17
 
+    // LINT.IfChange(warnAgpVersion)
     @VisibleForTesting internal val warnAGPVersion: AndroidPluginVersion = AndroidPluginVersion(9, 3, 1)
+    // LINT.ThenChange(packages/flutter_tools/lib/src/android/gradle_utils.dart:warnAgpVersion)
 
     @VisibleForTesting internal val errorAGPVersion: AndroidPluginVersion = AndroidPluginVersion(9, 1, 1)
 
     @VisibleForTesting internal val firstUnsupportedAGPMajorVersion: Int = 10
 
+    // LINT.IfChange(warnKgpVersion)
     @VisibleForTesting internal val warnKGPVersion: Version = Version(2, 4, 20)
+    // LINT.ThenChange(packages/flutter_tools/lib/src/android/gradle_utils.dart:warnKgpVersion)
 
     @VisibleForTesting internal val errorKGPVersion: Version = Version(2, 4, 10)
 
+    // LINT.IfChange(minSdkVersion)
     // If this value is changed, then make sure to change the documentation on https://docs.flutter.dev/reference/supported-platforms
     // Non inclusive.
     @VisibleForTesting
@@ -111,6 +118,7 @@ object DependencyVersionChecker {
 
     @VisibleForTesting
     internal val errorMinSdkVersion: Int = 23
+    // LINT.ThenChange(packages/flutter_tools/lib/src/android/gradle_utils.dart:minSdkVersion)
 
     /**
      * Checks if the project's Android build time dependencies are each within the respective

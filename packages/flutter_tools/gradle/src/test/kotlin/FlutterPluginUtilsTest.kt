@@ -1284,9 +1284,13 @@ class FlutterPluginUtilsTest {
             private val mockGradle = mockk<Gradle>()
             private val mockLogger = mockk<Logger>(relaxed = true)
 
+            // LINT.IfChange(warnAgpVersion)
             // This AGP version will should match the Flutter create template values.
             // In //packages/flutter_tools/lib/src/android/gradle_utils.dart
             private val templateAgpVersion = AndroidPluginVersion(9, 3, 1)
+            // LINT.ThenChange([
+            //   packages/flutter_tools/lib/src/android/gradle_utils.dart:warnAgpVersion,
+            // ])
 
             // Any AGP version below 9, which does not support built-in Kotlin.
             private val agp8Version = AndroidPluginVersion(8, 13, 0)

@@ -19,11 +19,17 @@ import org.gradle.api.GradleException
  */
 @Suppress("unused") // The values in this class are used in Flutter developers app-level build.gradle file.
 open class FlutterExtension {
+    // LINT.IfChange(compileSdkVersion)
+
     /** Sets the compileSdkVersion used by default in Flutter app projects. */
     val compileSdkVersion: Int = 36
+    // LINT.ThenChange(packages/flutter_tools/lib/src/android/gradle_utils.dart:compileSdkVersion)
+    // LINT.IfChange(minSdkVersion)
 
     /** Sets the minSdkVersion used by default in Flutter app projects. */
     val minSdkVersion: Int = 24
+    // LINT.ThenChange(packages/flutter_tools/lib/src/android/gradle_utils.dart:minSdkVersion)
+    // LINT.IfChange(targetSdkVersion)
 
     /**
      * Sets the targetSdkVersion used by default in Flutter app projects.
@@ -32,6 +38,8 @@ open class FlutterExtension {
      * See https://developer.android.com/guide/topics/manifest/uses-sdk-element.
      */
     val targetSdkVersion: Int = 36
+    // LINT.ThenChange(packages/flutter_tools/lib/src/android/gradle_utils.dart:targetSdkVersion)
+    // LINT.IfChange(ndkVersion)
 
     /**
      * Sets the ndkVersion used by default in Flutter app projects.
@@ -40,6 +48,7 @@ open class FlutterExtension {
      * https://developer.android.com/studio/projects/install-ndk#default-ndk-per-agp.
      */
     val ndkVersion: String = "28.2.13676358"
+    // LINT.ThenChange(packages/flutter_tools/lib/src/android/gradle_utils.dart:ndkVersion)
 
     /**
      * Specifies the relative directory to the Flutter project directory.

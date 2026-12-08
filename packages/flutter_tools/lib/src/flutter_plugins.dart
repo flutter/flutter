@@ -302,7 +302,11 @@ const _kFlutterPluginsPluginListKey = 'plugins';
 const _kFlutterPluginsNameKey = 'name';
 const _kFlutterPluginsPathKey = 'path';
 const _kFlutterPluginsDependenciesKey = 'dependencies';
+// LINT.IfChange(nativeBuildKey)
 const _kFlutterPluginsHasNativeBuildKey = 'native_build';
+// LINT.ThenChange([
+//   packages/flutter_tools/gradle/src/main/scripts/native_plugin_loader.gradle.kts:nativeBuildKey,
+// ])
 const _kFlutterPluginsSharedDarwinSource = 'shared_darwin_source';
 const _kFlutterPluginsDevDependencyKey = 'dev_dependency';
 
