@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:test/bootstrap/browser.dart';
@@ -130,20 +131,23 @@ void _expectModeSpansAndClusters(
     expect(paragraph.spans, isNotEmpty);
     expect(layout.allClusters, isNotEmpty);
   }
-  for (final ParagraphSpan span in paragraph.spans) {
-    if (span is TextSpan) {
-      expect(span.usesShapedText, expectedShapedText);
-    }
-  }
+  final expectedJsType = expectedShapedText ? 'GlyphRun' : 'TextCluster';
   for (final WebCluster cluster in layout.allClusters) {
     if (cluster is TextCluster) {
-      expect(cluster.glyphRun != null, expectedShapedText);
+      expect(
+        cluster.glyphRun.instanceOfString(expectedJsType),
+        isTrue,
+        reason: 'Expected cluster.glyphRun to be a JS $expectedJsType',
+      );
     }
   }
   for (final WebCluster cluster in layout.ellipsisClusters) {
     final textCluster = cluster as TextCluster;
-    expect(textCluster.span.usesShapedText, expectedShapedText);
-    expect(textCluster.glyphRun != null, expectedShapedText);
+    expect(
+      textCluster.glyphRun.instanceOfString(expectedJsType),
+      isTrue,
+      reason: 'Expected ellipsis cluster.glyphRun to be a JS $expectedJsType',
+    );
   }
 }
 

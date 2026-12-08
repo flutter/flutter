@@ -1175,8 +1175,6 @@ abstract class WebCluster {
 
   WebTextStyle get style;
 
-  void addToContext(DomCanvasRenderingContext2D context, double x, double y);
-
   @override
   String toString() {
     return 'WebCluster [$start:$end)';
@@ -1184,16 +1182,7 @@ abstract class WebCluster {
 }
 
 class TextCluster extends WebCluster {
-  TextCluster(this.span, DomTextCluster cluster)
-    : _textCluster = cluster,
-      glyphRun = null,
-      startInSpan = cluster.start,
-      endInSpan = cluster.end;
-
-  TextCluster.fromGlyphRun(this.span, DomGlyphRun this.glyphRun)
-    : _textCluster = null,
-      startInSpan = glyphRun.start,
-      endInSpan = glyphRun.end;
+  TextCluster(this.span, this.glyphRun) : startInSpan = glyphRun.start, endInSpan = glyphRun.end;
 
   @override
   final TextSpan span;
@@ -1209,14 +1198,7 @@ class TextCluster extends WebCluster {
   @override
   late final ui.Rect advance = span.getClusterSelection(this);
 
-  final DomTextCluster? _textCluster;
-  final DomGlyphRun? glyphRun;
-
-  @override
-  void addToContext(DomCanvasRenderingContext2D context, double x, double y) {
-    assert(_textCluster != null);
-    context.fillTextCluster(_textCluster!, /*left:*/ x, /*top:*/ y);
-  }
+  final DomGlyphRun glyphRun;
 
   @override
   String toString() {
@@ -1247,11 +1229,6 @@ class EmptyCluster extends WebCluster {
   String toString() {
     return 'EmptyCluster [$start:$end)';
   }
-
-  @override
-  void addToContext(DomCanvasRenderingContext2D context, double x, double y) {
-    throw UnsupportedError('We should not call "addToContext" on an EmptyCluster');
-  }
 }
 
 class PlaceholderCluster extends WebCluster {
@@ -1270,11 +1247,6 @@ class PlaceholderCluster extends WebCluster {
 
   @override
   late final ui.Rect advance = ui.Rect.fromLTWH(0, 0, span.width, span.height);
-
-  @override
-  void addToContext(DomCanvasRenderingContext2D context, double x, double y) {
-    throw UnsupportedError('We should not call "addToContext" on an PlaceholderCluster');
-  }
 }
 
 // This is the minimal range of cluster that belongs to the same bidi run and to the same style block
@@ -1680,45 +1652,5 @@ class TextLine {
       rawFontBoundingBoxAscent = math.max(rawFontBoundingBoxAscent, rawAscent);
       rawFontBoundingBoxDescent = math.max(rawFontBoundingBoxDescent, rawDescent);
     }
-  }
-}
-
-ui.Rect _unionDomRects(List<DomRectReadOnly> rects) {
-  double minLeft = rects.first.left;
-  double minTop = rects.first.top;
-  double maxRight = rects.first.right;
-  double maxBottom = rects.first.bottom;
-
-  for (var i = 1; i < rects.length; i++) {
-    final DomRectReadOnly rect = rects[i];
-
-    minLeft = math.min(minLeft, rect.left);
-    minTop = math.min(minTop, rect.top);
-    maxRight = math.max(maxRight, rect.right);
-    maxBottom = math.max(maxBottom, rect.bottom);
-  }
-
-  return ui.Rect.fromLTRB(minLeft, minTop, maxRight, maxBottom);
-}
-
-extension DomTextMetricsExtension on DomTextMetrics {
-  ui.Rect getSelection(int start, int end) {
-    return _unionDomRects(getSelectionRects(start, end));
-  }
-
-  ui.Rect getBounds(int start, int end) {
-    final DomRectReadOnly box = getActualBoundingBox(start, end);
-    return ui.Rect.fromLTWH(box.left, box.top, box.width, box.height);
-  }
-}
-
-extension DomShapedTextExtension on DomShapedText {
-  ui.Rect getSelection(int start, int end) {
-    return _unionDomRects(selectionRects(start, end));
-  }
-
-  ui.Rect getBounds(int start, int end) {
-    final DomRectReadOnly box = actualBoundingBox(start, end);
-    return ui.Rect.fromLTWH(box.left, box.top, box.width, box.height);
   }
 }

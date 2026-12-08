@@ -748,6 +748,132 @@ class PlaceholderSpan extends ParagraphSpan {
   int get hashCode => Object.hash(start, end, style, width, height, alignment, baseline);
 }
 
+/// Wraps Canvas2D `ShapedText` / `GlyphRun` with a fallback to legacy `TextMetrics` / `TextCluster`
+/// so layout and painting operate against a single API.
+abstract class ShapedText {
+  factory ShapedText.shape(DomCanvasRenderingContext2D context, String text) {
+    if (browserSupportsShapedText) {
+      return _NativeShapedText(context, text);
+    }
+    return _TextClusterShapedText(context.measureText(text));
+  }
+
+  double get width;
+  double get fontBoundingBoxAscent;
+  double get fontBoundingBoxDescent;
+  List<DomGlyphRun> glyphClusters();
+  ui.Rect getBounds(int start, int end);
+  ui.Rect getSelection(int start, int end);
+  void fillGlyphRuns(
+    DomCanvasRenderingContext2D context,
+    List<DomGlyphRun> runs,
+    double x,
+    double y,
+  );
+}
+
+class _NativeShapedText implements ShapedText {
+  _NativeShapedText(DomCanvasRenderingContext2D context, String text)
+    : _shapedText = context.shapeText(text),
+      // TODO(jlavrova): Read font bounding box from ShapedText once Chromium CL 8845845 lands.
+      // Blink computes fontBoundingBoxAscent/Descent from the primary font and baseline only, so
+      // measuring an empty string avoids shaping the span text a second time.
+      _fontMetrics = context.measureText('');
+
+  final DomShapedText _shapedText;
+  final DomTextMetrics _fontMetrics;
+
+  @override
+  double get width => _shapedText.width;
+
+  @override
+  double get fontBoundingBoxAscent => _fontMetrics.fontBoundingBoxAscent;
+
+  @override
+  double get fontBoundingBoxDescent => _fontMetrics.fontBoundingBoxDescent;
+
+  @override
+  List<DomGlyphRun> glyphClusters() => _shapedText.glyphClusters();
+
+  @override
+  ui.Rect getBounds(int start, int end) {
+    final DomRectReadOnly box = _shapedText.actualBoundingBox(start, end);
+    return ui.Rect.fromLTWH(box.left, box.top, box.width, box.height);
+  }
+
+  @override
+  ui.Rect getSelection(int start, int end) =>
+      _unionDomRects(_shapedText.selectionRects(start, end));
+
+  @override
+  void fillGlyphRuns(
+    DomCanvasRenderingContext2D context,
+    List<DomGlyphRun> runs,
+    double x,
+    double y,
+  ) {
+    context.fillGlyphRuns(runs, x, y);
+  }
+}
+
+class _TextClusterShapedText implements ShapedText {
+  _TextClusterShapedText(this._metrics);
+
+  final DomTextMetrics _metrics;
+
+  @override
+  double get width => _metrics.width!;
+
+  @override
+  double get fontBoundingBoxAscent => _metrics.fontBoundingBoxAscent;
+
+  @override
+  double get fontBoundingBoxDescent => _metrics.fontBoundingBoxDescent;
+
+  @override
+  List<DomGlyphRun> glyphClusters() => _metrics.getTextClusters();
+
+  @override
+  ui.Rect getBounds(int start, int end) {
+    final DomRectReadOnly box = _metrics.getActualBoundingBox(start, end);
+    return ui.Rect.fromLTWH(box.left, box.top, box.width, box.height);
+  }
+
+  @override
+  ui.Rect getSelection(int start, int end) =>
+      _unionDomRects(_metrics.getSelectionRects(start, end));
+
+  @override
+  void fillGlyphRuns(
+    DomCanvasRenderingContext2D context,
+    List<DomGlyphRun> runs,
+    double x,
+    double y,
+  ) {
+    for (final run in runs) {
+      context.fillTextCluster(run as DomTextCluster, x, y);
+    }
+  }
+}
+
+ui.Rect _unionDomRects(List<DomRectReadOnly> rects) {
+  double minLeft = rects.first.left;
+  double minTop = rects.first.top;
+  double maxRight = rects.first.right;
+  double maxBottom = rects.first.bottom;
+
+  for (var i = 1; i < rects.length; i++) {
+    final DomRectReadOnly rect = rects[i];
+
+    minLeft = math.min(minLeft, rect.left);
+    minTop = math.min(minTop, rect.top);
+    maxRight = math.max(maxRight, rect.right);
+    maxBottom = math.max(maxBottom, rect.bottom);
+  }
+
+  return ui.Rect.fromLTRB(minLeft, minTop, maxRight, maxBottom);
+}
+
 class TextSpan extends ParagraphSpan {
   TextSpan({
     required super.start,
@@ -763,88 +889,52 @@ class TextSpan extends ParagraphSpan {
   // ellipsis span (which inherits textDirection from the span it attaches to).
   final ui.TextDirection? textDirection;
 
-  // Snapshot at span creation so layout and painting stay consistent if feature flags change.
-  final bool usesShapedText = browserSupportsShapedText;
-
-  late final DomShapedText _shapedText = _getShapedText();
-
-  // TODO(jlavrova): Read font bounding box from ShapedText once Chromium CL 8845845 lands.
-  // Blink computes fontBoundingBoxAscent/Descent from the primary font and baseline only, so
-  // measuring an empty string avoids shaping the span text a second time.
-  late final DomTextMetrics _fontMetrics = _getFontMetrics();
-
-  late final DomTextMetrics _metrics = _getMetrics();
+  late final ShapedText _shapedText = _shape();
 
   @override
-  late final double fontBoundingBoxAscent = usesShapedText
-      ? _fontMetrics.fontBoundingBoxAscent
-      : _metrics.fontBoundingBoxAscent;
+  late final double fontBoundingBoxAscent = _shapedText.fontBoundingBoxAscent;
 
   @override
-  late final double fontBoundingBoxDescent = usesShapedText
-      ? _fontMetrics.fontBoundingBoxDescent
-      : _metrics.fontBoundingBoxDescent;
+  late final double fontBoundingBoxDescent = _shapedText.fontBoundingBoxDescent;
 
-  DomShapedText _getShapedText() {
+  ShapedText _shape() {
     style.applyToContext(layoutContext);
 
     // We need to set it up because otherwise in RTL text without textDirection
     // Canvas2D will return all clusters placed right to left starting from 0.
     // Also, we have a separate (possibly, different) textDirection for the ellipsis.
     layoutContext.direction = textDirection == ui.TextDirection.ltr ? 'ltr' : 'rtl';
-    return layoutContext.shapeText(text);
-  }
-
-  DomTextMetrics _getFontMetrics() {
-    style.applyToContext(layoutContext);
-    return layoutContext.measureText('');
-  }
-
-  DomTextMetrics _getMetrics() {
-    style.applyToContext(layoutContext);
-
-    // We need to set in up because we otherwise in RTL text without textDirection
-    // Canvas2D will return all clusters placed right to left starting from 0.
-    // Also, we have a separate (possibly, different) textDirection for the ellipsis.
-    layoutContext.direction = textDirection == ui.TextDirection.ltr ? 'ltr' : 'rtl';
-    return layoutContext.measureText(text);
+    return ShapedText.shape(layoutContext, text);
   }
 
   double? advanceWidth() {
-    return usesShapedText ? _shapedText.width : _metrics.width;
+    return _shapedText.width;
   }
 
   @override
   List<TextCluster> extractClusters() {
     final clusters = <TextCluster>[];
-    if (usesShapedText) {
-      for (final DomGlyphRun run in _shapedText.glyphClusters()) {
-        clusters.add(TextCluster.fromGlyphRun(this, run));
-      }
-    } else {
-      for (final DomTextCluster cluster in _metrics.getTextClusters()) {
-        clusters.add(TextCluster(this, cluster));
-      }
+    for (final DomGlyphRun run in _shapedText.glyphClusters()) {
+      clusters.add(TextCluster(this, run));
     }
     return clusters;
   }
 
-  ui.Rect _getBounds(int start, int end) {
-    return usesShapedText ? _shapedText.getBounds(start, end) : _metrics.getBounds(start, end);
-  }
-
-  ui.Rect _getSelection(int start, int end) {
-    return usesShapedText
-        ? _shapedText.getSelection(start, end)
-        : _metrics.getSelection(start, end);
+  void fillGlyphRuns(
+    DomCanvasRenderingContext2D context,
+    List<DomGlyphRun> runs,
+    double x,
+    double y,
+  ) {
+    _shapedText.fillGlyphRuns(context, runs, x, y);
   }
 
   ui.Rect getClusterBounds(TextCluster cluster) {
-    return _getBounds(cluster.startInSpan, cluster.endInSpan);
+    return _shapedText.getBounds(cluster.startInSpan, cluster.endInSpan);
   }
 
   ui.Rect getClusterSelection(TextCluster cluster) {
-    return _getSelection(cluster.startInSpan, cluster.endInSpan);
+    return _shapedText.getSelection(cluster.startInSpan, cluster.endInSpan);
   }
 
   ui.Rect getTextRangeSelectionInBlock(LineBlock block, ui.TextRange textRange) {
@@ -856,7 +946,7 @@ class TextSpan extends ParagraphSpan {
     if (intersect.isEmpty) {
       return ui.Rect.zero;
     }
-    final ui.Rect intersectSelection = _getSelection(
+    final ui.Rect intersectSelection = _shapedText.getSelection(
       intersect.start - start,
       intersect.end - start,
     );
@@ -867,7 +957,7 @@ class TextSpan extends ParagraphSpan {
     if (block.physicalTextRange.isEmpty) {
       return ui.Rect.fromLTWH(block.shiftFromLineStart, 0.0, 0.0, 0.0);
     }
-    final ui.Rect bounds = _getBounds(
+    final ui.Rect bounds = _shapedText.getBounds(
       block.physicalTextRange.start - start,
       block.physicalTextRange.end - start,
     );
@@ -887,7 +977,10 @@ class TextSpan extends ParagraphSpan {
       return ui.Rect.fromLTWH(block.shiftFromLineStart, 0.0, 0.0, 0.0);
     }
     // This `selection` is relative to the span, but blocks should be positioned relative to the line.
-    final ui.Rect selection = _getSelection(physicalRange.start - start, physicalRange.end - start);
+    final ui.Rect selection = _shapedText.getSelection(
+      physicalRange.start - start,
+      physicalRange.end - start,
+    );
 
     // TODO(mdebbar): Consider moving this block-aware code to `TextBlock`.
 

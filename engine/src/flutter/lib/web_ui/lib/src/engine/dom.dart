@@ -1243,7 +1243,11 @@ extension type DomCanvasRenderingContext2D._(JSObject _) implements JSObject {
 
   external DomShapedText shapeText(String text);
 
-  external void fillGlyphRuns(JSArray<DomGlyphRun> glyphRuns, double x, double y);
+  @JS('fillGlyphRuns')
+  external void _fillGlyphRuns(JSArray<DomGlyphRun> glyphRuns, double x, double y);
+
+  void fillGlyphRuns(List<DomGlyphRun> glyphRuns, double x, double y) =>
+      _fillGlyphRuns(glyphRuns.toJS, x, y);
 }
 
 @JS('ImageBitmapRenderingContext')
@@ -2821,18 +2825,7 @@ external JSAny? get _textClusterConstructor;
 bool browserSupportsTextCluster = _textClusterConstructor != null;
 
 @JS('TextCluster')
-extension type DomTextCluster._(JSObject _) implements JSObject {
-  @JS('begin')
-  external int? _begin;
-  @JS('start')
-  external int _start;
-  // The proposal had this `begin` then renamed it to `start`. Some versions of Chrome still have
-  // the old name.
-  //
-  // `_begin` can be removed once this feature is launched in a stable Chrome release.
-  int get start => _begin ?? _start;
-
-  external int get end;
+extension type DomTextCluster._(JSObject _) implements DomGlyphRun {
   external double get x;
   external double get y;
 }
@@ -2847,6 +2840,12 @@ bool browserSupportsShapedText = _shapedTextConstructor != null && _glyphRunCons
 
 @JS('GlyphRun')
 extension type DomGlyphRun._(JSObject _) implements JSObject {
-  external int get start;
+  @JS('start')
+  external int? get _start;
+  @JS('begin')
+  external int? get _begin;
+  // Legacy TextCluster used `begin` before `start`.
+  int get start => _start ?? _begin!;
+
   external int get end;
 }
