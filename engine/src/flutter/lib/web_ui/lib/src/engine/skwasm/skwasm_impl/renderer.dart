@@ -177,9 +177,6 @@ class SkwasmRenderer extends Renderer {
   BackendPictureRecorder createPictureRecorder() => SkwasmPictureRecorder();
 
   @override
-  ui.SceneBuilder createSceneBuilder() => LayerSceneBuilder();
-
-  @override
   BackendVertices createVertices(
     ui.VertexMode mode,
     Float32List positions, {

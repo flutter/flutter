@@ -132,7 +132,6 @@ abstract class Renderer {
 
   /// Creates the native recorder for a single picture recording.
   BackendPictureRecorder createPictureRecorder();
-  ui.SceneBuilder createSceneBuilder();
 
   BackendGradient createGradientLinear(
     Float32List endPoints,
