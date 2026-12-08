@@ -19,6 +19,7 @@ DartMessageHandler::DartMessageHandler()
       isolate_had_uncaught_exception_error_(false),
       isolate_had_fatal_error_(false),
       isolate_last_error_(kNoError),
+      paused_on_start_unhandled_messages_(0),
       task_dispatcher_(nullptr) {}
 
 DartMessageHandler::~DartMessageHandler() {
@@ -72,6 +73,7 @@ void DartMessageHandler::OnHandleMessage(DartState* dart_state) {
   DartApiScope dart_api_scope;
   Dart_Handle result = Dart_Null();
   bool error = false;
+  size_t remaining_unhandled_messages = 0;
 
   // On the first message, check if we should pause on isolate start.
   if (!handled_first_message()) {
@@ -85,31 +87,45 @@ void DartMessageHandler::OnHandleMessage(DartState* dart_state) {
   if (Dart_IsPausedOnStart()) {
     // We are paused on isolate start. Only handle service messages until we are
     // requested to resume.
-    if (Dart_HasServiceMessages()) {
-      bool resume = Dart_HandleServiceMessages();
-      if (!resume) {
+    //
+    // A resume service message may have already been handled outside
+    // OnHandleMessage via a VM message interrupt during a Dart_Invoke call,
+    // clearing Dart_ShouldPauseOnStart() without clearing
+    // Dart_IsPausedOnStart(). Check Dart_ShouldPauseOnStart() before calling
+    // Dart_HandleServiceMessages() so we do not miss the resume or invoke
+    // Dart_HandleServiceMessages() with a pending resume request.
+    if (Dart_ShouldPauseOnStart()) {
+      if (!Dart_HasServiceMessages()) {
+        ++paused_on_start_unhandled_messages_;
         return;
       }
-      Dart_SetPausedOnStart(false);
-      // We've resumed, handle normal messages that are in the queue.
-      result = Dart_HandleMessage();
-      error = CheckAndHandleError(result);
-      dart_state->MessageEpilogue(result);
-      if (!Dart_CurrentIsolate()) {
-        isolate_exited_ = true;
+      bool resume = Dart_HandleServiceMessages();
+      if (!resume && Dart_ShouldPauseOnStart()) {
         return;
       }
     }
-  } else if (Dart_IsPausedOnExit()) {
+    Dart_SetPausedOnStart(false);
+    // One queued normal message will be handled by Dart_HandleMessage() below;
+    // re-schedule any additional notifications skipped while paused on start.
+    if (paused_on_start_unhandled_messages_ > 1) {
+      remaining_unhandled_messages = paused_on_start_unhandled_messages_ - 1;
+    }
+    paused_on_start_unhandled_messages_ = 0;
+  }
+
+  if (Dart_IsPausedOnExit()) {
     // We are paused on isolate exit. Only handle service messages until we are
     // requested to resume.
-    if (Dart_HasServiceMessages()) {
-      bool resume = Dart_HandleServiceMessages();
-      if (!resume) {
+    if (Dart_ShouldPauseOnExit()) {
+      if (!Dart_HasServiceMessages()) {
         return;
       }
-      Dart_SetPausedOnExit(false);
+      bool resume = Dart_HandleServiceMessages();
+      if (!resume && Dart_ShouldPauseOnExit()) {
+        return;
+      }
     }
+    Dart_SetPausedOnExit(false);
   } else {
     // We are processing messages normally.
     result = Dart_HandleMessage();
@@ -138,6 +154,13 @@ void DartMessageHandler::OnHandleMessage(DartState* dart_state) {
       Dart_SetPausedOnExit(true);
     } else {
       isolate_exited_ = true;
+    }
+  }
+
+  if (remaining_unhandled_messages > 0 && !isolate_had_fatal_error_ &&
+      !isolate_exited_ && !Dart_IsPausedOnExit()) {
+    for (size_t i = 0; i < remaining_unhandled_messages; ++i) {
+      OnMessage(dart_state);
     }
   }
 }

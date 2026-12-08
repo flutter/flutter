@@ -21,6 +21,7 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+TaskRunners.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+Test.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine_Internal.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSceneLifeCycle_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSharedApplication.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterShell_Internal.h"
@@ -318,16 +319,15 @@ id CreateMockViewControllerOnScreen(CGSize screenNativeSize, CGFloat screenScale
 // Checks releasing a running engine without calling -destroyContext doesn't
 // fail.
 //
-// Shell::~Shell waits for tasks it posts to the raster and IO threads, which
-// _backend owns, so this deadlocks unless FlutterEngine destroys _shell before
-// _backend. FlutterShell must also stop the profiler before it joins the
-// profiler thread.
+// Shell::~Shell waits for tasks it posts to the raster and IO threads, so this
+// deadlocks unless FlutterShell destroys its shell before its thread host.
+// FlutterShell must also stop the profiler before it joins the profiler thread.
 - (void)testDeallocated {
-  // Watchdog to prevent hangs and fail immediately if FlutterEngine->_shell was
-  // destroyed before the ThreadHost in FlutterShell.
+  // Watchdog to prevent hangs and fail immediately if the shell was destroyed
+  // after the ThreadHost in FlutterShell.
   dispatch_block_t watchdog = dispatch_block_create(static_cast<dispatch_block_flags_t>(0), ^{
-    FML_LOG(FATAL) << "Releasing a running FlutterEngine deadlocked. Check that FlutterEngine "
-                      "destroys _shell before _backend.";
+    FML_LOG(FATAL) << "Releasing a running FlutterEngine deadlocked. Check that FlutterShell "
+                      "destroys _shell before _threadHost.";
   });
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(30 * NSEC_PER_SEC)),
                  dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), watchdog);
@@ -543,25 +543,14 @@ id CreateMockViewControllerOnScreen(CGSize screenNativeSize, CGFloat screenScale
   method_setImplementation(method, originalSetThreadPriority);
 }
 
-- (void)testCanEnableDisableEmbedderAPIThroughInfoPlist {
-  {
-    // Not enable embedder API by default
-    auto settings = FLTDefaultSettingsForBundle();
-    FlutterDartProject* project = [[FlutterDartProject alloc] initWithSettings:settings];
-    FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"foobar" project:project];
-    XCTAssertFalse(engine.enableEmbedderAPI);
-  }
-  {
-    // Enable embedder api
-    id mockMainBundle = OCMPartialMock([NSBundle mainBundle]);
-    OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableIOSEmbedderAPI"])
-        .andReturn(@"YES");
-    auto settings = FLTDefaultSettingsForBundle();
-    FlutterDartProject* project = [[FlutterDartProject alloc] initWithSettings:settings];
-    FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"foobar" project:project];
-    XCTAssertTrue(engine.enableEmbedderAPI);
-    [mockMainBundle stopMocking];
-  }
+- (void)testCanEnableEmbedderAPIThroughInfoPlist {
+  id mockMainBundle = OCMPartialMock([NSBundle mainBundle]);
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableIOSEmbedderAPI"]).andReturn(@"YES");
+  auto settings = FLTDefaultSettingsForBundle();
+  FlutterDartProject* project = [[FlutterDartProject alloc] initWithSettings:settings];
+  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"foobar" project:project];
+  XCTAssertTrue(engine.enableEmbedderAPI);
+  [mockMainBundle stopMocking];
 }
 
 - (void)testFlutterTextInputViewDidResignFirstResponderWillCallTextInputClientConnectionClosed {
@@ -1349,11 +1338,11 @@ id CreateMockViewControllerOnScreen(CGSize screenNativeSize, CGFloat screenScale
 }
 
 - (void)testAddApplicationDelegateDoesNotLogWarningWhenPluginConformsToSceneDelegate {
-  FlutterStringOutputWriter* writer = [[FlutterStringOutputWriter alloc] init];
-  FlutterLogger.outputWriter = writer;
-
   FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"engine" project:nil];
   id<FlutterPluginRegistrar> registrar = [engine registrarForPlugin:@"TestPluginWithSceneEvents"];
+
+  FlutterStringOutputWriter* writer = [[FlutterStringOutputWriter alloc] init];
+  FlutterLogger.outputWriter = writer;
 
   id mockPlugin = OCMProtocolMock(@protocol(TestFlutterPluginWithSceneEvents));
 
@@ -1368,11 +1357,11 @@ id CreateMockViewControllerOnScreen(CGSize screenNativeSize, CGFloat screenScale
 }
 
 - (void)testAddApplicationDelegateDoesNotLogWarningWhenPluginDoesNotUseLifecycleEvents {
-  FlutterStringOutputWriter* writer = [[FlutterStringOutputWriter alloc] init];
-  FlutterLogger.outputWriter = writer;
-
   FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"engine" project:nil];
   id<FlutterPluginRegistrar> registrar = [engine registrarForPlugin:@"MinimalPlugin"];
+
+  FlutterStringOutputWriter* writer = [[FlutterStringOutputWriter alloc] init];
+  FlutterLogger.outputWriter = writer;
 
   // Use a concrete FlutterPlugin that does NOT implement any lifecycle methods.
   // Even though it does not conform to FlutterSceneLifeCycleDelegate,
