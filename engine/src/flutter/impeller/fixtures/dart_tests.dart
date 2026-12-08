@@ -179,14 +179,16 @@ ScalarClass scalarClassOf(gpu.VertexFormat format) {
   return ScalarClass.float;
 }
 
+final RegExp _formatNamePattern = RegExp(
+  r'^(?:float|sint|uint|snorm|unorm)(8|16|32)(?:x([234]))?(?:Bgra)?$',
+);
+
 /// The size and component count a format's name implies.
 (int, int) sizeFromName(gpu.VertexFormat format) {
   if (format == gpu.VertexFormat.unorm10_10_10_2) {
     return (4, 4);
   }
-  final RegExpMatch? match = RegExp(
-    r'^(?:float|sint|uint|snorm|unorm)(8|16|32)(?:x([234]))?(?:Bgra)?$',
-  ).firstMatch(format.name);
+  final RegExpMatch? match = _formatNamePattern.firstMatch(format.name);
   check(match != null, 'Unexpected VertexFormat name ${format.name}.');
   final int components = int.parse(match!.group(2) ?? '1');
   return (int.parse(match.group(1)!) ~/ 8 * components, components);

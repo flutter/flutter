@@ -404,6 +404,7 @@ absl::Status ValidateDefaultVertexLayout(
           GetVertexFormatInfo(static_cast<FlutterGPUVertexFormat>(i));
       if (info.format == format) {
         format_name = info.name;
+        break;
       }
     }
     return absl::InvalidArgumentError(absl::StrCat(
