@@ -388,4 +388,41 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
   [parent destroyShell];
 }
 
+- (void)testSpawnedShellSurvivesParentDestruction {
+  FlutterDartProject* project = [[FlutterDartProject alloc] init];
+
+  FakeBackendDelegate* parentDelegate = [[FakeBackendDelegate alloc] init];
+  FlutterShell* parent = [[FlutterShell alloc] init];
+  parent.delegate = parentDelegate;
+  [parent adoptShell:[parent createShellWithSettings:project.settings
+                                        platformData:project.defaultPlatformData
+                                          entrypoint:nil
+                                          libraryURI:nil]];
+  parent.shell.RunEngine([project runConfiguration]);
+
+  FakeBackendDelegate* childDelegate = [[FakeBackendDelegate alloc] init];
+  FlutterShell* child = [[FlutterShell alloc] init];
+  child.delegate = childDelegate;
+  [child adoptShell:[child spawnShellFromBackend:parent
+                                runConfiguration:[project runConfiguration]
+                                    initialRoute:nil]];
+
+  [parent destroyShell];
+  XCTAssertFalse(parent.isShellRunning);
+  XCTAssertEqual(parent.threadHost, nullptr);
+
+  XCTAssertTrue(child.isShellRunning);
+  XCTAssertNotEqual(child.threadHost, nullptr);
+  XCTAssertNotEqual(child.platformView, nullptr);
+  XCTAssertNotEqual(child.platformView->GetIosContext().get(), nullptr);
+
+  fml::AutoResetWaitableEvent latch;
+  child.threadHost->raster_thread->GetTaskRunner()->PostTask([&latch]() { latch.Signal(); });
+  latch.Wait();
+
+  [child destroyShell];
+  XCTAssertFalse(child.isShellRunning);
+  XCTAssertEqual(child.threadHost, nullptr);
+}
+
 @end

@@ -256,7 +256,7 @@ void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSString* 
   FML_DCHECK(NSThread.isMainThread);
   FML_DCHECK(!_shell);
   FML_DCHECK(!_threadHost);
-  FML_DCHECK(parent && parent->_shell);
+  FML_DCHECK(parent && parent.isShellRunning);
   id<FlutterEngineBackendDelegate> delegate = self.delegate;
   FML_DCHECK(delegate);
 
@@ -283,7 +283,7 @@ void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSString* 
     cppInitialRoute = [initialRoute UTF8String];
   }
 
-  std::unique_ptr<flutter::Shell> shell = parent->_shell->Spawn(
+  std::unique_ptr<flutter::Shell> shell = parent.shell.Spawn(
       std::move(configuration), cppInitialRoute, on_create_platform_view, on_create_rasterizer);
 
   [self inheritSharedResourcesFromBackend:parent];
