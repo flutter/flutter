@@ -23,6 +23,7 @@ import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
 import '../context/tool_context.dart';
 import '../device.dart';
+import '../experimental/extension_device_manager.dart';
 import '../features.dart' show FeatureFlags;
 import '../hook_runner.dart' show FlutterHookRunner;
 import '../project.dart';
@@ -196,13 +197,16 @@ class FlutterDriverService extends DriverService {
       );
     }
     _device = device;
-    final TargetPlatform targetPlatform = await device.targetPlatform;
-    final ApplicationPackage? package = await _applicationPackageFactory.getPackageForPlatform(
-      targetPlatform,
+    final ApplicationPackage? package = await _applicationPackageFactory.getPackageForDevice(
+      device,
       buildInfo: buildInfo,
       applicationBinary: applicationBinary,
     );
     if (package == null) {
+      if (device is ExtensionBackedDevice) {
+        throwToolExit('No application found for ${await device.targetPlatformDisplayName}.');
+      }
+      final TargetPlatform targetPlatform = await device.targetPlatform;
       String? hint;
       if (applicationBinary == null) {
         final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;

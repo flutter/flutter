@@ -431,6 +431,68 @@ class AnsiTerminal implements Terminal {
   }
 }
 
+/// Default prompt string displayed when selecting from a numbered list of options.
+const defaultNumberedChoicePrompt = 'Please choose one (or "q" to quit)';
+
+/// Helpers on [Terminal] for selecting a 1-based numbered option or `'q'` to quit.
+extension TerminalNumberedChoicePrompt on Terminal {
+  /// Prints [options] as a 1-based numbered list and prompts the user to pick
+  /// one or `'q'` to quit.
+  ///
+  /// Returns the 0-based index into [options] for the chosen entry, or `null`
+  /// if the user quit. Uses single-character input when [options] has fewer
+  /// than `10` entries and line-buffered input otherwise.
+  Future<int?> promptForNumberedChoice({
+    required Logger logger,
+    required List<String> options,
+    void Function()? onInvalidInput,
+    String prompt = defaultNumberedChoicePrompt,
+  }) async {
+    assert(options.isNotEmpty, 'options must not be empty.');
+    for (final (int index, String option) in options.indexed) {
+      logger.printStatus('[${index + 1}]: $option');
+    }
+    final String choice;
+    if (options.length >= 10) {
+      choice = await readNumberedChoiceLine(
+        logger: logger,
+        onInvalidInput: onInvalidInput,
+        optionCount: options.length,
+        prompt: prompt,
+      );
+    } else {
+      usesTerminalUi = true;
+      choice = await promptForCharInput(
+        <String>[for (var i = 0; i < options.length; i++) '${i + 1}', 'q', 'Q'],
+        displayAcceptedCharacters: false,
+        logger: logger,
+        prompt: prompt,
+      );
+    }
+    return choice.toLowerCase() == 'q' ? null : int.parse(choice) - 1;
+  }
+
+  /// Reads a line-buffered 1-based choice from `1..optionCount` or `'q'` to quit.
+  Future<String> readNumberedChoiceLine({
+    required Logger logger,
+    required int optionCount,
+    void Function()? onInvalidInput,
+    String prompt = defaultNumberedChoicePrompt,
+  }) async {
+    assert(optionCount > 0, 'optionCount must be positive.');
+    while (true) {
+      logger.printStatus(prompt, emphasis: true, newline: false);
+      logger.printStatus(': ', emphasis: true, newline: false);
+      final String choice = (await readLine()).trim();
+      final int? number = int.tryParse(choice);
+      if (choice.toLowerCase() == 'q' || (number != null && number >= 1 && number <= optionCount)) {
+        return choice;
+      }
+      onInvalidInput?.call();
+    }
+  }
+}
+
 class _TestTerminal implements Terminal {
   _TestTerminal({this.supportsColor = false, this.supportsEmoji = false});
 

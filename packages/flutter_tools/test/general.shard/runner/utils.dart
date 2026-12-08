@@ -13,7 +13,7 @@ import '../../src/test_flutter_command_runner.dart';
 
 typedef CommandFunction = Future<FlutterCommandResult> Function();
 
-class DummyFlutterCommand extends FlutterCommand {
+class DummyFlutterCommand extends FlutterCommand with TargetDevicesCommandMixin {
   DummyFlutterCommand({
     this.shouldUpdateCache = false,
     this.noUsagePath = false,

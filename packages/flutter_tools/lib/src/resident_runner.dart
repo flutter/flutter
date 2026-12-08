@@ -39,6 +39,7 @@ import 'context/tool_context.dart';
 import 'convert.dart';
 import 'devfs.dart';
 import 'device.dart';
+import 'experimental/extension_device_manager.dart';
 import 'features.dart' show FeatureFlags;
 import 'hook_runner.dart' show FlutterHookRunner;
 import 'ios/application_package.dart';
@@ -67,15 +68,22 @@ class FlutterDevice {
 
   final Duration logFlushDelay;
 
-  /// Create a [FlutterDevice] with optional code generation enabled.
-  static Future<FlutterDevice> create(
+  /// Creates the [DevelopmentShaderCompiler] and optional [ResidentCompiler]
+  /// for [device] and [buildInfo].
+  static Future<
+    ({
+      DevelopmentShaderCompiler developmentShaderCompiler,
+      ResidentCompiler? generator,
+      TargetPlatform targetPlatform,
+    })
+  >
+  createCompilers(
     Device device, {
-    required ToolContext toolContext,
     required BuildInfo buildInfo,
-    required String? target,
+    required ToolContext toolContext,
+    bool createGenerator = true,
     ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
     TargetModel? targetModelOverride,
-    String? userIdentifier,
   }) async {
     final ToolContext(
       :Artifacts artifacts,
@@ -88,8 +96,7 @@ class FlutterDevice {
     ) = toolContext;
 
     final TargetPlatform targetPlatform = await device.targetPlatform;
-
-    final shaderCompiler = DevelopmentShaderCompiler(
+    final developmentShaderCompiler = DevelopmentShaderCompiler(
       shaderCompiler: ShaderCompiler(
         artifacts: artifacts,
         logger: logger,
@@ -100,27 +107,55 @@ class FlutterDevice {
       fileSystem: fs,
       logger: logger,
     );
-
-    final ResidentCompiler generator = residentCompilerFactory.create(
-      artifacts: artifacts,
-      processManager: processManager,
-      logger: logger,
-      fileSystem: fs,
-      platform: platform,
-      shutdownHooks: shutdownHooks,
-      config: config,
-      targetPlatform: targetPlatform,
-      buildInfo: buildInfo,
-      targetModelOverride: targetModelOverride,
-    );
-
-    return FlutterDevice(
-      device,
-      toolContext: toolContext,
-      buildInfo: buildInfo,
-      developmentShaderCompiler: shaderCompiler,
+    final ResidentCompiler? generator = createGenerator
+        ? residentCompilerFactory.create(
+            artifacts: artifacts,
+            processManager: processManager,
+            logger: logger,
+            fileSystem: fs,
+            platform: platform,
+            shutdownHooks: shutdownHooks,
+            config: config,
+            targetPlatform: targetPlatform,
+            buildInfo: buildInfo,
+            targetModelOverride: targetModelOverride,
+          )
+        : null;
+    return (
+      developmentShaderCompiler: developmentShaderCompiler,
       generator: generator,
       targetPlatform: targetPlatform,
+    );
+  }
+
+  /// Creates a standard [FlutterDevice] backed by the default [ResidentCompiler]
+  /// and [DevelopmentShaderCompiler].
+  static Future<FlutterDevice> createDefault(
+    Device device, {
+    required BuildInfo buildInfo,
+    required ToolContext toolContext,
+    ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
+    TargetModel? targetModelOverride,
+    String? userIdentifier,
+  }) async {
+    final (
+      :DevelopmentShaderCompiler developmentShaderCompiler,
+      :ResidentCompiler? generator,
+      :TargetPlatform targetPlatform,
+    ) = await createCompilers(
+      device,
+      buildInfo: buildInfo,
+      residentCompilerFactory: residentCompilerFactory,
+      targetModelOverride: targetModelOverride,
+      toolContext: toolContext,
+    );
+    return FlutterDevice(
+      device,
+      buildInfo: buildInfo,
+      developmentShaderCompiler: developmentShaderCompiler,
+      generator: generator,
+      targetPlatform: targetPlatform,
+      toolContext: toolContext,
       userIdentifier: userIdentifier,
     );
   }
@@ -383,15 +418,21 @@ class FlutterDevice {
       'on ${device!.displayName} in $modeName mode...',
     );
 
-    final TargetPlatform targetPlatform = await device!.targetPlatform;
-    package = await hotRunner.applicationPackageFactory.getPackageForPlatform(
-      targetPlatform,
+    package = await hotRunner.applicationPackageFactory.getPackageForDevice(
+      device!,
       buildInfo: hotRunner.debuggingOptions.buildInfo,
       applicationBinary: hotRunner.applicationBinary,
     );
     final ApplicationPackage? applicationPackage = package;
 
     if (applicationPackage == null) {
+      if (device case final ExtensionBackedDevice extensionDevice) {
+        logger.printError(
+          'No application found for ${await extensionDevice.targetPlatformDisplayName}.',
+        );
+        return 1;
+      }
+      final TargetPlatform targetPlatform = await device!.targetPlatform;
       var message = 'No application found for $targetPlatform.';
       final String? hint = await getMissingPackageHintForPlatform(
         targetPlatform,
@@ -437,15 +478,21 @@ class FlutterDevice {
   Future<int> runCold({required ColdRunner coldRunner, String? route}) async {
     final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
         _toolContext;
-    final TargetPlatform targetPlatform = await device!.targetPlatform;
-    package = await coldRunner.applicationPackageFactory.getPackageForPlatform(
-      targetPlatform,
+    package = await coldRunner.applicationPackageFactory.getPackageForDevice(
+      device!,
       buildInfo: coldRunner.debuggingOptions.buildInfo,
       applicationBinary: coldRunner.applicationBinary,
     );
     final ApplicationPackage? applicationPackage = package;
 
     if (applicationPackage == null) {
+      if (device case final ExtensionBackedDevice extensionDevice) {
+        logger.printError(
+          'No application found for ${await extensionDevice.targetPlatformDisplayName}.',
+        );
+        return 1;
+      }
+      final TargetPlatform targetPlatform = await device!.targetPlatform;
       var message = 'No application found for $targetPlatform.';
       final String? hint = await getMissingPackageHintForPlatform(
         targetPlatform,

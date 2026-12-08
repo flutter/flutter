@@ -9,14 +9,11 @@ import 'package:meta/meta.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
-// This URL was found by using the Google Fonts Developer API to find the URL
-// for Roboto. The API warns that this URL is not stable. In order to update
-// this, list out all of the fonts and find the URL for the regular
-// Roboto font. The API reference is here:
-// https://developers.google.com/fonts/docs/developer_api
+// This URL points to Google Fonts' variable Roboto font (weights 100-900),
+// found via the Google Fonts developer API.
 String get _robotoUrl =>
     Uri.parse(configuration.fontFallbackBaseUrl)
-        .resolve('roboto/v32/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2')
+        .resolve('roboto/v51/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2')
         .toString();
 
 /// A font that has been parsed and registered with the backend.

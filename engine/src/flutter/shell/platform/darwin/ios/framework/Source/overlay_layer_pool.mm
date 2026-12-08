@@ -56,6 +56,10 @@ std::shared_ptr<OverlayLayer> OverlayLayerPool::GetNextLayer() {
 void OverlayLayerPool::CreateLayer(const std::shared_ptr<IOSContext>& ios_context,
                                    CGFloat contents_scale,
                                    MTLPixelFormat pixel_format) {
+  // `FlutterView` sets its pixel format before the engine creates its surface, and doesn't change
+  // it afterwards, so all overlay layers share the same pixel format.
+  FML_DCHECK(layers_.empty() ||
+             ((CAMetalLayer*)layers_.front()->ca_layer).pixelFormat == pixel_format);
   CALayer* ca_layer = CreateOverlayCALayer(contents_scale, pixel_format);
   std::unique_ptr<IOSSurface> ios_surface = IOSSurface::Create(ios_context, ca_layer);
   std::unique_ptr<Surface> surface = ios_surface->CreateGPUSurface();

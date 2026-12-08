@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #import <XCTest/XCTest.h>
+#import "XCUIApplication+Scenarios.h"
 
 static const NSInteger kSecondsToWaitForPlatformView = 30;
 
@@ -17,8 +18,9 @@ static const NSInteger kSecondsToWaitForPlatformView = 30;
 }
 
 - (void)testRejectPolicyUtilTouchesEnded {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view-gesture-reject-after-touches-ended" ];
+  XCUIApplication* app = [XCUIApplication scenariosApplicationWithLaunchArguments:@[
+    @"--platform-view-gesture-reject-after-touches-ended"
+  ]];
   [app launch];
 
   NSPredicate* predicateToFindPlatformView =
@@ -49,8 +51,8 @@ static const NSInteger kSecondsToWaitForPlatformView = 30;
 }
 
 - (void)testRejectPolicyEager {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view-gesture-reject-eager" ];
+  XCUIApplication* app = [XCUIApplication
+      scenariosApplicationWithLaunchArguments:@[ @"--platform-view-gesture-reject-eager" ]];
   [app launch];
 
   NSPredicate* predicateToFindPlatformView =
@@ -85,8 +87,8 @@ static const NSInteger kSecondsToWaitForPlatformView = 30;
 }
 
 - (void)testAccept {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view-gesture-accept" ];
+  XCUIApplication* app = [XCUIApplication
+      scenariosApplicationWithLaunchArguments:@[ @"--platform-view-gesture-accept" ]];
   [app launch];
 
   NSPredicate* predicateToFindPlatformView =
@@ -120,8 +122,9 @@ static const NSInteger kSecondsToWaitForPlatformView = 30;
 }
 
 - (void)testGestureWithMaskViewBlockingPlatformView {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view-gesture-accept", @"--maskview-blocking" ];
+  XCUIApplication* app = [XCUIApplication scenariosApplicationWithLaunchArguments:@[
+    @"--platform-view-gesture-accept", @"--maskview-blocking"
+  ]];
   [app launch];
 
   NSPredicate* predicateToFindPlatformView =
@@ -165,8 +168,9 @@ static const NSInteger kSecondsToWaitForPlatformView = 30;
 }
 
 - (void)testGestureWithOverlappingPlatformViews {
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--platform-view-gesture-accept-with-overlapping-platform-views" ];
+  XCUIApplication* app = [XCUIApplication scenariosApplicationWithLaunchArguments:@[
+    @"--platform-view-gesture-accept-with-overlapping-platform-views"
+  ]];
   [app launch];
 
   XCUIElement* foreground = app.otherElements[@"platform_view[0]"];

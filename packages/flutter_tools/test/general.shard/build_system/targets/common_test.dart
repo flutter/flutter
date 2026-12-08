@@ -677,7 +677,7 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  test('AotSnapshotProfile Produces correct output directory', () async {
+  test('AotElfProfile Produces correct output directory', () async {
     final String build = androidEnvironment.buildDir.path;
     processManager.addCommands(<FakeCommand>[
       FakeCommand(
@@ -698,12 +698,12 @@ void main() {
     androidEnvironment.buildDir.childFile('app.dill').createSync(recursive: true);
     androidEnvironment.buildDir.childFile('native_assets.json').createSync();
 
-    await const AotSnapshotProfile(TargetPlatform.android_arm).build(androidEnvironment);
+    await const AotElfProfile(TargetPlatform.android_arm).build(androidEnvironment);
 
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  test('AotSnapshotRelease configures gen_snapshot with code size directory', () async {
+  test('AotElfRelease configures gen_snapshot with code size directory', () async {
     androidEnvironment.defines[kCodeSizeDirectory] = 'code_size_1';
     final String build = androidEnvironment.buildDir.path;
     processManager.addCommands(<FakeCommand>[
@@ -727,25 +727,25 @@ void main() {
     androidEnvironment.buildDir.childFile('app.dill').createSync(recursive: true);
     androidEnvironment.buildDir.childFile('native_assets.json').createSync();
 
-    await const AotSnapshotRelease(TargetPlatform.android_arm).build(androidEnvironment);
+    await const AotElfRelease(TargetPlatform.android_arm).build(androidEnvironment);
 
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  test('AotSnapshotProfile throws error if missing build mode', () async {
+  test('AotElfProfile throws error if missing build mode', () async {
     androidEnvironment.defines.remove(kBuildMode);
 
     expect(
-      const AotSnapshotProfile(TargetPlatform.android_arm).build(androidEnvironment),
+      const AotElfProfile(TargetPlatform.android_arm).build(androidEnvironment),
       throwsA(isA<MissingDefineException>()),
     );
   });
 
-  test('AotSnapshotProfile throws error if missing target platform', () async {
+  test('AotElfProfile throws error if missing target platform', () async {
     androidEnvironment.defines.remove(kTargetPlatform);
 
     expect(
-      const AotSnapshotProfile(TargetPlatform.android_arm).build(androidEnvironment),
+      const AotElfProfile(TargetPlatform.android_arm).build(androidEnvironment),
       throwsA(isA<MissingDefineException>()),
     );
   });
@@ -778,6 +778,10 @@ void main() {
     iosEnvironment.defines[kSdkRoot] = 'path/to/iPhoneOS.sdk';
     final String build = iosEnvironment.buildDir.path;
     processManager.addCommands(<FakeCommand>[
+      const FakeCommand(
+        command: <String>['xcrun', '--sdk', 'path/to/iPhoneOS.sdk', '--show-sdk-version'],
+        stdout: '15.0',
+      ),
       FakeCommand(
         command: <String>[
           // This path is not known by the cache due to the iOS gen_snapshot split.
@@ -789,6 +793,7 @@ void main() {
           '--macho=$build/arm64/App.framework/App',
           '--macho-object=$build/arm64/app.o',
           '--macho-min-os-version=15.0',
+          '--macho-sdk-version=15.0',
           '--macho-rpath=@executable_path/Frameworks,@loader_path/Frameworks',
           '--macho-install-name=@rpath/App.framework/App',
           '$build/app.dill',
@@ -854,7 +859,7 @@ void main() {
       ),
     ]);
 
-    await const AotSnapshotRelease(TargetPlatform.android_arm).build(androidEnvironment);
+    await const AotElfRelease(TargetPlatform.android_arm).build(androidEnvironment);
 
     expect(processManager, hasNoRemainingExpectations);
   });

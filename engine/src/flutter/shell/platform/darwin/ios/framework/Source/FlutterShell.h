@@ -8,13 +8,47 @@
 #import <Foundation/Foundation.h>
 
 @class FlutterFMLTaskRunner;
+@class FlutterPlatformViewsController;
 
 NS_ASSUME_NONNULL_BEGIN
+
+/// Callbacks the engine backend uses to reach engine-owned state while creating a shell.
+///
+/// Implemented by `FlutterEngine`. Named for the role rather than for the shell because the
+/// embedder-API-backed backend will need the same callbacks.
+@protocol FlutterEngineBackendDelegate <NSObject>
+
+/// The label prefix used to name this engine's threads.
+@property(nonatomic, readonly, copy) NSString* labelPrefix;
+
+/// Whether the GPU is currently unavailable. Read when the shell is created, never cached.
+///
+/// Deprecated on the public API (`FlutterEngine.isGpuDisabled`); goes away when that does.
+@property(nonatomic, readonly) BOOL isGpuDisabled;
+
+/// The engine's platform views controller.
+@property(nonatomic, readonly) FlutterPlatformViewsController* platformViewsController;
+
+/// Replaces the engine's platform views controller with a new instance.
+- (void)recreatePlatformViewsController;
+
+@end
 
 /// The shell-backed implementation of the engine backend.
 @interface FlutterShell : NSObject
 
 - (instancetype)init NS_DESIGNATED_INITIALIZER;
+
+/// The engine this backend creates shells for.
+@property(nonatomic, weak, nullable) id<FlutterEngineBackendDelegate> delegate;
+
+/// Whether this backend currently owns a shell.
+///
+/// NO before `adoptShell:` and after `destroyShell`. A failed shell creation leaves this NO.
+/// This doesn't distinguish an engine that was never run from one that was destroyed.
+///
+/// @see `FlutterEngine.destroyed`
+@property(nonatomic, readonly) BOOL isShellRunning;
 
 /// The label used for this backend's threads and task runners, or nil before a thread host
 /// exists.
@@ -34,12 +68,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// before task runners are adopted and after `resetTaskRunners`.
 @property(nonatomic, readonly, nullable) FlutterFMLTaskRunner* rasterTaskRunner;
 
-/// Creates the raster, IO, and (in debug and profile modes) profiler threads, and adopts the
-/// calling thread as the platform and UI thread.
-///
-/// Must be called on the main thread. Replaces any existing thread host.
-- (void)createThreadHostWithLabelPrefix:(NSString*)labelPrefix;
-
 /// Shares `shell`'s thread host and profiler with this backend. Used by spawned engines.
 ///
 /// This backend must not already have a thread host.
@@ -48,15 +76,15 @@ NS_ASSUME_NONNULL_BEGIN
 /// Starts the sampling profiler if the runtime mode supports it.
 - (void)startProfilerIfEnabled;
 
-/// Releases the profiler, then the thread host.
+/// Destroys the shell, then the profiler and thread host, then releases the task runner wrappers.
 ///
-/// The shell using these threads must be destroyed before calling this method.
-- (void)destroyThreadHost;
-
-/// Releases the task runner wrappers.
+/// Safe to call without a shell: any existing thread host (e.g. left by a failed shell creation) is
+/// still torn down. The shell must be destroyed before the threads it posts to during teardown, so
+/// callers should use this rather than `destroyThreadHost` once a shell exists.
 ///
-/// @see `adoptTaskRunners:` in FlutterShell_Internal.h.
-- (void)resetTaskRunners;
+/// @see `createShellWithSettings:platformData:entrypoint:libraryURI:` and `adoptShell:` in
+/// FlutterShell_Internal.h.
+- (void)destroyShell;
 
 @end
 

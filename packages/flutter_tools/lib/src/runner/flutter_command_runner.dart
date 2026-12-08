@@ -611,10 +611,14 @@ class FlutterCommandRunner extends CommandRunner<void> {
     }
 
     // If we're not writing to a terminal with a defined width, then don't wrap
-    // anything, unless the user explicitly said to.
+    // anything, unless the user explicitly said to. AI coding agents often run
+    // the tool in a pseudo-terminal, but read its output as a whole, so wrapping
+    // only splits lines such as error messages; don't wrap for them either.
     final bool useWrapping = topLevelResults.wasParsed(FlutterGlobalOptions.kWrapFlag)
         ? topLevelResults[FlutterGlobalOptions.kWrapFlag] as bool
-        : stdio.terminalColumns != null && topLevelResults[FlutterGlobalOptions.kWrapFlag] as bool;
+        : stdio.terminalColumns != null &&
+              AiAgent.detectAgentName(platform.environment) == null &&
+              topLevelResults[FlutterGlobalOptions.kWrapFlag] as bool;
     final showColor = topLevelResults[FlutterGlobalOptions.kColorFlag] as bool?;
     outputPreferences.configure(
       showColor: showColor,

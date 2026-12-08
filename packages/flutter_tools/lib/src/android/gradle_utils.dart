@@ -307,20 +307,30 @@ File getGradleWrapperFile(Directory directory) {
       .childFile(gradleWrapperPropertiesFilename);
 }
 
+// Matches the file name of a Gradle distribution, for example
+// 'gradle-7.4.2-all.zip', 'gradle-8.1-rc-3-bin.zip',
+// 'gradle-9.6-20261201000000+0000-bin.zip' or the Maven-style
+// 'gradle-bin-7.4.zip'. Only the last path segment is considered, because
+// hosts and directories (mirrors, GitHub releases) can contain hyphens and
+// version-like text.
+final _gradleDistributionFileNameRegex = RegExp(
+  r'(?:^|[/\\]|=\s*)gradle-(?:bin-|all-)?(\d+(?:\.\d+){1,2})(?:-[^/\\?#]*)?\.zip(?:[?#].*)?$',
+);
+
 /// Parses the gradle wrapper distribution url to return a string containing
 /// the version number.
 ///
 /// Expected input is of the form '...gradle-7.4.2-all.zip', and the output
-/// would be of the form '7.4.2'.
+/// would be of the form '7.4.2'. Pre-release qualifiers are dropped, so
+/// '...gradle-8.1-rc-3-all.zip' returns '8.1'.
+///
+/// Returns `null` if [distributionUrl] is `null` or its file name is not a
+/// recognized Gradle distribution file name.
 String? parseGradleVersionFromDistributionUrl(String? distributionUrl) {
   if (distributionUrl == null) {
     return null;
   }
-  final List<String> zipParts = distributionUrl.split('-');
-  if (zipParts.length < 2) {
-    return null;
-  }
-  return zipParts[1];
+  return _gradleDistributionFileNameRegex.firstMatch(distributionUrl.trim())?.group(1);
 }
 
 /// Returns the gradle-wrapper.properties value from the passed in [directory].

@@ -2,8 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <atomic>
+#include <chrono>
 #include <optional>
 #include <string_view>
+#include <thread>
 
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/testing/testing.h"  // IWYU pragma: keep
@@ -525,6 +528,95 @@ TEST(ContextVKTest, CreateAcceptsKnownBadDriversByDefault) {
   ASSERT_NE(context, nullptr);
   EXPECT_TRUE(context->IsValid());
   EXPECT_TRUE(context->GetDriverInfo()->IsKnownBadDriver());
+}
+
+// vkDeviceWaitIdle requires external synchronization of every queue created
+// from the device, so queue submissions must not overlap with it.
+TEST(ContextVKTest, QueueSubmitWaitsForDeviceWaitIdle) {
+  std::atomic_bool block_wait_idle = false;
+  std::atomic_bool submitted = false;
+  fml::AutoResetWaitableEvent wait_idle_entered;
+  fml::ManualResetWaitableEvent release_wait_idle;
+  std::shared_ptr<ContextVK> context =
+      MockVulkanContextBuilder()
+          .SetDeviceWaitIdleCallback([&](VkDevice device) {
+            if (block_wait_idle.exchange(false)) {
+              wait_idle_entered.Signal();
+              release_wait_idle.Wait();
+            }
+            return VK_SUCCESS;
+          })
+          .SetQueueSubmitCallback([&](VkQueue queue, uint32_t submit_count,
+                                      const VkSubmitInfo* submits,
+                                      VkFence fence) {
+            submitted = true;
+            return VK_SUCCESS;
+          })
+          .Build();
+  ASSERT_TRUE(context && context->IsValid());
+  submitted = false;
+  block_wait_idle = true;
+
+  std::thread waiter(
+      [&] { [[maybe_unused]] auto result = context->WaitIdle(); });
+  wait_idle_entered.Wait();
+  std::thread submitter([&] {
+    [[maybe_unused]] auto result =
+        context->GetGraphicsQueue()->Submit(vk::Fence{});
+  });
+
+  // The submission must not reach the driver while vkDeviceWaitIdle is in
+  // progress. This can only fail (never flake) if the exclusion is missing.
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_FALSE(submitted);
+
+  release_wait_idle.Signal();
+  waiter.join();
+  submitter.join();
+  EXPECT_TRUE(submitted);
+}
+
+TEST(ContextVKTest, IdleWaiterWaitsForQueueSubmit) {
+  std::atomic_bool block_submit = false;
+  std::atomic_bool wait_idle_called = false;
+  fml::AutoResetWaitableEvent submit_entered;
+  fml::ManualResetWaitableEvent release_submit;
+  std::shared_ptr<ContextVK> context =
+      MockVulkanContextBuilder()
+          .SetDeviceWaitIdleCallback([&](VkDevice device) {
+            wait_idle_called = true;
+            return VK_SUCCESS;
+          })
+          .SetQueueSubmitCallback([&](VkQueue queue, uint32_t submit_count,
+                                      const VkSubmitInfo* submits,
+                                      VkFence fence) {
+            if (block_submit.exchange(false)) {
+              submit_entered.Signal();
+              release_submit.Wait();
+            }
+            return VK_SUCCESS;
+          })
+          .Build();
+  ASSERT_TRUE(context && context->IsValid());
+  block_submit = true;
+
+  std::thread submitter([&] {
+    [[maybe_unused]] auto result =
+        context->GetGraphicsQueue()->Submit(vk::Fence{});
+  });
+  submit_entered.Wait();
+  wait_idle_called = false;
+  std::thread waiter([&] { context->GetIdleWaiter()->WaitIdle(); });
+
+  // vkDeviceWaitIdle must not reach the driver while a submission is in
+  // progress. This can only fail (never flake) if the exclusion is missing.
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_FALSE(wait_idle_called);
+
+  release_submit.Signal();
+  submitter.join();
+  waiter.join();
+  EXPECT_TRUE(wait_idle_called);
 }
 
 }  // namespace testing

@@ -701,7 +701,7 @@ void testMain() {
     rightBranch.dispose();
     sharedLayer.dispose();
 
-    final LayerPicture sharedPicture =
+    final EnginePicture sharedPicture =
         ((sharedLayer as ContainerLayer).children.single as PictureLayer).picture;
     expect(sharedPicture.isDisposed, isFalse);
 

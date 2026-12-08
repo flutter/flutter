@@ -4,6 +4,8 @@
 
 #include "flutter/shell/platform/linux/fl_view_renderer_subsurface.h"
 
+#include <cstring>
+
 #include <epoxy/gl.h>
 #include <gdk/gdkwayland.h>
 
@@ -47,6 +49,9 @@ struct _FlViewRendererSubsurface {
 
   // The subsurface egl was created for.
   FlSubsurface* egl_subsurface;
+
+  // The scale egl was created for.
+  gint egl_scale;
 
   // Combines layers into a frame.
   FlCompositorOpenGL* compositor;
@@ -273,6 +278,23 @@ static void update_parent_surface(FlViewRendererSubsurface* self) {
   // The new subsurface has nothing in it, so ask for the frame to be rendered
   // again.
   fl_engine_schedule_frame(self->engine);
+}
+
+// Sync the widget's scale factor into the subsurface, so that it can
+// eventually reach the EGL surface.
+static void update_subsurface_scale(FlViewRendererSubsurface* self) {
+  gint scale = gtk_widget_get_scale_factor(GTK_WIDGET(self));
+
+  g_mutex_lock(&self->frame_mutex);
+  bool changed = scale != self->subsurface_scale;
+  if (changed) {
+    self->subsurface_scale = scale;
+  }
+  g_mutex_unlock(&self->frame_mutex);
+
+  if (changed) {
+    fl_engine_schedule_frame(self->engine);
+  }
 }
 
 // Handle a presented frame on the GTK thread. The frame was shown by the
@@ -521,13 +543,14 @@ static void fl_view_renderer_subsurface_present_layers(
   // by this thread, so the texture remains valid.
   if (width > 0 && height > 0) {
     // Replace the EGL context if the GTK thread has replaced the subsurface.
-    if (self->egl_subsurface != subsurface) {
+    if (self->egl_subsurface != subsurface || self->egl_scale != scale) {
       release_egl(self);
       // The EGL window is sized in logical pixels, rounded up to fit the frame.
       self->egl = fl_subsurface_egl_new(
           fl_engine_get_opengl_manager(self->engine), subsurface,
           (width + scale - 1) / scale, (height + scale - 1) / scale, scale);
       self->egl_subsurface = subsurface;
+      self->egl_scale = scale;
     }
     fl_subsurface_egl_present(self->egl, texture_id, width, height, fence);
   }
@@ -544,6 +567,21 @@ static void fl_view_renderer_subsurface_present_layers(
 
   // Notify the GTK thread so it can emit the first frame and resize the view.
   g_idle_add(frame_presented_cb, g_object_ref(self));
+}
+
+static void fl_view_renderer_subsurface_notify(GObject* object,
+                                               GParamSpec* pspec) {
+  FlViewRendererSubsurface* self = FL_VIEW_RENDERER_SUBSURFACE(object);
+
+  if (strcmp(pspec->name, "scale-factor") == 0) {
+    update_subsurface_scale(self);
+  }
+
+  if (G_OBJECT_CLASS(fl_view_renderer_subsurface_parent_class)->notify !=
+      nullptr) {
+    G_OBJECT_CLASS(fl_view_renderer_subsurface_parent_class)
+        ->notify(object, pspec);
+  }
 }
 
 static void fl_view_renderer_subsurface_dispose(GObject* object) {
@@ -575,6 +613,7 @@ static void fl_view_renderer_subsurface_finalize(GObject* object) {
 static void fl_view_renderer_subsurface_class_init(
     FlViewRendererSubsurfaceClass* klass) {
   GObjectClass* object_class = G_OBJECT_CLASS(klass);
+  object_class->notify = fl_view_renderer_subsurface_notify;
   object_class->dispose = fl_view_renderer_subsurface_dispose;
   object_class->finalize = fl_view_renderer_subsurface_finalize;
 

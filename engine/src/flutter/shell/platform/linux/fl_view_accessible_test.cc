@@ -6,7 +6,11 @@
 #include "flutter/shell/platform/linux/testing/linux_test.h"
 #include "gtest/gtest.h"
 
+#include <vector>
+
+#include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/shell/platform/linux/fl_accessible_node.h"
+#include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_view_accessible.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_engine.h"
 #include "flutter/shell/platform/linux/testing/mock_signal_handler.h"
@@ -161,6 +165,93 @@ TEST_F(FlViewAccessibleTest, AddRemoveChildren) {
   }
 
   EXPECT_EQ(atk_object_get_n_accessible_children(root_object), 0);
+}
+
+// An assistive technology that reads the tree without registering for events
+// enables semantics. Embedding the view does not.
+TEST_F(FlViewAccessibleTest, ReadingEnablesSemantics) {
+  StartEngine();
+
+  int calls = 0;
+  fl_engine_get_embedder_api(engine)->UpdateSemanticsEnabled = MOCK_ENGINE_PROC(
+      UpdateSemanticsEnabled, ([&calls](auto engine, bool enabled) {
+        EXPECT_TRUE(enabled);
+        calls++;
+        return kSuccess;
+      }));
+
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+
+  // The ATK bridge counts the children when it embeds the view.
+  atk_object_get_n_accessible_children(ATK_OBJECT(accessible));
+  EXPECT_EQ(calls, 0);
+
+  atk_object_get_role(ATK_OBJECT(accessible));
+  EXPECT_GT(calls, 0);
+}
+
+// Checks children are re-ordered to match the traversal order, and new children
+// are inserted at their traversal position.
+TEST_F(FlViewAccessibleTest, ReorderChildren) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+
+  FlutterSemanticsFlags flags = {};
+  int32_t children1[] = {111, 222, 333};
+  FlutterSemanticsNode2 root_node = {.id = 0,
+                                     .label = "root",
+                                     .child_count = 3,
+                                     .children_in_traversal_order = children1,
+                                     .flags2 = &flags};
+  FlutterSemanticsNode2 child1_node = {
+      .id = 111, .label = "child 1", .flags2 = &flags};
+  FlutterSemanticsNode2 child2_node = {
+      .id = 222, .label = "child 2", .flags2 = &flags};
+  FlutterSemanticsNode2 child3_node = {
+      .id = 333, .label = "child 3", .flags2 = &flags};
+  FlutterSemanticsNode2 child4_node = {
+      .id = 444, .label = "child 4", .flags2 = &flags};
+  FlutterSemanticsNode2* nodes1[4] = {&root_node, &child1_node, &child2_node,
+                                      &child3_node};
+  FlutterSemanticsUpdate2 update1 = {.node_count = 4, .nodes = nodes1};
+  fl_view_accessible_handle_update_semantics(accessible, &update1);
+
+  AtkObject* root_object =
+      atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
+
+  auto check_children = [root_object](std::vector<const char*> names) {
+    ASSERT_EQ(atk_object_get_n_accessible_children(root_object),
+              static_cast<gint>(names.size()));
+    for (size_t i = 0; i < names.size(); i++) {
+      g_autoptr(AtkObject) child =
+          atk_object_ref_accessible_child(root_object, i);
+      EXPECT_STREQ(atk_object_get_name(child), names[i]);
+      EXPECT_EQ(atk_object_get_index_in_parent(child), static_cast<gint>(i));
+    }
+  };
+  check_children({"child 1", "child 2", "child 3"});
+
+  // Reverse.
+  int32_t children2[] = {333, 222, 111};
+  root_node.children_in_traversal_order = children2;
+  FlutterSemanticsNode2* nodes2[1] = {&root_node};
+  FlutterSemanticsUpdate2 update2 = {.node_count = 1, .nodes = nodes2};
+  fl_view_accessible_handle_update_semantics(accessible, &update2);
+  check_children({"child 3", "child 2", "child 1"});
+
+  // Insert at the start.
+  int32_t children3[] = {444, 333, 222, 111};
+  root_node.child_count = 4;
+  root_node.children_in_traversal_order = children3;
+  {
+    flutter::testing::MockSignalHandler2<gint, AtkObject*> child4_added(
+        root_object, "children-changed::add");
+    EXPECT_SIGNAL2(child4_added, ::testing::Eq(0), ::testing::A<AtkObject*>());
+
+    FlutterSemanticsNode2* nodes3[2] = {&root_node, &child4_node};
+    FlutterSemanticsUpdate2 update3 = {.node_count = 2, .nodes = nodes3};
+    fl_view_accessible_handle_update_semantics(accessible, &update3);
+  }
+  check_children({"child 4", "child 3", "child 2", "child 1"});
 }
 
 TEST_F(FlViewAccessibleTest, RemovedNodesAreFreed) {

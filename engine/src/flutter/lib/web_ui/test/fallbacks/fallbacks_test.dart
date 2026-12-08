@@ -44,15 +44,21 @@ Future<void> testMain() async {
   setUpUnitTests(setUpTestViewDimensions: false);
 
   test('bootstrapper selects correct builds', () {
-    if (ui_web.browser.browserEngine == ui_web.BrowserEngine.blink) {
+    final String jsBrowserEngine = switch (ui_web.browser.browserEngine) {
+      ui_web.BrowserEngine.blink => 'blink',
+      ui_web.BrowserEngine.firefox => 'gecko',
+      ui_web.BrowserEngine.webkit => 'webkit',
+    };
+    final wasmDisabled = configuration.wasmAllowList?[jsBrowserEngine] == false;
+    if (wasmDisabled) {
+      expect(isWasm, isFalse);
+      expect(isCanvasKit, isTrue);
+    } else {
       expect(isWasm, isTrue);
       expect(isSkwasm, isTrue);
       final bool shouldBeMultiThreaded =
           crossOriginIsolated && !configuration.forceSingleThreadedSkwasm;
       expect(isMultiThreaded, shouldBeMultiThreaded);
-    } else {
-      expect(isWasm, isFalse);
-      expect(isCanvasKit, isTrue);
     }
   });
 
@@ -73,11 +79,7 @@ Future<void> testMain() async {
         ],
       }.jsify();
 
-      final JSAny? optInOptions = <String, Object?>{
-        'config': <String, Object?>{
-          'wasmAllowList': <String, bool>{'gecko': true},
-        },
-      }.jsify();
+      final JSAny? defaultOptions = <String, Object?>{}.jsify();
 
       // 1. Firefox 146 (< 147) must be rejected before evaluating Wasm capabilities,
       // even when _flutter.supportsDart2Wasm and WebAssembly.validate are true.
@@ -97,7 +99,7 @@ Future<void> testMain() async {
       }).toJS;
 
       await expectLater(
-        _flutterLoaderLoad(optInOptions).toDart,
+        _flutterLoaderLoad(defaultOptions).toDart,
         throwsA(
           predicate<Object>(
             (Object e) => e.toString().contains('FlutterLoader could not find a build compatible'),
@@ -124,7 +126,7 @@ Future<void> testMain() async {
       }).toJS;
 
       await expectLater(
-        _flutterLoaderLoad(optInOptions).toDart,
+        _flutterLoaderLoad(defaultOptions).toDart,
         throwsA(
           predicate<Object>(
             (Object e) => e.toString().contains('FlutterLoader could not find a build compatible'),

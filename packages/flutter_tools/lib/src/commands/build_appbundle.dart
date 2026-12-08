@@ -211,6 +211,7 @@ class BuildAppBundleCommand extends BuildSubCommand {
     final bool impellerEnabled = project.android.computeImpellerEnabled();
     final buildLabel = impellerEnabled ? 'manifest-impeller-enabled' : 'manifest-impeller-disabled';
     analytics.send(Event.flutterBuildInfo(label: buildLabel, buildType: 'android'));
+    analytics.send(hcppIntentBuildInfoEvent(project.android));
     return FlutterCommandResult.success();
   }
 }

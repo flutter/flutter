@@ -19,7 +19,7 @@ import 'android_analyze.dart';
 import 'ios_analyze.dart';
 import 'validate_project.dart';
 
-class AnalyzeCommand extends FlutterCommand {
+class AnalyzeCommand extends FlutterCommand with PubAndToolingCommandMixin {
   AnalyzeCommand({
     required this._allProjectValidators,
     required this._suppressAnalytics,

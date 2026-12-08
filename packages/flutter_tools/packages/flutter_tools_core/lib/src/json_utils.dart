@@ -2,6 +2,40 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'exception.dart';
+
+const _kRpcRequestDataKey = 'request';
+final _kWindowsDriveSegmentPattern = RegExp(r'^[a-zA-Z]:$');
+
+/// Translates a JSON-RPC 2.0 error with [code], [message], and optional [data]
+/// into a [ToolExtensionException] when [code] represents a domain error
+/// (`-32001`) or unsupported optional capability (`-32002`), stripping
+/// `json_rpc_2`'s injected `'request'` entry and any non-string keys from
+/// [data].
+///
+/// Returns `null` for other JSON-RPC error codes.
+ToolExtensionException? tryParseToolExtensionRpcError({
+  required int code,
+  required String message,
+  Object? data,
+}) {
+  if (code != ToolExtensionException.domainErrorCode &&
+      code != ToolExtensionException.unsupportedCapabilityErrorCode) {
+    return null;
+  }
+  Map<String, Object?>? extractedData;
+  if (data is Map) {
+    final extracted = <String, Object?>{
+      for (final MapEntry(:Object? key, :Object? value) in data.entries)
+        if (key is String && key != _kRpcRequestDataKey) key: value,
+    };
+    if (extracted.isNotEmpty) {
+      extractedData = extracted;
+    }
+  }
+  return ToolExtensionException(message, code: code, data: extractedData);
+}
+
 /// Validation helpers for file system [Uri]s exchanged over the tool
 /// extension protocol.
 extension ExtensionUriValidation on Uri {
@@ -14,6 +48,27 @@ extension ExtensionUriValidation on Uri {
   /// trailing slash (`/`).
   bool get isValidFileUri =>
       isScheme('file') && hasAbsolutePath && !hasQuery && !hasFragment && !path.endsWith('/');
+
+  /// Whether this URI is an absolute `file:` URI pointing to a non-root file or
+  /// bundle directory, with no query or fragment components.
+  bool get isValidArtifactUri {
+    if (!isValidFileUri && !isValidDirectoryUri) {
+      return false;
+    }
+    final nonEmptySegments = <String>[
+      for (final String segment in pathSegments)
+        if (segment.isNotEmpty) segment,
+    ];
+    if (nonEmptySegments.isEmpty) {
+      return false;
+    }
+    if (host.isEmpty &&
+        nonEmptySegments.length == 1 &&
+        _kWindowsDriveSegmentPattern.hasMatch(nonEmptySegments.single)) {
+      return false;
+    }
+    return true;
+  }
 }
 
 /// Shared JSON deserialization utilities for Flutter tool extension models.
@@ -125,4 +180,26 @@ extension ExtensionJsonParsing on Map<String, Object?> {
     }
     throw FormatException('Invalid "$key": expected trailing-slash-terminated absolute file: URI.');
   }
+
+  /// Extracts a required non-root absolute `file:` artifact [Uri] (file or
+  /// bundle directory) from this JSON map, throwing a [FormatException] if the
+  /// key is missing, not a [String], or not a valid artifact URI.
+  Uri artifactUri(String key) => _parseArtifactUri(requiredField<String>(key), key);
+
+  /// Extracts an optional non-root absolute `file:` artifact [Uri] (file or
+  /// bundle directory) from this JSON map, returning `null` if the key is
+  /// missing or `null`, or throwing a [FormatException] if a non-null value is
+  /// not a [String] or not a valid artifact URI.
+  Uri? nullableArtifactUri(String key) {
+    final String? rawUri = nullableField<String>(key);
+    return rawUri == null ? null : _parseArtifactUri(rawUri, key);
+  }
+}
+
+Uri _parseArtifactUri(String rawUri, String key) {
+  final Uri? uri = Uri.tryParse(rawUri);
+  if (uri != null && uri.isValidArtifactUri) {
+    return uri;
+  }
+  throw FormatException('Invalid "$key": must be a non-root absolute "file:" URI.');
 }
