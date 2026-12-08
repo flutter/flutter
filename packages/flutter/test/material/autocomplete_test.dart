@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,6 +45,52 @@ void main() {
     User(name: 'Bob', email: 'bob@example.com'),
     User(name: 'Charlie', email: 'charlie123@gmail.com'),
   ];
+
+  testWidgets('SelectionArea allows tapping an Autocomplete option', (WidgetTester tester) async {
+    String? selectedValue;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) {
+              return SelectionArea(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Autocomplete<String>(
+                      optionsBuilder: (TextEditingValue _) => const <String>[
+                        'apple',
+                        'banana',
+                        'cherry',
+                      ],
+                      onSelected: (String selection) {
+                        setState(() {
+                          selectedValue = selection;
+                        });
+                      },
+                    ),
+                    Text('Autocomplete value: $selectedValue'),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byType(TextFormField));
+    await tester.pumpAndSettle();
+    expect(find.text('banana'), findsOneWidget);
+
+    await tester.tap(find.text('banana'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+
+    expect(selectedValue, 'banana');
+    expect(find.text('Autocomplete value: banana'), findsOneWidget);
+    final TextFormField field = tester.widget<TextFormField>(find.byType(TextFormField));
+    expect(field.controller!.text, 'banana');
+  }, skip: !kIsWeb);
 
   testWidgets('can filter and select a list of string options', (WidgetTester tester) async {
     late String lastSelection;

@@ -447,6 +447,85 @@ void main() {
       skip: !kIsWeb,
     );
 
+    testWidgets('tapping outside unfocuses the selectable region when it has primary focus', (
+      WidgetTester tester,
+    ) async {
+      final FocusNode focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Center(
+            child: _selectableRegion(focusNode: focusNode, child: const Text('Selectable text')),
+          ),
+        ),
+      );
+
+      focusNode.requestFocus();
+      await tester.pump();
+      expect(focusNode.hasPrimaryFocus, isTrue);
+
+      final Rect selectableRegionRect = tester.getRect(find.byType(SelectableRegion));
+      await tester.tapAt(
+        selectableRegionRect.topLeft - const Offset(10.0, 10.0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+
+      expect(focusNode.hasPrimaryFocus, isFalse);
+    }, skip: !kIsWeb);
+
+    testWidgets('tapping outside does not unfocus a descendant TextField', (
+      WidgetTester tester,
+    ) async {
+      final FocusNode selectableRegionFocusNode = FocusNode();
+      addTearDown(selectableRegionFocusNode.dispose);
+      final FocusNode textFieldFocusNode = FocusNode();
+      addTearDown(textFieldFocusNode.dispose);
+      final Key outsideTapTargetKey = UniqueKey();
+
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _selectableRegion(
+                  focusNode: selectableRegionFocusNode,
+                  child: SizedBox(
+                    width: 200.0,
+                    child: TestTextField(focusNode: textFieldFocusNode),
+                  ),
+                ),
+                TapRegion(
+                  groupId: EditableText,
+                  child: GestureDetector(
+                    key: outsideTapTargetKey,
+                    onTap: () {},
+                    child: const SizedBox(width: 50.0, height: 50.0),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      textFieldFocusNode.requestFocus();
+      await tester.pump();
+      expect(selectableRegionFocusNode.hasPrimaryFocus, isFalse);
+      expect(selectableRegionFocusNode.hasFocus, isTrue);
+      expect(textFieldFocusNode.hasPrimaryFocus, isTrue);
+
+      final Rect selectableRegionRect = tester.getRect(find.byType(SelectableRegion));
+      final Finder outsideTapTarget = find.byKey(outsideTapTargetKey);
+      expect(selectableRegionRect.overlaps(tester.getRect(outsideTapTarget)), isFalse);
+      await tester.tapAt(tester.getCenter(outsideTapTarget), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+
+      expect(textFieldFocusNode.hasPrimaryFocus, isTrue);
+    }, skip: !kIsWeb);
+
     testWidgets('does not merge semantics node of the children', (WidgetTester tester) async {
       final semantics = SemanticsTester(tester);
 

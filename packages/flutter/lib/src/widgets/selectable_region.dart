@@ -1980,7 +1980,7 @@ class SelectableRegionState extends State<SelectableRegion>
         //
         // Tapping outside the selectable region does not unfocus
         // the region on non-web platforms.
-        if (kIsWeb) {
+        if (kIsWeb && _focusNode.hasPrimaryFocus) {
           _focusNode.unfocus();
         }
       },
