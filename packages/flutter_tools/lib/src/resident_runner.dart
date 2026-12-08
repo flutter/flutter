@@ -1256,7 +1256,6 @@ abstract class ResidentRunner extends ResidentHandlers {
 
   var _exited = false;
   var _detached = false;
-  var _didExitApp = false;
   var _finished = Completer<int>();
   BuildResult? _lastBuild;
 
@@ -1648,11 +1647,11 @@ abstract class ResidentRunner extends ResidentHandlers {
     }
   }
 
-  Future<void> exitApp() async {
-    if (_didExitApp) {
-      return;
-    }
-    _didExitApp = true;
+  late final Future<void> _exitAppFuture = _exitApp();
+
+  Future<void> exitApp() => _exitAppFuture;
+
+  Future<void> _exitApp() async {
     final futures = <Future<void>>[
       for (final FlutterDevice? device in flutterDevices) device!.exitApps(),
     ];

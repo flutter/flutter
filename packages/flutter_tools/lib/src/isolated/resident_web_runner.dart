@@ -48,8 +48,6 @@ import 'devfs_web.dart';
 import 'mustache_template.dart';
 import 'web_expression_compiler.dart';
 
-export '../resident_runner.dart' show kNoClientConnectedMessage;
-
 /// Injectable factory to create a [ResidentWebRunner].
 class DwdsWebRunnerFactory extends WebRunnerFactory {
   @override
