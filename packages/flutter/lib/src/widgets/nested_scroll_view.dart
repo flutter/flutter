@@ -2457,6 +2457,17 @@ class _NestedCoordinatedSimulation extends Simulation {
       if (!restarted) {
         _time = nextTime;
         _moveTo(nextPixels);
+        // Snapping physics can reverse direction and cross the header bound
+        // opposite the handoff. Stop there without flinging the body.
+        if (_phases[_phase].outer &&
+            !_independentOuter &&
+            (_outerPixels - outerOffset).abs() > precisionErrorTolerance) {
+          _outerPixels = outerOffset;
+          _pixels = _outerPixels + (_innerPixels - innerMetrics.minScrollExtent);
+          _velocity = 0.0;
+          _done = true;
+          return;
+        }
         _velocity = nextVelocity;
         _done = _segment!.isDone(elapsed);
       }

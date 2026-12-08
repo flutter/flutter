@@ -3889,6 +3889,39 @@ void _testBallisticCoordination() {
     );
   }
 
+  testWidgets('NestedScrollView accepts taps when the header snaps against the fling direction', (
+    WidgetTester tester,
+  ) async {
+    final key = GlobalKey<NestedScrollViewState>();
+    var tapped = false;
+    await tester.pumpWidget(
+      _buildBallisticTestWidget(
+        key,
+        physics: const PageScrollPhysics(),
+        headerExtent: 400,
+        body: ListView(
+          children: <Widget>[
+            GestureDetector(onTap: () => tapped = true, child: const Text('Tap me')),
+            const SizedBox(height: 1000),
+          ],
+        ),
+      ),
+    );
+    final ScrollPosition outer = key.currentState!.outerController.position;
+    final ScrollPosition inner = key.currentState!.innerController.position;
+    outer.jumpTo(350);
+    // A slow reverse release snaps toward the next page, beyond the header's end.
+    _flingBallisticBody(inner, -2);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(outer.pixels, outer.maxScrollExtent);
+    expect(inner.pixels, inner.minScrollExtent);
+    expect(outer.isScrollingNotifier.value, isFalse);
+    expect(inner.isScrollingNotifier.value, isFalse);
+    await tester.tap(find.text('Tap me'));
+    expect(tapped, isTrue);
+  });
+
   testWidgets('NestedScrollView starts the header at the settled recovery time', (
     WidgetTester tester,
   ) async {
