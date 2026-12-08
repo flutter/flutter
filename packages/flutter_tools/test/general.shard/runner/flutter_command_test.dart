@@ -166,6 +166,31 @@ void main() {
       );
     });
 
+    test(
+      'afterCacheLockReleased runs after cache lock is released and before runCommand',
+      () async {
+        final events = <String>[];
+        var lockHeldDuringAfterCacheLockReleased = true;
+        final ToolContext toolContext = createToolContext(cacheOverride: lockTrackingCache);
+        final flutterCommand = _AfterCacheLockReleasedCommand(
+          toolContext: toolContext,
+          onAfterCacheLockReleased: () {
+            lockHeldDuringAfterCacheLockReleased = lockTrackingCache.isLockHeld;
+            events.add('afterCacheLockReleased');
+          },
+          onRunCommand: () {
+            events.add('runCommand');
+          },
+        );
+        final runner = TestFlutterCommandRunner(pub: lockCheckingPub, toolContext: toolContext)
+          ..addCommand(flutterCommand);
+        await runner.run(<String>['dummypub']);
+
+        expect(lockHeldDuringAfterCacheLockReleased, isFalse);
+        expect(events, <String>['afterCacheLockReleased', 'runCommand']);
+      },
+    );
+
     test("throws toolExit if flutter_tools source dir doesn't exist", () async {
       final flutterCommand = DummyFlutterCommand(
         toolContext: createToolContext(
@@ -1012,6 +1037,24 @@ void main() {
         expect(logger.statusText, contains(UserMessages().flutterSpecifyDevice));
       });
     });
+
+    test(
+      'beforeVerify starts extended wireless device discovery when refreshWirelessDevices is true',
+      () async {
+        platform = FakePlatform(operatingSystem: 'macos');
+        final deviceManager = _WirelessDiscoveryTrackingDeviceManager();
+        final ToolContext toolContext = createToolContext();
+        final flutterCommand = _RefreshWirelessDevicesCommand(
+          deviceManager: deviceManager,
+          toolContext: toolContext,
+        );
+        final runner = TestFlutterCommandRunner(toolContext: toolContext)
+          ..addCommand(flutterCommand);
+        await runner.run(<String>['dummywireless']);
+
+        expect(deviceManager.refreshExtendedWirelessCalls, 1);
+      },
+    );
 
     group('findAllTargetDevices canPrompt/machine mode interaction', () {
       final device1 = FakeDevice('device1', 'device-1');
@@ -2053,7 +2096,7 @@ class FakeFeature extends Feature {
   final bool enabled;
 }
 
-class DummyFlutterCommandWithPub extends FlutterCommand {
+class DummyFlutterCommandWithPub extends FlutterCommand with PubAndToolingCommandMixin {
   DummyFlutterCommandWithPub({required super.toolContext}) {
     CommonOptions.pub.addTo(argParser);
   }
@@ -2070,6 +2113,29 @@ class DummyFlutterCommandWithPub extends FlutterCommand {
   @override
   Future<FlutterCommandResult> runCommand() async {
     return FlutterCommandResult.success();
+  }
+}
+
+class _AfterCacheLockReleasedCommand extends DummyFlutterCommandWithPub {
+  _AfterCacheLockReleasedCommand({
+    required super.toolContext,
+    required this.onAfterCacheLockReleased,
+    required this.onRunCommand,
+  });
+
+  final void Function() onAfterCacheLockReleased;
+  final void Function() onRunCommand;
+
+  @override
+  Future<void> afterCacheLockReleased(FlutterProject project) async {
+    await super.afterCacheLockReleased(project);
+    onAfterCacheLockReleased();
+  }
+
+  @override
+  Future<FlutterCommandResult> runCommand() async {
+    onRunCommand();
+    return super.runCommand();
   }
 }
 
@@ -2258,6 +2324,38 @@ class _DummyOverriddenArgParserCommand extends FlutterCommand {
 
   @override
   bool get shouldUpdateCache => false;
+
+  @override
+  Future<FlutterCommandResult> runCommand() async => FlutterCommandResult.success();
+}
+
+class _WirelessDiscoveryTrackingDeviceManager extends FakeDeviceManager {
+  int refreshExtendedWirelessCalls = 0;
+
+  @override
+  Future<List<Device>> refreshExtendedWirelessDeviceDiscoverers({
+    Duration? timeout,
+    DeviceDiscoveryFilter? filter,
+  }) async {
+    refreshExtendedWirelessCalls += 1;
+    return <Device>[];
+  }
+}
+
+class _RefreshWirelessDevicesCommand extends FlutterCommand with TargetDevicesCommandMixin {
+  _RefreshWirelessDevicesCommand({required super.deviceManager, required super.toolContext});
+
+  @override
+  String get description => 'refreshes wireless devices';
+
+  @override
+  String get name => 'dummywireless';
+
+  @override
+  bool get shouldUpdateCache => false;
+
+  @override
+  bool get refreshWirelessDevices => true;
 
   @override
   Future<FlutterCommandResult> runCommand() async => FlutterCommandResult.success();

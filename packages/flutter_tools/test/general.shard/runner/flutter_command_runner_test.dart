@@ -487,6 +487,60 @@ void main() {
           await runner.run(<String>['--wrap', 'fake']);
           expect(fakeCommand.preferences.wrapText, isTrue);
         });
+
+        test('checks that logger output is not wrapped when --no-wrap is set and writing to a terminal', () async {
+          final outputPreferences = OutputPreferences.test(wrapText: true, wrapColumn: 20);
+          final logger = BufferLogger.test(outputPreferences: outputPreferences);
+          final toolContext = FakeToolContext(
+            fs: fileSystem,
+            logger: logger,
+            outputPreferences: outputPreferences,
+            processManager: FakeProcessManager.any(),
+            stdio: FakeStdio(hasFakeTerminal: true),
+          );
+          final runner = createTestCommandRunner(
+            DummyFlutterCommand(toolContext: toolContext),
+          ) as FlutterCommandRunner;
+          final fakeCommand = FakeFlutterCommand(toolContext: toolContext)
+            ..onRun = () => logger.printError('an error message longer than twenty columns');
+          runner.addCommand(fakeCommand);
+          await runner.run(<String>['--no-wrap', 'fake']);
+          expect(logger.errorText, 'an error message longer than twenty columns\n');
+        });
+
+        test('checks that output wrapping is turned off by default when run by an AI agent and writing to a terminal', () async {
+          final toolContext = FakeToolContext(
+            fs: fileSystem,
+            outputPreferences: OutputPreferences.test(wrapText: true),
+            platform: FakePlatform(environment: <String, String>{'CLAUDECODE': '1'}),
+            processManager: FakeProcessManager.any(),
+            stdio: FakeStdio(hasFakeTerminal: true),
+          );
+          final runner = createTestCommandRunner(
+            DummyFlutterCommand(toolContext: toolContext),
+          ) as FlutterCommandRunner;
+          final fakeCommand = FakeFlutterCommand(toolContext: toolContext);
+          runner.addCommand(fakeCommand);
+          await runner.run(<String>['fake']);
+          expect(fakeCommand.preferences.wrapText, isFalse);
+        });
+
+        test('checks that output wrapping is turned on when set on the command line and run by an AI agent', () async {
+          final toolContext = FakeToolContext(
+            fs: fileSystem,
+            outputPreferences: OutputPreferences.test(),
+            platform: FakePlatform(environment: <String, String>{'CLAUDECODE': '1'}),
+            processManager: FakeProcessManager.any(),
+            stdio: FakeStdio(hasFakeTerminal: true),
+          );
+          final runner = createTestCommandRunner(
+            DummyFlutterCommand(toolContext: toolContext),
+          ) as FlutterCommandRunner;
+          final fakeCommand = FakeFlutterCommand(toolContext: toolContext);
+          runner.addCommand(fakeCommand);
+          await runner.run(<String>['--wrap', 'fake']);
+          expect(fakeCommand.preferences.wrapText, isTrue);
+        });
       });
 
       group('toolContext', () {
