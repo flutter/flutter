@@ -293,6 +293,43 @@ void main() {
   });
 
   group('matchesWebSuitePlatform', () {
+    test('webSuitePlatform maps injected Platform OS, inGoogle, and compiler accurately', () {
+      final SuitePlatform linuxWasm = webSuitePlatform(
+        Runtime.firefox,
+        platform: FakePlatform(version: '3.13.0 (stable)'),
+        useWasm: true,
+      );
+      expect(linuxWasm.runtime, Runtime.firefox);
+      expect(linuxWasm.compiler, Compiler.dart2wasm);
+      expect(linuxWasm.os, OperatingSystem.linux);
+      expect(linuxWasm.inGoogle, isFalse);
+
+      final SuitePlatform macJs = webSuitePlatform(
+        Runtime.chrome,
+        platform: FakePlatform(operatingSystem: 'macos', version: '3.13.0 (google3)'),
+        useWasm: false,
+      );
+      expect(macJs.runtime, Runtime.chrome);
+      expect(macJs.compiler, Compiler.dart2js);
+      expect(macJs.os, OperatingSystem.macOS);
+      expect(macJs.inGoogle, isTrue);
+
+      final SuitePlatform windowsJs = webSuitePlatform(
+        Runtime.firefox,
+        platform: FakePlatform(operatingSystem: 'windows'),
+        useWasm: false,
+      );
+      expect(windowsJs.os, OperatingSystem.windows);
+      expect(windowsJs.os.isPosix, isFalse);
+
+      final SuitePlatform unknownOs = webSuitePlatform(
+        Runtime.firefox,
+        platform: FakePlatform(operatingSystem: 'fuchsia'),
+        useWasm: false,
+      );
+      expect(unknownOs.os, OperatingSystem.none);
+    });
+
     test('filters @TestOn selectors accurately for Firefox and Chrome', () {
       final fs = MemoryFileSystem.test();
       final File vmOnlyTest = fs.file('vm_only_test.dart')
@@ -301,17 +338,33 @@ void main() {
         ..writeAsStringSync("@TestOn('browser')\nlibrary;\nvoid main() {}\n");
       final File notFirefoxTest = fs.file('not_firefox_test.dart')
         ..writeAsStringSync("@TestOn('!firefox')\nlibrary;\nvoid main() {}\n");
+      final File posixTest = fs.file('posix_test.dart')
+        ..writeAsStringSync("@TestOn('posix')\nlibrary;\nvoid main() {}\n");
+      final File googleTest = fs.file('google_test.dart')
+        ..writeAsStringSync("@TestOn('google')\nlibrary;\nvoid main() {}\n");
       final File plainTest = fs.file('plain_test.dart')..writeAsStringSync('void main() {}\n');
 
-      final firefoxPlatform = SuitePlatform(Runtime.firefox, compiler: Compiler.dart2wasm);
-      final chromePlatform = SuitePlatform(Runtime.chrome, compiler: Compiler.dart2js);
+      final SuitePlatform firefoxPlatform = webSuitePlatform(
+        Runtime.firefox,
+        platform: FakePlatform(),
+        useWasm: true,
+      );
+      final SuitePlatform chromeWindowsPlatform = webSuitePlatform(
+        Runtime.chrome,
+        platform: FakePlatform(operatingSystem: 'windows', version: '3.13.0 (google3)'),
+        useWasm: false,
+      );
 
       expect(matchesWebSuitePlatform(vmOnlyTest, firefoxPlatform), isFalse);
-      expect(matchesWebSuitePlatform(vmOnlyTest, chromePlatform), isFalse);
+      expect(matchesWebSuitePlatform(vmOnlyTest, chromeWindowsPlatform), isFalse);
       expect(matchesWebSuitePlatform(browserTest, firefoxPlatform), isTrue);
-      expect(matchesWebSuitePlatform(browserTest, chromePlatform), isTrue);
+      expect(matchesWebSuitePlatform(browserTest, chromeWindowsPlatform), isTrue);
       expect(matchesWebSuitePlatform(notFirefoxTest, firefoxPlatform), isFalse);
-      expect(matchesWebSuitePlatform(notFirefoxTest, chromePlatform), isTrue);
+      expect(matchesWebSuitePlatform(notFirefoxTest, chromeWindowsPlatform), isTrue);
+      expect(matchesWebSuitePlatform(posixTest, firefoxPlatform), isTrue);
+      expect(matchesWebSuitePlatform(posixTest, chromeWindowsPlatform), isFalse);
+      expect(matchesWebSuitePlatform(googleTest, firefoxPlatform), isFalse);
+      expect(matchesWebSuitePlatform(googleTest, chromeWindowsPlatform), isTrue);
       expect(matchesWebSuitePlatform(plainTest, firefoxPlatform), isTrue);
     });
   });

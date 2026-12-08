@@ -11,6 +11,8 @@ import 'package:test_core/src/platform.dart' // ignore: implementation_imports
 import 'package:test_core/src/platform.dart'; // ignore: implementation_imports
 
 export 'package:test_api/backend.dart' show Compiler, Runtime, SuitePlatform;
+export 'package:test_api/src/backend/operating_system.dart' // ignore: implementation_imports
+    show OperatingSystem;
 export 'package:test_core/src/platform.dart' show PlatformPlugin;
 
 abstract class TestWrapper {

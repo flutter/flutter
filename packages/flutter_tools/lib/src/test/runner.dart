@@ -5,7 +5,6 @@
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:test_core/src/runner/parse_metadata.dart'; // ignore: implementation_imports
-import 'package:test_core/src/util/io.dart' show currentPlatform; // ignore: implementation_imports
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../application_package.dart';
@@ -193,9 +192,10 @@ interface class FlutterTestRunner {
     if (spec.web) {
       final Runtime runtime = spec.webRuntime ?? Runtime.chrome;
       final bool useWasm = debuggingOptions.webConfig.useWasm;
-      final SuitePlatform suitePlatform = currentPlatform(
+      final SuitePlatform suitePlatform = webSuitePlatform(
         runtime,
-        useWasm ? Compiler.dart2wasm : Compiler.dart2js,
+        platform: platform,
+        useWasm: useWasm,
       );
       final compilableTestFiles = <String>[
         for (final Uri uri in testFiles)
@@ -315,6 +315,22 @@ interface class FlutterTestRunner {
       await platformInstance.close();
     }
   }
+}
+
+/// Builds the [SuitePlatform] used to evaluate `@TestOn` selectors for a web
+/// test run from the injected host [platform].
+@visibleForTesting
+SuitePlatform webSuitePlatform(
+  Runtime runtime, {
+  required Platform platform,
+  required bool useWasm,
+}) {
+  return SuitePlatform(
+    runtime,
+    compiler: useWasm ? Compiler.dart2wasm : Compiler.dart2js,
+    os: OperatingSystem.findByIoName(platform.operatingSystem),
+    inGoogle: platform.version.contains('(google3)'),
+  );
 }
 
 /// Returns whether the `@TestOn` selector in [testFile] matches [suitePlatform].
