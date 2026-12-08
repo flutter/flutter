@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:analyzer/dart/ast/token.dart';
+import 'package:intl4x/locale.dart' as intl_locale;
 
 import '../base/common.dart';
 import '../base/file_system.dart';
@@ -686,9 +687,9 @@ class AppResourceBundle {
     String? fileNameLocale;
 
     // First, try parsing the whole filename as a locale.
-    _ParsedLocaleTag? parserResult = _tryParseLocale(fileName);
+    intl_locale.Locale? parserResult = _tryParseLocale(fileName);
     if (parserResult != null && _iso639Languages.contains(parserResult.language)) {
-      fileNameLocale = parserResult.toUnderscoreTag();
+      fileNameLocale = parserResult.toLanguageTag().replaceAll('-', '_');
     } else {
       // If that fails, look for underscores and try parsing after each one.
       for (var index = 0; index < fileName.length; index += 1) {
@@ -696,7 +697,7 @@ class AppResourceBundle {
           parserResult = _tryParseLocale(fileName.substring(index + 1));
           if (parserResult != null && _iso639Languages.contains(parserResult.language)) {
             // The parsed result uses dashes ('-'), but we want underscores ('_').
-            fileNameLocale = parserResult.toUnderscoreTag();
+            fileNameLocale = parserResult.toLanguageTag().replaceAll('-', '_');
             break;
           }
         }
@@ -1023,43 +1024,11 @@ final _iso639Languages = <String>{
   'zu',
 };
 
-// Pure-Dart BCP47 tag parser for ARB filenames (avoids FFI/native-asset
-// dependency in flutter_tools app-jit snapshot).
-final RegExp _bcp47TagPattern = RegExp(
-  r'^([a-zA-Z]{2,3})(?:[-_]([a-zA-Z]{4}))?(?:[-_]([a-zA-Z]{2}|\d{3}))?(?:[-_]([a-zA-Z0-9]{5,8}|\d[a-zA-Z0-9]{3}))*$',
-);
-
-class _ParsedLocaleTag {
-  const _ParsedLocaleTag(this.language, this.script, this.region, this.variants);
-
-  final String language;
-  final String? script;
-  final String? region;
-  final List<String> variants;
-
-  String toUnderscoreTag() => <String>[
-    language,
-    if (script != null) script!,
-    if (region != null) region!,
-    ...variants,
-  ].join('_');
-}
-
-_ParsedLocaleTag? _tryParseLocale(String tag) {
-  final Match? match = _bcp47TagPattern.firstMatch(tag);
-  if (match == null) {
+intl_locale.Locale? _tryParseLocale(String tag) {
+  // TODO(intl4x): Replace with Locale.tryParse once available.
+  try {
+    return intl_locale.Locale.parse(tag.replaceAll('_', '-'));
+  } on Object {
     return null;
   }
-  final String language = match.group(1)!.toLowerCase();
-  final String? rawScript = match.group(2);
-  final String? script = rawScript == null
-      ? null
-      : '${rawScript[0].toUpperCase()}${rawScript.substring(1).toLowerCase()}';
-  final String? region = match.group(3)?.toUpperCase();
-  final List<String> parts = tag.split(RegExp(r'[-_]'));
-  final int variantStart = 1 + (script != null ? 1 : 0) + (region != null ? 1 : 0);
-  final List<String> variants = variantStart < parts.length
-      ? parts.sublist(variantStart).map((String v) => v.toLowerCase()).toList()
-      : const <String>[];
-  return _ParsedLocaleTag(language, script, region, variants);
 }

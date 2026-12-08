@@ -193,7 +193,10 @@ void test(
   test_package.test(
     description,
     () async {
-      return io.IOOverrides.runWithIOOverrides(() => body(), FSGuardIOOverrides());
+      return runZoned(
+        () => io.IOOverrides.runWithIOOverrides(() => body(), FSGuardIOOverrides()),
+        zoneValues: const <Object?, Object?>{#test.allowFormatting: true},
+      );
     },
     skip: skip,
     tags: tags,

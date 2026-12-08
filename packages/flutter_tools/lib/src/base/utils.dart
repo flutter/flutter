@@ -11,6 +11,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file/file.dart';
+import 'package:intl4x/locale.dart' as intl_locale;
+import 'package:intl4x/number_format.dart' as intl_number;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path; // flutter_ignore: package_path_import
 import 'package:stack_trace/stack_trace.dart';
@@ -80,38 +82,31 @@ String toPrettyJson(Object jsonable) {
   return '$value\n';
 }
 
-// TODO(intl4x): Consider intl4x NumberFormat once flutter_tools snapshot builds
-// with native code assets (bin/internal/shared.sh uses raw --snapshot-kind=app-jit).
-String _formatDecimalInt(int value) {
-  final String digits = value.abs().toString();
-  final buffer = StringBuffer();
-  if (value < 0) {
-    buffer.write('-');
-  }
-  for (var i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) {
-      buffer.write(',');
-    }
-    buffer.write(digits[i]);
-  }
-  return buffer.toString();
-}
+final intl_locale.Locale _enUsLocale = intl_locale.Locale.parse('en-US');
+final intl_number.NumberFormat _singleDigitPrecision = intl_number.NumberFormat(
+  locale: _enUsLocale,
+  digits: const intl_number.Digits.withFractionDigits(minimum: 1, maximum: 1),
+  useGrouping: intl_number.Grouping.never,
+);
+final intl_number.NumberFormat _decimalPattern = intl_number.NumberFormat(
+  locale: _enUsLocale,
+);
 
 String getElapsedAsMinutesOrSeconds(Duration duration) {
   if (duration.inMinutes < 1) {
     return getElapsedAsSeconds(duration);
   }
   final double minutes = duration.inSeconds / Duration.secondsPerMinute;
-  return '${minutes.toStringAsFixed(1)}m';
+  return '${_singleDigitPrecision.format(minutes)}m';
 }
 
 String getElapsedAsSeconds(Duration duration) {
   final double seconds = duration.inMilliseconds / Duration.millisecondsPerSecond;
-  return '${seconds.toStringAsFixed(1)}s';
+  return '${_singleDigitPrecision.format(seconds)}s';
 }
 
 String getElapsedAsMilliseconds(Duration duration) {
-  return '${_formatDecimalInt(duration.inMilliseconds)}ms';
+  return '${_decimalPattern.format(duration.inMilliseconds)}ms';
 }
 
 /// Return a platform-appropriate [String] representing the size of the given number of bytes.
