@@ -154,6 +154,14 @@ class PainterTestBase : public CanvasTestBase<T> {
     return builder.Build();
   }
 
+  txt::ParagraphBuilderSkia makeParagraphBuilder(
+      txt::TextDirection direction = txt::TextDirection::ltr) const {
+    auto p_style = txt::ParagraphStyle();
+    p_style.text_direction = direction;
+    auto f_collection = makeFontCollection();
+    return txt::ParagraphBuilderSkia(p_style, f_collection, impeller_);
+  }
+
  private:
   std::shared_ptr<txt::FontCollection> makeFontCollection() const {
     auto f_collection = std::make_shared<txt::FontCollection>();
@@ -175,16 +183,6 @@ class PainterTestBase : public CanvasTestBase<T> {
     return f_collection;
   }
 
- protected:
-  txt::ParagraphBuilderSkia makeParagraphBuilder(
-      txt::TextDirection direction = txt::TextDirection::ltr) const {
-    auto p_style = txt::ParagraphStyle();
-    p_style.text_direction = direction;
-    auto f_collection = makeFontCollection();
-    return txt::ParagraphBuilderSkia(p_style, f_collection, impeller_);
-  }
-
- private:
   bool impeller_ = false;
 };
 
