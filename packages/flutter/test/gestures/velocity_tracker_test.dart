@@ -4,21 +4,22 @@
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import 'velocity_tracker_data.dart';
 
 bool _withinTolerance(double actual, double expected) {
-  const double kTolerance = 0.001; // Within .1% of expected value
-  final double diff = (actual - expected)/expected;
+  const kTolerance = 0.001; // Within .1% of expected value
+  final double diff = (actual - expected) / expected;
   return diff.abs() < kTolerance;
 }
 
 bool _checkVelocity(Velocity actual, Offset expected) {
-  return _withinTolerance(actual.pixelsPerSecond.dx, expected.dx)
-      && _withinTolerance(actual.pixelsPerSecond.dy, expected.dy);
+  return _withinTolerance(actual.pixelsPerSecond.dx, expected.dx) &&
+      _withinTolerance(actual.pixelsPerSecond.dy, expected.dy);
 }
 
 void main() {
-  const List<Offset> expected = <Offset>[
+  const expected = <Offset>[
     Offset(219.59280094228163, 1304.701682306001),
     Offset(355.71046950050845, 967.2112857054104),
     Offset(12.657970884022308, -36.90447839251946),
@@ -34,9 +35,9 @@ void main() {
     Offset(-71.51939428321249, 3716.7385187526947),
   ];
 
-  test('Velocity tracker gives expected results', () {
-    final VelocityTracker tracker = VelocityTracker.withKind(PointerDeviceKind.touch);
-    int i = 0;
+  testWidgets('Velocity tracker gives expected results', (WidgetTester tester) async {
+    final tracker = VelocityTracker.withKind(PointerDeviceKind.touch);
+    var i = 0;
     for (final PointerEvent event in velocityEventData) {
       if (event is PointerDownEvent || event is PointerMoveEvent) {
         tracker.addPosition(event.timeStamp, event.position);
@@ -48,9 +49,9 @@ void main() {
     }
   });
 
-  test('Velocity control test', () {
-    const Velocity velocity1 = Velocity(pixelsPerSecond: Offset(7.0, 0.0));
-    const Velocity velocity2 = Velocity(pixelsPerSecond: Offset(12.0, 0.0));
+  testWidgets('Velocity control test', (WidgetTester tester) async {
+    const velocity1 = Velocity(pixelsPerSecond: Offset(7.0, 0.0));
+    const velocity2 = Velocity(pixelsPerSecond: Offset(12.0, 0.0));
     expect(velocity1, equals(const Velocity(pixelsPerSecond: Offset(7.0, 0.0))));
     expect(velocity1, isNot(equals(velocity2)));
     expect(velocity2 - velocity1, equals(const Velocity(pixelsPerSecond: Offset(5.0, 0.0))));
@@ -60,9 +61,9 @@ void main() {
     expect(velocity1, hasOneLineDescription);
   });
 
-  test('Interrupted velocity estimation', () {
+  testWidgets('Interrupted velocity estimation', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/pull/7510
-    final VelocityTracker tracker = VelocityTracker.withKind(PointerDeviceKind.touch);
+    final tracker = VelocityTracker.withKind(PointerDeviceKind.touch);
     for (final PointerEvent event in interruptedVelocityEventData) {
       if (event is PointerDownEvent || event is PointerMoveEvent) {
         tracker.addPosition(event.timeStamp, event.position);
@@ -73,13 +74,15 @@ void main() {
     }
   });
 
-  test('No data velocity estimation', () {
-    final VelocityTracker tracker = VelocityTracker.withKind(PointerDeviceKind.touch);
+  testWidgets('No data velocity estimation', (WidgetTester tester) async {
+    final tracker = VelocityTracker.withKind(PointerDeviceKind.touch);
     expect(tracker.getVelocity(), Velocity.zero);
   });
 
-  test('FreeScrollStartVelocityTracker.getVelocity throws when no points', () {
-    final IOSScrollViewFlingVelocityTracker tracker = IOSScrollViewFlingVelocityTracker(PointerDeviceKind.touch);
+  testWidgets('FreeScrollStartVelocityTracker.getVelocity throws when no points', (
+    WidgetTester tester,
+  ) async {
+    final tracker = IOSScrollViewFlingVelocityTracker(PointerDeviceKind.touch);
     AssertionError? exception;
     try {
       tracker.getVelocity();
@@ -90,30 +93,35 @@ void main() {
     expect(exception?.toString(), contains('at least 1 point'));
   });
 
-  test('FreeScrollStartVelocityTracker.getVelocity throws when the new point precedes the previous point', () {
-    final IOSScrollViewFlingVelocityTracker tracker = IOSScrollViewFlingVelocityTracker(PointerDeviceKind.touch);
-    AssertionError? exception;
+  testWidgets(
+    'FreeScrollStartVelocityTracker.getVelocity throws when the new point precedes the previous point',
+    (WidgetTester tester) async {
+      final tracker = IOSScrollViewFlingVelocityTracker(PointerDeviceKind.touch);
+      AssertionError? exception;
 
-    tracker.addPosition(const Duration(hours: 1), Offset.zero);
-    try {
-      tracker.getVelocity();
-      tracker.addPosition(const Duration(seconds: 1), Offset.zero);
-    } on AssertionError catch (e) {
-      exception = e;
-    }
+      tracker.addPosition(const Duration(hours: 1), Offset.zero);
+      try {
+        tracker.getVelocity();
+        tracker.addPosition(const Duration(seconds: 1), Offset.zero);
+      } on AssertionError catch (e) {
+        exception = e;
+      }
 
-    expect(exception?.toString(), contains('has a smaller timestamp'));
-  });
+      expect(exception?.toString(), contains('has a smaller timestamp'));
+    },
+  );
 
-  test('Estimate does not throw when there are more than 1 point', () {
-    final IOSScrollViewFlingVelocityTracker tracker = IOSScrollViewFlingVelocityTracker(PointerDeviceKind.touch);
+  testWidgets('Estimate does not throw when there are more than 1 point', (
+    WidgetTester tester,
+  ) async {
+    final tracker = IOSScrollViewFlingVelocityTracker(PointerDeviceKind.touch);
     Offset position = Offset.zero;
     Duration time = Duration.zero;
-    const Offset positionDelta = Offset(0, -1);
-    const Duration durationDelta = Duration(seconds: 1);
+    const positionDelta = Offset(0, -1);
+    const durationDelta = Duration(seconds: 1);
     AssertionError? exception;
 
-    for (int i = 0; i < 5; i+=1) {
+    for (var i = 0; i < 5; i += 1) {
       position += positionDelta;
       time += durationDelta;
       tracker.addPosition(time, position);
@@ -127,14 +135,16 @@ void main() {
     }
   });
 
-  test('Makes consistent velocity estimates with consistent velocity', () {
-    final IOSScrollViewFlingVelocityTracker tracker = IOSScrollViewFlingVelocityTracker(PointerDeviceKind.touch);
+  testWidgets('Makes consistent velocity estimates with consistent velocity', (
+    WidgetTester tester,
+  ) async {
+    final tracker = IOSScrollViewFlingVelocityTracker(PointerDeviceKind.touch);
     Offset position = Offset.zero;
     Duration time = Duration.zero;
-    const Offset positionDelta = Offset(0, -1);
-    const Duration durationDelta = Duration(seconds: 1);
+    const positionDelta = Offset(0, -1);
+    const durationDelta = Duration(seconds: 1);
 
-    for (int i = 0; i < 10; i+=1) {
+    for (var i = 0; i < 10; i += 1) {
       position += positionDelta;
       time += durationDelta;
       tracker.addPosition(time, position);
@@ -145,20 +155,59 @@ void main() {
     }
   });
 
-  test('Assume zero velocity when there are no recent samples', () async {
-    final IOSScrollViewFlingVelocityTracker tracker = IOSScrollViewFlingVelocityTracker(PointerDeviceKind.touch);
+  testWidgets('Assume zero velocity when there are no recent samples - base VelocityTracker', (
+    WidgetTester tester,
+  ) async {
+    final tracker = VelocityTracker.withKind(PointerDeviceKind.touch);
     Offset position = Offset.zero;
     Duration time = Duration.zero;
-    const Offset positionDelta = Offset(0, -1);
-    const Duration durationDelta = Duration(seconds: 1);
+    const positionDelta = Offset(0, -1);
+    const durationDelta = Duration(seconds: 1);
 
-    for (int i = 0; i < 10; i+=1) {
+    for (var i = 0; i < 10; i += 1) {
       position += positionDelta;
       time += durationDelta;
       tracker.addPosition(time, position);
     }
+    await tester.pumpAndSettle();
 
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(tracker.getVelocity().pixelsPerSecond, Offset.zero);
+  });
+
+  testWidgets('Assume zero velocity when there are no recent samples - IOS', (
+    WidgetTester tester,
+  ) async {
+    final tracker = IOSScrollViewFlingVelocityTracker(PointerDeviceKind.touch);
+    Offset position = Offset.zero;
+    Duration time = Duration.zero;
+    const positionDelta = Offset(0, -1);
+    const durationDelta = Duration(seconds: 1);
+
+    for (var i = 0; i < 10; i += 1) {
+      position += positionDelta;
+      time += durationDelta;
+      tracker.addPosition(time, position);
+    }
+    await tester.pumpAndSettle();
+
+    expect(tracker.getVelocity().pixelsPerSecond, Offset.zero);
+  });
+
+  testWidgets('Assume zero velocity when there are no recent samples - MacOS', (
+    WidgetTester tester,
+  ) async {
+    final tracker = MacOSScrollViewFlingVelocityTracker(PointerDeviceKind.touch);
+    Offset position = Offset.zero;
+    Duration time = Duration.zero;
+    const positionDelta = Offset(0, -1);
+    const durationDelta = Duration(seconds: 1);
+
+    for (var i = 0; i < 10; i += 1) {
+      position += positionDelta;
+      time += durationDelta;
+      tracker.addPosition(time, position);
+    }
+    await tester.pumpAndSettle();
 
     expect(tracker.getVelocity().pixelsPerSecond, Offset.zero);
   });

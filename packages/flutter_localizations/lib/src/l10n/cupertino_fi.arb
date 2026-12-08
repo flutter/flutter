@@ -26,5 +26,14 @@
   "menuDismissLabel": "Hylkää valikko",
   "lookUpButtonLabel": "Hae",
   "searchWebButtonLabel": "Hae verkosta",
-  "shareButtonLabel": "Jaa…"
+  "shareButtonLabel": "Jaa…",
+  "clearButtonLabel": "Tyhjennä",
+  "cancelButtonLabel": "Peru",
+  "backButtonLabel": "Takaisin",
+  "expansionTileExpandedHint": "tiivistä kaksoisnapauttamalla",
+  "expansionTileCollapsedHint": "laajenna kaksoisnapauttamalla",
+  "expansionTileExpandedTapHint": "Tiivistä",
+  "expansionTileCollapsedTapHint": "Katso lisätietoja laajentamalla",
+  "expandedHint": "Tiivistetty",
+  "collapsedHint": "Laajennettu"
 }

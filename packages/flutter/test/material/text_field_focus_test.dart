@@ -7,11 +7,12 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
   // Regression test for https://github.com/flutter/flutter/issues/87099
-  testWidgetsWithLeakTracking('TextField.autofocus should skip the element that never layout', (WidgetTester tester) async {
+  testWidgets('TextField.autofocus should skip the element that never layout', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -28,21 +29,16 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgetsWithLeakTracking('Dialog interaction', (WidgetTester tester) async {
+  testWidgets('Dialog interaction', (WidgetTester tester) async {
     expect(tester.testTextInput.isVisible, isFalse);
 
-    final FocusNode focusNode = FocusNode(debugLabel: 'Editable Text Node');
+    final focusNode = FocusNode(debugLabel: 'Editable Text Node');
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextField(
-              focusNode: focusNode,
-              autofocus: true,
-            ),
-          ),
+          child: Center(child: TextField(focusNode: focusNode, autofocus: true)),
         ),
       ),
     );
@@ -72,18 +68,14 @@ void main() {
     expect(tester.testTextInput.isVisible, isFalse);
   });
 
-  testWidgetsWithLeakTracking('Request focus shows keyboard', (WidgetTester tester) async {
-    final FocusNode focusNode = FocusNode();
+  testWidgets('Request focus shows keyboard', (WidgetTester tester) async {
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextField(
-              focusNode: focusNode,
-            ),
-          ),
+          child: Center(child: TextField(focusNode: focusNode)),
         ),
       ),
     );
@@ -100,18 +92,12 @@ void main() {
     expect(tester.testTextInput.isVisible, isFalse);
   });
 
-  testWidgetsWithLeakTracking('Autofocus shows keyboard', (WidgetTester tester) async {
+  testWidgets('Autofocus shows keyboard', (WidgetTester tester) async {
     expect(tester.testTextInput.isVisible, isFalse);
 
     await tester.pumpWidget(
       const MaterialApp(
-        home: Material(
-          child: Center(
-            child: TextField(
-              autofocus: true,
-            ),
-          ),
-        ),
+        home: Material(child: Center(child: TextField(autofocus: true))),
       ),
     );
 
@@ -122,16 +108,12 @@ void main() {
     expect(tester.testTextInput.isVisible, isFalse);
   });
 
-  testWidgetsWithLeakTracking('Tap shows keyboard', (WidgetTester tester) async {
+  testWidgets('Tap shows keyboard', (WidgetTester tester) async {
     expect(tester.testTextInput.isVisible, isFalse);
 
     await tester.pumpWidget(
       const MaterialApp(
-        home: Material(
-          child: Center(
-            child: TextField(),
-          ),
-        ),
+        home: Material(child: Center(child: TextField())),
       ),
     );
 
@@ -161,8 +143,8 @@ void main() {
     expect(tester.testTextInput.isVisible, isFalse);
   });
 
-  testWidgetsWithLeakTracking('Focus triggers keep-alive', (WidgetTester tester) async {
-    final FocusNode focusNode = FocusNode();
+  testWidgets('Focus triggers keep-alive', (WidgetTester tester) async {
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
@@ -170,12 +152,8 @@ void main() {
         home: Material(
           child: ListView(
             children: <Widget>[
-              TextField(
-                focusNode: focusNode,
-              ),
-              Container(
-                height: 1000.0,
-              ),
+              TextField(focusNode: focusNode),
+              Container(height: 1000.0),
             ],
           ),
         ),
@@ -202,8 +180,8 @@ void main() {
     expect(tester.testTextInput.isVisible, isFalse);
   });
 
-  testWidgetsWithLeakTracking('Focus keep-alive works with GlobalKey reparenting', (WidgetTester tester) async {
-    final FocusNode focusNode = FocusNode();
+  testWidgets('Focus keep-alive works with GlobalKey reparenting', (WidgetTester tester) async {
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
 
     Widget makeTest(String? prefix) {
@@ -213,13 +191,9 @@ void main() {
             children: <Widget>[
               TextField(
                 focusNode: focusNode,
-                decoration: InputDecoration(
-                  prefixText: prefix,
-                ),
+                decoration: InputDecoration(prefixText: prefix),
               ),
-              Container(
-                height: 1000.0,
-              ),
+              Container(height: 1000.0),
             ],
           ),
         ),
@@ -238,18 +212,12 @@ void main() {
     expect(find.byType(TextField, skipOffstage: false), findsOneWidget);
   });
 
-  testWidgetsWithLeakTracking('TextField with decoration:null', (WidgetTester tester) async {
+  testWidgets('TextField with decoration:null', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/16880
 
     await tester.pumpWidget(
       const MaterialApp(
-        home: Material(
-          child: Center(
-            child: TextField(
-              decoration: null,
-            ),
-          ),
-        ),
+        home: Material(child: Center(child: TextField(decoration: null))),
       ),
     );
 
@@ -259,12 +227,12 @@ void main() {
     expect(tester.testTextInput.isVisible, isTrue);
   });
 
-  testWidgetsWithLeakTracking('Sibling FocusScopes', (WidgetTester tester) async {
+  testWidgets('Sibling FocusScopes', (WidgetTester tester) async {
     expect(tester.testTextInput.isVisible, isFalse);
 
-    final FocusScopeNode focusScopeNode0 = FocusScopeNode();
+    final focusScopeNode0 = FocusScopeNode();
     addTearDown(focusScopeNode0.dispose);
-    final FocusScopeNode focusScopeNode1 = FocusScopeNode();
+    final focusScopeNode1 = FocusScopeNode();
     addTearDown(focusScopeNode1.dispose);
 
     final Key textField0 = UniqueKey();
@@ -279,15 +247,11 @@ void main() {
               children: <Widget>[
                 FocusScope(
                   node: focusScopeNode0,
-                  child: Builder(
-                    builder: (BuildContext context) => TextField(key: textField0),
-                  ),
+                  child: Builder(builder: (BuildContext context) => TextField(key: textField0)),
                 ),
                 FocusScope(
                   node: focusScopeNode1,
-                  child: Builder(
-                    builder: (BuildContext context) => TextField(key: textField1),
-                  ),
+                  child: Builder(builder: (BuildContext context) => TextField(key: textField1)),
                 ),
               ],
             ),
@@ -328,7 +292,7 @@ void main() {
     expect(tester.testTextInput.isVisible, isFalse);
   });
 
-  testWidgetsWithLeakTracking('Sibling Navigators', (WidgetTester tester) async {
+  testWidgets('Sibling Navigators', (WidgetTester tester) async {
     expect(tester.testTextInput.isVisible, isFalse);
 
     final Key textField0 = UniqueKey();
@@ -403,68 +367,76 @@ void main() {
     expect(tester.testTextInput.isVisible, isFalse);
   });
 
-  testWidgetsWithLeakTracking('A Focused text-field will lose focus when clicking outside of its hitbox with a mouse on desktop', (WidgetTester tester) async {
-    final FocusNode focusNodeA = FocusNode();
-    addTearDown(focusNodeA.dispose);
-    final FocusNode focusNodeB = FocusNode();
-    addTearDown(focusNodeB.dispose);
+  testWidgets(
+    'A Focused text-field will lose focus when clicking outside of its hitbox with a mouse on desktop',
+    (WidgetTester tester) async {
+      final focusNodeA = FocusNode();
+      addTearDown(focusNodeA.dispose);
+      final focusNodeB = FocusNode();
+      addTearDown(focusNodeB.dispose);
 
-    final Key key = UniqueKey();
+      final Key key = UniqueKey();
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Material(
-          child: ListView(
-            children: <Widget>[
-              TextField(
-                focusNode: focusNodeA,
-              ),
-              Container(
-                key: key,
-                height: 200,
-              ),
-              TextField(
-                focusNode: focusNodeB,
-              ),
-            ],
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: ListView(
+              children: <Widget>[
+                TextField(focusNode: focusNodeA),
+                Container(key: key, height: 200),
+                TextField(focusNode: focusNodeB),
+              ],
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    final TestGesture down1 = await tester.startGesture(tester.getCenter(find.byType(TextField).first), kind: PointerDeviceKind.mouse);
-    await tester.pump();
-    await tester.pumpAndSettle();
-    await down1.up();
-    await down1.removePointer();
+      final TestGesture down1 = await tester.startGesture(
+        tester.getCenter(find.byType(TextField).first),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+      await down1.up();
+      await down1.removePointer();
 
-    expect(focusNodeA.hasFocus, true);
-    expect(focusNodeB.hasFocus, false);
+      expect(focusNodeA.hasFocus, true);
+      expect(focusNodeB.hasFocus, false);
 
-    // Click on the container to not hit either text field.
-    final TestGesture down2 = await tester.startGesture(tester.getCenter(find.byKey(key)), kind: PointerDeviceKind.mouse);
-    await tester.pump();
-    await tester.pumpAndSettle();
-    await down2.up();
-    await down2.removePointer();
+      // Click on the container to not hit either text field.
+      final TestGesture down2 = await tester.startGesture(
+        tester.getCenter(find.byKey(key)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+      await down2.up();
+      await down2.removePointer();
 
-    expect(focusNodeA.hasFocus, false);
-    expect(focusNodeB.hasFocus, false);
+      expect(focusNodeA.hasFocus, false);
+      expect(focusNodeB.hasFocus, false);
 
-    // Second text field can still gain focus.
+      // Second text field can still gain focus.
 
-    final TestGesture down3 = await tester.startGesture(tester.getCenter(find.byType(TextField).last), kind: PointerDeviceKind.mouse);
-    await tester.pump();
-    await tester.pumpAndSettle();
-    await down3.up();
-    await down3.removePointer();
+      final TestGesture down3 = await tester.startGesture(
+        tester.getCenter(find.byType(TextField).last),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+      await down3.up();
+      await down3.removePointer();
 
-    expect(focusNodeA.hasFocus, false);
-    expect(focusNodeB.hasFocus, true);
-  }, variant: TargetPlatformVariant.desktop());
+      expect(focusNodeA.hasFocus, false);
+      expect(focusNodeB.hasFocus, true);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
 
-  testWidgetsWithLeakTracking('A Focused text-field will not lose focus when clicking on its decoration', (WidgetTester tester) async {
-    final FocusNode focusNodeA = FocusNode();
+  testWidgets('A Focused text-field will not lose focus when clicking on its decoration', (
+    WidgetTester tester,
+  ) async {
+    final focusNodeA = FocusNode();
     addTearDown(focusNodeA.dispose);
     final Key iconKey = UniqueKey();
 
@@ -475,9 +447,7 @@ void main() {
             children: <Widget>[
               TextField(
                 focusNode: focusNodeA,
-                decoration: InputDecoration(
-                  icon: Icon(Icons.copy_all, key: iconKey),
-                ),
+                decoration: InputDecoration(icon: Icon(Icons.copy_all, key: iconKey)),
               ),
             ],
           ),
@@ -485,14 +455,20 @@ void main() {
       ),
     );
 
-    final TestGesture down1 = await tester.startGesture(tester.getCenter(find.byType(TextField).first), kind: PointerDeviceKind.mouse);
+    final TestGesture down1 = await tester.startGesture(
+      tester.getCenter(find.byType(TextField).first),
+      kind: PointerDeviceKind.mouse,
+    );
     await tester.pump();
     await down1.removePointer();
 
     expect(focusNodeA.hasFocus, true);
 
     // Click on the icon which has a different RO than the text field's focus node context
-    final TestGesture down2 = await tester.startGesture(tester.getCenter(find.byKey(iconKey)), kind: PointerDeviceKind.mouse);
+    final TestGesture down2 = await tester.startGesture(
+      tester.getCenter(find.byKey(iconKey)),
+      kind: PointerDeviceKind.mouse,
+    );
     await tester.pump();
     await tester.pumpAndSettle();
     await down2.up();
@@ -501,69 +477,66 @@ void main() {
     expect(focusNodeA.hasFocus, true);
   }, variant: TargetPlatformVariant.desktop());
 
-  testWidgetsWithLeakTracking('A Focused text-field will lose focus when clicking outside of its hitbox with a mouse on desktop after tab navigation', (WidgetTester tester) async {
-    final FocusNode focusNodeA = FocusNode(debugLabel: 'A');
-    addTearDown(focusNodeA.dispose);
-    final FocusNode focusNodeB = FocusNode(debugLabel: 'B');
-    addTearDown(focusNodeB.dispose);
+  testWidgets(
+    'A Focused text-field will lose focus when clicking outside of its hitbox with a mouse on desktop after tab navigation',
+    (WidgetTester tester) async {
+      final focusNodeA = FocusNode(debugLabel: 'A');
+      addTearDown(focusNodeA.dispose);
+      final focusNodeB = FocusNode(debugLabel: 'B');
+      addTearDown(focusNodeB.dispose);
 
-    final Key key = UniqueKey();
+      final Key key = UniqueKey();
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Material(
-          child: ListView(
-            children: <Widget>[
-              const TextField(),
-              const TextField(),
-              TextField(
-                focusNode: focusNodeA,
-              ),
-              Container(
-                key: key,
-                height: 200,
-              ),
-              TextField(
-                focusNode: focusNodeB,
-              ),
-            ],
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: ListView(
+              children: <Widget>[
+                const TextField(),
+                const TextField(),
+                TextField(focusNode: focusNodeA),
+                Container(key: key, height: 200),
+                TextField(focusNode: focusNodeB),
+              ],
+            ),
           ),
         ),
-      ),
-    );
-    // Tab over to the 3rd text field.
-    for (int i = 0; i < 3; i += 1) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
-    }
-
-    Future<void> click(Finder finder) async {
-      final TestGesture gesture = await tester.startGesture(
-        tester.getCenter(finder),
-        kind: PointerDeviceKind.mouse,
       );
-      await gesture.up();
-      await gesture.removePointer();
-    }
+      // Tab over to the 3rd text field.
+      for (var i = 0; i < 3; i += 1) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
 
-    expect(focusNodeA.hasFocus, true);
-    expect(focusNodeB.hasFocus, false);
+      Future<void> click(Finder finder) async {
+        final TestGesture gesture = await tester.startGesture(
+          tester.getCenter(finder),
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.up();
+        await gesture.removePointer();
+      }
 
-    // Click on the container to not hit either text field.
-    await click(find.byKey(key));
-    await tester.pump();
+      expect(focusNodeA.hasFocus, true);
+      expect(focusNodeB.hasFocus, false);
 
-    expect(focusNodeA.hasFocus, false);
-    expect(focusNodeB.hasFocus, false);
+      // Click on the container to not hit either text field.
+      await click(find.byKey(key));
+      await tester.pump();
 
-    // Second text field can still gain focus.
+      expect(focusNodeA.hasFocus, false);
+      expect(focusNodeB.hasFocus, false);
 
-    await click(find.byType(TextField).last);
-    await tester.pump();
+      // Second text field can still gain focus.
 
-    expect(focusNodeA.hasFocus, false);
-    expect(focusNodeB.hasFocus, true);
-  }, variant: TargetPlatformVariant.desktop());
+      await click(find.byType(TextField).last);
+      await tester.pump();
+
+      expect(focusNodeA.hasFocus, false);
+      expect(focusNodeB.hasFocus, true);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
 }
 
 class _APage extends Page<void> {
@@ -572,7 +545,7 @@ class _APage extends Page<void> {
   @override
   Route<void> createRoute(BuildContext context) => PageRouteBuilder<void>(
     settings: this,
-    pageBuilder: (_, __, ___) => const TextField(autofocus: true),
+    pageBuilder: (_, _, _) => const TextField(autofocus: true),
   );
 }
 
@@ -580,8 +553,6 @@ class _BPage extends Page<void> {
   const _BPage();
 
   @override
-  Route<void> createRoute(BuildContext context) => PageRouteBuilder<void>(
-    settings: this,
-    pageBuilder: (_, __, ___) => const Text('B'),
-  );
+  Route<void> createRoute(BuildContext context) =>
+      PageRouteBuilder<void>(settings: this, pageBuilder: (_, _, _) => const Text('B'));
 }

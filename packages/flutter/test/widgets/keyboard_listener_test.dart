@@ -5,29 +5,24 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
-  testWidgetsWithLeakTracking('Can dispose without keyboard', (WidgetTester tester) async {
-    final FocusNode focusNode = FocusNode();
+  testWidgets('Can dispose without keyboard', (WidgetTester tester) async {
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
     await tester.pumpWidget(KeyboardListener(focusNode: focusNode, child: Container()));
     await tester.pumpWidget(KeyboardListener(focusNode: focusNode, child: Container()));
     await tester.pumpWidget(Container());
   });
 
-  testWidgetsWithLeakTracking('Fuchsia key event', (WidgetTester tester) async {
-    final List<KeyEvent> events = <KeyEvent>[];
+  testWidgets('Fuchsia key event', (WidgetTester tester) async {
+    final events = <KeyEvent>[];
 
-    final FocusNode focusNode = FocusNode();
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
-      KeyboardListener(
-        focusNode: focusNode,
-        onKeyEvent: events.add,
-        child: Container(),
-      ),
+      KeyboardListener(focusNode: focusNode, onKeyEvent: events.add, child: Container()),
     );
 
     focusNode.requestFocus();
@@ -42,20 +37,16 @@ void main() {
     expect(events[0].logicalKey, LogicalKeyboardKey.metaLeft);
 
     await tester.pumpWidget(Container());
-  }, skip: isBrowser); // [intended] This is a Fuchsia-specific test.
+  });
 
-  testWidgetsWithLeakTracking('Web key event', (WidgetTester tester) async {
-    final List<KeyEvent> events = <KeyEvent>[];
+  testWidgets('Web key event', (WidgetTester tester) async {
+    final events = <KeyEvent>[];
 
-    final FocusNode focusNode = FocusNode();
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
-      KeyboardListener(
-        focusNode: focusNode,
-        onKeyEvent: events.add,
-        child: Container(),
-      ),
+      KeyboardListener(focusNode: focusNode, onKeyEvent: events.add, child: Container()),
     );
 
     focusNode.requestFocus();
@@ -72,18 +63,14 @@ void main() {
     await tester.pumpWidget(Container());
   });
 
-  testWidgetsWithLeakTracking('Defunct listeners do not receive events', (WidgetTester tester) async {
-    final List<KeyEvent> events = <KeyEvent>[];
+  testWidgets('Defunct listeners do not receive events', (WidgetTester tester) async {
+    final events = <KeyEvent>[];
 
-    final FocusNode focusNode = FocusNode();
+    final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
-      KeyboardListener(
-        focusNode: focusNode,
-        onKeyEvent: events.add,
-        child: Container(),
-      ),
+      KeyboardListener(focusNode: focusNode, onKeyEvent: events.add, child: Container()),
     );
 
     focusNode.requestFocus();

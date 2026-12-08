@@ -4,9 +4,10 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Quad, Vector3;
@@ -15,7 +16,7 @@ import 'gesture_utils.dart';
 
 void main() {
   group('InteractiveViewer', () {
-     late TransformationController transformationController;
+    late TransformationController transformationController;
 
     setUp(() {
       transformationController = TransformationController();
@@ -25,16 +26,12 @@ void main() {
       transformationController.dispose();
     });
 
-    testWidgetsWithLeakTracking('child fits in viewport', (WidgetTester tester) async {
+    testWidgets('child fits in viewport', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            transformationController: transformationController,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -44,10 +41,7 @@ void main() {
       // Attempting to drag to pan doesn't work because the child fits inside
       // the viewport and has a tight boundary.
       final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 20.0,
-      );
+      final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 20.0);
       TestGesture gesture = await tester.startGesture(childInterior);
       await tester.pump();
       await gesture.moveTo(childOffset);
@@ -57,10 +51,10 @@ void main() {
       expect(transformationController.value, equals(Matrix4.identity()));
 
       // Pinch to zoom works.
-      final Offset scaleStart1 = childInterior;
-      final Offset scaleStart2 = Offset(childInterior.dx + 10.0, childInterior.dy);
-      final Offset scaleEnd1 = Offset(childInterior.dx - 10.0, childInterior.dy);
-      final Offset scaleEnd2 = Offset(childInterior.dx + 20.0, childInterior.dy);
+      final scaleStart1 = childInterior;
+      final scaleStart2 = Offset(childInterior.dx + 10.0, childInterior.dy);
+      final scaleEnd1 = Offset(childInterior.dx - 10.0, childInterior.dy);
+      final scaleEnd2 = Offset(childInterior.dx + 20.0, childInterior.dy);
       gesture = await tester.createGesture();
       final TestGesture gesture2 = await tester.createGesture();
       await gesture.down(scaleStart1);
@@ -75,18 +69,14 @@ void main() {
       expect(transformationController.value, isNot(equals(Matrix4.identity())));
     });
 
-    testWidgetsWithLeakTracking('boundary slightly bigger than child', (WidgetTester tester) async {
-      const double boundaryMargin = 10.0;
+    testWidgets('boundary slightly bigger than child', (WidgetTester tester) async {
+      const boundaryMargin = 10.0;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                boundaryMargin: const EdgeInsets.all(boundaryMargin),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            boundaryMargin: const EdgeInsets.all(boundaryMargin),
+            transformationController: transformationController,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -95,10 +85,7 @@ void main() {
 
       // Dragging to pan works only until it hits the boundary.
       final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 20.0,
-      );
+      final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 20.0);
       TestGesture gesture = await tester.startGesture(childInterior);
       await tester.pump();
       await gesture.moveTo(childOffset);
@@ -110,10 +97,10 @@ void main() {
       expect(translation.y, -boundaryMargin);
 
       // Pinch to zoom also only works until expanding to the boundary.
-      final Offset scaleStart1 = childInterior;
-      final Offset scaleStart2 = Offset(childInterior.dx + 20.0, childInterior.dy);
-      final Offset scaleEnd1 = Offset(scaleStart1.dx + 5.0, scaleStart1.dy);
-      final Offset scaleEnd2 = Offset(scaleStart2.dx - 5.0, scaleStart2.dy);
+      final scaleStart1 = childInterior;
+      final scaleStart2 = Offset(childInterior.dx + 20.0, childInterior.dy);
+      final scaleEnd1 = Offset(scaleStart1.dx + 5.0, scaleStart1.dy);
+      final scaleEnd2 = Offset(scaleStart2.dx - 5.0, scaleStart2.dy);
       gesture = await tester.createGesture();
       final TestGesture gesture2 = await tester.createGesture();
       await gesture.down(scaleStart1);
@@ -130,18 +117,14 @@ void main() {
       expect(transformationController.value.getMaxScaleOnAxis(), 200.0 / 220.0);
     });
 
-    testWidgetsWithLeakTracking('child bigger than viewport', (WidgetTester tester) async {
+    testWidgets('child bigger than viewport', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                constrained: false,
-                scaleEnabled: false,
-                transformationController: transformationController,
-                child: const SizedBox(width: 2000.0, height: 2000.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            constrained: false,
+            scaleEnabled: false,
+            transformationController: transformationController,
+            child: const SizedBox(width: 2000.0, height: 2000.0),
           ),
         ),
       );
@@ -150,10 +133,7 @@ void main() {
 
       // Attempting to move against the boundary doesn't work.
       final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 20.0,
-      );
+      final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 20.0);
       TestGesture gesture = await tester.startGesture(childOffset);
       await tester.pump();
       await gesture.moveTo(childInterior);
@@ -163,10 +143,10 @@ void main() {
       expect(transformationController.value, equals(Matrix4.identity()));
 
       // Attempting to pinch to zoom doesn't work because it's disabled.
-      final Offset scaleStart1 = childInterior;
-      final Offset scaleStart2 = Offset(childInterior.dx + 10.0, childInterior.dy);
-      final Offset scaleEnd1 = Offset(childInterior.dx - 10.0, childInterior.dy);
-      final Offset scaleEnd2 = Offset(childInterior.dx + 20.0, childInterior.dy);
+      final scaleStart1 = childInterior;
+      final scaleStart2 = Offset(childInterior.dx + 10.0, childInterior.dy);
+      final scaleEnd1 = Offset(childInterior.dx - 10.0, childInterior.dy);
+      final scaleEnd2 = Offset(childInterior.dx + 20.0, childInterior.dy);
       gesture = await tester.startGesture(scaleStart1);
       TestGesture gesture2 = await tester.startGesture(scaleStart2);
       addTearDown(gesture2.removePointer);
@@ -180,10 +160,10 @@ void main() {
       expect(transformationController.value, equals(Matrix4.identity()));
 
       // Attempting to pinch to rotate doesn't work because it's disabled.
-      final Offset rotateStart1 = childInterior;
-      final Offset rotateStart2 = Offset(childInterior.dx + 10.0, childInterior.dy);
-      final Offset rotateEnd1 = Offset(childInterior.dx + 5.0, childInterior.dy + 5.0);
-      final Offset rotateEnd2 = Offset(childInterior.dx - 5.0, childInterior.dy - 5.0);
+      final rotateStart1 = childInterior;
+      final rotateStart2 = Offset(childInterior.dx + 10.0, childInterior.dy);
+      final rotateEnd1 = Offset(childInterior.dx + 5.0, childInterior.dy + 5.0);
+      final rotateEnd2 = Offset(childInterior.dx - 5.0, childInterior.dy - 5.0);
       gesture = await tester.startGesture(rotateStart1);
       gesture2 = await tester.startGesture(rotateStart2);
       await tester.pump();
@@ -205,18 +185,14 @@ void main() {
       expect(transformationController.value, isNot(equals(Matrix4.identity())));
     });
 
-    testWidgetsWithLeakTracking('child has no dimensions', (WidgetTester tester) async {
+    testWidgets('child has no dimensions', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                constrained: false,
-                scaleEnabled: false,
-                transformationController: transformationController,
-                child: const SizedBox.shrink(),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            constrained: false,
+            scaleEnabled: false,
+            transformationController: transformationController,
+            child: const SizedBox.shrink(),
           ),
         ),
       );
@@ -225,12 +201,9 @@ void main() {
 
       // Interacting throws an error because the child has no size.
       final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 20.0,
-      );
+      final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 20.0);
       final TestGesture gesture = await tester.startGesture(childOffset);
-        await tester.pump();
+      await tester.pump();
       await gesture.moveTo(childInterior);
       await tester.pump();
       await gesture.up();
@@ -239,18 +212,14 @@ void main() {
       expect(tester.takeException(), isAssertionError);
     });
 
-    testWidgetsWithLeakTracking('no boundary', (WidgetTester tester) async {
-      const double minScale = 0.8;
+    testWidgets('no boundary', (WidgetTester tester) async {
+      const minScale = 0.8;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                boundaryMargin: const EdgeInsets.all(double.infinity),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            boundaryMargin: const EdgeInsets.all(double.infinity),
+            transformationController: transformationController,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -260,10 +229,7 @@ void main() {
       // Drag to pan works because even though the viewport fits perfectly
       // around the child, there is no boundary.
       final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 20.0,
-      );
+      final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 20.0);
       TestGesture gesture = await tester.startGesture(childInterior);
       await tester.pump();
       await gesture.moveTo(childOffset);
@@ -276,10 +242,10 @@ void main() {
 
       // It's also possible to zoom out and view beyond the child because there
       // is no boundary.
-      final Offset scaleStart1 = childInterior;
-      final Offset scaleStart2 = Offset(childInterior.dx + 20.0, childInterior.dy);
-      final Offset scaleEnd1 = Offset(childInterior.dx + 5.0, childInterior.dy);
-      final Offset scaleEnd2 = Offset(childInterior.dx - 5.0, childInterior.dy);
+      final scaleStart1 = childInterior;
+      final scaleStart2 = Offset(childInterior.dx + 20.0, childInterior.dy);
+      final scaleEnd1 = Offset(childInterior.dx + 5.0, childInterior.dy);
+      final scaleEnd2 = Offset(childInterior.dx - 5.0, childInterior.dy);
       gesture = await tester.createGesture();
       final TestGesture gesture2 = await tester.createGesture();
       await gesture.down(scaleStart1);
@@ -294,17 +260,15 @@ void main() {
       expect(transformationController.value.getMaxScaleOnAxis(), minScale);
     });
 
-    testWidgetsWithLeakTracking('PanAxis.free allows panning in all directions for diagonal gesture', (WidgetTester tester) async {
+    testWidgets('PanAxis.free allows panning in all directions for diagonal gesture', (
+      WidgetTester tester,
+    ) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                boundaryMargin: const EdgeInsets.all(double.infinity),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            boundaryMargin: const EdgeInsets.all(double.infinity),
+            transformationController: transformationController,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -313,10 +277,7 @@ void main() {
 
       // Perform a diagonal drag gesture.
       final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 20.0,
-      );
+      final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 20.0);
       final TestGesture gesture = await tester.startGesture(childInterior);
       await tester.pump();
       await gesture.moveTo(childOffset);
@@ -331,18 +292,16 @@ void main() {
       expect(translation.y, childOffset.dy - childInterior.dy);
     });
 
-    testWidgetsWithLeakTracking('PanAxis.aligned allows panning in one direction only for diagonal gesture', (WidgetTester tester) async {
+    testWidgets('PanAxis.aligned allows panning in one direction only for diagonal gesture', (
+      WidgetTester tester,
+    ) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                panAxis: PanAxis.aligned,
-                boundaryMargin: const EdgeInsets.all(double.infinity),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            panAxis: PanAxis.aligned,
+            boundaryMargin: const EdgeInsets.all(double.infinity),
+            transformationController: transformationController,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -351,10 +310,7 @@ void main() {
 
       // Perform a diagonal drag gesture.
       final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 20.0,
-      );
+      final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 20.0);
       final TestGesture gesture = await tester.startGesture(childInterior);
       await tester.pump();
       await gesture.moveTo(childOffset);
@@ -369,291 +325,259 @@ void main() {
       expect(translation.y, childOffset.dy - childInterior.dy);
     });
 
-    testWidgetsWithLeakTracking('PanAxis.aligned allows panning in one direction only for horizontal leaning gesture', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                panAxis: PanAxis.aligned,
-                boundaryMargin: const EdgeInsets.all(double.infinity),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
+    testWidgets(
+      'PanAxis.aligned allows panning in one direction only for horizontal leaning gesture',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          Center(
+            child: InteractiveViewer(
+              panAxis: PanAxis.aligned,
+              boundaryMargin: const EdgeInsets.all(double.infinity),
+              transformationController: transformationController,
+              child: const SizedBox(width: 200.0, height: 200.0),
             ),
           ),
-        ),
-      );
+        );
 
-      expect(transformationController.value, equals(Matrix4.identity()));
+        expect(transformationController.value, equals(Matrix4.identity()));
 
-      // Perform a horizontally leaning diagonal drag gesture.
-      final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 10.0,
-      );
-      final TestGesture gesture = await tester.startGesture(childInterior);
-      await tester.pump();
-      await gesture.moveTo(childOffset);
-      await tester.pump();
-      await gesture.up();
-      await tester.pumpAndSettle();
+        // Perform a horizontally leaning diagonal drag gesture.
+        final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
+        final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 10.0);
+        final TestGesture gesture = await tester.startGesture(childInterior);
+        await tester.pump();
+        await gesture.moveTo(childOffset);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
 
-      // Translation happened only along the x axis because that's the axis that
-      // had the greatest movement.
-      final Vector3 translation = transformationController.value.getTranslation();
-      expect(translation.x, childOffset.dx - childInterior.dx);
-      expect(translation.y, 0.0);
-    });
+        // Translation happened only along the x axis because that's the axis that
+        // had the greatest movement.
+        final Vector3 translation = transformationController.value.getTranslation();
+        expect(translation.x, childOffset.dx - childInterior.dx);
+        expect(translation.y, 0.0);
+      },
+    );
 
-    testWidgetsWithLeakTracking('PanAxis.horizontal allows panning in the horizontal direction only for diagonal gesture', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                panAxis: PanAxis.horizontal,
-                boundaryMargin: const EdgeInsets.all(double.infinity),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
+    testWidgets(
+      'PanAxis.horizontal allows panning in the horizontal direction only for diagonal gesture',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          Center(
+            child: InteractiveViewer(
+              panAxis: PanAxis.horizontal,
+              boundaryMargin: const EdgeInsets.all(double.infinity),
+              transformationController: transformationController,
+              child: const SizedBox(width: 200.0, height: 200.0),
             ),
           ),
-        ),
-      );
+        );
 
-      expect(transformationController.value, equals(Matrix4.identity()));
+        expect(transformationController.value, equals(Matrix4.identity()));
 
-      // Perform a diagonal drag gesture.
-      final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 20.0,
-      );
-      final TestGesture gesture = await tester.startGesture(childInterior);
-      await tester.pump();
-      await gesture.moveTo(childOffset);
-      await tester.pump();
-      await gesture.up();
-      await tester.pumpAndSettle();
+        // Perform a diagonal drag gesture.
+        final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
+        final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 20.0);
+        final TestGesture gesture = await tester.startGesture(childInterior);
+        await tester.pump();
+        await gesture.moveTo(childOffset);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
 
-      // Translation has only happened along the x axis (the default axis when
-      // a gesture is perfectly at 45 degrees to the axes).
-      final Vector3 translation = transformationController.value.getTranslation();
-      expect(translation.x, childOffset.dx - childInterior.dx);
-      expect(translation.y, 0.0);
-    });
+        // Translation has only happened along the x axis (the default axis when
+        // a gesture is perfectly at 45 degrees to the axes).
+        final Vector3 translation = transformationController.value.getTranslation();
+        expect(translation.x, childOffset.dx - childInterior.dx);
+        expect(translation.y, 0.0);
+      },
+    );
 
-    testWidgetsWithLeakTracking('PanAxis.horizontal allows panning in the horizontal direction only for horizontal leaning gesture', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                panAxis: PanAxis.horizontal,
-                boundaryMargin: const EdgeInsets.all(double.infinity),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
+    testWidgets(
+      'PanAxis.horizontal allows panning in the horizontal direction only for horizontal leaning gesture',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          Center(
+            child: InteractiveViewer(
+              panAxis: PanAxis.horizontal,
+              boundaryMargin: const EdgeInsets.all(double.infinity),
+              transformationController: transformationController,
+              child: const SizedBox(width: 200.0, height: 200.0),
             ),
           ),
-        ),
-      );
+        );
 
-      expect(transformationController.value, equals(Matrix4.identity()));
+        expect(transformationController.value, equals(Matrix4.identity()));
 
-      // Perform a horizontally leaning diagonal drag gesture.
-      final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 10.0,
-      );
-      final TestGesture gesture = await tester.startGesture(childInterior);
-      await tester.pump();
-      await gesture.moveTo(childOffset);
-      await tester.pump();
-      await gesture.up();
-      await tester.pumpAndSettle();
+        // Perform a horizontally leaning diagonal drag gesture.
+        final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
+        final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 10.0);
+        final TestGesture gesture = await tester.startGesture(childInterior);
+        await tester.pump();
+        await gesture.moveTo(childOffset);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
 
-      // Translation happened only along the x axis because that's the axis that
-      // had been set to the panningDirection parameter.
-      final Vector3 translation = transformationController.value.getTranslation();
-      expect(translation.x, childOffset.dx - childInterior.dx);
-      expect(translation.y, 0.0);
-    });
+        // Translation happened only along the x axis because that's the axis that
+        // had been set to the panningDirection parameter.
+        final Vector3 translation = transformationController.value.getTranslation();
+        expect(translation.x, childOffset.dx - childInterior.dx);
+        expect(translation.y, 0.0);
+      },
+    );
 
-     testWidgetsWithLeakTracking('PanAxis.horizontal does not allow panning in vertical direction on vertical gesture', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                panAxis: PanAxis.horizontal,
-                boundaryMargin: const EdgeInsets.all(double.infinity),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
+    testWidgets(
+      'PanAxis.horizontal does not allow panning in vertical direction on vertical gesture',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          Center(
+            child: InteractiveViewer(
+              panAxis: PanAxis.horizontal,
+              boundaryMargin: const EdgeInsets.all(double.infinity),
+              transformationController: transformationController,
+              child: const SizedBox(width: 200.0, height: 200.0),
             ),
           ),
-        ),
-      );
+        );
 
-      expect(transformationController.value, equals(Matrix4.identity()));
+        expect(transformationController.value, equals(Matrix4.identity()));
 
-      // Perform a horizontally leaning diagonal drag gesture.
-      final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 0.0,
-        childOffset.dy + 10.0,
-      );
-      final TestGesture gesture = await tester.startGesture(childInterior);
-      await tester.pump();
-      await gesture.moveTo(childOffset);
-      await tester.pump();
-      await gesture.up();
-      await tester.pumpAndSettle();
+        // Perform a horizontally leaning diagonal drag gesture.
+        final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
+        final childInterior = Offset(childOffset.dx + 0.0, childOffset.dy + 10.0);
+        final TestGesture gesture = await tester.startGesture(childInterior);
+        await tester.pump();
+        await gesture.moveTo(childOffset);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
 
-      // Translation didn't happen because the only axis allowed to do panning
-      // is the horizontal.
-      final Vector3 translation = transformationController.value.getTranslation();
-      expect(translation.x, 0.0);
-      expect(translation.y, 0.0);
-    });
+        // Translation didn't happen because the only axis allowed to do panning
+        // is the horizontal.
+        final Vector3 translation = transformationController.value.getTranslation();
+        expect(translation.x, 0.0);
+        expect(translation.y, 0.0);
+      },
+    );
 
-    testWidgetsWithLeakTracking('PanAxis.vertical allows panning in the vertical direction only for diagonal gesture', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                panAxis: PanAxis.vertical,
-                boundaryMargin: const EdgeInsets.all(double.infinity),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
+    testWidgets(
+      'PanAxis.vertical allows panning in the vertical direction only for diagonal gesture',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          Center(
+            child: InteractiveViewer(
+              panAxis: PanAxis.vertical,
+              boundaryMargin: const EdgeInsets.all(double.infinity),
+              transformationController: transformationController,
+              child: const SizedBox(width: 200.0, height: 200.0),
             ),
           ),
-        ),
-      );
+        );
 
-      expect(transformationController.value, equals(Matrix4.identity()));
+        expect(transformationController.value, equals(Matrix4.identity()));
 
-      // Perform a diagonal drag gesture.
-      final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 20.0,
-      );
-      final TestGesture gesture = await tester.startGesture(childInterior);
-      await tester.pump();
-      await gesture.moveTo(childOffset);
-      await tester.pump();
-      await gesture.up();
-      await tester.pumpAndSettle();
+        // Perform a diagonal drag gesture.
+        final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
+        final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 20.0);
+        final TestGesture gesture = await tester.startGesture(childInterior);
+        await tester.pump();
+        await gesture.moveTo(childOffset);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
 
-      // Translation has only happened along the x axis (the default axis when
-      // a gesture is perfectly at 45 degrees to the axes).
-      final Vector3 translation = transformationController.value.getTranslation();
-      expect(translation.y, childOffset.dy - childInterior.dy);
-      expect(translation.x, 0.0);
-    });
+        // Translation has only happened along the x axis (the default axis when
+        // a gesture is perfectly at 45 degrees to the axes).
+        final Vector3 translation = transformationController.value.getTranslation();
+        expect(translation.y, childOffset.dy - childInterior.dy);
+        expect(translation.x, 0.0);
+      },
+    );
 
-    testWidgetsWithLeakTracking('PanAxis.vertical allows panning in the vertical direction only for vertical leaning gesture', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                panAxis: PanAxis.vertical,
-                boundaryMargin: const EdgeInsets.all(double.infinity),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
+    testWidgets(
+      'PanAxis.vertical allows panning in the vertical direction only for vertical leaning gesture',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          Center(
+            child: InteractiveViewer(
+              panAxis: PanAxis.vertical,
+              boundaryMargin: const EdgeInsets.all(double.infinity),
+              transformationController: transformationController,
+              child: const SizedBox(width: 200.0, height: 200.0),
             ),
           ),
-        ),
-      );
+        );
 
-      expect(transformationController.value, equals(Matrix4.identity()));
+        expect(transformationController.value, equals(Matrix4.identity()));
 
-      // Perform a horizontally leaning diagonal drag gesture.
-      final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 10.0,
-      );
-      final TestGesture gesture = await tester.startGesture(childInterior);
-      await tester.pump();
-      await gesture.moveTo(childOffset);
-      await tester.pump();
-      await gesture.up();
-      await tester.pumpAndSettle();
+        // Perform a horizontally leaning diagonal drag gesture.
+        final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
+        final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 10.0);
+        final TestGesture gesture = await tester.startGesture(childInterior);
+        await tester.pump();
+        await gesture.moveTo(childOffset);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
 
-      // Translation happened only along the x axis because that's the axis that
-      // had been set to the panningDirection parameter.
-      final Vector3 translation = transformationController.value.getTranslation();
-      expect(translation.y, childOffset.dy - childInterior.dy);
-      expect(translation.x, 0.0);
-    });
+        // Translation happened only along the x axis because that's the axis that
+        // had been set to the panningDirection parameter.
+        final Vector3 translation = transformationController.value.getTranslation();
+        expect(translation.y, childOffset.dy - childInterior.dy);
+        expect(translation.x, 0.0);
+      },
+    );
 
-     testWidgetsWithLeakTracking('PanAxis.vertical does not allow panning in horizontal direction on vertical gesture', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                panAxis: PanAxis.vertical,
-                boundaryMargin: const EdgeInsets.all(double.infinity),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
+    testWidgets(
+      'PanAxis.vertical does not allow panning in horizontal direction on vertical gesture',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          Center(
+            child: InteractiveViewer(
+              panAxis: PanAxis.vertical,
+              boundaryMargin: const EdgeInsets.all(double.infinity),
+              transformationController: transformationController,
+              child: const SizedBox(width: 200.0, height: 200.0),
             ),
           ),
-        ),
-      );
+        );
 
-      expect(transformationController.value, equals(Matrix4.identity()));
+        expect(transformationController.value, equals(Matrix4.identity()));
 
-      // Perform a horizontally leaning diagonal drag gesture.
-      final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 10.0,
-        childOffset.dy + 0.0,
-      );
-      final TestGesture gesture = await tester.startGesture(childInterior);
-      await tester.pump();
-      await gesture.moveTo(childOffset);
-      await tester.pump();
-      await gesture.up();
-      await tester.pumpAndSettle();
+        // Perform a horizontally leaning diagonal drag gesture.
+        final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
+        final childInterior = Offset(childOffset.dx + 10.0, childOffset.dy + 0.0);
+        final TestGesture gesture = await tester.startGesture(childInterior);
+        await tester.pump();
+        await gesture.moveTo(childOffset);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
 
-      // Translation didn't happen because the only axis allowed to do panning
-      // is the horizontal.
-      final Vector3 translation = transformationController.value.getTranslation();
-      expect(translation.x, 0.0);
-      expect(translation.y, 0.0);
-    });
+        // Translation didn't happen because the only axis allowed to do panning
+        // is the horizontal.
+        final Vector3 translation = transformationController.value.getTranslation();
+        expect(translation.x, 0.0);
+        expect(translation.y, 0.0);
+      },
+    );
 
-    testWidgetsWithLeakTracking('inertia fling and boundary sliding', (WidgetTester tester) async {
-      const double boundaryMargin = 50.0;
+    testWidgets('inertia fling and boundary sliding', (WidgetTester tester) async {
+      const boundaryMargin = 50.0;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                boundaryMargin: const EdgeInsets.all(boundaryMargin),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            boundaryMargin: const EdgeInsets.all(boundaryMargin),
+            transformationController: transformationController,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
 
       // Fling the child.
       final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      const Offset flingEnd = Offset(20.0, 15.0);
+      const flingEnd = Offset(20.0, 15.0);
       await tester.flingFrom(childOffset, flingEnd, 1000.0);
       await tester.pump();
 
@@ -693,20 +617,18 @@ void main() {
       expect(translation.y, moreOrLessEquals(boundaryMargin, epsilon: 1e-9));
     });
 
-    testWidgetsWithLeakTracking('Scaling automatically causes a centering translation', (WidgetTester tester) async {
-      const double boundaryMargin = 50.0;
-      const double minScale = 0.1;
+    testWidgets('Scaling automatically causes a centering translation', (
+      WidgetTester tester,
+    ) async {
+      const boundaryMargin = 50.0;
+      const minScale = 0.1;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                boundaryMargin: const EdgeInsets.all(boundaryMargin),
-                minScale: minScale,
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            boundaryMargin: const EdgeInsets.all(boundaryMargin),
+            minScale: minScale,
+            transformationController: transformationController,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -717,7 +639,7 @@ void main() {
 
       // Pan into the corner of the boundaries.
       final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      const Offset flingEnd = Offset(20.0, 15.0);
+      const flingEnd = Offset(20.0, 15.0);
       await tester.flingFrom(childOffset, flingEnd, 1000.0);
       await tester.pumpAndSettle();
       translation = transformationController.value.getTranslation();
@@ -727,10 +649,10 @@ void main() {
       // Zoom out so the entire child is visible. The child will also be
       // translated in order to keep it inside the boundaries.
       final Offset childCenter = tester.getCenter(find.byType(SizedBox));
-      Offset scaleStart1 = Offset(childCenter.dx - 40.0, childCenter.dy);
-      Offset scaleStart2 = Offset(childCenter.dx + 40.0, childCenter.dy);
-      Offset scaleEnd1 = Offset(childCenter.dx - 10.0, childCenter.dy);
-      Offset scaleEnd2 = Offset(childCenter.dx + 10.0, childCenter.dy);
+      var scaleStart1 = Offset(childCenter.dx - 40.0, childCenter.dy);
+      var scaleStart2 = Offset(childCenter.dx + 40.0, childCenter.dy);
+      var scaleEnd1 = Offset(childCenter.dx - 10.0, childCenter.dy);
+      var scaleEnd2 = Offset(childCenter.dx + 10.0, childCenter.dy);
       TestGesture gesture = await tester.createGesture();
       TestGesture gesture2 = await tester.createGesture();
       await gesture.down(scaleStart1);
@@ -756,7 +678,7 @@ void main() {
       scaleStart2 = Offset(childCenter.dx - 30.0, childCenter.dy);
       scaleEnd1 = Offset(childCenter.dx - 51.0, childCenter.dy);
       scaleEnd2 = Offset(childCenter.dx - 29.0, childCenter.dy);
-      final Offset viewportFocalPoint = Offset(
+      final viewportFocalPoint = Offset(
         childCenter.dx - 40.0 - childOffset.dx,
         childCenter.dy - childOffset.dy,
       );
@@ -777,107 +699,102 @@ void main() {
       expect(newSceneFocalPoint.dy, moreOrLessEquals(sceneFocalPoint.dy, epsilon: 1.0));
     });
 
-    testWidgetsWithLeakTracking('Scaling automatically causes a centering translation even when alignPanAxis is set', (WidgetTester tester) async {
-      const double boundaryMargin = 50.0;
-      const double minScale = 0.1;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                panAxis: PanAxis.aligned,
-                boundaryMargin: const EdgeInsets.all(boundaryMargin),
-                minScale: minScale,
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
+    testWidgets(
+      'Scaling automatically causes a centering translation even when alignPanAxis is set',
+      (WidgetTester tester) async {
+        const boundaryMargin = 50.0;
+        const minScale = 0.1;
+        await tester.pumpWidget(
+          Center(
+            child: InteractiveViewer(
+              panAxis: PanAxis.aligned,
+              boundaryMargin: const EdgeInsets.all(boundaryMargin),
+              minScale: minScale,
+              transformationController: transformationController,
+              child: const SizedBox(width: 200.0, height: 200.0),
             ),
           ),
-        ),
-      );
+        );
 
-      Vector3 translation = transformationController.value.getTranslation();
-      expect(translation.x, 0.0);
-      expect(translation.y, 0.0);
+        Vector3 translation = transformationController.value.getTranslation();
+        expect(translation.x, 0.0);
+        expect(translation.y, 0.0);
 
-      // Pan into the corner of the boundaries in two gestures, since
-      // alignPanAxis prevents diagonal panning.
-      final Offset childOffset1 = tester.getTopLeft(find.byType(SizedBox));
-      const Offset flingEnd1 = Offset(20.0, 0.0);
-      await tester.flingFrom(childOffset1, flingEnd1, 1000.0);
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
-      final Offset childOffset2 = tester.getTopLeft(find.byType(SizedBox));
-      const Offset flingEnd2 = Offset(0.0, 15.0);
-      await tester.flingFrom(childOffset2, flingEnd2, 1000.0);
-      await tester.pumpAndSettle();
-      translation = transformationController.value.getTranslation();
-      expect(translation.x, moreOrLessEquals(boundaryMargin, epsilon: 1e-9));
-      expect(translation.y, moreOrLessEquals(boundaryMargin, epsilon: 1e-9));
+        // Pan into the corner of the boundaries in two gestures, since
+        // alignPanAxis prevents diagonal panning.
+        final Offset childOffset1 = tester.getTopLeft(find.byType(SizedBox));
+        const flingEnd1 = Offset(20.0, 0.0);
+        await tester.flingFrom(childOffset1, flingEnd1, 1000.0);
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 5));
+        final Offset childOffset2 = tester.getTopLeft(find.byType(SizedBox));
+        const flingEnd2 = Offset(0.0, 15.0);
+        await tester.flingFrom(childOffset2, flingEnd2, 1000.0);
+        await tester.pumpAndSettle();
+        translation = transformationController.value.getTranslation();
+        expect(translation.x, moreOrLessEquals(boundaryMargin, epsilon: 1e-9));
+        expect(translation.y, moreOrLessEquals(boundaryMargin, epsilon: 1e-9));
 
-      // Zoom out so the entire child is visible. The child will also be
-      // translated in order to keep it inside the boundaries.
-      final Offset childCenter = tester.getCenter(find.byType(SizedBox));
-      Offset scaleStart1 = Offset(childCenter.dx - 40.0, childCenter.dy);
-      Offset scaleStart2 = Offset(childCenter.dx + 40.0, childCenter.dy);
-      Offset scaleEnd1 = Offset(childCenter.dx - 10.0, childCenter.dy);
-      Offset scaleEnd2 = Offset(childCenter.dx + 10.0, childCenter.dy);
-      TestGesture gesture = await tester.createGesture();
-      TestGesture gesture2 = await tester.createGesture();
-      await gesture.down(scaleStart1);
-      await gesture2.down(scaleStart2);
-      await tester.pump();
-      await gesture.moveTo(scaleEnd1);
-      await gesture2.moveTo(scaleEnd2);
-      await tester.pump();
-      await gesture.up();
-      await gesture2.up();
-      await tester.pumpAndSettle();
-      expect(transformationController.value.getMaxScaleOnAxis(), lessThan(1.0));
-      translation = transformationController.value.getTranslation();
-      expect(translation.x, lessThan(boundaryMargin));
-      expect(translation.y, lessThan(boundaryMargin));
-      expect(translation.x, greaterThan(0.0));
-      expect(translation.y, greaterThan(0.0));
-      expect(translation.x, moreOrLessEquals(translation.y, epsilon: 1e-9));
+        // Zoom out so the entire child is visible. The child will also be
+        // translated in order to keep it inside the boundaries.
+        final Offset childCenter = tester.getCenter(find.byType(SizedBox));
+        var scaleStart1 = Offset(childCenter.dx - 40.0, childCenter.dy);
+        var scaleStart2 = Offset(childCenter.dx + 40.0, childCenter.dy);
+        var scaleEnd1 = Offset(childCenter.dx - 10.0, childCenter.dy);
+        var scaleEnd2 = Offset(childCenter.dx + 10.0, childCenter.dy);
+        TestGesture gesture = await tester.createGesture();
+        TestGesture gesture2 = await tester.createGesture();
+        await gesture.down(scaleStart1);
+        await gesture2.down(scaleStart2);
+        await tester.pump();
+        await gesture.moveTo(scaleEnd1);
+        await gesture2.moveTo(scaleEnd2);
+        await tester.pump();
+        await gesture.up();
+        await gesture2.up();
+        await tester.pumpAndSettle();
+        expect(transformationController.value.getMaxScaleOnAxis(), lessThan(1.0));
+        translation = transformationController.value.getTranslation();
+        expect(translation.x, lessThan(boundaryMargin));
+        expect(translation.y, lessThan(boundaryMargin));
+        expect(translation.x, greaterThan(0.0));
+        expect(translation.y, greaterThan(0.0));
+        expect(translation.x, moreOrLessEquals(translation.y, epsilon: 1e-9));
 
-      // Zoom in on a point that's not the center, and see that it remains at
-      // roughly the same location in the viewport after the zoom.
-      scaleStart1 = Offset(childCenter.dx - 50.0, childCenter.dy);
-      scaleStart2 = Offset(childCenter.dx - 30.0, childCenter.dy);
-      scaleEnd1 = Offset(childCenter.dx - 51.0, childCenter.dy);
-      scaleEnd2 = Offset(childCenter.dx - 29.0, childCenter.dy);
-      final Offset viewportFocalPoint = Offset(
-        childCenter.dx - 40.0 - childOffset1.dx,
-        childCenter.dy - childOffset1.dy,
-      );
-      final Offset sceneFocalPoint = transformationController.toScene(viewportFocalPoint);
-      gesture = await tester.createGesture();
-      gesture2 = await tester.createGesture();
-      await gesture.down(scaleStart1);
-      await gesture2.down(scaleStart2);
-      await tester.pump();
-      await gesture.moveTo(scaleEnd1);
-      await gesture2.moveTo(scaleEnd2);
-      await tester.pump();
-      await gesture.up();
-      await gesture2.up();
-      await tester.pumpAndSettle();
-      final Offset newSceneFocalPoint = transformationController.toScene(viewportFocalPoint);
-      expect(newSceneFocalPoint.dx, moreOrLessEquals(sceneFocalPoint.dx, epsilon: 1.0));
-      expect(newSceneFocalPoint.dy, moreOrLessEquals(sceneFocalPoint.dy, epsilon: 1.0));
-    });
+        // Zoom in on a point that's not the center, and see that it remains at
+        // roughly the same location in the viewport after the zoom.
+        scaleStart1 = Offset(childCenter.dx - 50.0, childCenter.dy);
+        scaleStart2 = Offset(childCenter.dx - 30.0, childCenter.dy);
+        scaleEnd1 = Offset(childCenter.dx - 51.0, childCenter.dy);
+        scaleEnd2 = Offset(childCenter.dx - 29.0, childCenter.dy);
+        final viewportFocalPoint = Offset(
+          childCenter.dx - 40.0 - childOffset1.dx,
+          childCenter.dy - childOffset1.dy,
+        );
+        final Offset sceneFocalPoint = transformationController.toScene(viewportFocalPoint);
+        gesture = await tester.createGesture();
+        gesture2 = await tester.createGesture();
+        await gesture.down(scaleStart1);
+        await gesture2.down(scaleStart2);
+        await tester.pump();
+        await gesture.moveTo(scaleEnd1);
+        await gesture2.moveTo(scaleEnd2);
+        await tester.pump();
+        await gesture.up();
+        await gesture2.up();
+        await tester.pumpAndSettle();
+        final Offset newSceneFocalPoint = transformationController.toScene(viewportFocalPoint);
+        expect(newSceneFocalPoint.dx, moreOrLessEquals(sceneFocalPoint.dx, epsilon: 1.0));
+        expect(newSceneFocalPoint.dy, moreOrLessEquals(sceneFocalPoint.dy, epsilon: 1.0));
+      },
+    );
 
-    testWidgetsWithLeakTracking('Can scale with mouse', (WidgetTester tester) async {
+    testWidgets('Can scale with mouse', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            transformationController: transformationController,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -889,17 +806,13 @@ void main() {
       expect(transformationController.value.getMaxScaleOnAxis(), greaterThan(1.0));
     });
 
-    testWidgetsWithLeakTracking('Cannot scale with mouse when scale is disabled', (WidgetTester tester) async {
+    testWidgets('Cannot scale with mouse when scale is disabled', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                transformationController: transformationController,
-                scaleEnabled: false,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            transformationController: transformationController,
+            scaleEnabled: false,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -911,32 +824,28 @@ void main() {
       expect(transformationController.value.getMaxScaleOnAxis(), equals(1.0));
     });
 
-    testWidgetsWithLeakTracking('Scale with mouse returns onInteraction properties', (WidgetTester tester) async{
+    testWidgets('Scale with mouse returns onInteraction properties', (WidgetTester tester) async {
       late Offset focalPoint;
       late Offset localFocalPoint;
       late double scaleChange;
       late Velocity currentVelocity;
       late bool calledStart;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                transformationController: transformationController,
-                onInteractionStart: (ScaleStartDetails details) {
-                  calledStart = true;
-                },
-                onInteractionUpdate: (ScaleUpdateDetails details) {
-                  scaleChange = details.scale;
-                  focalPoint = details.focalPoint;
-                  localFocalPoint = details.localFocalPoint;
-                },
-                onInteractionEnd: (ScaleEndDetails details) {
-                  currentVelocity = details.velocity;
-                },
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            transformationController: transformationController,
+            onInteractionStart: (ScaleStartDetails details) {
+              calledStart = true;
+            },
+            onInteractionUpdate: (ScaleUpdateDetails details) {
+              scaleChange = details.scale;
+              focalPoint = details.focalPoint;
+              localFocalPoint = details.localFocalPoint;
+            },
+            onInteractionEnd: (ScaleEndDetails details) {
+              currentVelocity = details.velocity;
+            },
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -962,19 +871,17 @@ void main() {
       expect(scenePoint, const Offset(100, 100));
     });
 
-     testWidgetsWithLeakTracking('Scaling amount is equal forth and back with a mouse scroll', (WidgetTester tester) async {
+    testWidgets('Scaling amount is equal forth and back with a mouse scroll', (
+      WidgetTester tester,
+    ) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                constrained: false,
-                maxScale: 100000,
-                minScale: 0.01,
-                transformationController: transformationController,
-                child: const SizedBox(width: 1000.0, height: 1000.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            constrained: false,
+            maxScale: 100000,
+            minScale: 0.01,
+            transformationController: transformationController,
+            child: const SizedBox(width: 1000.0, height: 1000.0),
           ),
         ),
       );
@@ -986,45 +893,44 @@ void main() {
       await scrollAt(center, tester, const Offset(0.0, -200.0));
       await tester.pumpAndSettle();
       // math.exp round the number too short compared to the one in transformationController.
-      expect(transformationController.value.getMaxScaleOnAxis(), closeTo(math.exp(400 / 200), 0.000000000000001));
+      expect(
+        transformationController.value.getMaxScaleOnAxis(),
+        closeTo(math.exp(400 / 200), 0.000000000000001),
+      );
       await scrollAt(center, tester, const Offset(0.0, 200.0));
       await scrollAt(center, tester, const Offset(0.0, 200.0));
       await tester.pumpAndSettle();
       expect(transformationController.value.getMaxScaleOnAxis(), 1.0);
     });
 
-    testWidgetsWithLeakTracking('onInteraction can be used to get scene point', (WidgetTester tester) async{
+    testWidgets('onInteraction can be used to get scene point', (WidgetTester tester) async {
       late Offset focalPoint;
       late Offset localFocalPoint;
       late double scaleChange;
       late Velocity currentVelocity;
       late bool calledStart;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                transformationController: transformationController,
-                onInteractionStart: (ScaleStartDetails details) {
-                  calledStart = true;
-                },
-                onInteractionUpdate: (ScaleUpdateDetails details) {
-                  scaleChange = details.scale;
-                  focalPoint = details.focalPoint;
-                  localFocalPoint = details.localFocalPoint;
-                },
-                onInteractionEnd: (ScaleEndDetails details) {
-                  currentVelocity = details.velocity;
-                },
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            transformationController: transformationController,
+            onInteractionStart: (ScaleStartDetails details) {
+              calledStart = true;
+            },
+            onInteractionUpdate: (ScaleUpdateDetails details) {
+              scaleChange = details.scale;
+              focalPoint = details.focalPoint;
+              localFocalPoint = details.localFocalPoint;
+            },
+            onInteractionEnd: (ScaleEndDetails details) {
+              currentVelocity = details.velocity;
+            },
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
 
       final Offset center = tester.getCenter(find.byType(InteractiveViewer));
-      final Offset offCenter = Offset(center.dx - 20.0, center.dy - 20.0);
+      final offCenter = Offset(center.dx - 20.0, center.dy - 20.0);
       await scrollAt(offCenter, tester, const Offset(0.0, -20.0));
       await tester.pumpAndSettle();
       const Velocity noMovement = Velocity.zero;
@@ -1046,148 +952,150 @@ void main() {
       expect(scenePoint.dy, greaterThan(0.0));
     });
 
-    testWidgetsWithLeakTracking('onInteraction is called even when disabled (touch)', (WidgetTester tester) async {
-      bool calledStart = false;
-      bool calledUpdate = false;
-      bool calledEnd = false;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                transformationController: transformationController,
-                scaleEnabled: false,
-                onInteractionStart: (ScaleStartDetails details) {
-                  calledStart = true;
-                },
-                onInteractionUpdate: (ScaleUpdateDetails details) {
-                  calledUpdate = true;
-                },
-                onInteractionEnd: (ScaleEndDetails details) {
-                  calledEnd = true;
-                },
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
+    testWidgets(
+      'onInteraction is called even when disabled (touch)',
+      (WidgetTester tester) async {
+        var calledStart = false;
+        var calledUpdate = false;
+        var calledEnd = false;
+        const sizedBox = SizedBox(width: 200.0, height: 200.0);
+        await tester.pumpWidget(
+          Center(
+            child: InteractiveViewer(
+              transformationController: transformationController,
+              scaleEnabled: false,
+              onInteractionStart: (ScaleStartDetails details) {
+                calledStart = true;
+              },
+              onInteractionUpdate: (ScaleUpdateDetails details) {
+                calledUpdate = true;
+              },
+              onInteractionEnd: (ScaleEndDetails details) {
+                calledEnd = true;
+              },
+              child: sizedBox,
             ),
           ),
-        ),
-      );
+        );
 
-      final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 20.0,
-      );
-      TestGesture gesture = await tester.startGesture(childOffset);
+        final Offset childOffset = tester.getTopLeft(find.byWidget(sizedBox));
+        final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 20.0);
+        TestGesture gesture = await tester.startGesture(childOffset);
 
-      // Attempting to pan doesn't work because it's disabled, but the
-      // interaction methods are still called.
-      await tester.pump();
-      await gesture.moveTo(childInterior);
-      await tester.pump();
-      await gesture.up();
-      await tester.pumpAndSettle();
-      expect(transformationController.value, equals(Matrix4.identity()));
-      expect(calledStart, isTrue);
-      expect(calledUpdate, isTrue);
-      expect(calledEnd, isTrue);
+        // Attempting to pan doesn't work because it's disabled, but the
+        // interaction methods are still called.
+        await tester.pump();
+        await gesture.moveTo(childInterior);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(transformationController.value, equals(Matrix4.identity()));
+        expect(calledStart, isTrue);
+        expect(calledUpdate, isTrue);
+        expect(calledEnd, isTrue);
 
-      // Attempting to pinch to zoom doesn't work because it's disabled, but the
-      // interaction methods are still called.
-      calledStart = false;
-      calledUpdate = false;
-      calledEnd = false;
-      final Offset scaleStart1 = childInterior;
-      final Offset scaleStart2 = Offset(childInterior.dx + 10.0, childInterior.dy);
-      final Offset scaleEnd1 = Offset(childInterior.dx - 10.0, childInterior.dy);
-      final Offset scaleEnd2 = Offset(childInterior.dx + 20.0, childInterior.dy);
-      gesture = await tester.startGesture(scaleStart1);
-      final TestGesture gesture2 = await tester.startGesture(scaleStart2);
-      addTearDown(gesture2.removePointer);
-      await tester.pump();
-      await gesture.moveTo(scaleEnd1);
-      await gesture2.moveTo(scaleEnd2);
-      await tester.pump();
-      await gesture.up();
-      await gesture2.up();
-      await tester.pumpAndSettle();
-      expect(transformationController.value, equals(Matrix4.identity()));
-      expect(calledStart, isTrue);
-      expect(calledUpdate, isTrue);
-      expect(calledEnd, isTrue);
-    }, variant: const TargetPlatformVariant(<TargetPlatform>{ TargetPlatform.android, TargetPlatform.iOS }));
+        // Attempting to pinch to zoom doesn't work because it's disabled, but the
+        // interaction methods are still called.
+        calledStart = false;
+        calledUpdate = false;
+        calledEnd = false;
+        final scaleStart1 = childInterior;
+        final scaleStart2 = Offset(childInterior.dx + 10.0, childInterior.dy);
+        final scaleEnd1 = Offset(childInterior.dx - 10.0, childInterior.dy);
+        final scaleEnd2 = Offset(childInterior.dx + 20.0, childInterior.dy);
+        gesture = await tester.startGesture(scaleStart1);
+        final TestGesture gesture2 = await tester.startGesture(scaleStart2);
+        addTearDown(gesture2.removePointer);
+        await tester.pump();
+        await gesture.moveTo(scaleEnd1);
+        await gesture2.moveTo(scaleEnd2);
+        await tester.pump();
+        await gesture.up();
+        await gesture2.up();
+        await tester.pumpAndSettle();
+        expect(transformationController.value, equals(Matrix4.identity()));
+        expect(calledStart, isTrue);
+        expect(calledUpdate, isTrue);
+        expect(calledEnd, isTrue);
+      },
+      variant: const TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
 
-    testWidgetsWithLeakTracking('onInteraction is called even when disabled (mouse)', (WidgetTester tester) async {
-      bool calledStart = false;
-      bool calledUpdate = false;
-      bool calledEnd = false;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                transformationController: transformationController,
-                scaleEnabled: false,
-                onInteractionStart: (ScaleStartDetails details) {
-                  calledStart = true;
-                },
-                onInteractionUpdate: (ScaleUpdateDetails details) {
-                  calledUpdate = true;
-                },
-                onInteractionEnd: (ScaleEndDetails details) {
-                  calledEnd = true;
-                },
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
+    testWidgets(
+      'onInteraction is called even when disabled (mouse)',
+      (WidgetTester tester) async {
+        var calledStart = false;
+        var calledUpdate = false;
+        var calledEnd = false;
+        const sizedBox = SizedBox(width: 200.0, height: 200.0);
+        await tester.pumpWidget(
+          Center(
+            child: InteractiveViewer(
+              transformationController: transformationController,
+              scaleEnabled: false,
+              onInteractionStart: (ScaleStartDetails details) {
+                calledStart = true;
+              },
+              onInteractionUpdate: (ScaleUpdateDetails details) {
+                calledUpdate = true;
+              },
+              onInteractionEnd: (ScaleEndDetails details) {
+                calledEnd = true;
+              },
+              child: sizedBox,
             ),
           ),
-        ),
-      );
+        );
 
-      final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 20.0,
-      );
-      final TestGesture gesture = await tester.startGesture(childOffset, kind: PointerDeviceKind.mouse);
+        final Offset childOffset = tester.getTopLeft(find.byWidget(sizedBox));
+        final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 20.0);
+        final TestGesture gesture = await tester.startGesture(
+          childOffset,
+          kind: PointerDeviceKind.mouse,
+        );
 
-      // Attempting to pan doesn't work because it's disabled, but the
-      // interaction methods are still called.
-      await tester.pump();
-      await gesture.moveTo(childInterior);
-      await tester.pump();
-      await gesture.up();
-      await tester.pumpAndSettle();
-      expect(transformationController.value, equals(Matrix4.identity()));
-      expect(calledStart, isTrue);
-      expect(calledUpdate, isTrue);
-      expect(calledEnd, isTrue);
+        // Attempting to pan doesn't work because it's disabled, but the
+        // interaction methods are still called.
+        await tester.pump();
+        await gesture.moveTo(childInterior);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(transformationController.value, equals(Matrix4.identity()));
+        expect(calledStart, isTrue);
+        expect(calledUpdate, isTrue);
+        expect(calledEnd, isTrue);
 
-      // Attempting to scroll with a mouse to zoom doesn't work because it's
-      // disabled, but the interaction methods are still called.
-      calledStart = false;
-      calledUpdate = false;
-      calledEnd = false;
-      await scrollAt(childInterior, tester, const Offset(0.0, -20.0));
-      await tester.pumpAndSettle();
-      expect(transformationController.value, equals(Matrix4.identity()));
-      expect(calledStart, isTrue);
-      expect(calledUpdate, isTrue);
-      expect(calledEnd, isTrue);
-    }, variant: const TargetPlatformVariant(<TargetPlatform>{ TargetPlatform.macOS, TargetPlatform.linux, TargetPlatform.windows }));
+        // Attempting to scroll with a mouse to zoom doesn't work because it's
+        // disabled, but the interaction methods are still called.
+        calledStart = false;
+        calledUpdate = false;
+        calledEnd = false;
+        await scrollAt(childInterior, tester, const Offset(0.0, -20.0));
+        await tester.pumpAndSettle();
+        expect(transformationController.value, equals(Matrix4.identity()));
+        expect(calledStart, isTrue);
+        expect(calledUpdate, isTrue);
+        expect(calledEnd, isTrue);
+      },
+      variant: const TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.macOS,
+        TargetPlatform.linux,
+        TargetPlatform.windows,
+      }),
+    );
 
-    testWidgetsWithLeakTracking('viewport changes size', (WidgetTester tester) async {
+    testWidgets('viewport changes size', (WidgetTester tester) async {
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                transformationController: transformationController,
-                child: Container(),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            transformationController: transformationController,
+            child: Container(),
           ),
         ),
       );
@@ -1197,10 +1105,7 @@ void main() {
       // Attempting to drag to pan doesn't work because the child fits inside
       // the viewport and has a tight boundary.
       final Offset childOffset = tester.getTopLeft(find.byType(Container));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 20.0,
-      );
+      final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 20.0);
       TestGesture gesture = await tester.startGesture(childInterior);
       await tester.pump();
       await gesture.moveTo(childOffset);
@@ -1225,18 +1130,14 @@ void main() {
       expect(transformationController.value, equals(Matrix4.identity()));
     });
 
-    testWidgetsWithLeakTracking('gesture can start as pan and become scale', (WidgetTester tester) async {
-      const double boundaryMargin = 50.0;
+    testWidgets('gesture can start as pan and become scale', (WidgetTester tester) async {
+      const boundaryMargin = 50.0;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                boundaryMargin: const EdgeInsets.all(boundaryMargin),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            boundaryMargin: const EdgeInsets.all(boundaryMargin),
+            transformationController: transformationController,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -1250,10 +1151,7 @@ void main() {
       final TestGesture gesture = await tester.createGesture();
       await gesture.down(childCenter);
       await tester.pump();
-      await gesture.moveTo(Offset(
-        childCenter.dx + 5.0,
-        childCenter.dy + 5.0,
-      ));
+      await gesture.moveTo(Offset(childCenter.dx + 5.0, childCenter.dy + 5.0));
       await tester.pump();
       translation = transformationController.value.getTranslation();
       expect(translation.x, greaterThan(0.0));
@@ -1261,19 +1159,10 @@ void main() {
 
       // Put another finger down and turn it into a scale gesture.
       final TestGesture gesture2 = await tester.createGesture();
-      await gesture2.down(Offset(
-        childCenter.dx - 5.0,
-        childCenter.dy - 5.0,
-      ));
+      await gesture2.down(Offset(childCenter.dx - 5.0, childCenter.dy - 5.0));
       await tester.pump();
-      await gesture.moveTo(Offset(
-        childCenter.dx + 25.0,
-        childCenter.dy + 25.0,
-      ));
-      await gesture2.moveTo(Offset(
-        childCenter.dx - 25.0,
-        childCenter.dy - 25.0,
-      ));
+      await gesture.moveTo(Offset(childCenter.dx + 25.0, childCenter.dy + 25.0));
+      await gesture2.moveTo(Offset(childCenter.dx - 25.0, childCenter.dy - 25.0));
       await tester.pump();
       await gesture.up();
       await gesture2.up();
@@ -1282,19 +1171,17 @@ void main() {
     });
 
     // Regression test for https://github.com/flutter/flutter/issues/65304
-    testWidgetsWithLeakTracking('can view beyond boundary when necessary for a small child', (WidgetTester tester) async {
+    testWidgets('can view beyond boundary when necessary for a small child', (
+      WidgetTester tester,
+    ) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                constrained: false,
-                minScale: 1.0,
-                maxScale: 1.0,
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            constrained: false,
+            minScale: 1.0,
+            maxScale: 1.0,
+            transformationController: transformationController,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -1303,10 +1190,10 @@ void main() {
 
       // Pinch to zoom does nothing because minScale and maxScale are 1.0.
       final Offset center = tester.getCenter(find.byType(SizedBox));
-      final Offset scaleStart1 = Offset(center.dx - 10.0, center.dy - 10.0);
-      final Offset scaleStart2 = Offset(center.dx + 10.0, center.dy + 10.0);
-      final Offset scaleEnd1 = Offset(center.dx - 20.0, center.dy - 20.0);
-      final Offset scaleEnd2 = Offset(center.dx + 20.0, center.dy + 20.0);
+      final scaleStart1 = Offset(center.dx - 10.0, center.dy - 10.0);
+      final scaleStart2 = Offset(center.dx + 10.0, center.dy + 10.0);
+      final scaleEnd1 = Offset(center.dx - 20.0, center.dy - 20.0);
+      final scaleEnd2 = Offset(center.dx + 20.0, center.dy + 20.0);
       final TestGesture gesture = await tester.createGesture();
       final TestGesture gesture2 = await tester.createGesture();
       await gesture.down(scaleStart1);
@@ -1321,24 +1208,90 @@ void main() {
       expect(transformationController.value, equals(Matrix4.identity()));
     });
 
-    testWidgetsWithLeakTracking('scale does not jump when wrapped in GestureDetector', (WidgetTester tester) async {
+    // Regression test for https://github.com/flutter/flutter/issues/82115
+    testWidgets('pinching both pointers to the same point does not throw', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        Center(
+          child: InteractiveViewer(
+            transformationController: transformationController,
+            // With an infinite boundary, minScale is the only floor on the scale.
+            boundaryMargin: const EdgeInsets.all(double.infinity),
+            minScale: 0.1,
+            child: const SizedBox(width: 200.0, height: 200.0),
+          ),
+        ),
+      );
+
+      final Offset center = tester.getCenter(find.byType(SizedBox));
+      final TestGesture gesture = await tester.createGesture(pointer: 1);
+      final TestGesture gesture2 = await tester.createGesture(pointer: 2);
+      await gesture.down(center - const Offset(50.0, 50.0));
+      await gesture2.down(center + const Offset(50.0, 50.0));
+      await tester.pump();
+      // Both pointers meet at one point, so ScaleUpdateDetails.scale is 0.0.
+      await gesture.moveTo(center);
+      await gesture2.moveTo(center);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(
+        transformationController.value.storage.every((double value) => value.isFinite),
+        isTrue,
+      );
+      expect(transformationController.value.getMaxScaleOnAxis(), moreOrLessEquals(0.1));
+
+      await gesture.up();
+      await gesture2.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(transformationController.value.getMaxScaleOnAxis(), moreOrLessEquals(0.1));
+    });
+
+    // Regression test for https://github.com/flutter/flutter/issues/82115
+    testWidgets('a scale pointer event with a scale of 0.0 does not throw', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        Center(
+          child: InteractiveViewer(
+            transformationController: transformationController,
+            // With an infinite boundary, minScale is the only floor on the scale.
+            boundaryMargin: const EdgeInsets.all(double.infinity),
+            minScale: 0.1,
+            child: const SizedBox(width: 200.0, height: 200.0),
+          ),
+        ),
+      );
+
+      // A PointerScaleEvent is a pointer signal, so InteractiveViewer handles
+      // it in onPointerSignal and not in the scale gesture handlers.
+      final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+      await tester.sendEventToBinding(pointer.hover(tester.getCenter(find.byType(SizedBox))));
+      await tester.sendEventToBinding(pointer.scale(0.0));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(
+        transformationController.value.storage.every((double value) => value.isFinite),
+        isTrue,
+      );
+      expect(transformationController.value.getMaxScaleOnAxis(), moreOrLessEquals(0.1));
+    });
+
+    testWidgets('scale does not jump when wrapped in GestureDetector', (WidgetTester tester) async {
       double? initialScale;
       double? scale;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: GestureDetector(
-                onTapUp: (TapUpDetails details) {},
-                child: InteractiveViewer(
-                  onInteractionUpdate: (ScaleUpdateDetails details) {
-                    initialScale ??= details.scale;
-                    scale = details.scale;
-                  },
-                  transformationController: transformationController,
-                  child: const SizedBox(width: 200.0, height: 200.0),
-                ),
-              ),
+        Center(
+          child: GestureDetector(
+            onTapUp: (TapUpDetails details) {},
+            child: InteractiveViewer(
+              onInteractionUpdate: (ScaleUpdateDetails details) {
+                initialScale ??= details.scale;
+                scale = details.scale;
+              },
+              transformationController: transformationController,
+              child: const SizedBox(width: 200.0, height: 200.0),
             ),
           ),
         ),
@@ -1351,14 +1304,11 @@ void main() {
       // Pinch to zoom isn't immediately detected for a small amount of
       // movement due to the GestureDetector.
       final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      final Offset childInterior = Offset(
-        childOffset.dx + 20.0,
-        childOffset.dy + 20.0,
-      );
-      final Offset scaleStart1 = childInterior;
-      final Offset scaleStart2 = Offset(childInterior.dx + 10.0, childInterior.dy);
-      Offset scaleEnd1 = Offset(childInterior.dx - 10.0, childInterior.dy);
-      Offset scaleEnd2 = Offset(childInterior.dx + 20.0, childInterior.dy);
+      final childInterior = Offset(childOffset.dx + 20.0, childOffset.dy + 20.0);
+      final scaleStart1 = childInterior;
+      final scaleStart2 = Offset(childInterior.dx + 10.0, childInterior.dy);
+      var scaleEnd1 = Offset(childInterior.dx - 10.0, childInterior.dy);
+      var scaleEnd2 = Offset(childInterior.dx + 20.0, childInterior.dy);
       TestGesture gesture = await tester.createGesture();
       TestGesture gesture2 = await tester.createGesture();
       addTearDown(gesture2.removePointer);
@@ -1396,19 +1346,15 @@ void main() {
       expect(transformationController.value.getMaxScaleOnAxis(), greaterThan(1.0));
     });
 
-    testWidgetsWithLeakTracking('Check if ClipRect is present in the tree', (WidgetTester tester) async {
+    testWidgets('Check if ClipRect is present in the tree', (WidgetTester tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                constrained: false,
-                clipBehavior: Clip.none,
-                minScale: 1.0,
-                maxScale: 1.0,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            constrained: false,
+            clipBehavior: Clip.none,
+            minScale: 1.0,
+            maxScale: 1.0,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -1417,58 +1363,47 @@ void main() {
       expect(renderClip.clipBehavior, equals(Clip.none));
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                constrained: false,
-                minScale: 1.0,
-                maxScale: 1.0,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            constrained: false,
+            minScale: 1.0,
+            maxScale: 1.0,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
 
-      expect(
-        find.byType(ClipRect),
-        findsOneWidget,
-      );
+      expect(find.byType(ClipRect), findsOneWidget);
     });
 
-    testWidgetsWithLeakTracking('builder can change widgets that are off-screen', (WidgetTester tester) async {
-      const double childHeight = 10.0;
+    testWidgets('builder can change widgets that are off-screen', (WidgetTester tester) async {
+      const green = Color(0xFF00FF00);
+      const red = Color(0xFFFF0000);
+
+      const childHeight = 10.0;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: SizedBox(
-                height: 50.0,
-                child: InteractiveViewer.builder(
-                  transformationController: transformationController,
-                  scaleEnabled: false,
-                  boundaryMargin: const EdgeInsets.all(double.infinity),
-                  // Build visible children green, off-screen children red.
-                  builder: (BuildContext context, Quad viewportQuad) {
-                    final Rect viewport = _axisAlignedBoundingBox(viewportQuad);
-                    final List<Container> children = <Container>[];
-                    for (int i = 0; i < 10; i++) {
-                      final double childTop = i * childHeight;
-                      final double childBottom = childTop + childHeight;
-                      final bool visible = (childBottom >= viewport.top && childBottom <= viewport.bottom)
-                          || (childTop >= viewport.top && childTop <= viewport.bottom);
-                      children.add(Container(
-                        height: childHeight,
-                        color: visible ? Colors.green : Colors.red,
-                      ));
-                    }
-                    return Column(
-                      children: children,
-                    );
-                  },
-                ),
-              ),
+        Center(
+          child: SizedBox(
+            key: const Key('outer box'),
+            height: 50.0,
+            child: InteractiveViewer.builder(
+              transformationController: transformationController,
+              scaleEnabled: false,
+              boundaryMargin: const EdgeInsets.all(double.infinity),
+              // Build visible children green, off-screen children red.
+              builder: (BuildContext context, Quad viewportQuad) {
+                final Rect viewport = _axisAlignedBoundingBox(viewportQuad);
+                final children = <Container>[];
+                for (var i = 0; i < 10; i++) {
+                  final double childTop = i * childHeight;
+                  final double childBottom = childTop + childHeight;
+                  final bool visible =
+                      (childBottom >= viewport.top && childBottom <= viewport.bottom) ||
+                      (childTop >= viewport.top && childTop <= viewport.bottom);
+                  children.add(Container(height: childHeight, color: visible ? green : red));
+                }
+                return Column(children: children);
+              },
             ),
           ),
         ),
@@ -1477,24 +1412,21 @@ void main() {
       expect(transformationController.value, equals(Matrix4.identity()));
 
       // The first six are partially visible and therefore green.
-      int i = 0;
+      var i = 0;
       for (final Element element in find.byType(Container, skipOffstage: false).evaluate()) {
-        final Container container = element.widget as Container;
+        final container = element.widget as Container;
         if (i < 6) {
-          expect(container.color, Colors.green);
+          expect(container.color, green);
         } else {
-          expect(container.color, Colors.red);
+          expect(container.color, red);
         }
         i++;
       }
 
       // Drag to pan down past the first child.
-      final Offset childOffset = tester.getTopLeft(find.byType(SizedBox));
-      const double translationY = 15.0;
-      final Offset childInterior = Offset(
-        childOffset.dx,
-        childOffset.dy + translationY,
-      );
+      final Offset childOffset = tester.getTopLeft(find.byKey(const Key('outer box')));
+      const translationY = 15.0;
+      final childInterior = Offset(childOffset.dx, childOffset.dy + translationY);
       final TestGesture gesture = await tester.startGesture(childInterior);
       await tester.pump();
       await gesture.moveTo(childOffset);
@@ -1508,11 +1440,11 @@ void main() {
       // six are, and the final three are not.
       i = 0;
       for (final Element element in find.byType(Container, skipOffstage: false).evaluate()) {
-        final Container container = element.widget as Container;
+        final container = element.widget as Container;
         if (i > 0 && i < 7) {
-          expect(container.color, Colors.green);
+          expect(container.color, green);
         } else {
-          expect(container.color, Colors.red);
+          expect(container.color, red);
         }
         i++;
       }
@@ -1521,31 +1453,21 @@ void main() {
     // Accessing the intrinsic size of a LayoutBuilder throws an error, so
     // InteractiveViewer only uses a LayoutBuilder when it's needed by
     // InteractiveViewer.builder.
-    testWidgetsWithLeakTracking('LayoutBuilder is only used for InteractiveViewer.builder', (WidgetTester tester) async {
+    testWidgets('LayoutBuilder is only used for InteractiveViewer.builder', (
+      WidgetTester tester,
+    ) async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
-          ),
-        ),
+        Center(child: InteractiveViewer(child: const SizedBox(width: 200.0, height: 200.0))),
       );
 
       expect(find.byType(LayoutBuilder), findsNothing);
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer.builder(
-                builder: (BuildContext context, Quad viewport) {
-                  return const SizedBox(width: 200.0, height: 200.0);
-                },
-              ),
-            ),
+        Center(
+          child: InteractiveViewer.builder(
+            builder: (BuildContext context, Quad viewport) {
+              return const SizedBox(width: 200.0, height: 200.0);
+            },
           ),
         ),
       );
@@ -1553,20 +1475,16 @@ void main() {
       expect(find.byType(LayoutBuilder), findsOneWidget);
     });
 
-    testWidgetsWithLeakTracking('scaleFactor', (WidgetTester tester) async {
-      const double scrollAmount = 30.0;
+    testWidgets('scaleFactor', (WidgetTester tester) async {
+      const scrollAmount = 30.0;
       Future<void> pumpScaleFactor(double scaleFactor) {
         return tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: Center(
-                child: InteractiveViewer(
-                  boundaryMargin: const EdgeInsets.all(double.infinity),
-                  transformationController: transformationController,
-                  scaleFactor: scaleFactor,
-                  child: const SizedBox(width: 200.0, height: 200.0),
-                ),
-              ),
+          Center(
+            child: InteractiveViewer(
+              boundaryMargin: const EdgeInsets.all(double.infinity),
+              transformationController: transformationController,
+              scaleFactor: scaleFactor,
+              child: const SizedBox(width: 200.0, height: 200.0),
             ),
           ),
         );
@@ -1632,38 +1550,26 @@ void main() {
       expect(scaleHighZoomedIn - scaleHighZoomedOut, lessThan(scaleZoomedIn - scaleZoomedOut));
     });
 
-    testWidgetsWithLeakTracking('alignment argument is used properly', (WidgetTester tester) async {
+    testWidgets('alignment argument is used properly', (WidgetTester tester) async {
       const Alignment alignment = Alignment.center;
 
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: InteractiveViewer(
-            alignment: alignment,
-            child: Container(),
-          ),
-        ),
-      ));
+      await tester.pumpWidget(InteractiveViewer(alignment: alignment, child: Container()));
 
       final Transform transform = tester.firstWidget(find.byType(Transform));
       expect(transform.alignment, alignment);
     });
 
-    testWidgetsWithLeakTracking('interactionEndFrictionCoefficient', (WidgetTester tester) async {
+    testWidgets('interactionEndFrictionCoefficient', (WidgetTester tester) async {
       // Use the default interactionEndFrictionCoefficient.
-      final TransformationController transformationController1 = TransformationController();
+      final transformationController1 = TransformationController();
       addTearDown(transformationController1.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 200,
-              height: 200,
-              child: InteractiveViewer(
-                constrained: false,
-                transformationController: transformationController1,
-                child: const SizedBox(width: 2000.0, height: 2000.0),
-              ),
-            ),
+        SizedBox.square(
+          dimension: 200.0,
+          child: InteractiveViewer(
+            constrained: false,
+            transformationController: transformationController1,
+            child: const SizedBox(width: 2000.0, height: 2000.0),
           ),
         ),
       );
@@ -1676,21 +1582,16 @@ void main() {
       expect(translation1.y, lessThan(-58.0));
 
       // Next try a custom interactionEndFrictionCoefficient.
-      final TransformationController transformationController2 = TransformationController();
+      final transformationController2 = TransformationController();
       addTearDown(transformationController2.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 200,
-              height: 200,
-              child: InteractiveViewer(
-                constrained: false,
-                interactionEndFrictionCoefficient: 0.01,
-                transformationController: transformationController2,
-                child: const SizedBox(width: 2000.0, height: 2000.0),
-              ),
-            ),
+        SizedBox.square(
+          dimension: 200.0,
+          child: InteractiveViewer(
+            constrained: false,
+            interactionEndFrictionCoefficient: 0.01,
+            transformationController: transformationController2,
+            child: const SizedBox(width: 2000.0, height: 2000.0),
           ),
         ),
       );
@@ -1706,18 +1607,14 @@ void main() {
       expect(translation2.y, lessThan(translation1.y));
     });
 
-    testWidgetsWithLeakTracking('discrete scroll pointer events', (WidgetTester tester) async {
-      const double boundaryMargin = 50.0;
+    testWidgets('discrete scroll pointer events', (WidgetTester tester) async {
+      const boundaryMargin = 50.0;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                boundaryMargin: const EdgeInsets.all(boundaryMargin),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            boundaryMargin: const EdgeInsets.all(boundaryMargin),
+            transformationController: transformationController,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -1728,7 +1625,7 @@ void main() {
       expect(translation.y, 0);
 
       // Send a mouse scroll event, it should cause a scale.
-      final TestPointer mouse = TestPointer(1, PointerDeviceKind.mouse);
+      final mouse = TestPointer(1, PointerDeviceKind.mouse);
       await tester.sendEventToBinding(mouse.hover(tester.getCenter(find.byType(SizedBox))));
       await tester.sendEventToBinding(mouse.scroll(const Offset(300, -200)));
       await tester.pump();
@@ -1739,7 +1636,7 @@ void main() {
       expect(translation.y, -150);
 
       // Send a trackpad scroll event, it should cause a pan and no scale.
-      final TestPointer trackpad = TestPointer(1, PointerDeviceKind.trackpad);
+      final trackpad = TestPointer(1, PointerDeviceKind.trackpad);
       await tester.sendEventToBinding(trackpad.hover(tester.getCenter(find.byType(SizedBox))));
       await tester.sendEventToBinding(trackpad.scroll(const Offset(100, -25)));
       await tester.pump();
@@ -1749,18 +1646,14 @@ void main() {
       expect(translation.y, -125);
     });
 
-    testWidgetsWithLeakTracking('discrete scale pointer event', (WidgetTester tester) async {
-      const double boundaryMargin = 50.0;
+    testWidgets('discrete scale pointer event', (WidgetTester tester) async {
+      const boundaryMargin = 50.0;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                boundaryMargin: const EdgeInsets.all(boundaryMargin),
-                transformationController: transformationController,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            boundaryMargin: const EdgeInsets.all(boundaryMargin),
+            transformationController: transformationController,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -1768,7 +1661,7 @@ void main() {
       expect(transformationController.value.getMaxScaleOnAxis(), 1.0);
 
       // Send a scale event.
-      final TestPointer pointer = TestPointer(1, PointerDeviceKind.trackpad);
+      final pointer = TestPointer(1, PointerDeviceKind.trackpad);
       await tester.sendEventToBinding(pointer.hover(tester.getCenter(find.byType(SizedBox))));
       await tester.sendEventToBinding(pointer.scale(1.5));
       await tester.pump();
@@ -1785,19 +1678,15 @@ void main() {
       expect(transformationController.value.getMaxScaleOnAxis(), 2.5); // capped at maxScale (2.5)
     });
 
-    testWidgetsWithLeakTracking('trackpadScrollCausesScale', (WidgetTester tester) async {
-      const double boundaryMargin = 50.0;
+    testWidgets('trackpadScrollCausesScale', (WidgetTester tester) async {
+      const boundaryMargin = 50.0;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                boundaryMargin: const EdgeInsets.all(boundaryMargin),
-                transformationController: transformationController,
-                trackpadScrollCausesScale: true,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            boundaryMargin: const EdgeInsets.all(boundaryMargin),
+            transformationController: transformationController,
+            trackpadScrollCausesScale: true,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -1805,34 +1694,36 @@ void main() {
       expect(transformationController.value.getMaxScaleOnAxis(), 1.0);
 
       // Send a vertical scroll.
-      final TestPointer pointer = TestPointer(1, PointerDeviceKind.trackpad);
+      final pointer = TestPointer(1, PointerDeviceKind.trackpad);
       final Offset center = tester.getCenter(find.byType(SizedBox));
       await tester.sendEventToBinding(pointer.panZoomStart(center));
       await tester.pump();
       expect(transformationController.value.getMaxScaleOnAxis(), 1.0);
       await tester.sendEventToBinding(pointer.panZoomUpdate(center, pan: const Offset(0, -81)));
       await tester.pump();
-      expect(transformationController.value.getMaxScaleOnAxis(), moreOrLessEquals(1.499302500056767));
+      expect(
+        transformationController.value.getMaxScaleOnAxis(),
+        moreOrLessEquals(1.499302500056767),
+      );
 
       // Send a horizontal scroll (should have no effect).
       await tester.sendEventToBinding(pointer.panZoomUpdate(center, pan: const Offset(81, -81)));
       await tester.pump();
-      expect(transformationController.value.getMaxScaleOnAxis(), moreOrLessEquals(1.499302500056767));
+      expect(
+        transformationController.value.getMaxScaleOnAxis(),
+        moreOrLessEquals(1.499302500056767),
+      );
     });
 
-    testWidgetsWithLeakTracking('trackpad pointer scroll events cause scale', (WidgetTester tester) async {
-      const double boundaryMargin = 50.0;
+    testWidgets('trackpad pointer scroll events cause scale', (WidgetTester tester) async {
+      const boundaryMargin = 50.0;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                boundaryMargin: const EdgeInsets.all(boundaryMargin),
-                transformationController: transformationController,
-                trackpadScrollCausesScale: true,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            boundaryMargin: const EdgeInsets.all(boundaryMargin),
+            transformationController: transformationController,
+            trackpadScrollCausesScale: true,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -1840,15 +1731,18 @@ void main() {
       expect(transformationController.value.getMaxScaleOnAxis(), 1.0);
 
       // Send a vertical scroll.
-      final TestPointer pointer = TestPointer(1, PointerDeviceKind.trackpad);
+      final pointer = TestPointer(1, PointerDeviceKind.trackpad);
       final Offset center = tester.getCenter(find.byType(SizedBox));
-      Offset scrollAmnt = const Offset(0, -138.0);
+      var scrollAmnt = const Offset(0, -138.0);
       await tester.sendEventToBinding(pointer.hover(center));
       await tester.pump();
       expect(transformationController.value.getMaxScaleOnAxis(), 1.0);
       await tester.sendEventToBinding(pointer.scroll(scrollAmnt));
       await tester.pump();
-      expect(transformationController.value.getMaxScaleOnAxis(), moreOrLessEquals(1.9937155332430823));
+      expect(
+        transformationController.value.getMaxScaleOnAxis(),
+        moreOrLessEquals(1.9937155332430823),
+      );
 
       // Scroll should not have translated the box, so the box should still be at the
       // center of the InteractiveViewer.
@@ -1862,7 +1756,10 @@ void main() {
       await tester.pump();
 
       // Horizontal scroll should not cause a scale change.
-      expect(transformationController.value.getMaxScaleOnAxis(), moreOrLessEquals(1.9937155332430823));
+      expect(
+        transformationController.value.getMaxScaleOnAxis(),
+        moreOrLessEquals(1.9937155332430823),
+      );
 
       // Horizontal scroll should not have changed the translation of the box.
       translation = transformationController.value.getTranslation();
@@ -1870,19 +1767,15 @@ void main() {
       expect(translation.y, moreOrLessEquals(-99.37155332430822));
     });
 
-    testWidgetsWithLeakTracking('Scaling inertia', (WidgetTester tester) async {
-      const double boundaryMargin = 50.0;
+    testWidgets('Scaling inertia', (WidgetTester tester) async {
+      const boundaryMargin = 50.0;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: InteractiveViewer(
-                boundaryMargin: const EdgeInsets.all(boundaryMargin),
-                transformationController: transformationController,
-                trackpadScrollCausesScale: true,
-                child: const SizedBox(width: 200.0, height: 200.0),
-              ),
-            ),
+        Center(
+          child: InteractiveViewer(
+            boundaryMargin: const EdgeInsets.all(boundaryMargin),
+            transformationController: transformationController,
+            trackpadScrollCausesScale: true,
+            child: const SizedBox(width: 200.0, height: 200.0),
           ),
         ),
       );
@@ -1890,29 +1783,60 @@ void main() {
       expect(transformationController.value.getMaxScaleOnAxis(), 1.0);
 
       // Send a vertical scroll fling, which will cause inertia.
-      await tester.trackpadFling(
-        find.byType(InteractiveViewer),
-        const Offset(0, -100),
-        3000
-      );
+      await tester.trackpadFling(find.byType(InteractiveViewer), const Offset(0, -100), 3000);
       await tester.pump();
-      expect(transformationController.value.getMaxScaleOnAxis(), moreOrLessEquals(1.6487212707001282));
+      expect(
+        transformationController.value.getMaxScaleOnAxis(),
+        moreOrLessEquals(1.6487212707001282),
+      );
       await tester.pump(const Duration(milliseconds: 80));
-      expect(transformationController.value.getMaxScaleOnAxis(), moreOrLessEquals(1.7966838346780103));
+      expect(
+        transformationController.value.getMaxScaleOnAxis(),
+        moreOrLessEquals(1.7966838346780103),
+      );
       await tester.pumpAndSettle();
-      expect(transformationController.value.getMaxScaleOnAxis(), moreOrLessEquals(1.9984509673751225));
+      expect(
+        transformationController.value.getMaxScaleOnAxis(),
+        moreOrLessEquals(1.9984509673751225),
+      );
       await tester.pump(const Duration(seconds: 10));
-      expect(transformationController.value.getMaxScaleOnAxis(), moreOrLessEquals(1.9984509673751225));
+      expect(
+        transformationController.value.getMaxScaleOnAxis(),
+        moreOrLessEquals(1.9984509673751225),
+      );
+    });
+
+    testWidgets('does not accumulate listeners', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        InteractiveViewer(
+          transformationController: transformationController,
+          child: const SizedBox(width: 2000.0, height: 2000.0),
+        ),
+      );
+
+      final List<ObjectEvent> events = await memoryEvents(() async {
+        for (var i = 0; i < 10; ++i) {
+          await tester.fling(find.byType(InteractiveViewer), const Offset(0, -100), 3000);
+          await tester.pump();
+        }
+      }, CurvedAnimation);
+      expect(
+        events,
+        hasLength(lessThanOrEqualTo(2)),
+        reason: 'CurvedAnimation must not be repeatedly created without disposal.',
+        // This test will no longer be necessary after
+        // https://github.com/flutter/flutter/issues/185468
+      );
     });
   });
 
   group('getNearestPointOnLine', () {
     test('does not modify parameters', () {
-      final Vector3 point = Vector3(5.0, 5.0, 0.0);
-      final Vector3 a = Vector3(0.0, 0.0, 0.0);
-      final Vector3 b = Vector3(10.0, 0.0, 0.0);
+      final point = Vector3(5.0, 5.0, 0.0);
+      final a = Vector3(0.0, 0.0, 0.0);
+      final b = Vector3(10.0, 0.0, 0.0);
 
-      final Vector3 closestPoint = InteractiveViewer.getNearestPointOnLine(point, a , b);
+      final Vector3 closestPoint = InteractiveViewer.getNearestPointOnLine(point, a, b);
 
       expect(closestPoint, Vector3(5.0, 0.0, 0.0));
       expect(point, Vector3(5.0, 5.0, 0.0));
@@ -1921,43 +1845,43 @@ void main() {
     });
 
     test('simple example', () {
-      final Vector3 point = Vector3(0.0, 5.0, 0.0);
-      final Vector3 a = Vector3(0.0, 0.0, 0.0);
-      final Vector3 b = Vector3(5.0, 5.0, 0.0);
+      final point = Vector3(0.0, 5.0, 0.0);
+      final a = Vector3(0.0, 0.0, 0.0);
+      final b = Vector3(5.0, 5.0, 0.0);
 
       expect(InteractiveViewer.getNearestPointOnLine(point, a, b), Vector3(2.5, 2.5, 0.0));
     });
 
     test('closest to a', () {
-      final Vector3 point = Vector3(-1.0, -1.0, 0.0);
-      final Vector3 a = Vector3(0.0, 0.0, 0.0);
-      final Vector3 b = Vector3(5.0, 5.0, 0.0);
+      final point = Vector3(-1.0, -1.0, 0.0);
+      final a = Vector3(0.0, 0.0, 0.0);
+      final b = Vector3(5.0, 5.0, 0.0);
 
       expect(InteractiveViewer.getNearestPointOnLine(point, a, b), a);
     });
 
     test('closest to b', () {
-      final Vector3 point = Vector3(6.0, 6.0, 0.0);
-      final Vector3 a = Vector3(0.0, 0.0, 0.0);
-      final Vector3 b = Vector3(5.0, 5.0, 0.0);
+      final point = Vector3(6.0, 6.0, 0.0);
+      final a = Vector3(0.0, 0.0, 0.0);
+      final b = Vector3(5.0, 5.0, 0.0);
 
       expect(InteractiveViewer.getNearestPointOnLine(point, a, b), b);
     });
 
     test('point already on the line returns the point', () {
-      final Vector3 point = Vector3(2.0, 2.0, 0.0);
-      final Vector3 a = Vector3(0.0, 0.0, 0.0);
-      final Vector3 b = Vector3(5.0, 5.0, 0.0);
+      final point = Vector3(2.0, 2.0, 0.0);
+      final a = Vector3(0.0, 0.0, 0.0);
+      final b = Vector3(5.0, 5.0, 0.0);
 
       expect(InteractiveViewer.getNearestPointOnLine(point, a, b), point);
     });
 
     test('real example', () {
-      final Vector3 point = Vector3(-436.9, 433.6, 0.0);
-      final Vector3 a = Vector3(-1114.0, -60.3, 0.0);
-      final Vector3 b = Vector3(288.8, 432.7, 0.0);
+      final point = Vector3(-436.9, 433.6, 0.0);
+      final a = Vector3(-1114.0, -60.3, 0.0);
+      final b = Vector3(288.8, 432.7, 0.0);
 
-      final Vector3 closestPoint = InteractiveViewer.getNearestPointOnLine(point, a , b);
+      final Vector3 closestPoint = InteractiveViewer.getNearestPointOnLine(point, a, b);
 
       expect(closestPoint.x, moreOrLessEquals(-356.8, epsilon: 0.1));
       expect(closestPoint.y, moreOrLessEquals(205.8, epsilon: 0.1));
@@ -1966,7 +1890,7 @@ void main() {
 
   group('getAxisAlignedBoundingBox', () {
     test('rectangle already axis aligned returns the rectangle', () {
-      final Quad quad = Quad.points(
+      final quad = Quad.points(
         Vector3(0.0, 0.0, 0.0),
         Vector3(10.0, 0.0, 0.0),
         Vector3(10.0, 10.0, 0.0),
@@ -1982,7 +1906,7 @@ void main() {
     });
 
     test('rectangle rotated by 45 degrees', () {
-      final Quad quad = Quad.points(
+      final quad = Quad.points(
         Vector3(0.0, 5.0, 0.0),
         Vector3(5.0, 10.0, 0.0),
         Vector3(10.0, 5.0, 0.0),
@@ -1998,7 +1922,7 @@ void main() {
     });
 
     test('rectangle rotated very slightly', () {
-      final Quad quad = Quad.points(
+      final quad = Quad.points(
         Vector3(0.0, 1.0, 0.0),
         Vector3(1.0, 11.0, 0.0),
         Vector3(11.0, 9.0, 0.0),
@@ -2014,7 +1938,7 @@ void main() {
     });
 
     test('example from hexagon board', () {
-      final Quad quad = Quad.points(
+      final quad = Quad.points(
         Vector3(-462.7, 165.9, 0.0),
         Vector3(690.6, -576.7, 0.0),
         Vector3(1188.1, 196.0, 0.0),
@@ -2032,37 +1956,37 @@ void main() {
 
   group('pointIsInside', () {
     test('inside', () {
-      final Quad quad = Quad.points(
+      final quad = Quad.points(
         Vector3(0.0, 0.0, 0.0),
         Vector3(0.0, 10.0, 0.0),
         Vector3(10.0, 10.0, 0.0),
         Vector3(10.0, 0.0, 0.0),
       );
-      final Vector3 point = Vector3(5.0, 5.0, 0.0);
+      final point = Vector3(5.0, 5.0, 0.0);
 
       expect(InteractiveViewer.pointIsInside(point, quad), true);
     });
 
     test('outside', () {
-      final Quad quad = Quad.points(
+      final quad = Quad.points(
         Vector3(0.0, 0.0, 0.0),
         Vector3(0.0, 10.0, 0.0),
         Vector3(10.0, 10.0, 0.0),
         Vector3(10.0, 0.0, 0.0),
       );
-      final Vector3 point = Vector3(12.0, 0.0, 0.0);
+      final point = Vector3(12.0, 0.0, 0.0);
 
       expect(InteractiveViewer.pointIsInside(point, quad), false);
     });
 
     test('on the edge', () {
-      final Quad quad = Quad.points(
+      final quad = Quad.points(
         Vector3(0.0, 0.0, 0.0),
         Vector3(0.0, 10.0, 0.0),
         Vector3(10.0, 10.0, 0.0),
         Vector3(10.0, 0.0, 0.0),
       );
-      final Vector3 point = Vector3(0.0, 0.0, 0.0);
+      final point = Vector3(0.0, 0.0, 0.0);
 
       expect(InteractiveViewer.pointIsInside(point, quad), true);
     });
@@ -2070,8 +1994,8 @@ void main() {
 
   group('getNearestPointInside', () {
     test('point already inside quad', () {
-      final Vector3 point = Vector3(5.0, 5.0, 0.0);
-      final Quad quad = Quad.points(
+      final point = Vector3(5.0, 5.0, 0.0);
+      final quad = Quad.points(
         Vector3(0.0, 0.0, 0.0),
         Vector3(0.0, 10.0, 0.0),
         Vector3(10.0, 10.0, 0.0),
@@ -2084,8 +2008,8 @@ void main() {
     });
 
     test('axis aligned quad', () {
-      final Vector3 point = Vector3(5.0, 15.0, 0.0);
-      final Quad quad = Quad.points(
+      final point = Vector3(5.0, 15.0, 0.0);
+      final quad = Quad.points(
         Vector3(0.0, 0.0, 0.0),
         Vector3(0.0, 10.0, 0.0),
         Vector3(10.0, 10.0, 0.0),
@@ -2098,8 +2022,8 @@ void main() {
     });
 
     test('not axis aligned quad', () {
-      final Vector3 point = Vector3(5.0, 15.0, 0.0);
-      final Quad quad = Quad.points(
+      final point = Vector3(5.0, 15.0, 0.0);
+      final quad = Quad.points(
         Vector3(0.0, 0.0, 0.0),
         Vector3(2.0, 10.0, 0.0),
         Vector3(12.0, 12.0, 0.0),
@@ -2112,6 +2036,18 @@ void main() {
       expect(nearestPoint.y, moreOrLessEquals(10.8, epsilon: 0.1));
     });
   });
+
+  testWidgets('InteractiveViewer does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(child: InteractiveViewer(child: const Text('X'))),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(InteractiveViewer)), Size.zero);
+  });
 }
 
 Rect _axisAlignedBoundingBox(Quad quad) {
@@ -2119,7 +2055,7 @@ Rect _axisAlignedBoundingBox(Quad quad) {
   double? xMax;
   double? yMin;
   double? yMax;
-  for (final Vector3 point in <Vector3>[quad.point0, quad.point1, quad.point2, quad.point3]) {
+  for (final point in <Vector3>[quad.point0, quad.point1, quad.point2, quad.point3]) {
     if (xMin == null || point.x < xMin) {
       xMin = point.x;
     }

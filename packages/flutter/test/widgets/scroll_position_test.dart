@@ -2,19 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
-ScrollController _controller = ScrollController(
-  initialScrollOffset: 110.0,
-);
+ScrollController _controller = ScrollController(initialScrollOffset: 110.0);
 
 class ThePositiveNumbers extends StatelessWidget {
-  const ThePositiveNumbers({
-    super.key,
-    required this.from,
-  });
+  const ThePositiveNumbers({super.key, required this.from});
   final int from;
   @override
   Widget build(BuildContext context) {
@@ -30,7 +24,7 @@ class ThePositiveNumbers extends StatelessWidget {
 }
 
 Future<void> performTest(WidgetTester tester, bool maintainState) async {
-  final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+  final navigatorKey = GlobalKey<NavigatorState>();
   await tester.pumpWidget(
     Directionality(
       textDirection: TextDirection.ltr,
@@ -40,16 +34,20 @@ Future<void> performTest(WidgetTester tester, bool maintainState) async {
           key: navigatorKey,
           onGenerateRoute: (RouteSettings settings) {
             if (settings.name == '/') {
-              return MaterialPageRoute<void>(
+              return PageRouteBuilder<void>(
                 settings: settings,
-                builder: (_) => const ThePositiveNumbers(from: 0),
                 maintainState: maintainState,
+                pageBuilder: (BuildContext _, Animation<double> _, Animation<double> _) {
+                  return const ThePositiveNumbers(from: 0);
+                },
               );
             } else if (settings.name == '/second') {
-              return MaterialPageRoute<void>(
+              return PageRouteBuilder<void>(
                 settings: settings,
-                builder: (_) => const ThePositiveNumbers(from: 10000),
                 maintainState: maintainState,
+                pageBuilder: (BuildContext _, Animation<double> _, Animation<double> _) {
+                  return const ThePositiveNumbers(from: 10000);
+                },
               );
             }
             return null;
@@ -141,15 +139,22 @@ Future<void> performTest(WidgetTester tester, bool maintainState) async {
 }
 
 void main() {
-  testWidgetsWithLeakTracking("ScrollPosition jumpTo() doesn't call notifyListeners twice", (WidgetTester tester) async {
-    int count = 0;
-    await tester.pumpWidget(MaterialApp(
-      home: ListView.builder(
-        itemBuilder: (BuildContext context, int index) {
-          return Text('$index', textDirection: TextDirection.ltr);
-        },
+  testWidgets("ScrollPosition jumpTo() doesn't call notifyListeners twice", (
+    WidgetTester tester,
+  ) async {
+    var count = 0;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: SizedBox(
+          child: ListView.builder(
+            itemBuilder: (BuildContext context, int index) {
+              return Text('$index', textDirection: TextDirection.ltr);
+            },
+          ),
+        ),
       ),
-    ));
+    );
 
     final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable)).position;
     position.addListener(() {
@@ -160,33 +165,40 @@ void main() {
     expect(count, 1);
   });
 
-  testWidgetsWithLeakTracking('whether we remember our scroll position', (WidgetTester tester) async {
+  testWidgets('whether we remember our scroll position', (WidgetTester tester) async {
     await performTest(tester, true);
     await performTest(tester, false);
   });
 
-  testWidgetsWithLeakTracking('scroll alignment is honored by ensureVisible', (WidgetTester tester) async {
+  testWidgets('scroll alignment is honored by ensureVisible', (WidgetTester tester) async {
     final List<int> items = List<int>.generate(11, (int index) => index).toList();
-    final List<FocusNode> nodes = List<FocusNode>.generate(11, (int index) => FocusNode(debugLabel: 'Item ${index + 1}')).toList();
+    final List<FocusNode> nodes = List<FocusNode>.generate(
+      11,
+      (int index) => FocusNode(debugLabel: 'Item ${index + 1}'),
+    ).toList();
     addTearDown(() {
-      for (final FocusNode node in nodes) {
+      for (final node in nodes) {
         node.dispose();
       }
     });
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: ListView(
-          controller: controller,
-          children: items.map<Widget>((int item) {
-            return Focus(
-              key: ValueKey<int>(item),
-              focusNode: nodes[item],
-              child: Container(height: 110),
-            );
-          }).toList(),
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: SizedBox(
+          child: ListView(
+            controller: controller,
+            children: [
+              for (final int item in items)
+                Focus(
+                  key: ValueKey<int>(item),
+                  focusNode: nodes[item],
+                  child: Container(height: 110),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -234,24 +246,29 @@ void main() {
     expect(controller.position.pixels, equals(0.0));
   });
 
-  testWidgetsWithLeakTracking('jumpTo recommends deferred loading', (WidgetTester tester) async {
-    int loadedWithDeferral = 0;
-    int buildCount = 0;
+  testWidgets('jumpTo recommends deferred loading', (WidgetTester tester) async {
+    var loadedWithDeferral = 0;
+    var buildCount = 0;
     const double height = 500;
-    await tester.pumpWidget(MaterialApp(
-      home: ListView.builder(
-        itemBuilder: (BuildContext context, int index) {
-          buildCount += 1;
-          if (Scrollable.recommendDeferredLoadingForContext(context)) {
-            loadedWithDeferral += 1;
-          }
-          return const SizedBox(height: height);
-        },
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: SizedBox(
+          child: ListView.builder(
+            itemBuilder: (BuildContext context, int index) {
+              buildCount += 1;
+              if (Scrollable.recommendDeferredLoadingForContext(context)) {
+                loadedWithDeferral += 1;
+              }
+              return const SizedBox(height: height);
+            },
+          ),
+        ),
       ),
-    ));
+    );
 
     // The two visible on screen should have loaded without deferral.
-    expect(buildCount, 2);
+    expect(buildCount, 3);
     expect(loadedWithDeferral, 0);
 
     final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable)).position;
@@ -260,14 +277,47 @@ void main() {
 
     // All but the first two that were loaded normally should have gotten a
     // recommendation to defer.
-    expect(buildCount, 102);
+    expect(buildCount, 103);
     expect(loadedWithDeferral, 100);
 
     position.jumpTo(height * 102);
     await tester.pump();
 
     // The smaller jump should not have recommended deferral.
-    expect(buildCount, 104);
+    expect(buildCount, 105);
     expect(loadedWithDeferral, 100);
+  });
+
+  testWidgets('ScrollPosition ignores a non-double value in PageStorage', (
+    WidgetTester tester,
+  ) async {
+    final bucket = PageStorageBucket();
+    const key = PageStorageKey<String>('list');
+    // Another widget under the same key saved a bool in the slot the scroll
+    // position restores from.
+    await tester.pumpWidget(
+      PageStorage(
+        bucket: bucket,
+        child: Builder(
+          key: key,
+          builder: (BuildContext context) {
+            bucket.writeState(context, true);
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: PageStorage(
+          bucket: bucket,
+          child: ListView(key: key, children: const <Widget>[SizedBox(height: 2000.0)]),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(tester.state<ScrollableState>(find.byType(Scrollable)).position.pixels, 0.0);
   });
 }

@@ -34,7 +34,7 @@
   "postMeridiemAbbreviation": "PM",
   "timePickerHourModeAnnouncement": "Vælg timer",
   "timePickerMinuteModeAnnouncement": "Vælg minutter",
-  "modalBarrierDismissLabel": "Afvis",
+  "modalBarrierDismissLabel": "Luk",
   "signedInLabel": "Logget ind",
   "hideAccountsLabel": "Skjul konti",
   "showAccountsLabel": "Vis konti",
@@ -51,7 +51,6 @@
   "reorderItemRight": "Flyt til højre",
   "expandedIconTapHint": "Skjul",
   "collapsedIconTapHint": "Udvid",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "Ét tegn tilbage",
   "remainingTextFieldCharacterCountOther": "$remainingCount tegn tilbage",
   "refreshIndicatorSemanticLabel": "Opdater",
@@ -145,5 +144,7 @@
   "menuDismissLabel": "Luk menu",
   "lookUpButtonLabel": "Slå op",
   "searchWebButtonLabel": "Søg på nettet",
-  "shareButtonLabel": "Del…"
+  "shareButtonLabel": "Del",
+  "clearButtonTooltip": "Ryd tekst",
+  "selectedDateLabel": "Valgt"
 }

@@ -52,7 +52,6 @@
   "reorderItemRight": "Alih ke kanan",
   "expandedIconTapHint": "Runtuhkan",
   "collapsedIconTapHint": "Kembangkan",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "1 aksara lagi",
   "remainingTextFieldCharacterCountOther": "$remainingCount aksara lagi",
   "refreshIndicatorSemanticLabel": "Muat semula",
@@ -146,5 +145,7 @@
   "menuDismissLabel": "Ketepikan menu",
   "lookUpButtonLabel": "Lihat ke Atas",
   "searchWebButtonLabel": "Buat carian pada Web",
-  "shareButtonLabel": "Kongsi..."
+  "shareButtonLabel": "Kongsi",
+  "clearButtonTooltip": "Kosongkan teks",
+  "selectedDateLabel": "Dipilih"
 }

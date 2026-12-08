@@ -3,17 +3,26 @@
 // found in the LICENSE file.
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
+  RenderObject getOverlayColor(WidgetTester tester) {
+    return tester.allRenderObjects.firstWhere(
+      (RenderObject object) => object.runtimeType.toString() == '_RenderInkFeatures',
+    );
+  }
 
   test('SegmentedButtonThemeData copyWith, ==, hashCode basics', () {
     expect(const SegmentedButtonThemeData(), const SegmentedButtonThemeData().copyWith());
-    expect(const SegmentedButtonThemeData().hashCode, const SegmentedButtonThemeData().copyWith().hashCode);
+    expect(
+      const SegmentedButtonThemeData().hashCode,
+      const SegmentedButtonThemeData().copyWith().hashCode,
+    );
 
-    const SegmentedButtonThemeData custom = SegmentedButtonThemeData(
+    const custom = SegmentedButtonThemeData(
       style: ButtonStyle(backgroundColor: MaterialStatePropertyAll<Color>(Colors.green)),
       selectedIcon: Icon(Icons.error),
     );
@@ -26,24 +35,24 @@ void main() {
 
   test('SegmentedButtonThemeData lerp special cases', () {
     expect(SegmentedButtonThemeData.lerp(null, null, 0), const SegmentedButtonThemeData());
-    const SegmentedButtonThemeData theme = SegmentedButtonThemeData();
+    const theme = SegmentedButtonThemeData();
     expect(identical(SegmentedButtonThemeData.lerp(theme, theme, 0.5), theme), true);
   });
 
-  testWidgetsWithLeakTracking('Default SegmentedButtonThemeData debugFillProperties', (WidgetTester tester) async {
-    final DiagnosticPropertiesBuilder builder = DiagnosticPropertiesBuilder();
+  testWidgets('Default SegmentedButtonThemeData debugFillProperties', (WidgetTester tester) async {
+    final builder = DiagnosticPropertiesBuilder();
     const SegmentedButtonThemeData().debugFillProperties(builder);
 
     final List<String> description = builder.properties
-      .where((DiagnosticsNode node) => !node.isFiltered(DiagnosticLevel.info))
-      .map((DiagnosticsNode node) => node.toString())
-      .toList();
+        .where((DiagnosticsNode node) => !node.isFiltered(DiagnosticLevel.info))
+        .map((DiagnosticsNode node) => node.toString())
+        .toList();
 
     expect(description, <String>[]);
   });
 
-  testWidgetsWithLeakTracking('With no other configuration, defaults are used', (WidgetTester tester) async {
-    final ThemeData theme = ThemeData(useMaterial3: true);
+  testWidgets('With no other configuration, defaults are used', (WidgetTester tester) async {
+    final theme = ThemeData();
     await tester.pumpWidget(
       MaterialApp(
         theme: theme,
@@ -56,7 +65,7 @@ void main() {
                 ButtonSegment<int>(value: 3, label: Text('3'), enabled: false),
               ],
               selected: const <int>{2},
-              onSelectionChanged: (Set<int> selected) { },
+              onSelectionChanged: (Set<int> selected) {},
             ),
           ),
         ),
@@ -109,25 +118,24 @@ void main() {
     }
   });
 
-  testWidgetsWithLeakTracking('ThemeData.segmentedButtonTheme overrides defaults', (WidgetTester tester) async {
-    final ThemeData theme = ThemeData(
-      useMaterial3: true,
+  testWidgets('ThemeData.segmentedButtonTheme overrides defaults', (WidgetTester tester) async {
+    final theme = ThemeData(
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
-          backgroundColor: MaterialStateProperty.resolveWith((Set<MaterialState> states) {
-            if (states.contains(MaterialState.disabled)) {
+          backgroundColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+            if (states.contains(WidgetState.disabled)) {
               return Colors.blue;
             }
-            if (states.contains(MaterialState.selected)) {
+            if (states.contains(WidgetState.selected)) {
               return Colors.purple;
             }
             return null;
           }),
-          foregroundColor: MaterialStateProperty.resolveWith((Set<MaterialState> states) {
-            if (states.contains(MaterialState.disabled)) {
+          foregroundColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+            if (states.contains(WidgetState.disabled)) {
               return Colors.yellow;
             }
-            if (states.contains(MaterialState.selected)) {
+            if (states.contains(WidgetState.selected)) {
               return Colors.brown;
             } else {
               return Colors.cyan;
@@ -149,7 +157,7 @@ void main() {
                 ButtonSegment<int>(value: 3, label: Text('3'), enabled: false),
               ],
               selected: const <int>{2},
-              onSelectionChanged: (Set<int> selected) { },
+              onSelectionChanged: (Set<int> selected) {},
             ),
           ),
         ),
@@ -202,23 +210,23 @@ void main() {
     }
   });
 
-  testWidgetsWithLeakTracking('SegmentedButtonTheme overrides ThemeData and defaults', (WidgetTester tester) async {
-    final SegmentedButtonThemeData global = SegmentedButtonThemeData(
+  testWidgets('SegmentedButtonTheme overrides ThemeData and defaults', (WidgetTester tester) async {
+    final global = SegmentedButtonThemeData(
       style: ButtonStyle(
-        backgroundColor: MaterialStateProperty.resolveWith((Set<MaterialState> states) {
-          if (states.contains(MaterialState.disabled)) {
+        backgroundColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+          if (states.contains(WidgetState.disabled)) {
             return Colors.blue;
           }
-          if (states.contains(MaterialState.selected)) {
+          if (states.contains(WidgetState.selected)) {
             return Colors.purple;
           }
           return null;
         }),
-        foregroundColor: MaterialStateProperty.resolveWith((Set<MaterialState> states) {
-          if (states.contains(MaterialState.disabled)) {
+        foregroundColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+          if (states.contains(WidgetState.disabled)) {
             return Colors.yellow;
           }
-          if (states.contains(MaterialState.selected)) {
+          if (states.contains(WidgetState.selected)) {
             return Colors.brown;
           } else {
             return Colors.cyan;
@@ -227,22 +235,22 @@ void main() {
       ),
       selectedIcon: const Icon(Icons.error),
     );
-    final SegmentedButtonThemeData segmentedTheme = SegmentedButtonThemeData(
+    final segmentedTheme = SegmentedButtonThemeData(
       style: ButtonStyle(
-        backgroundColor: MaterialStateProperty.resolveWith((Set<MaterialState> states) {
-          if (states.contains(MaterialState.disabled)) {
+        backgroundColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+          if (states.contains(WidgetState.disabled)) {
             return Colors.lightBlue;
           }
-          if (states.contains(MaterialState.selected)) {
+          if (states.contains(WidgetState.selected)) {
             return Colors.lightGreen;
           }
           return null;
         }),
-        foregroundColor: MaterialStateProperty.resolveWith((Set<MaterialState> states) {
-          if (states.contains(MaterialState.disabled)) {
+        foregroundColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+          if (states.contains(WidgetState.disabled)) {
             return Colors.lime;
           }
-          if (states.contains(MaterialState.selected)) {
+          if (states.contains(WidgetState.selected)) {
             return Colors.amber;
           } else {
             return Colors.deepPurple;
@@ -251,10 +259,7 @@ void main() {
       ),
       selectedIcon: const Icon(Icons.plus_one),
     );
-    final ThemeData theme = ThemeData(
-      useMaterial3: true,
-      segmentedButtonTheme: global,
-    );
+    final theme = ThemeData(segmentedButtonTheme: global);
     await tester.pumpWidget(
       MaterialApp(
         theme: theme,
@@ -269,7 +274,7 @@ void main() {
                   ButtonSegment<int>(value: 3, label: Text('3'), enabled: false),
                 ],
                 selected: const <int>{2},
-                onSelectionChanged: (Set<int> selected) { },
+                onSelectionChanged: (Set<int> selected) {},
               ),
             ),
           ),
@@ -281,7 +286,10 @@ void main() {
     {
       final Finder text = find.text('1');
       final Finder parent = find.ancestor(of: text, matching: find.byType(Material)).first;
-      final Finder selectedIcon = find.descendant(of: parent, matching: find.byIcon(Icons.plus_one));
+      final Finder selectedIcon = find.descendant(
+        of: parent,
+        matching: find.byIcon(Icons.plus_one),
+      );
       final Material material = tester.widget<Material>(parent);
       expect(material.animationDuration, const Duration(milliseconds: 200));
       expect(material.borderRadius, null);
@@ -298,7 +306,10 @@ void main() {
     {
       final Finder text = find.text('2');
       final Finder parent = find.ancestor(of: text, matching: find.byType(Material)).first;
-      final Finder selectedIcon = find.descendant(of: parent, matching: find.byIcon(Icons.plus_one));
+      final Finder selectedIcon = find.descendant(
+        of: parent,
+        matching: find.byIcon(Icons.plus_one),
+      );
       final Material material = tester.widget<Material>(parent);
       expect(material.animationDuration, const Duration(milliseconds: 200));
       expect(material.borderRadius, null);
@@ -315,7 +326,10 @@ void main() {
     {
       final Finder text = find.text('3');
       final Finder parent = find.ancestor(of: text, matching: find.byType(Material)).first;
-      final Finder selectedIcon = find.descendant(of: parent, matching: find.byIcon(Icons.plus_one));
+      final Finder selectedIcon = find.descendant(
+        of: parent,
+        matching: find.byIcon(Icons.plus_one),
+      );
       final Material material = tester.widget<Material>(parent);
       expect(material.animationDuration, const Duration(milliseconds: 200));
       expect(material.borderRadius, null);
@@ -329,23 +343,25 @@ void main() {
     }
   });
 
-  testWidgetsWithLeakTracking('Widget parameters overrides SegmentedTheme, ThemeData and defaults', (WidgetTester tester) async {
-    final SegmentedButtonThemeData global = SegmentedButtonThemeData(
+  testWidgets('Widget parameters overrides SegmentedTheme, ThemeData and defaults', (
+    WidgetTester tester,
+  ) async {
+    final global = SegmentedButtonThemeData(
       style: ButtonStyle(
-        backgroundColor: MaterialStateProperty.resolveWith((Set<MaterialState> states) {
-          if (states.contains(MaterialState.disabled)) {
+        backgroundColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+          if (states.contains(WidgetState.disabled)) {
             return Colors.blue;
           }
-          if (states.contains(MaterialState.selected)) {
+          if (states.contains(WidgetState.selected)) {
             return Colors.purple;
           }
           return null;
         }),
-        foregroundColor: MaterialStateProperty.resolveWith((Set<MaterialState> states) {
-          if (states.contains(MaterialState.disabled)) {
+        foregroundColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+          if (states.contains(WidgetState.disabled)) {
             return Colors.yellow;
           }
-          if (states.contains(MaterialState.selected)) {
+          if (states.contains(WidgetState.selected)) {
             return Colors.brown;
           } else {
             return Colors.cyan;
@@ -354,22 +370,22 @@ void main() {
       ),
       selectedIcon: const Icon(Icons.error),
     );
-    final SegmentedButtonThemeData segmentedTheme = SegmentedButtonThemeData(
+    final segmentedTheme = SegmentedButtonThemeData(
       style: ButtonStyle(
-        backgroundColor: MaterialStateProperty.resolveWith((Set<MaterialState> states) {
-          if (states.contains(MaterialState.disabled)) {
+        backgroundColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+          if (states.contains(WidgetState.disabled)) {
             return Colors.lightBlue;
           }
-          if (states.contains(MaterialState.selected)) {
+          if (states.contains(WidgetState.selected)) {
             return Colors.lightGreen;
           }
           return null;
         }),
-        foregroundColor: MaterialStateProperty.resolveWith((Set<MaterialState> states) {
-          if (states.contains(MaterialState.disabled)) {
+        foregroundColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+          if (states.contains(WidgetState.disabled)) {
             return Colors.lime;
           }
-          if (states.contains(MaterialState.selected)) {
+          if (states.contains(WidgetState.selected)) {
             return Colors.amber;
           } else {
             return Colors.deepPurple;
@@ -378,10 +394,7 @@ void main() {
       ),
       selectedIcon: const Icon(Icons.plus_one),
     );
-    final ThemeData theme = ThemeData(
-      useMaterial3: true,
-      segmentedButtonTheme: global,
-    );
+    final theme = ThemeData(segmentedButtonTheme: global);
     await tester.pumpWidget(
       MaterialApp(
         theme: theme,
@@ -396,22 +409,22 @@ void main() {
                   ButtonSegment<int>(value: 3, label: Text('3'), enabled: false),
                 ],
                 selected: const <int>{2},
-                onSelectionChanged: (Set<int> selected) { },
+                onSelectionChanged: (Set<int> selected) {},
                 style: ButtonStyle(
-                  backgroundColor: MaterialStateProperty.resolveWith((Set<MaterialState> states) {
-                    if (states.contains(MaterialState.disabled)) {
+                  backgroundColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+                    if (states.contains(WidgetState.disabled)) {
                       return Colors.black12;
                     }
-                    if (states.contains(MaterialState.selected)) {
+                    if (states.contains(WidgetState.selected)) {
                       return Colors.grey;
                     }
                     return null;
                   }),
-                  foregroundColor: MaterialStateProperty.resolveWith((Set<MaterialState> states) {
-                    if (states.contains(MaterialState.disabled)) {
+                  foregroundColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
+                    if (states.contains(WidgetState.disabled)) {
                       return Colors.amberAccent;
                     }
-                    if (states.contains(MaterialState.selected)) {
+                    if (states.contains(WidgetState.selected)) {
                       return Colors.deepOrange;
                     } else {
                       return Colors.deepPurpleAccent;
@@ -477,4 +490,88 @@ void main() {
       expect(selectedIcon, findsNothing);
     }
   });
+
+  testWidgets(
+    'SegmentedButtonTheme SegmentedButton.styleFrom overlayColor overrides default overlay color',
+    (WidgetTester tester) async {
+      const overlayColor = Color(0xffff0000);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            segmentedButtonTheme: SegmentedButtonThemeData(
+              style: SegmentedButton.styleFrom(overlayColor: overlayColor),
+            ),
+          ),
+          home: Scaffold(
+            body: Center(
+              child: SegmentedButton<int>(
+                segments: const <ButtonSegment<int>>[
+                  ButtonSegment<int>(value: 0, label: Text('Option 1')),
+                  ButtonSegment<int>(value: 1, label: Text('Option 2')),
+                ],
+                onSelectionChanged: (Set<int> selected) {},
+                selected: const <int>{1},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Hovered selected segment,
+      Offset center = tester.getCenter(find.text('Option 1'));
+      final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer();
+      await gesture.moveTo(center);
+      await tester.pumpAndSettle();
+      expect(getOverlayColor(tester), paints..rect(color: overlayColor.withOpacity(0.08)));
+
+      // Hovered unselected segment,
+      center = tester.getCenter(find.text('Option 2'));
+      await gesture.moveTo(center);
+      await tester.pumpAndSettle();
+      expect(getOverlayColor(tester), paints..rect(color: overlayColor.withOpacity(0.08)));
+
+      // Highlighted unselected segment (pressed).
+      center = tester.getCenter(find.text('Option 1'));
+      await gesture.down(center);
+      await tester.pumpAndSettle();
+      expect(
+        getOverlayColor(tester),
+        paints
+          ..rect(color: overlayColor.withOpacity(0.08))
+          ..rect(color: overlayColor.withOpacity(0.1)),
+      );
+      // Remove pressed and hovered states,
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await gesture.moveTo(const Offset(0, 50));
+      await tester.pumpAndSettle();
+
+      // Highlighted selected segment (pressed)
+      center = tester.getCenter(find.text('Option 2'));
+      await gesture.down(center);
+      await tester.pumpAndSettle();
+      expect(
+        getOverlayColor(tester),
+        paints
+          ..rect(color: overlayColor.withOpacity(0.08))
+          ..rect(color: overlayColor.withOpacity(0.1)),
+      );
+      // Remove pressed and hovered states,
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await gesture.moveTo(const Offset(0, 50));
+      await tester.pumpAndSettle();
+
+      // Focused unselected segment.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(getOverlayColor(tester), paints..rect(color: overlayColor.withOpacity(0.1)));
+
+      // Focused selected segment.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(getOverlayColor(tester), paints..rect(color: overlayColor.withOpacity(0.1)));
+    },
+  );
 }

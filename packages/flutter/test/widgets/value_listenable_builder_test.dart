@@ -5,15 +5,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
   late SpyStringValueNotifier valueListenable;
   late Widget textBuilderUnderTest;
 
-  Widget builderForValueListenable(
-    ValueListenable<String?> valueListenable,
-  ) {
+  Widget builderForValueListenable(ValueListenable<String?> valueListenable) {
     return Directionality(
       textDirection: TextDirection.ltr,
       child: ValueListenableBuilder<String?>(
@@ -37,14 +34,14 @@ void main() {
     valueListenable.dispose();
   });
 
-  testWidgetsWithLeakTracking('Null value is ok', (WidgetTester tester) async {
+  testWidgets('Null value is ok', (WidgetTester tester) async {
     await tester.pumpWidget(textBuilderUnderTest);
 
     expect(find.byType(Placeholder), findsOneWidget);
   });
 
-  testWidgetsWithLeakTracking('Widget builds with initial value', (WidgetTester tester) async {
-    final SpyStringValueNotifier valueListenable = SpyStringValueNotifier('Bachman');
+  testWidgets('Widget builds with initial value', (WidgetTester tester) async {
+    final valueListenable = SpyStringValueNotifier('Bachman');
     addTearDown(valueListenable.dispose);
 
     await tester.pumpWidget(builderForValueListenable(valueListenable));
@@ -52,7 +49,7 @@ void main() {
     expect(find.text('Bachman'), findsOneWidget);
   });
 
-  testWidgetsWithLeakTracking('Widget updates when value changes', (WidgetTester tester) async {
+  testWidgets('Widget updates when value changes', (WidgetTester tester) async {
     await tester.pumpWidget(textBuilderUnderTest);
 
     valueListenable.value = 'Gilfoyle';
@@ -65,14 +62,14 @@ void main() {
     expect(find.text('Dinesh'), findsOneWidget);
   });
 
-  testWidgetsWithLeakTracking('Can change listenable', (WidgetTester tester) async {
+  testWidgets('Can change listenable', (WidgetTester tester) async {
     await tester.pumpWidget(textBuilderUnderTest);
 
     valueListenable.value = 'Gilfoyle';
     await tester.pump();
     expect(find.text('Gilfoyle'), findsOneWidget);
 
-    final SpyStringValueNotifier differentListenable = SpyStringValueNotifier('Hendricks');
+    final differentListenable = SpyStringValueNotifier('Hendricks');
     addTearDown(differentListenable.dispose);
 
     await tester.pumpWidget(builderForValueListenable(differentListenable));
@@ -81,14 +78,16 @@ void main() {
     expect(find.text('Hendricks'), findsOneWidget);
   });
 
-  testWidgetsWithLeakTracking('Stops listening to old listenable after changing listenable', (WidgetTester tester) async {
+  testWidgets('Stops listening to old listenable after changing listenable', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(textBuilderUnderTest);
 
     valueListenable.value = 'Gilfoyle';
     await tester.pump();
     expect(find.text('Gilfoyle'), findsOneWidget);
 
-    final SpyStringValueNotifier differentListenable = SpyStringValueNotifier('Hendricks');
+    final differentListenable = SpyStringValueNotifier('Hendricks');
     addTearDown(differentListenable.dispose);
 
     await tester.pumpWidget(builderForValueListenable(differentListenable));
@@ -104,7 +103,7 @@ void main() {
     expect(find.text('Hendricks'), findsOneWidget);
   });
 
-  testWidgetsWithLeakTracking('Self-cleans when removed', (WidgetTester tester) async {
+  testWidgets('Self-cleans when removed', (WidgetTester tester) async {
     await tester.pumpWidget(textBuilderUnderTest);
 
     valueListenable.value = 'Gilfoyle';
@@ -115,6 +114,22 @@ void main() {
 
     expect(find.text('Gilfoyle'), findsNothing);
     expect(valueListenable.hasListeners, false);
+  });
+
+  testWidgets('ValueListenableBuilder does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Center(
+          child: ValueListenableBuilder<String?>(
+            valueListenable: valueListenable,
+            builder: (BuildContext context, String? value, Widget? child) => const Placeholder(),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(ValueListenableBuilder<String?>)), Size.zero);
   });
 }
 

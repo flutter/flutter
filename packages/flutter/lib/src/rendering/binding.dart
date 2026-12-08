@@ -2,7 +2,15 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:ui' as ui show SemanticsUpdate;
+/// @docImport 'dart:ui';
+///
+/// @docImport 'package:flutter/widgets.dart';
+///
+/// @docImport 'layer.dart';
+library;
+
+import 'dart:async';
+import 'dart:ui' as ui show PictureRecorder, Rect, SceneBuilder, SemanticsUpdate;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -33,7 +41,14 @@ export 'package:flutter/gestures.dart' show HitTestResult;
 /// described above is left as a responsibility for a higher level abstraction.
 /// The widgets library, for example, introduces the [View] widget, which
 /// registers its [RenderView] and [PipelineOwner] with this binding.
-mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, GestureBinding, SemanticsBinding, HitTestable {
+mixin RendererBinding
+    on
+        BindingBase,
+        ServicesBinding,
+        SchedulerBinding,
+        GestureBinding,
+        SemanticsBinding,
+        HitTestable {
   @override
   void initInstances() {
     super.initInstances();
@@ -42,11 +57,12 @@ mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, Gesture
     platformDispatcher
       ..onMetricsChanged = handleMetricsChanged
       ..onTextScaleFactorChanged = handleTextScaleFactorChanged
-      ..onPlatformBrightnessChanged = handlePlatformBrightnessChanged;
+      ..onPlatformBrightnessChanged = handlePlatformBrightnessChanged
+      ..onAlwaysUse24HourFormatChanged = handleAlwaysUse24HourFormatChanged;
     addPersistentFrameCallback(_handlePersistentFrameCallback);
     initMouseTracker();
     if (kIsWeb) {
-      addPostFrameCallback(_handleWebFirstFrame);
+      addPostFrameCallback(_handleWebFirstFrame, debugLabel: 'RendererBinding.webFirstFrame');
     }
     rootPipelineOwner.attach(_manifold);
   }
@@ -71,84 +87,94 @@ mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, Gesture
         setter: (bool value) async {
           if (debugInvertOversizedImages != value) {
             debugInvertOversizedImages = value;
-            return _forceRepaint();
+            // We don't want to block the vm service response on the frame
+            // actually rendering, just schedule it and return;
+            unawaited(_forceRepaint());
           }
-          return Future<void>.value();
         },
       );
       registerBoolServiceExtension(
         name: RenderingServiceExtensions.debugPaint.name,
         getter: () async => debugPaintSizeEnabled,
-        setter: (bool value) {
+        setter: (bool value) async {
           if (debugPaintSizeEnabled == value) {
-            return Future<void>.value();
+            return;
           }
           debugPaintSizeEnabled = value;
-          return _forceRepaint();
+          // We don't want to block the vm service response on the frame
+          // actually rendering, just schedule it and return;
+          unawaited(_forceRepaint());
         },
       );
       registerBoolServiceExtension(
         name: RenderingServiceExtensions.debugPaintBaselinesEnabled.name,
         getter: () async => debugPaintBaselinesEnabled,
-        setter: (bool value) {
+        setter: (bool value) async {
           if (debugPaintBaselinesEnabled == value) {
-            return Future<void>.value();
+            return;
           }
           debugPaintBaselinesEnabled = value;
-          return _forceRepaint();
+          // We don't want to block the vm service response on the frame
+          // actually rendering, just schedule it and return;
+          unawaited(_forceRepaint());
         },
       );
       registerBoolServiceExtension(
         name: RenderingServiceExtensions.repaintRainbow.name,
         getter: () async => debugRepaintRainbowEnabled,
-        setter: (bool value) {
+        setter: (bool value) async {
           final bool repaint = debugRepaintRainbowEnabled && !value;
           debugRepaintRainbowEnabled = value;
           if (repaint) {
-            return _forceRepaint();
+            // We don't want to block the vm service response on the frame
+            // actually rendering, just schedule it and return;
+            unawaited(_forceRepaint());
           }
-          return Future<void>.value();
         },
       );
       registerServiceExtension(
         name: RenderingServiceExtensions.debugDumpLayerTree.name,
         callback: (Map<String, String> parameters) async {
-          return <String, Object>{
-            'data': _debugCollectLayerTrees(),
-          };
+          return <String, Object>{'data': _debugCollectLayerTrees()};
         },
       );
       registerBoolServiceExtension(
         name: RenderingServiceExtensions.debugDisableClipLayers.name,
         getter: () async => debugDisableClipLayers,
-        setter: (bool value) {
+        setter: (bool value) async {
           if (debugDisableClipLayers == value) {
-            return Future<void>.value();
+            return;
           }
           debugDisableClipLayers = value;
-          return _forceRepaint();
+          // We don't want to block the vm service response on the frame
+          // actually rendering, just schedule it and return;
+          unawaited(_forceRepaint());
         },
       );
       registerBoolServiceExtension(
         name: RenderingServiceExtensions.debugDisablePhysicalShapeLayers.name,
         getter: () async => debugDisablePhysicalShapeLayers,
-        setter: (bool value) {
+        setter: (bool value) async {
           if (debugDisablePhysicalShapeLayers == value) {
-            return Future<void>.value();
+            return;
           }
           debugDisablePhysicalShapeLayers = value;
-          return _forceRepaint();
+          // We don't want to block the vm service response on the frame
+          // actually rendering, just schedule it and return;
+          unawaited(_forceRepaint());
         },
       );
       registerBoolServiceExtension(
         name: RenderingServiceExtensions.debugDisableOpacityLayers.name,
         getter: () async => debugDisableOpacityLayers,
-        setter: (bool value) {
+        setter: (bool value) async {
           if (debugDisableOpacityLayers == value) {
-            return Future<void>.value();
+            return;
           }
           debugDisableOpacityLayers = value;
-          return _forceRepaint();
+          // We don't want to block the vm service response on the frame
+          // actually rendering, just schedule it and return;
+          unawaited(_forceRepaint());
         },
       );
       return true;
@@ -159,9 +185,7 @@ mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, Gesture
       registerServiceExtension(
         name: RenderingServiceExtensions.debugDumpRenderTree.name,
         callback: (Map<String, String> parameters) async {
-          return <String, Object>{
-            'data': _debugCollectRenderTrees(),
-          };
+          return <String, Object>{'data': _debugCollectRenderTrees()};
         },
       );
       registerServiceExtension(
@@ -235,7 +259,7 @@ mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, Gesture
   @Deprecated(
     'Interact with the pipelineOwner tree rooted at RendererBinding.rootPipelineOwner instead. '
     'Or instead of accessing the SemanticsOwner of any PipelineOwner interact with the SemanticsBinding directly. '
-    'This feature was deprecated after v3.10.0-12.0.pre.'
+    'This feature was deprecated after v3.10.0-12.0.pre.',
   )
   late final PipelineOwner pipelineOwner = PipelineOwner(
     onSemanticsOwnerCreated: () {
@@ -246,7 +270,7 @@ mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, Gesture
     },
     onSemanticsOwnerDisposed: () {
       (pipelineOwner.rootNode as RenderView?)?.clearSemantics();
-    }
+    },
   );
 
   /// Deprecated. Will be removed in a future version of Flutter.
@@ -272,12 +296,10 @@ mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, Gesture
   /// binding.
   @Deprecated(
     'Consider using RendererBinding.renderViews instead as the binding may manage multiple RenderViews. '
-    'This feature was deprecated after v3.10.0-12.0.pre.'
+    'This feature was deprecated after v3.10.0-12.0.pre.',
   )
   // TODO(goderbauer): When this deprecated property is removed also delete the _ReusableRenderView class.
-  late final RenderView renderView = _ReusableRenderView(
-    view: platformDispatcher.implicitView!,
-  );
+  late final RenderView renderView = _ReusableRenderView(view: platformDispatcher.implicitView!);
 
   /// Creates the [PipelineOwner] that serves as the root of the pipeline owner
   /// tree ([rootPipelineOwner]).
@@ -347,13 +369,33 @@ mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, Gesture
   /// using `flutter run`.
   @protected
   ViewConfiguration createViewConfigurationFor(RenderView renderView) {
-    final FlutterView view = renderView.flutterView;
-    final double devicePixelRatio = view.devicePixelRatio;
-    return ViewConfiguration(
-      size: view.physicalSize / devicePixelRatio,
-      devicePixelRatio: devicePixelRatio,
-    );
+    return ViewConfiguration.fromView(renderView.flutterView);
   }
+
+  /// Create a [SceneBuilder].
+  ///
+  /// This hook enables test bindings to instrument the rendering layer.
+  ///
+  /// This is used by the [RenderView] to create the [SceneBuilder] that is
+  /// passed to the [Layer] system to render the scene.
+  ui.SceneBuilder createSceneBuilder() => ui.SceneBuilder();
+
+  /// Create a [PictureRecorder].
+  ///
+  /// This hook enables test bindings to instrument the rendering layer.
+  ///
+  /// This is used by the [PaintingContext] to create the [PictureRecorder]s
+  /// used when painting [RenderObject]s into [Picture]s passed to
+  /// [PictureLayer]s.
+  ui.PictureRecorder createPictureRecorder() => ui.PictureRecorder();
+
+  /// Create a [Canvas] from a [PictureRecorder].
+  ///
+  /// This hook enables test bindings to instrument the rendering layer.
+  ///
+  /// This is used by the [PaintingContext] after creating a [PictureRecorder]
+  /// using [createPictureRecorder].
+  Canvas createCanvas(ui.PictureRecorder recorder) => Canvas(recorder);
 
   /// Called when the system metrics change.
   ///
@@ -361,7 +403,7 @@ mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, Gesture
   @protected
   @visibleForTesting
   void handleMetricsChanged() {
-    bool forceFrame = false;
+    var forceFrame = false;
     for (final RenderView view in renderViews) {
       forceFrame = forceFrame || view.child != null;
       view.configuration = createViewConfigurationFor(view);
@@ -375,7 +417,7 @@ mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, Gesture
   ///
   /// See [dart:ui.PlatformDispatcher.onTextScaleFactorChanged].
   @protected
-  void handleTextScaleFactorChanged() { }
+  void handleTextScaleFactorChanged() {}
 
   /// Called when the platform brightness changes.
   ///
@@ -385,7 +427,7 @@ mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, Gesture
   /// changes.
   ///
   /// {@tool snippet}
-  /// Querying [MediaQuery] directly. Preferred.
+  /// Querying [MediaQuery.platformBrightnessOf] directly. Preferred.
   ///
   /// ```dart
   /// final Brightness brightness = MediaQuery.platformBrightnessOf(context);
@@ -400,18 +442,15 @@ mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, Gesture
   /// ```
   /// {@end-tool}
   ///
-  /// {@tool snippet}
-  /// Querying [MediaQueryData].
-  ///
-  /// ```dart
-  /// final MediaQueryData mediaQueryData = MediaQuery.of(context);
-  /// final Brightness brightness = mediaQueryData.platformBrightness;
-  /// ```
-  /// {@end-tool}
-  ///
   /// See [dart:ui.PlatformDispatcher.onPlatformBrightnessChanged].
   @protected
-  void handlePlatformBrightnessChanged() { }
+  void handlePlatformBrightnessChanged() {}
+
+  /// Called when the [PlatformDispatcher.alwaysUse24HourFormat] setting changes.
+  ///
+  /// See [dart:ui.PlatformDispatcher.onAlwaysUse24HourFormatChanged].
+  @protected
+  void handleAlwaysUse24HourFormatChanged() {}
 
   /// Creates a [MouseTracker] which manages state about currently connected
   /// mice, for hover notification.
@@ -420,11 +459,13 @@ mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, Gesture
   @visibleForTesting
   void initMouseTracker([MouseTracker? tracker]) {
     _mouseTracker?.dispose();
-    _mouseTracker = tracker ?? MouseTracker((Offset position, int viewId) {
-      final HitTestResult result = HitTestResult();
-      hitTestInView(result, position, viewId);
-      return result;
-    });
+    _mouseTracker =
+        tracker ??
+        MouseTracker((Offset position, int viewId) {
+          final result = HitTestResult();
+          hitTestInView(result, position, viewId);
+          return result;
+        });
   }
 
   @override // from GestureBinding
@@ -444,13 +485,83 @@ mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, Gesture
     // Due to the asynchronicity in some screen readers (they may not have
     // processed the latest semantics update yet) this code is more forgiving
     // and actions for views/nodes that no longer exist are gracefully ignored.
-    _viewIdToRenderView[action.viewId]?.owner?.semanticsOwner?.performAction(action.nodeId, action.type, action.arguments);
+    _viewIdToRenderView[action.viewId]?.owner?.semanticsOwner?.performAction(
+      action.nodeId,
+      action.type,
+      action.arguments,
+    );
+  }
+
+  @override
+  ui.Rect? getRectOfSemanticsNodeInViewCoordinates(int viewId, int nodeId) {
+    final RenderView? renderView = _viewIdToRenderView[viewId];
+    assert(
+      renderView != null,
+      'getRectOfSemanticsNodeInViewCoordinates was called for unknown view $viewId.',
+    );
+    if (renderView == null) {
+      return null;
+    }
+
+    final SemanticsOwner? semanticsOwner = renderView.owner?.semanticsOwner;
+    assert(
+      semanticsOwner != null,
+      'getRectOfSemanticsNodeInViewCoordinates was called for view $viewId, but the view does not have a '
+      'SemanticsOwner. Semantics must be enabled for the lookup to succeed.',
+    );
+    if (semanticsOwner == null) {
+      return null;
+    }
+
+    final SemanticsNode? node = semanticsOwner.getSemanticsNode(nodeId);
+    assert(
+      node != null,
+      'getRectOfSemanticsNodeInViewCoordinates was called for unknown node $nodeId in view $viewId.',
+    );
+    if (node == null) {
+      return null;
+    }
+
+    var transform = Matrix4.identity();
+    SemanticsNode? current = node;
+    while (current != null) {
+      if (current.transform != null) {
+        transform = current.transform! * transform as Matrix4;
+      }
+      current = current.parent;
+    }
+
+    // The walk above accumulates RenderView's root transform, which scales
+    // from logical to physical pixels. Undo it with the same matrix the
+    // framework applied, so the result is in logical pixels regardless of
+    // what that matrix encodes.
+    final rootInverse = Matrix4.copy(renderView.configuration.toMatrix())..invert();
+    transform = rootInverse * transform as Matrix4;
+
+    return MatrixUtils.transformRect(transform, node.rect);
   }
 
   void _handleWebFirstFrame(Duration _) {
     assert(kIsWeb);
-    const MethodChannel methodChannel = MethodChannel('flutter/service_worker');
-    methodChannel.invokeMethod<void>('first-frame');
+    // Best-effort notification: there may be no handler registered for this
+    // channel, so a missing handler is not an error. Other failures are still
+    // reported below.
+    const methodChannel = OptionalMethodChannel('flutter/service_worker');
+    methodChannel
+        .invokeMethod<void>('first-frame')
+        .then(
+          (_) {},
+          onError: (Object error, StackTrace stack) {
+            FlutterError.reportError(
+              FlutterErrorDetails(
+                exception: error,
+                stack: stack,
+                library: 'rendering library',
+                context: ErrorDescription('while sending the first-frame event'),
+              ),
+            );
+          },
+        );
   }
 
   void _handlePersistentFrameCallback(Duration timeStamp) {
@@ -472,7 +583,7 @@ mixin RendererBinding on BindingBase, ServicesBinding, SchedulerBinding, Gesture
         return true;
       }());
       _mouseTracker!.updateAllDevices();
-    });
+    }, debugLabel: 'RendererBinding.mouseTrackerUpdate');
   }
 
   int _firstFrameDeferredCount = 0;
@@ -652,7 +763,7 @@ String _debugCollectRenderTrees() {
 ///
 /// {@template flutter.rendering.debugDumpRenderTree}
 /// It prints the trees associated with every [RenderView] in
-/// [RendererBinding.renderView], separated by two blank lines.
+/// [RendererBinding.renderViews], separated by two blank lines.
 /// {@endtemplate}
 void debugDumpRenderTree() {
   debugPrint(_debugCollectRenderTrees());
@@ -679,17 +790,18 @@ String _debugCollectSemanticsTrees(DebugSemanticsDumpOrder childOrder) {
   if (RendererBinding.instance.renderViews.isEmpty) {
     return 'No render tree root was added to the binding.';
   }
-  const String explanation = 'For performance reasons, the framework only generates semantics when asked to do so by the platform.\n'
+  const explanation =
+      'For performance reasons, the framework only generates semantics when asked to do so by the platform.\n'
       'Usually, platforms only ask for semantics when assistive technologies (like screen readers) are running.\n'
       'To generate semantics, try turning on an assistive technology (like VoiceOver or TalkBack) on your device.';
-  final List<String> trees = <String>[];
-  bool printedExplanation = false;
+  final trees = <String>[];
+  var printedExplanation = false;
   for (final RenderView renderView in RendererBinding.instance.renderViews) {
     final String? tree = renderView.debugSemantics?.toStringDeep(childOrder: childOrder);
     if (tree != null) {
       trees.add(tree);
     } else {
-      String message = 'Semantics not generated for $renderView.';
+      var message = 'Semantics not generated for $renderView.';
       if (!printedExplanation) {
         printedExplanation = true;
         message = '$message\n$explanation';
@@ -710,7 +822,9 @@ String _debugCollectSemanticsTrees(DebugSemanticsDumpOrder childOrder) {
 ///
 /// The order in which the children of a [SemanticsNode] will be printed is
 /// controlled by the [childOrder] parameter.
-void debugDumpSemanticsTree([DebugSemanticsDumpOrder childOrder = DebugSemanticsDumpOrder.traversalOrder]) {
+void debugDumpSemanticsTree([
+  DebugSemanticsDumpOrder childOrder = DebugSemanticsDumpOrder.traversalOrder,
+]) {
   debugPrint(_debugCollectSemanticsTrees(childOrder));
 }
 
@@ -748,7 +862,14 @@ void debugDumpPipelineOwnerTree() {
 /// Adding [PipelineOwner]s and [RenderView]s to this binding in the way
 /// described above is left as a responsibility for a higher level abstraction.
 /// The binding does not own any [RenderView]s directly.
-class RenderingFlutterBinding extends BindingBase with GestureBinding, SchedulerBinding, ServicesBinding, SemanticsBinding, PaintingBinding, RendererBinding {
+class RenderingFlutterBinding extends BindingBase
+    with
+        GestureBinding,
+        SchedulerBinding,
+        ServicesBinding,
+        SemanticsBinding,
+        PaintingBinding,
+        RendererBinding {
   /// Returns an instance of the binding that implements
   /// [RendererBinding]. If no binding has yet been initialized, the
   /// [RenderingFlutterBinding] class is used to create and initialize
@@ -768,6 +889,9 @@ class RenderingFlutterBinding extends BindingBase with GestureBinding, Scheduler
 /// A [PipelineManifold] implementation that is backed by the [RendererBinding].
 class _BindingPipelineManifold extends ChangeNotifier implements PipelineManifold {
   _BindingPipelineManifold(this._binding) {
+    if (kFlutterMemoryAllocationsEnabled) {
+      ChangeNotifier.maybeDispatchObjectCreation(this);
+    }
     _binding.addSemanticsEnabledListener(notifyListeners);
   }
 
@@ -789,16 +913,14 @@ class _BindingPipelineManifold extends ChangeNotifier implements PipelineManifol
 }
 
 // A [PipelineOwner] that cannot have a root node.
-class _DefaultRootPipelineOwner extends PipelineOwner {
+final class _DefaultRootPipelineOwner extends PipelineOwner {
   _DefaultRootPipelineOwner() : super(onSemanticsUpdate: _onSemanticsUpdate);
 
   @override
   set rootNode(RenderObject? _) {
     assert(() {
       throw FlutterError.fromParts(<DiagnosticsNode>[
-        ErrorSummary(
-          'Cannot set a rootNode on the default root pipeline owner.',
-        ),
+        ErrorSummary('Cannot set a rootNode on the default root pipeline owner.'),
         ErrorDescription(
           'By default, the RendererBinding.rootPipelineOwner is not configured '
           'to manage a root node because this pipeline owner does not define a '
@@ -811,7 +933,7 @@ class _DefaultRootPipelineOwner extends PipelineOwner {
           'root node for the root pipeline owner, override '
           'RendererBinding.createRootPipelineOwner to create a '
           'pipeline owner that is configured to properly handle semantics for '
-          'the provided root node.'
+          'the provided root node.',
         ),
       ]);
     }());
@@ -862,7 +984,8 @@ class _ReusableRenderView extends RenderView {
   }
 
   @override
-  void dispose() { // ignore: must_call_super
+  // ignore: must_call_super
+  void dispose() {
     child = null;
   }
 }

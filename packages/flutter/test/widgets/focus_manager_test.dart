@@ -6,7 +6,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -20,16 +19,25 @@ void main() {
     return widgetKey.currentContext!;
   }
 
+  Future<void> setAppLifecycleState(AppLifecycleState state) async {
+    final ByteData? message = const StringCodec().encodeMessage(state.toString());
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/lifecycle',
+      message,
+      (_) {},
+    );
+  }
+
   group(FocusNode, () {
-    testWidgetsWithLeakTracking('Can add children.', (WidgetTester tester) async {
+    testWidgets('Can add children.', (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusNode parent = FocusNode();
+      final parent = FocusNode();
       addTearDown(parent.dispose);
       final FocusAttachment parentAttachment = parent.attach(context);
-      final FocusNode child1 = FocusNode();
+      final child1 = FocusNode();
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode();
+      final child2 = FocusNode();
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
       parentAttachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -44,15 +52,15 @@ void main() {
       expect(parent.children.last, equals(child2));
     });
 
-    testWidgetsWithLeakTracking('Can remove children.', (WidgetTester tester) async {
+    testWidgets('Can remove children.', (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusNode parent = FocusNode();
+      final parent = FocusNode();
       addTearDown(parent.dispose);
       final FocusAttachment parentAttachment = parent.attach(context);
-      final FocusNode child1 = FocusNode();
+      final child1 = FocusNode();
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode();
+      final child2 = FocusNode();
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
       parentAttachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -73,10 +81,10 @@ void main() {
       expect(parent.children, isEmpty);
     });
 
-    testWidgetsWithLeakTracking('Geometry is transformed properly.', (WidgetTester tester) async {
-      final FocusNode focusNode1 = FocusNode(debugLabel: 'Test Node 1');
+    testWidgets('Geometry is transformed properly.', (WidgetTester tester) async {
+      final focusNode1 = FocusNode(debugLabel: 'Test Node 1');
       addTearDown(focusNode1.dispose);
-      final FocusNode focusNode2 = FocusNode(debugLabel: 'Test Node 2');
+      final focusNode2 = FocusNode(debugLabel: 'Test Node 2');
       addTearDown(focusNode2.dispose);
 
       await tester.pumpWidget(
@@ -84,17 +92,17 @@ void main() {
           padding: const EdgeInsets.all(8.0),
           child: Column(
             children: <Widget>[
-              Focus(
-                focusNode: focusNode1,
-                child: const SizedBox(width: 200, height: 100),
-              ),
+              Focus(focusNode: focusNode1, child: const SizedBox(width: 200, height: 100)),
               Transform.translate(
                 offset: const Offset(10, 20),
                 child: Transform.scale(
                   scale: 0.33,
                   child: Transform.rotate(
                     angle: math.pi,
-                    child: Focus(focusNode: focusNode2, child: const SizedBox(width: 200, height: 100)),
+                    child: Focus(
+                      focusNode: focusNode2,
+                      child: const SizedBox(width: 200, height: 100),
+                    ),
                   ),
                 ),
               ),
@@ -113,21 +121,23 @@ void main() {
       expect(focusNode2.offset, equals(const Offset(443.0, 194.5)));
     });
 
-    testWidgetsWithLeakTracking('descendantsAreFocusable disables focus for descendants.', (WidgetTester tester) async {
+    testWidgets('descendantsAreFocusable disables focus for descendants.', (
+      WidgetTester tester,
+    ) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope = FocusScopeNode(debugLabel: 'Scope');
+      final scope = FocusScopeNode(debugLabel: 'Scope');
       addTearDown(scope.dispose);
       final FocusAttachment scopeAttachment = scope.attach(context);
-      final FocusNode parent1 = FocusNode(debugLabel: 'Parent 1');
+      final parent1 = FocusNode(debugLabel: 'Parent 1');
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode(debugLabel: 'Parent 2');
+      final parent2 = FocusNode(debugLabel: 'Parent 2');
       addTearDown(parent2.dispose);
       final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'Child 1');
+      final child1 = FocusNode(debugLabel: 'Child 1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode(debugLabel: 'Child 2');
+      final child2 = FocusNode(debugLabel: 'Child 2');
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
       scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -166,21 +176,23 @@ void main() {
       expect(scope.traversalDescendants.contains(child2), isFalse);
     });
 
-    testWidgetsWithLeakTracking('descendantsAreTraversable disables traversal for descendants.', (WidgetTester tester) async {
+    testWidgets('descendantsAreTraversable disables traversal for descendants.', (
+      WidgetTester tester,
+    ) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope = FocusScopeNode(debugLabel: 'Scope');
+      final scope = FocusScopeNode(debugLabel: 'Scope');
       addTearDown(scope.dispose);
       final FocusAttachment scopeAttachment = scope.attach(context);
-      final FocusNode parent1 = FocusNode(debugLabel: 'Parent 1');
+      final parent1 = FocusNode(debugLabel: 'Parent 1');
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode(debugLabel: 'Parent 2');
+      final parent2 = FocusNode(debugLabel: 'Parent 2');
       addTearDown(parent2.dispose);
       final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'Child 1');
+      final child1 = FocusNode(debugLabel: 'Child 1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode(debugLabel: 'Child 2');
+      final child2 = FocusNode(debugLabel: 'Child 2');
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
 
@@ -204,21 +216,21 @@ void main() {
       expect(scope.traversalDescendants, equals(<FocusNode>[]));
     });
 
-    testWidgetsWithLeakTracking("canRequestFocus doesn't affect traversalChildren", (WidgetTester tester) async {
+    testWidgets("canRequestFocus doesn't affect traversalChildren", (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope = FocusScopeNode(debugLabel: 'Scope');
+      final scope = FocusScopeNode(debugLabel: 'Scope');
       addTearDown(scope.dispose);
       final FocusAttachment scopeAttachment = scope.attach(context);
-      final FocusNode parent1 = FocusNode(debugLabel: 'Parent 1');
+      final parent1 = FocusNode(debugLabel: 'Parent 1');
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode(debugLabel: 'Parent 2');
+      final parent2 = FocusNode(debugLabel: 'Parent 2');
       addTearDown(parent2.dispose);
       final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'Child 1');
+      final child1 = FocusNode(debugLabel: 'Child 1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode(debugLabel: 'Child 2');
+      final child2 = FocusNode(debugLabel: 'Child 2');
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
       scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -240,12 +252,14 @@ void main() {
       expect(scope.traversalChildren.contains(parent2), isFalse);
     });
 
-    testWidgetsWithLeakTracking('implements debugFillProperties', (WidgetTester tester) async {
-      final DiagnosticPropertiesBuilder builder = DiagnosticPropertiesBuilder();
-      final FocusNode focusNode = FocusNode(debugLabel: 'Label');
+    testWidgets('implements debugFillProperties', (WidgetTester tester) async {
+      final builder = DiagnosticPropertiesBuilder();
+      final focusNode = FocusNode(debugLabel: 'Label');
       addTearDown(focusNode.dispose);
       focusNode.debugFillProperties(builder);
-      final List<String> description = builder.properties.map((DiagnosticsNode n) => n.toString()).toList();
+      final List<String> description = builder.properties
+          .map((DiagnosticsNode n) => n.toString())
+          .toList();
       expect(description, <String>[
         'context: null',
         'descendantsAreFocusable: true',
@@ -256,19 +270,19 @@ void main() {
       ]);
     });
 
-    testWidgetsWithLeakTracking('onKeyEvent and onKey correctly cooperate', (WidgetTester tester) async {
-      final FocusNode focusNode1 = FocusNode(debugLabel: 'Test Node 1');
+    testWidgets('onKeyEvent and onKey correctly cooperate', (WidgetTester tester) async {
+      final focusNode1 = FocusNode(debugLabel: 'Test Node 1');
       addTearDown(focusNode1.dispose);
-      final FocusNode focusNode2 = FocusNode(debugLabel: 'Test Node 2');
+      final focusNode2 = FocusNode(debugLabel: 'Test Node 2');
       addTearDown(focusNode2.dispose);
-      final FocusNode focusNode3 = FocusNode(debugLabel: 'Test Node 3');
+      final focusNode3 = FocusNode(debugLabel: 'Test Node 3');
       addTearDown(focusNode3.dispose);
-      List<List<KeyEventResult>> results = <List<KeyEventResult>>[
+      var results = <List<KeyEventResult>>[
         <KeyEventResult>[KeyEventResult.ignored, KeyEventResult.ignored],
         <KeyEventResult>[KeyEventResult.ignored, KeyEventResult.ignored],
         <KeyEventResult>[KeyEventResult.ignored, KeyEventResult.ignored],
       ];
-      final List<int> logs = <int>[];
+      final logs = <int>[];
 
       await tester.pumpWidget(
         Focus(
@@ -315,8 +329,7 @@ void main() {
         <KeyEventResult>[KeyEventResult.ignored, KeyEventResult.ignored],
         <KeyEventResult>[KeyEventResult.ignored, KeyEventResult.ignored],
       ];
-      expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1),
-          false);
+      expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1), false);
       expect(logs, <int>[20, 21, 10, 11, 0, 1]);
       logs.clear();
 
@@ -326,8 +339,7 @@ void main() {
         <KeyEventResult>[KeyEventResult.handled, KeyEventResult.ignored],
         <KeyEventResult>[KeyEventResult.ignored, KeyEventResult.ignored],
       ];
-      expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1),
-          true);
+      expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1), true);
       expect(logs, <int>[20, 21, 10, 11]);
       logs.clear();
 
@@ -337,8 +349,7 @@ void main() {
         <KeyEventResult>[KeyEventResult.ignored, KeyEventResult.handled],
         <KeyEventResult>[KeyEventResult.ignored, KeyEventResult.ignored],
       ];
-      expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1),
-          true);
+      expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1), true);
       expect(logs, <int>[20, 21, 10, 11]);
       logs.clear();
 
@@ -348,27 +359,400 @@ void main() {
         <KeyEventResult>[KeyEventResult.skipRemainingHandlers, KeyEventResult.ignored],
         <KeyEventResult>[KeyEventResult.ignored, KeyEventResult.ignored],
       ];
-      expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1),
-          false);
+      expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1), false);
       expect(logs, <int>[20, 21, 10, 11]);
       logs.clear();
     }, variant: KeySimulatorTransitModeVariant.all());
+
+    testWidgets(
+      'automatic lifecycle policy keeps primary focus intact on Android and iOS.',
+      (WidgetTester tester) async {
+        final FocusLifecyclePolicy oldPolicy = tester.binding.focusManager.lifecyclePolicy;
+        addTearDown(() => tester.binding.focusManager.lifecyclePolicy = oldPolicy);
+        tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.automatic;
+        final BuildContext context = await setupWidget(tester);
+        final scope = FocusScopeNode(debugLabel: 'Scope');
+        addTearDown(scope.dispose);
+        final FocusAttachment scopeAttachment = scope.attach(context);
+        final focusNode = FocusNode(debugLabel: 'Focus Node');
+        addTearDown(focusNode.dispose);
+        final FocusAttachment focusNodeAttachment = focusNode.attach(context);
+        scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
+        focusNodeAttachment.reparent(parent: scope);
+        focusNode.requestFocus();
+        await tester.pump();
+        expect(focusNode.hasPrimaryFocus, isTrue);
+
+        await setAppLifecycleState(AppLifecycleState.paused);
+        expect(focusNode.hasPrimaryFocus, isTrue);
+
+        await setAppLifecycleState(AppLifecycleState.resumed);
+        expect(focusNode.hasPrimaryFocus, isTrue);
+      },
+      skip: kIsWeb, // [intended]
+      variant: const TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+
+    testWidgets('automatic lifecycle policy clears and restores primary focus on desktop.', (
+      WidgetTester tester,
+    ) async {
+      final FocusLifecyclePolicy oldPolicy = tester.binding.focusManager.lifecyclePolicy;
+      addTearDown(() => tester.binding.focusManager.lifecyclePolicy = oldPolicy);
+      tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.automatic;
+      final BuildContext context = await setupWidget(tester);
+      final scope = FocusScopeNode(debugLabel: 'Scope');
+      addTearDown(scope.dispose);
+      final FocusAttachment scopeAttachment = scope.attach(context);
+      final focusNode = FocusNode(debugLabel: 'Focus Node');
+      addTearDown(focusNode.dispose);
+      final FocusAttachment focusNodeAttachment = focusNode.attach(context);
+      scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
+      focusNodeAttachment.reparent(parent: scope);
+      focusNode.requestFocus();
+      await tester.pump();
+      expect(focusNode.hasPrimaryFocus, isTrue);
+
+      await setAppLifecycleState(AppLifecycleState.paused);
+      expect(focusNode.hasPrimaryFocus, isFalse);
+
+      await setAppLifecycleState(AppLifecycleState.resumed);
+      expect(focusNode.hasPrimaryFocus, isTrue);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets(
+      'automatic lifecycle policy does not restore a node that was detached while paused.',
+      (WidgetTester tester) async {
+        final FocusLifecyclePolicy oldPolicy = tester.binding.focusManager.lifecyclePolicy;
+        addTearDown(() => tester.binding.focusManager.lifecyclePolicy = oldPolicy);
+        tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.automatic;
+        final BuildContext context = await setupWidget(tester);
+        final scope = FocusScopeNode(debugLabel: 'Scope');
+        addTearDown(scope.dispose);
+        final FocusAttachment scopeAttachment = scope.attach(context);
+        final focusNode = FocusNode(debugLabel: 'Focus Node');
+        addTearDown(focusNode.dispose);
+        final FocusAttachment focusNodeAttachment = focusNode.attach(context);
+        scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
+        focusNodeAttachment.reparent(parent: scope);
+        focusNode.requestFocus();
+        await tester.pump();
+        expect(focusNode.hasPrimaryFocus, isTrue);
+
+        await setAppLifecycleState(AppLifecycleState.paused);
+        focusNodeAttachment.detach();
+        expect(focusNode.hasPrimaryFocus, isFalse);
+
+        await setAppLifecycleState(AppLifecycleState.resumed);
+        expect(focusNode.hasPrimaryFocus, isFalse);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'automatic lifecycle policy does not restore focus when another node requests focus while paused.',
+      (WidgetTester tester) async {
+        final FocusLifecyclePolicy oldPolicy = tester.binding.focusManager.lifecyclePolicy;
+        addTearDown(() => tester.binding.focusManager.lifecyclePolicy = oldPolicy);
+        tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.automatic;
+        final BuildContext context = await setupWidget(tester);
+        final scope = FocusScopeNode(debugLabel: 'Scope');
+        addTearDown(scope.dispose);
+        scope.attach(context).reparent(parent: tester.binding.focusManager.rootScope);
+        final nodeA = FocusNode(debugLabel: 'A');
+        addTearDown(nodeA.dispose);
+        nodeA.attach(context).reparent(parent: scope);
+        final nodeB = FocusNode(debugLabel: 'B');
+        addTearDown(nodeB.dispose);
+        nodeB.attach(context).reparent(parent: scope);
+
+        nodeA.requestFocus();
+        await tester.pump();
+        expect(nodeA.hasPrimaryFocus, isTrue);
+
+        // App goes inactive: nodeA's focus is suspended and parked.
+        await setAppLifecycleState(AppLifecycleState.inactive);
+        expect(nodeA.hasPrimaryFocus, isFalse);
+
+        // Another node requests focus before the app resumes (e.g. a different
+        // window/view was activated).
+        nodeB.requestFocus();
+
+        // On resume, the suspended nodeA must not steal focus back from nodeB.
+        await setAppLifecycleState(AppLifecycleState.resumed);
+        await tester.pump();
+        expect(nodeB.hasPrimaryFocus, isTrue);
+        expect(nodeA.hasPrimaryFocus, isFalse);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets('suspendAndRestore lifecycle policy clears and restores primary focus.', (
+      WidgetTester tester,
+    ) async {
+      final FocusLifecyclePolicy oldPolicy = tester.binding.focusManager.lifecyclePolicy;
+      addTearDown(() => tester.binding.focusManager.lifecyclePolicy = oldPolicy);
+      tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.suspendAndRestore;
+
+      final BuildContext context = await setupWidget(tester);
+      final scope = FocusScopeNode(debugLabel: 'Scope');
+      addTearDown(scope.dispose);
+      final FocusAttachment scopeAttachment = scope.attach(context);
+      final focusNode = FocusNode(debugLabel: 'Focus Node');
+      addTearDown(focusNode.dispose);
+      final FocusAttachment focusNodeAttachment = focusNode.attach(context);
+      scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
+      focusNodeAttachment.reparent(parent: scope);
+      focusNode.requestFocus();
+      await tester.pump();
+      expect(focusNode.hasPrimaryFocus, isTrue);
+
+      // suspendAndRestore always adds the lifecycle listener regardless of platform,
+      // so focus is cleared and restored on all platforms including mobile and web.
+      await setAppLifecycleState(AppLifecycleState.paused);
+      expect(focusNode.hasPrimaryFocus, isFalse);
+
+      // And restored on resume.
+      await setAppLifecycleState(AppLifecycleState.resumed);
+      expect(focusNode.hasPrimaryFocus, isTrue);
+    }, variant: TargetPlatformVariant.all());
+
+    testWidgets(
+      'suspendAndRestore lifecycle policy does not restore a node that was detached while paused.',
+      (WidgetTester tester) async {
+        final FocusLifecyclePolicy oldPolicy = tester.binding.focusManager.lifecyclePolicy;
+        addTearDown(() => tester.binding.focusManager.lifecyclePolicy = oldPolicy);
+        tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.suspendAndRestore;
+
+        final BuildContext context = await setupWidget(tester);
+        final scope = FocusScopeNode(debugLabel: 'Scope');
+        addTearDown(scope.dispose);
+        final FocusAttachment scopeAttachment = scope.attach(context);
+        final focusNode = FocusNode(debugLabel: 'Focus Node');
+        addTearDown(focusNode.dispose);
+        final FocusAttachment focusNodeAttachment = focusNode.attach(context);
+        scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
+        focusNodeAttachment.reparent(parent: scope);
+        focusNode.requestFocus();
+        await tester.pump();
+        expect(focusNode.hasPrimaryFocus, isTrue);
+
+        // Pause the app — focus is suspended and saved.
+        await setAppLifecycleState(AppLifecycleState.paused);
+        expect(focusNode.hasPrimaryFocus, isFalse);
+
+        // Remove the node while the app is paused.
+        focusNodeAttachment.detach();
+
+        // On resume, the detached node should not be restored.
+        await setAppLifecycleState(AppLifecycleState.resumed);
+        expect(focusNode.hasPrimaryFocus, isFalse);
+      },
+      variant: TargetPlatformVariant.all(),
+    );
+
+    testWidgets(
+      'suspendAndRestore lifecycle policy does not restore focus when another node requests focus while paused.',
+      (WidgetTester tester) async {
+        final FocusLifecyclePolicy oldPolicy = tester.binding.focusManager.lifecyclePolicy;
+        addTearDown(() => tester.binding.focusManager.lifecyclePolicy = oldPolicy);
+        tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.suspendAndRestore;
+
+        final BuildContext context = await setupWidget(tester);
+        final scope = FocusScopeNode(debugLabel: 'Scope');
+        addTearDown(scope.dispose);
+        scope.attach(context).reparent(parent: tester.binding.focusManager.rootScope);
+        final nodeA = FocusNode(debugLabel: 'A');
+        addTearDown(nodeA.dispose);
+        nodeA.attach(context).reparent(parent: scope);
+        final nodeB = FocusNode(debugLabel: 'B');
+        addTearDown(nodeB.dispose);
+        nodeB.attach(context).reparent(parent: scope);
+
+        nodeA.requestFocus();
+        await tester.pump();
+        expect(nodeA.hasPrimaryFocus, isTrue);
+
+        // Pause the app — nodeA's focus is suspended and saved.
+        await setAppLifecycleState(AppLifecycleState.paused);
+        expect(nodeA.hasPrimaryFocus, isFalse);
+
+        // Another node requests focus before the app resumes.
+        nodeB.requestFocus();
+
+        // On resume, the suspended nodeA must not steal focus back from nodeB.
+        await setAppLifecycleState(AppLifecycleState.resumed);
+        await tester.pump();
+        expect(nodeB.hasPrimaryFocus, isTrue);
+        expect(nodeA.hasPrimaryFocus, isFalse);
+      },
+      variant: TargetPlatformVariant.all(),
+    );
+
+    testWidgets(
+      'keepFocused lifecycle policy keeps primary focus intact through lifecycle changes.',
+      (WidgetTester tester) async {
+        final FocusLifecyclePolicy oldPolicy = tester.binding.focusManager.lifecyclePolicy;
+        addTearDown(() => tester.binding.focusManager.lifecyclePolicy = oldPolicy);
+        tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.keepFocused;
+
+        final BuildContext context = await setupWidget(tester);
+        final scope = FocusScopeNode(debugLabel: 'Scope');
+        addTearDown(scope.dispose);
+        final FocusAttachment scopeAttachment = scope.attach(context);
+        final focusNode = FocusNode(debugLabel: 'Focus Node');
+        addTearDown(focusNode.dispose);
+        final FocusAttachment focusNodeAttachment = focusNode.attach(context);
+        scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
+        focusNodeAttachment.reparent(parent: scope);
+        focusNode.requestFocus();
+        await tester.pump();
+        expect(focusNode.hasPrimaryFocus, isTrue);
+
+        // keepFocused removes the lifecycle listener regardless of platform, so focus
+        // is unaffected by lifecycle changes on all platforms including web.
+        await setAppLifecycleState(AppLifecycleState.paused);
+        expect(focusNode.hasPrimaryFocus, isTrue);
+
+        await setAppLifecycleState(AppLifecycleState.resumed);
+        expect(focusNode.hasPrimaryFocus, isTrue);
+      },
+      variant: TargetPlatformVariant.all(),
+    );
+
+    testWidgets(
+      'Switching back to automatic lifecycle policy on desktop re-enables lifecycle focus save and restore.',
+      (WidgetTester tester) async {
+        final FocusLifecyclePolicy oldPolicy = tester.binding.focusManager.lifecyclePolicy;
+        addTearDown(() => tester.binding.focusManager.lifecyclePolicy = oldPolicy);
+        tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.automatic;
+
+        final BuildContext context = await setupWidget(tester);
+        final scope = FocusScopeNode(debugLabel: 'Scope');
+        addTearDown(scope.dispose);
+        final FocusAttachment scopeAttachment = scope.attach(context);
+        final focusNode = FocusNode(debugLabel: 'Focus Node');
+        addTearDown(focusNode.dispose);
+        final FocusAttachment focusNodeAttachment = focusNode.attach(context);
+        scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
+        focusNodeAttachment.reparent(parent: scope);
+        focusNode.requestFocus();
+        await tester.pump();
+        expect(focusNode.hasPrimaryFocus, isTrue);
+
+        // Disable save/restore, confirm focus persists through lifecycle.
+        tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.keepFocused;
+        await setAppLifecycleState(AppLifecycleState.paused);
+        expect(focusNode.hasPrimaryFocus, isTrue);
+        await setAppLifecycleState(AppLifecycleState.resumed);
+        expect(focusNode.hasPrimaryFocus, isTrue);
+
+        // Restore automatic policy — save/restore should be active again.
+        tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.automatic;
+        await setAppLifecycleState(AppLifecycleState.paused);
+        expect(focusNode.hasPrimaryFocus, isFalse);
+
+        await setAppLifecycleState(AppLifecycleState.resumed);
+        expect(focusNode.hasPrimaryFocus, isTrue);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'Switching the lifecycle policy to keepFocused while app is paused discards the saved focus node.',
+      (WidgetTester tester) async {
+        final FocusLifecyclePolicy oldPolicy = tester.binding.focusManager.lifecyclePolicy;
+        addTearDown(() => tester.binding.focusManager.lifecyclePolicy = oldPolicy);
+        tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.suspendAndRestore;
+
+        final BuildContext context = await setupWidget(tester);
+        final scope = FocusScopeNode(debugLabel: 'Scope');
+        addTearDown(scope.dispose);
+        final FocusAttachment scopeAttachment = scope.attach(context);
+        final focusNode = FocusNode(debugLabel: 'Focus Node');
+        addTearDown(focusNode.dispose);
+        final FocusAttachment focusNodeAttachment = focusNode.attach(context);
+        scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
+        focusNodeAttachment.reparent(parent: scope);
+        focusNode.requestFocus();
+        await tester.pump();
+        expect(focusNode.hasPrimaryFocus, isTrue);
+
+        // Pause the app — focus is suspended and saved.
+        await setAppLifecycleState(AppLifecycleState.paused);
+        expect(focusNode.hasPrimaryFocus, isFalse);
+
+        // Switch to keepFocused while paused — the suspended node must be discarded.
+        tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.keepFocused;
+        // Switch back so the lifecycle listener is registered again and
+        // receives the resumed state below.
+        tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.suspendAndRestore;
+
+        // On resume, the previously suspended node should NOT be restored.
+        await setAppLifecycleState(AppLifecycleState.resumed);
+        expect(focusNode.hasPrimaryFocus, isFalse);
+      },
+      variant: TargetPlatformVariant.all(),
+    );
+
+    testWidgets(
+      'Switching back to automatic lifecycle policy on mobile stops lifecycle focus save and restore.',
+      (WidgetTester tester) async {
+        final FocusLifecyclePolicy oldPolicy = tester.binding.focusManager.lifecyclePolicy;
+        addTearDown(() => tester.binding.focusManager.lifecyclePolicy = oldPolicy);
+        tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.suspendAndRestore;
+
+        final BuildContext context = await setupWidget(tester);
+        final scope = FocusScopeNode(debugLabel: 'Scope');
+        addTearDown(scope.dispose);
+        final FocusAttachment scopeAttachment = scope.attach(context);
+        final focusNode = FocusNode(debugLabel: 'Focus Node');
+        addTearDown(focusNode.dispose);
+        final FocusAttachment focusNodeAttachment = focusNode.attach(context);
+        scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
+        focusNodeAttachment.reparent(parent: scope);
+        focusNode.requestFocus();
+        await tester.pump();
+        expect(focusNode.hasPrimaryFocus, isTrue);
+
+        // With suspendAndRestore, focus is cleared on mobile.
+        await setAppLifecycleState(AppLifecycleState.paused);
+        expect(focusNode.hasPrimaryFocus, isFalse);
+        await setAppLifecycleState(AppLifecycleState.resumed);
+        expect(focusNode.hasPrimaryFocus, isTrue);
+
+        // Switch back to automatic — on mobile the listener should be removed,
+        // so subsequent lifecycle changes must no longer affect focus.
+        tester.binding.focusManager.lifecyclePolicy = FocusLifecyclePolicy.automatic;
+        await setAppLifecycleState(AppLifecycleState.paused);
+        expect(focusNode.hasPrimaryFocus, isTrue);
+
+        await setAppLifecycleState(AppLifecycleState.resumed);
+        expect(focusNode.hasPrimaryFocus, isTrue);
+      },
+      skip: kIsWeb, // [intended] kIsWeb overrides defaultTargetPlatform for lifecycle policy.
+      variant: const TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
   });
 
   group(FocusScopeNode, () {
-
-    testWidgetsWithLeakTracking('Can setFirstFocus on a scope with no manager.', (WidgetTester tester) async {
+    testWidgets('Can setFirstFocus on a scope with no manager.', (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope = FocusScopeNode(debugLabel: 'Scope');
+      final scope = FocusScopeNode(debugLabel: 'Scope');
       addTearDown(scope.dispose);
       scope.attach(context);
-      final FocusScopeNode parent = FocusScopeNode(debugLabel: 'Parent');
+      final parent = FocusScopeNode(debugLabel: 'Parent');
       addTearDown(parent.dispose);
       parent.attach(context);
-      final FocusScopeNode child1 = FocusScopeNode(debugLabel: 'Child 1');
+      final child1 = FocusScopeNode(debugLabel: 'Child 1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusScopeNode child2 = FocusScopeNode(debugLabel: 'Child 2');
+      final child2 = FocusScopeNode(debugLabel: 'Child 2');
       addTearDown(child2.dispose);
       child2.attach(context);
       scope.setFirstFocus(parent);
@@ -386,18 +770,18 @@ void main() {
       expect(scope.focusedChild, equals(parent));
     });
 
-    testWidgetsWithLeakTracking('Removing a node removes it from scope.', (WidgetTester tester) async {
+    testWidgets('Removing a node removes it from scope.', (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope = FocusScopeNode();
+      final scope = FocusScopeNode();
       addTearDown(scope.dispose);
       final FocusAttachment scopeAttachment = scope.attach(context);
-      final FocusNode parent = FocusNode();
+      final parent = FocusNode();
       addTearDown(parent.dispose);
       final FocusAttachment parentAttachment = parent.attach(context);
-      final FocusNode child1 = FocusNode();
+      final child1 = FocusNode();
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode();
+      final child2 = FocusNode();
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
       scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -415,18 +799,18 @@ void main() {
       expect(scope.focusedChild, isNull);
     });
 
-    testWidgetsWithLeakTracking('Can add children to scope and focus', (WidgetTester tester) async {
+    testWidgets('Can add children to scope and focus', (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope = FocusScopeNode();
+      final scope = FocusScopeNode();
       addTearDown(scope.dispose);
       final FocusAttachment scopeAttachment = scope.attach(context);
-      final FocusNode parent = FocusNode();
+      final parent = FocusNode();
       addTearDown(parent.dispose);
       final FocusAttachment parentAttachment = parent.attach(context);
-      final FocusNode child1 = FocusNode();
+      final child1 = FocusNode();
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode();
+      final child2 = FocusNode();
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
       scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -459,12 +843,56 @@ void main() {
       expect(child2.hasPrimaryFocus, isTrue);
     });
 
-    testWidgetsWithLeakTracking('Requesting focus before adding to tree results in a request after adding', (WidgetTester tester) async {
+    // Regression test for https://github.com/flutter/flutter/issues/136758
+    testWidgets('removing grandchildren from scope updates focusedChild', (
+      WidgetTester tester,
+    ) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope = FocusScopeNode();
+
+      // Sets up this focus node tree:
+      //
+      //  root
+      //   |
+      // scope1
+      //   |
+      // child1
+      //   |
+      // child2
+      final scope1 = FocusScopeNode(debugLabel: 'scope1');
+      addTearDown(scope1.dispose);
+      final FocusAttachment scope2Attachment = scope1.attach(context);
+      scope2Attachment.reparent(parent: tester.binding.focusManager.rootScope);
+
+      final child1 = FocusNode(debugLabel: 'child1');
+      addTearDown(child1.dispose);
+      final FocusAttachment child2Attachment = child1.attach(context);
+
+      final child2 = FocusNode(debugLabel: 'child2');
+      addTearDown(child2.dispose);
+      final FocusAttachment child3Attachment = child2.attach(context);
+
+      child2Attachment.reparent(parent: scope1);
+      child3Attachment.reparent(parent: child1);
+      expect(child1.parent, equals(scope1));
+      expect(scope1.children.first, equals(child1));
+      child2.requestFocus();
+      await tester.pump();
+      expect(scope1.focusedChild, equals(child2));
+
+      // Detach the middle child and make sure that the scope is updated so that
+      // it no longer references child2 as the focused child.
+      child2Attachment.detach();
+      expect(scope1.focusedChild, isNull);
+    });
+
+    testWidgets('Requesting focus before adding to tree results in a request after adding', (
+      WidgetTester tester,
+    ) async {
+      final BuildContext context = await setupWidget(tester);
+      final scope = FocusScopeNode();
       addTearDown(scope.dispose);
       final FocusAttachment scopeAttachment = scope.attach(context);
-      final FocusNode child = FocusNode();
+      final child = FocusNode();
       addTearDown(child.dispose);
       child.requestFocus();
       expect(child.hasPrimaryFocus, isFalse); // not attached yet.
@@ -478,21 +906,24 @@ void main() {
       expect(child.hasPrimaryFocus, isFalse); // not parented yet.
       childAttachment.reparent(parent: scope);
       await tester.pump();
-      expect(child.hasPrimaryFocus, isTrue); // now attached and parented, so focus finally happened.
+      expect(
+        child.hasPrimaryFocus,
+        isTrue,
+      ); // now attached and parented, so focus finally happened.
     });
 
-    testWidgetsWithLeakTracking('Autofocus works.', (WidgetTester tester) async {
+    testWidgets('Autofocus works.', (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope = FocusScopeNode(debugLabel: 'Scope');
+      final scope = FocusScopeNode(debugLabel: 'Scope');
       addTearDown(scope.dispose);
       final FocusAttachment scopeAttachment = scope.attach(context);
-      final FocusNode parent = FocusNode(debugLabel: 'Parent');
+      final parent = FocusNode(debugLabel: 'Parent');
       addTearDown(parent.dispose);
       final FocusAttachment parentAttachment = parent.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'Child 1');
+      final child1 = FocusNode(debugLabel: 'Child 1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode(debugLabel: 'Child 2');
+      final child2 = FocusNode(debugLabel: 'Child 2');
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
       scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -522,18 +953,20 @@ void main() {
       expect(child2.hasPrimaryFocus, isFalse);
     });
 
-    testWidgetsWithLeakTracking('Adding a focusedChild to a scope sets scope as focusedChild in parent scope', (WidgetTester tester) async {
+    testWidgets('Adding a focusedChild to a scope sets scope as focusedChild in parent scope', (
+      WidgetTester tester,
+    ) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope1 = FocusScopeNode();
+      final scope1 = FocusScopeNode();
       addTearDown(scope1.dispose);
       final FocusAttachment scope1Attachment = scope1.attach(context);
-      final FocusScopeNode scope2 = FocusScopeNode();
+      final scope2 = FocusScopeNode();
       addTearDown(scope2.dispose);
       final FocusAttachment scope2Attachment = scope2.attach(context);
-      final FocusNode child1 = FocusNode();
+      final child1 = FocusNode();
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode();
+      final child2 = FocusNode();
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
       scope1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -558,21 +991,21 @@ void main() {
       expect(child2.hasPrimaryFocus, isFalse);
     });
 
-    testWidgetsWithLeakTracking('Can move node with focus without losing focus', (WidgetTester tester) async {
+    testWidgets('Can move node with focus without losing focus', (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope = FocusScopeNode(debugLabel: 'Scope');
+      final scope = FocusScopeNode(debugLabel: 'Scope');
       addTearDown(scope.dispose);
       final FocusAttachment scopeAttachment = scope.attach(context);
-      final FocusNode parent1 = FocusNode(debugLabel: 'Parent 1');
+      final parent1 = FocusNode(debugLabel: 'Parent 1');
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode(debugLabel: 'Parent 2');
+      final parent2 = FocusNode(debugLabel: 'Parent 2');
       addTearDown(parent2.dispose);
       final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'Child 1');
+      final child1 = FocusNode(debugLabel: 'Child 1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode(debugLabel: 'Child 2');
+      final child2 = FocusNode(debugLabel: 'Child 2');
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
       scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -600,21 +1033,41 @@ void main() {
       expect(parent2.children.first, equals(child1));
     });
 
-    testWidgetsWithLeakTracking('canRequestFocus affects children.', (WidgetTester tester) async {
+    test('FocusScopeNode.canRequestFocus affects descendantsAreFocusable', () {
+      final scope = FocusScopeNode(debugLabel: 'Scope');
+
+      scope.descendantsAreFocusable = false;
+      expect(scope.descendantsAreFocusable, isFalse);
+      expect(scope.canRequestFocus, isTrue);
+
+      scope.descendantsAreFocusable = true;
+      expect(scope.descendantsAreFocusable, isTrue);
+      expect(scope.canRequestFocus, isTrue);
+
+      scope.canRequestFocus = false;
+      expect(scope.descendantsAreFocusable, isFalse);
+      expect(scope.canRequestFocus, isFalse);
+
+      scope.canRequestFocus = true;
+      expect(scope.descendantsAreFocusable, isTrue);
+      expect(scope.canRequestFocus, isTrue);
+    });
+
+    testWidgets('canRequestFocus affects children.', (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope = FocusScopeNode(debugLabel: 'Scope');
+      final scope = FocusScopeNode(debugLabel: 'Scope');
       addTearDown(scope.dispose);
       final FocusAttachment scopeAttachment = scope.attach(context);
-      final FocusNode parent1 = FocusNode(debugLabel: 'Parent 1');
+      final parent1 = FocusNode(debugLabel: 'Parent 1');
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode(debugLabel: 'Parent 2');
+      final parent2 = FocusNode(debugLabel: 'Parent 2');
       addTearDown(parent2.dispose);
       final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'Child 1');
+      final child1 = FocusNode(debugLabel: 'Child 1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode(debugLabel: 'Child 2');
+      final child2 = FocusNode(debugLabel: 'Child 2');
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
       scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -645,21 +1098,21 @@ void main() {
       expect(parent1.traversalChildren.contains(child2), isFalse);
     });
 
-    testWidgetsWithLeakTracking("skipTraversal doesn't affect children.", (WidgetTester tester) async {
+    testWidgets("skipTraversal doesn't affect children.", (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope = FocusScopeNode(debugLabel: 'Scope');
+      final scope = FocusScopeNode(debugLabel: 'Scope');
       addTearDown(scope.dispose);
       final FocusAttachment scopeAttachment = scope.attach(context);
-      final FocusNode parent1 = FocusNode(debugLabel: 'Parent 1');
+      final parent1 = FocusNode(debugLabel: 'Parent 1');
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode(debugLabel: 'Parent 2');
+      final parent2 = FocusNode(debugLabel: 'Parent 2');
       addTearDown(parent2.dispose);
       final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'Child 1');
+      final child1 = FocusNode(debugLabel: 'Child 1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode(debugLabel: 'Child 2');
+      final child2 = FocusNode(debugLabel: 'Child 2');
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
       scopeAttachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -685,30 +1138,30 @@ void main() {
       expect(scope.traversalDescendants.contains(child2), isTrue);
     });
 
-    testWidgetsWithLeakTracking('Can move node between scopes and lose scope focus', (WidgetTester tester) async {
+    testWidgets('Can move node between scopes and lose scope focus', (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope1 = FocusScopeNode(debugLabel: 'scope1')..attach(context);
+      final scope1 = FocusScopeNode(debugLabel: 'scope1')..attach(context);
       addTearDown(scope1.dispose);
       final FocusAttachment scope1Attachment = scope1.attach(context);
-      final FocusScopeNode scope2 = FocusScopeNode(debugLabel: 'scope2');
+      final scope2 = FocusScopeNode(debugLabel: 'scope2');
       addTearDown(scope2.dispose);
       final FocusAttachment scope2Attachment = scope2.attach(context);
-      final FocusNode parent1 = FocusNode(debugLabel: 'parent1');
+      final parent1 = FocusNode(debugLabel: 'parent1');
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode(debugLabel: 'parent2');
+      final parent2 = FocusNode(debugLabel: 'parent2');
       addTearDown(parent2.dispose);
       final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'child1');
+      final child1 = FocusNode(debugLabel: 'child1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode(debugLabel: 'child2');
+      final child2 = FocusNode(debugLabel: 'child2');
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
-      final FocusNode child3 = FocusNode(debugLabel: 'child3');
+      final child3 = FocusNode(debugLabel: 'child3');
       addTearDown(child3.dispose);
       final FocusAttachment child3Attachment = child3.attach(context);
-      final FocusNode child4 = FocusNode(debugLabel: 'child4');
+      final child4 = FocusNode(debugLabel: 'child4');
       addTearDown(child4.dispose);
       final FocusAttachment child4Attachment = child4.attach(context);
       scope1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -731,30 +1184,32 @@ void main() {
       expect(parent2.children.contains(child1), isTrue);
     });
 
-    testWidgetsWithLeakTracking('ancestors and descendants are computed and recomputed properly', (WidgetTester tester) async {
+    testWidgets('ancestors and descendants are computed and recomputed properly', (
+      WidgetTester tester,
+    ) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope1 = FocusScopeNode(debugLabel: 'scope1');
+      final scope1 = FocusScopeNode(debugLabel: 'scope1');
       addTearDown(scope1.dispose);
       final FocusAttachment scope1Attachment = scope1.attach(context);
-      final FocusScopeNode scope2 = FocusScopeNode(debugLabel: 'scope2');
+      final scope2 = FocusScopeNode(debugLabel: 'scope2');
       addTearDown(scope2.dispose);
       final FocusAttachment scope2Attachment = scope2.attach(context);
-      final FocusNode parent1 = FocusNode(debugLabel: 'parent1');
+      final parent1 = FocusNode(debugLabel: 'parent1');
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode(debugLabel: 'parent2');
+      final parent2 = FocusNode(debugLabel: 'parent2');
       addTearDown(parent2.dispose);
       final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'child1');
+      final child1 = FocusNode(debugLabel: 'child1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode(debugLabel: 'child2');
+      final child2 = FocusNode(debugLabel: 'child2');
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
-      final FocusNode child3 = FocusNode(debugLabel: 'child3');
+      final child3 = FocusNode(debugLabel: 'child3');
       addTearDown(child3.dispose);
       final FocusAttachment child3Attachment = child3.attach(context);
-      final FocusNode child4 = FocusNode(debugLabel: 'child4');
+      final child4 = FocusNode(debugLabel: 'child4');
       addTearDown(child4.dispose);
       final FocusAttachment child4Attachment = child4.attach(context);
       scope1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -767,38 +1222,75 @@ void main() {
       child4Attachment.reparent(parent: parent2);
       child4.requestFocus();
       await tester.pump();
-      expect(child4.ancestors, equals(<FocusNode>[parent2, scope2, tester.binding.focusManager.rootScope]));
-      expect(tester.binding.focusManager.rootScope.descendants, equals(<FocusNode>[child1, child2, parent1, scope1, child3, child4, parent2, scope2]));
+      final FocusScopeNode rootScope = tester.binding.focusManager.rootScope;
+      final preamble = <FocusNode>[
+        rootScope.children.first.children.first, // The View Node,
+        rootScope.children.first, // The FocusTraversal node above the view
+      ];
+      expect(
+        child4.ancestors,
+        equals(<FocusNode>[parent2, scope2, tester.binding.focusManager.rootScope]),
+      );
+      expect(
+        rootScope.descendants,
+        equals(<FocusNode>[
+          ...preamble,
+          child1,
+          child2,
+          parent1,
+          scope1,
+          child3,
+          child4,
+          parent2,
+          scope2,
+        ]),
+      );
       scope2Attachment.reparent(parent: child2);
       await tester.pump();
-      expect(child4.ancestors, equals(<FocusNode>[parent2, scope2, child2, parent1, scope1, tester.binding.focusManager.rootScope]));
-      expect(tester.binding.focusManager.rootScope.descendants, equals(<FocusNode>[child1, child3, child4, parent2, scope2, child2, parent1, scope1]));
+      expect(
+        child4.ancestors,
+        equals(<FocusNode>[parent2, scope2, child2, parent1, scope1, rootScope]),
+      );
+      expect(
+        tester.binding.focusManager.rootScope.descendants,
+        equals(<FocusNode>[
+          ...preamble,
+          child1,
+          child3,
+          child4,
+          parent2,
+          scope2,
+          child2,
+          parent1,
+          scope1,
+        ]),
+      );
     });
 
-    testWidgetsWithLeakTracking('Can move focus between scopes and keep focus', (WidgetTester tester) async {
+    testWidgets('Can move focus between scopes and keep focus', (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope1 = FocusScopeNode();
+      final scope1 = FocusScopeNode();
       addTearDown(scope1.dispose);
       final FocusAttachment scope1Attachment = scope1.attach(context);
-      final FocusScopeNode scope2 = FocusScopeNode();
+      final scope2 = FocusScopeNode();
       addTearDown(scope2.dispose);
       final FocusAttachment scope2Attachment = scope2.attach(context);
-      final FocusNode parent1 = FocusNode();
+      final parent1 = FocusNode();
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode();
+      final parent2 = FocusNode();
       addTearDown(parent2.dispose);
       final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode();
+      final child1 = FocusNode();
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode();
+      final child2 = FocusNode();
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
-      final FocusNode child3 = FocusNode();
+      final child3 = FocusNode();
       addTearDown(child3.dispose);
       final FocusAttachment child3Attachment = child3.attach(context);
-      final FocusNode child4 = FocusNode();
+      final child4 = FocusNode();
       addTearDown(child4.dispose);
       final FocusAttachment child4Attachment = child4.attach(context);
       scope1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -841,30 +1333,32 @@ void main() {
       expect(scope2.focusedChild, equals(child4));
     });
 
-    testWidgetsWithLeakTracking('Unfocus with disposition previouslyFocusedChild works properly', (WidgetTester tester) async {
+    testWidgets('Unfocus with disposition previouslyFocusedChild works properly', (
+      WidgetTester tester,
+    ) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope1 = FocusScopeNode(debugLabel: 'scope1')..attach(context);
+      final scope1 = FocusScopeNode(debugLabel: 'scope1')..attach(context);
       addTearDown(scope1.dispose);
       final FocusAttachment scope1Attachment = scope1.attach(context);
-      final FocusScopeNode scope2 = FocusScopeNode(debugLabel: 'scope2');
+      final scope2 = FocusScopeNode(debugLabel: 'scope2');
       addTearDown(scope2.dispose);
       final FocusAttachment scope2Attachment = scope2.attach(context);
-      final FocusNode parent1 = FocusNode(debugLabel: 'parent1');
+      final parent1 = FocusNode(debugLabel: 'parent1');
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode(debugLabel: 'parent2');
+      final parent2 = FocusNode(debugLabel: 'parent2');
       addTearDown(parent2.dispose);
       final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'child1');
+      final child1 = FocusNode(debugLabel: 'child1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode(debugLabel: 'child2');
+      final child2 = FocusNode(debugLabel: 'child2');
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
-      final FocusNode child3 = FocusNode(debugLabel: 'child3');
+      final child3 = FocusNode(debugLabel: 'child3');
       addTearDown(child3.dispose);
       final FocusAttachment child3Attachment = child3.attach(context);
-      final FocusNode child4 = FocusNode(debugLabel: 'child4');
+      final child4 = FocusNode(debugLabel: 'child4');
       addTearDown(child4.dispose);
       final FocusAttachment child4Attachment = child4.attach(context);
       scope1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -930,30 +1424,30 @@ void main() {
       expect(child3.hasPrimaryFocus, isTrue);
     });
 
-    testWidgetsWithLeakTracking('Unfocus with disposition scope works properly', (WidgetTester tester) async {
+    testWidgets('Unfocus with disposition scope works properly', (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope1 = FocusScopeNode(debugLabel: 'scope1')..attach(context);
+      final scope1 = FocusScopeNode(debugLabel: 'scope1')..attach(context);
       addTearDown(scope1.dispose);
       final FocusAttachment scope1Attachment = scope1.attach(context);
-      final FocusScopeNode scope2 = FocusScopeNode(debugLabel: 'scope2');
+      final scope2 = FocusScopeNode(debugLabel: 'scope2');
       addTearDown(scope2.dispose);
       final FocusAttachment scope2Attachment = scope2.attach(context);
-      final FocusNode parent1 = FocusNode(debugLabel: 'parent1');
+      final parent1 = FocusNode(debugLabel: 'parent1');
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode(debugLabel: 'parent2');
+      final parent2 = FocusNode(debugLabel: 'parent2');
       addTearDown(parent2.dispose);
       final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'child1');
+      final child1 = FocusNode(debugLabel: 'child1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode(debugLabel: 'child2');
+      final child2 = FocusNode(debugLabel: 'child2');
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
-      final FocusNode child3 = FocusNode(debugLabel: 'child3');
+      final child3 = FocusNode(debugLabel: 'child3');
       addTearDown(child3.dispose);
       final FocusAttachment child3Attachment = child3.attach(context);
-      final FocusNode child4 = FocusNode(debugLabel: 'child4');
+      final child4 = FocusNode(debugLabel: 'child4');
       addTearDown(child4.dispose);
       final FocusAttachment child4Attachment = child4.attach(context);
       scope1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -1023,30 +1517,32 @@ void main() {
       expect(FocusManager.instance.rootScope.hasPrimaryFocus, isTrue);
     });
 
-    testWidgetsWithLeakTracking('Unfocus works properly when some nodes are unfocusable', (WidgetTester tester) async {
+    testWidgets('Unfocus works properly when some nodes are unfocusable', (
+      WidgetTester tester,
+    ) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope1 = FocusScopeNode(debugLabel: 'scope1')..attach(context);
+      final scope1 = FocusScopeNode(debugLabel: 'scope1')..attach(context);
       addTearDown(scope1.dispose);
       final FocusAttachment scope1Attachment = scope1.attach(context);
-      final FocusScopeNode scope2 = FocusScopeNode(debugLabel: 'scope2');
+      final scope2 = FocusScopeNode(debugLabel: 'scope2');
       addTearDown(scope2.dispose);
       final FocusAttachment scope2Attachment = scope2.attach(context);
-      final FocusNode parent1 = FocusNode(debugLabel: 'parent1');
+      final parent1 = FocusNode(debugLabel: 'parent1');
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode(debugLabel: 'parent2');
+      final parent2 = FocusNode(debugLabel: 'parent2');
       addTearDown(parent2.dispose);
       final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'child1');
+      final child1 = FocusNode(debugLabel: 'child1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode(debugLabel: 'child2');
+      final child2 = FocusNode(debugLabel: 'child2');
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
-      final FocusNode child3 = FocusNode(debugLabel: 'child3');
+      final child3 = FocusNode(debugLabel: 'child3');
       addTearDown(child3.dispose);
       final FocusAttachment child3Attachment = child3.attach(context);
-      final FocusNode child4 = FocusNode(debugLabel: 'child4');
+      final child4 = FocusNode(debugLabel: 'child4');
       addTearDown(child4.dispose);
       final FocusAttachment child4Attachment = child4.attach(context);
       scope1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -1097,71 +1593,76 @@ void main() {
       expect(child2.hasPrimaryFocus, isFalse);
     });
 
-    testWidgetsWithLeakTracking('Requesting focus on a scope works properly when some focusedChild nodes are unfocusable', (WidgetTester tester) async {
-      final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope1 = FocusScopeNode(debugLabel: 'scope1')..attach(context);
-      addTearDown(scope1.dispose);
-      final FocusAttachment scope1Attachment = scope1.attach(context);
-      final FocusScopeNode scope2 = FocusScopeNode(debugLabel: 'scope2');
-      addTearDown(scope2.dispose);
-      final FocusAttachment scope2Attachment = scope2.attach(context);
-      final FocusNode parent1 = FocusNode(debugLabel: 'parent1');
-      addTearDown(parent1.dispose);
-      final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode(debugLabel: 'parent2');
-      addTearDown(parent2.dispose);
-      final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'child1');
-      addTearDown(child1.dispose);
-      final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode(debugLabel: 'child2');
-      addTearDown(child2.dispose);
-      final FocusAttachment child2Attachment = child2.attach(context);
-      final FocusNode child3 = FocusNode(debugLabel: 'child3');
-      addTearDown(child3.dispose);
-      final FocusAttachment child3Attachment = child3.attach(context);
-      final FocusNode child4 = FocusNode(debugLabel: 'child4');
-      addTearDown(child4.dispose);
-      final FocusAttachment child4Attachment = child4.attach(context);
-      scope1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
-      scope2Attachment.reparent(parent: tester.binding.focusManager.rootScope);
-      parent1Attachment.reparent(parent: scope1);
-      parent2Attachment.reparent(parent: scope2);
-      child1Attachment.reparent(parent: parent1);
-      child2Attachment.reparent(parent: parent1);
-      child3Attachment.reparent(parent: parent2);
-      child4Attachment.reparent(parent: parent2);
+    testWidgets(
+      'Requesting focus on a scope works properly when some focusedChild nodes are unfocusable',
+      (WidgetTester tester) async {
+        final BuildContext context = await setupWidget(tester);
+        final scope1 = FocusScopeNode(debugLabel: 'scope1')..attach(context);
+        addTearDown(scope1.dispose);
+        final FocusAttachment scope1Attachment = scope1.attach(context);
+        final scope2 = FocusScopeNode(debugLabel: 'scope2');
+        addTearDown(scope2.dispose);
+        final FocusAttachment scope2Attachment = scope2.attach(context);
+        final parent1 = FocusNode(debugLabel: 'parent1');
+        addTearDown(parent1.dispose);
+        final FocusAttachment parent1Attachment = parent1.attach(context);
+        final parent2 = FocusNode(debugLabel: 'parent2');
+        addTearDown(parent2.dispose);
+        final FocusAttachment parent2Attachment = parent2.attach(context);
+        final child1 = FocusNode(debugLabel: 'child1');
+        addTearDown(child1.dispose);
+        final FocusAttachment child1Attachment = child1.attach(context);
+        final child2 = FocusNode(debugLabel: 'child2');
+        addTearDown(child2.dispose);
+        final FocusAttachment child2Attachment = child2.attach(context);
+        final child3 = FocusNode(debugLabel: 'child3');
+        addTearDown(child3.dispose);
+        final FocusAttachment child3Attachment = child3.attach(context);
+        final child4 = FocusNode(debugLabel: 'child4');
+        addTearDown(child4.dispose);
+        final FocusAttachment child4Attachment = child4.attach(context);
+        scope1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
+        scope2Attachment.reparent(parent: tester.binding.focusManager.rootScope);
+        parent1Attachment.reparent(parent: scope1);
+        parent2Attachment.reparent(parent: scope2);
+        child1Attachment.reparent(parent: parent1);
+        child2Attachment.reparent(parent: parent1);
+        child3Attachment.reparent(parent: parent2);
+        child4Attachment.reparent(parent: parent2);
 
-      // Build up a history.
-      child4.requestFocus();
-      await tester.pump();
-      child2.requestFocus();
-      await tester.pump();
-      child3.requestFocus();
-      await tester.pump();
-      child1.requestFocus();
-      await tester.pump();
-      expect(child1.hasPrimaryFocus, isTrue);
+        // Build up a history.
+        child4.requestFocus();
+        await tester.pump();
+        child2.requestFocus();
+        await tester.pump();
+        child3.requestFocus();
+        await tester.pump();
+        child1.requestFocus();
+        await tester.pump();
+        expect(child1.hasPrimaryFocus, isTrue);
 
-      child1.canRequestFocus = false;
-      child3.canRequestFocus = false;
-      await tester.pump();
-      scope1.requestFocus();
-      await tester.pump();
+        child1.canRequestFocus = false;
+        child3.canRequestFocus = false;
+        await tester.pump();
+        scope1.requestFocus();
+        await tester.pump();
 
-      expect(scope1.focusedChild, equals(child2));
-      expect(child2.hasPrimaryFocus, isTrue);
+        expect(scope1.focusedChild, equals(child2));
+        expect(child2.hasPrimaryFocus, isTrue);
 
-      scope2.requestFocus();
-      await tester.pump();
+        scope2.requestFocus();
+        await tester.pump();
 
-      expect(scope2.focusedChild, equals(child4));
-      expect(child4.hasPrimaryFocus, isTrue);
-    });
+        expect(scope2.focusedChild, equals(child4));
+        expect(child4.hasPrimaryFocus, isTrue);
+      },
+    );
 
-    testWidgetsWithLeakTracking('Key handling bubbles up and terminates when handled.', (WidgetTester tester) async {
-      final Set<FocusNode> receivedAnEvent = <FocusNode>{};
-      final Set<FocusNode> shouldHandle = <FocusNode>{};
+    testWidgets('Key handling bubbles up and terminates when handled.', (
+      WidgetTester tester,
+    ) async {
+      final receivedAnEvent = <FocusNode>{};
+      final shouldHandle = <FocusNode>{};
       KeyEventResult handleEvent(FocusNode node, RawKeyEvent event) {
         if (shouldHandle.contains(node)) {
           receivedAnEvent.add(node);
@@ -1176,28 +1677,28 @@ void main() {
       }
 
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope1 = FocusScopeNode(debugLabel: 'Scope 1');
+      final scope1 = FocusScopeNode(debugLabel: 'Scope 1');
       addTearDown(scope1.dispose);
       final FocusAttachment scope1Attachment = scope1.attach(context, onKey: handleEvent);
-      final FocusScopeNode scope2 = FocusScopeNode(debugLabel: 'Scope 2');
+      final scope2 = FocusScopeNode(debugLabel: 'Scope 2');
       addTearDown(scope2.dispose);
       final FocusAttachment scope2Attachment = scope2.attach(context, onKey: handleEvent);
-      final FocusNode parent1 = FocusNode(debugLabel: 'Parent 1', onKey: handleEvent);
+      final parent1 = FocusNode(debugLabel: 'Parent 1', onKey: handleEvent);
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode(debugLabel: 'Parent 2', onKey: handleEvent);
+      final parent2 = FocusNode(debugLabel: 'Parent 2', onKey: handleEvent);
       addTearDown(parent2.dispose);
       final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'Child 1');
+      final child1 = FocusNode(debugLabel: 'Child 1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context, onKey: handleEvent);
-      final FocusNode child2 = FocusNode(debugLabel: 'Child 2');
+      final child2 = FocusNode(debugLabel: 'Child 2');
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context, onKey: handleEvent);
-      final FocusNode child3 = FocusNode(debugLabel: 'Child 3');
+      final child3 = FocusNode(debugLabel: 'Child 3');
       addTearDown(child3.dispose);
       final FocusAttachment child3Attachment = child3.attach(context, onKey: handleEvent);
-      final FocusNode child4 = FocusNode(debugLabel: 'Child 4');
+      final child4 = FocusNode(debugLabel: 'Child 4');
       addTearDown(child4.dispose);
       final FocusAttachment child4Attachment = child4.attach(context, onKey: handleEvent);
       scope1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -1231,7 +1732,7 @@ void main() {
       expect(receivedAnEvent, isEmpty);
     }, variant: KeySimulatorTransitModeVariant.all());
 
-    testWidgetsWithLeakTracking('Initial highlight mode guesses correctly.', (WidgetTester tester) async {
+    testWidgets('Initial highlight mode guesses correctly.', (WidgetTester tester) async {
       FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic;
       switch (defaultTargetPlatform) {
         case TargetPlatform.fuchsia:
@@ -1245,35 +1746,83 @@ void main() {
       }
     }, variant: TargetPlatformVariant.all());
 
-    testWidgetsWithLeakTracking('Mouse events change initial focus highlight mode on mobile.', (WidgetTester tester) async {
+    testWidgets('Mouse events change initial focus highlight mode on mobile.', (
+      WidgetTester tester,
+    ) async {
       expect(FocusManager.instance.highlightMode, equals(FocusHighlightMode.touch));
       RendererBinding.instance.initMouseTracker(); // Clear out the mouse state.
-      final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse, pointer: 0);
+      final TestGesture gesture = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+        pointer: 0,
+      );
       await gesture.moveTo(Offset.zero);
       expect(FocusManager.instance.highlightMode, equals(FocusHighlightMode.traditional));
     }, variant: TargetPlatformVariant.mobile());
 
-    testWidgetsWithLeakTracking('Mouse events change initial focus highlight mode on desktop.', (WidgetTester tester) async {
+    testWidgets('Mouse events change initial focus highlight mode on desktop.', (
+      WidgetTester tester,
+    ) async {
       expect(FocusManager.instance.highlightMode, equals(FocusHighlightMode.traditional));
       RendererBinding.instance.initMouseTracker(); // Clear out the mouse state.
-      final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse, pointer: 0);
+      final TestGesture gesture = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+        pointer: 0,
+      );
       await gesture.moveTo(Offset.zero);
       expect(FocusManager.instance.highlightMode, equals(FocusHighlightMode.traditional));
     }, variant: TargetPlatformVariant.desktop());
 
-    testWidgetsWithLeakTracking('Keyboard events change initial focus highlight mode.', (WidgetTester tester) async {
+    testWidgets('Keyboard events change initial focus highlight mode.', (
+      WidgetTester tester,
+    ) async {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect(FocusManager.instance.highlightMode, equals(FocusHighlightMode.traditional));
     }, variant: TargetPlatformVariant.all());
 
-    testWidgetsWithLeakTracking('Events change focus highlight mode.', (WidgetTester tester) async {
+    // Regression test for https://github.com/flutter/flutter/pull/180753
+    testWidgets(
+      'Soft keyboard key events do not change focus highlight mode on Android.',
+      (WidgetTester tester) async {
+        await setupWidget(tester);
+
+        FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic;
+        await tester.tap(find.byType(Container), warnIfMissed: false);
+        await tester.pump();
+
+        expect(FocusManager.instance.highlightMode, equals(FocusHighlightMode.touch));
+
+        // Simulates a soft keyboard key event.
+        const kAndroidSoftKeyboardFlag = 0x00000002;
+        const kAndroidVirtualKeyboardDeviceId = -1;
+        final Map<String, dynamic> data = {
+          ...KeyEventSimulator.getKeyData(LogicalKeyboardKey.backspace, platform: 'android'),
+          'flags': kAndroidSoftKeyboardFlag,
+          'deviceId': kAndroidVirtualKeyboardDeviceId,
+          'source': 0x00000101,
+          'repeatCount': 0,
+        };
+
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          SystemChannels.keyEvent.name,
+          SystemChannels.keyEvent.codec.encodeMessage(data),
+          (ByteData? data) {},
+        );
+
+        expect(FocusManager.instance.highlightMode, equals(FocusHighlightMode.touch));
+      },
+      variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.android}),
+      skip: kIsWeb, // [intended] web incompatible with Android key events.
+    );
+
+    testWidgets('Events change focus highlight mode.', (WidgetTester tester) async {
       await setupWidget(tester);
-      int callCount = 0;
+      var callCount = 0;
       FocusHighlightMode? lastMode;
       void handleModeChange(FocusHighlightMode mode) {
         lastMode = mode;
         callCount++;
       }
+
       FocusManager.instance.addHighlightModeListener(handleModeChange);
       addTearDown(() => FocusManager.instance.removeHighlightModeListener(handleModeChange));
       expect(callCount, equals(0));
@@ -1288,31 +1837,70 @@ void main() {
       expect(callCount, equals(2));
       expect(lastMode, FocusHighlightMode.touch);
       expect(FocusManager.instance.highlightMode, equals(FocusHighlightMode.touch));
-      final TestGesture gesture = await tester.startGesture(Offset.zero, kind: PointerDeviceKind.mouse);
+      final TestGesture gesture = await tester.startGesture(
+        Offset.zero,
+        kind: PointerDeviceKind.mouse,
+      );
       await gesture.up();
-      expect(callCount, equals(3));
-      expect(lastMode, FocusHighlightMode.traditional);
-      expect(FocusManager.instance.highlightMode, equals(FocusHighlightMode.traditional));
+      expect(callCount, equals(2));
+      expect(lastMode, FocusHighlightMode.touch);
+      expect(FocusManager.instance.highlightMode, equals(FocusHighlightMode.touch));
       await tester.tap(find.byType(Container), warnIfMissed: false);
-      expect(callCount, equals(4));
+      expect(callCount, equals(2));
       expect(lastMode, FocusHighlightMode.touch);
       expect(FocusManager.instance.highlightMode, equals(FocusHighlightMode.touch));
       FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
-      expect(callCount, equals(5));
+      expect(callCount, equals(3));
       expect(lastMode, FocusHighlightMode.traditional);
       expect(FocusManager.instance.highlightMode, equals(FocusHighlightMode.traditional));
       FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTouch;
-      expect(callCount, equals(6));
+      expect(callCount, equals(4));
       expect(lastMode, FocusHighlightMode.touch);
       expect(FocusManager.instance.highlightMode, equals(FocusHighlightMode.touch));
     });
 
-    testWidgetsWithLeakTracking('implements debugFillProperties', (WidgetTester tester) async {
-      final DiagnosticPropertiesBuilder builder = DiagnosticPropertiesBuilder();
-      final FocusScopeNode scope = FocusScopeNode(debugLabel: 'Scope Label');
+    testWidgets('Scopes can be focused without sending focus to descendants.', (
+      WidgetTester tester,
+    ) async {
+      final scopeNode = FocusScopeNode(debugLabel: 'Scope1');
+      addTearDown(scopeNode.dispose);
+      final childFocusNode = FocusNode(debugLabel: 'Child1');
+      addTearDown(childFocusNode.dispose);
+      await tester.pumpWidget(
+        FocusScope.withExternalFocusNode(
+          focusScopeNode: scopeNode,
+          child: Focus(
+            debugLabel: 'Parent1',
+            child: FocusScope(
+              debugLabel: 'Scope2',
+              child: Focus.withExternalFocusNode(
+                focusNode: childFocusNode,
+                child: const SizedBox(),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      childFocusNode.requestFocus();
+      await tester.pump();
+      expect(scopeNode.hasFocus, isTrue);
+      expect(childFocusNode.hasPrimaryFocus, isTrue);
+
+      scopeNode.requestScopeFocus();
+      await tester.pump();
+      expect(scopeNode.hasPrimaryFocus, isTrue);
+      expect(childFocusNode.hasPrimaryFocus, isFalse);
+    });
+
+    testWidgets('implements debugFillProperties', (WidgetTester tester) async {
+      final builder = DiagnosticPropertiesBuilder();
+      final scope = FocusScopeNode(debugLabel: 'Scope Label');
       addTearDown(scope.dispose);
       scope.debugFillProperties(builder);
-      final List<String> description = builder.properties.map((DiagnosticsNode n) => n.toString()).toList();
+      final List<String> description = builder.properties
+          .map((DiagnosticsNode n) => n.toString())
+          .toList();
       expect(description, <String>[
         'context: null',
         'descendantsAreFocusable: true',
@@ -1323,30 +1911,30 @@ void main() {
       ]);
     });
 
-    testWidgetsWithLeakTracking('debugDescribeFocusTree produces correct output', (WidgetTester tester) async {
+    testWidgets('debugDescribeFocusTree produces correct output', (WidgetTester tester) async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode scope1 = FocusScopeNode(debugLabel: 'Scope 1');
+      final scope1 = FocusScopeNode(debugLabel: 'Scope 1');
       addTearDown(scope1.dispose);
       final FocusAttachment scope1Attachment = scope1.attach(context);
-      final FocusScopeNode scope2 = FocusScopeNode(); // No label, Just to test that it works.
+      final scope2 = FocusScopeNode(); // No label, Just to test that it works.
       addTearDown(scope2.dispose);
       final FocusAttachment scope2Attachment = scope2.attach(context);
-      final FocusNode parent1 = FocusNode(debugLabel: 'Parent 1');
+      final parent1 = FocusNode(debugLabel: 'Parent 1');
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode parent2 = FocusNode(debugLabel: 'Parent 2');
+      final parent2 = FocusNode(debugLabel: 'Parent 2');
       addTearDown(parent2.dispose);
       final FocusAttachment parent2Attachment = parent2.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'Child 1');
+      final child1 = FocusNode(debugLabel: 'Child 1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
-      final FocusNode child2 = FocusNode(); // No label, Just to test that it works.
+      final child2 = FocusNode(); // No label, Just to test that it works.
       addTearDown(child2.dispose);
       final FocusAttachment child2Attachment = child2.attach(context);
-      final FocusNode child3 = FocusNode(debugLabel: 'Child 3');
+      final child3 = FocusNode(debugLabel: 'Child 3');
       addTearDown(child3.dispose);
       final FocusAttachment child3Attachment = child3.attach(context);
-      final FocusNode child4 = FocusNode(debugLabel: 'Child 4');
+      final child4 = FocusNode(debugLabel: 'Child 4');
       addTearDown(child4.dispose);
       final FocusAttachment child4Attachment = child4.attach(context);
       scope1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -1365,16 +1953,25 @@ void main() {
         equalsIgnoringHashCodes(
           'FocusManager#00000\n'
           ' │ primaryFocus: FocusNode#00000(Child 4 [PRIMARY FOCUS])\n'
-          ' │ primaryFocusCreator: Container-[GlobalKey#00000] ← MediaQuery ←\n'
-          ' │   _MediaQueryFromView ← _PipelineOwnerScope ← _ViewScope ←\n'
-          ' │   _RawView-[_DeprecatedRawViewKey TestFlutterView#00000] ← View ←\n'
-          ' │   [root]\n'
+          ' │ primaryFocusCreator: Container-[GlobalKey#00000] ←\n'
+          ' │   _FocusInheritedScope ← _FocusScopeWithExternalFocusNode ←\n'
+          ' │   _FocusInheritedScope ← Focus ← FocusTraversalGroup ← MediaQuery\n'
+          ' │   ← _MediaQueryFromView ← _PipelineOwnerScope ← _ViewScope ←\n'
+          ' │   _RawViewInternal-[_DeprecatedRawViewKey TestFlutterView#00000]\n'
+          ' │   ← RawView ← View ← [root]\n'
           ' │\n'
           ' └─rootScope: FocusScopeNode#00000(Root Focus Scope [IN FOCUS PATH])\n'
           '   │ IN FOCUS PATH\n'
           '   │ focusedChildren: FocusScopeNode#00000([IN FOCUS PATH])\n'
           '   │\n'
-          '   ├─Child 1: FocusScopeNode#00000(Scope 1)\n'
+          '   ├─Child 1: _FocusTraversalGroupNode#00000(FocusTraversalGroup)\n'
+          '   │ │ context: Focus\n'
+          '   │ │ NOT FOCUSABLE\n'
+          '   │ │\n'
+          '   │ └─Child 1: FocusScopeNode#00000(View Scope)\n'
+          '   │     context: _FocusScopeWithExternalFocusNode\n'
+          '   │\n'
+          '   ├─Child 2: FocusScopeNode#00000(Scope 1)\n'
           '   │ │ context: Container-[GlobalKey#00000]\n'
           '   │ │\n'
           '   │ └─Child 1: FocusNode#00000(Parent 1)\n'
@@ -1386,7 +1983,7 @@ void main() {
           '   │   └─Child 2: FocusNode#00000\n'
           '   │       context: Container-[GlobalKey#00000]\n'
           '   │\n'
-          '   └─Child 2: FocusScopeNode#00000([IN FOCUS PATH])\n'
+          '   └─Child 3: FocusScopeNode#00000([IN FOCUS PATH])\n'
           '     │ context: Container-[GlobalKey#00000]\n'
           '     │ IN FOCUS PATH\n'
           '     │ focusedChildren: FocusNode#00000(Child 4 [PRIMARY FOCUS])\n'
@@ -1407,69 +2004,61 @@ void main() {
   });
 
   group('Autofocus', () {
-    testWidgetsWithLeakTracking(
-      'works when the previous focused node is detached',
-      (WidgetTester tester) async {
-        final FocusNode node1 = FocusNode();
-        addTearDown(node1.dispose);
-        final FocusNode node2 = FocusNode();
-        addTearDown(node2.dispose);
-
-        await tester.pumpWidget(
-          FocusScope(
-            child: Focus(autofocus: true, focusNode: node1, child: const Placeholder()),
-          ),
-        );
-        await tester.pump();
-        expect(node1.hasPrimaryFocus, isTrue);
-
-        await tester.pumpWidget(
-          FocusScope(
-            child: SizedBox(
-              child: Focus(autofocus: true, focusNode: node2, child: const Placeholder()),
-            ),
-          ),
-        );
-        await tester.pump();
-        expect(node2.hasPrimaryFocus, isTrue);
-    });
-
-    testWidgetsWithLeakTracking(
-      'node detached before autofocus is applied',
-      (WidgetTester tester) async {
-        final FocusScopeNode scopeNode = FocusScopeNode();
-        addTearDown(scopeNode.dispose);
-        final FocusNode node1 = FocusNode();
-        addTearDown(node1.dispose);
-
-        await tester.pumpWidget(
-          FocusScope(
-            node: scopeNode,
-            child: Focus(
-              autofocus: true,
-              focusNode: node1,
-              child: const Placeholder(),
-            ),
-          ),
-        );
-        await tester.pumpWidget(
-          FocusScope(
-            node: scopeNode,
-            child: const Focus(child: Placeholder()),
-          ),
-        );
-
-        await tester.pump();
-        expect(node1.hasPrimaryFocus, isFalse);
-        expect(scopeNode.hasPrimaryFocus, isTrue);
-    });
-
-    testWidgetsWithLeakTracking('autofocus the first candidate', (WidgetTester tester) async {
-      final FocusNode node1 = FocusNode();
+    testWidgets('works when the previous focused node is detached', (WidgetTester tester) async {
+      final node1 = FocusNode();
       addTearDown(node1.dispose);
-      final FocusNode node2 = FocusNode();
+      final node2 = FocusNode();
       addTearDown(node2.dispose);
-      final FocusNode node3 = FocusNode();
+
+      await tester.pumpWidget(
+        FocusScope(
+          child: Focus(autofocus: true, focusNode: node1, child: const Placeholder()),
+        ),
+      );
+      await tester.pump();
+      expect(node1.hasPrimaryFocus, isTrue);
+
+      await tester.pumpWidget(
+        FocusScope(
+          child: SizedBox(
+            child: Focus(autofocus: true, focusNode: node2, child: const Placeholder()),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(node2.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('node detached before autofocus is applied', (WidgetTester tester) async {
+      final scopeNode = FocusScopeNode();
+      addTearDown(scopeNode.dispose);
+      final node1 = FocusNode();
+      addTearDown(node1.dispose);
+
+      await tester.pumpWidget(
+        FocusScope(
+          node: scopeNode,
+          child: Focus(autofocus: true, focusNode: node1, child: const Placeholder()),
+        ),
+      );
+      await tester.pumpWidget(
+        FocusScope(
+          node: scopeNode,
+          child: const Focus(child: Placeholder()),
+        ),
+      );
+
+      await tester.pump();
+      expect(node1.hasPrimaryFocus, isFalse);
+      expect(scopeNode.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('autofocus the first candidate', (WidgetTester tester) async {
+      final node1 = FocusNode();
+      addTearDown(node1.dispose);
+      final node2 = FocusNode();
+      addTearDown(node2.dispose);
+      final node3 = FocusNode();
       addTearDown(node3.dispose);
 
       await tester.pumpWidget(
@@ -1477,21 +2066,9 @@ void main() {
           textDirection: TextDirection.ltr,
           child: Column(
             children: <Focus>[
-              Focus(
-                autofocus: true,
-                focusNode: node1,
-                child: const SizedBox(),
-              ),
-              Focus(
-                autofocus: true,
-                focusNode: node2,
-                child: const SizedBox(),
-              ),
-              Focus(
-                autofocus: true,
-                focusNode: node3,
-                child: const SizedBox(),
-              ),
+              Focus(autofocus: true, focusNode: node1, child: const SizedBox()),
+              Focus(autofocus: true, focusNode: node2, child: const SizedBox()),
+              Focus(autofocus: true, focusNode: node3, child: const SizedBox()),
             ],
           ),
         ),
@@ -1500,12 +2077,12 @@ void main() {
       expect(node1.hasPrimaryFocus, isTrue);
     });
 
-    testWidgetsWithLeakTracking('Autofocus works with global key reparenting', (WidgetTester tester) async {
-      final FocusNode node = FocusNode();
+    testWidgets('Autofocus works with global key reparenting', (WidgetTester tester) async {
+      final node = FocusNode();
       addTearDown(node.dispose);
-      final FocusScopeNode scope1 = FocusScopeNode(debugLabel: 'scope1');
+      final scope1 = FocusScopeNode(debugLabel: 'scope1');
       addTearDown(scope1.dispose);
-      final FocusScopeNode scope2 = FocusScopeNode(debugLabel: 'scope2');
+      final scope2 = FocusScopeNode(debugLabel: 'scope2');
       addTearDown(scope2.dispose);
       final GlobalKey key = GlobalKey();
 
@@ -1516,11 +2093,7 @@ void main() {
             children: <Focus>[
               FocusScope(
                 node: scope1,
-                child: Focus(
-                  key: key,
-                  focusNode: node,
-                  child: const SizedBox(),
-                ),
+                child: Focus(key: key, focusNode: node, child: const SizedBox()),
               ),
               FocusScope(node: scope2, child: const SizedBox()),
             ],
@@ -1541,11 +2114,7 @@ void main() {
               FocusScope(node: scope1, child: const SizedBox()),
               FocusScope(
                 node: scope2,
-                child: Focus(
-                  key: key,
-                  focusNode: node,
-                  child: const SizedBox(),
-                ),
+                child: Focus(key: key, focusNode: node, child: const SizedBox()),
               ),
             ],
           ),
@@ -1557,18 +2126,20 @@ void main() {
     });
   });
 
-  testWidgetsWithLeakTracking("Doesn't lose focused child when reparenting if the nearestScope doesn't change.", (WidgetTester tester) async {
+  testWidgets("Doesn't lose focused child when reparenting if the nearestScope doesn't change.", (
+    WidgetTester tester,
+  ) async {
     final BuildContext context = await setupWidget(tester);
-    final FocusScopeNode parent1 = FocusScopeNode(debugLabel: 'parent1');
+    final parent1 = FocusScopeNode(debugLabel: 'parent1');
     addTearDown(parent1.dispose);
-    final FocusScopeNode parent2 = FocusScopeNode(debugLabel: 'parent2');
+    final parent2 = FocusScopeNode(debugLabel: 'parent2');
     addTearDown(parent2.dispose);
     final FocusAttachment parent1Attachment = parent1.attach(context);
     final FocusAttachment parent2Attachment = parent2.attach(context);
-    final FocusNode child1 = FocusNode(debugLabel: 'child1');
+    final child1 = FocusNode(debugLabel: 'child1');
     addTearDown(child1.dispose);
     final FocusAttachment child1Attachment = child1.attach(context);
-    final FocusNode child2 = FocusNode(debugLabel: 'child2');
+    final child2 = FocusNode(debugLabel: 'child2');
     addTearDown(child2.dispose);
     final FocusAttachment child2Attachment = child2.attach(context);
     parent1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -1587,17 +2158,19 @@ void main() {
     expect(parent1.focusedChild, equals(child2));
   });
 
-  testWidgetsWithLeakTracking('Ancestors get notified exactly as often as needed if focused child changes focus.', (WidgetTester tester) async {
-    bool topFocus = false;
-    bool parent1Focus = false;
-    bool parent2Focus = false;
-    bool child1Focus = false;
-    bool child2Focus = false;
-    int topNotify = 0;
-    int parent1Notify = 0;
-    int parent2Notify = 0;
-    int child1Notify = 0;
-    int child2Notify = 0;
+  testWidgets('Ancestors get notified exactly as often as needed if focused child changes focus.', (
+    WidgetTester tester,
+  ) async {
+    var topFocus = false;
+    var parent1Focus = false;
+    var parent2Focus = false;
+    var child1Focus = false;
+    var child2Focus = false;
+    var topNotify = 0;
+    var parent1Notify = 0;
+    var parent2Notify = 0;
+    var child1Notify = 0;
+    var child2Notify = 0;
     void clear() {
       topFocus = false;
       parent1Focus = false;
@@ -1610,20 +2183,21 @@ void main() {
       child1Notify = 0;
       child2Notify = 0;
     }
+
     final BuildContext context = await setupWidget(tester);
-    final FocusScopeNode top = FocusScopeNode(debugLabel: 'top');
+    final top = FocusScopeNode(debugLabel: 'top');
     addTearDown(top.dispose);
     final FocusAttachment topAttachment = top.attach(context);
-    final FocusScopeNode parent1 = FocusScopeNode(debugLabel: 'parent1');
+    final parent1 = FocusScopeNode(debugLabel: 'parent1');
     addTearDown(parent1.dispose);
     final FocusAttachment parent1Attachment = parent1.attach(context);
-    final FocusScopeNode parent2 = FocusScopeNode(debugLabel: 'parent2');
+    final parent2 = FocusScopeNode(debugLabel: 'parent2');
     addTearDown(parent2.dispose);
     final FocusAttachment parent2Attachment = parent2.attach(context);
-    final FocusNode child1 = FocusNode(debugLabel: 'child1');
+    final child1 = FocusNode(debugLabel: 'child1');
     addTearDown(child1.dispose);
     final FocusAttachment child1Attachment = child1.attach(context);
-    final FocusNode child2 = FocusNode(debugLabel: 'child2');
+    final child2 = FocusNode(debugLabel: 'child2');
     addTearDown(child2.dispose);
     final FocusAttachment child2Attachment = child2.attach(context);
     topAttachment.reparent(parent: tester.binding.focusManager.rootScope);
@@ -1723,25 +2297,26 @@ void main() {
     expect(child2Notify, equals(0));
   });
 
-  testWidgetsWithLeakTracking('Focus changes notify listeners.', (WidgetTester tester) async {
+  testWidgets('Focus changes notify listeners.', (WidgetTester tester) async {
     final BuildContext context = await setupWidget(tester);
-    final FocusScopeNode parent1 = FocusScopeNode(debugLabel: 'parent1');
+    final parent1 = FocusScopeNode(debugLabel: 'parent1');
     addTearDown(parent1.dispose);
     final FocusAttachment parent1Attachment = parent1.attach(context);
-    final FocusNode child1 = FocusNode(debugLabel: 'child1');
+    final child1 = FocusNode(debugLabel: 'child1');
     addTearDown(child1.dispose);
     final FocusAttachment child1Attachment = child1.attach(context);
-    final FocusNode child2 = FocusNode(debugLabel: 'child2');
+    final child2 = FocusNode(debugLabel: 'child2');
     addTearDown(child2.dispose);
     final FocusAttachment child2Attachment = child2.attach(context);
     parent1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
     child1Attachment.reparent(parent: parent1);
     child2Attachment.reparent(parent: child1);
 
-    int notifyCount = 0;
+    var notifyCount = 0;
     void handleFocusChange() {
       notifyCount++;
     }
+
     tester.binding.focusManager.addListener(handleFocusChange);
 
     parent1.autofocus(child2);
@@ -1784,10 +2359,170 @@ void main() {
     );
   });
 
-  testWidgetsWithLeakTracking('FocusManager notifies listeners when a widget loses focus because it was removed.', (WidgetTester tester) async {
-    final FocusNode nodeA = FocusNode(debugLabel: 'a');
+  testWidgets('FocusManager.addEarlyKeyEventHandler works', (WidgetTester tester) async {
+    final focusNode1 = FocusNode(debugLabel: 'Test Node 1');
+    addTearDown(focusNode1.dispose);
+    final logs = <int>[];
+    KeyEventResult earlyResult = KeyEventResult.ignored;
+    KeyEventResult focusResult = KeyEventResult.ignored;
+
+    await tester.pumpWidget(
+      Focus(
+        focusNode: focusNode1,
+        onKeyEvent: (_, KeyEvent event) {
+          logs.add(0);
+          if (event is KeyDownEvent) {
+            return focusResult;
+          }
+          return KeyEventResult.ignored;
+        },
+        onKey: (_, RawKeyEvent event) {
+          logs.add(1);
+          if (event is KeyDownEvent) {
+            return focusResult;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: const SizedBox(),
+      ),
+    );
+    focusNode1.requestFocus();
+    await tester.pump();
+
+    KeyEventResult earlyHandler(KeyEvent event) {
+      if (event is KeyDownEvent) {
+        return earlyResult;
+      }
+      return KeyEventResult.ignored;
+    }
+
+    expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1), false);
+    expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1), false);
+    expect(logs, <int>[0, 1, 0, 1]);
+
+    FocusManager.instance.addEarlyKeyEventHandler(earlyHandler);
+    logs.clear();
+    focusResult = KeyEventResult.ignored;
+    earlyResult = KeyEventResult.handled;
+    expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1), true);
+    expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1), false);
+    expect(logs, <int>[0, 1]);
+
+    logs.clear();
+    focusResult = KeyEventResult.ignored;
+    earlyResult = KeyEventResult.ignored;
+    expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1), false);
+    expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1), false);
+    expect(logs, <int>[0, 1, 0, 1]);
+
+    logs.clear();
+    focusResult = KeyEventResult.handled;
+    earlyResult = KeyEventResult.ignored;
+    expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1), true);
+    expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1), false);
+    expect(logs, <int>[0, 1, 0, 1]);
+
+    FocusManager.instance.removeEarlyKeyEventHandler(earlyHandler);
+    logs.clear();
+    focusResult = KeyEventResult.ignored;
+    earlyResult = KeyEventResult.handled;
+    expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1), false);
+    expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1), false);
+    expect(logs, <int>[0, 1, 0, 1]);
+
+    logs.clear();
+    focusResult = KeyEventResult.handled;
+    earlyResult = KeyEventResult.ignored;
+    expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1), true);
+    expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1), false);
+    expect(logs, <int>[0, 1, 0, 1]);
+  }, variant: KeySimulatorTransitModeVariant.all());
+
+  testWidgets('FocusManager.addLateKeyEventHandler works', (WidgetTester tester) async {
+    final focusNode1 = FocusNode(debugLabel: 'Test Node 1');
+    addTearDown(focusNode1.dispose);
+    final logs = <int>[];
+    KeyEventResult lateResult = KeyEventResult.ignored;
+    KeyEventResult focusResult = KeyEventResult.ignored;
+
+    await tester.pumpWidget(
+      Focus(
+        focusNode: focusNode1,
+        onKeyEvent: (_, KeyEvent event) {
+          logs.add(0);
+          if (event is KeyDownEvent) {
+            return focusResult;
+          }
+          return KeyEventResult.ignored;
+        },
+        onKey: (_, RawKeyEvent event) {
+          logs.add(1);
+          if (event is KeyDownEvent) {
+            return focusResult;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: const SizedBox(),
+      ),
+    );
+    focusNode1.requestFocus();
+    await tester.pump();
+
+    KeyEventResult lateHandler(KeyEvent event) {
+      if (event is KeyDownEvent) {
+        return lateResult;
+      }
+      return KeyEventResult.ignored;
+    }
+
+    expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1), false);
+    expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1), false);
+    expect(logs, <int>[0, 1, 0, 1]);
+
+    FocusManager.instance.addLateKeyEventHandler(lateHandler);
+    logs.clear();
+    focusResult = KeyEventResult.ignored;
+    lateResult = KeyEventResult.handled;
+    expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1), true);
+    expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1), false);
+    expect(logs, <int>[0, 1, 0, 1]);
+
+    logs.clear();
+    focusResult = KeyEventResult.ignored;
+    lateResult = KeyEventResult.ignored;
+    expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1), false);
+    expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1), false);
+    expect(logs, <int>[0, 1, 0, 1]);
+
+    logs.clear();
+    focusResult = KeyEventResult.handled;
+    lateResult = KeyEventResult.ignored;
+    expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1), true);
+    expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1), false);
+    expect(logs, <int>[0, 1, 0, 1]);
+
+    FocusManager.instance.removeLateKeyEventHandler(lateHandler);
+    logs.clear();
+    focusResult = KeyEventResult.ignored;
+    lateResult = KeyEventResult.handled;
+    expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1), false);
+    expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1), false);
+    expect(logs, <int>[0, 1, 0, 1]);
+
+    logs.clear();
+    focusResult = KeyEventResult.handled;
+    lateResult = KeyEventResult.ignored;
+    expect(await simulateKeyDownEvent(LogicalKeyboardKey.digit1), true);
+    expect(await simulateKeyUpEvent(LogicalKeyboardKey.digit1), false);
+    expect(logs, <int>[0, 1, 0, 1]);
+  }, variant: KeySimulatorTransitModeVariant.all());
+
+  testWidgets('FocusManager notifies listeners when a widget loses focus because it was removed.', (
+    WidgetTester tester,
+  ) async {
+    final nodeA = FocusNode(debugLabel: 'a');
     addTearDown(nodeA.dispose);
-    final FocusNode nodeB = FocusNode(debugLabel: 'b');
+    final nodeB = FocusNode(debugLabel: 'b');
     addTearDown(nodeB.dispose);
 
     await tester.pumpWidget(
@@ -1795,17 +2530,19 @@ void main() {
         textDirection: TextDirection.rtl,
         child: Column(
           children: <Widget>[
-            Focus(focusNode: nodeA , child: const Text('a')),
+            Focus(focusNode: nodeA, child: const Text('a')),
             Focus(focusNode: nodeB, child: const Text('b')),
           ],
         ),
       ),
     );
-    int notifyCount = 0;
+    var notifyCount = 0;
     void handleFocusChange() {
       notifyCount++;
     }
+
     tester.binding.focusManager.addListener(handleFocusChange);
+    addTearDown(() => tester.binding.focusManager.removeListener(handleFocusChange));
 
     nodeA.requestFocus();
     await tester.pump();
@@ -1817,9 +2554,7 @@ void main() {
       Directionality(
         textDirection: TextDirection.rtl,
         child: Column(
-          children: <Widget>[
-            Focus(focusNode: nodeB, child: const Text('b')),
-          ],
+          children: <Widget>[Focus(focusNode: nodeB, child: const Text('b'))],
         ),
       ),
     );
@@ -1829,33 +2564,32 @@ void main() {
     expect(nodeB.hasPrimaryFocus, isFalse);
     expect(notifyCount, equals(1));
     notifyCount = 0;
-
-    tester.binding.focusManager.removeListener(handleFocusChange);
   });
 
-  testWidgetsWithLeakTracking('debugFocusChanges causes logging of focus changes', (WidgetTester tester) async {
+  testWidgets('debugFocusChanges causes logging of focus changes', (WidgetTester tester) async {
     final bool oldDebugFocusChanges = debugFocusChanges;
     final DebugPrintCallback oldDebugPrint = debugPrint;
-    final StringBuffer messages = StringBuffer();
+    final messages = StringBuffer();
     debugPrint = (String? message, {int? wrapWidth}) {
       messages.writeln(message ?? '');
     };
     debugFocusChanges = true;
     try {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode parent1 = FocusScopeNode(debugLabel: 'parent1');
+      final parent1 = FocusScopeNode(debugLabel: 'parent1');
       addTearDown(parent1.dispose);
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode child1 = FocusNode(debugLabel: 'child1');
+      final child1 = FocusNode(debugLabel: 'child1');
       addTearDown(child1.dispose);
       final FocusAttachment child1Attachment = child1.attach(context);
       parent1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
       child1Attachment.reparent(parent: parent1);
 
-      int notifyCount = 0;
+      var notifyCount = 0;
       void handleFocusChange() {
         notifyCount++;
       }
+
       tester.binding.focusManager.addListener(handleFocusChange);
 
       parent1.requestFocus();
@@ -1874,24 +2608,38 @@ void main() {
       debugFocusChanges = oldDebugFocusChanges;
       debugPrint = oldDebugPrint;
     }
-    final String messagesStr = messages.toString();
-    expect(messagesStr, contains(RegExp(r'   └─Child 1: FocusScopeNode#[a-f0-9]{5}\(parent1 \[PRIMARY FOCUS\]\)')));
+    final messagesStr = messages.toString();
+    expect(
+      messagesStr,
+      contains(RegExp(r'   └─Child \d+: FocusScopeNode#[a-f0-9]{5}\(parent1 \[PRIMARY FOCUS\]\)')),
+    );
     expect(messagesStr, contains('FOCUS: Notified 2 dirty nodes'));
-    expect(messagesStr, contains(RegExp(r'FOCUS: Scheduling update, current focus is null, next focus will be FocusScopeNode#.*parent1')));
+    expect(
+      messagesStr,
+      contains(
+        RegExp(
+          r'FOCUS: Scheduling update, current focus is null, next focus will be FocusScopeNode#.*parent1',
+        ),
+      ),
+    );
   });
 
-  testWidgetsWithLeakTracking("doesn't call toString on a focus node when debugFocusChanges is false", (WidgetTester tester) async {
+  testWidgets("doesn't call toString on a focus node when debugFocusChanges is false", (
+    WidgetTester tester,
+  ) async {
     final bool oldDebugFocusChanges = debugFocusChanges;
     final DebugPrintCallback oldDebugPrint = debugPrint;
-    final StringBuffer messages = StringBuffer();
+    final messages = StringBuffer();
     debugPrint = (String? message, {int? wrapWidth}) {
       messages.writeln(message ?? '');
     };
     Future<void> testDebugFocusChanges() async {
       final BuildContext context = await setupWidget(tester);
-      final FocusScopeNode parent1 = FocusScopeNode(debugLabel: 'parent1');
+      final parent1 = FocusScopeNode(debugLabel: 'parent1');
       final FocusAttachment parent1Attachment = parent1.attach(context);
-      final FocusNode child1 = debugFocusChanges ? FocusNode(debugLabel: 'child1') : _LoggingTestFocusNode(debugLabel: 'child1');
+      final FocusNode child1 = debugFocusChanges
+          ? FocusNode(debugLabel: 'child1')
+          : _LoggingTestFocusNode(debugLabel: 'child1');
       final FocusAttachment child1Attachment = child1.attach(context);
       parent1Attachment.reparent(parent: tester.binding.focusManager.rootScope);
       child1Attachment.reparent(parent: parent1);
@@ -1902,6 +2650,7 @@ void main() {
       parent1.dispose();
       await tester.pump();
     }
+
     try {
       debugFocusChanges = false;
       await testDebugFocusChanges();
@@ -1916,15 +2665,205 @@ void main() {
       debugPrint = oldDebugPrint;
     }
   });
+
+  group('FocusNode.canRequestFocus -', () {
+    // Builds a column of focusable nodes.
+    Widget buildNodeList(List<FocusNode> nodes, Set<int> disabledNodes) {
+      return Column(
+        children: List<Widget>.generate(
+          nodes.length,
+          (int index) => Focus(
+            debugLabel: 'node$index',
+            focusNode: nodes[index],
+            canRequestFocus: !disabledNodes.contains(index),
+            child: const SizedBox.shrink(),
+          ),
+        ),
+      );
+    }
+
+    // Requests focus for every node in order, then returns to node 8 so that
+    // it becomes the current primary focus.
+    //
+    // Node 8 (not 9) is focused last so that node 9 — a later sibling in build
+    // order — is still focusable when node 8 is disabled, which is what hands
+    // the stale mark to node 9.
+    Future<void> focusEveryNodeInOrder(WidgetTester tester, List<FocusNode> nodes) async {
+      for (final node in nodes) {
+        node.requestFocus();
+        await tester.pump();
+      }
+      nodes[8].requestFocus();
+      await tester.pump();
+      expect(nodes[8].hasPrimaryFocus, isTrue);
+    }
+
+    List<FocusNode> createFocusNodes(int count) {
+      return List<FocusNode>.generate(count, (int index) => FocusNode(debugLabel: 'node$index'));
+    }
+
+    Future<List<FocusNode>> createFocusedNodes(WidgetTester tester) async {
+      final List<FocusNode> nodes = createFocusNodes(10);
+      addTearDown(() {
+        for (final node in nodes) {
+          node.dispose();
+        }
+      });
+      await tester.pumpWidget(buildNodeList(nodes, <int>{}));
+      await focusEveryNodeInOrder(tester, nodes);
+      return nodes;
+    }
+
+    // Regression test for https://github.com/flutter/flutter/issues/185076.
+    testWidgets('disabling all siblings in the same build does not leave '
+        'primary focus on an unfocusable node', (WidgetTester tester) async {
+      final List<FocusNode> nodes = await createFocusedNodes(tester);
+
+      final FocusScopeNode enclosingScope = nodes[8].enclosingScope!;
+
+      // Disable every node in a single build.
+      await tester.pumpWidget(buildNodeList(nodes, <int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}));
+      await tester.pump();
+
+      // No node can take focus, so focus falls back to the enclosing scope
+      // rather than staying on a disabled node.
+      expect(tester.binding.focusManager.primaryFocus, same(enclosingScope));
+      for (final node in nodes) {
+        expect(node.hasPrimaryFocus, isFalse);
+      }
+    });
+
+    testWidgets('disabling a focused sibling in the same build moves focus '
+        'to the most recently focused sibling', (WidgetTester tester) async {
+      final List<FocusNode> nodes = await createFocusedNodes(tester);
+
+      // Disable the current primary focus (node 8) and node 9 in a single build.
+      await tester.pumpWidget(buildNodeList(nodes, <int>{8, 9}));
+      await tester.pump();
+
+      // Focus moves to node 7, the most recently focused node that can still
+      // take focus, rather than to one of the disabled nodes.
+      expect(nodes[7].hasPrimaryFocus, isTrue);
+      expect(nodes[8].hasPrimaryFocus, isFalse);
+      expect(nodes[9].hasPrimaryFocus, isFalse);
+    });
+
+    testWidgets('disabling a sibling scope in the same build does not leave '
+        'primary focus on its unfocusable child', (WidgetTester tester) async {
+      final node = FocusNode(debugLabel: 'node');
+      final scopedNode = FocusNode(debugLabel: 'scopedNode');
+      final scope = FocusScopeNode(debugLabel: 'scope');
+      addTearDown(() {
+        node.dispose();
+        scopedNode.dispose();
+        scope.dispose();
+      });
+
+      Widget build({required bool enabled}) => Column(
+        children: <Widget>[
+          Focus(focusNode: node, canRequestFocus: enabled, child: const SizedBox.shrink()),
+          FocusScope(
+            node: scope,
+            canRequestFocus: enabled,
+            child: Focus(focusNode: scopedNode, child: const SizedBox.shrink()),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(build(enabled: true));
+      scopedNode.requestFocus();
+      await tester.pump();
+      node.requestFocus();
+      await tester.pump();
+      final FocusScopeNode enclosingScope = node.enclosingScope!;
+
+      // `node` is disabled first and hands focus to `scope`'s child, which is
+      // still focusable at that instant; `scope` is disabled afterwards.
+      await tester.pumpWidget(build(enabled: false));
+      await tester.pump();
+
+      expect(scopedNode.hasPrimaryFocus, isFalse);
+      expect(tester.binding.focusManager.primaryFocus, same(enclosingScope));
+    });
+
+    testWidgets('a pending autofocus wins over a node that became unfocusable '
+        'in the same build', (WidgetTester tester) async {
+      final List<FocusNode> nodes = createFocusNodes(10);
+      final autofocusNode = FocusNode(debugLabel: 'autofocusNode');
+      addTearDown(() {
+        for (final node in nodes) {
+          node.dispose();
+        }
+        autofocusNode.dispose();
+      });
+
+      Widget build({required Set<int> disabledNodes, required bool autofocus}) {
+        return FocusScope(
+          child: Column(
+            children: <Widget>[
+              for (int index = 0; index < nodes.length; index += 1)
+                Focus(
+                  debugLabel: 'node$index',
+                  focusNode: nodes[index],
+                  canRequestFocus: !disabledNodes.contains(index),
+                  child: const SizedBox.shrink(),
+                ),
+              Focus(focusNode: autofocusNode, autofocus: autofocus, child: const SizedBox.shrink()),
+            ],
+          ),
+        );
+      }
+
+      await tester.pumpWidget(build(disabledNodes: const <int>{}, autofocus: false));
+      await focusEveryNodeInOrder(tester, nodes);
+
+      // Every node becomes unfocusable in this build, which hands the stale
+      // mark to the unfocusable node 9. An autofocus request for the same
+      // scope is queued in that same build, and must win over the stale mark.
+      await tester.pumpWidget(
+        build(disabledNodes: const <int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, autofocus: true),
+      );
+      await tester.pump();
+
+      expect(nodes[9].hasPrimaryFocus, isFalse);
+      expect(autofocusNode.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('an unfocusable ancestor releases an explicitly requested '
+        'focus', (WidgetTester tester) async {
+      final node = FocusNode(debugLabel: 'node');
+      final scope = FocusScopeNode(debugLabel: 'scope');
+      addTearDown(() {
+        node.dispose();
+        scope.dispose();
+      });
+
+      await tester.pumpWidget(
+        FocusScope(
+          node: scope,
+          child: Focus(focusNode: node, child: const SizedBox.shrink()),
+        ),
+      );
+
+      // The mark comes from an explicit requestFocus() call, so the node is
+      // also the scope's focused child. Before the mark can be applied, an
+      // ancestor is disabled, which makes the node unfocusable without moving
+      // focus itself.
+      node.requestFocus();
+      scope.descendantsAreFocusable = false;
+      await tester.pump();
+
+      expect(node.hasPrimaryFocus, isFalse);
+      expect(tester.binding.focusManager.primaryFocus, same(scope));
+    });
+  });
 }
 
 class _LoggingTestFocusNode extends FocusNode {
   _LoggingTestFocusNode({super.debugLabel});
 
   @override
-  String toString({
-    DiagnosticLevel minLevel = DiagnosticLevel.debug,
-  }) {
+  String toString({DiagnosticLevel minLevel = DiagnosticLevel.debug}) {
     throw StateError("Shouldn't call toString here");
   }
 
@@ -1933,6 +2872,7 @@ class _LoggingTestFocusNode extends FocusNode {
     String prefixLineOne = '',
     String? prefixOtherLines,
     DiagnosticLevel minLevel = DiagnosticLevel.debug,
+    int wrapWidth = 65,
   }) {
     throw StateError("Shouldn't call toStringDeep here");
   }

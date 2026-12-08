@@ -16,25 +16,34 @@ void main() {
     Size size = const Size(20, 20),
     double devicePixelRatio = 2.0,
   }) {
-    return ViewConfiguration(size: size, devicePixelRatio: devicePixelRatio);
+    final constraints = BoxConstraints.tight(size);
+    return ViewConfiguration(
+      logicalConstraints: constraints,
+      physicalConstraints: constraints * devicePixelRatio,
+      devicePixelRatio: devicePixelRatio,
+    );
   }
 
   group('RenderView', () {
     test('accounts for device pixel ratio in paintBounds', () {
       layout(RenderAspectRatio(aspectRatio: 1.0));
       pumpFrame();
-      final Size logicalSize = TestRenderingFlutterBinding.instance.renderView.configuration.size;
-      final double devicePixelRatio = TestRenderingFlutterBinding.instance.renderView.configuration.devicePixelRatio;
+      final Size logicalSize = TestRenderingFlutterBinding.instance.renderView.size;
+      final double devicePixelRatio =
+          TestRenderingFlutterBinding.instance.renderView.configuration.devicePixelRatio;
       final Size physicalSize = logicalSize * devicePixelRatio;
-      expect(TestRenderingFlutterBinding.instance.renderView.paintBounds, Offset.zero & physicalSize);
+      expect(
+        TestRenderingFlutterBinding.instance.renderView.paintBounds,
+        Offset.zero & physicalSize,
+      );
     });
 
     test('does not replace the root layer unnecessarily', () {
-      final RenderView view = RenderView(
+      final view = RenderView(
         configuration: createViewConfiguration(),
         view: RendererBinding.instance.platformDispatcher.views.single,
       );
-      final PipelineOwner owner = PipelineOwner();
+      final owner = PipelineOwner();
       view.attach(owner);
       view.prepareInitialFrame();
       final ContainerLayer firstLayer = view.debugLayer!;
@@ -46,11 +55,11 @@ void main() {
     });
 
     test('does not replace the root layer unnecessarily when view resizes', () {
-      final RenderView view = RenderView(
+      final view = RenderView(
         configuration: createViewConfiguration(size: const Size(100.0, 100.0)),
         view: RendererBinding.instance.platformDispatcher.views.single,
       );
-      final PipelineOwner owner = PipelineOwner();
+      final owner = PipelineOwner();
       view.attach(owner);
       view.prepareInitialFrame();
       final ContainerLayer firstLayer = view.debugLayer!;
@@ -71,65 +80,74 @@ void main() {
   });
 
   test('invokes DebugPaintCallback', () {
-    final PaintPattern paintsOrangeRect = paints..rect(
-      color: orange,
-      rect: orangeRect,
-    );
-    final PaintPattern paintsGreenRect = paints..rect(
-      color: green,
-      rect: greenRect,
-    );
+    final PaintPattern paintsOrangeRect = paints..rect(color: orange, rect: orangeRect);
+    final PaintPattern paintsGreenRect = paints..rect(color: green, rect: greenRect);
     final PaintPattern paintOrangeAndGreenRect = paints
-      ..rect(
-        color: orange,
-        rect: orangeRect,
-      )
-      ..rect(
-        color: green,
-        rect: greenRect,
-      );
+      ..rect(color: orange, rect: orangeRect)
+      ..rect(color: green, rect: greenRect);
     void paintCallback(PaintingContext context, Offset offset, RenderView renderView) {
-      context.canvas.drawRect(
-        greenRect,
-        Paint()..color = green,
-      );
+      context.canvas.drawRect(greenRect, Paint()..color = green);
     }
 
     layout(TestRenderObject());
-    expect(
-      TestRenderingFlutterBinding.instance.renderView,
-      paintsOrangeRect,
-    );
-    expect(
-      TestRenderingFlutterBinding.instance.renderView,
-      isNot(paintsGreenRect),
-    );
+    expect(TestRenderingFlutterBinding.instance.renderView, paintsOrangeRect);
+    expect(TestRenderingFlutterBinding.instance.renderView, isNot(paintsGreenRect));
 
     RenderView.debugAddPaintCallback(paintCallback);
-    expect(
-      TestRenderingFlutterBinding.instance.renderView,
-      paintOrangeAndGreenRect,
-    );
+    expect(TestRenderingFlutterBinding.instance.renderView, paintOrangeAndGreenRect);
 
     RenderView.debugRemovePaintCallback(paintCallback);
-    expect(
-      TestRenderingFlutterBinding.instance.renderView,
-      paintsOrangeRect,
-    );
-    expect(
-      TestRenderingFlutterBinding.instance.renderView,
-      isNot(paintsGreenRect),
-    );
+    expect(TestRenderingFlutterBinding.instance.renderView, paintsOrangeRect);
+    expect(TestRenderingFlutterBinding.instance.renderView, isNot(paintsGreenRect));
   });
 
-  test('Config can be set and changed after instantiation without calling prepareInitialFrame first', () {
-    final RenderView view = RenderView(
-      view: RendererBinding.instance.platformDispatcher.views.single,
+  test(
+    'Config can be set and changed after instantiation without calling prepareInitialFrame first',
+    () {
+      final view = RenderView(view: RendererBinding.instance.platformDispatcher.views.single);
+      view.configuration = ViewConfiguration(
+        logicalConstraints: BoxConstraints.tight(const Size(100, 200)),
+        devicePixelRatio: 3.0,
+      );
+      view.configuration = ViewConfiguration(
+        logicalConstraints: BoxConstraints.tight(const Size(200, 300)),
+        devicePixelRatio: 2.0,
+      );
+      PipelineOwner().rootNode = view;
+      view.prepareInitialFrame();
+    },
+  );
+
+  test('Constraints are derived from configuration', () {
+    const constraints = BoxConstraints(minWidth: 1, maxWidth: 2, minHeight: 3, maxHeight: 4);
+    const devicePixelRatio = 3.0;
+    final config = ViewConfiguration(
+      logicalConstraints: constraints,
+      physicalConstraints: constraints * devicePixelRatio,
+      devicePixelRatio: devicePixelRatio,
     );
-    view.configuration = const ViewConfiguration(size: Size(100, 200), devicePixelRatio: 3.0);
-    view.configuration = const ViewConfiguration(size: Size(200, 300), devicePixelRatio: 2.0);
-    PipelineOwner().rootNode = view;
-    view.prepareInitialFrame();
+
+    // Configuration set via setter.
+    final view = RenderView(view: RendererBinding.instance.platformDispatcher.views.single);
+    expect(
+      () => view.constraints,
+      throwsA(
+        isA<StateError>().having(
+          (StateError e) => e.message,
+          'message',
+          contains('RenderView has not been given a configuration yet'),
+        ),
+      ),
+    );
+    view.configuration = config;
+    expect(view.constraints, constraints);
+
+    // Configuration set in constructor.
+    final view2 = RenderView(
+      view: RendererBinding.instance.platformDispatcher.views.single,
+      configuration: config,
+    );
+    expect(view2.constraints, constraints);
   });
 }
 
@@ -146,9 +164,6 @@ class TestRenderObject extends RenderBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    context.canvas.drawRect(
-      orangeRect,
-      Paint()..color = orange,
-    );
+    context.canvas.drawRect(orangeRect, Paint()..color = orange);
   }
 }

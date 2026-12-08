@@ -2,6 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'context_menu_action.dart';
+library;
+
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -13,14 +16,20 @@ import 'package:flutter/widgets.dart';
 
 import 'colors.dart';
 import 'localizations.dart';
+import 'scrollbar.dart';
 
 // The scale of the child at the time that the CupertinoContextMenu opens.
 // This value was eyeballed from a physical device running iOS 13.1.2.
 const double _kOpenScale = 1.15;
 
+// The smallest possible scale of the child, used if opening the
+// CupertinoContextMenu would cause it to go outside the safe area. This value
+// was eyeballed from the Xcode iPhone simulator running iOS 16.1.
+const double _kMinScaleFactor = 1.02;
+
 // The ratio for the borderRadius of the context menu preview image. This value
 // was eyeballed by overlapping the CupertinoContextMenu with a context menu
-// from iOS 16.0 in the XCode iPhone simulator.
+// from iOS 16.0 in the Xcode iPhone simulator.
 const double _previewBorderRadiusRatio = 12.0;
 
 // The duration of the transition used when a modal popup is shown. Eyeballed
@@ -28,21 +37,17 @@ const double _previewBorderRadiusRatio = 12.0;
 const Duration _kModalPopupTransitionDuration = Duration(milliseconds: 335);
 
 // The duration it takes for the CupertinoContextMenu to open.
-// This value was eyeballed from the XCode simulator running iOS 16.0.
+// This value was eyeballed from the Xcode simulator running iOS 16.0.
 const Duration _previewLongPressTimeout = Duration(milliseconds: 800);
 
 // The total length of the combined animations until the menu is fully open.
 final int _animationDuration =
-  _previewLongPressTimeout.inMilliseconds + _kModalPopupTransitionDuration.inMilliseconds;
+    _previewLongPressTimeout.inMilliseconds + _kModalPopupTransitionDuration.inMilliseconds;
 
 // The final box shadow for the opening child widget.
-// This value was eyeballed from the XCode simulator running iOS 16.0.
+// This value was eyeballed from the Xcode simulator running iOS 16.0.
 const List<BoxShadow> _endBoxShadow = <BoxShadow>[
-  BoxShadow(
-    color: Color(0x40000000),
-    blurRadius: 10.0,
-    spreadRadius: 0.5,
-  ),
+  BoxShadow(color: Color(0x40000000), blurRadius: 10.0, spreadRadius: 0.5),
 ];
 
 const Color _borderColor = CupertinoDynamicColor.withBrightness(
@@ -50,20 +55,12 @@ const Color _borderColor = CupertinoDynamicColor.withBrightness(
   darkColor: Color(0xFF57585A),
 );
 
-typedef _DismissCallback = void Function(
-  BuildContext context,
-  double scale,
-  double opacity,
+const Color _kBackgroundColor = CupertinoDynamicColor.withBrightness(
+  color: Color(0xFFF1F1F1),
+  darkColor: Color(0xFF212122),
 );
 
-/// A function that produces the preview when the CupertinoContextMenu is open.
-///
-/// Called every time the animation value changes.
-typedef ContextMenuPreviewBuilder = Widget Function(
-  BuildContext context,
-  Animation<double> animation,
-  Widget child,
-);
+typedef _DismissCallback = void Function(BuildContext context, double scale, double opacity);
 
 /// A function that builds the child and handles the transition between the
 /// default child and the preview when the CupertinoContextMenu is open.
@@ -76,41 +73,30 @@ typedef CupertinoContextMenuBuilder = Widget Function(
 // paintBounds in global coordinates.
 Rect _getRect(GlobalKey globalKey) {
   assert(globalKey.currentContext != null);
-  final RenderBox renderBoxContainer = globalKey.currentContext!.findRenderObject()! as RenderBox;
-  return Rect.fromPoints(renderBoxContainer.localToGlobal(
-    renderBoxContainer.paintBounds.topLeft,
-  ), renderBoxContainer.localToGlobal(
-    renderBoxContainer.paintBounds.bottomRight
-  ));
+  final renderBoxContainer = globalKey.currentContext!.findRenderObject()! as RenderBox;
+  return Rect.fromPoints(
+    renderBoxContainer.localToGlobal(renderBoxContainer.paintBounds.topLeft),
+    renderBoxContainer.localToGlobal(renderBoxContainer.paintBounds.bottomRight),
+  );
 }
 
 // The context menu arranges itself slightly differently based on the location
 // on the screen of [CupertinoContextMenu.child] before the
 // [CupertinoContextMenu] opens.
-enum _ContextMenuLocation {
-  center,
-  left,
-  right,
-}
+enum _ContextMenuLocation { center, left, right }
 
 /// A full-screen modal route that opens when the [child] is long-pressed.
 ///
-/// When open, the [CupertinoContextMenu] shows the child, or the widget returned
-/// by [previewBuilder] if given, in a large full-screen [Overlay] with a list
-/// of buttons specified by [actions]. The child/preview is placed in an
-/// [Expanded] widget so that it will grow to fill the Overlay if its size is
-/// unconstrained.
+/// When open, the [CupertinoContextMenu] shows the child in a large full-screen
+/// [Overlay] with a list of buttons specified by [actions]. The child/preview is
+/// placed in an [Expanded] widget so that it will grow to fill the Overlay if
+/// its size is unconstrained.
 ///
 /// When closed, the [CupertinoContextMenu] displays the child as if the
 /// [CupertinoContextMenu] were not there. Sizing and positioning is unaffected.
 /// The menu can be closed like other [PopupRoute]s, such as by tapping the
 /// background or by calling `Navigator.pop(context)`. Unlike [PopupRoute], it can
 /// also be closed by swiping downwards.
-///
-/// The [previewBuilder] parameter is most commonly used to display a slight
-/// variation of [child]. See [previewBuilder] for an example of rounding the
-/// child's corners and allowing its aspect ratio to expand, similar to the
-/// Photos app on iOS.
 ///
 /// {@tool dartpad}
 /// This sample shows a very simple [CupertinoContextMenu] for the Flutter logo.
@@ -138,11 +124,6 @@ class CupertinoContextMenu extends StatefulWidget {
     required this.actions,
     required Widget this.child,
     this.enableHapticFeedback = false,
-    @Deprecated(
-      'Use CupertinoContextMenu.builder instead. '
-      'This feature was deprecated after v3.4.0-34.1.pre.',
-    )
-    this.previewBuilder = _defaultPreviewBuilder,
   }) : assert(actions.isNotEmpty),
        builder = ((BuildContext context, Animation<double> animation) => child);
 
@@ -158,8 +139,7 @@ class CupertinoContextMenu extends StatefulWidget {
     required this.builder,
     this.enableHapticFeedback = false,
   }) : assert(actions.isNotEmpty),
-       child = null,
-       previewBuilder = null;
+       child = null;
 
   /// Exposes the default border radius for matching iOS 16.0 behavior. This
   /// value was eyeballed from the iOS simulator running iOS 16.0.
@@ -179,7 +159,7 @@ class CupertinoContextMenu extends StatefulWidget {
   ///   ],
   ///   builder:(BuildContext context, Animation<double> animation) {
   ///     final Animation<BorderRadius?> borderRadiusAnimation = BorderRadiusTween(
-  ///       begin: BorderRadius.circular(0.0),
+  ///       begin: BorderRadius.zero,
   ///       end: BorderRadius.circular(CupertinoContextMenu.kOpenBorderRadius),
   ///     ).animate(
   ///       CurvedAnimation(
@@ -193,11 +173,9 @@ class CupertinoContextMenu extends StatefulWidget {
   ///
   ///     final Animation<Decoration> boxDecorationAnimation = DecorationTween(
   ///       begin: const BoxDecoration(
-  ///        color: Color(0xFFFFFFFF),
   ///        boxShadow: <BoxShadow>[],
   ///       ),
   ///       end: const BoxDecoration(
-  ///        color: Color(0xFFFFFFFF),
   ///        boxShadow: CupertinoContextMenu.kEndBoxShadow,
   ///       ),
   ///      ).animate(
@@ -215,8 +193,8 @@ class CupertinoContextMenu extends StatefulWidget {
   ///         animation.value < CupertinoContextMenu.animationOpensAt ? boxDecorationAnimation.value : null,
   ///       child: FittedBox(
   ///         fit: BoxFit.cover,
-  ///         child: ClipRRect(
-  ///           borderRadius: borderRadiusAnimation.value ?? BorderRadius.circular(0.0),
+  ///         child: ClipRSuperellipse(
+  ///           borderRadius: borderRadiusAnimation.value ?? BorderRadius.zero,
   ///           child: SizedBox(
   ///             height: 150,
   ///             width: 150,
@@ -247,6 +225,10 @@ class CupertinoContextMenu extends StatefulWidget {
   /// fully opening. For an example, see the documentation for [builder].
   static final double animationOpensAt =
       _previewLongPressTimeout.inMilliseconds / _animationDuration;
+
+  /// The background color of a [CupertinoContextMenuAction] and a
+  /// [CupertinoContextMenu] sheet.
+  static const Color kBackgroundColor = _kBackgroundColor;
 
   /// A function that returns a widget to be used alternatively from [child].
   ///
@@ -286,7 +268,7 @@ class CupertinoContextMenu extends StatefulWidget {
   ///   ],
   ///   builder:(BuildContext context, Animation<double> animation) {
   ///     final Animation<BorderRadius?> borderRadiusAnimation = BorderRadiusTween(
-  ///       begin: BorderRadius.circular(0.0),
+  ///       begin: BorderRadius.zero,
   ///       end: BorderRadius.circular(CupertinoContextMenu.kOpenBorderRadius),
   ///     ).animate(
   ///       CurvedAnimation(
@@ -300,11 +282,9 @@ class CupertinoContextMenu extends StatefulWidget {
   ///
   ///     final Animation<Decoration> boxDecorationAnimation = DecorationTween(
   ///       begin: const BoxDecoration(
-  ///        color: Color(0xFFFFFFFF),
   ///        boxShadow: <BoxShadow>[],
   ///       ),
   ///       end: const BoxDecoration(
-  ///        color: Color(0xFFFFFFFF),
   ///        boxShadow: CupertinoContextMenu.kEndBoxShadow,
   ///       ),
   ///      ).animate(
@@ -322,8 +302,8 @@ class CupertinoContextMenu extends StatefulWidget {
   ///         animation.value < CupertinoContextMenu.animationOpensAt ? boxDecorationAnimation.value : null,
   ///       child: FittedBox(
   ///         fit: BoxFit.cover,
-  ///         child: ClipRRect(
-  ///           borderRadius: borderRadiusAnimation.value ?? BorderRadius.circular(0.0),
+  ///         child: ClipRSuperellipse(
+  ///           borderRadius: borderRadiusAnimation.value ?? BorderRadius.zero,
   ///           child: SizedBox(
   ///             height: 150,
   ///             width: 150,
@@ -353,28 +333,14 @@ class CupertinoContextMenu extends StatefulWidget {
   /// {@end-tool}
   final CupertinoContextMenuBuilder builder;
 
-  /// The default preview builder if none is provided. It makes a rectangle
-  /// around the child widget with rounded borders, matching the iOS 16 opened
-  /// context menu eyeballed on the XCode iOS simulator.
-  static Widget _defaultPreviewBuilder(BuildContext context, Animation<double> animation, Widget child) {
-    return FittedBox(
-      fit: BoxFit.cover,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(_previewBorderRadiusRatio * animation.value),
-        child: child,
-      ),
-    );
-  }
-
   // TODO(mitchgoodwin): deprecate [child] with builder refactor https://github.com/flutter/flutter/issues/116306
 
   /// The widget that can be "opened" with the [CupertinoContextMenu].
   ///
   /// When the [CupertinoContextMenu] is long-pressed, the menu will open and
-  /// this widget (or the widget returned by [previewBuilder], if provided) will
-  /// be moved to the new route and placed inside of an [Expanded] widget. This
-  /// allows the child to resize to fit in its place in the new route, if it
-  /// doesn't size itself.
+  /// this widget will be moved to the new route and placed inside of an
+  /// [Expanded] widget. This allows the child to resize to fit in its place in
+  /// the new route, if it doesn't size itself.
   ///
   /// When the [CupertinoContextMenu] is "closed", this widget acts like a
   /// [Container], i.e. it does not constrain its child's size or affect its
@@ -395,74 +361,6 @@ class CupertinoContextMenu extends StatefulWidget {
   /// Defaults to false.
   final bool enableHapticFeedback;
 
-  /// A function that returns an alternative widget to show when the
-  /// [CupertinoContextMenu] is open.
-  ///
-  /// If not specified, [child] will be shown.
-  ///
-  /// The preview is often used to show a slight variation of the [child]. For
-  /// example, the child could be given rounded corners in the preview but have
-  /// sharp corners when in the page.
-  ///
-  /// In addition to the current [BuildContext], the function is also called
-  /// with an [Animation] and the [child]. The animation goes from 0 to 1 when
-  /// the CupertinoContextMenu opens, and from 1 to 0 when it closes, and it can
-  /// be used to animate the preview in sync with this opening and closing. The
-  /// child parameter provides access to the child displayed when the
-  /// CupertinoContextMenu is closed.
-  ///
-  /// {@tool snippet}
-  ///
-  /// Below is an example of using [previewBuilder] to show an image tile that's
-  /// similar to each tile in the iOS iPhoto app's context menu. Several of
-  /// these could be used in a GridView for a similar effect.
-  ///
-  /// When opened, the child animates to show its full aspect ratio and has
-  /// rounded corners. The larger size of the open CupertinoContextMenu allows
-  /// the FittedBox to fit the entire image, even when it has a very tall or
-  /// wide aspect ratio compared to the square of a GridView, so this animates
-  /// into view as the CupertinoContextMenu is opened. The preview is swapped in
-  /// right when the open animation begins, which includes the rounded corners.
-  ///
-  /// ```dart
-  /// CupertinoContextMenu(
-  ///   // The FittedBox in the preview here allows the image to animate its
-  ///   // aspect ratio when the CupertinoContextMenu is animating its preview
-  ///   // widget open and closed.
-  ///   // ignore: deprecated_member_use
-  ///   previewBuilder: (BuildContext context, Animation<double> animation, Widget child) {
-  ///     return FittedBox(
-  ///       fit: BoxFit.cover,
-  ///       // This ClipRRect rounds the corners of the image when the
-  ///       // CupertinoContextMenu is open, even though it's not rounded when
-  ///       // it's closed. It uses the given animation to animate the corners
-  ///       // in sync with the opening animation.
-  ///       child: ClipRRect(
-  ///         borderRadius: BorderRadius.circular(64.0 * animation.value),
-  ///         child: Image.asset('assets/photo.jpg'),
-  ///       ),
-  ///     );
-  ///   },
-  ///   actions: <Widget>[
-  ///     CupertinoContextMenuAction(
-  ///       child: const Text('Action one'),
-  ///       onPressed: () {},
-  ///     ),
-  ///   ],
-  ///   child: FittedBox(
-  ///     fit: BoxFit.cover,
-  ///     child: Image.asset('assets/photo.jpg'),
-  ///   ),
-  /// )
-  /// ```
-  ///
-  /// {@end-tool}
-  @Deprecated(
-    'Use CupertinoContextMenu.builder instead. '
-    'This feature was deprecated after v3.4.0-34.1.pre.',
-  )
-  final ContextMenuPreviewBuilder? previewBuilder;
-
   @override
   State<CupertinoContextMenu> createState() => _CupertinoContextMenuState();
 }
@@ -473,6 +371,7 @@ class _CupertinoContextMenuState extends State<CupertinoContextMenu> with Ticker
   // Animates the child while it's opening.
   late AnimationController _openController;
   Rect? _decoyChildEndRect;
+  late double _scaleFactor;
   OverlayEntry? _lastOverlayEntry;
   _ContextMenuRoute<void>? _route;
   final double _midpoint = CupertinoContextMenu.animationOpensAt / 2;
@@ -495,8 +394,7 @@ class _CupertinoContextMenuState extends State<CupertinoContextMenu> with Ticker
   }
 
   void _listenerCallback() {
-    if (_openController.status != AnimationStatus.reverse &&
-        _openController.value >= _midpoint) {
+    if (_openController.status != AnimationStatus.reverse && _openController.value >= _midpoint) {
       if (widget.enableHapticFeedback) {
         HapticFeedback.heavyImpact();
       }
@@ -515,11 +413,10 @@ class _CupertinoContextMenuState extends State<CupertinoContextMenu> with Ticker
   // it.
   _ContextMenuLocation get _contextMenuLocation {
     final Rect childRect = _getRect(_childGlobalKey);
-    final double screenWidth = MediaQuery.sizeOf(context).width;
+    final double screenWidth = MediaQuery.widthOf(context);
 
     final double center = screenWidth / 2;
-    final bool centerDividesChild = childRect.left < center
-      && childRect.right > center;
+    final bool centerDividesChild = childRect.left < center && childRect.right > center;
     final double distanceFromCenter = (center - childRect.center.dx).abs();
     if (centerDividesChild && distanceFromCenter <= childRect.width / 4) {
       return _ContextMenuLocation.center;
@@ -532,6 +429,41 @@ class _CupertinoContextMenuState extends State<CupertinoContextMenu> with Ticker
     return _ContextMenuLocation.left;
   }
 
+  // Constrain the size of the expanded child so that it does not go outside the
+  // safe area.
+  //
+  // See https://github.com/flutter/flutter/issues/122951.
+  static double _getScaleFactor(Rect childRect, EdgeInsets padding, Size size) {
+    final double leftMaxScale = 2 * (childRect.center.dx - padding.left) / childRect.width;
+    final double topMaxScale = 2 * (childRect.center.dy - padding.top) / childRect.height;
+    final double rightMaxScale =
+        2 * (size.width - padding.right - childRect.center.dx) / childRect.width;
+    final double bottomMaxScale =
+        2 * (size.height - padding.bottom - childRect.center.dy) / childRect.height;
+    final double minWidth = math.min(leftMaxScale, rightMaxScale);
+    final double minHeight = math.min(topMaxScale, bottomMaxScale);
+
+    // Return the smallest scale factor that keeps the child mostly onscreen.
+    return clampDouble(math.min(minWidth, minHeight), _kMinScaleFactor, _kOpenScale);
+  }
+
+  /// The default preview builder if none is provided. It makes a rectangle
+  /// around the child widget with rounded borders, matching the iOS 16 opened
+  /// context menu eyeballed on the Xcode iOS simulator.
+  static Widget _defaultPreviewBuilder(
+    BuildContext context,
+    Animation<double> animation,
+    Widget child,
+  ) {
+    return FittedBox(
+      fit: BoxFit.cover,
+      child: ClipRSuperellipse(
+        borderRadius: BorderRadius.circular(_previewBorderRadiusRatio * animation.value),
+        child: child,
+      ),
+    );
+  }
+
   // Push the new route and open the CupertinoContextMenu overlay.
   void _openContextMenu() {
     setState(() {
@@ -541,22 +473,42 @@ class _CupertinoContextMenuState extends State<CupertinoContextMenu> with Ticker
     _route = _ContextMenuRoute<void>(
       actions: widget.actions,
       barrierLabel: CupertinoLocalizations.of(context).menuDismissLabel,
-      filter: ui.ImageFilter.blur(
-        sigmaX: 5.0,
-        sigmaY: 5.0,
-      ),
+      filter: ui.ImageFilter.blur(sigmaX: 5.0, sigmaY: 5.0),
       contextMenuLocation: _contextMenuLocation,
       previousChildRect: _decoyChildEndRect!,
+      scaleFactor: _scaleFactor,
       builder: (BuildContext context, Animation<double> animation) {
         if (widget.child == null) {
-          final Animation<double> localAnimation = Tween<double>(begin: CupertinoContextMenu.animationOpensAt, end: 1).animate(animation);
+          final Animation<double> localAnimation = Tween<double>(
+            begin: CupertinoContextMenu.animationOpensAt,
+            end: 1,
+          ).animate(animation);
           return widget.builder(context, localAnimation);
         }
-        return widget.previewBuilder!(context, animation, widget.child!);
+        return _defaultPreviewBuilder(context, animation, widget.child!);
       },
     );
     Navigator.of(context, rootNavigator: true).push<void>(_route!);
     _route!.animation!.addStatusListener(_routeAnimationStatusListener);
+  }
+
+  void _removeContextMenuDecoy() {
+    // Keep the decoy on the screen for one extra frame. We have to do this
+    // because _ContextMenuRoute renders its first frame offscreen.
+    // Otherwise there would be a visible flash when nothing is rendered for
+    // one frame.
+    SchedulerBinding.instance.addPostFrameCallback((Duration _) {
+      if (mounted) {
+        _closeContextMenu();
+        _openController.reset();
+      }
+    }, debugLabel: 'removeContextMenuDecoy');
+  }
+
+  void _closeContextMenu() {
+    _lastOverlayEntry?.remove();
+    _lastOverlayEntry?.dispose();
+    _lastOverlayEntry = null;
   }
 
   void _onDecoyAnimationStatusChange(AnimationStatus animationStatus) {
@@ -567,28 +519,15 @@ class _CupertinoContextMenuState extends State<CupertinoContextMenu> with Ticker
             _childHidden = false;
           });
         }
-        _lastOverlayEntry?.remove();
-        _lastOverlayEntry?.dispose();
-        _lastOverlayEntry = null;
-
+        _closeContextMenu();
       case AnimationStatus.completed:
-        setState(() {
-          _childHidden = true;
-        });
         _openContextMenu();
-        // Keep the decoy on the screen for one extra frame. We have to do this
-        // because _ContextMenuRoute renders its first frame offscreen.
-        // Otherwise there would be a visible flash when nothing is rendered for
-        // one frame.
-        SchedulerBinding.instance.addPostFrameCallback((Duration _) {
-          _lastOverlayEntry?.remove();
-          _lastOverlayEntry?.dispose();
-          _lastOverlayEntry = null;
-          _openController.reset();
-        });
-
+        _removeContextMenuDecoy();
       case AnimationStatus.forward:
       case AnimationStatus.reverse:
+        if (!ModalRoute.of(context)!.isCurrent) {
+          _removeContextMenuDecoy();
+        }
         return;
     }
   }
@@ -596,7 +535,7 @@ class _CupertinoContextMenuState extends State<CupertinoContextMenu> with Ticker
   // Watch for when _ContextMenuRoute is closed and return to the state where
   // the CupertinoContextMenu just behaves as a Container.
   void _routeAnimationStatusListener(AnimationStatus status) {
-    if (status != AnimationStatus.dismissed) {
+    if (!status.isDismissed) {
       return;
     }
     if (mounted) {
@@ -608,25 +547,23 @@ class _CupertinoContextMenuState extends State<CupertinoContextMenu> with Ticker
     _route = null;
   }
 
-  void _onTap() {
+  void _onTapCompleted() {
     _openController.removeListener(_listenerCallback);
     if (_openController.isAnimating && _openController.value < _midpoint) {
       _openController.reverse();
     }
+  }
+
+  void _onTap() {
+    _onTapCompleted();
   }
 
   void _onTapCancel() {
-    _openController.removeListener(_listenerCallback);
-    if (_openController.isAnimating && _openController.value < _midpoint) {
-      _openController.reverse();
-    }
+    _onTapCompleted();
   }
 
   void _onTapUp(TapUpDetails details) {
-    _openController.removeListener(_listenerCallback);
-    if (_openController.isAnimating && _openController.value < _midpoint) {
-      _openController.reverse();
-    }
+    _onTapCompleted();
   }
 
   void _onTapDown(TapDownDetails details) {
@@ -636,10 +573,15 @@ class _CupertinoContextMenuState extends State<CupertinoContextMenu> with Ticker
     });
 
     final Rect childRect = _getRect(_childGlobalKey);
+    _scaleFactor = _getScaleFactor(
+      childRect,
+      MediaQuery.paddingOf(context),
+      MediaQuery.sizeOf(context),
+    );
     _decoyChildEndRect = Rect.fromCenter(
       center: childRect.center,
-      width: childRect.width * _kOpenScale,
-      height: childRect.height * _kOpenScale,
+      width: childRect.width * _scaleFactor,
+      height: childRect.height * _scaleFactor,
     );
 
     // Create a decoy child in an overlay directly on top of the original child.
@@ -685,6 +627,8 @@ class _CupertinoContextMenuState extends State<CupertinoContextMenu> with Ticker
 
   @override
   void dispose() {
+    _closeContextMenu();
+    _tapGestureRecognizer.dispose();
     _openController.dispose();
     super.dispose();
   }
@@ -719,18 +663,21 @@ class _DecoyChild extends StatefulWidget {
 class _DecoyChildState extends State<_DecoyChild> with TickerProviderStateMixin {
   late Animation<Rect?> _rect;
   late Animation<Decoration> _boxDecoration;
+  late final CurvedAnimation _boxDecorationCurvedAnimation;
 
   @override
   void initState() {
     super.initState();
 
-    const double beginPause = 1.0;
-    const double openAnimationLength = 5.0;
+    const beginPause = 1.0;
+    const openAnimationLength = 5.0;
     const double totalOpenAnimationLength = beginPause + openAnimationLength;
     final double endPause =
-      ((totalOpenAnimationLength * _animationDuration) / _previewLongPressTimeout.inMilliseconds) - totalOpenAnimationLength;
+        ((totalOpenAnimationLength * _animationDuration) /
+            _previewLongPressTimeout.inMilliseconds) -
+        totalOpenAnimationLength;
 
-    // The timing on the animation was eyeballed from the XCode iOS simulator
+    // The timing on the animation was eyeballed from the Xcode iOS simulator
     // running iOS 16.0.
     // Because the animation no longer goes from 0.0 to 1.0, but to a number
     // depending on the ratio between the press animation time and the opening
@@ -763,29 +710,20 @@ class _DecoyChildState extends State<_DecoyChild> with TickerProviderStateMixin 
       ),
     ]).animate(widget.controller);
 
-    _boxDecoration = DecorationTween(
-      begin: const BoxDecoration(
-        color: Color(0xFFFFFFFF),
-        boxShadow: <BoxShadow>[],
-      ),
-      end: const BoxDecoration(
-        color: Color(0xFFFFFFFF),
-        boxShadow: _endBoxShadow,
-      ),
-    ).animate(CurvedAnimation(
-        parent: widget.controller,
-        curve: Interval(0.0, CupertinoContextMenu.animationOpensAt),
-      ),
+    _boxDecorationCurvedAnimation = CurvedAnimation(
+      parent: widget.controller,
+      curve: Interval(0.0, CupertinoContextMenu.animationOpensAt),
     );
+    _boxDecoration = DecorationTween(
+      begin: const BoxDecoration(boxShadow: <BoxShadow>[]),
+      end: const BoxDecoration(boxShadow: _endBoxShadow),
+    ).animate(_boxDecorationCurvedAnimation);
   }
 
   Widget _buildAnimation(BuildContext context, Widget? child) {
     return Positioned.fromRect(
       rect: _rect.value!,
-      child: Container(
-        decoration: _boxDecoration.value,
-        child: widget.child,
-      ),
+      child: Container(decoration: _boxDecoration.value, child: widget.child),
     );
   }
 
@@ -794,6 +732,12 @@ class _DecoyChildState extends State<_DecoyChild> with TickerProviderStateMixin 
       rect: _rect.value!,
       child: widget.builder!(context, widget.controller),
     );
+  }
+
+  @override
+  void dispose() {
+    _boxDecorationCurvedAnimation.dispose();
+    super.dispose();
   }
 
   @override
@@ -814,17 +758,14 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
   // Build a _ContextMenuRoute.
   _ContextMenuRoute({
     required List<Widget> actions,
-    required _ContextMenuLocation contextMenuLocation,
+    required this._contextMenuLocation,
     this.barrierLabel,
-    CupertinoContextMenuBuilder? builder,
+    this._builder,
     super.filter,
-    required Rect previousChildRect,
-    super.settings,
+    required this._previousChildRect,
+    required this._scaleFactor,
   }) : assert(actions.isNotEmpty),
-       _actions = actions,
-       _builder = builder,
-       _contextMenuLocation = contextMenuLocation,
-       _previousChildRect = previousChildRect;
+       _actions = actions;
 
   // Barrier color for a Cupertino modal barrier.
   static const Color _kModalBarrierColor = Color(0x6604040F);
@@ -835,41 +776,27 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
   final _ContextMenuLocation _contextMenuLocation;
   bool _externalOffstage = false;
   bool _internalOffstage = false;
+  final double _scaleFactor;
   Orientation? _lastOrientation;
   // The Rect of the child at the moment that the CupertinoContextMenu opens.
   final Rect _previousChildRect;
   double? _scale = 1.0;
   final GlobalKey _sheetGlobalKey = GlobalKey();
 
-  static final CurveTween _curve = CurveTween(
-    curve: Curves.easeOutBack,
-  );
-  static final CurveTween _curveReverse = CurveTween(
-    curve: Curves.easeInBack,
-  );
+  static final CurveTween _curve = CurveTween(curve: Curves.easeOutBack);
+  static final CurveTween _curveReverse = CurveTween(curve: Curves.easeInBack);
   static final RectTween _rectTween = RectTween();
   static final Animatable<Rect?> _rectAnimatable = _rectTween.chain(_curve);
   static final RectTween _rectTweenReverse = RectTween();
-  static final Animatable<Rect?> _rectAnimatableReverse = _rectTweenReverse
-    .chain(
-      _curveReverse,
-    );
+  static final Animatable<Rect?> _rectAnimatableReverse = _rectTweenReverse.chain(_curveReverse);
   static final RectTween _sheetRectTween = RectTween();
-  final Animatable<Rect?> _sheetRectAnimatable = _sheetRectTween.chain(
-    _curve,
-  );
-  final Animatable<Rect?> _sheetRectAnimatableReverse = _sheetRectTween.chain(
+  final Animatable<Rect?> _sheetRectAnimatable = _sheetRectTween.chain(_curve);
+  final Animatable<Rect?> _sheetRectAnimatableReverse = _sheetRectTween.chain(_curveReverse);
+  static final Tween<double> _sheetScaleTween = Tween<double>();
+  static final Animatable<double> _sheetScaleAnimatable = _sheetScaleTween.chain(_curve);
+  static final Animatable<double> _sheetScaleAnimatableReverse = _sheetScaleTween.chain(
     _curveReverse,
   );
-  static final Tween<double> _sheetScaleTween = Tween<double>();
-  static final Animatable<double> _sheetScaleAnimatable = _sheetScaleTween
-    .chain(
-      _curve,
-    );
-  static final Animatable<double> _sheetScaleAnimatableReverse =
-    _sheetScaleTween.chain(
-      _curveReverse,
-    );
   final Tween<double> _opacityTween = Tween<double>(begin: 0.0, end: 1.0);
   late Animation<double> _sheetOpacity;
 
@@ -888,12 +815,16 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
   @override
   Duration get transitionDuration => _kModalPopupTransitionDuration;
 
+  CurvedAnimation? _curvedAnimation;
+
+  CurvedAnimation? _sheetOpacityCurvedAnimation;
+
   // Getting the RenderBox doesn't include the scale from the Transform.scale,
   // so it's manually accounted for here.
   static Rect _getScaledRect(GlobalKey globalKey, double scale) {
     final Rect childRect = _getRect(globalKey);
     final Size sizeScaled = childRect.size * scale;
-    final Offset offsetScaled = Offset(
+    final offsetScaled = Offset(
       childRect.left + (childRect.size.width - sizeScaled.width) / 2,
       childRect.top + (childRect.size.height - sizeScaled.height) / 2,
     );
@@ -901,36 +832,43 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
   }
 
   // Get the alignment for the _ContextMenuSheet's Transform.scale based on the
-  // contextMenuLocation.
-  static AlignmentDirectional getSheetAlignment(_ContextMenuLocation contextMenuLocation) {
-    switch (contextMenuLocation) {
-      case _ContextMenuLocation.center:
-        return AlignmentDirectional.topCenter;
-      case _ContextMenuLocation.right:
-        return AlignmentDirectional.topEnd;
-      case _ContextMenuLocation.left:
-        return AlignmentDirectional.topStart;
-    }
+  // contextMenuLocation and orientation.
+  static AlignmentDirectional getSheetAlignment(
+    _ContextMenuLocation contextMenuLocation,
+    Orientation orientation,
+  ) {
+    return switch (contextMenuLocation) {
+      _ContextMenuLocation.center when orientation == Orientation.landscape =>
+        AlignmentDirectional.topStart,
+      _ContextMenuLocation.center => AlignmentDirectional.topCenter,
+      _ContextMenuLocation.right => AlignmentDirectional.topEnd,
+      _ContextMenuLocation.left => AlignmentDirectional.topStart,
+    };
   }
 
   // The place to start the sheetRect animation from.
-  static Rect _getSheetRectBegin(Orientation? orientation, _ContextMenuLocation contextMenuLocation, Rect childRect, Rect sheetRect) {
+  static Rect _getSheetRectBegin(
+    Orientation? orientation,
+    _ContextMenuLocation contextMenuLocation,
+    Rect childRect,
+    Rect sheetRect,
+  ) {
     switch (contextMenuLocation) {
       case _ContextMenuLocation.center:
         final Offset target = orientation == Orientation.portrait
-          ? childRect.bottomCenter
-          : childRect.topCenter;
+            ? childRect.bottomCenter
+            : childRect.topCenter;
         final Offset centered = target - Offset(sheetRect.width / 2, 0.0);
         return centered & sheetRect.size;
       case _ContextMenuLocation.right:
         final Offset target = orientation == Orientation.portrait
-          ? childRect.bottomRight
-          : childRect.topRight;
+            ? childRect.bottomRight
+            : childRect.topRight;
         return (target - Offset(sheetRect.width, 0.0)) & sheetRect.size;
       case _ContextMenuLocation.left:
         final Offset target = orientation == Orientation.portrait
-          ? childRect.bottomLeft
-          : childRect.topLeft;
+            ? childRect.bottomLeft
+            : childRect.topLeft;
         return target & sheetRect.size;
     }
   }
@@ -938,10 +876,11 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
   void _onDismiss(BuildContext context, double scale, double opacity) {
     _scale = scale;
     _opacityTween.end = opacity;
-    _sheetOpacity = _opacityTween.animate(CurvedAnimation(
+    _sheetOpacityCurvedAnimation = CurvedAnimation(
       parent: animation!,
       curve: const Interval(0.9, 1.0),
-    ));
+    );
+    _sheetOpacity = _opacityTween.animate(_sheetOpacityCurvedAnimation!);
     Navigator.of(context).pop();
   }
 
@@ -949,18 +888,18 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
   // animation tweens to match.
   void _updateTweenRects() {
     final Rect childRect = _scale == null
-      ? _getRect(_childGlobalKey)
-      : _getScaledRect(_childGlobalKey, _scale!);
+        ? _getRect(_childGlobalKey)
+        : _getScaledRect(_childGlobalKey, _scale!);
     _rectTween.begin = _previousChildRect;
     _rectTween.end = childRect;
 
     // When opening, the transition happens from the end of the child's bounce
     // animation to the final state. When closing, it goes from the final state
     // to the original position before the bounce.
-    final Rect childRectOriginal = Rect.fromCenter(
+    final childRectOriginal = Rect.fromCenter(
       center: _previousChildRect.center,
-      width: _previousChildRect.width / _kOpenScale,
-      height: _previousChildRect.height / _kOpenScale,
+      width: _previousChildRect.width / _scaleFactor,
+      height: _previousChildRect.height / _scaleFactor,
     );
 
     final Rect sheetRect = _getRect(_sheetGlobalKey);
@@ -1009,22 +948,27 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
       _updateTweenRects();
       _internalOffstage = false;
       _setOffstageInternally();
-    });
+    }, debugLabel: 'renderContextMenuRouteOffstage');
     return super.didPush();
   }
 
   @override
   Animation<double> createAnimation() {
     final Animation<double> animation = super.createAnimation();
-    _sheetOpacity = _opacityTween.animate(CurvedAnimation(
-      parent: animation,
-      curve: Curves.linear,
-    ));
+    if (_curvedAnimation?.parent != animation) {
+      _curvedAnimation?.dispose();
+      _curvedAnimation = CurvedAnimation(parent: animation, curve: Curves.linear);
+    }
+    _sheetOpacity = _opacityTween.animate(_curvedAnimation!);
     return animation;
   }
 
   @override
-  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
     // This is usually used to build the "page", which is then passed to
     // buildTransitions as child, the idea being that buildTransitions will
     // animate the entire page into the scene. In the case of _ContextMenuRoute,
@@ -1034,7 +978,12 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
   }
 
   @override
-  Widget buildTransitions(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) {
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
     return OrientationBuilder(
       builder: (BuildContext context, Orientation orientation) {
         _lastOrientation = orientation;
@@ -1042,16 +991,16 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
         // While the animation is running, render everything in a Stack so that
         // they're movable.
         if (!animation.isCompleted) {
-          final bool reverse = animation.status == AnimationStatus.reverse;
+          final reverse = animation.status == AnimationStatus.reverse;
           final Rect rect = reverse
-            ? _rectAnimatableReverse.evaluate(animation)!
-            : _rectAnimatable.evaluate(animation)!;
+              ? _rectAnimatableReverse.evaluate(animation)!
+              : _rectAnimatable.evaluate(animation)!;
           final Rect sheetRect = reverse
-            ? _sheetRectAnimatableReverse.evaluate(animation)!
-            : _sheetRectAnimatable.evaluate(animation)!;
+              ? _sheetRectAnimatableReverse.evaluate(animation)!
+              : _sheetRectAnimatable.evaluate(animation)!;
           final double sheetScale = reverse
-            ? _sheetScaleAnimatableReverse.evaluate(animation)
-            : _sheetScaleAnimatable.evaluate(animation);
+              ? _sheetScaleAnimatableReverse.evaluate(animation)
+              : _sheetScaleAnimatable.evaluate(animation);
           return Stack(
             children: <Widget>[
               Positioned.fromRect(
@@ -1059,7 +1008,7 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
                 child: FadeTransition(
                   opacity: _sheetOpacity,
                   child: Transform.scale(
-                    alignment: getSheetAlignment(_contextMenuLocation),
+                    alignment: getSheetAlignment(_contextMenuLocation, orientation),
                     scale: sheetScale,
                     child: _ContextMenuSheet(
                       key: _sheetGlobalKey,
@@ -1088,10 +1037,18 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
           onDismiss: _onDismiss,
           orientation: orientation,
           sheetGlobalKey: _sheetGlobalKey,
+          childRect: _previousChildRect,
           child: _builder!(context, animation),
         );
       },
     );
+  }
+
+  @override
+  void dispose() {
+    _curvedAnimation?.dispose();
+    _sheetOpacityCurvedAnimation?.dispose();
+    super.dispose();
   }
 }
 
@@ -1106,6 +1063,7 @@ class _ContextMenuRouteStatic extends StatefulWidget {
     this.onDismiss,
     required this.orientation,
     this.sheetGlobalKey,
+    required this.childRect,
   });
 
   final List<Widget>? actions;
@@ -1115,12 +1073,14 @@ class _ContextMenuRouteStatic extends StatefulWidget {
   final _DismissCallback? onDismiss;
   final Orientation orientation;
   final GlobalKey? sheetGlobalKey;
+  final Rect childRect;
 
   @override
   _ContextMenuRouteStaticState createState() => _ContextMenuRouteStaticState();
 }
 
-class _ContextMenuRouteStaticState extends State<_ContextMenuRouteStatic> with TickerProviderStateMixin {
+class _ContextMenuRouteStaticState extends State<_ContextMenuRouteStatic>
+    with TickerProviderStateMixin {
   // The child is scaled down as it is dragged down until it hits this minimum
   // value.
   static const double _kMinScale = 0.8;
@@ -1132,8 +1092,10 @@ class _ContextMenuRouteStaticState extends State<_ContextMenuRouteStatic> with T
 
   late Offset _dragOffset;
   double _lastScale = 1.0;
-  late AnimationController _moveController;
-  late AnimationController _sheetController;
+  late final AnimationController _moveController;
+  late final CurvedAnimation _moveCurvedAnimation;
+  late final AnimationController _sheetController;
+  late final CurvedAnimation _sheetCurvedAnimation;
   late Animation<Offset> _moveAnimation;
   late Animation<double> _sheetScaleAnimation;
   late Animation<double> _sheetOpacityAnimation;
@@ -1141,10 +1103,7 @@ class _ContextMenuRouteStaticState extends State<_ContextMenuRouteStatic> with T
   // The scale of the child changes as a function of the distance it is dragged.
   static double _getScale(Orientation orientation, double maxDragDistance, double dy) {
     final double dyDirectional = dy <= 0.0 ? dy : -dy;
-    return math.max(
-      _kMinScale,
-      (maxDragDistance + dyDirectional) / maxDragDistance,
-    );
+    return math.max(_kMinScale, (maxDragDistance + dyDirectional) / maxDragDistance);
   }
 
   void _onPanStart(DragStartDetails details) {
@@ -1160,9 +1119,7 @@ class _ContextMenuRouteStaticState extends State<_ContextMenuRouteStatic> with T
     // If flung, animate a bit before handling the potential dismiss.
     if (details.velocity.pixelsPerSecond.dy.abs() >= kMinFlingVelocity) {
       final bool flingIsAway = details.velocity.pixelsPerSecond.dy > 0;
-      final double finalPosition = flingIsAway
-        ? _moveAnimation.value.dy + 100.0
-        : 0.0;
+      final double finalPosition = flingIsAway ? _moveAnimation.value.dy + 100.0 : 0.0;
 
       if (flingIsAway && _sheetController.status != AnimationStatus.forward) {
         _sheetController.forward();
@@ -1175,9 +1132,7 @@ class _ContextMenuRouteStaticState extends State<_ContextMenuRouteStatic> with T
         end: Offset(0.0, finalPosition),
       ).animate(_moveController);
       _moveController.reset();
-      _moveController.duration = const Duration(
-        milliseconds: 64,
-      );
+      _moveController.duration = const Duration(milliseconds: 64);
       _moveController.forward();
       _moveController.addStatusListener(_flingStatusListener);
       return;
@@ -1198,14 +1153,14 @@ class _ContextMenuRouteStaticState extends State<_ContextMenuRouteStatic> with T
     // When the scale passes the threshold, animate the sheet back in.
     if (_lastScale > _kSheetScaleThreshold) {
       _moveController.removeListener(_moveListener);
-      if (_sheetController.status != AnimationStatus.dismissed) {
+      if (!_sheetController.isDismissed) {
         _sheetController.reverse();
       }
     }
   }
 
   void _flingStatusListener(AnimationStatus status) {
-    if (status != AnimationStatus.completed) {
+    if (!status.isCompleted) {
       return;
     }
 
@@ -1221,52 +1176,27 @@ class _ContextMenuRouteStaticState extends State<_ContextMenuRouteStatic> with T
     widget.onDismiss!(context, _lastScale, _sheetOpacityAnimation.value);
   }
 
-  Alignment _getChildAlignment(Orientation orientation, _ContextMenuLocation contextMenuLocation) {
-    switch (contextMenuLocation) {
-      case _ContextMenuLocation.center:
-        return orientation == Orientation.portrait
-          ? Alignment.bottomCenter
-          : Alignment.topRight;
-      case _ContextMenuLocation.right:
-        return orientation == Orientation.portrait
-          ? Alignment.bottomCenter
-          : Alignment.topLeft;
-      case _ContextMenuLocation.left:
-        return orientation == Orientation.portrait
-          ? Alignment.bottomCenter
-          : Alignment.topRight;
-    }
-  }
-
   void _setDragOffset(Offset dragOffset) {
     // Allow horizontal and negative vertical movement, but damp it.
     final double endX = _kPadding * dragOffset.dx / _kDamping;
     final double endY = dragOffset.dy >= 0.0
-      ? dragOffset.dy
-      : _kPadding * dragOffset.dy / _kDamping;
+        ? dragOffset.dy
+        : _kPadding * dragOffset.dy / _kDamping;
     setState(() {
       _dragOffset = dragOffset;
       _moveAnimation = Tween<Offset>(
         begin: Offset.zero,
-        end: Offset(
-          clampDouble(endX, -_kPadding, _kPadding),
-          endY,
-        ),
-      ).animate(
-        CurvedAnimation(
-          parent: _moveController,
-          curve: Curves.elasticIn,
-        ),
-      );
+        end: Offset(clampDouble(endX, -_kPadding, _kPadding), endY),
+      ).animate(_moveCurvedAnimation);
 
       // Fade the _ContextMenuSheet out or in, if needed.
-      if (_lastScale <= _kSheetScaleThreshold
-          && _sheetController.status != AnimationStatus.forward
-          && _sheetScaleAnimation.value != 0.0) {
+      if (_lastScale <= _kSheetScaleThreshold &&
+          _sheetController.status != AnimationStatus.forward &&
+          _sheetScaleAnimation.value != 0.0) {
         _sheetController.forward();
-      } else if (_lastScale > _kSheetScaleThreshold
-          && _sheetController.status != AnimationStatus.reverse
-          && _sheetScaleAnimation.value != 1.0) {
+      } else if (_lastScale > _kSheetScaleThreshold &&
+          _sheetController.status != AnimationStatus.reverse &&
+          _sheetScaleAnimation.value != 1.0) {
         _sheetController.reverse();
       }
     });
@@ -1275,58 +1205,51 @@ class _ContextMenuRouteStaticState extends State<_ContextMenuRouteStatic> with T
   // The order and alignment of the _ContextMenuSheet and the child depend on
   // both the orientation of the screen as well as the position on the screen of
   // the original child.
-  List<Widget> _getChildren(Orientation orientation, _ContextMenuLocation contextMenuLocation) {
-    final Expanded child = Expanded(
-      child: Align(
-        alignment: _getChildAlignment(
-          widget.orientation,
-          widget.contextMenuLocation,
-        ),
-        child: AnimatedBuilder(
-          animation: _moveController,
-          builder: _buildChildAnimation,
-          child: widget.child,
-        ),
+  Widget _getChild(Orientation orientation, _ContextMenuLocation contextMenuLocation) {
+    final Size screenSize = MediaQuery.sizeOf(context);
+    final EdgeInsets padding = MediaQuery.paddingOf(context);
+    final screenBounds = Rect.fromLTWH(
+      0,
+      0,
+      screenSize.width - padding.left - padding.right,
+      screenSize.height - padding.top - padding.bottom,
+    );
+
+    final Widget sheet = AnimatedBuilder(
+      animation: _sheetController,
+      builder: _buildSheetAnimation,
+      child: _ContextMenuSheet(
+        key: widget.sheetGlobalKey,
+        actions: widget.actions!,
+        contextMenuLocation: widget.contextMenuLocation,
+        orientation: widget.orientation,
       ),
     );
-    const SizedBox spacer = SizedBox(
-      width: _kPadding,
-      height: _kPadding,
-    );
-    final Expanded sheet = Expanded(
+    final Widget child = _ContextMenuAlignedChildren(
+      targetRect: widget.childRect,
+      screenBounds: screenBounds,
+      sheet: sheet,
+      contextMenuLocation: contextMenuLocation,
+      orientation: widget.orientation,
       child: AnimatedBuilder(
-        animation: _sheetController,
-        builder: _buildSheetAnimation,
-        child: _ContextMenuSheet(
-          key: widget.sheetGlobalKey,
-          actions: widget.actions!,
-          contextMenuLocation: widget.contextMenuLocation,
-          orientation: widget.orientation,
-        ),
+        animation: _moveController,
+        builder: _buildChildAnimation,
+        child: widget.child,
       ),
     );
 
-    switch (contextMenuLocation) {
-      case _ContextMenuLocation.center:
-        return <Widget>[child, spacer, sheet];
-      case _ContextMenuLocation.right:
-        return orientation == Orientation.portrait
-          ? <Widget>[child, spacer, sheet]
-          : <Widget>[sheet, spacer, child];
-      case _ContextMenuLocation.left:
-        return <Widget>[child, spacer, sheet];
-    }
+    return child;
   }
 
   // Build the animation for the _ContextMenuSheet.
   Widget _buildSheetAnimation(BuildContext context, Widget? child) {
     return Transform.scale(
-      alignment: _ContextMenuRoute.getSheetAlignment(widget.contextMenuLocation),
-      scale: _sheetScaleAnimation.value,
-      child: FadeTransition(
-        opacity: _sheetOpacityAnimation,
-        child: child,
+      alignment: _ContextMenuRoute.getSheetAlignment(
+        widget.contextMenuLocation,
+        widget.orientation,
       ),
+      scale: _sheetScaleAnimation.value,
+      child: FadeTransition(opacity: _sheetOpacityAnimation, child: child),
     );
   }
 
@@ -1334,22 +1257,15 @@ class _ContextMenuRouteStaticState extends State<_ContextMenuRouteStatic> with T
   Widget _buildChildAnimation(BuildContext context, Widget? child) {
     _lastScale = _getScale(
       widget.orientation,
-      MediaQuery.sizeOf(context).height,
+      MediaQuery.heightOf(context),
       _moveAnimation.value.dy,
     );
-    return Transform.scale(
-      key: widget.childGlobalKey,
-      scale: _lastScale,
-      child: child,
-    );
+    return Transform.scale(key: widget.childGlobalKey, scale: _lastScale, child: child);
   }
 
   // Build the animation for the overall draggable dismissible content.
   Widget _buildAnimation(BuildContext context, Widget? child) {
-    return Transform.translate(
-      offset: _moveAnimation.value,
-      child: child,
-    );
+    return Transform.translate(offset: _moveAnimation.value, child: child);
   }
 
   @override
@@ -1360,41 +1276,34 @@ class _ContextMenuRouteStaticState extends State<_ContextMenuRouteStatic> with T
       value: 1.0,
       vsync: this,
     );
+    _moveCurvedAnimation = CurvedAnimation(parent: _moveController, curve: Curves.elasticIn);
     _sheetController = AnimationController(
       duration: const Duration(milliseconds: 100),
       reverseDuration: const Duration(milliseconds: 300),
       vsync: this,
     );
-    _sheetScaleAnimation = Tween<double>(
-      begin: 1.0,
-      end: 0.0,
-    ).animate(
-      CurvedAnimation(
-        parent: _sheetController,
-        curve: Curves.linear,
-        reverseCurve: Curves.easeInBack,
-      ),
+    _sheetCurvedAnimation = CurvedAnimation(
+      parent: _sheetController,
+      curve: Curves.linear,
+      reverseCurve: Curves.easeInBack,
     );
-    _sheetOpacityAnimation = Tween<double>(
-      begin: 1.0,
-      end: 0.0,
-    ).animate(_sheetController);
+    _sheetScaleAnimation = Tween<double>(begin: 1.0, end: 0.0).animate(_sheetCurvedAnimation);
+    _sheetOpacityAnimation = Tween<double>(begin: 1.0, end: 0.0).animate(_sheetController);
     _setDragOffset(Offset.zero);
   }
 
   @override
   void dispose() {
     _moveController.dispose();
+    _moveCurvedAnimation.dispose();
     _sheetController.dispose();
+    _sheetCurvedAnimation.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final List<Widget> children = _getChildren(
-      widget.orientation,
-      widget.contextMenuLocation,
-    );
+    final Widget child = _getChild(widget.orientation, widget.contextMenuLocation);
 
     return SafeArea(
       child: Align(
@@ -1406,15 +1315,7 @@ class _ContextMenuRouteStaticState extends State<_ContextMenuRouteStatic> with T
           child: AnimatedBuilder(
             animation: _moveController,
             builder: _buildAnimation,
-            child: widget.orientation == Orientation.portrait
-              ? Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: children,
-              )
-              : Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: children,
-              ),
+            child: child,
           ),
         ),
       ),
@@ -1424,86 +1325,227 @@ class _ContextMenuRouteStaticState extends State<_ContextMenuRouteStatic> with T
 
 // The menu that displays when CupertinoContextMenu is open. It consists of a
 // list of actions that are typically CupertinoContextMenuActions.
-class _ContextMenuSheet extends StatelessWidget {
+class _ContextMenuSheet extends StatefulWidget {
   _ContextMenuSheet({
     super.key,
     required this.actions,
-    required _ContextMenuLocation contextMenuLocation,
-    required Orientation orientation,
-  }) : assert(actions.isNotEmpty),
-       _contextMenuLocation = contextMenuLocation,
-       _orientation = orientation;
+    required this.contextMenuLocation,
+    required this.orientation,
+  }) : assert(actions.isNotEmpty);
 
   final List<Widget> actions;
-  final _ContextMenuLocation _contextMenuLocation;
-  final Orientation _orientation;
+  final _ContextMenuLocation contextMenuLocation;
+  final Orientation orientation;
 
+  @override
+  State<_ContextMenuSheet> createState() => _ContextMenuSheetState();
+}
+
+class _ContextMenuSheetState extends State<_ContextMenuSheet> {
+  late final ScrollController _controller;
   static const double _kMenuWidth = 250.0;
+  // Eyeballed on a context menu on an iOS 15 simulator running iOS 17.5.
+  static const double _kScrollbarMainAxisMargin = 13.0;
 
-  // Get the children, whose order depends on orientation and
-  // contextMenuLocation.
-  List<Widget> getChildren(BuildContext context) {
-    final Widget menu = SizedBox(
-      width: _kMenuWidth,
-      child: IntrinsicHeight(
-        child: ClipRRect(
-          borderRadius: const BorderRadius.all(Radius.circular(13.0)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              actions.first,
-              for (final Widget action in actions.skip(1))
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      top: BorderSide(
-                        color: CupertinoDynamicColor.resolve(
-                          _borderColor,
-                          context,
-                        ),
-                        width: 0.4,
-                      ),
-                    ),
-                  ),
-                  position: DecorationPosition.foreground,
-                  child: action,
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
+  @override
+  void initState() {
+    super.initState();
+    // Link the scrollbar to the scroll view by providing both the same scroll
+    // controller. Using SingleChildScrollview.primary might conflict with users
+    // already using the PrimaryScrollController.
+    _controller = ScrollController();
+  }
 
-    switch (_contextMenuLocation) {
-      case _ContextMenuLocation.center:
-        return _orientation == Orientation.portrait
-          ? <Widget>[
-            const Spacer(),
-            menu,
-            const Spacer(),
-          ]
-        : <Widget>[
-            menu,
-            const Spacer(),
-          ];
-      case _ContextMenuLocation.right:
-        return <Widget>[
-          const Spacer(),
-          menu,
-        ];
-      case _ContextMenuLocation.left:
-        return <Widget>[
-          menu,
-          const Spacer(),
-        ];
-    }
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: getChildren(context),
+    return SizedBox(
+      width: _kMenuWidth,
+      child: IntrinsicHeight(
+        child: ClipRSuperellipse(
+          borderRadius: const BorderRadius.all(Radius.circular(13.0)),
+          child: ColoredBox(
+            color: CupertinoDynamicColor.resolve(CupertinoContextMenu.kBackgroundColor, context),
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+              child: CupertinoScrollbar(
+                mainAxisMargin: _kScrollbarMainAxisMargin,
+                controller: _controller,
+                child: SingleChildScrollView(
+                  controller: _controller,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      widget.actions.first,
+                      for (final Widget action in widget.actions.skip(1))
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            border: Border(
+                              top: BorderSide(
+                                color: CupertinoDynamicColor.resolve(_borderColor, context),
+                                width: 0.4,
+                              ),
+                            ),
+                          ),
+                          position: DecorationPosition.foreground,
+                          child: action,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
+  }
+}
+
+enum _ContextMenuChild { child, menuSheet }
+
+class _ContextMenuAlignedChildren extends StatelessWidget {
+  const _ContextMenuAlignedChildren({
+    required this.targetRect,
+    required this.screenBounds,
+    required this.child,
+    required this.sheet,
+    required this.orientation,
+    required this.contextMenuLocation,
+  });
+  final Rect targetRect;
+  final Rect screenBounds;
+  final Widget child;
+  final Widget sheet;
+  final Orientation orientation;
+  final _ContextMenuLocation contextMenuLocation;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomMultiChildLayout(
+      delegate: _ContextMenuAlignedChildrenDelegate(
+        targetRect: targetRect,
+        screenBounds: screenBounds,
+        orientation: orientation,
+        contextMenuLocation: contextMenuLocation,
+      ),
+      children: <Widget>[
+        LayoutId(id: _ContextMenuChild.child, child: child),
+        LayoutId(id: _ContextMenuChild.menuSheet, child: sheet),
+      ],
+    );
+  }
+}
+
+class _ContextMenuAlignedChildrenDelegate extends MultiChildLayoutDelegate {
+  _ContextMenuAlignedChildrenDelegate({
+    required this.targetRect,
+    required this.screenBounds,
+    required this.orientation,
+    required this.contextMenuLocation,
+  });
+  final Rect targetRect;
+  final Rect screenBounds;
+  final Orientation orientation;
+  final _ContextMenuLocation contextMenuLocation;
+
+  @override
+  void performLayout(Size size) {
+    final constraints = BoxConstraints.loose(size);
+
+    final double availableHeightForChild =
+        screenBounds.height - _ContextMenuRouteStaticState._kPadding;
+    final double availableWidth = screenBounds.width - _ContextMenuRouteStaticState._kPadding * 2;
+    final double availableWidthForChild = switch (orientation) {
+      Orientation.portrait => availableWidth,
+      Orientation.landscape => availableWidth - _ContextMenuSheetState._kMenuWidth,
+    };
+    assert(availableWidthForChild >= 0.0);
+    assert(availableHeightForChild >= 0.0);
+
+    final Size childSize = layoutChild(
+      _ContextMenuChild.child,
+      constraints.copyWith(maxHeight: availableHeightForChild, maxWidth: availableWidthForChild),
+    );
+
+    // In portrait orientation, the child is atop the menu, while in landscape
+    // orientation, the child is beside the menu.
+    final double availableHeightForMenu = switch (orientation) {
+      Orientation.portrait =>
+        availableHeightForChild - (childSize.height + _ContextMenuRouteStaticState._kPadding),
+      Orientation.landscape => availableHeightForChild,
+    };
+
+    final Size menuSize = layoutChild(
+      _ContextMenuChild.menuSheet,
+      constraints.copyWith(maxHeight: availableHeightForMenu),
+    );
+
+    final double initialChildLeft;
+    final double initialChildTop;
+    final double maxClampedLeft;
+    final double maxClampedTop;
+    final Offset secondChildOffset;
+    final bool menuBeforeChild;
+    switch (orientation) {
+      case Orientation.portrait:
+        menuBeforeChild = false;
+        final double totalHeight =
+            childSize.height + menuSize.height + _ContextMenuRouteStaticState._kPadding;
+        final double totalWidth = childSize.width + _ContextMenuRouteStaticState._kPadding;
+        initialChildLeft = targetRect.center.dx - childSize.width / 2;
+        initialChildTop = targetRect.center.dy - childSize.height;
+        final double secondChildDx = switch (contextMenuLocation) {
+          _ContextMenuLocation.center => childSize.width / 2 - menuSize.width / 2,
+          _ContextMenuLocation.left => 0.0,
+          _ContextMenuLocation.right => childSize.width - menuSize.width,
+        };
+        secondChildOffset = Offset(
+          secondChildDx,
+          childSize.height + _ContextMenuRouteStaticState._kPadding,
+        );
+        maxClampedLeft = screenBounds.right - totalWidth;
+        maxClampedTop = screenBounds.bottom - totalHeight;
+      case Orientation.landscape:
+        menuBeforeChild = contextMenuLocation == _ContextMenuLocation.right;
+        final double totalWidth =
+            childSize.width + menuSize.width + _ContextMenuRouteStaticState._kPadding;
+        initialChildLeft = screenBounds.center.dx - totalWidth / 2;
+        initialChildTop = screenBounds.center.dy - math.max(childSize.height, menuSize.height) / 2;
+        final double secondChildDx = menuBeforeChild ? menuSize.width : childSize.width;
+        secondChildOffset = Offset(secondChildDx + _ContextMenuRouteStaticState._kPadding, 0.0);
+        maxClampedLeft = screenBounds.right - totalWidth;
+        maxClampedTop = screenBounds.bottom;
+    }
+
+    // Clamp the position to ensure it stays within screen bounds.
+    final double clampedLeft = clampDouble(
+      initialChildLeft,
+      screenBounds.left + _ContextMenuRouteStaticState._kPadding,
+      maxClampedLeft,
+    );
+    final double clampedTop = clampDouble(
+      initialChildTop,
+      screenBounds.top + _ContextMenuRouteStaticState._kPadding,
+      maxClampedTop,
+    );
+    final firstPosition = Offset(clampedLeft, clampedTop);
+    final Offset secondPosition = firstPosition + secondChildOffset;
+
+    positionChild(_ContextMenuChild.child, menuBeforeChild ? secondPosition : firstPosition);
+    positionChild(_ContextMenuChild.menuSheet, menuBeforeChild ? firstPosition : secondPosition);
+  }
+
+  @override
+  bool shouldRelayout(_ContextMenuAlignedChildrenDelegate oldDelegate) {
+    return oldDelegate.targetRect != targetRect ||
+        oldDelegate.screenBounds != screenBounds ||
+        oldDelegate.orientation != orientation ||
+        oldDelegate.contextMenuLocation != contextMenuLocation;
   }
 }

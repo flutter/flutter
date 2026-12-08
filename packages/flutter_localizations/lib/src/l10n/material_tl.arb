@@ -51,7 +51,6 @@
   "reorderItemRight": "Ilipat pakanan",
   "expandedIconTapHint": "I-collapse",
   "collapsedIconTapHint": "I-expand",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "1 character ang natitira",
   "remainingTextFieldCharacterCountOther": "$remainingCount na character ang natitira",
   "refreshIndicatorSemanticLabel": "Nagre-refresh",
@@ -145,5 +144,7 @@
   "menuDismissLabel": "I-dismiss ang menu",
   "lookUpButtonLabel": "Tumingin sa Itaas",
   "searchWebButtonLabel": "Maghanap sa Web",
-  "shareButtonLabel": "Ibahagi..."
+  "shareButtonLabel": "I-share",
+  "clearButtonTooltip": "I-clear ang text",
+  "selectedDateLabel": "Napili"
 }

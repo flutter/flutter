@@ -2,14 +2,22 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'color_scheme.dart';
+/// @docImport 'dialog.dart';
+/// @docImport 'icon_button.dart';
+/// @docImport 'text_field.dart';
+/// @docImport 'text_theme.dart';
+/// @docImport 'time_picker.dart';
+library;
+
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'button_style.dart';
+import 'colors.dart';
 import 'input_decorator.dart';
-import 'material_state.dart';
 import 'theme.dart';
 
 // Examples can assume:
@@ -18,8 +26,8 @@ import 'theme.dart';
 /// Defines the visual properties of the widget displayed with [showTimePicker].
 ///
 /// Descendant widgets obtain the current [TimePickerThemeData] object using
-/// `TimePickerTheme.of(context)`. Instances of [TimePickerThemeData]
-/// can be customized with [TimePickerThemeData.copyWith].
+/// [TimePickerTheme.of]. Instances of [TimePickerThemeData] can be customized
+/// with [TimePickerThemeData.copyWith].
 ///
 /// Typically a [TimePickerThemeData] is specified as part of the overall
 /// [Theme] with [ThemeData.timePickerTheme].
@@ -35,7 +43,6 @@ import 'theme.dart';
 ///    picker theme.
 @immutable
 class TimePickerThemeData with Diagnosticable {
-
   /// Creates a theme that can be used for [TimePickerTheme] or
   /// [ThemeData.timePickerTheme].
   const TimePickerThemeData({
@@ -43,7 +50,7 @@ class TimePickerThemeData with Diagnosticable {
     this.cancelButtonStyle,
     this.confirmButtonStyle,
     this.dayPeriodBorderSide,
-    this.dayPeriodColor,
+    this._dayPeriodColor,
     this.dayPeriodShape,
     this.dayPeriodTextColor,
     this.dayPeriodTextStyle,
@@ -58,15 +65,23 @@ class TimePickerThemeData with Diagnosticable {
     this.hourMinuteShape,
     this.hourMinuteTextColor,
     this.hourMinuteTextStyle,
-    this.inputDecorationTheme,
+    // TODO(bleroux): Clean this up once `InputDecorationTheme` is fully normalized.
+    Object? inputDecorationTheme,
     this.padding,
     this.shape,
-  });
+    this.timeSelectorSeparatorColor,
+    this.timeSelectorSeparatorTextStyle,
+  }) : assert(
+         inputDecorationTheme == null ||
+             (inputDecorationTheme is InputDecorationTheme ||
+                 inputDecorationTheme is InputDecorationThemeData),
+       ),
+       _inputDecorationTheme = inputDecorationTheme;
 
   /// The background color of a time picker.
   ///
   /// If this is null, the time picker defaults to the overall theme's
-  /// [ColorScheme.background].
+  /// [ColorScheme.surfaceContainerHigh].
   final Color? backgroundColor;
 
   /// The style of the cancel button of a [TimePickerDialog].
@@ -82,7 +97,7 @@ class TimePickerThemeData with Diagnosticable {
   /// ```dart
   /// BorderSide(
   ///   color: Color.alphaBlend(
-  ///     Theme.of(context).colorScheme.onBackground.withOpacity(0.38),
+  ///     Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38),
   ///     Theme.of(context).colorScheme.surface,
   ///   ),
   /// ),
@@ -91,18 +106,33 @@ class TimePickerThemeData with Diagnosticable {
 
   /// The background color of the AM/PM toggle.
   ///
-  /// If [dayPeriodColor] is a [MaterialStateColor], then the effective
-  /// background color can depend on the [MaterialState.selected] state, i.e.
+  /// If [dayPeriodColor] is a [WidgetStateColor], then the effective
+  /// background color can depend on the [WidgetState.selected] state, i.e.
   /// if the segment is selected or not.
   ///
   /// By default, if the segment is selected, the overall theme's
-  /// `ColorScheme.primary.withOpacity(0.12)` is used when the overall theme's
+  /// `ColorScheme.primary.withValues(alpha: 0.12)` is used when the overall theme's
   /// brightness is [Brightness.light] and
-  /// `ColorScheme.primary.withOpacity(0.24)` is used when the overall theme's
+  /// `ColorScheme.primary.withValues(alpha: 0.24)` is used when the overall theme's
   /// brightness is [Brightness.dark].
   /// If the segment is not selected, [Colors.transparent] is used to allow the
   /// [Dialog]'s color to be used.
-  final Color? dayPeriodColor;
+  Color? get dayPeriodColor {
+    if (_dayPeriodColor == null || _dayPeriodColor is WidgetStateColor) {
+      return _dayPeriodColor;
+    }
+    return WidgetStateColor.resolveWith((Set<WidgetState> states) {
+      if (states.contains(WidgetState.selected)) {
+        return _dayPeriodColor;
+      }
+      // The unselected day period should match the overall picker dialog color.
+      // Making it transparent enables that without being redundant and allows
+      // the optional elevation overlay for dark mode to be visible.
+      return Colors.transparent;
+    });
+  }
+
+  final Color? _dayPeriodColor;
 
   /// The shape of the day period that the time picker uses.
   ///
@@ -118,8 +148,8 @@ class TimePickerThemeData with Diagnosticable {
 
   /// The color of the day period text that represents AM/PM.
   ///
-  /// If [dayPeriodTextColor] is a [MaterialStateColor], then the effective
-  /// text color can depend on the [MaterialState.selected] state, i.e. if the
+  /// If [dayPeriodTextColor] is a [WidgetStateColor], then the effective
+  /// text color can depend on the [WidgetState.selected] state, i.e. if the
   /// text is selected or not.
   ///
   /// By default the overall theme's [ColorScheme.primary] color is used when
@@ -137,7 +167,7 @@ class TimePickerThemeData with Diagnosticable {
   /// [TimePickerEntryMode.dial] or [TimePickerEntryMode.dialOnly].
   ///
   /// If this is null and [ThemeData.useMaterial3] is true, the time picker
-  /// dial background color defaults [ColorScheme.surfaceVariant] color.
+  /// dial background color defaults [ColorScheme.surfaceContainerHighest] color.
   ///
   /// If this is null and [ThemeData.useMaterial3] is false, the time picker
   /// dial background color defaults to [ColorScheme.onSurface] color with
@@ -155,8 +185,8 @@ class TimePickerThemeData with Diagnosticable {
 
   /// The color of the dial text that represents specific hours and minutes.
   ///
-  /// If [dialTextColor] is a [MaterialStateColor], then the effective
-  /// text color can depend on the [MaterialState.selected] state, i.e. if the
+  /// If [dialTextColor] is a [WidgetStateColor], then the effective
+  /// text color can depend on the [WidgetState.selected] state, i.e. if the
   /// text is selected or not.
   ///
   /// If this color is null then the dial's text colors are based on the
@@ -165,8 +195,8 @@ class TimePickerThemeData with Diagnosticable {
 
   /// The [TextStyle] for the numbers on the time selection dial.
   ///
-  /// If [dialTextStyle]'s [TextStyle.color] is a [MaterialStateColor], then the
-  /// effective text color can depend on the [MaterialState.selected] state,
+  /// If [dialTextStyle]'s [TextStyle.color] is a [WidgetStateColor], then the
+  /// effective text color can depend on the [WidgetState.selected] state,
   /// i.e. if the text is selected or not.
   ///
   /// If this style is null then the dial's text style is based on the theme's
@@ -180,10 +210,11 @@ class TimePickerThemeData with Diagnosticable {
   ///
   /// If this is null, the time picker defaults to:
   ///
-  ///
   /// ```dart
-  /// Theme.of(context).colorScheme.onSurface.withOpacity(
-  ///   Theme.of(context).colorScheme.brightness == Brightness.dark ? 1.0 : 0.6,
+  /// Theme.of(context).colorScheme.onSurface.withValues(
+  ///   alpha: Theme.of(context).colorScheme.brightness == Brightness.dark
+  ///     ? 1.0
+  ///     : 0.6,
   /// )
   /// ```
   final Color? entryModeIconColor;
@@ -196,17 +227,17 @@ class TimePickerThemeData with Diagnosticable {
 
   /// The background color of the hour and minute header segments.
   ///
-  /// If [hourMinuteColor] is a [MaterialStateColor], then the effective
-  /// background color can depend on the [MaterialState.selected] state, i.e.
+  /// If [hourMinuteColor] is a [WidgetStateColor], then the effective
+  /// background color can depend on the [WidgetState.selected] state, i.e.
   /// if the segment is selected or not.
   ///
   /// By default, if the segment is selected, the overall theme's
-  /// `ColorScheme.primary.withOpacity(0.12)` is used when the overall theme's
+  /// `ColorScheme.primary.withValues(alpha: 0.12)` is used when the overall theme's
   /// brightness is [Brightness.light] and
-  /// `ColorScheme.primary.withOpacity(0.24)` is used when the overall theme's
+  /// `ColorScheme.primary.withValues(alpha: 0.24)` is used when the overall theme's
   /// brightness is [Brightness.dark].
   /// If the segment is not selected, the overall theme's
-  /// `ColorScheme.onSurface.withOpacity(0.12)` is used.
+  /// `ColorScheme.onSurface.withValues(alpha: 0.12)` is used.
   final Color? hourMinuteColor;
 
   /// The shape of the hour and minute controls that the time picker uses.
@@ -217,8 +248,8 @@ class TimePickerThemeData with Diagnosticable {
 
   /// The color of the header text that represents hours and minutes.
   ///
-  /// If [hourMinuteTextColor] is a [MaterialStateColor], then the effective
-  /// text color can depend on the [MaterialState.selected] state, i.e. if the
+  /// If [hourMinuteTextColor] is a [WidgetStateColor], then the effective
+  /// text color can depend on the [WidgetState.selected] state, i.e. if the
   /// text is selected or not.
   ///
   /// By default the overall theme's [ColorScheme.primary] color is used when
@@ -227,14 +258,32 @@ class TimePickerThemeData with Diagnosticable {
 
   /// Used to configure the [TextStyle]s for the hour/minute controls.
   ///
-  /// If this is null, the time picker defaults to the overall theme's
-  /// [TextTheme.headline3].
+  /// If this is null and entry mode is [TimePickerEntryMode.dial], the time
+  /// picker defaults to the overall theme's [TextTheme.displayLarge] with
+  /// the value of [hourMinuteTextColor].
+  ///
+  /// If this is null and entry mode is [TimePickerEntryMode.input], the time
+  /// picker defaults to the overall theme's [TextTheme.displayMedium] with
+  /// the value of [hourMinuteTextColor].
+  ///
+  /// If this is null and [ThemeData.useMaterial3] is false, the time picker
+  /// defaults to the overall theme's [TextTheme.displayMedium].
   final TextStyle? hourMinuteTextStyle;
 
   /// The input decoration theme for the [TextField]s in the time picker.
   ///
   /// If this is null, the time picker provides its own defaults.
-  final InputDecorationTheme? inputDecorationTheme;
+  // TODO(bleroux): Clean this up once `InputDecorationTheme` is fully normalized.
+  InputDecorationThemeData? get inputDecorationTheme {
+    if (_inputDecorationTheme == null) {
+      return null;
+    }
+    return _inputDecorationTheme is InputDecorationTheme
+        ? _inputDecorationTheme.data
+        : _inputDecorationTheme as InputDecorationThemeData;
+  }
+
+  final Object? _inputDecorationTheme;
 
   /// The padding around the time picker dialog when the entry mode is
   /// [TimePickerEntryMode.dial] or [TimePickerEntryMode.dialOnly].
@@ -245,6 +294,25 @@ class TimePickerThemeData with Diagnosticable {
   /// If this is null, the time picker defaults to
   /// `RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(4.0)))`.
   final ShapeBorder? shape;
+
+  /// The color of the time selector separator between the hour and minute controls.
+  ///
+  /// if this is null, the time picker defaults to the overall theme's
+  /// [ColorScheme.onSurface].
+  ///
+  /// If this is null and [ThemeData.useMaterial3] is false, then defaults to the value of
+  /// [hourMinuteTextColor].
+  final WidgetStateProperty<Color?>? timeSelectorSeparatorColor;
+
+  /// Used to configure the text style for the time selector separator between the hour
+  /// and minute controls.
+  ///
+  /// If this is null, the time picker defaults to the overall theme's
+  /// [TextTheme.displayLarge].
+  ///
+  /// If this is null and [ThemeData.useMaterial3] is false, then defaults to the value of
+  /// [hourMinuteTextStyle].
+  final WidgetStateProperty<TextStyle?>? timeSelectorSeparatorTextStyle;
 
   /// Creates a copy of this object with the given fields replaced with the
   /// new values.
@@ -272,6 +340,8 @@ class TimePickerThemeData with Diagnosticable {
     InputDecorationTheme? inputDecorationTheme,
     EdgeInsetsGeometry? padding,
     ShapeBorder? shape,
+    WidgetStateProperty<Color?>? timeSelectorSeparatorColor,
+    WidgetStateProperty<TextStyle?>? timeSelectorSeparatorTextStyle,
   }) {
     return TimePickerThemeData(
       backgroundColor: backgroundColor ?? this.backgroundColor,
@@ -296,6 +366,9 @@ class TimePickerThemeData with Diagnosticable {
       inputDecorationTheme: inputDecorationTheme ?? this.inputDecorationTheme,
       padding: padding ?? this.padding,
       shape: shape ?? this.shape,
+      timeSelectorSeparatorColor: timeSelectorSeparatorColor ?? this.timeSelectorSeparatorColor,
+      timeSelectorSeparatorTextStyle:
+          timeSelectorSeparatorTextStyle ?? this.timeSelectorSeparatorTextStyle,
     );
   }
 
@@ -340,6 +413,18 @@ class TimePickerThemeData with Diagnosticable {
       inputDecorationTheme: t < 0.5 ? a?.inputDecorationTheme : b?.inputDecorationTheme,
       padding: EdgeInsetsGeometry.lerp(a?.padding, b?.padding, t),
       shape: ShapeBorder.lerp(a?.shape, b?.shape, t),
+      timeSelectorSeparatorColor: WidgetStateProperty.lerp<Color?>(
+        a?.timeSelectorSeparatorColor,
+        b?.timeSelectorSeparatorColor,
+        t,
+        Color.lerp,
+      ),
+      timeSelectorSeparatorTextStyle: WidgetStateProperty.lerp<TextStyle?>(
+        a?.timeSelectorSeparatorTextStyle,
+        b?.timeSelectorSeparatorTextStyle,
+        t,
+        TextStyle.lerp,
+      ),
     );
   }
 
@@ -367,6 +452,8 @@ class TimePickerThemeData with Diagnosticable {
     inputDecorationTheme,
     padding,
     shape,
+    timeSelectorSeparatorColor,
+    timeSelectorSeparatorTextStyle,
   ]);
 
   @override
@@ -377,56 +464,108 @@ class TimePickerThemeData with Diagnosticable {
     if (other.runtimeType != runtimeType) {
       return false;
     }
-    return other is TimePickerThemeData
-        && other.backgroundColor == backgroundColor
-        && other.cancelButtonStyle == cancelButtonStyle
-        && other.confirmButtonStyle == confirmButtonStyle
-        && other.dayPeriodBorderSide == dayPeriodBorderSide
-        && other.dayPeriodColor == dayPeriodColor
-        && other.dayPeriodShape == dayPeriodShape
-        && other.dayPeriodTextColor == dayPeriodTextColor
-        && other.dayPeriodTextStyle == dayPeriodTextStyle
-        && other.dialBackgroundColor == dialBackgroundColor
-        && other.dialHandColor == dialHandColor
-        && other.dialTextColor == dialTextColor
-        && other.dialTextStyle == dialTextStyle
-        && other.elevation == elevation
-        && other.entryModeIconColor == entryModeIconColor
-        && other.helpTextStyle == helpTextStyle
-        && other.hourMinuteColor == hourMinuteColor
-        && other.hourMinuteShape == hourMinuteShape
-        && other.hourMinuteTextColor == hourMinuteTextColor
-        && other.hourMinuteTextStyle == hourMinuteTextStyle
-        && other.inputDecorationTheme == inputDecorationTheme
-        && other.padding == padding
-        && other.shape == shape;
+    return other is TimePickerThemeData &&
+        other.backgroundColor == backgroundColor &&
+        other.cancelButtonStyle == cancelButtonStyle &&
+        other.confirmButtonStyle == confirmButtonStyle &&
+        other.dayPeriodBorderSide == dayPeriodBorderSide &&
+        other.dayPeriodColor == dayPeriodColor &&
+        other.dayPeriodShape == dayPeriodShape &&
+        other.dayPeriodTextColor == dayPeriodTextColor &&
+        other.dayPeriodTextStyle == dayPeriodTextStyle &&
+        other.dialBackgroundColor == dialBackgroundColor &&
+        other.dialHandColor == dialHandColor &&
+        other.dialTextColor == dialTextColor &&
+        other.dialTextStyle == dialTextStyle &&
+        other.elevation == elevation &&
+        other.entryModeIconColor == entryModeIconColor &&
+        other.helpTextStyle == helpTextStyle &&
+        other.hourMinuteColor == hourMinuteColor &&
+        other.hourMinuteShape == hourMinuteShape &&
+        other.hourMinuteTextColor == hourMinuteTextColor &&
+        other.hourMinuteTextStyle == hourMinuteTextStyle &&
+        other.inputDecorationTheme == inputDecorationTheme &&
+        other.padding == padding &&
+        other.shape == shape &&
+        other.timeSelectorSeparatorColor == timeSelectorSeparatorColor &&
+        other.timeSelectorSeparatorTextStyle == timeSelectorSeparatorTextStyle;
   }
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties.add(ColorProperty('backgroundColor', backgroundColor, defaultValue: null));
-    properties.add(DiagnosticsProperty<ButtonStyle>('cancelButtonStyle', cancelButtonStyle, defaultValue: null));
-    properties.add(DiagnosticsProperty<ButtonStyle>('confirmButtonStyle', confirmButtonStyle, defaultValue: null));
-    properties.add(DiagnosticsProperty<BorderSide>('dayPeriodBorderSide', dayPeriodBorderSide, defaultValue: null));
+    properties.add(
+      DiagnosticsProperty<ButtonStyle>('cancelButtonStyle', cancelButtonStyle, defaultValue: null),
+    );
+    properties.add(
+      DiagnosticsProperty<ButtonStyle>(
+        'confirmButtonStyle',
+        confirmButtonStyle,
+        defaultValue: null,
+      ),
+    );
+    properties.add(
+      DiagnosticsProperty<BorderSide>(
+        'dayPeriodBorderSide',
+        dayPeriodBorderSide,
+        defaultValue: null,
+      ),
+    );
     properties.add(ColorProperty('dayPeriodColor', dayPeriodColor, defaultValue: null));
-    properties.add(DiagnosticsProperty<ShapeBorder>('dayPeriodShape', dayPeriodShape, defaultValue: null));
+    properties.add(
+      DiagnosticsProperty<ShapeBorder>('dayPeriodShape', dayPeriodShape, defaultValue: null),
+    );
     properties.add(ColorProperty('dayPeriodTextColor', dayPeriodTextColor, defaultValue: null));
-    properties.add(DiagnosticsProperty<TextStyle>('dayPeriodTextStyle', dayPeriodTextStyle, defaultValue: null));
+    properties.add(
+      DiagnosticsProperty<TextStyle>('dayPeriodTextStyle', dayPeriodTextStyle, defaultValue: null),
+    );
     properties.add(ColorProperty('dialBackgroundColor', dialBackgroundColor, defaultValue: null));
     properties.add(ColorProperty('dialHandColor', dialHandColor, defaultValue: null));
     properties.add(ColorProperty('dialTextColor', dialTextColor, defaultValue: null));
-    properties.add(DiagnosticsProperty<TextStyle?>('dialTextStyle', dialTextStyle, defaultValue: null));
+    properties.add(
+      DiagnosticsProperty<TextStyle?>('dialTextStyle', dialTextStyle, defaultValue: null),
+    );
     properties.add(DoubleProperty('elevation', elevation, defaultValue: null));
     properties.add(ColorProperty('entryModeIconColor', entryModeIconColor, defaultValue: null));
-    properties.add(DiagnosticsProperty<TextStyle>('helpTextStyle', helpTextStyle, defaultValue: null));
+    properties.add(
+      DiagnosticsProperty<TextStyle>('helpTextStyle', helpTextStyle, defaultValue: null),
+    );
     properties.add(ColorProperty('hourMinuteColor', hourMinuteColor, defaultValue: null));
-    properties.add(DiagnosticsProperty<ShapeBorder>('hourMinuteShape', hourMinuteShape, defaultValue: null));
+    properties.add(
+      DiagnosticsProperty<ShapeBorder>('hourMinuteShape', hourMinuteShape, defaultValue: null),
+    );
     properties.add(ColorProperty('hourMinuteTextColor', hourMinuteTextColor, defaultValue: null));
-    properties.add(DiagnosticsProperty<TextStyle>('hourMinuteTextStyle', hourMinuteTextStyle, defaultValue: null));
-    properties.add(DiagnosticsProperty<InputDecorationTheme>('inputDecorationTheme', inputDecorationTheme, defaultValue: null));
+    properties.add(
+      DiagnosticsProperty<TextStyle>(
+        'hourMinuteTextStyle',
+        hourMinuteTextStyle,
+        defaultValue: null,
+      ),
+    );
+    properties.add(
+      DiagnosticsProperty<InputDecorationThemeData>(
+        'inputDecorationTheme',
+        inputDecorationTheme,
+        defaultValue: null,
+      ),
+    );
     properties.add(DiagnosticsProperty<EdgeInsetsGeometry>('padding', padding, defaultValue: null));
     properties.add(DiagnosticsProperty<ShapeBorder>('shape', shape, defaultValue: null));
+    properties.add(
+      DiagnosticsProperty<WidgetStateProperty<Color?>>(
+        'timeSelectorSeparatorColor',
+        timeSelectorSeparatorColor,
+        defaultValue: null,
+      ),
+    );
+    properties.add(
+      DiagnosticsProperty<WidgetStateProperty<TextStyle?>>(
+        'timeSelectorSeparatorTextStyle',
+        timeSelectorSeparatorTextStyle,
+        defaultValue: null,
+      ),
+    );
   }
 }
 
@@ -438,11 +577,7 @@ class TimePickerThemeData with Diagnosticable {
 class TimePickerTheme extends InheritedTheme {
   /// Creates a time picker theme that controls the configurations for
   /// time pickers displayed in its widget subtree.
-  const TimePickerTheme({
-    super.key,
-    required this.data,
-    required super.child,
-  });
+  const TimePickerTheme({super.key, required this.data, required super.child});
 
   /// The properties for descendant time picker widgets.
   final TimePickerThemeData data;
@@ -458,7 +593,8 @@ class TimePickerTheme extends InheritedTheme {
   /// TimePickerThemeData theme = TimePickerTheme.of(context);
   /// ```
   static TimePickerThemeData of(BuildContext context) {
-    final TimePickerTheme? timePickerTheme = context.dependOnInheritedWidgetOfExactType<TimePickerTheme>();
+    final TimePickerTheme? timePickerTheme = context
+        .dependOnInheritedWidgetOfExactType<TimePickerTheme>();
     return timePickerTheme?.data ?? Theme.of(context).timePickerTheme;
   }
 

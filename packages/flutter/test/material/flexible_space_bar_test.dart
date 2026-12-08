@@ -10,20 +10,16 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
+
 import '../widgets/semantics_tester.dart';
 
 void main() {
-  testWidgetsWithLeakTracking('FlexibleSpaceBar centers title on iOS', (WidgetTester tester) async {
+  testWidgets('FlexibleSpaceBar centers title on iOS', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(platform: TargetPlatform.android),
         home: Scaffold(
-          appBar: AppBar(
-            flexibleSpace: const FlexibleSpaceBar(
-              title: Text('X'),
-            ),
-          ),
+          appBar: AppBar(flexibleSpace: const FlexibleSpaceBar(title: Text('X'))),
         ),
       ),
     );
@@ -33,7 +29,7 @@ void main() {
     Size size = tester.getSize(title);
     expect(center.dx, lessThan(400.0 - size.width / 2.0));
 
-    for (final TargetPlatform platform in <TargetPlatform>[ TargetPlatform.iOS, TargetPlatform.macOS ]) {
+    for (final platform in <TargetPlatform>[TargetPlatform.iOS, TargetPlatform.macOS]) {
       // Clear the widget tree to avoid animating between platforms.
       await tester.pumpWidget(Container(key: UniqueKey()));
 
@@ -41,11 +37,7 @@ void main() {
         MaterialApp(
           theme: ThemeData(platform: platform),
           home: Scaffold(
-            appBar: AppBar(
-              flexibleSpace: const FlexibleSpaceBar(
-                title: Text('X'),
-              ),
-            ),
+            appBar: AppBar(flexibleSpace: const FlexibleSpaceBar(title: Text('X'))),
           ),
         ),
       );
@@ -57,13 +49,15 @@ void main() {
     }
   });
 
-  testWidgetsWithLeakTracking('FlexibleSpaceBarSettings provides settings to a FlexibleSpaceBar', (WidgetTester tester) async {
-    const double minExtent = 100.0;
-    const double initExtent = 200.0;
-    const double maxExtent = 300.0;
-    const double alpha = 0.5;
+  testWidgets('Material3 - FlexibleSpaceBarSettings provides settings to a FlexibleSpaceBar', (
+    WidgetTester tester,
+  ) async {
+    const minExtent = 100.0;
+    const initExtent = 200.0;
+    const maxExtent = 300.0;
+    const alpha = 0.5;
 
-    final FlexibleSpaceBarSettings customSettings = FlexibleSpaceBar.createSettings(
+    final customSettings = FlexibleSpaceBar.createSettings(
       currentExtent: initExtent,
       minExtent: minExtent,
       maxExtent: maxExtent,
@@ -71,13 +65,82 @@ void main() {
       child: AppBar(
         flexibleSpace: const FlexibleSpaceBar(
           title: Text('title'),
-          background:  Text('X2'),
+          background: Text('X2'),
           collapseMode: CollapseMode.pin,
         ),
       ),
     ) as FlexibleSpaceBarSettings;
 
-    const Key dragTarget = Key('orange box');
+    const dragTarget = Key('orange box');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomScrollView(
+            key: dragTarget,
+            primary: true,
+            slivers: <Widget>[
+              SliverPersistentHeader(
+                floating: true,
+                pinned: true,
+                delegate: TestDelegate(settings: customSettings),
+              ),
+              SliverToBoxAdapter(child: Container(height: 1200.0, color: Colors.orange[400])),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final RenderBox clipRect = tester.renderObject(find.byType(ClipRect).at(1));
+    final Transform transform = tester.firstWidget(
+      find.descendant(of: find.byType(FlexibleSpaceBar), matching: find.byType(Transform)),
+    );
+
+    // The current (200) is half way between the min (100) and max (300) and the
+    // lerp values used to calculate the scale are 1 and 1.5, so we check for 1.25.
+    expect(transform.transform.getMaxScaleOnAxis(), 1.25);
+
+    // The space bar rect always starts fully expanded.
+    expect(clipRect.size.height, maxExtent);
+
+    final Element actionTextBox = tester.element(find.text('title'));
+    final textWidget = actionTextBox.widget as Text;
+    final DefaultTextStyle defaultTextStyle = DefaultTextStyle.of(actionTextBox);
+
+    final TextStyle effectiveStyle = defaultTextStyle.style.merge(textWidget.style);
+    expect(effectiveStyle.color?.alpha, 128); // Which is alpha of .5
+
+    // We drag up to fully collapse the space bar.
+    await tester.drag(find.byKey(dragTarget), const Offset(0, -400.0));
+    await tester.pumpAndSettle();
+
+    expect(clipRect.size.height, minExtent);
+  });
+
+  testWidgets('Material2 - FlexibleSpaceBarSettings provides settings to a FlexibleSpaceBar', (
+    WidgetTester tester,
+  ) async {
+    const minExtent = 100.0;
+    const initExtent = 200.0;
+    const maxExtent = 300.0;
+    const alpha = 0.5;
+
+    final customSettings = FlexibleSpaceBar.createSettings(
+      currentExtent: initExtent,
+      minExtent: minExtent,
+      maxExtent: maxExtent,
+      toolbarOpacity: alpha,
+      child: AppBar(
+        flexibleSpace: const FlexibleSpaceBar(
+          title: Text('title'),
+          background: Text('X2'),
+          collapseMode: CollapseMode.pin,
+        ),
+      ),
+    ) as FlexibleSpaceBarSettings;
+
+    const dragTarget = Key('orange box');
 
     await tester.pumpWidget(
       MaterialApp(
@@ -92,12 +155,7 @@ void main() {
                 pinned: true,
                 delegate: TestDelegate(settings: customSettings),
               ),
-              SliverToBoxAdapter(
-                child: Container(
-                  height: 1200.0,
-                  color: Colors.orange[400],
-                ),
-              ),
+              SliverToBoxAdapter(child: Container(height: 1200.0, color: Colors.orange[400])),
             ],
           ),
         ),
@@ -106,10 +164,7 @@ void main() {
 
     final RenderBox clipRect = tester.renderObject(find.byType(ClipRect).first);
     final Transform transform = tester.firstWidget(
-      find.descendant(
-        of: find.byType(FlexibleSpaceBar),
-        matching: find.byType(Transform),
-      ),
+      find.descendant(of: find.byType(FlexibleSpaceBar), matching: find.byType(Transform)),
     );
 
     // The current (200) is half way between the min (100) and max (300) and the
@@ -120,7 +175,7 @@ void main() {
     expect(clipRect.size.height, maxExtent);
 
     final Element actionTextBox = tester.element(find.text('title'));
-    final Text textWidget = actionTextBox.widget as Text;
+    final textWidget = actionTextBox.widget as Text;
     final DefaultTextStyle defaultTextStyle = DefaultTextStyle.of(actionTextBox);
 
     final TextStyle effectiveStyle = defaultTextStyle.style.merge(textWidget.style);
@@ -133,47 +188,49 @@ void main() {
     expect(clipRect.size.height, minExtent);
   });
 
-  testWidgetsWithLeakTracking('FlexibleSpaceBar.background is visible when using height other than kToolbarHeight', (WidgetTester tester) async {
-    // Regression test for https://github.com/flutter/flutter/issues/80451
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          appBar: AppBar(
-            toolbarHeight: 300,
-            flexibleSpace: const FlexibleSpaceBar(
-              title: Text('Title'),
-              background:  Text('Background'),
-              collapseMode: CollapseMode.pin,
+  testWidgets(
+    'FlexibleSpaceBar.background is visible when using height other than kToolbarHeight',
+    (WidgetTester tester) async {
+      // Regression test for https://github.com/flutter/flutter/issues/80451
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            appBar: AppBar(
+              toolbarHeight: 300,
+              flexibleSpace: const FlexibleSpaceBar(
+                title: Text('Title'),
+                background: Text('Background'),
+                collapseMode: CollapseMode.pin,
+              ),
+            ),
+            body: CustomScrollView(
+              primary: true,
+              slivers: <Widget>[
+                SliverToBoxAdapter(child: Container(height: 1200.0, color: Colors.orange[400])),
+              ],
             ),
           ),
-          body: CustomScrollView(
-            primary: true,
-            slivers: <Widget>[
-              SliverToBoxAdapter(
-                child: Container(
-                  height: 1200.0,
-                  color: Colors.orange[400],
-                ),
-              ),
-            ],
-          ),
         ),
-      ),
-    );
+      );
 
-    final dynamic backgroundOpacity = tester.firstWidget(
-      find.byWidgetPredicate((Widget widget) => widget.runtimeType.toString() == '_FlexibleSpaceHeaderOpacity'));
-    // accessing private type member.
-    // ignore: avoid_dynamic_calls
-    expect(backgroundOpacity.opacity, 1.0);
-  });
+      final dynamic backgroundOpacity = tester.firstWidget(
+        find.byWidgetPredicate(
+          (Widget widget) => widget.runtimeType.toString() == '_FlexibleSpaceHeaderOpacity',
+        ),
+      );
+      // accessing private type member.
+      // ignore: avoid_dynamic_calls
+      expect(backgroundOpacity.opacity, 1.0);
+    },
+  );
 
-  testWidgetsWithLeakTracking('Collapsed FlexibleSpaceBar has correct semantics', (WidgetTester tester) async {
-    final SemanticsTester semantics = SemanticsTester(tester);
+  testWidgets('Material3 - Collapsed FlexibleSpaceBar has correct semantics', (
+    WidgetTester tester,
+  ) async {
+    final semantics = SemanticsTester(tester);
     const double expandedHeight = 200;
     await tester.pumpWidget(
       MaterialApp(
-        theme: ThemeData(useMaterial3: false),
         home: Scaffold(
           body: CustomScrollView(
             slivers: <Widget>[
@@ -181,20 +238,13 @@ void main() {
                 pinned: true,
                 expandedHeight: expandedHeight,
                 title: Text('Title'),
-                flexibleSpace: FlexibleSpaceBar(
-                  background: Text('Expanded title'),
-                ),
+                flexibleSpace: FlexibleSpaceBar(background: Text('Expanded title')),
               ),
-              SliverList(
-                delegate: SliverChildListDelegate(
-                  <Widget>[
-                    for (int i = 0; i < 50; i++)
-                      SizedBox(
-                        height: 200,
-                        child: Center(child: Text('Item $i')),
-                      ),
-                  ],
-                ),
+              SliverList.builder(
+                itemCount: 50,
+                itemBuilder: (BuildContext context, int index) {
+                  return SizedBox(height: 200, child: Center(child: Text('Item $index')));
+                },
               ),
             ],
           ),
@@ -202,36 +252,29 @@ void main() {
       ),
     );
 
-    TestSemantics expectedSemantics = TestSemantics.root(
+    var expectedSemantics = TestSemantics.root(
       children: <TestSemantics>[
         TestSemantics.rootChild(
-          id: 1,
           rect: TestSemantics.fullScreen,
           children: <TestSemantics>[
             TestSemantics(
-              id: 2,
               rect: TestSemantics.fullScreen,
               children: <TestSemantics>[
                 TestSemantics(
-                  id: 3,
                   rect: TestSemantics.fullScreen,
                   flags: <SemanticsFlag>[SemanticsFlag.scopesRoute],
                   children: <TestSemantics>[
                     TestSemantics(
-                      id: 4,
                       rect: TestSemantics.fullScreen,
                       children: <TestSemantics>[
                         TestSemantics(
-                          id: 9,
                           rect: const Rect.fromLTRB(0.0, 0.0, 800.0, expandedHeight),
                           children: <TestSemantics>[
                             TestSemantics(
-                              id: 12,
                               rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               children: <TestSemantics>[
                                 TestSemantics(
-                                  id: 13,
-                                  rect: const Rect.fromLTRB(0.0, 0.0, 100.0, 20.0),
+                                  rect: const Rect.fromLTRB(0.0, 0.0, 110.0, 28.0),
                                   flags: <SemanticsFlag>[
                                     SemanticsFlag.isHeader,
                                     SemanticsFlag.namesRoute,
@@ -242,11 +285,9 @@ void main() {
                               ],
                             ),
                             TestSemantics(
-                              id: 10,
                               rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               children: <TestSemantics>[
                                 TestSemantics(
-                                  id: 11,
                                   rect: const Rect.fromLTRB(0.0, 0.0, 800.0, expandedHeight),
                                   label: 'Expanded title',
                                   textDirection: TextDirection.ltr,
@@ -256,38 +297,41 @@ void main() {
                           ],
                         ),
                         TestSemantics(
-                          id: 14,
                           flags: <SemanticsFlag>[SemanticsFlag.hasImplicitScrolling],
                           rect: TestSemantics.fullScreen,
-                          actions: <SemanticsAction>[SemanticsAction.scrollUp],
+                          actions: <SemanticsAction>[
+                            SemanticsAction.scrollUp,
+                            SemanticsAction.scrollToOffset,
+                          ],
                           children: <TestSemantics>[
                             TestSemantics(
-                              id: 5,
                               rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               label: 'Item 0',
                               textDirection: TextDirection.ltr,
                             ),
                             TestSemantics(
-                              id: 6,
                               rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               label: 'Item 1',
                               textDirection: TextDirection.ltr,
                             ),
                             TestSemantics(
-                              id: 7,
                               rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               flags: <SemanticsFlag>[SemanticsFlag.isHidden],
                               label: 'Item 2',
                               textDirection: TextDirection.ltr,
                             ),
                             TestSemantics(
-                              id: 8,
-                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 50.0),
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               flags: <SemanticsFlag>[SemanticsFlag.isHidden],
                               label: 'Item 3',
                               textDirection: TextDirection.ltr,
                             ),
-
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 80.0),
+                              flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                              label: 'Item 4',
+                              textDirection: TextDirection.ltr,
+                            ),
                           ],
                         ),
                       ],
@@ -301,7 +345,7 @@ void main() {
       ],
     );
 
-    expect(semantics, hasSemantics(expectedSemantics, ignoreTransform: true));
+    expect(semantics, hasSemantics(expectedSemantics, ignoreTransform: true, ignoreId: true));
 
     // We drag up to fully collapse the space bar.
     await tester.drag(find.text('Item 1'), const Offset(0, -600.0));
@@ -310,33 +354,273 @@ void main() {
     expectedSemantics = TestSemantics.root(
       children: <TestSemantics>[
         TestSemantics.rootChild(
-          id: 1,
           rect: TestSemantics.fullScreen,
           children: <TestSemantics>[
             TestSemantics(
-              id: 2,
               rect: TestSemantics.fullScreen,
               children: <TestSemantics>[
                 TestSemantics(
-                  id: 3,
                   rect: TestSemantics.fullScreen,
                   flags: <SemanticsFlag>[SemanticsFlag.scopesRoute],
                   children: <TestSemantics>[
                     TestSemantics(
-                      id: 4,
                       rect: TestSemantics.fullScreen,
                       children: <TestSemantics>[
                         TestSemantics(
-                          id: 9,
                           // The app bar is collapsed.
                           rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 56.0),
                           children: <TestSemantics>[
                             TestSemantics(
-                              id: 12,
                               rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 56.0),
                               children: <TestSemantics>[
                                 TestSemantics(
-                                  id: 13,
+                                  rect: const Rect.fromLTRB(0.0, 0.0, 110.0, 28.0),
+                                  flags: <SemanticsFlag>[
+                                    SemanticsFlag.isHeader,
+                                    SemanticsFlag.namesRoute,
+                                  ],
+                                  label: 'Title',
+                                  textDirection: TextDirection.ltr,
+                                ),
+                              ],
+                            ),
+                            // The flexible space bar still persists in the
+                            // semantic tree even if it is collapsed.
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 56.0),
+                              children: <TestSemantics>[
+                                TestSemantics(
+                                  rect: const Rect.fromLTRB(0.0, 36.0, 800.0, 92.0),
+                                  label: 'Expanded title',
+                                  textDirection: TextDirection.ltr,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        TestSemantics(
+                          flags: <SemanticsFlag>[SemanticsFlag.hasImplicitScrolling],
+                          rect: TestSemantics.fullScreen,
+                          actions: <SemanticsAction>[
+                            SemanticsAction.scrollUp,
+                            SemanticsAction.scrollDown,
+                            SemanticsAction.scrollToOffset,
+                          ],
+                          children: <TestSemantics>[
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
+                              flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                              label: 'Item 0',
+                              textDirection: TextDirection.ltr,
+                            ),
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
+                              flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                              label: 'Item 1',
+                              textDirection: TextDirection.ltr,
+                            ),
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 56.0, 800.0, 200.0),
+                              label: 'Item 2',
+                              textDirection: TextDirection.ltr,
+                            ),
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
+                              label: 'Item 3',
+                              textDirection: TextDirection.ltr,
+                            ),
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
+                              label: 'Item 4',
+                              textDirection: TextDirection.ltr,
+                            ),
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
+                              flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                              label: 'Item 5',
+                              textDirection: TextDirection.ltr,
+                            ),
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
+                              flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                              label: 'Item 6',
+                              textDirection: TextDirection.ltr,
+                            ),
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 80.0),
+                              flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                              label: 'Item 7',
+                              textDirection: TextDirection.ltr,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    expect(semantics, hasSemantics(expectedSemantics, ignoreTransform: true, ignoreId: true));
+
+    semantics.dispose();
+  });
+
+  testWidgets('Material2 - Collapsed FlexibleSpaceBar has correct semantics', (
+    WidgetTester tester,
+  ) async {
+    final semantics = SemanticsTester(tester);
+    const double expandedHeight = 200;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(useMaterial3: false),
+        home: Scaffold(
+          body: CustomScrollView(
+            slivers: <Widget>[
+              const SliverAppBar(
+                pinned: true,
+                expandedHeight: expandedHeight,
+                title: Text('Title'),
+                flexibleSpace: FlexibleSpaceBar(background: Text('Expanded title')),
+              ),
+              SliverList.builder(
+                itemCount: 50,
+                itemBuilder: (BuildContext context, int index) {
+                  return SizedBox(height: 200, child: Center(child: Text('Item $index')));
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    var expectedSemantics = TestSemantics.root(
+      children: <TestSemantics>[
+        TestSemantics.rootChild(
+          rect: TestSemantics.fullScreen,
+          children: <TestSemantics>[
+            TestSemantics(
+              rect: TestSemantics.fullScreen,
+              children: <TestSemantics>[
+                TestSemantics(
+                  rect: TestSemantics.fullScreen,
+                  flags: <SemanticsFlag>[SemanticsFlag.scopesRoute],
+                  children: <TestSemantics>[
+                    TestSemantics(
+                      rect: TestSemantics.fullScreen,
+                      children: <TestSemantics>[
+                        TestSemantics(
+                          rect: const Rect.fromLTRB(0.0, 0.0, 800.0, expandedHeight),
+                          children: <TestSemantics>[
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
+                              children: <TestSemantics>[
+                                TestSemantics(
+                                  rect: const Rect.fromLTRB(0.0, 0.0, 100.0, 20.0),
+                                  flags: <SemanticsFlag>[
+                                    SemanticsFlag.isHeader,
+                                    SemanticsFlag.namesRoute,
+                                  ],
+                                  label: 'Title',
+                                  textDirection: TextDirection.ltr,
+                                ),
+                              ],
+                            ),
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
+                              children: <TestSemantics>[
+                                TestSemantics(
+                                  rect: const Rect.fromLTRB(0.0, 0.0, 800.0, expandedHeight),
+                                  label: 'Expanded title',
+                                  textDirection: TextDirection.ltr,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        TestSemantics(
+                          flags: <SemanticsFlag>[SemanticsFlag.hasImplicitScrolling],
+                          rect: TestSemantics.fullScreen,
+                          actions: <SemanticsAction>[
+                            SemanticsAction.scrollUp,
+                            SemanticsAction.scrollToOffset,
+                          ],
+                          children: <TestSemantics>[
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
+                              label: 'Item 0',
+                              textDirection: TextDirection.ltr,
+                            ),
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
+                              label: 'Item 1',
+                              textDirection: TextDirection.ltr,
+                            ),
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
+                              flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                              label: 'Item 2',
+                              textDirection: TextDirection.ltr,
+                            ),
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
+                              flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                              label: 'Item 3',
+                              textDirection: TextDirection.ltr,
+                            ),
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 80.0),
+                              flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                              label: 'Item 4',
+                              textDirection: TextDirection.ltr,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    expect(semantics, hasSemantics(expectedSemantics, ignoreTransform: true, ignoreId: true));
+
+    // We drag up to fully collapse the space bar.
+    await tester.drag(find.text('Item 1'), const Offset(0, -600.0));
+    await tester.pumpAndSettle();
+
+    expectedSemantics = TestSemantics.root(
+      children: <TestSemantics>[
+        TestSemantics.rootChild(
+          rect: TestSemantics.fullScreen,
+          children: <TestSemantics>[
+            TestSemantics(
+              rect: TestSemantics.fullScreen,
+              children: <TestSemantics>[
+                TestSemantics(
+                  rect: TestSemantics.fullScreen,
+                  flags: <SemanticsFlag>[SemanticsFlag.scopesRoute],
+                  children: <TestSemantics>[
+                    TestSemantics(
+                      rect: TestSemantics.fullScreen,
+                      children: <TestSemantics>[
+                        TestSemantics(
+                          // The app bar is collapsed.
+                          rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 56.0),
+                          children: <TestSemantics>[
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 56.0),
+                              children: <TestSemantics>[
+                                TestSemantics(
                                   rect: const Rect.fromLTRB(0.0, 0.0, 100.0, 20.0),
                                   flags: <SemanticsFlag>[
                                     SemanticsFlag.isHeader,
@@ -350,11 +634,9 @@ void main() {
                             // The flexible space bar still persists in the
                             // semantic tree even if it is collapsed.
                             TestSemantics(
-                              id: 10,
                               rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 56.0),
                               children: <TestSemantics>[
                                 TestSemantics(
-                                  id: 11,
                                   rect: const Rect.fromLTRB(0.0, 36.0, 800.0, 92.0),
                                   label: 'Expanded title',
                                   textDirection: TextDirection.ltr,
@@ -364,55 +646,57 @@ void main() {
                           ],
                         ),
                         TestSemantics(
-                          id: 14,
                           flags: <SemanticsFlag>[SemanticsFlag.hasImplicitScrolling],
                           rect: TestSemantics.fullScreen,
-                          actions: <SemanticsAction>[SemanticsAction.scrollUp, SemanticsAction.scrollDown],
+                          actions: <SemanticsAction>[
+                            SemanticsAction.scrollUp,
+                            SemanticsAction.scrollDown,
+                            SemanticsAction.scrollToOffset,
+                          ],
                           children: <TestSemantics>[
                             TestSemantics(
-                              id: 5,
-                              rect: const Rect.fromLTRB(0.0, 150.0, 800.0, 200.0),
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               flags: <SemanticsFlag>[SemanticsFlag.isHidden],
                               label: 'Item 0',
                               textDirection: TextDirection.ltr,
                             ),
                             TestSemantics(
-                              id: 6,
                               rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               flags: <SemanticsFlag>[SemanticsFlag.isHidden],
                               label: 'Item 1',
                               textDirection: TextDirection.ltr,
                             ),
                             TestSemantics(
-                              id: 7,
                               rect: const Rect.fromLTRB(0.0, 56.0, 800.0, 200.0),
                               label: 'Item 2',
                               textDirection: TextDirection.ltr,
                             ),
                             TestSemantics(
-                              id: 8,
                               rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               label: 'Item 3',
                               textDirection: TextDirection.ltr,
                             ),
                             TestSemantics(
-                              id: 15,
                               rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               label: 'Item 4',
                               textDirection: TextDirection.ltr,
                             ),
                             TestSemantics(
-                              id: 16,
                               rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               flags: <SemanticsFlag>[SemanticsFlag.isHidden],
                               label: 'Item 5',
                               textDirection: TextDirection.ltr,
                             ),
                             TestSemantics(
-                              id: 17,
-                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 50.0),
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 200.0),
                               flags: <SemanticsFlag>[SemanticsFlag.isHidden],
                               label: 'Item 6',
+                              textDirection: TextDirection.ltr,
+                            ),
+                            TestSemantics(
+                              rect: const Rect.fromLTRB(0.0, 0.0, 800.0, 80.0),
+                              flags: <SemanticsFlag>[SemanticsFlag.isHidden],
+                              label: 'Item 7',
                               textDirection: TextDirection.ltr,
                             ),
                           ],
@@ -428,15 +712,69 @@ void main() {
       ],
     );
 
-    expect(semantics, hasSemantics(expectedSemantics, ignoreTransform: true));
+    expect(semantics, hasSemantics(expectedSemantics, ignoreTransform: true, ignoreId: true));
 
     semantics.dispose();
   });
 
   // This is a regression test for https://github.com/flutter/flutter/issues/14227
-  testWidgetsWithLeakTracking('FlexibleSpaceBar sets width constraints for the title', (WidgetTester tester) async {
-    const double titleFontSize = 20.0;
-    const double height = 300.0;
+  testWidgets('Material3 - FlexibleSpaceBar sets width constraints for the title', (
+    WidgetTester tester,
+  ) async {
+    const titleFontSize = 20.0;
+    const height = 300.0;
+    late double width;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (BuildContext context) {
+              width = MediaQuery.sizeOf(context).width;
+              return CustomScrollView(
+                slivers: <Widget>[
+                  SliverAppBar(
+                    expandedHeight: height,
+                    pinned: true,
+                    stretch: true,
+                    flexibleSpace: FlexibleSpaceBar(
+                      titlePadding: EdgeInsets.zero,
+                      title: Text(
+                        'X' * 2000,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: titleFontSize, height: 1.0),
+                      ),
+                      centerTitle: false,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    final textWidth = width;
+    // The title is scaled and transformed to be 1.5 times bigger, when the
+    // FlexibleSpaceBar is fully expanded, thus we expect the width to be
+    // 1.5 times smaller than the full width. The height of the text is the same
+    // as the font size, with 10 dps bottom margin.
+    expect(
+      tester.getRect(find.byType(Text)),
+      rectMoreOrLessEquals(
+        Rect.fromLTRB(0, height - titleFontSize - 10, textWidth, height),
+        epsilon: 0.0001,
+      ),
+    );
+  });
+
+  // This is a regression test for https://github.com/flutter/flutter/issues/14227
+  testWidgets('Material2 - FlexibleSpaceBar sets width constraints for the title', (
+    WidgetTester tester,
+  ) async {
+    const titleFontSize = 20.0;
+    const height = 300.0;
     late double width;
     await tester.pumpWidget(
       MaterialApp(
@@ -470,119 +808,183 @@ void main() {
       ),
     );
 
-    final double textWidth = width;
+    final textWidth = width;
     // The title is scaled and transformed to be 1.5 times bigger, when the
     // FlexibleSpaceBar is fully expanded, thus we expect the width to be
     // 1.5 times smaller than the full width. The height of the text is the same
     // as the font size, with 10 dps bottom margin.
     expect(
       tester.getRect(find.byType(Text)),
-      rectMoreOrLessEquals(Rect.fromLTRB(0, height - titleFontSize - 10, textWidth, height), epsilon: 0.0001),
-    );
-  });
-
-  testWidgetsWithLeakTracking('FlexibleSpaceBar sets constraints for the title - override expandedTitleScale', (WidgetTester tester) async {
-    const double titleFontSize = 20.0;
-    const double height = 300.0;
-    const double expandedTitleScale = 3.0;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(useMaterial3: false),
-        home: Scaffold(
-          body: CustomScrollView(
-            slivers: <Widget>[
-              SliverAppBar(
-                expandedHeight: height,
-                pinned: true,
-                stretch: true,
-                flexibleSpace: FlexibleSpaceBar(
-                  expandedTitleScale: expandedTitleScale,
-                  titlePadding: EdgeInsets.zero,
-                  title: Text(
-                    'X' * 41,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: titleFontSize,),
-                  ),
-                  centerTitle: false,
-                ),
-              ),
-              SliverList(
-                delegate: SliverChildListDelegate(
-                  <Widget>[
-                    for (int i = 0; i < 3; i++)
-                      SizedBox(
-                        height: 200.0,
-                        child: Center(child: Text('Item $i')),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+      rectMoreOrLessEquals(
+        Rect.fromLTRB(0, height - titleFontSize - 10, textWidth, height),
+        epsilon: 0.0001,
       ),
     );
-
-    // We drag up to fully collapse the space bar.
-    await tester.drag(find.text('Item 0'), const Offset(0, -600.0));
-    await tester.pumpAndSettle();
-
-    final Finder title = find.byType(Text).first;
-    final double collapsedWidth = tester.getRect(title).width;
-
-    // We drag down to fully expand the space bar.
-    await tester.drag(find.text('Item 2'), const Offset(0, 600.0));
-    await tester.pumpAndSettle();
-
-    // The title is shifted by this margin to maintain the position of the
-    // bottom edge.
-    const double bottomMargin = titleFontSize * (expandedTitleScale - 1);
-
-    final double textWidth = collapsedWidth;
-    // The title is scaled and transformed to be 3 times bigger, when the
-    // FlexibleSpaceBar is fully expanded, thus we expect the width to be
-    // 3 times smaller than the full width. The height of the text is the same
-    // as the font size, with 40 dps bottom margin to maintain its bottom position.
-    expect(
-      tester.getRect(title),
-      rectMoreOrLessEquals(Rect.fromLTRB(0, height - titleFontSize - bottomMargin, textWidth, height), epsilon: 0.0001),
-    );
   });
 
-  testWidgetsWithLeakTracking('FlexibleSpaceBar scaled title', (WidgetTester tester) async {
-    const double titleFontSize = 20.0;
-    const double height = 300.0;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(useMaterial3: false),
-        home: Scaffold(
-          body: CustomScrollView(
-            slivers: <Widget>[
-              const SliverAppBar(
-                expandedHeight: height,
-                pinned: true,
-                stretch: true,
-                flexibleSpace: RepaintBoundary(
-                  child: FlexibleSpaceBar(
+  testWidgets(
+    'Material3 - FlexibleSpaceBar sets constraints for the title - override expandedTitleScale',
+    (WidgetTester tester) async {
+      const titleFontSize = 20.0;
+      const height = 300.0;
+      const expandedTitleScale = 3.0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CustomScrollView(
+              slivers: <Widget>[
+                SliverAppBar(
+                  expandedHeight: height,
+                  pinned: true,
+                  stretch: true,
+                  flexibleSpace: FlexibleSpaceBar(
+                    expandedTitleScale: expandedTitleScale,
+                    titlePadding: EdgeInsets.zero,
                     title: Text(
-                      'X',
-                      style: TextStyle(fontSize: titleFontSize,),
+                      'X' * 41,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: titleFontSize, height: 1.0),
                     ),
                     centerTitle: false,
                   ),
                 ),
-              ),
-              SliverList(
-                delegate: SliverChildListDelegate(
-                  <Widget>[
-                    for (int i = 0; i < 3; i += 1)
-                      SizedBox(
-                        height: 200.0,
-                        child: Center(child: Text('Item $i')),
-                      ),
-                  ],
+                SliverList.builder(
+                  itemCount: 3,
+                  itemBuilder: (BuildContext context, int index) {
+                    return SizedBox(height: 200.0, child: Center(child: Text('Item $index')));
+                  },
                 ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // We drag up to fully collapse the space bar.
+      await tester.drag(find.text('Item 0'), const Offset(0, -600.0));
+      await tester.pumpAndSettle();
+
+      final Finder title = find.byType(Text).first;
+      final double collapsedWidth = tester.getRect(title).width;
+
+      // We drag down to fully expand the space bar.
+      await tester.drag(find.text('Item 2'), const Offset(0, 600.0));
+      await tester.pumpAndSettle();
+
+      // The title is shifted by this margin to maintain the position of the
+      // bottom edge.
+      const double bottomMargin = titleFontSize * (expandedTitleScale - 1);
+
+      final textWidth = collapsedWidth;
+      // The title is scaled and transformed to be 3 times bigger, when the
+      // FlexibleSpaceBar is fully expanded, thus we expect the width to be
+      // 3 times smaller than the full width. The height of the text is the same
+      // as the font size, with 40 dps bottom margin to maintain its bottom position.
+      expect(
+        tester.getRect(title),
+        rectMoreOrLessEquals(
+          Rect.fromLTRB(0, height - titleFontSize - bottomMargin, textWidth, height),
+          epsilon: 0.0001,
+        ),
+      );
+    },
+  );
+
+  testWidgets(
+    'Material2 - FlexibleSpaceBar sets constraints for the title - override expandedTitleScale',
+    (WidgetTester tester) async {
+      const titleFontSize = 20.0;
+      const height = 300.0;
+      const expandedTitleScale = 3.0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(useMaterial3: false),
+          home: Scaffold(
+            body: CustomScrollView(
+              slivers: <Widget>[
+                SliverAppBar(
+                  expandedHeight: height,
+                  pinned: true,
+                  stretch: true,
+                  flexibleSpace: FlexibleSpaceBar(
+                    expandedTitleScale: expandedTitleScale,
+                    titlePadding: EdgeInsets.zero,
+                    title: Text(
+                      'X' * 41,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: titleFontSize),
+                    ),
+                    centerTitle: false,
+                  ),
+                ),
+                SliverList.builder(
+                  itemCount: 3,
+                  itemBuilder: (BuildContext context, int index) {
+                    return SizedBox(height: 200.0, child: Center(child: Text('Item $index')));
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // We drag up to fully collapse the space bar.
+      await tester.drag(find.text('Item 0'), const Offset(0, -600.0));
+      await tester.pumpAndSettle();
+
+      final Finder title = find.byType(Text).first;
+      final double collapsedWidth = tester.getRect(title).width;
+
+      // We drag down to fully expand the space bar.
+      await tester.drag(find.text('Item 2'), const Offset(0, 600.0));
+      await tester.pumpAndSettle();
+
+      // The title is shifted by this margin to maintain the position of the
+      // bottom edge.
+      const double bottomMargin = titleFontSize * (expandedTitleScale - 1);
+
+      final textWidth = collapsedWidth;
+      // The title is scaled and transformed to be 3 times bigger, when the
+      // FlexibleSpaceBar is fully expanded, thus we expect the width to be
+      // 3 times smaller than the full width. The height of the text is the same
+      // as the font size, with 40 dps bottom margin to maintain its bottom position.
+      expect(
+        tester.getRect(title),
+        rectMoreOrLessEquals(
+          Rect.fromLTRB(0, height - titleFontSize - bottomMargin, textWidth, height),
+          epsilon: 0.0001,
+        ),
+      );
+    },
+  );
+
+  testWidgets('Material3 - FlexibleSpaceBar scaled title', (WidgetTester tester) async {
+    const titleFontSize = 20.0;
+    const height = 300.0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomScrollView(
+            slivers: <Widget>[
+              const SliverAppBar(
+                expandedHeight: height,
+                pinned: true,
+                stretch: true,
+                flexibleSpace: RepaintBoundary(
+                  child: FlexibleSpaceBar(
+                    title: Text('X', style: TextStyle(fontSize: titleFontSize)),
+                    centerTitle: false,
+                  ),
+                ),
+              ),
+              SliverList.builder(
+                itemCount: 3,
+                itemBuilder: (BuildContext context, int index) {
+                  return SizedBox(height: 200.0, child: Center(child: Text('Item $index')));
+                },
               ),
             ],
           ),
@@ -594,10 +996,13 @@ void main() {
     await tester.drag(find.text('Item 0'), const Offset(0, -600.0));
     await tester.pumpAndSettle();
 
-    final Finder flexibleSpaceBar = find.ancestor(of: find.byType(FlexibleSpaceBar), matching: find.byType(RepaintBoundary).first);
+    final Finder flexibleSpaceBar = find.ancestor(
+      of: find.byType(FlexibleSpaceBar),
+      matching: find.byType(RepaintBoundary).first,
+    );
     await expectLater(
       flexibleSpaceBar,
-      matchesGoldenFile('flexible_space_bar.expanded_title_scale_default.collapsed.png')
+      matchesGoldenFile('flexible_space_bar.m3.expanded_title_scale_default.collapsed.png'),
     );
 
     // We drag down to fully expand the space bar.
@@ -606,14 +1011,13 @@ void main() {
 
     await expectLater(
       flexibleSpaceBar,
-      matchesGoldenFile('flexible_space_bar.expanded_title_scale_default.expanded.png')
+      matchesGoldenFile('flexible_space_bar.m3.expanded_title_scale_default.expanded.png'),
     );
   });
 
-  testWidgetsWithLeakTracking('FlexibleSpaceBar scaled title - override expandedTitleScale', (WidgetTester tester) async {
-    const double titleFontSize = 20.0;
-    const double height = 300.0;
-    const double expandedTitleScale = 3.0;
+  testWidgets('Material2 - FlexibleSpaceBar scaled title', (WidgetTester tester) async {
+    const titleFontSize = 20.0;
+    const height = 300.0;
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(useMaterial3: false),
@@ -626,25 +1030,74 @@ void main() {
                 stretch: true,
                 flexibleSpace: RepaintBoundary(
                   child: FlexibleSpaceBar(
-                    title: Text(
-                      'X',
-                      style: TextStyle(fontSize: titleFontSize,),
-                    ),
+                    title: Text('X', style: TextStyle(fontSize: titleFontSize)),
+                    centerTitle: false,
+                  ),
+                ),
+              ),
+              SliverList.builder(
+                itemCount: 3,
+                itemBuilder: (BuildContext context, int index) {
+                  return SizedBox(height: 200.0, child: Center(child: Text('Item $index')));
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    // We drag up to fully collapse the space bar.
+    await tester.drag(find.text('Item 0'), const Offset(0, -600.0));
+    await tester.pumpAndSettle();
+
+    final Finder flexibleSpaceBar = find.ancestor(
+      of: find.byType(FlexibleSpaceBar),
+      matching: find.byType(RepaintBoundary).first,
+    );
+    await expectLater(
+      flexibleSpaceBar,
+      matchesGoldenFile('flexible_space_bar.m2.expanded_title_scale_default.collapsed.png'),
+    );
+
+    // We drag down to fully expand the space bar.
+    await tester.drag(find.text('Item 2'), const Offset(0, 600.0));
+    await tester.pumpAndSettle();
+
+    await expectLater(
+      flexibleSpaceBar,
+      matchesGoldenFile('flexible_space_bar.m2.expanded_title_scale_default.expanded.png'),
+    );
+  });
+
+  testWidgets('Material3 - FlexibleSpaceBar scaled title - override expandedTitleScale', (
+    WidgetTester tester,
+  ) async {
+    const titleFontSize = 20.0;
+    const height = 300.0;
+    const expandedTitleScale = 3.0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomScrollView(
+            slivers: <Widget>[
+              const SliverAppBar(
+                expandedHeight: height,
+                pinned: true,
+                stretch: true,
+                flexibleSpace: RepaintBoundary(
+                  child: FlexibleSpaceBar(
+                    title: Text('X', style: TextStyle(fontSize: titleFontSize)),
                     centerTitle: false,
                     expandedTitleScale: expandedTitleScale,
                   ),
                 ),
               ),
-              SliverList(
-                delegate: SliverChildListDelegate(
-                  <Widget>[
-                    for (int i = 0; i < 3; i += 1)
-                      SizedBox(
-                        height: 200.0,
-                        child: Center(child: Text('Item $i')),
-                      ),
-                  ],
-                ),
+              SliverList.builder(
+                itemCount: 3,
+                itemBuilder: (BuildContext context, int index) {
+                  return SizedBox(height: 200.0, child: Center(child: Text('Item $index')));
+                },
               ),
             ],
           ),
@@ -656,11 +1109,14 @@ void main() {
     await tester.drag(find.text('Item 0'), const Offset(0, -600.0));
     await tester.pumpAndSettle();
 
-    final Finder flexibleSpaceBar = find.ancestor(of: find.byType(FlexibleSpaceBar), matching: find.byType(RepaintBoundary).first);
+    final Finder flexibleSpaceBar = find.ancestor(
+      of: find.byType(FlexibleSpaceBar),
+      matching: find.byType(RepaintBoundary).first,
+    );
     // This should match the default behavior
     await expectLater(
       flexibleSpaceBar,
-      matchesGoldenFile('flexible_space_bar.expanded_title_scale_default.collapsed.png')
+      matchesGoldenFile('flexible_space_bar.m3.expanded_title_scale_default.collapsed.png'),
     );
 
     // We drag down to fully expand the space bar.
@@ -669,20 +1125,123 @@ void main() {
 
     await expectLater(
       flexibleSpaceBar,
-      matchesGoldenFile('flexible_space_bar.expanded_title_scale_override.expanded.png')
+      matchesGoldenFile('flexible_space_bar.m3.expanded_title_scale_override.expanded.png'),
     );
   });
 
-  testWidgetsWithLeakTracking('FlexibleSpaceBar test titlePadding defaults', (WidgetTester tester) async {
+  testWidgets('Material2 - FlexibleSpaceBar scaled title - override expandedTitleScale', (
+    WidgetTester tester,
+  ) async {
+    const titleFontSize = 20.0;
+    const height = 300.0;
+    const expandedTitleScale = 3.0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(useMaterial3: false),
+        home: Scaffold(
+          body: CustomScrollView(
+            slivers: <Widget>[
+              const SliverAppBar(
+                expandedHeight: height,
+                pinned: true,
+                stretch: true,
+                flexibleSpace: RepaintBoundary(
+                  child: FlexibleSpaceBar(
+                    title: Text('X', style: TextStyle(fontSize: titleFontSize)),
+                    centerTitle: false,
+                    expandedTitleScale: expandedTitleScale,
+                  ),
+                ),
+              ),
+              SliverList.builder(
+                itemCount: 3,
+                itemBuilder: (BuildContext context, int index) {
+                  return SizedBox(height: 200.0, child: Center(child: Text('Item $index')));
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    // We drag up to fully collapse the space bar.
+    await tester.drag(find.text('Item 0'), const Offset(0, -600.0));
+    await tester.pumpAndSettle();
+
+    final Finder flexibleSpaceBar = find.ancestor(
+      of: find.byType(FlexibleSpaceBar),
+      matching: find.byType(RepaintBoundary).first,
+    );
+    // This should match the default behavior
+    await expectLater(
+      flexibleSpaceBar,
+      matchesGoldenFile('flexible_space_bar.m2.expanded_title_scale_default.collapsed.png'),
+    );
+
+    // We drag down to fully expand the space bar.
+    await tester.drag(find.text('Item 2'), const Offset(0, 600.0));
+    await tester.pumpAndSettle();
+
+    await expectLater(
+      flexibleSpaceBar,
+      matchesGoldenFile('flexible_space_bar.m2.expanded_title_scale_override.expanded.png'),
+    );
+  });
+
+  testWidgets('Material3 - FlexibleSpaceBar titlePadding defaults', (WidgetTester tester) async {
+    Widget buildFrame(TargetPlatform platform, bool? centerTitle) {
+      return MaterialApp(
+        theme: ThemeData(platform: platform),
+        home: Scaffold(
+          appBar: AppBar(
+            flexibleSpace: FlexibleSpaceBar(centerTitle: centerTitle, title: const Text('X')),
+          ),
+        ),
+      );
+    }
+
+    final Finder title = find.text('X');
+    final Finder flexibleSpaceBar = find.byType(FlexibleSpaceBar);
+    Offset getTitleBottomLeft() {
+      return Offset(
+        tester.getTopLeft(title).dx,
+        tester.getBottomRight(flexibleSpaceBar).dy - tester.getBottomRight(title).dy,
+      );
+    }
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.android, null));
+    expect(getTitleBottomLeft(), const Offset(72.0, 16.0));
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.android, true));
+    expect(getTitleBottomLeft(), const Offset(389.0, 16.0));
+
+    // Clear the widget tree to avoid animating between Android and iOS.
+    await tester.pumpWidget(Container(key: UniqueKey()));
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.iOS, null));
+    expect(getTitleBottomLeft(), const Offset(389.0, 16.0));
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.iOS, false));
+    expect(getTitleBottomLeft(), const Offset(72.0, 16.0));
+
+    // Clear the widget tree to avoid animating between iOS and macOS.
+    await tester.pumpWidget(Container(key: UniqueKey()));
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.macOS, null));
+    expect(getTitleBottomLeft(), const Offset(389.0, 16.0));
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.macOS, false));
+    expect(getTitleBottomLeft(), const Offset(72.0, 16.0));
+  });
+
+  testWidgets('Material2 - FlexibleSpaceBar titlePadding defaults', (WidgetTester tester) async {
     Widget buildFrame(TargetPlatform platform, bool? centerTitle) {
       return MaterialApp(
         theme: ThemeData(platform: platform, useMaterial3: false),
         home: Scaffold(
           appBar: AppBar(
-            flexibleSpace: FlexibleSpaceBar(
-              centerTitle: centerTitle,
-              title: const Text('X'),
-            ),
+            flexibleSpace: FlexibleSpaceBar(centerTitle: centerTitle, title: const Text('X')),
           ),
         ),
       );
@@ -720,10 +1279,77 @@ void main() {
 
     await tester.pumpWidget(buildFrame(TargetPlatform.macOS, false));
     expect(getTitleBottomLeft(), const Offset(72.0, 16.0));
-
   });
 
-  testWidgetsWithLeakTracking('FlexibleSpaceBar test titlePadding override', (WidgetTester tester) async {
+  testWidgets('Material3 - FlexibleSpaceBar titlePadding override', (WidgetTester tester) async {
+    Widget buildFrame(TargetPlatform platform, bool? centerTitle) {
+      return MaterialApp(
+        theme: ThemeData(platform: platform),
+        home: Scaffold(
+          appBar: AppBar(
+            flexibleSpace: FlexibleSpaceBar(
+              titlePadding: EdgeInsets.zero,
+              centerTitle: centerTitle,
+              title: const Text('X'),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final Finder title = find.text('X');
+    final Finder flexibleSpaceBar = find.byType(FlexibleSpaceBar);
+    Offset getTitleBottomLeft() {
+      return Offset(
+        tester.getTopLeft(title).dx,
+        tester.getBottomRight(flexibleSpaceBar).dy - tester.getBottomRight(title).dy,
+      );
+    }
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.android, null));
+    expect(getTitleBottomLeft(), Offset.zero);
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.android, true));
+    expect(getTitleBottomLeft(), const Offset(389.0, 0.0));
+
+    // Clear the widget tree to avoid animating between platforms.
+    await tester.pumpWidget(Container(key: UniqueKey()));
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.iOS, null));
+    expect(getTitleBottomLeft(), const Offset(389.0, 0.0));
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.iOS, false));
+    expect(getTitleBottomLeft(), Offset.zero);
+
+    // Clear the widget tree to avoid animating between platforms.
+    await tester.pumpWidget(Container(key: UniqueKey()));
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.macOS, null));
+    expect(getTitleBottomLeft(), const Offset(389.0, 0.0));
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.macOS, false));
+    expect(getTitleBottomLeft(), Offset.zero);
+
+    // Clear the widget tree to avoid animating between platforms.
+    await tester.pumpWidget(Container(key: UniqueKey()));
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.windows, null));
+    expect(getTitleBottomLeft(), Offset.zero);
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.windows, true));
+    expect(getTitleBottomLeft(), const Offset(389.0, 0.0));
+
+    // Clear the widget tree to avoid animating between platforms.
+    await tester.pumpWidget(Container(key: UniqueKey()));
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.linux, null));
+    expect(getTitleBottomLeft(), Offset.zero);
+
+    await tester.pumpWidget(buildFrame(TargetPlatform.linux, true));
+    expect(getTitleBottomLeft(), const Offset(389.0, 0.0));
+  });
+
+  testWidgets('Material2 - FlexibleSpaceBar titlePadding override', (WidgetTester tester) async {
     Widget buildFrame(TargetPlatform platform, bool? centerTitle) {
       return MaterialApp(
         theme: ThemeData(platform: platform, useMaterial3: false),
@@ -791,10 +1417,19 @@ void main() {
     expect(getTitleBottomLeft(), const Offset(390.0, 0.0));
   });
 
-  testWidgetsWithLeakTracking('FlexibleSpaceBar rebuilds when scrolling.', (WidgetTester tester) async {
-    await tester.pumpWidget(const MaterialApp(
-      home: SubCategoryScreenView(),
-    ));
+  testWidgets('FlexibleSpaceBar rebuilds when scrolling.', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: const SubCategoryScreenView(),
+        theme: ThemeData(
+          pageTransitionsTheme: const PageTransitionsTheme(
+            builders: <TargetPlatform, PageTransitionsBuilder>{
+              TargetPlatform.android: ZoomPageTransitionsBuilder(),
+            },
+          ),
+        ),
+      ),
+    );
 
     expect(RenderRebuildTracker.count, 1);
     expect(
@@ -803,7 +1438,7 @@ void main() {
     );
 
     // We drag up to fully collapse the space bar.
-    for (int i = 0; i < 9; i++) {
+    for (var i = 0; i < 9; i++) {
       await tester.drag(find.byKey(SubCategoryScreenView.scrollKey), const Offset(0, -50.0));
       await tester.pumpAndSettle();
     }
@@ -813,7 +1448,7 @@ void main() {
       isA<OpacityLayer>().having((OpacityLayer p0) => p0.alpha, 'alpha', lessThan(255)),
     );
 
-    for (int i = 0; i < 11; i++) {
+    for (var i = 0; i < 11; i++) {
       await tester.drag(find.byKey(SubCategoryScreenView.scrollKey), const Offset(0, -50.0));
       await tester.pumpAndSettle();
     }
@@ -823,15 +1458,19 @@ void main() {
   });
 
   // This is a regression test for https://github.com/flutter/flutter/issues/132030.
-  testWidgetsWithLeakTracking('FlexibleSpaceBarSettings.hasLeading provides a gap between leading and title', (WidgetTester tester) async {
-    final FlexibleSpaceBarSettings customSettings = FlexibleSpaceBar.createSettings(
+  testWidgets('FlexibleSpaceBarSettings.hasLeading provides a gap between leading and title', (
+    WidgetTester tester,
+  ) async {
+    final customSettings = FlexibleSpaceBar.createSettings(
       currentExtent: 200.0,
       hasLeading: true,
       child: AppBar(
         leading: const Icon(Icons.menu),
         flexibleSpace: FlexibleSpaceBar(
           title: Text('title ' * 10),
-          centerTitle: true,
+          // Set centerTitle to false to create a gap between the leading widget
+          // and the long title.
+          centerTitle: false,
         ),
       ),
     ) as FlexibleSpaceBarSettings;
@@ -846,12 +1485,7 @@ void main() {
                 pinned: true,
                 delegate: TestDelegate(settings: customSettings),
               ),
-              SliverToBoxAdapter(
-                child: Container(
-                  height: 1200.0,
-                  color: Colors.orange[400],
-                ),
-              ),
+              SliverToBoxAdapter(child: Container(height: 1200.0, color: Colors.orange[400])),
             ],
           ),
         ),
@@ -862,60 +1496,105 @@ void main() {
     expect(tester.getTopLeft(find.byType(Text)).dx, closeTo(72.0, 0.01));
   });
 
-  // This is a regression test for https://github.com/flutter/flutter/issues/132030.
-  testWidgetsWithLeakTracking('Long centered FlexibleSpaceBar.title respects leading widget', (WidgetTester tester) async {
-    // Test start position of a long title when the leading widget is
-    // shown by default and the long title is centered.
+  // This is a regression test for https://github.com/flutter/flutter/issues/135698.
+  testWidgets('_FlexibleSpaceHeaderOpacity with near zero opacity avoids compositing', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          drawer: const Drawer(),
-          body: CustomScrollView(
-            slivers: <Widget>[
-              SliverAppBar(
-                flexibleSpace: FlexibleSpaceBar(
-                  title: Text('Title ' * 10),
-                  centerTitle: true,
+        home: Material(
+          child: NestedScrollView(
+            headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) {
+              return <Widget>[
+                SliverOverlapAbsorber(
+                  handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                  sliver: const SliverAppBar(
+                    pinned: true,
+                    expandedHeight: 200.0,
+                    collapsedHeight: 56.0,
+                    flexibleSpace: FlexibleSpaceBar(background: SizedBox()),
+                  ),
                 ),
-              ),
-            ],
+              ];
+            },
+            body: const SingleChildScrollView(
+              child: Column(children: <Widget>[Placeholder(fallbackHeight: 300.0)]),
+            ),
           ),
         ),
       ),
     );
 
-    expect(tester.getTopLeft(find.byType(Text)).dx, 72.0);
-
-    // Test start position of a long title when the leading widget is provided
-    // and the long title is centered.
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: CustomScrollView(
-            slivers: <Widget>[
-              SliverAppBar(
-                leading: const Icon(Icons.menu),
-                flexibleSpace: FlexibleSpaceBar(
-                  title: Text('Title ' * 10),
-                  centerTitle: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    // Drag the scroll view to the top to collapse the sliver app bar.
+    // Ensure collapsed height - current extent is near zero for the
+    // FlexibleSpaceBar to avoid compositing.
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, -(200.0 - 56.08787892026129)),
     );
-
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(find.byType(Text)).dx, 72.0);
+
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.mobile());
+
+  // This is a regression test for https://github.com/flutter/flutter/issues/138608.
+  testWidgets('FlexibleSpaceBar centers title with a leading widget', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Material(
+          child: CustomScrollView(
+            slivers: <Widget>[
+              SliverAppBar(
+                leading: Icon(Icons.menu),
+                flexibleSpace: FlexibleSpaceBar(centerTitle: true, title: Text('X')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final Offset appBarCenter = tester.getCenter(find.byType(AppBar));
+    final Offset titleCenter = tester.getCenter(find.text('X'));
+    expect(appBarCenter.dx, titleCenter.dx);
+  });
+
+  // This is a regression test for https://github.com/flutter/flutter/issues/138296.
+  testWidgets('Material3 - Default title color', (WidgetTester tester) async {
+    final theme = ThemeData();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme, // Provide the expected theme data.
+        home: const Material(
+          child: CustomScrollView(
+            slivers: <Widget>[SliverAppBar(flexibleSpace: FlexibleSpaceBar(title: Text('Title')))],
+          ),
+        ),
+      ),
+    );
+
+    final DefaultTextStyle textStyle = DefaultTextStyle.of(tester.element(find.text('Title')));
+    expect(textStyle.style.color, theme.textTheme.titleLarge!.color);
+  });
+
+  testWidgets('FlexibleSpaceBar does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox.shrink(
+            child: Scaffold(
+              appBar: AppBar(flexibleSpace: const FlexibleSpaceBar(title: Text('X'))),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(FlexibleSpaceBar)), Size.zero);
   });
 }
 
 class TestDelegate extends SliverPersistentHeaderDelegate {
-
-  const TestDelegate({
-    required this.settings,
-  });
+  const TestDelegate({required this.settings});
 
   final FlexibleSpaceBarSettings settings;
 
@@ -954,9 +1633,7 @@ class RenderRebuildTracker extends RenderProxyBox {
 }
 
 class SubCategoryScreenView extends StatefulWidget {
-  const SubCategoryScreenView({
-    super.key,
-  });
+  const SubCategoryScreenView({super.key});
 
   static const Key scrollKey = Key('orange box');
 
@@ -969,32 +1646,24 @@ class _SubCategoryScreenViewState extends State<SubCategoryScreenView>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        centerTitle: true,
-        title: const Text('Test'),
-      ),
+      appBar: AppBar(centerTitle: true, title: const Text('Test')),
       body: CustomScrollView(
         key: SubCategoryScreenView.scrollKey,
         slivers: <Widget>[
           SliverAppBar(
             leading: const SizedBox(),
-            expandedHeight: MediaQuery.of(context).size.width / 1.7,
+            expandedHeight: MediaQuery.widthOf(context) / 1.7,
             collapsedHeight: 0,
             toolbarHeight: 0,
             titleSpacing: 0,
             leadingWidth: 0,
             flexibleSpace: const FlexibleSpaceBar(
-              background: AspectRatio(
-                aspectRatio: 1.7,
-                child: RebuildTracker(),
-              ),
+              background: AspectRatio(aspectRatio: 1.7, child: RebuildTracker()),
             ),
           ),
           const SliverToBoxAdapter(child: SizedBox(height: 12)),
           SliverGrid.builder(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-            ),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3),
             itemCount: 300,
             itemBuilder: (BuildContext context, int index) {
               return Card(

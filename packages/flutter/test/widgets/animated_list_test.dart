@@ -2,16 +2,17 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/src/foundation/diagnostics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
   // Regression test for https://github.com/flutter/flutter/issues/100451
-  testWidgetsWithLeakTracking('SliverAnimatedList.builder respects findChildIndexCallback', (WidgetTester tester) async {
-    bool finderCalled = false;
-    int itemCount = 7;
+  testWidgets('SliverAnimatedList.builder respects findChildIndexCallback', (
+    WidgetTester tester,
+  ) async {
+    var finderCalled = false;
+    var itemCount = 7;
     late StateSetter stateSetter;
 
     await tester.pumpWidget(
@@ -24,10 +25,8 @@ void main() {
               slivers: <Widget>[
                 SliverAnimatedList(
                   initialItemCount: itemCount,
-                  itemBuilder: (BuildContext context, int index, Animation<double> animation) => Container(
-                    key: Key('$index'),
-                    height: 2000.0,
-                  ),
+                  itemBuilder: (BuildContext context, int index, Animation<double> animation) =>
+                      Container(key: Key('$index'), height: 2000.0),
                   findChildIndexCallback: (Key key) {
                     finderCalled = true;
                     return null;
@@ -37,7 +36,7 @@ void main() {
             );
           },
         ),
-      )
+      ),
     );
     expect(finderCalled, false);
 
@@ -48,48 +47,36 @@ void main() {
     expect(finderCalled, true);
   });
 
-  testWidgetsWithLeakTracking('AnimatedList', (WidgetTester tester) async {
+  testWidgets('AnimatedList', (WidgetTester tester) async {
     Widget builder(BuildContext context, int index, Animation<double> animation) {
-      return SizedBox(
-        height: 100.0,
-        child: Center(
-          child: Text('item $index'),
-        ),
-      );
+      return SizedBox(height: 100.0, child: Center(child: Text('item $index')));
     }
-    final GlobalKey<AnimatedListState> listKey = GlobalKey<AnimatedListState>();
+
+    final listKey = GlobalKey<AnimatedListState>();
 
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
-        child: AnimatedList(
-          key: listKey,
-          initialItemCount: 2,
-          itemBuilder: builder,
-        ),
+        child: AnimatedList(key: listKey, initialItemCount: 2, itemBuilder: builder),
       ),
     );
 
-    expect(find.byWidgetPredicate((Widget widget) {
-      return widget is SliverAnimatedList
-         && widget.initialItemCount == 2
-         && widget.itemBuilder == builder;
-    }), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((Widget widget) {
+        return widget is SliverAnimatedList &&
+            widget.initialItemCount == 2 &&
+            widget.itemBuilder == builder;
+      }),
+      findsOneWidget,
+    );
 
     listKey.currentState!.insertItem(0);
     await tester.pump();
     expect(find.text('item 2'), findsOneWidget);
 
-    listKey.currentState!.removeItem(
-      2,
-      (BuildContext context, Animation<double> animation) {
-        return const SizedBox(
-          height: 100.0,
-          child: Center(child: Text('removing item')),
-        );
-      },
-      duration: const Duration(milliseconds: 100),
-    );
+    listKey.currentState!.removeItem(2, (BuildContext context, Animation<double> animation) {
+      return const SizedBox(height: 100.0, child: Center(child: Text('removing item')));
+    }, duration: const Duration(milliseconds: 100));
 
     await tester.pump();
     expect(find.text('removing item'), findsOneWidget);
@@ -105,15 +92,9 @@ void main() {
     expect(find.text('item 3'), findsOneWidget);
 
     // Test for removeAllItems
-    listKey.currentState!.removeAllItems(
-      (BuildContext context, Animation<double> animation) {
-        return const SizedBox(
-          height: 100.0,
-          child: Center(child: Text('removing item')),
-        );
-      },
-      duration: const Duration(milliseconds: 100),
-    );
+    listKey.currentState!.removeAllItems((BuildContext context, Animation<double> animation) {
+      return const SizedBox(height: 100.0, child: Center(child: Text('removing item')));
+    }, duration: const Duration(milliseconds: 100));
 
     await tester.pump();
     expect(find.text('removing item'), findsWidgets);
@@ -126,9 +107,76 @@ void main() {
     expect(find.text('removing item'), findsNothing);
   });
 
+  testWidgets('AnimatedList should safely execute removeAllItems during long removal of one item', (
+    WidgetTester tester,
+  ) async {
+    Widget builder(BuildContext context, int index, Animation<double> animation) {
+      return SizedBox(height: 100.0, child: Center(child: Text('item $index')));
+    }
+
+    final listKey = GlobalKey<AnimatedListState>();
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnimatedList(key: listKey, initialItemCount: 2, itemBuilder: builder),
+      ),
+    );
+
+    // Check that one AnimatedList with 2 items (item 0, item 1).
+    expect(
+      find.byWidgetPredicate((Widget widget) {
+        return widget is SliverAnimatedList &&
+            widget.initialItemCount == 2 &&
+            widget.itemBuilder == builder;
+      }),
+      findsOneWidget,
+    );
+    expect(find.byType(Text), findsExactly(2));
+    expect(find.text('item 0'), findsOne);
+    expect(find.text('item 1'), findsOne);
+
+    // Insert 1 item and check state (item 0, item 1, item 2).
+    listKey.currentState!.insertItem(0, duration: const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(Text), findsExactly(3));
+    expect(find.text('item 0'), findsOne);
+    expect(find.text('item 1'), findsOne);
+    expect(find.text('item 2'), findsOne);
+
+    // Removing item 2 and check state (item 0, item 1, removing item 2).
+    listKey.currentState!.removeItem(2, (BuildContext context, Animation<double> animation) {
+      return const SizedBox(height: 100.0, child: Center(child: Text('removing item 2')));
+    }, duration: const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(Text), findsExactly(3));
+    expect(find.text('item 0'), findsOne);
+    expect(find.text('item 1'), findsOne);
+    expect(find.text('removing item 2'), findsOne);
+    expect(find.text('item 2'), findsNothing);
+
+    // Call removeAllItems and check state (removing all items, removing all items, removing item 2).
+    listKey.currentState!.removeAllItems((BuildContext context, Animation<double> animation) {
+      return const SizedBox(height: 100.0, child: Center(child: Text('removing all items')));
+    }, duration: const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(Text), findsExactly(3));
+    expect(find.text('removing all items'), findsExactly(2));
+    expect(find.text('removing item 2'), findsWidgets);
+    expect(find.text('item 0'), findsNothing);
+    expect(find.text('item 1'), findsNothing);
+    expect(find.text('item 2'), findsNothing);
+
+    // After animation is done completed, list should be empty.
+    await tester.pumpAndSettle();
+    expect(find.byType(Text), findsNothing);
+    expect(find.text('removing one item'), findsNothing);
+    expect(find.text('removing all items'), findsNothing);
+  });
+
   group('SliverAnimatedList', () {
-    testWidgetsWithLeakTracking('initialItemCount', (WidgetTester tester) async {
-      final Map<int, Animation<double>> animations = <int, Animation<double>>{};
+    testWidgets('initialItemCount', (WidgetTester tester) async {
+      final animations = <int, Animation<double>>{};
 
       await tester.pumpWidget(
         Directionality(
@@ -139,12 +187,7 @@ void main() {
                 initialItemCount: 2,
                 itemBuilder: (BuildContext context, int index, Animation<double> animation) {
                   animations[index] = animation;
-                  return SizedBox(
-                    height: 100.0,
-                    child: Center(
-                      child: Text('item $index'),
-                    ),
-                  );
+                  return SizedBox(height: 100.0, child: Center(child: Text('item $index')));
                 },
               ),
             ],
@@ -160,8 +203,8 @@ void main() {
       expect(animations[1]!.value, 1.0);
     });
 
-    testWidgetsWithLeakTracking('insert', (WidgetTester tester) async {
-      final GlobalKey<SliverAnimatedListState> listKey = GlobalKey<SliverAnimatedListState>();
+    testWidgets('insert', (WidgetTester tester) async {
+      final listKey = GlobalKey<SliverAnimatedListState>();
 
       await tester.pumpWidget(
         Directionality(
@@ -174,10 +217,7 @@ void main() {
                   return SizeTransition(
                     key: ValueKey<int>(index),
                     sizeFactor: animation,
-                    child: SizedBox(
-                      height: 100.0,
-                      child: Center(child: Text('item $index')),
-                    ),
+                    child: SizedBox(height: 100.0, child: Center(child: Text('item $index'))),
                   );
                 },
               ),
@@ -186,14 +226,14 @@ void main() {
         ),
       );
 
-      double itemHeight(int index) => tester.getSize(find.byKey(ValueKey<int>(index), skipOffstage: false)).height;
-      double itemTop(int index) => tester.getTopLeft(find.byKey(ValueKey<int>(index), skipOffstage: false)).dy;
-      double itemBottom(int index) => tester.getBottomLeft(find.byKey(ValueKey<int>(index), skipOffstage: false)).dy;
+      double itemHeight(int index) =>
+          tester.getSize(find.byKey(ValueKey<int>(index), skipOffstage: false)).height;
+      double itemTop(int index) =>
+          tester.getTopLeft(find.byKey(ValueKey<int>(index), skipOffstage: false)).dy;
+      double itemBottom(int index) =>
+          tester.getBottomLeft(find.byKey(ValueKey<int>(index), skipOffstage: false)).dy;
 
-      listKey.currentState!.insertItem(
-        0,
-        duration: const Duration(milliseconds: 100),
-      );
+      listKey.currentState!.insertItem(0, duration: const Duration(milliseconds: 100));
       await tester.pump();
 
       // Newly inserted item 0's height should animate from 0 to 100
@@ -208,14 +248,8 @@ void main() {
       expect(itemTop(0), 0.0);
       expect(itemBottom(0), 100.0);
 
-      listKey.currentState!.insertItem(
-        0,
-        duration: const Duration(milliseconds: 100),
-      );
-      listKey.currentState!.insertItem(
-        0,
-        duration: const Duration(milliseconds: 100),
-      );
+      listKey.currentState!.insertItem(0, duration: const Duration(milliseconds: 100));
+      listKey.currentState!.insertItem(0, duration: const Duration(milliseconds: 100));
       await tester.pump();
 
       // The height of the newly inserted items at index 0 and 1 should animate
@@ -246,8 +280,8 @@ void main() {
     });
 
     // Test for insertAllItems with SliverAnimatedList
-    testWidgetsWithLeakTracking('insertAll', (WidgetTester tester) async {
-      final GlobalKey<SliverAnimatedListState> listKey = GlobalKey<SliverAnimatedListState>();
+    testWidgets('insertAll', (WidgetTester tester) async {
+      final listKey = GlobalKey<SliverAnimatedListState>();
 
       await tester.pumpWidget(
         Directionality(
@@ -260,10 +294,7 @@ void main() {
                   return SizeTransition(
                     key: ValueKey<int>(index),
                     sizeFactor: animation,
-                    child: SizedBox(
-                      height: 100.0,
-                      child: Center(child: Text('item $index')),
-                    ),
+                    child: SizedBox(height: 100.0, child: Center(child: Text('item $index'))),
                   );
                 },
               ),
@@ -272,15 +303,14 @@ void main() {
         ),
       );
 
-      double itemHeight(int index) => tester.getSize(find.byKey(ValueKey<int>(index), skipOffstage: false)).height;
-      double itemTop(int index) => tester.getTopLeft(find.byKey(ValueKey<int>(index), skipOffstage: false)).dy;
-      double itemBottom(int index) => tester.getBottomLeft(find.byKey(ValueKey<int>(index), skipOffstage: false)).dy;
+      double itemHeight(int index) =>
+          tester.getSize(find.byKey(ValueKey<int>(index), skipOffstage: false)).height;
+      double itemTop(int index) =>
+          tester.getTopLeft(find.byKey(ValueKey<int>(index), skipOffstage: false)).dy;
+      double itemBottom(int index) =>
+          tester.getBottomLeft(find.byKey(ValueKey<int>(index), skipOffstage: false)).dy;
 
-      listKey.currentState!.insertAllItems(
-        0,
-        2,
-        duration: const Duration(milliseconds: 100),
-      );
+      listKey.currentState!.insertAllItems(0, 2, duration: const Duration(milliseconds: 100));
       await tester.pump();
 
       // Newly inserted item 0 & 1's height should animate from 0 to 100
@@ -303,9 +333,9 @@ void main() {
     });
 
     // Test for removeAllItems with SliverAnimatedList
-    testWidgetsWithLeakTracking('remove', (WidgetTester tester) async {
-      final GlobalKey<SliverAnimatedListState> listKey = GlobalKey<SliverAnimatedListState>();
-      final List<int> items = <int>[0, 1, 2];
+    testWidgets('remove', (WidgetTester tester) async {
+      final listKey = GlobalKey<SliverAnimatedListState>();
+      final items = <int>[0, 1, 2];
 
       Widget buildItem(BuildContext context, int item, Animation<double> animation) {
         return SizeTransition(
@@ -313,9 +343,7 @@ void main() {
           sizeFactor: animation,
           child: SizedBox(
             height: 100.0,
-            child: Center(
-              child: Text('item $item', textDirection: TextDirection.ltr),
-            ),
+            child: Center(child: Text('item $item', textDirection: TextDirection.ltr)),
           ),
         );
       }
@@ -380,9 +408,9 @@ void main() {
     });
 
     // Test for removeAllItems with SliverAnimatedList
-    testWidgetsWithLeakTracking('removeAll', (WidgetTester tester) async {
-      final GlobalKey<SliverAnimatedListState> listKey = GlobalKey<SliverAnimatedListState>();
-      final List<int> items = <int>[0, 1, 2];
+    testWidgets('removeAll', (WidgetTester tester) async {
+      final listKey = GlobalKey<SliverAnimatedListState>();
+      final items = <int>[0, 1, 2];
 
       Widget buildItem(BuildContext context, int item, Animation<double> animation) {
         return SizeTransition(
@@ -390,9 +418,7 @@ void main() {
           sizeFactor: animation,
           child: SizedBox(
             height: 100.0,
-            child: Center(
-              child: Text('item $item', textDirection: TextDirection.ltr),
-            ),
+            child: Center(child: Text('item $item', textDirection: TextDirection.ltr)),
           ),
         );
       }
@@ -419,7 +445,8 @@ void main() {
       expect(find.text('item 2'), findsOneWidget);
 
       items.clear();
-      listKey.currentState!.removeAllItems((BuildContext context, Animation<double> animation) => buildItem(context, 0, animation),
+      listKey.currentState!.removeAllItems(
+        (BuildContext context, Animation<double> animation) => buildItem(context, 0, animation),
         duration: const Duration(milliseconds: 100),
       );
 
@@ -430,28 +457,22 @@ void main() {
       expect(find.text('item 2'), findsNothing);
     });
 
-    testWidgetsWithLeakTracking('works in combination with other slivers', (WidgetTester tester) async {
-      final GlobalKey<SliverAnimatedListState> listKey = GlobalKey<SliverAnimatedListState>();
+    testWidgets('works in combination with other slivers', (WidgetTester tester) async {
+      final listKey = GlobalKey<SliverAnimatedListState>();
 
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
           child: CustomScrollView(
             slivers: <Widget>[
-              SliverList(
-                delegate: SliverChildListDelegate(<Widget>[
-                  const SizedBox(height: 100),
-                  const SizedBox(height: 100),
-                ]),
+              SliverList.list(
+                children: const <Widget>[SizedBox(height: 100), SizedBox(height: 100)],
               ),
               SliverAnimatedList(
                 key: listKey,
                 initialItemCount: 3,
                 itemBuilder: (BuildContext context, int index, Animation<double> animation) {
-                  return SizedBox(
-                    height: 100,
-                    child: Text('item $index'),
-                  );
+                  return SizedBox(height: 100, child: Text('item $index'));
                 },
               ),
             ],
@@ -466,28 +487,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(find.text('item 3')).dy, 500);
 
-      listKey.currentState!.removeItem(0,
-        (BuildContext context, Animation<double> animation) {
-          return SizeTransition(
-            sizeFactor: animation,
-            key: const ObjectKey('removing'),
-            child: const SizedBox(
-              height: 100,
-              child: Text('removing'),
-            ),
-          );
-        },
-        duration: const Duration(seconds: 1),
-      );
+      listKey.currentState!.removeItem(0, (BuildContext context, Animation<double> animation) {
+        return SizeTransition(
+          sizeFactor: animation,
+          key: const ObjectKey('removing'),
+          child: const SizedBox(height: 100, child: Text('removing')),
+        );
+      }, duration: const Duration(seconds: 1));
 
       await tester.pump();
       expect(find.text('item 3'), findsNothing);
 
       await tester.pump(const Duration(milliseconds: 500));
-      expect(
-        tester.getSize(find.byKey(const ObjectKey('removing'))).height,
-        50,
-      );
+      expect(tester.getSize(find.byKey(const ObjectKey('removing'))).height, 50);
       expect(tester.getTopLeft(find.text('item 0')).dy, 250);
 
       await tester.pumpAndSettle();
@@ -495,69 +507,76 @@ void main() {
       expect(tester.getTopLeft(find.text('item 0')).dy, 200);
     });
 
-    testWidgetsWithLeakTracking('passes correctly derived index of findChildIndexCallback to the inner SliverChildBuilderDelegate', (WidgetTester tester) async {
-      final List<int> items = <int>[0, 1, 2, 3];
-      final GlobalKey<SliverAnimatedListState> listKey = GlobalKey<SliverAnimatedListState>();
+    testWidgets(
+      'passes correctly derived index of findChildIndexCallback to the inner SliverChildBuilderDelegate',
+      (WidgetTester tester) async {
+        final items = <int>[0, 1, 2, 3];
+        final listKey = GlobalKey<SliverAnimatedListState>();
 
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: CustomScrollView(
-            slivers: <Widget>[
-              SliverAnimatedList(
-                key: listKey,
-                initialItemCount: items.length,
-                itemBuilder: (BuildContext context, int index, Animation<double> animation) {
-                  return _StatefulListItem(
-                    key: ValueKey<int>(items[index]),
-                    index: index,
-                  );
-                },
-                findChildIndexCallback: (Key key) {
-                  final int index = items.indexOf((key as ValueKey<int>).value);
-                  return index == -1 ? null : index;
-                },
-              ),
-            ],
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: CustomScrollView(
+              slivers: <Widget>[
+                SliverAnimatedList(
+                  key: listKey,
+                  initialItemCount: items.length,
+                  itemBuilder: (BuildContext context, int index, Animation<double> animation) {
+                    return _StatefulListItem(key: ValueKey<int>(items[index]), index: index);
+                  },
+                  findChildIndexCallback: (Key key) {
+                    final int index = items.indexOf((key as ValueKey<int>).value);
+                    return index == -1 ? null : index;
+                  },
+                ),
+              ],
+            ),
           ),
-        ),
-      );
+        );
 
-      // get all list entries in order
-      final List<Text> listEntries = find.byType(Text).evaluate().map((Element e) => e.widget as Text).toList();
+        // get all list entries in order
+        final List<Text> listEntries = find
+            .byType(Text)
+            .evaluate()
+            .map((Element e) => e.widget as Text)
+            .toList();
 
-      // check that the list is rendered in the correct order
-      expect(listEntries[0].data, equals('item 0'));
-      expect(listEntries[1].data, equals('item 1'));
-      expect(listEntries[2].data, equals('item 2'));
-      expect(listEntries[3].data, equals('item 3'));
+        // check that the list is rendered in the correct order
+        expect(listEntries[0].data, equals('item 0'));
+        expect(listEntries[1].data, equals('item 1'));
+        expect(listEntries[2].data, equals('item 2'));
+        expect(listEntries[3].data, equals('item 3'));
 
+        // delete one item
+        listKey.currentState?.removeItem(0, (BuildContext context, Animation<double> animation) {
+          return Container();
+        });
 
-      // delete one item
-      listKey.currentState?.removeItem(0, (BuildContext context, Animation<double> animation) {
-        return Container();
-      });
+        // delete from list
+        items.removeAt(0);
 
-      // delete from list
-      items.removeAt(0);
+        // reorder list
+        items.insert(0, items.removeLast());
 
-      // reorder list
-      items.insert(0, items.removeLast());
+        // render with new list order
+        await tester.pumpAndSettle();
 
-      // render with new list order
-      await tester.pumpAndSettle();
+        // get all list entries in order
+        final List<Text> reorderedListEntries = find
+            .byType(Text)
+            .evaluate()
+            .map((Element e) => e.widget as Text)
+            .toList();
 
-      // get all list entries in order
-      final List<Text> reorderedListEntries = find.byType(Text).evaluate().map((Element e) => e.widget as Text).toList();
-
-      // check that the stateful items of the list are rendered in the order provided by findChildIndexCallback
-      expect(reorderedListEntries[0].data, equals('item 3'));
-      expect(reorderedListEntries[1].data, equals('item 1'));
-      expect(reorderedListEntries[2].data, equals('item 2'));
-    });
+        // check that the stateful items of the list are rendered in the order provided by findChildIndexCallback
+        expect(reorderedListEntries[0].data, equals('item 3'));
+        expect(reorderedListEntries[1].data, equals('item 1'));
+        expect(reorderedListEntries[2].data, equals('item 2'));
+      },
+    );
   });
 
-  testWidgetsWithLeakTracking(
+  testWidgets(
     'AnimatedList.of() and maybeOf called with a context that does not contain AnimatedList',
     (WidgetTester tester) async {
       final GlobalKey key = GlobalKey();
@@ -602,7 +621,9 @@ void main() {
     },
   );
 
-  testWidgetsWithLeakTracking('AnimatedList.clipBehavior is forwarded to its inner CustomScrollView', (WidgetTester tester) async {
+  testWidgets('AnimatedList.clipBehavior is forwarded to its inner CustomScrollView', (
+    WidgetTester tester,
+  ) async {
     const Clip clipBehavior = Clip.none;
 
     await tester.pumpWidget(
@@ -612,23 +633,23 @@ void main() {
           initialItemCount: 2,
           clipBehavior: clipBehavior,
           itemBuilder: (BuildContext context, int index, Animation<double> _) {
-            return SizedBox(
-              height: 100.0,
-              child: Center(
-                child: Text('item $index'),
-              ),
-            );
+            return SizedBox(height: 100.0, child: Center(child: Text('item $index')));
           },
         ),
       ),
     );
 
-    expect(tester.widget<CustomScrollView>(find.byType(CustomScrollView)).clipBehavior, clipBehavior);
+    expect(
+      tester.widget<CustomScrollView>(find.byType(CustomScrollView)).clipBehavior,
+      clipBehavior,
+    );
   });
 
-  testWidgetsWithLeakTracking('AnimatedList.shrinkwrap is forwarded to its inner CustomScrollView', (WidgetTester tester) async {
+  testWidgets('AnimatedList.shrinkwrap is forwarded to its inner CustomScrollView', (
+    WidgetTester tester,
+  ) async {
     // Regression test for https://github.com/flutter/flutter/issues/115040
-    final ScrollController controller = ScrollController();
+    final controller = ScrollController();
 
     addTearDown(controller.dispose);
 
@@ -640,12 +661,7 @@ void main() {
           initialItemCount: 2,
           shrinkWrap: true,
           itemBuilder: (BuildContext context, int index, Animation<double> _) {
-            return SizedBox(
-              height: 100.0,
-              child: Center(
-                child: Text('Item $index'),
-              ),
-            );
+            return SizedBox(height: 100.0, child: Center(child: Text('Item $index')));
           },
         ),
       ),
@@ -654,16 +670,57 @@ void main() {
     expect(tester.widget<CustomScrollView>(find.byType(CustomScrollView)).shrinkWrap, true);
   });
 
-  testWidgetsWithLeakTracking('AnimatedList applies MediaQuery padding', (WidgetTester tester) async {
-    const EdgeInsets padding = EdgeInsets.all(30.0);
+  testWidgets('AnimatedList.scrollCacheExtent is forwarded to its inner CustomScrollView', (
+    WidgetTester tester,
+  ) async {
+    const scrollCacheExtent = ScrollCacheExtent.viewport(2.0);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnimatedList(
+          initialItemCount: 2,
+          scrollCacheExtent: scrollCacheExtent,
+          itemBuilder: (BuildContext context, int index, Animation<double> _) {
+            return SizedBox(height: 100.0, child: Center(child: Text('item $index')));
+          },
+        ),
+      ),
+    );
+
+    expect(
+      tester.widget<CustomScrollView>(find.byType(CustomScrollView)).scrollCacheExtent,
+      scrollCacheExtent,
+    );
+  });
+
+  testWidgets('AnimatedList.scrollCacheExtent defaults to null', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnimatedList(
+          initialItemCount: 2,
+          itemBuilder: (BuildContext context, int index, Animation<double> _) {
+            return SizedBox(height: 100.0, child: Center(child: Text('item $index')));
+          },
+        ),
+      ),
+    );
+
+    expect(
+      tester.widget<CustomScrollView>(find.byType(CustomScrollView)).scrollCacheExtent,
+      isNull,
+    );
+  });
+
+  testWidgets('AnimatedList applies MediaQuery padding', (WidgetTester tester) async {
+    const padding = EdgeInsets.all(30.0);
     EdgeInsets? innerMediaQueryPadding;
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
         child: MediaQuery(
-          data: const MediaQueryData(
-            padding: EdgeInsets.all(30.0),
-          ),
+          data: const MediaQueryData(padding: EdgeInsets.all(30.0)),
           child: AnimatedList(
             initialItemCount: 3,
             itemBuilder: (BuildContext context, int index, Animation<double> animation) {
@@ -689,14 +746,564 @@ void main() {
     // Verify that the left/right padding is not applied.
     expect(innerMediaQueryPadding, const EdgeInsets.symmetric(horizontal: 30.0));
   });
+
+  testWidgets('AnimatedList.separated', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(600, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    Widget builder(BuildContext context, int index, Animation<double> animation) {
+      return SizedBox(height: 100.0, child: Center(child: Text('item $index')));
+    }
+
+    Widget separatorBuilder(BuildContext context, int index, Animation<double> animation) {
+      return SizedBox(height: 100.0, child: Center(child: Text('separator after item $index')));
+    }
+
+    Widget itemRemovalBuilder(BuildContext context, int? index, Animation<double> animation) {
+      final text = index != null ? 'removing item $index' : 'removing item';
+      return SizedBox(height: 100.0, child: Center(child: Text(text)));
+    }
+
+    // Helper function to wrap itemRemovalBuilder with index
+    // to allow testing removal of an item at the expected index.
+    // Null index is necessary for removeAllItems.
+    AnimatedRemovedItemBuilder itemRemovalBuilderWrapper({int? index}) {
+      return (BuildContext context, Animation<double> animation) {
+        return itemRemovalBuilder(context, index, animation);
+      };
+    }
+
+    Widget separatorRemovalBuilder(BuildContext context, int index, Animation<double> animation) {
+      return SizedBox(
+        height: 100.0,
+        child: Center(child: Text('removing separator after item $index')),
+      );
+    }
+
+    List<Text> getItemsSeparatorsTexts(WidgetTester tester) {
+      final Finder itemsSeparators = find.descendant(
+        of: find.byType(SliverAnimatedList),
+        matching: find.byType(Text),
+      );
+      return itemsSeparators.allCandidates.map((Element e) => e.widget).whereType<Text>().toList();
+    }
+
+    final listKey = GlobalKey<AnimatedListState>();
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnimatedList.separated(
+          key: listKey,
+          initialItemCount: 2,
+          itemBuilder: builder,
+          separatorBuilder: separatorBuilder,
+          removedSeparatorBuilder: separatorRemovalBuilder,
+        ),
+      ),
+    );
+
+    final Finder sliverAnimatedList = find.byType(SliverAnimatedList);
+    expect(sliverAnimatedList, findsOneWidget);
+    expect(
+      (sliverAnimatedList.evaluate().first.widget as SliverAnimatedList).initialItemCount,
+      3,
+    ); // 2 items + 1 separator
+
+    List<Text> itemsSeparatorsTexts;
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 3);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+    expect(itemsSeparatorsTexts[1].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'item 1');
+
+    await tester.pumpAndSettle();
+
+    // Begin testing
+
+    // insertItem - Insert at beginning of list
+    listKey.currentState!.insertItem(0);
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 5);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+    expect(itemsSeparatorsTexts[1].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'item 1');
+    expect(itemsSeparatorsTexts[3].data, 'separator after item 1');
+    expect(itemsSeparatorsTexts[4].data, 'item 2');
+
+    await tester.pumpAndSettle();
+
+    // insertItem - Insert at end of list
+    listKey.currentState!.insertItem(3);
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 7);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+    expect(itemsSeparatorsTexts[1].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'item 1');
+    expect(itemsSeparatorsTexts[3].data, 'separator after item 1');
+    expect(itemsSeparatorsTexts[4].data, 'item 2');
+    expect(itemsSeparatorsTexts[5].data, 'separator after item 2');
+    expect(itemsSeparatorsTexts[6].data, 'item 3');
+
+    await tester.pumpAndSettle();
+
+    // insertItem - Insert in middle of list
+    listKey.currentState!.insertItem(2);
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 9);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+    expect(itemsSeparatorsTexts[1].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'item 1');
+    expect(itemsSeparatorsTexts[3].data, 'separator after item 1');
+    expect(itemsSeparatorsTexts[4].data, 'item 2');
+    expect(itemsSeparatorsTexts[5].data, 'separator after item 2');
+    expect(itemsSeparatorsTexts[6].data, 'item 3');
+    expect(itemsSeparatorsTexts[7].data, 'separator after item 3');
+    expect(itemsSeparatorsTexts[8].data, 'item 4');
+
+    await tester.pumpAndSettle();
+
+    // insertItem - Insert at negative index
+    expect(() => listKey.currentState!.insertItem(-1), throwsAssertionError);
+
+    // insertItem - Insert at index greater than itemCount
+    expect(() => listKey.currentState!.insertItem(42), throwsAssertionError);
+
+    // removeItem - Remove at beginning of list
+    listKey.currentState!.removeItem(
+      0,
+      itemRemovalBuilderWrapper(index: 0),
+      duration: const Duration(milliseconds: 100),
+    );
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 9);
+    expect(itemsSeparatorsTexts[0].data, 'removing item 0');
+    expect(itemsSeparatorsTexts[1].data, 'removing separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'item 0');
+    expect(itemsSeparatorsTexts[3].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[4].data, 'item 1');
+    expect(itemsSeparatorsTexts[5].data, 'separator after item 1');
+    expect(itemsSeparatorsTexts[6].data, 'item 2');
+    expect(itemsSeparatorsTexts[7].data, 'separator after item 2');
+    expect(itemsSeparatorsTexts[8].data, 'item 3');
+
+    await tester.pumpAndSettle();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 7);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+    expect(itemsSeparatorsTexts[1].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'item 1');
+    expect(itemsSeparatorsTexts[3].data, 'separator after item 1');
+    expect(itemsSeparatorsTexts[4].data, 'item 2');
+    expect(itemsSeparatorsTexts[5].data, 'separator after item 2');
+    expect(itemsSeparatorsTexts[6].data, 'item 3');
+
+    // removeItem - Remove at end of list
+    listKey.currentState!.removeItem(
+      3,
+      itemRemovalBuilderWrapper(index: 3),
+      duration: const Duration(milliseconds: 100),
+    );
+
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 7);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+    expect(itemsSeparatorsTexts[1].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'item 1');
+    expect(itemsSeparatorsTexts[3].data, 'separator after item 1');
+    expect(itemsSeparatorsTexts[4].data, 'item 2');
+    expect(itemsSeparatorsTexts[5].data, 'removing separator after item 2');
+    expect(itemsSeparatorsTexts[6].data, 'removing item 3');
+
+    await tester.pumpAndSettle();
+
+    // removeItem - Remove in middle of list
+    listKey.currentState!.removeItem(
+      1,
+      itemRemovalBuilderWrapper(index: 1),
+      duration: const Duration(milliseconds: 100),
+    );
+
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 5);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+    expect(itemsSeparatorsTexts[1].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'removing item 1');
+    expect(itemsSeparatorsTexts[3].data, 'removing separator after item 1');
+    expect(itemsSeparatorsTexts[4].data, 'item 1');
+
+    await tester.pumpAndSettle();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 3);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+    expect(itemsSeparatorsTexts[1].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'item 1');
+
+    // removeItem - Remove at negative index
+    expect(
+      () => listKey.currentState!.removeItem(
+        -1,
+        itemRemovalBuilderWrapper(index: -1),
+        duration: const Duration(milliseconds: 100),
+      ),
+      throwsAssertionError,
+    );
+
+    // removeItem - Remove at index greater than itemCount
+    expect(
+      () => listKey.currentState!.removeItem(
+        42,
+        itemRemovalBuilderWrapper(index: 42),
+        duration: const Duration(milliseconds: 100),
+      ),
+      throwsAssertionError,
+    );
+
+    // insertAllItems - Insert no items
+    listKey.currentState!.insertAllItems(0, 0);
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 3);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+    expect(itemsSeparatorsTexts[1].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'item 1');
+
+    await tester.pumpAndSettle();
+
+    // insertAllItems - Insert negative number of items
+    listKey.currentState!.insertAllItems(0, -1);
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 3);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+    expect(itemsSeparatorsTexts[1].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'item 1');
+
+    await tester.pumpAndSettle();
+
+    // insertAllItems - Insert at beginning of list
+    listKey.currentState!.insertAllItems(0, 2);
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 7);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+    expect(itemsSeparatorsTexts[1].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'item 1');
+    expect(itemsSeparatorsTexts[3].data, 'separator after item 1');
+    expect(itemsSeparatorsTexts[4].data, 'item 2');
+    expect(itemsSeparatorsTexts[5].data, 'separator after item 2');
+    expect(itemsSeparatorsTexts[6].data, 'item 3');
+
+    await tester.pumpAndSettle();
+
+    // insertAllItems - Insert at end of list
+    listKey.currentState!.insertAllItems(4, 2);
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 11);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+    expect(itemsSeparatorsTexts[1].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'item 1');
+    expect(itemsSeparatorsTexts[3].data, 'separator after item 1');
+    expect(itemsSeparatorsTexts[4].data, 'item 2');
+    expect(itemsSeparatorsTexts[5].data, 'separator after item 2');
+    expect(itemsSeparatorsTexts[6].data, 'item 3');
+    expect(itemsSeparatorsTexts[7].data, 'separator after item 3');
+    expect(itemsSeparatorsTexts[8].data, 'item 4');
+    expect(itemsSeparatorsTexts[9].data, 'separator after item 4');
+    expect(itemsSeparatorsTexts[10].data, 'item 5');
+
+    await tester.pumpAndSettle();
+
+    // insertAllItems - Insert in middle of list
+    listKey.currentState!.insertAllItems(3, 2);
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 15);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+    expect(itemsSeparatorsTexts[1].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'item 1');
+    expect(itemsSeparatorsTexts[3].data, 'separator after item 1');
+    expect(itemsSeparatorsTexts[4].data, 'item 2');
+    expect(itemsSeparatorsTexts[5].data, 'separator after item 2');
+    expect(itemsSeparatorsTexts[6].data, 'item 3');
+    expect(itemsSeparatorsTexts[7].data, 'separator after item 3');
+    expect(itemsSeparatorsTexts[8].data, 'item 4');
+    expect(itemsSeparatorsTexts[9].data, 'separator after item 4');
+    expect(itemsSeparatorsTexts[10].data, 'item 5');
+    expect(itemsSeparatorsTexts[11].data, 'separator after item 5');
+    expect(itemsSeparatorsTexts[12].data, 'item 6');
+    expect(itemsSeparatorsTexts[13].data, 'separator after item 6');
+    expect(itemsSeparatorsTexts[14].data, 'item 7');
+
+    await tester.pumpAndSettle();
+
+    // insertAllItems - Insert at negative index
+    expect(() => listKey.currentState!.insertAllItems(-1, 2), throwsAssertionError);
+
+    // insertAllItems - Insert at index greater than itemCount
+    expect(() => listKey.currentState!.insertAllItems(42, 2), throwsAssertionError);
+
+    // removeAllItems - Remove all items from list with multiple items
+    listKey.currentState!.removeAllItems(
+      itemRemovalBuilderWrapper(),
+      duration: const Duration(milliseconds: 100),
+    );
+
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 15);
+    expect(itemsSeparatorsTexts[0].data, 'removing item');
+    expect(itemsSeparatorsTexts[1].data, 'removing separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'removing item');
+    expect(itemsSeparatorsTexts[3].data, 'removing separator after item 1');
+    expect(itemsSeparatorsTexts[4].data, 'removing item');
+    expect(itemsSeparatorsTexts[5].data, 'removing separator after item 2');
+    expect(itemsSeparatorsTexts[6].data, 'removing item');
+    expect(itemsSeparatorsTexts[7].data, 'removing separator after item 3');
+    expect(itemsSeparatorsTexts[8].data, 'removing item');
+    expect(itemsSeparatorsTexts[9].data, 'removing separator after item 4');
+    expect(itemsSeparatorsTexts[10].data, 'removing item');
+    expect(itemsSeparatorsTexts[11].data, 'removing separator after item 5');
+    expect(itemsSeparatorsTexts[12].data, 'removing item');
+    expect(itemsSeparatorsTexts[13].data, 'removing separator after item 6');
+    expect(itemsSeparatorsTexts[14].data, 'removing item');
+
+    await tester.pumpAndSettle();
+
+    // removeItem - Remove from empty list
+    expect(
+      () => listKey.currentState!.removeItem(
+        0,
+        itemRemovalBuilderWrapper(index: 0),
+        duration: const Duration(milliseconds: 100),
+      ),
+      throwsAssertionError,
+    );
+
+    // removeItem - Remove item from list with single item
+    // Prepare
+    listKey.currentState!.insertItem(0);
+
+    await tester.pumpAndSettle();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 1);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+
+    // Test
+    listKey.currentState!.removeItem(
+      0,
+      itemRemovalBuilderWrapper(index: 0),
+      duration: const Duration(milliseconds: 100),
+    );
+
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 1);
+    expect(itemsSeparatorsTexts[0].data, 'removing item 0');
+
+    await tester.pumpAndSettle();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 0);
+
+    // removeAllItems - Remove all items from empty list
+    listKey.currentState!.removeAllItems(
+      itemRemovalBuilderWrapper(),
+      duration: const Duration(milliseconds: 100),
+    );
+
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 0);
+
+    await tester.pumpAndSettle();
+
+    // removeAllItems - Remove all items from list with single item
+    // Prepare
+    listKey.currentState!.insertItem(0);
+    await tester.pumpAndSettle();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 1);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+
+    // Test
+    listKey.currentState!.removeAllItems(
+      itemRemovalBuilderWrapper(),
+      duration: const Duration(milliseconds: 100),
+    );
+
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 1);
+    expect(itemsSeparatorsTexts[0].data, 'removing item');
+
+    await tester.pumpAndSettle();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 0);
+
+    // insertAllItems - Insert into empty list
+    listKey.currentState!.insertAllItems(0, 2);
+    await tester.pump();
+
+    itemsSeparatorsTexts = getItemsSeparatorsTexts(tester);
+
+    expect(itemsSeparatorsTexts.length, 3);
+    expect(itemsSeparatorsTexts[0].data, 'item 0');
+    expect(itemsSeparatorsTexts[1].data, 'separator after item 0');
+    expect(itemsSeparatorsTexts[2].data, 'item 1');
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/186361
+  testWidgets(
+    'AnimatedList.separated can remove the last item while another item is still animating out',
+    (WidgetTester tester) async {
+      Widget itemBuilder(BuildContext context, int index, Animation<double> animation) {
+        return SizedBox(height: 100.0, child: Center(child: Text('item $index')));
+      }
+
+      Widget separatorBuilder(BuildContext context, int index, Animation<double> animation) {
+        return SizedBox(height: 10.0, child: Center(child: Text('separator $index')));
+      }
+
+      Widget removedSeparatorBuilder(BuildContext context, int index, Animation<double> animation) {
+        return SizedBox(height: 10.0, child: Center(child: Text('removing separator $index')));
+      }
+
+      AnimatedRemovedItemBuilder removedItemBuilder(int index) {
+        return (BuildContext context, Animation<double> animation) {
+          return SizedBox(height: 100.0, child: Center(child: Text('removing item $index')));
+        };
+      }
+
+      final listKey = GlobalKey<AnimatedListState>();
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: AnimatedList.separated(
+            key: listKey,
+            initialItemCount: 3,
+            itemBuilder: itemBuilder,
+            separatorBuilder: separatorBuilder,
+            removedSeparatorBuilder: removedSeparatorBuilder,
+          ),
+        ),
+      );
+
+      // Start removing a non-last item (index 0) with a long animation.
+      listKey.currentState!.removeItem(
+        0,
+        removedItemBuilder(0),
+        duration: const Duration(seconds: 10),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // While the first removal is still animating, remove the new last item.
+      // Before the fix this triggered an "itemIndex >= 0 && itemIndex < _itemsCount"
+      // assertion inside _SliverAnimatedMultiBoxAdaptorState.removeItem.
+      listKey.currentState!.removeItem(
+        1,
+        removedItemBuilder(2),
+        duration: const Duration(milliseconds: 100),
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('removing item 0'), findsOneWidget);
+      expect(find.text('removing item 2'), findsOneWidget);
+      // The surviving item is the originally-middle item. The itemBuilder
+      // rebuilds with its current user-facing index, which is 0 now.
+      expect(find.text('item 0'), findsOneWidget);
+      expect(find.text('item 1'), findsNothing);
+      expect(find.text('item 2'), findsNothing);
+
+      await tester.pumpAndSettle();
+
+      // All removal animations finished and the surviving item is alone.
+      expect(find.text('removing item 0'), findsNothing);
+      expect(find.text('removing item 2'), findsNothing);
+      expect(find.text('item 0'), findsOneWidget);
+      expect(find.text('item 1'), findsNothing);
+      expect(find.text('item 2'), findsNothing);
+    },
+  );
+
+  testWidgets('AnimatedList does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    final controller = ScrollController();
+    addTearDown(tester.view.reset);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: AnimatedList(controller: controller, itemBuilder: (_, i, _) => Text('$i')),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(AnimatedList)), Size.zero);
+    await controller.animateTo(
+      0,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.bounceIn,
+    );
+    await tester.pump();
+  });
 }
 
-
 class _StatefulListItem extends StatefulWidget {
-  const _StatefulListItem({
-    super.key,
-    required this.index,
-  });
+  const _StatefulListItem({super.key, required this.index});
 
   final int index;
 

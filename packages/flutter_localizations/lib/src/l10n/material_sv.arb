@@ -51,7 +51,6 @@
   "reorderItemRight": "Flytta åt höger",
   "expandedIconTapHint": "Dölj",
   "collapsedIconTapHint": "Utöka",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "1 tecken kvar",
   "remainingTextFieldCharacterCountOther": "$remainingCount tecken kvar",
   "refreshIndicatorSemanticLabel": "Uppdatera",
@@ -136,8 +135,8 @@
   "bottomSheetLabel": "Ark på nedre delen av skärmen",
   "scrimOnTapHint": "Stäng $modalRouteContentName",
   "keyboardKeyShift": "Skift",
-  "expansionTileExpandedHint": "tryck snabbt två gånger för att komprimera",
-  "expansionTileCollapsedHint": "tryck snabbt två gånger för att utöka",
+  "expansionTileExpandedHint": "dubbeltryck för att komprimera",
+  "expansionTileCollapsedHint": "dubbeltryck för att utöka",
   "expansionTileExpandedTapHint": "Komprimera",
   "expansionTileCollapsedTapHint": "Utöka för mer information",
   "expandedHint": "Komprimerades",
@@ -145,5 +144,7 @@
   "menuDismissLabel": "Stäng menyn",
   "lookUpButtonLabel": "Titta upp",
   "searchWebButtonLabel": "Sök på webben",
-  "shareButtonLabel": "Dela …"
+  "shareButtonLabel": "Dela",
+  "clearButtonTooltip": "Rensa text",
+  "selectedDateLabel": "Markerat"
 }

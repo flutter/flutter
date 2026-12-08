@@ -3,22 +3,17 @@
 // found in the LICENSE file.
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
-  testWidgetsWithLeakTracking('Shows prefix', (WidgetTester tester) async {
+  testWidgets('Shows prefix', (WidgetTester tester) async {
     const Widget prefix = Text('Enter Value');
 
     await tester.pumpWidget(
       const CupertinoApp(
         home: Center(
-          child: CupertinoFormRow(
-            prefix: prefix,
-            child: CupertinoTextField(),
-          ),
+          child: CupertinoFormRow(prefix: prefix, child: CupertinoTextField()),
         ),
       ),
     );
@@ -26,23 +21,19 @@ void main() {
     expect(prefix, tester.widget(find.byType(Text)));
   });
 
-  testWidgetsWithLeakTracking('Shows child', (WidgetTester tester) async {
+  testWidgets('Shows child', (WidgetTester tester) async {
     const Widget child = CupertinoTextField();
 
     await tester.pumpWidget(
       const CupertinoApp(
-        home: Center(
-          child: CupertinoFormRow(
-            child: child,
-          ),
-        ),
+        home: Center(child: CupertinoFormRow(child: child)),
       ),
     );
 
     expect(child, tester.widget(find.byType(CupertinoTextField)));
   });
 
-  testWidgetsWithLeakTracking('RTL puts prefix after child', (WidgetTester tester) async {
+  testWidgets('RTL puts prefix after child', (WidgetTester tester) async {
     const Widget prefix = Text('Enter Value');
     const Widget child = CupertinoTextField();
 
@@ -51,19 +42,20 @@ void main() {
         home: Center(
           child: Directionality(
             textDirection: TextDirection.rtl,
-            child: CupertinoFormRow(
-              prefix: prefix,
-              child: child,
-            ),
+            child: CupertinoFormRow(prefix: prefix, child: child),
           ),
         ),
       ),
     );
 
-    expect(tester.getTopLeft(find.byType(Text)).dx > tester.getTopLeft(find.byType(CupertinoTextField)).dx, true);
+    expect(
+      tester.getTopLeft(find.byType(Text)).dx >
+          tester.getTopLeft(find.byType(CupertinoTextField)).dx,
+      true,
+    );
   });
 
-  testWidgetsWithLeakTracking('LTR puts child after prefix', (WidgetTester tester) async {
+  testWidgets('LTR puts child after prefix', (WidgetTester tester) async {
     const Widget prefix = Text('Enter Value');
     const Widget child = CupertinoTextField();
 
@@ -72,28 +64,26 @@ void main() {
         home: Center(
           child: Directionality(
             textDirection: TextDirection.ltr,
-            child: CupertinoFormRow(
-              prefix: prefix,
-              child: child,
-            ),
+            child: CupertinoFormRow(prefix: prefix, child: child),
           ),
         ),
       ),
     );
 
-    expect(tester.getTopLeft(find.byType(Text)).dx > tester.getTopLeft(find.byType(CupertinoTextField)).dx, false);
+    expect(
+      tester.getTopLeft(find.byType(Text)).dx >
+          tester.getTopLeft(find.byType(CupertinoTextField)).dx,
+      false,
+    );
   });
 
-  testWidgetsWithLeakTracking('Shows error widget', (WidgetTester tester) async {
+  testWidgets('Shows error widget', (WidgetTester tester) async {
     const Widget error = Text('Error');
 
     await tester.pumpWidget(
       const CupertinoApp(
         home: Center(
-          child: CupertinoFormRow(
-            error: error,
-            child: CupertinoTextField(),
-          ),
+          child: CupertinoFormRow(error: error, child: CupertinoTextField()),
         ),
       ),
     );
@@ -101,16 +91,13 @@ void main() {
     expect(error, tester.widget(find.byType(Text)));
   });
 
-  testWidgetsWithLeakTracking('Shows helper widget', (WidgetTester tester) async {
+  testWidgets('Shows helper widget', (WidgetTester tester) async {
     const Widget helper = Text('Helper');
 
     await tester.pumpWidget(
       const CupertinoApp(
         home: Center(
-          child: CupertinoFormRow(
-            helper: helper,
-            child: CupertinoTextField(),
-          ),
+          child: CupertinoFormRow(helper: helper, child: CupertinoTextField()),
         ),
       ),
     );
@@ -118,68 +105,57 @@ void main() {
     expect(helper, tester.widget(find.byType(Text)));
   });
 
-  testWidgetsWithLeakTracking('Shows helper text above error text', (WidgetTester tester) async {
+  testWidgets('Shows helper text above error text', (WidgetTester tester) async {
     const Widget helper = Text('Helper');
     const Widget error = CupertinoActivityIndicator();
 
     await tester.pumpWidget(
       const CupertinoApp(
         home: Center(
-          child: CupertinoFormRow(
-            helper: helper,
-            error: error,
-            child: CupertinoTextField(),
-          ),
+          child: CupertinoFormRow(helper: helper, error: error, child: CupertinoTextField()),
         ),
       ),
     );
 
     expect(
-      tester.getTopLeft(find.byType(CupertinoActivityIndicator)).dy > tester.getTopLeft(find.byType(Text)).dy,
+      tester.getTopLeft(find.byType(CupertinoActivityIndicator)).dy >
+          tester.getTopLeft(find.byType(Text)).dy,
       true,
     );
   });
 
-  testWidgetsWithLeakTracking('Shows helper in label color and error text in red color', (WidgetTester tester) async {
+  testWidgets('Shows helper in label color and error text in red color', (
+    WidgetTester tester,
+  ) async {
     const Widget helper = Text('Helper');
     const Widget error = Text('Error');
 
     await tester.pumpWidget(
       const CupertinoApp(
         home: Center(
-          child: CupertinoFormRow(
-            helper: helper,
-            error: error,
-            child: CupertinoTextField(),
-          ),
+          child: CupertinoFormRow(helper: helper, error: error, child: CupertinoTextField()),
         ),
       ),
     );
 
-    final DefaultTextStyle helperTextStyle =
-        tester.widget(find.byType(DefaultTextStyle).first);
+    final DefaultTextStyle helperTextStyle = tester.widget(find.byType(DefaultTextStyle).first);
 
     expect(helperTextStyle.style.color, CupertinoColors.label);
 
-    final DefaultTextStyle errorTextStyle =
-        tester.widget(find.byType(DefaultTextStyle).last);
+    final DefaultTextStyle errorTextStyle = tester.widget(find.byType(DefaultTextStyle).last);
 
     expect(errorTextStyle.style.color, CupertinoColors.destructiveRed);
   });
 
-  testWidgetsWithLeakTracking('CupertinoFormRow adapts to MaterialApp dark mode', (WidgetTester tester) async {
+  testWidgets('CupertinoFormRow adapts to CupertinoApp dark mode', (WidgetTester tester) async {
     const Widget prefix = Text('Prefix');
     const Widget helper = Text('Helper');
 
     Widget buildFormRow(Brightness brightness) {
-      return MaterialApp(
-        theme: ThemeData(brightness: brightness),
+      return CupertinoApp(
+        theme: CupertinoThemeData(brightness: brightness),
         home: const Center(
-          child: CupertinoFormRow(
-            prefix: prefix,
-            helper: helper,
-            child: CupertinoTextField(),
-          ),
+          child: CupertinoFormRow(prefix: prefix, helper: helper, child: CupertinoTextField()),
         ),
       );
     }
@@ -187,23 +163,40 @@ void main() {
     // CupertinoFormRow with light theme.
     await tester.pumpWidget(buildFormRow(Brightness.light));
     RenderParagraph helperParagraph = tester.renderObject(find.text('Helper'));
-    expect(helperParagraph.text.style!.color, CupertinoColors.label);
+    final Color expectedLight = CupertinoColors.label.resolveFrom(
+      tester.element(find.byType(CupertinoFormRow)),
+    );
+    expect(helperParagraph.text.style!.color, expectedLight);
     // Text style should not return unresolved color.
     expect(helperParagraph.text.style!.color.toString().contains('UNRESOLVED'), isFalse);
     RenderParagraph prefixParagraph = tester.renderObject(find.text('Prefix'));
-    expect(prefixParagraph.text.style!.color, CupertinoColors.label);
+    expect(prefixParagraph.text.style!.color, expectedLight);
     // Text style should not return unresolved color.
     expect(prefixParagraph.text.style!.color.toString().contains('UNRESOLVED'), isFalse);
 
     // CupertinoFormRow with light theme.
     await tester.pumpWidget(buildFormRow(Brightness.dark));
     helperParagraph = tester.renderObject(find.text('Helper'));
-    expect(helperParagraph.text.style!.color, CupertinoColors.label);
+    final Color expectedDark = CupertinoColors.label.resolveFrom(
+      tester.element(find.byType(CupertinoFormRow)),
+    );
+    expect(helperParagraph.text.style!.color, expectedDark);
     // Text style should not return unresolved color.
     expect(helperParagraph.text.style!.color.toString().contains('UNRESOLVED'), isFalse);
     prefixParagraph = tester.renderObject(find.text('Prefix'));
-    expect(prefixParagraph.text.style!.color, CupertinoColors.label);
+    expect(prefixParagraph.text.style!.color, expectedDark);
     // Text style should not return unresolved color.
     expect(prefixParagraph.text.style!.color.toString().contains('UNRESOLVED'), isFalse);
+  });
+
+  testWidgets('CupertinoFormRow does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const CupertinoApp(
+        home: Center(
+          child: SizedBox.shrink(child: CupertinoFormRow(child: Text('X'))),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(CupertinoFormRow)), Size.zero);
   });
 }

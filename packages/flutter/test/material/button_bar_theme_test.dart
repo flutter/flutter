@@ -5,18 +5,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
-
   test('ButtonBarThemeData lerp special cases', () {
     expect(ButtonBarThemeData.lerp(null, null, 0), null);
-    const ButtonBarThemeData data = ButtonBarThemeData();
+    const data = ButtonBarThemeData();
     expect(identical(ButtonBarThemeData.lerp(data, data, 0.5), data), true);
   });
 
   test('ButtonBarThemeData null fields by default', () {
-    const ButtonBarThemeData buttonBarTheme = ButtonBarThemeData();
+    const buttonBarTheme = ButtonBarThemeData();
     expect(buttonBarTheme.alignment, null);
     expect(buttonBarTheme.mainAxisSize, null);
     expect(buttonBarTheme.buttonTextTheme, null);
@@ -37,8 +35,8 @@ void main() {
     expect(const ButtonBarThemeData().hashCode, const ButtonBarThemeData().copyWith().hashCode);
   });
 
-  testWidgetsWithLeakTracking('ButtonBarThemeData lerps correctly', (WidgetTester tester) async {
-    const ButtonBarThemeData barThemePrimary = ButtonBarThemeData(
+  testWidgets('ButtonBarThemeData lerps correctly', (WidgetTester tester) async {
+    const barThemePrimary = ButtonBarThemeData(
       alignment: MainAxisAlignment.end,
       mainAxisSize: MainAxisSize.min,
       buttonTextTheme: ButtonTextTheme.primary,
@@ -49,7 +47,7 @@ void main() {
       layoutBehavior: ButtonBarLayoutBehavior.padded,
       overflowDirection: VerticalDirection.down,
     );
-    const ButtonBarThemeData barThemeAccent = ButtonBarThemeData(
+    const barThemeAccent = ButtonBarThemeData(
       alignment: MainAxisAlignment.center,
       mainAxisSize: MainAxisSize.max,
       buttonTextTheme: ButtonTextTheme.accent,
@@ -73,8 +71,8 @@ void main() {
     expect(lerp.overflowDirection, equals(VerticalDirection.up));
   });
 
-  testWidgetsWithLeakTracking('Default ButtonBarThemeData debugFillProperties', (WidgetTester tester) async {
-    final DiagnosticPropertiesBuilder builder = DiagnosticPropertiesBuilder();
+  testWidgets('Default ButtonBarThemeData debugFillProperties', (WidgetTester tester) async {
+    final builder = DiagnosticPropertiesBuilder();
     const ButtonBarThemeData().debugFillProperties(builder);
 
     final List<String> description = builder.properties
@@ -85,8 +83,8 @@ void main() {
     expect(description, <String>[]);
   });
 
-  testWidgetsWithLeakTracking('ButtonBarThemeData implements debugFillProperties', (WidgetTester tester) async {
-    final DiagnosticPropertiesBuilder builder = DiagnosticPropertiesBuilder();
+  testWidgets('ButtonBarThemeData implements debugFillProperties', (WidgetTester tester) async {
+    final builder = DiagnosticPropertiesBuilder();
     const ButtonBarThemeData(
       alignment: MainAxisAlignment.center,
       mainAxisSize: MainAxisSize.max,
@@ -117,8 +115,10 @@ void main() {
     ]);
   });
 
-  testWidgetsWithLeakTracking('ButtonBarTheme.of falls back to ThemeData.buttonBarTheme', (WidgetTester tester) async {
-    const ButtonBarThemeData buttonBarTheme = ButtonBarThemeData(buttonMinWidth: 42.0);
+  testWidgets('ButtonBarTheme.of falls back to ThemeData.buttonBarTheme', (
+    WidgetTester tester,
+  ) async {
+    const buttonBarTheme = ButtonBarThemeData(buttonMinWidth: 42.0);
     late BuildContext capturedContext;
     await tester.pumpWidget(
       MaterialApp(
@@ -135,9 +135,9 @@ void main() {
     expect(ButtonBarTheme.of(capturedContext).buttonMinWidth, equals(42.0));
   });
 
-  testWidgetsWithLeakTracking('ButtonBarTheme overrides ThemeData.buttonBarTheme', (WidgetTester tester) async {
-    const ButtonBarThemeData defaultBarTheme = ButtonBarThemeData(buttonMinWidth: 42.0);
-    const ButtonBarThemeData buttonBarTheme = ButtonBarThemeData(buttonMinWidth: 84.0);
+  testWidgets('ButtonBarTheme overrides ThemeData.buttonBarTheme', (WidgetTester tester) async {
+    const defaultBarTheme = ButtonBarThemeData(buttonMinWidth: 42.0);
+    const buttonBarTheme = ButtonBarThemeData(buttonMinWidth: 84.0);
     late BuildContext capturedContext;
     await tester.pumpWidget(
       MaterialApp(

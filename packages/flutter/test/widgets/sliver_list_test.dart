@@ -2,26 +2,28 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
-  testWidgetsWithLeakTracking('SliverList reverse children (with keys)', (WidgetTester tester) async {
-    final List<int> items = List<int>.generate(20, (int i) => i);
-    const double itemHeight = 300.0;
-    const double viewportHeight = 500.0;
+  testWidgets('SliverList reverse children (with keys)', (WidgetTester tester) async {
+    final items = List<int>.generate(20, (int i) => i);
+    const itemHeight = 300.0;
+    const viewportHeight = 500.0;
 
     const double scrollPosition = 18 * itemHeight;
-    final ScrollController controller = ScrollController(initialScrollOffset: scrollPosition);
+    final controller = ScrollController(initialScrollOffset: scrollPosition);
     addTearDown(controller.dispose);
 
-    await tester.pumpWidget(_buildSliverList(
-      items: items,
-      controller: controller,
-      itemHeight: itemHeight,
-      viewportHeight: viewportHeight,
-    ));
+    await tester.pumpWidget(
+      _buildSliverList(
+        items: items,
+        controller: controller,
+        itemHeight: itemHeight,
+        viewportHeight: viewportHeight,
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(controller.offset, scrollPosition);
@@ -30,12 +32,14 @@ void main() {
     expect(find.text('Tile 18'), findsOneWidget);
     expect(find.text('Tile 19'), findsOneWidget);
 
-    await tester.pumpWidget(_buildSliverList(
-      items: items.reversed.toList(),
-      controller: controller,
-      itemHeight: itemHeight,
-      viewportHeight: viewportHeight,
-    ));
+    await tester.pumpWidget(
+      _buildSliverList(
+        items: items.reversed.toList(),
+        controller: controller,
+        itemHeight: itemHeight,
+        viewportHeight: viewportHeight,
+      ),
+    );
     final int frames = await tester.pumpAndSettle();
     expect(frames, 1); // ensures that there is no (animated) bouncing of the scrollable
 
@@ -55,21 +59,23 @@ void main() {
     expect(find.text('Tile 0'), findsNothing);
   });
 
-  testWidgetsWithLeakTracking('SliverList replace children (with keys)', (WidgetTester tester) async {
-    final List<int> items = List<int>.generate(20, (int i) => i);
-    const double itemHeight = 300.0;
-    const double viewportHeight = 500.0;
+  testWidgets('SliverList replace children (with keys)', (WidgetTester tester) async {
+    final items = List<int>.generate(20, (int i) => i);
+    const itemHeight = 300.0;
+    const viewportHeight = 500.0;
 
     const double scrollPosition = 18 * itemHeight;
-    final ScrollController controller = ScrollController(initialScrollOffset: scrollPosition);
+    final controller = ScrollController(initialScrollOffset: scrollPosition);
     addTearDown(controller.dispose);
 
-    await tester.pumpWidget(_buildSliverList(
-      items: items,
-      controller: controller,
-      itemHeight: itemHeight,
-      viewportHeight: viewportHeight,
-    ));
+    await tester.pumpWidget(
+      _buildSliverList(
+        items: items,
+        controller: controller,
+        itemHeight: itemHeight,
+        viewportHeight: viewportHeight,
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(controller.offset, scrollPosition);
@@ -78,12 +84,14 @@ void main() {
     expect(find.text('Tile 18'), findsOneWidget);
     expect(find.text('Tile 19'), findsOneWidget);
 
-    await tester.pumpWidget(_buildSliverList(
-      items: items.map<int>((int i) => i + 100).toList(),
-      controller: controller,
-      itemHeight: itemHeight,
-      viewportHeight: viewportHeight,
-    ));
+    await tester.pumpWidget(
+      _buildSliverList(
+        items: items.map<int>((int i) => i + 100).toList(),
+        controller: controller,
+        itemHeight: itemHeight,
+        viewportHeight: viewportHeight,
+      ),
+    );
     final int frames = await tester.pumpAndSettle();
     expect(frames, 1); // ensures that there is no (animated) bouncing of the scrollable
 
@@ -108,21 +116,25 @@ void main() {
     expect(find.text('Tile 119'), findsNothing);
   });
 
-  testWidgetsWithLeakTracking('SliverList replace with shorter children list (with keys)', (WidgetTester tester) async {
-    final List<int> items = List<int>.generate(20, (int i) => i);
-    const double itemHeight = 300.0;
-    const double viewportHeight = 500.0;
+  testWidgets('SliverList replace with shorter children list (with keys)', (
+    WidgetTester tester,
+  ) async {
+    final items = List<int>.generate(20, (int i) => i);
+    const itemHeight = 300.0;
+    const viewportHeight = 500.0;
 
     final double scrollPosition = items.length * itemHeight - viewportHeight;
-    final ScrollController controller = ScrollController(initialScrollOffset: scrollPosition);
+    final controller = ScrollController(initialScrollOffset: scrollPosition);
     addTearDown(controller.dispose);
 
-    await tester.pumpWidget(_buildSliverList(
-      items: items,
-      controller: controller,
-      itemHeight: itemHeight,
-      viewportHeight: viewportHeight,
-    ));
+    await tester.pumpWidget(
+      _buildSliverList(
+        items: items,
+        controller: controller,
+        itemHeight: itemHeight,
+        viewportHeight: viewportHeight,
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(controller.offset, scrollPosition);
@@ -132,12 +144,14 @@ void main() {
     expect(find.text('Tile 18'), findsOneWidget);
     expect(find.text('Tile 19'), findsOneWidget);
 
-    await tester.pumpWidget(_buildSliverList(
-      items: items.sublist(0, items.length - 1),
-      controller: controller,
-      itemHeight: itemHeight,
-      viewportHeight: viewportHeight,
-    ));
+    await tester.pumpWidget(
+      _buildSliverList(
+        items: items.sublist(0, items.length - 1),
+        controller: controller,
+        itemHeight: itemHeight,
+        viewportHeight: viewportHeight,
+      ),
+    );
     final int frames = await tester.pumpAndSettle();
     expect(frames, 1); // No animation when content shrinks suddenly.
 
@@ -149,10 +163,12 @@ void main() {
     expect(find.text('Tile 19'), findsNothing);
   });
 
-  testWidgetsWithLeakTracking('SliverList should layout first child in case of child reordering', (WidgetTester tester) async {
+  testWidgets('SliverList should layout first child in case of child reordering', (
+    WidgetTester tester,
+  ) async {
     // Regression test for https://github.com/flutter/flutter/issues/35904.
-    List<String> items = <String>['1', '2'];
-    final ScrollController controller1 = ScrollController();
+    var items = <String>['1', '2'];
+    final controller1 = ScrollController();
     addTearDown(controller1.dispose);
     await tester.pumpWidget(_buildSliverListRenderWidgetChild(items, controller1));
     await tester.pumpAndSettle();
@@ -161,7 +177,7 @@ void main() {
     expect(find.text('Tile 2'), findsOneWidget);
 
     items = items.reversed.toList();
-    final ScrollController controller2 = ScrollController();
+    final controller2 = ScrollController();
     addTearDown(controller2.dispose);
     await tester.pumpWidget(_buildSliverListRenderWidgetChild(items, controller2));
     await tester.pumpAndSettle();
@@ -170,15 +186,17 @@ void main() {
     expect(find.text('Tile 2'), findsOneWidget);
   });
 
-  testWidgetsWithLeakTracking('SliverList should recalculate inaccurate layout offset case 1', (WidgetTester tester) async {
+  testWidgets('SliverList should recalculate inaccurate layout offset case 1', (
+    WidgetTester tester,
+  ) async {
     // Regression test for https://github.com/flutter/flutter/issues/42142.
-    final List<int> items = List<int>.generate(20, (int i) => i);
-    final ScrollController controller = ScrollController();
+    final items = List<int>.generate(20, (int i) => i);
+    final controller = ScrollController();
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
       _buildSliverList(
-        items: List<int>.from(items),
+        items: List<int>.of(items),
         controller: controller,
         itemHeight: 50,
         viewportHeight: 200,
@@ -201,7 +219,7 @@ void main() {
     items.insert(0, -1);
     await tester.pumpWidget(
       _buildSliverList(
-        items: List<int>.from(items),
+        items: List<int>.of(items),
         controller: controller,
         itemHeight: 50,
         viewportHeight: 200,
@@ -229,18 +247,19 @@ void main() {
     expect(find.text('Tile 1'), findsOneWidget);
     expect(find.text('Tile 2'), findsOneWidget);
     expect(find.text('Tile 3'), findsNothing);
-
   });
 
-  testWidgetsWithLeakTracking('SliverList should recalculate inaccurate layout offset case 2', (WidgetTester tester) async {
+  testWidgets('SliverList should recalculate inaccurate layout offset case 2', (
+    WidgetTester tester,
+  ) async {
     // Regression test for https://github.com/flutter/flutter/issues/42142.
-    final List<int> items = List<int>.generate(20, (int i) => i);
-    final ScrollController controller = ScrollController();
+    final items = List<int>.generate(20, (int i) => i);
+    final controller = ScrollController();
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
       _buildSliverList(
-        items: List<int>.from(items),
+        items: List<int>.of(items),
         controller: controller,
         itemHeight: 50,
         viewportHeight: 200,
@@ -267,7 +286,7 @@ void main() {
 
     await tester.pumpWidget(
       _buildSliverList(
-        items: List<int>.from(items),
+        items: List<int>.of(items),
         controller: controller,
         itemHeight: 50,
         viewportHeight: 200,
@@ -286,91 +305,145 @@ void main() {
     expect(find.text('Tile 3'), findsOneWidget);
   });
 
-  testWidgetsWithLeakTracking('SliverList should start to perform layout from the initial child when there is no valid offset', (WidgetTester tester) async {
-    // Regression test for https://github.com/flutter/flutter/issues/66198.
-    bool isShow = true;
-    final ScrollController controller = ScrollController();
-    addTearDown(controller.dispose);
+  testWidgets(
+    'SliverList should start to perform layout from the initial child when there is no valid offset',
+    (WidgetTester tester) async {
+      // Regression test for https://github.com/flutter/flutter/issues/66198.
+      var isShow = true;
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
 
-    Widget buildSliverList(ScrollController controller) {
-      return Directionality(
-        textDirection: TextDirection.ltr,
-        child: Center(
-          child: SizedBox(
-            height: 200,
-            child: ListView(
-              controller: controller,
-              children: <Widget>[
-                if (isShow)
-                  for (int i = 0; i < 20; i++)
-                    SizedBox(
-                      height: 50,
-                      child: Text('Tile $i'),
-                    ),
-                const SizedBox(), // Use this widget to occupy the position where the offset is 0 when rebuild
-                const SizedBox(key: Key('key0'), height: 50.0),
-                const SizedBox(key: Key('key1'), height: 50.0),
-              ],
+      Widget buildSliverList(ScrollController controller) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox(
+              height: 200,
+              child: ListView(
+                controller: controller,
+                children: <Widget>[
+                  if (isShow)
+                    for (int i = 0; i < 20; i++) SizedBox(height: 50, child: Text('Tile $i')),
+                  const SizedBox(), // Use this widget to occupy the position where the offset is 0 when rebuild
+                  const SizedBox(key: Key('key0'), height: 50.0),
+                  const SizedBox(key: Key('key1'), height: 50.0),
+                ],
+              ),
             ),
           ),
-        ),
+        );
+      }
+
+      await tester.pumpWidget(buildSliverList(controller));
+      await tester.pumpAndSettle();
+
+      // Scrolling to the bottom.
+      await tester.drag(find.text('Tile 2'), const Offset(0.0, -1000.0));
+      await tester.pumpAndSettle();
+
+      // Viewport should be scrolled to the end of list.
+      expect(controller.offset, 900.0);
+      expect(find.text('Tile 17'), findsNothing);
+      expect(find.text('Tile 18'), findsOneWidget);
+      expect(find.text('Tile 19'), findsOneWidget);
+      expect(find.byKey(const Key('key0')), findsOneWidget);
+      expect(find.byKey(const Key('key1')), findsOneWidget);
+
+      // Trigger rebuild.
+      isShow = false;
+      await tester.pumpWidget(buildSliverList(controller));
+
+      // After rebuild, [ContainerRenderObjectMixin] has two children, and
+      // neither of them has a valid layout offset.
+      // SliverList can layout normally without any assert or dead loop.
+      // Only the 'SizeBox' show in the viewport.
+      expect(controller.offset, 0.0);
+      expect(find.text('Tile 0'), findsNothing);
+      expect(find.text('Tile 19'), findsNothing);
+      expect(find.byKey(const Key('key0')), findsOneWidget);
+      expect(find.byKey(const Key('key1')), findsOneWidget);
+    },
+  );
+
+  testWidgets('SliverList.builder respects semanticIndexOffset', (WidgetTester tester) async {
+    await tester.pumpWidget(_buildSliverListBuilder(semanticIndexOffset: 5));
+
+    IndexedSemantics semanticsForTile(int i) {
+      return tester.widget<IndexedSemantics>(
+        find.ancestor(of: find.text('Tile $i'), matching: find.byType(IndexedSemantics)).first,
       );
     }
 
-    await tester.pumpWidget(buildSliverList(controller));
-    await tester.pumpAndSettle();
+    final IndexedSemantics s0 = semanticsForTile(0);
+    final IndexedSemantics s1 = semanticsForTile(1);
+    final IndexedSemantics s2 = semanticsForTile(2);
 
-    // Scrolling to the bottom.
-    await tester.drag(find.text('Tile 2'), const Offset(0.0, -1000.0));
-    await tester.pumpAndSettle();
+    expect(s0.index, 5);
+    expect(s1.index, 6);
+    expect(s2.index, 7);
+  });
 
-    // Viewport should be scrolled to the end of list.
-    expect(controller.offset, 900.0);
-    expect(find.text('Tile 17'), findsNothing);
-    expect(find.text('Tile 18'), findsOneWidget);
-    expect(find.text('Tile 19'), findsOneWidget);
-    expect(find.byKey(const Key('key0')), findsOneWidget);
-    expect(find.byKey(const Key('key1')), findsOneWidget);
+  testWidgets('SliverMultiBoxAdaptorElement.childCount scopes 53-bit cap to JS web', (
+    WidgetTester tester,
+  ) async {
+    const jsMaxSafeInteger = 9007199254740991; // 2^53 - 1
+    const jsCap = 9007199254740992; // 2^53
+    int? targetCount;
 
-    // Trigger rebuild.
-    isShow = false;
-    await tester.pumpWidget(buildSliverList(controller));
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CustomScrollView(
+          slivers: <Widget>[
+            SliverList.builder(
+              itemBuilder: (BuildContext context, int index) {
+                if (targetCount case final int count when index >= count) {
+                  return null;
+                }
+                return const SizedBox(height: 10);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
 
-    // After rebuild, [ContainerRenderObjectMixin] has two children, and
-    // neither of them has a valid layout offset.
-    // SliverList can layout normally without any assert or dead loop.
-    // Only the 'SizeBox' show in the viewport.
-    expect(controller.offset, 0.0);
-    expect(find.text('Tile 0'), findsNothing);
-    expect(find.text('Tile 19'), findsNothing);
-    expect(find.byKey(const Key('key0')), findsOneWidget);
-    expect(find.byKey(const Key('key1')), findsOneWidget);
+    final SliverMultiBoxAdaptorElement element = tester.element<SliverMultiBoxAdaptorElement>(
+      find.byType(SliverList),
+    );
+
+    targetCount = jsMaxSafeInteger;
+    expect(element.childCount, jsMaxSafeInteger);
+
+    if (kIsWeb && !kIsWasm) {
+      targetCount = jsCap;
+      expect(() => element.childCount, throwsFlutterError);
+    } else {
+      targetCount = jsCap;
+      expect(element.childCount, jsCap);
+
+      final int above53BitCount = int.parse('18014398509482021'); // 2^54 + 37
+      targetCount = above53BitCount;
+      expect(element.childCount, above53BitCount);
+    }
   });
 }
 
 Widget _buildSliverListRenderWidgetChild(List<String> items, ScrollController controller) {
-  return MaterialApp(
-    home: Directionality(
-      textDirection: TextDirection.ltr,
-      child: Material(
-        child: SizedBox(
-          height: 500,
-          child: CustomScrollView(
-            controller: controller,
-            slivers: <Widget>[
-              SliverList(
-                delegate: SliverChildListDelegate(
-                  items.map<Widget>((String item) {
-                    return Chip(
-                      key: Key(item),
-                      label: Text('Tile $item'),
-                    );
-                  }).toList(),
-                ),
-              ),
-            ],
+  return Directionality(
+    textDirection: TextDirection.ltr,
+    child: SizedBox(
+      height: 500,
+      child: CustomScrollView(
+        controller: controller,
+        slivers: <Widget>[
+          SliverList.builder(
+            itemCount: items.length,
+            itemBuilder: (BuildContext context, int index) {
+              return SizedBox(key: Key(items[index]), child: Text('Tile ${items[index]}'));
+            },
           ),
-        ),
+        ],
       ),
     ),
   );
@@ -400,12 +473,41 @@ Widget _buildSliverList({
                   );
                 },
                 findChildIndexCallback: (Key key) {
-                  final ValueKey<int> valueKey = key as ValueKey<int>;
+                  final valueKey = key as ValueKey<int>;
                   final int index = items.indexOf(valueKey.value);
                   return index == -1 ? null : index;
                 },
                 childCount: items.length,
               ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+Widget _buildSliverListBuilder({
+  ScrollController? controller,
+  int itemCount = 3,
+  int semanticIndexOffset = 0,
+  double itemHeight = 50.0,
+  double viewportHeight = 200.0,
+}) {
+  return Directionality(
+    textDirection: TextDirection.ltr,
+    child: Center(
+      child: SizedBox(
+        height: viewportHeight,
+        child: CustomScrollView(
+          controller: controller,
+          slivers: <Widget>[
+            SliverList.builder(
+              itemCount: itemCount,
+              semanticIndexOffset: semanticIndexOffset,
+              itemBuilder: (BuildContext context, int index) {
+                return SizedBox(height: itemHeight, child: Text('Tile $index'));
+              },
             ),
           ],
         ),

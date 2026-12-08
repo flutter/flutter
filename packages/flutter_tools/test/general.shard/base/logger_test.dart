@@ -12,6 +12,7 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/commands/daemon.dart';
+import 'package:flutter_tools/src/commands/widget_preview.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
@@ -24,67 +25,116 @@ final String resetBold = RegExp.escape(AnsiTerminal.resetBold);
 final String resetColor = RegExp.escape(AnsiTerminal.resetColor);
 
 void main() {
-  testWithoutContext('correct logger instance is created', () {
-    final LoggerFactory loggerFactory = LoggerFactory(
+  test('correct logger instance is created', () {
+    final loggerFactory = LoggerFactory(
       terminal: Terminal.test(),
       stdio: FakeStdio(),
       outputPreferences: OutputPreferences.test(),
     );
 
-    expect(loggerFactory.createLogger(
-      verbose: false,
-      prefixedErrors: false,
-      machine: false,
-      daemon: false,
-      windows: false,
-    ), isA<StdoutLogger>());
-    expect(loggerFactory.createLogger(
-      verbose: false,
-      prefixedErrors: false,
-      machine: false,
-      daemon: false,
-      windows: true,
-    ), isA<WindowsStdoutLogger>());
-    expect(loggerFactory.createLogger(
-      verbose: true,
-      prefixedErrors: false,
-      machine: false,
-      daemon: false,
-      windows: true,
-    ), isA<VerboseLogger>());
-    expect(loggerFactory.createLogger(
-      verbose: true,
-      prefixedErrors: false,
-      machine: false,
-      daemon: false,
-      windows: false,
-    ), isA<VerboseLogger>());
-    expect(loggerFactory.createLogger(
-      verbose: false,
-      prefixedErrors: true,
-      machine: false,
-      daemon: false,
-      windows: false,
-    ), isA<PrefixedErrorLogger>());
-    expect(loggerFactory.createLogger(
-      verbose: false,
-      prefixedErrors: false,
-      machine: false,
-      daemon: true,
-      windows: false,
-    ), isA<NotifyingLogger>());
-    expect(loggerFactory.createLogger(
-      verbose: false,
-      prefixedErrors: false,
-      machine: true,
-      daemon: false,
-      windows: false,
-    ), isA<AppRunLogger>());
+    expect(
+      loggerFactory.createLogger(
+        verbose: false,
+        prefixedErrors: false,
+        machine: false,
+        daemon: false,
+        widgetPreviews: false,
+        windows: false,
+      ),
+      isA<StdoutLogger>(),
+    );
+    expect(
+      loggerFactory.createLogger(
+        verbose: false,
+        prefixedErrors: false,
+        machine: false,
+        daemon: false,
+        widgetPreviews: false,
+        windows: true,
+      ),
+      isA<WindowsStdoutLogger>(),
+    );
+    expect(
+      loggerFactory.createLogger(
+        verbose: true,
+        prefixedErrors: false,
+        machine: false,
+        daemon: false,
+        widgetPreviews: false,
+        windows: true,
+      ),
+      isA<VerboseLogger>(),
+    );
+    expect(
+      loggerFactory.createLogger(
+        verbose: true,
+        prefixedErrors: false,
+        machine: false,
+        daemon: false,
+        widgetPreviews: false,
+        windows: false,
+      ),
+      isA<VerboseLogger>(),
+    );
+    expect(
+      loggerFactory.createLogger(
+        verbose: false,
+        prefixedErrors: true,
+        machine: false,
+        daemon: false,
+        widgetPreviews: false,
+        windows: false,
+      ),
+      isA<PrefixedErrorLogger>(),
+    );
+    expect(
+      loggerFactory.createLogger(
+        verbose: false,
+        prefixedErrors: false,
+        machine: false,
+        daemon: true,
+        widgetPreviews: false,
+        windows: false,
+      ),
+      isA<NotifyingLogger>(),
+    );
+    expect(
+      loggerFactory.createLogger(
+        verbose: false,
+        prefixedErrors: false,
+        machine: true,
+        daemon: false,
+        widgetPreviews: false,
+        windows: false,
+      ),
+      isA<MachineOutputLogger>(),
+    );
+
+    for (final verbose in [false, true]) {
+      for (final machine in [false, true]) {
+        for (final windows in [false, true]) {
+          expect(
+            loggerFactory.createLogger(
+              verbose: verbose,
+              prefixedErrors: false,
+              machine: machine,
+              daemon: false,
+              widgetPreviews: true,
+              windows: windows,
+            ),
+            isA<WidgetPreviewMachineAwareLogger>(),
+            reason:
+                'Did not produce WidgetPreviewMachineAwareLogger for '
+                'verbose: $verbose machine: $machine windows: $windows.',
+          );
+        }
+      }
+    }
   });
 
-  testWithoutContext('WindowsStdoutLogger rewrites emojis when terminal does not support emoji', () {
-    final FakeStdio stdio = FakeStdio();
-    final WindowsStdoutLogger logger = WindowsStdoutLogger(
+  test('WindowsStdoutLogger rewrites emojis when terminal does not support emoji', () {
+    final stdio = FakeStdio();
+    final logger = WindowsStdoutLogger(
       outputPreferences: OutputPreferences.test(),
       stdio: stdio,
       terminal: Terminal.test(),
@@ -95,9 +145,9 @@ void main() {
     expect(stdio.writtenToStdout, <String>['X√\n']);
   });
 
-  testWithoutContext('WindowsStdoutLogger does not rewrite emojis when terminal does support emoji', () {
-    final FakeStdio stdio = FakeStdio();
-    final WindowsStdoutLogger logger = WindowsStdoutLogger(
+  test('WindowsStdoutLogger does not rewrite emojis when terminal does support emoji', () {
+    final stdio = FakeStdio();
+    final logger = WindowsStdoutLogger(
       outputPreferences: OutputPreferences.test(),
       stdio: stdio,
       terminal: Terminal.test(supportsColor: true, supportsEmoji: true),
@@ -108,40 +158,32 @@ void main() {
     expect(stdio.writtenToStdout, <String>['🔥🖼️✗✓🔨💪✏️\n']);
   });
 
-  testWithoutContext('DelegatingLogger delegates', () {
-    final FakeLogger fakeLogger = FakeLogger();
-    final DelegatingLogger delegatingLogger = DelegatingLogger(fakeLogger);
+  test('DelegatingLogger delegates', () {
+    final fakeLogger = FakeLogger();
+    final delegatingLogger = DelegatingLogger(fakeLogger);
 
-    expect(
-      () => delegatingLogger.quiet,
-      _throwsInvocationFor(() => fakeLogger.quiet),
-    );
+    expect(() => delegatingLogger.quiet, _throwsInvocationFor(() => fakeLogger.quiet));
 
     expect(
       () => delegatingLogger.quiet = true,
       _throwsInvocationFor(() => fakeLogger.quiet = true),
     );
 
-    expect(
-      () => delegatingLogger.hasTerminal,
-      _throwsInvocationFor(() => fakeLogger.hasTerminal),
-    );
+    expect(() => delegatingLogger.hasTerminal, _throwsInvocationFor(() => fakeLogger.hasTerminal));
 
-    expect(
-      () => delegatingLogger.isVerbose,
-      _throwsInvocationFor(() => fakeLogger.isVerbose),
-    );
+    expect(() => delegatingLogger.isVerbose, _throwsInvocationFor(() => fakeLogger.isVerbose));
 
-    const String message = 'message';
+    const message = 'message';
     final StackTrace stackTrace = StackTrace.current;
-    const bool emphasis = true;
+    const emphasis = true;
     const TerminalColor color = TerminalColor.cyan;
-    const int indent = 88;
-    const int hangingIndent = 52;
-    const bool wrap = true;
-    const bool newline = true;
+    const indent = 88;
+    const hangingIndent = 52;
+    const wrap = true;
+    const newline = true;
     expect(
-      () => delegatingLogger.printError(message,
+      () => delegatingLogger.printError(
+        message,
         stackTrace: stackTrace,
         emphasis: emphasis,
         color: color,
@@ -149,18 +191,22 @@ void main() {
         hangingIndent: hangingIndent,
         wrap: wrap,
       ),
-      _throwsInvocationFor(() => fakeLogger.printError(message,
-        stackTrace: stackTrace,
-        emphasis: emphasis,
-        color: color,
-        indent: indent,
-        hangingIndent: hangingIndent,
-        wrap: wrap,
-      )),
+      _throwsInvocationFor(
+        () => fakeLogger.printError(
+          message,
+          stackTrace: stackTrace,
+          emphasis: emphasis,
+          color: color,
+          indent: indent,
+          hangingIndent: hangingIndent,
+          wrap: wrap,
+        ),
+      ),
     );
 
     expect(
-      () => delegatingLogger.printStatus(message,
+      () => delegatingLogger.printStatus(
+        message,
         emphasis: emphasis,
         color: color,
         newline: newline,
@@ -168,14 +214,17 @@ void main() {
         hangingIndent: hangingIndent,
         wrap: wrap,
       ),
-      _throwsInvocationFor(() => fakeLogger.printStatus(message,
-        emphasis: emphasis,
-        color: color,
-        newline: newline,
-        indent: indent,
-        hangingIndent: hangingIndent,
-        wrap: wrap,
-      )),
+      _throwsInvocationFor(
+        () => fakeLogger.printStatus(
+          message,
+          emphasis: emphasis,
+          color: color,
+          newline: newline,
+          indent: indent,
+          hangingIndent: hangingIndent,
+          wrap: wrap,
+        ),
+      ),
     );
 
     expect(
@@ -183,23 +232,27 @@ void main() {
       _throwsInvocationFor(() => fakeLogger.printTrace(message)),
     );
 
-    final Map<String, dynamic> eventArgs = <String, dynamic>{};
+    final eventArgs = <String, dynamic>{};
     expect(
       () => delegatingLogger.sendEvent(message, eventArgs),
-    _throwsInvocationFor(() => fakeLogger.sendEvent(message, eventArgs)),
+      _throwsInvocationFor(() => fakeLogger.sendEvent(message, eventArgs)),
     );
 
-    const String progressId = 'progressId';
+    const progressId = 'progressId';
     const int progressIndicatorPadding = kDefaultStatusPadding * 2;
     expect(
-      () => delegatingLogger.startProgress(message,
+      () => delegatingLogger.startProgress(
+        message,
         progressId: progressId,
         progressIndicatorPadding: progressIndicatorPadding,
       ),
-      _throwsInvocationFor(() => fakeLogger.startProgress(message,
+      _throwsInvocationFor(
+        () => fakeLogger.startProgress(
+          message,
           progressId: progressId,
           progressIndicatorPadding: progressIndicatorPadding,
-      )),
+        ),
+      ),
     );
 
     expect(
@@ -207,40 +260,60 @@ void main() {
       _throwsInvocationFor(() => fakeLogger.supportsColor),
     );
 
-    expect(
-      () => delegatingLogger.clear(),
-      _throwsInvocationFor(() => fakeLogger.clear()),
-    );
+    expect(() => delegatingLogger.clear(), _throwsInvocationFor(() => fakeLogger.clear()));
   });
 
-  testWithoutContext('asLogger finds the correct delegate', () async {
-    final FakeLogger fakeLogger = FakeLogger();
-    final VerboseLogger verboseLogger = VerboseLogger(fakeLogger);
-    final NotifyingLogger notifyingLogger =
-        NotifyingLogger(verbose: true, parent: verboseLogger);
+  test('asLogger finds the correct delegate', () async {
+    final fakeLogger = FakeLogger();
+    final verboseLogger = VerboseLogger(fakeLogger);
+    final notifyingLogger = NotifyingLogger(verbose: true, parent: verboseLogger);
     expect(asLogger<Logger>(notifyingLogger), notifyingLogger);
     expect(asLogger<NotifyingLogger>(notifyingLogger), notifyingLogger);
     expect(asLogger<VerboseLogger>(notifyingLogger), verboseLogger);
     expect(asLogger<FakeLogger>(notifyingLogger), fakeLogger);
 
+    expect(() => asLogger<MachineOutputLogger>(notifyingLogger), throwsStateError);
+  });
+
+  test('PrefixedErrorLogger prefixes every non-empty line of an error', () {
+    final bufferLogger = BufferLogger.test();
+    final logger = PrefixedErrorLogger(bufferLogger);
+
+    logger.printError('Building assets for package:foo failed.\n\nException: bar');
+
     expect(
-      () => asLogger<AppRunLogger>(notifyingLogger),
-      throwsStateError,
+      bufferLogger.errorText,
+      '[ERROR] Building assets for package:foo failed.\n\n[ERROR] Exception: bar\n',
     );
   });
 
-  group('AppContext', () {
+  test('PrefixedErrorLogger prefixes every line of a stack trace', () {
+    final bufferLogger = BufferLogger.test();
+    final logger = PrefixedErrorLogger(bufferLogger);
+
+    logger.printError(
+      'Exception: bar',
+      stackTrace: StackTrace.fromString('#0      main (foo.dart:1:1)\n#1      run (bar.dart:2:2)'),
+    );
+
+    expect(
+      bufferLogger.errorText,
+      '[ERROR] Exception: bar\n'
+      '[ERROR] #0      main (foo.dart:1:1)\n'
+      '[ERROR] #1      run (bar.dart:2:2)\n',
+    );
+  });
+
+  group('VerboseLogger', () {
     late FakeStopwatch fakeStopWatch;
 
     setUp(() {
       fakeStopWatch = FakeStopwatch();
     });
 
-    testWithoutContext('error', () async {
-      final BufferLogger mockLogger = BufferLogger.test(
-        outputPreferences: OutputPreferences.test(),
-      );
-      final VerboseLogger verboseLogger = VerboseLogger(
+    test('error', () async {
+      final mockLogger = BufferLogger.test(outputPreferences: OutputPreferences.test());
+      final verboseLogger = VerboseLogger(
         mockLogger,
         stopwatchFactory: FakeStopwatchFactory(stopwatch: fakeStopWatch),
       );
@@ -250,24 +323,51 @@ void main() {
       final StackTrace stackTrace = StackTrace.current;
       verboseLogger.printError('Helpless!', stackTrace: stackTrace);
 
-      expect(mockLogger.statusText, matches(r'^\[ (?: {0,2}\+[0-9]{1,4} ms|       )\] Hey Hey Hey Hey\n'
-                                             r'\[ (?: {0,2}\+[0-9]{1,4} ms|       )\] Oooh, I do I do I do\n$'));
+      expect(
+        mockLogger.statusText,
+        matches(
+          r'^\[ (?: {0,2}\+[0-9]{1,4} ms|       )\] Hey Hey Hey Hey\n'
+          r'\[ (?: {0,2}\+[0-9]{1,4} ms|       )\] Oooh, I do I do I do\n$',
+        ),
+      );
       expect(mockLogger.traceText, '');
-      expect(mockLogger.errorText, matches( r'^\[ (?: {0,2}\+[0-9]{1,4} ms|       )\] Helpless!\n'));
+      expect(mockLogger.errorText, matches(r'^\[ (?: {0,2}\+[0-9]{1,4} ms|       )\] Helpless!\n'));
       final String lastLine = LineSplitter.split(stackTrace.toString()).toList().last;
       expect(mockLogger.errorText, endsWith('$lastLine\n\n'));
     });
 
-    testWithoutContext('ANSI colored errors', () async {
-      final BufferLogger mockLogger = BufferLogger(
+    test('non-fatal warnings are not fatal', () async {
+      final mockLogger = BufferLogger.test(outputPreferences: OutputPreferences.test());
+      final verboseLogger = VerboseLogger(
+        mockLogger,
+        stopwatchFactory: FakeStopwatchFactory(stopwatch: fakeStopWatch),
+      );
+      verboseLogger.fatalWarnings = true;
+
+      verboseLogger.printWarning('Not fatal', fatal: false);
+
+      expect(mockLogger.warningText, contains('Not fatal'));
+      expect(verboseLogger.hadWarningOutput, isFalse);
+      expect(verboseLogger.checkForFatalLogs, returnsNormally);
+
+      verboseLogger.printWarning('Fatal');
+      verboseLogger.printWarning('Not fatal either', fatal: false);
+
+      expect(verboseLogger.hadWarningOutput, isTrue);
+      expect(verboseLogger.checkForFatalLogs, throwsToolExit());
+    });
+
+    test('ANSI colored errors', () async {
+      final mockLogger = BufferLogger(
         terminal: AnsiTerminal(
-          stdio:  FakeStdio(),
+          stdio: FakeStdio(),
           platform: FakePlatform(stdoutSupportsAnsi: true),
         ),
         outputPreferences: OutputPreferences.test(showColor: true),
       );
-      final VerboseLogger verboseLogger = VerboseLogger(
-        mockLogger, stopwatchFactory: FakeStopwatchFactory(stopwatch: fakeStopWatch),
+      final verboseLogger = VerboseLogger(
+        mockLogger,
+        stopwatchFactory: FakeStopwatchFactory(stopwatch: fakeStopWatch),
       );
 
       verboseLogger.printStatus('Hey Hey Hey Hey');
@@ -275,50 +375,59 @@ void main() {
       verboseLogger.printError('Helpless!');
 
       expect(
-          mockLogger.statusText,
-          matches(r'^\[ (?: {0,2}\+[0-9]{1,4} ms|       )\] ' '${bold}Hey Hey Hey Hey$resetBold'
-                  r'\n\[ (?: {0,2}\+[0-9]{1,4} ms|       )\] Oooh, I do I do I do\n$'));
+        mockLogger.statusText,
+        matches(
+          r'^\[ (?: {0,2}\+[0-9]{1,4} ms|       )\] '
+          '${bold}Hey Hey Hey Hey$resetBold'
+          r'\n\[ (?: {0,2}\+[0-9]{1,4} ms|       )\] Oooh, I do I do I do\n$',
+        ),
+      );
       expect(mockLogger.traceText, '');
       expect(
-          mockLogger.errorText,
-          matches('^$red' r'\[ (?: {0,2}\+[0-9]{1,4} ms|       )\] ' '${bold}Helpless!$resetBold$resetColor' r'\n$'));
+        mockLogger.errorText,
+        matches(
+          '^$red'
+          r'\[ (?: {0,2}\+[0-9]{1,4} ms|       )\] '
+          '${bold}Helpless!$resetBold$resetColor'
+          r'\n$',
+        ),
+      );
     });
 
-    testWithoutContext('printBox', () {
-      final BufferLogger mockLogger = BufferLogger(
+    test('printBox', () {
+      final mockLogger = BufferLogger(
         terminal: AnsiTerminal(
-          stdio:  FakeStdio(),
+          stdio: FakeStdio(),
           platform: FakePlatform(stdoutSupportsAnsi: true),
         ),
         outputPreferences: OutputPreferences.test(showColor: true),
       );
-      final VerboseLogger verboseLogger = VerboseLogger(
-        mockLogger, stopwatchFactory: FakeStopwatchFactory(stopwatch: fakeStopWatch),
+      final verboseLogger = VerboseLogger(
+        mockLogger,
+        stopwatchFactory: FakeStopwatchFactory(stopwatch: fakeStopWatch),
       );
 
       verboseLogger.printBox('This is the box message', title: 'Sample title');
 
       expect(
         mockLogger.statusText,
-        contains('[        ] \x1B[1m\x1B[22m\n'
-            '\x1B[1m           ┌─ Sample title ──────────┐\x1B[22m\n'
-            '\x1B[1m           │ This is the box message │\x1B[22m\n'
-            '\x1B[1m           └─────────────────────────┘\x1B[22m\n'
-            '\x1B[1m           \x1B[22m\n'
+        contains(
+          '[        ] \x1B[1m\x1B[22m\n'
+          '\x1B[1m           ┌─ Sample title ──────────┐\x1B[22m\n'
+          '\x1B[1m           │ This is the box message │\x1B[22m\n'
+          '\x1B[1m           └─────────────────────────┘\x1B[22m\n'
+          '\x1B[1m           \x1B[22m\n',
         ),
       );
     });
   });
 
-  testWithoutContext('Logger does not throw when stdio write throws synchronously', () async {
-    final FakeStdout stdout = FakeStdout(syncError: true);
-    final FakeStdout stderr = FakeStdout(syncError: true);
-    final Stdio stdio = Stdio.test(stdout: stdout, stderr: stderr);
+  test('Logger does not throw when stdio write throws synchronously', () async {
+    final stdout = FakeStdout(syncError: true);
+    final stderr = FakeStdout(syncError: true);
+    final stdio = Stdio.test(stdout: stdout, stderr: stderr);
     final Logger logger = StdoutLogger(
-      terminal: AnsiTerminal(
-        stdio: stdio,
-        platform: _kNoAnsiPlatform,
-      ),
+      terminal: AnsiTerminal(stdio: stdio, platform: _kNoAnsiPlatform),
       stdio: stdio,
       outputPreferences: OutputPreferences.test(),
     );
@@ -327,15 +436,12 @@ void main() {
     logger.printError('error message');
   });
 
-  testWithoutContext('Logger does not throw when stdio write throws asynchronously', () async {
-    final FakeStdout stdout = FakeStdout(syncError: false);
-    final FakeStdout stderr = FakeStdout(syncError: false);
-    final Stdio stdio = Stdio.test(stdout: stdout, stderr: stderr);
+  test('Logger does not throw when stdio write throws asynchronously', () async {
+    final stdout = FakeStdout(syncError: false);
+    final stderr = FakeStdout(syncError: false);
+    final stdio = Stdio.test(stdout: stdout, stderr: stderr);
     final Logger logger = StdoutLogger(
-      terminal: AnsiTerminal(
-        stdio: stdio,
-        platform: _kNoAnsiPlatform,
-      ),
+      terminal: AnsiTerminal(stdio: stdio, platform: _kNoAnsiPlatform),
       stdio: stdio,
       outputPreferences: OutputPreferences.test(),
     );
@@ -346,15 +452,12 @@ void main() {
     await stderr.done;
   });
 
-  testWithoutContext('Logger does not throw when stdio completes done with an error', () async {
-    final FakeStdout stdout = FakeStdout(syncError: false, completeWithError: true);
-    final FakeStdout stderr = FakeStdout(syncError: false, completeWithError: true);
-    final Stdio stdio = Stdio.test(stdout: stdout, stderr: stderr);
+  test('Logger does not throw when stdio completes done with an error', () async {
+    final stdout = FakeStdout(syncError: false, completeWithError: true);
+    final stderr = FakeStdout(syncError: false, completeWithError: true);
+    final stdio = Stdio.test(stdout: stdout, stderr: stderr);
     final Logger logger = StdoutLogger(
-      terminal: AnsiTerminal(
-        stdio: stdio,
-        platform: _kNoAnsiPlatform,
-      ),
+      terminal: AnsiTerminal(stdio: stdio, platform: _kNoAnsiPlatform),
       stdio: stdio,
       outputPreferences: OutputPreferences.test(),
     );
@@ -370,11 +473,8 @@ void main() {
     late FakeStopwatch mockStopwatch;
     late FakeStopwatchFactory stopwatchFactory;
     late int called;
-    final List<Platform> testPlatforms = <Platform>[
-      FakePlatform(
-        environment: <String, String>{},
-        executableArguments: <String>[],
-      ),
+    final testPlatforms = <Platform>[
+      FakePlatform(environment: <String, String>{}, executableArguments: <String>[]),
       FakePlatform(
         operatingSystem: 'macos',
         environment: <String, String>{},
@@ -396,7 +496,7 @@ void main() {
         executableArguments: <String>[],
       ),
     ];
-    final RegExp secondDigits = RegExp(r'[0-9,.]*[0-9]m?s');
+    final secondDigits = RegExp(r'[0-9,.]*[0-9]m?s');
 
     setUp(() {
       mockStopwatch = FakeStopwatch();
@@ -415,7 +515,7 @@ void main() {
       } while (doThis());
     }
 
-    for (final Platform testPlatform in testPlatforms) {
+    for (final testPlatform in testPlatforms) {
       group('(${testPlatform.operatingSystem})', () {
         late Platform platform;
         late Platform ansiPlatform;
@@ -427,14 +527,8 @@ void main() {
           platform = FakePlatform();
           ansiPlatform = FakePlatform(stdoutSupportsAnsi: true);
 
-          terminal = AnsiTerminal(
-            stdio: mockStdio,
-            platform: platform,
-          );
-          coloredTerminal = AnsiTerminal(
-            stdio: mockStdio,
-            platform: ansiPlatform,
-          );
+          terminal = AnsiTerminal(stdio: mockStdio, platform: platform);
+          coloredTerminal = AnsiTerminal(stdio: mockStdio, platform: ansiPlatform);
 
           spinnerStatus = SpinnerStatus(
             message: 'Hello world',
@@ -446,21 +540,23 @@ void main() {
           );
         });
 
-        testWithoutContext('AnonymousSpinnerStatus works (1)', () async {
-          bool done = false;
+        test('AnonymousSpinnerStatus works (1)', () async {
+          var done = false;
           mockStopwatch = FakeStopwatch();
           FakeAsync().run((FakeAsync time) {
-            final AnonymousSpinnerStatus spinner = AnonymousSpinnerStatus(
+            final spinner = AnonymousSpinnerStatus(
               stdio: mockStdio,
               stopwatch: mockStopwatch,
               terminal: terminal,
             )..start();
             doWhileAsync(time, () => spinner.ticks < 10);
             List<String> lines = outputStdout();
-            expect(lines[0], startsWith(
-              terminal.supportsEmoji
-                ? '⣽\b⣻\b⢿\b⡿\b⣟\b⣯\b⣷\b⣾\b⣽\b⣻'
-                : '\\\b|\b/\b-\b\\\b|\b/\b-'
+            expect(
+              lines[0],
+              startsWith(
+                terminal.supportsEmoji
+                    ? '⣽\b⣻\b⢿\b⡿\b⣟\b⣯\b⣷\b⣾\b⣽\b⣻'
+                    : '\\\b|\b/\b-\b\\\b|\b/\b-',
               ),
             );
             expect(lines[0].endsWith('\n'), isFalse);
@@ -480,11 +576,11 @@ void main() {
           expect(done, isTrue);
         });
 
-        testWithoutContext('AnonymousSpinnerStatus logs warning after timeout without color support', () async {
+        test('AnonymousSpinnerStatus logs warning after timeout without color support', () async {
           mockStopwatch = FakeStopwatch();
-          const String warningMessage = 'a warning message.';
+          const warningMessage = 'a warning message.';
           final bool done = FakeAsync().run<bool>((FakeAsync time) {
-            final AnonymousSpinnerStatus spinner = AnonymousSpinnerStatus(
+            final spinner = AnonymousSpinnerStatus(
               stdio: mockStdio,
               stopwatch: mockStopwatch,
               terminal: terminal,
@@ -493,7 +589,7 @@ void main() {
               timeout: const Duration(milliseconds: 100),
             )..start();
             // must be greater than the spinner timer duration
-            const Duration timeLapse = Duration(milliseconds: 101);
+            const timeLapse = Duration(milliseconds: 101);
             mockStopwatch.elapsed += timeLapse;
             time.elapse(timeLapse);
 
@@ -508,11 +604,11 @@ void main() {
           expect(done, isTrue);
         });
 
-        testWithoutContext('AnonymousSpinnerStatus logs warning after timeout with color support', () async {
+        test('AnonymousSpinnerStatus logs warning after timeout with color support', () async {
           mockStopwatch = FakeStopwatch();
-          const String warningMessage = 'a warning message.';
+          const warningMessage = 'a warning message.';
           final bool done = FakeAsync().run<bool>((FakeAsync time) {
-            final AnonymousSpinnerStatus spinner = AnonymousSpinnerStatus(
+            final spinner = AnonymousSpinnerStatus(
               stdio: mockStdio,
               stopwatch: mockStopwatch,
               terminal: coloredTerminal,
@@ -521,13 +617,16 @@ void main() {
               timeout: const Duration(milliseconds: 100),
             )..start();
             // must be greater than the spinner timer duration
-            const Duration timeLapse = Duration(milliseconds: 101);
+            const timeLapse = Duration(milliseconds: 101);
             mockStopwatch.elapsed += timeLapse;
             time.elapse(timeLapse);
 
             List<String> lines = outputStdout();
             expect(lines.join().contains(RegExp(red)), isTrue);
-            expect(lines.join(), '⣽\b${AnsiTerminal.red}a warning message.${AnsiTerminal.resetColor}⣻');
+            expect(
+              lines.join(),
+              '⣽\b${AnsiTerminal.red}a warning message.${AnsiTerminal.resetColor}⣻',
+            );
             expect(lines.join(), matches('$red$warningMessage$resetColor'));
 
             spinner.stop();
@@ -537,7 +636,7 @@ void main() {
           expect(done, isTrue);
         });
 
-        testWithoutContext('Stdout startProgress on colored terminal', () async {
+        test('Stdout startProgress on colored terminal', () async {
           final Logger logger = StdoutLogger(
             terminal: coloredTerminal,
             stdio: mockStdio,
@@ -554,9 +653,7 @@ void main() {
           // the 8 below is the space left for the time.
           expect(
             outputStdout().join('\n'),
-            matches(terminal.supportsEmoji
-              ? r'^Hello {15} {4} {8}⣽$'
-              : r'^Hello {15} {4} {8}\\$'),
+            matches(terminal.supportsEmoji ? r'^Hello {15} {4} {8}⣽$' : r'^Hello {15} {4} {8}\\$'),
           );
           mockStopwatch.elapsed = const Duration(seconds: 4, milliseconds: 100);
           status.stop();
@@ -564,14 +661,14 @@ void main() {
             outputStdout().join('\n'),
             matches(
               terminal.supportsEmoji
-              ? r'^Hello {15} {4} {8}⣽[\b] [\b]{8}[\d, ]{4}[\d]\.[\d]s[\n]$'
-              : r'^Hello {15} {4} {8}\\[\b] [\b]{8}[\d, ]{4}[\d]\.[\d]s[\n]$',
+                  ? r'^Hello {15} {4} {8}⣽[\b] [\b]{8}[\d, ]{4}[\d]\.[\d]s[\n]$'
+                  : r'^Hello {15} {4} {8}\\[\b] [\b]{8}[\d, ]{4}[\d]\.[\d]s[\n]$',
             ),
           );
         });
 
-        testWithoutContext('Stdout startProgress on colored terminal pauses', () async {
-          bool done = false;
+        test('Stdout startProgress on colored terminal pauses', () async {
+          var done = false;
           FakeAsync().run((FakeAsync time) {
             mockStopwatch.elapsed = const Duration(seconds: 5);
             final Logger logger = StdoutLogger(
@@ -580,16 +677,16 @@ void main() {
               outputPreferences: OutputPreferences.test(showColor: true),
               stopwatchFactory: stopwatchFactory,
             );
-            const String message = "Knock Knock, Who's There";
+            const message = "Knock Knock, Who's There";
             final Status status = logger.startProgress(
               message,
               progressIndicatorPadding: 10, // ignored
             );
             logger.printStatus('Rude Interrupting Cow');
             status.stop();
-            final String a = terminal.supportsEmoji ? '⣽' : r'\';
-            final String b = terminal.supportsEmoji ? '⣻' : '|';
-            const String blankLine = '\r\x1B[K';
+            final a = terminal.supportsEmoji ? '⣽' : r'\';
+            final b = terminal.supportsEmoji ? '⣻' : '|';
+            const blankLine = '\r\x1B[K';
             expect(
               outputStdout().join('\n'),
               '$message' // initial message
@@ -610,8 +707,8 @@ void main() {
           expect(done, isTrue);
         });
 
-        testWithoutContext('Stdout startProgress on non-colored terminal pauses', () async {
-          bool done = false;
+        test('Stdout startProgress on non-colored terminal pauses', () async {
+          var done = false;
           FakeAsync().run((FakeAsync time) {
             mockStopwatch.elapsed = const Duration(seconds: 5);
             final Logger logger = StdoutLogger(
@@ -620,7 +717,7 @@ void main() {
               outputPreferences: OutputPreferences.test(showColor: true),
               stopwatchFactory: stopwatchFactory,
             );
-            const String message = "Knock Knock, Who's There";
+            const message = "Knock Knock, Who's There";
             final Status status = logger.startProgress(
               message,
               progressIndicatorPadding: 10, // ignored
@@ -633,26 +730,29 @@ void main() {
               '     ' // margin
               '\n' // clearing the line
               'Rude Interrupting Cow\n' // message
-              '$message         5.0s\n' // message restoration
+              '$message         5.0s\n', // message restoration
             );
             done = true;
           });
           expect(done, isTrue);
         });
 
-        testWithoutContext('SpinnerStatus works when canceled', () async {
-          bool done = false;
+        test('SpinnerStatus works when canceled', () async {
+          var done = false;
           FakeAsync().run((FakeAsync time) {
             spinnerStatus.start();
             mockStopwatch.elapsed = const Duration(seconds: 1);
             doWhileAsync(time, () => spinnerStatus.ticks < 10);
             List<String> lines = outputStdout();
 
-            expect(lines[0], startsWith(
-              terminal.supportsEmoji
-              ? 'Hello world                     ⣽\b⣻\b⢿\b⡿\b⣟\b⣯\b⣷\b⣾\b⣽\b⣻'
-              : 'Hello world                     \\\b|\b/\b-\b\\\b|\b/\b-\b\\\b|'
-            ));
+            expect(
+              lines[0],
+              startsWith(
+                terminal.supportsEmoji
+                    ? 'Hello world                     ⣽\b⣻\b⢿\b⡿\b⣟\b⣯\b⣷\b⣾\b⣽\b⣻'
+                    : 'Hello world                     \\\b|\b/\b-\b\\\b|\b/\b-\b\\\b|',
+              ),
+            );
             expect(lines.length, equals(1));
             expect(lines[0].endsWith('\n'), isFalse);
 
@@ -661,7 +761,7 @@ void main() {
             lines = outputStdout();
             final List<Match> matches = secondDigits.allMatches(lines[0]).toList();
             expect(matches, isEmpty);
-            final String leading = terminal.supportsEmoji ? '⣻' : '|';
+            final leading = terminal.supportsEmoji ? '⣻' : '|';
 
             expect(lines[0], endsWith('$leading\b \b'));
             expect(called, equals(1));
@@ -676,8 +776,8 @@ void main() {
           expect(done, isTrue);
         });
 
-        testWithoutContext('SpinnerStatus works when stopped', () async {
-          bool done = false;
+        test('SpinnerStatus works when stopped', () async {
+          var done = false;
           FakeAsync().run((FakeAsync time) {
             spinnerStatus.start();
             mockStopwatch.elapsed = const Duration(seconds: 1);
@@ -688,19 +788,22 @@ void main() {
             expect(
               lines[0],
               terminal.supportsEmoji
-                ? 'Hello world                     ⣽\b⣻\b⢿\b⡿\b⣟\b⣯\b⣷\b⣾\b⣽\b⣻'
-                : 'Hello world                     \\\b|\b/\b-\b\\\b|\b/\b-\b\\\b|'
+                  ? 'Hello world                     ⣽\b⣻\b⢿\b⡿\b⣟\b⣯\b⣷\b⣾\b⣽\b⣻'
+                  : 'Hello world                     \\\b|\b/\b-\b\\\b|\b/\b-\b\\\b|',
             );
 
             // Verify a stop prints the time.
             spinnerStatus.stop();
             lines = outputStdout();
             expect(lines, hasLength(2));
-            expect(lines[0], matches(
-              terminal.supportsEmoji
-                ? r'Hello world                     ⣽[\b]⣻[\b]⢿[\b]⡿[\b]⣟[\b]⣯[\b]⣷[\b]⣾[\b]⣽[\b]⣻[\b] [\b]{8}[\d., ]{5}[\d]ms$'
-                : r'Hello world                     \\[\b]|[\b]/[\b]-[\b]\\[\b]|[\b]/[\b]-[\b]\\[\b]|[\b] [\b]{8}[\d., ]{5}[\d]ms$'
-            ));
+            expect(
+              lines[0],
+              matches(
+                terminal.supportsEmoji
+                    ? r'Hello world                     ⣽[\b]⣻[\b]⢿[\b]⡿[\b]⣟[\b]⣯[\b]⣷[\b]⣾[\b]⣽[\b]⣻[\b] [\b]{8}[\d., ]{5}[\d]ms$'
+                    : r'Hello world                     \\[\b]|[\b]/[\b]-[\b]\\[\b]|[\b]/[\b]-[\b]\\[\b]|[\b] [\b]{8}[\d., ]{5}[\d]ms$',
+              ),
+            );
             expect(lines[1], isEmpty);
             final List<Match> times = secondDigits.allMatches(lines[0]).toList();
             expect(times, isNotNull);
@@ -743,12 +846,9 @@ void main() {
     List<String> outputStdout() => fakeStdio.writtenToStdout.join().split('\n');
     List<String> outputStderr() => fakeStdio.writtenToStderr.join().split('\n');
 
-    testWithoutContext('Error logs are wrapped', () async {
+    test('Error logs are wrapped', () async {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: _kNoAnsiPlatform,
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: _kNoAnsiPlatform),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
       );
@@ -763,21 +863,18 @@ void main() {
       expect(lines[3], equals('0123456789' * 3));
     });
 
-    testWithoutContext('AppRunLogger writes plain text statuses when no app is active', () async {
-      final BufferLogger buffer = BufferLogger.test();
-      final AppRunLogger logger = AppRunLogger(parent: buffer);
+    test('MachineFlagLogger does not output text statuses', () async {
+      final buffer = BufferLogger.test();
+      final logger = MachineOutputLogger(parent: buffer);
 
       logger.startProgress('Test status...').stop();
 
-      expect(buffer.statusText.trim(), equals('Test status...'));
+      expect(buffer.statusText, isEmpty);
     });
 
-    testWithoutContext('Error logs are wrapped and can be indented.', () async {
+    test('Error logs are wrapped and can be indented.', () async {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: _kNoAnsiPlatform,
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: _kNoAnsiPlatform),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
       );
@@ -795,12 +892,9 @@ void main() {
       expect(lines[5], isEmpty);
     });
 
-    testWithoutContext('Error logs are wrapped and can have hanging indent.', () async {
+    test('Error logs are wrapped and can have hanging indent.', () async {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: _kNoAnsiPlatform,
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: _kNoAnsiPlatform),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
       );
@@ -818,12 +912,9 @@ void main() {
       expect(lines[5], isEmpty);
     });
 
-    testWithoutContext('Error logs are wrapped, indented, and can have hanging indent.', () async {
+    test('Error logs are wrapped, indented, and can have hanging indent.', () async {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: _kNoAnsiPlatform,
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: _kNoAnsiPlatform),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
       );
@@ -841,12 +932,9 @@ void main() {
       expect(lines[5], isEmpty);
     });
 
-    testWithoutContext('Stdout logs are wrapped', () async {
+    test('Stdout logs are wrapped', () async {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: _kNoAnsiPlatform,
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: _kNoAnsiPlatform),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
       );
@@ -861,12 +949,9 @@ void main() {
       expect(lines[3], equals('0123456789' * 3));
     });
 
-    testWithoutContext('Stdout logs are wrapped and can be indented.', () async {
+    test('Stdout logs are wrapped and can be indented.', () async {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: _kNoAnsiPlatform,
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: _kNoAnsiPlatform),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
       );
@@ -884,14 +969,11 @@ void main() {
       expect(lines[5], isEmpty);
     });
 
-    testWithoutContext('Stdout logs are wrapped and can have hanging indent.', () async {
+    test('Stdout logs are wrapped and can have hanging indent.', () async {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: _kNoAnsiPlatform,
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: _kNoAnsiPlatform),
         stdio: fakeStdio,
-        outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40)
+        outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
       );
       logger.printStatus('0123456789' * 15, hangingIndent: 5);
       final List<String> lines = outputStdout();
@@ -907,12 +989,9 @@ void main() {
       expect(lines[5], isEmpty);
     });
 
-    testWithoutContext('Stdout logs are wrapped, indented, and can have hanging indent.', () async {
+    test('Stdout logs are wrapped, indented, and can have hanging indent.', () async {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: _kNoAnsiPlatform,
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: _kNoAnsiPlatform),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(wrapText: true, wrapColumn: 40),
       );
@@ -930,12 +1009,9 @@ void main() {
       expect(lines[5], isEmpty);
     });
 
-    testWithoutContext('Error logs are red', () async {
+    test('Error logs are red', () async {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: FakePlatform(stdoutSupportsAnsi: true),
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: FakePlatform(stdoutSupportsAnsi: true)),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(showColor: true),
       );
@@ -947,14 +1023,11 @@ void main() {
       expect(lines[0], equals('${AnsiTerminal.red}Pants on fire!${AnsiTerminal.resetColor}'));
     });
 
-    testWithoutContext('Stdout logs are not colored', () async {
+    test('Stdout logs are not colored', () async {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: FakePlatform(),
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: FakePlatform()),
         stdio: fakeStdio,
-        outputPreferences:  OutputPreferences.test(showColor: true),
+        outputPreferences: OutputPreferences.test(showColor: true),
       );
       logger.printStatus('All good.');
 
@@ -964,100 +1037,89 @@ void main() {
       expect(lines[0], equals('All good.'));
     });
 
-    testWithoutContext('Stdout printBox puts content inside a box', () {
+    test('Stdout printBox puts content inside a box', () {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: FakePlatform(),
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: FakePlatform()),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(showColor: true),
       );
       logger.printBox('Hello world', title: 'Test title');
       final String stdout = fakeStdio.writtenToStdout.join();
-      expect(stdout,
+      expect(
+        stdout,
         contains(
           '\n'
           '┌─ Test title ┐\n'
           '│ Hello world │\n'
-          '└─────────────┘\n'
+          '└─────────────┘\n',
         ),
       );
     });
 
-    testWithoutContext('Stdout printBox does not require title', () {
+    test('Stdout printBox does not require title', () {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: FakePlatform(),
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: FakePlatform()),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(showColor: true),
       );
       logger.printBox('Hello world');
       final String stdout = fakeStdio.writtenToStdout.join();
-      expect(stdout,
+      expect(
+        stdout,
         contains(
           '\n'
           '┌─────────────┐\n'
           '│ Hello world │\n'
-          '└─────────────┘\n'
+          '└─────────────┘\n',
         ),
       );
     });
 
-    testWithoutContext('Stdout printBox handles new lines', () {
+    test('Stdout printBox handles new lines', () {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: FakePlatform(),
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: FakePlatform()),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(showColor: true),
       );
       logger.printBox('Hello world\nThis is a new line', title: 'Test title');
       final String stdout = fakeStdio.writtenToStdout.join();
-      expect(stdout,
+      expect(
+        stdout,
         contains(
           '\n'
           '┌─ Test title ───────┐\n'
           '│ Hello world        │\n'
           '│ This is a new line │\n'
-          '└────────────────────┘\n'
+          '└────────────────────┘\n',
         ),
       );
     });
 
-    testWithoutContext('Stdout printBox handles content with ANSI escape characters', () {
+    test('Stdout printBox handles content with ANSI escape characters', () {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: FakePlatform(),
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: FakePlatform()),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(showColor: true),
       );
-      const String bold = '\u001B[1m';
-      const String clear = '\u001B[2J\u001B[H';
+      const bold = '\u001B[1m';
+      const clear = '\u001B[2J\u001B[H';
       logger.printBox('${bold}Hello world$clear', title: 'Test title');
       final String stdout = fakeStdio.writtenToStdout.join();
-      expect(stdout,
+      expect(
+        stdout,
         contains(
           '\n'
           '┌─ Test title ┐\n'
           '│ ${bold}Hello world$clear │\n'
-          '└─────────────┘\n'
+          '└─────────────┘\n',
         ),
       );
     });
 
-    testWithoutContext('Stdout printBox handles column limit', () {
-      const int columnLimit = 14;
+    test('Stdout printBox handles column limit', () {
+      const columnLimit = 14;
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: FakePlatform(),
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: FakePlatform()),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(showColor: true, wrapColumn: columnLimit),
       );
@@ -1067,7 +1129,8 @@ void main() {
 
       expect(stdoutLines.length, greaterThan(1));
       expect(stdoutLines[1].length, equals(columnLimit));
-      expect(stdout,
+      expect(
+        stdout,
         contains(
           '\n'
           '┌─ Test ─────┐\n'
@@ -1075,18 +1138,15 @@ void main() {
           '│ is longer  │\n'
           '│ than 14    │\n'
           '│ characters │\n'
-          '└────────────┘\n'
+          '└────────────┘\n',
         ),
       );
     });
 
-    testWithoutContext('Stdout printBox handles column limit and respects new lines', () {
-      const int columnLimit = 14;
+    test('Stdout printBox handles column limit and respects new lines', () {
+      const columnLimit = 14;
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: FakePlatform(),
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: FakePlatform()),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(showColor: true, wrapColumn: columnLimit),
       );
@@ -1096,7 +1156,8 @@ void main() {
 
       expect(stdoutLines.length, greaterThan(1));
       expect(stdoutLines[1].length, equals(columnLimit));
-      expect(stdout,
+      expect(
+        stdout,
         contains(
           '\n'
           '┌─ Test ─────┐\n'
@@ -1107,18 +1168,15 @@ void main() {
           '│            │\n'
           '│ 14         │\n'
           '│ characters │\n'
-          '└────────────┘\n'
+          '└────────────┘\n',
         ),
       );
     });
 
-    testWithoutContext('Stdout printBox breaks long words that exceed the column limit', () {
-      const int columnLimit = 14;
+    test('Stdout printBox breaks long words that exceed the column limit', () {
+      const columnLimit = 14;
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: FakePlatform(),
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: FakePlatform()),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(showColor: true, wrapColumn: columnLimit),
       );
@@ -1128,7 +1186,8 @@ void main() {
 
       expect(stdoutLines.length, greaterThan(1));
       expect(stdoutLines[1].length, equals(columnLimit));
-      expect(stdout,
+      expect(
+        stdout,
         contains(
           '\n'
           '┌─ Test ─────┐\n'
@@ -1136,19 +1195,15 @@ void main() {
           '│ longerthan │\n'
           '│ 14characte │\n'
           '│ rs         │\n'
-          '└────────────┘\n'
+          '└────────────┘\n',
         ),
       );
     });
 
-
-    testWithoutContext('Stdout startProgress on non-color terminal', () async {
-      final FakeStopwatch fakeStopwatch = FakeStopwatch();
+    test('Stdout startProgress on non-color terminal', () async {
+      final fakeStopwatch = FakeStopwatch();
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: _kNoAnsiPlatform,
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: _kNoAnsiPlatform),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(),
         stopwatchFactory: FakeStopwatchFactory(stopwatch: fakeStopwatch),
@@ -1168,8 +1223,8 @@ void main() {
       expect(outputStdout(), <String>['Hello                        4.1s', '']);
     });
 
-    testWithoutContext('SummaryStatus works when canceled', () async {
-      final SummaryStatus summaryStatus = SummaryStatus(
+    test('SummaryStatus works when canceled', () async {
+      final summaryStatus = SummaryStatus(
         message: 'Hello world',
         padding: 20,
         onFinish: () => called++,
@@ -1184,17 +1239,14 @@ void main() {
 
       // Verify a cancel does _not_ print the time and prints a newline.
       summaryStatus.cancel();
-      expect(outputStdout(), <String>[
-        'Hello world              ',
-        '',
-      ]);
+      expect(outputStdout(), <String>['Hello world              ', '']);
 
       // Verify that stopping or canceling multiple times throws.
       expect(summaryStatus.cancel, throwsAssertionError);
       expect(summaryStatus.stop, throwsAssertionError);
     });
 
-    testWithoutContext('SummaryStatus works when stopped', () async {
+    test('SummaryStatus works when stopped', () async {
       summaryStatus.start();
       final List<String> lines = outputStdout();
       expect(lines[0], startsWith('Hello world              '));
@@ -1202,22 +1254,16 @@ void main() {
 
       // Verify a stop prints the time.
       summaryStatus.stop();
-      expect(outputStdout(), <String>[
-        'Hello world                   0ms',
-        '',
-      ]);
+      expect(outputStdout(), <String>['Hello world                   0ms', '']);
 
       // Verify that stopping or canceling multiple times throws.
       expect(summaryStatus.stop, throwsAssertionError);
       expect(summaryStatus.cancel, throwsAssertionError);
     });
 
-    testWithoutContext('sequential startProgress calls with StdoutLogger', () async {
+    test('sequential startProgress calls with StdoutLogger', () async {
       final Logger logger = StdoutLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: _kNoAnsiPlatform,
-        ),
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: _kNoAnsiPlatform),
         stdio: fakeStdio,
         outputPreferences: OutputPreferences.test(),
       );
@@ -1234,13 +1280,10 @@ void main() {
       expect(output[1], matches(RegExp(r'BBB[ ]{61}[\d, ]{5}[\d]ms')));
     });
 
-    testWithoutContext('sequential startProgress calls with VerboseLogger and StdoutLogger', () async {
+    test('sequential startProgress calls with VerboseLogger and StdoutLogger', () async {
       final Logger logger = VerboseLogger(
         StdoutLogger(
-          terminal: AnsiTerminal(
-            stdio: fakeStdio,
-            platform: _kNoAnsiPlatform,
-          ),
+          terminal: AnsiTerminal(stdio: fakeStdio, platform: _kNoAnsiPlatform),
           stdio: fakeStdio,
           outputPreferences: OutputPreferences.test(),
         ),
@@ -1258,12 +1301,9 @@ void main() {
       ]);
     });
 
-    testWithoutContext('sequential startProgress calls with BufferLogger', () async {
-      final BufferLogger logger = BufferLogger(
-        terminal: AnsiTerminal(
-          stdio: fakeStdio,
-          platform: _kNoAnsiPlatform,
-        ),
+    test('sequential startProgress calls with BufferLogger', () async {
+      final logger = BufferLogger(
+        terminal: AnsiTerminal(stdio: fakeStdio, platform: _kNoAnsiPlatform),
         outputPreferences: OutputPreferences.test(),
       );
       logger.startProgress('AAA').stop();
@@ -1272,10 +1312,8 @@ void main() {
       expect(logger.statusText, 'AAA\nBBB\n');
     });
 
-    testWithoutContext('BufferLogger prints status, trace, error', () async {
-      final BufferLogger mockLogger = BufferLogger.test(
-        outputPreferences: OutputPreferences.test(),
-      );
+    test('BufferLogger prints status, trace, error', () async {
+      final mockLogger = BufferLogger.test(outputPreferences: OutputPreferences.test());
 
       mockLogger.printStatus('Hey Hey Hey Hey');
       mockLogger.printTrace('Oooh, I do I do I do');
@@ -1287,12 +1325,12 @@ void main() {
       expect(mockLogger.errorText, 'Helpless!\n$stackTrace\n');
     });
 
-    testWithoutContext('Animations are disabled when, uh, disabled.', () async {
+    test('Animations are disabled when, uh, disabled.', () async {
       final Logger logger = StdoutLogger(
         terminal: AnsiTerminal(
           stdio: fakeStdio,
           platform: _kNoAnsiPlatform,
-          isCliAnimationEnabled: false,
+          defaultCliAnimationEnabled: false,
         ),
         stdio: fakeStdio,
         stopwatchFactory: FakeStopwatchFactory(stopwatch: FakeStopwatch()),
@@ -1301,8 +1339,8 @@ void main() {
       logger.startProgress('po').stop();
       expect(outputStderr(), <String>['']);
       expect(outputStdout(), <String>[
-          'po                                                                   0ms',
-          '',
+        'po                                                                   0ms',
+        '',
       ]);
       logger.startProgress('ta')
         ..pause()
@@ -1310,10 +1348,10 @@ void main() {
         ..stop();
       expect(outputStderr(), <String>['']);
       expect(outputStdout(), <String>[
-          'po                                                                   0ms',
-          'ta                                                              ',
-          'ta                                                                   0ms',
-          '',
+        'po                                                                   0ms',
+        'ta                                                              ',
+        'ta                                                                   0ms',
+        '',
       ]);
       logger.startSpinner()
         ..pause()
@@ -1321,10 +1359,10 @@ void main() {
         ..stop();
       expect(outputStderr(), <String>['']);
       expect(outputStdout(), <String>[
-          'po                                                                   0ms',
-          'ta                                                              ',
-          'ta                                                                   0ms',
-          '',
+        'po                                                                   0ms',
+        'ta                                                              ',
+        'ta                                                                   0ms',
+        '',
       ]);
     });
   });
@@ -1343,34 +1381,48 @@ Invocation _invocationFor(dynamic Function() fakeCall) {
   } on Invocation catch (invocation) {
     return invocation;
   }
-  throw UnsupportedError('_invocationFor can be used only with Fake objects '
-    'that throw Invocations');
+  throw UnsupportedError(
+    '_invocationFor can be used only with Fake objects '
+    'that throw Invocations',
+  );
 }
 
 /// Returns a [Matcher] that matches against an expected [Invocation].
 Matcher _matchesInvocation(Invocation expected) {
   return const TypeMatcher<Invocation>()
-    // Compare Symbol strings instead of comparing Symbols directly for a nicer failure message.
-    .having((Invocation actual) => actual.memberName.toString(), 'memberName', expected.memberName.toString())
-    .having((Invocation actual) => actual.isGetter, 'isGetter', expected.isGetter)
-    .having((Invocation actual) => actual.isSetter, 'isSetter', expected.isSetter)
-    .having((Invocation actual) => actual.isMethod, 'isMethod', expected.isMethod)
-    .having((Invocation actual) => actual.typeArguments, 'typeArguments', expected.typeArguments)
-    .having((Invocation actual) => actual.positionalArguments, 'positionalArguments', expected.positionalArguments)
-    .having((Invocation actual) => actual.namedArguments, 'namedArguments', expected.namedArguments);
+      // Compare Symbol strings instead of comparing Symbols directly for a nicer failure message.
+      .having(
+        (Invocation actual) => actual.memberName.toString(),
+        'memberName',
+        expected.memberName.toString(),
+      )
+      .having((Invocation actual) => actual.isGetter, 'isGetter', expected.isGetter)
+      .having((Invocation actual) => actual.isSetter, 'isSetter', expected.isSetter)
+      .having((Invocation actual) => actual.isMethod, 'isMethod', expected.isMethod)
+      .having((Invocation actual) => actual.typeArguments, 'typeArguments', expected.typeArguments)
+      .having(
+        (Invocation actual) => actual.positionalArguments,
+        'positionalArguments',
+        expected.positionalArguments,
+      )
+      .having(
+        (Invocation actual) => actual.namedArguments,
+        'namedArguments',
+        expected.namedArguments,
+      );
 }
 
 /// Returns a [Matcher] that matches against an [Invocation] thrown from a call
 /// to [FakeLogger].
 Matcher _throwsInvocationFor(dynamic Function() fakeCall) =>
-  throwsA(_matchesInvocation(_invocationFor(fakeCall)));
+    throwsA(_matchesInvocation(_invocationFor(fakeCall)));
 
 class FakeStdout extends Fake implements Stdout {
   FakeStdout({required this.syncError, this.completeWithError = false});
 
   final bool syncError;
   final bool completeWithError;
-  final Completer<void> _completer = Completer<void>();
+  final _completer = Completer<void>();
 
   @override
   void write(Object? object) {

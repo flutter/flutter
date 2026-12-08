@@ -2,7 +2,15 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:ui' as ui show Locale, LocaleStringAttribute, ParagraphBuilder, SpellOutStringAttribute, StringAttribute;
+/// @docImport 'dart:ui';
+///
+/// @docImport 'package:flutter/rendering.dart';
+/// @docImport 'package:flutter/widgets.dart';
+library;
+
+import 'dart:ui'
+    as ui
+    show Locale, LocaleStringAttribute, ParagraphBuilder, SpellOutStringAttribute, StringAttribute;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -77,10 +85,11 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     this.onEnter,
     this.onExit,
     this.semanticsLabel,
+    this.semanticsIdentifier,
     this.locale,
     this.spellOut,
-  }) : mouseCursor = mouseCursor ??
-         (recognizer == null ? MouseCursor.defer : SystemMouseCursors.click),
+  }) : mouseCursor =
+           mouseCursor ?? (recognizer == null ? MouseCursor.defer : SystemMouseCursors.click),
        assert(!(text == null && semanticsLabel != null));
 
   /// The text contained in this span.
@@ -222,6 +231,14 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
   /// ```
   final String? semanticsLabel;
 
+  /// A unique identifier for the semantics node for this [TextSpan].
+  ///
+  /// This is useful for cases where the text content of the [TextSpan] needs
+  /// to be uniquely identified through the automation tools without having
+  /// a dependency on the actual content of the text that can possibly be
+  /// dynamic in nature.
+  final String? semanticsIdentifier;
+
   /// The language of the text in this span and its span children.
   ///
   /// Setting the locale of this text span affects the way that assistive
@@ -272,7 +289,7 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     List<PlaceholderDimensions>? dimensions,
   }) {
     assert(debugAssertIsValid());
-    final bool hasStyle = style != null;
+    final hasStyle = style != null;
     if (hasStyle) {
       builder.pushStyle(style!.getTextStyle(textScaler: textScaler));
     }
@@ -280,12 +297,15 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
       try {
         builder.addText(text!);
       } on ArgumentError catch (exception, stack) {
-        FlutterError.reportError(FlutterErrorDetails(
-          exception: exception,
-          stack: stack,
-          library: 'painting library',
-          context: ErrorDescription('while building a TextSpan'),
-        ));
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            library: 'painting library',
+            context: ErrorDescription('while building a TextSpan'),
+            silent: true,
+          ),
+        );
         // Use a Unicode replacement character as a substitute for invalid text.
         builder.addText('\uFFFD');
       }
@@ -293,11 +313,7 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     final List<InlineSpan>? children = this.children;
     if (children != null) {
       for (final InlineSpan child in children) {
-        child.build(
-          builder,
-          textScaler: textScaler,
-          dimensions: dimensions,
-        );
+        child.build(builder, textScaler: textScaler, dimensions: dimensions);
       }
     }
     if (hasStyle) {
@@ -342,18 +358,20 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
   /// Returns the text span that contains the given position in the text.
   @override
   InlineSpan? getSpanForPositionVisitor(TextPosition position, Accumulator offset) {
-    if (text == null) {
+    final String? text = this.text;
+    if (text == null || text.isEmpty) {
       return null;
     }
     final TextAffinity affinity = position.affinity;
     final int targetOffset = position.offset;
-    final int endOffset = offset.value + text!.length;
+    final int endOffset = offset.value + text.length;
+
     if (offset.value == targetOffset && affinity == TextAffinity.downstream ||
         offset.value < targetOffset && targetOffset < endOffset ||
         endOffset == targetOffset && affinity == TextAffinity.upstream) {
       return this;
     }
-    offset.increment(text!.length);
+    offset.increment(text.length);
     return null;
   }
 
@@ -371,7 +389,8 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     }
     if (children != null) {
       for (final InlineSpan child in children!) {
-        child.computeToPlainText(buffer,
+        child.computeToPlainText(
+          buffer,
           includeSemanticsLabels: includeSemanticsLabels,
           includePlaceholders: includePlaceholders,
         );
@@ -391,17 +410,23 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
 
     if (text != null) {
       final int textLength = semanticsLabel?.length ?? text!.length;
-      collector.add(InlineSpanSemanticsInformation(
-        text!,
-        stringAttributes: <ui.StringAttribute>[
-          if (effectiveSpellOut && textLength > 0)
-            ui.SpellOutStringAttribute(range: TextRange(start: 0, end: textLength)),
-          if (effectiveLocale != null && textLength > 0)
-            ui.LocaleStringAttribute(locale: effectiveLocale, range: TextRange(start: 0, end: textLength)),
-        ],
-        semanticsLabel: semanticsLabel,
-        recognizer: recognizer,
-      ));
+      collector.add(
+        InlineSpanSemanticsInformation(
+          text!,
+          stringAttributes: <ui.StringAttribute>[
+            if (effectiveSpellOut && textLength > 0)
+              ui.SpellOutStringAttribute(range: TextRange(start: 0, end: textLength)),
+            if (effectiveLocale != null && textLength > 0)
+              ui.LocaleStringAttribute(
+                locale: effectiveLocale,
+                range: TextRange(start: 0, end: textLength),
+              ),
+          ],
+          semanticsLabel: semanticsLabel,
+          semanticsIdentifier: semanticsIdentifier,
+          recognizer: recognizer,
+        ),
+      );
     }
     final List<InlineSpan>? children = this.children;
     if (children != null) {
@@ -429,25 +454,6 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     assert(localOffset >= 0);
     offset.increment(text.length);
     return localOffset < text.length ? text.codeUnitAt(localOffset) : null;
-  }
-
-  /// Populates the `semanticsOffsets` and `semanticsElements` with the appropriate data
-  /// to be able to construct a [SemanticsNode].
-  ///
-  /// If applicable, the beginning and end text offset are added to [semanticsOffsets].
-  /// [PlaceholderSpan]s have a text length of 1, which corresponds to the object
-  /// replacement character (0xFFFC) that is inserted to represent it.
-  ///
-  /// Any [GestureRecognizer]s are added to `semanticsElements`. Null is added to
-  /// `semanticsElements` for [PlaceholderSpan]s.
-  void describeSemantics(Accumulator offset, List<int> semanticsOffsets, List<dynamic> semanticsElements) {
-    if (recognizer is TapGestureRecognizer || recognizer is LongPressGestureRecognizer) {
-      final int length = semanticsLabel?.length ?? text!.length;
-      semanticsOffsets.add(offset.value);
-      semanticsOffsets.add(offset.value + length);
-      semanticsElements.add(recognizer);
-    }
-    offset.increment(text != null ? text!.length : 0);
   }
 
   /// In debug mode, throws an exception if the object is not in a valid
@@ -479,15 +485,15 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     if (other.runtimeType != runtimeType) {
       return RenderComparison.layout;
     }
-    final TextSpan textSpan = other as TextSpan;
+    final textSpan = other as TextSpan;
     if (textSpan.text != text ||
         children?.length != textSpan.children?.length ||
         (style == null) != (textSpan.style == null)) {
       return RenderComparison.layout;
     }
-    RenderComparison result = recognizer == textSpan.recognizer ?
-      RenderComparison.identical :
-      RenderComparison.metadata;
+    RenderComparison result = recognizer == textSpan.recognizer
+        ? RenderComparison.identical
+        : RenderComparison.metadata;
     if (style != null) {
       final RenderComparison candidate = style!.compareTo(textSpan.style!);
       if (candidate.index > result.index) {
@@ -498,7 +504,7 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
       }
     }
     if (children != null) {
-      for (int index = 0; index < children!.length; index += 1) {
+      for (var index = 0; index < children!.length; index += 1) {
         final RenderComparison candidate = children![index].compareTo(textSpan.children![index]);
         if (candidate.index > result.index) {
           result = candidate;
@@ -522,14 +528,15 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     if (super != other) {
       return false;
     }
-    return other is TextSpan
-        && other.text == text
-        && other.recognizer == recognizer
-        && other.semanticsLabel == semanticsLabel
-        && onEnter == other.onEnter
-        && onExit == other.onExit
-        && mouseCursor == other.mouseCursor
-        && listEquals<InlineSpan>(other.children, children);
+    return other is TextSpan &&
+        other.text == text &&
+        other.recognizer == recognizer &&
+        other.semanticsLabel == semanticsLabel &&
+        other.semanticsIdentifier == semanticsIdentifier &&
+        onEnter == other.onEnter &&
+        onExit == other.onExit &&
+        mouseCursor == other.mouseCursor &&
+        listEquals<InlineSpan>(other.children, children);
   }
 
   @override
@@ -538,6 +545,7 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
     text,
     recognizer,
     semanticsLabel,
+    semanticsIdentifier,
     onEnter,
     onExit,
     mouseCursor,
@@ -551,42 +559,41 @@ class TextSpan extends InlineSpan implements HitTestTarget, MouseTrackerAnnotati
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
 
-    properties.add(
-      StringProperty(
-        'text',
-        text,
-        showName: false,
-        defaultValue: null,
-      ),
-    );
+    properties.add(StringProperty('text', text, showName: false, defaultValue: null));
     if (style == null && text == null && children == null) {
       properties.add(DiagnosticsNode.message('(empty)'));
     }
 
-    properties.add(DiagnosticsProperty<GestureRecognizer>(
-      'recognizer', recognizer,
-      description: recognizer?.runtimeType.toString(),
-      defaultValue: null,
-    ));
+    properties.add(
+      DiagnosticsProperty<GestureRecognizer>(
+        'recognizer',
+        recognizer,
+        description: recognizer?.runtimeType.toString(),
+        defaultValue: null,
+      ),
+    );
 
-    properties.add(FlagsSummary<Function?>(
-      'callbacks',
-      <String, Function?> {
-        'enter': onEnter,
-        'exit': onExit,
-      },
-    ));
-    properties.add(DiagnosticsProperty<MouseCursor>('mouseCursor', cursor, defaultValue: MouseCursor.defer));
+    properties.add(
+      FlagsSummary<Function?>('callbacks', <String, Function?>{'enter': onEnter, 'exit': onExit}),
+    );
+    properties.add(
+      DiagnosticsProperty<MouseCursor>('mouseCursor', cursor, defaultValue: MouseCursor.defer),
+    );
 
     if (semanticsLabel != null) {
       properties.add(StringProperty('semanticsLabel', semanticsLabel));
+    }
+
+    if (semanticsIdentifier != null) {
+      properties.add(StringProperty('semanticsIdentifier', semanticsIdentifier));
     }
   }
 
   @override
   List<DiagnosticsNode> debugDescribeChildren() {
     return children?.map<DiagnosticsNode>((InlineSpan child) {
-      return child.toDiagnosticsNode();
-    }).toList() ?? const <DiagnosticsNode>[];
+          return child.toDiagnosticsNode();
+        }).toList() ??
+        const <DiagnosticsNode>[];
   }
 }

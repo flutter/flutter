@@ -54,7 +54,6 @@
   "reorderItemRight": "Померите удесно",
   "expandedIconTapHint": "Скупи",
   "collapsedIconTapHint": "Прошири",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "Преостао је 1 знак",
   "remainingTextFieldCharacterCountOther": "Преостало је $remainingCount знакова",
   "refreshIndicatorSemanticLabel": "Освежи",
@@ -148,5 +147,7 @@
   "menuDismissLabel": "Одбаците мени",
   "lookUpButtonLabel": "Поглед нагоре",
   "searchWebButtonLabel": "Претражи веб",
-  "shareButtonLabel": "Дели…"
+  "shareButtonLabel": "Дели",
+  "clearButtonTooltip": "Обриши текст",
+  "selectedDateLabel": "Изабрано"
 }

@@ -2,6 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'package:flutter/widgets.dart';
+///
+/// @docImport 'stack.dart';
+library;
+
 import 'dart:ui' as ui show Color;
 
 import 'package:flutter/foundation.dart';
@@ -41,7 +46,7 @@ abstract class FlowPaintingContext {
   /// x increasing rightward and y increasing downward.
   ///
   /// The container will clip the children to its bounds.
-  void paintChild(int i, { Matrix4 transform, double opacity = 1.0 });
+  void paintChild(int i, {Matrix4 transform, double opacity = 1.0});
 }
 
 /// A delegate that controls the appearance of a flow layout.
@@ -57,8 +62,8 @@ abstract class FlowPaintingContext {
 ///  * [Flow]
 ///  * [RenderFlow]
 abstract class FlowDelegate {
-  /// The flow will repaint whenever [repaint] notifies its listeners.
-  const FlowDelegate({ Listenable? repaint }) : _repaint = repaint;
+  /// The flow will repaint whenever [_repaint] notifies its listeners.
+  const FlowDelegate({this._repaint});
 
   final Listenable? _repaint;
 
@@ -172,8 +177,9 @@ class FlowParentData extends ContainerBoxParentData<RenderBox> {
 ///  * [FlowDelegate]
 ///  * [RenderStack]
 class RenderFlow extends RenderBox
-    with ContainerRenderObjectMixin<RenderBox, FlowParentData>,
-         RenderBoxContainerDefaultsMixin<RenderBox, FlowParentData>
+    with
+        ContainerRenderObjectMixin<RenderBox, FlowParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, FlowParentData>
     implements FlowPaintingContext {
   /// Creates a render object for a flow layout.
   ///
@@ -181,10 +187,9 @@ class RenderFlow extends RenderBox
   /// [isRepaintBoundary].
   RenderFlow({
     List<RenderBox>? children,
-    required FlowDelegate delegate,
-    Clip clipBehavior = Clip.hardEdge,
-  }) : _delegate = delegate,
-       _clipBehavior = clipBehavior {
+    required this._delegate,
+    this._clipBehavior = Clip.hardEdge,
+  }) {
     addAll(children);
   }
 
@@ -201,6 +206,7 @@ class RenderFlow extends RenderBox
   /// The delegate that controls the transformation matrices of the children.
   FlowDelegate get delegate => _delegate;
   FlowDelegate _delegate;
+
   /// When the delegate is changed to a new delegate with the same runtimeType
   /// as the old delegate, this object will call the delegate's
   /// [FlowDelegate.shouldRelayout] and [FlowDelegate.shouldRepaint] functions
@@ -213,16 +219,24 @@ class RenderFlow extends RenderBox
     final FlowDelegate oldDelegate = _delegate;
     _delegate = newDelegate;
 
-    if (newDelegate.runtimeType != oldDelegate.runtimeType || newDelegate.shouldRelayout(oldDelegate)) {
+    if (newDelegate.runtimeType != oldDelegate.runtimeType ||
+        newDelegate.shouldRelayout(oldDelegate)) {
       markNeedsLayout();
     } else if (newDelegate.shouldRepaint(oldDelegate)) {
-      markNeedsPaint();
+      _handleRepaint();
     }
 
     if (attached) {
-      oldDelegate._repaint?.removeListener(markNeedsPaint);
-      newDelegate._repaint?.addListener(markNeedsPaint);
+      oldDelegate._repaint?.removeListener(_handleRepaint);
+      newDelegate._repaint?.addListener(_handleRepaint);
     }
+  }
+
+  // The delegate sets the transforms of the children during paint, so a repaint
+  // can also change the semantics geometry of the children.
+  void _handleRepaint() {
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
   }
 
   /// {@macro flutter.material.Material.clipBehavior}
@@ -241,12 +255,12 @@ class RenderFlow extends RenderBox
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _delegate._repaint?.addListener(markNeedsPaint);
+    _delegate._repaint?.addListener(_handleRepaint);
   }
 
   @override
   void detach() {
-    _delegate._repaint?.removeListener(markNeedsPaint);
+    _delegate._repaint?.removeListener(_handleRepaint);
     super.detach();
   }
 
@@ -299,7 +313,8 @@ class RenderFlow extends RenderBox
   }
 
   @override
-  Size computeDryLayout(BoxConstraints constraints) {
+  @protected
+  Size computeDryLayout(covariant BoxConstraints constraints) {
     return _getSize(constraints);
   }
 
@@ -307,14 +322,14 @@ class RenderFlow extends RenderBox
   void performLayout() {
     final BoxConstraints constraints = this.constraints;
     size = _getSize(constraints);
-    int i = 0;
+    var i = 0;
     _randomAccessChildren.clear();
     RenderBox? child = firstChild;
     while (child != null) {
       _randomAccessChildren.add(child);
       final BoxConstraints innerConstraints = _delegate.getConstraintsForChild(i, constraints);
       child.layout(innerConstraints, parentUsesSize: true);
-      final FlowParentData childParentData = child.parentData! as FlowParentData;
+      final childParentData = child.parentData! as FlowParentData;
       childParentData.offset = Offset.zero;
       child = childParentData.nextSibling;
       i += 1;
@@ -340,10 +355,10 @@ class RenderFlow extends RenderBox
   }
 
   @override
-  void paintChild(int i, { Matrix4? transform, double opacity = 1.0 }) {
+  void paintChild(int i, {Matrix4? transform, double opacity = 1.0}) {
     transform ??= Matrix4.identity();
     final RenderBox child = _randomAccessChildren[i];
-    final FlowParentData childParentData = child.parentData! as FlowParentData;
+    final childParentData = child.parentData! as FlowParentData;
     assert(() {
       if (childParentData._transform != null) {
         throw FlutterError(
@@ -366,10 +381,14 @@ class RenderFlow extends RenderBox
     void painter(PaintingContext context, Offset offset) {
       context.paintChild(child, offset);
     }
+
     if (opacity == 1.0) {
       _paintingContext!.pushTransform(needsCompositing, _paintingOffset!, transform, painter);
     } else {
-      _paintingContext!.pushOpacity(_paintingOffset!, ui.Color.getAlphaFromOpacity(opacity), (PaintingContext context, Offset offset) {
+      _paintingContext!.pushOpacity(_paintingOffset!, ui.Color.getAlphaFromOpacity(opacity), (
+        PaintingContext context,
+        Offset offset,
+      ) {
         context.pushTransform(needsCompositing, offset, transform!, painter);
       });
     }
@@ -380,7 +399,7 @@ class RenderFlow extends RenderBox
     _paintingContext = context;
     _paintingOffset = offset;
     for (final RenderBox child in _randomAccessChildren) {
-      final FlowParentData childParentData = child.parentData! as FlowParentData;
+      final childParentData = child.parentData! as FlowParentData;
       childParentData._transform = null;
     }
     try {
@@ -412,7 +431,19 @@ class RenderFlow extends RenderBox
   }
 
   @override
-  bool hitTestChildren(BoxHitTestResult result, { required Offset position }) {
+  Rect? describeApproximatePaintClip(RenderObject child) {
+    switch (clipBehavior) {
+      case Clip.none:
+        return null;
+      case Clip.hardEdge:
+      case Clip.antiAlias:
+      case Clip.antiAliasWithSaveLayer:
+        return Offset.zero & size;
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
     final List<RenderBox> children = getChildrenAsList();
     for (int i = _lastPaintOrder.length - 1; i >= 0; --i) {
       final int childIndex = _lastPaintOrder[i];
@@ -420,7 +451,7 @@ class RenderFlow extends RenderBox
         continue;
       }
       final RenderBox child = children[childIndex];
-      final FlowParentData childParentData = child.parentData! as FlowParentData;
+      final childParentData = child.parentData! as FlowParentData;
       final Matrix4? transform = childParentData._transform;
       if (transform == null) {
         continue;
@@ -441,7 +472,7 @@ class RenderFlow extends RenderBox
 
   @override
   void applyPaintTransform(RenderBox child, Matrix4 transform) {
-    final FlowParentData childParentData = child.parentData! as FlowParentData;
+    final childParentData = child.parentData! as FlowParentData;
     if (childParentData._transform != null) {
       transform.multiply(childParentData._transform!);
     }

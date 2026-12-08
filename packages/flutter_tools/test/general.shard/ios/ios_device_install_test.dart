@@ -8,7 +8,6 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
-import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
@@ -18,15 +17,16 @@ import 'package:flutter_tools/src/ios/ios_deploy.dart';
 import 'package:flutter_tools/src/ios/iproxy.dart';
 import 'package:flutter_tools/src/ios/mac.dart';
 import 'package:flutter_tools/src/ios/xcode_debug.dart';
+import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:test/fake.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
+import '../../src/fakes.dart' hide FakeProcess;
 import '../../src/fakes.dart';
 
-const Map<String, String> kDyLdLibEntry = <String, String>{
-  'DYLD_LIBRARY_PATH': '/path/to/libraries',
-};
+const kDyLdLibEntry = <String, String>{'DYLD_LIBRARY_PATH': '/path/to/libraries'};
 
 void main() {
   late Artifacts artifacts;
@@ -41,26 +41,16 @@ void main() {
     iosDeployPath = artifacts.getHostArtifact(HostArtifact.iosDeploy).path;
   });
 
-  testWithoutContext('IOSDevice.installApp calls ios-deploy correctly with USB', () async {
+  test('IOSDevice.installApp calls ios-deploy correctly with USB', () async {
     final IOSApp iosApp = PrebuiltIOSApp(
       projectBundleId: 'app',
       uncompressedBundle: fileSystem.currentDirectory,
       applicationPackage: bundleDirectory,
     );
-    final FakeProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
+    final processManager = FakeProcessManager.list(<FakeCommand>[
       FakeCommand(
-        command: <String>[
-          iosDeployPath,
-          '--id',
-          '1234',
-          '--bundle',
-          '/',
-          '--no-wifi',
-        ],
-        environment: const <String, String>{
-          'PATH': '/usr/bin:null',
-          ...kDyLdLibEntry,
-        },
+        command: <String>[iosDeployPath, '--id', '1234', '--bundle', '/', '--no-wifi'],
+        environment: const <String, String>{'PATH': '/usr/bin:null', ...kDyLdLibEntry},
       ),
     ]);
     final IOSDevice device = setUpIOSDevice(
@@ -75,25 +65,16 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('IOSDevice.installApp calls ios-deploy correctly with network', () async {
+  test('IOSDevice.installApp calls ios-deploy correctly with network', () async {
     final IOSApp iosApp = PrebuiltIOSApp(
       projectBundleId: 'app',
       uncompressedBundle: fileSystem.currentDirectory,
       applicationPackage: bundleDirectory,
     );
-    final FakeProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
+    final processManager = FakeProcessManager.list(<FakeCommand>[
       FakeCommand(
-        command: <String>[
-          iosDeployPath,
-          '--id',
-          '1234',
-          '--bundle',
-          '/',
-        ],
-        environment: const <String, String>{
-          'PATH': '/usr/bin:null',
-          ...kDyLdLibEntry,
-        },
+        command: <String>[iosDeployPath, '--id', '1234', '--bundle', '/'],
+        environment: const <String, String>{'PATH': '/usr/bin:null', ...kDyLdLibEntry},
       ),
     ]);
     final IOSDevice device = setUpIOSDevice(
@@ -108,14 +89,14 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('IOSDevice.installApp uses devicectl for CoreDevices', () async {
+  test('IOSDevice.installApp uses devicectl for CoreDevices', () async {
     final IOSApp iosApp = PrebuiltIOSApp(
       projectBundleId: 'app',
       uncompressedBundle: fileSystem.currentDirectory,
       applicationPackage: bundleDirectory,
     );
 
-    final FakeProcessManager processManager = FakeProcessManager.empty();
+    final processManager = FakeProcessManager.empty();
 
     final IOSDevice device = setUpIOSDevice(
       processManager: processManager,
@@ -130,26 +111,16 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('IOSDevice.uninstallApp calls ios-deploy correctly', () async {
+  test('IOSDevice.uninstallApp calls ios-deploy correctly', () async {
     final IOSApp iosApp = PrebuiltIOSApp(
       projectBundleId: 'app',
       uncompressedBundle: bundleDirectory,
       applicationPackage: bundleDirectory,
     );
-    final FakeProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
+    final processManager = FakeProcessManager.list(<FakeCommand>[
       FakeCommand(
-        command: <String>[
-          iosDeployPath,
-          '--id',
-          '1234',
-          '--uninstall_only',
-          '--bundle_id',
-          'app',
-        ],
-        environment: const <String, String>{
-          'PATH': '/usr/bin:null',
-          ...kDyLdLibEntry,
-        },
+        command: <String>[iosDeployPath, '--id', '1234', '--uninstall_only', '--bundle_id', 'app'],
+        environment: const <String, String>{'PATH': '/usr/bin:null', ...kDyLdLibEntry},
       ),
     ]);
     final IOSDevice device = setUpIOSDevice(processManager: processManager, artifacts: artifacts);
@@ -159,14 +130,14 @@ void main() {
     expect(processManager, hasNoRemainingExpectations);
   });
 
-  testWithoutContext('IOSDevice.uninstallApp uses devicectl for CoreDevices', () async {
+  test('IOSDevice.uninstallApp uses devicectl for CoreDevices', () async {
     final IOSApp iosApp = PrebuiltIOSApp(
       projectBundleId: 'app',
       uncompressedBundle: fileSystem.currentDirectory,
       applicationPackage: bundleDirectory,
     );
 
-    final FakeProcessManager processManager = FakeProcessManager.empty();
+    final processManager = FakeProcessManager.empty();
 
     final IOSDevice device = setUpIOSDevice(
       processManager: processManager,
@@ -182,41 +153,13 @@ void main() {
   });
 
   group('isAppInstalled', () {
-    testWithoutContext('catches ProcessException from ios-deploy', () async {
+    test('catches ProcessException from ios-deploy', () async {
       final IOSApp iosApp = PrebuiltIOSApp(
         projectBundleId: 'app',
         uncompressedBundle: bundleDirectory,
         applicationPackage: bundleDirectory,
       );
-      final FakeProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
-        FakeCommand(command: <String>[
-          iosDeployPath,
-          '--id',
-          '1234',
-          '--exists',
-          '--timeout',
-          '10',
-          '--bundle_id',
-          'app',
-        ], environment: const <String, String>{
-          'PATH': '/usr/bin:null',
-          ...kDyLdLibEntry,
-        }, exception: const ProcessException('ios-deploy', <String>[])),
-      ]);
-      final IOSDevice device = setUpIOSDevice(processManager: processManager, artifacts: artifacts);
-      final bool isAppInstalled = await device.isAppInstalled(iosApp);
-
-      expect(isAppInstalled, false);
-      expect(processManager, hasNoRemainingExpectations);
-    });
-
-    testWithoutContext('returns true when app is installed', () async {
-      final IOSApp iosApp = PrebuiltIOSApp(
-        projectBundleId: 'app',
-        uncompressedBundle: bundleDirectory,
-        applicationPackage: bundleDirectory,
-      );
-      final FakeProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
+      final processManager = FakeProcessManager.list(<FakeCommand>[
         FakeCommand(
           command: <String>[
             iosDeployPath,
@@ -228,10 +171,36 @@ void main() {
             '--bundle_id',
             'app',
           ],
-          environment: const <String, String>{
-            'PATH': '/usr/bin:null',
-            ...kDyLdLibEntry,
-          },
+          environment: const <String, String>{'PATH': '/usr/bin:null', ...kDyLdLibEntry},
+          exception: const ProcessException('ios-deploy', <String>[]),
+        ),
+      ]);
+      final IOSDevice device = setUpIOSDevice(processManager: processManager, artifacts: artifacts);
+      final bool isAppInstalled = await device.isAppInstalled(iosApp);
+
+      expect(isAppInstalled, false);
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test('returns true when app is installed', () async {
+      final IOSApp iosApp = PrebuiltIOSApp(
+        projectBundleId: 'app',
+        uncompressedBundle: bundleDirectory,
+        applicationPackage: bundleDirectory,
+      );
+      final processManager = FakeProcessManager.list(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            iosDeployPath,
+            '--id',
+            '1234',
+            '--exists',
+            '--timeout',
+            '10',
+            '--bundle_id',
+            'app',
+          ],
+          environment: const <String, String>{'PATH': '/usr/bin:null', ...kDyLdLibEntry},
         ),
       ]);
       final IOSDevice device = setUpIOSDevice(processManager: processManager, artifacts: artifacts);
@@ -241,13 +210,13 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
-    testWithoutContext('returns false when app is not installed', () async {
+    test('returns false when app is not installed', () async {
       final IOSApp iosApp = PrebuiltIOSApp(
         projectBundleId: 'app',
         uncompressedBundle: bundleDirectory,
         applicationPackage: bundleDirectory,
       );
-      final FakeProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
+      final processManager = FakeProcessManager.list(<FakeCommand>[
         FakeCommand(
           command: <String>[
             iosDeployPath,
@@ -259,15 +228,16 @@ void main() {
             '--bundle_id',
             'app',
           ],
-          environment: const <String, String>{
-            'PATH': '/usr/bin:null',
-            ...kDyLdLibEntry,
-          },
+          environment: const <String, String>{'PATH': '/usr/bin:null', ...kDyLdLibEntry},
           exitCode: 255,
         ),
       ]);
-      final BufferLogger logger = BufferLogger.test();
-      final IOSDevice device = setUpIOSDevice(processManager: processManager, logger: logger, artifacts: artifacts);
+      final logger = BufferLogger.test();
+      final IOSDevice device = setUpIOSDevice(
+        processManager: processManager,
+        logger: logger,
+        artifacts: artifacts,
+      );
       final bool isAppInstalled = await device.isAppInstalled(iosApp);
 
       expect(isAppInstalled, isFalse);
@@ -275,14 +245,15 @@ void main() {
       expect(logger.traceText, contains('${iosApp.id} not installed on ${device.id}'));
     });
 
-    testWithoutContext('returns false on command timeout or other error', () async {
+    test('returns false on command timeout or other error', () async {
       final IOSApp iosApp = PrebuiltIOSApp(
         projectBundleId: 'app',
         uncompressedBundle: bundleDirectory,
         applicationPackage: bundleDirectory,
       );
-      const String stderr = '2020-03-26 17:48:43.484 ios-deploy[21518:5501783] [ !! ] Timed out waiting for device';
-      final FakeProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
+      const stderr =
+          '2020-03-26 17:48:43.484 ios-deploy[21518:5501783] [ !! ] Timed out waiting for device';
+      final processManager = FakeProcessManager.list(<FakeCommand>[
         FakeCommand(
           command: <String>[
             iosDeployPath,
@@ -294,16 +265,17 @@ void main() {
             '--bundle_id',
             'app',
           ],
-          environment: const <String, String>{
-            'PATH': '/usr/bin:null',
-            ...kDyLdLibEntry,
-          },
+          environment: const <String, String>{'PATH': '/usr/bin:null', ...kDyLdLibEntry},
           stderr: stderr,
           exitCode: 253,
         ),
       ]);
-      final BufferLogger logger = BufferLogger.test();
-      final IOSDevice device = setUpIOSDevice(processManager: processManager, logger: logger, artifacts: artifacts);
+      final logger = BufferLogger.test();
+      final IOSDevice device = setUpIOSDevice(
+        processManager: processManager,
+        logger: logger,
+        artifacts: artifacts,
+      );
       final bool isAppInstalled = await device.isAppInstalled(iosApp);
 
       expect(isAppInstalled, isFalse);
@@ -311,14 +283,14 @@ void main() {
       expect(logger.traceText, contains(stderr));
     });
 
-    testWithoutContext('uses devicectl for CoreDevices', () async {
+    test('uses devicectl for CoreDevices', () async {
       final IOSApp iosApp = PrebuiltIOSApp(
         projectBundleId: 'app',
         uncompressedBundle: fileSystem.currentDirectory,
         applicationPackage: bundleDirectory,
       );
 
-      final FakeProcessManager processManager = FakeProcessManager.empty();
+      final processManager = FakeProcessManager.empty();
 
       final IOSDevice device = setUpIOSDevice(
         processManager: processManager,
@@ -334,24 +306,18 @@ void main() {
     });
   });
 
-  testWithoutContext('IOSDevice.installApp catches ProcessException from ios-deploy', () async {
+  test('IOSDevice.installApp catches ProcessException from ios-deploy', () async {
     final IOSApp iosApp = PrebuiltIOSApp(
       projectBundleId: 'app',
       uncompressedBundle: fileSystem.currentDirectory,
       applicationPackage: bundleDirectory,
     );
-    final FakeProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
-      FakeCommand(command: <String>[
-        iosDeployPath,
-        '--id',
-        '1234',
-        '--bundle',
-        '/',
-        '--no-wifi',
-      ], environment: const <String, String>{
-        'PATH': '/usr/bin:null',
-        ...kDyLdLibEntry,
-      }, exception: const ProcessException('ios-deploy', <String>[])),
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      FakeCommand(
+        command: <String>[iosDeployPath, '--id', '1234', '--bundle', '/', '--no-wifi'],
+        environment: const <String, String>{'PATH': '/usr/bin:null', ...kDyLdLibEntry},
+        exception: const ProcessException('ios-deploy', <String>[]),
+      ),
     ]);
     final IOSDevice device = setUpIOSDevice(processManager: processManager, artifacts: artifacts);
     final bool wasAppInstalled = await device.installApp(iosApp);
@@ -359,32 +325,24 @@ void main() {
     expect(wasAppInstalled, false);
   });
 
-  testWithoutContext('IOSDevice.uninstallApp catches ProcessException from ios-deploy', () async {
+  test('IOSDevice.uninstallApp catches ProcessException from ios-deploy', () async {
     final IOSApp iosApp = PrebuiltIOSApp(
       projectBundleId: 'app',
       uncompressedBundle: bundleDirectory,
       applicationPackage: bundleDirectory,
     );
-    final FakeProcessManager processManager = FakeProcessManager.list(<FakeCommand>[
-      FakeCommand(command: <String>[
-        iosDeployPath,
-        '--id',
-        '1234',
-        '--uninstall_only',
-        '--bundle_id',
-        'app',
-      ], environment: const <String, String>{
-        'PATH': '/usr/bin:null',
-        ...kDyLdLibEntry,
-      }, exception: const ProcessException('ios-deploy', <String>[])),
+    final processManager = FakeProcessManager.list(<FakeCommand>[
+      FakeCommand(
+        command: <String>[iosDeployPath, '--id', '1234', '--uninstall_only', '--bundle_id', 'app'],
+        environment: const <String, String>{'PATH': '/usr/bin:null', ...kDyLdLibEntry},
+        exception: const ProcessException('ios-deploy', <String>[]),
+      ),
     ]);
     final IOSDevice device = setUpIOSDevice(processManager: processManager, artifacts: artifacts);
     final bool wasAppUninstalled = await device.uninstallApp(iosApp);
 
     expect(wasAppUninstalled, false);
   });
-
-
 }
 
 IOSDevice setUpIOSDevice({
@@ -396,46 +354,56 @@ IOSDevice setUpIOSDevice({
   bool isCoreDevice = false,
 }) {
   logger ??= BufferLogger.test();
-  final FakePlatform platform = FakePlatform(
-    operatingSystem: 'macos',
-    environment: <String, String>{},
-  );
+  final platform = FakePlatform(operatingSystem: 'macos', environment: <String, String>{});
   artifacts ??= Artifacts.test();
-  final Cache cache = Cache.test(
+  final cache = Cache.test(
     platform: platform,
-    artifacts: <ArtifactSet>[
-      FakeDyldEnvironmentArtifact(),
-    ],
+    artifacts: <ArtifactSet>[FakeDyldEnvironmentArtifact()],
     processManager: FakeProcessManager.any(),
+  );
+  final FileSystem testFileSystem = fileSystem ?? MemoryFileSystem.test();
+  final toolContext = FakeToolContext(
+    artifacts: artifacts,
+    cache: cache,
+    fs: testFileSystem,
+    logger: logger,
+    platform: platform,
+    processManager: processManager,
   );
   return IOSDevice(
     '1234',
     name: 'iPhone 1',
-    logger: logger,
-    fileSystem: fileSystem ?? MemoryFileSystem.test(),
+    featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+    toolContext: toolContext,
+    xcode: FakeXcode(),
     sdkVersion: '13.3',
-    cpuArchitecture: DarwinArch.arm64,
-    platform: platform,
+    cpuArch: .arm64,
     iMobileDevice: IMobileDevice(
       logger: logger,
       processManager: processManager,
       artifacts: artifacts,
       cache: cache,
     ),
-    iosDeploy: IOSDeploy(
-      logger: logger,
-      platform: platform,
-      processManager: processManager,
-      artifacts: artifacts,
-      cache: cache,
-    ),
+    iosDeploy: IOSDeploy(toolContext: toolContext),
+    analytics: FakeAnalytics(),
+    cocoaPods: FakeCocoaPods(),
     coreDeviceControl: FakeIOSCoreDeviceControl(),
+    coreDeviceLauncher: FakeIOSCoreDeviceLauncher(),
+    plistParser: FakePlistParser(),
     xcodeDebug: FakeXcodeDebug(),
+    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
     iProxy: IProxy.test(logger: logger, processManager: processManager),
     connectionInterface: interfaceType ?? DeviceConnectionInterface.attached,
     isConnected: true,
+    isPaired: true,
     devModeEnabled: true,
     isCoreDevice: isCoreDevice,
+    mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+      analytics: const NoOpAnalytics(),
+      logger: logger,
+      platform: platform,
+    ),
+    templateRenderer: FakeTemplateRenderer(),
   );
 }
 
@@ -443,28 +411,27 @@ class FakeXcodeDebug extends Fake implements XcodeDebug {}
 
 class FakeIOSCoreDeviceControl extends Fake implements IOSCoreDeviceControl {
   @override
-  Future<bool> installApp({
+  Future<(bool, IOSCoreDeviceInstallResult?)> installApp({
     required String deviceId,
     required String bundlePath,
   }) async {
+    final result = IOSCoreDeviceInstallResult.fromJson(<String, Object?>{
+      'info': <String, Object?>{'outcome': 'success'},
+    });
+    return (true, result);
+  }
 
+  @override
+  Future<bool> uninstallApp({required String deviceId, required String bundleId}) async {
     return true;
   }
 
   @override
-  Future<bool> uninstallApp({
-    required String deviceId,
-    required String bundleId,
-  }) async {
-
-    return true;
-  }
-
-  @override
-  Future<bool> isAppInstalled({
-    required String deviceId,
-    required String bundleId,
-  }) async {
+  Future<bool> isAppInstalled({required String deviceId, required String bundleId}) async {
     return true;
   }
 }
+
+class FakeIOSCoreDeviceLauncher extends Fake implements IOSCoreDeviceLauncher {}
+
+class FakeAnalytics extends Fake implements Analytics {}

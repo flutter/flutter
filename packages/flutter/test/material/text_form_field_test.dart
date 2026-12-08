@@ -11,14 +11,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
+
 import '../widgets/clipboard_utils.dart';
-import '../widgets/editable_text_utils.dart';
+import 'editable_text_utils.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final MockClipboard mockClipboard = MockClipboard();
-  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, mockClipboard.handleMethodCall);
+  final mockClipboard = MockClipboard();
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+    SystemChannels.platform,
+    mockClipboard.handleMethodCall,
+  );
 
   setUp(() async {
     // Fill the clipboard so that the Paste option is available in the text
@@ -26,362 +29,345 @@ void main() {
     await Clipboard.setData(const ClipboardData(text: 'Clipboard data'));
   });
 
-  testWidgetsWithLeakTracking('can use the desktop cut/copy/paste buttons on Mac', (WidgetTester tester) async {
-    final TextEditingController controller = TextEditingController(
-      text: 'blah1 blah2',
-    );
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Material(
-          child: Center(
-            child: TextFormField(
-              controller: controller,
-            ),
+  testWidgets(
+    'can use the desktop cut/copy/paste buttons on Mac',
+    (WidgetTester tester) async {
+      final controller = TextEditingController(text: 'blah1 blah2');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: Center(child: TextFormField(controller: controller)),
           ),
         ),
-      ),
-    );
+      );
 
-    // Initially, the menu is not shown and there is no selection.
-    expect(find.byType(CupertinoButton), findsNothing);
-    expect(controller.selection, const TextSelection(baseOffset: -1, extentOffset: -1));
+      // Initially, the menu is not shown and there is no selection.
+      expect(find.byType(CupertinoButton), findsNothing);
+      expect(controller.selection, const TextSelection(baseOffset: -1, extentOffset: -1));
 
-    final Offset midBlah1 = textOffsetToPosition(tester, 2);
+      final Offset midBlah1 = textOffsetToPosition(tester, 2);
 
-    // Right clicking shows the menu.
-    final TestGesture gesture = await tester.startGesture(
-      midBlah1,
-      kind: PointerDeviceKind.mouse,
-      buttons: kSecondaryMouseButton,
-    );
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
-    expect(find.text('Copy'), findsOneWidget);
-    expect(find.text('Cut'), findsOneWidget);
-    expect(find.text('Paste'), findsOneWidget);
+      // Right clicking shows the menu.
+      final TestGesture gesture = await tester.startGesture(
+        midBlah1,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
+      expect(find.text('Copy'), findsOneWidget);
+      expect(find.text('Cut'), findsOneWidget);
+      expect(find.text('Paste'), findsOneWidget);
 
-    // Copy the first word.
-    await tester.tap(find.text('Copy'));
-    await tester.pumpAndSettle();
-    expect(controller.text, 'blah1 blah2');
-    expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
-    expect(find.byType(CupertinoButton), findsNothing);
+      // Copy the first word.
+      await tester.tap(find.text('Copy'));
+      await tester.pumpAndSettle();
+      expect(controller.text, 'blah1 blah2');
+      expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
+      expect(find.byType(CupertinoButton), findsNothing);
 
-    // Paste it at the end.
-    await gesture.down(textOffsetToPosition(tester, controller.text.length));
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(controller.selection, const TextSelection.collapsed(offset: 11, affinity: TextAffinity.upstream));
-    expect(find.text('Cut'), findsNothing);
-    expect(find.text('Copy'), findsNothing);
-    expect(find.text('Paste'), findsOneWidget);
-    await tester.tap(find.text('Paste'));
-    await tester.pumpAndSettle();
-    expect(controller.text, 'blah1 blah2blah1');
-    expect(controller.selection, const TextSelection.collapsed(offset: 16));
+      // Paste it at the end.
+      await gesture.down(textOffsetToPosition(tester, controller.text.length));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(
+        controller.selection,
+        const TextSelection.collapsed(offset: 11, affinity: TextAffinity.upstream),
+      );
+      expect(find.text('Cut'), findsNothing);
+      expect(find.text('Copy'), findsNothing);
+      expect(find.text('Paste'), findsOneWidget);
+      await tester.tap(find.text('Paste'));
+      await tester.pumpAndSettle();
+      expect(controller.text, 'blah1 blah2blah1');
+      expect(controller.selection, const TextSelection.collapsed(offset: 16));
 
-    // Cut the first word.
-    await gesture.down(midBlah1);
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(find.text('Cut'), findsOneWidget);
-    expect(find.text('Copy'), findsOneWidget);
-    expect(find.text('Paste'), findsOneWidget);
-    expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
-    await tester.tap(find.text('Cut'));
-    await tester.pumpAndSettle();
-    expect(controller.text, ' blah2blah1');
-    expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 0));
-    expect(find.byType(CupertinoButton), findsNothing);
-  },
-    variant: const TargetPlatformVariant(<TargetPlatform>{ TargetPlatform.macOS }),
+      // Cut the first word.
+      await gesture.down(midBlah1);
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Cut'), findsOneWidget);
+      expect(find.text('Copy'), findsOneWidget);
+      expect(find.text('Paste'), findsOneWidget);
+      expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
+      await tester.tap(find.text('Cut'));
+      await tester.pumpAndSettle();
+      expect(controller.text, ' blah2blah1');
+      expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 0));
+      expect(find.byType(CupertinoButton), findsNothing);
+    },
+    variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.macOS}),
     skip: kIsWeb, // [intended] we don't supply the cut/copy/paste buttons on the web.
   );
 
-  testWidgetsWithLeakTracking('can use the desktop cut/copy/paste buttons on Windows and Linux', (WidgetTester tester) async {
-    final TextEditingController controller = TextEditingController(
-      text: 'blah1 blah2',
-    );
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Material(
-          child: Center(
-            child: TextFormField(
-              controller: controller,
-            ),
+  testWidgets(
+    'can use the desktop cut/copy/paste buttons on Windows and Linux',
+    (WidgetTester tester) async {
+      final controller = TextEditingController(text: 'blah1 blah2');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: Center(child: TextFormField(controller: controller)),
           ),
         ),
-      ),
-    );
+      );
 
-    // Initially, the menu is not shown and there is no selection.
-    expect(find.byType(CupertinoButton), findsNothing);
-    expect(controller.selection, const TextSelection(baseOffset: -1, extentOffset: -1));
+      // Initially, the menu is not shown and there is no selection.
+      expect(find.byType(CupertinoButton), findsNothing);
+      expect(controller.selection, const TextSelection(baseOffset: -1, extentOffset: -1));
 
-    final Offset midBlah1 = textOffsetToPosition(tester, 2);
+      final Offset midBlah1 = textOffsetToPosition(tester, 2);
 
-    // Right clicking shows the menu.
-    TestGesture gesture = await tester.startGesture(
-      midBlah1,
-      kind: PointerDeviceKind.mouse,
-      buttons: kSecondaryMouseButton,
-    );
-    await tester.pump();
-    await gesture.up();
-    await gesture.removePointer();
-    await tester.pumpAndSettle();
-    expect(controller.selection, const TextSelection.collapsed(offset: 2));
-    expect(find.text('Cut'), findsNothing);
-    expect(find.text('Copy'), findsNothing);
-    expect(find.text('Paste'), findsOneWidget);
-    expect(find.text('Select all'), findsOneWidget);
+      // Right clicking shows the menu.
+      TestGesture gesture = await tester.startGesture(
+        midBlah1,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      await gesture.up();
+      await gesture.removePointer();
+      await tester.pumpAndSettle();
+      expect(controller.selection, const TextSelection.collapsed(offset: 2));
+      expect(find.text('Cut'), findsNothing);
+      expect(find.text('Copy'), findsNothing);
+      expect(find.text('Paste'), findsOneWidget);
+      expect(find.text('Select all'), findsOneWidget);
 
-    // Double tap to select the first word, then right click to show the menu.
-    final Offset startBlah1 = textOffsetToPosition(tester, 0);
-    gesture = await tester.startGesture(
-      startBlah1,
-      kind: PointerDeviceKind.mouse,
-    );
-    await tester.pump();
-    await gesture.up();
-    await tester.pump(const Duration(milliseconds: 100));
-    await gesture.down(startBlah1);
-    await tester.pump();
-    await gesture.up();
-    await gesture.removePointer();
-    await tester.pumpAndSettle();
-    expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
-    expect(find.text('Cut'), findsNothing);
-    expect(find.text('Copy'), findsNothing);
-    expect(find.text('Paste'), findsNothing);
-    expect(find.text('Select all'), findsNothing);
-    gesture = await tester.startGesture(
-      midBlah1,
-      kind: PointerDeviceKind.mouse,
-      buttons: kSecondaryMouseButton,
-    );
-    await tester.pump();
-    await gesture.up();
-    await gesture.removePointer();
-    await tester.pumpAndSettle();
-    expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
-    expect(find.text('Cut'), findsOneWidget);
-    expect(find.text('Copy'), findsOneWidget);
-    expect(find.text('Paste'), findsOneWidget);
+      // Double tap to select the first word, then right click to show the menu.
+      final Offset startBlah1 = textOffsetToPosition(tester, 0);
+      gesture = await tester.startGesture(startBlah1, kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 100));
+      await gesture.down(startBlah1);
+      await tester.pump();
+      await gesture.up();
+      await gesture.removePointer();
+      await tester.pumpAndSettle();
+      expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
+      expect(find.text('Cut'), findsNothing);
+      expect(find.text('Copy'), findsNothing);
+      expect(find.text('Paste'), findsNothing);
+      expect(find.text('Select all'), findsNothing);
+      gesture = await tester.startGesture(
+        midBlah1,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      await gesture.up();
+      await gesture.removePointer();
+      await tester.pumpAndSettle();
+      expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
+      expect(find.text('Cut'), findsOneWidget);
+      expect(find.text('Copy'), findsOneWidget);
+      expect(find.text('Paste'), findsOneWidget);
 
-    // Copy the first word.
-    await tester.tap(find.text('Copy'));
-    await tester.pumpAndSettle();
-    expect(controller.text, 'blah1 blah2');
-    expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
-    expect(find.byType(CupertinoButton), findsNothing);
+      // Copy the first word.
+      await tester.tap(find.text('Copy'));
+      await tester.pumpAndSettle();
+      expect(controller.text, 'blah1 blah2');
+      expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
+      expect(find.byType(CupertinoButton), findsNothing);
 
-    // Paste it at the end.
-    gesture = await tester.startGesture(
-      textOffsetToPosition(tester, controller.text.length),
-      kind: PointerDeviceKind.mouse,
-    );
-    await tester.pump();
-    await gesture.up();
-    await gesture.removePointer();
-    expect(controller.selection, const TextSelection.collapsed(offset: 11, affinity: TextAffinity.upstream));
-    gesture = await tester.startGesture(
-      textOffsetToPosition(tester, controller.text.length),
-      kind: PointerDeviceKind.mouse,
-      buttons: kSecondaryMouseButton,
-    );
-    await tester.pump();
-    await gesture.up();
-    await gesture.removePointer();
-    await tester.pumpAndSettle();
-    expect(controller.selection, const TextSelection.collapsed(offset: 11, affinity: TextAffinity.upstream));
-    expect(find.text('Cut'), findsNothing);
-    expect(find.text('Copy'), findsNothing);
-    expect(find.text('Paste'), findsOneWidget);
-    await tester.tap(find.text('Paste'));
-    await tester.pumpAndSettle();
-    expect(controller.text, 'blah1 blah2blah1');
-    expect(controller.selection, const TextSelection.collapsed(offset: 16));
+      // Paste it at the end.
+      gesture = await tester.startGesture(
+        textOffsetToPosition(tester, controller.text.length),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await gesture.up();
+      await gesture.removePointer();
+      expect(
+        controller.selection,
+        const TextSelection.collapsed(offset: 11, affinity: TextAffinity.upstream),
+      );
+      gesture = await tester.startGesture(
+        textOffsetToPosition(tester, controller.text.length),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      await gesture.up();
+      await gesture.removePointer();
+      await tester.pumpAndSettle();
+      expect(
+        controller.selection,
+        const TextSelection.collapsed(offset: 11, affinity: TextAffinity.upstream),
+      );
+      expect(find.text('Cut'), findsNothing);
+      expect(find.text('Copy'), findsNothing);
+      expect(find.text('Paste'), findsOneWidget);
+      await tester.tap(find.text('Paste'));
+      await tester.pumpAndSettle();
+      expect(controller.text, 'blah1 blah2blah1');
+      expect(controller.selection, const TextSelection.collapsed(offset: 16));
 
-    // Cut the first word.
-    gesture = await tester.startGesture(
-      midBlah1,
-      kind: PointerDeviceKind.mouse,
-    );
-    await tester.pump();
-    await gesture.up();
-    await tester.pump(const Duration(milliseconds: 100));
-    await gesture.down(startBlah1);
-    await tester.pump();
-    await gesture.up();
-    await gesture.removePointer();
-    await tester.pumpAndSettle();
-    expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
-    expect(find.text('Cut'), findsNothing);
-    expect(find.text('Copy'), findsNothing);
-    expect(find.text('Paste'), findsNothing);
-    expect(find.text('Select all'), findsNothing);
-    gesture = await tester.startGesture(
-      textOffsetToPosition(tester, controller.text.length),
-      kind: PointerDeviceKind.mouse,
-      buttons: kSecondaryMouseButton,
-    );
-    await tester.pump();
-    await gesture.up();
-    await gesture.removePointer();
-    await tester.pumpAndSettle();
-    expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
-    expect(find.text('Cut'), findsOneWidget);
-    expect(find.text('Copy'), findsOneWidget);
-    expect(find.text('Paste'), findsOneWidget);
-    await tester.tap(find.text('Cut'));
-    await tester.pumpAndSettle();
-    expect(controller.text, ' blah2blah1');
-    expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 0));
-    expect(find.byType(CupertinoButton), findsNothing);
-  },
-    variant: const TargetPlatformVariant(<TargetPlatform>{ TargetPlatform.linux, TargetPlatform.windows }),
+      // Cut the first word.
+      gesture = await tester.startGesture(midBlah1, kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 100));
+      await gesture.down(startBlah1);
+      await tester.pump();
+      await gesture.up();
+      await gesture.removePointer();
+      await tester.pumpAndSettle();
+      expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
+      expect(find.text('Cut'), findsNothing);
+      expect(find.text('Copy'), findsNothing);
+      expect(find.text('Paste'), findsNothing);
+      expect(find.text('Select all'), findsNothing);
+      gesture = await tester.startGesture(
+        textOffsetToPosition(tester, controller.text.length),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      await gesture.up();
+      await gesture.removePointer();
+      await tester.pumpAndSettle();
+      expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
+      expect(find.text('Cut'), findsOneWidget);
+      expect(find.text('Copy'), findsOneWidget);
+      expect(find.text('Paste'), findsOneWidget);
+      await tester.tap(find.text('Cut'));
+      await tester.pumpAndSettle();
+      expect(controller.text, ' blah2blah1');
+      expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 0));
+      expect(find.byType(CupertinoButton), findsNothing);
+    },
+    variant: const TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+    }),
     skip: kIsWeb, // [intended] we don't supply the cut/copy/paste buttons on the web.
   );
 
-  testWidgetsWithLeakTracking(
+  testWidgets(
     '$SelectionOverlay is not leaking',
     (WidgetTester tester) async {
-    final TextEditingController controller = TextEditingController(
-      text: 'blah1 blah2',
-    );
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Material(
-          child: Center(
-            child: TextField(
-              controller: controller,
-            ),
+      final controller = TextEditingController(text: 'blah1 blah2');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: Center(child: TextField(controller: controller)),
           ),
         ),
-      ),
-    );
+      );
 
-    final Offset startBlah1 = textOffsetToPosition(tester, 0);
-    await tester.tapAt(startBlah1);
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.tapAt(startBlah1);
-    await tester.pumpAndSettle();
-    await tester.pump();
-  },
+      final Offset startBlah1 = textOffsetToPosition(tester, 0);
+      await tester.tapAt(startBlah1);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tapAt(startBlah1);
+      await tester.pumpAndSettle();
+      await tester.pump();
+    },
     skip: kIsWeb, // [intended] we don't supply the cut/copy/paste buttons on the web.
   );
 
-  testWidgetsWithLeakTracking('the desktop cut/copy/paste buttons are disabled for read-only obscured form fields', (WidgetTester tester) async {
-    final TextEditingController controller = TextEditingController(
-      text: 'blah1 blah2',
-    );
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Material(
-          child: Center(
-            child: TextFormField(
-              readOnly: true,
-              obscureText: true,
-              controller: controller,
+  testWidgets(
+    'the desktop cut/copy/paste buttons are disabled for read-only obscured form fields',
+    (WidgetTester tester) async {
+      final controller = TextEditingController(text: 'blah1 blah2');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: Center(
+              child: TextFormField(readOnly: true, obscureText: true, controller: controller),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    // Initially, the menu is not shown and there is no selection.
-    expect(find.byType(CupertinoButton), findsNothing);
-    const TextSelection invalidSelection = TextSelection(baseOffset: -1, extentOffset: -1);
-    expect(controller.selection, invalidSelection);
+      // Initially, the menu is not shown and there is no selection.
+      expect(find.byType(CupertinoButton), findsNothing);
+      const invalidSelection = TextSelection(baseOffset: -1, extentOffset: -1);
+      expect(controller.selection, invalidSelection);
 
-    final Offset midBlah1 = textOffsetToPosition(tester, 2);
+      final Offset midBlah1 = textOffsetToPosition(tester, 2);
 
-    // Right clicking shows the menu.
-    final TestGesture gesture = await tester.startGesture(
-      midBlah1,
-      kind: PointerDeviceKind.mouse,
-      buttons: kSecondaryMouseButton,
-    );
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(controller.selection, invalidSelection);
-    expect(find.text('Copy'), findsNothing);
-    expect(find.text('Cut'), findsNothing);
-    expect(find.text('Paste'), findsNothing);
-    expect(find.byType(CupertinoButton), findsNothing);
-  },
+      // Right clicking shows the menu.
+      final TestGesture gesture = await tester.startGesture(
+        midBlah1,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(controller.selection, invalidSelection);
+      expect(find.text('Copy'), findsNothing);
+      expect(find.text('Cut'), findsNothing);
+      expect(find.text('Paste'), findsNothing);
+      expect(find.byType(CupertinoButton), findsNothing);
+    },
     variant: TargetPlatformVariant.desktop(),
     skip: kIsWeb, // [intended] we don't supply the cut/copy/paste buttons on the web.
   );
 
-  testWidgetsWithLeakTracking('the desktop cut/copy buttons are disabled for obscured form fields', (WidgetTester tester) async {
-    final TextEditingController controller = TextEditingController(
-      text: 'blah1 blah2',
-    );
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Material(
-          child: Center(
-            child: TextFormField(
-              obscureText: true,
-              controller: controller,
-            ),
+  testWidgets(
+    'the desktop cut/copy buttons are disabled for obscured form fields',
+    (WidgetTester tester) async {
+      final controller = TextEditingController(text: 'blah1 blah2');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: Center(child: TextFormField(obscureText: true, controller: controller)),
           ),
         ),
-      ),
-    );
+      );
 
-    // Initially, the menu is not shown and there is no selection.
-    expect(find.byType(CupertinoButton), findsNothing);
-    const TextSelection invalidSelection = TextSelection(baseOffset: -1, extentOffset: -1);
-    expect(controller.selection, invalidSelection);
+      // Initially, the menu is not shown and there is no selection.
+      expect(find.byType(CupertinoButton), findsNothing);
+      const invalidSelection = TextSelection(baseOffset: -1, extentOffset: -1);
+      expect(controller.selection, invalidSelection);
 
-    final Offset midBlah1 = textOffsetToPosition(tester, 2);
+      final Offset midBlah1 = textOffsetToPosition(tester, 2);
 
-    // Make a selection.
-    await tester.tapAt(midBlah1);
-    await tester.pump();
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
-    await tester.pump();
-    expect(controller.selection, const TextSelection(baseOffset: 2, extentOffset: 0));
+      // Make a selection.
+      await tester.tapAt(midBlah1);
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+      await tester.pump();
+      expect(controller.selection, const TextSelection(baseOffset: 2, extentOffset: 0));
 
-    // Right clicking shows the menu.
-    final TestGesture gesture = await tester.startGesture(
-      midBlah1,
-      kind: PointerDeviceKind.mouse,
-      buttons: kSecondaryMouseButton,
-    );
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(find.text('Copy'), findsNothing);
-    expect(find.text('Cut'), findsNothing);
-    expect(find.text('Paste'), findsOneWidget);
-  },
+      // Right clicking shows the menu.
+      final TestGesture gesture = await tester.startGesture(
+        midBlah1,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsNothing);
+      expect(find.text('Cut'), findsNothing);
+      expect(find.text('Paste'), findsOneWidget);
+    },
     variant: TargetPlatformVariant.desktop(),
     skip: kIsWeb, // [intended] we don't supply the cut/copy/paste buttons on the web.
   );
 
-  testWidgetsWithLeakTracking('TextFormField accepts TextField.noMaxLength as value to maxLength parameter', (WidgetTester tester) async {
+  testWidgets('TextFormField accepts TextField.noMaxLength as value to maxLength parameter', (
+    WidgetTester tester,
+  ) async {
     bool asserted;
     try {
-      TextFormField(
-        maxLength: TextField.noMaxLength,
-      );
+      TextFormField(maxLength: TextField.noMaxLength);
       asserted = false;
     } catch (e) {
       asserted = true;
@@ -389,17 +375,13 @@ void main() {
     expect(asserted, false);
   });
 
-  testWidgetsWithLeakTracking('Passes textAlign to underlying TextField', (WidgetTester tester) async {
+  testWidgets('Passes textAlign to underlying TextField', (WidgetTester tester) async {
     const TextAlign alignment = TextAlign.center;
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              textAlign: alignment,
-            ),
-          ),
+          child: Center(child: TextFormField(textAlign: alignment)),
         ),
       ),
     );
@@ -411,17 +393,13 @@ void main() {
     expect(textFieldWidget.textAlign, alignment);
   });
 
-  testWidgetsWithLeakTracking('Passes scrollPhysics to underlying TextField', (WidgetTester tester) async {
-    const ScrollPhysics scrollPhysics = ScrollPhysics();
+  testWidgets('Passes scrollPhysics to underlying TextField', (WidgetTester tester) async {
+    const scrollPhysics = ScrollPhysics();
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              scrollPhysics: scrollPhysics,
-            ),
-          ),
+          child: Center(child: TextFormField(scrollPhysics: scrollPhysics)),
         ),
       ),
     );
@@ -433,17 +411,13 @@ void main() {
     expect(textFieldWidget.scrollPhysics, scrollPhysics);
   });
 
-  testWidgetsWithLeakTracking('Passes textAlignVertical to underlying TextField', (WidgetTester tester) async {
+  testWidgets('Passes textAlignVertical to underlying TextField', (WidgetTester tester) async {
     const TextAlignVertical textAlignVertical = TextAlignVertical.bottom;
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              textAlignVertical: textAlignVertical,
-            ),
-          ),
+          child: Center(child: TextFormField(textAlignVertical: textAlignVertical)),
         ),
       ),
     );
@@ -455,15 +429,11 @@ void main() {
     expect(textFieldWidget.textAlignVertical, textAlignVertical);
   });
 
-  testWidgetsWithLeakTracking('Passes textInputAction to underlying TextField', (WidgetTester tester) async {
+  testWidgets('Passes textInputAction to underlying TextField', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              textInputAction: TextInputAction.next,
-            ),
-          ),
+          child: Center(child: TextFormField(textInputAction: TextInputAction.next)),
         ),
       ),
     );
@@ -475,17 +445,13 @@ void main() {
     expect(textFieldWidget.textInputAction, TextInputAction.next);
   });
 
-  testWidgetsWithLeakTracking('Passes onEditingComplete to underlying TextField', (WidgetTester tester) async {
-    void onEditingComplete() { }
+  testWidgets('Passes onEditingComplete to underlying TextField', (WidgetTester tester) async {
+    void onEditingComplete() {}
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              onEditingComplete: onEditingComplete,
-            ),
-          ),
+          child: Center(child: TextFormField(onEditingComplete: onEditingComplete)),
         ),
       ),
     );
@@ -497,10 +463,10 @@ void main() {
     expect(textFieldWidget.onEditingComplete, onEditingComplete);
   });
 
-  testWidgetsWithLeakTracking('Passes cursor attributes to underlying TextField', (WidgetTester tester) async {
-    const double cursorWidth = 3.14;
-    const double cursorHeight = 6.28;
-    const Radius cursorRadius = Radius.circular(4);
+  testWidgets('Passes cursor attributes to underlying TextField', (WidgetTester tester) async {
+    const cursorWidth = 3.14;
+    const cursorHeight = 6.28;
+    const cursorRadius = Radius.circular(4);
     const Color cursorColor = Colors.purple;
 
     await tester.pumpWidget(
@@ -528,15 +494,17 @@ void main() {
     expect(textFieldWidget.cursorColor, cursorColor);
   });
 
-  testWidgetsWithLeakTracking('onFieldSubmit callbacks are called', (WidgetTester tester) async {
-    bool called = false;
+  testWidgets('onFieldSubmit callbacks are called', (WidgetTester tester) async {
+    var called = false;
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
           child: Center(
             child: TextFormField(
-              onFieldSubmitted: (String value) { called = true; },
+              onFieldSubmitted: (String value) {
+                called = true;
+              },
             ),
           ),
         ),
@@ -549,7 +517,7 @@ void main() {
     expect(called, true);
   });
 
-  testWidgetsWithLeakTracking('onChanged callbacks are called', (WidgetTester tester) async {
+  testWidgets('onChanged callbacks are called', (WidgetTester tester) async {
     late String value;
 
     await tester.pumpWidget(
@@ -571,8 +539,8 @@ void main() {
     expect(value, 'Soup');
   });
 
-  testWidgetsWithLeakTracking('autovalidateMode is passed to super', (WidgetTester tester) async {
-    int validateCalled = 0;
+  testWidgets('autovalidateMode is passed to super', (WidgetTester tester) async {
+    var validateCalled = 0;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -596,8 +564,8 @@ void main() {
     expect(validateCalled, 2);
   });
 
-  testWidgetsWithLeakTracking('validate is called if widget is enabled', (WidgetTester tester) async {
-    int validateCalled = 0;
+  testWidgets('validate is called if widget is enabled', (WidgetTester tester) async {
+    var validateCalled = 0;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -622,11 +590,10 @@ void main() {
     expect(validateCalled, 2);
   });
 
-
-  testWidgetsWithLeakTracking('Disabled field hides helper and counter in M2', (WidgetTester tester) async {
-    const String helperText = 'helper text';
-    const String counterText = 'counter text';
-    const String errorText = 'error text';
+  testWidgets('Disabled field hides helper and counter in M2', (WidgetTester tester) async {
+    const helperText = 'helper text';
+    const counterText = 'counter text';
+    const errorText = 'error text';
     Widget buildFrame(bool enabled, bool hasError) {
       return MaterialApp(
         theme: ThemeData(useMaterial3: false),
@@ -671,14 +638,16 @@ void main() {
     expect(errorWidget.style!.color, equals(Colors.transparent));
   });
 
-  testWidgetsWithLeakTracking('passing a buildCounter shows returned widget', (WidgetTester tester) async {
-    await tester.pumpWidget(MaterialApp(
-      home: Material(
-        child: Center(
+  testWidgets('passing a buildCounter shows returned widget', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: Center(
             child: TextFormField(
-              buildCounter: (BuildContext context, { int? currentLength, int? maxLength, bool? isFocused }) {
-                return Text('$currentLength of $maxLength');
-              },
+              buildCounter:
+                  (BuildContext context, {int? currentLength, int? maxLength, bool? isFocused}) {
+                    return Text('$currentLength of $maxLength');
+                  },
               maxLength: 10,
             ),
           ),
@@ -698,12 +667,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              initialValue: 'readonly',
-              readOnly: true,
-            ),
-          ),
+          child: Center(child: TextFormField(initialValue: 'readonly', readOnly: true)),
         ),
       ),
     );
@@ -736,8 +700,8 @@ void main() {
     expect(renderEditable, paintsExactlyCountTimes(#drawRect, 0));
   }, skip: isBrowser); // [intended] We do not use Flutter-rendered context menu on the Web.
 
-  testWidgetsWithLeakTracking('onTap is called upon tap', (WidgetTester tester) async {
-    int tapCount = 0;
+  testWidgets('onTap is called upon tap', (WidgetTester tester) async {
+    var tapCount = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
@@ -763,8 +727,8 @@ void main() {
     expect(tapCount, 3);
   });
 
-  testWidgetsWithLeakTracking('onTapOutside is called upon tap outside', (WidgetTester tester) async {
-    int tapOutsideCount = 0;
+  testWidgets('onTapOutside is called upon tap outside', (WidgetTester tester) async {
+    var tapOutsideCount = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
@@ -773,6 +737,7 @@ void main() {
               children: <Widget>[
                 const Text('Outside'),
                 TextFormField(
+                  autofocus: true,
                   onTapOutside: (PointerEvent event) {
                     tapOutsideCount += 1;
                   },
@@ -793,48 +758,134 @@ void main() {
     expect(tapOutsideCount, 3);
   });
 
+  // Regression test for https://github.com/flutter/flutter/issues/127597.
+  testWidgets(
+    'The second TextFormField is clicked, triggers the onTapOutside callback of the previous TextFormField',
+    (WidgetTester tester) async {
+      final GlobalKey keyA = GlobalKey();
+      final GlobalKey keyB = GlobalKey();
+      final GlobalKey keyC = GlobalKey();
+      var outsideClickA = false;
+      var outsideClickB = false;
+      var outsideClickC = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: Column(
+              children: <Widget>[
+                const Text('Outside'),
+                Material(
+                  child: TextFormField(
+                    key: keyA,
+                    groupId: 'Group A',
+                    onTapOutside: (PointerDownEvent event) {
+                      outsideClickA = true;
+                    },
+                  ),
+                ),
+                Material(
+                  child: TextFormField(
+                    key: keyB,
+                    groupId: 'Group B',
+                    onTapOutside: (PointerDownEvent event) {
+                      outsideClickB = true;
+                    },
+                  ),
+                ),
+                Material(
+                  child: TextFormField(
+                    key: keyC,
+                    groupId: 'Group C',
+                    onTapOutside: (PointerDownEvent event) {
+                      outsideClickC = true;
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+
+      Future<void> click(Finder finder) async {
+        await tester.tap(finder);
+        await tester.enterText(finder, 'Hello');
+        await tester.pump();
+      }
+
+      expect(outsideClickA, false);
+      expect(outsideClickB, false);
+      expect(outsideClickC, false);
+
+      await click(find.byKey(keyA));
+      await tester.showKeyboard(find.byKey(keyA));
+      await tester.idle();
+      expect(outsideClickA, false);
+      expect(outsideClickB, false);
+      expect(outsideClickC, false);
+
+      await click(find.byKey(keyB));
+      expect(outsideClickA, true);
+      expect(outsideClickB, false);
+      expect(outsideClickC, false);
+
+      await click(find.byKey(keyC));
+      expect(outsideClickA, true);
+      expect(outsideClickB, true);
+      expect(outsideClickC, false);
+
+      await tester.tap(find.text('Outside'));
+      expect(outsideClickA, true);
+      expect(outsideClickB, true);
+      expect(outsideClickC, true);
+    },
+  );
+
   // Regression test for https://github.com/flutter/flutter/issues/54472.
-  testWidgetsWithLeakTracking('reset resets the text fields value to the initialValue', (WidgetTester tester) async {
+  testWidgets('reset resets the text fields value to the initialValue', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              initialValue: 'initialValue',
-            ),
-          ),
+          child: Center(child: TextFormField(initialValue: 'initialValue')),
         ),
       ),
     );
 
     await tester.enterText(find.byType(TextFormField), 'changedValue');
 
-    final FormFieldState<String> state = tester.state<FormFieldState<String>>(find.byType(TextFormField));
+    final FormFieldState<String> state = tester.state<FormFieldState<String>>(
+      find.byType(TextFormField),
+    );
     state.reset();
 
     expect(find.text('changedValue'), findsNothing);
     expect(find.text('initialValue'), findsOneWidget);
   });
 
-  testWidgetsWithLeakTracking('reset resets the text fields value to the controller initial value', (WidgetTester tester) async {
-    final TextEditingController controller = TextEditingController(text: 'initialValue');
+  testWidgets('reset resets the text fields value to the controller initial value', (
+    WidgetTester tester,
+  ) async {
+    final controller = TextEditingController(text: 'initialValue');
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              controller: controller,
-            ),
-          ),
+          child: Center(child: TextFormField(controller: controller)),
         ),
       ),
     );
 
     await tester.enterText(find.byType(TextFormField), 'changedValue');
 
-    final FormFieldState<String> state = tester.state<FormFieldState<String>>(find.byType(TextFormField));
+    final FormFieldState<String> state = tester.state<FormFieldState<String>>(
+      find.byType(TextFormField),
+    );
     state.reset();
 
     expect(find.text('changedValue'), findsNothing);
@@ -842,14 +893,12 @@ void main() {
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/34847.
-  testWidgetsWithLeakTracking("didChange resets the text field's value to empty when passed null", (WidgetTester tester) async {
+  testWidgets("didChange resets the text field's value to empty when passed null", (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: Material(
-          child: Center(
-            child: TextFormField(),
-          ),
-        ),
+        home: Material(child: Center(child: TextFormField())),
       ),
     );
 
@@ -857,7 +906,9 @@ void main() {
     await tester.pump();
     expect(find.text('changedValue'), findsOneWidget);
 
-    final FormFieldState<String> state = tester.state<FormFieldState<String>>(find.byType(TextFormField));
+    final FormFieldState<String> state = tester.state<FormFieldState<String>>(
+      find.byType(TextFormField),
+    );
     state.didChange(null);
 
     expect(find.text('changedValue'), findsNothing);
@@ -865,14 +916,12 @@ void main() {
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/34847.
-  testWidgetsWithLeakTracking("reset resets the text field's value to empty when initialValue is null", (WidgetTester tester) async {
+  testWidgets("reset resets the text field's value to empty when initialValue is null", (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: Material(
-          child: Center(
-            child: TextFormField(),
-          ),
-        ),
+        home: Material(child: Center(child: TextFormField())),
       ),
     );
 
@@ -880,7 +929,9 @@ void main() {
     await tester.pump();
     expect(find.text('changedValue'), findsOneWidget);
 
-    final FormFieldState<String> state = tester.state<FormFieldState<String>>(find.byType(TextFormField));
+    final FormFieldState<String> state = tester.state<FormFieldState<String>>(
+      find.byType(TextFormField),
+    );
     state.reset();
 
     expect(find.text('changedValue'), findsNothing);
@@ -888,30 +939,30 @@ void main() {
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/54472.
-  testWidgetsWithLeakTracking('didChange changes text fields value', (WidgetTester tester) async {
+  testWidgets('didChange changes text fields value', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              initialValue: 'initialValue',
-            ),
-          ),
+          child: Center(child: TextFormField(initialValue: 'initialValue')),
         ),
       ),
     );
 
     expect(find.text('initialValue'), findsOneWidget);
 
-    final FormFieldState<String> state = tester.state<FormFieldState<String>>(find.byType(TextFormField));
+    final FormFieldState<String> state = tester.state<FormFieldState<String>>(
+      find.byType(TextFormField),
+    );
     state.didChange('changedValue');
 
     expect(find.text('initialValue'), findsNothing);
     expect(find.text('changedValue'), findsOneWidget);
   });
 
-  testWidgetsWithLeakTracking('onChanged callbacks value and FormFieldState.value are sync', (WidgetTester tester) async {
-    bool called = false;
+  testWidgets('onChanged callbacks value and FormFieldState.value are sync', (
+    WidgetTester tester,
+  ) async {
+    var called = false;
 
     late FormFieldState<String> state;
 
@@ -937,14 +988,12 @@ void main() {
     expect(called, true);
   });
 
-  testWidgetsWithLeakTracking('autofillHints is passed to super', (WidgetTester tester) async {
+  testWidgets('autofillHints is passed to super', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
           child: Center(
-            child: TextFormField(
-              autofillHints: const <String>[AutofillHints.countryName],
-            ),
+            child: TextFormField(autofillHints: const <String>[AutofillHints.countryName]),
           ),
         ),
       ),
@@ -954,8 +1003,8 @@ void main() {
     expect(widget.autofillHints, equals(const <String>[AutofillHints.countryName]));
   });
 
-  testWidgetsWithLeakTracking('autovalidateMode is passed to super', (WidgetTester tester) async {
-    int validateCalled = 0;
+  testWidgets('autovalidateMode is passed to super', (WidgetTester tester) async {
+    var validateCalled = 0;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -979,15 +1028,11 @@ void main() {
     expect(validateCalled, 1);
   });
 
-  testWidgetsWithLeakTracking('textSelectionControls is passed to super', (WidgetTester tester) async {
+  testWidgets('textSelectionControls is passed to super', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Scaffold(
-            body: TextFormField(
-              selectionControls: materialTextSelectionControls,
-            ),
-          ),
+          child: Scaffold(body: TextFormField(selectionControls: materialTextSelectionControls)),
         ),
       ),
     );
@@ -996,60 +1041,60 @@ void main() {
     expect(widget.selectionControls, equals(materialTextSelectionControls));
   });
 
-  testWidgetsWithLeakTracking('TextFormField respects hintTextDirection', (WidgetTester tester) async {
-    await tester.pumpWidget(MaterialApp(
-      home: Material(
-        child: Directionality(
-          textDirection: TextDirection.rtl,
-          child: TextFormField(
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              labelText: 'Some Label',
-              hintText: 'Some Hint',
-              hintTextDirection: TextDirection.ltr,
+  testWidgets('TextFormField respects hintTextDirection', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: Directionality(
+            textDirection: TextDirection.rtl,
+            child: TextFormField(
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                labelText: 'Some Label',
+                hintText: 'Some Hint',
+                hintTextDirection: TextDirection.ltr,
+              ),
             ),
           ),
         ),
       ),
-    ));
+    );
 
     final Finder hintTextFinder = find.text('Some Hint');
 
     final Text hintText = tester.firstWidget(hintTextFinder);
     expect(hintText.textDirection, TextDirection.ltr);
 
-    await tester.pumpWidget(MaterialApp(
-      home: Material(
-        child: Directionality(
-          textDirection: TextDirection.rtl,
-          child: TextFormField(
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              labelText: 'Some Label',
-              hintText: 'Some Hint',
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: Directionality(
+            textDirection: TextDirection.rtl,
+            child: TextFormField(
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                labelText: 'Some Label',
+                hintText: 'Some Hint',
+              ),
             ),
           ),
         ),
       ),
-    ));
+    );
 
     final BuildContext context = tester.element(hintTextFinder);
     final TextDirection textDirection = Directionality.of(context);
     expect(textDirection, TextDirection.rtl);
   });
 
-  testWidgetsWithLeakTracking('Passes scrollController to underlying TextField', (WidgetTester tester) async {
-    final ScrollController scrollController = ScrollController();
+  testWidgets('Passes scrollController to underlying TextField', (WidgetTester tester) async {
+    final scrollController = ScrollController();
     addTearDown(scrollController.dispose);
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              scrollController: scrollController,
-            ),
-          ),
+          child: Center(child: TextFormField(scrollController: scrollController)),
         ),
       ),
     );
@@ -1061,15 +1106,13 @@ void main() {
     expect(textFieldWidget.scrollController, scrollController);
   });
 
-  testWidgetsWithLeakTracking('TextFormField changes mouse cursor when hovered', (WidgetTester tester) async {
+  testWidgets('TextFormField changes mouse cursor when hovered', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
           child: MouseRegion(
             cursor: SystemMouseCursors.forbidden,
-            child: TextFormField(
-              mouseCursor: SystemMouseCursors.grab,
-            ),
+            child: TextFormField(mouseCursor: SystemMouseCursors.grab),
           ),
         ),
       ),
@@ -1080,28 +1123,37 @@ void main() {
     // Top left, which is also within the area
     final Offset edge = tester.getTopLeft(find.byType(TextFormField)) + const Offset(1, 1);
 
-    final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse, pointer: 1);
+    final TestGesture gesture = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+      pointer: 1,
+    );
     await gesture.addPointer(location: center);
 
     await tester.pump();
 
-    expect(RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1), SystemMouseCursors.grab);
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.grab,
+    );
 
     // Test default cursor
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: MouseRegion(
-            cursor: SystemMouseCursors.forbidden,
-            child: TextFormField(),
-          ),
+          child: MouseRegion(cursor: SystemMouseCursors.forbidden, child: TextFormField()),
         ),
       ),
     );
 
-    expect(RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1), SystemMouseCursors.text);
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
     await gesture.moveTo(edge);
-    expect(RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1), SystemMouseCursors.text);
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
     await gesture.moveTo(center);
 
     // Test default cursor when disabled
@@ -1110,116 +1162,116 @@ void main() {
         home: Material(
           child: MouseRegion(
             cursor: SystemMouseCursors.forbidden,
-            child: TextFormField(
-              enabled: false,
-            ),
+            child: TextFormField(enabled: false),
           ),
         ),
       ),
     );
 
-    expect(RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1), SystemMouseCursors.basic);
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.basic,
+    );
     await gesture.moveTo(edge);
-    expect(RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1), SystemMouseCursors.basic);
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.basic,
+    );
     await gesture.moveTo(center);
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/101587.
-  testWidgetsWithLeakTracking('Right clicking menu behavior', (WidgetTester tester) async {
-    final TextEditingController controller = TextEditingController(
-      text: 'blah1 blah2',
-    );
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Material(
-          child: Center(
-            child: TextFormField(
-              controller: controller,
-            ),
+  testWidgets(
+    'Right clicking menu behavior',
+    (WidgetTester tester) async {
+      final controller = TextEditingController(text: 'blah1 blah2');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: Center(child: TextFormField(controller: controller)),
           ),
         ),
-      ),
-    );
+      );
 
-    // Initially, the menu is not shown and there is no selection.
-    expect(find.byType(CupertinoButton), findsNothing);
-    expect(controller.selection, const TextSelection(baseOffset: -1, extentOffset: -1));
+      // Initially, the menu is not shown and there is no selection.
+      expect(find.byType(CupertinoButton), findsNothing);
+      expect(controller.selection, const TextSelection(baseOffset: -1, extentOffset: -1));
 
-    final Offset midBlah1 = textOffsetToPosition(tester, 2);
-    final Offset midBlah2 = textOffsetToPosition(tester, 8);
+      final Offset midBlah1 = textOffsetToPosition(tester, 2);
+      final Offset midBlah2 = textOffsetToPosition(tester, 8);
 
-    // Right click the second word.
-    final TestGesture gesture = await tester.startGesture(
-      midBlah2,
-      kind: PointerDeviceKind.mouse,
-      buttons: kSecondaryMouseButton,
-    );
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
+      // Right click the second word.
+      final TestGesture gesture = await tester.startGesture(
+        midBlah2,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
 
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.iOS:
-      case TargetPlatform.macOS:
-        expect(controller.selection, const TextSelection(baseOffset: 6, extentOffset: 11));
-        expect(find.text('Cut'), findsOneWidget);
-        expect(find.text('Copy'), findsOneWidget);
-        expect(find.text('Paste'), findsOneWidget);
+      switch (defaultTargetPlatform) {
+        case TargetPlatform.iOS:
+        case TargetPlatform.macOS:
+          expect(controller.selection, const TextSelection(baseOffset: 6, extentOffset: 11));
+          expect(find.text('Cut'), findsOneWidget);
+          expect(find.text('Copy'), findsOneWidget);
+          expect(find.text('Paste'), findsOneWidget);
 
-      case TargetPlatform.android:
-      case TargetPlatform.fuchsia:
-      case TargetPlatform.linux:
-      case TargetPlatform.windows:
-        expect(controller.selection, const TextSelection.collapsed(offset: 8));
-        expect(find.text('Cut'), findsNothing);
-        expect(find.text('Copy'), findsNothing);
-        expect(find.text('Paste'), findsOneWidget);
-        expect(find.text('Select all'), findsOneWidget);
-    }
+        case TargetPlatform.android:
+        case TargetPlatform.fuchsia:
+        case TargetPlatform.linux:
+        case TargetPlatform.windows:
+          expect(controller.selection, const TextSelection.collapsed(offset: 8));
+          expect(find.text('Cut'), findsNothing);
+          expect(find.text('Copy'), findsNothing);
+          expect(find.text('Paste'), findsOneWidget);
+          expect(find.text('Select all'), findsOneWidget);
+      }
 
-    // Right click the first word.
-    await gesture.down(midBlah1);
-    await tester.pump();
-    await gesture.up();
-    await tester.pumpAndSettle();
+      // Right click the first word.
+      await gesture.down(midBlah1);
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
 
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.iOS:
-      case TargetPlatform.macOS:
-        expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
-        expect(find.text('Cut'), findsOneWidget);
-        expect(find.text('Copy'), findsOneWidget);
-        expect(find.text('Paste'), findsOneWidget);
+      switch (defaultTargetPlatform) {
+        case TargetPlatform.iOS:
+        case TargetPlatform.macOS:
+          expect(controller.selection, const TextSelection(baseOffset: 0, extentOffset: 5));
+          expect(find.text('Cut'), findsOneWidget);
+          expect(find.text('Copy'), findsOneWidget);
+          expect(find.text('Paste'), findsOneWidget);
 
-      case TargetPlatform.android:
-      case TargetPlatform.fuchsia:
-      case TargetPlatform.linux:
-      case TargetPlatform.windows:
-        expect(controller.selection, const TextSelection.collapsed(offset: 8));
-        expect(find.text('Cut'), findsNothing);
-        expect(find.text('Copy'), findsNothing);
-        expect(find.text('Paste'), findsNothing);
-        expect(find.text('Select all'), findsNothing);
-    }
-  },
+        case TargetPlatform.android:
+        case TargetPlatform.fuchsia:
+        case TargetPlatform.linux:
+        case TargetPlatform.windows:
+          expect(controller.selection, const TextSelection.collapsed(offset: 8));
+          expect(find.text('Cut'), findsNothing);
+          expect(find.text('Copy'), findsNothing);
+          expect(find.text('Paste'), findsNothing);
+          expect(find.text('Select all'), findsNothing);
+      }
+    },
     variant: TargetPlatformVariant.all(),
     skip: kIsWeb, // [intended] we don't supply the cut/copy/paste buttons on the web.
   );
 
-  testWidgetsWithLeakTracking('spellCheckConfiguration passes through to EditableText', (WidgetTester tester) async {
-    final SpellCheckConfiguration mySpellCheckConfiguration = SpellCheckConfiguration(
-        spellCheckService: DefaultSpellCheckService(),
-        misspelledTextStyle: TextField.materialMisspelledTextStyle,
-      );
+  testWidgets('spellCheckConfiguration passes through to EditableText', (
+    WidgetTester tester,
+  ) async {
+    final mySpellCheckConfiguration = SpellCheckConfiguration(
+      spellCheckService: DefaultSpellCheckService(),
+      misspelledTextStyle: TextField.materialMisspelledTextStyle,
+    );
 
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: TextFormField(
-          spellCheckConfiguration: mySpellCheckConfiguration,
-        ),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: TextFormField(spellCheckConfiguration: mySpellCheckConfiguration)),
       ),
-    ));
+    );
 
     expect(find.byType(EditableText), findsOneWidget);
 
@@ -1237,20 +1289,23 @@ void main() {
     );
   });
 
-  testWidgetsWithLeakTracking('magnifierConfiguration passes through to EditableText', (WidgetTester tester) async {
-    final TextMagnifierConfiguration myTextMagnifierConfiguration = TextMagnifierConfiguration(
-      magnifierBuilder: (BuildContext context, MagnifierController controller, ValueNotifier<MagnifierInfo> notifier) {
-        return const Placeholder();
-      },
+  testWidgets('magnifierConfiguration passes through to EditableText', (WidgetTester tester) async {
+    final myTextMagnifierConfiguration = TextMagnifierConfiguration(
+      magnifierBuilder:
+          (
+            BuildContext context,
+            MagnifierController controller,
+            ValueNotifier<MagnifierInfo> notifier,
+          ) {
+            return const Placeholder();
+          },
     );
 
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: TextFormField(
-          magnifierConfiguration: myTextMagnifierConfiguration,
-        ),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: TextFormField(magnifierConfiguration: myTextMagnifierConfiguration)),
       ),
-    ));
+    );
 
     expect(find.byType(EditableText), findsOneWidget);
 
@@ -1258,18 +1313,14 @@ void main() {
     expect(editableText.magnifierConfiguration, equals(myTextMagnifierConfiguration));
   });
 
-  testWidgetsWithLeakTracking('Passes undoController to undoController TextField', (WidgetTester tester) async {
-    final UndoHistoryController undoController = UndoHistoryController(value: UndoHistoryValue.empty);
+  testWidgets('Passes undoController to undoController TextField', (WidgetTester tester) async {
+    final undoController = UndoHistoryController(value: UndoHistoryValue.empty);
     addTearDown(undoController.dispose);
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              undoController: undoController,
-            ),
-          ),
+          child: Center(child: TextFormField(undoController: undoController)),
         ),
       ),
     );
@@ -1281,17 +1332,15 @@ void main() {
     expect(textFieldWidget.undoController, undoController);
   });
 
-  testWidgetsWithLeakTracking('Passes cursorOpacityAnimates to cursorOpacityAnimates TextField', (WidgetTester tester) async {
-    const bool cursorOpacityAnimates = true;
+  testWidgets('Passes cursorOpacityAnimates to cursorOpacityAnimates TextField', (
+    WidgetTester tester,
+  ) async {
+    const cursorOpacityAnimates = true;
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              cursorOpacityAnimates: cursorOpacityAnimates,
-            ),
-          ),
+          child: Center(child: TextFormField(cursorOpacityAnimates: cursorOpacityAnimates)),
         ),
       ),
     );
@@ -1303,17 +1352,18 @@ void main() {
     expect(textFieldWidget.cursorOpacityAnimates, cursorOpacityAnimates);
   });
 
-  testWidgetsWithLeakTracking('Passes contentInsertionConfiguration to contentInsertionConfiguration TextField', (WidgetTester tester) async {
-    final ContentInsertionConfiguration contentInsertionConfiguration =
-        ContentInsertionConfiguration(onContentInserted: (KeyboardInsertedContent value) {});
+  testWidgets('Passes contentInsertionConfiguration to contentInsertionConfiguration TextField', (
+    WidgetTester tester,
+  ) async {
+    final contentInsertionConfiguration = ContentInsertionConfiguration(
+      onContentInserted: (KeyboardInsertedContent value) {},
+    );
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
           child: Center(
-            child: TextFormField(
-              contentInsertionConfiguration: contentInsertionConfiguration,
-            ),
+            child: TextFormField(contentInsertionConfiguration: contentInsertionConfiguration),
           ),
         ),
       ),
@@ -1326,17 +1376,13 @@ void main() {
     expect(textFieldWidget.contentInsertionConfiguration, contentInsertionConfiguration);
   });
 
-  testWidgetsWithLeakTracking('Passes clipBehavior to clipBehavior TextField', (WidgetTester tester) async {
+  testWidgets('Passes clipBehavior to clipBehavior TextField', (WidgetTester tester) async {
     const Clip clipBehavior = Clip.antiAlias;
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              clipBehavior: clipBehavior,
-            ),
-          ),
+          child: Center(child: TextFormField(clipBehavior: clipBehavior)),
         ),
       ),
     );
@@ -1348,17 +1394,13 @@ void main() {
     expect(textFieldWidget.clipBehavior, clipBehavior);
   });
 
-  testWidgetsWithLeakTracking('Passes scribbleEnabled to scribbleEnabled TextField', (WidgetTester tester) async {
-    const bool scribbleEnabled = false;
+  testWidgets('Passes scribbleEnabled to scribbleEnabled TextField', (WidgetTester tester) async {
+    const scribbleEnabled = false;
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              scribbleEnabled: scribbleEnabled,
-            ),
-          ),
+          child: Center(child: TextFormField(scribbleEnabled: scribbleEnabled)),
         ),
       ),
     );
@@ -1370,17 +1412,13 @@ void main() {
     expect(textFieldWidget.scribbleEnabled, scribbleEnabled);
   });
 
-  testWidgetsWithLeakTracking('Passes canRequestFocus to canRequestFocus TextField', (WidgetTester tester) async {
-    const bool canRequestFocus = false;
+  testWidgets('Passes canRequestFocus to canRequestFocus TextField', (WidgetTester tester) async {
+    const canRequestFocus = false;
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              canRequestFocus: canRequestFocus,
-            ),
-          ),
+          child: Center(child: TextFormField(canRequestFocus: canRequestFocus)),
         ),
       ),
     );
@@ -1392,17 +1430,15 @@ void main() {
     expect(textFieldWidget.canRequestFocus, canRequestFocus);
   });
 
-  testWidgetsWithLeakTracking('Passes onAppPrivateCommand to onAppPrivateCommand TextField', (WidgetTester tester) async {
-    void onAppPrivateCommand(String p0, Map<String, dynamic> p1) {}
+  testWidgets('Passes onAppPrivateCommand to onAppPrivateCommand TextField', (
+    WidgetTester tester,
+  ) async {
+    void onAppPrivateCommand(String action, Map<String, dynamic> data) {}
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              onAppPrivateCommand: onAppPrivateCommand,
-            ),
-          ),
+          child: Center(child: TextFormField(onAppPrivateCommand: onAppPrivateCommand)),
         ),
       ),
     );
@@ -1414,17 +1450,15 @@ void main() {
     expect(textFieldWidget.onAppPrivateCommand, onAppPrivateCommand);
   });
 
-  testWidgetsWithLeakTracking('Passes selectionHeightStyle to selectionHeightStyle TextField', (WidgetTester tester) async {
+  testWidgets('Passes selectionHeightStyle to selectionHeightStyle TextField', (
+    WidgetTester tester,
+  ) async {
     const BoxHeightStyle selectionHeightStyle = BoxHeightStyle.max;
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              selectionHeightStyle: selectionHeightStyle,
-            ),
-          ),
+          child: Center(child: TextFormField(selectionHeightStyle: selectionHeightStyle)),
         ),
       ),
     );
@@ -1436,17 +1470,15 @@ void main() {
     expect(textFieldWidget.selectionHeightStyle, selectionHeightStyle);
   });
 
-  testWidgetsWithLeakTracking('Passes selectionWidthStyle to selectionWidthStyle TextField', (WidgetTester tester) async {
+  testWidgets('Passes selectionWidthStyle to selectionWidthStyle TextField', (
+    WidgetTester tester,
+  ) async {
     const BoxWidthStyle selectionWidthStyle = BoxWidthStyle.max;
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              selectionWidthStyle: selectionWidthStyle,
-            ),
-          ),
+          child: Center(child: TextFormField(selectionWidthStyle: selectionWidthStyle)),
         ),
       ),
     );
@@ -1458,17 +1490,15 @@ void main() {
     expect(textFieldWidget.selectionWidthStyle, selectionWidthStyle);
   });
 
-  testWidgetsWithLeakTracking('Passes dragStartBehavior to dragStartBehavior TextField', (WidgetTester tester) async {
+  testWidgets('Passes dragStartBehavior to dragStartBehavior TextField', (
+    WidgetTester tester,
+  ) async {
     const DragStartBehavior dragStartBehavior = DragStartBehavior.down;
 
     await tester.pumpWidget(
       MaterialApp(
         home: Material(
-          child: Center(
-            child: TextFormField(
-              dragStartBehavior: dragStartBehavior,
-            ),
-          ),
+          child: Center(child: TextFormField(dragStartBehavior: dragStartBehavior)),
         ),
       ),
     );
@@ -1480,50 +1510,101 @@ void main() {
     expect(textFieldWidget.dragStartBehavior, dragStartBehavior);
   });
 
-  testWidgetsWithLeakTracking('Error color for cursor while validating', (WidgetTester tester) async {
-    const Color errorColor = Color(0xff123456);
-    await tester.pumpWidget(MaterialApp(
-      theme: ThemeData(
-        colorScheme: const ColorScheme.light(error: errorColor),
+  testWidgets('Passes onTapAlwaysCalled to onTapAlwaysCalled TextField', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(child: Center(child: TextFormField(onTapAlwaysCalled: true))),
       ),
-      home: Material(
-        child: Center(
-          child: TextFormField(
-            enabled: true,
-            autovalidateMode: AutovalidateMode.always,
-            validator: (String? value) {
-              return 'Please enter value';
-            },
-          ),
-        ),
-      ),
-    ));
-    await tester.enterText(find.byType(TextField), 'a');
-    final EditableText textField = tester.widget(find.byType(EditableText).first);
-    await tester.pump();
-    expect(textField.cursorColor, errorColor);
+    );
+
+    final Finder textFieldFinder = find.byType(TextField);
+    expect(textFieldFinder, findsOneWidget);
+
+    final TextField textFieldWidget = tester.widget(textFieldFinder);
+    expect(textFieldWidget.onTapAlwaysCalled, isTrue);
   });
 
-  testWidgetsWithLeakTracking('TextFormField onChanged is called when the form is reset', (WidgetTester tester) async {
-    // Regression test for https://github.com/flutter/flutter/issues/123009.
-    final GlobalKey<FormFieldState<String>> stateKey = GlobalKey<FormFieldState<String>>();
-    final GlobalKey<FormState> formKey = GlobalKey<FormState>();
-    String value = 'initialValue';
+  testWidgets('Passes hintLocales to hintLocales TextField', (WidgetTester tester) async {
+    const hintLocales = <Locale>[Locale('fr', 'FR')];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: Center(child: TextFormField(hintLocales: hintLocales)),
+        ),
+      ),
+    );
 
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: Form(
-          key: formKey,
-          child: TextFormField(
-            key: stateKey,
-            initialValue: value,
-            onChanged: (String newValue) {
-              value = newValue;
-            },
+    final TextField textFieldWidget = tester.widget(find.byType(TextField));
+    expect(textFieldWidget.hintLocales, hintLocales);
+  });
+
+  testWidgets('Error color for cursor while validating', (WidgetTester tester) async {
+    const themeErrorColor = Color(0xff111111);
+    const errorStyleColor = Color(0xff777777);
+    const cursorErrorColor = Color(0xffbbbbbb);
+
+    Widget buildWidget({Color? errorStyleColor, Color? cursorErrorColor}) {
+      return MaterialApp(
+        theme: ThemeData(colorScheme: const ColorScheme.light(error: themeErrorColor)),
+        home: Material(
+          child: Center(
+            child: TextFormField(
+              enabled: true,
+              autovalidateMode: AutovalidateMode.always,
+              decoration: InputDecoration(errorStyle: TextStyle(color: errorStyleColor)),
+              cursorErrorColor: cursorErrorColor,
+              validator: (String? value) {
+                return 'Please enter value';
+              },
+            ),
+          ),
+        ),
+      );
+    }
+
+    Future<void> runTest(Widget widget, {required Color expectedColor}) async {
+      await tester.pumpWidget(widget);
+      await tester.enterText(find.byType(TextField), 'a');
+      final EditableText textField = tester.widget(find.byType(EditableText).first);
+      await tester.pump();
+      expect(textField.cursorColor, expectedColor);
+    }
+
+    await runTest(buildWidget(), expectedColor: themeErrorColor);
+    await runTest(buildWidget(errorStyleColor: errorStyleColor), expectedColor: errorStyleColor);
+    await runTest(buildWidget(cursorErrorColor: cursorErrorColor), expectedColor: cursorErrorColor);
+    await runTest(
+      buildWidget(errorStyleColor: errorStyleColor, cursorErrorColor: cursorErrorColor),
+      expectedColor: cursorErrorColor,
+    );
+  });
+
+  testWidgets('TextFormField onChanged is called when the form is reset', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/123009.
+    final stateKey = GlobalKey<FormFieldState<String>>();
+    final formKey = GlobalKey<FormState>();
+    var value = 'initialValue';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Form(
+            key: formKey,
+            child: TextFormField(
+              key: stateKey,
+              initialValue: value,
+              onChanged: (String newValue) {
+                value = newValue;
+              },
+            ),
           ),
         ),
       ),
-    ));
+    );
 
     // Initial value is 'initialValue'.
     expect(stateKey.currentState!.value, 'initialValue');
@@ -1531,13 +1612,334 @@ void main() {
 
     // Change value to 'changedValue'.
     await tester.enterText(find.byType(TextField), 'changedValue');
-    expect(stateKey.currentState!.value,'changedValue');
+    expect(stateKey.currentState!.value, 'changedValue');
     expect(value, 'changedValue');
 
     // Should be back to 'initialValue' when the form is reset.
     formKey.currentState!.reset();
     await tester.pump();
-    expect(stateKey.currentState!.value,'initialValue');
+    expect(stateKey.currentState!.value, 'initialValue');
     expect(value, 'initialValue');
+  });
+
+  testWidgets('isValid returns false when forceErrorText is set and will change error display', (
+    WidgetTester tester,
+  ) async {
+    final fieldKey1 = GlobalKey<FormFieldState<String>>();
+    final fieldKey2 = GlobalKey<FormFieldState<String>>();
+    const forceErrorText = 'Forcing error.';
+    const validString = 'Valid string';
+    String? validator(String? s) => s == validString ? null : 'Error text';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: Material(
+                child: Form(
+                  child: ListView(
+                    children: <Widget>[
+                      TextFormField(
+                        key: fieldKey1,
+                        initialValue: validString,
+                        validator: validator,
+                        autovalidateMode: AutovalidateMode.disabled,
+                      ),
+                      TextFormField(
+                        key: fieldKey2,
+                        initialValue: '',
+                        forceErrorText: forceErrorText,
+                        validator: validator,
+                        autovalidateMode: AutovalidateMode.disabled,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(fieldKey1.currentState!.isValid, isTrue);
+    expect(fieldKey1.currentState!.hasError, isFalse);
+    expect(fieldKey2.currentState!.isValid, isFalse);
+    expect(fieldKey2.currentState!.hasError, isTrue);
+  });
+
+  testWidgets('forceErrorText will override InputDecoration.error when both are provided', (
+    WidgetTester tester,
+  ) async {
+    const forceErrorText = 'Forcing error';
+    const decorationErrorText = 'Decoration';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: Material(
+                child: Form(
+                  child: TextFormField(
+                    forceErrorText: forceErrorText,
+                    decoration: const InputDecoration(errorText: decorationErrorText),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text(forceErrorText), findsOne);
+    expect(find.text(decorationErrorText), findsNothing);
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/135292.
+  testWidgets('Widget returned by errorBuilder is shown', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: Center(
+            child: TextFormField(
+              autovalidateMode: AutovalidateMode.always,
+              validator: (String? value) => 'validation error',
+              errorBuilder: (BuildContext context, String errorText) => Text('**$errorText**'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pump();
+
+    expect(find.text('**validation error**'), findsOneWidget);
+  });
+
+  testWidgets(
+    'TextFormField asserts when both errorBuilder and decoration.errorText are provided',
+    (WidgetTester tester) async {
+      expect(
+        () => TextFormField(
+          decoration: const InputDecoration(errorText: 'Decoration error'),
+          errorBuilder: (BuildContext context, String errorText) {
+            return Text(errorText);
+          },
+        ),
+        throwsAssertionError,
+      );
+    },
+  );
+
+  group('context menu', () {
+    testWidgets(
+      'iOS uses the system context menu by default if supported',
+      (WidgetTester tester) async {
+        tester.platformDispatcher.supportsShowingSystemContextMenu = true;
+        addTearDown(() {
+          tester.platformDispatcher.resetSupportsShowingSystemContextMenu();
+          tester.view.reset();
+        });
+
+        final controller = TextEditingController(text: 'one two three');
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          // Don't wrap with the global View so that the change to
+          // platformDispatcher is read.
+          wrapWithView: false,
+          View(
+            view: tester.view,
+            child: MaterialApp(
+              home: Material(child: TextField(controller: controller)),
+            ),
+          ),
+        );
+
+        // No context menu shown.
+        expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+        expect(find.byType(SystemContextMenu), findsNothing);
+
+        // Double tap to select the first word and show the menu.
+        await tester.tapAt(textOffsetToPosition(tester, 1));
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tapAt(textOffsetToPosition(tester, 1));
+        await tester.pump(SelectionOverlay.fadeDuration);
+
+        expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+        expect(find.byType(SystemContextMenu), findsOneWidget);
+      },
+      skip: kIsWeb, // [intended] on web the browser handles the context menu.
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+  });
+
+  testWidgets(
+    'readOnly disallows SystemContextMenu',
+    (WidgetTester tester) async {
+      // Regression test for https://github.com/flutter/flutter/issues/170521.
+      tester.platformDispatcher.supportsShowingSystemContextMenu = true;
+      final controller = TextEditingController(text: 'abcdefghijklmnopqr');
+      addTearDown(() {
+        tester.platformDispatcher.resetSupportsShowingSystemContextMenu();
+        tester.view.reset();
+        controller.dispose();
+      });
+
+      var readOnly = true;
+      late StateSetter setState;
+
+      await tester.pumpWidget(
+        // Don't wrap with the global View so that the change to
+        // platformDispatcher is read.
+        wrapWithView: false,
+        View(
+          view: tester.view,
+          child: MaterialApp(
+            home: Material(
+              child: StatefulBuilder(
+                builder: (BuildContext context, StateSetter setter) {
+                  setState = setter;
+                  return TextFormField(readOnly: readOnly, controller: controller);
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final Duration waitDuration = SelectionOverlay.fadeDuration > kDoubleTapTimeout
+          ? SelectionOverlay.fadeDuration
+          : kDoubleTapTimeout;
+
+      // Double tap to select the text.
+      await tester.tapAt(textOffsetToPosition(tester, 5));
+      await tester.pump(kDoubleTapTimeout ~/ 2);
+      await tester.tapAt(textOffsetToPosition(tester, 5));
+      await tester.pump(waitDuration);
+
+      // No error as in https://github.com/flutter/flutter/issues/170521.
+
+      // The Flutter-drawn context menu is shown. The SystemContextMenu is not
+      // shown because readOnly is true.
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+      expect(find.byType(SystemContextMenu), findsNothing);
+
+      // Turn off readOnly and hide the context menu.
+      setState(() {
+        readOnly = false;
+      });
+      await tester.tap(find.text('Copy'));
+      await tester.pump(waitDuration);
+
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+      expect(find.byType(SystemContextMenu), findsNothing);
+
+      // Double tap to show the context menu again.
+      await tester.tapAt(textOffsetToPosition(tester, 5));
+      await tester.pump(kDoubleTapTimeout ~/ 2);
+      await tester.tapAt(textOffsetToPosition(tester, 5));
+      await tester.pump(waitDuration);
+
+      // Now iOS is showing the SystemContextMenu while others continue to show
+      // the Flutter-drawn context menu.
+      switch (defaultTargetPlatform) {
+        case TargetPlatform.iOS:
+          expect(find.byType(SystemContextMenu), findsOneWidget);
+        case TargetPlatform.macOS:
+        case TargetPlatform.android:
+        case TargetPlatform.fuchsia:
+        case TargetPlatform.linux:
+        case TargetPlatform.windows:
+          expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+      }
+    },
+    variant: TargetPlatformVariant.all(),
+    skip: kIsWeb, // [intended] on web the browser handles the context menu.
+  );
+
+  // Regression test for https://github.com/flutter/flutter/issues/176391.
+  testWidgets('TextFormField can inherit decoration from local InputDecorationThemeData', (
+    WidgetTester tester,
+  ) async {
+    const decoration = InputDecoration(labelText: 'Label');
+    const decorationTheme = InputDecorationThemeData(labelStyle: TextStyle(color: Colors.green));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InputDecorationTheme(
+            data: decorationTheme,
+            child: TextFormField(decoration: decoration),
+          ),
+        ),
+      ),
+    );
+
+    final InputDecorator decorator = tester.widget(find.byType(InputDecorator));
+    final InputDecoration expectedDecoration = decoration
+        .applyDefaults(decorationTheme)
+        .copyWith(enabled: true, hintMaxLines: 1);
+    expect(decorator.decoration, expectedDecoration);
+  });
+
+  testWidgets('TextFormField does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    final controller = TextEditingController(text: 'X');
+    addTearDown(tester.view.reset);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(child: TextFormField(controller: controller)),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(TextFormField)), Size.zero);
+    controller.selection = const TextSelection.collapsed(offset: 0);
+    await tester.pump();
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/180056.
+  testWidgets('TextFormField resets to initial value after setState', (WidgetTester tester) async {
+    final formKey = GlobalKey<FormState>();
+    final controller = TextEditingController(text: 'Initial Value');
+    addTearDown(controller.dispose);
+
+    late StateSetter setState;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setter) {
+              setState = setter;
+              return Form(
+                key: formKey,
+                child: TextFormField(controller: controller),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.enterText(find.byType(TextFormField), 'Changed');
+    await tester.pump();
+    expect(controller.text, 'Changed');
+
+    setState(() {});
+    await tester.pump();
+
+    formKey.currentState!.reset();
+    await tester.pump();
+
+    expect(controller.text, 'Initial Value');
   });
 }

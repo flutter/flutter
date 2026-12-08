@@ -51,7 +51,6 @@
   "reorderItemRight": "ផ្លាស់ទីទៅ​ស្តាំ",
   "expandedIconTapHint": "បង្រួម",
   "collapsedIconTapHint": "ពង្រីក",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "នៅសល់​ 1 តួ​ទៀត",
   "remainingTextFieldCharacterCountOther": "នៅសល់ $remainingCount តួ​ទៀត",
   "refreshIndicatorSemanticLabel": "ផ្ទុកឡើងវិញ",
@@ -145,5 +144,7 @@
   "menuDismissLabel": "ច្រានចោល​ម៉ឺនុយ",
   "lookUpButtonLabel": "រកមើល",
   "searchWebButtonLabel": "ស្វែងរក​លើបណ្ដាញ",
-  "shareButtonLabel": "ចែករំលែក..."
+  "shareButtonLabel": "ចែករំលែក",
+  "clearButtonTooltip": "សម្អាតអក្សរ",
+  "selectedDateLabel": "បានជ្រើសរើស"
 }

@@ -2,52 +2,77 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:meta/meta.dart';
 
 import '../base/analyze_size.dart';
 import '../base/common.dart';
+import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
+import '../base/platform.dart';
 import '../build_info.dart';
-import '../cache.dart';
+import '../build_system/build_system.dart';
+import '../context/tool_context.dart';
 import '../features.dart';
-import '../globals.dart' as globals;
 import '../linux/build_linux.dart';
-import '../project.dart';
-import '../runner/flutter_command.dart' show FlutterCommandResult;
+import '../runner/flutter_command.dart';
 import 'build.dart';
 
 /// A command to build a linux desktop target through a build shell script.
 class BuildLinuxCommand extends BuildSubCommand {
   BuildLinuxCommand({
-    required super.logger,
-    required OperatingSystemUtils operatingSystemUtils,
-    bool verboseHelp = false,
-  }) : _operatingSystemUtils = operatingSystemUtils,
-       super(verboseHelp: verboseHelp) {
-    addCommonDesktopBuildOptions(verboseHelp: verboseHelp);
-    final String defaultTargetPlatform =
-        (_operatingSystemUtils.hostPlatform == HostPlatform.linux_arm64) ?
-            'linux-arm64' : 'linux-x64';
-    argParser.addOption('target-platform',
+    required this.buildSystem,
+    required super.toolContext,
+    required super.verboseHelp,
+    required this._featureFlags,
+  }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {
+    final OperatingSystemUtils os = toolContext.os;
+    final TargetPlatform defaultTargetPlatform = switch (os.hostPlatform) {
+      HostPlatform.linux_arm64 => TargetPlatform.linux_arm64,
+      HostPlatform.linux_riscv64 => TargetPlatform.linux_riscv64,
+      _ => TargetPlatform.linux_x64,
+    };
+    _targetPlatformOption = DefaultedEnumOptionDescriptor<TargetPlatform>(
+      name: 'target-platform',
       defaultsTo: defaultTargetPlatform,
-      allowed: <String>['linux-arm64', 'linux-x64'],
+      values: const <TargetPlatform>[
+        TargetPlatform.linux_arm64,
+        TargetPlatform.linux_x64,
+        TargetPlatform.linux_riscv64,
+      ],
+      nameMapper: (TargetPlatform platform) => platform.getName(),
+      valueParser: TargetPlatform.fromName,
       help: 'The target platform for which the app is compiled.',
     );
-    argParser.addOption('target-sysroot',
-      defaultsTo: '/',
-      help: 'The root filesystem path of target platform for which '
-            'the app is compiled. This option is valid only '
-            'if the current host and target architectures are different.',
-    );
+    registerOptionBundles(const <OptionBundle>[DesktopBuildOptionsBundle()]);
+    argParser.addDescriptors(<OptionDescriptor<Object?>>[
+      _targetPlatformOption,
+      _targetSysroot,
+    ], verboseHelp: verboseHelp);
   }
 
-  final OperatingSystemUtils _operatingSystemUtils;
+  late final DefaultedEnumOptionDescriptor<TargetPlatform> _targetPlatformOption;
+
+  static const _targetSysroot = DefaultedStringOptionDescriptor(
+    name: 'target-sysroot',
+    defaultsTo: '/',
+    help:
+        'The root filesystem path of target platform for which '
+        'the app is compiled. This option is valid only '
+        'if the current host and target architectures are different.',
+  );
+
+  final BuildSystem buildSystem;
+  final FeatureFlags _featureFlags;
+
+  @visibleForTesting
+  FeatureFlags get featureFlags => _featureFlags;
 
   @override
-  final String name = 'linux';
+  final name = 'linux';
 
   @override
-  bool get hidden => !featureFlags.isLinuxEnabled || !globals.platform.isLinux;
+  bool get hidden => !_featureFlags.isLinuxEnabled || !toolContext.platform.isLinux;
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => <DevelopmentArtifact>{
@@ -57,48 +82,59 @@ class BuildLinuxCommand extends BuildSubCommand {
   @override
   String get description => 'Build a Linux desktop application.';
 
+  bool get configOnly => getValue(DesktopBuildOptionsBundle.configOnly);
+
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final BuildInfo buildInfo = await getBuildInfo();
-    final FlutterProject flutterProject = FlutterProject.current();
-    final TargetPlatform targetPlatform =
-        getTargetPlatformForName(stringArg('target-platform')!);
-    final bool needCrossBuild =
-        _operatingSystemUtils.hostPlatform.platformName
-            != targetPlatform.simpleName;
+    final ToolContext(
+      :FileSystem fs,
+      :Logger logger,
+      :OperatingSystemUtils os,
+      :Platform platform,
+    ) = toolContext;
 
-    if (!featureFlags.isLinuxEnabled) {
-      throwToolExit('"build linux" is not currently supported. To enable, run "flutter config --enable-linux-desktop".');
+    final BuildInfo buildInfo = await getBuildInfo();
+    final TargetPlatform targetPlatform = getValue(_targetPlatformOption);
+    final needCrossBuild = os.hostPlatform.cpuArch != targetPlatform.cpuArch;
+
+    if (!_featureFlags.isLinuxEnabled) {
+      throwToolExit(
+        '"build linux" is not currently supported. To enable, run "flutter config --enable-linux-desktop".',
+      );
     }
-    if (!globals.platform.isLinux) {
+    if (!platform.isLinux) {
       throwToolExit('"build linux" only supported on Linux hosts.');
     }
-    // Cross-building for x64 targets on arm64 hosts is not supported.
-    if (_operatingSystemUtils.hostPlatform != HostPlatform.linux_x64 &&
-        targetPlatform != TargetPlatform.linux_arm64) {
+    // Cross-building is only supported on x64 hosts
+    if (os.hostPlatform != HostPlatform.linux_x64 && needCrossBuild) {
       throwToolExit('"cross-building" only supported on Linux x64 hosts.');
     }
     // TODO(fujino): https://github.com/flutter/flutter/issues/74929
-    if (_operatingSystemUtils.hostPlatform == HostPlatform.linux_x64 &&
-        targetPlatform == TargetPlatform.linux_arm64) {
+    if (os.hostPlatform == HostPlatform.linux_x64 && targetPlatform == TargetPlatform.linux_arm64) {
       throwToolExit(
-          'Cross-build from Linux x64 host to Linux arm64 target is not currently supported.');
+        'Cross-build from Linux x64 host to Linux arm64 target is not currently supported.',
+      );
     }
-    displayNullSafetyMode(buildInfo);
-    final Logger logger = globals.logger;
+    // Building for riscv64 (on a non-riscv64 host) is experimental
+    if (os.hostPlatform != HostPlatform.linux_riscv64 &&
+        targetPlatform == TargetPlatform.linux_riscv64 &&
+        !_featureFlags.isRiscv64SupportEnabled) {
+      throwToolExit(
+        'Building for Linux riscv64 is currently an experimental feature. To enable, run "flutter config --enable-riscv64"',
+      );
+    }
     await buildLinux(
-      flutterProject.linux,
+      project.linux,
       buildInfo,
+      analytics: analytics,
+      featureFlags: _featureFlags,
       target: targetFile,
-      sizeAnalyzer: SizeAnalyzer(
-        fileSystem: globals.fs,
-        logger: logger,
-        flutterUsage: globals.flutterUsage,
-      ),
+      sizeAnalyzer: SizeAnalyzer(fileSystem: fs, logger: logger, analytics: analytics),
       needCrossBuild: needCrossBuild,
       targetPlatform: targetPlatform,
-      targetSysroot: stringArg('target-sysroot')!,
-      logger: logger,
+      targetSysroot: getValue(_targetSysroot),
+      toolContext: toolContext,
+      configOnly: configOnly,
     );
     return FlutterCommandResult.success();
   }

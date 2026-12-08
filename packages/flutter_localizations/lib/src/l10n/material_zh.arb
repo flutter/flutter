@@ -51,7 +51,6 @@
   "reorderItemRight": "右移",
   "expandedIconTapHint": "收起",
   "collapsedIconTapHint": "展开",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "还可输入 1 个字符",
   "remainingTextFieldCharacterCountOther": "还可输入 $remainingCount 个字符",
   "refreshIndicatorSemanticLabel": "刷新",
@@ -143,7 +142,9 @@
   "expandedHint": "已收起",
   "collapsedHint": "已展开",
   "menuDismissLabel": "关闭菜单",
-  "lookUpButtonLabel": "向上看",
-  "searchWebButtonLabel": "在网络上搜索",
-  "shareButtonLabel": "分享…"
+  "lookUpButtonLabel": "查询",
+  "searchWebButtonLabel": "搜索",
+  "shareButtonLabel": "分享",
+  "clearButtonTooltip": "清除文字",
+  "selectedDateLabel": "已选择"
 }

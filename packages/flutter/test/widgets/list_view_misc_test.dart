@@ -4,12 +4,11 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 const Key blockKey = Key('test');
 
 void main() {
-  testWidgetsWithLeakTracking('Cannot scroll a non-overflowing block', (WidgetTester tester) async {
+  testWidgets('Cannot scroll a non-overflowing block', (WidgetTester tester) async {
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -37,7 +36,7 @@ void main() {
     await gesture.up();
   });
 
-  testWidgetsWithLeakTracking('Can scroll an overflowing block', (WidgetTester tester) async {
+  testWidgets('Can scroll an overflowing block', (WidgetTester tester) async {
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -68,11 +67,11 @@ void main() {
     await gesture.up();
   });
 
-  testWidgetsWithLeakTracking('ListView reverse', (WidgetTester tester) async {
-    int first = 0;
-    int second = 0;
+  testWidgets('ListView reverse', (WidgetTester tester) async {
+    var first = 0;
+    var second = 0;
 
-    Widget buildBlock({ bool reverse = false }) {
+    Widget buildBlock({bool reverse = false}) {
       return Directionality(
         textDirection: TextDirection.ltr,
         child: ListView(
@@ -80,14 +79,18 @@ void main() {
           reverse: reverse,
           children: <Widget>[
             GestureDetector(
-              onTap: () { first += 1; },
+              onTap: () {
+                first += 1;
+              },
               child: Container(
                 height: 350.0, // more than half the height of the test area
                 color: const Color(0xFF00FF00),
               ),
             ),
             GestureDetector(
-              onTap: () { second += 1; },
+              onTap: () {
+                second += 1;
+              },
               child: Container(
                 height: 350.0, // more than half the height of the test area
                 color: const Color(0xFF0000FF),
@@ -100,7 +103,7 @@ void main() {
 
     await tester.pumpWidget(buildBlock(reverse: true));
 
-    const Offset target = Offset(200.0, 200.0);
+    const target = Offset(200.0, 200.0);
     await tester.tapAt(target);
     expect(first, equals(0));
     expect(second, equals(1));
@@ -112,8 +115,8 @@ void main() {
     expect(second, equals(1));
   });
 
-  testWidgetsWithLeakTracking('ListView controller', (WidgetTester tester) async {
-    final ScrollController controller = ScrollController();
+  testWidgets('ListView controller', (WidgetTester tester) async {
+    final controller = ScrollController();
     addTearDown(controller.dispose);
 
     Widget buildBlock() {
@@ -125,12 +128,15 @@ void main() {
         ),
       );
     }
+
     await tester.pumpWidget(buildBlock());
     expect(controller.offset, equals(0.0));
   });
 
-  testWidgetsWithLeakTracking('SliverBlockChildListDelegate.estimateMaxScrollOffset hits end', (WidgetTester tester) async {
-    final SliverChildListDelegate delegate = SliverChildListDelegate(<Widget>[
+  testWidgets('SliverBlockChildListDelegate.estimateMaxScrollOffset hits end', (
+    WidgetTester tester,
+  ) async {
+    final delegate = SliverChildListDelegate(<Widget>[
       Container(),
       Container(),
       Container(),
@@ -141,17 +147,13 @@ void main() {
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
-        child: CustomScrollView(
-          slivers: <Widget>[
-            SliverList(
-              delegate: delegate,
-            ),
-          ],
-        ),
+        child: CustomScrollView(slivers: <Widget>[SliverList(delegate: delegate)]),
       ),
     );
 
-    final SliverMultiBoxAdaptorElement element = tester.element(find.byType(SliverList, skipOffstage: false));
+    final SliverMultiBoxAdaptorElement element = tester.element(
+      find.byType(SliverList, skipOffstage: false),
+    );
 
     final double maxScrollOffset = element.estimateMaxScrollOffset(
       null,
@@ -163,12 +165,13 @@ void main() {
     expect(maxScrollOffset, equals(26.0));
   });
 
-  testWidgetsWithLeakTracking('Resizing a ListView child restores scroll offset', (WidgetTester tester) async {
+  testWidgets('Resizing a ListView child restores scroll offset', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/9221
-    final AnimationController controller = AnimationController(
+    final controller = AnimationController(
       vsync: const TestVSync(),
       duration: const Duration(milliseconds: 200),
     );
+    addTearDown(controller.dispose);
 
     // The overall height of the frame is (as ever) 600
     Widget buildFrame() {
@@ -180,34 +183,16 @@ void main() {
               // The overall height of the ListView's contents is 500
               child: ListView(
                 children: const <Widget>[
-                  SizedBox(
-                    height: 150.0,
-                    child: Center(
-                      child: Text('top'),
-                    ),
-                  ),
-                  SizedBox(
-                    height: 200.0,
-                    child: Center(
-                      child: Text('middle'),
-                    ),
-                  ),
-                  SizedBox(
-                    height: 150.0,
-                    child: Center(
-                      child: Text('bottom'),
-                    ),
-                  ),
+                  SizedBox(height: 150.0, child: Center(child: Text('top'))),
+                  SizedBox(height: 200.0, child: Center(child: Text('middle'))),
+                  SizedBox(height: 150.0, child: Center(child: Text('bottom'))),
                 ],
               ),
             ),
             // If this widget's height is > 100 the ListView can scroll.
             SizeTransition(
               sizeFactor: controller.view,
-              child: const SizedBox(
-                height: 300.0,
-                child: Text('keyboard'),
-              ),
+              child: const SizedBox(height: 300.0, child: Text('keyboard')),
             ),
           ],
         ),

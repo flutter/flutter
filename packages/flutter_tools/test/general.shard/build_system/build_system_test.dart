@@ -17,14 +17,15 @@ import 'package:flutter_tools/src/convert.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
+import '../../src/fakes.dart';
 
 void main() {
   late FileSystem fileSystem;
   late Environment environment;
-  late Target fooTarget;
-  late Target barTarget;
-  late Target fizzTarget;
-  late Target sharedTarget;
+  late TestTarget fooTarget;
+  late TestTarget barTarget;
+  late TestTarget fizzTarget;
+  late TestTarget sharedTarget;
   late int fooInvocations;
   late int barInvocations;
   late int shared;
@@ -36,59 +37,47 @@ void main() {
     shared = 0;
 
     /// Create various test targets.
-    fooTarget = TestTarget((Environment environment) async {
-      environment
-        .buildDir
-        .childFile('out')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('hey');
-      fooInvocations++;
-    })
-      ..name = 'foo'
-      ..inputs = const <Source>[
-        Source.pattern('{PROJECT_DIR}/foo.dart'),
-      ]
-      ..outputs = const <Source>[
-        Source.pattern('{BUILD_DIR}/out'),
-      ]
-      ..dependencies = <Target>[];
-    barTarget = TestTarget((Environment environment) async {
-      environment.buildDir
-        .childFile('bar')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('there');
-      barInvocations++;
-    })
-      ..name = 'bar'
-      ..inputs = const <Source>[
-        Source.pattern('{BUILD_DIR}/out'),
-      ]
-      ..outputs = const <Source>[
-        Source.pattern('{BUILD_DIR}/bar'),
-      ]
-      ..dependencies = <Target>[];
-    fizzTarget = TestTarget((Environment environment) async {
-      throw Exception('something bad happens');
-    })
-      ..name = 'fizz'
-      ..inputs = const <Source>[
-        Source.pattern('{BUILD_DIR}/out'),
-      ]
-      ..outputs = const <Source>[
-        Source.pattern('{BUILD_DIR}/fizz'),
-      ]
-      ..dependencies = <Target>[fooTarget];
-    sharedTarget = TestTarget((Environment environment) async {
-      shared += 1;
-    })
-      ..name = 'shared'
-      ..inputs = const <Source>[
-        Source.pattern('{PROJECT_DIR}/foo.dart'),
-      ];
-    final Artifacts artifacts = Artifacts.test();
+    fooTarget =
+        TestTarget((Environment environment) async {
+            environment.buildDir.childFile('out')
+              ..createSync(recursive: true)
+              ..writeAsStringSync('hey');
+            fooInvocations++;
+          })
+          ..name = 'foo'
+          ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/foo.dart')]
+          ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/out')]
+          ..dependencies = <Target>[];
+    barTarget =
+        TestTarget((Environment environment) async {
+            environment.buildDir.childFile('bar')
+              ..createSync(recursive: true)
+              ..writeAsStringSync('there');
+            barInvocations++;
+          })
+          ..name = 'bar'
+          ..inputs = const <Source>[Source.pattern('{BUILD_DIR}/out')]
+          ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/bar')]
+          ..dependencies = <Target>[];
+    fizzTarget =
+        TestTarget((Environment environment) async {
+            throw Exception('something bad happens');
+          })
+          ..name = 'fizz'
+          ..inputs = const <Source>[Source.pattern('{BUILD_DIR}/out')]
+          ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/fizz')]
+          ..dependencies = <Target>[fooTarget];
+    sharedTarget =
+        TestTarget((Environment environment) async {
+            shared += 1;
+          })
+          ..name = 'shared'
+          ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/foo.dart')];
+    final artifacts = Artifacts.test();
     environment = Environment.test(
       fileSystem.currentDirectory,
       artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
       processManager: FakeProcessManager.any(),
       fileSystem: fileSystem,
       logger: BufferLogger.test(),
@@ -99,7 +88,85 @@ void main() {
     fileSystem.file('pubspec.yaml').createSync();
   });
 
-  testWithoutContext('Does not throw exception if asked to build with missing inputs', () async {
+  test('build invalidates when outputs are added or removed', () async {
+    final fileSystem = MemoryFileSystem.test();
+    final Directory buildDir = fileSystem.systemTempDirectory.childDirectory('BuildDirectory');
+    final environment = Environment.test(
+      fileSystem.currentDirectory,
+      buildDir: buildDir,
+      artifacts: Artifacts.test(),
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+    );
+
+    // A unique hash of this build's particular environment. See class [Environment].
+    const buildPrefix = '6666cd76f96956469e7be39d750cc7d9';
+
+    final File txt1 = buildDir.childDirectory(buildPrefix).childFile('1.txt')
+      ..createSync(recursive: true);
+    final File txt2 = buildDir.childDirectory(buildPrefix).childFile('2.txt')
+      ..createSync(recursive: true);
+
+    // Outputs added
+    var allFilesTarget = TestTarget((Environment environment) async {})
+      ..name = 'allTextFiles'
+      ..outputs = const <Source>[
+        Source.pattern('{BUILD_DIR}/1.txt'),
+        Source.pattern('{BUILD_DIR}/2.txt'),
+      ]
+      ..dependencies = <Target>[];
+
+    final testLogger = BufferLogger.test();
+    final BuildSystem buildSystem = setUpBuildSystem(fileSystem, logger: testLogger);
+    BuildResult result = await buildSystem.build(allFilesTarget, environment);
+    expect(result.success, true);
+    expect(
+      testLogger.traceText,
+      contains(
+        'InvalidatedReasonKind.outputSetAddition: The following outputs were added to the output set: '
+        '${txt1.path},'
+        '${txt2.path}',
+      ),
+    );
+
+    testLogger.clear();
+    expect(testLogger.traceText, isEmpty);
+
+    // No change
+    allFilesTarget = TestTarget((Environment environment) async {})
+      ..name = 'allTextFiles'
+      ..outputs = const <Source>[
+        Source.pattern('{BUILD_DIR}/1.txt'),
+        Source.pattern('{BUILD_DIR}/2.txt'),
+      ]
+      ..dependencies = <Target>[];
+    result = await buildSystem.build(allFilesTarget, environment);
+    expect(result.success, true);
+    expect(testLogger.traceText, contains('Skipping target: allTextFiles'));
+    expect(testLogger.traceText, isNot(contains('InvalidatedReasonKind')));
+
+    testLogger.clear();
+    expect(testLogger.traceText, isEmpty);
+
+    // Output removed
+    allFilesTarget = TestTarget((Environment environment) async {})
+      ..name = 'allTextFiles'
+      ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/1.txt')]
+      ..dependencies = <Target>[];
+    result = await buildSystem.build(allFilesTarget, environment);
+    expect(result.success, true);
+    expect(
+      testLogger.traceText,
+      contains(
+        'allTextFiles: Starting due to {InvalidatedReasonKind.outputSetRemoval: The following outputs were removed from the output set: '
+        '${txt2.path}',
+      ),
+    );
+  });
+
+  test('Does not throw exception if asked to build with missing inputs', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
 
     // Delete required input file.
@@ -109,38 +176,51 @@ void main() {
     expect(buildResult.hasException, false);
   });
 
-  testWithoutContext('Does not throw exception if it does not produce a specified output', () async {
+  test('Does not throw exception if it does not produce a specified output', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
 
     // This target is document as producing foo.dart but does not actually
     // output this value.
     final Target badTarget = TestTarget((Environment environment) async {})
-      ..inputs = const <Source>[
-        Source.pattern('{PROJECT_DIR}/foo.dart'),
-      ]
-      ..outputs = const <Source>[
-        Source.pattern('{BUILD_DIR}/out'),
-      ];
+      ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/foo.dart')]
+      ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/out')];
     final BuildResult result = await buildSystem.build(badTarget, environment);
 
     expect(result.hasException, false);
   });
 
-  testWithoutContext('Saves a stamp file with inputs and outputs', () async {
+  test('Saves a stamp file with inputs and outputs', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
     await buildSystem.build(fooTarget, environment);
-    final File stampFile = fileSystem.file(
-      '${environment.buildDir.path}/foo.stamp');
+    final File stampFile = fileSystem.file('${environment.buildDir.path}/foo.stamp');
 
     expect(stampFile, exists);
 
     final Map<String, Object?>? stampContents = castStringKeyedMap(
-      json.decode(stampFile.readAsStringSync()));
+      json.decode(stampFile.readAsStringSync()),
+    );
 
     expect(stampContents, containsPair('inputs', <Object>['/foo.dart']));
+    expect(stampContents!.containsKey('buildKey'), false);
   });
 
-  testWithoutContext('Creates a BuildResult with inputs and outputs', () async {
+  test('Saves a stamp file with inputs, outputs and build key', () async {
+    fooTarget.buildKey = 'fooBuildKey';
+    final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
+    await buildSystem.build(fooTarget, environment);
+    final File stampFile = fileSystem.file('${environment.buildDir.path}/foo.stamp');
+
+    expect(stampFile, exists);
+
+    final Map<String, Object?>? stampContents = castStringKeyedMap(
+      json.decode(stampFile.readAsStringSync()),
+    );
+
+    expect(stampContents, containsPair('inputs', <Object>['/foo.dart']));
+    expect(stampContents, containsPair('buildKey', 'fooBuildKey'));
+  });
+
+  test('Creates a BuildResult with inputs and outputs', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
     final BuildResult result = await buildSystem.build(fooTarget, environment);
 
@@ -148,7 +228,79 @@ void main() {
     expect(result.outputFiles.single.path, '${environment.buildDir.path}/out');
   });
 
-  testWithoutContext('Does not re-invoke build if stamp is valid', () async {
+  group('BuildResult.outputs filtering', () {
+    final allFilesTarget = TestTarget((Environment environment) async {})
+      ..name = 'allTextFiles'
+      ..inputs = const <Source>[
+        Source.pattern('{PROJECT_DIR}/*'),
+        Source.pattern('{PROJECT_DIR}/*/*'),
+      ]
+      ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/out')]
+      ..dependencies = <Target>[];
+    late BuildSystem buildSystem;
+
+    setUp(() {
+      buildSystem = setUpBuildSystem(fileSystem);
+    });
+
+    test('normally would update when something has changed', () async {
+      environment.projectDir.childFile('foo.dart').createSync();
+      final BuildResult result = await buildSystem.build(allFilesTarget, environment);
+      expect(
+        result.inputFiles,
+        contains(isA<File>().having((File f) => f.path, 'path', endsWith('foo.dart'))),
+      );
+    });
+
+    test('ignores the .dart_tool directory', () async {
+      environment.projectDir.childDirectory('.dart_tool').createSync();
+      environment.projectDir.childDirectory('.dart_tool').childFile('IGNORE_ME.txt').createSync();
+      final BuildResult result = await buildSystem.build(allFilesTarget, environment);
+      expect(
+        result.inputFiles,
+        isNot(contains(isA<File>().having((File f) => f.path, 'path', endsWith('IGNORE_ME.txt')))),
+      );
+    });
+
+    test('ignores files named .flutter-plugins', () async {
+      environment.projectDir.childFile('.flutter-plugins').createSync();
+      final BuildResult result = await buildSystem.build(allFilesTarget, environment);
+      expect(
+        result.inputFiles,
+        isNot(
+          contains(isA<File>().having((File f) => f.path, 'path', endsWith('.flutter-plugins'))),
+        ),
+      );
+    });
+
+    test('ignores files named .flutter-plugins-dependencies', () async {
+      environment.projectDir.childFile('.flutter-plugins-dependencies').createSync();
+      final BuildResult result = await buildSystem.build(allFilesTarget, environment);
+      expect(
+        result.inputFiles,
+        isNot(
+          contains(
+            isA<File>().having(
+              (File f) => f.path,
+              'path',
+              endsWith('.flutter-plugins-dependencies'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('ignores files ending with .xcconfig', () async {
+      environment.projectDir.childFile('foo.xcconfig').createSync();
+      final BuildResult result = await buildSystem.build(allFilesTarget, environment);
+      expect(
+        result.inputFiles,
+        isNot(contains(isA<File>().having((File f) => f.path, 'path', endsWith('.xcconfig')))),
+      );
+    });
+  });
+
+  test('Does not re-invoke build if stamp is valid', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
 
     await buildSystem.build(fooTarget, environment);
@@ -157,7 +309,7 @@ void main() {
     expect(fooInvocations, 1);
   });
 
-  testWithoutContext('Re-invoke build if input is modified', () async {
+  test('Re-invoke build if input is modified', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
     await buildSystem.build(fooTarget, environment);
 
@@ -168,7 +320,20 @@ void main() {
     expect(fooInvocations, 2);
   });
 
-  testWithoutContext('does not re-invoke build if input timestamp changes', () async {
+  test('Re-invoke build if build key is modified', () async {
+    final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
+    fooTarget.buildKey = 'old';
+
+    await buildSystem.build(fooTarget, environment);
+
+    fooTarget.buildKey = 'new';
+
+    await buildSystem.build(fooTarget, environment);
+
+    expect(fooInvocations, 2);
+  });
+
+  test('does not re-invoke build if input timestamp changes', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
     await buildSystem.build(fooTarget, environment);
 
@@ -179,7 +344,7 @@ void main() {
     expect(fooInvocations, 1);
   });
 
-  testWithoutContext('does not re-invoke build if output timestamp changes', () async {
+  test('does not re-invoke build if output timestamp changes', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
     await buildSystem.build(fooTarget, environment);
 
@@ -191,8 +356,7 @@ void main() {
     expect(fooInvocations, 1);
   });
 
-
-  testWithoutContext('Re-invoke build if output is modified', () async {
+  test('Re-invoke build if output is modified', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
     await buildSystem.build(fooTarget, environment);
 
@@ -203,7 +367,7 @@ void main() {
     expect(fooInvocations, 2);
   });
 
-  testWithoutContext('Runs dependencies of targets', () async {
+  test('Runs dependencies of targets', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
     barTarget.dependencies.add(fooTarget);
 
@@ -214,7 +378,7 @@ void main() {
     expect(barInvocations, 1);
   });
 
-  testWithoutContext('Only invokes shared dependencies once', () async {
+  test('Only invokes shared dependencies once', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
     fooTarget.dependencies.add(sharedTarget);
     barTarget.dependencies.add(sharedTarget);
@@ -225,24 +389,68 @@ void main() {
     expect(shared, 1);
   });
 
-  testWithoutContext('Automatically cleans old outputs when build graph changes', () async {
+  test('Automatically cleans old outputs when build graph changes', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
-    final TestTarget testTarget = TestTarget((Environment environment) async {
-      environment.buildDir.childFile('foo.out').createSync();
-    })
-      ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/foo.dart')]
-      ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/foo.out')];
+    final File preservedMacOSFile = environment.outputDir.childFile(
+      'FlutterMacOS.framework/Versions/A/FlutterMacOS',
+    );
+    final File preservedIOSFile = environment.outputDir.childFile('Flutter.framework/Flutter');
+    final testTarget =
+        TestTarget((Environment environment) async {
+            environment.buildDir.childFile('foo.out').createSync();
+            preservedMacOSFile.createSync(recursive: true);
+            preservedIOSFile.createSync(recursive: true);
+          })
+          ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/foo.dart')]
+          ..outputs = const <Source>[
+            Source.pattern('{BUILD_DIR}/foo.out'),
+            kFlutterMacOSFrameworkBinarySource,
+            kFlutterIOSFrameworkBinarySource,
+          ];
     fileSystem.file('foo.dart').createSync();
 
     await buildSystem.build(testTarget, environment);
 
     expect(environment.buildDir.childFile('foo.out'), exists);
+    expect(preservedMacOSFile, exists);
+    expect(preservedIOSFile, exists);
 
-    final TestTarget testTarget2 = TestTarget((Environment environment) async {
-      environment.buildDir.childFile('bar.out').createSync();
-    })
-      ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/foo.dart')]
-      ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/bar.out')];
+    final testTarget2 =
+        TestTarget((Environment environment) async {
+            environment.buildDir.childFile('bar.out').createSync();
+          })
+          ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/foo.dart')]
+          ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/bar.out')];
+
+    await buildSystem.build(testTarget2, environment);
+
+    expect(environment.buildDir.childFile('bar.out'), exists);
+    expect(environment.buildDir.childFile('foo.out'), isNot(exists));
+    expect(preservedMacOSFile, exists);
+    expect(preservedIOSFile, exists);
+  });
+
+  test('Does not crash when filesystem and cache are out of sync', () async {
+    final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
+    final testTarget =
+        TestTarget((Environment environment) async {
+            environment.buildDir.childFile('foo.out').createSync();
+          })
+          ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/foo.dart')]
+          ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/foo.out')];
+    fileSystem.file('foo.dart').createSync();
+
+    await buildSystem.build(testTarget, environment);
+
+    expect(environment.buildDir.childFile('foo.out'), exists);
+    environment.buildDir.childFile('foo.out').deleteSync();
+
+    final testTarget2 =
+        TestTarget((Environment environment) async {
+            environment.buildDir.childFile('bar.out').createSync();
+          })
+          ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/foo.dart')]
+          ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/bar.out')];
 
     await buildSystem.build(testTarget2, environment);
 
@@ -250,99 +458,66 @@ void main() {
     expect(environment.buildDir.childFile('foo.out'), isNot(exists));
   });
 
-  testWithoutContext('Does not crash when filesystem and cache are out of sync', () async {
+  test('Reruns build if stamp is corrupted', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
-    final TestTarget testWithoutContextTarget = TestTarget((Environment environment) async {
-      environment.buildDir.childFile('foo.out').createSync();
-    })
-      ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/foo.dart')]
-      ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/foo.out')];
+    final testTarget =
+        TestTarget((Environment environment) async {
+            environment.buildDir.childFile('foo.out').createSync();
+          })
+          ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/foo.dart')]
+          ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/foo.out')];
     fileSystem.file('foo.dart').createSync();
-
-    await buildSystem.build(testWithoutContextTarget, environment);
-
-    expect(environment.buildDir.childFile('foo.out'), exists);
-    environment.buildDir.childFile('foo.out').deleteSync();
-
-    final TestTarget testWithoutContextTarget2 = TestTarget((Environment environment) async {
-      environment.buildDir.childFile('bar.out').createSync();
-    })
-      ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/foo.dart')]
-      ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/bar.out')];
-
-    await buildSystem.build(testWithoutContextTarget2, environment);
-
-    expect(environment.buildDir.childFile('bar.out'), exists);
-    expect(environment.buildDir.childFile('foo.out'), isNot(exists));
-  });
-
-  testWithoutContext('Reruns build if stamp is corrupted', () async {
-    final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
-    final TestTarget testWithoutContextTarget = TestTarget((Environment environment) async {
-      environment.buildDir.childFile('foo.out').createSync();
-    })
-      ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/foo.dart')]
-      ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/foo.out')];
-    fileSystem.file('foo.dart').createSync();
-    await buildSystem.build(testWithoutContextTarget, environment);
+    await buildSystem.build(testTarget, environment);
 
     // invalid JSON
-    environment.buildDir.childFile('testWithoutContext.stamp').writeAsStringSync('{X');
-    await buildSystem.build(testWithoutContextTarget, environment);
+    environment.buildDir.childFile('test.stamp').writeAsStringSync('{X');
+    await buildSystem.build(testTarget, environment);
 
     // empty file
-    environment.buildDir.childFile('testWithoutContext.stamp').writeAsStringSync('');
-    await buildSystem.build(testWithoutContextTarget, environment);
+    environment.buildDir.childFile('test.stamp').writeAsStringSync('');
+    await buildSystem.build(testTarget, environment);
 
     // invalid format
-    environment.buildDir.childFile('testWithoutContext.stamp').writeAsStringSync('{"inputs": 2, "outputs": 3}');
-    await buildSystem.build(testWithoutContextTarget, environment);
+    environment.buildDir.childFile('test.stamp').writeAsStringSync('{"inputs": 2, "outputs": 3}');
+    await buildSystem.build(testTarget, environment);
   });
 
-
-  testWithoutContext('handles a throwing build action without crashing', () async {
+  test('handles a throwing build action without crashing', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
     final BuildResult result = await buildSystem.build(fizzTarget, environment);
 
     expect(result.hasException, true);
   });
 
-  testWithoutContext('Can describe itself with JSON output', () {
+  test('Can describe itself with JSON output', () {
     environment.buildDir.createSync(recursive: true);
 
     expect(fooTarget.toJson(environment), <String, Object?>{
-      'inputs':  <Object>[
-        '/foo.dart',
-      ],
-      'outputs': <Object>[
-        fileSystem.path.join(environment.buildDir.path, 'out'),
-      ],
+      'inputs': <Object>['/foo.dart'],
+      'outputs': <Object>[fileSystem.path.join(environment.buildDir.path, 'out')],
       'dependencies': <Object>[],
-      'name':  'foo',
+      'name': 'foo',
       'stamp': fileSystem.path.join(environment.buildDir.path, 'foo.stamp'),
     });
   });
 
-  testWithoutContext('Can find dependency cycles', () {
+  test('Can find dependency cycles', () {
     final Target barTarget = TestTarget()..name = 'bar';
     final Target fooTarget = TestTarget()..name = 'foo';
     barTarget.dependencies.add(fooTarget);
     fooTarget.dependencies.add(barTarget);
 
-    expect(() => checkCycles(barTarget), throwsA(isA<CycleException>()));
+    expect(() => checkCycles(barTarget, environment), throwsA(isA<CycleException>()));
   });
 
-  testWithoutContext('Target with depfile dependency will not run twice without invalidation', () async {
+  test('Target with depfile dependency will not run twice without invalidation', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
-    int called = 0;
-    final TestTarget target = TestTarget((Environment environment) async {
-      environment.buildDir
-        .childFile('example.d')
-        .writeAsStringSync('a.txt: b.txt');
+    var called = 0;
+    final target = TestTarget((Environment environment) async {
+      environment.buildDir.childFile('example.d').writeAsStringSync('a.txt: b.txt');
       fileSystem.file('a.txt').writeAsStringSync('a');
       called += 1;
-    })
-      ..depfiles = <String>['example.d'];
+    })..depfiles = <String>['example.d'];
     fileSystem.file('b.txt').writeAsStringSync('b');
 
     await buildSystem.build(target, environment);
@@ -356,22 +531,18 @@ void main() {
     expect(called, 1);
   });
 
-  testWithoutContext('Target with depfile dependency will not run twice without '
-    'invalidation in incremental builds', () async {
+  test('Target with depfile dependency will not run twice without '
+      'invalidation in incremental builds', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
-    int called = 0;
-    final TestTarget target = TestTarget((Environment environment) async {
-      environment.buildDir
-        .childFile('example.d')
-        .writeAsStringSync('a.txt: b.txt');
+    var called = 0;
+    final target = TestTarget((Environment environment) async {
+      environment.buildDir.childFile('example.d').writeAsStringSync('a.txt: b.txt');
       fileSystem.file('a.txt').writeAsStringSync('a');
       called += 1;
-    })
-      ..depfiles = <String>['example.d'];
+    })..depfiles = <String>['example.d'];
     fileSystem.file('b.txt').writeAsStringSync('b');
 
-    final BuildResult result = await buildSystem
-      .buildIncremental(target, environment, null);
+    final BuildResult result = await buildSystem.buildIncremental(target, environment, null);
 
     expect(fileSystem.file('a.txt'), exists);
     expect(called, 1);
@@ -382,19 +553,21 @@ void main() {
     expect(called, 1);
   });
 
-  testWithoutContext('output directory is an input to the build',  () async {
-    final Environment environmentA = Environment.test(
+  test('output directory is an input to the build', () async {
+    final environmentA = Environment.test(
       fileSystem.currentDirectory,
       outputDir: fileSystem.directory('a'),
       artifacts: Artifacts.test(),
+      featureFlags: TestFeatureFlags(),
       processManager: FakeProcessManager.any(),
       fileSystem: fileSystem,
       logger: BufferLogger.test(),
     );
-    final Environment environmentB = Environment.test(
+    final environmentB = Environment.test(
       fileSystem.currentDirectory,
       outputDir: fileSystem.directory('b'),
       artifacts: Artifacts.test(),
+      featureFlags: TestFeatureFlags(),
       processManager: FakeProcessManager.any(),
       fileSystem: fileSystem,
       logger: BufferLogger.test(),
@@ -403,49 +576,44 @@ void main() {
     expect(environmentA.buildDir.path, isNot(environmentB.buildDir.path));
   });
 
-  testWithoutContext('Additional inputs do not change the build configuration',  () async {
-    final Environment environmentA = Environment.test(
+  test('Additional inputs do not change the build configuration', () async {
+    final environmentA = Environment.test(
       fileSystem.currentDirectory,
       artifacts: Artifacts.test(),
+      featureFlags: TestFeatureFlags(),
       processManager: FakeProcessManager.any(),
       fileSystem: fileSystem,
       logger: BufferLogger.test(),
-      inputs: <String, String>{
-        'C': 'D',
-      }
+      inputs: <String, String>{'C': 'D'},
     );
-    final Environment environmentB = Environment.test(
+    final environmentB = Environment.test(
       fileSystem.currentDirectory,
       artifacts: Artifacts.test(),
+      featureFlags: TestFeatureFlags(),
       processManager: FakeProcessManager.any(),
       fileSystem: fileSystem,
       logger: BufferLogger.test(),
-      inputs: <String, String>{
-        'A': 'B',
-      }
+      inputs: <String, String>{'A': 'B'},
     );
 
     expect(environmentA.buildDir.path, equals(environmentB.buildDir.path));
   });
 
-  testWithoutContext('A target with depfile dependencies can delete stale outputs on the first run',  () async {
+  test('A target with depfile dependencies can delete stale outputs on the first run', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
-    int called = 0;
-    final TestTarget target = TestTarget((Environment environment) async {
+    var called = 0;
+    final target = TestTarget((Environment environment) async {
       if (called == 0) {
-        environment.buildDir.childFile('example.d')
-          .writeAsStringSync('a.txt c.txt: b.txt');
+        environment.buildDir.childFile('example.d').writeAsStringSync('a.txt c.txt: b.txt');
         fileSystem.file('a.txt').writeAsStringSync('a');
         fileSystem.file('c.txt').writeAsStringSync('a');
       } else {
         // On second run, we no longer claim c.txt as an output.
-        environment.buildDir.childFile('example.d')
-          .writeAsStringSync('a.txt: b.txt');
+        environment.buildDir.childFile('example.d').writeAsStringSync('a.txt: b.txt');
         fileSystem.file('a.txt').writeAsStringSync('a');
       }
       called += 1;
-    })
-      ..depfiles = const <String>['example.d'];
+    })..depfiles = const <String>['example.d'];
     fileSystem.file('b.txt').writeAsStringSync('b');
 
     await buildSystem.build(target, environment);
@@ -463,23 +631,26 @@ void main() {
     expect(called, 2);
   });
 
-  testWithoutContext('trackSharedBuildDirectory handles a missing .last_build_id', () {
+  test('trackSharedBuildDirectory handles a missing .last_build_id', () {
     FlutterBuildSystem(
       fileSystem: fileSystem,
       logger: BufferLogger.test(),
       platform: FakePlatform(),
-    ).trackSharedBuildDirectory(environment, fileSystem, <String, File>{});
+    ).trackSharedBuildDirectory(environment, fileSystem, <String, File>{}, {});
 
     expect(environment.outputDir.childFile('.last_build_id'), exists);
-    expect(environment.outputDir.childFile('.last_build_id').readAsStringSync(),
-      '6666cd76f96956469e7be39d750cc7d9');
+    expect(
+      environment.outputDir.childFile('.last_build_id').readAsStringSync(),
+      '6666cd76f96956469e7be39d750cc7d9',
+    );
   });
 
-  testWithoutContext('trackSharedBuildDirectory handles a missing output dir', () {
-    final Environment environment = Environment.test(
+  test('trackSharedBuildDirectory handles a missing output dir', () {
+    final environment = Environment.test(
       fileSystem.currentDirectory,
       outputDir: fileSystem.directory('a/b/c/d'),
       artifacts: Artifacts.test(),
+      featureFlags: TestFeatureFlags(),
       processManager: FakeProcessManager.any(),
       fileSystem: fileSystem,
       logger: BufferLogger.test(),
@@ -488,14 +659,16 @@ void main() {
       fileSystem: fileSystem,
       logger: BufferLogger.test(),
       platform: FakePlatform(),
-    ).trackSharedBuildDirectory(environment, fileSystem, <String, File>{});
+    ).trackSharedBuildDirectory(environment, fileSystem, <String, File>{}, {});
 
     expect(environment.outputDir.childFile('.last_build_id'), exists);
-    expect(environment.outputDir.childFile('.last_build_id').readAsStringSync(),
-      '5954e2278dd01e1c4e747578776eeb94');
+    expect(
+      environment.outputDir.childFile('.last_build_id').readAsStringSync(),
+      '5954e2278dd01e1c4e747578776eeb94',
+    );
   });
 
-  testWithoutContext('trackSharedBuildDirectory does not modify .last_build_id when config is identical', () {
+  test('trackSharedBuildDirectory does not modify .last_build_id when config is identical', () {
     environment.outputDir.childFile('.last_build_id')
       ..writeAsStringSync('6666cd76f96956469e7be39d750cc7d9')
       ..setLastModifiedSync(DateTime(1991, 8, 23));
@@ -503,85 +676,130 @@ void main() {
       fileSystem: fileSystem,
       logger: BufferLogger.test(),
       platform: FakePlatform(),
-    ).trackSharedBuildDirectory(environment, fileSystem, <String, File>{});
+    ).trackSharedBuildDirectory(environment, fileSystem, <String, File>{}, {});
 
-    expect(environment.outputDir.childFile('.last_build_id').lastModifiedSync(),
-      DateTime(1991, 8, 23));
+    expect(
+      environment.outputDir.childFile('.last_build_id').lastModifiedSync(),
+      DateTime(1991, 8, 23),
+    );
   });
 
-  testWithoutContext('trackSharedBuildDirectory does not delete files when outputs.json is missing', () {
-    environment.outputDir
-      .childFile('.last_build_id')
-      .writeAsStringSync('foo');
-    environment.buildDir.parent
-      .childDirectory('foo')
-      .createSync(recursive: true);
-    environment.outputDir
-      .childFile('stale')
-      .createSync();
+  test('trackSharedBuildDirectory does not delete files when outputs.json is missing', () {
+    environment.outputDir.childFile('.last_build_id').writeAsStringSync('foo');
+    environment.buildDir.parent.childDirectory('foo').createSync(recursive: true);
+    environment.outputDir.childFile('stale').createSync();
     FlutterBuildSystem(
       fileSystem: fileSystem,
       logger: BufferLogger.test(),
       platform: FakePlatform(),
-    ).trackSharedBuildDirectory(environment, fileSystem, <String, File>{});
+    ).trackSharedBuildDirectory(environment, fileSystem, <String, File>{}, {});
 
-    expect(environment.outputDir.childFile('.last_build_id').readAsStringSync(),
-      '6666cd76f96956469e7be39d750cc7d9');
+    expect(
+      environment.outputDir.childFile('.last_build_id').readAsStringSync(),
+      '6666cd76f96956469e7be39d750cc7d9',
+    );
     expect(environment.outputDir.childFile('stale'), exists);
   });
 
-  testWithoutContext('trackSharedBuildDirectory deletes files in outputs.json but not in current outputs', () {
-    environment.outputDir
-      .childFile('.last_build_id')
-      .writeAsStringSync('foo');
-    final Directory otherBuildDir = environment.buildDir.parent
-      .childDirectory('foo')
+  test('trackSharedBuildDirectory deletes files in outputs.json but not in current outputs', () {
+    environment.outputDir.childFile('.last_build_id').writeAsStringSync('foo');
+    final Directory otherBuildDir = environment.buildDir.parent.childDirectory('foo')
       ..createSync(recursive: true);
-    final File staleFile = environment.outputDir
-      .childFile('stale')
-      ..createSync();
-    otherBuildDir.childFile('outputs.json')
-      .writeAsStringSync(json.encode(<String>[staleFile.absolute.path]));
+    final File staleFile = environment.outputDir.childFile('stale')..createSync();
+    otherBuildDir
+        .childFile('outputs.json')
+        .writeAsStringSync(json.encode(<String>[staleFile.absolute.path]));
     FlutterBuildSystem(
       fileSystem: fileSystem,
       logger: BufferLogger.test(),
       platform: FakePlatform(),
-    ).trackSharedBuildDirectory(environment, fileSystem, <String, File>{});
+    ).trackSharedBuildDirectory(environment, fileSystem, <String, File>{}, {});
 
-    expect(environment.outputDir.childFile('.last_build_id').readAsStringSync(),
-      '6666cd76f96956469e7be39d750cc7d9');
+    expect(
+      environment.outputDir.childFile('.last_build_id').readAsStringSync(),
+      '6666cd76f96956469e7be39d750cc7d9',
+    );
     expect(environment.outputDir.childFile('stale'), isNot(exists));
   });
 
-  testWithoutContext('multiple builds to the same output directory do no leave stale artifacts', () async {
+  test('trackSharedBuildDirectory does not delete preserved outputs', () {
+    environment.outputDir.childFile('.last_build_id').writeAsStringSync('foo');
+    final Directory otherBuildDir = environment.buildDir.parent.childDirectory('foo')
+      ..createSync(recursive: true);
+    final File preservedFile = environment.outputDir.childFile('preserved')..createSync();
+    otherBuildDir
+        .childFile('outputs.json')
+        .writeAsStringSync(json.encode(<String>[preservedFile.absolute.path]));
+    FlutterBuildSystem(
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+      platform: FakePlatform(),
+    ).trackSharedBuildDirectory(environment, fileSystem, <String, File>{}, {
+      preservedFile.absolute.path,
+    });
+
+    expect(
+      environment.outputDir.childFile('.last_build_id').readAsStringSync(),
+      '6666cd76f96956469e7be39d750cc7d9',
+    );
+    expect(environment.outputDir.childFile('preserved'), exists);
+  });
+
+  test('trackSharedBuildDirectory does not delete shared hooks outputs', () {
+    environment.outputDir.childFile('.last_build_id').writeAsStringSync('foo');
+    final Directory otherBuildDir = environment.buildDir.parent.childDirectory('foo')
+      ..createSync(recursive: true);
+    final Directory sharedHooksDir =
+        environment.projectDir
+            .childDirectory('.dart_tool')
+            .childDirectory('hooks_runner')
+            .childDirectory('shared')
+          ..createSync(recursive: true);
+    final File sharedHookOutputFile = sharedHooksDir.childFile('some_output_file')..createSync();
+
+    otherBuildDir
+        .childFile('outputs.json')
+        .writeAsStringSync(json.encode(<String>[sharedHookOutputFile.absolute.path]));
+    FlutterBuildSystem(
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+      platform: FakePlatform(),
+    ).trackSharedBuildDirectory(environment, fileSystem, <String, File>{}, {});
+
+    expect(
+      environment.outputDir.childFile('.last_build_id').readAsStringSync(),
+      '6666cd76f96956469e7be39d750cc7d9',
+    );
+    expect(sharedHookOutputFile, exists);
+  });
+
+  test('multiple builds to the same output directory do no leave stale artifacts', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
-    final Environment testEnvironmentDebug = Environment.test(
+    final testEnvironmentDebug = Environment.test(
       fileSystem.currentDirectory,
       outputDir: fileSystem.directory('output'),
-      defines: <String, String>{
-        'config': 'debug',
-      },
+      defines: <String, String>{'config': 'debug'},
       artifacts: Artifacts.test(),
+      featureFlags: TestFeatureFlags(),
       processManager: FakeProcessManager.any(),
       logger: BufferLogger.test(),
       fileSystem: fileSystem,
     );
-    final Environment testEnvironmentProfile = Environment.test(
+    final testEnvironmentProfile = Environment.test(
       fileSystem.currentDirectory,
       outputDir: fileSystem.directory('output'),
-      defines: <String, String>{
-        'config': 'profile',
-      },
+      defines: <String, String>{'config': 'profile'},
       artifacts: Artifacts.test(),
+      featureFlags: TestFeatureFlags(),
       processManager: FakeProcessManager.any(),
       logger: BufferLogger.test(),
       fileSystem: fileSystem,
     );
 
-    final TestTarget debugTarget = TestTarget((Environment environment) async {
+    final debugTarget = TestTarget((Environment environment) async {
       environment.outputDir.childFile('debug').createSync();
     })..outputs = const <Source>[Source.pattern('{OUTPUT_DIR}/debug')];
-    final TestTarget releaseTarget = TestTarget((Environment environment) async {
+    final releaseTarget = TestTarget((Environment environment) async {
       environment.outputDir.childFile('release').createSync();
     })..outputs = const <Source>[Source.pattern('{OUTPUT_DIR}/release')];
 
@@ -594,32 +812,31 @@ void main() {
 
     // Last build config is updated properly
     expect(testEnvironmentProfile.outputDir.childFile('.last_build_id'), exists);
-    expect(testEnvironmentProfile.outputDir.childFile('.last_build_id').readAsStringSync(),
-      'c20b3747fb2aa148cc4fd39bfbbd894f');
+    expect(
+      testEnvironmentProfile.outputDir.childFile('.last_build_id').readAsStringSync(),
+      'c20b3747fb2aa148cc4fd39bfbbd894f',
+    );
 
     // Verify debug output removed
     expect(fileSystem.file('output/debug'), isNot(exists));
     expect(fileSystem.file('output/release'), exists);
   });
 
-  testWithoutContext('A target using canSkip can create a conditional output',  () async {
+  test('A target using canSkip can create a conditional output', () async {
     final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
     final File bar = environment.buildDir.childFile('bar');
     final File foo = environment.buildDir.childFile('foo');
 
     // The target will write a file `foo`, but only if `bar` already exists.
-    final TestTarget target = TestTarget(
+    final target = TestTarget(
       (Environment environment) async {
         foo.writeAsStringSync(bar.readAsStringSync());
-        environment.buildDir
-          .childFile('example.d')
-          .writeAsStringSync('${foo.path}: ${bar.path}');
+        environment.buildDir.childFile('example.d').writeAsStringSync('${foo.path}: ${bar.path}');
       },
       (Environment environment) {
         return !environment.buildDir.childFile('bar').existsSync();
-      }
-    )
-      ..depfiles = const <String>['example.d'];
+      },
+    )..depfiles = const <String>['example.d'];
 
     // bar does not exist, there should be no inputs/outputs.
     final BuildResult firstResult = await buildSystem.build(target, environment);
@@ -645,24 +862,27 @@ void main() {
     expect(thirdResult.outputFiles, isEmpty);
   });
 
-  testWithoutContext('Build completes all dependencies before failing', () async {
-    final MemoryFileSystem fileSystem = MemoryFileSystem.test();
-    final BuildSystem buildSystem = setUpBuildSystem(fileSystem, FakePlatform(
-      numberOfProcessors: 10, // Ensure the tool will process tasks concurrently.
-    ));
-    final Completer<void> startB = Completer<void>();
-    final Completer<void> startC = Completer<void>();
-    final Completer<void> finishB = Completer<void>();
+  test('Build completes all dependencies before failing', () async {
+    final fileSystem = MemoryFileSystem.test();
+    final BuildSystem buildSystem = setUpBuildSystem(
+      fileSystem,
+      platform: FakePlatform(
+        numberOfProcessors: 10, // Ensure the tool will process tasks concurrently.
+      ),
+    );
+    final startB = Completer<void>();
+    final startC = Completer<void>();
+    final finishB = Completer<void>();
 
-    final TestTarget a = TestTarget((Environment environment) {
+    final a = TestTarget((Environment environment) {
       throw StateError('Should not run');
     })..name = 'A';
-    final TestTarget b = TestTarget((Environment environment) async {
+    final b = TestTarget((Environment environment) async {
       startB.complete();
       await finishB.future;
       throw Exception('1');
     })..name = 'B';
-    final TestTarget c = TestTarget((Environment environment) {
+    final c = TestTarget((Environment environment) {
       startC.complete();
       throw Exception('2');
     })..name = 'C';
@@ -680,26 +900,118 @@ void main() {
     expect(result.exceptions.keys, containsAll(<String>['B', 'C']));
   });
 
+  test(
+    'BuildSystem.build does not delete shared hooks outputs from previous runs of the same target',
+    () async {
+      final fileSystem = MemoryFileSystem.test();
+      final environment = Environment.test(
+        fileSystem.currentDirectory,
+        artifacts: Artifacts.test(),
+        featureFlags: TestFeatureFlags(),
+        processManager: FakeProcessManager.any(),
+        fileSystem: fileSystem,
+        logger: BufferLogger.test(),
+      );
+
+      final Directory sharedHooksDir =
+          environment.projectDir
+              .childDirectory('.dart_tool')
+              .childDirectory('hooks_runner')
+              .childDirectory('shared')
+            ..createSync(recursive: true);
+      final File sharedHookOutputFile = sharedHooksDir.childFile('some_output_file')..createSync();
+
+      environment.buildDir.createSync(recursive: true);
+      final File normalOutputFile = environment.buildDir.childFile('normal_output')..createSync();
+
+      final target =
+          TestTarget((Environment environment) async {
+              sharedHooksDir.childFile('some_output_file').createSync(recursive: true);
+              environment.buildDir.childFile('normal_output').createSync(recursive: true);
+            })
+            ..name = 'test_target'
+            ..outputs = <Source>[
+              const Source.pattern('{PROJECT_DIR}/.dart_tool/hooks_runner/shared/some_output_file'),
+              const Source.pattern('{BUILD_DIR}/normal_output'),
+            ];
+
+      final BuildSystem buildSystem = setUpBuildSystem(fileSystem);
+
+      // First build.
+      BuildResult result = await buildSystem.build(target, environment);
+      expect(result.success, true);
+      expect(sharedHookOutputFile, exists);
+      expect(normalOutputFile, exists);
+
+      // Modify target to not have outputs.
+      target.outputs = <Source>[];
+
+      // Second build.
+      result = await buildSystem.build(target, environment);
+      expect(result.success, true);
+
+      // Normal output should be deleted.
+      expect(normalOutputFile, isNot(exists));
+      // Shared hook output should NOT be deleted.
+      expect(sharedHookOutputFile, exists);
+    },
+  );
+
+  test('Environment resolves relative and symlinked projectDir and outputDir paths without mutating raw fields', () {
+    final fileSystem = MemoryFileSystem.test();
+    fileSystem.directory('/private/tmp/real_proj').createSync(recursive: true);
+    fileSystem.directory('/private/tmp/real_base/rel_nested/out').createSync(recursive: true);
+    fileSystem.link('/tmp_proj').createSync('/private/tmp/real_proj');
+    fileSystem.link('/tmp_base').createSync('/private/tmp/real_base');
+    fileSystem.currentDirectory = fileSystem.directory('/tmp_base');
+
+    final env = Environment.test(
+      fileSystem.currentDirectory,
+      projectDir: fileSystem.directory('/tmp_proj'),
+      outputDir: fileSystem.directory('rel_nested/out'),
+      artifacts: Artifacts.test(),
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+    );
+
+    expect(env.projectDir.path, '/tmp_proj');
+    expect(env.outputDir.path, 'rel_nested/out');
+    expect(env.resolvedProjectDir.path, '/private/tmp/real_proj');
+    expect(env.resolvedOutputDir.path, '/private/tmp/real_base/rel_nested/out');
+
+    final Environment copied = env.copyWith(outputDir: fileSystem.directory('uncreated_out'));
+    expect(copied.outputDir.path, 'uncreated_out');
+    expect(copied.resolvedOutputDir.path, '/private/tmp/real_base/uncreated_out');
+
+    fileSystem.link('/tmp_uncreated_out').createSync('/private/tmp/real_base/new_out');
+    final Environment dangling = env.copyWith(
+      outputDir: fileSystem.directory('/tmp_uncreated_out'),
+    );
+    expect(dangling.outputDir.path, '/tmp_uncreated_out');
+    expect(dangling.resolvedOutputDir.path, '/tmp_uncreated_out');
+  });
 }
 
-BuildSystem setUpBuildSystem(FileSystem fileSystem, [FakePlatform? platform]) {
+BuildSystem setUpBuildSystem(FileSystem fileSystem, {FakePlatform? platform, Logger? logger}) {
   return FlutterBuildSystem(
     fileSystem: fileSystem,
-    logger: BufferLogger.test(),
+    logger: logger ?? BufferLogger.test(),
     platform: platform ?? FakePlatform(),
   );
 }
 
 class TestTarget extends Target {
   TestTarget([Future<void> Function(Environment environment)? build, this._canSkip])
-      : _build = build ?? ((Environment environment) async {});
+    : _build = build ?? ((Environment environment) async {});
 
   final Future<void> Function(Environment environment) _build;
 
   final bool Function(Environment environment)? _canSkip;
 
   @override
-  bool canSkip(Environment environment) {
+  Future<bool> canSkip(Environment environment) async {
     if (_canSkip != null) {
       return _canSkip(environment);
     }
@@ -723,4 +1035,7 @@ class TestTarget extends Target {
 
   @override
   List<Source> outputs = <Source>[];
+
+  @override
+  String? buildKey;
 }

@@ -7,31 +7,40 @@ import '../application_package.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
+import '../base/logger.dart';
 import '../device.dart';
-import '../globals.dart' as globals;
+import '../experimental/extension_device_manager.dart';
 import '../runner/flutter_command.dart';
 
-class InstallCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
+class InstallCommand extends FlutterCommand
+    with TargetDevicesCommandMixin, DeviceBasedDevelopmentArtifacts {
   InstallCommand({
-    required bool verboseHelp,
+    required super.toolContext,
+    required super.verboseHelp,
+    super.applicationPackages,
   }) {
-    addBuildModeFlags(verboseHelp: verboseHelp);
     requiresPubspecYaml();
-    usesApplicationBinaryOption();
-    usesDeviceTimeoutOption();
-    usesDeviceConnectionOption();
-    usesDeviceUserOption();
-    usesFlavorOption();
-    argParser.addFlag('uninstall-only',
+    registerOptionBundles(const <OptionBundle>[
+      BuildModeOptionsBundle(),
+      DeviceDiscoveryOptionsBundle(includeDeviceUser: true),
+    ]);
+    argParser.addDescriptors(const <OptionDescriptor<Object?>>[
+      CommonOptions.useApplicationBinary,
+      BuildInfoOptions.flavor,
+    ], verboseHelp: verboseHelp);
+    argParser.addFlag(
+      'uninstall-only',
       help: 'Uninstall the app if already on the device. Skip install.',
     );
   }
 
-  @override
-  final String name = 'install';
+  Logger get _logger => toolContext.logger;
 
   @override
-  final String description = 'Install a Flutter app on an attached device.';
+  final name = 'install';
+
+  @override
+  final description = 'Install a Flutter app on an attached device.';
 
   @override
   final String category = FlutterCommandCategory.tools;
@@ -45,28 +54,38 @@ class InstallCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts
   String? get userIdentifier => stringArg(FlutterOptions.kDeviceUser);
 
   String? get _applicationBinaryPath => stringArg(FlutterOptions.kUseApplicationBinary);
-  File? get _applicationBinary => _applicationBinaryPath == null ? null : globals.fs.file(_applicationBinaryPath);
+  File? get _applicationBinary =>
+      _applicationBinaryPath == null ? null : toolContext.fs.file(_applicationBinaryPath);
 
   @override
   Future<void> validateCommand() async {
     await super.validateCommand();
-    device = await findTargetDevice();
-    if (device == null) {
+    final Device? targetDevice = await findTargetDevice();
+    device = targetDevice;
+    if (targetDevice == null) {
       throwToolExit('No target device found');
     }
-    if (userIdentifier != null && device is! AndroidDevice) {
+    if (targetDevice is ExtensionBackedDevice && !targetDevice.supportsInstall) {
+      throwToolExit('flutter install is not supported on ${targetDevice.displayName}');
+    }
+    if (userIdentifier != null && targetDevice is! AndroidDevice) {
       throwToolExit('--${FlutterOptions.kDeviceUser} is only supported for Android');
     }
-    if (_applicationBinaryPath != null && !(_applicationBinary?.existsSync() ?? true)) {
-      throwToolExit('Prebuilt binary $_applicationBinaryPath does not exist');
+    if (_applicationBinaryPath case final String binaryPath) {
+      final bool exists = targetDevice is ExtensionBackedDevice
+          ? toolContext.fs.typeSync(binaryPath) != FileSystemEntityType.notFound
+          : _applicationBinary!.existsSync();
+      if (!exists) {
+        throwToolExit('Prebuilt binary $binaryPath does not exist');
+      }
     }
   }
 
   @override
   Future<FlutterCommandResult> runCommand() async {
     final Device targetDevice = device!;
-    final ApplicationPackage? package = await applicationPackages?.getPackageForPlatform(
-      await targetDevice.targetPlatform,
+    final ApplicationPackage? package = await applicationPackages.getPackageForDevice(
+      targetDevice,
       applicationBinary: _applicationBinary,
       buildInfo: await getBuildInfo(),
     );
@@ -84,39 +103,52 @@ class InstallCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts
 
   Future<void> _uninstallApp(ApplicationPackage package, Device device) async {
     if (await device.isAppInstalled(package, userIdentifier: userIdentifier)) {
-      globals.printStatus('Uninstalling $package from $device...');
+      _logger.printStatus('Uninstalling $package from $device...');
       if (!await device.uninstallApp(package, userIdentifier: userIdentifier)) {
-        globals.printError('Uninstalling old version failed');
+        _logger.printError('Uninstalling old version failed');
       }
     } else {
-      globals.printStatus('$package not found on $device, skipping uninstall');
+      _logger.printStatus('$package not found on $device, skipping uninstall');
     }
   }
 
   Future<void> _installApp(ApplicationPackage package, Device device) async {
-    globals.printStatus('Installing $package to $device...');
+    _logger.printStatus('Installing $package to $device...');
 
-    if (!await installApp(device, package, userIdentifier: userIdentifier)) {
+    if (!await installApp(device, package, logger: _logger, userIdentifier: userIdentifier)) {
       throwToolExit('Install failed');
     }
   }
 }
 
+/// Installs [package] to [device].
+///
+/// When [uninstall] is true and the package is already present on the device,
+/// it uninstalls the existing version before installing.
+///
+/// Returns true if installation succeeded, or false otherwise.
 Future<bool> installApp(
   Device device,
   ApplicationPackage package, {
+  required Logger logger,
+  bool uninstall = true,
   String? userIdentifier,
-  bool uninstall = true
 }) async {
+  // Verify the bundle exists on disk before uninstalling any already-installed version.
+  if (device is ExtensionBackedDevice &&
+      device.supportsInstall &&
+      device.installBundleUri(package) == null) {
+    return false;
+  }
   try {
     if (uninstall && await device.isAppInstalled(package, userIdentifier: userIdentifier)) {
-      globals.printStatus('Uninstalling old version...');
+      logger.printStatus('Uninstalling old version...');
       if (!await device.uninstallApp(package, userIdentifier: userIdentifier)) {
-        globals.printWarning('Warning: uninstalling old version failed');
+        logger.printWarning('Warning: uninstalling old version failed');
       }
     }
   } on ProcessException catch (e) {
-    globals.printError('Error accessing device ${device.id}:\n${e.message}');
+    logger.printError('Error accessing device ${device.id}:\n${e.message}');
   }
 
   return device.installApp(package, userIdentifier: userIdentifier);

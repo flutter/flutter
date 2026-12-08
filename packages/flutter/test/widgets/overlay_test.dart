@@ -7,16 +7,35 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
+import 'multi_view_testing.dart';
 import 'semantics_tester.dart';
 
 void main() {
-  testWidgetsWithLeakTracking('OverflowEntries context contains Overlay', (WidgetTester tester) async {
+  test('OverlayEntry dispatches memory events', () async {
+    await expectLater(
+      await memoryEvents(
+        () => OverlayEntry(builder: (BuildContext context) => Container()).dispose(),
+        OverlayEntry,
+      ),
+      areCreateAndDispose,
+    );
+  });
+
+  testWidgets('OverflowEntries context contains Overlay', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    bool didBuild = false;
+    var didBuild = false;
     late final OverlayEntry overlayEntry1;
-    addTearDown(() => overlayEntry1..remove()..dispose());
+    addTearDown(
+      () => overlayEntry1
+        ..remove()
+        ..dispose(),
+    );
     late final OverlayEntry overlayEntry2;
-    addTearDown(() => overlayEntry2..remove()..dispose());
+    addTearDown(
+      () => overlayEntry2
+        ..remove()
+        ..dispose(),
+    );
 
     await tester.pumpWidget(
       Directionality(
@@ -32,9 +51,7 @@ void main() {
                 return Container();
               },
             ),
-            overlayEntry2 = OverlayEntry(
-              builder: (BuildContext context) => Container(),
-            ),
+            overlayEntry2 = OverlayEntry(builder: (BuildContext context) => Container()),
           ],
         ),
       ),
@@ -86,14 +103,26 @@ void main() {
     );
   });
 
-  testWidgetsWithLeakTracking('Offstage overlay', (WidgetTester tester) async {
+  testWidgets('Offstage overlay', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
     late final OverlayEntry overlayEntry1;
-    addTearDown(() => overlayEntry1..remove()..dispose());
+    addTearDown(
+      () => overlayEntry1
+        ..remove()
+        ..dispose(),
+    );
     late final OverlayEntry overlayEntry2;
-    addTearDown(() => overlayEntry2..remove()..dispose());
+    addTearDown(
+      () => overlayEntry2
+        ..remove()
+        ..dispose(),
+    );
     late final OverlayEntry overlayEntry3;
-    addTearDown(() => overlayEntry3..remove()..dispose());
+    addTearDown(
+      () => overlayEntry3
+        ..remove()
+        ..dispose(),
+    );
 
     await tester.pumpWidget(
       Directionality(
@@ -176,11 +205,22 @@ void main() {
     );
   });
 
-  testWidgetsWithLeakTracking('insert top', (WidgetTester tester) async {
+  test('of method calls getElementForInheritedWidgetOfExactType', () async {
+    final context = FakeBuildContext();
+    expect(context.called, isFalse);
+    expect(Overlay.maybeOf(context), isNull);
+    expect(context.called, isTrue);
+  });
+
+  testWidgets('insert top', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    final List<String> buildOrder = <String>[];
+    final buildOrder = <String>[];
     late final OverlayEntry baseEntry;
-    addTearDown(() => baseEntry..remove()..dispose());
+    addTearDown(
+      () => baseEntry
+        ..remove()
+        ..dispose(),
+    );
 
     await tester.pumpWidget(
       Directionality(
@@ -202,9 +242,13 @@ void main() {
     expect(buildOrder, <String>['Base']);
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     late final OverlayEntry newEntry;
-    addTearDown(() => newEntry..remove()..dispose());
+    addTearDown(
+      () => newEntry
+        ..remove()
+        ..dispose(),
+    );
     overlay.insert(
       newEntry = OverlayEntry(
         builder: (BuildContext context) {
@@ -218,11 +262,15 @@ void main() {
     expect(buildOrder, <String>['Base', 'New']);
   });
 
-  testWidgetsWithLeakTracking('insert below', (WidgetTester tester) async {
+  testWidgets('insert below', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
     late final OverlayEntry baseEntry;
-    addTearDown(() => baseEntry..remove()..dispose());
-    final List<String> buildOrder = <String>[];
+    addTearDown(
+      () => baseEntry
+        ..remove()
+        ..dispose(),
+    );
+    final buildOrder = <String>[];
 
     await tester.pumpWidget(
       Directionality(
@@ -244,9 +292,13 @@ void main() {
     expect(buildOrder, <String>['Base']);
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     late final OverlayEntry newEntry;
-    addTearDown(() => newEntry..remove()..dispose());
+    addTearDown(
+      () => newEntry
+        ..remove()
+        ..dispose(),
+    );
     overlay.insert(
       newEntry = OverlayEntry(
         builder: (BuildContext context) {
@@ -261,13 +313,21 @@ void main() {
     expect(buildOrder, <String>['New', 'Base']);
   });
 
-  testWidgetsWithLeakTracking('insert above', (WidgetTester tester) async {
+  testWidgets('insert above', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
     late final OverlayEntry baseEntry;
-    addTearDown(() => baseEntry..remove()..dispose());
+    addTearDown(
+      () => baseEntry
+        ..remove()
+        ..dispose(),
+    );
     late final OverlayEntry topEntry;
-    addTearDown(() => topEntry..remove()..dispose());
-    final List<String> buildOrder = <String>[];
+    addTearDown(
+      () => topEntry
+        ..remove()
+        ..dispose(),
+    );
+    final buildOrder = <String>[];
 
     await tester.pumpWidget(
       Directionality(
@@ -295,9 +355,13 @@ void main() {
     expect(buildOrder, <String>['Base', 'Top']);
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     late final OverlayEntry newEntry;
-    addTearDown(() => newEntry..remove()..dispose());
+    addTearDown(
+      () => newEntry
+        ..remove()
+        ..dispose(),
+    );
     overlay.insert(
       newEntry = OverlayEntry(
         builder: (BuildContext context) {
@@ -312,11 +376,15 @@ void main() {
     expect(buildOrder, <String>['Base', 'New', 'Top']);
   });
 
-  testWidgetsWithLeakTracking('insertAll top', (WidgetTester tester) async {
+  testWidgets('insertAll top', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    final List<String> buildOrder = <String>[];
+    final buildOrder = <String>[];
     late final OverlayEntry baseEntry;
-    addTearDown(() => baseEntry..remove()..dispose());
+    addTearDown(
+      () => baseEntry
+        ..remove()
+        ..dispose(),
+    );
 
     await tester.pumpWidget(
       Directionality(
@@ -337,7 +405,7 @@ void main() {
 
     expect(buildOrder, <String>['Base']);
 
-    final List<OverlayEntry> entries = <OverlayEntry>[
+    final entries = <OverlayEntry>[
       OverlayEntry(
         builder: (BuildContext context) {
           buildOrder.add('New1');
@@ -352,24 +420,30 @@ void main() {
       ),
     ];
     addTearDown(() {
-      for (final OverlayEntry entry in entries) {
-        entry..remove()..dispose();
+      for (final entry in entries) {
+        entry
+          ..remove()
+          ..dispose();
       }
     });
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     overlay.insertAll(entries);
     await tester.pump();
 
     expect(buildOrder, <String>['Base', 'New1', 'New2']);
   });
 
-  testWidgetsWithLeakTracking('insertAll below', (WidgetTester tester) async {
+  testWidgets('insertAll below', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
     late final OverlayEntry baseEntry;
-    addTearDown(() => baseEntry..remove()..dispose());
-    final List<String> buildOrder = <String>[];
+    addTearDown(
+      () => baseEntry
+        ..remove()
+        ..dispose(),
+    );
+    final buildOrder = <String>[];
 
     await tester.pumpWidget(
       Directionality(
@@ -390,7 +464,7 @@ void main() {
 
     expect(buildOrder, <String>['Base']);
 
-    final List<OverlayEntry> entries = <OverlayEntry>[
+    final entries = <OverlayEntry>[
       OverlayEntry(
         builder: (BuildContext context) {
           buildOrder.add('New1');
@@ -405,26 +479,36 @@ void main() {
       ),
     ];
     addTearDown(() {
-      for (final OverlayEntry entry in entries) {
-        entry..remove()..dispose();
+      for (final entry in entries) {
+        entry
+          ..remove()
+          ..dispose();
       }
     });
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     overlay.insertAll(entries, below: baseEntry);
     await tester.pump();
 
-    expect(buildOrder, <String>['New1', 'New2','Base']);
+    expect(buildOrder, <String>['New1', 'New2', 'Base']);
   });
 
-  testWidgetsWithLeakTracking('insertAll above', (WidgetTester tester) async {
+  testWidgets('insertAll above', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    final List<String> buildOrder = <String>[];
+    final buildOrder = <String>[];
     late final OverlayEntry baseEntry;
-    addTearDown(() => baseEntry..remove()..dispose());
+    addTearDown(
+      () => baseEntry
+        ..remove()
+        ..dispose(),
+    );
     late final OverlayEntry topEntry;
-    addTearDown(() => topEntry..remove()..dispose());
+    addTearDown(
+      () => topEntry
+        ..remove()
+        ..dispose(),
+    );
 
     await tester.pumpWidget(
       Directionality(
@@ -451,7 +535,7 @@ void main() {
 
     expect(buildOrder, <String>['Base', 'Top']);
 
-    final List<OverlayEntry> entries = <OverlayEntry>[
+    final entries = <OverlayEntry>[
       OverlayEntry(
         builder: (BuildContext context) {
           buildOrder.add('New1');
@@ -466,23 +550,25 @@ void main() {
       ),
     ];
     addTearDown(() {
-      for (final OverlayEntry entry in entries) {
-        entry..remove()..dispose();
+      for (final entry in entries) {
+        entry
+          ..remove()
+          ..dispose();
       }
     });
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     overlay.insertAll(entries, above: baseEntry);
     await tester.pump();
 
     expect(buildOrder, <String>['Base', 'New1', 'New2', 'Top']);
   });
 
-  testWidgetsWithLeakTracking('rearrange', (WidgetTester tester) async {
+  testWidgets('rearrange', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    final List<int> buildOrder = <int>[];
-    final List<OverlayEntry> initialEntries = <OverlayEntry>[
+    final buildOrder = <int>[];
+    final initialEntries = <OverlayEntry>[
       OverlayEntry(
         builder: (BuildContext context) {
           buildOrder.add(0);
@@ -509,26 +595,29 @@ void main() {
       ),
     ];
     addTearDown(() {
-      for (final OverlayEntry entry in initialEntries) {
-        entry..remove()..dispose();
+      for (final entry in initialEntries) {
+        entry
+          ..remove()
+          ..dispose();
       }
     });
 
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
-        child: Overlay(
-          key: overlayKey,
-          initialEntries: initialEntries,
-        ),
+        child: Overlay(key: overlayKey, initialEntries: initialEntries),
       ),
     );
 
     expect(buildOrder, <int>[0, 1, 2, 3]);
 
     late final OverlayEntry newEntry;
-    addTearDown(() => newEntry..remove()..dispose());
-    final List<OverlayEntry> rearranged = <OverlayEntry>[
+    addTearDown(
+      () => newEntry
+        ..remove()
+        ..dispose(),
+    );
+    final rearranged = <OverlayEntry>[
       initialEntries[3],
       newEntry = OverlayEntry(
         builder: (BuildContext context) {
@@ -542,18 +631,18 @@ void main() {
     ];
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     overlay.rearrange(rearranged);
     await tester.pump();
 
     expect(buildOrder, <int>[3, 4, 2, 0, 1]);
   });
 
-  testWidgetsWithLeakTracking('rearrange above', (WidgetTester tester) async {
+  testWidgets('rearrange above', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    final List<int> buildOrder = <int>[];
+    final buildOrder = <int>[];
 
-    final List<OverlayEntry> initialEntries = <OverlayEntry>[
+    final initialEntries = <OverlayEntry>[
       OverlayEntry(
         builder: (BuildContext context) {
           buildOrder.add(0);
@@ -580,26 +669,29 @@ void main() {
       ),
     ];
     addTearDown(() {
-      for (final OverlayEntry entry in initialEntries) {
-        entry..remove()..dispose();
+      for (final entry in initialEntries) {
+        entry
+          ..remove()
+          ..dispose();
       }
     });
 
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
-        child: Overlay(
-          key: overlayKey,
-          initialEntries: initialEntries,
-        ),
+        child: Overlay(key: overlayKey, initialEntries: initialEntries),
       ),
     );
 
     expect(buildOrder, <int>[0, 1, 2, 3]);
 
     late final OverlayEntry newEntry;
-    addTearDown(() => newEntry..remove()..dispose());
-    final List<OverlayEntry> rearranged = <OverlayEntry>[
+    addTearDown(
+      () => newEntry
+        ..remove()
+        ..dispose(),
+    );
+    final rearranged = <OverlayEntry>[
       initialEntries[3],
       newEntry = OverlayEntry(
         builder: (BuildContext context) {
@@ -613,17 +705,17 @@ void main() {
     ];
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     overlay.rearrange(rearranged, above: initialEntries[2]);
     await tester.pump();
 
     expect(buildOrder, <int>[3, 4, 2, 1, 0]);
   });
 
-  testWidgetsWithLeakTracking('rearrange below', (WidgetTester tester) async {
+  testWidgets('rearrange below', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    final List<int> buildOrder = <int>[];
-    final List<OverlayEntry> initialEntries = <OverlayEntry>[
+    final buildOrder = <int>[];
+    final initialEntries = <OverlayEntry>[
       OverlayEntry(
         builder: (BuildContext context) {
           buildOrder.add(0);
@@ -650,26 +742,29 @@ void main() {
       ),
     ];
     addTearDown(() {
-      for (final OverlayEntry entry in initialEntries) {
-        entry..remove()..dispose();
+      for (final entry in initialEntries) {
+        entry
+          ..remove()
+          ..dispose();
       }
     });
 
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
-        child: Overlay(
-          key: overlayKey,
-          initialEntries: initialEntries,
-        ),
+        child: Overlay(key: overlayKey, initialEntries: initialEntries),
       ),
     );
 
     expect(buildOrder, <int>[0, 1, 2, 3]);
 
     late final OverlayEntry newEntry;
-    addTearDown(() => newEntry..remove()..dispose());
-    final List<OverlayEntry> rearranged = <OverlayEntry>[
+    addTearDown(
+      () => newEntry
+        ..remove()
+        ..dispose(),
+    );
+    final rearranged = <OverlayEntry>[
       initialEntries[3],
       newEntry = OverlayEntry(
         builder: (BuildContext context) {
@@ -683,7 +778,7 @@ void main() {
     ];
 
     buildOrder.clear();
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
     overlay.rearrange(rearranged, below: initialEntries[2]);
     await tester.pump();
 
@@ -692,7 +787,7 @@ void main() {
 
   testWidgets('debugVerifyInsertPosition', (WidgetTester tester) async {
     final GlobalKey overlayKey = GlobalKey();
-    OverlayEntry base;
+    late OverlayEntry base;
 
     await tester.pumpWidget(
       Directionality(
@@ -700,75 +795,75 @@ void main() {
         child: Overlay(
           key: overlayKey,
           initialEntries: <OverlayEntry>[
-            base = OverlayEntry(
-              builder: (BuildContext context) {
-                return Container();
-              },
-            ),
+            base = _buildOverlayEntry((BuildContext context) {
+              return Container();
+            }),
           ],
         ),
       ),
     );
 
-    final OverlayState overlay = overlayKey.currentState! as OverlayState;
+    final overlay = overlayKey.currentState! as OverlayState;
 
     try {
       overlay.insert(
-        OverlayEntry(builder: (BuildContext context) {
+        _buildOverlayEntry((BuildContext context) {
           return Container();
         }),
-        above: OverlayEntry(
-          builder: (BuildContext context) {
-            return Container();
-          },
-        ),
-        below: OverlayEntry(
-          builder: (BuildContext context) {
-            return Container();
-          },
-        ),
+        above: _buildOverlayEntry((BuildContext context) {
+          return Container();
+        }),
+        below: _buildOverlayEntry((BuildContext context) {
+          return Container();
+        }),
       );
     } on AssertionError catch (e) {
       expect(e.message, 'Only one of `above` and `below` may be specified.');
     }
 
-    expect(() => overlay.insert(
-      OverlayEntry(builder: (BuildContext context) {
-        return Container();
-      }),
-      above: base,
-    ), isNot(throwsAssertionError));
+    expect(
+      () => overlay.insert(
+        _buildOverlayEntry((BuildContext context) {
+          return Container();
+        }),
+        above: base,
+      ),
+      isNot(throwsAssertionError),
+    );
 
     try {
       overlay.insert(
-        OverlayEntry(builder: (BuildContext context) {
+        _buildOverlayEntry((BuildContext context) {
           return Container();
         }),
-        above: OverlayEntry(
-          builder: (BuildContext context) {
-            return Container();
-          },
-        ),
+        above: _buildOverlayEntry((BuildContext context) {
+          return Container();
+        }),
       );
     } on AssertionError catch (e) {
       expect(e.message, 'The provided entry used for `above` must be present in the Overlay.');
     }
 
     try {
-      overlay.rearrange(<OverlayEntry>[base], above: OverlayEntry(
-        builder: (BuildContext context) {
+      overlay.rearrange(
+        <OverlayEntry>[base],
+        above: _buildOverlayEntry((BuildContext context) {
           return Container();
-        },
-      ));
-
+        }),
+      );
     } on AssertionError catch (e) {
-      expect(e.message, 'The provided entry used for `above` must be present in the Overlay and in the `newEntriesList`.');
+      expect(
+        e.message,
+        'The provided entry used for `above` must be present in the Overlay and in the `newEntriesList`.',
+      );
     }
 
     await tester.pump();
   });
 
-  testWidgetsWithLeakTracking('OverlayState.of() throws when called if an Overlay does not exist', (WidgetTester tester) async {
+  testWidgets('OverlayState.of() throws when called if an Overlay does not exist', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -784,28 +879,32 @@ void main() {
               expect(error, isNotNull);
               expect(error.diagnostics.length, 5);
               expect(error.diagnostics[2].level, DiagnosticLevel.hint);
-              expect(error.diagnostics[2].toStringDeep(), equalsIgnoringHashCodes(
-                'The most common way to add an Overlay to an application is to\n'
-                'include a MaterialApp, CupertinoApp or Navigator widget in the\n'
-                'runApp() call.\n'
-              ));
+              expect(
+                error.diagnostics[2].toStringDeep(),
+                equalsIgnoringHashCodes(
+                  'The most common way to add an Overlay to an application is to\n'
+                  'include a WidgetsApp or Navigator widget in the runApp() call.\n',
+                ),
+              );
               expect(error.diagnostics[3], isA<DiagnosticsProperty<Widget>>());
               expect(error.diagnostics[3].value, debugRequiredFor);
               expect(error.diagnostics[4], isA<DiagnosticsProperty<Element>>());
-              expect(error.toStringDeep(), equalsIgnoringHashCodes(
-                'FlutterError\n'
-                '   No Overlay widget found.\n'
-                '   Container widgets require an Overlay widget ancestor for correct\n'
-                '   operation.\n'
-                '   The most common way to add an Overlay to an application is to\n'
-                '   include a MaterialApp, CupertinoApp or Navigator widget in the\n'
-                '   runApp() call.\n'
-                '   The specific widget that failed to find an overlay was:\n'
-                '     Container\n'
-                '   The context from which that widget was searching for an overlay\n'
-                '   was:\n'
-                '     Builder\n'
-              ));
+              expect(
+                error.toStringDeep(),
+                equalsIgnoringHashCodes(
+                  'FlutterError\n'
+                  '   No Overlay widget found.\n'
+                  '   Container widgets require an Overlay widget ancestor for correct\n'
+                  '   operation.\n'
+                  '   The most common way to add an Overlay to an application is to\n'
+                  '   include a WidgetsApp or Navigator widget in the runApp() call.\n'
+                  '   The specific widget that failed to find an overlay was:\n'
+                  '     Container\n'
+                  '   The context from which that widget was searching for an overlay\n'
+                  '   was:\n'
+                  '     Builder\n',
+                ),
+              );
             }
             return Container();
           },
@@ -814,11 +913,17 @@ void main() {
     );
   });
 
-  testWidgetsWithLeakTracking("OverlayState.maybeOf() works when an Overlay does and doesn't exist", (WidgetTester tester) async {
+  testWidgets("OverlayState.maybeOf() works when an Overlay does and doesn't exist", (
+    WidgetTester tester,
+  ) async {
     final GlobalKey overlayKey = GlobalKey();
     OverlayState? foundState;
     late final OverlayEntry baseEntry;
-    addTearDown(() => baseEntry..remove()..dispose());
+    addTearDown(
+      () => baseEntry
+        ..remove()
+        ..dispose(),
+    );
 
     await tester.pumpWidget(
       Directionality(
@@ -857,53 +962,59 @@ void main() {
     expect(foundState, isNull);
   });
 
-  testWidgetsWithLeakTracking('OverlayEntry.opaque can be changed when OverlayEntry is not part of an Overlay (yet)', (WidgetTester tester) async {
-    final GlobalKey<OverlayState> overlayKey = GlobalKey<OverlayState>();
-    final Key root = UniqueKey();
-    final Key top = UniqueKey();
-    final OverlayEntry rootEntry = OverlayEntry(
-      builder: (BuildContext context) {
-        return Container(key: root);
-      },
-    );
-    addTearDown(() => rootEntry..remove()..dispose());
+  testWidgets(
+    'OverlayEntry.opaque can be changed when OverlayEntry is not part of an Overlay (yet)',
+    (WidgetTester tester) async {
+      final overlayKey = GlobalKey<OverlayState>();
+      final Key root = UniqueKey();
+      final Key top = UniqueKey();
+      final rootEntry = OverlayEntry(
+        builder: (BuildContext context) {
+          return Container(key: root);
+        },
+      );
+      addTearDown(
+        () => rootEntry
+          ..remove()
+          ..dispose(),
+      );
 
-    await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: Overlay(
-          key: overlayKey,
-          initialEntries: <OverlayEntry>[
-            rootEntry,
-          ],
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Overlay(key: overlayKey, initialEntries: <OverlayEntry>[rootEntry]),
         ),
-      ),
-    );
+      );
 
-    expect(find.byKey(root), findsOneWidget);
+      expect(find.byKey(root), findsOneWidget);
 
-    final OverlayEntry newEntry = OverlayEntry(
-      builder: (BuildContext context) {
-        return Container(key: top);
-      },
-    );
-    addTearDown(() => newEntry..remove()..dispose());
-    expect(newEntry.opaque, isFalse);
-    newEntry.opaque = true; // Does neither trigger an assert nor throw.
-    expect(newEntry.opaque, isTrue);
+      final newEntry = OverlayEntry(
+        builder: (BuildContext context) {
+          return Container(key: top);
+        },
+      );
+      addTearDown(
+        () => newEntry
+          ..remove()
+          ..dispose(),
+      );
+      expect(newEntry.opaque, isFalse);
+      newEntry.opaque = true; // Does neither trigger an assert nor throw.
+      expect(newEntry.opaque, isTrue);
 
-    // The new opaqueness is honored when inserted into an overlay.
-    overlayKey.currentState!.insert(newEntry);
-    await tester.pumpAndSettle();
+      // The new opaqueness is honored when inserted into an overlay.
+      overlayKey.currentState!.insert(newEntry);
+      await tester.pumpAndSettle();
 
-    expect(find.byKey(root), findsNothing);
-    expect(find.byKey(top), findsOneWidget);
-  });
+      expect(find.byKey(root), findsNothing);
+      expect(find.byKey(top), findsOneWidget);
+    },
+  );
 
-  testWidgetsWithLeakTracking('OverlayEntries do not rebuild when opaqueness changes', (WidgetTester tester) async {
+  testWidgets('OverlayEntries do not rebuild when opaqueness changes', (WidgetTester tester) async {
     // Regression test for https://github.com/flutter/flutter/issues/45797.
 
-    final GlobalKey<OverlayState> overlayKey = GlobalKey<OverlayState>();
+    final overlayKey = GlobalKey<OverlayState>();
     final Key bottom = UniqueKey();
     final Key middle = UniqueKey();
     final Key top = UniqueKey();
@@ -911,38 +1022,46 @@ void main() {
     final Widget middleWidget = StatefulTestWidget(key: middle);
     final Widget topWidget = StatefulTestWidget(key: top);
 
-    final OverlayEntry bottomEntry = OverlayEntry(
+    final bottomEntry = OverlayEntry(
       maintainState: true,
       builder: (BuildContext context) {
         return bottomWidget;
       },
     );
-    addTearDown(() => bottomEntry..remove()..dispose());
-    final OverlayEntry middleEntry = OverlayEntry(
+    addTearDown(
+      () => bottomEntry
+        ..remove()
+        ..dispose(),
+    );
+    final middleEntry = OverlayEntry(
       maintainState: true,
       builder: (BuildContext context) {
         return middleWidget;
       },
     );
-    addTearDown(() => middleEntry..remove()..dispose());
-    final OverlayEntry topEntry = OverlayEntry(
+    addTearDown(
+      () => middleEntry
+        ..remove()
+        ..dispose(),
+    );
+    final topEntry = OverlayEntry(
       maintainState: true,
       builder: (BuildContext context) {
         return topWidget;
       },
     );
-    addTearDown(() => topEntry..remove()..dispose());
+    addTearDown(
+      () => topEntry
+        ..remove()
+        ..dispose(),
+    );
 
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
         child: Overlay(
           key: overlayKey,
-          initialEntries: <OverlayEntry>[
-            bottomEntry,
-            middleEntry,
-            topEntry,
-          ],
+          initialEntries: <OverlayEntry>[bottomEntry, middleEntry, topEntry],
         ),
       ),
     );
@@ -957,15 +1076,20 @@ void main() {
 
     // Bottom widget is offstage and did not rebuild.
     expect(find.byKey(bottom), findsNothing);
-    expect(tester.state<StatefulTestState>(find.byKey(bottom, skipOffstage: false)).rebuildCount, 1);
+    expect(
+      tester.state<StatefulTestState>(find.byKey(bottom, skipOffstage: false)).rebuildCount,
+      1,
+    );
     expect(tester.state<StatefulTestState>(find.byKey(middle)).rebuildCount, 1);
     expect(tester.state<StatefulTestState>(find.byKey(top)).rebuildCount, 1);
   });
 
-  testWidgetsWithLeakTracking('OverlayEntries do not rebuild when opaque entry is added', (WidgetTester tester) async {
+  testWidgets('OverlayEntries do not rebuild when opaque entry is added', (
+    WidgetTester tester,
+  ) async {
     // Regression test for https://github.com/flutter/flutter/issues/45797.
 
-    final GlobalKey<OverlayState> overlayKey = GlobalKey<OverlayState>();
+    final overlayKey = GlobalKey<OverlayState>();
     final Key bottom = UniqueKey();
     final Key middle = UniqueKey();
     final Key top = UniqueKey();
@@ -973,39 +1097,45 @@ void main() {
     final Widget middleWidget = StatefulTestWidget(key: middle);
     final Widget topWidget = StatefulTestWidget(key: top);
 
-    final OverlayEntry bottomEntry = OverlayEntry(
+    final bottomEntry = OverlayEntry(
       maintainState: true,
       builder: (BuildContext context) {
         return bottomWidget;
       },
     );
-    addTearDown(() => bottomEntry..remove()..dispose());
-    final OverlayEntry middleEntry = OverlayEntry(
+    addTearDown(
+      () => bottomEntry
+        ..remove()
+        ..dispose(),
+    );
+    final middleEntry = OverlayEntry(
       opaque: true,
       maintainState: true,
       builder: (BuildContext context) {
         return middleWidget;
       },
     );
-    addTearDown(() => middleEntry..remove()..dispose());
-    final OverlayEntry topEntry = OverlayEntry(
+    addTearDown(
+      () => middleEntry
+        ..remove()
+        ..dispose(),
+    );
+    final topEntry = OverlayEntry(
       maintainState: true,
       builder: (BuildContext context) {
         return topWidget;
       },
     );
-    addTearDown(() => topEntry..remove()..dispose());
+    addTearDown(
+      () => topEntry
+        ..remove()
+        ..dispose(),
+    );
 
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
-        child: Overlay(
-          key: overlayKey,
-          initialEntries: <OverlayEntry>[
-            bottomEntry,
-            topEntry,
-          ],
-        ),
+        child: Overlay(key: overlayKey, initialEntries: <OverlayEntry>[bottomEntry, topEntry]),
       ),
     );
 
@@ -1013,23 +1143,30 @@ void main() {
     expect(tester.state<StatefulTestState>(find.byKey(bottom)).rebuildCount, 1);
     expect(tester.state<StatefulTestState>(find.byKey(top)).rebuildCount, 1);
 
-    overlayKey.currentState!.rearrange(<OverlayEntry>[
-      bottomEntry, middleEntry, topEntry,
-    ]);
+    overlayKey.currentState!.rearrange(<OverlayEntry>[bottomEntry, middleEntry, topEntry]);
     await tester.pump();
 
     // Bottom widget is offstage and did not rebuild.
     expect(find.byKey(bottom), findsNothing);
-    expect(tester.state<StatefulTestState>(find.byKey(bottom, skipOffstage: false)).rebuildCount, 1);
+    expect(
+      tester.state<StatefulTestState>(find.byKey(bottom, skipOffstage: false)).rebuildCount,
+      1,
+    );
     expect(tester.state<StatefulTestState>(find.byKey(middle)).rebuildCount, 1);
     expect(tester.state<StatefulTestState>(find.byKey(top)).rebuildCount, 1);
   });
 
-  testWidgetsWithLeakTracking('entries below opaque entries are ignored for hit testing', (WidgetTester tester) async {
-    final GlobalKey<OverlayState> overlayKey = GlobalKey<OverlayState>();
-    int bottomTapCount = 0;
+  testWidgets('entries below opaque entries are ignored for hit testing', (
+    WidgetTester tester,
+  ) async {
+    final overlayKey = GlobalKey<OverlayState>();
+    var bottomTapCount = 0;
     late final OverlayEntry baseEntry;
-    addTearDown(() => baseEntry..remove()..dispose());
+    addTearDown(
+      () => baseEntry
+        ..remove()
+        ..dispose(),
+    );
 
     await tester.pumpWidget(
       Directionality(
@@ -1053,11 +1190,18 @@ void main() {
     );
 
     expect(bottomTapCount, 0);
-    await tester.tap(find.byKey(overlayKey), warnIfMissed: false); // gesture detector is translucent; no hit is registered between it and the render view
+    await tester.tap(
+      find.byKey(overlayKey),
+      warnIfMissed: false,
+    ); // gesture detector is translucent; no hit is registered between it and the render view
     expect(bottomTapCount, 1);
 
     late final OverlayEntry newEntry1;
-    addTearDown(() => newEntry1..remove()..dispose());
+    addTearDown(
+      () => newEntry1
+        ..remove()
+        ..dispose(),
+    );
     overlayKey.currentState!.insert(
       newEntry1 = OverlayEntry(
         maintainState: true,
@@ -1072,12 +1216,19 @@ void main() {
     // Bottom is offstage and does not receive tap events.
     expect(find.byType(GestureDetector), findsNothing);
     expect(find.byType(GestureDetector, skipOffstage: false), findsOneWidget);
-    await tester.tap(find.byKey(overlayKey), warnIfMissed: false); // gesture detector is translucent; no hit is registered between it and the render view
+    await tester.tap(
+      find.byKey(overlayKey),
+      warnIfMissed: false,
+    ); // gesture detector is translucent; no hit is registered between it and the render view
     expect(bottomTapCount, 1);
 
-    int topTapCount = 0;
+    var topTapCount = 0;
     late final OverlayEntry newEntry2;
-    addTearDown(() => newEntry2..remove()..dispose());
+    addTearDown(
+      () => newEntry2
+        ..remove()
+        ..dispose(),
+    );
     overlayKey.currentState!.insert(
       newEntry2 = OverlayEntry(
         maintainState: true,
@@ -1094,18 +1245,29 @@ void main() {
     await tester.pump();
 
     expect(topTapCount, 0);
-    await tester.tap(find.byKey(overlayKey), warnIfMissed: false); // gesture detector is translucent; no hit is registered between it and the render view
+    await tester.tap(
+      find.byKey(overlayKey),
+      warnIfMissed: false,
+    ); // gesture detector is translucent; no hit is registered between it and the render view
     expect(topTapCount, 1);
     expect(bottomTapCount, 1);
   });
 
-  testWidgetsWithLeakTracking('Semantics of entries below opaque entries are ignored', (WidgetTester tester) async {
-    final SemanticsTester semantics = SemanticsTester(tester);
-    final GlobalKey<OverlayState> overlayKey = GlobalKey<OverlayState>();
+  testWidgets('Semantics of entries below opaque entries are ignored', (WidgetTester tester) async {
+    final semantics = SemanticsTester(tester);
+    final overlayKey = GlobalKey<OverlayState>();
     late final OverlayEntry bottomEntry;
-    addTearDown(() => bottomEntry..remove()..dispose());
+    addTearDown(
+      () => bottomEntry
+        ..remove()
+        ..dispose(),
+    );
     late final OverlayEntry topEntry;
-    addTearDown(() => topEntry..remove()..dispose());
+    addTearDown(
+      () => topEntry
+        ..remove()
+        ..dispose(),
+    );
 
     await tester.pumpWidget(
       Directionality(
@@ -1139,9 +1301,13 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgetsWithLeakTracking('Can use Positioned within OverlayEntry', (WidgetTester tester) async {
+  testWidgets('Can use Positioned within OverlayEntry', (WidgetTester tester) async {
     late final OverlayEntry baseEntry;
-    addTearDown(() => baseEntry..remove()..dispose());
+    addTearDown(
+      () => baseEntry
+        ..remove()
+        ..dispose(),
+    );
 
     await tester.pumpWidget(
       Directionality(
@@ -1150,11 +1316,7 @@ void main() {
           initialEntries: <OverlayEntry>[
             baseEntry = OverlayEntry(
               builder: (BuildContext context) {
-                return const Positioned(
-                  left: 145,
-                  top: 123,
-                  child: Text('positioned child'),
-                );
+                return const Positioned(left: 145, top: 123, child: Text('positioned child'));
               },
             ),
           ],
@@ -1171,8 +1333,8 @@ void main() {
         textDirection: TextDirection.ltr,
         child: Overlay(
           initialEntries: <OverlayEntry>[
-            OverlayEntry(
-              builder: (BuildContext context) => Positioned(left: 2000, right: 2500, child: Container()),
+            _buildOverlayEntry(
+              (BuildContext context) => Positioned(left: 2000, right: 2500, child: Container()),
             ),
           ],
         ),
@@ -1181,7 +1343,6 @@ void main() {
 
     // By default, clipBehavior should be Clip.hardEdge
     final RenderObject renderObject = tester.renderObject(find.byType(Overlay));
-    // ignore: avoid_dynamic_calls
     expect((renderObject as dynamic).clipBehavior, equals(Clip.hardEdge));
 
     for (final Clip clip in Clip.values) {
@@ -1190,18 +1351,15 @@ void main() {
           textDirection: TextDirection.ltr,
           child: Overlay(
             initialEntries: <OverlayEntry>[
-              OverlayEntry(
-                builder: (BuildContext context) => Container(),
-              ),
+              _buildOverlayEntry((BuildContext context) => Container()),
             ],
             clipBehavior: clip,
           ),
         ),
       );
 
-      // ignore: avoid_dynamic_calls
       expect((renderObject as dynamic).clipBehavior, clip);
-      bool visited = false;
+      var visited = false;
       renderObject.visitChildren((RenderObject child) {
         visited = true;
         switch (clip) {
@@ -1220,9 +1378,13 @@ void main() {
     }
   });
 
-  testWidgetsWithLeakTracking('Overlay always applies clip', (WidgetTester tester) async {
+  testWidgets('Overlay always applies clip', (WidgetTester tester) async {
     late final OverlayEntry baseEntry;
-    addTearDown(() => baseEntry..remove()..dispose());
+    addTearDown(
+      () => baseEntry
+        ..remove()
+        ..dispose(),
+    );
 
     await tester.pumpWidget(
       Directionality(
@@ -1230,48 +1392,50 @@ void main() {
         child: Overlay(
           initialEntries: <OverlayEntry>[
             baseEntry = OverlayEntry(
-              builder: (BuildContext context) => Positioned(left: 10, right: 10, child: Container()),
+              builder: (BuildContext context) =>
+                  Positioned(left: 10, right: 10, child: Container()),
             ),
           ],
         ),
       ),
     );
     final RenderObject renderObject = tester.renderObject(find.byType(Overlay));
-    // ignore: avoid_dynamic_calls
-    expect((renderObject as dynamic).paint, paints
-      ..save()
-      ..clipRect(rect: const Rect.fromLTWH(0.0, 0.0, 800.0, 600.0))
-      ..restore(),
+    expect(
+      (renderObject as dynamic).paint,
+      paints
+        ..save()
+        ..clipRect(rect: const Rect.fromLTWH(0.0, 0.0, 800.0, 600.0))
+        ..restore(),
     );
   });
 
-  testWidgetsWithLeakTracking('OverlayEntry throws if inserted to an invalid Overlay', (WidgetTester tester) async {
+  testWidgets('OverlayEntry throws if inserted to an invalid Overlay', (WidgetTester tester) async {
     await tester.pumpWidget(
-      const Directionality(
-        textDirection: TextDirection.ltr,
-        child: Overlay(),
-      ),
+      const Directionality(textDirection: TextDirection.ltr, child: Overlay()),
     );
     final OverlayState overlay = tester.state(find.byType(Overlay));
-    final OverlayEntry entry = OverlayEntry(builder: (BuildContext context) => const SizedBox());
-    addTearDown(() => entry..remove()..dispose());
-    expect(
-      () => overlay.insert(entry),
-      returnsNormally,
+    final entry = OverlayEntry(builder: (BuildContext context) => const SizedBox());
+    addTearDown(
+      () => entry
+        ..remove()
+        ..dispose(),
     );
+    expect(() => overlay.insert(entry), returnsNormally);
 
     // Throws when inserted to the same Overlay.
     expect(
       () => overlay.insert(entry),
-      throwsA(isA<FlutterError>().having(
-        (FlutterError error) => error.toString(),
-        'toString()',
-        allOf(
-          contains('The specified entry is already present in the target Overlay.'),
-          contains('The OverlayEntry was'),
-          contains('The Overlay the OverlayEntry was trying to insert to was'),
+      throwsA(
+        isA<FlutterError>().having(
+          (FlutterError error) => error.toString(),
+          'toString()',
+          allOf(
+            contains('The specified entry is already present in the target Overlay.'),
+            contains('The OverlayEntry was'),
+            contains('The Overlay the OverlayEntry was trying to insert to was'),
+          ),
         ),
-      )),
+      ),
     );
 
     await tester.pumpWidget(
@@ -1284,31 +1448,35 @@ void main() {
     // Throws if inserted to an already disposed Overlay.
     expect(
       () => overlay.insert(entry),
-      throwsA(isA<FlutterError>().having(
-        (FlutterError error) => error.toString(),
-        'toString()',
-        allOf(
-          contains('Attempted to insert an OverlayEntry to an already disposed Overlay.'),
-          contains('The OverlayEntry was'),
-          contains('The Overlay the OverlayEntry was trying to insert to was'),
+      throwsA(
+        isA<FlutterError>().having(
+          (FlutterError error) => error.toString(),
+          'toString()',
+          allOf(
+            contains('Attempted to insert an OverlayEntry to an already disposed Overlay.'),
+            contains('The OverlayEntry was'),
+            contains('The Overlay the OverlayEntry was trying to insert to was'),
+          ),
         ),
-      )),
+      ),
     );
 
     final OverlayState newOverlay = tester.state(find.byType(Overlay));
     // Throws when inserted to a different Overlay without calling remove.
     expect(
       () => newOverlay.insert(entry),
-      throwsA(isA<FlutterError>().having(
-        (FlutterError error) => error.toString(),
-        'toString()',
-        allOf(
-          contains('The specified entry is already present in a different Overlay.'),
-          contains('The OverlayEntry was'),
-          contains('The Overlay the OverlayEntry was trying to insert to was'),
-          contains("The OverlayEntry's current Overlay was"),
+      throwsA(
+        isA<FlutterError>().having(
+          (FlutterError error) => error.toString(),
+          'toString()',
+          allOf(
+            contains('The specified entry is already present in a different Overlay.'),
+            contains('The OverlayEntry was'),
+            contains('The Overlay the OverlayEntry was trying to insert to was'),
+            contains("The OverlayEntry's current Overlay was"),
+          ),
         ),
-      )),
+      ),
     );
   });
 
@@ -1319,13 +1487,11 @@ void main() {
       child: Overlay(key: overlayKey),
     );
 
-    testWidgetsWithLeakTracking('mounted state can be listened', (WidgetTester tester) async {
+    testWidgets('mounted state can be listened', (WidgetTester tester) async {
       await tester.pumpWidget(emptyOverlay);
-      final OverlayState overlay = overlayKey.currentState! as OverlayState;
-      final List<bool> mountedLog = <bool>[];
-      final OverlayEntry entry = OverlayEntry(
-        builder: (BuildContext context) => Container(),
-      );
+      final overlay = overlayKey.currentState! as OverlayState;
+      final mountedLog = <bool>[];
+      final entry = OverlayEntry(builder: (BuildContext context) => Container());
       addTearDown(entry.dispose);
 
       entry.addListener(() {
@@ -1353,13 +1519,15 @@ void main() {
       expect(mountedLog, <bool>[true, false, true, false]);
     });
 
-    testWidgetsWithLeakTracking('throw if disposed before removal', (WidgetTester tester) async {
+    testWidgets('throw if disposed before removal', (WidgetTester tester) async {
       await tester.pumpWidget(emptyOverlay);
-      final OverlayState overlay = overlayKey.currentState! as OverlayState;
-      final OverlayEntry entry = OverlayEntry(
-        builder: (BuildContext context) => Container(),
+      final overlay = overlayKey.currentState! as OverlayState;
+      final entry = OverlayEntry(builder: (BuildContext context) => Container());
+      addTearDown(
+        () => entry
+          ..remove()
+          ..dispose(),
       );
-      addTearDown(() => entry..remove()..dispose());
 
       overlay.insert(entry);
       Object? error;
@@ -1373,28 +1541,17 @@ void main() {
     });
 
     test('dispose works', () {
-      final OverlayEntry entry = OverlayEntry(
-        builder: (BuildContext context) => Container(),
-      );
+      final entry = OverlayEntry(builder: (BuildContext context) => Container());
 
       entry.dispose();
-
-      Object? error;
-      try {
-        entry.addListener(() {  });
-      } catch (e) {
-        error = e;
-      }
-      expect(error, isAssertionError);
+      expect(() => entry.addListener(() {}), throwsAssertionError);
     });
 
-    testWidgetsWithLeakTracking('delayed dispose', (WidgetTester tester) async {
+    testWidgets('delayed dispose', (WidgetTester tester) async {
       await tester.pumpWidget(emptyOverlay);
-      final OverlayState overlay = overlayKey.currentState! as OverlayState;
-      final List<bool> mountedLog = <bool>[];
-      final OverlayEntry entry = OverlayEntry(
-        builder: (BuildContext context) => Container(),
-      );
+      final overlay = overlayKey.currentState! as OverlayState;
+      final mountedLog = <bool>[];
+      final entry = OverlayEntry(builder: (BuildContext context) => Container());
       entry.addListener(() {
         mountedLog.add(entry.mounted);
       });
@@ -1412,22 +1569,42 @@ void main() {
       expect(mountedLog, <bool>[true, false]);
       expect(tester.takeException(), isNull);
 
-      // The entry is no longer usable.
-      Object? error;
-      try {
-        entry.addListener(() {  });
-      } catch (e) {
-        error = e;
-      }
-      expect(error, isAssertionError);
+      expect(() => entry.addListener(() {}), throwsAssertionError);
+    });
+
+    testWidgets('asserts when remove is called twice', (WidgetTester tester) async {
+      await tester.pumpWidget(emptyOverlay);
+      final overlay = overlayKey.currentState! as OverlayState;
+      final entry = OverlayEntry(builder: (BuildContext context) => Container());
+      addTearDown(entry.dispose);
+
+      overlay.insert(entry);
+
+      expect(
+        () {
+          entry.remove();
+          entry.remove();
+        },
+        throwsA(
+          isA<AssertionError>().having(
+            (AssertionError e) => e.message,
+            'message',
+            'An OverlayEntry should be removed only once.',
+          ),
+        ),
+      );
     });
   });
 
   group('LookupBoundary', () {
-    testWidgetsWithLeakTracking('hides Overlay from Overlay.maybeOf', (WidgetTester tester) async {
+    testWidgets('hides Overlay from Overlay.maybeOf', (WidgetTester tester) async {
       OverlayState? overlay;
       late final OverlayEntry baseEntry;
-      addTearDown(() => baseEntry..remove()..dispose());
+      addTearDown(
+        () => baseEntry
+          ..remove()
+          ..dispose(),
+      );
 
       await tester.pumpWidget(
         Directionality(
@@ -1454,9 +1631,13 @@ void main() {
       expect(overlay, isNull);
     });
 
-    testWidgetsWithLeakTracking('hides Overlay from Overlay.of', (WidgetTester tester) async {
+    testWidgets('hides Overlay from Overlay.of', (WidgetTester tester) async {
       late final OverlayEntry baseEntry;
-      addTearDown(() => baseEntry..remove()..dispose());
+      addTearDown(
+        () => baseEntry
+          ..remove()
+          ..dispose(),
+      );
 
       await tester.pumpWidget(
         Directionality(
@@ -1481,7 +1662,7 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
 
       expect(
         error.toStringDeep(),
@@ -1492,17 +1673,20 @@ void main() {
         '   Some widgets require an Overlay widget ancestor for correct\n'
         '   operation.\n'
         '   The most common way to add an Overlay to an application is to\n'
-        '   include a MaterialApp, CupertinoApp or Navigator widget in the\n'
-        '   runApp() call.\n'
+        '   include a WidgetsApp or Navigator widget in the runApp() call.\n'
         '   The context from which that widget was searching for an overlay\n'
         '   was:\n'
-        '     Builder\n'
+        '     Builder\n',
       );
     });
 
-    testWidgetsWithLeakTracking('hides Overlay from debugCheckHasOverlay', (WidgetTester tester) async {
+    testWidgets('hides Overlay from debugCheckHasOverlay', (WidgetTester tester) async {
       late final OverlayEntry baseEntry;
-      addTearDown(() => baseEntry..remove()..dispose());
+      addTearDown(
+        () => baseEntry
+          ..remove()
+          ..dispose(),
+      );
 
       await tester.pumpWidget(
         Directionality(
@@ -1527,10 +1711,11 @@ void main() {
       );
       final Object? exception = tester.takeException();
       expect(exception, isFlutterError);
-      final FlutterError error = exception! as FlutterError;
+      final error = exception! as FlutterError;
 
       expect(
-        error.toStringDeep(), startsWith(
+        error.toStringDeep(),
+        startsWith(
           'FlutterError\n'
           '   No Overlay widget found within the closest LookupBoundary.\n'
           '   There is an ancestor Overlay widget, but it is hidden by a\n'
@@ -1540,14 +1725,315 @@ void main() {
           '   An overlay lets widgets float on top of other widget children.\n'
           '   To introduce an Overlay widget, you can either directly include\n'
           '   one, or use a widget that contains an Overlay itself, such as a\n'
-          '   Navigator, WidgetApp, MaterialApp, or CupertinoApp.\n'
+          '   Navigator or WidgetsApp.\n'
           '   The specific widget that could not find a Overlay ancestor was:\n'
           '     Builder\n'
           '   The ancestors of this widget were:\n'
-          '     LookupBoundary\n'
+          '     LookupBoundary\n',
         ),
       );
     });
+  });
+
+  testWidgets('Overlay.wrap', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay.wrap(child: const Center(child: Text('Hello World'))),
+      ),
+    );
+
+    final State overlayState = tester.state(find.byType(Overlay));
+    expect(find.text('Hello World'), findsOneWidget);
+    expect(find.text('Bye, bye'), findsNothing);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay.wrap(child: const Center(child: Text('Bye, bye'))),
+      ),
+    );
+
+    expect(find.text('Hello World'), findsNothing);
+    expect(find.text('Bye, bye'), findsOneWidget);
+    expect(tester.state(find.byType(Overlay)), same(overlayState));
+  });
+
+  testWidgets('Overlay.wrap is sized by child in an unconstrained environment', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: UnconstrainedBox(
+          child: Overlay.wrap(child: const Center(child: SizedBox(width: 123, height: 456))),
+        ),
+      ),
+    );
+
+    expect(tester.getSize(find.byType(Overlay)), const Size(123, 456));
+  });
+
+  testWidgets('Overlay is sized by child in an unconstrained environment', (
+    WidgetTester tester,
+  ) async {
+    final initialEntry = OverlayEntry(
+      opaque: true,
+      canSizeOverlay: true,
+      builder: (BuildContext context) {
+        return const SizedBox(width: 123, height: 456);
+      },
+    );
+    addTearDown(
+      () => initialEntry
+        ..remove()
+        ..dispose(),
+    );
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: UnconstrainedBox(child: Overlay(initialEntries: <OverlayEntry>[initialEntry])),
+      ),
+    );
+
+    expect(tester.getSize(find.byType(Overlay)), const Size(123, 456));
+
+    final OverlayState overlay = tester.state<OverlayState>(find.byType(Overlay));
+
+    final nonSizingEntry = OverlayEntry(
+      builder: (BuildContext context) {
+        return const SizedBox(width: 600, height: 600, child: Center(child: Text('Hello')));
+      },
+    );
+    addTearDown(nonSizingEntry.dispose);
+
+    overlay.insert(nonSizingEntry);
+    await tester.pump();
+    expect(tester.getSize(find.byType(Overlay)), const Size(123, 456));
+    expect(find.text('Hello'), findsOneWidget);
+
+    final sizingEntry = OverlayEntry(
+      canSizeOverlay: true,
+      builder: (BuildContext context) {
+        return const SizedBox(width: 222, height: 111, child: Center(child: Text('World')));
+      },
+    );
+    addTearDown(sizingEntry.dispose);
+
+    overlay.insert(sizingEntry);
+    await tester.pump();
+    expect(tester.getSize(find.byType(Overlay)), const Size(222, 111));
+    expect(find.text('Hello'), findsOneWidget);
+    expect(find.text('World'), findsOneWidget);
+
+    nonSizingEntry.remove();
+    await tester.pump();
+    expect(tester.getSize(find.byType(Overlay)), const Size(222, 111));
+    expect(find.text('Hello'), findsNothing);
+    expect(find.text('World'), findsOneWidget);
+
+    sizingEntry.remove();
+    await tester.pump();
+    expect(tester.getSize(find.byType(Overlay)), const Size(123, 456));
+    expect(find.text('Hello'), findsNothing);
+    expect(find.text('World'), findsNothing);
+  });
+
+  testWidgets('Overlay throws if unconstrained and has no child', (WidgetTester tester) async {
+    final errors = <FlutterErrorDetails>[];
+    final FlutterExceptionHandler? oldHandler = FlutterError.onError;
+    FlutterError.onError = errors.add;
+
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: UnconstrainedBox(child: Overlay()),
+      ),
+    );
+    FlutterError.onError = oldHandler;
+
+    expect(
+      errors.first.toString().replaceAll('\n', ' '),
+      contains('Overlay was given infinite constraints and cannot be sized by a suitable child.'),
+    );
+  });
+
+  testWidgets('Overlay throws if unconstrained and only positioned child', (
+    WidgetTester tester,
+  ) async {
+    final errors = <FlutterErrorDetails>[];
+    final FlutterExceptionHandler? oldHandler = FlutterError.onError;
+    FlutterError.onError = errors.add;
+
+    final entry = OverlayEntry(
+      canSizeOverlay: true,
+      builder: (BuildContext context) {
+        return const Positioned(top: 100, child: SizedBox(width: 600, height: 600));
+      },
+    );
+    addTearDown(
+      () => entry
+        ..remove()
+        ..dispose(),
+    );
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: UnconstrainedBox(child: Overlay(initialEntries: <OverlayEntry>[entry])),
+      ),
+    );
+    FlutterError.onError = oldHandler;
+
+    expect(
+      errors.first.toString().replaceAll('\n', ' '),
+      contains('Overlay was given infinite constraints and cannot be sized by a suitable child.'),
+    );
+  });
+
+  testWidgets('Overlay throws if unconstrained and no canSizeOverlay child', (
+    WidgetTester tester,
+  ) async {
+    final errors = <FlutterErrorDetails>[];
+    final FlutterExceptionHandler? oldHandler = FlutterError.onError;
+    FlutterError.onError = errors.add;
+
+    final entry = OverlayEntry(
+      builder: (BuildContext context) {
+        return const SizedBox(width: 600, height: 600);
+      },
+    );
+    addTearDown(
+      () => entry
+        ..remove()
+        ..dispose(),
+    );
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: UnconstrainedBox(child: Overlay(initialEntries: <OverlayEntry>[entry])),
+      ),
+    );
+    FlutterError.onError = oldHandler;
+
+    expect(
+      errors.first.toString().replaceAll('\n', ' '),
+      contains('Overlay was given infinite constraints and cannot be sized by a suitable child.'),
+    );
+  });
+
+  testWidgets(
+    'Overlay.wrap with alwaysSizeToContent is sized by child in loose constraint environment',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: UnconstrainedBox(
+            child: ConstrainedBox(
+              constraints: BoxConstraints.loose(const Size(800, 600)),
+              child: Overlay.wrap(
+                alwaysSizeToContent: true,
+                child: const SizedBox(width: 123, height: 456),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.getSize(find.byType(Overlay)), const Size(123, 456));
+    },
+  );
+
+  testWidgets('Overlay with alwaysSizeToContent throws without sizing child', (
+    WidgetTester tester,
+  ) async {
+    final errors = <FlutterErrorDetails>[];
+    final FlutterExceptionHandler? oldHandler = FlutterError.onError;
+    FlutterError.onError = errors.add;
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: UnconstrainedBox(
+          child: ConstrainedBox(
+            constraints: BoxConstraints.loose(const Size(800, 600)),
+            child: const Overlay(alwaysSizeToContent: true),
+          ),
+        ),
+      ),
+    );
+    FlutterError.onError = oldHandler;
+
+    expect(
+      errors.first.toString().replaceAll('\n', ' '),
+      contains('Overlay was asked to size itself to content but does not have a suitable child.'),
+    );
+  });
+
+  testWidgets('Overlay is not visible from sub-views', (WidgetTester tester) async {
+    OverlayState? outsideView;
+    OverlayState? insideView;
+    OverlayState? outsideViewAnchor;
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay.wrap(
+          child: Builder(
+            builder: (BuildContext context) {
+              outsideViewAnchor = Overlay.maybeOf(context);
+              return ViewAnchor(
+                view: Builder(
+                  builder: (BuildContext context) {
+                    outsideView = Overlay.maybeOf(context);
+                    return View(
+                      view: FakeView(tester.view),
+                      child: Builder(
+                        builder: (BuildContext context) {
+                          insideView = Overlay.maybeOf(context);
+                          return const SizedBox();
+                        },
+                      ),
+                    );
+                  },
+                ),
+                child: const SizedBox(),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    expect(outsideViewAnchor, isNotNull);
+    expect(outsideView, isNull);
+    expect(insideView, isNull);
+  });
+
+  testWidgets('Overlay does not crash at zero area', (WidgetTester tester) async {
+    final overlayEntry1 = OverlayEntry(builder: (_) => const Text('X'));
+    final overlayEntry2 = OverlayEntry(builder: (_) => const Text('Y'));
+    addTearDown(
+      () => overlayEntry1
+        ..remove()
+        ..dispose(),
+    );
+    addTearDown(
+      () => overlayEntry2
+        ..remove()
+        ..dispose(),
+    );
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(child: Overlay(initialEntries: [overlayEntry1, overlayEntry2])),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(Overlay)), Size.zero);
   });
 }
 
@@ -1567,3 +2053,106 @@ class StatefulTestState extends State<StatefulTestWidget> {
     return Container();
   }
 }
+
+class FakeBuildContext extends BuildContext {
+  bool called = false;
+
+  @override
+  bool get debugDoingBuild => throw UnimplementedError();
+
+  @override
+  InheritedWidget dependOnInheritedElement(InheritedElement ancestor, {Object? aspect}) {
+    throw UnimplementedError();
+  }
+
+  @override
+  T? dependOnInheritedWidgetOfExactType<T extends InheritedWidget>({Object? aspect}) {
+    throw UnimplementedError();
+  }
+
+  @override
+  DiagnosticsNode describeElement(
+    String name, {
+    DiagnosticsTreeStyle style = DiagnosticsTreeStyle.errorProperty,
+  }) {
+    throw UnimplementedError();
+  }
+
+  @override
+  List<DiagnosticsNode> describeMissingAncestor({required Type expectedAncestorType}) {
+    throw UnimplementedError();
+  }
+
+  @override
+  DiagnosticsNode describeOwnershipChain(String name) {
+    throw UnimplementedError();
+  }
+
+  @override
+  DiagnosticsNode describeWidget(
+    String name, {
+    DiagnosticsTreeStyle style = DiagnosticsTreeStyle.errorProperty,
+  }) {
+    throw UnimplementedError();
+  }
+
+  @override
+  void dispatchNotification(Notification notification) {}
+
+  @override
+  T? findAncestorRenderObjectOfType<T extends RenderObject>() {
+    throw UnimplementedError();
+  }
+
+  @override
+  T? findAncestorStateOfType<T extends State<StatefulWidget>>() {
+    throw UnimplementedError();
+  }
+
+  @override
+  T? findAncestorWidgetOfExactType<T extends Widget>() {
+    throw UnimplementedError();
+  }
+
+  @override
+  RenderObject? findRenderObject() {
+    throw UnimplementedError();
+  }
+
+  @override
+  T? findRootAncestorStateOfType<T extends State<StatefulWidget>>() {
+    throw UnimplementedError();
+  }
+
+  @override
+  InheritedElement? getElementForInheritedWidgetOfExactType<T extends InheritedWidget>() {
+    called = true;
+    return null;
+  }
+
+  @override
+  T? getInheritedWidgetOfExactType<T extends InheritedWidget>() {
+    throw UnimplementedError();
+  }
+
+  @override
+  bool get mounted => throw UnimplementedError();
+
+  @override
+  BuildOwner? get owner => throw UnimplementedError();
+
+  @override
+  Size? get size => throw UnimplementedError();
+
+  @override
+  void visitAncestorElements(ConditionalElementVisitor visitor) {}
+
+  @override
+  void visitChildElements(ElementVisitor visitor) {}
+
+  @override
+  Widget get widget => throw UnimplementedError();
+}
+
+/// This helper makes leak tracker forgiving the entry is not disposed.
+OverlayEntry _buildOverlayEntry(WidgetBuilder builder) => OverlayEntry(builder: builder);

@@ -4,7 +4,6 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 class Item {
   GlobalKey key1 = GlobalKey();
@@ -13,24 +12,27 @@ class Item {
   @override
   String toString() => 'Item($key1, $key2)';
 }
+
 List<Item> items = <Item>[Item(), Item()];
 
 class StatefulLeaf extends StatefulWidget {
-  const StatefulLeaf({ GlobalKey? key }) : super(key: key);
+  const StatefulLeaf({GlobalKey? super.key});
 
   @override
   StatefulLeafState createState() => StatefulLeafState();
 }
 
 class StatefulLeafState extends State<StatefulLeaf> {
-  void markNeedsBuild() { setState(() { }); }
+  void markNeedsBuild() {
+    setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) => const Text('leaf', textDirection: TextDirection.ltr);
 }
 
 class KeyedWrapper extends StatelessWidget {
-  const KeyedWrapper(this.key1, this.key2, { super.key });
+  const KeyedWrapper(this.key1, this.key2, {super.key});
 
   final Key key1;
   final GlobalKey key2;
@@ -39,9 +41,7 @@ class KeyedWrapper extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       key: key1,
-      child: StatefulLeaf(
-        key: key2,
-      ),
+      child: StatefulLeaf(key: key2),
     );
   }
 }
@@ -56,7 +56,7 @@ Widget builder() {
 }
 
 void main() {
-  testWidgetsWithLeakTracking('moving subtrees with global keys - smoketest', (WidgetTester tester) async {
+  testWidgets('moving subtrees with global keys - smoketest', (WidgetTester tester) async {
     await tester.pumpWidget(builder());
     final StatefulLeafState leaf = tester.firstState(find.byType(StatefulLeaf));
     leaf.markNeedsBuild();

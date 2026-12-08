@@ -4,29 +4,43 @@
 
 import 'dart:async';
 
+import '../android/android_device.dart';
 import '../application_package.dart';
 import '../base/common.dart';
 import '../base/io.dart';
+import '../base/logger.dart';
+import '../build_info.dart';
 import '../device.dart';
-import '../globals.dart' as globals;
 import '../runner/flutter_command.dart';
 
-class LogsCommand extends FlutterCommand {
-  LogsCommand() {
-    argParser.addFlag('clear',
+/// Show log output for running Flutter apps.
+class LogsCommand extends FlutterCommand with TargetDevicesCommandMixin {
+  LogsCommand({
+    required super.toolContext,
+    ApplicationPackageFactory? applicationPackageFactory,
+    ProcessSignal? sigint,
+    ProcessSignal? sigterm,
+  }) : _sigint = sigint ?? ProcessSignal.sigint,
+       _sigterm = sigterm ?? ProcessSignal.sigterm {
+    applicationPackages = applicationPackageFactory;
+    argParser.addFlag(
+      'clear',
       negatable: false,
       abbr: 'c',
       help: 'Clear log history before reading from logs.',
     );
-    usesDeviceTimeoutOption();
-    usesDeviceConnectionOption();
+    registerOptionBundle(const DeviceDiscoveryOptionsBundle());
+    DebuggingOptionDescriptors.adbLogFiltering.addTo(argParser, hide: false);
   }
 
-  @override
-  final String name = 'logs';
+  final ProcessSignal _sigint;
+  final ProcessSignal _sigterm;
 
   @override
-  final String description = 'Show log output for running Flutter apps.';
+  final name = 'logs';
+
+  @override
+  final description = 'Show log output for running Flutter apps.';
 
   @override
   final String category = FlutterCommandCategory.tools;
@@ -50,41 +64,55 @@ class LogsCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
+    final Logger logger = toolContext.logger;
     final Device cachedDevice = device!;
     if (boolArg('clear')) {
       cachedDevice.clearLogs();
     }
 
-    final ApplicationPackage? app = await applicationPackages?.getPackageForPlatform(
-      await cachedDevice.targetPlatform,
-    );
+    final TargetPlatform targetPlatform = await cachedDevice.targetPlatform;
+    final ApplicationPackage? app = targetPlatform == .unsupported
+        ? null
+        : await applicationPackages.getPackageForPlatform(targetPlatform);
 
-    final DeviceLogReader logReader = await cachedDevice.getLogReader(app: app);
+    final bool filtering =
+        argParser.options.containsKey('adb-log-filtering') && boolArg('adb-log-filtering');
+    final DeviceLogReader logReader;
+    if (cachedDevice is AndroidDevice) {
+      logReader = await cachedDevice.getLogReader(app: app, adbLogFiltering: filtering);
+    } else {
+      logReader = await cachedDevice.getLogReader(app: app);
+    }
 
-    globals.printStatus('Showing $logReader logs:');
+    logger.printStatus('Showing $logReader logs:');
 
-    final Completer<int> exitCompleter = Completer<int>();
+    final exitCompleter = Completer<int>();
+
+    // First check if we already completed by another branch before completing
+    // with [exitCode].
+    void maybeComplete([int exitCode = 0]) {
+      if (exitCompleter.isCompleted) {
+        return;
+      }
+      exitCompleter.complete(exitCode);
+    }
 
     // Start reading.
     final StreamSubscription<String> subscription = logReader.logLines.listen(
-      (String message) => globals.printStatus(message, wrap: false),
-      onDone: () {
-        exitCompleter.complete(0);
-      },
-      onError: (dynamic error) {
-        exitCompleter.complete(error is int ? error : 1);
-      },
+      (String message) => logger.printStatus(message, wrap: false),
+      onDone: () => maybeComplete(),
+      onError: (Object error) => maybeComplete(error is int ? error : 1),
     );
 
     // When terminating, close down the log reader.
-    ProcessSignal.sigint.watch().listen((ProcessSignal signal) {
+    _sigint.watch().listen((ProcessSignal signal) {
       subscription.cancel();
-      globals.printStatus('');
-      exitCompleter.complete(0);
+      maybeComplete();
+      logger.printStatus('');
     });
-    ProcessSignal.sigterm.watch().listen((ProcessSignal signal) {
+    _sigterm.watch().listen((ProcessSignal signal) {
       subscription.cancel();
-      exitCompleter.complete(0);
+      maybeComplete();
     });
 
     // Wait for the log reader to be finished.

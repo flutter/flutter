@@ -4,26 +4,27 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 const Color kTitleColor = Color(0xFF333333);
 const String kTitleString = 'Hello World';
 
-Future<void> pumpApp(WidgetTester tester, { GenerateAppTitle? onGenerateTitle, Color? color }) async {
+Future<void> pumpApp(WidgetTester tester, {GenerateAppTitle? onGenerateTitle, Color? color}) async {
   await tester.pumpWidget(
     WidgetsApp(
-      supportedLocales: const <Locale>[
-        Locale('en', 'US'),
-        Locale('en', 'GB'),
-      ],
+      supportedLocales: const <Locale>[Locale('en', 'US'), Locale('en', 'GB')],
       title: kTitleString,
       color: color ?? kTitleColor,
       onGenerateTitle: onGenerateTitle,
       onGenerateRoute: (RouteSettings settings) {
         return PageRouteBuilder<void>(
-          pageBuilder: (BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
-            return Container();
-          },
+          pageBuilder:
+              (
+                BuildContext context,
+                Animation<double> animation,
+                Animation<double> secondaryAnimation,
+              ) {
+                return Container();
+              },
         );
       },
     ),
@@ -31,22 +32,22 @@ Future<void> pumpApp(WidgetTester tester, { GenerateAppTitle? onGenerateTitle, C
 }
 
 void main() {
-  testWidgetsWithLeakTracking('Specified title and color are used to build a Title', (WidgetTester tester) async {
+  testWidgets('Specified title and color are used to build a Title', (WidgetTester tester) async {
     await pumpApp(tester);
     expect(tester.widget<Title>(find.byType(Title)).title, kTitleString);
     expect(tester.widget<Title>(find.byType(Title)).color, kTitleColor);
   });
 
-  testWidgetsWithLeakTracking('Specified color is made opaque for Title', (WidgetTester tester) async {
+  testWidgets('Specified color is made opaque for Title', (WidgetTester tester) async {
     // The Title widget can only handle fully opaque colors, the WidgetApp should
     // ensure it only uses a fully opaque version of its color for the title.
-    const Color transparentBlue = Color(0xDD0000ff);
-    const Color opaqueBlue = Color(0xFF0000ff);
+    const transparentBlue = Color(0xDD0000ff);
+    const opaqueBlue = Color(0xFF0000ff);
     await pumpApp(tester, color: transparentBlue);
     expect(tester.widget<Title>(find.byType(Title)).color, opaqueBlue);
   });
 
-  testWidgetsWithLeakTracking('onGenerateTitle handles changing locales', (WidgetTester tester) async {
+  testWidgets('onGenerateTitle handles changing locales', (WidgetTester tester) async {
     String generateTitle(BuildContext context) {
       return Localizations.localeOf(context).toString();
     }
@@ -66,5 +67,4 @@ void main() {
     expect(tester.widget<Title>(find.byType(Title)).title, 'en_US');
     expect(tester.widget<Title>(find.byType(Title)).color, kTitleColor);
   });
-
 }
