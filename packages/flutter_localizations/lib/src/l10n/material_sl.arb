@@ -57,7 +57,6 @@
   "reorderItemRight": "Premakni desno",
   "expandedIconTapHint": "Strniti",
   "collapsedIconTapHint": "Razširiti",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "Še 1 znak",
   "remainingTextFieldCharacterCountOther": "Še $remainingCount znakov",
   "refreshIndicatorSemanticLabel": "Osveži",
@@ -151,5 +150,7 @@
   "menuDismissLabel": "Opusti meni",
   "lookUpButtonLabel": "Pogled gor",
   "searchWebButtonLabel": "Iskanje v spletu",
-  "shareButtonLabel": "Deli …"
+  "shareButtonLabel": "Deli",
+  "clearButtonTooltip": "Počisti besedilo",
+  "selectedDateLabel": "Izbrano"
 }

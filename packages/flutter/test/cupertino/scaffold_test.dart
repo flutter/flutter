@@ -6,20 +6,17 @@ import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 import '../image_data.dart';
 
 /// Integration tests testing both [CupertinoPageScaffold] and [CupertinoTabScaffold].
 void main() {
-  testWidgetsWithLeakTracking('Contents are behind translucent bar', (WidgetTester tester) async {
+  testWidgets('Contents are behind translucent bar', (WidgetTester tester) async {
     await tester.pumpWidget(
       const CupertinoApp(
         home: CupertinoPageScaffold(
           // Default nav bar is translucent.
-          navigationBar: CupertinoNavigationBar(
-            middle: Text('Title'),
-          ),
+          navigationBar: CupertinoNavigationBar(middle: Text('Title')),
           child: Center(),
         ),
       ),
@@ -28,26 +25,28 @@ void main() {
     expect(tester.getTopLeft(find.byType(Center)), Offset.zero);
   });
 
-  testWidgetsWithLeakTracking('Opaque bar pushes contents down', (WidgetTester tester) async {
+  testWidgets('Opaque bar pushes contents down', (WidgetTester tester) async {
     late BuildContext childContext;
-    await tester.pumpWidget(Directionality(
-      textDirection: TextDirection.ltr,
-      child: MediaQuery(
-        data: const MediaQueryData(viewInsets: EdgeInsets.only(top: 20)),
-        child: CupertinoPageScaffold(
-          navigationBar: const CupertinoNavigationBar(
-            middle: Text('Opaque'),
-            backgroundColor: Color(0xFFF8F8F8),
-          ),
-          child: Builder(
-            builder: (BuildContext context) {
-              childContext = context;
-              return Container();
-            },
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(viewInsets: EdgeInsets.only(top: 20)),
+          child: CupertinoPageScaffold(
+            navigationBar: const CupertinoNavigationBar(
+              middle: Text('Opaque'),
+              backgroundColor: Color(0xFFF8F8F8),
+            ),
+            child: Builder(
+              builder: (BuildContext context) {
+                childContext = context;
+                return Container();
+              },
+            ),
           ),
         ),
       ),
-    ));
+    );
 
     expect(MediaQuery.of(childContext).padding.top, 0);
     // The top of the [Container] is 44 px from the top of the screen because
@@ -62,7 +61,7 @@ void main() {
       darkColor: Color(0xEE333333),
     );
 
-    const CupertinoDynamicColor backgroundColor = CupertinoDynamicColor.withBrightness(
+    const backgroundColor = CupertinoDynamicColor.withBrightness(
       color: Color(0xFFFFFFFF),
       darkColor: Color(0xFF000000),
     );
@@ -92,6 +91,7 @@ void main() {
         ),
       );
     }
+
     await tester.pumpWidget(scaffoldWithBrightness(Brightness.light));
 
     expect(MediaQuery.of(childContext).padding.top, 0);
@@ -103,104 +103,109 @@ void main() {
     expect(find.byType(CupertinoPageScaffold), paints..rect(color: backgroundColor.darkColor));
   });
 
-  testWidgetsWithLeakTracking('Contents padding from viewInsets', (WidgetTester tester) async {
-    await tester.pumpWidget(Directionality(
-      textDirection: TextDirection.ltr,
-      child: MediaQuery(
-        data: const MediaQueryData(viewInsets: EdgeInsets.only(bottom: 100.0)),
-        child: CupertinoPageScaffold(
-          navigationBar: const CupertinoNavigationBar(
-            middle: Text('Opaque'),
-            backgroundColor: Color(0xFFF8F8F8),
+  testWidgets('Contents padding from viewInsets', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(viewInsets: EdgeInsets.only(bottom: 100.0)),
+          child: CupertinoPageScaffold(
+            navigationBar: const CupertinoNavigationBar(
+              middle: Text('Opaque'),
+              backgroundColor: Color(0xFFF8F8F8),
+            ),
+            child: Container(),
           ),
-          child: Container(),
         ),
       ),
-    ));
+    );
 
     expect(tester.getSize(find.byType(Container)).height, 600.0 - 44.0 - 100.0);
 
     late BuildContext childContext;
-    await tester.pumpWidget(Directionality(
-      textDirection: TextDirection.ltr,
-      child: MediaQuery(
-        data: const MediaQueryData(viewInsets: EdgeInsets.only(bottom: 100.0)),
-        child: CupertinoPageScaffold(
-          navigationBar: const CupertinoNavigationBar(
-            middle: Text('Transparent'),
-          ),
-          child: Builder(
-            builder: (BuildContext context) {
-              childContext = context;
-              return Container();
-            },
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(viewInsets: EdgeInsets.only(bottom: 100.0)),
+          child: CupertinoPageScaffold(
+            navigationBar: const CupertinoNavigationBar(middle: Text('Transparent')),
+            child: Builder(
+              builder: (BuildContext context) {
+                childContext = context;
+                return Container();
+              },
+            ),
           ),
         ),
       ),
-    ));
+    );
 
     expect(tester.getSize(find.byType(Container)).height, 600.0 - 100.0);
     // The shouldn't see a media query view inset because it was consumed by
     // the scaffold.
     expect(MediaQuery.of(childContext).viewInsets.bottom, 0);
 
-    await tester.pumpWidget(Directionality(
-      textDirection: TextDirection.ltr,
-      child: MediaQuery(
-        data: const MediaQueryData(viewInsets: EdgeInsets.only(bottom: 100.0)),
-        child: CupertinoPageScaffold(
-          navigationBar: const CupertinoNavigationBar(
-            middle: Text('Title'),
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(viewInsets: EdgeInsets.only(bottom: 100.0)),
+          child: CupertinoPageScaffold(
+            navigationBar: const CupertinoNavigationBar(middle: Text('Title')),
+            resizeToAvoidBottomInset: false,
+            child: Container(),
           ),
-          resizeToAvoidBottomInset: false,
-          child: Container(),
         ),
       ),
-    ));
+    );
 
     expect(tester.getSize(find.byType(Container)).height, 600.0);
   });
 
-  testWidgetsWithLeakTracking('Contents bottom padding are not consumed by viewInsets when resizeToAvoidBottomInset overridden', (WidgetTester tester) async {
-    const Widget child = CupertinoPageScaffold(
-      resizeToAvoidBottomInset: false,
-      navigationBar: CupertinoNavigationBar(
-        middle: Text('Opaque'),
-        backgroundColor: Color(0xFFF8F8F8),
-      ),
-      child: Placeholder(),
-    );
-
-    await tester.pumpWidget(
-      const Directionality(
-        textDirection: TextDirection.ltr,
-        child: MediaQuery(
-          data:  MediaQueryData(viewInsets: EdgeInsets.only(bottom: 20.0)),
-          child: child,
+  testWidgets(
+    'Contents bottom padding are not consumed by viewInsets when resizeToAvoidBottomInset overridden',
+    (WidgetTester tester) async {
+      const Widget child = CupertinoPageScaffold(
+        resizeToAvoidBottomInset: false,
+        navigationBar: CupertinoNavigationBar(
+          middle: Text('Opaque'),
+          backgroundColor: Color(0xFFF8F8F8),
         ),
-      ),
-    );
+        child: Placeholder(),
+      );
 
-    final Offset initialPoint = tester.getCenter(find.byType(Placeholder));
-    // Consume bottom padding - as if by the keyboard opening
-    await tester.pumpWidget(
-      const Directionality(
-        textDirection: TextDirection.ltr,
-        child: MediaQuery(
-          data: MediaQueryData(
-            viewPadding: EdgeInsets.only(bottom: 20),
-            viewInsets: EdgeInsets.only(bottom: 300),
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: MediaQueryData(viewInsets: EdgeInsets.only(bottom: 20.0)),
+            child: child,
           ),
-          child: child,
         ),
-      ),
-    );
-    final Offset finalPoint = tester.getCenter(find.byType(Placeholder));
-    expect(initialPoint, finalPoint);
-  });
+      );
 
-  testWidgetsWithLeakTracking('Contents are between opaque bars', (WidgetTester tester) async {
-    const Center page1Center = Center();
+      final Offset initialPoint = tester.getCenter(find.byType(Placeholder));
+      // Consume bottom padding - as if by the keyboard opening
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: MediaQueryData(
+              viewPadding: EdgeInsets.only(bottom: 20),
+              viewInsets: EdgeInsets.only(bottom: 300),
+            ),
+            child: child,
+          ),
+        ),
+      );
+      final Offset finalPoint = tester.getCenter(find.byType(Placeholder));
+      expect(initialPoint, finalPoint);
+    },
+  );
+
+  testWidgets('Contents are between opaque bars', (WidgetTester tester) async {
+    const page1Center = Center();
 
     await tester.pumpWidget(
       CupertinoApp(
@@ -221,12 +226,12 @@ void main() {
           tabBuilder: (BuildContext context, int index) {
             return index == 0
                 ? const CupertinoPageScaffold(
-                  navigationBar: CupertinoNavigationBar(
-                    backgroundColor: CupertinoColors.white,
-                    middle: Text('Title'),
-                  ),
-                  child: page1Center,
-                )
+                    navigationBar: CupertinoNavigationBar(
+                      backgroundColor: CupertinoColors.white,
+                      middle: Text('Title'),
+                    ),
+                    child: page1Center,
+                  )
                 : const Stack();
           },
         ),
@@ -236,15 +241,15 @@ void main() {
     expect(tester.getSize(find.byWidget(page1Center)).height, 600.0 - 44.0 - 50.0);
   });
 
-  testWidgetsWithLeakTracking('Contents have automatic sliver padding between translucent bars', (WidgetTester tester) async {
-    const SizedBox content = SizedBox(height: 600.0, width: 600.0);
+  testWidgets('Contents have automatic sliver padding between translucent bars', (
+    WidgetTester tester,
+  ) async {
+    const content = SizedBox(height: 600.0, width: 600.0);
 
     await tester.pumpWidget(
       CupertinoApp(
         home: MediaQuery(
-          data: const MediaQueryData(
-            padding: EdgeInsets.symmetric(vertical: 20.0),
-          ),
+          data: const MediaQueryData(padding: EdgeInsets.symmetric(vertical: 20.0)),
           child: CupertinoTabScaffold(
             tabBar: CupertinoTabBar(
               items: <BottomNavigationBarItem>[
@@ -261,15 +266,9 @@ void main() {
             tabBuilder: (BuildContext context, int index) {
               return index == 0
                   ? CupertinoPageScaffold(
-                    navigationBar: const CupertinoNavigationBar(
-                      middle: Text('Title'),
-                    ),
-                    child: ListView(
-                      children: const <Widget>[
-                        content,
-                      ],
-                    ),
-                  )
+                      navigationBar: const CupertinoNavigationBar(middle: Text('Title')),
+                      child: ListView(children: const <Widget>[content]),
+                    )
                   : const Stack();
             },
           ),
@@ -281,7 +280,11 @@ void main() {
     expect(tester.getTopLeft(find.byWidget(content)).dy, 20.0 + 44.0);
 
     // Overscroll to the bottom.
-    await tester.drag(find.byWidget(content), const Offset(0.0, -400.0), warnIfMissed: false); // can't be hit (it's empty) but we're aiming for the list really so it doesn't matter
+    await tester.drag(
+      find.byWidget(content),
+      const Offset(0.0, -400.0),
+      warnIfMissed: false,
+    ); // can't be hit (it's empty) but we're aiming for the list really so it doesn't matter
     // Let it bounce back.
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
@@ -290,7 +293,7 @@ void main() {
     expect(tester.getBottomLeft(find.byWidget(content)).dy, 600 - 20.0 - 50.0);
   });
 
-  testWidgetsWithLeakTracking('iOS independent tab navigation', (WidgetTester tester) async {
+  testWidgets('iOS independent tab navigation', (WidgetTester tester) async {
     // A full on iOS information architecture app with 2 tabs, and 2 pages
     // in each with independent navigation states.
     await tester.pumpWidget(
@@ -314,9 +317,7 @@ void main() {
             return CupertinoTabView(
               builder: (BuildContext context) {
                 return CupertinoPageScaffold(
-                  navigationBar: CupertinoNavigationBar(
-                    middle: Text('Page 1 of tab $index'),
-                  ),
+                  navigationBar: CupertinoNavigationBar(middle: Text('Page 1 of tab $index')),
                   child: Center(
                     child: CupertinoButton(
                       child: const Text('Next'),
@@ -399,92 +400,33 @@ void main() {
     expect(find.text('Page 2 of tab 1', skipOffstage: false), isOffstage);
   });
 
-  testWidgetsWithLeakTracking('Decorated with white background by default', (WidgetTester tester) async {
-    await tester.pumpWidget(
-      const CupertinoApp(
-        home: CupertinoPageScaffold(
-          child: Center(),
-        ),
-      ),
-    );
+  testWidgets('Decorated with white background by default', (WidgetTester tester) async {
+    await tester.pumpWidget(const CupertinoApp(home: CupertinoPageScaffold(child: Center())));
 
-    final DecoratedBox decoratedBox = tester.widgetList(find.byType(DecoratedBox)).elementAt(1) as DecoratedBox;
+    final decoratedBox = tester.widgetList(find.byType(DecoratedBox)).elementAt(1) as DecoratedBox;
     expect(decoratedBox.decoration.runtimeType, BoxDecoration);
 
-    final BoxDecoration decoration = decoratedBox.decoration as BoxDecoration;
+    final decoration = decoratedBox.decoration as BoxDecoration;
     expect(decoration.color, isSameColorAs(CupertinoColors.white));
   });
 
-  testWidgetsWithLeakTracking('Overrides background color', (WidgetTester tester) async {
+  testWidgets('Overrides background color', (WidgetTester tester) async {
     await tester.pumpWidget(
       const CupertinoApp(
-        home: CupertinoPageScaffold(
-          backgroundColor: Color(0xFF010203),
-          child: Center(),
-        ),
+        home: CupertinoPageScaffold(backgroundColor: Color(0xFF010203), child: Center()),
       ),
     );
 
-    final DecoratedBox decoratedBox = tester.widgetList(find.byType(DecoratedBox)).elementAt(1) as DecoratedBox;
+    final decoratedBox = tester.widgetList(find.byType(DecoratedBox)).elementAt(1) as DecoratedBox;
     expect(decoratedBox.decoration.runtimeType, BoxDecoration);
 
-    final BoxDecoration decoration = decoratedBox.decoration as BoxDecoration;
+    final decoration = decoratedBox.decoration as BoxDecoration;
     expect(decoration.color, const Color(0xFF010203));
   });
 
-  testWidgetsWithLeakTracking('Lists in CupertinoPageScaffold scroll to the top when status bar tapped', (WidgetTester tester) async {
-    await tester.pumpWidget(
-      CupertinoApp(
-        builder: (BuildContext context, Widget? child) {
-          // Acts as a 20px status bar at the root of the app.
-          return MediaQuery(
-            data: MediaQuery.of(context).copyWith(padding: const EdgeInsets.only(top: 20)),
-            child: child!,
-          );
-        },
-        home: CupertinoPageScaffold(
-          // Default nav bar is translucent.
-          navigationBar: const CupertinoNavigationBar(
-            middle: Text('Title'),
-          ),
-          child: ListView.builder(
-            itemExtent: 50,
-            itemBuilder: (BuildContext context, int index) => Text(index.toString()),
-          ),
-        ),
-      ),
-    );
-    // Top media query padding 20 + translucent nav bar 44.
-    expect(tester.getTopLeft(find.text('0')).dy, 64);
-    expect(tester.getTopLeft(find.text('6')).dy, 364);
-
-    await tester.fling(
-      find.text('5'), // Find some random text on the screen.
-      const Offset(0, -200),
-      20,
-    );
-
-    await tester.pumpAndSettle();
-
-    expect(tester.getTopLeft(find.text('6')).dy, moreOrLessEquals(166.833, epsilon: 0.1));
-    expect(tester.getTopLeft(find.text('12')).dy, moreOrLessEquals(466.8333333333334, epsilon: 0.1));
-
-    // The media query top padding is 20. Tapping at 20 should do nothing.
-    await tester.tapAt(const Offset(400, 20));
-    await tester.pumpAndSettle();
-    expect(tester.getTopLeft(find.text('6')).dy, moreOrLessEquals(166.833, epsilon: 0.1));
-    expect(tester.getTopLeft(find.text('12')).dy, moreOrLessEquals(466.8333333333334, epsilon: 0.1));
-
-    // Tap 1 pixel higher.
-    await tester.tapAt(const Offset(400, 19));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(tester.getTopLeft(find.text('0')).dy, 64);
-    expect(tester.getTopLeft(find.text('6')).dy, 364);
-    expect(find.text('12'), findsNothing);
-  });
-
-  testWidgetsWithLeakTracking('resizeToAvoidBottomInset is supported even when no navigationBar', (WidgetTester tester) async {
+  testWidgets('resizeToAvoidBottomInset is supported even when no navigationBar', (
+    WidgetTester tester,
+  ) async {
     Widget buildFrame(bool showNavigationBar, bool showKeyboard) {
       return CupertinoApp(
         home: MediaQuery(
@@ -493,32 +435,49 @@ void main() {
             viewInsets: EdgeInsets.only(bottom: showKeyboard ? 300 : 20),
           ),
           child: CupertinoPageScaffold(
-            navigationBar: showNavigationBar ? const CupertinoNavigationBar(
-              middle: Text('Title'),
-            ) : null,
-            child: const Center(
-              child: CupertinoTextField(),
+            navigationBar: showNavigationBar
+                ? const CupertinoNavigationBar(middle: Text('Title'))
+                : null,
+            child: Builder(
+              builder: (BuildContext context) => Center(
+                child: CupertinoTextField(placeholder: MediaQuery.viewInsetsOf(context).toString()),
+              ),
             ),
           ),
         ),
       );
     }
 
+    // CupertinoPageScaffold should consume the viewInsets in all cases
+    final expectedViewInsets = EdgeInsets.zero.toString();
+
     // When there is a nav bar and no keyboard.
     await tester.pumpWidget(buildFrame(true, false));
     final Offset positionNoInsetWithNavBar = tester.getTopLeft(find.byType(CupertinoTextField));
+    expect(
+      (find.byType(CupertinoTextField).evaluate().first.widget as CupertinoTextField).placeholder,
+      expectedViewInsets,
+    );
 
     // When there is a nav bar and keyboard, the CupertinoTextField moves up.
     await tester.pumpWidget(buildFrame(true, true));
     await tester.pumpAndSettle();
     final Offset positionWithInsetWithNavBar = tester.getTopLeft(find.byType(CupertinoTextField));
     expect(positionWithInsetWithNavBar.dy, lessThan(positionNoInsetWithNavBar.dy));
+    expect(
+      (find.byType(CupertinoTextField).evaluate().first.widget as CupertinoTextField).placeholder,
+      expectedViewInsets,
+    );
 
     // When there is no nav bar and no keyboard, the CupertinoTextField is still
     // centered.
     await tester.pumpWidget(buildFrame(false, false));
     final Offset positionNoInsetNoNavBar = tester.getTopLeft(find.byType(CupertinoTextField));
     expect(positionNoInsetNoNavBar, equals(positionNoInsetWithNavBar));
+    expect(
+      (find.byType(CupertinoTextField).evaluate().first.widget as CupertinoTextField).placeholder,
+      expectedViewInsets,
+    );
 
     // When there is a keyboard but no nav bar, the CupertinoTextField also
     // moves up to the same position as when there is a keyboard and nav bar.
@@ -527,24 +486,31 @@ void main() {
     final Offset positionWithInsetNoNavBar = tester.getTopLeft(find.byType(CupertinoTextField));
     expect(positionWithInsetNoNavBar.dy, lessThan(positionNoInsetNoNavBar.dy));
     expect(positionWithInsetNoNavBar, equals(positionWithInsetWithNavBar));
+    expect(
+      (find.byType(CupertinoTextField).evaluate().first.widget as CupertinoTextField).placeholder,
+      expectedViewInsets,
+    );
   });
 
-  testWidgetsWithLeakTracking('textScaleFactor is set to 1.0', (WidgetTester tester) async {
+  testWidgets('textScaleFactor is set to 1.0', (WidgetTester tester) async {
     await tester.pumpWidget(
       CupertinoApp(
-        home: Builder(builder: (BuildContext context) {
-          return MediaQuery(
-            data: MediaQuery.of(context).copyWith(textScaleFactor: 99),
-            child: const CupertinoPageScaffold(
-              navigationBar: CupertinoNavigationBar(
-                middle: Text('middle'),
-                leading: Text('leading'),
-                trailing: Text('trailing'),
+        home: Builder(
+          builder: (BuildContext context) {
+            return MediaQuery.withClampedTextScaling(
+              minScaleFactor: 99,
+              maxScaleFactor: 99,
+              child: const CupertinoPageScaffold(
+                navigationBar: CupertinoNavigationBar(
+                  middle: Text('middle'),
+                  leading: Text('leading'),
+                  trailing: Text('trailing'),
+                ),
+                child: Text('content'),
               ),
-              child: Text('content'),
-            ),
-          );
-        }),
+            );
+          },
+        ),
       ),
     );
     final Iterable<RichText> richTextList = tester.widgetList<RichText>(
@@ -554,6 +520,106 @@ void main() {
     expect(richTextList.length, greaterThan(0));
     expect(richTextList.any((RichText text) => text.textScaleFactor != 1), isFalse);
 
-    expect(tester.widget<RichText>(find.descendant(of: find.text('content'), matching: find.byType(RichText))).textScaler, const TextScaler.linear(99.0));
+    expect(
+      tester
+          .widget<RichText>(
+            find.descendant(of: find.text('content'), matching: find.byType(RichText)),
+          )
+          .textScaler,
+      const TextScaler.linear(99.0),
+    );
   });
+
+  testWidgets('Tap the status bar scrolls to top', (WidgetTester tester) async {
+    final scrollController = ScrollController(initialScrollOffset: 1000);
+    addTearDown(scrollController.dispose);
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: MediaQuery(
+          data: const MediaQueryData(padding: EdgeInsets.only(top: 25.0)), // status bar
+          child: Builder(
+            builder: (BuildContext context) {
+              return PrimaryScrollController(
+                controller: scrollController,
+                child: const CupertinoPageScaffold(
+                  child: SingleChildScrollView(primary: true, child: SizedBox(height: 12345)),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    tester.simulateStatusBarTap();
+    await tester.pumpAndSettle();
+
+    expect(scrollController.offset, 0.0);
+  });
+
+  testWidgets('status bar tap only scrolls the foregrounded primary controller', (
+    WidgetTester tester,
+  ) async {
+    final app = CupertinoApp(
+      initialRoute: 'a',
+      onGenerateInitialRoutes: (initialRoute) {
+        return [
+          CupertinoPageRoute(builder: (context) => _ScaffoldWithPrimaryScrollView()),
+          CupertinoPageRoute(builder: (context) => _ScaffoldWithPrimaryScrollView()),
+        ];
+      },
+      onGenerateRoute: (_) => throw UnimplementedError(),
+    );
+    await tester.pumpWidget(app);
+
+    final Iterable<ScrollableState> scrollables = tester.stateList<ScrollableState>(
+      find.descendant(
+        of: find.byType(_ScaffoldWithPrimaryScrollView, skipOffstage: false),
+        matching: find.byType(Scrollable, skipOffstage: false),
+        skipOffstage: false,
+      ),
+    );
+
+    final [ScrollableState scrollable1, ScrollableState scrollable2] = scrollables.toList();
+    expect(scrollable1.position.pixels, 1000);
+    expect(scrollable2.position.pixels, 1000);
+
+    tester.simulateStatusBarTap();
+    await tester.pumpAndSettle();
+
+    expect(scrollable1.position.pixels, 1000);
+    expect(scrollable2.position.pixels, 0);
+  });
+
+  testWidgets('CupertinoPageScaffold does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const CupertinoApp(
+        home: Center(
+          child: SizedBox.shrink(child: CupertinoPageScaffold(child: Text('X'))),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(CupertinoPageScaffold)), Size.zero);
+  });
+}
+
+class _ScaffoldWithPrimaryScrollView extends StatefulWidget {
+  @override
+  State<StatefulWidget> createState() => _ScaffoldWithPrimaryScrollViewState();
+}
+
+class _ScaffoldWithPrimaryScrollViewState extends State<_ScaffoldWithPrimaryScrollView> {
+  final ScrollController controller = ScrollController(initialScrollOffset: 1000);
+  @override
+  Widget build(BuildContext context) {
+    return MediaQuery(
+      data: const MediaQueryData(padding: EdgeInsets.only(top: 25.0)), // status bar
+      child: PrimaryScrollController(
+        controller: controller,
+        child: const CupertinoPageScaffold(
+          child: SingleChildScrollView(primary: true, child: SizedBox(height: 2000)),
+        ),
+      ),
+    );
+  }
 }

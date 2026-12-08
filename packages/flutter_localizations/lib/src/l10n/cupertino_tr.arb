@@ -26,5 +26,14 @@
   "menuDismissLabel": "Menüyü kapat",
   "lookUpButtonLabel": "Ara",
   "searchWebButtonLabel": "Web'de Ara",
-  "shareButtonLabel": "Paylaş..."
+  "shareButtonLabel": "Paylaş...",
+  "clearButtonLabel": "Temizle",
+  "cancelButtonLabel": "İptal",
+  "backButtonLabel": "Geri",
+  "expansionTileExpandedHint": "daraltmak için iki kez dokunun",
+  "expansionTileCollapsedHint": "genişletmek için iki kez dokunun",
+  "expansionTileExpandedTapHint": "Daralt",
+  "expansionTileCollapsedTapHint": "Daha fazla ayrıntı için genişletin",
+  "expandedHint": "Daraltıldı",
+  "collapsedHint": "Genişletildi"
 }

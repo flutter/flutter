@@ -20,11 +20,22 @@ import '../material_localizations.dart';
 // bottom of this file, and used by the [_MaterialLocalizationsDelegate.load]
 // method defined in `flutter_localizations/lib/src/material_localizations.dart`.
 
+// TODO(goderbauer): Extend the generator to properly format the output.
+// dart format off
+
 /// The translations for Afrikaans (`af`).
+@Deprecated(
+  'Use MaterialLocalizationAf from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationAf extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Afrikaans.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationAf from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationAf({
     super.localeName = 'af',
     required super.fullYearFormat,
@@ -58,6 +69,9 @@ class MaterialLocalizationAf extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Kanselleer';
+
+  @override
+  String get clearButtonTooltip => 'Vee teks uit';
 
   @override
   String get closeButtonLabel => 'Maak toe';
@@ -447,6 +461,9 @@ class MaterialLocalizationAf extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Kies jaar';
 
   @override
+  String get selectedDateLabel => 'Gekies';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -465,7 +482,7 @@ class MaterialLocalizationAf extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Deel …';
+  String get shareButtonLabel => 'Deel';
 
   @override
   String get showAccountsLabel => 'Wys rekeninge';
@@ -511,10 +528,18 @@ class MaterialLocalizationAf extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Amharic (`am`).
+@Deprecated(
+  'Use MaterialLocalizationAm from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationAm extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Amharic.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationAm from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationAm({
     super.localeName = 'am',
     required super.fullYearFormat,
@@ -548,6 +573,9 @@ class MaterialLocalizationAm extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'ይቅር';
+
+  @override
+  String get clearButtonTooltip => 'ጽሁፍን አጽዳ';
 
   @override
   String get closeButtonLabel => 'ዝጋ';
@@ -937,6 +965,9 @@ class MaterialLocalizationAm extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'ዓመት ይምረጡ';
 
   @override
+  String get selectedDateLabel => 'ተመርጧል';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -955,7 +986,7 @@ class MaterialLocalizationAm extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'አጋራ...';
+  String get shareButtonLabel => 'አጋራ';
 
   @override
   String get showAccountsLabel => 'መለያዎችን አሳይ';
@@ -1001,10 +1032,18 @@ class MaterialLocalizationAm extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Arabic (`ar`).
+@Deprecated(
+  'Use MaterialLocalizationAr from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationAr extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Arabic.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationAr from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationAr({
     super.localeName = 'ar',
     required super.fullYearFormat,
@@ -1038,6 +1077,9 @@ class MaterialLocalizationAr extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'الإلغاء';
+
+  @override
+  String get clearButtonTooltip => 'محو النص';
 
   @override
   String get closeButtonLabel => 'الإغلاق';
@@ -1310,7 +1352,7 @@ class MaterialLocalizationAr extends GlobalMaterialLocalizations {
   String get licensesPageTitle => 'التراخيص';
 
   @override
-  String get lookUpButtonLabel => 'النظر إلى أعلى';
+  String get lookUpButtonLabel => 'بحث عام';
 
   @override
   String get menuBarMenuLabel => 'قائمة شريط القوائم';
@@ -1427,6 +1469,9 @@ class MaterialLocalizationAr extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'اختيار العام';
 
   @override
+  String get selectedDateLabel => 'التاريخ المحدّد';
+
+  @override
   String? get selectedRowCountTitleFew => r'تم اختيار $selectedRowCount عنصر';
 
   @override
@@ -1445,7 +1490,7 @@ class MaterialLocalizationAr extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'لم يتم اختيار أي عنصر';
 
   @override
-  String get shareButtonLabel => 'مشاركة…';
+  String get shareButtonLabel => 'مشاركة';
 
   @override
   String get showAccountsLabel => 'إظهار الحسابات';
@@ -1491,10 +1536,18 @@ class MaterialLocalizationAr extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Assamese (`as`).
+@Deprecated(
+  'Use MaterialLocalizationAs from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Assamese.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationAs from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationAs({
     super.localeName = 'as',
     required super.fullYearFormat,
@@ -1530,6 +1583,9 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String get cancelButtonLabel => 'বাতিল কৰক';
 
   @override
+  String get clearButtonTooltip => 'পাঠ মচক';
+
+  @override
   String get closeButtonLabel => 'বন্ধ কৰক';
 
   @override
@@ -1557,10 +1613,10 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String get dateHelpText => 'mm/dd/yyyy';
 
   @override
-  String get dateInputLabel => 'তাৰিখটো দিয়ক';
+  String get dateInputLabel => 'তাৰিখ দিয়ক';
 
   @override
-  String get dateOutOfRangeLabel => 'সীমাৰ বাহিৰত।';
+  String get dateOutOfRangeLabel => 'পৰিসৰৰ বাহিৰত।';
 
   @override
   String get datePickerHelpText => 'তাৰিখ বাছনি কৰক';
@@ -1590,7 +1646,7 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String get dialModeButtonLabel => 'ডায়েল বাছনিকৰ্তাৰ ম’ডলৈ সলনি কৰক';
 
   @override
-  String get dialogLabel => "ডায়ল'গ";
+  String get dialogLabel => 'ডায়লগ';
 
   @override
   String get drawerLabel => 'নেভিগেশ্বন মেনু';
@@ -1641,16 +1697,16 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String get keyboardKeyAltGraph => 'AltGr';
 
   @override
-  String get keyboardKeyBackspace => 'বেকস্পেচ';
+  String get keyboardKeyBackspace => 'Backspace';
 
   @override
-  String get keyboardKeyCapsLock => 'কেপ্‌ছ লক';
+  String get keyboardKeyCapsLock => 'Caps Lock';
 
   @override
-  String get keyboardKeyChannelDown => 'চেনেল ডাউন';
+  String get keyboardKeyChannelDown => 'Channel Down';
 
   @override
-  String get keyboardKeyChannelUp => 'চেনেল আপ';
+  String get keyboardKeyChannelUp => 'Channel Up';
 
   @override
   String get keyboardKeyControl => 'Ctrl';
@@ -1659,7 +1715,7 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String get keyboardKeyDelete => 'Del';
 
   @override
-  String get keyboardKeyEject => 'ইজেক্ট';
+  String get keyboardKeyEject => 'Eject';
 
   @override
   String get keyboardKeyEnd => 'End';
@@ -1677,7 +1733,7 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String get keyboardKeyInsert => 'Insert';
 
   @override
-  String get keyboardKeyMeta => 'মেটা';
+  String get keyboardKeyMeta => 'Meta';
 
   @override
   String get keyboardKeyMetaMacOs => 'Command';
@@ -1689,64 +1745,64 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String get keyboardKeyNumLock => 'Num Lock';
 
   @override
-  String get keyboardKeyNumpad0 => 'নং ০';
+  String get keyboardKeyNumpad0 => 'Num 0';
 
   @override
-  String get keyboardKeyNumpad1 => 'নং ১';
+  String get keyboardKeyNumpad1 => 'Num 1';
 
   @override
-  String get keyboardKeyNumpad2 => 'নং ২';
+  String get keyboardKeyNumpad2 => 'Num 2';
 
   @override
-  String get keyboardKeyNumpad3 => 'নং ৩';
+  String get keyboardKeyNumpad3 => 'Num 3';
 
   @override
-  String get keyboardKeyNumpad4 => 'নং ৪';
+  String get keyboardKeyNumpad4 => 'Num 4';
 
   @override
-  String get keyboardKeyNumpad5 => 'নং ৫';
+  String get keyboardKeyNumpad5 => 'Num 5';
 
   @override
-  String get keyboardKeyNumpad6 => 'নং ৬';
+  String get keyboardKeyNumpad6 => 'Num 6';
 
   @override
-  String get keyboardKeyNumpad7 => 'নং ৭';
+  String get keyboardKeyNumpad7 => 'Num 7';
 
   @override
-  String get keyboardKeyNumpad8 => 'নং ৮';
+  String get keyboardKeyNumpad8 => 'Num 8';
 
   @override
-  String get keyboardKeyNumpad9 => 'নং ৯';
+  String get keyboardKeyNumpad9 => 'Num 9';
 
   @override
-  String get keyboardKeyNumpadAdd => 'নং +';
+  String get keyboardKeyNumpadAdd => 'Num +';
 
   @override
-  String get keyboardKeyNumpadComma => 'নং ,';
+  String get keyboardKeyNumpadComma => 'Num ,';
 
   @override
-  String get keyboardKeyNumpadDecimal => 'নং .';
+  String get keyboardKeyNumpadDecimal => 'Num .';
 
   @override
-  String get keyboardKeyNumpadDivide => 'নং /';
+  String get keyboardKeyNumpadDivide => 'Num /';
 
   @override
   String get keyboardKeyNumpadEnter => 'Num Enter';
 
   @override
-  String get keyboardKeyNumpadEqual => 'নং =';
+  String get keyboardKeyNumpadEqual => 'Num =';
 
   @override
-  String get keyboardKeyNumpadMultiply => 'নং *';
+  String get keyboardKeyNumpadMultiply => 'Num *';
 
   @override
-  String get keyboardKeyNumpadParenLeft => 'নং (';
+  String get keyboardKeyNumpadParenLeft => 'Num (';
 
   @override
-  String get keyboardKeyNumpadParenRight => 'নং )';
+  String get keyboardKeyNumpadParenRight => 'Num )';
 
   @override
-  String get keyboardKeyNumpadSubtract => 'নং -';
+  String get keyboardKeyNumpadSubtract => 'Num -';
 
   @override
   String get keyboardKeyPageDown => 'PgDown';
@@ -1755,25 +1811,25 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String get keyboardKeyPageUp => 'PgUp';
 
   @override
-  String get keyboardKeyPower => 'পাৱাৰ';
+  String get keyboardKeyPower => 'Power';
 
   @override
-  String get keyboardKeyPowerOff => 'পাৱাৰ অফ';
+  String get keyboardKeyPowerOff => 'Power Off';
 
   @override
-  String get keyboardKeyPrintScreen => 'প্ৰিণ্ট স্ক্ৰীন';
+  String get keyboardKeyPrintScreen => 'Print Screen';
 
   @override
-  String get keyboardKeyScrollLock => 'স্ক্ৰ’ল লক';
+  String get keyboardKeyScrollLock => 'Scroll Lock';
 
   @override
-  String get keyboardKeySelect => 'ছিলেক্ট';
+  String get keyboardKeySelect => 'Select';
 
   @override
-  String get keyboardKeyShift => 'শ্বিফ্ট';
+  String get keyboardKeyShift => 'Shift';
 
   @override
-  String get keyboardKeySpace => 'স্পেচ';
+  String get keyboardKeySpace => 'Space';
 
   @override
   String get lastPageTooltip => 'অন্তিম পৃষ্ঠা';
@@ -1797,7 +1853,7 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String? get licensesPackageDetailTextZero => 'No licenses';
 
   @override
-  String get licensesPageTitle => 'অনুজ্ঞাপত্ৰসমূহ';
+  String get licensesPageTitle => 'অনুজ্ঞাপত্ৰ';
 
   @override
   String get lookUpButtonLabel => 'ওপৰলৈ চাওক';
@@ -1830,13 +1886,13 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String get pageRowsInfoTitleRaw => r'$rowCountৰ $firstRow–$lastRow';
 
   @override
-  String get pageRowsInfoTitleApproximateRaw => r'$rowCountৰ $firstRow–$lastRow';
+  String get pageRowsInfoTitleApproximateRaw => r'প্ৰায় $rowCountৰ $firstRow–$lastRow';
 
   @override
   String get pasteButtonLabel => "পে'ষ্ট কৰক";
 
   @override
-  String get popupMenuLabel => "প'পআপ মেনু";
+  String get popupMenuLabel => 'পপআপ মেনু';
 
   @override
   String get postMeridiemAbbreviation => 'অপৰাহ্ন';
@@ -1857,10 +1913,10 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountMany => null;
 
   @override
-  String? get remainingTextFieldCharacterCountOne => '১টা বর্ণ বাকী আছে';
+  String? get remainingTextFieldCharacterCountOne => '১ টা বর্ণসংখ্যা বাকী আছে';
 
   @override
-  String get remainingTextFieldCharacterCountOther => r'$remainingCountটা বর্ণ বাকী আছে';
+  String get remainingTextFieldCharacterCountOther => r'$remainingCount টা বর্ণসংখ্যা বাকী আছে';
 
   @override
   String? get remainingTextFieldCharacterCountTwo => null;
@@ -1869,19 +1925,19 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountZero => null;
 
   @override
-  String get reorderItemDown => 'তললৈ স্থানান্তৰ কৰক';
+  String get reorderItemDown => 'তললৈ নিয়ক';
 
   @override
   String get reorderItemLeft => 'বাওঁফাললৈ স্থানান্তৰ কৰক';
 
   @override
-  String get reorderItemRight => 'সোঁফাললৈ স্থানান্তৰ কৰক';
+  String get reorderItemRight => 'সোঁফাললৈ নিয়ক';
 
   @override
-  String get reorderItemToEnd => 'শেষলৈ স্থানান্তৰ কৰক';
+  String get reorderItemToEnd => 'শেষলৈ নিয়ক';
 
   @override
-  String get reorderItemToStart => 'আৰম্ভণিলৈ স্থানান্তৰ কৰক';
+  String get reorderItemToStart => 'আৰম্ভণিলৈ নিয়ক';
 
   @override
   String get reorderItemUp => 'ওপৰলৈ নিয়ক';
@@ -1911,10 +1967,13 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String get searchWebButtonLabel => 'ৱেবত সন্ধান কৰক';
 
   @override
-  String get selectAllButtonLabel => 'সকলো বাছনি কৰক';
+  String get selectAllButtonLabel => 'আটাইবোৰ বাছনি কৰক';
 
   @override
   String get selectYearSemanticsLabel => 'বছৰ বাছনি কৰক';
+
+  @override
+  String get selectedDateLabel => 'বাছনি কৰা হৈছে';
 
   @override
   String? get selectedRowCountTitleFew => null;
@@ -1923,10 +1982,10 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleMany => null;
 
   @override
-  String? get selectedRowCountTitleOne => "১টা বস্তু বাছনি কৰা হ'ল";
+  String? get selectedRowCountTitleOne => '১ টা বস্তু বাছনি কৰা হ’ল';
 
   @override
-  String get selectedRowCountTitleOther => r'$selectedRowCountটা বস্তু বাছনি কৰা হ’ল';
+  String get selectedRowCountTitleOther => r'$selectedRowCount টা বস্তু বাছনি কৰা হ’ল';
 
   @override
   String? get selectedRowCountTitleTwo => null;
@@ -1935,7 +1994,7 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'শ্বেয়াৰ কৰক…';
+  String get shareButtonLabel => 'শ্বেয়াৰ কৰক';
 
   @override
   String get showAccountsLabel => 'একাউণ্টসমূহ দেখুৱাওক';
@@ -1947,7 +2006,7 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String get signedInLabel => 'ছাইন ইন কৰা হ’ল';
 
   @override
-  String get tabLabelRaw => r'$tabCountৰ $tabIndexটা টেব';
+  String get tabLabelRaw => r'$tabCount টাৰ ভিতৰত $tabIndex টা টেব';
 
   @override
   TimeOfDayFormat get timeOfDayFormatRaw => TimeOfDayFormat.H_colon_mm;
@@ -1959,7 +2018,7 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
   String get timePickerHourLabel => 'ঘণ্টা';
 
   @override
-  String get timePickerHourModeAnnouncement => 'সময় বাছনি কৰক';
+  String get timePickerHourModeAnnouncement => 'ঘণ্টা বাছনি কৰক';
 
   @override
   String get timePickerInputHelpText => 'সময় দিয়ক';
@@ -1981,10 +2040,18 @@ class MaterialLocalizationAs extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Azerbaijani (`az`).
+@Deprecated(
+  'Use MaterialLocalizationAz from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationAz extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Azerbaijani.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationAz from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationAz({
     super.localeName = 'az',
     required super.fullYearFormat,
@@ -2018,6 +2085,9 @@ class MaterialLocalizationAz extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Ləğv edin';
+
+  @override
+  String get clearButtonTooltip => 'Mətni silin';
 
   @override
   String get closeButtonLabel => 'Bağlayın';
@@ -2305,7 +2375,7 @@ class MaterialLocalizationAz extends GlobalMaterialLocalizations {
   String get moreButtonTooltip => 'Daha çox';
 
   @override
-  String get nextMonthTooltip => 'Növbəti ay';
+  String get nextMonthTooltip => 'Gələn ay';
 
   @override
   String get nextPageTooltip => 'Növbəti səhifə';
@@ -2407,6 +2477,9 @@ class MaterialLocalizationAz extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'İl seçin';
 
   @override
+  String get selectedDateLabel => 'Seçilib';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -2425,7 +2498,7 @@ class MaterialLocalizationAz extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Paylaşın...';
+  String get shareButtonLabel => 'Paylaşın';
 
   @override
   String get showAccountsLabel => 'Hesabları göstərin';
@@ -2471,10 +2544,18 @@ class MaterialLocalizationAz extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Belarusian (`be`).
+@Deprecated(
+  'Use MaterialLocalizationBe from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationBe extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Belarusian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationBe from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationBe({
     super.localeName = 'be',
     required super.fullYearFormat,
@@ -2508,6 +2589,9 @@ class MaterialLocalizationBe extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Скасаваць';
+
+  @override
+  String get clearButtonTooltip => 'Выдаліць тэкст';
 
   @override
   String get closeButtonLabel => 'Закрыць';
@@ -2897,6 +2981,9 @@ class MaterialLocalizationBe extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Выберыце год';
 
   @override
+  String get selectedDateLabel => 'Выбрана';
+
+  @override
   String? get selectedRowCountTitleFew => r'Выбрана $selectedRowCount элементы';
 
   @override
@@ -2915,7 +3002,7 @@ class MaterialLocalizationBe extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Абагуліць...';
+  String get shareButtonLabel => 'Абагуліць';
 
   @override
   String get showAccountsLabel => 'Паказаць уліковыя запісы';
@@ -2961,10 +3048,18 @@ class MaterialLocalizationBe extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Bulgarian (`bg`).
+@Deprecated(
+  'Use MaterialLocalizationBg from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationBg extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Bulgarian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationBg from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationBg({
     super.localeName = 'bg',
     required super.fullYearFormat,
@@ -2998,6 +3093,9 @@ class MaterialLocalizationBg extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Отказ';
+
+  @override
+  String get clearButtonTooltip => 'Изчистване на текста';
 
   @override
   String get closeButtonLabel => 'Затваряне';
@@ -3336,7 +3434,7 @@ class MaterialLocalizationBg extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Преместване надолу';
@@ -3387,6 +3485,9 @@ class MaterialLocalizationBg extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Избиране на година';
 
   @override
+  String get selectedDateLabel => 'Избрано';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -3405,7 +3506,7 @@ class MaterialLocalizationBg extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Споделяне...';
+  String get shareButtonLabel => 'Споделяне';
 
   @override
   String get showAccountsLabel => 'Показване на профилите';
@@ -3451,10 +3552,18 @@ class MaterialLocalizationBg extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Bengali Bangla (`bn`).
+@Deprecated(
+  'Use MaterialLocalizationBn from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationBn extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Bengali Bangla.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationBn from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationBn({
     super.localeName = 'bn',
     required super.fullYearFormat,
@@ -3488,6 +3597,9 @@ class MaterialLocalizationBn extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'বাতিল করুন';
+
+  @override
+  String get clearButtonTooltip => 'টেক্সট মুছুন';
 
   @override
   String get closeButtonLabel => 'বন্ধ করুন';
@@ -3877,6 +3989,9 @@ class MaterialLocalizationBn extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'বছর বেছে নিন';
 
   @override
+  String get selectedDateLabel => 'বেছে নেওয়া হয়েছে';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -3895,7 +4010,7 @@ class MaterialLocalizationBn extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'শেয়ার করুন...';
+  String get shareButtonLabel => 'শেয়ার করুন';
 
   @override
   String get showAccountsLabel => 'অ্যাকাউন্টগুলি দেখান';
@@ -3940,11 +4055,523 @@ class MaterialLocalizationBn extends GlobalMaterialLocalizations {
   String get viewLicensesButtonLabel => 'লাইসেন্স দেখুন';
 }
 
+/// The translations for Tibetan (`bo`).
+@Deprecated(
+  'Use MaterialLocalizationBo from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
+class MaterialLocalizationBo extends GlobalMaterialLocalizations {
+  /// Create an instance of the translation bundle for Tibetan.
+  ///
+  /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationBo from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
+  const MaterialLocalizationBo({
+    super.localeName = 'bo',
+    required super.fullYearFormat,
+    required super.compactDateFormat,
+    required super.shortDateFormat,
+    required super.mediumDateFormat,
+    required super.longDateFormat,
+    required super.yearMonthFormat,
+    required super.shortMonthDayFormat,
+    required super.decimalFormat,
+    required super.twoDigitZeroPaddedFormat,
+  });
+
+  @override
+  String get aboutListTileTitleRaw => r'སྐོར། $applicationName';
+
+  @override
+  String get alertDialogLabel => 'གསལ་བརྡ།';
+
+  @override
+  String get anteMeridiemAbbreviation => 'སྔ་དྲོ';
+
+  @override
+  String get backButtonTooltip => 'ཕྱིར་ལོག';
+
+  @override
+  String get bottomSheetLabel => 'ཤོག་ལྷེ་འོག་མ།';
+
+  @override
+  String get calendarModeButtonLabel => 'ལོ་ཐོར་བསྒྱུར་བ།';
+
+  @override
+  String get cancelButtonLabel => 'ཕྱིར་འཐེན།';
+
+  @override
+  String get clearButtonTooltip => 'ཡི་གེ་གཙང་བཟོ།';
+
+  @override
+  String get closeButtonLabel => 'སྒོ་རྒྱག་པ།';
+
+  @override
+  String get closeButtonTooltip => 'སྒོ་རྒྱག་པ།';
+
+  @override
+  String get collapsedHint => 'ཁྱབ་སྤེལ་ཟིན།';
+
+  @override
+  String get collapsedIconTapHint => 'ཁྱབ་སྤེལ།';
+
+  @override
+  String get continueButtonLabel => 'མུ་མཐུད་པ།';
+
+  @override
+  String get copyButtonLabel => 'བཤུས།';
+
+  @override
+  String get currentDateLabel => 'དེ་རིང་།';
+
+  @override
+  String get cutButtonLabel => 'གཅོད།';
+
+  @override
+  String get dateHelpText => 'ལོ། ལོ། ལོ། ལོ།/ཟླ། ཟླ།/ཚེས། ཚེས།';
+
+  @override
+  String get dateInputLabel => 'ཟླ་ཚེས་ནང་འཇུག';
+
+  @override
+  String get dateOutOfRangeLabel => 'ཁྱབ་ཚོད་ནང་མ་ཚུད།';
+
+  @override
+  String get datePickerHelpText => 'ཟླ་ཚེས་འདེམས་པ།';
+
+  @override
+  String get dateRangeEndDateSemanticLabelRaw => r'ཟླ་ཚེས་མཇུག་བསྡུ། $fullDate';
+
+  @override
+  String get dateRangeEndLabel => 'ཟླ་ཚེས་མཇུག་བསྡུ།';
+
+  @override
+  String get dateRangePickerHelpText => 'ཁྱབ་ཚོད་འདེམས་པ།';
+
+  @override
+  String get dateRangeStartDateSemanticLabelRaw => r'ཟླ་ཚེས་འགོ་འཛུགས། $fullDate';
+
+  @override
+  String get dateRangeStartLabel => 'ཟླ་ཚེས་འགོ་འཛུགས།';
+
+  @override
+  String get dateSeparator => '/';
+
+  @override
+  String get deleteButtonTooltip => 'བསུབ་པ།';
+
+  @override
+  String get dialModeButtonLabel => 'ཆུ་ཚོད་འདེམས་སྒྲུག་ལ་བསྒྱུར་བ།';
+
+  @override
+  String get dialogLabel => 'ཟིན་དེབ།';
+
+  @override
+  String get drawerLabel => 'ཕྱོགས་སྟོན་ཐོ་གཞུང་།';
+
+  @override
+  String get expandedHint => 'ཕྱོགས་བསྡུས།';
+
+  @override
+  String get expandedIconTapHint => 'ཕྱོགས་བསྡུ།';
+
+  @override
+  String get expansionTileCollapsedHint => 'ཁྱབ་སྤེལ་ཆེད་ཐེངས་གཉིས་གནོན།';
+
+  @override
+  String get expansionTileCollapsedTapHint => 'ཞིབ་རྒྱས་ཆེད་ཁྱབ་སྤེལ།';
+
+  @override
+  String get expansionTileExpandedHint => 'ཕྱོགས་བསྡུའི་ཆེད་ཐེངས་གཉིས་གནོན།';
+
+  @override
+  String get expansionTileExpandedTapHint => 'ཕྱོགས་བསྡུ།';
+
+  @override
+  String get firstPageTooltip => 'ཤོག་ངོ་ཐོག་མ།';
+
+  @override
+  String get hideAccountsLabel => 'ཁ་བྱང་བསྐུང་བ།';
+
+  @override
+  String get inputDateModeButtonLabel => 'ནང་འཇུག་ལ་བསྒྱུར་བ།';
+
+  @override
+  String get inputTimeModeButtonLabel => 'ཡི་གེ་ནང་འཇུག་ལ་བསྒྱུར་བ།';
+
+  @override
+  String get invalidDateFormatLabel => 'སྒྲོམ་གཞི་ནོར་འཁྲུལ།';
+
+  @override
+  String get invalidDateRangeLabel => 'ཁྱབ་ཚོད་ནོར་འཁྲུལ།';
+
+  @override
+  String get invalidTimeLabel => 'ཆུ་ཚོད་ནོར་འཁྲུལ་མེད་པར་ནང་འཇུག';
+
+  @override
+  String get keyboardKeyAlt => 'ཨལ་ཊི།';
+
+  @override
+  String get keyboardKeyAltGraph => 'ཨལ་ཊི་ཇི་ཨར།';
+
+  @override
+  String get keyboardKeyBackspace => 'ཕྱིར་འགྲོ།';
+
+  @override
+  String get keyboardKeyCapsLock => 'ཡིག་ཆེན།';
+
+  @override
+  String get keyboardKeyChannelDown => 'བརྒྱུད་ལམ་གཤམ།';
+
+  @override
+  String get keyboardKeyChannelUp => 'བརྒྱུད་ལམ་སྟེང་།';
+
+  @override
+  String get keyboardKeyControl => 'སྟངས་འཛིན།';
+
+  @override
+  String get keyboardKeyDelete => 'བསུབ།';
+
+  @override
+  String get keyboardKeyEject => 'ཕྱིར་འདོན།';
+
+  @override
+  String get keyboardKeyEnd => 'རྫོགས།';
+
+  @override
+  String get keyboardKeyEscape => 'ཕྱིར་ཐོན།';
+
+  @override
+  String get keyboardKeyFn => 'བྱེད་སྒོ།';
+
+  @override
+  String get keyboardKeyHome => 'ཁྱིམ།';
+
+  @override
+  String get keyboardKeyInsert => 'ནང་འཛུལ།';
+
+  @override
+  String get keyboardKeyMeta => 'བརྗེས་སྒྱུར།';
+
+  @override
+  String get keyboardKeyMetaMacOs => 'བཀའ་རྒྱ།';
+
+  @override
+  String get keyboardKeyMetaWindows => 'སྒེའུ་ཁུང་།';
+
+  @override
+  String get keyboardKeyNumLock => 'ཨང་གྲངས་མཐེབ་གནོན།';
+
+  @override
+  String get keyboardKeyNumpad0 => 'ཨང་གྲངས། 0';
+
+  @override
+  String get keyboardKeyNumpad1 => 'ཨང་གྲངས། 1';
+
+  @override
+  String get keyboardKeyNumpad2 => 'ཨང་གྲངས། 2';
+
+  @override
+  String get keyboardKeyNumpad3 => 'ཨང་གྲངས། 3';
+
+  @override
+  String get keyboardKeyNumpad4 => 'ཨང་གྲངས། 4';
+
+  @override
+  String get keyboardKeyNumpad5 => 'ཨང་གྲངས། 5';
+
+  @override
+  String get keyboardKeyNumpad6 => 'ཨང་གྲངས། 6';
+
+  @override
+  String get keyboardKeyNumpad7 => 'ཨང་གྲངས། 7';
+
+  @override
+  String get keyboardKeyNumpad8 => 'ཨང་གྲངས། 8';
+
+  @override
+  String get keyboardKeyNumpad9 => 'ཨང་གྲངས། 9';
+
+  @override
+  String get keyboardKeyNumpadAdd => 'ཨང་གྲངས། +';
+
+  @override
+  String get keyboardKeyNumpadComma => 'ཨང་གྲངས། ,';
+
+  @override
+  String get keyboardKeyNumpadDecimal => 'ཨང་གྲངས། .';
+
+  @override
+  String get keyboardKeyNumpadDivide => 'ཨང་གྲངས། /';
+
+  @override
+  String get keyboardKeyNumpadEnter => 'ཨང་གྲངས་ནང་འཇུག';
+
+  @override
+  String get keyboardKeyNumpadEqual => 'ཨང་གྲངས། =';
+
+  @override
+  String get keyboardKeyNumpadMultiply => 'ཨང་གྲངས། *';
+
+  @override
+  String get keyboardKeyNumpadParenLeft => 'ཨང་གྲངས། (';
+
+  @override
+  String get keyboardKeyNumpadParenRight => 'ཨང་གྲངས། )';
+
+  @override
+  String get keyboardKeyNumpadSubtract => 'ཨང་གྲངས། -';
+
+  @override
+  String get keyboardKeyPageDown => 'ཤོག་ངོ་འོག་འགྲོ།';
+
+  @override
+  String get keyboardKeyPageUp => 'ཤོག་ངོའི་སྒང་འགྲོ།';
+
+  @override
+  String get keyboardKeyPower => 'གློག་སྤར།';
+
+  @override
+  String get keyboardKeyPowerOff => 'གློག་གསོད།';
+
+  @override
+  String get keyboardKeyPrintScreen => 'ཤོག་ངོ་བཤུས།';
+
+  @override
+  String get keyboardKeyScrollLock => 'གོང་འོག་འགྲོ་བྱེད།';
+
+  @override
+  String get keyboardKeySelect => 'འདེམས།';
+
+  @override
+  String get keyboardKeyShift => 'བརྗེ་སྒྱུར་མཐེབ་གནོན་ཤིབ་ཊི།';
+
+  @override
+  String get keyboardKeySpace => 'བར་སྟོང་།';
+
+  @override
+  String get lastPageTooltip => 'ཤོག་ངོ་མཐའ་མ།';
+
+  @override
+  String? get licensesPackageDetailTextFew => null;
+
+  @override
+  String? get licensesPackageDetailTextMany => null;
+
+  @override
+  String? get licensesPackageDetailTextOne => 'ལག་ཁྱེར། 1';
+
+  @override
+  String get licensesPackageDetailTextOther => r'$licenseCount ལག་ཁྱེར་ཁག';
+
+  @override
+  String? get licensesPackageDetailTextTwo => null;
+
+  @override
+  String? get licensesPackageDetailTextZero => null;
+
+  @override
+  String get licensesPageTitle => 'ལག་ཁྱེར་ཁག';
+
+  @override
+  String get lookUpButtonLabel => 'འཚོལ་བ།';
+
+  @override
+  String get menuBarMenuLabel => 'ཐོ་གཞུང་གི་མཐེབ་གནོན་ཐོ་གཞུང་།';
+
+  @override
+  String get menuDismissLabel => 'ཐོ་གཞུང་འདོར་བ།';
+
+  @override
+  String get modalBarrierDismissLabel => 'འདོར་བ།';
+
+  @override
+  String get moreButtonTooltip => 'ཇེ་མང་།';
+
+  @override
+  String get nextMonthTooltip => 'ཟླ་བ་རྗེས་མ།';
+
+  @override
+  String get nextPageTooltip => 'ཤོག་ངོ་རྗེས་མ།';
+
+  @override
+  String get okButtonLabel => 'འདོད།';
+
+  @override
+  String get openAppDrawerTooltip => 'ཕྱོགས་སྟོན་ཐོ་གཞུང་ཁ་ཕྱེ་བ།';
+
+  @override
+  String get pageRowsInfoTitleRaw => r'$firstRow–$lastRow ཡི་ $rowCount';
+
+  @override
+  String get pageRowsInfoTitleApproximateRaw => r'$firstRow–$lastRow ཡི་སྐོར། $rowCount';
+
+  @override
+  String get pasteButtonLabel => 'འཕོས་པ།';
+
+  @override
+  String get popupMenuLabel => 'བསྐུང་སྟོན་ཐོ་གཞུང་།';
+
+  @override
+  String get postMeridiemAbbreviation => 'ཕྱི་དྲོ།';
+
+  @override
+  String get previousMonthTooltip => 'ཟླ་བ་སྔོན་མ།';
+
+  @override
+  String get previousPageTooltip => 'ཤོག་ངོ་སྔོན་མ།';
+
+  @override
+  String get refreshIndicatorSemanticLabel => 'བསྐྱར་གསོ།';
+
+  @override
+  String? get remainingTextFieldCharacterCountFew => null;
+
+  @override
+  String? get remainingTextFieldCharacterCountMany => null;
+
+  @override
+  String? get remainingTextFieldCharacterCountOne => 'ཡིག་འབྲུ་ 1 ལྷག་ལུས།';
+
+  @override
+  String get remainingTextFieldCharacterCountOther => r'$remainingCount ཡིག་འབྲུ་ལྷག་ལུས་རྣམས།';
+
+  @override
+  String? get remainingTextFieldCharacterCountTwo => null;
+
+  @override
+  String? get remainingTextFieldCharacterCountZero => null;
+
+  @override
+  String get reorderItemDown => 'འོག་ལ་འགྲོ།';
+
+  @override
+  String get reorderItemLeft => 'གཡོན་ལ་འགྲོ།';
+
+  @override
+  String get reorderItemRight => 'གཡས་ལ་འགྲོ།';
+
+  @override
+  String get reorderItemToEnd => 'མཇུག་བསྡུ་སར་འགྲོ།';
+
+  @override
+  String get reorderItemToStart => 'འགོ་འཛུགས་སར་འགྲོ།';
+
+  @override
+  String get reorderItemUp => 'སྒང་ལ་འགྲོ།';
+
+  @override
+  String get rowsPerPageTitle => 'ཤོག་ལྷེ་རེའི་འཕྲེད་ཐིག:';
+
+  @override
+  String get saveButtonLabel => 'ཉར་ཚགས།';
+
+  @override
+  String get scanTextButtonLabel => 'ཡི་གེ་བཤེར་འབེབས།';
+
+  @override
+  String get scrimLabel => 'ཤོག་ཚོས།';
+
+  @override
+  String get scrimOnTapHintRaw => r'སྒོ་རྒྱག་པ། $modalRouteContentName';
+
+  @override
+  ScriptCategory get scriptCategory => ScriptCategory.dense;
+
+  @override
+  String get searchFieldLabel => 'འཚོལ་བཤེར།';
+
+  @override
+  String get searchWebButtonLabel => 'དྲ་ཐོག་འཚོལ་བཤེར།';
+
+  @override
+  String get selectAllButtonLabel => 'ཚང་འདེམས།';
+
+  @override
+  String get selectYearSemanticsLabel => 'ལོ་འདེམས།';
+
+  @override
+  String get selectedDateLabel => 'བདམས་པ།';
+
+  @override
+  String? get selectedRowCountTitleFew => null;
+
+  @override
+  String? get selectedRowCountTitleMany => null;
+
+  @override
+  String? get selectedRowCountTitleOne => 'ཅ་དངོས་ 1 བདམས་པ།';
+
+  @override
+  String get selectedRowCountTitleOther => r'$selectedRowCount ཅ་དངོས་དུ་མ་བདམས་པ།';
+
+  @override
+  String? get selectedRowCountTitleTwo => null;
+
+  @override
+  String? get selectedRowCountTitleZero => null;
+
+  @override
+  String get shareButtonLabel => 'མཉམ་སྤྱོད།';
+
+  @override
+  String get showAccountsLabel => 'ཁ་བྱང་སྟོན་པ།';
+
+  @override
+  String get showMenuTooltip => 'ཐོ་གཞུང་སྟོན་པ།';
+
+  @override
+  String get signedInLabel => 'དྲ་འཛུལ་ཟིན།';
+
+  @override
+  String get tabLabelRaw => r'འཛར་གནོན་ $tabIndex ཡི $tabCount';
+
+  @override
+  TimeOfDayFormat get timeOfDayFormatRaw => TimeOfDayFormat.HH_colon_mm;
+
+  @override
+  String get timePickerDialHelpText => 'ཆུ་ཚོད་འདེམས་པ།';
+
+  @override
+  String get timePickerHourLabel => 'ཆུ་ཚོད།';
+
+  @override
+  String get timePickerHourModeAnnouncement => 'ཆུ་ཚོད་འདེམས་པ།';
+
+  @override
+  String get timePickerInputHelpText => 'ཆུ་ཚོད་ནང་འཇུག';
+
+  @override
+  String get timePickerMinuteLabel => 'སྐར་མ།';
+
+  @override
+  String get timePickerMinuteModeAnnouncement => 'སྐར་མ་འདེམས་པ།';
+
+  @override
+  String get unspecifiedDate => 'ཟླ་ཚེས།';
+
+  @override
+  String get unspecifiedDateRange => 'ཟླ་ཚེས་ཁྱབ་ཚོད།';
+
+  @override
+  String get viewLicensesButtonLabel => 'ལག་ཁྱེར་ཁག་ལྟ་བ།';
+}
+
 /// The translations for Bosnian (`bs`).
+@Deprecated(
+  'Use MaterialLocalizationBs from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationBs extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Bosnian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationBs from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationBs({
     super.localeName = 'bs',
     required super.fullYearFormat,
@@ -3978,6 +4605,9 @@ class MaterialLocalizationBs extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Otkaži';
+
+  @override
+  String get clearButtonTooltip => 'Brisanje teksta';
 
   @override
   String get closeButtonLabel => 'Zatvori';
@@ -4316,7 +4946,7 @@ class MaterialLocalizationBs extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Pomjeri nadolje';
@@ -4367,6 +4997,9 @@ class MaterialLocalizationBs extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Odaberite godinu';
 
   @override
+  String get selectedDateLabel => 'Odabrano';
+
+  @override
   String? get selectedRowCountTitleFew => r'Odabrane su $selectedRowCount stavke';
 
   @override
@@ -4385,7 +5018,7 @@ class MaterialLocalizationBs extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Dijeli...';
+  String get shareButtonLabel => 'Dijeli';
 
   @override
   String get showAccountsLabel => 'Prikaži račune';
@@ -4431,10 +5064,18 @@ class MaterialLocalizationBs extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Catalan Valencian (`ca`).
+@Deprecated(
+  'Use MaterialLocalizationCa from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationCa extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Catalan Valencian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationCa from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationCa({
     super.localeName = 'ca',
     required super.fullYearFormat,
@@ -4468,6 +5109,9 @@ class MaterialLocalizationCa extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Cancel·la';
+
+  @override
+  String get clearButtonTooltip => 'Esborra el text';
 
   @override
   String get closeButtonLabel => 'Tanca';
@@ -4806,7 +5450,7 @@ class MaterialLocalizationCa extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Mou avall';
@@ -4857,6 +5501,9 @@ class MaterialLocalizationCa extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Selecciona un any';
 
   @override
+  String get selectedDateLabel => 'Seleccionat';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -4875,7 +5522,7 @@ class MaterialLocalizationCa extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Comparteix...';
+  String get shareButtonLabel => 'Comparteix';
 
   @override
   String get showAccountsLabel => 'Mostra els comptes';
@@ -4921,10 +5568,18 @@ class MaterialLocalizationCa extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Czech (`cs`).
+@Deprecated(
+  'Use MaterialLocalizationCs from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationCs extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Czech.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationCs from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationCs({
     super.localeName = 'cs',
     required super.fullYearFormat,
@@ -4951,13 +5606,16 @@ class MaterialLocalizationCs extends GlobalMaterialLocalizations {
   String get backButtonTooltip => 'Zpět';
 
   @override
-  String get bottomSheetLabel => 'Spodní tabulka';
+  String get bottomSheetLabel => 'Spodní panel';
 
   @override
   String get calendarModeButtonLabel => 'Přepnout na kalendář';
 
   @override
   String get cancelButtonLabel => 'Zrušit';
+
+  @override
+  String get clearButtonTooltip => 'Vymazat text';
 
   @override
   String get closeButtonLabel => 'Zavřít';
@@ -5296,7 +5954,7 @@ class MaterialLocalizationCs extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Přesunout dolů';
@@ -5347,6 +6005,9 @@ class MaterialLocalizationCs extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Vyberte rok';
 
   @override
+  String get selectedDateLabel => 'Vybráno';
+
+  @override
   String? get selectedRowCountTitleFew => r'Jsou vybrány $selectedRowCount položky';
 
   @override
@@ -5365,7 +6026,7 @@ class MaterialLocalizationCs extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Sdílet…';
+  String get shareButtonLabel => 'Sdílet';
 
   @override
   String get showAccountsLabel => 'Zobrazit účty';
@@ -5411,10 +6072,18 @@ class MaterialLocalizationCs extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Welsh (`cy`).
+@Deprecated(
+  'Use MaterialLocalizationCy from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationCy extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Welsh.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationCy from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationCy({
     super.localeName = 'cy',
     required super.fullYearFormat,
@@ -5448,6 +6117,9 @@ class MaterialLocalizationCy extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Canslo';
+
+  @override
+  String get clearButtonTooltip => "Clirio'r testun";
 
   @override
   String get closeButtonLabel => 'Cau';
@@ -5705,7 +6377,7 @@ class MaterialLocalizationCy extends GlobalMaterialLocalizations {
   String? get licensesPackageDetailTextMany => r'$licenseCount thrwydded';
 
   @override
-  String? get licensesPackageDetailTextOne => '1 trwydded';
+  String? get licensesPackageDetailTextOne => '1 drwydded';
 
   @override
   String get licensesPackageDetailTextOther => r'$licenseCount trwydded';
@@ -5831,31 +6503,34 @@ class MaterialLocalizationCy extends GlobalMaterialLocalizations {
   String get searchWebButtonLabel => "Chwilio'r We";
 
   @override
-  String get selectAllButtonLabel => 'Dewis y Cyfan';
+  String get selectAllButtonLabel => 'Dewis y cyfan';
 
   @override
   String get selectYearSemanticsLabel => 'Dewiswch flwyddyn';
 
   @override
-  String? get selectedRowCountTitleFew => r"Mae $selectedRowCount eitem wedi'u dewis";
+  String get selectedDateLabel => "Wedi'i ddewis";
 
   @override
-  String? get selectedRowCountTitleMany => r"Mae $selectedRowCount eitem wedi'u dewis";
+  String? get selectedRowCountTitleFew => r"$selectedRowCount eitem wedi'u dewis";
 
   @override
-  String? get selectedRowCountTitleOne => "Mae 1 eitem wedi'i dewis";
+  String? get selectedRowCountTitleMany => r"$selectedRowCount eitem wedi'u dewis";
 
   @override
-  String get selectedRowCountTitleOther => r"Mae $selectedRowCount eitem wedi'u dewis";
+  String? get selectedRowCountTitleOne => "1 eitem wedi'i dewis";
 
   @override
-  String? get selectedRowCountTitleTwo => r"Mae $selectedRowCount eitem wedi'u dewis";
+  String get selectedRowCountTitleOther => r"$selectedRowCount eitem wedi'u dewis";
+
+  @override
+  String? get selectedRowCountTitleTwo => r"$selectedRowCount eitem wedi'u dewis";
 
   @override
   String? get selectedRowCountTitleZero => "Nid oes unrhyw eitemau wedi'u dewis";
 
   @override
-  String get shareButtonLabel => 'Rhannu...';
+  String get shareButtonLabel => 'Rhannu';
 
   @override
   String get showAccountsLabel => 'Dangos cyfrifon';
@@ -5901,10 +6576,18 @@ class MaterialLocalizationCy extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Danish (`da`).
+@Deprecated(
+  'Use MaterialLocalizationDa from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationDa extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Danish.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationDa from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationDa({
     super.localeName = 'da',
     required super.fullYearFormat,
@@ -5938,6 +6621,9 @@ class MaterialLocalizationDa extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Annuller';
+
+  @override
+  String get clearButtonTooltip => 'Ryd tekst';
 
   @override
   String get closeButtonLabel => 'Luk';
@@ -6219,7 +6905,7 @@ class MaterialLocalizationDa extends GlobalMaterialLocalizations {
   String get menuDismissLabel => 'Luk menu';
 
   @override
-  String get modalBarrierDismissLabel => 'Afvis';
+  String get modalBarrierDismissLabel => 'Luk';
 
   @override
   String get moreButtonTooltip => 'Mere';
@@ -6276,7 +6962,7 @@ class MaterialLocalizationDa extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Flyt ned';
@@ -6327,6 +7013,9 @@ class MaterialLocalizationDa extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Vælg år';
 
   @override
+  String get selectedDateLabel => 'Valgt';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -6345,7 +7034,7 @@ class MaterialLocalizationDa extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Del…';
+  String get shareButtonLabel => 'Del';
 
   @override
   String get showAccountsLabel => 'Vis konti';
@@ -6391,10 +7080,18 @@ class MaterialLocalizationDa extends GlobalMaterialLocalizations {
 }
 
 /// The translations for German (`de`).
+@Deprecated(
+  'Use MaterialLocalizationDe from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationDe extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for German.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationDe from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationDe({
     super.localeName = 'de',
     required super.fullYearFormat,
@@ -6428,6 +7125,9 @@ class MaterialLocalizationDe extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Abbrechen';
+
+  @override
+  String get clearButtonTooltip => 'Text löschen';
 
   @override
   String get closeButtonLabel => 'Schließen';
@@ -6766,7 +7466,7 @@ class MaterialLocalizationDe extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Nach unten verschieben';
@@ -6817,6 +7517,9 @@ class MaterialLocalizationDe extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Jahr auswählen';
 
   @override
+  String get selectedDateLabel => 'Ausgewählt';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -6835,7 +7538,7 @@ class MaterialLocalizationDe extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'Keine Objekte ausgewählt';
 
   @override
-  String get shareButtonLabel => 'Teilen…';
+  String get shareButtonLabel => 'Teilen';
 
   @override
   String get showAccountsLabel => 'Konten anzeigen';
@@ -6881,10 +7584,18 @@ class MaterialLocalizationDe extends GlobalMaterialLocalizations {
 }
 
 /// The translations for German, as used in Switzerland (`de_CH`).
+@Deprecated(
+  'Use MaterialLocalizationDeCh from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationDeCh extends MaterialLocalizationDe {
   /// Create an instance of the translation bundle for German, as used in Switzerland.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationDeCh from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationDeCh({
     super.localeName = 'de_CH',
     required super.fullYearFormat,
@@ -6945,10 +7656,18 @@ class MaterialLocalizationDeCh extends MaterialLocalizationDe {
 }
 
 /// The translations for Modern Greek (`el`).
+@Deprecated(
+  'Use MaterialLocalizationEl from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEl extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Modern Greek.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEl from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEl({
     super.localeName = 'el',
     required super.fullYearFormat,
@@ -6982,6 +7701,9 @@ class MaterialLocalizationEl extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Ακύρωση';
+
+  @override
+  String get clearButtonTooltip => 'Διαγραφή κειμένου';
 
   @override
   String get closeButtonLabel => 'Κλείσιμο';
@@ -7320,7 +8042,7 @@ class MaterialLocalizationEl extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Μετακίνηση προς τα κάτω';
@@ -7371,6 +8093,9 @@ class MaterialLocalizationEl extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Επιλογή έτους';
 
   @override
+  String get selectedDateLabel => 'Επιλεγμένο';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -7389,7 +8114,7 @@ class MaterialLocalizationEl extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Κοινοποίηση…';
+  String get shareButtonLabel => 'Κοινή χρήση';
 
   @override
   String get showAccountsLabel => 'Εμφάνιση λογαριασμών';
@@ -7435,10 +8160,18 @@ class MaterialLocalizationEl extends GlobalMaterialLocalizations {
 }
 
 /// The translations for English (`en`).
+@Deprecated(
+  'Use MaterialLocalizationEn from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEn extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for English.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEn from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEn({
     super.localeName = 'en',
     required super.fullYearFormat,
@@ -7472,6 +8205,9 @@ class MaterialLocalizationEn extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Cancel';
+
+  @override
+  String get clearButtonTooltip => 'Clear text';
 
   @override
   String get closeButtonLabel => 'Close';
@@ -7861,6 +8597,9 @@ class MaterialLocalizationEn extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Select year';
 
   @override
+  String get selectedDateLabel => 'Selected';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -7879,7 +8618,7 @@ class MaterialLocalizationEn extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'No items selected';
 
   @override
-  String get shareButtonLabel => 'Share...';
+  String get shareButtonLabel => 'Share';
 
   @override
   String get showAccountsLabel => 'Show accounts';
@@ -7925,10 +8664,18 @@ class MaterialLocalizationEn extends GlobalMaterialLocalizations {
 }
 
 /// The translations for English, as used in Australia (`en_AU`).
+@Deprecated(
+  'Use MaterialLocalizationEnAu from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEnAu extends MaterialLocalizationEn {
   /// Create an instance of the translation bundle for English, as used in Australia.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEnAu from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEnAu({
     super.localeName = 'en_AU',
     required super.fullYearFormat,
@@ -8022,10 +8769,18 @@ class MaterialLocalizationEnAu extends MaterialLocalizationEn {
 }
 
 /// The translations for English, as used in Canada (`en_CA`).
+@Deprecated(
+  'Use MaterialLocalizationEnCa from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEnCa extends MaterialLocalizationEn {
   /// Create an instance of the translation bundle for English, as used in Canada.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEnCa from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEnCa({
     super.localeName = 'en_CA',
     required super.fullYearFormat,
@@ -8040,101 +8795,22 @@ class MaterialLocalizationEnCa extends MaterialLocalizationEn {
   });
 
   @override
-  String get keyboardKeyCapsLock => 'Caps lock';
-
-  @override
-  String get keyboardKeyChannelUp => 'Channel up';
-
-  @override
-  String get keyboardKeyChannelDown => 'Channel down';
-
-  @override
-  String get keyboardKeyNumLock => 'Num lock';
-
-  @override
-  String get keyboardKeyScrollLock => 'Scroll lock';
-
-  @override
-  String get keyboardKeyPrintScreen => 'Print screen';
-
-  @override
-  String get keyboardKeyPowerOff => 'Power off';
-
-  @override
-  String get keyboardKeyNumpadEnter => 'Num enter';
-
-  @override
-  String get timePickerDialHelpText => 'SELECT TIME';
-
-  @override
-  String get timePickerInputHelpText => 'ENTER TIME';
-
-  @override
-  String get dateInputLabel => 'Enter date';
-
-  @override
-  String get dateRangePickerHelpText => 'SELECT RANGE';
-
-  @override
-  String get datePickerHelpText => 'SELECT DATE';
-
-  @override
-  String get saveButtonLabel => 'SAVE';
-
-  @override
-  String get dateRangeEndLabel => 'End date';
-
-  @override
-  String get dateRangeStartLabel => 'Start date';
-
-  @override
-  String get unspecifiedDateRange => 'Date range';
-
-  @override
-  String get dateHelpText => 'dd/mm/yyyy';
-
-  @override
-  String get licensesPageTitle => 'Licences';
-
-  @override
   String? get licensesPackageDetailTextZero => 'No licences';
-
-  @override
-  String? get licensesPackageDetailTextOne => '1 licence';
-
-  @override
-  String get licensesPackageDetailTextOther => r'$licenseCount licences';
-
-  @override
-  String get cancelButtonLabel => 'CANCEL';
-
-  @override
-  String get closeButtonLabel => 'CLOSE';
-
-  @override
-  String get continueButtonLabel => 'CONTINUE';
-
-  @override
-  String get viewLicensesButtonLabel => 'VIEW LICENCES';
-
-  @override
-  String get popupMenuLabel => 'Pop-up menu';
-
-  @override
-  String get dialogLabel => 'Dialogue';
-
-  @override
-  String get reorderItemLeft => 'Move to the left';
-
-  @override
-  String get reorderItemRight => 'Move to the right';
 }
 
 /// The translations for English, as used in the United Kingdom (`en_GB`).
+@Deprecated(
+  'Use MaterialLocalizationEnGb from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEnGb extends MaterialLocalizationEn {
   /// Create an instance of the translation bundle for English, as used in the United Kingdom.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEnGb from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEnGb({
     super.localeName = 'en_GB',
     required super.fullYearFormat,
@@ -8231,10 +8907,18 @@ class MaterialLocalizationEnGb extends MaterialLocalizationEn {
 }
 
 /// The translations for English, as used in Ireland (`en_IE`).
+@Deprecated(
+  'Use MaterialLocalizationEnIe from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEnIe extends MaterialLocalizationEn {
   /// Create an instance of the translation bundle for English, as used in Ireland.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEnIe from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEnIe({
     super.localeName = 'en_IE',
     required super.fullYearFormat,
@@ -8331,10 +9015,18 @@ class MaterialLocalizationEnIe extends MaterialLocalizationEn {
 }
 
 /// The translations for English, as used in India (`en_IN`).
+@Deprecated(
+  'Use MaterialLocalizationEnIn from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEnIn extends MaterialLocalizationEn {
   /// Create an instance of the translation bundle for English, as used in India.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEnIn from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEnIn({
     super.localeName = 'en_IN',
     required super.fullYearFormat,
@@ -8428,10 +9120,18 @@ class MaterialLocalizationEnIn extends MaterialLocalizationEn {
 }
 
 /// The translations for English, as used in New Zealand (`en_NZ`).
+@Deprecated(
+  'Use MaterialLocalizationEnNz from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEnNz extends MaterialLocalizationEn {
   /// Create an instance of the translation bundle for English, as used in New Zealand.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEnNz from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEnNz({
     super.localeName = 'en_NZ',
     required super.fullYearFormat,
@@ -8525,10 +9225,18 @@ class MaterialLocalizationEnNz extends MaterialLocalizationEn {
 }
 
 /// The translations for English, as used in Singapore (`en_SG`).
+@Deprecated(
+  'Use MaterialLocalizationEnSg from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEnSg extends MaterialLocalizationEn {
   /// Create an instance of the translation bundle for English, as used in Singapore.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEnSg from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEnSg({
     super.localeName = 'en_SG',
     required super.fullYearFormat,
@@ -8622,10 +9330,18 @@ class MaterialLocalizationEnSg extends MaterialLocalizationEn {
 }
 
 /// The translations for English, as used in South Africa (`en_ZA`).
+@Deprecated(
+  'Use MaterialLocalizationEnZa from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEnZa extends MaterialLocalizationEn {
   /// Create an instance of the translation bundle for English, as used in South Africa.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEnZa from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEnZa({
     super.localeName = 'en_ZA',
     required super.fullYearFormat,
@@ -8722,10 +9438,18 @@ class MaterialLocalizationEnZa extends MaterialLocalizationEn {
 }
 
 /// The translations for Spanish Castilian (`es`).
+@Deprecated(
+  'Use MaterialLocalizationEs from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEs extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Spanish Castilian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEs from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEs({
     super.localeName = 'es',
     required super.fullYearFormat,
@@ -8759,6 +9483,9 @@ class MaterialLocalizationEs extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Cancelar';
+
+  @override
+  String get clearButtonTooltip => 'Borrar texto';
 
   @override
   String get closeButtonLabel => 'Cerrar';
@@ -9097,7 +9824,7 @@ class MaterialLocalizationEs extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Mover hacia abajo';
@@ -9148,6 +9875,9 @@ class MaterialLocalizationEs extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Seleccionar año';
 
   @override
+  String get selectedDateLabel => 'Seleccionada';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -9166,7 +9896,7 @@ class MaterialLocalizationEs extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'No se han seleccionado elementos';
 
   @override
-  String get shareButtonLabel => 'Compartir...';
+  String get shareButtonLabel => 'Compartir';
 
   @override
   String get showAccountsLabel => 'Mostrar cuentas';
@@ -9212,10 +9942,18 @@ class MaterialLocalizationEs extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Spanish Castilian, as used in Latin America and the Caribbean (`es_419`).
+@Deprecated(
+  'Use MaterialLocalizationEs419 from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEs419 extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Latin America and the Caribbean.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEs419 from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEs419({
     super.localeName = 'es_419',
     required super.fullYearFormat,
@@ -9228,9 +9966,6 @@ class MaterialLocalizationEs419 extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -9405,10 +10140,18 @@ class MaterialLocalizationEs419 extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Argentina (`es_AR`).
+@Deprecated(
+  'Use MaterialLocalizationEsAr from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsAr extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Argentina.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsAr from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsAr({
     super.localeName = 'es_AR',
     required super.fullYearFormat,
@@ -9421,9 +10164,6 @@ class MaterialLocalizationEsAr extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -9598,10 +10338,18 @@ class MaterialLocalizationEsAr extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Bolivia (`es_BO`).
+@Deprecated(
+  'Use MaterialLocalizationEsBo from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsBo extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Bolivia.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsBo from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsBo({
     super.localeName = 'es_BO',
     required super.fullYearFormat,
@@ -9614,9 +10362,6 @@ class MaterialLocalizationEsBo extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -9791,10 +10536,18 @@ class MaterialLocalizationEsBo extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Chile (`es_CL`).
+@Deprecated(
+  'Use MaterialLocalizationEsCl from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsCl extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Chile.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsCl from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsCl({
     super.localeName = 'es_CL',
     required super.fullYearFormat,
@@ -9807,9 +10560,6 @@ class MaterialLocalizationEsCl extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -9984,10 +10734,18 @@ class MaterialLocalizationEsCl extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Colombia (`es_CO`).
+@Deprecated(
+  'Use MaterialLocalizationEsCo from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsCo extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Colombia.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsCo from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsCo({
     super.localeName = 'es_CO',
     required super.fullYearFormat,
@@ -10000,9 +10758,6 @@ class MaterialLocalizationEsCo extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -10177,10 +10932,18 @@ class MaterialLocalizationEsCo extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Costa Rica (`es_CR`).
+@Deprecated(
+  'Use MaterialLocalizationEsCr from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsCr extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Costa Rica.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsCr from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsCr({
     super.localeName = 'es_CR',
     required super.fullYearFormat,
@@ -10193,9 +10956,6 @@ class MaterialLocalizationEsCr extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -10370,10 +11130,18 @@ class MaterialLocalizationEsCr extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in the Dominican Republic (`es_DO`).
+@Deprecated(
+  'Use MaterialLocalizationEsDo from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsDo extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in the Dominican Republic.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsDo from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsDo({
     super.localeName = 'es_DO',
     required super.fullYearFormat,
@@ -10386,9 +11154,6 @@ class MaterialLocalizationEsDo extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -10563,10 +11328,18 @@ class MaterialLocalizationEsDo extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Ecuador (`es_EC`).
+@Deprecated(
+  'Use MaterialLocalizationEsEc from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsEc extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Ecuador.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsEc from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsEc({
     super.localeName = 'es_EC',
     required super.fullYearFormat,
@@ -10579,9 +11352,6 @@ class MaterialLocalizationEsEc extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -10756,10 +11526,18 @@ class MaterialLocalizationEsEc extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Guatemala (`es_GT`).
+@Deprecated(
+  'Use MaterialLocalizationEsGt from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsGt extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Guatemala.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsGt from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsGt({
     super.localeName = 'es_GT',
     required super.fullYearFormat,
@@ -10772,9 +11550,6 @@ class MaterialLocalizationEsGt extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -10949,10 +11724,18 @@ class MaterialLocalizationEsGt extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Honduras (`es_HN`).
+@Deprecated(
+  'Use MaterialLocalizationEsHn from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsHn extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Honduras.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsHn from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsHn({
     super.localeName = 'es_HN',
     required super.fullYearFormat,
@@ -10965,9 +11748,6 @@ class MaterialLocalizationEsHn extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -11142,10 +11922,18 @@ class MaterialLocalizationEsHn extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Mexico (`es_MX`).
+@Deprecated(
+  'Use MaterialLocalizationEsMx from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsMx extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Mexico.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsMx from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsMx({
     super.localeName = 'es_MX',
     required super.fullYearFormat,
@@ -11158,9 +11946,6 @@ class MaterialLocalizationEsMx extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -11335,10 +12120,18 @@ class MaterialLocalizationEsMx extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Nicaragua (`es_NI`).
+@Deprecated(
+  'Use MaterialLocalizationEsNi from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsNi extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Nicaragua.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsNi from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsNi({
     super.localeName = 'es_NI',
     required super.fullYearFormat,
@@ -11351,9 +12144,6 @@ class MaterialLocalizationEsNi extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -11528,10 +12318,18 @@ class MaterialLocalizationEsNi extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Panama (`es_PA`).
+@Deprecated(
+  'Use MaterialLocalizationEsPa from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsPa extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Panama.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsPa from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsPa({
     super.localeName = 'es_PA',
     required super.fullYearFormat,
@@ -11544,9 +12342,6 @@ class MaterialLocalizationEsPa extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -11721,10 +12516,18 @@ class MaterialLocalizationEsPa extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Peru (`es_PE`).
+@Deprecated(
+  'Use MaterialLocalizationEsPe from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsPe extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Peru.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsPe from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsPe({
     super.localeName = 'es_PE',
     required super.fullYearFormat,
@@ -11737,9 +12540,6 @@ class MaterialLocalizationEsPe extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -11914,10 +12714,18 @@ class MaterialLocalizationEsPe extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Puerto Rico (`es_PR`).
+@Deprecated(
+  'Use MaterialLocalizationEsPr from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsPr extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Puerto Rico.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsPr from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsPr({
     super.localeName = 'es_PR',
     required super.fullYearFormat,
@@ -11930,9 +12738,6 @@ class MaterialLocalizationEsPr extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -12107,10 +12912,18 @@ class MaterialLocalizationEsPr extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Paraguay (`es_PY`).
+@Deprecated(
+  'Use MaterialLocalizationEsPy from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsPy extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Paraguay.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsPy from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsPy({
     super.localeName = 'es_PY',
     required super.fullYearFormat,
@@ -12123,9 +12936,6 @@ class MaterialLocalizationEsPy extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -12300,10 +13110,18 @@ class MaterialLocalizationEsPy extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in El Salvador (`es_SV`).
+@Deprecated(
+  'Use MaterialLocalizationEsSv from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsSv extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in El Salvador.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsSv from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsSv({
     super.localeName = 'es_SV',
     required super.fullYearFormat,
@@ -12316,9 +13134,6 @@ class MaterialLocalizationEsSv extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -12493,10 +13308,18 @@ class MaterialLocalizationEsSv extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in the United States (`es_US`).
+@Deprecated(
+  'Use MaterialLocalizationEsUs from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsUs extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in the United States.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsUs from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsUs({
     super.localeName = 'es_US',
     required super.fullYearFormat,
@@ -12509,9 +13332,6 @@ class MaterialLocalizationEsUs extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -12689,10 +13509,18 @@ class MaterialLocalizationEsUs extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Uruguay (`es_UY`).
+@Deprecated(
+  'Use MaterialLocalizationEsUy from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsUy extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Uruguay.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsUy from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsUy({
     super.localeName = 'es_UY',
     required super.fullYearFormat,
@@ -12705,9 +13533,6 @@ class MaterialLocalizationEsUy extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -12882,10 +13707,18 @@ class MaterialLocalizationEsUy extends MaterialLocalizationEs {
 }
 
 /// The translations for Spanish Castilian, as used in Venezuela (`es_VE`).
+@Deprecated(
+  'Use MaterialLocalizationEsVe from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEsVe extends MaterialLocalizationEs {
   /// Create an instance of the translation bundle for Spanish Castilian, as used in Venezuela.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEsVe from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEsVe({
     super.localeName = 'es_VE',
     required super.fullYearFormat,
@@ -12898,9 +13731,6 @@ class MaterialLocalizationEsVe extends MaterialLocalizationEs {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get shareButtonLabel => 'Compartir…';
 
   @override
   String get scanTextButtonLabel => 'Analizar texto';
@@ -13075,10 +13905,18 @@ class MaterialLocalizationEsVe extends MaterialLocalizationEs {
 }
 
 /// The translations for Estonian (`et`).
+@Deprecated(
+  'Use MaterialLocalizationEt from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEt extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Estonian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEt from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEt({
     super.localeName = 'et',
     required super.fullYearFormat,
@@ -13112,6 +13950,9 @@ class MaterialLocalizationEt extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Tühista';
+
+  @override
+  String get clearButtonTooltip => 'Kustutage tekst';
 
   @override
   String get closeButtonLabel => 'Sule';
@@ -13450,7 +14291,7 @@ class MaterialLocalizationEt extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Teisalda alla';
@@ -13501,6 +14342,9 @@ class MaterialLocalizationEt extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Valige aasta';
 
   @override
+  String get selectedDateLabel => 'Valitud';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -13519,7 +14363,7 @@ class MaterialLocalizationEt extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Jaga …';
+  String get shareButtonLabel => 'Jagamine';
 
   @override
   String get showAccountsLabel => 'Kuva kontod';
@@ -13565,10 +14409,18 @@ class MaterialLocalizationEt extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Basque (`eu`).
+@Deprecated(
+  'Use MaterialLocalizationEu from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationEu extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Basque.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationEu from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationEu({
     super.localeName = 'eu',
     required super.fullYearFormat,
@@ -13602,6 +14454,9 @@ class MaterialLocalizationEu extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Utzi';
+
+  @override
+  String get clearButtonTooltip => 'Garbitu testua';
 
   @override
   String get closeButtonLabel => 'Itxi';
@@ -13991,6 +14846,9 @@ class MaterialLocalizationEu extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Hautatu urtea';
 
   @override
+  String get selectedDateLabel => 'Hautatuta';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -14009,7 +14867,7 @@ class MaterialLocalizationEu extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Partekatu...';
+  String get shareButtonLabel => 'Partekatu';
 
   @override
   String get showAccountsLabel => 'Erakutsi kontuak';
@@ -14024,7 +14882,7 @@ class MaterialLocalizationEu extends GlobalMaterialLocalizations {
   String get tabLabelRaw => r'$tabIndex/$tabCount fitxa';
 
   @override
-  TimeOfDayFormat get timeOfDayFormatRaw => TimeOfDayFormat.H_colon_mm;
+  TimeOfDayFormat get timeOfDayFormatRaw => TimeOfDayFormat.HH_colon_mm;
 
   @override
   String get timePickerDialHelpText => 'Hautatu ordua';
@@ -14055,10 +14913,18 @@ class MaterialLocalizationEu extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Persian (`fa`).
+@Deprecated(
+  'Use MaterialLocalizationFa from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Persian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationFa from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationFa({
     super.localeName = 'fa',
     required super.fullYearFormat,
@@ -14082,7 +14948,7 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get anteMeridiemAbbreviation => 'ق.ظ.';
 
   @override
-  String get backButtonTooltip => 'برگشت';
+  String get backButtonTooltip => 'برگشتن';
 
   @override
   String get bottomSheetLabel => 'برگ زیرین';
@@ -14094,6 +14960,9 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get cancelButtonLabel => 'لغو';
 
   @override
+  String get clearButtonTooltip => 'پاک کردن نوشتار';
+
+  @override
   String get closeButtonLabel => 'بستن';
 
   @override
@@ -14103,13 +14972,13 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get collapsedHint => 'ازهم بازشده';
 
   @override
-  String get collapsedIconTapHint => 'بزرگ کردن';
+  String get collapsedIconTapHint => 'ازهم باز کردن';
 
   @override
   String get continueButtonLabel => 'ادامه';
 
   @override
-  String get copyButtonLabel => 'کپی';
+  String get copyButtonLabel => 'کپی کردن';
 
   @override
   String get currentDateLabel => 'امروز';
@@ -14118,7 +14987,7 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get cutButtonLabel => 'برش';
 
   @override
-  String get dateHelpText => 'روز/ماه/سال';
+  String get dateHelpText => 'رر/م‌م/س‌س‌س‌س';
 
   @override
   String get dateInputLabel => 'تاریخ را وارد کنید';
@@ -14151,28 +15020,28 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get deleteButtonTooltip => 'حذف';
 
   @override
-  String get dialModeButtonLabel => 'رفتن به حالت انتخابگر صفحه ساعت';
+  String get dialModeButtonLabel => 'رفتن به حالت انتخاب‌گر صفحه ساعت';
 
   @override
   String get dialogLabel => 'کادر گفتگو';
 
   @override
-  String get drawerLabel => 'منوی پیمایش';
+  String get drawerLabel => 'منو پیمایش';
 
   @override
   String get expandedHint => 'جمع‌شده';
 
   @override
-  String get expandedIconTapHint => 'کوچک کردن';
+  String get expandedIconTapHint => 'جمع کردن';
 
   @override
-  String get expansionTileCollapsedHint => 'برای ازهم بازکردن، دوضربه بزنید';
+  String get expansionTileCollapsedHint => 'برای ازهم بازکردن، دو تک‌ضرب بزنید';
 
   @override
   String get expansionTileCollapsedTapHint => 'ازهم بازکردن برای جزئیات بیشتر';
 
   @override
-  String get expansionTileExpandedHint => 'برای جمع کردن، دوضربه بزنید';
+  String get expansionTileExpandedHint => 'برای جمع کردن، دو تک‌ضرب بزنید';
 
   @override
   String get expansionTileExpandedTapHint => 'جمع کردن';
@@ -14184,7 +15053,7 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get hideAccountsLabel => 'پنهان کردن حساب‌ها';
 
   @override
-  String get inputDateModeButtonLabel => 'رفتن به ورودی';
+  String get inputDateModeButtonLabel => 'تغییر به ورودی';
 
   @override
   String get inputTimeModeButtonLabel => 'رفتن به حالت ورودی نوشتاری';
@@ -14202,7 +15071,7 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get keyboardKeyAlt => 'دگرساز';
 
   @override
-  String get keyboardKeyAltGraph => 'دگرساز راست';
+  String get keyboardKeyAltGraph => 'AltGr';
 
   @override
   String get keyboardKeyBackspace => 'پس‌بَر';
@@ -14217,7 +15086,7 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get keyboardKeyChannelUp => 'کانال بالا';
 
   @override
-  String get keyboardKeyControl => 'مهار';
+  String get keyboardKeyControl => 'Ctrl';
 
   @override
   String get keyboardKeyDelete => 'حذف';
@@ -14229,7 +15098,7 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get keyboardKeyEnd => 'پایان';
 
   @override
-  String get keyboardKeyEscape => 'گریز';
+  String get keyboardKeyEscape => 'Esc';
 
   @override
   String get keyboardKeyFn => 'عملکرد';
@@ -14238,79 +15107,79 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get keyboardKeyHome => 'صفحه اصلی';
 
   @override
-  String get keyboardKeyInsert => 'درج';
+  String get keyboardKeyInsert => 'Insert';
 
   @override
   String get keyboardKeyMeta => 'متا';
 
   @override
-  String get keyboardKeyMetaMacOs => 'فرمان';
+  String get keyboardKeyMetaMacOs => 'Command';
 
   @override
   String get keyboardKeyMetaWindows => 'Win';
 
   @override
-  String get keyboardKeyNumLock => 'قفل اعداد';
+  String get keyboardKeyNumLock => 'Num Lock';
 
   @override
-  String get keyboardKeyNumpad0 => 'عدد ۰';
+  String get keyboardKeyNumpad0 => 'Numpad 0';
 
   @override
-  String get keyboardKeyNumpad1 => 'عدد ۱';
+  String get keyboardKeyNumpad1 => 'Numpad 1';
 
   @override
-  String get keyboardKeyNumpad2 => 'عدد ۲';
+  String get keyboardKeyNumpad2 => 'Numpad 2';
 
   @override
-  String get keyboardKeyNumpad3 => 'عدد ۳';
+  String get keyboardKeyNumpad3 => 'Numpad 3';
 
   @override
-  String get keyboardKeyNumpad4 => 'عدد ۴';
+  String get keyboardKeyNumpad4 => 'Numpad 4';
 
   @override
-  String get keyboardKeyNumpad5 => 'عدد ۵';
+  String get keyboardKeyNumpad5 => 'Numpad 5';
 
   @override
-  String get keyboardKeyNumpad6 => 'عدد ۶';
+  String get keyboardKeyNumpad6 => 'Numpad 6';
 
   @override
-  String get keyboardKeyNumpad7 => 'عدد ۷';
+  String get keyboardKeyNumpad7 => 'Numpad 7';
 
   @override
-  String get keyboardKeyNumpad8 => 'عدد ۸';
+  String get keyboardKeyNumpad8 => 'Numpad 8';
 
   @override
-  String get keyboardKeyNumpad9 => 'عدد ۹';
+  String get keyboardKeyNumpad9 => 'Numpad 9';
 
   @override
-  String get keyboardKeyNumpadAdd => 'عدد +';
+  String get keyboardKeyNumpadAdd => 'Numpad +‎';
 
   @override
-  String get keyboardKeyNumpadComma => 'عدد ,';
+  String get keyboardKeyNumpadComma => 'Numpad ,‎';
 
   @override
-  String get keyboardKeyNumpadDecimal => 'عدد .';
+  String get keyboardKeyNumpadDecimal => 'Numpad .‎';
 
   @override
-  String get keyboardKeyNumpadDivide => 'عدد /';
+  String get keyboardKeyNumpadDivide => 'Numpad /‎';
 
   @override
-  String get keyboardKeyNumpadEnter => 'ورود اعداد';
+  String get keyboardKeyNumpadEnter => 'Numpad Enter';
 
   @override
-  String get keyboardKeyNumpadEqual => 'عدد =';
+  String get keyboardKeyNumpadEqual => 'Numpad =‎';
 
   @override
-  String get keyboardKeyNumpadMultiply => 'عدد *';
+  String get keyboardKeyNumpadMultiply => 'Numpad *‎';
 
   @override
-  String get keyboardKeyNumpadParenLeft => 'عدد (';
+  String get keyboardKeyNumpadParenLeft => 'Numpad (‎';
 
   @override
-  String get keyboardKeyNumpadParenRight => 'عدد )';
+  String get keyboardKeyNumpadParenRight => 'Numpad )‎';
 
   @override
-  String get keyboardKeyNumpadSubtract => 'عدد -';
+  String get keyboardKeyNumpadSubtract => 'Numpad -‎';
 
   @override
   String get keyboardKeyPageDown => 'صفحه پایین';
@@ -14334,7 +15203,7 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get keyboardKeySelect => 'انتخاب';
 
   @override
-  String get keyboardKeyShift => 'کلید تبدیل';
+  String get keyboardKeyShift => 'Shift';
 
   @override
   String get keyboardKeySpace => 'فاصله';
@@ -14367,13 +15236,13 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get lookUpButtonLabel => 'جستجو';
 
   @override
-  String get menuBarMenuLabel => 'منوی نوار منو';
+  String get menuBarMenuLabel => 'منو نوار منو';
 
   @override
   String get menuDismissLabel => 'بستن منو';
 
   @override
-  String get modalBarrierDismissLabel => 'نپذیرفتن';
+  String get modalBarrierDismissLabel => 'بستن';
 
   @override
   String get moreButtonTooltip => 'بیشتر';
@@ -14388,7 +15257,7 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get okButtonLabel => 'تأیید';
 
   @override
-  String get openAppDrawerTooltip => 'باز کردن منوی پیمایش';
+  String get openAppDrawerTooltip => 'باز کردن منو پیمایش';
 
   @override
   String get pageRowsInfoTitleRaw => r'$firstRow–$lastRow از $rowCount';
@@ -14400,7 +15269,7 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get pasteButtonLabel => 'جای‌گذاری';
 
   @override
-  String get popupMenuLabel => 'منوی بازشو';
+  String get popupMenuLabel => 'منو بازشو';
 
   @override
   String get postMeridiemAbbreviation => 'ب.ظ.';
@@ -14430,7 +15299,7 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'انتقال به پایین';
@@ -14481,6 +15350,9 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'انتخاب سال';
 
   @override
+  String get selectedDateLabel => 'انتخاب‌شده';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -14499,7 +15371,7 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'هم‌رسانی…';
+  String get shareButtonLabel => 'هم‌رسانی کردن';
 
   @override
   String get showAccountsLabel => 'نشان دادن حساب‌ها';
@@ -14545,10 +15417,18 @@ class MaterialLocalizationFa extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Finnish (`fi`).
+@Deprecated(
+  'Use MaterialLocalizationFi from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationFi extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Finnish.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationFi from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationFi({
     super.localeName = 'fi',
     required super.fullYearFormat,
@@ -14582,6 +15462,9 @@ class MaterialLocalizationFi extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Peru';
+
+  @override
+  String get clearButtonTooltip => 'Tyhjennä teksti';
 
   @override
   String get closeButtonLabel => 'Sulje';
@@ -14920,7 +15803,7 @@ class MaterialLocalizationFi extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Siirrä alas';
@@ -14971,6 +15854,9 @@ class MaterialLocalizationFi extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Valitse vuosi';
 
   @override
+  String get selectedDateLabel => 'Valittu';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -14989,7 +15875,7 @@ class MaterialLocalizationFi extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Jaa…';
+  String get shareButtonLabel => 'Jaa';
 
   @override
   String get showAccountsLabel => 'Näytä tilit';
@@ -15035,10 +15921,18 @@ class MaterialLocalizationFi extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Filipino Pilipino (`fil`).
+@Deprecated(
+  'Use MaterialLocalizationFil from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationFil extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Filipino Pilipino.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationFil from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationFil({
     super.localeName = 'fil',
     required super.fullYearFormat,
@@ -15072,6 +15966,9 @@ class MaterialLocalizationFil extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Kanselahin';
+
+  @override
+  String get clearButtonTooltip => 'I-clear ang text';
 
   @override
   String get closeButtonLabel => 'Isara';
@@ -15410,7 +16307,7 @@ class MaterialLocalizationFil extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Ilipat pababa';
@@ -15461,6 +16358,9 @@ class MaterialLocalizationFil extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Pumili ng taon';
 
   @override
+  String get selectedDateLabel => 'Napili';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -15479,7 +16379,7 @@ class MaterialLocalizationFil extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Ibahagi...';
+  String get shareButtonLabel => 'I-share';
 
   @override
   String get showAccountsLabel => 'Ipakita ang mga account';
@@ -15525,10 +16425,18 @@ class MaterialLocalizationFil extends GlobalMaterialLocalizations {
 }
 
 /// The translations for French (`fr`).
+@Deprecated(
+  'Use MaterialLocalizationFr from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationFr extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for French.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationFr from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationFr({
     super.localeName = 'fr',
     required super.fullYearFormat,
@@ -15562,6 +16470,9 @@ class MaterialLocalizationFr extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Annuler';
+
+  @override
+  String get clearButtonTooltip => 'Effacer le texte';
 
   @override
   String get closeButtonLabel => 'Fermer';
@@ -15900,7 +16811,7 @@ class MaterialLocalizationFr extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Déplacer vers le bas';
@@ -15951,6 +16862,9 @@ class MaterialLocalizationFr extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Sélectionner une année';
 
   @override
+  String get selectedDateLabel => 'Sélectionnée';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -15969,7 +16883,7 @@ class MaterialLocalizationFr extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'Aucun élément sélectionné';
 
   @override
-  String get shareButtonLabel => 'Partager…';
+  String get shareButtonLabel => 'Partager';
 
   @override
   String get showAccountsLabel => 'Afficher les comptes';
@@ -16015,10 +16929,18 @@ class MaterialLocalizationFr extends GlobalMaterialLocalizations {
 }
 
 /// The translations for French, as used in Canada (`fr_CA`).
+@Deprecated(
+  'Use MaterialLocalizationFrCa from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationFrCa extends MaterialLocalizationFr {
   /// Create an instance of the translation bundle for French, as used in Canada.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationFrCa from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationFrCa({
     super.localeName = 'fr_CA',
     required super.fullYearFormat,
@@ -16073,9 +16995,6 @@ class MaterialLocalizationFrCa extends MaterialLocalizationFr {
 
   @override
   String get keyboardKeyInsert => 'Insér.';
-
-  @override
-  String get keyboardKeyEscape => 'Échapp.';
 
   @override
   String get keyboardKeyEject => 'Éject.';
@@ -16174,11 +17093,523 @@ class MaterialLocalizationFrCa extends MaterialLocalizationFr {
   TimeOfDayFormat get timeOfDayFormatRaw => TimeOfDayFormat.frenchCanadian;
 }
 
+/// The translations for Irish (`ga`).
+@Deprecated(
+  'Use MaterialLocalizationGa from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
+class MaterialLocalizationGa extends GlobalMaterialLocalizations {
+  /// Create an instance of the translation bundle for Irish.
+  ///
+  /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationGa from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
+  const MaterialLocalizationGa({
+    super.localeName = 'ga',
+    required super.fullYearFormat,
+    required super.compactDateFormat,
+    required super.shortDateFormat,
+    required super.mediumDateFormat,
+    required super.longDateFormat,
+    required super.yearMonthFormat,
+    required super.shortMonthDayFormat,
+    required super.decimalFormat,
+    required super.twoDigitZeroPaddedFormat,
+  });
+
+  @override
+  String get aboutListTileTitleRaw => r'Maidir le $applicationName';
+
+  @override
+  String get alertDialogLabel => 'Foláireamh';
+
+  @override
+  String get anteMeridiemAbbreviation => 'R.N.';
+
+  @override
+  String get backButtonTooltip => 'Siar';
+
+  @override
+  String get bottomSheetLabel => 'Bileog Íochtarach';
+
+  @override
+  String get calendarModeButtonLabel => 'Athraigh go féilire';
+
+  @override
+  String get cancelButtonLabel => 'Cealaigh';
+
+  @override
+  String get clearButtonTooltip => 'Glan an téacs';
+
+  @override
+  String get closeButtonLabel => 'Dún';
+
+  @override
+  String get closeButtonTooltip => 'Dún';
+
+  @override
+  String get collapsedHint => 'Leathnaithe';
+
+  @override
+  String get collapsedIconTapHint => 'Leathnaigh';
+
+  @override
+  String get continueButtonLabel => 'Lean ar aghaidh';
+
+  @override
+  String get copyButtonLabel => 'Cóipeáil';
+
+  @override
+  String get currentDateLabel => 'Inniu';
+
+  @override
+  String get cutButtonLabel => 'Gearr';
+
+  @override
+  String get dateHelpText => 'll/mm/bbbb';
+
+  @override
+  String get dateInputLabel => 'Cuir Isteach Dáta';
+
+  @override
+  String get dateOutOfRangeLabel => 'Lasmuigh den raon.';
+
+  @override
+  String get datePickerHelpText => 'Roghnaigh dáta';
+
+  @override
+  String get dateRangeEndDateSemanticLabelRaw => r'Dáta deiridh $fullDate';
+
+  @override
+  String get dateRangeEndLabel => 'Dáta Deiridh';
+
+  @override
+  String get dateRangePickerHelpText => 'Roghnaigh raon';
+
+  @override
+  String get dateRangeStartDateSemanticLabelRaw => r'Dáta tosaigh $fullDate';
+
+  @override
+  String get dateRangeStartLabel => 'Dáta Tosaigh';
+
+  @override
+  String get dateSeparator => '/';
+
+  @override
+  String get deleteButtonTooltip => 'Scrios';
+
+  @override
+  String get dialModeButtonLabel => 'Athraigh go mód roghnóra aghaidh an chloig';
+
+  @override
+  String get dialogLabel => 'Dialóg';
+
+  @override
+  String get drawerLabel => 'Roghchlár nascleanúna';
+
+  @override
+  String get expandedHint => 'Laghdaithe';
+
+  @override
+  String get expandedIconTapHint => 'Laghdaigh';
+
+  @override
+  String get expansionTileCollapsedHint => 'tapáil faoi dhó chun leathnú';
+
+  @override
+  String get expansionTileCollapsedTapHint => 'Leathnaigh chun tuilleadh sonraí a fháil';
+
+  @override
+  String get expansionTileExpandedHint => 'tapáil faoi dhó chun laghdú';
+
+  @override
+  String get expansionTileExpandedTapHint => 'Laghdaigh';
+
+  @override
+  String get firstPageTooltip => 'An chéad leathanach';
+
+  @override
+  String get hideAccountsLabel => 'Folaigh cuntais';
+
+  @override
+  String get inputDateModeButtonLabel => 'Athraigh go hionchur';
+
+  @override
+  String get inputTimeModeButtonLabel => 'Athraigh go mód ionchuir téacs';
+
+  @override
+  String get invalidDateFormatLabel => 'Formáid neamhbhailí.';
+
+  @override
+  String get invalidDateRangeLabel => 'Raon neamhbhailí.';
+
+  @override
+  String get invalidTimeLabel => 'Cuir isteach am bailí';
+
+  @override
+  String get keyboardKeyAlt => 'Alt';
+
+  @override
+  String get keyboardKeyAltGraph => 'AltGr';
+
+  @override
+  String get keyboardKeyBackspace => 'Cúlspás';
+
+  @override
+  String get keyboardKeyCapsLock => 'Glas Ceannlitreacha';
+
+  @override
+  String get keyboardKeyChannelDown => 'Cainéal Síos';
+
+  @override
+  String get keyboardKeyChannelUp => 'Cainéal Suas';
+
+  @override
+  String get keyboardKeyControl => 'Ctrl';
+
+  @override
+  String get keyboardKeyDelete => 'Del';
+
+  @override
+  String get keyboardKeyEject => 'Caith amach';
+
+  @override
+  String get keyboardKeyEnd => 'End';
+
+  @override
+  String get keyboardKeyEscape => 'Esc';
+
+  @override
+  String get keyboardKeyFn => 'Fn';
+
+  @override
+  String get keyboardKeyHome => 'Baile';
+
+  @override
+  String get keyboardKeyInsert => 'Insert';
+
+  @override
+  String get keyboardKeyMeta => 'Meta';
+
+  @override
+  String get keyboardKeyMetaMacOs => 'Ordú';
+
+  @override
+  String get keyboardKeyMetaWindows => 'Win';
+
+  @override
+  String get keyboardKeyNumLock => 'Uimhirghlas';
+
+  @override
+  String get keyboardKeyNumpad0 => 'Num 0';
+
+  @override
+  String get keyboardKeyNumpad1 => 'Num 1';
+
+  @override
+  String get keyboardKeyNumpad2 => 'Num 2';
+
+  @override
+  String get keyboardKeyNumpad3 => 'Num 3';
+
+  @override
+  String get keyboardKeyNumpad4 => 'Num 4';
+
+  @override
+  String get keyboardKeyNumpad5 => 'Num 5';
+
+  @override
+  String get keyboardKeyNumpad6 => 'Num 6';
+
+  @override
+  String get keyboardKeyNumpad7 => 'Num 7';
+
+  @override
+  String get keyboardKeyNumpad8 => 'Num 8';
+
+  @override
+  String get keyboardKeyNumpad9 => 'Num 9';
+
+  @override
+  String get keyboardKeyNumpadAdd => 'Num +';
+
+  @override
+  String get keyboardKeyNumpadComma => 'Num ,';
+
+  @override
+  String get keyboardKeyNumpadDecimal => 'Num .';
+
+  @override
+  String get keyboardKeyNumpadDivide => 'Num /';
+
+  @override
+  String get keyboardKeyNumpadEnter => 'Num Enter';
+
+  @override
+  String get keyboardKeyNumpadEqual => 'Num =';
+
+  @override
+  String get keyboardKeyNumpadMultiply => 'Num *';
+
+  @override
+  String get keyboardKeyNumpadParenLeft => 'Num (';
+
+  @override
+  String get keyboardKeyNumpadParenRight => 'Num )';
+
+  @override
+  String get keyboardKeyNumpadSubtract => 'Num -';
+
+  @override
+  String get keyboardKeyPageDown => 'PgDown';
+
+  @override
+  String get keyboardKeyPageUp => 'PgUp';
+
+  @override
+  String get keyboardKeyPower => 'Cumhacht';
+
+  @override
+  String get keyboardKeyPowerOff => 'Múch';
+
+  @override
+  String get keyboardKeyPrintScreen => 'Priontáil Scáileán';
+
+  @override
+  String get keyboardKeyScrollLock => 'Scrollghlas';
+
+  @override
+  String get keyboardKeySelect => 'Roghnaigh';
+
+  @override
+  String get keyboardKeyShift => 'Shift';
+
+  @override
+  String get keyboardKeySpace => 'Space';
+
+  @override
+  String get lastPageTooltip => 'An leathanach deiridh';
+
+  @override
+  String? get licensesPackageDetailTextFew => r'$licenseCount cheadúnas';
+
+  @override
+  String? get licensesPackageDetailTextMany => r'$licenseCount gceadúnas';
+
+  @override
+  String? get licensesPackageDetailTextOne => 'Aon cheadúnas amháin';
+
+  @override
+  String get licensesPackageDetailTextOther => r'$licenseCount ceadúnas';
+
+  @override
+  String? get licensesPackageDetailTextTwo => r'$licenseCount cheadúnas';
+
+  @override
+  String? get licensesPackageDetailTextZero => null;
+
+  @override
+  String get licensesPageTitle => 'Ceadúnais';
+
+  @override
+  String get lookUpButtonLabel => 'Cuardaigh';
+
+  @override
+  String get menuBarMenuLabel => 'Roghchlár an bharra roghchláir';
+
+  @override
+  String get menuDismissLabel => 'Ruaig an roghchlár';
+
+  @override
+  String get modalBarrierDismissLabel => 'Ruaig';
+
+  @override
+  String get moreButtonTooltip => 'Tuilleadh';
+
+  @override
+  String get nextMonthTooltip => 'An chéad mhí eile';
+
+  @override
+  String get nextPageTooltip => 'An chéad leathanach eile';
+
+  @override
+  String get okButtonLabel => 'Ceart go leor';
+
+  @override
+  String get openAppDrawerTooltip => 'Oscail an roghchlár nascleanúna';
+
+  @override
+  String get pageRowsInfoTitleRaw => r'$firstRow-$lastRow de $rowCount';
+
+  @override
+  String get pageRowsInfoTitleApproximateRaw => r'$firstRow–$lastRow de thuairim is $rowCount';
+
+  @override
+  String get pasteButtonLabel => 'Greamaigh';
+
+  @override
+  String get popupMenuLabel => 'Roghchlár aníos';
+
+  @override
+  String get postMeridiemAbbreviation => 'I.N.';
+
+  @override
+  String get previousMonthTooltip => 'An mhí roimhe';
+
+  @override
+  String get previousPageTooltip => 'An leathanach roimhe seo';
+
+  @override
+  String get refreshIndicatorSemanticLabel => 'Athnuaigh';
+
+  @override
+  String? get remainingTextFieldCharacterCountFew => r'$remainingCount charachtar fágtha';
+
+  @override
+  String? get remainingTextFieldCharacterCountMany => r'$remainingCount gcarachtar fágtha';
+
+  @override
+  String? get remainingTextFieldCharacterCountOne => 'Aon charachtar amháin fágtha';
+
+  @override
+  String get remainingTextFieldCharacterCountOther => r'$remainingCount carachtar fágtha';
+
+  @override
+  String? get remainingTextFieldCharacterCountTwo => r'$remainingCount charachtar fágtha';
+
+  @override
+  String? get remainingTextFieldCharacterCountZero => null;
+
+  @override
+  String get reorderItemDown => 'Bog síos';
+
+  @override
+  String get reorderItemLeft => 'Bog ar chlé';
+
+  @override
+  String get reorderItemRight => 'Bog ar dheis';
+
+  @override
+  String get reorderItemToEnd => 'Bog chuig an deireadh';
+
+  @override
+  String get reorderItemToStart => 'Bog chuig an tús';
+
+  @override
+  String get reorderItemUp => 'Bog suas';
+
+  @override
+  String get rowsPerPageTitle => 'Rónna in aghaidh an leathanaigh:';
+
+  @override
+  String get saveButtonLabel => 'Sábháil';
+
+  @override
+  String get scanTextButtonLabel => 'Scan téacs';
+
+  @override
+  String get scrimLabel => 'Scrioma';
+
+  @override
+  String get scrimOnTapHintRaw => r'Dún $modalRouteContentName';
+
+  @override
+  ScriptCategory get scriptCategory => ScriptCategory.englishLike;
+
+  @override
+  String get searchFieldLabel => 'Cuardaigh';
+
+  @override
+  String get searchWebButtonLabel => 'Cuardaigh an Gréasán';
+
+  @override
+  String get selectAllButtonLabel => 'Roghnaigh gach rud';
+
+  @override
+  String get selectYearSemanticsLabel => 'Roghnaigh bliain';
+
+  @override
+  String get selectedDateLabel => 'Roghnaithe';
+
+  @override
+  String? get selectedRowCountTitleFew => r'$selectedRowCount mhír roghnaithe';
+
+  @override
+  String? get selectedRowCountTitleMany => r'$selectedRowCount mír roghnaithe';
+
+  @override
+  String? get selectedRowCountTitleOne => 'Aon mhír amháin roghnaithe';
+
+  @override
+  String get selectedRowCountTitleOther => r'$selectedRowCount mír roghnaithe';
+
+  @override
+  String? get selectedRowCountTitleTwo => r'$selectedRowCount mhír roghnaithe';
+
+  @override
+  String? get selectedRowCountTitleZero => null;
+
+  @override
+  String get shareButtonLabel => 'Comhroinn';
+
+  @override
+  String get showAccountsLabel => 'Taispeáin cuntais';
+
+  @override
+  String get showMenuTooltip => 'Taispeáin an roghchlár';
+
+  @override
+  String get signedInLabel => 'Sínithe isteach';
+
+  @override
+  String get tabLabelRaw => r'Cluaisín $tabIndex de $tabCount';
+
+  @override
+  TimeOfDayFormat get timeOfDayFormatRaw => TimeOfDayFormat.HH_colon_mm;
+
+  @override
+  String get timePickerDialHelpText => 'Roghnaigh am';
+
+  @override
+  String get timePickerHourLabel => 'Uair';
+
+  @override
+  String get timePickerHourModeAnnouncement => 'Roghnaigh uaireanta';
+
+  @override
+  String get timePickerInputHelpText => 'Cuir isteach am';
+
+  @override
+  String get timePickerMinuteLabel => 'Nóiméad';
+
+  @override
+  String get timePickerMinuteModeAnnouncement => 'Roghnaigh nóiméid';
+
+  @override
+  String get unspecifiedDate => 'Dáta';
+
+  @override
+  String get unspecifiedDateRange => 'Raon Dátaí';
+
+  @override
+  String get viewLicensesButtonLabel => 'Féach ar cheadúnais';
+}
+
 /// The translations for Galician (`gl`).
+@Deprecated(
+  'Use MaterialLocalizationGl from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationGl extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Galician.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationGl from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationGl({
     super.localeName = 'gl',
     required super.fullYearFormat,
@@ -16212,6 +17643,9 @@ class MaterialLocalizationGl extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Cancelar';
+
+  @override
+  String get clearButtonTooltip => 'Borrar texto';
 
   @override
   String get closeButtonLabel => 'Pechar';
@@ -16271,7 +17705,7 @@ class MaterialLocalizationGl extends GlobalMaterialLocalizations {
   String get deleteButtonTooltip => 'Eliminar';
 
   @override
-  String get dialModeButtonLabel => 'Cambiar a modo de selector en esfera';
+  String get dialModeButtonLabel => 'Cambiar ao modo de selector en esfera';
 
   @override
   String get dialogLabel => 'Cadro de diálogo';
@@ -16292,7 +17726,7 @@ class MaterialLocalizationGl extends GlobalMaterialLocalizations {
   String get expansionTileCollapsedTapHint => 'Despregar para obter máis detalles';
 
   @override
-  String get expansionTileExpandedHint => 'toca dúas veces para contraer';
+  String get expansionTileExpandedHint => 'tocar dúas veces para contraer';
 
   @override
   String get expansionTileExpandedTapHint => 'Contraer';
@@ -16307,7 +17741,7 @@ class MaterialLocalizationGl extends GlobalMaterialLocalizations {
   String get inputDateModeButtonLabel => 'Cambiar ao modo de introdución de texto';
 
   @override
-  String get inputTimeModeButtonLabel => 'Cambiar ao modo de escritura dos números';
+  String get inputTimeModeButtonLabel => 'Cambiar ao modo de introdución de texto';
 
   @override
   String get invalidDateFormatLabel => 'O formato non é válido.';
@@ -16493,7 +17927,7 @@ class MaterialLocalizationGl extends GlobalMaterialLocalizations {
   String get menuDismissLabel => 'Pechar menú';
 
   @override
-  String get modalBarrierDismissLabel => 'Ignorar';
+  String get modalBarrierDismissLabel => 'Pechar';
 
   @override
   String get moreButtonTooltip => 'Máis';
@@ -16550,7 +17984,7 @@ class MaterialLocalizationGl extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Mover cara abaixo';
@@ -16589,7 +18023,7 @@ class MaterialLocalizationGl extends GlobalMaterialLocalizations {
   ScriptCategory get scriptCategory => ScriptCategory.englishLike;
 
   @override
-  String get searchFieldLabel => 'Buscar';
+  String get searchFieldLabel => 'Fai unha busca';
 
   @override
   String get searchWebButtonLabel => 'Buscar na Web';
@@ -16599,6 +18033,9 @@ class MaterialLocalizationGl extends GlobalMaterialLocalizations {
 
   @override
   String get selectYearSemanticsLabel => 'Seleccionar ano';
+
+  @override
+  String get selectedDateLabel => 'Seleccionada';
 
   @override
   String? get selectedRowCountTitleFew => null;
@@ -16619,7 +18056,7 @@ class MaterialLocalizationGl extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'Non se seleccionaron elementos';
 
   @override
-  String get shareButtonLabel => 'Compartir…';
+  String get shareButtonLabel => 'Compartir';
 
   @override
   String get showAccountsLabel => 'Mostrar contas';
@@ -16665,10 +18102,18 @@ class MaterialLocalizationGl extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Swiss German Alemannic Alsatian (`gsw`).
+@Deprecated(
+  'Use MaterialLocalizationGsw from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationGsw extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Swiss German Alemannic Alsatian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationGsw from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationGsw({
     super.localeName = 'gsw',
     required super.fullYearFormat,
@@ -16702,6 +18147,9 @@ class MaterialLocalizationGsw extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Abbrechen';
+
+  @override
+  String get clearButtonTooltip => 'Text löschen';
 
   @override
   String get closeButtonLabel => 'Schließen';
@@ -17040,7 +18488,7 @@ class MaterialLocalizationGsw extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Nach unten verschieben';
@@ -17091,6 +18539,9 @@ class MaterialLocalizationGsw extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Jahr auswählen';
 
   @override
+  String get selectedDateLabel => 'Ausgewählt';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -17109,7 +18560,7 @@ class MaterialLocalizationGsw extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Teilen…';
+  String get shareButtonLabel => 'Teilen';
 
   @override
   String get showAccountsLabel => 'Konten anzeigen';
@@ -17155,10 +18606,18 @@ class MaterialLocalizationGsw extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Gujarati (`gu`).
+@Deprecated(
+  'Use MaterialLocalizationGu from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationGu extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Gujarati.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationGu from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationGu({
     super.localeName = 'gu',
     required super.fullYearFormat,
@@ -17192,6 +18651,9 @@ class MaterialLocalizationGu extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'રદ કરો';
+
+  @override
+  String get clearButtonTooltip => 'ટેક્સ્ટ સાફ કરો';
 
   @override
   String get closeButtonLabel => 'બંધ કરો';
@@ -17581,6 +19043,9 @@ class MaterialLocalizationGu extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'વર્ષ પસંદ કરો';
 
   @override
+  String get selectedDateLabel => 'પસંદ કરેલો';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -17599,7 +19064,7 @@ class MaterialLocalizationGu extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'શેર કરો…';
+  String get shareButtonLabel => 'શેર કરો';
 
   @override
   String get showAccountsLabel => 'એકાઉન્ટ બતાવો';
@@ -17645,10 +19110,18 @@ class MaterialLocalizationGu extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Hebrew (`he`).
+@Deprecated(
+  'Use MaterialLocalizationHe from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationHe extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Hebrew.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationHe from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationHe({
     super.localeName = 'he',
     required super.fullYearFormat,
@@ -17682,6 +19155,9 @@ class MaterialLocalizationHe extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'ביטול';
+
+  @override
+  String get clearButtonTooltip => 'מחיקת הטקסט';
 
   @override
   String get closeButtonLabel => 'סגירה';
@@ -17756,13 +19232,13 @@ class MaterialLocalizationHe extends GlobalMaterialLocalizations {
   String get expandedIconTapHint => 'כיווץ';
 
   @override
-  String get expansionTileCollapsedHint => 'כדי להרחיב, יש להקיש הקשה כפולה';
+  String get expansionTileCollapsedHint => 'כדי להרחיב, יש ללחוץ לחיצה כפולה';
 
   @override
   String get expansionTileCollapsedTapHint => 'ניתן להרחיב להצגת פרטים נוספים';
 
   @override
-  String get expansionTileExpandedHint => 'כדי לכווץ, יש להקיש הקשה כפולה';
+  String get expansionTileExpandedHint => 'כדי לכווץ, יש ללחוץ לחיצה כפולה';
 
   @override
   String get expansionTileExpandedTapHint => 'כיווץ';
@@ -18020,7 +19496,7 @@ class MaterialLocalizationHe extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => r'נותרו $remainingCount תווים';
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'העברה למטה';
@@ -18071,6 +19547,9 @@ class MaterialLocalizationHe extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'בחירת שנה';
 
   @override
+  String get selectedDateLabel => 'התאריך שנבחר';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -18089,7 +19568,7 @@ class MaterialLocalizationHe extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'שיתוף…';
+  String get shareButtonLabel => 'שיתוף';
 
   @override
   String get showAccountsLabel => 'הצגת החשבונות';
@@ -18135,10 +19614,18 @@ class MaterialLocalizationHe extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Hindi (`hi`).
+@Deprecated(
+  'Use MaterialLocalizationHi from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationHi extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Hindi.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationHi from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationHi({
     super.localeName = 'hi',
     required super.fullYearFormat,
@@ -18172,6 +19659,9 @@ class MaterialLocalizationHi extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'रद्द करें';
+
+  @override
+  String get clearButtonTooltip => 'टेक्स्ट हटाएं';
 
   @override
   String get closeButtonLabel => 'बंद करें';
@@ -18249,7 +19739,7 @@ class MaterialLocalizationHi extends GlobalMaterialLocalizations {
   String get expansionTileCollapsedHint => 'बड़ा करने के लिए दो बार टैप करें';
 
   @override
-  String get expansionTileCollapsedTapHint => 'ज़्यादा जानकारी के लिए बड़ा करें';
+  String get expansionTileCollapsedTapHint => 'ज़्यादा जानने के लिए बड़ा करें';
 
   @override
   String get expansionTileExpandedHint => 'छोटा करने के लिए दो बार टैप करें';
@@ -18510,7 +20000,7 @@ class MaterialLocalizationHi extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'नीचे ले जाएं';
@@ -18561,6 +20051,9 @@ class MaterialLocalizationHi extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'साल चुनें';
 
   @override
+  String get selectedDateLabel => 'चुनी गई';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -18579,7 +20072,7 @@ class MaterialLocalizationHi extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'शेयर करें…';
+  String get shareButtonLabel => 'शेयर करें';
 
   @override
   String get showAccountsLabel => 'खाते दिखाएं';
@@ -18594,7 +20087,7 @@ class MaterialLocalizationHi extends GlobalMaterialLocalizations {
   String get tabLabelRaw => r'$tabCount का टैब $tabIndex';
 
   @override
-  TimeOfDayFormat get timeOfDayFormatRaw => TimeOfDayFormat.a_space_h_colon_mm;
+  TimeOfDayFormat get timeOfDayFormatRaw => TimeOfDayFormat.h_colon_mm_space_a;
 
   @override
   String get timePickerDialHelpText => 'समय चुनें';
@@ -18625,10 +20118,18 @@ class MaterialLocalizationHi extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Croatian (`hr`).
+@Deprecated(
+  'Use MaterialLocalizationHr from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationHr extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Croatian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationHr from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationHr({
     super.localeName = 'hr',
     required super.fullYearFormat,
@@ -18662,6 +20163,9 @@ class MaterialLocalizationHr extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Odustani';
+
+  @override
+  String get clearButtonTooltip => 'Izbriši tekst';
 
   @override
   String get closeButtonLabel => 'Zatvori';
@@ -19000,7 +20504,7 @@ class MaterialLocalizationHr extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Pomakni prema dolje';
@@ -19051,6 +20555,9 @@ class MaterialLocalizationHr extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Odaberite godinu';
 
   @override
+  String get selectedDateLabel => 'Odabrano';
+
+  @override
   String? get selectedRowCountTitleFew => r'Odabrane su $selectedRowCount stavke';
 
   @override
@@ -19069,7 +20576,7 @@ class MaterialLocalizationHr extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Dijeli...';
+  String get shareButtonLabel => 'Dijeli';
 
   @override
   String get showAccountsLabel => 'Prikažite račune';
@@ -19115,10 +20622,18 @@ class MaterialLocalizationHr extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Hungarian (`hu`).
+@Deprecated(
+  'Use MaterialLocalizationHu from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationHu extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Hungarian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationHu from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationHu({
     super.localeName = 'hu',
     required super.fullYearFormat,
@@ -19152,6 +20667,9 @@ class MaterialLocalizationHu extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Mégse';
+
+  @override
+  String get clearButtonTooltip => 'Szöveg törlése';
 
   @override
   String get closeButtonLabel => 'Bezárás';
@@ -19490,7 +21008,7 @@ class MaterialLocalizationHu extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Áthelyezés lefelé';
@@ -19541,6 +21059,9 @@ class MaterialLocalizationHu extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Válassza ki az évet';
 
   @override
+  String get selectedDateLabel => 'Kijelölve';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -19559,7 +21080,7 @@ class MaterialLocalizationHu extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Megosztás…';
+  String get shareButtonLabel => 'Megosztás';
 
   @override
   String get showAccountsLabel => 'Fiókok megjelenítése';
@@ -19605,10 +21126,18 @@ class MaterialLocalizationHu extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Armenian (`hy`).
+@Deprecated(
+  'Use MaterialLocalizationHy from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationHy extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Armenian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationHy from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationHy({
     super.localeName = 'hy',
     required super.fullYearFormat,
@@ -19642,6 +21171,9 @@ class MaterialLocalizationHy extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Չեղարկել';
+
+  @override
+  String get clearButtonTooltip => 'Մաքրել տեքստը';
 
   @override
   String get closeButtonLabel => 'Փակել';
@@ -20031,6 +21563,9 @@ class MaterialLocalizationHy extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Ընտրել տարին';
 
   @override
+  String get selectedDateLabel => 'Ընտրված է';
+
+  @override
   String? get selectedRowCountTitleFew => r'Ընտրված է $selectedRowCount օբյեկտ';
 
   @override
@@ -20049,7 +21584,7 @@ class MaterialLocalizationHy extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'Տողերը ընտրված չեն';
 
   @override
-  String get shareButtonLabel => 'Կիսվել...';
+  String get shareButtonLabel => 'Կիսվել';
 
   @override
   String get showAccountsLabel => 'Ցույց տալ հաշիվները';
@@ -20095,10 +21630,18 @@ class MaterialLocalizationHy extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Indonesian (`id`).
+@Deprecated(
+  'Use MaterialLocalizationId from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationId extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Indonesian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationId from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationId({
     super.localeName = 'id',
     required super.fullYearFormat,
@@ -20132,6 +21675,9 @@ class MaterialLocalizationId extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Batal';
+
+  @override
+  String get clearButtonTooltip => 'Hapus teks';
 
   @override
   String get closeButtonLabel => 'Tutup';
@@ -20470,7 +22016,7 @@ class MaterialLocalizationId extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Turunkan';
@@ -20521,6 +22067,9 @@ class MaterialLocalizationId extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Pilih tahun';
 
   @override
+  String get selectedDateLabel => 'Dipilih';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -20539,7 +22088,7 @@ class MaterialLocalizationId extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Bagikan...';
+  String get shareButtonLabel => 'Bagikan';
 
   @override
   String get showAccountsLabel => 'Tampilkan akun';
@@ -20585,10 +22134,18 @@ class MaterialLocalizationId extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Icelandic (`is`).
+@Deprecated(
+  'Use MaterialLocalizationIs from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationIs extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Icelandic.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationIs from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationIs({
     super.localeName = 'is',
     required super.fullYearFormat,
@@ -20622,6 +22179,9 @@ class MaterialLocalizationIs extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Hætta við';
+
+  @override
+  String get clearButtonTooltip => 'Hreinsa texta';
 
   @override
   String get closeButtonLabel => 'Loka';
@@ -21011,6 +22571,9 @@ class MaterialLocalizationIs extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Velja ár';
 
   @override
+  String get selectedDateLabel => 'Valið';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -21029,7 +22592,7 @@ class MaterialLocalizationIs extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Deila...';
+  String get shareButtonLabel => 'Deila';
 
   @override
   String get showAccountsLabel => 'Sýna reikninga';
@@ -21075,10 +22638,18 @@ class MaterialLocalizationIs extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Italian (`it`).
+@Deprecated(
+  'Use MaterialLocalizationIt from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationIt extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Italian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationIt from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationIt({
     super.localeName = 'it',
     required super.fullYearFormat,
@@ -21114,6 +22685,9 @@ class MaterialLocalizationIt extends GlobalMaterialLocalizations {
   String get cancelButtonLabel => 'Annulla';
 
   @override
+  String get clearButtonTooltip => 'Cancella testo';
+
+  @override
   String get closeButtonLabel => 'Chiudi';
 
   @override
@@ -21138,7 +22712,7 @@ class MaterialLocalizationIt extends GlobalMaterialLocalizations {
   String get cutButtonLabel => 'Taglia';
 
   @override
-  String get dateHelpText => 'mm/gg/aaaa';
+  String get dateHelpText => 'gg/mm/aaaa';
 
   @override
   String get dateInputLabel => 'Inserisci data';
@@ -21450,7 +23024,7 @@ class MaterialLocalizationIt extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Sposta giù';
@@ -21501,6 +23075,9 @@ class MaterialLocalizationIt extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Seleziona anno';
 
   @override
+  String get selectedDateLabel => 'Selezionata';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -21519,7 +23096,7 @@ class MaterialLocalizationIt extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Condividi…';
+  String get shareButtonLabel => 'Condividi';
 
   @override
   String get showAccountsLabel => 'Mostra account';
@@ -21565,10 +23142,18 @@ class MaterialLocalizationIt extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Japanese (`ja`).
+@Deprecated(
+  'Use MaterialLocalizationJa from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationJa extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Japanese.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationJa from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationJa({
     super.localeName = 'ja',
     required super.fullYearFormat,
@@ -21602,6 +23187,9 @@ class MaterialLocalizationJa extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'キャンセル';
+
+  @override
+  String get clearButtonTooltip => 'テキストを消去';
 
   @override
   String get closeButtonLabel => '閉じる';
@@ -21940,7 +23528,7 @@ class MaterialLocalizationJa extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => '下に移動';
@@ -21991,6 +23579,9 @@ class MaterialLocalizationJa extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => '年を選択';
 
   @override
+  String get selectedDateLabel => '選択済み';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -22009,7 +23600,7 @@ class MaterialLocalizationJa extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => '共有...';
+  String get shareButtonLabel => '共有';
 
   @override
   String get showAccountsLabel => 'アカウントを表示';
@@ -22055,10 +23646,18 @@ class MaterialLocalizationJa extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Georgian (`ka`).
+@Deprecated(
+  'Use MaterialLocalizationKa from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationKa extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Georgian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationKa from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationKa({
     super.localeName = 'ka',
     required super.fullYearFormat,
@@ -22092,6 +23691,9 @@ class MaterialLocalizationKa extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'გაუქმება';
+
+  @override
+  String get clearButtonTooltip => 'ტექსტის გასუფთავება';
 
   @override
   String get closeButtonLabel => 'დახურვა';
@@ -22481,6 +24083,9 @@ class MaterialLocalizationKa extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'აირჩიეთ წელი';
 
   @override
+  String get selectedDateLabel => 'არჩეულია';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -22499,7 +24104,7 @@ class MaterialLocalizationKa extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'გაზიარება...';
+  String get shareButtonLabel => 'გაზიარება';
 
   @override
   String get showAccountsLabel => 'ანგარიშების ჩვენება';
@@ -22545,10 +24150,18 @@ class MaterialLocalizationKa extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Kazakh (`kk`).
+@Deprecated(
+  'Use MaterialLocalizationKk from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationKk extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Kazakh.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationKk from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationKk({
     super.localeName = 'kk',
     required super.fullYearFormat,
@@ -22582,6 +24195,9 @@ class MaterialLocalizationKk extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Бас тарту';
+
+  @override
+  String get clearButtonTooltip => 'Мәтінді тазалау';
 
   @override
   String get closeButtonLabel => 'Жабу';
@@ -22971,6 +24587,9 @@ class MaterialLocalizationKk extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Жылды таңдау';
 
   @override
+  String get selectedDateLabel => 'Таңдалды.';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -22989,7 +24608,7 @@ class MaterialLocalizationKk extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'Тармақ таңдалмаған';
 
   @override
-  String get shareButtonLabel => 'Бөлісу…';
+  String get shareButtonLabel => 'Бөлісу';
 
   @override
   String get showAccountsLabel => 'Аккаунттарды көрсету';
@@ -23035,10 +24654,18 @@ class MaterialLocalizationKk extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Khmer Central Khmer (`km`).
+@Deprecated(
+  'Use MaterialLocalizationKm from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationKm extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Khmer Central Khmer.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationKm from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationKm({
     super.localeName = 'km',
     required super.fullYearFormat,
@@ -23072,6 +24699,9 @@ class MaterialLocalizationKm extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'បោះបង់';
+
+  @override
+  String get clearButtonTooltip => 'សម្អាតអក្សរ';
 
   @override
   String get closeButtonLabel => 'បិទ';
@@ -23410,7 +25040,7 @@ class MaterialLocalizationKm extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'ផ្លាស់ទី​ចុះ​ក្រោម';
@@ -23461,6 +25091,9 @@ class MaterialLocalizationKm extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'ជ្រើសរើសឆ្នាំ';
 
   @override
+  String get selectedDateLabel => 'បានជ្រើសរើស';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -23479,7 +25112,7 @@ class MaterialLocalizationKm extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'ចែករំលែក...';
+  String get shareButtonLabel => 'ចែករំលែក';
 
   @override
   String get showAccountsLabel => 'បង្ហាញគណនី';
@@ -23525,10 +25158,18 @@ class MaterialLocalizationKm extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Kannada (`kn`).
+@Deprecated(
+  'Use MaterialLocalizationKn from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationKn extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Kannada.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationKn from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationKn({
     super.localeName = 'kn',
     required super.fullYearFormat,
@@ -23564,6 +25205,9 @@ class MaterialLocalizationKn extends GlobalMaterialLocalizations {
   String get cancelButtonLabel => '\u{cb0}\u{ca6}\u{ccd}\u{ca6}\u{cc1}\u{cae}\u{cbe}\u{ca1}\u{cbf}';
 
   @override
+  String get clearButtonTooltip => '\u{caa}\u{ca0}\u{ccd}\u{caf}\u{20}\u{ca4}\u{cc6}\u{cb0}\u{cb5}\u{cc1}\u{c97}\u{cca}\u{cb3}\u{cbf}\u{cb8}\u{cbf}';
+
+  @override
   String get closeButtonLabel => '\u{cae}\u{cc1}\u{c9a}\u{ccd}\u{c9a}\u{cbf}\u{cb0}\u{cbf}';
 
   @override
@@ -23579,7 +25223,7 @@ class MaterialLocalizationKn extends GlobalMaterialLocalizations {
   String get continueButtonLabel => '\u{cae}\u{cc1}\u{c82}\u{ca6}\u{cc1}\u{cb5}\u{cb0}\u{cbf}\u{cb8}\u{cbf}';
 
   @override
-  String get copyButtonLabel => '\u{ca8}\u{c95}\u{cb2}\u{cbf}\u{cb8}\u{cbf}';
+  String get copyButtonLabel => '\u{c95}\u{cbe}\u{caa}\u{cbf}\u{20}\u{cae}\u{cbe}\u{ca1}\u{cbf}';
 
   @override
   String get currentDateLabel => '\u{c87}\u{c82}\u{ca6}\u{cc1}';
@@ -23951,6 +25595,9 @@ class MaterialLocalizationKn extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => '\u{cb5}\u{cb0}\u{ccd}\u{cb7}\u{cb5}\u{ca8}\u{ccd}\u{ca8}\u{cc1}\u{20}\u{c86}\u{caf}\u{ccd}\u{c95}\u{cc6}\u{cae}\u{cbe}\u{ca1}\u{cbf}';
 
   @override
+  String get selectedDateLabel => '\u{c86}\u{caf}\u{ccd}\u{c95}\u{cc6}\u{cae}\u{cbe}\u{ca1}\u{cb2}\u{cbe}\u{c97}\u{cbf}\u{ca6}\u{cc6}';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -23969,7 +25616,7 @@ class MaterialLocalizationKn extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => '\u{cb9}\u{c82}\u{c9a}\u{cbf}\u{c95}\u{cca}\u{cb3}\u{ccd}\u{cb3}\u{cbf}\u{2e}\u{2e}\u{2e}';
+  String get shareButtonLabel => '\u{cb9}\u{c82}\u{c9a}\u{cbf}\u{c95}\u{cca}\u{cb3}\u{ccd}\u{cb3}\u{cbf}';
 
   @override
   String get showAccountsLabel => '\u{c96}\u{cbe}\u{ca4}\u{cc6}\u{c97}\u{cb3}\u{ca8}\u{ccd}\u{ca8}\u{cc1}\u{20}\u{ca4}\u{ccb}\u{cb0}\u{cbf}\u{cb8}\u{cbf}';
@@ -24015,10 +25662,18 @@ class MaterialLocalizationKn extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Korean (`ko`).
+@Deprecated(
+  'Use MaterialLocalizationKo from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationKo extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Korean.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationKo from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationKo({
     super.localeName = 'ko',
     required super.fullYearFormat,
@@ -24054,6 +25709,9 @@ class MaterialLocalizationKo extends GlobalMaterialLocalizations {
   String get cancelButtonLabel => '취소';
 
   @override
+  String get clearButtonTooltip => '텍스트 삭제';
+
+  @override
   String get closeButtonLabel => '닫기';
 
   @override
@@ -24075,7 +25733,7 @@ class MaterialLocalizationKo extends GlobalMaterialLocalizations {
   String get currentDateLabel => '오늘';
 
   @override
-  String get cutButtonLabel => '잘라냄';
+  String get cutButtonLabel => '잘라내기';
 
   @override
   String get dateHelpText => 'yyyy.mm.dd';
@@ -24390,7 +26048,7 @@ class MaterialLocalizationKo extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => '아래로 이동';
@@ -24441,6 +26099,9 @@ class MaterialLocalizationKo extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => '연도 선택';
 
   @override
+  String get selectedDateLabel => '선택됨';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -24459,7 +26120,7 @@ class MaterialLocalizationKo extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => '공유...';
+  String get shareButtonLabel => '공유';
 
   @override
   String get showAccountsLabel => '계정 표시';
@@ -24505,10 +26166,18 @@ class MaterialLocalizationKo extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Kirghiz Kyrgyz (`ky`).
+@Deprecated(
+  'Use MaterialLocalizationKy from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationKy extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Kirghiz Kyrgyz.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationKy from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationKy({
     super.localeName = 'ky',
     required super.fullYearFormat,
@@ -24542,6 +26211,9 @@ class MaterialLocalizationKy extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Токтотуу';
+
+  @override
+  String get clearButtonTooltip => 'Текстти тазалоо';
 
   @override
   String get closeButtonLabel => 'Жабуу';
@@ -24931,6 +26603,9 @@ class MaterialLocalizationKy extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Жылды тандоо';
 
   @override
+  String get selectedDateLabel => 'Тандалды';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -24949,7 +26624,7 @@ class MaterialLocalizationKy extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Бөлүшүү…';
+  String get shareButtonLabel => 'Бөлүшүү';
 
   @override
   String get showAccountsLabel => 'Аккаунттарды көрсөтүү';
@@ -24995,10 +26670,18 @@ class MaterialLocalizationKy extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Lao (`lo`).
+@Deprecated(
+  'Use MaterialLocalizationLo from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationLo extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Lao.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationLo from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationLo({
     super.localeName = 'lo',
     required super.fullYearFormat,
@@ -25032,6 +26715,9 @@ class MaterialLocalizationLo extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'ຍົກເລີກ';
+
+  @override
+  String get clearButtonTooltip => 'ລຶບລ້າງຂໍ້ຄວາມ';
 
   @override
   String get closeButtonLabel => 'ປິດ';
@@ -25421,6 +27107,9 @@ class MaterialLocalizationLo extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'ເລືອກ​ປີ';
 
   @override
+  String get selectedDateLabel => 'ເລືອກໄວ້';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -25439,7 +27128,7 @@ class MaterialLocalizationLo extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'ແບ່ງປັນ...';
+  String get shareButtonLabel => 'ແບ່ງປັນ';
 
   @override
   String get showAccountsLabel => 'ສະແດງບັນຊີ';
@@ -25485,10 +27174,18 @@ class MaterialLocalizationLo extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Lithuanian (`lt`).
+@Deprecated(
+  'Use MaterialLocalizationLt from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationLt extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Lithuanian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationLt from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationLt({
     super.localeName = 'lt',
     required super.fullYearFormat,
@@ -25522,6 +27219,9 @@ class MaterialLocalizationLt extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Atšaukti';
+
+  @override
+  String get clearButtonTooltip => 'Išvalyti tekstą';
 
   @override
   String get closeButtonLabel => 'Uždaryti';
@@ -25860,7 +27560,7 @@ class MaterialLocalizationLt extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Perkelti žemyn';
@@ -25911,6 +27611,9 @@ class MaterialLocalizationLt extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Pasirinkite metus';
 
   @override
+  String get selectedDateLabel => 'Pasirinkta';
+
+  @override
   String? get selectedRowCountTitleFew => r'Pasirinkti $selectedRowCount elementai';
 
   @override
@@ -25929,7 +27632,7 @@ class MaterialLocalizationLt extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Bendrinti...';
+  String get shareButtonLabel => 'Bendrinti';
 
   @override
   String get showAccountsLabel => 'Rodyti paskyras';
@@ -25975,10 +27678,18 @@ class MaterialLocalizationLt extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Latvian (`lv`).
+@Deprecated(
+  'Use MaterialLocalizationLv from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationLv extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Latvian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationLv from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationLv({
     super.localeName = 'lv',
     required super.fullYearFormat,
@@ -26012,6 +27723,9 @@ class MaterialLocalizationLv extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Atcelt';
+
+  @override
+  String get clearButtonTooltip => 'Notīrīt tekstu';
 
   @override
   String get closeButtonLabel => 'Aizvērt';
@@ -26401,6 +28115,9 @@ class MaterialLocalizationLv extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Atlasiet gadu';
 
   @override
+  String get selectedDateLabel => 'Atlasīts';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -26419,7 +28136,7 @@ class MaterialLocalizationLv extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'Nav atlasītu vienumu';
 
   @override
-  String get shareButtonLabel => 'Kopīgot…';
+  String get shareButtonLabel => 'Kopīgot';
 
   @override
   String get showAccountsLabel => 'Rādīt kontus';
@@ -26465,10 +28182,18 @@ class MaterialLocalizationLv extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Macedonian (`mk`).
+@Deprecated(
+  'Use MaterialLocalizationMk from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationMk extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Macedonian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationMk from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationMk({
     super.localeName = 'mk',
     required super.fullYearFormat,
@@ -26502,6 +28227,9 @@ class MaterialLocalizationMk extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Откажи';
+
+  @override
+  String get clearButtonTooltip => 'Избриши го текстот';
 
   @override
   String get closeButtonLabel => 'Затвори';
@@ -26579,13 +28307,13 @@ class MaterialLocalizationMk extends GlobalMaterialLocalizations {
   String get expansionTileCollapsedHint => 'допри двапати за проширување';
 
   @override
-  String get expansionTileCollapsedTapHint => 'Прошири за повеќе детали';
+  String get expansionTileCollapsedTapHint => 'проширување за повеќе детали';
 
   @override
   String get expansionTileExpandedHint => 'допрете двапати за собирање';
 
   @override
-  String get expansionTileExpandedTapHint => 'Собери';
+  String get expansionTileExpandedTapHint => 'собирање';
 
   @override
   String get firstPageTooltip => 'Прва страница';
@@ -26891,6 +28619,9 @@ class MaterialLocalizationMk extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Изберете година';
 
   @override
+  String get selectedDateLabel => 'Избрано';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -26909,7 +28640,7 @@ class MaterialLocalizationMk extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Споделете...';
+  String get shareButtonLabel => 'Сподели';
 
   @override
   String get showAccountsLabel => 'Прикажи сметки';
@@ -26955,10 +28686,18 @@ class MaterialLocalizationMk extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Malayalam (`ml`).
+@Deprecated(
+  'Use MaterialLocalizationMl from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationMl extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Malayalam.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationMl from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationMl({
     super.localeName = 'ml',
     required super.fullYearFormat,
@@ -26992,6 +28731,9 @@ class MaterialLocalizationMl extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'റദ്ദാക്കുക';
+
+  @override
+  String get clearButtonTooltip => 'ടെക്സ്റ്റ് മായ്ക്കുക';
 
   @override
   String get closeButtonLabel => 'അടയ്ക്കുക';
@@ -27381,6 +29123,9 @@ class MaterialLocalizationMl extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'വർഷം തിരഞ്ഞെടുക്കുക';
 
   @override
+  String get selectedDateLabel => 'തിരഞ്ഞെടുത്തു';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -27399,7 +29144,7 @@ class MaterialLocalizationMl extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'പങ്കിടുക...';
+  String get shareButtonLabel => 'പങ്കിടുക';
 
   @override
   String get showAccountsLabel => 'അക്കൗണ്ടുകൾ കാണിക്കുക';
@@ -27445,10 +29190,18 @@ class MaterialLocalizationMl extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Mongolian (`mn`).
+@Deprecated(
+  'Use MaterialLocalizationMn from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationMn extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Mongolian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationMn from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationMn({
     super.localeName = 'mn',
     required super.fullYearFormat,
@@ -27482,6 +29235,9 @@ class MaterialLocalizationMn extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Цуцлах';
+
+  @override
+  String get clearButtonTooltip => 'Текстийг арилгах';
 
   @override
   String get closeButtonLabel => 'Хаах';
@@ -27871,6 +29627,9 @@ class MaterialLocalizationMn extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Жил сонгох';
 
   @override
+  String get selectedDateLabel => 'Сонгосон';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -27889,7 +29648,7 @@ class MaterialLocalizationMn extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'Бичлэг сонгоогүй байна';
 
   @override
-  String get shareButtonLabel => 'Хуваалцах...';
+  String get shareButtonLabel => 'Хуваалцах';
 
   @override
   String get showAccountsLabel => 'Бүртгэлүүдийг харуулах';
@@ -27935,10 +29694,18 @@ class MaterialLocalizationMn extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Marathi (`mr`).
+@Deprecated(
+  'Use MaterialLocalizationMr from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationMr extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Marathi.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationMr from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationMr({
     super.localeName = 'mr',
     required super.fullYearFormat,
@@ -27972,6 +29739,9 @@ class MaterialLocalizationMr extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'रद्द करा';
+
+  @override
+  String get clearButtonTooltip => 'मजकूर साफ करा';
 
   @override
   String get closeButtonLabel => 'बंद करा';
@@ -28361,6 +30131,9 @@ class MaterialLocalizationMr extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'वर्ष निवडा';
 
   @override
+  String get selectedDateLabel => 'निवडली आहे';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -28379,7 +30152,7 @@ class MaterialLocalizationMr extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'कोणतेही आयटम निवडलेले नाहीत';
 
   @override
-  String get shareButtonLabel => 'शेअर करा...';
+  String get shareButtonLabel => 'शेअर करा';
 
   @override
   String get showAccountsLabel => 'खाती दर्शवा';
@@ -28425,10 +30198,18 @@ class MaterialLocalizationMr extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Malay (`ms`).
+@Deprecated(
+  'Use MaterialLocalizationMs from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationMs extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Malay.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationMs from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationMs({
     super.localeName = 'ms',
     required super.fullYearFormat,
@@ -28462,6 +30243,9 @@ class MaterialLocalizationMs extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Batal';
+
+  @override
+  String get clearButtonTooltip => 'Kosongkan teks';
 
   @override
   String get closeButtonLabel => 'Tutup';
@@ -28800,7 +30584,7 @@ class MaterialLocalizationMs extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Alih ke bawah';
@@ -28851,6 +30635,9 @@ class MaterialLocalizationMs extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Pilih tahun';
 
   @override
+  String get selectedDateLabel => 'Dipilih';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -28869,7 +30656,7 @@ class MaterialLocalizationMs extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'Tiada item dipilih';
 
   @override
-  String get shareButtonLabel => 'Kongsi...';
+  String get shareButtonLabel => 'Kongsi';
 
   @override
   String get showAccountsLabel => 'Tunjukkan akaun';
@@ -28915,10 +30702,18 @@ class MaterialLocalizationMs extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Burmese (`my`).
+@Deprecated(
+  'Use MaterialLocalizationMy from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationMy extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Burmese.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationMy from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationMy({
     super.localeName = 'my',
     required super.fullYearFormat,
@@ -28952,6 +30747,9 @@ class MaterialLocalizationMy extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'မလုပ်တော့';
+
+  @override
+  String get clearButtonTooltip => 'စာသား ဖယ်ရှားရန်';
 
   @override
   String get closeButtonLabel => 'ပိတ်ရန်';
@@ -29341,6 +31139,9 @@ class MaterialLocalizationMy extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'ခုနှစ် ရွေးရန်';
 
   @override
+  String get selectedDateLabel => 'ရွေးထားသည်';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -29359,7 +31160,7 @@ class MaterialLocalizationMy extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'မျှဝေရန်...';
+  String get shareButtonLabel => 'မျှဝေရန်';
 
   @override
   String get showAccountsLabel => 'အကောင့်များကို ပြရန်';
@@ -29405,10 +31206,18 @@ class MaterialLocalizationMy extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Norwegian Bokmål (`nb`).
+@Deprecated(
+  'Use MaterialLocalizationNb from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationNb extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Norwegian Bokmål.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationNb from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationNb({
     super.localeName = 'nb',
     required super.fullYearFormat,
@@ -29442,6 +31251,9 @@ class MaterialLocalizationNb extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Avbryt';
+
+  @override
+  String get clearButtonTooltip => 'Slett teksten';
 
   @override
   String get closeButtonLabel => 'Lukk';
@@ -29831,6 +31643,9 @@ class MaterialLocalizationNb extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Velg året';
 
   @override
+  String get selectedDateLabel => 'Valgt';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -29849,7 +31664,7 @@ class MaterialLocalizationNb extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Del…';
+  String get shareButtonLabel => 'Del';
 
   @override
   String get showAccountsLabel => 'Vis kontoer';
@@ -29895,10 +31710,18 @@ class MaterialLocalizationNb extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Nepali (`ne`).
+@Deprecated(
+  'Use MaterialLocalizationNe from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationNe extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Nepali.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationNe from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationNe({
     super.localeName = 'ne',
     required super.fullYearFormat,
@@ -29919,7 +31742,7 @@ class MaterialLocalizationNe extends GlobalMaterialLocalizations {
   String get alertDialogLabel => 'अलर्ट';
 
   @override
-  String get anteMeridiemAbbreviation => 'पूर्वाह्न';
+  String get anteMeridiemAbbreviation => 'AM';
 
   @override
   String get backButtonTooltip => 'पछाडि जानुहोस्';
@@ -29932,6 +31755,9 @@ class MaterialLocalizationNe extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'रद्द गर्नुहोस्';
+
+  @override
+  String get clearButtonTooltip => 'टेक्स्ट हटाउनुहोस्';
 
   @override
   String get closeButtonLabel => 'बन्द गर्नुहोस्';
@@ -29949,13 +31775,13 @@ class MaterialLocalizationNe extends GlobalMaterialLocalizations {
   String get continueButtonLabel => 'जारी राख्नुहोस्';
 
   @override
-  String get copyButtonLabel => 'प्रतिलिपि गर्नुहोस्';
+  String get copyButtonLabel => 'कपी गर्नुहोस्';
 
   @override
   String get currentDateLabel => 'आज';
 
   @override
-  String get cutButtonLabel => 'काट्नुहोस्';
+  String get cutButtonLabel => 'कट गर्नुहोस्';
 
   @override
   String get dateHelpText => 'yyyy/mm/dd';
@@ -30237,13 +32063,13 @@ class MaterialLocalizationNe extends GlobalMaterialLocalizations {
   String get pageRowsInfoTitleApproximateRaw => r'लगभग $rowCount को $firstRow–$lastRow';
 
   @override
-  String get pasteButtonLabel => 'टाँस्नुहोस्';
+  String get pasteButtonLabel => 'पेस्ट गर्नुहोस्';
 
   @override
   String get popupMenuLabel => 'पपअप मेनु';
 
   @override
-  String get postMeridiemAbbreviation => 'अपराह्न';
+  String get postMeridiemAbbreviation => 'PM';
 
   @override
   String get previousMonthTooltip => 'अघिल्लो महिना';
@@ -30321,6 +32147,9 @@ class MaterialLocalizationNe extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'वर्ष छान्नुहोस्';
 
   @override
+  String get selectedDateLabel => 'चयन गरिएको';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -30339,7 +32168,7 @@ class MaterialLocalizationNe extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'सेयर गर्नुहोस्...';
+  String get shareButtonLabel => 'सेयर गर्नुहोस्';
 
   @override
   String get showAccountsLabel => 'खाताहरू देखाउनुहोस्';
@@ -30385,10 +32214,18 @@ class MaterialLocalizationNe extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Dutch Flemish (`nl`).
+@Deprecated(
+  'Use MaterialLocalizationNl from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationNl extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Dutch Flemish.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationNl from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationNl({
     super.localeName = 'nl',
     required super.fullYearFormat,
@@ -30422,6 +32259,9 @@ class MaterialLocalizationNl extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Annuleren';
+
+  @override
+  String get clearButtonTooltip => 'Tekst wissen';
 
   @override
   String get closeButtonLabel => 'Sluiten';
@@ -30760,7 +32600,7 @@ class MaterialLocalizationNl extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Omlaag verplaatsen';
@@ -30811,6 +32651,9 @@ class MaterialLocalizationNl extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Jaar selecteren';
 
   @override
+  String get selectedDateLabel => 'Geselecteerd';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -30829,7 +32672,7 @@ class MaterialLocalizationNl extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Delen...';
+  String get shareButtonLabel => 'Delen';
 
   @override
   String get showAccountsLabel => 'Accounts tonen';
@@ -30875,10 +32718,18 @@ class MaterialLocalizationNl extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Norwegian (`no`).
+@Deprecated(
+  'Use MaterialLocalizationNo from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationNo extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Norwegian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationNo from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationNo({
     super.localeName = 'no',
     required super.fullYearFormat,
@@ -30912,6 +32763,9 @@ class MaterialLocalizationNo extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Avbryt';
+
+  @override
+  String get clearButtonTooltip => 'Slett teksten';
 
   @override
   String get closeButtonLabel => 'Lukk';
@@ -31301,6 +33155,9 @@ class MaterialLocalizationNo extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Velg året';
 
   @override
+  String get selectedDateLabel => 'Valgt';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -31319,7 +33176,7 @@ class MaterialLocalizationNo extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Del…';
+  String get shareButtonLabel => 'Del';
 
   @override
   String get showAccountsLabel => 'Vis kontoer';
@@ -31365,10 +33222,18 @@ class MaterialLocalizationNo extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Oriya (`or`).
+@Deprecated(
+  'Use MaterialLocalizationOr from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Oriya.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationOr from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationOr({
     super.localeName = 'or',
     required super.fullYearFormat,
@@ -31398,10 +33263,13 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   String get bottomSheetLabel => 'ବଟମ ସିଟ';
 
   @override
-  String get calendarModeButtonLabel => 'କ୍ୟାଲେଣ୍ଡରକୁ ସ୍ୱିଚ୍ କରନ୍ତୁ';
+  String get calendarModeButtonLabel => 'କେଲେଣ୍ଡରକୁ ସ୍ୱିଚ କରନ୍ତୁ';
 
   @override
   String get cancelButtonLabel => 'ବାତିଲ କରନ୍ତୁ';
+
+  @override
+  String get clearButtonTooltip => 'ଟେକ୍ସଟ ଖାଲି କରନ୍ତୁ';
 
   @override
   String get closeButtonLabel => 'ବନ୍ଦ କରନ୍ତୁ';
@@ -31413,7 +33281,7 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   String get collapsedHint => 'ବିସ୍ତାର କରାଯାଇଛି';
 
   @override
-  String get collapsedIconTapHint => 'ପ୍ରସାରିତ କରନ୍ତୁ';
+  String get collapsedIconTapHint => 'ବିସ୍ତାର କରନ୍ତୁ';
 
   @override
   String get continueButtonLabel => 'ଜାରି ରଖନ୍ତୁ';
@@ -31425,16 +33293,16 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   String get currentDateLabel => 'ଆଜି';
 
   @override
-  String get cutButtonLabel => 'କଟ୍ କରନ୍ତୁ';
+  String get cutButtonLabel => 'କଟ କରନ୍ତୁ';
 
   @override
-  String get dateHelpText => 'mm/dd/yyyy';
+  String get dateHelpText => 'dd/mm/yyyy';
 
   @override
   String get dateInputLabel => 'ତାରିଖ ଲେଖନ୍ତୁ';
 
   @override
-  String get dateOutOfRangeLabel => 'ସୀମା ବାହାରେ।';
+  String get dateOutOfRangeLabel => 'ରେଞ୍ଜ ବାହାରେ।';
 
   @override
   String get datePickerHelpText => 'ତାରିଖ ଚୟନ କରନ୍ତୁ';
@@ -31458,16 +33326,16 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   String get dateSeparator => '/';
 
   @override
-  String get deleteButtonTooltip => 'ଡିଲିଟ୍ କରନ୍ତୁ';
+  String get deleteButtonTooltip => 'ଡିଲିଟ କରନ୍ତୁ';
 
   @override
-  String get dialModeButtonLabel => 'ଡାଏଲ୍ ପିକର୍ ମୋଡକୁ ସ୍ୱିଚ୍ କରନ୍ତୁ';
+  String get dialModeButtonLabel => 'ଡାଏଲ ପିକର ମୋଡକୁ ସ୍ୱିଚ କରନ୍ତୁ';
 
   @override
-  String get dialogLabel => 'ଡାୟଲଗ୍';
+  String get dialogLabel => 'ଡାଏଲଗ';
 
   @override
-  String get drawerLabel => 'ନେଭିଗେସନ୍ ମେନୁ';
+  String get drawerLabel => 'ନାଭିଗେସନ ମେନୁ';
 
   @override
   String get expandedHint => 'ସଙ୍କୁଚିତ କରାଯାଇଛି';
@@ -31494,16 +33362,16 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   String get hideAccountsLabel => 'ଆକାଉଣ୍ଟଗୁଡ଼ିକୁ ଲୁଚାନ୍ତୁ';
 
   @override
-  String get inputDateModeButtonLabel => 'ଇନପୁଟକୁ ସ୍ୱିଚ୍ କରନ୍ତୁ';
+  String get inputDateModeButtonLabel => 'ଇନପୁଟକୁ ସ୍ୱିଚ କରନ୍ତୁ';
 
   @override
-  String get inputTimeModeButtonLabel => 'ଟେକ୍ସଟ୍ ଇନପୁଟ୍ ମୋଡକୁ ସ୍ୱିଚ୍ କରନ୍ତୁ';
+  String get inputTimeModeButtonLabel => 'ଟେକ୍ସଟ ଇନପୁଟ ମୋଡକୁ ସ୍ୱିଚ କରନ୍ତୁ';
 
   @override
-  String get invalidDateFormatLabel => 'ଅବୈଧ ଫର୍ମାଟ୍।';
+  String get invalidDateFormatLabel => 'ଅବୈଧ ଫର୍ମାଟ।';
 
   @override
-  String get invalidDateRangeLabel => 'ଅବୈଧ ସୀମା।';
+  String get invalidDateRangeLabel => 'ଅବୈଧ ରେଞ୍ଜ।';
 
   @override
   String get invalidTimeLabel => 'ଏକ ବୈଧ ସମୟ ଲେଖନ୍ତୁ';
@@ -31659,10 +33527,10 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   String? get licensesPackageDetailTextMany => null;
 
   @override
-  String? get licensesPackageDetailTextOne => '1ଟି ଲାଇସେନ୍ସ';
+  String? get licensesPackageDetailTextOne => '1 ଲାଇସେନ୍ସ';
 
   @override
-  String get licensesPackageDetailTextOther => r'$licenseCountଟି ଲାଇସେନ୍ସ';
+  String get licensesPackageDetailTextOther => r'$licenseCount ଲାଇସେନ୍ସ';
 
   @override
   String? get licensesPackageDetailTextTwo => null;
@@ -31671,7 +33539,7 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   String? get licensesPackageDetailTextZero => 'No licenses';
 
   @override
-  String get licensesPageTitle => 'ଲାଇସେନ୍ସଗୁଡ଼କ';
+  String get licensesPageTitle => 'ଲାଇସେନ୍ସ';
 
   @override
   String get lookUpButtonLabel => 'ଉପରକୁ ଦେଖନ୍ତୁ';
@@ -31692,37 +33560,37 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   String get nextMonthTooltip => 'ପରବର୍ତ୍ତୀ ମାସ';
 
   @override
-  String get nextPageTooltip => 'ପରବର୍ତ୍ତୀ ପେଜ୍';
+  String get nextPageTooltip => 'ପରବର୍ତ୍ତୀ ପୃଷ୍ଠା';
 
   @override
-  String get okButtonLabel => 'ଠିକ୍ ଅଛି';
+  String get okButtonLabel => 'ଠିକ ଅଛି';
 
   @override
-  String get openAppDrawerTooltip => 'ନାଭିଗେସନ୍ ମେନୁ ଖୋଲନ୍ତୁ';
+  String get openAppDrawerTooltip => 'ନାଭିଗେସନ ମେନୁ ଖୋଲନ୍ତୁ';
 
   @override
   String get pageRowsInfoTitleRaw => r'$rowCountର $firstRow–$lastRow';
 
   @override
-  String get pageRowsInfoTitleApproximateRaw => r'ପାଖାପାଖି $rowCountର $firstRow–$lastRow';
+  String get pageRowsInfoTitleApproximateRaw => r'$rowCountର ପାଖାପାଖି $firstRow–$lastRow';
 
   @override
   String get pasteButtonLabel => 'ପେଷ୍ଟ କରନ୍ତୁ';
 
   @override
-  String get popupMenuLabel => 'ପପ୍-ଅପ୍ ମେନୁ';
+  String get popupMenuLabel => 'ପପଅପ ମେନୁ';
 
   @override
   String get postMeridiemAbbreviation => 'PM';
 
   @override
-  String get previousMonthTooltip => 'ପୂର୍ବ ମାସ';
+  String get previousMonthTooltip => 'ପୂର୍ବବର୍ତ୍ତୀ ମାସ';
 
   @override
-  String get previousPageTooltip => 'ପୂର୍ବବର୍ତ୍ତୀ ପେଜ୍';
+  String get previousPageTooltip => 'ପୂର୍ବବର୍ତ୍ତୀ ପୃଷ୍ଠା';
 
   @override
-  String get refreshIndicatorSemanticLabel => 'ରିଫ୍ରେସ୍ କରନ୍ତୁ';
+  String get refreshIndicatorSemanticLabel => 'ରିଫ୍ରେସ କରନ୍ତୁ';
 
   @override
   String? get remainingTextFieldCharacterCountFew => null;
@@ -31731,10 +33599,10 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountMany => null;
 
   @override
-  String? get remainingTextFieldCharacterCountOne => '1ଟି ଅକ୍ଷର ବାକି ଅଛି';
+  String? get remainingTextFieldCharacterCountOne => '1 କେରେକ୍ଟର ବାକି ଅଛି';
 
   @override
-  String get remainingTextFieldCharacterCountOther => r'$remainingCountଟି ଅକ୍ଷର ବାକି ଅଛି';
+  String get remainingTextFieldCharacterCountOther => r'$remainingCount କେରେକ୍ଟର ବାକି ଅଛି';
 
   @override
   String? get remainingTextFieldCharacterCountTwo => null;
@@ -31743,31 +33611,31 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountZero => null;
 
   @override
-  String get reorderItemDown => 'ତଳକୁ ଯାଆନ୍ତୁ';
+  String get reorderItemDown => 'ତଳକୁ ମୁଭ କରନ୍ତୁ';
 
   @override
-  String get reorderItemLeft => 'ବାମକୁ ଯାଆନ୍ତୁ';
+  String get reorderItemLeft => 'ବାମକୁ ମୁଭ କରନ୍ତୁ';
 
   @override
-  String get reorderItemRight => 'ଡାହାଣକୁ ଯାଆନ୍ତୁ';
+  String get reorderItemRight => 'ଡାହାଣକୁ ମୁଭ କରନ୍ତୁ';
 
   @override
-  String get reorderItemToEnd => 'ଶେଷକୁ ଯାଆନ୍ତୁ';
+  String get reorderItemToEnd => 'ଶେଷକୁ ମୁଭ କରନ୍ତୁ';
 
   @override
-  String get reorderItemToStart => 'ଆରମ୍ଭକୁ ଯାଆନ୍ତୁ';
+  String get reorderItemToStart => 'ଆରମ୍ଭକୁ ମୁଭ କରନ୍ତୁ';
 
   @override
-  String get reorderItemUp => 'ଉପରକୁ ନିଅନ୍ତୁ';
+  String get reorderItemUp => 'ଉପରକୁ ମୁଭ କରନ୍ତୁ';
 
   @override
-  String get rowsPerPageTitle => 'ପୃଷ୍ଠା ପିଛା ଧାଡ଼ି:';
+  String get rowsPerPageTitle => 'ପ୍ରତି ପୃଷ୍ଠାରେ ଧାଡ଼ି:';
 
   @override
   String get saveButtonLabel => 'ସେଭ କରନ୍ତୁ';
 
   @override
-  String get scanTextButtonLabel => 'ଟେକ୍ସଟ୍ ସ୍କାନ୍ କରନ୍ତୁ';
+  String get scanTextButtonLabel => 'ଟେକ୍ସଟ ସ୍କାନ କରନ୍ତୁ';
 
   @override
   String get scrimLabel => 'ସ୍କ୍ରିମ';
@@ -31779,7 +33647,7 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   ScriptCategory get scriptCategory => ScriptCategory.tall;
 
   @override
-  String get searchFieldLabel => 'ସନ୍ଧାନ କରନ୍ତୁ';
+  String get searchFieldLabel => 'ସର୍ଚ୍ଚ କରନ୍ତୁ';
 
   @override
   String get searchWebButtonLabel => 'ୱେବ ସର୍ଚ୍ଚ କରନ୍ତୁ';
@@ -31791,16 +33659,19 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'ବର୍ଷ ଚୟନ କରନ୍ତୁ';
 
   @override
+  String get selectedDateLabel => 'ଚୟନିତ';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
   String? get selectedRowCountTitleMany => null;
 
   @override
-  String? get selectedRowCountTitleOne => '1ଟି ଆଇଟମ୍ ଚୟନ କରାଯାଇଛି';
+  String? get selectedRowCountTitleOne => '1 ଆଇଟମ ଚୟନ କରାଯାଇଛି';
 
   @override
-  String get selectedRowCountTitleOther => r'$selectedRowCountଟି ଆଇଟମ୍ ଚୟନ କରାଯାଇଛି';
+  String get selectedRowCountTitleOther => r'$selectedRowCountଟି ଆଇଟମ ଚୟନ କରାଯାଇଛି';
 
   @override
   String? get selectedRowCountTitleTwo => null;
@@ -31809,7 +33680,7 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'ସେୟାର୍ କରନ୍ତୁ...';
+  String get shareButtonLabel => 'ସେୟାର କରନ୍ତୁ';
 
   @override
   String get showAccountsLabel => 'ଆକାଉଣ୍ଟ ଦେଖାନ୍ତୁ';
@@ -31818,10 +33689,10 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   String get showMenuTooltip => 'ମେନୁ ଦେଖାନ୍ତୁ';
 
   @override
-  String get signedInLabel => 'ସାଇନ୍ ଇନ୍ କରାଯାଇଛି';
+  String get signedInLabel => 'ସାଇନ ଇନ କରାଯାଇଛି';
 
   @override
-  String get tabLabelRaw => r'$tabCountର $tabIndex ଟାବ୍';
+  String get tabLabelRaw => r'$tabCountର $tabIndex ଟାବ';
 
   @override
   TimeOfDayFormat get timeOfDayFormatRaw => TimeOfDayFormat.H_colon_mm;
@@ -31839,26 +33710,34 @@ class MaterialLocalizationOr extends GlobalMaterialLocalizations {
   String get timePickerInputHelpText => 'ସମୟ ଲେଖନ୍ତୁ';
 
   @override
-  String get timePickerMinuteLabel => 'ମିନିଟ୍';
+  String get timePickerMinuteLabel => 'ମିନିଟ';
 
   @override
-  String get timePickerMinuteModeAnnouncement => 'ମିନିଟ୍ ଚୟନ କରନ୍ତୁ';
+  String get timePickerMinuteModeAnnouncement => 'ମିନିଟ ଚୟନ କରନ୍ତୁ';
 
   @override
   String get unspecifiedDate => 'ତାରିଖ';
 
   @override
-  String get unspecifiedDateRange => 'ତାରିଖ ସୀମା';
+  String get unspecifiedDateRange => 'ତାରିଖ ରେଞ୍ଜ';
 
   @override
-  String get viewLicensesButtonLabel => 'ଲାଇସେନ୍ସ ଦେଖନ୍ତୁ';
+  String get viewLicensesButtonLabel => 'ଲାଇସେନ୍ସ ଭ୍ୟୁ କରନ୍ତୁ';
 }
 
 /// The translations for Panjabi Punjabi (`pa`).
+@Deprecated(
+  'Use MaterialLocalizationPa from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationPa extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Panjabi Punjabi.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationPa from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationPa({
     super.localeName = 'pa',
     required super.fullYearFormat,
@@ -31876,7 +33755,7 @@ class MaterialLocalizationPa extends GlobalMaterialLocalizations {
   String get aboutListTileTitleRaw => r'$applicationName ਬਾਰੇ';
 
   @override
-  String get alertDialogLabel => 'ਸੁਚੇਤਨਾ';
+  String get alertDialogLabel => 'ਅਲਰਟ';
 
   @override
   String get anteMeridiemAbbreviation => 'AM';
@@ -31892,6 +33771,9 @@ class MaterialLocalizationPa extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'ਰੱਦ ਕਰੋ';
+
+  @override
+  String get clearButtonTooltip => 'ਲਿਖਤ ਕਲੀਅਰ ਕਰੋ';
 
   @override
   String get closeButtonLabel => 'ਬੰਦ ਕਰੋ';
@@ -32281,6 +34163,9 @@ class MaterialLocalizationPa extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'ਸਾਲ ਚੁਣੋ';
 
   @override
+  String get selectedDateLabel => 'ਚੁਣਿਆ ਗਿਆ';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -32299,7 +34184,7 @@ class MaterialLocalizationPa extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'ਸਾਂਝਾ ਕਰੋ...';
+  String get shareButtonLabel => 'ਸਾਂਝਾ ਕਰੋ';
 
   @override
   String get showAccountsLabel => 'ਖਾਤੇ ਦਿਖਾਓ';
@@ -32345,10 +34230,18 @@ class MaterialLocalizationPa extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Polish (`pl`).
+@Deprecated(
+  'Use MaterialLocalizationPl from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationPl extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Polish.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationPl from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationPl({
     super.localeName = 'pl',
     required super.fullYearFormat,
@@ -32382,6 +34275,9 @@ class MaterialLocalizationPl extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Anuluj';
+
+  @override
+  String get clearButtonTooltip => 'Wyczyść tekst';
 
   @override
   String get closeButtonLabel => 'Zamknij';
@@ -32720,7 +34616,7 @@ class MaterialLocalizationPl extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Przenieś w dół';
@@ -32771,6 +34667,9 @@ class MaterialLocalizationPl extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Wybierz rok';
 
   @override
+  String get selectedDateLabel => 'Wybrano';
+
+  @override
   String? get selectedRowCountTitleFew => r'$selectedRowCount wybrane elementy';
 
   @override
@@ -32789,7 +34688,7 @@ class MaterialLocalizationPl extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Udostępnij…';
+  String get shareButtonLabel => 'Udostępnij';
 
   @override
   String get showAccountsLabel => 'Pokaż konta';
@@ -32835,10 +34734,18 @@ class MaterialLocalizationPl extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Pushto Pashto (`ps`).
+@Deprecated(
+  'Use MaterialLocalizationPs from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationPs extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Pushto Pashto.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationPs from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationPs({
     super.localeName = 'ps',
     required super.fullYearFormat,
@@ -32872,6 +34779,9 @@ class MaterialLocalizationPs extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'لغوه کول';
+
+  @override
+  String get clearButtonTooltip => 'Clear text';
 
   @override
   String get closeButtonLabel => 'تړل';
@@ -33261,6 +35171,9 @@ class MaterialLocalizationPs extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Select year';
 
   @override
+  String get selectedDateLabel => 'Selected';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -33325,10 +35238,18 @@ class MaterialLocalizationPs extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Portuguese (`pt`).
+@Deprecated(
+  'Use MaterialLocalizationPt from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationPt extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Portuguese.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationPt from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationPt({
     super.localeName = 'pt',
     required super.fullYearFormat,
@@ -33362,6 +35283,9 @@ class MaterialLocalizationPt extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Cancelar';
+
+  @override
+  String get clearButtonTooltip => 'Limpar texto';
 
   @override
   String get closeButtonLabel => 'Fechar';
@@ -33700,7 +35624,7 @@ class MaterialLocalizationPt extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Mover para baixo';
@@ -33751,6 +35675,9 @@ class MaterialLocalizationPt extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Selecione o ano';
 
   @override
+  String get selectedDateLabel => 'Selecionada';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -33769,7 +35696,7 @@ class MaterialLocalizationPt extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Compartilhar…';
+  String get shareButtonLabel => 'Compartilhar';
 
   @override
   String get showAccountsLabel => 'Mostrar contas';
@@ -33815,10 +35742,18 @@ class MaterialLocalizationPt extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Portuguese, as used in Portugal (`pt_PT`).
+@Deprecated(
+  'Use MaterialLocalizationPtPt from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationPtPt extends MaterialLocalizationPt {
   /// Create an instance of the translation bundle for Portuguese, as used in Portugal.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationPtPt from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationPtPt({
     super.localeName = 'pt_PT',
     required super.fullYearFormat,
@@ -33833,7 +35768,10 @@ class MaterialLocalizationPtPt extends MaterialLocalizationPt {
   });
 
   @override
-  String get shareButtonLabel => 'Partilhar…';
+  String get selectedDateLabel => 'Selecionado';
+
+  @override
+  String get shareButtonLabel => 'Partilhar';
 
   @override
   String get lookUpButtonLabel => 'Procurar';
@@ -33920,13 +35858,13 @@ class MaterialLocalizationPtPt extends MaterialLocalizationPt {
   String get dateOutOfRangeLabel => 'Fora do intervalo.';
 
   @override
-  String get dateRangeEndDateSemanticLabelRaw => r'Data de conclusão: $fullDate';
+  String get dateRangeEndDateSemanticLabelRaw => r'Data de fim: $fullDate';
 
   @override
   String get dateRangeStartDateSemanticLabelRaw => r'Data de início: $fullDate';
 
   @override
-  String get dateRangeEndLabel => 'Data de conclusão';
+  String get dateRangeEndLabel => 'Data de fim';
 
   @override
   String get inputDateModeButtonLabel => 'Mude para a introdução';
@@ -33993,10 +35931,18 @@ class MaterialLocalizationPtPt extends MaterialLocalizationPt {
 }
 
 /// The translations for Romanian Moldavian Moldovan (`ro`).
+@Deprecated(
+  'Use MaterialLocalizationRo from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationRo extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Romanian Moldavian Moldovan.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationRo from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationRo({
     super.localeName = 'ro',
     required super.fullYearFormat,
@@ -34030,6 +35976,9 @@ class MaterialLocalizationRo extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Anulați';
+
+  @override
+  String get clearButtonTooltip => 'Ștergeți textul';
 
   @override
   String get closeButtonLabel => 'Închideți';
@@ -34368,7 +36317,7 @@ class MaterialLocalizationRo extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Mutați în jos';
@@ -34419,6 +36368,9 @@ class MaterialLocalizationRo extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Selectați anul';
 
   @override
+  String get selectedDateLabel => 'Selectată';
+
+  @override
   String? get selectedRowCountTitleFew => r'$selectedRowCount articole selectate';
 
   @override
@@ -34437,7 +36389,7 @@ class MaterialLocalizationRo extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'Nu există elemente selectate';
 
   @override
-  String get shareButtonLabel => 'Trimiteți…';
+  String get shareButtonLabel => 'Trimiteți';
 
   @override
   String get showAccountsLabel => 'Afișați conturile';
@@ -34483,10 +36435,18 @@ class MaterialLocalizationRo extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Russian (`ru`).
+@Deprecated(
+  'Use MaterialLocalizationRu from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationRu extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Russian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationRu from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationRu({
     super.localeName = 'ru',
     required super.fullYearFormat,
@@ -34520,6 +36480,9 @@ class MaterialLocalizationRu extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Отмена';
+
+  @override
+  String get clearButtonTooltip => 'Удалить текст';
 
   @override
   String get closeButtonLabel => 'Закрыть';
@@ -34858,7 +36821,7 @@ class MaterialLocalizationRu extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Переместить вниз';
@@ -34907,6 +36870,9 @@ class MaterialLocalizationRu extends GlobalMaterialLocalizations {
 
   @override
   String get selectYearSemanticsLabel => 'Выберите год';
+
+  @override
+  String get selectedDateLabel => 'Выбрано';
 
   @override
   String? get selectedRowCountTitleFew => r'Выбрано $selectedRowCount объекта';
@@ -34973,10 +36939,18 @@ class MaterialLocalizationRu extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Sinhala Sinhalese (`si`).
+@Deprecated(
+  'Use MaterialLocalizationSi from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationSi extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Sinhala Sinhalese.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationSi from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationSi({
     super.localeName = 'si',
     required super.fullYearFormat,
@@ -35010,6 +36984,9 @@ class MaterialLocalizationSi extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'අවලංගු කරන්න';
+
+  @override
+  String get clearButtonTooltip => 'පෙළ හිස් කරන්න';
 
   @override
   String get closeButtonLabel => 'වසන්න';
@@ -35399,6 +37376,9 @@ class MaterialLocalizationSi extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'වර්ෂය තෝරන්න';
 
   @override
+  String get selectedDateLabel => 'තෝරන ලදි';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -35417,7 +37397,7 @@ class MaterialLocalizationSi extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'බෙදා ගන්න...';
+  String get shareButtonLabel => 'බෙදා ගන්න';
 
   @override
   String get showAccountsLabel => 'ගිණුම් පෙන්වන්න';
@@ -35463,10 +37443,18 @@ class MaterialLocalizationSi extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Slovak (`sk`).
+@Deprecated(
+  'Use MaterialLocalizationSk from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationSk extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Slovak.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationSk from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationSk({
     super.localeName = 'sk',
     required super.fullYearFormat,
@@ -35500,6 +37488,9 @@ class MaterialLocalizationSk extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Zrušiť';
+
+  @override
+  String get clearButtonTooltip => 'Vymazať text';
 
   @override
   String get closeButtonLabel => 'Zavrieť';
@@ -35838,7 +37829,7 @@ class MaterialLocalizationSk extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Presunúť nadol';
@@ -35889,6 +37880,9 @@ class MaterialLocalizationSk extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Vyberte rok';
 
   @override
+  String get selectedDateLabel => 'Vybrané';
+
+  @override
   String? get selectedRowCountTitleFew => r'$selectedRowCount vybraté položky';
 
   @override
@@ -35907,7 +37901,7 @@ class MaterialLocalizationSk extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Zdieľať…';
+  String get shareButtonLabel => 'Zdieľať';
 
   @override
   String get showAccountsLabel => 'Zobraziť účty';
@@ -35953,10 +37947,18 @@ class MaterialLocalizationSk extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Slovenian (`sl`).
+@Deprecated(
+  'Use MaterialLocalizationSl from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationSl extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Slovenian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationSl from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationSl({
     super.localeName = 'sl',
     required super.fullYearFormat,
@@ -35990,6 +37992,9 @@ class MaterialLocalizationSl extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Prekliči';
+
+  @override
+  String get clearButtonTooltip => 'Počisti besedilo';
 
   @override
   String get closeButtonLabel => 'Zapri';
@@ -36328,7 +38333,7 @@ class MaterialLocalizationSl extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => r'Še $remainingCount znaka';
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Premakni navzdol';
@@ -36379,6 +38384,9 @@ class MaterialLocalizationSl extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Izberite leto';
 
   @override
+  String get selectedDateLabel => 'Izbrano';
+
+  @override
   String? get selectedRowCountTitleFew => r'Izbrani so $selectedRowCount elementi';
 
   @override
@@ -36397,7 +38405,7 @@ class MaterialLocalizationSl extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Deli …';
+  String get shareButtonLabel => 'Deli';
 
   @override
   String get showAccountsLabel => 'Prikaz računov';
@@ -36443,10 +38451,18 @@ class MaterialLocalizationSl extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Albanian (`sq`).
+@Deprecated(
+  'Use MaterialLocalizationSq from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationSq extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Albanian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationSq from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationSq({
     super.localeName = 'sq',
     required super.fullYearFormat,
@@ -36480,6 +38496,9 @@ class MaterialLocalizationSq extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Anulo';
+
+  @override
+  String get clearButtonTooltip => 'Pastro tekstin';
 
   @override
   String get closeButtonLabel => 'Mbyll';
@@ -36869,6 +38888,9 @@ class MaterialLocalizationSq extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Zgjidh vitin';
 
   @override
+  String get selectedDateLabel => 'Zgjedhur';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -36887,7 +38909,7 @@ class MaterialLocalizationSq extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Ndaj...';
+  String get shareButtonLabel => 'Ndaj';
 
   @override
   String get showAccountsLabel => 'Shfaq llogaritë';
@@ -36933,10 +38955,18 @@ class MaterialLocalizationSq extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Serbian (`sr`).
+@Deprecated(
+  'Use MaterialLocalizationSr from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationSr extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Serbian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationSr from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationSr({
     super.localeName = 'sr',
     required super.fullYearFormat,
@@ -36970,6 +39000,9 @@ class MaterialLocalizationSr extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Откажи';
+
+  @override
+  String get clearButtonTooltip => 'Обриши текст';
 
   @override
   String get closeButtonLabel => 'Затвори';
@@ -37308,7 +39341,7 @@ class MaterialLocalizationSr extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Померите надоле';
@@ -37359,6 +39392,9 @@ class MaterialLocalizationSr extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Изаберите годину';
 
   @override
+  String get selectedDateLabel => 'Изабрано';
+
+  @override
   String? get selectedRowCountTitleFew => r'Изабране су $selectedRowCount ставке';
 
   @override
@@ -37377,7 +39413,7 @@ class MaterialLocalizationSr extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Дели…';
+  String get shareButtonLabel => 'Дели';
 
   @override
   String get showAccountsLabel => 'Прикажи налоге';
@@ -37423,10 +39459,18 @@ class MaterialLocalizationSr extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Serbian, using the Cyrillic script (`sr_Cyrl`).
+@Deprecated(
+  'Use MaterialLocalizationSrCyrl from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationSrCyrl extends MaterialLocalizationSr {
   /// Create an instance of the translation bundle for Serbian, using the Cyrillic script.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationSrCyrl from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationSrCyrl({
     super.localeName = 'sr_Cyrl',
     required super.fullYearFormat,
@@ -37442,10 +39486,18 @@ class MaterialLocalizationSrCyrl extends MaterialLocalizationSr {
 }
 
 /// The translations for Serbian, using the Latin script (`sr_Latn`).
+@Deprecated(
+  'Use MaterialLocalizationSrLatn from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationSrLatn extends MaterialLocalizationSr {
   /// Create an instance of the translation bundle for Serbian, using the Latin script.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationSrLatn from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationSrLatn({
     super.localeName = 'sr_Latn',
     required super.fullYearFormat,
@@ -37479,6 +39531,9 @@ class MaterialLocalizationSrLatn extends MaterialLocalizationSr {
 
   @override
   String get cancelButtonLabel => 'Otkaži';
+
+  @override
+  String get clearButtonTooltip => 'Obriši tekst';
 
   @override
   String get closeButtonLabel => 'Zatvori';
@@ -37718,6 +39773,9 @@ class MaterialLocalizationSrLatn extends MaterialLocalizationSr {
   String get selectYearSemanticsLabel => 'Izaberite godinu';
 
   @override
+  String get selectedDateLabel => 'Izabrano';
+
+  @override
   String? get selectedRowCountTitleFew => r'Izabrane su $selectedRowCount stavke';
 
   @override
@@ -37727,7 +39785,7 @@ class MaterialLocalizationSrLatn extends MaterialLocalizationSr {
   String get selectedRowCountTitleOther => r'Izabrano je $selectedRowCount stavki';
 
   @override
-  String get shareButtonLabel => 'Deli…';
+  String get shareButtonLabel => 'Deli';
 
   @override
   String get showAccountsLabel => 'Prikaži naloge';
@@ -37770,10 +39828,18 @@ class MaterialLocalizationSrLatn extends MaterialLocalizationSr {
 }
 
 /// The translations for Swedish (`sv`).
+@Deprecated(
+  'Use MaterialLocalizationSv from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationSv extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Swedish.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationSv from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationSv({
     super.localeName = 'sv',
     required super.fullYearFormat,
@@ -37807,6 +39873,9 @@ class MaterialLocalizationSv extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Avbryt';
+
+  @override
+  String get clearButtonTooltip => 'Rensa text';
 
   @override
   String get closeButtonLabel => 'Stäng';
@@ -37881,13 +39950,13 @@ class MaterialLocalizationSv extends GlobalMaterialLocalizations {
   String get expandedIconTapHint => 'Dölj';
 
   @override
-  String get expansionTileCollapsedHint => 'tryck snabbt två gånger för att utöka';
+  String get expansionTileCollapsedHint => 'dubbeltryck för att utöka';
 
   @override
   String get expansionTileCollapsedTapHint => 'Utöka för mer information';
 
   @override
-  String get expansionTileExpandedHint => 'tryck snabbt två gånger för att komprimera';
+  String get expansionTileExpandedHint => 'dubbeltryck för att komprimera';
 
   @override
   String get expansionTileExpandedTapHint => 'Komprimera';
@@ -38145,7 +40214,7 @@ class MaterialLocalizationSv extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Flytta nedåt';
@@ -38196,6 +40265,9 @@ class MaterialLocalizationSv extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Välj år';
 
   @override
+  String get selectedDateLabel => 'Markerat';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -38214,7 +40286,7 @@ class MaterialLocalizationSv extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Dela …';
+  String get shareButtonLabel => 'Dela';
 
   @override
   String get showAccountsLabel => 'Visa konton';
@@ -38260,10 +40332,18 @@ class MaterialLocalizationSv extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Swahili (`sw`).
+@Deprecated(
+  'Use MaterialLocalizationSw from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationSw extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Swahili.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationSw from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationSw({
     super.localeName = 'sw',
     required super.fullYearFormat,
@@ -38297,6 +40377,9 @@ class MaterialLocalizationSw extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Ghairi';
+
+  @override
+  String get clearButtonTooltip => 'Futa maandishi';
 
   @override
   String get closeButtonLabel => 'Funga';
@@ -38686,6 +40769,9 @@ class MaterialLocalizationSw extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Chagua mwaka';
 
   @override
+  String get selectedDateLabel => 'Umechagua';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -38704,7 +40790,7 @@ class MaterialLocalizationSw extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'Hamna kilicho chaguliwa';
 
   @override
-  String get shareButtonLabel => 'Shiriki...';
+  String get shareButtonLabel => 'Tuma';
 
   @override
   String get showAccountsLabel => 'Onyesha akaunti';
@@ -38750,10 +40836,18 @@ class MaterialLocalizationSw extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Tamil (`ta`).
+@Deprecated(
+  'Use MaterialLocalizationTa from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationTa extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Tamil.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationTa from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationTa({
     super.localeName = 'ta',
     required super.fullYearFormat,
@@ -38787,6 +40881,9 @@ class MaterialLocalizationTa extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'ரத்துசெய்';
+
+  @override
+  String get clearButtonTooltip => 'வார்த்தைகளை அழிக்கும்';
 
   @override
   String get closeButtonLabel => 'மூடுக';
@@ -39176,6 +41273,9 @@ class MaterialLocalizationTa extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'ஆண்டைத் தேர்ந்தெடுக்கவும்';
 
   @override
+  String get selectedDateLabel => 'தேர்ந்தெடுக்கப்பட்டது';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -39194,7 +41294,7 @@ class MaterialLocalizationTa extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => 'எந்த வரிசையும் தேர்ந்தெடுக்கவில்லை';
 
   @override
-  String get shareButtonLabel => 'பகிர்...';
+  String get shareButtonLabel => 'பகிர்';
 
   @override
   String get showAccountsLabel => 'கணக்குகளைக் காட்டும்';
@@ -39240,10 +41340,18 @@ class MaterialLocalizationTa extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Telugu (`te`).
+@Deprecated(
+  'Use MaterialLocalizationTe from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationTe extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Telugu.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationTe from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationTe({
     super.localeName = 'te',
     required super.fullYearFormat,
@@ -39279,10 +41387,13 @@ class MaterialLocalizationTe extends GlobalMaterialLocalizations {
   String get cancelButtonLabel => 'రద్దు చేయండి';
 
   @override
+  String get clearButtonTooltip => 'టెక్స్ట్‌ను క్లియర్ చేయండి';
+
+  @override
   String get closeButtonLabel => 'మూసివేయండి';
 
   @override
-  String get closeButtonTooltip => 'మూసివేయి';
+  String get closeButtonTooltip => 'మూసివేయండి';
 
   @override
   String get collapsedHint => 'విస్తరించబడింది';
@@ -39666,6 +41777,9 @@ class MaterialLocalizationTe extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'సంవత్సరాన్ని ఎంచుకోండి';
 
   @override
+  String get selectedDateLabel => 'ఎంచుకోబడింది';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -39684,7 +41798,7 @@ class MaterialLocalizationTe extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'షేర్ చేయండి...';
+  String get shareButtonLabel => 'షేర్ చేయండి';
 
   @override
   String get showAccountsLabel => 'ఖాతాలను చూపు';
@@ -39730,10 +41844,18 @@ class MaterialLocalizationTe extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Thai (`th`).
+@Deprecated(
+  'Use MaterialLocalizationTh from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationTh extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Thai.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationTh from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationTh({
     super.localeName = 'th',
     required super.fullYearFormat,
@@ -39767,6 +41889,9 @@ class MaterialLocalizationTh extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'ยกเลิก';
+
+  @override
+  String get clearButtonTooltip => 'ล้างข้อความ';
 
   @override
   String get closeButtonLabel => 'ปิด';
@@ -40105,7 +42230,7 @@ class MaterialLocalizationTh extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'ย้ายลง';
@@ -40156,6 +42281,9 @@ class MaterialLocalizationTh extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'เลือกปี';
 
   @override
+  String get selectedDateLabel => 'เลือกไว้';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -40174,7 +42302,7 @@ class MaterialLocalizationTh extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'แชร์...';
+  String get shareButtonLabel => 'แชร์';
 
   @override
   String get showAccountsLabel => 'แสดงบัญชี';
@@ -40220,10 +42348,18 @@ class MaterialLocalizationTh extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Tagalog (`tl`).
+@Deprecated(
+  'Use MaterialLocalizationTl from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationTl extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Tagalog.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationTl from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationTl({
     super.localeName = 'tl',
     required super.fullYearFormat,
@@ -40257,6 +42393,9 @@ class MaterialLocalizationTl extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Kanselahin';
+
+  @override
+  String get clearButtonTooltip => 'I-clear ang text';
 
   @override
   String get closeButtonLabel => 'Isara';
@@ -40595,7 +42734,7 @@ class MaterialLocalizationTl extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Ilipat pababa';
@@ -40646,6 +42785,9 @@ class MaterialLocalizationTl extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Pumili ng taon';
 
   @override
+  String get selectedDateLabel => 'Napili';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -40664,7 +42806,7 @@ class MaterialLocalizationTl extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Ibahagi...';
+  String get shareButtonLabel => 'I-share';
 
   @override
   String get showAccountsLabel => 'Ipakita ang mga account';
@@ -40710,10 +42852,18 @@ class MaterialLocalizationTl extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Turkish (`tr`).
+@Deprecated(
+  'Use MaterialLocalizationTr from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationTr extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Turkish.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationTr from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationTr({
     super.localeName = 'tr',
     required super.fullYearFormat,
@@ -40747,6 +42897,9 @@ class MaterialLocalizationTr extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'İptal';
+
+  @override
+  String get clearButtonTooltip => 'Metni temizle';
 
   @override
   String get closeButtonLabel => 'Kapat';
@@ -41085,7 +43238,7 @@ class MaterialLocalizationTr extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Aşağı taşı';
@@ -41136,6 +43289,9 @@ class MaterialLocalizationTr extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Yılı seçin';
 
   @override
+  String get selectedDateLabel => 'Seçili';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -41154,7 +43310,7 @@ class MaterialLocalizationTr extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Paylaş...';
+  String get shareButtonLabel => 'Paylaş';
 
   @override
   String get showAccountsLabel => 'Hesapları göster';
@@ -41199,11 +43355,523 @@ class MaterialLocalizationTr extends GlobalMaterialLocalizations {
   String get viewLicensesButtonLabel => 'Lisansları göster';
 }
 
+/// The translations for Uighur Uyghur (`ug`).
+@Deprecated(
+  'Use MaterialLocalizationUg from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
+class MaterialLocalizationUg extends GlobalMaterialLocalizations {
+  /// Create an instance of the translation bundle for Uighur Uyghur.
+  ///
+  /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationUg from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
+  const MaterialLocalizationUg({
+    super.localeName = 'ug',
+    required super.fullYearFormat,
+    required super.compactDateFormat,
+    required super.shortDateFormat,
+    required super.mediumDateFormat,
+    required super.longDateFormat,
+    required super.yearMonthFormat,
+    required super.shortMonthDayFormat,
+    required super.decimalFormat,
+    required super.twoDigitZeroPaddedFormat,
+  });
+
+  @override
+  String get aboutListTileTitleRaw => r'$applicationName ھەققىدە';
+
+  @override
+  String get alertDialogLabel => 'ئاگاھلاندۇرۇش';
+
+  @override
+  String get anteMeridiemAbbreviation => 'چۈشتىن بۇرۇن';
+
+  @override
+  String get backButtonTooltip => 'قايتىش';
+
+  @override
+  String get bottomSheetLabel => 'ئاستىنقى كۆزنەك';
+
+  @override
+  String get calendarModeButtonLabel => 'كالېندارغا ئۆتۈش';
+
+  @override
+  String get cancelButtonLabel => 'بىكار قىلىش';
+
+  @override
+  String get clearButtonTooltip => 'تېكىستنى تازىلاش';
+
+  @override
+  String get closeButtonLabel => 'يېپىش';
+
+  @override
+  String get closeButtonTooltip => 'يېپىش';
+
+  @override
+  String get collapsedHint => 'يېيىلدى';
+
+  @override
+  String get collapsedIconTapHint => 'يېيىش';
+
+  @override
+  String get continueButtonLabel => 'داۋاملاشتۇرۇش';
+
+  @override
+  String get copyButtonLabel => 'كۆچۈرۈش';
+
+  @override
+  String get currentDateLabel => 'بۈگۈن';
+
+  @override
+  String get cutButtonLabel => 'كېسىش';
+
+  @override
+  String get dateHelpText => 'dd-mm-yyyy';
+
+  @override
+  String get dateInputLabel => 'چېسلا كىرگۈزۈش';
+
+  @override
+  String get dateOutOfRangeLabel => 'دائىرىدىن چىقىپ كەتتى';
+
+  @override
+  String get datePickerHelpText => 'چېسلا تاللاش';
+
+  @override
+  String get dateRangeEndDateSemanticLabelRaw => r'ئاخىرلىشىش ۋاقتى fullDate$';
+
+  @override
+  String get dateRangeEndLabel => 'ئاخىرلىشىش ۋاقتى';
+
+  @override
+  String get dateRangePickerHelpText => 'دائىرە تاللاش';
+
+  @override
+  String get dateRangeStartDateSemanticLabelRaw => r'باشلىنىش ۋاقتى fullDate$';
+
+  @override
+  String get dateRangeStartLabel => 'باشلىنىش ۋاقتى';
+
+  @override
+  String get dateSeparator => '-';
+
+  @override
+  String get deleteButtonTooltip => 'ئۆچۈرۈش';
+
+  @override
+  String get dialModeButtonLabel => 'ئىشكالا تاختىسىدا تاللاش ھالىتىگە ئۆتۈش';
+
+  @override
+  String get dialogLabel => 'دىئالوگ';
+
+  @override
+  String get drawerLabel => 'يېتەگلىگۈچى تىزىملىكى';
+
+  @override
+  String get expandedHint => 'يىغىلدى';
+
+  @override
+  String get expandedIconTapHint => 'يىغىش';
+
+  @override
+  String get expansionTileCollapsedHint => 'يېيىش ئۈچۈن قوش چېكىڭ';
+
+  @override
+  String get expansionTileCollapsedTapHint => 'تېخىمۇ كۆپ تەپسىلاتلار ئۈچۈن يېيىڭ';
+
+  @override
+  String get expansionTileExpandedHint => 'يىغىش ئۈچۈن قوش چېكىڭ';
+
+  @override
+  String get expansionTileExpandedTapHint => 'يىغىش';
+
+  @override
+  String get firstPageTooltip => 'بىرىنچى بەت';
+
+  @override
+  String get hideAccountsLabel => 'ھېساباتنى يوشۇرۇش';
+
+  @override
+  String get inputDateModeButtonLabel => 'خەت كىرگۈزۈشكە ئۆتۈش';
+
+  @override
+  String get inputTimeModeButtonLabel => 'خەت كىرگۈزۈش ھالىتىگە ئۆتۈش';
+
+  @override
+  String get invalidDateFormatLabel => 'فورمات ئىناۋەتسىز.';
+
+  @override
+  String get invalidDateRangeLabel => 'دائىرە ئىناۋەتسىز.';
+
+  @override
+  String get invalidTimeLabel => 'ئىناۋەتلىك بىر ۋاقىت كىرگۈزۈڭ';
+
+  @override
+  String get keyboardKeyAlt => 'Alt';
+
+  @override
+  String get keyboardKeyAltGraph => 'AltGr';
+
+  @override
+  String get keyboardKeyBackspace => 'Backspace';
+
+  @override
+  String get keyboardKeyCapsLock => 'Caps Lock';
+
+  @override
+  String get keyboardKeyChannelDown => 'ئاستىنقى قانال';
+
+  @override
+  String get keyboardKeyChannelUp => 'يۇقىرىقى قانال';
+
+  @override
+  String get keyboardKeyControl => 'Ctrl';
+
+  @override
+  String get keyboardKeyDelete => 'Del';
+
+  @override
+  String get keyboardKeyEject => 'Eject';
+
+  @override
+  String get keyboardKeyEnd => 'End';
+
+  @override
+  String get keyboardKeyEscape => 'Esc';
+
+  @override
+  String get keyboardKeyFn => 'Fn';
+
+  @override
+  String get keyboardKeyHome => 'باشبەت';
+
+  @override
+  String get keyboardKeyInsert => 'قىستۇرۇش';
+
+  @override
+  String get keyboardKeyMeta => 'مېتا';
+
+  @override
+  String get keyboardKeyMetaMacOs => 'بۇيرۇق';
+
+  @override
+  String get keyboardKeyMetaWindows => 'Win';
+
+  @override
+  String get keyboardKeyNumLock => 'Num Lock';
+
+  @override
+  String get keyboardKeyNumpad0 => 'Num 0';
+
+  @override
+  String get keyboardKeyNumpad1 => 'Num 1';
+
+  @override
+  String get keyboardKeyNumpad2 => 'Num 2';
+
+  @override
+  String get keyboardKeyNumpad3 => 'Num 3';
+
+  @override
+  String get keyboardKeyNumpad4 => 'Num 4';
+
+  @override
+  String get keyboardKeyNumpad5 => 'Num 5';
+
+  @override
+  String get keyboardKeyNumpad6 => 'Num 6';
+
+  @override
+  String get keyboardKeyNumpad7 => 'Num 7';
+
+  @override
+  String get keyboardKeyNumpad8 => 'Num 8';
+
+  @override
+  String get keyboardKeyNumpad9 => 'Num 9';
+
+  @override
+  String get keyboardKeyNumpadAdd => '+ Num';
+
+  @override
+  String get keyboardKeyNumpadComma => ', Num';
+
+  @override
+  String get keyboardKeyNumpadDecimal => '. Num';
+
+  @override
+  String get keyboardKeyNumpadDivide => '/ Num';
+
+  @override
+  String get keyboardKeyNumpadEnter => 'Num Enter';
+
+  @override
+  String get keyboardKeyNumpadEqual => '= Num';
+
+  @override
+  String get keyboardKeyNumpadMultiply => '* Num';
+
+  @override
+  String get keyboardKeyNumpadParenLeft => ') Num';
+
+  @override
+  String get keyboardKeyNumpadParenRight => '( Num';
+
+  @override
+  String get keyboardKeyNumpadSubtract => '- Num';
+
+  @override
+  String get keyboardKeyPageDown => 'PgDown';
+
+  @override
+  String get keyboardKeyPageUp => 'PgUp';
+
+  @override
+  String get keyboardKeyPower => 'توك';
+
+  @override
+  String get keyboardKeyPowerOff => 'ئېتىش';
+
+  @override
+  String get keyboardKeyPrintScreen => 'Print Screen';
+
+  @override
+  String get keyboardKeyScrollLock => 'Scroll Lock';
+
+  @override
+  String get keyboardKeySelect => 'تاللاش';
+
+  @override
+  String get keyboardKeyShift => 'Shift';
+
+  @override
+  String get keyboardKeySpace => 'بوشلۇق';
+
+  @override
+  String get lastPageTooltip => 'ئاخىرقى بەت';
+
+  @override
+  String? get licensesPackageDetailTextFew => null;
+
+  @override
+  String? get licensesPackageDetailTextMany => null;
+
+  @override
+  String? get licensesPackageDetailTextOne => '1 ئىجازەتنامە';
+
+  @override
+  String get licensesPackageDetailTextOther => r'$licenseCount ئىجازەتنامە';
+
+  @override
+  String? get licensesPackageDetailTextTwo => null;
+
+  @override
+  String? get licensesPackageDetailTextZero => null;
+
+  @override
+  String get licensesPageTitle => 'ئىجازەتننامىلەر';
+
+  @override
+  String get lookUpButtonLabel => 'ئىزدەش';
+
+  @override
+  String get menuBarMenuLabel => 'تىزىملىك بالدىقى تىزىملىكى';
+
+  @override
+  String get menuDismissLabel => 'تىزىملىكنى بىكار قىلىش';
+
+  @override
+  String get modalBarrierDismissLabel => 'بىكار قىلىش';
+
+  @override
+  String get moreButtonTooltip => 'تېخىمۇ كۆپ';
+
+  @override
+  String get nextMonthTooltip => 'كېيىنكى ئاي';
+
+  @override
+  String get nextPageTooltip => 'كېيىنكى بەت';
+
+  @override
+  String get okButtonLabel => 'ماقۇل';
+
+  @override
+  String get openAppDrawerTooltip => 'يېتەكچى تىزىملىكىنى ئېچىىش';
+
+  @override
+  String get pageRowsInfoTitleRaw => r'جەمئىي $rowCount قۇر $firstRow-دىن $lastRow-گىچە';
+
+  @override
+  String get pageRowsInfoTitleApproximateRaw => r'تەخمىنەن جەمئىي $rowCount قۇر $firstRow-دىن $lastRow-گىچە';
+
+  @override
+  String get pasteButtonLabel => 'چاپلاش';
+
+  @override
+  String get popupMenuLabel => 'سەكرىمە تىزىملىك';
+
+  @override
+  String get postMeridiemAbbreviation => 'چۈشتىن كېيىن';
+
+  @override
+  String get previousMonthTooltip => 'ئالدىنقى ئاي';
+
+  @override
+  String get previousPageTooltip => 'ئالدىنقى بەت';
+
+  @override
+  String get refreshIndicatorSemanticLabel => 'يېڭىلاش';
+
+  @override
+  String? get remainingTextFieldCharacterCountFew => null;
+
+  @override
+  String? get remainingTextFieldCharacterCountMany => null;
+
+  @override
+  String? get remainingTextFieldCharacterCountOne => '1 ھەرپ-بەلگە قالدى';
+
+  @override
+  String get remainingTextFieldCharacterCountOther => r'$remainingCount ھەرپ-بەلگە قالدى';
+
+  @override
+  String? get remainingTextFieldCharacterCountTwo => null;
+
+  @override
+  String? get remainingTextFieldCharacterCountZero => null;
+
+  @override
+  String get reorderItemDown => 'ئاستىغا يۆتكەش';
+
+  @override
+  String get reorderItemLeft => 'سولغا يۆتكەش';
+
+  @override
+  String get reorderItemRight => 'ئوڭغا يۆتكەش';
+
+  @override
+  String get reorderItemToEnd => 'ئاخىرىغا يۆتكەش';
+
+  @override
+  String get reorderItemToStart => 'باشلىنىشقا يۆتكەش';
+
+  @override
+  String get reorderItemUp => 'يۇقىرىغا يۆتكەش';
+
+  @override
+  String get rowsPerPageTitle => 'ھەر بەتتىكى قۇر سانى:';
+
+  @override
+  String get saveButtonLabel => 'ساقلاش';
+
+  @override
+  String get scanTextButtonLabel => 'تېكىستنى سايىلەش';
+
+  @override
+  String get scrimLabel => 'Scrim';
+
+  @override
+  String get scrimOnTapHintRaw => r'$modalRouteContentName نى يېپىش';
+
+  @override
+  ScriptCategory get scriptCategory => ScriptCategory.tall;
+
+  @override
+  String get searchFieldLabel => 'ئىزدەش';
+
+  @override
+  String get searchWebButtonLabel => 'توردا ئىزدەش';
+
+  @override
+  String get selectAllButtonLabel => 'ھەممىنى تاللاش';
+
+  @override
+  String get selectYearSemanticsLabel => 'يىل تاللاش';
+
+  @override
+  String get selectedDateLabel => 'تاللاندى';
+
+  @override
+  String? get selectedRowCountTitleFew => null;
+
+  @override
+  String? get selectedRowCountTitleMany => null;
+
+  @override
+  String? get selectedRowCountTitleOne => '1 ماددا تاللاندى';
+
+  @override
+  String get selectedRowCountTitleOther => r'$selectedRowCount ماددا تاللاندى';
+
+  @override
+  String? get selectedRowCountTitleTwo => null;
+
+  @override
+  String? get selectedRowCountTitleZero => null;
+
+  @override
+  String get shareButtonLabel => 'ھەمبەھرلەش';
+
+  @override
+  String get showAccountsLabel => 'ھېساباتنى كۆرسىتىش';
+
+  @override
+  String get showMenuTooltip => 'تىزىملىكنى كۆرسىتىش';
+
+  @override
+  String get signedInLabel => 'تىزىملاپ كىردىڭىز';
+
+  @override
+  String get tabLabelRaw => r'بەتكۈچ $tabIndex جەمئىي $tabCount';
+
+  @override
+  TimeOfDayFormat get timeOfDayFormatRaw => TimeOfDayFormat.HH_colon_mm;
+
+  @override
+  String get timePickerDialHelpText => 'ۋاقىت تاللاش';
+
+  @override
+  String get timePickerHourLabel => 'سائەت';
+
+  @override
+  String get timePickerHourModeAnnouncement => 'سائەت تاللاش';
+
+  @override
+  String get timePickerInputHelpText => 'ۋاقىت كىرگۈزۈش';
+
+  @override
+  String get timePickerMinuteLabel => 'مىنۇت';
+
+  @override
+  String get timePickerMinuteModeAnnouncement => 'مىنۇت تاللاش';
+
+  @override
+  String get unspecifiedDate => 'چېسلا';
+
+  @override
+  String get unspecifiedDateRange => 'چېسلا دائىرىسى';
+
+  @override
+  String get viewLicensesButtonLabel => 'ئىجازەتنامىلەرنى كۆرۈش';
+}
+
 /// The translations for Ukrainian (`uk`).
+@Deprecated(
+  'Use MaterialLocalizationUk from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationUk extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Ukrainian.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationUk from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationUk({
     super.localeName = 'uk',
     required super.fullYearFormat,
@@ -41237,6 +43905,9 @@ class MaterialLocalizationUk extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Скасувати';
+
+  @override
+  String get clearButtonTooltip => 'Видалити текст';
 
   @override
   String get closeButtonLabel => 'Закрити';
@@ -41575,7 +44246,7 @@ class MaterialLocalizationUk extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Перемістити вниз';
@@ -41626,6 +44297,9 @@ class MaterialLocalizationUk extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Виберіть рік';
 
   @override
+  String get selectedDateLabel => 'Вибрано';
+
+  @override
   String? get selectedRowCountTitleFew => r'Вибрано $selectedRowCount елементи';
 
   @override
@@ -41644,7 +44318,7 @@ class MaterialLocalizationUk extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Поділитися…';
+  String get shareButtonLabel => 'Поділитися';
 
   @override
   String get showAccountsLabel => 'Показати облікові записи';
@@ -41690,10 +44364,18 @@ class MaterialLocalizationUk extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Urdu (`ur`).
+@Deprecated(
+  'Use MaterialLocalizationUr from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationUr extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Urdu.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationUr from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationUr({
     super.localeName = 'ur',
     required super.fullYearFormat,
@@ -41727,6 +44409,9 @@ class MaterialLocalizationUr extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'منسوخ کریں';
+
+  @override
+  String get clearButtonTooltip => 'ٹیکسٹ صاف کریں';
 
   @override
   String get closeButtonLabel => 'بند کریں';
@@ -42065,7 +44750,7 @@ class MaterialLocalizationUr extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'نیچے منتقل کریں';
@@ -42116,6 +44801,9 @@ class MaterialLocalizationUr extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'سال منتخب کریں';
 
   @override
+  String get selectedDateLabel => 'منتخب کردہ';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -42134,7 +44822,7 @@ class MaterialLocalizationUr extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'اشتراک کریں...';
+  String get shareButtonLabel => 'اشتراک کریں';
 
   @override
   String get showAccountsLabel => 'اکاؤنٹس دکھائیں';
@@ -42180,10 +44868,18 @@ class MaterialLocalizationUr extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Uzbek (`uz`).
+@Deprecated(
+  'Use MaterialLocalizationUz from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationUz extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Uzbek.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationUz from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationUz({
     super.localeName = 'uz',
     required super.fullYearFormat,
@@ -42217,6 +44913,9 @@ class MaterialLocalizationUz extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Bekor qilish';
+
+  @override
+  String get clearButtonTooltip => 'Matnni tozalash';
 
   @override
   String get closeButtonLabel => 'Yopish';
@@ -42606,6 +45305,9 @@ class MaterialLocalizationUz extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Yilni tanlang';
 
   @override
+  String get selectedDateLabel => 'Tanlangan';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -42624,7 +45326,7 @@ class MaterialLocalizationUz extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Ulashish…';
+  String get shareButtonLabel => 'Ulashish';
 
   @override
   String get showAccountsLabel => 'Hisoblarni koʻrsatish';
@@ -42670,10 +45372,18 @@ class MaterialLocalizationUz extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Vietnamese (`vi`).
+@Deprecated(
+  'Use MaterialLocalizationVi from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationVi extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Vietnamese.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationVi from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationVi({
     super.localeName = 'vi',
     required super.fullYearFormat,
@@ -42707,6 +45417,9 @@ class MaterialLocalizationVi extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Huỷ';
+
+  @override
+  String get clearButtonTooltip => 'Xoá văn bản';
 
   @override
   String get closeButtonLabel => 'Đóng';
@@ -43045,7 +45758,7 @@ class MaterialLocalizationVi extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => 'Di chuyển xuống';
@@ -43096,6 +45809,9 @@ class MaterialLocalizationVi extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Chọn năm';
 
   @override
+  String get selectedDateLabel => 'Đã chọn';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -43114,7 +45830,7 @@ class MaterialLocalizationVi extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Chia sẻ...';
+  String get shareButtonLabel => 'Chia sẻ';
 
   @override
   String get showAccountsLabel => 'Hiển thị tài khoản';
@@ -43160,10 +45876,18 @@ class MaterialLocalizationVi extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Chinese (`zh`).
+@Deprecated(
+  'Use MaterialLocalizationZh from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationZh extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Chinese.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationZh from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationZh({
     super.localeName = 'zh',
     required super.fullYearFormat,
@@ -43197,6 +45921,9 @@ class MaterialLocalizationZh extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => '取消';
+
+  @override
+  String get clearButtonTooltip => '清除文字';
 
   @override
   String get closeButtonLabel => '关闭';
@@ -43469,7 +46196,7 @@ class MaterialLocalizationZh extends GlobalMaterialLocalizations {
   String get licensesPageTitle => '许可';
 
   @override
-  String get lookUpButtonLabel => '向上看';
+  String get lookUpButtonLabel => '查询';
 
   @override
   String get menuBarMenuLabel => '菜单栏的菜单';
@@ -43535,7 +46262,7 @@ class MaterialLocalizationZh extends GlobalMaterialLocalizations {
   String? get remainingTextFieldCharacterCountTwo => null;
 
   @override
-  String? get remainingTextFieldCharacterCountZero => 'TBD';
+  String? get remainingTextFieldCharacterCountZero => null;
 
   @override
   String get reorderItemDown => '下移';
@@ -43577,13 +46304,16 @@ class MaterialLocalizationZh extends GlobalMaterialLocalizations {
   String get searchFieldLabel => '搜索';
 
   @override
-  String get searchWebButtonLabel => '在网络上搜索';
+  String get searchWebButtonLabel => '搜索';
 
   @override
   String get selectAllButtonLabel => '全选';
 
   @override
   String get selectYearSemanticsLabel => '选择年份';
+
+  @override
+  String get selectedDateLabel => '已选择';
 
   @override
   String? get selectedRowCountTitleFew => null;
@@ -43604,7 +46334,7 @@ class MaterialLocalizationZh extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => '分享…';
+  String get shareButtonLabel => '分享';
 
   @override
   String get showAccountsLabel => '显示账号';
@@ -43650,10 +46380,18 @@ class MaterialLocalizationZh extends GlobalMaterialLocalizations {
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
+@Deprecated(
+  'Use MaterialLocalizationZhHans from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationZhHans extends MaterialLocalizationZh {
   /// Create an instance of the translation bundle for Chinese, using the Han script.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationZhHans from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationZhHans({
     super.localeName = 'zh_Hans',
     required super.fullYearFormat,
@@ -43669,10 +46407,18 @@ class MaterialLocalizationZhHans extends MaterialLocalizationZh {
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
+@Deprecated(
+  'Use MaterialLocalizationZhHant from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationZhHant extends MaterialLocalizationZh {
   /// Create an instance of the translation bundle for Chinese, using the Han script.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationZhHant from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationZhHant({
     super.localeName = 'zh_Hant',
     required super.fullYearFormat,
@@ -43987,13 +46733,16 @@ class MaterialLocalizationZhHant extends MaterialLocalizationZh {
   String get searchFieldLabel => '搜尋';
 
   @override
-  String get searchWebButtonLabel => '搜尋網頁';
+  String get searchWebButtonLabel => '搜尋';
 
   @override
   String get selectAllButtonLabel => '全部選取';
 
   @override
   String get selectYearSemanticsLabel => '揀年份';
+
+  @override
+  String get selectedDateLabel => '已選取';
 
   @override
   String? get selectedRowCountTitleOne => '已選取 1 個項目';
@@ -44039,10 +46788,18 @@ class MaterialLocalizationZhHant extends MaterialLocalizationZh {
 }
 
 /// The translations for Chinese, as used in Hong Kong, using the Han script (`zh_Hant_HK`).
+@Deprecated(
+  'Use MaterialLocalizationZhHantHk from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationZhHantHk extends MaterialLocalizationZhHant {
   /// Create an instance of the translation bundle for Chinese, as used in Hong Kong, using the Han script.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationZhHantHk from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationZhHantHk({
     super.localeName = 'zh_Hant_HK',
     required super.fullYearFormat,
@@ -44058,10 +46815,18 @@ class MaterialLocalizationZhHantHk extends MaterialLocalizationZhHant {
 }
 
 /// The translations for Chinese, as used in Taiwan, using the Han script (`zh_Hant_TW`).
+@Deprecated(
+  'Use MaterialLocalizationZhHantTw from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationZhHantTw extends MaterialLocalizationZhHant {
   /// Create an instance of the translation bundle for Chinese, as used in Taiwan, using the Han script.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationZhHantTw from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationZhHantTw({
     super.localeName = 'zh_Hant_TW',
     required super.fullYearFormat,
@@ -44074,9 +46839,6 @@ class MaterialLocalizationZhHantTw extends MaterialLocalizationZhHant {
     required super.decimalFormat,
     required super.twoDigitZeroPaddedFormat,
   });
-
-  @override
-  String get searchWebButtonLabel => '在網路上搜尋';
 
   @override
   String get scanTextButtonLabel => '掃描文字';
@@ -44175,7 +46937,7 @@ class MaterialLocalizationZhHantTw extends MaterialLocalizationZhHant {
   String get timePickerMinuteModeAnnouncement => '選取分鐘數';
 
   @override
-  String get alertDialogLabel => '快訊';
+  String get alertDialogLabel => '警告';
 
   @override
   String get reorderItemToStart => '移至開頭';
@@ -44191,10 +46953,18 @@ class MaterialLocalizationZhHantTw extends MaterialLocalizationZhHant {
 }
 
 /// The translations for Zulu (`zu`).
+@Deprecated(
+  'Use MaterialLocalizationZu from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 class MaterialLocalizationZu extends GlobalMaterialLocalizations {
   /// Create an instance of the translation bundle for Zulu.
   ///
   /// For details on the meaning of the arguments, see [GlobalMaterialLocalizations].
+  @Deprecated(
+    'Use MaterialLocalizationZu from package:material_ui/material_ui.dart instead. '
+    'This feature was deprecated after v3.47.0-0.0.pre.',
+  )
   const MaterialLocalizationZu({
     super.localeName = 'zu',
     required super.fullYearFormat,
@@ -44228,6 +46998,9 @@ class MaterialLocalizationZu extends GlobalMaterialLocalizations {
 
   @override
   String get cancelButtonLabel => 'Khansela';
+
+  @override
+  String get clearButtonTooltip => 'Sula umbhalo';
 
   @override
   String get closeButtonLabel => 'Vala';
@@ -44617,6 +47390,9 @@ class MaterialLocalizationZu extends GlobalMaterialLocalizations {
   String get selectYearSemanticsLabel => 'Khetha unyaka';
 
   @override
+  String get selectedDateLabel => 'Okukhethiwe';
+
+  @override
   String? get selectedRowCountTitleFew => null;
 
   @override
@@ -44635,7 +47411,7 @@ class MaterialLocalizationZu extends GlobalMaterialLocalizations {
   String? get selectedRowCountTitleZero => null;
 
   @override
-  String get shareButtonLabel => 'Yabelana...';
+  String get shareButtonLabel => 'Yabelana';
 
   @override
   String get showAccountsLabel => 'Bonisa ama-akhawunti';
@@ -44691,6 +47467,10 @@ class MaterialLocalizationZu extends GlobalMaterialLocalizations {
 /// See also:
 ///
 ///  * [getMaterialTranslation], whose documentation describes these values.
+@Deprecated(
+  'Use kMaterialSupportedLanguages from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 final Set<String> kMaterialSupportedLanguages = HashSet<String>.from(const <String>[
   'af', // Afrikaans
   'am', // Amharic
@@ -44700,6 +47480,7 @@ final Set<String> kMaterialSupportedLanguages = HashSet<String>.from(const <Stri
   'be', // Belarusian
   'bg', // Bulgarian
   'bn', // Bengali Bangla
+  'bo', // Tibetan
   'bs', // Bosnian
   'ca', // Catalan Valencian
   'cs', // Czech
@@ -44715,6 +47496,7 @@ final Set<String> kMaterialSupportedLanguages = HashSet<String>.from(const <Stri
   'fi', // Finnish
   'fil', // Filipino Pilipino
   'fr', // French
+  'ga', // Irish
   'gl', // Galician
   'gsw', // Swiss German Alemannic Alsatian
   'gu', // Gujarati
@@ -44765,6 +47547,7 @@ final Set<String> kMaterialSupportedLanguages = HashSet<String>.from(const <Stri
   'th', // Thai
   'tl', // Tagalog
   'tr', // Turkish
+  'ug', // Uighur Uyghur
   'uk', // Ukrainian
   'ur', // Urdu
   'uz', // Uzbek
@@ -44791,6 +47574,7 @@ final Set<String> kMaterialSupportedLanguages = HashSet<String>.from(const <Stri
 ///  * `be` - Belarusian
 ///  * `bg` - Bulgarian
 ///  * `bn` - Bengali Bangla
+///  * `bo` - Tibetan
 ///  * `bs` - Bosnian
 ///  * `ca` - Catalan Valencian
 ///  * `cs` - Czech
@@ -44806,6 +47590,7 @@ final Set<String> kMaterialSupportedLanguages = HashSet<String>.from(const <Stri
 ///  * `fi` - Finnish
 ///  * `fil` - Filipino Pilipino
 ///  * `fr` - French (plus one country variation)
+///  * `ga` - Irish
 ///  * `gl` - Galician
 ///  * `gsw` - Swiss German Alemannic Alsatian
 ///  * `gu` - Gujarati
@@ -44856,6 +47641,7 @@ final Set<String> kMaterialSupportedLanguages = HashSet<String>.from(const <Stri
 ///  * `th` - Thai
 ///  * `tl` - Tagalog
 ///  * `tr` - Turkish
+///  * `ug` - Uighur Uyghur
 ///  * `uk` - Ukrainian
 ///  * `ur` - Urdu
 ///  * `uz` - Uzbek
@@ -44866,6 +47652,10 @@ final Set<String> kMaterialSupportedLanguages = HashSet<String>.from(const <Stri
 ///
 /// Generally speaking, this method is only intended to be used by
 /// [GlobalMaterialLocalizations.delegate].
+@Deprecated(
+  'Use getMaterialTranslation from package:material_ui/material_ui.dart instead. '
+  'This feature was deprecated after v3.47.0-0.0.pre.',
+)
 GlobalMaterialLocalizations? getMaterialTranslation(
   Locale locale,
   intl.DateFormat fullYearFormat,
@@ -44895,6 +47685,8 @@ GlobalMaterialLocalizations? getMaterialTranslation(
       return MaterialLocalizationBg(fullYearFormat: fullYearFormat, compactDateFormat: compactDateFormat, shortDateFormat: shortDateFormat, mediumDateFormat: mediumDateFormat, longDateFormat: longDateFormat, yearMonthFormat: yearMonthFormat, shortMonthDayFormat: shortMonthDayFormat, decimalFormat: decimalFormat, twoDigitZeroPaddedFormat: twoDigitZeroPaddedFormat);
     case 'bn':
       return MaterialLocalizationBn(fullYearFormat: fullYearFormat, compactDateFormat: compactDateFormat, shortDateFormat: shortDateFormat, mediumDateFormat: mediumDateFormat, longDateFormat: longDateFormat, yearMonthFormat: yearMonthFormat, shortMonthDayFormat: shortMonthDayFormat, decimalFormat: decimalFormat, twoDigitZeroPaddedFormat: twoDigitZeroPaddedFormat);
+    case 'bo':
+      return MaterialLocalizationBo(fullYearFormat: fullYearFormat, compactDateFormat: compactDateFormat, shortDateFormat: shortDateFormat, mediumDateFormat: mediumDateFormat, longDateFormat: longDateFormat, yearMonthFormat: yearMonthFormat, shortMonthDayFormat: shortMonthDayFormat, decimalFormat: decimalFormat, twoDigitZeroPaddedFormat: twoDigitZeroPaddedFormat);
     case 'bs':
       return MaterialLocalizationBs(fullYearFormat: fullYearFormat, compactDateFormat: compactDateFormat, shortDateFormat: shortDateFormat, mediumDateFormat: mediumDateFormat, longDateFormat: longDateFormat, yearMonthFormat: yearMonthFormat, shortMonthDayFormat: shortMonthDayFormat, decimalFormat: decimalFormat, twoDigitZeroPaddedFormat: twoDigitZeroPaddedFormat);
     case 'ca':
@@ -44997,6 +47789,8 @@ GlobalMaterialLocalizations? getMaterialTranslation(
       }
       return MaterialLocalizationFr(fullYearFormat: fullYearFormat, compactDateFormat: compactDateFormat, shortDateFormat: shortDateFormat, mediumDateFormat: mediumDateFormat, longDateFormat: longDateFormat, yearMonthFormat: yearMonthFormat, shortMonthDayFormat: shortMonthDayFormat, decimalFormat: decimalFormat, twoDigitZeroPaddedFormat: twoDigitZeroPaddedFormat);
     }
+    case 'ga':
+      return MaterialLocalizationGa(fullYearFormat: fullYearFormat, compactDateFormat: compactDateFormat, shortDateFormat: shortDateFormat, mediumDateFormat: mediumDateFormat, longDateFormat: longDateFormat, yearMonthFormat: yearMonthFormat, shortMonthDayFormat: shortMonthDayFormat, decimalFormat: decimalFormat, twoDigitZeroPaddedFormat: twoDigitZeroPaddedFormat);
     case 'gl':
       return MaterialLocalizationGl(fullYearFormat: fullYearFormat, compactDateFormat: compactDateFormat, shortDateFormat: shortDateFormat, mediumDateFormat: mediumDateFormat, longDateFormat: longDateFormat, yearMonthFormat: yearMonthFormat, shortMonthDayFormat: shortMonthDayFormat, decimalFormat: decimalFormat, twoDigitZeroPaddedFormat: twoDigitZeroPaddedFormat);
     case 'gsw':
@@ -45111,6 +47905,8 @@ GlobalMaterialLocalizations? getMaterialTranslation(
       return MaterialLocalizationTl(fullYearFormat: fullYearFormat, compactDateFormat: compactDateFormat, shortDateFormat: shortDateFormat, mediumDateFormat: mediumDateFormat, longDateFormat: longDateFormat, yearMonthFormat: yearMonthFormat, shortMonthDayFormat: shortMonthDayFormat, decimalFormat: decimalFormat, twoDigitZeroPaddedFormat: twoDigitZeroPaddedFormat);
     case 'tr':
       return MaterialLocalizationTr(fullYearFormat: fullYearFormat, compactDateFormat: compactDateFormat, shortDateFormat: shortDateFormat, mediumDateFormat: mediumDateFormat, longDateFormat: longDateFormat, yearMonthFormat: yearMonthFormat, shortMonthDayFormat: shortMonthDayFormat, decimalFormat: decimalFormat, twoDigitZeroPaddedFormat: twoDigitZeroPaddedFormat);
+    case 'ug':
+      return MaterialLocalizationUg(fullYearFormat: fullYearFormat, compactDateFormat: compactDateFormat, shortDateFormat: shortDateFormat, mediumDateFormat: mediumDateFormat, longDateFormat: longDateFormat, yearMonthFormat: yearMonthFormat, shortMonthDayFormat: shortMonthDayFormat, decimalFormat: decimalFormat, twoDigitZeroPaddedFormat: twoDigitZeroPaddedFormat);
     case 'uk':
       return MaterialLocalizationUk(fullYearFormat: fullYearFormat, compactDateFormat: compactDateFormat, shortDateFormat: shortDateFormat, mediumDateFormat: mediumDateFormat, longDateFormat: longDateFormat, yearMonthFormat: yearMonthFormat, shortMonthDayFormat: shortMonthDayFormat, decimalFormat: decimalFormat, twoDigitZeroPaddedFormat: twoDigitZeroPaddedFormat);
     case 'ur':

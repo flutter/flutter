@@ -51,7 +51,6 @@
   "reorderItemRight": "Siirrä oikealle",
   "expandedIconTapHint": "Tiivistä",
   "collapsedIconTapHint": "Laajenna",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "1 merkki jäljellä",
   "remainingTextFieldCharacterCountOther": "$remainingCount merkkiä jäljellä",
   "refreshIndicatorSemanticLabel": "Päivitys",
@@ -145,5 +144,7 @@
   "menuDismissLabel": "Hylkää valikko",
   "lookUpButtonLabel": "Hae",
   "searchWebButtonLabel": "Hae verkosta",
-  "shareButtonLabel": "Jaa…"
+  "shareButtonLabel": "Jaa",
+  "clearButtonTooltip": "Tyhjennä teksti",
+  "selectedDateLabel": "Valittu"
 }

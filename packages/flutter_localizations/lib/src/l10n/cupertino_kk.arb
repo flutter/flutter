@@ -26,5 +26,14 @@
   "menuDismissLabel": "Мәзірді жабу",
   "lookUpButtonLabel": "Іздеу",
   "searchWebButtonLabel": "Интернеттен іздеу",
-  "shareButtonLabel": "Бөлісу…"
+  "shareButtonLabel": "Бөлісу…",
+  "clearButtonLabel": "Өшіру",
+  "cancelButtonLabel": "Бас тарту",
+  "backButtonLabel": "Артқа",
+  "expansionTileExpandedHint": "жию үшін екі рет түртіңіз",
+  "expansionTileCollapsedHint": "жаю үшін екі рет түртіңіз",
+  "expansionTileExpandedTapHint": "Жию",
+  "expansionTileCollapsedTapHint": "Толық мәлімет алу үшін жайыңыз.",
+  "expandedHint": "Жиылды",
+  "collapsedHint": "Жайылды"
 }

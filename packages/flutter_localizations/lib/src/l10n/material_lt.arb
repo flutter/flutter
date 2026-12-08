@@ -57,7 +57,6 @@
   "reorderItemRight": "Perkelti dešinėn",
   "expandedIconTapHint": "Sutraukti",
   "collapsedIconTapHint": "Išskleisti",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "Liko 1 simbolis",
   "remainingTextFieldCharacterCountOther": "Liko $remainingCount simbolių",
   "refreshIndicatorSemanticLabel": "Atnaujinti",
@@ -151,5 +150,7 @@
   "menuDismissLabel": "Atsisakyti meniu",
   "lookUpButtonLabel": "Ieškoti",
   "searchWebButtonLabel": "Ieškoti žiniatinklyje",
-  "shareButtonLabel": "Bendrinti..."
+  "shareButtonLabel": "Bendrinti",
+  "clearButtonTooltip": "Išvalyti tekstą",
+  "selectedDateLabel": "Pasirinkta"
 }

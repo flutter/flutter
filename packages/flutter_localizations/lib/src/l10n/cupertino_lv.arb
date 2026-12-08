@@ -31,5 +31,14 @@
   "menuDismissLabel": "Nerādīt izvēlni",
   "lookUpButtonLabel": "Meklēt",
   "searchWebButtonLabel": "Meklēt tīmeklī",
-  "shareButtonLabel": "Kopīgot…"
+  "shareButtonLabel": "Kopīgot…",
+  "clearButtonLabel": "Notīrīt",
+  "cancelButtonLabel": "Atcelt",
+  "backButtonLabel": "Atpakaļ",
+  "expansionTileExpandedHint": "dubultskāriens, lai sakļautu",
+  "expansionTileCollapsedHint": "dubultskāriens, lai izvērstu",
+  "expansionTileExpandedTapHint": "Sakļaut",
+  "expansionTileCollapsedTapHint": "Izvērst, lai iegūtu plašāku informāciju",
+  "expandedHint": "Sakļauts",
+  "collapsedHint": "Izvērsts"
 }

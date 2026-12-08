@@ -5,7 +5,6 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 class TestFlowDelegate extends FlowDelegate {
   TestFlowDelegate({required this.startOffset}) : super(repaint: startOffset);
@@ -20,7 +19,7 @@ class TestFlowDelegate extends FlowDelegate {
   @override
   void paintChildren(FlowPaintingContext context) {
     double dy = startOffset.value;
-    for (int i = 0; i < context.childCount; ++i) {
+    for (var i = 0; i < context.childCount; ++i) {
       context.paintChild(i, transform: Matrix4.translationValues(0.0, dy, 0.0));
       dy += 0.75 * context.getChildSize(i)!.height;
     }
@@ -37,7 +36,7 @@ class OpacityFlowDelegate extends FlowDelegate {
 
   @override
   void paintChildren(FlowPaintingContext context) {
-    for (int i = 0; i < context.childCount; ++i) {
+    for (var i = 0; i < context.childCount; ++i) {
       context.paintChild(i, opacity: opacity);
     }
   }
@@ -52,7 +51,7 @@ class DuplicatePainterOpacityFlowDelegate extends OpacityFlowDelegate {
 
   @override
   void paintChildren(FlowPaintingContext context) {
-    for (int i = 0; i < context.childCount; ++i) {
+    for (var i = 0; i < context.childCount; ++i) {
       context.paintChild(i, opacity: opacity);
     }
     if (context.childCount > 0) {
@@ -62,11 +61,10 @@ class DuplicatePainterOpacityFlowDelegate extends OpacityFlowDelegate {
 }
 
 void main() {
-  testWidgetsWithLeakTracking('Flow control test', (WidgetTester tester) async {
-    final AnimationController startOffset = AnimationController.unbounded(
-      vsync: tester,
-    );
-    final List<int> log = <int>[];
+  testWidgets('Flow control test', (WidgetTester tester) async {
+    final startOffset = AnimationController.unbounded(vsync: tester);
+    addTearDown(startOffset.dispose);
+    final log = <int>[];
 
     Widget buildBox(int i) {
       return GestureDetector(
@@ -116,7 +114,7 @@ void main() {
     expect(log, equals(<int>[0]));
   });
 
-  testWidgetsWithLeakTracking('paintChild gets called twice', (WidgetTester tester) async {
+  testWidgets('paintChild gets called twice', (WidgetTester tester) async {
     await tester.pumpWidget(
       Flow(
         delegate: DuplicatePainterOpacityFlowDelegate(1.0),
@@ -128,24 +126,25 @@ void main() {
     );
     final dynamic exception = tester.takeException();
     expect(exception, isFlutterError);
-    final FlutterError error = exception as FlutterError;
-    expect(error.toStringDeep(), equalsIgnoringHashCodes(
-      'FlutterError\n'
-      '   Cannot call paintChild twice for the same child.\n'
-      '   The flow delegate of type DuplicatePainterOpacityFlowDelegate\n'
-      '   attempted to paint child 0 multiple times, which is not\n'
-      '   permitted.\n',
-    ));
+    final error = exception as FlutterError;
+    expect(
+      error.toStringDeep(),
+      equalsIgnoringHashCodes(
+        'FlutterError\n'
+        '   Cannot call paintChild twice for the same child.\n'
+        '   The flow delegate of type DuplicatePainterOpacityFlowDelegate\n'
+        '   attempted to paint child 0 multiple times, which is not\n'
+        '   permitted.\n',
+      ),
+    );
   });
 
-  testWidgetsWithLeakTracking('Flow opacity layer', (WidgetTester tester) async {
-    const double opacity = 0.2;
+  testWidgets('Flow opacity layer', (WidgetTester tester) async {
+    const opacity = 0.2;
     await tester.pumpWidget(
       Flow(
         delegate: OpacityFlowDelegate(opacity),
-        children: const <Widget>[
-          SizedBox(width: 100.0, height: 100.0),
-        ],
+        children: const <Widget>[SizedBox(width: 100.0, height: 100.0)],
       ),
     );
     ContainerLayer? layer = RendererBinding.instance.renderView.debugLayer;
@@ -153,19 +152,17 @@ void main() {
       layer = layer.firstChild as ContainerLayer?;
     }
     expect(layer, isA<OpacityLayer>());
-    final OpacityLayer? opacityLayer = layer as OpacityLayer?;
+    final opacityLayer = layer as OpacityLayer?;
     expect(opacityLayer!.alpha, equals(opacity * 255));
     expect(layer!.firstChild, isA<TransformLayer>());
   });
 
-  testWidgetsWithLeakTracking('Flow can set and update clipBehavior', (WidgetTester tester) async {
-    const double opacity = 0.2;
+  testWidgets('Flow can set and update clipBehavior', (WidgetTester tester) async {
+    const opacity = 0.2;
     await tester.pumpWidget(
       Flow(
         delegate: OpacityFlowDelegate(opacity),
-        children: const <Widget>[
-          SizedBox(width: 100.0, height: 100.0),
-        ],
+        children: const <Widget>[SizedBox(width: 100.0, height: 100.0)],
       ),
     );
 
@@ -178,23 +175,19 @@ void main() {
         Flow(
           delegate: OpacityFlowDelegate(opacity),
           clipBehavior: clip,
-          children: const <Widget>[
-            SizedBox(width: 100.0, height: 100.0),
-          ],
+          children: const <Widget>[SizedBox(width: 100.0, height: 100.0)],
         ),
       );
       expect(renderObject.clipBehavior, clip);
     }
   });
 
-  testWidgetsWithLeakTracking('Flow.unwrapped can set and update clipBehavior', (WidgetTester tester) async {
-    const double opacity = 0.2;
+  testWidgets('Flow.unwrapped can set and update clipBehavior', (WidgetTester tester) async {
+    const opacity = 0.2;
     await tester.pumpWidget(
       Flow.unwrapped(
         delegate: OpacityFlowDelegate(opacity),
-        children: const <Widget>[
-          SizedBox(width: 100.0, height: 100.0),
-        ],
+        children: const <Widget>[SizedBox(width: 100.0, height: 100.0)],
       ),
     );
 
@@ -207,12 +200,136 @@ void main() {
         Flow.unwrapped(
           delegate: OpacityFlowDelegate(opacity),
           clipBehavior: clip,
-          children: const <Widget>[
-            SizedBox(width: 100.0, height: 100.0),
-          ],
+          children: const <Widget>[SizedBox(width: 100.0, height: 100.0)],
         ),
       );
       expect(renderObject.clipBehavior, clip);
     }
   });
+
+  testWidgets('Flow does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      Center(
+        child: Flow(delegate: OpacityFlowDelegate(0.2), children: const <Widget>[Placeholder()]),
+      ),
+    );
+    expect(tester.getSize(find.byType(Flow)), Size.zero);
+  });
+
+  testWidgets('Flow clips the semantics rect of an overflowing child', (WidgetTester tester) async {
+    Widget buildFlow(Clip clipBehavior) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 100,
+            height: 100,
+            child: Flow(
+              delegate: _TranslateFlowDelegate(const Offset(0, 50)),
+              clipBehavior: clipBehavior,
+              children: <Widget>[
+                Semantics(
+                  label: 'target',
+                  container: true,
+                  child: const SizedBox(width: 100, height: 100),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Only the top half of the target is inside the clip.
+    await tester.pumpWidget(buildFlow(Clip.hardEdge));
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('target')).rect,
+      const Rect.fromLTRB(0, 0, 100, 50),
+    );
+
+    // Without clipping, the whole target is visible.
+    await tester.pumpWidget(buildFlow(Clip.none));
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('target')).rect,
+      const Rect.fromLTRB(0, 0, 100, 100),
+    );
+  });
+
+  testWidgets('Flow updates semantics when only repainting', (WidgetTester tester) async {
+    final children = <Widget>[
+      Semantics(label: 'target', container: true, child: const SizedBox(width: 100, height: 100)),
+    ];
+
+    Widget buildFlow(FlowDelegate delegate) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 100,
+            height: 100,
+            child: Flow.unwrapped(delegate: delegate, children: children),
+          ),
+        ),
+      );
+    }
+
+    Rect targetRect() => tester.getSemantics(find.bySemanticsLabel('target')).rect;
+
+    // Repaint triggered by FlowDelegate.shouldRepaint.
+    await tester.pumpWidget(buildFlow(_TranslateFlowDelegate(Offset.zero)));
+    expect(targetRect(), const Rect.fromLTRB(0, 0, 100, 100));
+    await tester.pumpWidget(buildFlow(_TranslateFlowDelegate(const Offset(0, 50))));
+    expect(targetRect(), const Rect.fromLTRB(0, 0, 100, 50));
+
+    // Repaint triggered by the repaint listenable.
+    final offset = ValueNotifier<Offset>(Offset.zero);
+    addTearDown(offset.dispose);
+    await tester.pumpWidget(buildFlow(_ListenableTranslateFlowDelegate(offset)));
+    expect(targetRect(), const Rect.fromLTRB(0, 0, 100, 100));
+    offset.value = const Offset(0, 50);
+    await tester.pump();
+    expect(targetRect(), const Rect.fromLTRB(0, 0, 100, 50));
+    offset.value = const Offset(0, -25);
+    await tester.pump();
+    expect(targetRect(), const Rect.fromLTRB(0, 25, 100, 100));
+  });
+}
+
+class _TranslateFlowDelegate extends FlowDelegate {
+  _TranslateFlowDelegate(this.offset);
+
+  final Offset offset;
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    for (var i = 0; i < context.childCount; ++i) {
+      context.paintChild(i, transform: Matrix4.translationValues(offset.dx, offset.dy, 0.0));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TranslateFlowDelegate oldDelegate) => offset != oldDelegate.offset;
+}
+
+class _ListenableTranslateFlowDelegate extends FlowDelegate {
+  _ListenableTranslateFlowDelegate(this.offset) : super(repaint: offset);
+
+  final ValueNotifier<Offset> offset;
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    for (var i = 0; i < context.childCount; ++i) {
+      context.paintChild(
+        i,
+        transform: Matrix4.translationValues(offset.value.dx, offset.value.dy, 0.0),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ListenableTranslateFlowDelegate oldDelegate) => offset != oldDelegate.offset;
 }

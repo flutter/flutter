@@ -2,6 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'package:flutter/widgets.dart';
+///
+/// @docImport 'image_cache.dart';
+/// @docImport 'image_provider.dart';
+library;
+
 import 'dart:async';
 import 'dart:ui' as ui show Codec, FrameInfo, Image;
 
@@ -13,47 +19,54 @@ import 'package:flutter/scheduler.dart';
 /// ImageInfo objects are used by [ImageStream] objects to represent the
 /// actual data of the image once it has been obtained.
 ///
-/// The receiver of an [ImageInfo] object must call [dispose]. To safely share
-/// the object with other clients, use the [clone] method before calling
-/// dispose.
+/// The disposing contract for [ImageInfo] (as well as for [ui.Image])
+/// is different from traditional one, where
+/// an object should dispose a member if the object created the member.
+/// Instead, the disposal contract is as follows:
+///
+/// * [ImageInfo] disposes [image], even if it is received as a constructor argument.
+/// * [ImageInfo] is expected to be disposed not by the object, that created it,
+/// but by the object that owns reference to it.
+/// * It is expected that only one object owns reference to [ImageInfo] object.
+///
+/// Safety tips:
+///
+///  * To share the [ImageInfo] or [ui.Image] between objects, use the [clone] method,
+/// which will not clone the entire underlying image, but only reference to it and information about it.
+///  * After passing a [ui.Image] or [ImageInfo] reference to another object,
+/// release the reference.
 @immutable
 class ImageInfo {
   /// Creates an [ImageInfo] object for the given [image] and [scale].
   ///
   /// The [debugLabel] may be used to identify the source of this image.
-  const ImageInfo({ required this.image, this.scale = 1.0, this.debugLabel });
+  ///
+  /// See details for disposing contract in the class description.
+  ImageInfo({required this.image, this.scale = 1.0, this.debugLabel}) {
+    assert(debugMaybeDispatchCreated('painting', 'ImageInfo', this));
+  }
 
   /// Creates an [ImageInfo] with a cloned [image].
-  ///
-  /// Once all outstanding references to the [image] are disposed, it is no
-  /// longer safe to access properties of it or attempt to draw it. Clones serve
-  /// to create new references to the underlying image data that can safely be
-  /// disposed without knowledge of whether some other reference holder will
-  /// still need access to the underlying image. Once a client disposes of its
-  /// own image reference, it can no longer access the image, but other clients
-  /// will be able to access their own references.
   ///
   /// This method must be used in cases where a client holding an [ImageInfo]
   /// needs to share the image info object with another client and will still
   /// need to access the underlying image data at some later point, e.g. to
   /// share it again with another client.
   ///
+  /// See details for disposing contract in the class description.
+  ///
   /// See also:
   ///
-  ///  * [Image.clone], which describes how and why to clone images.
+  ///  * [ui.Image.clone], which describes how and why to clone images.
   ImageInfo clone() {
-    return ImageInfo(
-      image: image.clone(),
-      scale: scale,
-      debugLabel: debugLabel,
-    );
+    return ImageInfo(image: image.clone(), scale: scale, debugLabel: debugLabel);
   }
 
   /// Whether this [ImageInfo] is a [clone] of the `other`.
   ///
-  /// This method is a convenience wrapper for [Image.isCloneOf], and is useful
-  /// for clients that are trying to determine whether new layout or painting
-  /// logic is required when receiving a new image reference.
+  /// This method is a convenience wrapper for [ui.Image.isCloneOf], and is
+  /// useful for clients that are trying to determine whether new layout or
+  /// painting logic is required when receiving a new image reference.
   ///
   /// {@tool snippet}
   ///
@@ -86,9 +99,7 @@ class ImageInfo {
   /// ```
   /// {@end-tool}
   bool isCloneOf(ImageInfo other) {
-    return other.image.isCloneOf(image)
-        && scale == scale
-        && other.debugLabel == debugLabel;
+    return other.image.isCloneOf(image) && other.scale == scale && other.debugLabel == debugLabel;
   }
 
   /// The raw image pixels.
@@ -123,11 +134,13 @@ class ImageInfo {
   /// and no clones of it or the image it contains can be made.
   void dispose() {
     assert((image.debugGetOpenHandleStackTraces()?.length ?? 1) > 0);
+    assert(debugMaybeDispatchDisposed(this));
     image.dispose();
   }
 
   @override
-  String toString() => '${debugLabel != null ? '$debugLabel ' : ''}$image @ ${debugFormatDouble(scale)}x';
+  String toString() =>
+      '${debugLabel != null ? '$debugLabel ' : ''}$image @ ${debugFormatDouble(scale)}x';
 
   @override
   int get hashCode => Object.hash(image, scale, debugLabel);
@@ -137,10 +150,10 @@ class ImageInfo {
     if (other.runtimeType != runtimeType) {
       return false;
     }
-    return other is ImageInfo
-        && other.image == image
-        && other.scale == scale
-        && other.debugLabel == debugLabel;
+    return other is ImageInfo &&
+        other.image == image &&
+        other.scale == scale &&
+        other.debugLabel == debugLabel;
   }
 }
 
@@ -157,11 +170,7 @@ class ImageInfo {
 @immutable
 class ImageStreamListener {
   /// Creates a new [ImageStreamListener].
-  const ImageStreamListener(
-    this.onImage, {
-    this.onChunk,
-    this.onError,
-  });
+  const ImageStreamListener(this.onImage, {this.onChunk, this.onError, this.reportErrors = true});
 
   /// Callback for getting notified that an image is available.
   ///
@@ -204,21 +213,34 @@ class ImageStreamListener {
   /// If an image stream has no listeners that handled the error when the error
   /// was first encountered, then the error is reported using
   /// [FlutterError.reportError], with the [FlutterErrorDetails.silent] flag set
-  /// to true.
+  /// to true. This report is suppressed if a listener whose [reportErrors] is false has ever been
+  /// registered on the completer.
   final ImageErrorListener? onError;
 
+  /// Whether to report errors to [FlutterError.onError] after this listener
+  /// is removed from the [ImageStreamCompleter].
+  ///
+  /// Defaults to true. When false, errors that arrive after removal are
+  /// silently discarded. This is useful when [FlutterError.onError] is
+  /// configured to report errors to a server.
+  ///
+  /// The [Image] widget sets this to false when an [Image.errorBuilder] is
+  /// provided.
+  final bool reportErrors;
+
   @override
-  int get hashCode => Object.hash(onImage, onChunk, onError);
+  int get hashCode => Object.hash(onImage, onChunk, onError, reportErrors);
 
   @override
   bool operator ==(Object other) {
     if (other.runtimeType != runtimeType) {
       return false;
     }
-    return other is ImageStreamListener
-        && other.onImage == onImage
-        && other.onChunk == onChunk
-        && other.onError == onError;
+    return other is ImageStreamListener &&
+        other.onImage == onImage &&
+        other.onChunk == onChunk &&
+        other.onError == onError &&
+        other.reportErrors == reportErrors;
   }
 }
 
@@ -261,11 +283,9 @@ typedef ImageErrorListener = void Function(Object exception, StackTrace? stackTr
 @immutable
 class ImageChunkEvent with Diagnosticable {
   /// Creates a new chunk event.
-  const ImageChunkEvent({
-    required this.cumulativeBytesLoaded,
-    required this.expectedTotalBytes,
-  }) : assert(cumulativeBytesLoaded >= 0),
-       assert(expectedTotalBytes == null || expectedTotalBytes >= 0);
+  const ImageChunkEvent({required this.cumulativeBytesLoaded, required this.expectedTotalBytes})
+    : assert(cumulativeBytesLoaded >= 0),
+      assert(expectedTotalBytes == null || expectedTotalBytes >= 0);
 
   /// The number of bytes that have been received across the wire thus far.
   final int cumulativeBytesLoaded;
@@ -384,7 +404,7 @@ class ImageStream with Diagnosticable {
       return _completer!.removeListener(listener);
     }
     assert(_listeners != null);
-    for (int i = 0; i < _listeners!.length; i += 1) {
+    for (var i = 0; i < _listeners!.length; i += 1) {
       if (_listeners![i] == listener) {
         _listeners!.removeAt(i);
         break;
@@ -408,19 +428,23 @@ class ImageStream with Diagnosticable {
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
-    properties.add(ObjectFlagProperty<ImageStreamCompleter>(
-      'completer',
-      _completer,
-      ifPresent: _completer?.toStringShort(),
-      ifNull: 'unresolved',
-    ));
-    properties.add(ObjectFlagProperty<List<ImageStreamListener>>(
-      'listeners',
-      _listeners,
-      ifPresent: '${_listeners?.length} listener${_listeners?.length == 1 ? "" : "s" }',
-      ifNull: 'no listeners',
-      level: _completer != null ? DiagnosticLevel.hidden : DiagnosticLevel.info,
-    ));
+    properties.add(
+      ObjectFlagProperty<ImageStreamCompleter>(
+        'completer',
+        _completer,
+        ifPresent: _completer?.toStringShort(),
+        ifNull: 'unresolved',
+      ),
+    );
+    properties.add(
+      ObjectFlagProperty<List<ImageStreamListener>>(
+        'listeners',
+        _listeners,
+        ifPresent: '${_listeners?.length} listener${_listeners?.length == 1 ? "" : "s"}',
+        ifNull: 'no listeners',
+        level: _completer != null ? DiagnosticLevel.hidden : DiagnosticLevel.info,
+      ),
+    );
     _completer?.debugFillProperties(properties);
   }
 }
@@ -437,6 +461,7 @@ class ImageStream with Diagnosticable {
 class ImageStreamCompleterHandle {
   ImageStreamCompleterHandle._(ImageStreamCompleter this._completer) {
     _completer!._keepAliveHandles += 1;
+    assert(debugMaybeDispatchCreated('painting', 'ImageStreamCompleterHandle', this));
   }
 
   ImageStreamCompleter? _completer;
@@ -453,6 +478,7 @@ class ImageStreamCompleterHandle {
     _completer!._keepAliveHandles -= 1;
     _completer!._maybeDispose();
     _completer = null;
+    assert(debugMaybeDispatchDisposed(this));
   }
 }
 
@@ -493,10 +519,6 @@ abstract class ImageStreamCompleter with Diagnosticable {
   @visibleForTesting
   bool get hasListeners => _listeners.isNotEmpty;
 
-  /// We must avoid disposing a completer if it has never had a listener, even
-  /// if all [keepAlive] handles get disposed.
-  bool _hadAtLeastOneListener = false;
-
   /// Whether the future listeners added to this completer are initial listeners.
   ///
   /// This can be set to true when an [ImageStream] adds its initial listeners to
@@ -505,6 +527,13 @@ abstract class ImageStreamCompleter with Diagnosticable {
   /// [_addingInitialListeners] can be set to false to indicate to the listeners
   /// that they are being called asynchronously.
   bool _addingInitialListeners = false;
+
+  /// Whether a listener with [ImageStreamListener.reportErrors] set to false
+  /// has ever been added.
+  ///
+  /// When true, [reportError] skips [FlutterError.reportError] for errors
+  /// that arrive after all listeners have been removed.
+  bool _hadErrorListener = false;
 
   /// Adds a listener callback that is called whenever a new concrete [ImageInfo]
   /// object is available or an error is reported. If a concrete image is
@@ -522,7 +551,10 @@ abstract class ImageStreamCompleter with Diagnosticable {
   ///    automatically removed after first image load or error.
   void addListener(ImageStreamListener listener) {
     _checkDisposed();
-    _hadAtLeastOneListener = true;
+    // Track that a listener opted out of error reporting.
+    if (!listener.reportErrors) {
+      _hadErrorListener = true;
+    }
     _listeners.add(listener);
     if (_currentImage != null) {
       try {
@@ -606,6 +638,7 @@ abstract class ImageStreamCompleter with Diagnosticable {
   }
 
   int _keepAliveHandles = 0;
+
   /// Creates an [ImageStreamCompleterHandle] that will prevent this stream from
   /// being disposed at least until the handle is disposed.
   ///
@@ -628,7 +661,7 @@ abstract class ImageStreamCompleter with Diagnosticable {
   /// disposed, this image stream is no longer usable.
   void removeListener(ImageStreamListener listener) {
     _checkDisposed();
-    for (int i = 0; i < _listeners.length; i += 1) {
+    for (var i = 0; i < _listeners.length; i += 1) {
       if (_listeners[i] == listener) {
         _listeners.removeAt(i);
         break;
@@ -636,7 +669,7 @@ abstract class ImageStreamCompleter with Diagnosticable {
     }
     if (_listeners.isEmpty) {
       final List<VoidCallback> callbacks = _onLastListenerRemovedCallbacks.toList();
-      for (final VoidCallback callback in callbacks) {
+      for (final callback in callbacks) {
         callback();
       }
       _onLastListenerRemovedCallbacks.clear();
@@ -646,9 +679,27 @@ abstract class ImageStreamCompleter with Diagnosticable {
 
   bool _disposed = false;
 
+  /// Called when this [ImageStreamCompleter] has actually been disposed.
+  ///
+  /// Subclasses should override this if they need to clean up resources when
+  /// they are disposed.
+  @mustCallSuper
+  @protected
+  void onDisposed() {}
+
+  /// Disposes this [ImageStreamCompleter] unless:
+  ///
+  ///   1. It is already disposed
+  ///   2. It has listeners.
+  ///   3. It has active "keep alive" handles.
+  @nonVirtual
+  void maybeDispose() {
+    _maybeDispose();
+  }
+
   @mustCallSuper
   void _maybeDispose() {
-    if (!_hadAtLeastOneListener || _disposed || _listeners.isNotEmpty || _keepAliveHandles != 0) {
+    if (_disposed || _listeners.isNotEmpty || _keepAliveHandles != 0) {
       return;
     }
 
@@ -656,6 +707,7 @@ abstract class ImageStreamCompleter with Diagnosticable {
     _currentImage?.dispose();
     _currentImage = null;
     _disposed = true;
+    onDisposed();
   }
 
   void _checkDisposed() {
@@ -704,9 +756,8 @@ abstract class ImageStreamCompleter with Diagnosticable {
       return;
     }
     // Make a copy to allow for concurrent modification.
-    final List<ImageStreamListener> localListeners =
-        List<ImageStreamListener>.of(_listeners);
-    for (final ImageStreamListener listener in localListeners) {
+    final localListeners = List<ImageStreamListener>.of(_listeners);
+    for (final listener in localListeners) {
       try {
         listener.onImage(image.clone(), false);
       } catch (exception, stack) {
@@ -725,7 +776,9 @@ abstract class ImageStreamCompleter with Diagnosticable {
   /// If no error listeners (listeners with an [ImageStreamListener.onError]
   /// specified) are attached, or if the handlers all rethrow the exception
   /// verbatim (with `throw exception`), a [FlutterError] will be reported using
-  /// [FlutterError.reportError].
+  /// [FlutterError.reportError]. This report is suppressed if
+  /// [ImageStreamListener] whose [ImageStreamListener.reportErrors] is false has ever been registered on
+  /// this completer.
   ///
   /// The `context` should be a string describing where the error was caught, in
   /// a form that will make sense in English when following the word "thrown",
@@ -767,7 +820,7 @@ abstract class ImageStreamCompleter with Diagnosticable {
     );
 
     // Make a copy to allow for concurrent modification.
-    final List<ImageErrorListener> localErrorListeners = <ImageErrorListener>[
+    final localErrorListeners = <ImageErrorListener>[
       ..._listeners
           .map<ImageErrorListener?>((ImageStreamListener listener) => listener.onError)
           .whereType<ImageErrorListener>(),
@@ -776,8 +829,8 @@ abstract class ImageStreamCompleter with Diagnosticable {
 
     _ephemeralErrorListeners.clear();
 
-    bool handled = false;
-    for (final ImageErrorListener errorListener in localErrorListeners) {
+    var handled = false;
+    for (final errorListener in localErrorListeners) {
       try {
         errorListener(exception, stack);
         handled = true;
@@ -795,6 +848,12 @@ abstract class ImageStreamCompleter with Diagnosticable {
       }
     }
     if (!handled) {
+      // If a listener with reportErrors=false was previously registered,
+      // the error was intended to be handled. Skip reporting to
+      // FlutterError.onError after the widget is disposed.
+      if (_hadErrorListener) {
+        return;
+      }
       FlutterError.reportError(_currentError!);
     }
   }
@@ -811,7 +870,7 @@ abstract class ImageStreamCompleter with Diagnosticable {
           .map<ImageChunkListener?>((ImageStreamListener listener) => listener.onChunk)
           .whereType<ImageChunkListener>()
           .toList();
-      for (final ImageChunkListener listener in localListeners) {
+      for (final listener in localListeners) {
         listener(event);
       }
     }
@@ -822,17 +881,29 @@ abstract class ImageStreamCompleter with Diagnosticable {
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder description) {
     super.debugFillProperties(description);
-    description.add(DiagnosticsProperty<ImageInfo>('current', _currentImage, ifNull: 'unresolved', showName: false));
-    description.add(ObjectFlagProperty<List<ImageStreamListener>>(
-      'listeners',
-      _listeners,
-      ifPresent: '${_listeners.length} listener${_listeners.length == 1 ? "" : "s" }',
-    ));
-    description.add(ObjectFlagProperty<List<ImageErrorListener>>(
-      'ephemeralErrorListeners',
-      _ephemeralErrorListeners,
-      ifPresent: '${_ephemeralErrorListeners.length} ephemeralErrorListener${_ephemeralErrorListeners.length == 1 ? "" : "s" }',
-    ));
+    description.add(
+      DiagnosticsProperty<ImageInfo>(
+        'current',
+        _currentImage,
+        ifNull: 'unresolved',
+        showName: false,
+      ),
+    );
+    description.add(
+      ObjectFlagProperty<List<ImageStreamListener>>(
+        'listeners',
+        _listeners,
+        ifPresent: '${_listeners.length} listener${_listeners.length == 1 ? "" : "s"}',
+      ),
+    );
+    description.add(
+      ObjectFlagProperty<List<ImageErrorListener>>(
+        'ephemeralErrorListeners',
+        _ephemeralErrorListeners,
+        ifPresent:
+            '${_ephemeralErrorListeners.length} ephemeralErrorListener${_ephemeralErrorListeners.length == 1 ? "" : "s"}',
+      ),
+    );
     description.add(FlagProperty('disposed', value: _disposed, ifTrue: '<disposed>'));
   }
 }
@@ -854,16 +925,22 @@ class OneFrameImageStreamCompleter extends ImageStreamCompleter {
   /// argument on [FlutterErrorDetails] set to true, meaning that by default the
   /// message is only dumped to the console in debug mode (see [
   /// FlutterErrorDetails]).
-  OneFrameImageStreamCompleter(Future<ImageInfo> image, { InformationCollector? informationCollector }) {
-    image.then<void>(setImage, onError: (Object error, StackTrace stack) {
-      reportError(
-        context: ErrorDescription('resolving a single-frame image stream'),
-        exception: error,
-        stack: stack,
-        informationCollector: informationCollector,
-        silent: true,
-      );
-    });
+  OneFrameImageStreamCompleter(
+    Future<ImageInfo> image, {
+    InformationCollector? informationCollector,
+  }) {
+    image.then<void>(
+      setImage,
+      onError: (Object error, StackTrace stack) {
+        reportError(
+          context: ErrorDescription('resolving a single-frame image stream'),
+          exception: error,
+          stack: stack,
+          informationCollector: informationCollector,
+          silent: true,
+        );
+      },
+    );
   }
 }
 
@@ -905,7 +982,8 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
   /// Immediately starts decoding the first image frame when the codec is ready.
   ///
   /// The `codec` parameter is a future for an initialized [ui.Codec] that will
-  /// be used to decode the image.
+  /// be used to decode the image. This completer takes ownership of the passed
+  /// `codec` and will dispose it once it is no longer needed.
   ///
   /// The `scale` parameter is the linear scale factor for drawing this frames
   /// of this image at their intended size.
@@ -919,24 +997,27 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
   /// (see [addListener]).
   MultiFrameImageStreamCompleter({
     required Future<ui.Codec> codec,
-    required double scale,
+    required this._scale,
     String? debugLabel,
     Stream<ImageChunkEvent>? chunkEvents,
     InformationCollector? informationCollector,
-  }) : _informationCollector = informationCollector,
-       _scale = scale {
+  }) : _informationCollector = informationCollector {
     this.debugLabel = debugLabel;
-    codec.then<void>(_handleCodecReady, onError: (Object error, StackTrace stack) {
-      reportError(
-        context: ErrorDescription('resolving an image codec'),
-        exception: error,
-        stack: stack,
-        informationCollector: informationCollector,
-        silent: true,
-      );
-    });
+    codec.then<void>(
+      _handleCodecReady,
+      onError: (Object error, StackTrace stack) {
+        reportError(
+          context: ErrorDescription('resolving an image codec'),
+          exception: error,
+          stack: stack,
+          informationCollector: informationCollector,
+          silent: true,
+        );
+      },
+    );
     if (chunkEvents != null) {
-      _chunkSubscription = chunkEvents.listen(reportImageChunkEvent,
+      _chunkSubscription = chunkEvents.listen(
+        reportImageChunkEvent,
         onError: (Object error, StackTrace stack) {
           reportError(
             context: ErrorDescription('loading an image'),
@@ -980,21 +1061,33 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
     if (!hasListeners) {
       return;
     }
-    assert(_nextFrame != null);
+    // A listener can be re-added after this callback was scheduled (for
+    // example when TickerMode toggles during a route transition). That
+    // restarts decoding in addListener, which discards _nextFrame. The
+    // in-flight decode schedules a new callback when it completes.
+    if (_nextFrame == null) {
+      return;
+    }
     if (_isFirstFrame() || _hasFrameDurationPassed(timestamp)) {
-      _emitFrame(ImageInfo(
-        image: _nextFrame!.image.clone(),
-        scale: _scale,
-        debugLabel: debugLabel,
-      ));
+      _emitFrame(
+        ImageInfo(image: _nextFrame!.image.clone(), scale: _scale, debugLabel: debugLabel),
+      );
       _shownTimestamp = timestamp;
       _frameDuration = _nextFrame!.duration;
       _nextFrame!.image.dispose();
       _nextFrame = null;
+      if (_codec == null) {
+        // codec was disposed during _emitFrame
+        return;
+      }
       final int completedCycles = _framesEmitted ~/ _codec!.frameCount;
       if (_codec!.repetitionCount == -1 || completedCycles <= _codec!.repetitionCount) {
         _decodeNextFrameAndSchedule();
+        return;
       }
+
+      _codec!.dispose();
+      _codec = null;
       return;
     }
     final Duration delay = _frameDuration! - (timestamp - _shownTimestamp);
@@ -1028,6 +1121,11 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
       );
       return;
     }
+    if (_codec == null) {
+      // codec was disposed during getNextFrame
+      return;
+    }
+
     if (_codec!.frameCount == 1) {
       // ImageStreamCompleter listeners removed while waiting for next frame to
       // be decoded.
@@ -1037,13 +1135,14 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
       }
       // This is not an animated image, just return it and don't schedule more
       // frames.
-      _emitFrame(ImageInfo(
-        image: _nextFrame!.image.clone(),
-        scale: _scale,
-        debugLabel: debugLabel,
-      ));
+      _emitFrame(
+        ImageInfo(image: _nextFrame!.image.clone(), scale: _scale, debugLabel: debugLabel),
+      );
       _nextFrame!.image.dispose();
       _nextFrame = null;
+
+      _codec?.dispose();
+      _codec = null;
       return;
     }
     _scheduleAppFrame();
@@ -1086,6 +1185,9 @@ class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
       _chunkSubscription?.onData(null);
       _chunkSubscription?.cancel();
       _chunkSubscription = null;
+
+      _codec?.dispose();
+      _codec = null;
     }
   }
 }

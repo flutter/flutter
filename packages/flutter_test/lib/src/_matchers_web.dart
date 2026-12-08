@@ -2,8 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'matchers.dart';
+library;
+
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:matcher/expect.dart';
@@ -55,60 +59,42 @@ class MatchesGoldenFile extends AsyncMatcher {
       return 'matched too many widgets';
     }
     final Element element = elements.single;
-    final RenderObject renderObject = _findRepaintBoundary(element);
-    final Size size = renderObject.paintBounds.size;
-    final TestWidgetsFlutterBinding binding = TestWidgetsFlutterBinding.instance;
-    final ui.FlutterView view = binding.platformDispatcher.implicitView!;
-    final RenderView renderView = binding.renderViews.firstWhere((RenderView r) => r.flutterView == view);
 
-    // Unlike `flutter_tester`, we don't have the ability to render an element
-    // to an image directly. Instead, we will use `window.render()` to render
-    // only the element being requested, and send a request to the test server
-    // requesting it to take a screenshot through the browser's debug interface.
-    _renderElement(view, renderObject);
-    final String? result = await binding.runAsync<String?>(() async {
-      if (autoUpdateGoldenFiles) {
-        await webGoldenComparator.update(size.width, size.height, key);
-        return null;
+    // In CanvasKit and Skwasm, use Layer.toImage to generate the screenshot.
+    final TestWidgetsFlutterBinding binding = TestWidgetsFlutterBinding.instance;
+    return binding.runAsync<String?>(() async {
+      assert(element.renderObject != null);
+      RenderObject renderObject = element.renderObject!;
+      while (!renderObject.isRepaintBoundary) {
+        renderObject = renderObject.parent!;
       }
+      assert(!renderObject.debugNeedsPaint);
+      final layer = renderObject.debugLayer! as OffsetLayer;
+      final ui.Image image = await layer.toImage(renderObject.paintBounds);
       try {
-        final bool success = await webGoldenComparator.compare(size.width, size.height, key);
-        return success ? null : 'does not match';
-      } on TestFailure catch (ex) {
-        return ex.message;
+        final ByteData? bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (bytes == null) {
+          return 'could not encode screenshot.';
+        }
+        if (autoUpdateGoldenFiles) {
+          await goldenFileComparator.update(key, bytes.buffer.asUint8List());
+          return null;
+        }
+        try {
+          final bool success = await goldenFileComparator.compare(bytes.buffer.asUint8List(), key);
+          return success ? null : 'does not match';
+        } on TestFailure catch (ex) {
+          return ex.message;
+        }
+      } finally {
+        image.dispose();
       }
     });
-    _renderElement(view, renderView);
-    return result;
   }
 
   @override
   Description describe(Description description) {
-    final Uri testNameUri = webGoldenComparator.getTestUri(key, version);
+    final Uri testNameUri = goldenFileComparator.getTestUri(key, version);
     return description.add('one widget whose rasterized image matches golden image "$testNameUri"');
   }
-}
-
-RenderObject _findRepaintBoundary(Element element) {
-  assert(element.renderObject != null);
-  RenderObject renderObject = element.renderObject!;
-  while (!renderObject.isRepaintBoundary) {
-    renderObject = renderObject.parent!;
-  }
-  return renderObject;
-}
-
-void _renderElement(ui.FlutterView window, RenderObject renderObject) {
-  assert(renderObject.debugLayer != null);
-  final Layer layer = renderObject.debugLayer!;
-  final ui.SceneBuilder sceneBuilder = ui.SceneBuilder();
-  if (layer is OffsetLayer) {
-    sceneBuilder.pushOffset(-layer.offset.dx, -layer.offset.dy);
-  }
-  // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
-  layer.updateSubtreeNeedsAddToScene();
-  // ignore: invalid_use_of_protected_member
-  layer.addToScene(sceneBuilder);
-  sceneBuilder.pop();
-  window.render(sceneBuilder.build());
 }

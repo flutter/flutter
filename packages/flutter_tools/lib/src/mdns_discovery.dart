@@ -6,15 +6,41 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 import 'package:multicast_dns/multicast_dns.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import 'base/common.dart';
-import 'base/context.dart';
 import 'base/io.dart';
 import 'base/logger.dart';
+import 'base/platform.dart';
 import 'build_info.dart';
 import 'convert.dart';
 import 'device.dart';
-import 'reporting/reporting.dart';
+
+// macOS error code for EADDRINUSE.
+const _kMacOSAddressAlreadyInUseErrno = 48;
+
+String _missingLocalNetworkPermissionsInstructions(String err) =>
+    '''
+Flutter could not access the local network.
+
+Please ensure your IDE or terminal app has permission to access devices on the local network. This allows Flutter to connect to the Dart VM.
+
+You can grant this permission in System Settings > Privacy & Security > Local Network.
+
+$err
+''';
+
+String _portAlreadyInUseInstructions(String err) =>
+    '''
+Flutter could not start mDNS discovery because UDP port 5353 is already in use.
+
+This can happen if another process on your machine is exclusively using port 5353, or if multiple network interfaces share the same IPv4 subnet.
+
+You can check which processes are using port 5353 by running:
+  sudo lsof -i :5353
+
+$err
+''';
 
 /// A wrapper around [MDnsClient] to find a Dart VM Service instance.
 class MDnsVmServiceDiscovery {
@@ -22,14 +48,13 @@ class MDnsVmServiceDiscovery {
   ///
   /// The [_client] parameter will be defaulted to a new [MDnsClient] if null.
   MDnsVmServiceDiscovery({
+    required this._analytics,
+    required this._logger,
+    required this._platform,
     MDnsClient? mdnsClient,
     MDnsClient? preliminaryMDnsClient,
-    required Logger logger,
-    required Usage flutterUsage,
-  })  : _client = mdnsClient ?? MDnsClient(),
-        _preliminaryClient = preliminaryMDnsClient,
-        _logger = logger,
-        _flutterUsage = flutterUsage;
+  }) : _client = mdnsClient ?? MDnsClient(),
+       _preliminaryClient = preliminaryMDnsClient;
 
   final MDnsClient _client;
 
@@ -38,12 +63,11 @@ class MDnsVmServiceDiscovery {
   final MDnsClient? _preliminaryClient;
 
   final Logger _logger;
-  final Usage _flutterUsage;
+  final Analytics _analytics;
+  final Platform _platform;
 
   @visibleForTesting
-  static const String dartVmServiceName = '_dartVmService._tcp.local';
-
-  static MDnsVmServiceDiscovery? get instance => context.get<MDnsVmServiceDiscovery>();
+  static const dartVmServiceName = '_dartVmService._tcp.local';
 
   /// Executes an mDNS query for Dart VM Services.
   /// Checks for services that have already been launched.
@@ -80,8 +104,9 @@ class MDnsVmServiceDiscovery {
     String? applicationId,
     int? deviceVmservicePort,
     bool ipv6 = false,
-    bool useDeviceIPAsHost = false,
+    bool throwOnError = true,
     Duration timeout = const Duration(minutes: 10),
+    bool useDeviceIPAsHost = false,
   }) async {
     // Poll for 5 seconds to see if there are already services running.
     // Use a new instance of MDnsClient so results don't get cached in _client.
@@ -91,10 +116,11 @@ class MDnsVmServiceDiscovery {
     final List<MDnsVmServiceDiscoveryResult> results = await _pollingVmService(
       _preliminaryClient ?? MDnsClient(),
       applicationId: applicationId,
-      deviceVmservicePort: deviceVmservicePort,
+      deviceVmServicePort: deviceVmservicePort,
       ipv6: ipv6,
-      useDeviceIPAsHost: useDeviceIPAsHost,
+      throwOnError: throwOnError,
       timeout: const Duration(seconds: 5),
+      useDeviceIPAsHost: useDeviceIPAsHost,
     );
     if (results.isEmpty) {
       return firstMatchingVmService(
@@ -102,17 +128,21 @@ class MDnsVmServiceDiscovery {
         applicationId: applicationId,
         deviceVmservicePort: deviceVmservicePort,
         ipv6: ipv6,
-        useDeviceIPAsHost: useDeviceIPAsHost,
+        throwOnError: throwOnError,
         timeout: timeout,
+        useDeviceIPAsHost: useDeviceIPAsHost,
       );
     } else if (results.length > 1) {
-      final StringBuffer buffer = StringBuffer();
+      final buffer = StringBuffer();
       buffer.writeln('There are multiple Dart VM Services available.');
-      buffer.writeln('Rerun this command with one of the following passed in as the app-id and device-vmservice-port:');
+      buffer.writeln(
+        'Rerun this command with one of the following passed in as the app-id and device-vmservice-port:',
+      );
       buffer.writeln();
-      for (final MDnsVmServiceDiscoveryResult result in results) {
+      for (final result in results) {
         buffer.writeln(
-            '  flutter attach --app-id "${result.domainName.replaceAll('.$dartVmServiceName', '')}" --device-vmservice-port ${result.port}');
+          '  flutter attach --app-id "${result.domainName.replaceAll('.$dartVmServiceName', '')}" --device-vmservice-port ${result.port}',
+        );
       }
       throwToolExit(buffer.toString());
     }
@@ -147,11 +177,12 @@ class MDnsVmServiceDiscovery {
   @visibleForTesting
   Future<MDnsVmServiceDiscoveryResult?> queryForLaunch({
     required String applicationId,
-    int? deviceVmservicePort,
     String? deviceName,
+    int? deviceVmservicePort,
     bool ipv6 = false,
-    bool useDeviceIPAsHost = false,
+    bool throwOnError = true,
     Duration timeout = const Duration(minutes: 10),
+    bool useDeviceIPAsHost = false,
   }) async {
     // Either the device port or the device name must be provided.
     assert(deviceVmservicePort != null || deviceName != null);
@@ -160,11 +191,12 @@ class MDnsVmServiceDiscovery {
     return firstMatchingVmService(
       _client,
       applicationId: applicationId,
-      deviceVmservicePort: deviceVmservicePort,
       deviceName: deviceName,
+      deviceVmservicePort: deviceVmservicePort,
       ipv6: ipv6,
-      useDeviceIPAsHost: useDeviceIPAsHost,
+      throwOnError: throwOnError,
       timeout: timeout,
+      useDeviceIPAsHost: useDeviceIPAsHost,
     );
   }
 
@@ -175,21 +207,23 @@ class MDnsVmServiceDiscovery {
   Future<MDnsVmServiceDiscoveryResult?> firstMatchingVmService(
     MDnsClient client, {
     String? applicationId,
-    int? deviceVmservicePort,
     String? deviceName,
+    int? deviceVmservicePort,
     bool ipv6 = false,
-    bool useDeviceIPAsHost = false,
+    bool throwOnError = true,
     Duration timeout = const Duration(minutes: 10),
+    bool useDeviceIPAsHost = false,
   }) async {
     final List<MDnsVmServiceDiscoveryResult> results = await _pollingVmService(
       client,
       applicationId: applicationId,
-      deviceVmservicePort: deviceVmservicePort,
       deviceName: deviceName,
+      deviceVmServicePort: deviceVmservicePort,
       ipv6: ipv6,
-      useDeviceIPAsHost: useDeviceIPAsHost,
-      timeout: timeout,
       quitOnFind: true,
+      throwOnError: throwOnError,
+      timeout: timeout,
+      useDeviceIPAsHost: useDeviceIPAsHost,
     );
     if (results.isEmpty) {
       return null;
@@ -199,8 +233,70 @@ class MDnsVmServiceDiscovery {
 
   Future<List<MDnsVmServiceDiscoveryResult>> _pollingVmService(
     MDnsClient client, {
+    required Duration timeout,
     String? applicationId,
-    int? deviceVmservicePort,
+    String? deviceName,
+    int? deviceVmServicePort,
+    bool ipv6 = false,
+    bool quitOnFind = false,
+    bool throwOnError = true,
+    bool useDeviceIPAsHost = false,
+  }) async {
+    // macOS blocks mDNS unless the app has Local Network permissions.
+    // Since the mDNS client does not handle errors from the socket's stream,
+    // socket exceptions are routed to the current zone. Create an error zone to
+    // catch the socket exception.
+    // See: https://github.com/flutter/flutter/issues/150131
+    final completer = Completer<List<MDnsVmServiceDiscoveryResult>>();
+    unawaited(
+      runZonedGuarded(
+        () async {
+          final List<MDnsVmServiceDiscoveryResult> results = await _doPollingVmService(
+            client,
+            applicationId: applicationId,
+            deviceVmServicePort: deviceVmServicePort,
+            deviceName: deviceName,
+            ipv6: ipv6,
+            useDeviceIPAsHost: useDeviceIPAsHost,
+            timeout: timeout,
+            quitOnFind: quitOnFind,
+          );
+
+          if (!completer.isCompleted) {
+            completer.complete(results);
+          }
+        },
+        (Object error, StackTrace stackTrace) {
+          if (!completer.isCompleted) {
+            completer.completeError(error, stackTrace);
+          }
+        },
+      ),
+    );
+
+    try {
+      return await completer.future;
+    } on SocketException catch (e, stackTrace) {
+      if (!_platform.isMacOS) {
+        rethrow;
+      }
+      _logger.printTrace('mDNS discovery failed: $e\n$stackTrace');
+      if (throwOnError) {
+        final String message = switch (e.osError?.errorCode) {
+          _kMacOSAddressAlreadyInUseErrno => _portAlreadyInUseInstructions(e.toString()),
+          _ => _missingLocalNetworkPermissionsInstructions(e.toString()),
+        };
+        throwToolExit(message);
+      } else {
+        return <MDnsVmServiceDiscoveryResult>[];
+      }
+    }
+  }
+
+  Future<List<MDnsVmServiceDiscoveryResult>> _doPollingVmService(
+    MDnsClient client, {
+    String? applicationId,
+    int? deviceVmServicePort,
     String? deviceName,
     bool ipv6 = false,
     bool useDeviceIPAsHost = false,
@@ -211,24 +307,24 @@ class MDnsVmServiceDiscovery {
     try {
       await client.start();
 
-      final List<MDnsVmServiceDiscoveryResult> results =
-          <MDnsVmServiceDiscoveryResult>[];
+      final results = <MDnsVmServiceDiscoveryResult>[];
 
       // uniqueDomainNames is used to track all domain names of Dart VM services
       // It is later used in this function to determine whether or not to throw an error.
       // We do not want to throw the error if it was unable to find any domain
       // names because that indicates it may be a problem with mDNS, which has
       // a separate error message in _checkForIPv4LinkLocal.
-      final Set<String> uniqueDomainNames = <String>{};
+      final uniqueDomainNames = <String>{};
       // uniqueDomainNamesInResults is used to filter out duplicates with exactly
       // the same domain name from the results.
-      final Set<String> uniqueDomainNamesInResults = <String>{};
+      final uniqueDomainNamesInResults = <String>{};
 
       // Listen for mDNS connections until timeout.
       final Stream<PtrResourceRecord> ptrResourceStream = client.lookup<PtrResourceRecord>(
         ResourceRecordQuery.serverPointer(dartVmServiceName),
-        timeout: timeout
+        timeout: timeout,
       );
+
       await for (final PtrResourceRecord ptr in ptrResourceStream) {
         uniqueDomainNames.add(ptr.domainName);
 
@@ -251,10 +347,8 @@ class MDnsVmServiceDiscovery {
 
         _logger.printTrace('Checking for available port on $domainName');
         final List<SrvResourceRecord> srvRecords = await client
-          .lookup<SrvResourceRecord>(
-            ResourceRecordQuery.service(domainName),
-          )
-          .toList();
+            .lookup<SrvResourceRecord>(ResourceRecordQuery.service(domainName))
+            .toList();
         if (srvRecords.isEmpty) {
           continue;
         }
@@ -263,12 +357,13 @@ class MDnsVmServiceDiscovery {
         final SrvResourceRecord srvRecord = srvRecords.first;
         if (srvRecords.length > 1) {
           _logger.printWarning(
-              'Unexpectedly found more than one Dart VM Service report for $domainName '
-              '- using first one (${srvRecord.port}).');
+            'Unexpectedly found more than one Dart VM Service report for $domainName '
+            '- using first one (${srvRecord.port}).',
+          );
         }
 
-        // If deviceVmservicePort is set, only use records that match it
-        if (deviceVmservicePort != null && srvRecord.port != deviceVmservicePort) {
+        // If deviceVmServicePort is set, only use records that match it
+        if (deviceVmServicePort != null && srvRecord.port != deviceVmServicePort) {
           continue;
         }
 
@@ -281,46 +376,44 @@ class MDnsVmServiceDiscovery {
         InternetAddress? ipAddress;
         if (useDeviceIPAsHost) {
           List<IPAddressResourceRecord> ipAddresses = await client
-            .lookup<IPAddressResourceRecord>(
-              ipv6
-                  ? ResourceRecordQuery.addressIPv6(srvRecord.target)
-                  : ResourceRecordQuery.addressIPv4(srvRecord.target),
-            )
-            .toList();
+              .lookup<IPAddressResourceRecord>(
+                ipv6
+                    ? ResourceRecordQuery.addressIPv6(srvRecord.target)
+                    : ResourceRecordQuery.addressIPv4(srvRecord.target),
+              )
+              .toList();
           if (ipAddresses.isEmpty) {
             throwToolExit('Did not find IP for service ${srvRecord.target}.');
           }
 
           // Filter out link-local addresses.
           if (ipAddresses.length > 1) {
-            ipAddresses = ipAddresses.where((IPAddressResourceRecord element) => !element.address.isLinkLocal).toList();
+            ipAddresses = ipAddresses
+                .where((IPAddressResourceRecord element) => !element.address.isLinkLocal)
+                .toList();
           }
 
           ipAddress = ipAddresses.first.address;
           if (ipAddresses.length > 1) {
             _logger.printWarning(
-                'Unexpectedly found more than one IP for Dart VM Service ${srvRecord.target} '
-                '- using first one ($ipAddress).');
+              'Unexpectedly found more than one IP for Dart VM Service ${srvRecord.target} '
+              '- using first one ($ipAddress).',
+            );
           }
         }
 
         _logger.printTrace('Checking for authentication code for $domainName');
         final List<TxtResourceRecord> txt = await client
-          .lookup<TxtResourceRecord>(
-              ResourceRecordQuery.text(domainName),
-          )
-          .toList();
+            .lookup<TxtResourceRecord>(ResourceRecordQuery.text(domainName))
+            .toList();
 
-        String authCode = '';
+        var authCode = '';
         if (txt.isNotEmpty) {
           authCode = _getAuthCode(txt.first.text);
         }
-        results.add(MDnsVmServiceDiscoveryResult(
-          domainName,
-          srvRecord.port,
-          authCode,
-          ipAddress: ipAddress
-        ));
+        results.add(
+          MDnsVmServiceDiscoveryResult(domainName, srvRecord.port, authCode, ipAddress: ipAddress),
+        );
         uniqueDomainNamesInResults.add(domainName);
         if (quitOnFind) {
           return results;
@@ -329,13 +422,10 @@ class MDnsVmServiceDiscovery {
 
       // If applicationId is set and quitOnFind is true and no results matching
       // the applicationId were found but other results were found, throw an error.
-      if (applicationId != null &&
-          quitOnFind &&
-          results.isEmpty &&
-          uniqueDomainNames.isNotEmpty) {
-        String message = 'Did not find a Dart VM Service advertised for $applicationId';
-        if (deviceVmservicePort != null) {
-          message += ' on port $deviceVmservicePort';
+      if (applicationId != null && quitOnFind && results.isEmpty && uniqueDomainNames.isNotEmpty) {
+        var message = 'Did not find a Dart VM Service advertised for $applicationId';
+        if (deviceVmServicePort != null) {
+          message += ' on port $deviceVmServicePort';
         }
         throwToolExit('$message.');
       }
@@ -349,16 +439,19 @@ class MDnsVmServiceDiscovery {
   @visibleForTesting
   bool deviceNameMatchesTargetName(String deviceName, String targetName) {
     // Remove `.local` from the name along with any non-word, non-digit characters.
-    final RegExp cleanedNameRegex = RegExp(r'\.local|\W');
-    final String cleanedDeviceName = deviceName.trim().toLowerCase().replaceAll(cleanedNameRegex, '');
+    final cleanedNameRegex = RegExp(r'\.local|\W');
+    final String cleanedDeviceName = deviceName.trim().toLowerCase().replaceAll(
+      cleanedNameRegex,
+      '',
+    );
     final String cleanedTargetName = targetName.toLowerCase().replaceAll(cleanedNameRegex, '');
     return cleanedDeviceName == cleanedTargetName;
   }
 
   String _getAuthCode(String txtRecord) {
-    const String authCodePrefix = 'authCode=';
-    final Iterable<String> matchingRecords =
-        LineSplitter.split(txtRecord).where((String record) => record.startsWith(authCodePrefix));
+    const authCodePrefix = 'authCode=';
+    final Iterable<String> matchingRecords = LineSplitter.split(txtRecord)
+        .where((String record) => record.startsWith(authCodePrefix));
     if (matchingRecords.isEmpty) {
       return '';
     }
@@ -384,18 +477,20 @@ class MDnsVmServiceDiscovery {
   Future<Uri?> getVMServiceUriForAttach(
     String? applicationId,
     Device device, {
-    bool usesIpv6 = false,
-    int? hostVmservicePort,
     int? deviceVmservicePort,
-    bool useDeviceIPAsHost = false,
+    int? hostVmservicePort,
+    bool throwOnError = true,
     Duration timeout = const Duration(minutes: 10),
+    bool useDeviceIPAsHost = false,
+    bool usesIpv6 = false,
   }) async {
     final MDnsVmServiceDiscoveryResult? result = await queryForAttach(
       applicationId: applicationId,
       deviceVmservicePort: deviceVmservicePort,
       ipv6: usesIpv6,
-      useDeviceIPAsHost: useDeviceIPAsHost,
+      throwOnError: throwOnError,
       timeout: timeout,
+      useDeviceIPAsHost: useDeviceIPAsHost,
     );
     return _handleResult(
       result,
@@ -404,7 +499,7 @@ class MDnsVmServiceDiscovery {
       deviceVmservicePort: deviceVmservicePort,
       hostVmservicePort: hostVmservicePort,
       usesIpv6: usesIpv6,
-      useDeviceIPAsHost: useDeviceIPAsHost
+      useDeviceIPAsHost: useDeviceIPAsHost,
     );
   }
 
@@ -420,19 +515,21 @@ class MDnsVmServiceDiscovery {
   Future<Uri?> getVMServiceUriForLaunch(
     String applicationId,
     Device device, {
-    bool usesIpv6 = false,
-    int? hostVmservicePort,
     int? deviceVmservicePort,
-    bool useDeviceIPAsHost = false,
+    int? hostVmservicePort,
+    bool throwOnError = true,
     Duration timeout = const Duration(minutes: 10),
+    bool useDeviceIPAsHost = false,
+    bool usesIpv6 = false,
   }) async {
     final MDnsVmServiceDiscoveryResult? result = await queryForLaunch(
       applicationId: applicationId,
-      deviceVmservicePort: deviceVmservicePort,
       deviceName: deviceVmservicePort == null ? device.name : null,
+      deviceVmservicePort: deviceVmservicePort,
       ipv6: usesIpv6,
-      useDeviceIPAsHost: useDeviceIPAsHost,
+      throwOnError: throwOnError,
       timeout: timeout,
+      useDeviceIPAsHost: useDeviceIPAsHost,
     );
     return _handleResult(
       result,
@@ -441,7 +538,7 @@ class MDnsVmServiceDiscovery {
       deviceVmservicePort: deviceVmservicePort,
       hostVmservicePort: hostVmservicePort,
       usesIpv6: usesIpv6,
-      useDeviceIPAsHost: useDeviceIPAsHost
+      useDeviceIPAsHost: useDeviceIPAsHost,
     );
   }
 
@@ -464,9 +561,7 @@ class MDnsVmServiceDiscovery {
     if (useDeviceIPAsHost && ipAddress != null) {
       host = ipAddress.address;
     } else {
-      host = usesIpv6
-      ? InternetAddress.loopbackIPv6.address
-      : InternetAddress.loopbackIPv4.address;
+      host = usesIpv6 ? InternetAddress.loopbackIPv6.address : InternetAddress.loopbackIPv4.address;
     }
     return buildVMServiceUri(
       device,
@@ -482,7 +577,7 @@ class MDnsVmServiceDiscovery {
   // then request user interventions with a `printError()` if possible.
   Future<void> _checkForIPv4LinkLocal(Device device) async {
     _logger.printTrace(
-      'mDNS query failed. Checking for an interface with a ipv4 link local address.'
+      'mDNS query failed. Checking for an interface with a ipv4 link local address.',
     );
     final List<NetworkInterface> interfaces = await listNetworkInterfaces(
       includeLinkLocal: true,
@@ -492,48 +587,39 @@ class MDnsVmServiceDiscovery {
       _logInterfaces(interfaces);
     }
     final bool hasIPv4LinkLocal = interfaces.any(
-      (NetworkInterface interface) => interface.addresses.any(
-        (InternetAddress address) => address.isLinkLocal,
-      ),
+      (NetworkInterface interface) =>
+          interface.addresses.any((InternetAddress address) => address.isLinkLocal),
     );
     if (hasIPv4LinkLocal) {
       _logger.printTrace('An interface with an ipv4 link local address was found.');
       return;
     }
     final TargetPlatform targetPlatform = await device.targetPlatform;
-    switch (targetPlatform) {
-      case TargetPlatform.ios:
-        UsageEvent('ios-mdns', 'no-ipv4-link-local', flutterUsage: _flutterUsage).send();
+    switch (targetPlatform.os) {
+      case .ios:
+        _analytics.send(
+          Event.appleUsageEvent(workflow: 'ios-mdns', parameter: 'no-ipv4-link-local'),
+        );
         _logger.printError(
           'The mDNS query for an attached iOS device failed. It may '
           'be necessary to disable the "Personal Hotspot" on the device, and '
           'to ensure that the "Disable unless needed" setting is unchecked '
           'under System Preferences > Network > iPhone USB. '
-          'See https://github.com/flutter/flutter/issues/46698 for details.'
+          'See https://github.com/flutter/flutter/issues/46698 for details.',
         );
-      case TargetPlatform.android:
-      case TargetPlatform.android_arm:
-      case TargetPlatform.android_arm64:
-      case TargetPlatform.android_x64:
-      case TargetPlatform.android_x86:
-      case TargetPlatform.darwin:
-      case TargetPlatform.fuchsia_arm64:
-      case TargetPlatform.fuchsia_x64:
-      case TargetPlatform.linux_arm64:
-      case TargetPlatform.linux_x64:
-      case TargetPlatform.tester:
-      case TargetPlatform.web_javascript:
-      case TargetPlatform.windows_x64:
+      case .android || .macos || .fuchsia || .linux || .tester || .web || .windows:
         _logger.printTrace('No interface with an ipv4 link local address was found.');
+      case .unsupported:
+        TargetPlatform.throwUnsupportedTarget();
     }
   }
 
   void _logInterfaces(List<NetworkInterface> interfaces) {
-    for (final NetworkInterface interface in interfaces) {
+    for (final interface in interfaces) {
       if (_logger.isVerbose) {
         _logger.printTrace('Found interface "${interface.name}":');
         for (final InternetAddress address in interface.addresses) {
-          final String linkLocal = address.isLinkLocal ? 'link local' : '';
+          final linkLocal = address.isLinkLocal ? 'link local' : '';
           _logger.printTrace('\tBound address: "${address.address}" $linkLocal');
         }
       }
@@ -542,12 +628,7 @@ class MDnsVmServiceDiscovery {
 }
 
 class MDnsVmServiceDiscoveryResult {
-  MDnsVmServiceDiscoveryResult(
-    this.domainName,
-    this.port,
-    this.authCode, {
-    this.ipAddress
-  });
+  MDnsVmServiceDiscoveryResult(this.domainName, this.port, this.authCode, {this.ipAddress});
   final String domainName;
   final int port;
   final String authCode;
@@ -562,7 +643,7 @@ Future<Uri> buildVMServiceUri(
   String? authCode,
   bool useDeviceIPAsHost = false,
 ]) async {
-  String path = '/';
+  var path = '/';
   if (authCode != null) {
     path = authCode;
   }
@@ -579,9 +660,9 @@ Future<Uri> buildVMServiceUri(
     // so just use the device's port.
     actualHostPort = devicePort;
   } else {
-    actualHostPort = hostVmservicePort == 0 ?
-    await device.portForwarder?.forward(devicePort) :
-    hostVmservicePort;
+    actualHostPort = hostVmservicePort == 0
+        ? await device.portForwarder?.forward(devicePort)
+        : hostVmservicePort;
   }
   return Uri(scheme: 'http', host: host, port: actualHostPort, path: path);
 }

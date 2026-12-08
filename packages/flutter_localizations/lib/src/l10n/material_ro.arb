@@ -55,7 +55,6 @@
   "reorderItemRight": "Mutați la dreapta",
   "expandedIconTapHint": "Restrângeți",
   "collapsedIconTapHint": "Extindeți",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "un caracter rămas",
   "remainingTextFieldCharacterCountOther": "$remainingCount de caractere rămase",
   "refreshIndicatorSemanticLabel": "Actualizați",
@@ -149,5 +148,7 @@
   "menuDismissLabel": "Respingeți meniul",
   "lookUpButtonLabel": "Privire în sus",
   "searchWebButtonLabel": "Căutați pe web",
-  "shareButtonLabel": "Trimiteți…"
+  "shareButtonLabel": "Trimiteți",
+  "clearButtonTooltip": "Ștergeți textul",
+  "selectedDateLabel": "Selectată"
 }

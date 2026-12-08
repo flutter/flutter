@@ -51,7 +51,6 @@
   "reorderItemRight": "Mou cap a la dreta",
   "expandedIconTapHint": "Replega",
   "collapsedIconTapHint": "Desplega",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "Queda 1 caràcter",
   "remainingTextFieldCharacterCountOther": "Queden $remainingCount caràcters",
   "refreshIndicatorSemanticLabel": "Actualitza",
@@ -145,5 +144,7 @@
   "menuDismissLabel": "Ignora el menú",
   "lookUpButtonLabel": "Mira amunt",
   "searchWebButtonLabel": "Cerca al web",
-  "shareButtonLabel": "Comparteix..."
+  "shareButtonLabel": "Comparteix",
+  "clearButtonTooltip": "Esborra el text",
+  "selectedDateLabel": "Seleccionat"
 }

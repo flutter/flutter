@@ -5,14 +5,12 @@
 import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgetsWithLeakTracking('has correct backdrop filters', (WidgetTester tester) async {
+  testWidgets('has correct backdrop filters', (WidgetTester tester) async {
     await tester.pumpWidget(
       CupertinoApp(
         home: Center(
@@ -42,19 +40,11 @@ void main() {
       // for blur and saturation, but checking if it's a _ComposeImageFilter
       // should be enough. Outer and inner parameters don't matter, we just need
       // a new _ComposeImageFilter to get its runtimeType.
-      //
-      // As web doesn't support ImageFilter.compose, we use just blur when
-      // kIsWeb.
-      kIsWeb
-          ? ImageFilter.blur().runtimeType
-          : ImageFilter.compose(
-              outer: ImageFilter.blur(),
-              inner: ImageFilter.blur(),
-            ).runtimeType,
+      ImageFilter.compose(outer: ImageFilter.blur(), inner: ImageFilter.blur()).runtimeType,
     );
   });
 
-  testWidgetsWithLeakTracking('has shadow', (WidgetTester tester) async {
+  testWidgets('has shadow', (WidgetTester tester) async {
     await tester.pumpWidget(
       CupertinoApp(
         home: Center(
@@ -78,13 +68,10 @@ void main() {
       ),
     );
 
-    expect(
-      (decoratedBox.decoration as BoxDecoration).boxShadow,
-      isNotNull,
-    );
+    expect((decoratedBox.decoration as ShapeDecoration).shadows, isNotNull);
   });
 
-  testWidgetsWithLeakTracking('is translucent', (WidgetTester tester) async {
+  testWidgets('is translucent', (WidgetTester tester) async {
     await tester.pumpWidget(
       CupertinoApp(
         home: Center(
@@ -111,15 +98,12 @@ void main() {
         // The second DecoratedBox should be the one with color.
         .elementAt(1);
 
-    expect(
-      (decoratedBox.decoration as BoxDecoration).color!.opacity,
-      lessThan(1.0),
-    );
+    expect((decoratedBox.decoration as ShapeDecoration).color!.opacity, lessThan(1.0));
   });
 
-  testWidgetsWithLeakTracking('positions itself at the anchor', (WidgetTester tester) async {
+  testWidgets('positions itself at the anchor', (WidgetTester tester) async {
     // An arbitrary point on the screen to position at.
-    const Offset anchor = Offset(30.0, 40.0);
+    const anchor = Offset(30.0, 40.0);
 
     await tester.pumpWidget(
       CupertinoApp(
@@ -138,10 +122,27 @@ void main() {
     );
 
     expect(
-      tester
-          .getTopLeft(find.byType(CupertinoDesktopTextSelectionToolbarButton)),
+      tester.getTopLeft(find.byType(CupertinoDesktopTextSelectionToolbarButton)),
       // Greater than due to padding internal to the toolbar.
       greaterThan(anchor),
     );
+  });
+
+  testWidgets('CupertinoDesktopTextSelectionToolbar does not crash at zero area', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: Center(
+          child: SizedBox.shrink(
+            child: CupertinoDesktopTextSelectionToolbar(
+              anchor: const Offset(10, 10),
+              children: const <Widget>[Text('X')],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(CupertinoDesktopTextSelectionToolbar)), Size.zero);
   });
 }

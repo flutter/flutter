@@ -6,13 +6,12 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 final Matcher doesNotOverscroll = isNot(paints..circle());
 
 Future<void> slowDrag(WidgetTester tester, Offset start, Offset offset) async {
   final TestGesture gesture = await tester.startGesture(start);
-  for (int index = 0; index < 10; index += 1) {
+  for (var index = 0; index < 10; index += 1) {
     await gesture.moveBy(offset);
     await tester.pump(const Duration(milliseconds: 20));
   }
@@ -20,14 +19,12 @@ Future<void> slowDrag(WidgetTester tester, Offset start, Offset offset) async {
 }
 
 void main() {
-  testWidgetsWithLeakTracking('Overscroll indicator color', (WidgetTester tester) async {
+  testWidgets('Overscroll indicator color', (WidgetTester tester) async {
     await tester.pumpWidget(
       const Directionality(
         textDirection: TextDirection.ltr,
         child: CustomScrollView(
-          slivers: <Widget>[
-            SliverToBoxAdapter(child: SizedBox(height: 2000.0)),
-          ],
+          slivers: <Widget>[SliverToBoxAdapter(child: SizedBox(height: 2000.0))],
         ),
       ),
     );
@@ -56,7 +53,7 @@ void main() {
     expect(painter, doesNotOverscroll);
   });
 
-  testWidgetsWithLeakTracking('Nested scrollable', (WidgetTester tester) async {
+  testWidgets('Nested scrollable', (WidgetTester tester) async {
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -67,17 +64,15 @@ void main() {
           child: const SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: SizedBox(
-                width: 600.0,
-                child: CustomScrollView(
-                  slivers: <Widget>[
-                    SliverToBoxAdapter(child: SizedBox(height: 2000.0)),
-                  ],
-                ),
+              width: 600.0,
+              child: CustomScrollView(
+                slivers: <Widget>[SliverToBoxAdapter(child: SizedBox(height: 2000.0))],
               ),
             ),
           ),
         ),
-      );
+      ),
+    );
 
     final RenderObject outerPainter = tester.renderObject(find.byType(CustomPaint).first);
     final RenderObject innerPainter = tester.renderObject(find.byType(CustomPaint).last);
@@ -87,14 +82,14 @@ void main() {
     expect(innerPainter, paints..circle());
   });
 
-  testWidgetsWithLeakTracking('Overscroll indicator changes side when you drag on the other side', (WidgetTester tester) async {
+  testWidgets('Overscroll indicator changes side when you drag on the other side', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
       const Directionality(
         textDirection: TextDirection.ltr,
         child: CustomScrollView(
-          slivers: <Widget>[
-            SliverToBoxAdapter(child: SizedBox(height: 2000.0)),
-          ],
+          slivers: <Widget>[SliverToBoxAdapter(child: SizedBox(height: 2000.0))],
         ),
       ),
     );
@@ -103,40 +98,46 @@ void main() {
     await slowDrag(tester, const Offset(400.0, 200.0), const Offset(0.0, 10.0));
     expect(painter, paints..circle(x: 400.0));
     await slowDrag(tester, const Offset(100.0, 200.0), const Offset(0.0, 10.0));
-    expect(painter, paints..something((Symbol method, List<dynamic> arguments) {
-      if (method != #drawCircle) {
-        return false;
-      }
-      final Offset center = arguments[0] as Offset;
-      if (center.dx < 400.0) {
-        return true;
-      }
-      throw 'Dragging on left hand side did not overscroll on left hand side.';
-    }));
+    expect(
+      painter,
+      paints..something((Symbol method, List<dynamic> arguments) {
+        if (method != #drawCircle) {
+          return false;
+        }
+        final center = arguments[0] as Offset;
+        if (center.dx < 400.0) {
+          return true;
+        }
+        throw 'Dragging on left hand side did not overscroll on left hand side.';
+      }),
+    );
     await slowDrag(tester, const Offset(700.0, 200.0), const Offset(0.0, 10.0));
-    expect(painter, paints..something((Symbol method, List<dynamic> arguments) {
-      if (method != #drawCircle) {
-        return false;
-      }
-      final Offset center = arguments[0] as Offset;
-      if (center.dx > 400.0) {
-        return true;
-      }
-      throw 'Dragging on right hand side did not overscroll on right hand side.';
-    }));
+    expect(
+      painter,
+      paints..something((Symbol method, List<dynamic> arguments) {
+        if (method != #drawCircle) {
+          return false;
+        }
+        final center = arguments[0] as Offset;
+        if (center.dx > 400.0) {
+          return true;
+        }
+        throw 'Dragging on right hand side did not overscroll on right hand side.';
+      }),
+    );
 
     await tester.pumpAndSettle(const Duration(seconds: 1));
     expect(painter, doesNotOverscroll);
   });
 
-  testWidgetsWithLeakTracking('Overscroll indicator changes side when you shift sides', (WidgetTester tester) async {
+  testWidgets('Overscroll indicator changes side when you shift sides', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
       const Directionality(
         textDirection: TextDirection.ltr,
         child: CustomScrollView(
-          slivers: <Widget>[
-            SliverToBoxAdapter(child: SizedBox(height: 2000.0)),
-          ],
+          slivers: <Widget>[SliverToBoxAdapter(child: SizedBox(height: 2000.0))],
         ),
       ),
     );
@@ -144,21 +145,24 @@ void main() {
     final TestGesture gesture = await tester.startGesture(const Offset(300.0, 200.0));
     await gesture.moveBy(const Offset(0.0, 10.0));
     await tester.pump(const Duration(milliseconds: 20));
-    double oldX = 0.0;
-    for (int index = 0; index < 10; index += 1) {
+    var oldX = 0.0;
+    for (var index = 0; index < 10; index += 1) {
       await gesture.moveBy(const Offset(50.0, 50.0));
       await tester.pump(const Duration(milliseconds: 20));
-      expect(painter, paints..something((Symbol method, List<dynamic> arguments) {
-        if (method != #drawCircle) {
-          return false;
-        }
-        final Offset center = arguments[0] as Offset;
-        if (center.dx <= oldX) {
-          throw 'Sliding to the right did not make the center of the radius slide to the right.';
-        }
-        oldX = center.dx;
-        return true;
-      }));
+      expect(
+        painter,
+        paints..something((Symbol method, List<dynamic> arguments) {
+          if (method != #drawCircle) {
+            return false;
+          }
+          final center = arguments[0] as Offset;
+          if (center.dx <= oldX) {
+            throw 'Sliding to the right did not make the center of the radius slide to the right.';
+          }
+          oldX = center.dx;
+          return true;
+        }),
+      );
     }
     await gesture.up();
 
@@ -167,72 +171,98 @@ void main() {
   });
 
   group("Flipping direction of scrollable doesn't change overscroll behavior", () {
-    testWidgetsWithLeakTracking('down', (WidgetTester tester) async {
+    testWidgets('down', (WidgetTester tester) async {
       await tester.pumpWidget(
         const Directionality(
           textDirection: TextDirection.ltr,
           child: CustomScrollView(
             physics: AlwaysScrollableScrollPhysics(),
-            slivers: <Widget>[
-              SliverToBoxAdapter(child: SizedBox(height: 20.0)),
-            ],
+            slivers: <Widget>[SliverToBoxAdapter(child: SizedBox(height: 20.0))],
           ),
         ),
       );
       final RenderObject painter = tester.renderObject(find.byType(CustomPaint));
       await slowDrag(tester, const Offset(200.0, 200.0), const Offset(0.0, 5.0));
-      expect(painter, paints..save()..circle()..restore()..save()..scale(y: -1.0)..restore()..restore());
+      expect(
+        painter,
+        paints
+          ..save()
+          ..circle()
+          ..restore()
+          ..save()
+          ..scale(y: -1.0)
+          ..restore()
+          ..restore(),
+      );
 
       await tester.pumpAndSettle(const Duration(seconds: 1));
       expect(painter, doesNotOverscroll);
     });
 
-    testWidgetsWithLeakTracking('up', (WidgetTester tester) async {
+    testWidgets('up', (WidgetTester tester) async {
       await tester.pumpWidget(
         const Directionality(
           textDirection: TextDirection.ltr,
           child: CustomScrollView(
             reverse: true,
             physics: AlwaysScrollableScrollPhysics(),
-            slivers: <Widget>[
-              SliverToBoxAdapter(child: SizedBox(height: 20.0)),
-            ],
+            slivers: <Widget>[SliverToBoxAdapter(child: SizedBox(height: 20.0))],
           ),
         ),
       );
       final RenderObject painter = tester.renderObject(find.byType(CustomPaint));
       await slowDrag(tester, const Offset(200.0, 200.0), const Offset(0.0, 5.0));
-      expect(painter, paints..save()..scale(y: -1.0)..restore()..save()..circle()..restore()..restore());
+      expect(
+        painter,
+        paints
+          ..save()
+          ..scale(y: -1.0)
+          ..restore()
+          ..save()
+          ..circle()
+          ..restore()
+          ..restore(),
+      );
 
       await tester.pumpAndSettle(const Duration(seconds: 1));
       expect(painter, doesNotOverscroll);
     });
   });
 
-  testWidgetsWithLeakTracking('Overscroll in both directions', (WidgetTester tester) async {
+  testWidgets('Overscroll in both directions', (WidgetTester tester) async {
     await tester.pumpWidget(
       const Directionality(
         textDirection: TextDirection.ltr,
         child: CustomScrollView(
           physics: AlwaysScrollableScrollPhysics(),
-          slivers: <Widget>[
-            SliverToBoxAdapter(child: SizedBox(height: 20.0)),
-          ],
+          slivers: <Widget>[SliverToBoxAdapter(child: SizedBox(height: 20.0))],
         ),
       ),
     );
     final RenderObject painter = tester.renderObject(find.byType(CustomPaint));
     await slowDrag(tester, const Offset(200.0, 200.0), const Offset(0.0, 5.0));
     expect(painter, paints..circle());
-    expect(painter, isNot(paints..circle()..circle()));
+    expect(
+      painter,
+      isNot(
+        paints
+          ..circle()
+          ..circle(),
+      ),
+    );
     await slowDrag(tester, const Offset(200.0, 200.0), const Offset(0.0, -5.0));
-    expect(painter, paints..circle()..circle());
+    expect(
+      painter,
+      paints
+        ..circle()
+        ..circle(),
+    );
 
     await tester.pumpAndSettle(const Duration(seconds: 1));
     expect(painter, doesNotOverscroll);
   });
 
-  testWidgetsWithLeakTracking('Overscroll ignored from alternate axis', (WidgetTester tester) async {
+  testWidgets('Overscroll ignored from alternate axis', (WidgetTester tester) async {
     await tester.pumpWidget(
       const Directionality(
         textDirection: TextDirection.ltr,
@@ -243,9 +273,7 @@ void main() {
             color: Color(0xFF0000FF),
             child: CustomScrollView(
               physics: AlwaysScrollableScrollPhysics(),
-              slivers: <Widget>[
-                SliverToBoxAdapter(child: SizedBox(height: 20.0)),
-              ],
+              slivers: <Widget>[SliverToBoxAdapter(child: SizedBox(height: 20.0))],
             ),
           ),
         ),
@@ -261,23 +289,34 @@ void main() {
     expect(painter, doesNotOverscroll);
   });
 
-  testWidgetsWithLeakTracking('Overscroll horizontally', (WidgetTester tester) async {
+  testWidgets('Overscroll horizontally', (WidgetTester tester) async {
     await tester.pumpWidget(
       const Directionality(
         textDirection: TextDirection.ltr,
         child: CustomScrollView(
           scrollDirection: Axis.horizontal,
           physics: AlwaysScrollableScrollPhysics(),
-          slivers: <Widget>[
-            SliverToBoxAdapter(child: SizedBox(height: 20.0)),
-          ],
+          slivers: <Widget>[SliverToBoxAdapter(child: SizedBox(height: 20.0))],
         ),
       ),
     );
     final RenderObject painter = tester.renderObject(find.byType(CustomPaint));
     await slowDrag(tester, const Offset(200.0, 200.0), const Offset(5.0, 0.0));
-    expect(painter, paints..rotate(angle: math.pi / 2.0)..circle()..saveRestore());
-    expect(painter, isNot(paints..circle()..circle()));
+    expect(
+      painter,
+      paints
+        ..rotate(angle: math.pi / 2.0)
+        ..circle()
+        ..saveRestore(),
+    );
+    expect(
+      painter,
+      isNot(
+        paints
+          ..circle()
+          ..circle(),
+      ),
+    );
     await slowDrag(tester, const Offset(200.0, 200.0), const Offset(-5.0, 0.0));
     expect(
       painter,
@@ -292,29 +331,27 @@ void main() {
     expect(painter, doesNotOverscroll);
   });
 
-  testWidgetsWithLeakTracking('Nested overscrolls do not throw exceptions', (WidgetTester tester) async {
-    await tester.pumpWidget(Directionality(
-      textDirection: TextDirection.ltr,
-      child: PageView(
-        children: <Widget>[
-          ListView(
-            children: <Widget>[
-              Container(
-                width: 2000.0,
-                height: 2000.0,
-                color: const Color(0xFF00FF00),
-              ),
-            ],
-          ),
-        ],
+  testWidgets('Nested overscrolls do not throw exceptions', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: PageView(
+          children: <Widget>[
+            ListView(
+              children: <Widget>[
+                Container(width: 2000.0, height: 2000.0, color: const Color(0xFF00FF00)),
+              ],
+            ),
+          ],
+        ),
       ),
-    ));
+    );
 
     await tester.dragFrom(const Offset(100.0, 100.0), const Offset(0.0, 2000.0));
     await tester.pumpAndSettle();
   });
 
-  testWidgetsWithLeakTracking('Changing settings', (WidgetTester tester) async {
+  testWidgets('Changing settings', (WidgetTester tester) async {
     RenderObject painter;
 
     await tester.pumpWidget(
@@ -326,17 +363,27 @@ void main() {
             scrollDirection: Axis.horizontal,
             physics: AlwaysScrollableScrollPhysics(),
             reverse: true,
-            slivers: <Widget>[
-              SliverToBoxAdapter(child: SizedBox(height: 20.0)),
-            ],
+            slivers: <Widget>[SliverToBoxAdapter(child: SizedBox(height: 20.0))],
           ),
         ),
       ),
     );
     painter = tester.renderObject(find.byType(CustomPaint));
     await slowDrag(tester, const Offset(200.0, 200.0), const Offset(5.0, 0.0));
-    expect(painter, paints..rotate(angle: math.pi / 2.0)..circle(color: const Color(0x0A00FF00)));
-    expect(painter, isNot(paints..circle()..circle()));
+    expect(
+      painter,
+      paints
+        ..rotate(angle: math.pi / 2.0)
+        ..circle(color: const Color(0x0A00FF00)),
+    );
+    expect(
+      painter,
+      isNot(
+        paints
+          ..circle()
+          ..circle(),
+      ),
+    );
 
     await tester.pumpAndSettle(const Duration(seconds: 1));
     await tester.pumpWidget(
@@ -347,20 +394,33 @@ void main() {
           child: CustomScrollView(
             scrollDirection: Axis.horizontal,
             physics: AlwaysScrollableScrollPhysics(),
-            slivers: <Widget>[
-              SliverToBoxAdapter(child: SizedBox(height: 20.0)),
-            ],
+            slivers: <Widget>[SliverToBoxAdapter(child: SizedBox(height: 20.0))],
           ),
         ),
       ),
     );
     painter = tester.renderObject(find.byType(CustomPaint));
     await slowDrag(tester, const Offset(200.0, 200.0), const Offset(5.0, 0.0));
-    expect(painter, paints..rotate(angle: math.pi / 2.0)..circle(color: const Color(0x0A0000FF))..saveRestore());
-    expect(painter, isNot(paints..circle()..circle()));
+    expect(
+      painter,
+      paints
+        ..rotate(angle: math.pi / 2.0)
+        ..circle(color: const Color(0x0A0000FF))
+        ..saveRestore(),
+    );
+    expect(
+      painter,
+      isNot(
+        paints
+          ..circle()
+          ..circle(),
+      ),
+    );
   });
 
-  testWidgetsWithLeakTracking('CustomScrollView overscroll indicator works if there is sliver before center', (WidgetTester tester) async {
+  testWidgets('CustomScrollView overscroll indicator works if there is sliver before center', (
+    WidgetTester tester,
+  ) async {
     final Key centerKey = UniqueKey();
     await tester.pumpWidget(
       Directionality(
@@ -371,18 +431,14 @@ void main() {
             center: centerKey,
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: <Widget>[
-              SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (BuildContext context, int index) => Text('First sliver $index'),
-                  childCount: 2,
-                ),
+              SliverList.builder(
+                itemCount: 2,
+                itemBuilder: (BuildContext context, int index) => Text('First sliver $index'),
               ),
-              SliverList(
+              SliverList.builder(
                 key: centerKey,
-                delegate: SliverChildBuilderDelegate(
-                  (BuildContext context, int index) => Text('Second sliver $index'),
-                  childCount: 5,
-                ),
+                itemCount: 5,
+                itemBuilder: (BuildContext context, int index) => Text('Second sliver $index'),
               ),
             ],
           ),
@@ -396,120 +452,198 @@ void main() {
     expect(find.text('First sliver 1'), findsOneWidget);
     final RenderObject painter = tester.renderObject(find.byType(CustomPaint));
     // The scroll offset and paint extend should cancel out each other.
-    expect(painter, paints..save()..translate(y: 0.0)..scale()..circle());
+    expect(
+      painter,
+      paints
+        ..save()
+        ..translate(y: 0.0)
+        ..scale()
+        ..circle(),
+    );
   });
 
-  testWidgetsWithLeakTracking('CustomScrollView overscroll indicator works well with [CustomScrollView.center] and [OverscrollIndicatorNotification.paintOffset]', (WidgetTester tester) async {
-    final Key centerKey = UniqueKey();
-    await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: ScrollConfiguration(
-          behavior: const TestScrollBehavior2(),
-          child: NotificationListener<OverscrollIndicatorNotification>(
-            onNotification: (OverscrollIndicatorNotification notification) {
-              if (notification.leading) {
-                notification.paintOffset = 50.0;
-              }
-              return false;
-            },
-            child: CustomScrollView(
-              center: centerKey,
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: <Widget>[
-                SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (BuildContext context, int index) => Text('First sliver $index'),
-                    childCount: 2,
+  testWidgets(
+    'CustomScrollView overscroll indicator works well with [CustomScrollView.center] and [OverscrollIndicatorNotification.paintOffset]',
+    (WidgetTester tester) async {
+      final Key centerKey = UniqueKey();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ScrollConfiguration(
+            behavior: const TestScrollBehavior2(),
+            child: NotificationListener<OverscrollIndicatorNotification>(
+              onNotification: (OverscrollIndicatorNotification notification) {
+                if (notification.leading) {
+                  notification.paintOffset = 50.0;
+                }
+                return false;
+              },
+              child: CustomScrollView(
+                center: centerKey,
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: <Widget>[
+                  SliverList.builder(
+                    itemCount: 2,
+                    itemBuilder: (BuildContext context, int index) => Text('First sliver $index'),
                   ),
-                ),
-                SliverList(
-                  key: centerKey,
-                  delegate: SliverChildBuilderDelegate(
-                    (BuildContext context, int index) => Text('Second sliver $index'),
-                    childCount: 5,
+                  SliverList.builder(
+                    key: centerKey,
+                    itemCount: 5,
+                    itemBuilder: (BuildContext context, int index) => Text('Second sliver $index'),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    expect(find.text('First sliver 1'), findsNothing);
+      expect(find.text('First sliver 1'), findsNothing);
 
-    await slowDrag(tester, const Offset(200.0, 200.0), const Offset(0.0, 5.0)); // offset will be magnified ten times
-    expect(find.text('First sliver 1'), findsOneWidget);
-    final RenderObject painter = tester.renderObject(find.byType(CustomPaint));
-    // The OverscrollIndicator should respect the [OverscrollIndicatorNotification.paintOffset] setting.
-    expect(painter, paints..save()..translate(y: 50.0)..scale()..circle());
-  });
+      await slowDrag(
+        tester,
+        const Offset(200.0, 200.0),
+        const Offset(0.0, 5.0),
+      ); // offset will be magnified ten times
+      expect(find.text('First sliver 1'), findsOneWidget);
+      final RenderObject painter = tester.renderObject(find.byType(CustomPaint));
+      // The OverscrollIndicator should respect the [OverscrollIndicatorNotification.paintOffset] setting.
+      expect(
+        painter,
+        paints
+          ..save()
+          ..translate(y: 50.0)
+          ..scale()
+          ..circle(),
+      );
+    },
+  );
 
-  testWidgetsWithLeakTracking('The OverscrollIndicator should not overflow the scrollable view edge', (WidgetTester tester) async {
+  testWidgets('The OverscrollIndicator should not overflow the scrollable view edge', (
+    WidgetTester tester,
+  ) async {
     // Regressing test for https://github.com/flutter/flutter/issues/64149
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
         child: NotificationListener<OverscrollIndicatorNotification>(
           onNotification: (OverscrollIndicatorNotification notification) {
-            notification.paintOffset = 50.0; // both the leading and trailing indicator have a 50.0 pixels offset.
+            notification.paintOffset =
+                50.0; // both the leading and trailing indicator have a 50.0 pixels offset.
             return false;
           },
           child: const CustomScrollView(
-            slivers: <Widget>[
-              SliverToBoxAdapter(child: SizedBox(height: 2000.0)),
-            ],
+            slivers: <Widget>[SliverToBoxAdapter(child: SizedBox(height: 2000.0))],
           ),
         ),
       ),
     );
     final RenderObject painter = tester.renderObject(find.byType(CustomPaint));
     await slowDrag(tester, const Offset(200.0, 200.0), const Offset(0.0, 5.0));
-    expect(painter, paints..save()..translate(y: 50.0)..scale()..circle());
+    expect(
+      painter,
+      paints
+        ..save()
+        ..translate(y: 50.0)
+        ..scale()
+        ..circle(),
+    );
     // Reverse scroll (30 pixels), and the offset < notification.paintOffset.
     await tester.dragFrom(const Offset(200.0, 200.0), const Offset(0.0, -30.0));
     await tester.pump();
     // The OverscrollIndicator should move with the CustomScrollView.
-    expect(painter, paints..save()..translate(y: 50.0 - 30.0)..scale()..circle());
+    expect(
+      painter,
+      paints
+        ..save()
+        ..translate(y: 50.0 - 30.0)
+        ..scale()
+        ..circle(),
+    );
 
     // Reverse scroll (30+20 pixels) and offset == notification.paintOffset.
     await tester.dragFrom(const Offset(200.0, 200.0), const Offset(0.0, -20.0));
     await tester.pump();
-    expect(painter, paints..save()..translate(y: 50.0 - 50.0)..scale()..circle());
+    expect(
+      painter,
+      paints
+        ..save()
+        ..translate(y: 50.0 - 50.0)
+        ..scale()
+        ..circle(),
+    );
 
     // Reverse scroll (30+20+10 pixels) and offset > notification.paintOffset.
     await tester.dragFrom(const Offset(200.0, 200.0), const Offset(0.0, -10.0));
     await tester.pump();
     // The OverscrollIndicator should not overflow the CustomScrollView's edge.
-    expect(painter, paints..save()..translate(y: 50.0 - 50.0)..scale()..circle());
+    expect(
+      painter,
+      paints
+        ..save()
+        ..translate(y: 50.0 - 50.0)
+        ..scale()
+        ..circle(),
+    );
 
     await tester.pumpAndSettle(); // Finish the leading indicator.
 
     // trigger the trailing indicator
     await slowDrag(tester, const Offset(200.0, 200.0), const Offset(0.0, -200.0));
-    expect(painter, paints..scale(y: -1.0)..save()..translate(y: 50.0)..scale()..circle());
+    expect(
+      painter,
+      paints
+        ..scale(y: -1.0)
+        ..save()
+        ..translate(y: 50.0)
+        ..scale()
+        ..circle(),
+    );
 
     // Reverse scroll (30 pixels), and the offset < notification.paintOffset.
     await tester.dragFrom(const Offset(200.0, 200.0), const Offset(0.0, 30.0));
     await tester.pump();
     // The OverscrollIndicator should move with the CustomScrollView.
-    expect(painter, paints..scale(y: -1.0)..save()..translate(y: 50.0 - 30.0)..scale()..circle());
+    expect(
+      painter,
+      paints
+        ..scale(y: -1.0)
+        ..save()
+        ..translate(y: 50.0 - 30.0)
+        ..scale()
+        ..circle(),
+    );
 
     // Reverse scroll (30+20 pixels) and offset == notification.paintOffset.
     await tester.dragFrom(const Offset(200.0, 200.0), const Offset(0.0, 20.0));
     await tester.pump();
-    expect(painter, paints..scale(y: -1.0)..save()..translate(y: 50.0 - 50.0)..scale()..circle());
+    expect(
+      painter,
+      paints
+        ..scale(y: -1.0)
+        ..save()
+        ..translate(y: 50.0 - 50.0)
+        ..scale()
+        ..circle(),
+    );
 
     // Reverse scroll (30+20+10 pixels) and offset > notification.paintOffset.
     await tester.dragFrom(const Offset(200.0, 200.0), const Offset(0.0, 10.0));
     await tester.pump();
     // The OverscrollIndicator should not overflow the CustomScrollView's edge.
-    expect(painter, paints..scale(y: -1.0)..save()..translate(y: 50.0 - 50.0)..scale()..circle());
+    expect(
+      painter,
+      paints
+        ..scale(y: -1.0)
+        ..save()
+        ..translate(y: 50.0 - 50.0)
+        ..scale()
+        ..circle(),
+    );
   });
 
   group('[OverscrollIndicatorNotification.paintOffset] test', () {
-    testWidgetsWithLeakTracking('Leading', (WidgetTester tester) async {
+    testWidgets('Leading', (WidgetTester tester) async {
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
@@ -521,9 +655,7 @@ void main() {
               return false;
             },
             child: const CustomScrollView(
-              slivers: <Widget>[
-                SliverToBoxAdapter(child: SizedBox(height: 2000.0)),
-              ],
+              slivers: <Widget>[SliverToBoxAdapter(child: SizedBox(height: 2000.0))],
             ),
           ),
         ),
@@ -531,15 +663,29 @@ void main() {
       final RenderObject painter = tester.renderObject(find.byType(CustomPaint));
       await slowDrag(tester, const Offset(200.0, 200.0), const Offset(0.0, 5.0));
       // The OverscrollIndicator should respect the [OverscrollIndicatorNotification.paintOffset] setting.
-      expect(painter, paints..save()..translate(y: 50.0)..scale()..circle());
+      expect(
+        painter,
+        paints
+          ..save()
+          ..translate(y: 50.0)
+          ..scale()
+          ..circle(),
+      );
       // Reverse scroll direction.
       await tester.dragFrom(const Offset(200.0, 200.0), const Offset(0.0, -30.0));
       await tester.pump();
       // The OverscrollIndicator should move with the CustomScrollView.
-      expect(painter, paints..save()..translate(y: 50.0 - 30.0)..scale()..circle());
+      expect(
+        painter,
+        paints
+          ..save()
+          ..translate(y: 50.0 - 30.0)
+          ..scale()
+          ..circle(),
+      );
     });
 
-    testWidgetsWithLeakTracking('Trailing', (WidgetTester tester) async {
+    testWidgets('Trailing', (WidgetTester tester) async {
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
@@ -551,9 +697,7 @@ void main() {
               return false;
             },
             child: const CustomScrollView(
-              slivers: <Widget>[
-                SliverToBoxAdapter(child: SizedBox(height: 2000.0)),
-              ],
+              slivers: <Widget>[SliverToBoxAdapter(child: SizedBox(height: 2000.0))],
             ),
           ),
         ),
@@ -563,13 +707,115 @@ void main() {
       await tester.pump();
       await slowDrag(tester, const Offset(200.0, 200.0), const Offset(0.0, -5.0));
       // The OverscrollIndicator should respect the [OverscrollIndicatorNotification.paintOffset] setting.
-      expect(painter, paints..scale(y: -1.0)..save()..translate(y: 50.0)..scale()..circle());
+      expect(
+        painter,
+        paints
+          ..scale(y: -1.0)
+          ..save()
+          ..translate(y: 50.0)
+          ..scale()
+          ..circle(),
+      );
       // Reverse scroll direction.
       await tester.dragFrom(const Offset(200.0, 200.0), const Offset(0.0, 30.0));
       await tester.pump();
       // The OverscrollIndicator should move with the CustomScrollView.
-      expect(painter, paints..scale(y: -1.0)..save()..translate(y: 50.0 - 30.0)..scale()..circle());
+      expect(
+        painter,
+        paints
+          ..scale(y: -1.0)
+          ..save()
+          ..translate(y: 50.0 - 30.0)
+          ..scale()
+          ..circle(),
+      );
     });
+  });
+
+  testWidgets('StretchingOverscrollIndicator does not crash when child is null', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: StretchingOverscrollIndicator(axisDirection: AxisDirection.down),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'StretchingOverscrollIndicator does not crash when disposed mid stretch animation',
+    // Regression test for https://github.com/flutter/flutter/issues/189589
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: StretchingOverscrollIndicator(
+            axisDirection: AxisDirection.down,
+            child: ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              itemCount: 20,
+              itemBuilder: (BuildContext context, int index) =>
+                  SizedBox(height: 100.0, child: Text('Item $index')),
+            ),
+          ),
+        ),
+      );
+
+      // Fling at the top edge to overscroll, which starts the stretch
+      // animation via _StretchController.animate().
+      await tester.fling(find.byType(ListView), const Offset(0.0, 300.0), 1000.0);
+      await tester.pump(); // Start the fling.
+      await tester.pump(const Duration(milliseconds: 100)); // Let the animation begin.
+
+      // Tear down the widget before the animation completes. This disposes the
+      // _StretchController (and its AnimationController) while the animation's
+      // whenComplete callback is still pending, which previously dereferenced a
+      // null _controller when the stale callback fired.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('GlowingOverscrollIndicator does not crash at zero area', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(
+            child: GlowingOverscrollIndicator(
+              axisDirection: AxisDirection.down,
+              color: Color(0xFF112233),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(GlowingOverscrollIndicator)), Size.zero);
+  });
+
+  testWidgets('StretchingOverscrollIndicator does not crash at zero area', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(
+            child: StretchingOverscrollIndicator(
+              axisDirection: AxisDirection.down,
+              child: ListView(),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(StretchingOverscrollIndicator)), Size.zero);
   });
 }
 

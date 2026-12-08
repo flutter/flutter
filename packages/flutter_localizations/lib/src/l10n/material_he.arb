@@ -57,7 +57,6 @@
   "reorderItemRight": "העברה ימינה",
   "expandedIconTapHint": "כיווץ",
   "collapsedIconTapHint": "הרחבה",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "נותר תו אחד",
   "remainingTextFieldCharacterCountOther": "נותרו $remainingCount תווים",
   "refreshIndicatorSemanticLabel": "רענון",
@@ -142,8 +141,8 @@
   "bottomSheetLabel": "גיליון תחתון",
   "scrimOnTapHint": "סגירת $modalRouteContentName",
   "keyboardKeyShift": "Shift",
-  "expansionTileExpandedHint": "כדי לכווץ, יש להקיש הקשה כפולה",
-  "expansionTileCollapsedHint": "כדי להרחיב, יש להקיש הקשה כפולה",
+  "expansionTileExpandedHint": "כדי לכווץ, יש ללחוץ לחיצה כפולה",
+  "expansionTileCollapsedHint": "כדי להרחיב, יש ללחוץ לחיצה כפולה",
   "expansionTileExpandedTapHint": "כיווץ",
   "expansionTileCollapsedTapHint": "ניתן להרחיב להצגת פרטים נוספים",
   "expandedHint": "מכווץ",
@@ -151,5 +150,7 @@
   "menuDismissLabel": "סגירת התפריט",
   "lookUpButtonLabel": "חיפוש",
   "searchWebButtonLabel": "חיפוש באינטרנט",
-  "shareButtonLabel": "שיתוף…"
+  "shareButtonLabel": "שיתוף",
+  "clearButtonTooltip": "מחיקת הטקסט",
+  "selectedDateLabel": "התאריך שנבחר"
 }

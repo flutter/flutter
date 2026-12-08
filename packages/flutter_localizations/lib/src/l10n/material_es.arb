@@ -52,7 +52,6 @@
   "reorderItemRight": "Mover hacia la derecha",
   "expandedIconTapHint": "Ocultar",
   "collapsedIconTapHint": "Mostrar",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "Queda 1 carácter.",
   "remainingTextFieldCharacterCountOther": "Quedan $remainingCount caracteres",
   "refreshIndicatorSemanticLabel": "Actualizar",
@@ -146,5 +145,7 @@
   "menuDismissLabel": "Cerrar menú",
   "lookUpButtonLabel": "Buscador visual",
   "searchWebButtonLabel": "Buscar en la Web",
-  "shareButtonLabel": "Compartir..."
+  "shareButtonLabel": "Compartir",
+  "clearButtonTooltip": "Borrar texto",
+  "selectedDateLabel": "Seleccionada"
 }

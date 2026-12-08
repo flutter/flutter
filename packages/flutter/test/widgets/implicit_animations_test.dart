@@ -2,9 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 class MockOnEndFunction {
   int called = 0;
@@ -14,19 +15,19 @@ class MockOnEndFunction {
   }
 }
 
-const Duration animationDuration = Duration(milliseconds:1000);
-const Duration additionalDelay = Duration(milliseconds:1);
+const Duration animationDuration = Duration(milliseconds: 1000);
+const Duration additionalDelay = Duration(milliseconds: 1);
 
 void main() {
   late MockOnEndFunction mockOnEndFunction;
-  const Key switchKey = Key('switchKey');
+  const switchKey = Key('switchKey');
 
   setUp(() {
     mockOnEndFunction = MockOnEndFunction();
   });
 
-  testWidgetsWithLeakTracking('BoxConstraintsTween control test', (WidgetTester tester) async {
-    final BoxConstraintsTween tween = BoxConstraintsTween(
+  testWidgets('BoxConstraintsTween control test', (WidgetTester tester) async {
+    final tween = BoxConstraintsTween(
       begin: BoxConstraints.tight(const Size(20.0, 50.0)),
       end: BoxConstraints.tight(const Size(10.0, 30.0)),
     );
@@ -37,17 +38,17 @@ void main() {
     expect(result.maxHeight, 45.0);
   });
 
-  testWidgetsWithLeakTracking('DecorationTween control test', (WidgetTester tester) async {
-    final DecorationTween tween = DecorationTween(
+  testWidgets('DecorationTween control test', (WidgetTester tester) async {
+    final tween = DecorationTween(
       begin: const BoxDecoration(color: Color(0xFF00FF00)),
       end: const BoxDecoration(color: Color(0xFFFFFF00)),
     );
-    final BoxDecoration result = tween.lerp(0.25) as BoxDecoration;
-    expect(result.color, const Color(0xFF3FFF00));
+    final result = tween.lerp(0.25) as BoxDecoration;
+    expect(result.color, isSameColorAs(const Color(0xFF3FFF00)));
   });
 
-  testWidgetsWithLeakTracking('EdgeInsetsTween control test', (WidgetTester tester) async {
-    final EdgeInsetsTween tween = EdgeInsetsTween(
+  testWidgets('EdgeInsetsTween control test', (WidgetTester tester) async {
+    final tween = EdgeInsetsTween(
       begin: const EdgeInsets.symmetric(vertical: 50.0),
       end: const EdgeInsets.only(top: 10.0, bottom: 30.0),
     );
@@ -58,8 +59,8 @@ void main() {
     expect(result.bottom, 45.0);
   });
 
-  testWidgetsWithLeakTracking('Matrix4Tween control test', (WidgetTester tester) async {
-    final Matrix4Tween tween = Matrix4Tween(
+  testWidgets('Matrix4Tween control test', (WidgetTester tester) async {
+    final tween = Matrix4Tween(
       begin: Matrix4.translationValues(10.0, 20.0, 30.0),
       end: Matrix4.translationValues(14.0, 24.0, 34.0),
     );
@@ -67,14 +68,16 @@ void main() {
     expect(result, equals(Matrix4.translationValues(11.0, 21.0, 31.0)));
   });
 
-  testWidgetsWithLeakTracking('AnimatedContainer onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        callback: mockOnEndFunction.handler,
-        switchKey: switchKey,
-        state: _TestAnimatedContainerWidgetState(),
+  testWidgets('AnimatedContainer onEnd callback test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(
+          callback: mockOnEndFunction.handler,
+          switchKey: switchKey,
+          state: _TestAnimatedContainerWidgetState(),
+        ),
       ),
-    ));
+    );
 
     final Finder widgetFinder = find.byKey(switchKey);
 
@@ -90,14 +93,16 @@ void main() {
     await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
   });
 
-  testWidgetsWithLeakTracking('AnimatedPadding onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        callback: mockOnEndFunction.handler,
-        switchKey: switchKey,
-        state: _TestAnimatedPaddingWidgetState(),
+  testWidgets('AnimatedPadding onEnd callback test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(
+          callback: mockOnEndFunction.handler,
+          switchKey: switchKey,
+          state: _TestAnimatedPaddingWidgetState(),
+        ),
       ),
-    ));
+    );
 
     final Finder widgetFinder = find.byKey(switchKey);
 
@@ -113,14 +118,16 @@ void main() {
     await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
   });
 
-  testWidgetsWithLeakTracking('AnimatedAlign onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        callback: mockOnEndFunction.handler,
-        switchKey: switchKey,
-        state: _TestAnimatedAlignWidgetState(),
+  testWidgets('AnimatedAlign onEnd callback test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(
+          callback: mockOnEndFunction.handler,
+          switchKey: switchKey,
+          state: _TestAnimatedAlignWidgetState(),
+        ),
       ),
-    ));
+    );
 
     final Finder widgetFinder = find.byKey(switchKey);
 
@@ -136,14 +143,16 @@ void main() {
     await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
   });
 
-  testWidgetsWithLeakTracking('AnimatedPositioned onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        callback: mockOnEndFunction.handler,
-        switchKey: switchKey,
-        state: _TestAnimatedPositionedWidgetState(),
+  testWidgets('AnimatedPositioned onEnd callback test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(
+          callback: mockOnEndFunction.handler,
+          switchKey: switchKey,
+          state: _TestAnimatedPositionedWidgetState(),
+        ),
       ),
-    ));
+    );
 
     final Finder widgetFinder = find.byKey(switchKey);
 
@@ -159,14 +168,16 @@ void main() {
     await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
   });
 
-  testWidgetsWithLeakTracking('AnimatedPositionedDirectional onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        callback: mockOnEndFunction.handler,
-        switchKey: switchKey,
-        state: _TestAnimatedPositionedDirectionalWidgetState(),
+  testWidgets('AnimatedPositionedDirectional onEnd callback test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(
+          callback: mockOnEndFunction.handler,
+          switchKey: switchKey,
+          state: _TestAnimatedPositionedDirectionalWidgetState(),
+        ),
       ),
-    ));
+    );
 
     final Finder widgetFinder = find.byKey(switchKey);
 
@@ -182,14 +193,16 @@ void main() {
     await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
   });
 
-   testWidgetsWithLeakTracking('AnimatedSlide onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        callback: mockOnEndFunction.handler,
-        switchKey: switchKey,
-        state: _TestAnimatedSlideWidgetState(),
+  testWidgets('AnimatedSlide onEnd callback test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(
+          callback: mockOnEndFunction.handler,
+          switchKey: switchKey,
+          state: _TestAnimatedSlideWidgetState(),
+        ),
       ),
-    ));
+    );
 
     final Finder widgetFinder = find.byKey(switchKey);
 
@@ -204,23 +217,19 @@ void main() {
     await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
   });
 
-  testWidgetsWithLeakTracking('AnimatedSlide transition test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        switchKey: switchKey,
-        state: _TestAnimatedSlideWidgetState(),
+  testWidgets('AnimatedSlide transition test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(switchKey: switchKey, state: _TestAnimatedSlideWidgetState()),
       ),
-    ));
+    );
 
-    final RebuildCountingState<StatefulWidget> state = tester.widget<TestAnimatedWidget>(
-      find.byType(TestAnimatedWidget)
-    ).rebuildState!;
+    final RebuildCountingState<StatefulWidget> state = tester
+        .widget<TestAnimatedWidget>(find.byType(TestAnimatedWidget))
+        .rebuildState!;
     final Finder switchFinder = find.byKey(switchKey);
     final SlideTransition slideWidget = tester.widget<SlideTransition>(
-      find.ancestor(
-        of: find.byType(Placeholder),
-        matching: find.byType(SlideTransition),
-      ).first,
+      find.ancestor(of: find.byType(Placeholder), matching: find.byType(SlideTransition)).first,
     );
 
     expect(state.builds, equals(1));
@@ -232,24 +241,26 @@ void main() {
     expect(state.builds, equals(2));
 
     await tester.pump(const Duration(milliseconds: 500));
-    expect(slideWidget.position.value, equals(const Offset(0.5,0.5)));
+    expect(slideWidget.position.value, equals(const Offset(0.5, 0.5)));
     expect(state.builds, equals(2));
     await tester.pump(const Duration(milliseconds: 250));
-    expect(slideWidget.position.value, equals(const Offset(0.75,0.75)));
+    expect(slideWidget.position.value, equals(const Offset(0.75, 0.75)));
     expect(state.builds, equals(2));
     await tester.pump(const Duration(milliseconds: 250));
-    expect(slideWidget.position.value, equals(const Offset(1,1)));
+    expect(slideWidget.position.value, equals(const Offset(1, 1)));
     expect(state.builds, equals(2));
   });
 
-  testWidgetsWithLeakTracking('AnimatedScale onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        callback: mockOnEndFunction.handler,
-        switchKey: switchKey,
-        state: _TestAnimatedScaleWidgetState(),
+  testWidgets('AnimatedScale onEnd callback test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(
+          callback: mockOnEndFunction.handler,
+          switchKey: switchKey,
+          state: _TestAnimatedScaleWidgetState(),
+        ),
       ),
-    ));
+    );
 
     final Finder widgetFinder = find.byKey(switchKey);
 
@@ -264,23 +275,19 @@ void main() {
     await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
   });
 
-  testWidgetsWithLeakTracking('AnimatedScale transition test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        switchKey: switchKey,
-        state: _TestAnimatedScaleWidgetState(),
+  testWidgets('AnimatedScale transition test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(switchKey: switchKey, state: _TestAnimatedScaleWidgetState()),
       ),
-    ));
+    );
 
-    final RebuildCountingState<StatefulWidget> state = tester.widget<TestAnimatedWidget>(
-      find.byType(TestAnimatedWidget)
-    ).rebuildState!;
+    final RebuildCountingState<StatefulWidget> state = tester
+        .widget<TestAnimatedWidget>(find.byType(TestAnimatedWidget))
+        .rebuildState!;
     final Finder switchFinder = find.byKey(switchKey);
     final ScaleTransition scaleWidget = tester.widget<ScaleTransition>(
-      find.ancestor(
-        of: find.byType(Placeholder),
-        matching: find.byType(ScaleTransition),
-      ).first,
+      find.ancestor(of: find.byType(Placeholder), matching: find.byType(ScaleTransition)).first,
     );
 
     expect(state.builds, equals(1));
@@ -302,14 +309,16 @@ void main() {
     expect(state.builds, equals(2));
   });
 
-  testWidgetsWithLeakTracking('AnimatedRotation onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        callback: mockOnEndFunction.handler,
-        switchKey: switchKey,
-        state: _TestAnimatedRotationWidgetState(),
+  testWidgets('AnimatedRotation onEnd callback test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(
+          callback: mockOnEndFunction.handler,
+          switchKey: switchKey,
+          state: _TestAnimatedRotationWidgetState(),
+        ),
       ),
-    ));
+    );
 
     final Finder widgetFinder = find.byKey(switchKey);
 
@@ -324,23 +333,19 @@ void main() {
     await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
   });
 
-  testWidgetsWithLeakTracking('AnimatedRotation transition test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        switchKey: switchKey,
-        state: _TestAnimatedRotationWidgetState(),
+  testWidgets('AnimatedRotation transition test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(switchKey: switchKey, state: _TestAnimatedRotationWidgetState()),
       ),
-    ));
+    );
 
-    final RebuildCountingState<StatefulWidget> state = tester.widget<TestAnimatedWidget>(
-        find.byType(TestAnimatedWidget)
-    ).rebuildState!;
+    final RebuildCountingState<StatefulWidget> state = tester
+        .widget<TestAnimatedWidget>(find.byType(TestAnimatedWidget))
+        .rebuildState!;
     final Finder switchFinder = find.byKey(switchKey);
     final RotationTransition rotationWidget = tester.widget<RotationTransition>(
-      find.ancestor(
-        of: find.byType(Placeholder),
-        matching: find.byType(RotationTransition),
-      ).first,
+      find.ancestor(of: find.byType(Placeholder), matching: find.byType(RotationTransition)).first,
     );
 
     expect(state.builds, equals(1));
@@ -362,14 +367,16 @@ void main() {
     expect(state.builds, equals(2));
   });
 
-  testWidgetsWithLeakTracking('AnimatedOpacity onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        callback: mockOnEndFunction.handler,
-        switchKey: switchKey,
-        state: _TestAnimatedOpacityWidgetState(),
+  testWidgets('AnimatedOpacity onEnd callback test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(
+          callback: mockOnEndFunction.handler,
+          switchKey: switchKey,
+          state: _TestAnimatedOpacityWidgetState(),
+        ),
       ),
-    ));
+    );
 
     final Finder widgetFinder = find.byKey(switchKey);
 
@@ -384,23 +391,19 @@ void main() {
     await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
   });
 
-  testWidgetsWithLeakTracking('AnimatedOpacity transition test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        switchKey: switchKey,
-        state: _TestAnimatedOpacityWidgetState(),
+  testWidgets('AnimatedOpacity transition test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(switchKey: switchKey, state: _TestAnimatedOpacityWidgetState()),
       ),
-    ));
+    );
 
-    final RebuildCountingState<StatefulWidget> state = tester.widget<TestAnimatedWidget>(
-        find.byType(TestAnimatedWidget)
-    ).rebuildState!;
+    final RebuildCountingState<StatefulWidget> state = tester
+        .widget<TestAnimatedWidget>(find.byType(TestAnimatedWidget))
+        .rebuildState!;
     final Finder switchFinder = find.byKey(switchKey);
     final FadeTransition opacityWidget = tester.widget<FadeTransition>(
-      find.ancestor(
-        of: find.byType(Placeholder),
-        matching: find.byType(FadeTransition),
-      ).first,
+      find.ancestor(of: find.byType(Placeholder), matching: find.byType(FadeTransition)).first,
     );
 
     expect(state.builds, equals(1));
@@ -422,14 +425,16 @@ void main() {
     expect(state.builds, equals(2));
   });
 
-  testWidgetsWithLeakTracking('AnimatedFractionallySizedBox onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        callback: mockOnEndFunction.handler,
-        switchKey: switchKey,
-        state: _TestAnimatedFractionallySizedBoxWidgetState(),
+  testWidgets('AnimatedFractionallySizedBox onEnd callback test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(
+          callback: mockOnEndFunction.handler,
+          switchKey: switchKey,
+          state: _TestAnimatedFractionallySizedBoxWidgetState(),
+        ),
       ),
-    ));
+    );
 
     final Finder widgetFinder = find.byKey(switchKey);
 
@@ -444,44 +449,47 @@ void main() {
     await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
   });
 
-  testWidgetsWithLeakTracking('SliverAnimatedOpacity onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(TestAnimatedWidget(
-      callback: mockOnEndFunction.handler,
-      switchKey: switchKey,
-      state: _TestSliverAnimatedOpacityWidgetState(),
-    ));
-
-    final Finder widgetFinder = find.byKey(switchKey);
-
-    await tester.tap(widgetFinder);
-
-    await tester.pump();
-    expect(mockOnEndFunction.called, 0);
-    await tester.pump(animationDuration);
-    expect(mockOnEndFunction.called, 0);
-    await tester.pump(additionalDelay);
-    expect(mockOnEndFunction.called, 1);
-
-    await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
-  });
-
-  testWidgetsWithLeakTracking('SliverAnimatedOpacity transition test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
+  testWidgets('SliverAnimatedOpacity onEnd callback test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      TestAnimatedWidget(
+        callback: mockOnEndFunction.handler,
         switchKey: switchKey,
         state: _TestSliverAnimatedOpacityWidgetState(),
       ),
-    ));
+    );
 
-    final RebuildCountingState<StatefulWidget> state = tester.widget<TestAnimatedWidget>(
-        find.byType(TestAnimatedWidget)
-    ).rebuildState!;
+    final Finder widgetFinder = find.byKey(switchKey);
+
+    await tester.tap(widgetFinder);
+
+    await tester.pump();
+    expect(mockOnEndFunction.called, 0);
+    await tester.pump(animationDuration);
+    expect(mockOnEndFunction.called, 0);
+    await tester.pump(additionalDelay);
+    expect(mockOnEndFunction.called, 1);
+
+    await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
+  });
+
+  testWidgets('SliverAnimatedOpacity transition test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(
+          switchKey: switchKey,
+          state: _TestSliverAnimatedOpacityWidgetState(),
+        ),
+      ),
+    );
+
+    final RebuildCountingState<StatefulWidget> state = tester
+        .widget<TestAnimatedWidget>(find.byType(TestAnimatedWidget))
+        .rebuildState!;
     final Finder switchFinder = find.byKey(switchKey);
     final SliverFadeTransition opacityWidget = tester.widget<SliverFadeTransition>(
-      find.ancestor(
-        of: find.byType(Placeholder),
-        matching: find.byType(SliverFadeTransition),
-      ).first,
+      find
+          .ancestor(of: find.byType(Placeholder), matching: find.byType(SliverFadeTransition))
+          .first,
     );
 
     expect(state.builds, equals(1));
@@ -503,14 +511,16 @@ void main() {
     expect(state.builds, equals(2));
   });
 
-  testWidgetsWithLeakTracking('AnimatedDefaultTextStyle onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        callback: mockOnEndFunction.handler,
-        switchKey: switchKey,
-        state: _TestAnimatedDefaultTextStyleWidgetState(),
+  testWidgets('AnimatedDefaultTextStyle onEnd callback test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(
+          callback: mockOnEndFunction.handler,
+          switchKey: switchKey,
+          state: _TestAnimatedDefaultTextStyleWidgetState(),
+        ),
       ),
-    ));
+    );
 
     final Finder widgetFinder = find.byKey(switchKey);
 
@@ -526,14 +536,16 @@ void main() {
     await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
   });
 
-  testWidgetsWithLeakTracking('AnimatedPhysicalModel onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        callback: mockOnEndFunction.handler,
-        switchKey: switchKey,
-        state: _TestAnimatedPhysicalModelWidgetState(),
+  testWidgets('AnimatedPhysicalModel onEnd callback test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(
+          callback: mockOnEndFunction.handler,
+          switchKey: switchKey,
+          state: _TestAnimatedPhysicalModelWidgetState(),
+        ),
       ),
-    ));
+    );
 
     final Finder widgetFinder = find.byKey(switchKey);
 
@@ -549,14 +561,16 @@ void main() {
     await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
   });
 
-  testWidgetsWithLeakTracking('TweenAnimationBuilder onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        callback: mockOnEndFunction.handler,
-        switchKey: switchKey,
-        state: _TestTweenAnimationBuilderWidgetState(),
+  testWidgets('TweenAnimationBuilder onEnd callback test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      wrap(
+        child: TestAnimatedWidget(
+          callback: mockOnEndFunction.handler,
+          switchKey: switchKey,
+          state: _TestTweenAnimationBuilderWidgetState(),
+        ),
       ),
-    ));
+    );
 
     final Finder widgetFinder = find.byKey(switchKey);
 
@@ -572,46 +586,24 @@ void main() {
     await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
   });
 
-  testWidgetsWithLeakTracking('AnimatedTheme onEnd callback test', (WidgetTester tester) async {
-    await tester.pumpWidget(wrap(
-      child: TestAnimatedWidget(
-        callback: mockOnEndFunction.handler,
-        switchKey: switchKey,
-        state: _TestAnimatedThemeWidgetState(),
-      ),
-    ));
-
-    final Finder widgetFinder = find.byKey(switchKey);
-
-    await tester.tap(widgetFinder);
-
-    await tester.pump();
-    expect(mockOnEndFunction.called, 0);
-    await tester.pump(animationDuration);
-    expect(mockOnEndFunction.called, 0);
-    await tester.pump(additionalDelay);
-    expect(mockOnEndFunction.called, 1);
-
-    await tapTest2and3(tester, widgetFinder, mockOnEndFunction);
-  });
-
-  testWidgetsWithLeakTracking('Ensure CurvedAnimations are disposed on widget change',
-      (WidgetTester tester) async {
-    final GlobalKey<ImplicitlyAnimatedWidgetState<AnimatedOpacity>> key =
-        GlobalKey<ImplicitlyAnimatedWidgetState<AnimatedOpacity>>();
-    final ValueNotifier<Curve> curve = ValueNotifier<Curve>(const Interval(0.0, 0.5));
+  testWidgets('Ensure CurvedAnimations are disposed on widget change', (WidgetTester tester) async {
+    final key = GlobalKey<ImplicitlyAnimatedWidgetState<AnimatedOpacity>>();
+    final curve = ValueNotifier<Curve>(const Interval(0.0, 0.5));
     addTearDown(curve.dispose);
-    await tester.pumpWidget(wrap(
-      child: ValueListenableBuilder<Curve>(
-        valueListenable: curve,
-        builder: (_, Curve c, __) => AnimatedOpacity(
+    await tester.pumpWidget(
+      wrap(
+        child: ValueListenableBuilder<Curve>(
+          valueListenable: curve,
+          builder: (_, Curve c, _) => AnimatedOpacity(
             key: key,
             opacity: 1.0,
             duration: const Duration(seconds: 1),
             curve: c,
-            child: Container(color: Colors.green)),
+            child: Container(color: const Color(0xFF00FF00)),
+          ),
+        ),
       ),
-    ));
+    );
 
     final ImplicitlyAnimatedWidgetState<AnimatedOpacity>? firstState = key.currentState;
     final Animation<double>? firstAnimation = firstState?.animation;
@@ -619,8 +611,7 @@ void main() {
       fail('animation was null!');
     }
 
-    final CurvedAnimation firstCurvedAnimation =
-        firstAnimation as CurvedAnimation;
+    final firstCurvedAnimation = firstAnimation as CurvedAnimation;
 
     expect(firstCurvedAnimation.isDisposed, isFalse);
 
@@ -633,7 +624,7 @@ void main() {
       fail('animation was null!');
     }
 
-    final CurvedAnimation secondCurvedAnimation = secondAnimation as CurvedAnimation;
+    final secondCurvedAnimation = secondAnimation as CurvedAnimation;
 
     expect(firstState, equals(secondState));
     expect(firstAnimation, isNot(equals(secondAnimation)));
@@ -641,19 +632,361 @@ void main() {
     expect(firstCurvedAnimation.isDisposed, isTrue);
     expect(secondCurvedAnimation.isDisposed, isFalse);
 
-    await tester.pumpWidget(
-      wrap(
-        child: const Offstage(),
-      ),
-    );
+    await tester.pumpWidget(wrap(child: const Offstage()));
     await tester.pumpAndSettle();
 
     expect(secondCurvedAnimation.isDisposed, isTrue);
   });
+
+  group('Verify that default args match non-animated variants', () {
+    const Widget child = SizedBox.shrink();
+    const color = Color(0x00000000);
+
+    testWidgets('PhysicalModel default args', (WidgetTester tester) async {
+      const animatedPhysicalModel = AnimatedPhysicalModel(
+        duration: Duration.zero,
+        color: color,
+        shadowColor: color,
+        child: child,
+      );
+      const physicalModel = PhysicalModel(color: color, shadowColor: color, child: child);
+      expect(identical(animatedPhysicalModel.shape, physicalModel.shape), isTrue);
+      expect(identical(animatedPhysicalModel.clipBehavior, physicalModel.clipBehavior), isTrue);
+      expect(identical(animatedPhysicalModel.borderRadius, physicalModel.borderRadius), isTrue);
+    });
+    // TODO(nate-thegrate): add every class!
+  });
+
+  testWidgets('AnimatedSlide does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(
+            child: AnimatedSlide(offset: Offset(100, 0), duration: Duration(milliseconds: 300)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(AnimatedSlide)), Size.zero);
+  });
+
+  testWidgets('AnimatedScale does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(
+            child: AnimatedScale(scale: 2, duration: Duration(milliseconds: 300), child: Text('X')),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(AnimatedScale)), Size.zero);
+  });
+
+  testWidgets('AnimatedRotation does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(
+            child: AnimatedRotation(
+              turns: 0.75,
+              duration: Duration(milliseconds: 300),
+              child: Text('X'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(AnimatedRotation)), Size.zero);
+  });
+
+  testWidgets('AnimatedOpacity does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox(
+            child: AnimatedOpacity(opacity: 0.5, duration: Duration(milliseconds: 300)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(AnimatedOpacity)), Size.zero);
+  });
+
+  testWidgets('AnimatedDefaultTextStyle does not crash at zero area', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(
+            child: AnimatedDefaultTextStyle(
+              style: TextStyle(fontStyle: FontStyle.italic),
+              duration: Duration(milliseconds: 300),
+              child: Text('X'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(AnimatedDefaultTextStyle)), Size.zero);
+  });
+
+  testWidgets('AnimatedPhysicalModel does not crash at zero area', (WidgetTester tester) async {
+    const physicalModelColor = Color(0xFF009688);
+    const physicalModelShadowColor = Color(0xFF64FFDA);
+
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(
+            child: AnimatedPhysicalModel(
+              color: physicalModelColor,
+              shadowColor: physicalModelShadowColor,
+              duration: Duration(milliseconds: 300),
+              child: Text('X'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(AnimatedPhysicalModel)), Size.zero);
+  });
+
+  testWidgets('AnimatedFractionallySizedBox does not crash at zero area', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox.shrink(
+            child: AnimatedFractionallySizedBox(
+              duration: Duration(milliseconds: 300),
+              widthFactor: 0.5,
+              heightFactor: 0.5,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(AnimatedFractionallySizedBox)), Size.zero);
+  });
+
+  testWidgets('SlideTransition does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    final controller = AnimationController(
+      vsync: const TestVSync(),
+      value: 1,
+      duration: const Duration(seconds: 2),
+    );
+    final curvedAnimation = CurvedAnimation(parent: controller, curve: Curves.linear);
+    addTearDown(tester.view.reset);
+    addTearDown(controller.dispose);
+    addTearDown(curvedAnimation.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: Offset.zero,
+              end: const Offset(1.5, 0.0),
+            ).animate(curvedAnimation),
+            child: const Placeholder(),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(SlideTransition)), Size.zero);
+  });
+
+  test('ImplicitlyAnimatedWidget reports animationBehavior in diagnostics', () {
+    final builder = DiagnosticPropertiesBuilder();
+    AnimatedContainer(
+      duration: animationDuration,
+      animationBehavior: AnimationBehavior.preserve,
+    ).debugFillProperties(builder);
+    final List<String> description = builder.properties
+        .where((DiagnosticsNode node) => !node.isFiltered(DiagnosticLevel.info))
+        .map((DiagnosticsNode node) => node.toString())
+        .toList();
+    expect(description, contains('animationBehavior: preserve'));
+
+    final defaultBuilder = DiagnosticPropertiesBuilder();
+    AnimatedContainer(duration: animationDuration).debugFillProperties(defaultBuilder);
+    final List<String> defaultDescription = defaultBuilder.properties
+        .where((DiagnosticsNode node) => !node.isFiltered(DiagnosticLevel.info))
+        .map((DiagnosticsNode node) => node.toString())
+        .toList();
+    expect(defaultDescription, isNot(contains('animationBehavior: normal')));
+  });
+
+  testWidgets('AnimationBehavior.preserve keeps the full duration when animations are disabled', (
+    WidgetTester tester,
+  ) async {
+    debugSemanticsDisableAnimations = true;
+    addTearDown(() => debugSemanticsDisableAnimations = null);
+
+    Widget buildContainer(double width, AnimationBehavior animationBehavior) {
+      return Center(
+        child: AnimatedContainer(
+          key: ValueKey<AnimationBehavior>(animationBehavior),
+          duration: animationDuration,
+          animationBehavior: animationBehavior,
+          width: width,
+          height: 10.0,
+        ),
+      );
+    }
+
+    // The default behavior shortens the animation, so it is over well before
+    // half of its nominal duration has passed.
+    await tester.pumpWidget(buildContainer(100.0, AnimationBehavior.normal));
+    await tester.pumpWidget(buildContainer(200.0, AnimationBehavior.normal));
+    await tester.pump(animationDuration ~/ 2);
+    expect(tester.getSize(find.byType(AnimatedContainer)).width, 200.0);
+
+    // AnimationBehavior.preserve keeps the full duration.
+    await tester.pumpWidget(buildContainer(100.0, AnimationBehavior.preserve));
+    await tester.pumpWidget(buildContainer(200.0, AnimationBehavior.preserve));
+    await tester.pump(animationDuration ~/ 2);
+    expect(tester.getSize(find.byType(AnimatedContainer)).width, 150.0);
+    await tester.pump(animationDuration ~/ 2);
+    expect(tester.getSize(find.byType(AnimatedContainer)).width, 200.0);
+  });
+
+  testWidgets('TweenAnimationBuilder forwards animationBehavior', (WidgetTester tester) async {
+    debugSemanticsDisableAnimations = true;
+    addTearDown(() => debugSemanticsDisableAnimations = null);
+
+    double? value;
+    await tester.pumpWidget(
+      TweenAnimationBuilder<double>(
+        tween: Tween<double>(begin: 0.0, end: 1.0),
+        duration: animationDuration,
+        animationBehavior: AnimationBehavior.preserve,
+        builder: (BuildContext context, double tweenValue, Widget? child) {
+          value = tweenValue;
+          return const Placeholder();
+        },
+      ),
+    );
+    await tester.pump(animationDuration ~/ 2);
+    expect(value, 0.5);
+  });
+
+  test('every ImplicitlyAnimatedWidget forwards animationBehavior', () {
+    const AnimationBehavior preserve = AnimationBehavior.preserve;
+    final widgets = <ImplicitlyAnimatedWidget>[
+      AnimatedContainer(duration: animationDuration, animationBehavior: preserve),
+      AnimatedPadding(
+        padding: EdgeInsets.zero,
+        duration: animationDuration,
+        animationBehavior: preserve,
+      ),
+      const AnimatedAlign(
+        alignment: Alignment.center,
+        duration: animationDuration,
+        animationBehavior: preserve,
+      ),
+      const AnimatedPositioned(
+        duration: animationDuration,
+        animationBehavior: preserve,
+        child: SizedBox(),
+      ),
+      AnimatedPositioned.fromRect(
+        rect: Rect.zero,
+        duration: animationDuration,
+        animationBehavior: preserve,
+        child: const SizedBox(),
+      ),
+      const AnimatedPositionedDirectional(
+        duration: animationDuration,
+        animationBehavior: preserve,
+        child: SizedBox(),
+      ),
+      const AnimatedScale(scale: 1.0, duration: animationDuration, animationBehavior: preserve),
+      const AnimatedRotation(turns: 0.0, duration: animationDuration, animationBehavior: preserve),
+      const AnimatedSlide(
+        offset: Offset.zero,
+        duration: animationDuration,
+        animationBehavior: preserve,
+      ),
+      const AnimatedOpacity(opacity: 1.0, duration: animationDuration, animationBehavior: preserve),
+      const SliverAnimatedOpacity(
+        opacity: 1.0,
+        duration: animationDuration,
+        animationBehavior: preserve,
+      ),
+      const AnimatedDefaultTextStyle(
+        style: TextStyle(),
+        duration: animationDuration,
+        animationBehavior: preserve,
+        child: SizedBox(),
+      ),
+      const AnimatedPhysicalModel(
+        color: Color(0xFF000000),
+        shadowColor: Color(0xFF000000),
+        duration: animationDuration,
+        animationBehavior: preserve,
+        child: SizedBox(),
+      ),
+      const AnimatedFractionallySizedBox(duration: animationDuration, animationBehavior: preserve),
+      TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: 1.0),
+        duration: animationDuration,
+        animationBehavior: preserve,
+        builder: (_, _, _) => const SizedBox(),
+      ),
+    ];
+    for (final widget in widgets) {
+      expect(widget.animationBehavior, preserve, reason: '${widget.runtimeType}');
+    }
+  });
+
+  testWidgets('animationBehavior can be changed on an existing widget', (
+    WidgetTester tester,
+  ) async {
+    debugSemanticsDisableAnimations = true;
+    addTearDown(() => debugSemanticsDisableAnimations = null);
+
+    Widget buildContainer(double width, AnimationBehavior animationBehavior) {
+      return Center(
+        child: AnimatedContainer(
+          duration: animationDuration,
+          animationBehavior: animationBehavior,
+          width: width,
+          height: 10.0,
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildContainer(100.0, AnimationBehavior.normal));
+    // Same widget, new behavior: the state and its controller are kept.
+    await tester.pumpWidget(buildContainer(100.0, AnimationBehavior.preserve));
+    await tester.pumpWidget(buildContainer(200.0, AnimationBehavior.preserve));
+    await tester.pump(animationDuration ~/ 2);
+    expect(tester.getSize(find.byType(AnimatedContainer)).width, 150.0);
+  });
 }
 
-Future<void> tapTest2and3(WidgetTester tester, Finder widgetFinder,
-    MockOnEndFunction mockOnEndFunction) async {
+Future<void> tapTest2and3(
+  WidgetTester tester,
+  Finder widgetFinder,
+  MockOnEndFunction mockOnEndFunction,
+) async {
   await tester.tap(widgetFinder);
 
   await tester.pump();
@@ -670,9 +1003,7 @@ Future<void> tapTest2and3(WidgetTester tester, Finder widgetFinder,
 Widget wrap({required Widget child}) {
   return Directionality(
     textDirection: TextDirection.ltr,
-    child: Material(
-      child: Center(child: child),
-    ),
+    child: Center(child: child),
   );
 }
 
@@ -692,7 +1023,9 @@ class TestAnimatedWidget extends StatefulWidget {
   final State<StatefulWidget> state;
 
   RebuildCountingState<StatefulWidget>? get rebuildState =>
-    state is RebuildCountingState<StatefulWidget> ? state as RebuildCountingState<StatefulWidget> : null;
+      state is RebuildCountingState<StatefulWidget>
+      ? state as RebuildCountingState<StatefulWidget>
+      : null;
 
   @override
   State<StatefulWidget> createState() => state; // ignore: no_logic_in_create_state, this test predates the lint
@@ -709,6 +1042,17 @@ abstract class _TestAnimatedWidgetState extends RebuildCountingState<TestAnimate
     });
   }
 
+  Widget buildToggle() {
+    return GestureDetector(
+      key: widget.switchKey,
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        onChanged(!toggle);
+      },
+      child: const SizedBox(width: 48.0, height: 48.0),
+    );
+  }
+
   Widget getAnimatedWidget();
 
   @override
@@ -716,12 +1060,7 @@ abstract class _TestAnimatedWidgetState extends RebuildCountingState<TestAnimate
     builds++;
     final Widget animatedWidget = getAnimatedWidget();
 
-    return Stack(
-      children: <Widget>[
-        animatedWidget,
-        Switch(key: widget.switchKey, value: toggle, onChanged: onChanged),
-      ],
-    );
+    return Stack(children: <Widget>[animatedWidget, buildToggle()]);
   }
 }
 
@@ -744,8 +1083,7 @@ class _TestAnimatedPaddingWidgetState extends _TestAnimatedWidgetState {
     return AnimatedPadding(
       duration: duration,
       onEnd: widget.callback,
-      padding:
-      toggle ? const EdgeInsets.all(8.0) : const EdgeInsets.all(16.0),
+      padding: toggle ? const EdgeInsets.all(8.0) : const EdgeInsets.all(16.0),
       child: child,
     );
   }
@@ -793,7 +1131,7 @@ class _TestAnimatedSlideWidgetState extends _TestAnimatedWidgetState {
     return AnimatedSlide(
       duration: duration,
       onEnd: widget.callback,
-      offset: toggle ? const Offset(1,1) : Offset.zero,
+      offset: toggle ? const Offset(1, 1) : Offset.zero,
       child: child,
     );
   }
@@ -864,21 +1202,13 @@ class _TestSliverAnimatedOpacityWidgetState extends _TestAnimatedWidgetState {
     builds++;
     final Widget animatedWidget = getAnimatedWidget();
 
-    return Material(
-      child: Directionality(
-        textDirection: TextDirection.ltr,
-        child: CustomScrollView(
-          slivers: <Widget>[
-            animatedWidget,
-            SliverToBoxAdapter(
-              child: Switch(
-                key: widget.switchKey,
-                value: toggle,
-                onChanged: onChanged,
-              ),
-            ),
-          ],
-        ),
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: CustomScrollView(
+        slivers: <Widget>[
+          animatedWidget,
+          SliverToBoxAdapter(child: buildToggle()),
+        ],
       ),
     );
   }
@@ -891,8 +1221,8 @@ class _TestAnimatedDefaultTextStyleWidgetState extends _TestAnimatedWidgetState 
       duration: duration,
       onEnd: widget.callback,
       style: toggle
-        ? const TextStyle(fontStyle: FontStyle.italic)
-        : const TextStyle(fontStyle: FontStyle.normal),
+          ? const TextStyle(fontStyle: FontStyle.italic)
+          : const TextStyle(fontStyle: FontStyle.normal),
       child: child,
     );
   }
@@ -904,10 +1234,8 @@ class _TestAnimatedPhysicalModelWidgetState extends _TestAnimatedWidgetState {
     return AnimatedPhysicalModel(
       duration: duration,
       onEnd: widget.callback,
-      color: toggle ? Colors.red : Colors.green,
-      elevation: 0,
-      shadowColor: Colors.blue,
-      shape: BoxShape.rectangle,
+      color: toggle ? const Color(0xFFFF0000) : const Color(0xFF00FF00),
+      shadowColor: const Color(0xFF0000FF),
       child: child,
     );
   }
@@ -922,24 +1250,8 @@ class _TestTweenAnimationBuilderWidgetState extends _TestAnimatedWidgetState {
       onEnd: widget.callback,
       child: child,
       builder: (BuildContext context, double? size, Widget? child) {
-        return SizedBox(
-          width: size,
-          height: size,
-          child: child,
-        );
+        return SizedBox(width: size, height: size, child: child);
       },
-    );
-  }
-}
-
-class _TestAnimatedThemeWidgetState extends _TestAnimatedWidgetState {
-  @override
-  Widget getAnimatedWidget() {
-    return AnimatedTheme(
-      data: toggle ? ThemeData.dark() : ThemeData.light(),
-      duration: duration,
-      onEnd: widget.callback,
-      child: child,
     );
   }
 }

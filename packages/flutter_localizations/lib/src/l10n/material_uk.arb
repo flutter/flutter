@@ -57,7 +57,6 @@
   "reorderItemRight": "Перемістити праворуч",
   "expandedIconTapHint": "Згорнути",
   "collapsedIconTapHint": "Розгорнути",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "Залишився 1 символ",
   "remainingTextFieldCharacterCountOther": "Залишилося $remainingCount символу",
   "refreshIndicatorSemanticLabel": "Оновити",
@@ -151,5 +150,7 @@
   "menuDismissLabel": "Закрити меню",
   "lookUpButtonLabel": "Шукати",
   "searchWebButtonLabel": "Пошук в Інтернеті",
-  "shareButtonLabel": "Поділитися…"
+  "shareButtonLabel": "Поділитися",
+  "clearButtonTooltip": "Видалити текст",
+  "selectedDateLabel": "Вибрано"
 }

@@ -6,29 +6,38 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
-
-Widget boilerplate({required Widget child}) {
-  return Directionality(
-    textDirection: TextDirection.ltr,
-    child: Center(child: child),
-  );
-}
 
 void main() {
+  Widget boilerplate({required Widget child}) {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(child: child),
+    );
+  }
+
+  TextStyle iconStyle(WidgetTester tester, IconData icon) {
+    final RichText iconRichText = tester.widget<RichText>(
+      find.descendant(of: find.byIcon(icon), matching: find.byType(RichText)),
+    );
+    return iconRichText.text.style!;
+  }
+
   test('ToggleButtonsThemeData copyWith, ==, hashCode basics', () {
     expect(const ToggleButtonsThemeData(), const ToggleButtonsThemeData().copyWith());
-    expect(const ToggleButtonsThemeData().hashCode, const ToggleButtonsThemeData().copyWith().hashCode);
+    expect(
+      const ToggleButtonsThemeData().hashCode,
+      const ToggleButtonsThemeData().copyWith().hashCode,
+    );
   });
 
   test('ToggleButtonsThemeData lerp special cases', () {
     expect(ToggleButtonsThemeData.lerp(null, null, 0), null);
-    const ToggleButtonsThemeData data = ToggleButtonsThemeData();
+    const data = ToggleButtonsThemeData();
     expect(identical(ToggleButtonsThemeData.lerp(data, data, 0.5), data), true);
   });
 
   test('ToggleButtonsThemeData defaults', () {
-    const ToggleButtonsThemeData themeData = ToggleButtonsThemeData();
+    const themeData = ToggleButtonsThemeData();
     expect(themeData.textStyle, null);
     expect(themeData.constraints, null);
     expect(themeData.color, null);
@@ -45,7 +54,7 @@ void main() {
     expect(themeData.borderRadius, null);
     expect(themeData.borderWidth, null);
 
-    const ToggleButtonsTheme theme = ToggleButtonsTheme(data: ToggleButtonsThemeData(), child: SizedBox());
+    const theme = ToggleButtonsTheme(data: ToggleButtonsThemeData(), child: SizedBox());
     expect(theme.data.textStyle, null);
     expect(theme.data.constraints, null);
     expect(theme.data.color, null);
@@ -63,20 +72,20 @@ void main() {
     expect(theme.data.borderWidth, null);
   });
 
-  testWidgetsWithLeakTracking('Default ToggleButtonsThemeData debugFillProperties', (WidgetTester tester) async {
-    final DiagnosticPropertiesBuilder builder = DiagnosticPropertiesBuilder();
+  testWidgets('Default ToggleButtonsThemeData debugFillProperties', (WidgetTester tester) async {
+    final builder = DiagnosticPropertiesBuilder();
     const ToggleButtonsThemeData().debugFillProperties(builder);
 
     final List<String> description = builder.properties
-      .where((DiagnosticsNode node) => !node.isFiltered(DiagnosticLevel.info))
-      .map((DiagnosticsNode node) => node.toString())
-      .toList();
+        .where((DiagnosticsNode node) => !node.isFiltered(DiagnosticLevel.info))
+        .map((DiagnosticsNode node) => node.toString())
+        .toList();
 
     expect(description, <String>[]);
   });
 
-  testWidgetsWithLeakTracking('ToggleButtonsThemeData implements debugFillProperties', (WidgetTester tester) async {
-    final DiagnosticPropertiesBuilder builder = DiagnosticPropertiesBuilder();
+  testWidgets('ToggleButtonsThemeData implements debugFillProperties', (WidgetTester tester) async {
+    final builder = DiagnosticPropertiesBuilder();
     const ToggleButtonsThemeData(
       textStyle: TextStyle(fontSize: 10),
       constraints: BoxConstraints(minHeight: 10.0, maxHeight: 20.0),
@@ -104,23 +113,23 @@ void main() {
       'textStyle.inherit: true',
       'textStyle.size: 10.0',
       'constraints: BoxConstraints(0.0<=w<=Infinity, 10.0<=h<=20.0)',
-      'color: Color(0xfffffff0)',
-      'selectedColor: Color(0xfffffff1)',
-      'disabledColor: Color(0xfffffff2)',
-      'fillColor: Color(0xfffffff3)',
-      'focusColor: Color(0xfffffff4)',
-      'highlightColor: Color(0xfffffff5)',
-      'hoverColor: Color(0xfffffff6)',
-      'splashColor: Color(0xfffffff7)',
-      'borderColor: Color(0xfffffff8)',
-      'selectedBorderColor: Color(0xfffffff9)',
-      'disabledBorderColor: Color(0xfffffffa)',
+      'color: ${const Color(0xfffffff0)}',
+      'selectedColor: ${const Color(0xfffffff1)}',
+      'disabledColor: ${const Color(0xfffffff2)}',
+      'fillColor: ${const Color(0xfffffff3)}',
+      'focusColor: ${const Color(0xfffffff4)}',
+      'highlightColor: ${const Color(0xfffffff5)}',
+      'hoverColor: ${const Color(0xfffffff6)}',
+      'splashColor: ${const Color(0xfffffff7)}',
+      'borderColor: ${const Color(0xfffffff8)}',
+      'selectedBorderColor: ${const Color(0xfffffff9)}',
+      'disabledBorderColor: ${const Color(0xfffffffa)}',
       'borderRadius: BorderRadius.circular(4.0)',
       'borderWidth: 2.0',
     ]);
   });
 
-  testWidgetsWithLeakTracking('Theme text style, except color, is applied', (WidgetTester tester) async {
+  testWidgets('Theme text style, except color, is applied', (WidgetTester tester) async {
     await tester.pumpWidget(
       Material(
         child: boilerplate(
@@ -135,10 +144,7 @@ void main() {
             child: ToggleButtons(
               isSelected: const <bool>[false, true],
               onPressed: (int index) {},
-              children: const <Widget>[
-                Text('First child'),
-                Text('Second child'),
-              ],
+              children: const <Widget>[Text('First child'), Text('Second child')],
             ),
           ),
         ),
@@ -146,34 +152,39 @@ void main() {
     );
 
     TextStyle textStyle;
-    textStyle = tester.widget<DefaultTextStyle>(find.descendant(
-      of: find.widgetWithText(TextButton, 'First child'),
-      matching: find.byType(DefaultTextStyle),
-    )).style;
+    textStyle = tester
+        .widget<DefaultTextStyle>(
+          find.descendant(
+            of: find.widgetWithText(TextButton, 'First child'),
+            matching: find.byType(DefaultTextStyle),
+          ),
+        )
+        .style;
     expect(textStyle.textBaseline, TextBaseline.ideographic);
     expect(textStyle.fontSize, 20.0);
     expect(textStyle.color, isNot(Colors.orange));
 
-    textStyle = tester.widget<DefaultTextStyle>(find.descendant(
-        of: find.widgetWithText(TextButton, 'Second child'),
-        matching: find.byType(DefaultTextStyle),
-    )).style;
+    textStyle = tester
+        .widget<DefaultTextStyle>(
+          find.descendant(
+            of: find.widgetWithText(TextButton, 'Second child'),
+            matching: find.byType(DefaultTextStyle),
+          ),
+        )
+        .style;
     expect(textStyle.textBaseline, TextBaseline.ideographic);
     expect(textStyle.fontSize, 20.0);
     expect(textStyle.color, isNot(Colors.orange));
   });
 
-  testWidgetsWithLeakTracking('Custom BoxConstraints', (WidgetTester tester) async {
+  testWidgets('Custom BoxConstraints', (WidgetTester tester) async {
     // Test for minimum constraints
     await tester.pumpWidget(
       Material(
         child: boilerplate(
           child: ToggleButtonsTheme(
             data: const ToggleButtonsThemeData(
-              constraints: BoxConstraints(
-                minWidth: 50.0,
-                minHeight: 60.0,
-              ),
+              constraints: BoxConstraints(minWidth: 50.0, minHeight: 60.0),
             ),
             child: ToggleButtons(
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -206,10 +217,7 @@ void main() {
         child: boilerplate(
           child: ToggleButtonsTheme(
             data: const ToggleButtonsThemeData(
-              constraints: BoxConstraints(
-                maxWidth: 20.0,
-                maxHeight: 10.0,
-              ),
+              constraints: BoxConstraints(maxWidth: 20.0, maxHeight: 10.0),
             ),
             child: ToggleButtons(
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -237,111 +245,96 @@ void main() {
     expect(thirdRect.height, 10.0);
   });
 
-  testWidgetsWithLeakTracking(
-    'Theme text/icon colors for enabled, selected and disabled states',
-    (WidgetTester tester) async {
-      TextStyle buttonTextStyle(String text) {
-        return tester.widget<DefaultTextStyle>(find.descendant(
-          of: find.widgetWithText(TextButton, text),
-          matching: find.byType(DefaultTextStyle),
-        )).style;
-      }
-      IconTheme iconTheme(IconData icon) {
-        return tester.widget(find.descendant(
-          of: find.widgetWithIcon(TextButton, icon),
-          matching: find.byType(IconTheme),
-        ));
-      }
-      final ThemeData theme = ThemeData();
-      const Color enabledColor = Colors.lime;
-      const Color selectedColor = Colors.green;
-      const Color disabledColor = Colors.yellow;
+  testWidgets('Theme text/icon colors for enabled, selected and disabled states', (
+    WidgetTester tester,
+  ) async {
+    TextStyle buttonTextStyle(String text) {
+      return tester
+          .widget<DefaultTextStyle>(
+            find.descendant(
+              of: find.widgetWithText(TextButton, text),
+              matching: find.byType(DefaultTextStyle),
+            ),
+          )
+          .style;
+    }
 
-      await tester.pumpWidget(
-        Material(
-          child: boilerplate(
-            child: ToggleButtonsTheme(
-              data: const ToggleButtonsThemeData(),
-              child: ToggleButtons(
-                color: enabledColor,
-                isSelected: const <bool>[false],
-                onPressed: (int index) {},
-                children: const <Widget>[
-                  // This Row is used like this to test for both TextStyle
-                  // and IconTheme for Text and Icon widgets respectively.
-                  Row(children: <Widget>[
-                    Text('First child'),
-                    Icon(Icons.check),
-                  ]),
-                ],
-              ),
+    final theme = ThemeData();
+    const Color enabledColor = Colors.lime;
+    const Color selectedColor = Colors.green;
+    const Color disabledColor = Colors.yellow;
+
+    await tester.pumpWidget(
+      Material(
+        child: boilerplate(
+          child: ToggleButtonsTheme(
+            data: const ToggleButtonsThemeData(),
+            child: ToggleButtons(
+              color: enabledColor,
+              isSelected: const <bool>[false],
+              onPressed: (int index) {},
+              children: const <Widget>[
+                // This Row is used like this to test for both TextStyle
+                // and IconTheme for Text and Icon widgets respectively.
+                Row(children: <Widget>[Text('First child'), Icon(Icons.check)]),
+              ],
             ),
           ),
         ),
-      );
-      // Custom theme enabled color
-      expect(theme.colorScheme.onSurface, isNot(enabledColor));
-      expect(buttonTextStyle('First child').color, enabledColor);
-      expect(iconTheme(Icons.check).data.color, enabledColor);
+      ),
+    );
+    // Custom theme enabled color
+    expect(theme.colorScheme.onSurface, isNot(enabledColor));
+    expect(buttonTextStyle('First child').color, enabledColor);
+    expect(iconStyle(tester, Icons.check).color, enabledColor);
 
-      await tester.pumpWidget(
-        Material(
-          child: boilerplate(
-            child: ToggleButtonsTheme(
-              data: const ToggleButtonsThemeData(
-                selectedColor: selectedColor,
-              ),
-              child: ToggleButtons(
-                color: enabledColor,
-                isSelected: const <bool>[true],
-                onPressed: (int index) {},
-                children: const <Widget>[
-                  Row(children: <Widget>[
-                    Text('First child'),
-                    Icon(Icons.check),
-                  ]),
-                ],
-              ),
+    await tester.pumpWidget(
+      Material(
+        child: boilerplate(
+          child: ToggleButtonsTheme(
+            data: const ToggleButtonsThemeData(selectedColor: selectedColor),
+            child: ToggleButtons(
+              color: enabledColor,
+              isSelected: const <bool>[true],
+              onPressed: (int index) {},
+              children: const <Widget>[
+                Row(children: <Widget>[Text('First child'), Icon(Icons.check)]),
+              ],
             ),
           ),
         ),
-      );
-      await tester.pumpAndSettle();
-      // Custom theme selected color
-      expect(theme.colorScheme.primary, isNot(selectedColor));
-      expect(buttonTextStyle('First child').color, selectedColor);
-      expect(iconTheme(Icons.check).data.color, selectedColor);
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Custom theme selected color
+    expect(theme.colorScheme.primary, isNot(selectedColor));
+    expect(buttonTextStyle('First child').color, selectedColor);
+    expect(iconStyle(tester, Icons.check).color, selectedColor);
 
-      await tester.pumpWidget(
-        Material(
-          child: boilerplate(
-            child: ToggleButtonsTheme(
-              data: const ToggleButtonsThemeData(
-                disabledColor: disabledColor,
-              ),
-              child: ToggleButtons(
-                color: enabledColor,
-                isSelected: const <bool>[false],
-                children: const <Widget>[
-                  Row(children: <Widget>[
-                    Text('First child'),
-                    Icon(Icons.check),
-                  ]),
-                ],
-              ),
+    await tester.pumpWidget(
+      Material(
+        child: boilerplate(
+          child: ToggleButtonsTheme(
+            data: const ToggleButtonsThemeData(disabledColor: disabledColor),
+            child: ToggleButtons(
+              color: enabledColor,
+              isSelected: const <bool>[false],
+              children: const <Widget>[
+                Row(children: <Widget>[Text('First child'), Icon(Icons.check)]),
+              ],
             ),
           ),
         ),
-      );
-      await tester.pumpAndSettle();
-      // Custom theme disabled color
-      expect(theme.disabledColor, isNot(disabledColor));
-      expect(buttonTextStyle('First child').color, disabledColor);
-      expect(iconTheme(Icons.check).data.color, disabledColor);
-    },
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Custom theme disabled color
+    expect(theme.disabledColor, isNot(disabledColor));
+    expect(buttonTextStyle('First child').color, disabledColor);
+    expect(iconStyle(tester, Icons.check).color, disabledColor);
+  });
 
-  testWidgetsWithLeakTracking('Theme button fillColor', (WidgetTester tester) async {
+  testWidgets('Theme button fillColor', (WidgetTester tester) async {
     const Color customFillColor = Colors.green;
     await tester.pumpWidget(
       Material(
@@ -352,9 +345,7 @@ void main() {
               isSelected: const <bool>[true],
               onPressed: (int index) {},
               children: const <Widget>[
-                Row(children: <Widget>[
-                  Text('First child'),
-                ]),
+                Row(children: <Widget>[Text('First child')]),
               ],
             ),
           ),
@@ -362,21 +353,17 @@ void main() {
       ),
     );
 
-    final Material material = tester.widget<Material>(find.descendant(
-      of: find.byType(TextButton),
-      matching: find.byType(Material),
-    ));
+    final Material material = tester.widget<Material>(
+      find.descendant(of: find.byType(TextButton), matching: find.byType(Material)),
+    );
     expect(material.color, customFillColor);
     expect(material.type, MaterialType.button);
   });
 
-  testWidgetsWithLeakTracking('Custom Theme button fillColor in different states', (WidgetTester tester) async {
+  testWidgets('Custom Theme button fillColor in different states', (WidgetTester tester) async {
     Material buttonColor(String text) {
       return tester.widget<Material>(
-        find.descendant(
-          of: find.byType(TextButton),
-          matching: find.widgetWithText(Material, text),
-        ),
+        find.descendant(of: find.byType(TextButton), matching: find.widgetWithText(Material, text)),
       );
     }
 
@@ -384,10 +371,10 @@ void main() {
     const Color selectedFillColor = Colors.blue;
     const Color disabledFillColor = Colors.yellow;
 
-    Color getColor(Set<MaterialState> states) {
-      if (states.contains(MaterialState.selected)) {
+    Color getColor(Set<WidgetState> states) {
+      if (states.contains(WidgetState.selected)) {
         return selectedFillColor;
-      } else if (states.contains(MaterialState.disabled)) {
+      } else if (states.contains(WidgetState.disabled)) {
         return disabledFillColor;
       }
       return enabledFillColor;
@@ -397,14 +384,11 @@ void main() {
       Material(
         child: boilerplate(
           child: ToggleButtonsTheme(
-            data: ToggleButtonsThemeData(fillColor: MaterialStateColor.resolveWith(getColor)),
+            data: ToggleButtonsThemeData(fillColor: WidgetStateColor.resolveWith(getColor)),
             child: ToggleButtons(
               isSelected: const <bool>[true, false],
               onPressed: (int index) {},
-              children: const <Widget> [
-                Text('First child'),
-                Text('Second child'),
-              ],
+              children: const <Widget>[Text('First child'), Text('Second child')],
             ),
           ),
         ),
@@ -420,13 +404,10 @@ void main() {
       Material(
         child: boilerplate(
           child: ToggleButtonsTheme(
-            data: ToggleButtonsThemeData(fillColor: MaterialStateColor.resolveWith(getColor)),
+            data: ToggleButtonsThemeData(fillColor: WidgetStateColor.resolveWith(getColor)),
             child: ToggleButtons(
               isSelected: const <bool>[true, false],
-              children: const <Widget>[
-                Text('First child'),
-                Text('Second child'),
-              ],
+              children: const <Widget>[Text('First child'), Text('Second child')],
             ),
           ),
         ),
@@ -437,12 +418,12 @@ void main() {
     expect(buttonColor('Second child').color, disabledFillColor);
   });
 
-  testWidgetsWithLeakTracking('Theme InkWell colors', (WidgetTester tester) async {
-    const Color splashColor = Color(0xff4caf50);
-    const Color highlightColor = Color(0xffcddc39);
-    const Color hoverColor = Color(0xffffeb3b);
-    const Color focusColor = Color(0xffffff00);
-    final FocusNode focusNode = FocusNode();
+  testWidgets('Theme InkWell colors', (WidgetTester tester) async {
+    const splashColor = Color(0xff4caf50);
+    const highlightColor = Color(0xffcddc39);
+    const hoverColor = Color(0xffffeb3b);
+    const focusColor = Color(0xffffff00);
+    final focusNode = FocusNode();
 
     await tester.pumpWidget(
       Material(
@@ -458,9 +439,7 @@ void main() {
               isSelected: const <bool>[true],
               onPressed: (int index) {},
               focusNodes: <FocusNode>[focusNode],
-              children: const <Widget>[
-                Text('First child'),
-              ],
+              children: const <Widget>[Text('First child')],
             ),
           ),
         ),
@@ -479,19 +458,13 @@ void main() {
     inkFeatures = tester.allRenderObjects.firstWhere((RenderObject object) {
       return object.runtimeType.toString() == '_RenderInkFeatures';
     });
-    expect(
-      inkFeatures,
-      paints
-        ..circle(color: splashColor)
-    );
+    expect(inkFeatures, paints..circle(color: splashColor));
 
     await touchGesture.up();
     await tester.pumpAndSettle();
 
     // hoverColor
-    final TestGesture hoverGesture = await tester.createGesture(
-      kind: PointerDeviceKind.mouse,
-    );
+    final TestGesture hoverGesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await hoverGesture.addPointer();
     await hoverGesture.moveTo(center);
     await tester.pumpAndSettle();
@@ -503,6 +476,7 @@ void main() {
     await hoverGesture.moveTo(Offset.zero);
 
     // focusColor
+    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
     focusNode.requestFocus();
     await tester.pumpAndSettle();
     inkFeatures = tester.allRenderObjects.firstWhere((RenderObject object) {
@@ -515,118 +489,96 @@ void main() {
     focusNode.dispose();
   });
 
-  testWidgetsWithLeakTracking(
-    'Theme border width and border colors for enabled, selected and disabled states',
-    (WidgetTester tester) async {
-      const Color borderColor = Color(0xff4caf50);
-      const Color selectedBorderColor = Color(0xffcddc39);
-      const Color disabledBorderColor = Color(0xffffeb3b);
-      const double customWidth = 2.0;
+  testWidgets('Theme border width and border colors for enabled, selected and disabled states', (
+    WidgetTester tester,
+  ) async {
+    const borderColor = Color(0xff4caf50);
+    const selectedBorderColor = Color(0xffcddc39);
+    const disabledBorderColor = Color(0xffffeb3b);
+    const customWidth = 2.0;
 
-      await tester.pumpWidget(
-        Material(
-          child: boilerplate(
-            child: ToggleButtonsTheme(
-              data: const ToggleButtonsThemeData(
-                borderColor: borderColor,
-                borderWidth: customWidth,
-              ),
-              child: ToggleButtons(
-                isSelected: const <bool>[false],
-                onPressed: (int index) {},
-                children: const <Widget>[
-                  Text('First child'),
-                ],
-              ),
+    await tester.pumpWidget(
+      Material(
+        child: boilerplate(
+          child: ToggleButtonsTheme(
+            data: const ToggleButtonsThemeData(borderColor: borderColor, borderWidth: customWidth),
+            child: ToggleButtons(
+              isSelected: const <bool>[false],
+              onPressed: (int index) {},
+              children: const <Widget>[Text('First child')],
             ),
           ),
         ),
-      );
+      ),
+    );
 
-      RenderObject toggleButtonRenderObject;
-      toggleButtonRenderObject = tester.allRenderObjects.firstWhere((RenderObject object) {
-        return object.runtimeType.toString() == '_SelectToggleButtonRenderObject';
-      });
-      expect(
-        toggleButtonRenderObject,
-        paints
-          // physical model layer paint
-          ..path()
-          ..path(
-            style: PaintingStyle.stroke,
-            color: borderColor,
-            strokeWidth: customWidth,
-          ),
-      );
+    RenderObject toggleButtonRenderObject;
+    toggleButtonRenderObject = tester.allRenderObjects.firstWhere((RenderObject object) {
+      return object.runtimeType.toString() == '_SelectToggleButtonRenderObject';
+    });
+    expect(
+      toggleButtonRenderObject,
+      paints
+        // physical model layer paint
+        ..path()
+        ..path(style: PaintingStyle.stroke, color: borderColor, strokeWidth: customWidth),
+    );
 
-      await tester.pumpWidget(
-        Material(
-          child: boilerplate(
-            child: ToggleButtonsTheme(
-              data: const ToggleButtonsThemeData(
-                selectedBorderColor: selectedBorderColor,
-                borderWidth: customWidth,
-              ),
-              child: ToggleButtons(
-                isSelected: const <bool>[true],
-                onPressed: (int index) {},
-                children: const <Widget>[
-                  Text('First child'),
-                ],
-              ),
+    await tester.pumpWidget(
+      Material(
+        child: boilerplate(
+          child: ToggleButtonsTheme(
+            data: const ToggleButtonsThemeData(
+              selectedBorderColor: selectedBorderColor,
+              borderWidth: customWidth,
+            ),
+            child: ToggleButtons(
+              isSelected: const <bool>[true],
+              onPressed: (int index) {},
+              children: const <Widget>[Text('First child')],
             ),
           ),
         ),
-      );
+      ),
+    );
 
-      toggleButtonRenderObject = tester.allRenderObjects.firstWhere((RenderObject object) {
-        return object.runtimeType.toString() == '_SelectToggleButtonRenderObject';
-      });
-      expect(
-        toggleButtonRenderObject,
-        paints
-          // physical model layer paint
-          ..path()
-          ..path(
-            style: PaintingStyle.stroke,
-            color: selectedBorderColor,
-            strokeWidth: customWidth,
-          ),
-      );
+    toggleButtonRenderObject = tester.allRenderObjects.firstWhere((RenderObject object) {
+      return object.runtimeType.toString() == '_SelectToggleButtonRenderObject';
+    });
+    expect(
+      toggleButtonRenderObject,
+      paints
+        // physical model layer paint
+        ..path()
+        ..path(style: PaintingStyle.stroke, color: selectedBorderColor, strokeWidth: customWidth),
+    );
 
-      await tester.pumpWidget(
-        Material(
-          child: boilerplate(
-            child: ToggleButtonsTheme(
-              data: const ToggleButtonsThemeData(
-                disabledBorderColor: disabledBorderColor,
-                borderWidth: customWidth,
-              ),
-              child: ToggleButtons(
-                isSelected: const <bool>[false],
-                children: const <Widget>[
-                  Text('First child'),
-                ],
-              ),
+    await tester.pumpWidget(
+      Material(
+        child: boilerplate(
+          child: ToggleButtonsTheme(
+            data: const ToggleButtonsThemeData(
+              disabledBorderColor: disabledBorderColor,
+              borderWidth: customWidth,
+            ),
+            child: ToggleButtons(
+              isSelected: const <bool>[false],
+              children: const <Widget>[Text('First child')],
             ),
           ),
         ),
-      );
+      ),
+    );
 
-      toggleButtonRenderObject = tester.allRenderObjects.firstWhere((RenderObject object) {
-        return object.runtimeType.toString() == '_SelectToggleButtonRenderObject';
-      });
-      expect(
-        toggleButtonRenderObject,
-        paints
-          // physical model layer paint
-          ..path()
-          ..path(
-            style: PaintingStyle.stroke,
-            color: disabledBorderColor,
-            strokeWidth: customWidth,
-          ),
-      );
-    },
-  );
+    toggleButtonRenderObject = tester.allRenderObjects.firstWhere((RenderObject object) {
+      return object.runtimeType.toString() == '_SelectToggleButtonRenderObject';
+    });
+    expect(
+      toggleButtonRenderObject,
+      paints
+        // physical model layer paint
+        ..path()
+        ..path(style: PaintingStyle.stroke, color: disabledBorderColor, strokeWidth: customWidth),
+    );
+  });
 }

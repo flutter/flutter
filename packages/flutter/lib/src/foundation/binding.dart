@@ -2,14 +2,30 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:convert';
+/// @docImport 'dart:ui';
+///
+/// @docImport 'package:flutter/foundation.dart' as foundation;
+/// @docImport 'package:flutter/gestures.dart' as gestures;
+/// @docImport 'package:flutter/rendering.dart';
+/// @docImport 'package:flutter/scheduler.dart';
+/// @docImport 'package:flutter/services.dart';
+/// @docImport 'package:flutter/services.dart' as services;
+/// @docImport 'package:flutter/widgets.dart';
+/// @docImport 'package:flutter/widgets.dart' as widgets;
+/// @docImport 'package:flutter_test/flutter_test.dart';
+/// @docImport 'package:flutter_test/flutter_test.dart' as flutter_test;
+library;
+
 import 'dart:async';
 import 'dart:convert' show json;
 import 'dart:developer' as developer;
 import 'dart:io' show exit;
-import 'dart:ui' as ui show Brightness, PlatformDispatcher, SingletonFlutterWindow, window; // ignore: deprecated_member_use
+import 'dart:ui' as ui show Brightness, PlatformDispatcher, SingletonFlutterWindow, window;
 
 // Before adding any more dart:ui imports, please read the README.
 
+import 'package:listen/listen.dart';
 import 'package:meta/meta.dart';
 
 import 'assertions.dart';
@@ -22,7 +38,7 @@ import 'print.dart';
 import 'service_extensions.dart';
 import 'timeline.dart';
 
-export 'dart:ui' show PlatformDispatcher, SingletonFlutterWindow, clampDouble; // ignore: deprecated_member_use
+export 'dart:ui' show PlatformDispatcher, SingletonFlutterWindow, clampDouble;
 
 export 'basic_types.dart' show AsyncCallback, AsyncValueGetter, AsyncValueSetter;
 
@@ -30,13 +46,9 @@ export 'basic_types.dart' show AsyncCallback, AsyncValueGetter, AsyncValueSetter
 // mixin BarBinding on BindingBase { }
 
 /// Signature for service extensions.
-///
-/// The returned map must not contain the keys "type" or "method", as
-/// they will be replaced before the value is sent to the client. The
-/// "type" key will be set to the string `_extensionType` to indicate
-/// that this is a return value from a service extension, and the
-/// "method" key will be set to the full name of the method.
-typedef ServiceExtensionCallback = Future<Map<String, dynamic>> Function(Map<String, String> parameters);
+typedef ServiceExtensionCallback = Future<Map<String, dynamic>> Function(
+  Map<String, String> parameters,
+);
 
 /// Base class for mixins that provide singleton services.
 ///
@@ -150,7 +162,10 @@ abstract class BindingBase {
       return true;
     }());
 
-    assert(_debugInitializedType == null, 'Binding is already initialized to $_debugInitializedType');
+    assert(
+      _debugInitializedType == null,
+      'Binding is already initialized to $_debugInitializedType',
+    );
     initInstances();
     assert(_debugInitializedType != null);
 
@@ -168,7 +183,7 @@ abstract class BindingBase {
   static Type? _debugInitializedType;
   static bool _debugServiceExtensionsRegistered = false;
 
-  /// Deprecated. Will be removed in a future version of Flutter.
+  /// Deprecated; will be removed in a future version of Flutter.
   ///
   /// This property has been deprecated to prepare for Flutter's upcoming
   /// support for multiple views and multiple windows.
@@ -197,6 +212,11 @@ abstract class BindingBase {
   /// [FlutterView]s in [PlatformDispatcher.views] to access view-specific
   /// functionality without a context.
   ///
+  /// Unlike the views [platformDispatcher] reports, this window — like
+  /// [ui.window] and [ui.PlatformDispatcher.instance] — reports the metrics the
+  /// platform reports, and does not apply the debug-only
+  /// [debugViewMetricsOverrides] that tooling such as DevTools installs.
+  ///
   /// See also:
   ///
   /// * [View.of] to access view-specific functionality on the [FlutterView]
@@ -208,7 +228,7 @@ abstract class BindingBase {
   @Deprecated(
     'Look up the current FlutterView from the context via View.of(context) or consult the PlatformDispatcher directly instead. '
     'Deprecated to prepare for the upcoming multi-window support. '
-    'This feature was deprecated after v3.7.0-32.0.pre.'
+    'This feature was deprecated after v3.7.0-32.0.pre.',
   )
   ui.SingletonFlutterWindow get window => ui.window;
 
@@ -232,11 +252,25 @@ abstract class BindingBase {
   /// for use by other bindings. A subclass of [BindingBase], such as
   /// [TestWidgetsFlutterBinding], can override this accessor to return a
   /// different [ui.PlatformDispatcher] implementation.
-  ui.PlatformDispatcher get platformDispatcher => ui.PlatformDispatcher.instance;
+  ///
+  /// In debug mode, this is [ui.PlatformDispatcher.instance] wrapped by
+  /// [debugApplyViewMetricsOverrides], so that it and the views it reports apply
+  /// [debugViewMetricsOverrides]; see [DebugViewMetricsOverride]. The views it
+  /// reports are therefore not identical to the ones
+  /// [ui.PlatformDispatcher.instance] reports; compare views by
+  /// [FlutterView.viewId] when both are in hand. A subclass that overrides
+  /// this accessor should build on `super.platformDispatcher`, the way
+  /// [TestWidgetsFlutterBinding] does, or apply [debugApplyViewMetricsOverrides]
+  /// to the dispatcher it supplies instead.
+  ui.PlatformDispatcher get platformDispatcher => _platformDispatcher;
+  final ui.PlatformDispatcher _platformDispatcher = kDebugMode
+      ? debugApplyViewMetricsOverrides(ui.PlatformDispatcher.instance)
+      : ui.PlatformDispatcher.instance;
 
-  /// The initialization method. Subclasses override this method to hook into
-  /// the platform and otherwise configure their services. Subclasses must call
-  /// "super.initInstances()".
+  /// The initialization method.
+  ///
+  /// Subclasses override this method to hook into the platform and otherwise
+  /// configure their services. Subclasses must call "super.initInstances()".
   ///
   /// The binding is not fully initialized when this method runs (for
   /// example, other binding mixins may not yet have run their
@@ -280,6 +314,33 @@ abstract class BindingBase {
       _debugBindingZone = Zone.current;
       return true;
     }());
+    _initListenable();
+  }
+
+  void _initListenable() {
+    Listenable.onError = (Object error, StackTrace? stackTrace, ErrorContext context) {
+      switch (context) {
+        case ErrorContext.assertion:
+          if (error is FlutterError) {
+            throw error;
+          }
+          final String message = switch (error) {
+            StateError(message: final String msg) => msg,
+            AssertionError(message: final Object? msg) => msg?.toString() ?? error.toString(),
+            _ => error.toString(),
+          };
+          throw FlutterError(message);
+        case ErrorContext.listener:
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: error,
+              stack: stackTrace,
+              library: 'foundation library',
+              context: ErrorDescription('while dispatching notifications for $Listenable'),
+            ),
+          );
+      }
+    };
   }
 
   /// A method that shows a useful error message if the given binding
@@ -299,7 +360,9 @@ abstract class BindingBase {
       if (_debugInitializedType == null && instance == null) {
         throw FlutterError.fromParts(<DiagnosticsNode>[
           ErrorSummary('Binding has not yet been initialized.'),
-          ErrorDescription('The "instance" getter on the $T binding mixin is only available once that binding has been initialized.'),
+          ErrorDescription(
+            'The "instance" getter on the $T binding mixin is only available once that binding has been initialized.',
+          ),
           ErrorHint(
             'Typically, this is done by calling "WidgetsFlutterBinding.ensureInitialized()" or "runApp()" (the '
             'latter calls the former). Typically this call is done in the "void main()" method. The "ensureInitialized" method '
@@ -334,16 +397,16 @@ abstract class BindingBase {
             'It is also possible that $T does not implement "initInstances()" to assign a value to "instance". See the '
             'documentation of the BindingBase class for more details.',
           ),
-          ErrorHint(
-            'The binding that was initialized was of the type "$_debugInitializedType". '
-          ),
+          ErrorHint('The binding that was initialized was of the type "$_debugInitializedType". '),
         ]);
       }
       try {
         if (instance._debugConstructed && _debugInitializedType == null) {
           throw FlutterError.fromParts(<DiagnosticsNode>[
             ErrorSummary('Binding initialized without calling initInstances.'),
-            ErrorDescription('An instance of $T is non-null, but BindingBase.initInstances() has not yet been called.'),
+            ErrorDescription(
+              'An instance of $T is non-null, but BindingBase.initInstances() has not yet been called.',
+            ),
             ErrorHint(
               'This could happen because a binding mixin was somehow used outside of the normal binding mechanisms, or because '
               'the binding\'s initInstances() method did not call "super.initInstances()".',
@@ -359,7 +422,9 @@ abstract class BindingBase {
           // The state of _debugInitializedType doesn't matter in this failure mode.
           throw FlutterError.fromParts(<DiagnosticsNode>[
             ErrorSummary('Binding did not complete initialization.'),
-            ErrorDescription('An instance of $T is non-null, but the BindingBase() constructor has not yet been called.'),
+            ErrorDescription(
+              'An instance of $T is non-null, but the BindingBase() constructor has not yet been called.',
+            ),
             ErrorHint(
               'This could also happen if some code was invoked that used the binding while the binding was initializing, '
               "for example if the binding's constructor itself invokes a callback. Bindings should not invoke callbacks "
@@ -370,7 +435,9 @@ abstract class BindingBase {
       } on NoSuchMethodError {
         throw FlutterError.fromParts(<DiagnosticsNode>[
           ErrorSummary('Binding does not extend BindingBase'),
-          ErrorDescription('An instance of $T was created but the BindingBase constructor was not called.'),
+          ErrorDescription(
+            'An instance of $T was created but the BindingBase constructor was not called.',
+          ),
           ErrorHint(
             'This could happen because the binding was implemented using "implements" rather than "extends" or "with". '
             'Concrete binding classes must extend or mix in BindingBase.',
@@ -472,7 +539,10 @@ abstract class BindingBase {
   /// report them as test failures.)
   bool debugCheckZone(String entryPoint) {
     assert(() {
-      assert(_debugBindingZone != null, 'debugCheckZone can only be used after the binding is fully initialized.');
+      assert(
+        _debugBindingZone != null,
+        'debugCheckZone can only be used after the binding is fully initialized.',
+      );
       if (Zone.current != _debugBindingZone) {
         final Error message = FlutterError(
           'Zone mismatch.\n'
@@ -483,18 +553,20 @@ abstract class BindingBase {
           'a particular callback was set.\n'
           'It is important to use the same zone when calling `ensureInitialized` on the binding '
           'as when calling `$entryPoint` later.\n'
-          'To make this ${ debugZoneErrorsAreFatal ? 'error non-fatal' : 'warning fatal' }, '
+          'To make this ${debugZoneErrorsAreFatal ? 'error non-fatal' : 'warning fatal'}, '
           'set BindingBase.debugZoneErrorsAreFatal to ${!debugZoneErrorsAreFatal} before the '
           'bindings are initialized (i.e. as the first statement in `void main() { }`).',
         );
         if (debugZoneErrorsAreFatal) {
           throw message;
         }
-        FlutterError.reportError(FlutterErrorDetails(
-          exception: message,
-          stack: StackTrace.current,
-          context: ErrorDescription('during $entryPoint'),
-        ));
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: message,
+            stack: StackTrace.current,
+            context: ErrorDescription('during $entryPoint'),
+          ),
+        );
       }
       return true;
     }());
@@ -575,9 +647,7 @@ abstract class BindingBase {
             );
             await reassembleApplication();
           }
-          return <String, dynamic>{
-            'value': defaultTargetPlatform.name,
-          };
+          return <String, dynamic>{'value': defaultTargetPlatform.name};
         },
       );
 
@@ -585,14 +655,11 @@ abstract class BindingBase {
         name: FoundationServiceExtensions.brightnessOverride.name,
         callback: (Map<String, String> parameters) async {
           if (parameters.containsKey('value')) {
-            switch (parameters['value']) {
-              case 'Brightness.light':
-                debugBrightnessOverride = ui.Brightness.light;
-              case 'Brightness.dark':
-                debugBrightnessOverride = ui.Brightness.dark;
-              default:
-                debugBrightnessOverride = null;
-            }
+            debugBrightnessOverride = switch (parameters['value']) {
+              'Brightness.light' => ui.Brightness.light,
+              'Brightness.dark' => ui.Brightness.dark,
+              _ => null,
+            };
             _postExtensionStateChangedEvent(
               FoundationServiceExtensions.brightnessOverride.name,
               (debugBrightnessOverride ?? platformDispatcher.platformBrightness).toString(),
@@ -604,12 +671,102 @@ abstract class BindingBase {
           };
         },
       );
+
+      registerServiceExtension(
+        name: FoundationServiceExtensions.viewMetricsOverride.name,
+        callback: _debugHandleViewMetricsOverrideServiceExtension,
+      );
       return true;
     }());
     assert(() {
       _debugServiceExtensionsRegistered = true;
       return true;
     }());
+  }
+
+  // The parameters of the `ext.flutter.viewMetricsOverride` service extension,
+  // which [FoundationServiceExtensions.viewMetricsOverride] documents.
+  static const String _viewIdParameter = 'viewId';
+  static const String _overridesParameter = 'overrides';
+  static const String _clearAllParameter = 'clearAll';
+
+  /// Implements the `ext.flutter.viewMetricsOverride` service extension.
+  ///
+  /// See [FoundationServiceExtensions.viewMetricsOverride] for the parameters,
+  /// the reply, and the event it posts.
+  Future<Map<String, Object?>> _debugHandleViewMetricsOverrideServiceExtension(
+    Map<String, String> parameters,
+  ) async {
+    if (parameters[_clearAllParameter] == 'true') {
+      if (debugClearViewMetricsOverrides()) {
+        _postViewMetricsOverrideStateChangedEvent();
+      }
+      return _viewMetricsOverrideResult();
+    }
+
+    final String? rawViewId = parameters[_viewIdParameter];
+    final String? rawOverrides = parameters[_overridesParameter];
+    if (rawViewId == null) {
+      if (rawOverrides != null) {
+        throw const FormatException(
+          'The $_viewIdParameter parameter is required when $_overridesParameter is provided.',
+        );
+      }
+      return _viewMetricsOverrideResult();
+    }
+    final int? viewId = int.tryParse(rawViewId);
+    if (viewId == null || viewId < 0) {
+      throw FormatException(
+        'The $_viewIdParameter parameter must be a non-negative integer, got "$rawViewId".',
+      );
+    }
+
+    if (rawOverrides != null) {
+      // DebugViewMetricsOverride.fromJson throws a FormatException on a
+      // malformed payload, which the service extension machinery reports back
+      // to the caller as an error rather than silently applying part of it.
+      final DebugViewMetricsOverride override = switch (json.decode(rawOverrides)) {
+        final Map<Object?, Object?> decoded => DebugViewMetricsOverride.fromJson(decoded),
+        _ => throw const FormatException(
+          'The $_overridesParameter parameter must be a JSON object.',
+        ),
+      };
+      if (debugSetViewMetricsOverride(viewId, override)) {
+        _postViewMetricsOverrideStateChangedEvent();
+      }
+    }
+
+    return _viewMetricsOverrideResult();
+  }
+
+  // The reply to every `ext.flutter.viewMetricsOverride` call, as documented on
+  // [FoundationServiceExtensions.viewMetricsOverride].
+  //
+  // Built after the change has been applied, so that the reply describes the
+  // registry as it stands once the call is done.
+  Map<String, Object?> _viewMetricsOverrideResult() {
+    return <String, Object?>{'overrides': _viewMetricsOverridesWithStringKeys()};
+  }
+
+  // [debugViewMetricsOverrides] with its view ids stringified, because
+  // json.encode accepts only String keys. It calls toJson on the values itself.
+  // Both the reply and the event carry this map.
+  Map<String, DebugViewMetricsOverride> _viewMetricsOverridesWithStringKeys() {
+    return <String, DebugViewMetricsOverride>{
+      for (final MapEntry<int, DebugViewMetricsOverride> entry in debugViewMetricsOverrides.entries)
+        '${entry.key}': entry.value,
+    };
+  }
+
+  // The whole of [debugViewMetricsOverrides], rather than the entry that
+  // changed, because one event then describes the state of the extension for a
+  // client that missed the ones before it — including the clearAll that leaves
+  // no entry to report.
+  void _postViewMetricsOverrideStateChangedEvent() {
+    _postExtensionStateChangedEvent(
+      FoundationServiceExtensions.viewMetricsOverride.name,
+      _viewMetricsOverridesWithStringKeys(),
+    );
   }
 
   /// Whether [lockEvents] is currently locking events.
@@ -654,12 +811,14 @@ abstract class BindingBase {
         try {
           unlocked();
         } catch (error, stack) {
-          FlutterError.reportError(FlutterErrorDetails(
-            exception: error,
-            stack: stack,
-            library: 'foundation',
-            context: ErrorDescription('while handling pending events'),
-          ));
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: error,
+              stack: stack,
+              library: 'foundation',
+              context: ErrorDescription('while handling pending events'),
+            ),
+          );
         }
       }
     });
@@ -722,10 +881,7 @@ abstract class BindingBase {
   ///
   /// {@macro flutter.foundation.BindingBase.registerServiceExtension}
   @protected
-  void registerSignalServiceExtension({
-    required String name,
-    required AsyncCallback callback,
-  }) {
+  void registerSignalServiceExtension({required String name, required AsyncCallback callback}) {
     registerServiceExtension(
       name: name,
       callback: (Map<String, String> parameters) async {
@@ -810,13 +966,10 @@ abstract class BindingBase {
   /// [registerBoolServiceExtension], [registerNumericServiceExtension], or
   /// [registerStringServiceExtension].
   void _postExtensionStateChangedEvent(String name, dynamic value) {
-    postEvent(
-      'Flutter.ServiceExtensionStateChanged',
-      <String, dynamic>{
-        'extension': 'ext.flutter.$name',
-        'value': value,
-      },
-    );
+    postEvent('Flutter.ServiceExtensionStateChanged', <String, dynamic>{
+      'extension': 'ext.flutter.$name',
+      'value': value,
+    });
   }
 
   /// All events dispatched by a [BindingBase] use this method instead of
@@ -869,8 +1022,6 @@ abstract class BindingBase {
   /// case of failure, the failure is reported to the remote caller and is
   /// dumped to the logs.
   ///
-  /// The returned map will be mutated.
-  ///
   /// {@template flutter.foundation.BindingBase.registerServiceExtension}
   /// A registered service extension can only be activated if the vm-service
   /// is included in the build, which only happens in debug and profile mode.
@@ -915,7 +1066,7 @@ abstract class BindingBase {
     required String name,
     required ServiceExtensionCallback callback,
   }) {
-    final String methodName = 'ext.flutter.$name';
+    final methodName = 'ext.flutter.$name';
     developer.registerExtension(methodName, (String method, Map<String, String> parameters) async {
       assert(method == methodName);
       assert(() {
@@ -939,15 +1090,17 @@ abstract class BindingBase {
         return Future<void>.delayed(Duration.zero);
       });
 
-      late Map<String, dynamic> result;
       try {
-        result = await callback(parameters);
+        final Map<String, dynamic> result = await callback(parameters);
+        return developer.ServiceExtensionResponse.result(json.encode(result));
       } catch (exception, stack) {
-        FlutterError.reportError(FlutterErrorDetails(
-          exception: exception,
-          stack: stack,
-          context: ErrorDescription('during a service extension callback for "$method"'),
-        ));
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: exception,
+            stack: stack,
+            context: ErrorDescription('during a service extension callback for "$method"'),
+          ),
+        );
         return developer.ServiceExtensionResponse.error(
           developer.ServiceExtensionResponse.extensionError,
           json.encode(<String, String>{
@@ -957,9 +1110,6 @@ abstract class BindingBase {
           }),
         );
       }
-      result['type'] = '_extensionType';
-      result['method'] = method;
-      return developer.ServiceExtensionResponse.result(json.encode(result));
     });
   }
 

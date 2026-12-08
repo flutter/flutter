@@ -2,6 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'package:flutter/widgets.dart';
+///
+/// @docImport 'long_press.dart';
+/// @docImport 'monodrag.dart';
+library;
 
 import 'dart:async';
 
@@ -33,7 +38,9 @@ typedef GestureMultiDragStartCallback = Drag? Function(Offset position);
 abstract class MultiDragPointerState {
   /// Creates per-pointer state for a [MultiDragGestureRecognizer].
   MultiDragPointerState(this.initialPosition, this.kind, this.gestureSettings)
-    : _velocityTracker = VelocityTracker.withKind(kind);
+    : _velocityTracker = VelocityTracker.withKind(kind) {
+    assert(debugMaybeDispatchCreated('gestures', 'MultiDragPointerState', this));
+  }
 
   /// Device specific gesture configuration that should be preferred over
   /// framework constants.
@@ -87,11 +94,13 @@ abstract class MultiDragPointerState {
     if (_client != null) {
       assert(pendingDelta == null);
       // Call client last to avoid reentrancy.
-      _client!.update(DragUpdateDetails(
-        sourceTimeStamp: event.timeStamp,
-        delta: event.delta,
-        globalPosition: event.position,
-      ));
+      _client!.update(
+        DragUpdateDetails(
+          sourceTimeStamp: event.timeStamp,
+          delta: event.delta,
+          globalPosition: event.position,
+        ),
+      );
     } else {
       assert(pendingDelta != null);
       _pendingDelta = _pendingDelta! + event.delta;
@@ -104,7 +113,7 @@ abstract class MultiDragPointerState {
   /// This is called when a pointer movement is received, but only if the gesture
   /// has not yet been resolved.
   @protected
-  void checkForResolutionAfterMove() { }
+  void checkForResolutionAfterMove() {}
 
   /// Called when the gesture was accepted.
   ///
@@ -132,7 +141,7 @@ abstract class MultiDragPointerState {
     assert(_client == null);
     assert(pendingDelta != null);
     _client = client;
-    final DragUpdateDetails details = DragUpdateDetails(
+    final details = DragUpdateDetails(
       sourceTimeStamp: _lastPendingEventTimestamp,
       delta: pendingDelta!,
       globalPosition: initialPosition,
@@ -147,7 +156,7 @@ abstract class MultiDragPointerState {
     assert(_arenaEntry != null);
     if (_client != null) {
       assert(pendingDelta == null);
-      final DragEndDetails details = DragEndDetails(velocity: _velocityTracker.getVelocity());
+      final details = DragEndDetails(velocity: _velocityTracker.getVelocity());
       final Drag client = _client!;
       _client = null;
       // Call client last to avoid reentrancy.
@@ -178,6 +187,7 @@ abstract class MultiDragPointerState {
   @protected
   @mustCallSuper
   void dispose() {
+    assert(debugMaybeDispatchDisposed(this));
     _arenaEntry?.resolve(GestureDisposition.rejected);
     _arenaEntry = null;
     assert(() {
@@ -274,7 +284,7 @@ abstract class MultiDragGestureRecognizer extends GestureRecognizer {
     assert(_pointers != null);
     final MultiDragPointerState? state = _pointers![pointer];
     if (state == null) {
-      return;  // We might already have canceled this drag if the up comes before the accept.
+      return; // We might already have canceled this drag if the up comes before the accept.
     }
     state.accepted((Offset initialPosition) => _startDrag(initialPosition, pointer));
   }
@@ -377,7 +387,6 @@ class ImmediateMultiDragGestureRecognizer extends MultiDragGestureRecognizer {
   String get debugDescription => 'multidrag';
 }
 
-
 class _HorizontalPointerState extends MultiDragPointerState {
   _HorizontalPointerState(super.initialPosition, super.kind, super.gestureSettings);
 
@@ -429,7 +438,6 @@ class HorizontalMultiDragGestureRecognizer extends MultiDragGestureRecognizer {
   @override
   String get debugDescription => 'horizontal multidrag';
 }
-
 
 class _VerticalPointerState extends MultiDragPointerState {
   _VerticalPointerState(super.initialPosition, super.kind, super.gestureSettings);

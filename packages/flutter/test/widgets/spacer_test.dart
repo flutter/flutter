@@ -4,41 +4,44 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
-  testWidgetsWithLeakTracking('Spacer takes up space.', (WidgetTester tester) async {
-    await tester.pumpWidget(const Column(
-      children: <Widget>[
-        SizedBox(width: 10.0, height: 10.0),
-        Spacer(),
-        SizedBox(width: 10.0, height: 10.0),
-      ],
-    ));
+  testWidgets('Spacer takes up space.', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const Column(
+        children: <Widget>[
+          SizedBox(width: 10.0, height: 10.0),
+          Spacer(),
+          SizedBox(width: 10.0, height: 10.0),
+        ],
+      ),
+    );
     final Rect spacerRect = tester.getRect(find.byType(Spacer));
     expect(spacerRect.size, const Size(0.0, 580.0));
     expect(spacerRect.topLeft, const Offset(400.0, 10.0));
   });
 
-  testWidgetsWithLeakTracking('Spacer takes up space proportional to flex.', (WidgetTester tester) async {
-    const Spacer spacer1 = Spacer();
-    const Spacer spacer2 = Spacer();
-    const Spacer spacer3 = Spacer(flex: 2);
-    const Spacer spacer4 = Spacer(flex: 4);
-    await tester.pumpWidget(const Row(
-      textDirection: TextDirection.rtl,
-      children: <Widget>[
-        SizedBox(width: 10.0, height: 10.0),
-        spacer1,
-        SizedBox(width: 10.0, height: 10.0),
-        spacer2,
-        SizedBox(width: 10.0, height: 10.0),
-        spacer3,
-        SizedBox(width: 10.0, height: 10.0),
-        spacer4,
-        SizedBox(width: 10.0, height: 10.0),
-      ],
-    ));
+  testWidgets('Spacer takes up space proportional to flex.', (WidgetTester tester) async {
+    const spacer1 = Spacer();
+    const spacer2 = Spacer();
+    const spacer3 = Spacer(flex: 2);
+    const spacer4 = Spacer(flex: 4);
+    await tester.pumpWidget(
+      const Row(
+        textDirection: TextDirection.rtl,
+        children: <Widget>[
+          SizedBox(width: 10.0, height: 10.0),
+          spacer1,
+          SizedBox(width: 10.0, height: 10.0),
+          spacer2,
+          SizedBox(width: 10.0, height: 10.0),
+          spacer3,
+          SizedBox(width: 10.0, height: 10.0),
+          spacer4,
+          SizedBox(width: 10.0, height: 10.0),
+        ],
+      ),
+    );
     final Rect spacer1Rect = tester.getRect(find.byType(Spacer).at(0));
     final Rect spacer2Rect = tester.getRect(find.byType(Spacer).at(1));
     final Rect spacer3Rect = tester.getRect(find.byType(Spacer).at(2));
@@ -54,21 +57,35 @@ void main() {
     expect(spacer4Rect.left, moreOrLessEquals(10.0, epsilon: 0.1));
   });
 
-  testWidgetsWithLeakTracking('Spacer takes up space.', (WidgetTester tester) async {
-    await tester.pumpWidget(const UnconstrainedBox(
-      constrainedAxis: Axis.vertical,
-      child: Column(
-        children: <Widget>[
-          SizedBox(width: 20.0, height: 10.0),
-          Spacer(),
-          SizedBox(width: 10.0, height: 10.0),
-        ],
+  testWidgets('Spacer takes up space.', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const UnconstrainedBox(
+        constrainedAxis: Axis.vertical,
+        child: Column(
+          children: <Widget>[
+            SizedBox(width: 20.0, height: 10.0),
+            Spacer(),
+            SizedBox(width: 10.0, height: 10.0),
+          ],
+        ),
       ),
-    ));
+    );
     final Rect spacerRect = tester.getRect(find.byType(Spacer));
     final Rect flexRect = tester.getRect(find.byType(Column));
     expect(spacerRect.size, const Size(0.0, 580.0));
     expect(spacerRect.topLeft, const Offset(400.0, 10.0));
     expect(flexRect, const Rect.fromLTWH(390.0, 0.0, 20.0, 600.0));
+  });
+
+  testWidgets('Spacer does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(children: [Spacer()]),
+      ),
+    );
+    expect(tester.getSize(find.byType(Spacer)), Size.zero);
   });
 }

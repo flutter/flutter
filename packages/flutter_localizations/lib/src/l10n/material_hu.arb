@@ -51,7 +51,6 @@
   "reorderItemRight": "Áthelyezés jobbra",
   "expandedIconTapHint": "Összecsukás",
   "collapsedIconTapHint": "Kibontás",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "1 karakter maradt",
   "remainingTextFieldCharacterCountOther": "$remainingCount karakter maradt",
   "refreshIndicatorSemanticLabel": "Frissítés",
@@ -145,5 +144,7 @@
   "menuDismissLabel": "Menü bezárása",
   "lookUpButtonLabel": "Felfelé nézés",
   "searchWebButtonLabel": "Keresés az interneten",
-  "shareButtonLabel": "Megosztás…"
+  "shareButtonLabel": "Megosztás",
+  "clearButtonTooltip": "Szöveg törlése",
+  "selectedDateLabel": "Kijelölve"
 }

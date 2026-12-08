@@ -4,11 +4,10 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
-  testWidgetsWithLeakTracking('Empty GridView', (WidgetTester tester) async {
-    final List<Widget> children = <Widget>[
+  testWidgets('Empty GridView', (WidgetTester tester) async {
+    final children = <Widget>[
       const DecoratedBox(decoration: BoxDecoration()),
       const DecoratedBox(decoration: BoxDecoration()),
       const DecoratedBox(decoration: BoxDecoration()),
@@ -21,11 +20,7 @@ void main() {
         child: Center(
           child: SizedBox(
             width: 200.0,
-            child: GridView.extent(
-              maxCrossAxisExtent: 100.0,
-              shrinkWrap: true,
-              children: children,
-            ),
+            child: GridView.extent(maxCrossAxisExtent: 100.0, shrinkWrap: true, children: children),
           ),
         ),
       ),
@@ -50,11 +45,7 @@ void main() {
         child: Center(
           child: SizedBox(
             width: 200.0,
-            child: GridView.extent(
-              maxCrossAxisExtent: 60.0,
-              shrinkWrap: true,
-              children: children,
-            ),
+            child: GridView.extent(maxCrossAxisExtent: 60.0, shrinkWrap: true, children: children),
           ),
         ),
       ),

@@ -26,5 +26,14 @@
   "menuDismissLabel": "Փակել ընտրացանկը",
   "lookUpButtonLabel": "Փնտրել",
   "searchWebButtonLabel": "Որոնել համացանցում",
-  "shareButtonLabel": "Կիսվել..."
+  "shareButtonLabel": "Կիսվել...",
+  "clearButtonLabel": "Մաքրել",
+  "cancelButtonLabel": "Չեղարկել",
+  "backButtonLabel": "Հետ",
+  "expansionTileExpandedHint": "կրկնակի հպեք ծալելու համար",
+  "expansionTileCollapsedHint": "կրկնակի հպեք ծավալելու համար",
+  "expansionTileExpandedTapHint": "Ծալել",
+  "expansionTileCollapsedTapHint": "ծավալեք՝ մանրամասները տեսնելու համար",
+  "expandedHint": "Ծալված է",
+  "collapsedHint": "Ծավալված է"
 }

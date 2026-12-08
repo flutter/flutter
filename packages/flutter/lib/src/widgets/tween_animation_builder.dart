@@ -2,6 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'package:flutter/foundation.dart';
+/// @docImport 'package:flutter/material.dart';
+///
+/// @docImport 'animated_size.dart';
+/// @docImport 'transitions.dart';
+library;
+
 import 'package:flutter/animation.dart';
 
 import 'framework.dart';
@@ -24,7 +31,8 @@ import 'value_listenable_builder.dart';
 /// [Tween.end] of the old [tween], if that animation completed) to [Tween.end]
 /// of the new [tween].
 ///
-/// The animation is further customized by providing a [curve] and [duration].
+/// The animation is further customized by providing a [curve], [duration], and
+/// [animationBehavior].
 ///
 /// The current value of the animation along with the [child] is passed to
 /// the [builder] callback, which is expected to build a [Widget] based on the
@@ -84,12 +92,18 @@ import 'value_listenable_builder.dart';
 /// Those [ImplicitlyAnimatedWidget]s (including this [TweenAnimationBuilder])
 /// all manage an internal [AnimationController] to drive the animation. If you
 /// want more control over the animation than just setting a target value,
-/// [duration], and [curve], have a look at (subclasses of) [AnimatedWidget]s.
+/// [duration], [curve], and [animationBehavior], have a look at (subclasses
+/// of) [AnimatedWidget]s.
 /// For those, you have to manually manage an [AnimationController] giving you
 /// full control over the animation. An example of an [AnimatedWidget] is the
 /// [AnimatedBuilder], which can be used similarly to this
 /// [TweenAnimationBuilder], but unlike the latter it is powered by a
 /// developer-managed [AnimationController].
+///
+/// See also:
+///
+/// * [ValueListenableBuilder], a widget whose content stays synced with a
+///   [ValueListenable] instead of a [Tween].
 class TweenAnimationBuilder<T extends Object?> extends ImplicitlyAnimatedWidget {
   /// Creates a [TweenAnimationBuilder].
   ///
@@ -104,6 +118,7 @@ class TweenAnimationBuilder<T extends Object?> extends ImplicitlyAnimatedWidget 
     super.curve,
     required this.builder,
     super.onEnd,
+    super.animationBehavior,
     this.child,
   });
 
@@ -165,7 +180,8 @@ class TweenAnimationBuilder<T extends Object?> extends ImplicitlyAnimatedWidget 
   }
 }
 
-class _TweenAnimationBuilderState<T extends Object?> extends AnimatedWidgetBaseState<TweenAnimationBuilder<T>> {
+class _TweenAnimationBuilderState<T extends Object?>
+    extends AnimatedWidgetBaseState<TweenAnimationBuilder<T>> {
   Tween<T>? _currentTween;
 
   @override
@@ -186,7 +202,9 @@ class _TweenAnimationBuilderState<T extends Object?> extends AnimatedWidgetBaseS
     );
     _currentTween = visitor(_currentTween, widget.tween.end, (dynamic value) {
       assert(false);
-      throw StateError('Constructor will never be called because null is never provided as current tween.');
+      throw StateError(
+        'Constructor will never be called because null is never provided as current tween.',
+      );
     }) as Tween<T>?;
   }
 

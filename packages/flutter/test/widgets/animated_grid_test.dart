@@ -2,46 +2,47 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/src/foundation/diagnostics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
   // Regression test for https://github.com/flutter/flutter/issues/100451
-  testWidgetsWithLeakTracking('SliverAnimatedGrid.builder respects findChildIndexCallback', (WidgetTester tester) async {
-    bool finderCalled = false;
-    int itemCount = 7;
+  testWidgets('SliverAnimatedGrid.builder respects findChildIndexCallback', (
+    WidgetTester tester,
+  ) async {
+    var finderCalled = false;
+    var itemCount = 7;
     late StateSetter stateSetter;
 
-    await tester.pumpWidget(Directionality(
-      textDirection: TextDirection.ltr,
-      child: StatefulBuilder(
-        builder: (BuildContext context, StateSetter setState) {
-          stateSetter = setState;
-          return CustomScrollView(
-            slivers: <Widget>[
-              SliverAnimatedGrid(
-                initialItemCount: itemCount,
-                itemBuilder: (BuildContext context, int index, Animation<double> animation) => Container(
-                  key: Key('$index'),
-                  height: 2000.0,
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            stateSetter = setState;
+            return CustomScrollView(
+              slivers: <Widget>[
+                SliverAnimatedGrid(
+                  initialItemCount: itemCount,
+                  itemBuilder: (BuildContext context, int index, Animation<double> animation) =>
+                      Container(key: Key('$index'), height: 2000.0),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 100.0,
+                    mainAxisSpacing: 10.0,
+                    crossAxisSpacing: 10.0,
+                  ),
+                  findChildIndexCallback: (Key key) {
+                    finderCalled = true;
+                    return null;
+                  },
                 ),
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 100.0,
-                  mainAxisSpacing: 10.0,
-                  crossAxisSpacing: 10.0,
-                ),
-                findChildIndexCallback: (Key key) {
-                  finderCalled = true;
-                  return null;
-                },
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
-    ));
+    );
     expect(finderCalled, false);
 
     // Trigger update.
@@ -51,17 +52,12 @@ void main() {
     expect(finderCalled, true);
   });
 
-  testWidgetsWithLeakTracking('AnimatedGrid', (WidgetTester tester) async {
+  testWidgets('AnimatedGrid', (WidgetTester tester) async {
     Widget builder(BuildContext context, int index, Animation<double> animation) {
-      return SizedBox(
-        height: 100.0,
-        child: Center(
-          child: Text('item $index'),
-        ),
-      );
+      return SizedBox(height: 100.0, child: Center(child: Text('item $index')));
     }
 
-    final GlobalKey<AnimatedGridState> listKey = GlobalKey<AnimatedGridState>();
+    final listKey = GlobalKey<AnimatedGridState>();
 
     await tester.pumpWidget(
       Directionality(
@@ -79,24 +75,22 @@ void main() {
       ),
     );
 
-    expect(find.byWidgetPredicate((Widget widget) {
-      return widget is SliverAnimatedGrid && widget.initialItemCount == 2 && widget.itemBuilder == builder;
-    }), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((Widget widget) {
+        return widget is SliverAnimatedGrid &&
+            widget.initialItemCount == 2 &&
+            widget.itemBuilder == builder;
+      }),
+      findsOneWidget,
+    );
 
     listKey.currentState!.insertItem(0);
     await tester.pump();
     expect(find.text('item 2'), findsOneWidget);
 
-    listKey.currentState!.removeItem(
-      2,
-      (BuildContext context, Animation<double> animation) {
-        return const SizedBox(
-          height: 100.0,
-          child: Center(child: Text('removing item')),
-        );
-      },
-      duration: const Duration(milliseconds: 100),
-    );
+    listKey.currentState!.removeItem(2, (BuildContext context, Animation<double> animation) {
+      return const SizedBox(height: 100.0, child: Center(child: Text('removing item')));
+    }, duration: const Duration(milliseconds: 100));
 
     await tester.pump();
     expect(find.text('removing item'), findsOneWidget);
@@ -111,15 +105,9 @@ void main() {
     expect(find.text('item 3'), findsOneWidget);
 
     // Test for removeAllItems.
-    listKey.currentState!.removeAllItems(
-          (BuildContext context, Animation<double> animation) {
-        return const SizedBox(
-          height: 100.0,
-          child: Center(child: Text('removing item')),
-        );
-      },
-      duration: const Duration(milliseconds: 100),
-    );
+    listKey.currentState!.removeAllItems((BuildContext context, Animation<double> animation) {
+      return const SizedBox(height: 100.0, child: Center(child: Text('removing item')));
+    }, duration: const Duration(milliseconds: 100));
 
     await tester.pump();
     expect(find.text('removing item'), findsWidgets);
@@ -133,8 +121,8 @@ void main() {
   });
 
   group('SliverAnimatedGrid', () {
-    testWidgetsWithLeakTracking('initialItemCount', (WidgetTester tester) async {
-      final Map<int, Animation<double>> animations = <int, Animation<double>>{};
+    testWidgets('initialItemCount', (WidgetTester tester) async {
+      final animations = <int, Animation<double>>{};
 
       await tester.pumpWidget(
         Directionality(
@@ -145,12 +133,7 @@ void main() {
                 initialItemCount: 2,
                 itemBuilder: (BuildContext context, int index, Animation<double> animation) {
                   animations[index] = animation;
-                  return SizedBox(
-                    height: 100.0,
-                    child: Center(
-                      child: Text('item $index'),
-                    ),
-                  );
+                  return SizedBox(height: 100.0, child: Center(child: Text('item $index')));
                 },
                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                   maxCrossAxisExtent: 100.0,
@@ -171,8 +154,8 @@ void main() {
       expect(animations[1]!.value, 1.0);
     });
 
-    testWidgetsWithLeakTracking('insert', (WidgetTester tester) async {
-      final GlobalKey<SliverAnimatedGridState> listKey = GlobalKey<SliverAnimatedGridState>();
+    testWidgets('insert', (WidgetTester tester) async {
+      final listKey = GlobalKey<SliverAnimatedGridState>();
 
       await tester.pumpWidget(
         Directionality(
@@ -185,10 +168,7 @@ void main() {
                   return ScaleTransition(
                     key: ValueKey<int>(index),
                     scale: animation,
-                    child: SizedBox(
-                      height: 100.0,
-                      child: Center(child: Text('item $index')),
-                    ),
+                    child: SizedBox(height: 100.0, child: Center(child: Text('item $index'))),
                   );
                 },
                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -200,10 +180,14 @@ void main() {
         ),
       );
 
-      double itemScale(int index) =>
-          tester.widget<ScaleTransition>(find.byKey(ValueKey<int>(index), skipOffstage: false)).scale.value;
-      double itemLeft(int index) => tester.getTopLeft(find.byKey(ValueKey<int>(index), skipOffstage: false)).dx;
-      double itemRight(int index) => tester.getTopRight(find.byKey(ValueKey<int>(index), skipOffstage: false)).dx;
+      double itemScale(int index) => tester
+          .widget<ScaleTransition>(find.byKey(ValueKey<int>(index), skipOffstage: false))
+          .scale
+          .value;
+      double itemLeft(int index) =>
+          tester.getTopLeft(find.byKey(ValueKey<int>(index), skipOffstage: false)).dx;
+      double itemRight(int index) =>
+          tester.getTopRight(find.byKey(ValueKey<int>(index), skipOffstage: false)).dx;
 
       listKey.currentState!.insertItem(0, duration: const Duration(milliseconds: 100));
       await tester.pump();
@@ -251,8 +235,8 @@ void main() {
       expect(itemRight(2), 300.0);
     });
 
-    testWidgetsWithLeakTracking('insertAll', (WidgetTester tester) async {
-      final GlobalKey<SliverAnimatedGridState> listKey = GlobalKey<SliverAnimatedGridState>();
+    testWidgets('insertAll', (WidgetTester tester) async {
+      final listKey = GlobalKey<SliverAnimatedGridState>();
 
       await tester.pumpWidget(
         Directionality(
@@ -265,10 +249,7 @@ void main() {
                   return ScaleTransition(
                     key: ValueKey<int>(index),
                     scale: animation,
-                    child: SizedBox(
-                      height: 100.0,
-                      child: Center(child: Text('item $index')),
-                    ),
+                    child: SizedBox(height: 100.0, child: Center(child: Text('item $index'))),
                   );
                 },
                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -280,10 +261,14 @@ void main() {
         ),
       );
 
-      double itemScale(int index) =>
-          tester.widget<ScaleTransition>(find.byKey(ValueKey<int>(index), skipOffstage: false)).scale.value;
-      double itemLeft(int index) => tester.getTopLeft(find.byKey(ValueKey<int>(index), skipOffstage: false)).dx;
-      double itemRight(int index) => tester.getTopRight(find.byKey(ValueKey<int>(index), skipOffstage: false)).dx;
+      double itemScale(int index) => tester
+          .widget<ScaleTransition>(find.byKey(ValueKey<int>(index), skipOffstage: false))
+          .scale
+          .value;
+      double itemLeft(int index) =>
+          tester.getTopLeft(find.byKey(ValueKey<int>(index), skipOffstage: false)).dx;
+      double itemRight(int index) =>
+          tester.getTopRight(find.byKey(ValueKey<int>(index), skipOffstage: false)).dx;
 
       listKey.currentState!.insertAllItems(0, 2, duration: const Duration(milliseconds: 100));
       await tester.pump();
@@ -307,9 +292,9 @@ void main() {
       expect(itemRight(1), 200.0);
     });
 
-    testWidgetsWithLeakTracking('remove', (WidgetTester tester) async {
-      final GlobalKey<SliverAnimatedGridState> listKey = GlobalKey<SliverAnimatedGridState>();
-      final List<int> items = <int>[0, 1, 2];
+    testWidgets('remove', (WidgetTester tester) async {
+      final listKey = GlobalKey<SliverAnimatedGridState>();
+      final items = <int>[0, 1, 2];
 
       Widget buildItem(BuildContext context, int item, Animation<double> animation) {
         return ScaleTransition(
@@ -317,9 +302,7 @@ void main() {
           scale: animation,
           child: SizedBox(
             height: 100.0,
-            child: Center(
-              child: Text('item $item', textDirection: TextDirection.ltr),
-            ),
+            child: Center(child: Text('item $item', textDirection: TextDirection.ltr)),
           ),
         );
       }
@@ -344,10 +327,14 @@ void main() {
         ),
       );
 
-      double itemScale(int index) =>
-          tester.widget<ScaleTransition>(find.byKey(ValueKey<int>(index), skipOffstage: false)).scale.value;
-      double itemLeft(int index) => tester.getTopLeft(find.byKey(ValueKey<int>(index), skipOffstage: false)).dx;
-      double itemRight(int index) => tester.getTopRight(find.byKey(ValueKey<int>(index), skipOffstage: false)).dx;
+      double itemScale(int index) => tester
+          .widget<ScaleTransition>(find.byKey(ValueKey<int>(index), skipOffstage: false))
+          .scale
+          .value;
+      double itemLeft(int index) =>
+          tester.getTopLeft(find.byKey(ValueKey<int>(index), skipOffstage: false)).dx;
+      double itemRight(int index) =>
+          tester.getTopRight(find.byKey(ValueKey<int>(index), skipOffstage: false)).dx;
 
       expect(find.text('item 0'), findsOneWidget);
       expect(find.text('item 1'), findsOneWidget);
@@ -385,9 +372,9 @@ void main() {
       expect(itemRight(2), 200.0);
     });
 
-    testWidgetsWithLeakTracking('removeAll', (WidgetTester tester) async {
-      final GlobalKey<SliverAnimatedGridState> listKey = GlobalKey<SliverAnimatedGridState>();
-      final List<int> items = <int>[0, 1, 2];
+    testWidgets('removeAll', (WidgetTester tester) async {
+      final listKey = GlobalKey<SliverAnimatedGridState>();
+      final items = <int>[0, 1, 2];
 
       Widget buildItem(BuildContext context, int item, Animation<double> animation) {
         return ScaleTransition(
@@ -395,9 +382,7 @@ void main() {
           scale: animation,
           child: SizedBox(
             height: 100.0,
-            child: Center(
-              child: Text('item $item', textDirection: TextDirection.ltr),
-            ),
+            child: Center(child: Text('item $item', textDirection: TextDirection.ltr)),
           ),
         );
       }
@@ -426,7 +411,8 @@ void main() {
       expect(find.text('item 2'), findsOneWidget);
 
       items.clear();
-      listKey.currentState!.removeAllItems((BuildContext context, Animation<double> animation) => buildItem(context, 0, animation),
+      listKey.currentState!.removeAllItems(
+        (BuildContext context, Animation<double> animation) => buildItem(context, 0, animation),
         duration: const Duration(milliseconds: 100),
       );
 
@@ -437,28 +423,22 @@ void main() {
       expect(find.text('item 2'), findsNothing);
     });
 
-    testWidgetsWithLeakTracking('works in combination with other slivers', (WidgetTester tester) async {
-      final GlobalKey<SliverAnimatedGridState> listKey = GlobalKey<SliverAnimatedGridState>();
+    testWidgets('works in combination with other slivers', (WidgetTester tester) async {
+      final listKey = GlobalKey<SliverAnimatedGridState>();
 
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
           child: CustomScrollView(
             slivers: <Widget>[
-              SliverList(
-                delegate: SliverChildListDelegate(<Widget>[
-                  const SizedBox(height: 100),
-                  const SizedBox(height: 100),
-                ]),
+              SliverList.list(
+                children: const <Widget>[SizedBox(height: 100), SizedBox(height: 100)],
               ),
               SliverAnimatedGrid(
                 key: listKey,
                 initialItemCount: 3,
                 itemBuilder: (BuildContext context, int index, Animation<double> animation) {
-                  return SizedBox(
-                    height: 100,
-                    child: Text('item $index'),
-                  );
+                  return SizedBox(height: 100, child: Text('item $index'));
                 },
                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                   maxCrossAxisExtent: 100.0,
@@ -476,27 +456,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(find.text('item 3')).dx, 300);
 
-      listKey.currentState!.removeItem(
-        0,
-        (BuildContext context, Animation<double> animation) {
-          return ScaleTransition(
-            scale: animation,
-            key: const ObjectKey('removing'),
-            child: const SizedBox(
-              height: 100,
-              child: Text('removing'),
-            ),
-          );
-        },
-        duration: const Duration(seconds: 1),
-      );
+      listKey.currentState!.removeItem(0, (BuildContext context, Animation<double> animation) {
+        return ScaleTransition(
+          scale: animation,
+          key: const ObjectKey('removing'),
+          child: const SizedBox(height: 100, child: Text('removing')),
+        );
+      }, duration: const Duration(seconds: 1));
 
       await tester.pump();
       expect(find.text('item 3'), findsNothing);
 
       await tester.pump(const Duration(milliseconds: 500));
       expect(
-        tester.widget<ScaleTransition>(find.byKey(const ObjectKey('removing'), skipOffstage: false)).scale.value,
+        tester
+            .widget<ScaleTransition>(find.byKey(const ObjectKey('removing'), skipOffstage: false))
+            .scale
+            .value,
         0.5,
       );
       expect(tester.getTopLeft(find.text('item 0')).dx, 100);
@@ -506,75 +482,81 @@ void main() {
       expect(tester.getTopLeft(find.text('item 0')).dx, 0);
     });
 
-    testWidgetsWithLeakTracking('passes correctly derived index of findChildIndexCallback to the inner SliverChildBuilderDelegate',
-        (WidgetTester tester) async {
-      final List<int> items = <int>[0, 1, 2, 3];
-      final GlobalKey<SliverAnimatedGridState> listKey = GlobalKey<SliverAnimatedGridState>();
+    testWidgets(
+      'passes correctly derived index of findChildIndexCallback to the inner SliverChildBuilderDelegate',
+      (WidgetTester tester) async {
+        final items = <int>[0, 1, 2, 3];
+        final listKey = GlobalKey<SliverAnimatedGridState>();
 
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: CustomScrollView(
-            slivers: <Widget>[
-              SliverAnimatedGrid(
-                key: listKey,
-                initialItemCount: items.length,
-                itemBuilder: (BuildContext context, int index, Animation<double> animation) {
-                  return _StatefulListItem(
-                    key: ValueKey<int>(items[index]),
-                    index: index,
-                  );
-                },
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 100.0,
-                  mainAxisSpacing: 10.0,
-                  crossAxisSpacing: 10.0,
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: CustomScrollView(
+              slivers: <Widget>[
+                SliverAnimatedGrid(
+                  key: listKey,
+                  initialItemCount: items.length,
+                  itemBuilder: (BuildContext context, int index, Animation<double> animation) {
+                    return _StatefulListItem(key: ValueKey<int>(items[index]), index: index);
+                  },
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 100.0,
+                    mainAxisSpacing: 10.0,
+                    crossAxisSpacing: 10.0,
+                  ),
+                  findChildIndexCallback: (Key key) {
+                    final int index = items.indexOf((key as ValueKey<int>).value);
+                    return index == -1 ? null : index;
+                  },
                 ),
-                findChildIndexCallback: (Key key) {
-                  final int index = items.indexOf((key as ValueKey<int>).value);
-                  return index == -1 ? null : index;
-                },
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      );
+        );
 
-      // get all list entries in order
-      final List<Text> listEntries = find.byType(Text).evaluate().map((Element e) => e.widget as Text).toList();
+        // get all list entries in order
+        final List<Text> listEntries = find
+            .byType(Text)
+            .evaluate()
+            .map((Element e) => e.widget as Text)
+            .toList();
 
-      // check that the list is rendered in the correct order
-      expect(listEntries[0].data, equals('item 0'));
-      expect(listEntries[1].data, equals('item 1'));
-      expect(listEntries[2].data, equals('item 2'));
-      expect(listEntries[3].data, equals('item 3'));
+        // check that the list is rendered in the correct order
+        expect(listEntries[0].data, equals('item 0'));
+        expect(listEntries[1].data, equals('item 1'));
+        expect(listEntries[2].data, equals('item 2'));
+        expect(listEntries[3].data, equals('item 3'));
 
-      // delete one item
-      listKey.currentState?.removeItem(0, (BuildContext context, Animation<double> animation) {
-        return Container();
-      });
+        // delete one item
+        listKey.currentState?.removeItem(0, (BuildContext context, Animation<double> animation) {
+          return Container();
+        });
 
-      // delete from list
-      items.removeAt(0);
+        // delete from list
+        items.removeAt(0);
 
-      // reorder list
-      items.insert(0, items.removeLast());
+        // reorder list
+        items.insert(0, items.removeLast());
 
-      // render with new list order
-      await tester.pumpAndSettle();
+        // render with new list order
+        await tester.pumpAndSettle();
 
-      // get all list entries in order
-      final List<Text> reorderedListEntries =
-          find.byType(Text).evaluate().map((Element e) => e.widget as Text).toList();
+        // get all list entries in order
+        final List<Text> reorderedListEntries = find
+            .byType(Text)
+            .evaluate()
+            .map((Element e) => e.widget as Text)
+            .toList();
 
-      // check that the stateful items of the list are rendered in the order provided by findChildIndexCallback
-      expect(reorderedListEntries[0].data, equals('item 3'));
-      expect(reorderedListEntries[1].data, equals('item 1'));
-      expect(reorderedListEntries[2].data, equals('item 2'));
-    });
+        // check that the stateful items of the list are rendered in the order provided by findChildIndexCallback
+        expect(reorderedListEntries[0].data, equals('item 3'));
+        expect(reorderedListEntries[1].data, equals('item 1'));
+        expect(reorderedListEntries[2].data, equals('item 2'));
+      },
+    );
   });
 
-  testWidgetsWithLeakTracking(
+  testWidgets(
     'AnimatedGrid.of() and maybeOf called with a context that does not contain AnimatedGrid',
     (WidgetTester tester) async {
       final GlobalKey key = GlobalKey();
@@ -619,7 +601,9 @@ void main() {
     },
   );
 
-  testWidgetsWithLeakTracking('AnimatedGrid.clipBehavior is forwarded to its inner CustomScrollView', (WidgetTester tester) async {
+  testWidgets('AnimatedGrid.clipBehavior is forwarded to its inner CustomScrollView', (
+    WidgetTester tester,
+  ) async {
     const Clip clipBehavior = Clip.none;
 
     await tester.pumpWidget(
@@ -629,12 +613,7 @@ void main() {
           initialItemCount: 2,
           clipBehavior: clipBehavior,
           itemBuilder: (BuildContext context, int index, Animation<double> _) {
-            return SizedBox(
-              height: 100.0,
-              child: Center(
-                child: Text('item $index'),
-              ),
-            );
+            return SizedBox(height: 100.0, child: Center(child: Text('item $index')));
           },
           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: 100.0,
@@ -645,24 +624,76 @@ void main() {
       ),
     );
 
-    expect(tester.widget<CustomScrollView>(find.byType(CustomScrollView)).clipBehavior, clipBehavior);
+    expect(
+      tester.widget<CustomScrollView>(find.byType(CustomScrollView)).clipBehavior,
+      clipBehavior,
+    );
   });
 
-  testWidgetsWithLeakTracking('AnimatedGrid applies MediaQuery padding', (WidgetTester tester) async {
-    const EdgeInsets padding = EdgeInsets.all(30.0);
+  testWidgets('AnimatedGrid.scrollCacheExtent is forwarded to its inner CustomScrollView', (
+    WidgetTester tester,
+  ) async {
+    const scrollCacheExtent = ScrollCacheExtent.viewport(2.0);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnimatedGrid(
+          initialItemCount: 2,
+          scrollCacheExtent: scrollCacheExtent,
+          itemBuilder: (BuildContext context, int index, Animation<double> _) {
+            return SizedBox(height: 100.0, child: Center(child: Text('item $index')));
+          },
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 100.0,
+            mainAxisSpacing: 10.0,
+            crossAxisSpacing: 10.0,
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      tester.widget<CustomScrollView>(find.byType(CustomScrollView)).scrollCacheExtent,
+      scrollCacheExtent,
+    );
+  });
+
+  testWidgets('AnimatedGrid.scrollCacheExtent defaults to null', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnimatedGrid(
+          initialItemCount: 2,
+          itemBuilder: (BuildContext context, int index, Animation<double> _) {
+            return SizedBox(height: 100.0, child: Center(child: Text('item $index')));
+          },
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 100.0,
+            mainAxisSpacing: 10.0,
+            crossAxisSpacing: 10.0,
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      tester.widget<CustomScrollView>(find.byType(CustomScrollView)).scrollCacheExtent,
+      isNull,
+    );
+  });
+
+  testWidgets('AnimatedGrid applies MediaQuery padding', (WidgetTester tester) async {
+    const padding = EdgeInsets.all(30.0);
     EdgeInsets? innerMediaQueryPadding;
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
         child: MediaQuery(
-          data: const MediaQueryData(
-            padding: EdgeInsets.all(30.0),
-          ),
+          data: const MediaQueryData(padding: EdgeInsets.all(30.0)),
           child: AnimatedGrid(
             initialItemCount: 6,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-            ),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2),
             itemBuilder: (BuildContext context, int index, Animation<double> animation) {
               innerMediaQueryPadding = MediaQuery.paddingOf(context);
               return const Placeholder();
@@ -686,13 +717,36 @@ void main() {
     // Verify that the left/right padding is not applied.
     expect(innerMediaQueryPadding, const EdgeInsets.symmetric(horizontal: 30.0));
   });
+
+  testWidgets('AnimatedGrid does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    final controller = ScrollController();
+    addTearDown(tester.view.reset);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: AnimatedGrid(
+            controller: controller,
+            itemBuilder: (_, int index, _) => Text('$index'),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(AnimatedGrid)), Size.zero);
+    await controller.animateTo(
+      0,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeIn,
+    );
+    await tester.pump();
+  });
 }
 
 class _StatefulListItem extends StatefulWidget {
-  const _StatefulListItem({
-    super.key,
-    required this.index,
-  });
+  const _StatefulListItem({super.key, required this.index});
 
   final int index;
 

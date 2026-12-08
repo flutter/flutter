@@ -3,14 +3,16 @@
 // found in the LICENSE file.
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
-  testWidgetsWithLeakTracking('Router state restoration without RouteInformationProvider', (WidgetTester tester) async {
-    final UniqueKey router = UniqueKey();
-    _TestRouterDelegate delegate() => tester.widget<Router<Object?>>(find.byKey(router)).routerDelegate as _TestRouterDelegate;
+  testWidgets('Router state restoration without RouteInformationProvider', (
+    WidgetTester tester,
+  ) async {
+    final router = UniqueKey();
+    _TestRouterDelegate delegate() =>
+        tester.widget<Router<Object?>>(find.byKey(router)).routerDelegate as _TestRouterDelegate;
 
     await tester.pumpWidget(_TestWidget(routerKey: router));
     expect(find.text('Current config: null'), findsOneWidget);
@@ -40,17 +42,17 @@ void main() {
     expect(find.text('Current config: /foo'), findsOneWidget);
     expect(delegate().newRoutePaths, isEmpty);
     expect(delegate().restoredRoutePaths, <String>['/foo', '/foo']);
-  },
-  leakTrackingTestConfig: const LeakTrackingTestConfig(
-    // TODO(ksokolovskyi): remove after fixing
-    // https://github.com/flutter/flutter/issues/134205
-    notDisposedAllowList: <String, int?> {'_RestorableRouteInformation': 2},
-  ));
+  });
 
-  testWidgets('Router state restoration with RouteInformationProvider', (WidgetTester tester) async {
-    final UniqueKey router = UniqueKey();
-    _TestRouterDelegate delegate() => tester.widget<Router<Object?>>(find.byKey(router)).routerDelegate as _TestRouterDelegate;
-    _TestRouteInformationProvider provider() => tester.widget<Router<Object?>>(find.byKey(router)).routeInformationProvider! as _TestRouteInformationProvider;
+  testWidgets('Router state restoration with RouteInformationProvider', (
+    WidgetTester tester,
+  ) async {
+    final router = UniqueKey();
+    _TestRouterDelegate delegate() =>
+        tester.widget<Router<Object?>>(find.byKey(router)).routerDelegate as _TestRouterDelegate;
+    _TestRouteInformationProvider provider() =>
+        tester.widget<Router<Object?>>(find.byKey(router)).routeInformationProvider!
+            as _TestRouteInformationProvider;
 
     await tester.pumpWidget(_TestWidget(routerKey: router, withInformationProvider: true));
     expect(find.text('Current config: /home'), findsOneWidget);

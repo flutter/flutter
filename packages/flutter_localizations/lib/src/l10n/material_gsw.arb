@@ -51,7 +51,6 @@
   "reorderItemRight": "Nach rechts verschieben",
   "expandedIconTapHint": "Minimieren",
   "collapsedIconTapHint": "Maximieren",
-  "remainingTextFieldCharacterCountZero": "TBD",
   "remainingTextFieldCharacterCountOne": "Noch 1 Zeichen",
   "remainingTextFieldCharacterCountOther": "Noch $remainingCount Zeichen",
   "refreshIndicatorSemanticLabel": "Aktualisieren",
@@ -145,5 +144,7 @@
   "menuDismissLabel": "Menü schließen",
   "lookUpButtonLabel": "Nachschlagen",
   "searchWebButtonLabel": "Im Web suchen",
-  "shareButtonLabel": "Teilen…"
+  "shareButtonLabel": "Teilen",
+  "clearButtonTooltip": "Text löschen",
+  "selectedDateLabel": "Ausgewählt"
 }

@@ -2,109 +2,118 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
-  testWidgetsWithLeakTracking('RenderAnimatedOpacityMixin does not drop layer when animating to 1', (WidgetTester tester) async {
+  const red = Color(0xffff0000);
+
+  testWidgets('RenderAnimatedOpacityMixin does not drop layer when animating to 1', (
+    WidgetTester tester,
+  ) async {
     RenderTestObject.paintCount = 0;
-    final AnimationController controller = AnimationController(vsync: const TestVSync(), duration: const Duration(seconds: 1));
-    final Tween<double> opacityTween = Tween<double>(begin: 0, end: 1);
-    await tester.pumpWidget(
-      ColoredBox(
-        color: Colors.red,
-        child: FadeTransition(
-          opacity: controller.drive(opacityTween),
-          child: const TestWidget(),
-        ),
-      )
+    final controller = AnimationController(
+      vsync: const TestVSync(),
+      duration: const Duration(seconds: 1),
     );
-
-    expect(RenderTestObject.paintCount, 0);
-    controller.forward();
-
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    expect(RenderTestObject.paintCount, 1);
-
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    expect(RenderTestObject.paintCount, 1);
-
-    controller.stop();
-    await tester.pump();
-
-    expect(RenderTestObject.paintCount, 1);
-  });
-
-  testWidgetsWithLeakTracking('RenderAnimatedOpacityMixin avoids repainting child as it animates', (WidgetTester tester) async {
-    RenderTestObject.paintCount = 0;
-    final AnimationController controller = AnimationController(vsync: const TestVSync(), duration: const Duration(seconds: 1));
-    final Tween<double> opacityTween = Tween<double>(begin: 0, end: 0.99); // Layer is dropped at 1
-    await tester.pumpWidget(
-      ColoredBox(
-        color: Colors.red,
-        child: FadeTransition(
-          opacity: controller.drive(opacityTween),
-          child: const TestWidget(),
-        ),
-      )
-    );
-
-    expect(RenderTestObject.paintCount, 0);
-    controller.forward();
-
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    expect(RenderTestObject.paintCount, 1);
-
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    expect(RenderTestObject.paintCount, 1);
-
-    controller.stop();
-    await tester.pump();
-
-    expect(RenderTestObject.paintCount, 1);
-  });
-
-  testWidgetsWithLeakTracking('RenderAnimatedOpacityMixin allows opacity layer to be disposed when animating to 0 opacity', (WidgetTester tester) async {
-    RenderTestObject.paintCount = 0;
-    final AnimationController controller = AnimationController(vsync: const TestVSync(), duration: const Duration(seconds: 1));
-    final Tween<double> opacityTween = Tween<double>(begin: 0.99, end: 0);
-
     addTearDown(controller.dispose);
-
+    final opacityTween = Tween<double>(begin: 0, end: 1);
     await tester.pumpWidget(
       ColoredBox(
-        color: Colors.red,
-        child: FadeTransition(
-          opacity: controller.drive(opacityTween),
-          child: const TestWidget(),
-        ),
-      )
+        color: red,
+        child: FadeTransition(opacity: controller.drive(opacityTween), child: const TestWidget()),
+      ),
     );
 
-    expect(RenderTestObject.paintCount, 1);
-    expect(tester.layers, contains(isA<OpacityLayer>()));
+    expect(RenderTestObject.paintCount, 0);
     controller.forward();
 
     await tester.pump();
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(RenderTestObject.paintCount, 1);
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
 
     expect(RenderTestObject.paintCount, 1);
 
     controller.stop();
     await tester.pump();
 
-    expect(tester.layers, isNot(contains(isA<OpacityLayer>())));
+    expect(RenderTestObject.paintCount, 1);
   });
+
+  testWidgets('RenderAnimatedOpacityMixin avoids repainting child as it animates', (
+    WidgetTester tester,
+  ) async {
+    RenderTestObject.paintCount = 0;
+    final controller = AnimationController(
+      vsync: const TestVSync(),
+      duration: const Duration(seconds: 1),
+    );
+    addTearDown(controller.dispose);
+    final opacityTween = Tween<double>(begin: 0, end: 0.99); // Layer is dropped at 1
+    await tester.pumpWidget(
+      ColoredBox(
+        color: red,
+        child: FadeTransition(opacity: controller.drive(opacityTween), child: const TestWidget()),
+      ),
+    );
+
+    expect(RenderTestObject.paintCount, 0);
+    controller.forward();
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(RenderTestObject.paintCount, 1);
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(RenderTestObject.paintCount, 1);
+
+    controller.stop();
+    await tester.pump();
+
+    expect(RenderTestObject.paintCount, 1);
+  });
+
+  testWidgets(
+    'RenderAnimatedOpacityMixin allows opacity layer to be disposed when animating to 0 opacity',
+    (WidgetTester tester) async {
+      RenderTestObject.paintCount = 0;
+      final controller = AnimationController(
+        vsync: const TestVSync(),
+        duration: const Duration(seconds: 1),
+      );
+      addTearDown(controller.dispose);
+      final opacityTween = Tween<double>(begin: 0.99, end: 0);
+
+      await tester.pumpWidget(
+        ColoredBox(
+          color: red,
+          child: FadeTransition(opacity: controller.drive(opacityTween), child: const TestWidget()),
+        ),
+      );
+
+      expect(RenderTestObject.paintCount, 1);
+      expect(tester.layers, contains(isA<OpacityLayer>()));
+      controller.forward();
+
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(RenderTestObject.paintCount, 1);
+
+      controller.stop();
+      await tester.pump();
+
+      expect(tester.layers, isNot(contains(isA<OpacityLayer>())));
+    },
+  );
 }
 
 class TestWidget extends SingleChildRenderObjectWidget {

@@ -6,34 +6,28 @@ import 'dart:ui' as ui show TextHeightBehavior;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 void main() {
-  testWidgetsWithLeakTracking('DefaultTextStyle changes propagate to Text', (WidgetTester tester) async {
-    const Text textWidget = Text('Hello', textDirection: TextDirection.ltr);
-    const TextStyle s1 = TextStyle(
-      fontSize: 10.0,
-      fontWeight: FontWeight.w800,
-      height: 123.0,
-    );
+  testWidgets('DefaultTextStyle changes propagate to Text', (WidgetTester tester) async {
+    const textWidget = Text('Hello', textDirection: TextDirection.ltr);
+    const s1 = TextStyle(fontSize: 10.0, fontWeight: FontWeight.w800, height: 123.0);
 
-    await tester.pumpWidget(const DefaultTextStyle(
-      style: s1,
-      child: textWidget,
-    ));
+    await tester.pumpWidget(const DefaultTextStyle(style: s1, child: textWidget));
 
     RichText text = tester.firstWidget(find.byType(RichText));
     expect(text, isNotNull);
     expect(text.text.style, s1);
 
-    await tester.pumpWidget(const DefaultTextStyle(
-      style: s1,
-      textAlign: TextAlign.justify,
-      softWrap: false,
-      overflow: TextOverflow.fade,
-      maxLines: 3,
-      child: textWidget,
-    ));
+    await tester.pumpWidget(
+      const DefaultTextStyle(
+        style: s1,
+        textAlign: TextAlign.justify,
+        softWrap: false,
+        overflow: TextOverflow.fade,
+        maxLines: 3,
+        child: textWidget,
+      ),
+    );
 
     text = tester.firstWidget(find.byType(RichText));
     expect(text, isNotNull);
@@ -44,24 +38,18 @@ void main() {
     expect(text.maxLines, 3);
   });
 
-  testWidgetsWithLeakTracking('AnimatedDefaultTextStyle changes propagate to Text', (WidgetTester tester) async {
-    const Text textWidget = Text('Hello', textDirection: TextDirection.ltr);
-    const TextStyle s1 = TextStyle(
-      fontSize: 10.0,
-      fontWeight: FontWeight.w800,
-      height: 123.0,
-    );
-    const TextStyle s2 = TextStyle(
-      fontSize: 20.0,
-      fontWeight: FontWeight.w200,
-      height: 1.0,
-    );
+  testWidgets('AnimatedDefaultTextStyle changes propagate to Text', (WidgetTester tester) async {
+    const textWidget = Text('Hello', textDirection: TextDirection.ltr);
+    const s1 = TextStyle(fontSize: 10.0, fontWeight: FontWeight.w800, height: 123.0);
+    const s2 = TextStyle(fontSize: 20.0, fontWeight: FontWeight.w200, height: 1.0);
 
-    await tester.pumpWidget(const AnimatedDefaultTextStyle(
-      style: s1,
-      duration: Duration(milliseconds: 1000),
-      child: textWidget,
-    ));
+    await tester.pumpWidget(
+      const AnimatedDefaultTextStyle(
+        style: s1,
+        duration: Duration(milliseconds: 1000),
+        child: textWidget,
+      ),
+    );
 
     final RichText text1 = tester.firstWidget(find.byType(RichText));
     expect(text1, isNotNull);
@@ -73,17 +61,19 @@ void main() {
     expect(text1.textWidthBasis, TextWidthBasis.parent);
     expect(text1.textHeightBehavior, isNull);
 
-    await tester.pumpWidget(const AnimatedDefaultTextStyle(
-      style: s2,
-      textAlign: TextAlign.justify,
-      softWrap: false,
-      overflow: TextOverflow.fade,
-      maxLines: 3,
-      textWidthBasis: TextWidthBasis.longestLine,
-      textHeightBehavior: ui.TextHeightBehavior(applyHeightToFirstAscent: false),
-      duration: Duration(milliseconds: 1000),
-      child: textWidget,
-    ));
+    await tester.pumpWidget(
+      const AnimatedDefaultTextStyle(
+        style: s2,
+        textAlign: TextAlign.justify,
+        softWrap: false,
+        overflow: TextOverflow.fade,
+        maxLines: 3,
+        textWidthBasis: TextWidthBasis.longestLine,
+        textHeightBehavior: ui.TextHeightBehavior(applyHeightToFirstAscent: false),
+        duration: Duration(milliseconds: 1000),
+        child: textWidget,
+      ),
+    );
 
     final RichText text2 = tester.firstWidget(find.byType(RichText));
     expect(text2, isNotNull);

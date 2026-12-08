@@ -8,6 +8,9 @@ import 'base/logger.dart';
 import 'build_info.dart';
 import 'cmake_project.dart';
 
+const _kWindowsVmServiceLibrary = 'libvmservice_snapshot.dll';
+const _kLinuxVmServiceLibrary = 'libvmservice_snapshot.so';
+
 /// Extracts the `BINARY_NAME` from a project's CMake file.
 ///
 /// Returns `null` if it cannot be found.
@@ -15,7 +18,7 @@ String? getCmakeExecutableName(CmakeBasedProject project) {
   if (!project.cmakeFile.existsSync()) {
     return null;
   }
-  final RegExp nameSetPattern = RegExp(r'^\s*set\(BINARY_NAME\s*"(.*)"\s*\)\s*$');
+  final nameSetPattern = RegExp(r'^\s*set\(BINARY_NAME\s*"(.*)"\s*\)\s*$');
   for (final String line in project.cmakeFile.readAsLinesSync()) {
     final RegExpMatch? match = nameSetPattern.firstMatch(line);
     if (match != null) {
@@ -33,12 +36,10 @@ String _determineVersionString(CmakeBasedProject project, BuildInfo buildInfo) {
   // Prefer the build arguments for version information.
   final String buildName = buildInfo.buildName ?? project.parent.manifest.buildName ?? '1.0.0';
   final String? buildNumber = buildInfo.buildName != null
-    ? buildInfo.buildNumber
-    : (buildInfo.buildNumber ?? project.parent.manifest.buildNumber);
+      ? buildInfo.buildNumber
+      : (buildInfo.buildNumber ?? project.parent.manifest.buildNumber);
 
-  return buildNumber != null
-    ? '$buildName+$buildNumber'
-    : buildName;
+  return buildNumber != null ? '$buildName+$buildNumber' : buildName;
 }
 
 Version _determineVersion(CmakeBasedProject project, BuildInfo buildInfo, Logger logger) {
@@ -93,11 +94,11 @@ void writeGeneratedCmakeConfig(
     logger.printWarning(
       'Warning: build identifier $buildIdentifier in version $version is not numeric '
       'and cannot be converted into a Windows build version number. Defaulting to 0.\n'
-      'This may cause issues with Windows installers.'
+      'This may cause issues with Windows installers.',
     );
   }
 
-  final StringBuffer buffer = StringBuffer('''
+  final buffer = StringBuffer('''
 # Generated code do not commit.
 file(TO_CMAKE_PATH "$escapedFlutterRoot" FLUTTER_ROOT)
 file(TO_CMAKE_PATH "$escapedProjectDir" PROJECT_DIR)
@@ -107,6 +108,18 @@ set(FLUTTER_VERSION_MAJOR ${version.major} PARENT_SCOPE)
 set(FLUTTER_VERSION_MINOR ${version.minor} PARENT_SCOPE)
 set(FLUTTER_VERSION_PATCH ${version.patch} PARENT_SCOPE)
 set(FLUTTER_VERSION_BUILD ${buildVersion ?? 0} PARENT_SCOPE)
+''');
+
+  // Expose the selected flavor (if any) as a CMake variable. The default
+  // template does not use it, but projects can read FLUTTER_APP_FLAVOR to
+  // customize flavor-specific resources (e.g. the app icon or window title via
+  // configure_file). This mirrors how the version information is passed through.
+  final String? flavor = buildInfo.flavor;
+  if (flavor != null && flavor.isNotEmpty) {
+    buffer.writeln('set(FLUTTER_APP_FLAVOR "${_escapeBackslashes(flavor)}" PARENT_SCOPE)');
+  }
+
+  buffer.write('''
 
 # Environment variables to pass to tool_backend.sh
 list(APPEND FLUTTER_TOOL_ENVIRONMENT
@@ -118,6 +131,37 @@ list(APPEND FLUTTER_TOOL_ENVIRONMENT
     buffer.writeln('  "$key=$configValue"');
   });
   buffer.writeln(')');
+
+  // Install the profile-mode VM service snapshot library from generated config
+  // so existing projects with checked-in CMakeLists.txt bundle it too. Defer
+  // to the end of the project directory when supported so the install runs
+  // after parent cleanup rules (e.g., Linux REMOVE_RECURSE under CMP0082 NEW).
+  final ({String library, String subdir})? vmServiceInstall = switch (project) {
+    WindowsProject() => (library: _kWindowsVmServiceLibrary, subdir: 'data'),
+    LinuxProject() => (library: _kLinuxVmServiceLibrary, subdir: 'lib'),
+    _ => null,
+  };
+  if (vmServiceInstall case (:final String library, :final String subdir)) {
+    buffer.write('''
+
+set(_FLUTTER_VMSERVICE_LIBRARY "\${CMAKE_CURRENT_LIST_DIR}/$library")
+set(_FLUTTER_VMSERVICE_LIBRARY "\${_FLUTTER_VMSERVICE_LIBRARY}" PARENT_SCOPE)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.19)
+  cmake_language(DEFER DIRECTORY "\${PROJECT_SOURCE_DIR}" CALL install
+    FILES "\${_FLUTTER_VMSERVICE_LIBRARY}"
+    DESTINATION "\${CMAKE_INSTALL_PREFIX}/$subdir"
+    CONFIGURATIONS Profile
+    COMPONENT Runtime
+    OPTIONAL)
+else()
+  install(FILES "\${_FLUTTER_VMSERVICE_LIBRARY}"
+    DESTINATION "\${CMAKE_INSTALL_PREFIX}/$subdir"
+    CONFIGURATIONS Profile
+    COMPONENT Runtime
+    OPTIONAL)
+endif()
+''');
+  }
 
   project.generatedCmakeConfigFile
     ..createSync(recursive: true)

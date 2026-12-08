@@ -2,15 +2,19 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:file/file.dart';
 import 'package:file/local.dart' as local_fs;
 import 'package:meta/meta.dart';
 
 import 'common.dart';
 import 'io.dart';
+import 'logger.dart';
 import 'platform.dart';
 import 'process.dart';
 import 'signals.dart';
+import 'terminal.dart';
 
 // package:file/local.dart must not be exported. This exposes LocalFileSystem,
 // which we override to ensure that temporary directories are cleaned up when
@@ -29,11 +33,7 @@ class FileNotFoundException implements IOException {
 
 /// Various convenience file system methods.
 class FileSystemUtils {
-  FileSystemUtils({
-    required FileSystem fileSystem,
-    required Platform platform,
-  }) : _fileSystem = fileSystem,
-       _platform = platform;
+  FileSystemUtils({required this._fileSystem, required this._platform});
 
   final FileSystem _fileSystem;
 
@@ -49,10 +49,10 @@ class FileSystemUtils {
   /// directory.
   Directory getUniqueDirectory(Directory dir, String baseName) {
     final FileSystem fs = dir.fileSystem;
-    int i = 1;
+    var i = 1;
 
     while (true) {
-      final String name = '${baseName}_${i.toString().padLeft(2, '0')}';
+      final name = '${baseName}_${i.toString().padLeft(2, '0')}';
       final Directory directory = fs.directory(_fileSystem.path.join(dir.path, name));
       if (!directory.existsSync()) {
         return directory;
@@ -65,7 +65,17 @@ class FileSystemUtils {
   ///
   /// On Windows it replaces all '\' with '\\'. On other platforms, it returns the
   /// path unchanged.
-  String escapePath(String path) => _platform.isWindows ? path.replaceAll(r'\', r'\\') : path;
+  String escapePath(String path) {
+    if (_platform.isWindows) {
+      path = path.replaceAll(r'\', r'\\');
+      if (path.startsWith(RegExp('[a-z]:'))) {
+        // ensure that the drive letter is upper case see
+        // https://youtrack.jetbrains.com/issue/IDEA-329756/Importing-symlinked-Gradle-included-build-fails#focus=Comments-27-11721320.0-0
+        return path[0].toUpperCase() + path.substring(1);
+      }
+    }
+    return path;
+  }
 
   /// Returns true if the file system [entity] has not been modified since the
   /// latest modification to [referenceFile].
@@ -73,22 +83,25 @@ class FileSystemUtils {
   /// Returns true, if [entity] does not exist.
   ///
   /// Returns false, if [entity] exists, but [referenceFile] does not.
-  bool isOlderThanReference({
-    required FileSystemEntity entity,
-    required File referenceFile,
-  }) {
+  bool isOlderThanReference({required FileSystemEntity entity, required File referenceFile}) {
     if (!entity.existsSync()) {
       return true;
     }
-    return referenceFile.existsSync()
-        && referenceFile.statSync().modified.isAfter(entity.statSync().modified);
+    if (!referenceFile.existsSync()) {
+      return false;
+    }
+
+    final DateTime referenceModified = referenceFile.statSync().modified;
+    final DateTime entityModified = entity.statSync().modified;
+
+    return referenceModified.isAfter(entityModified);
   }
 
   /// Return the absolute path of the user's home directory.
   String? get homeDirPath {
     String? path = _platform.isWindows
-      ? _platform.environment['USERPROFILE']
-      : _platform.environment['HOME'];
+        ? _platform.environment['USERPROFILE']
+        : _platform.environment['HOME'];
     if (path != null) {
       path = _fileSystem.path.absolute(path);
     }
@@ -109,12 +122,19 @@ String getDisplayPath(String fullPath, FileSystem fileSystem) {
 ///
 /// Skips files if [shouldCopyFile] returns `false`.
 /// Does not recurse over directories if [shouldCopyDirectory] returns `false`.
+///
+/// If [followLinks] is false, then any symbolic links found are reported as
+/// [Link] objects, rather than as directories or files, and are not recursed into.
+///
+/// If [followLinks] is true, then working links are reported as directories or
+/// files, depending on what they point to.
 void copyDirectory(
   Directory srcDir,
   Directory destDir, {
   bool Function(File srcFile, File destFile)? shouldCopyFile,
   bool Function(Directory)? shouldCopyDirectory,
   void Function(File srcFile, File destFile)? onFileCopied,
+  bool followLinks = true,
 }) {
   if (!srcDir.existsSync()) {
     throw Exception('Source directory "${srcDir.path}" does not exist, nothing to copy');
@@ -124,7 +144,7 @@ void copyDirectory(
     destDir.createSync(recursive: true);
   }
 
-  for (final FileSystemEntity entity in srcDir.listSync()) {
+  for (final FileSystemEntity entity in srcDir.listSync(followLinks: followLinks)) {
     final String newPath = destDir.fileSystem.path.join(destDir.path, entity.basename);
     if (entity is Link) {
       final Link newLink = destDir.fileSystem.link(newPath);
@@ -145,6 +165,8 @@ void copyDirectory(
         destDir.fileSystem.directory(newPath),
         shouldCopyFile: shouldCopyFile,
         onFileCopied: onFileCopied,
+        followLinks: followLinks,
+        shouldCopyDirectory: shouldCopyDirectory,
       );
     } else {
       throw Exception('${entity.path} is neither File nor Directory, was ${entity.runtimeType}');
@@ -154,10 +176,10 @@ void copyDirectory(
 
 File _getUniqueFile(Directory dir, String baseName, String ext) {
   final FileSystem fs = dir.fileSystem;
-  int i = 1;
+  var i = 1;
 
   while (true) {
-    final String name = '${baseName}_${i.toString().padLeft(2, '0')}.$ext';
+    final name = '${baseName}_${i.toString().padLeft(2, '0')}.$ext';
     final File file = fs.file(dir.fileSystem.path.join(dir.path, name));
     if (!file.existsSync()) {
       file.createSync(recursive: true);
@@ -186,9 +208,14 @@ class LocalFileSystem extends local_fs.LocalFileSystem {
   }) : this(signals, fatalSignals, ShutdownHooks());
 
   Directory? _systemTemp;
-  final Map<ProcessSignal, Object> _signalTokens = <ProcessSignal, Object>{};
+  final _signalTokens = <ProcessSignal, Object>{};
 
   final ShutdownHooks shutdownHooks;
+
+  // Indicates that `dispose()` has been invoked or some shutdown hook has executed,
+  // resulting in the underlying temporary directory being cleaned up.
+  bool get disposed => _disposed;
+  var _disposed = false;
 
   Future<void> dispose() async {
     _tryToDeleteTemp();
@@ -202,6 +229,7 @@ class LocalFileSystem extends local_fs.LocalFileSystem {
   final List<ProcessSignal> _fatalSignals;
 
   void _tryToDeleteTemp() {
+    _disposed = true;
     try {
       if (_systemTemp?.existsSync() ?? false) {
         _systemTemp?.deleteSync(recursive: true);
@@ -221,8 +249,9 @@ class LocalFileSystem extends local_fs.LocalFileSystem {
   Directory get systemTempDirectory {
     if (_systemTemp == null) {
       if (!superSystemTempDirectory.existsSync()) {
-        throwToolExit('Your system temp directory (${superSystemTempDirectory.path}) does not exist. '
-          'Did you set an invalid override in your environment? See issue https://github.com/flutter/flutter/issues/74042 for more context.'
+        throwToolExit(
+          'Your system temp directory (${superSystemTempDirectory.path}) does not exist. '
+          'Did you set an invalid override in your environment? See issue https://github.com/flutter/flutter/issues/74042 for more context.',
         );
       }
       _systemTemp = superSystemTempDirectory.createTempSync('flutter_tools.')
@@ -230,19 +259,14 @@ class LocalFileSystem extends local_fs.LocalFileSystem {
       // Make sure that the temporary directory is cleaned up if the tool is
       // killed by a signal.
       for (final ProcessSignal signal in _fatalSignals) {
-        final Object token = _signals.addHandler(
-          signal,
-          (ProcessSignal _) {
-            _tryToDeleteTemp();
-          },
-        );
+        final Object token = _signals.addHandler(signal, (ProcessSignal _) {
+          _tryToDeleteTemp();
+        });
         _signalTokens[signal] = token;
       }
       // Make sure that the temporary directory is cleaned up when the tool
       // exits normally.
-      shutdownHooks.addShutdownHook(
-        _tryToDeleteTemp,
-      );
+      shutdownHooks.addShutdownHook(_tryToDeleteTemp);
     }
     return _systemTemp!;
   }
@@ -250,4 +274,103 @@ class LocalFileSystem extends local_fs.LocalFileSystem {
   // This only exist because the memory file system does not support a systemTemp that does not exists #74042
   @visibleForTesting
   Directory get superSystemTempDirectory => super.systemTempDirectory;
+}
+
+// POSIX fcntl(F_SETLK) lock-contention errno values.
+const _kLinuxEagain = 11;
+const _kPosixEacces = 13;
+const _kMacOSEagain = 35;
+
+// Win32 LockFileEx lock-contention error codes.
+const _kWindowsSharingViolation = 32;
+const _kWindowsLockViolation = 33;
+
+extension FileSystemLocking on FileSystem {
+  /// Runs [scope] while holding an exclusive file lock on the file at [lockPath].
+  ///
+  /// The lock is released after [scope] completes, even if it throws.
+  ///
+  /// If the lock cannot be acquired immediately because another process holds
+  /// it, it will retry every 50ms. If locking fails for a reason other than
+  /// contention (for example, on network filesystems such as SMB that do not
+  /// support advisory file locking), [scope] runs without holding a lock.
+  Future<T> runLocked<T>({
+    required String lockPath,
+    required Platform platform,
+    required FutureOr<T> Function() scope,
+    Logger? logger,
+    String? traceMessage,
+    String? warningMessage,
+  }) async {
+    final File lockFile = file(lockPath);
+    var printed = false;
+    RandomAccessFile? openedFile;
+    while (true) {
+      try {
+        lockFile.parent.createSync(recursive: true);
+        openedFile = lockFile.openSync(mode: FileMode.write);
+        openedFile.lockSync();
+        break;
+      } on UnimplementedError {
+        logger?.printTrace(traceMessage ?? 'Locking not supported (UnimplementedError).');
+        break;
+      } on UnsupportedError {
+        logger?.printTrace(traceMessage ?? 'Locking not supported (UnsupportedError).');
+        break;
+      } on FileSystemException catch (e) {
+        final lockFailed = openedFile != null;
+        if (openedFile != null) {
+          try {
+            openedFile.closeSync();
+          } on FileSystemException {
+            // Best-effort cleanup before retrying or proceeding without lock.
+          }
+          openedFile = null;
+        }
+        if (lockFailed) {
+          final int? errorCode = e.osError?.errorCode;
+          // Only proceed without the lock for errors known not to be contention. When
+          // the OS error code is missing or the platform is unrecognized, keep retrying
+          // as before.
+          final bool shouldRetry = switch (errorCode) {
+            null || OSError.noErrorCode => true,
+            _ when platform.isMacOS => errorCode == _kPosixEacces || errorCode == _kMacOSEagain,
+            _ when platform.isLinux => errorCode == _kLinuxEagain || errorCode == _kPosixEacces,
+            _ when platform.isWindows =>
+              errorCode == _kWindowsSharingViolation || errorCode == _kWindowsLockViolation,
+            _ => true,
+          };
+          if (!shouldRetry) {
+            logger?.printTrace(
+              'Unable to acquire lock for ${lockFile.path} ($e); proceeding without lock.',
+            );
+            break;
+          }
+        }
+        if (!printed) {
+          final details = lockFailed ? '' : ' (Error: $e)';
+          logger?.printTrace(
+            traceMessage ?? 'Waiting to obtain lock of directory: ${lockFile.path}$details',
+          );
+          logger?.printWarning(
+            warningMessage ?? 'Waiting for another flutter command to release the lock...',
+            color: TerminalColor.grey,
+            fatal: false,
+          );
+          printed = true;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
+
+    try {
+      return await scope();
+    } finally {
+      if (openedFile != null) {
+        try {
+          openedFile.closeSync();
+        } on FileSystemException {} // ignore: empty_catches
+      }
+    }
+  }
 }

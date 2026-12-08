@@ -26,5 +26,14 @@
   "menuDismissLabel": "Baztertu menua",
   "lookUpButtonLabel": "Bilatu",
   "searchWebButtonLabel": "Bilatu sarean",
-  "shareButtonLabel": "Partekatu..."
+  "shareButtonLabel": "Partekatu...",
+  "clearButtonLabel": "Garbitu",
+  "cancelButtonLabel": "Utzi",
+  "backButtonLabel": "Atzera",
+  "expansionTileExpandedHint": "tolesteko, sakatu birritan",
+  "expansionTileCollapsedHint": "zabaltzeko, sakatu birritan",
+  "expansionTileExpandedTapHint": "Tolestu",
+  "expansionTileCollapsedTapHint": "Zabaldu hau xehetasun gehiago lortzeko",
+  "expandedHint": "Tolestuta",
+  "collapsedHint": "Zabalduta"
 }
