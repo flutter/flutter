@@ -448,7 +448,7 @@ void main() async {
   test('HostBuffer reuses the blocks it moves into after N frames', () async {
     final gpu.HostBuffer hostBuffer = gpu.gpuContext.createHostBuffer(blockLengthInBytes: 1024);
 
-    final List<gpu.DeviceBuffer> rolloverBlocks = <gpu.DeviceBuffer>[];
+    final rolloverBlocks = <gpu.DeviceBuffer>[];
     for (var frame = 0; frame < 2 * hostBuffer.frameCount; frame++) {
       hostBuffer.emplace(ByteData(1024));
       final gpu.BufferView view = hostBuffer.emplace(ByteData(4));
@@ -3207,12 +3207,12 @@ void main() async {
       24,
     );
 
-    for (final gpu.BufferView view in <gpu.BufferView>[
+    for (final view in <gpu.BufferView>[
       gpu.BufferView(buffer, offsetInBytes: 8, lengthInBytes: 24),
       gpu.BufferView(buffer, offsetInBytes: -4, lengthInBytes: 8),
       gpu.BufferView(buffer, offsetInBytes: 0, lengthInBytes: -1),
-      // The end of this view wraps past the largest int.
-      gpu.BufferView(buffer, offsetInBytes: 0x7FFFFFFFFFFFFFF0, lengthInBytes: 32),
+      // Starts 15 below the largest int (`-1 >>> 1`), so its end wraps past it.
+      gpu.BufferView(buffer, offsetInBytes: (-1 >>> 1) - 15, lengthInBytes: 32),
     ]) {
       expect(() => state.renderPass.bindVertexBuffer(view), throwsRangeError);
       expect(() => state.renderPass.bindIndexBuffer(view, gpu.IndexType.int16), throwsRangeError);
