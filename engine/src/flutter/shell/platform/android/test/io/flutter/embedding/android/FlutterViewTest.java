@@ -1199,6 +1199,7 @@ public class FlutterViewTest {
 
     // Verify results.
     assertTrue(reportedUse24HourFormat.get());
+    verify(fakeMessageBuilder).send();
   }
 
   @Test
@@ -1249,6 +1250,18 @@ public class FlutterViewTest {
     shadowOf(Looper.getMainLooper()).idle();
 
     assertTrue(reportedUse24HourFormat.get());
+    verify(fakeMessageBuilder, times(2)).send();
+
+    flutterView.detachFromFlutterEngine();
+    assertTrue(shadowContentResolver.getContentObservers(time1224Uri).isEmpty());
+
+    // Subsequent changes after detach should not dispatch updates.
+    Settings.System.putString(contentResolver, Settings.System.TIME_12_24, "12");
+    contentResolver.notifyChange(time1224Uri, null);
+    shadowOf(Looper.getMainLooper()).idle();
+
+    assertTrue(reportedUse24HourFormat.get());
+    verify(fakeMessageBuilder, times(2)).send();
   }
 
   public void ViewportMetrics_initializedPhysicalTouchSlop() {
