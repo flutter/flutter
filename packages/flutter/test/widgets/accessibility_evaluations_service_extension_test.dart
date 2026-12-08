@@ -224,7 +224,7 @@ void main() {
       expect(violations, hasLength(1));
       expect(
         (violations.single! as Map<String, Object?>)['message'].toString(),
-        contains('expected image node to have a label, value, hint, or tooltip'),
+        contains('expected image node to have a label'),
       );
 
       handle.dispose();

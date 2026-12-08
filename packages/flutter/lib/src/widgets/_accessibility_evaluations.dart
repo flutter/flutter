@@ -67,8 +67,7 @@ enum AccessibilityEvaluationType {
   /// Evaluated by [TitleEvaluation].
   title,
 
-  /// Enforces that all image semantics nodes have a label, value, hint, or
-  /// tooltip.
+  /// Enforces that all image semantics nodes have a label.
   ///
   /// Evaluated by [UnlabeledImageEvaluation].
   unlabeledImage,
@@ -933,8 +932,7 @@ class TitleEvaluation extends AccessibilityEvaluation {
 
 /// {@macro flutter.widgets.accessibility_evaluations.internal}
 ///
-/// An evaluation which enforces that all image semantics nodes have a label,
-/// value, hint, or tooltip.
+/// An evaluation which enforces that all image semantics nodes have a label.
 @internal
 class UnlabeledImageEvaluation extends AccessibilityEvaluation {
   const UnlabeledImageEvaluation();
@@ -960,15 +958,17 @@ class UnlabeledImageEvaluation extends AccessibilityEvaluation {
     if (node.flagsCollection.isHidden) {
       return violations;
     }
-    node.visitChildren((SemanticsNode child) {
-      violations.addAll(_traverse(child));
-      return true;
-    });
+    if (!node.mergeAllDescendantsIntoThisNode) {
+      node.visitChildren((SemanticsNode child) {
+        violations.addAll(_traverse(child));
+        return true;
+      });
+    }
     if (node.isMergedIntoParent || node.isInvisible) {
       return violations;
     }
     final SemanticsData data = node.getSemanticsData();
-    if (!data.flagsCollection.isImage) {
+    if (!data.flagsCollection.isImage || data.flagsCollection.isHidden) {
       return violations;
     }
     // Tappable images are reported by LabeledTapTargetEvaluation instead.
@@ -980,16 +980,9 @@ class UnlabeledImageEvaluation extends AccessibilityEvaluation {
     if (data.flagsCollection.isButton) {
       return violations;
     }
-    if (data.label.trim().isEmpty &&
-        data.value.trim().isEmpty &&
-        data.hint.trim().isEmpty &&
-        data.tooltip.trim().isEmpty) {
+    if (data.label.trim().isEmpty) {
       violations.add(
-        Violation(
-          node,
-          '$node: expected image node to have a label, value, hint, or tooltip, '
-          'but none was found.',
-        ),
+        Violation(node, '$node: expected image node to have a label, but none was found.'),
       );
     }
     return violations;

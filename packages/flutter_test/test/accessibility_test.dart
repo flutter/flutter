@@ -950,12 +950,18 @@ void main() {
   });
 
   group('Labeled image guideline', () {
+    tearDown(() {
+      imageCache.clear();
+      imageCache.clearLiveImages();
+    });
+
     Widget image({
       String label = '',
       String value = '',
       bool hidden = false,
       bool button = false,
       VoidCallback? onTap,
+      VoidCallback? onLongPress,
     }) {
       return Semantics(
         container: true,
@@ -965,6 +971,7 @@ void main() {
         hidden: hidden,
         button: button ? true : null,
         onTap: onTap,
+        onLongPress: onLongPress,
         child: const SizedBox(width: 10.0, height: 10.0),
       );
     }
@@ -976,11 +983,11 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('Passes when image only has a value', (WidgetTester tester) async {
+    testWidgets('Fails when image only has a value', (WidgetTester tester) async {
       final SemanticsHandle handle = tester.ensureSemantics();
       await tester.pumpWidget(_boilerplate(image(value: '50%')));
       final Evaluation result = await labeledImageGuideline.evaluate(tester);
-      expect(result.passed, true);
+      expect(result.passed, false);
       handle.dispose();
     });
 
@@ -989,10 +996,7 @@ void main() {
       await tester.pumpWidget(_boilerplate(image()));
       final Evaluation result = await labeledImageGuideline.evaluate(tester);
       expect(result.passed, false);
-      expect(
-        result.reason,
-        contains('expected image node to have a label, value, hint, or tooltip'),
-      );
+      expect(result.reason, contains('expected image node to have a label'));
       await expectLater(tester, doesNotMeetGuideline(labeledImageGuideline));
       handle.dispose();
     });
@@ -1011,6 +1015,16 @@ void main() {
         _boilerplate(
           Image(image: _PendingImageProvider(), width: 10.0, height: 10.0, semanticLabel: ''),
         ),
+      );
+      final Evaluation result = await labeledImageGuideline.evaluate(tester);
+      expect(result.passed, false);
+      handle.dispose();
+    });
+
+    testWidgets('Fails for Image without semanticLabel', (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _boilerplate(Image(image: _PendingImageProvider(), width: 10.0, height: 10.0)),
       );
       final Evaluation result = await labeledImageGuideline.evaluate(tester);
       expect(result.passed, false);
@@ -1047,6 +1061,33 @@ void main() {
       await tester.pumpWidget(
         _boilerplate(Semantics(container: true, hidden: true, child: image())),
       );
+      final Evaluation result = await labeledImageGuideline.evaluate(tester);
+      expect(result.passed, true);
+      handle.dispose();
+    });
+
+    testWidgets('Reports merged images once', (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _boilerplate(MergeSemantics(child: Column(children: <Widget>[image(), image()]))),
+      );
+      final Evaluation result = await labeledImageGuideline.evaluate(tester);
+      expect(result.passed, false);
+      expect('expected image node'.allMatches(result.reason!), hasLength(1));
+      handle.dispose();
+    });
+
+    testWidgets('Skips a hidden image inside MergeSemantics', (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(_boilerplate(MergeSemantics(child: image(hidden: true))));
+      final Evaluation result = await labeledImageGuideline.evaluate(tester);
+      expect(result.passed, true);
+      handle.dispose();
+    });
+
+    testWidgets('Skips images with a long press', (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(_boilerplate(image(onLongPress: () {})));
       final Evaluation result = await labeledImageGuideline.evaluate(tester);
       expect(result.passed, true);
       handle.dispose();

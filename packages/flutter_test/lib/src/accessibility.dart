@@ -88,7 +88,7 @@ class Evaluation {
 ///  * [labeledTapTargetGuideline], which enforces that all nodes with a tap or
 ///    long press action also have a label.
 ///  * [labeledImageGuideline], which enforces that all image nodes have a
-///    label, value, hint, or tooltip.
+///    label.
 abstract class AccessibilityGuideline {
   /// A const constructor allows subclasses to be const.
   const AccessibilityGuideline();
@@ -271,8 +271,7 @@ class LabeledTapTargetGuideline extends AccessibilityGuideline {
   }
 }
 
-/// A guideline which enforces that all image nodes have a label, value, hint,
-/// or tooltip.
+/// A guideline which enforces that all image nodes have a label.
 ///
 /// See also:
 ///  * [AccessibilityGuideline], which provides a general overview of
@@ -304,15 +303,17 @@ class LabeledImageGuideline extends AccessibilityGuideline {
     if (node.flagsCollection.isHidden) {
       return result;
     }
-    node.visitChildren((SemanticsNode child) {
-      result += _traverse(child);
-      return true;
-    });
+    if (!node.mergeAllDescendantsIntoThisNode) {
+      node.visitChildren((SemanticsNode child) {
+        result += _traverse(child);
+        return true;
+      });
+    }
     if (node.isMergedIntoParent || node.isInvisible) {
       return result;
     }
     final SemanticsData data = node.getSemanticsData();
-    if (!data.flagsCollection.isImage) {
+    if (!data.flagsCollection.isImage || data.flagsCollection.isHidden) {
       return result;
     }
     // Tappable images are reported by LabeledTapTargetGuideline instead.
@@ -323,14 +324,8 @@ class LabeledImageGuideline extends AccessibilityGuideline {
     if (data.flagsCollection.isButton) {
       return result;
     }
-    if (data.label.trim().isEmpty &&
-        data.value.trim().isEmpty &&
-        data.hint.trim().isEmpty &&
-        data.tooltip.trim().isEmpty) {
-      result += Evaluation.fail(
-        '$node: expected image node to have a label, value, hint, or tooltip, '
-        'but none was found.',
-      );
+    if (data.label.trim().isEmpty) {
+      result += Evaluation.fail('$node: expected image node to have a label, but none was found.');
     }
     return result;
   }
@@ -888,11 +883,14 @@ const AccessibilityGuideline textContrastGuideline = MinimumTextContrastGuidelin
 ///    accessibility guidelines and how to use them.
 const AccessibilityGuideline labeledTapTargetGuideline = LabeledTapTargetGuideline._();
 
-/// A guideline which enforces that all image nodes have a label, value, hint,
-/// or tooltip.
+/// A guideline which enforces that all image nodes have a label.
+///
+/// Only the label counts, because web, Windows, macOS and Linux take the name
+/// of an image only from its label. A value, hint or tooltip is not enough.
 ///
 /// Image nodes that also have a tap or long press action are left to
-/// [labeledTapTargetGuideline].
+/// [labeledTapTargetGuideline]. Image nodes that are also buttons are skipped
+/// as well, including disabled buttons that have no tap or long press action.
 ///
 /// This guideline only sees nodes that keep the image flag. An [Image] without
 /// an [Image.semanticLabel] does not force a node of its own, so its flag can

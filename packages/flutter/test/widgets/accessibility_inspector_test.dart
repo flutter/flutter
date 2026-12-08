@@ -284,7 +284,7 @@ void main() {
     );
     expect(
       unlabeledImageIssues.first[AccessibilityInspectorKeys.description],
-      contains('expected image node to have a label, value, hint, or tooltip'),
+      contains('expected image node to have a label'),
     );
     expect(
       unlabeledImageIssues.first[AccessibilityInspectorKeys.nodeId],

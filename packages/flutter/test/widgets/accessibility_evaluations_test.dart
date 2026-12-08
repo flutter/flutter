@@ -661,6 +661,12 @@ void main() {
     Future<List<Violation>> evaluate(WidgetTester tester, Widget home) async {
       await tester.pumpWidget(TestWidgetsApp(home: home));
       final EvaluationResult result = await evaluation.evaluate(tester.binding);
+      // _TestImageProvider never completes, the cache releases it in a
+      // post-frame callback, hence the extra pump.
+      await tester.pumpWidget(const SizedBox.shrink());
+      imageCache.clear();
+      imageCache.clearLiveImages();
+      await tester.pump();
       return result.violations;
     }
 
@@ -682,35 +688,31 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('passes if image has only a value', (WidgetTester tester) async {
+    testWidgets('fails if image has only a value', (WidgetTester tester) async {
       final SemanticsHandle handle = tester.ensureSemantics();
-      expect(await evaluate(tester, image(value: '50%')), isEmpty);
+      expect(await evaluate(tester, image(value: '50%')), hasLength(1));
       handle.dispose();
     });
 
-    testWidgets('passes if image has only a hint', (WidgetTester tester) async {
+    testWidgets('fails if image has only a hint', (WidgetTester tester) async {
       final SemanticsHandle handle = tester.ensureSemantics();
-      expect(await evaluate(tester, image(hint: 'A cat')), isEmpty);
+      expect(await evaluate(tester, image(hint: 'A cat')), hasLength(1));
       handle.dispose();
     });
 
-    testWidgets('passes if image has only a tooltip', (WidgetTester tester) async {
+    testWidgets('fails if image has only a tooltip', (WidgetTester tester) async {
       final SemanticsHandle handle = tester.ensureSemantics();
-      expect(await evaluate(tester, image(tooltip: 'A cat')), isEmpty);
+      expect(await evaluate(tester, image(tooltip: 'A cat')), hasLength(1));
       handle.dispose();
     });
 
-    testWidgets('fails if image has no label, value, hint, or tooltip', (
-      WidgetTester tester,
-    ) async {
+    testWidgets('fails if image has no label', (WidgetTester tester) async {
       final SemanticsHandle handle = tester.ensureSemantics();
       final List<Violation> violations = await evaluate(tester, image());
       expect(violations, hasLength(1));
       expect(
         violations.first.reason,
-        contains(
-          'expected image node to have a label, value, hint, or tooltip, but none was found.',
-        ),
+        contains('expected image node to have a label, but none was found.'),
       );
       handle.dispose();
     });
@@ -780,6 +782,23 @@ void main() {
           child: Semantics(
             container: true,
             image: true,
+            child: const SizedBox.square(dimension: 10.0),
+          ),
+        ),
+      );
+      expect(violations, isEmpty);
+      handle.dispose();
+    });
+
+    testWidgets('skips a hidden image inside MergeSemantics', (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final List<Violation> violations = await evaluate(
+        tester,
+        MergeSemantics(
+          child: Semantics(
+            container: true,
+            image: true,
+            hidden: true,
             child: const SizedBox.square(dimension: 10.0),
           ),
         ),
