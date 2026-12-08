@@ -2093,7 +2093,7 @@ void main() {
   test(
     'Adjacent TextSpans with identical backgroundColor paint without seam',
     () async {
-      for (final direction in TextDirection.values) {
+      for (final TextDirection direction in TextDirection.values) {
         final isRtl = direction == TextDirection.rtl;
         final painter = TextPainter(
           textDirection: direction,
