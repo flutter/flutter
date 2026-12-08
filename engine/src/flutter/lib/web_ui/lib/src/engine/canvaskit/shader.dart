@@ -242,10 +242,7 @@ class CkFragmentProgram implements BackendFragmentProgram {
 
   @override
   void dispose() {
-    final SkRuntimeEffect? effect = _effect;
-    if (effect != null && !effect.isDeleted()) {
-      effect.delete();
-    }
+    _effect?.delete();
     _effect = null;
   }
 }

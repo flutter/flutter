@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -572,6 +573,64 @@ void testMain() {
     final program = await renderer.createFragmentProgram(assetKey) as EngineFragmentProgram;
     expect(program.name, assetKey);
     expect(program.floatCount, 70);
+  });
+
+  test('createFragmentProgram evicts synchronous assetManager.load throws immediately', () async {
+    const assetKey = 'same_tick_sync_throwing_shader';
+    assetScope.setAsset(assetKey, stringAsUtf8Data(kJsonArrayIPLR));
+
+    final Future<ui.FragmentProgram> failedLoad;
+    final Future<ui.FragmentProgram> retryLoad;
+    debugOnlyAssetManager = _SyncThrowingAssetManager();
+    try {
+      failedLoad = renderer.createFragmentProgram(assetKey);
+    } finally {
+      debugOnlyAssetManager = fakeAssetManager;
+    }
+    // Calling again in the same synchronous turn must not reuse the failed load.
+    retryLoad = renderer.createFragmentProgram(assetKey);
+    expect(retryLoad, isNot(same(failedLoad)));
+
+    await expectLater(failedLoad, throwsA(isA<StateError>()));
+    final program = await retryLoad as EngineFragmentProgram;
+    expect(program.name, assetKey);
+    expect(program.floatCount, 70);
+  });
+
+  test('unawaited failed createFragmentProgram loads report uncaught zone errors', () async {
+    Future<Object> captureUncaughtError(void Function() trigger) {
+      final errorCompleter = Completer<Object>();
+      runZonedGuarded(trigger, (Object error, StackTrace stackTrace) {
+        if (!errorCompleter.isCompleted) {
+          errorCompleter.complete(error);
+        }
+      });
+      return errorCompleter.future;
+    }
+
+    // Synchronous throw from assetManager.load.
+    final Object syncError = await captureUncaughtError(() {
+      debugOnlyAssetManager = _SyncThrowingAssetManager();
+      try {
+        unawaited(renderer.createFragmentProgram('unawaited_sync_throw'));
+      } finally {
+        debugOnlyAssetManager = fakeAssetManager;
+      }
+    });
+    expect(syncError, isA<StateError>());
+
+    // Asynchronous failure from missing asset.
+    final Object asyncError = await captureUncaughtError(() {
+      unawaited(renderer.createFragmentProgram('unawaited_missing_asset'));
+    });
+    expect(asyncError, isA<HttpFetchNoPayloadError>());
+  });
+
+  test('BackendFragmentProgram.dispose is idempotent', () {
+    final program = EngineFragmentProgram.fromBytes('double_dispose', utf8.encode(kJsonIPLR));
+    program.backendProgram.dispose();
+    program.backendProgram.dispose();
+    program.dispose();
   });
 
   test('FragmentShader.backendShader asserts if its FragmentProgram was disposed', () {

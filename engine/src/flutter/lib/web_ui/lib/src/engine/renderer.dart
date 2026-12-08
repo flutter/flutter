@@ -392,29 +392,27 @@ abstract class Renderer {
     if (cached != null) {
       return cached;
     }
-    Future<ui.FragmentProgram>? future;
-    var failedSynchronously = false;
-    future = () async {
-      try {
-        final ByteData data = await ui_web.assetManager.load(assetKey);
-        return EngineFragmentProgram.fromBytes(assetKey, Uint8List.sublistView(data));
-      } catch (_) {
-        // Do not cache failed loads, so that a later call can retry.
-        // assetManager.load can throw synchronously before the async closure
-        // returns and assigns `future`.
-        if (future == null) {
-          failedSynchronously = true;
-        } else if (identical(_programs[assetKey], future)) {
-          // The removed future is this one, which the caller awaits.
-          unawaited(_programs.remove(assetKey));
-        }
-        rethrow;
+    final completer = Completer<ui.FragmentProgram>();
+    _programs[assetKey] = completer.future;
+    unawaited(_loadFragmentProgram(assetKey, completer));
+    return completer.future;
+  }
+
+  Future<void> _loadFragmentProgram(
+    String assetKey,
+    Completer<ui.FragmentProgram> completer,
+  ) async {
+    try {
+      final ByteData data = await ui_web.assetManager.load(assetKey);
+      completer.complete(EngineFragmentProgram.fromBytes(assetKey, Uint8List.sublistView(data)));
+    } catch (error, stackTrace) {
+      // Evict failed loads so later calls retry.
+      if (identical(_programs[assetKey], completer.future)) {
+        // The removed future is this one, which the caller awaits.
+        unawaited(_programs.remove(assetKey));
       }
-    }();
-    if (!failedSynchronously) {
-      _programs[assetKey] = future;
+      completer.completeError(error, stackTrace);
     }
-    return future;
   }
 
   BackendPathConstructors get pathConstructors;
