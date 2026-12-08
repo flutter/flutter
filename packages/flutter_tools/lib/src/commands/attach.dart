@@ -124,7 +124,10 @@ class AttachCommand extends FlutterCommand {
   static const _debugUrl = StringOptionDescriptor(
     name: 'debug-url',
     aliases: <String>['debug-uri'], // supported for historical reasons
-    help: 'The URL at which the Dart VM Service is listening.',
+    help:
+        'The URL at which the Dart VM Service is listening. May be either an '
+        'on-device URL (which will be port-forwarded) or a URL that is already '
+        'reachable on the host (such as one printed by "flutter run").',
   );
 
   static const _appId = StringOptionDescriptor(
@@ -139,6 +142,12 @@ class AttachCommand extends FlutterCommand {
   );
 
   static const _directProxy = 'DIRECT';
+
+  // Cap the host probe timeout at 500ms. Linux and macOS reject closed
+  // loopback ports immediately with ECONNREFUSED, whereas Windows retries
+  // loopback SYNs for 1-2s; a short cap keeps the fallback to device port
+  // forwarding fast while giving a live local VM Service or DDS plenty of
+  // time to respond.
   static const _hostVmServiceProbeTimeout = Duration(milliseconds: 500);
   static const _localhostHostname = 'localhost';
   static const _supportedProbeSchemes = <String>{'http', 'ws'};
@@ -455,6 +464,14 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     if (!isWirelessIOSDevice && (debugPort != null || explicitDebugUri != null)) {
       final int? configuredHostPort = hostVmservicePort;
       final DevicePortForwarder? portForwarder = device.portForwarder;
+      // `buildVMServiceUri` treats the port in `--debug-url` as an on-device
+      // port and forwards it (for example via `adb forward` or `iproxy`). When
+      // attaching with a host-side DDS or VM Service URL printed by an active
+      // `flutter run` session, nothing is listening on that port on the device,
+      // so forwarding would fail.
+      //
+      // Probe the host first when `--host-vmservice-port` is not explicitly set
+      // (which already skips forwarding) and the device uses a real forwarder.
       if (explicitDebugUri != null &&
           (configuredHostPort == null || configuredHostPort == 0) &&
           portForwarder != null &&
@@ -521,6 +538,19 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     }
   }
 
+  /// Checks whether [uri] is already served by a live Dart VM Service or DDS
+  /// instance on the host machine.
+  ///
+  /// Returns the normalized HTTP base URI (with a trailing slash) when the host
+  /// responds to `GET <uri>/getVersion` with a VM Service `Version` payload, or
+  /// `null` if the probe fails so the caller falls back to device port
+  /// forwarding.
+  ///
+  /// Only loopback `http` and `ws` URIs are probed so non-local addresses are
+  /// never contacted directly. Verifying the auth-coded `getVersion` response
+  /// prevents false positives if an unrelated local server, or a different VM
+  /// Service instance with another auth code (which returns HTTP 403), is
+  /// listening on the same port.
   Future<Uri?> _probeHostVmServiceUri(Uri uri, {required Logger logger}) async {
     final String host = uri.host;
     final bool isLoopback =
@@ -529,14 +559,20 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     if (!_supportedProbeSchemes.contains(uri.scheme) || !isLoopback) {
       return null;
     }
+    // Normalize `ws://` to `http://` and ensure a trailing slash so `resolve`
+    // appends `getVersion` beneath the auth-code path segment and the returned
+    // URI matches the shape produced by `buildVMServiceUri`.
     final String path = uri.path.endsWith('/') ? uri.path : '${uri.path}/';
     final hostUri = Uri(scheme: 'http', host: host, port: uri.port, path: path);
     final Uri versionUri = hostUri.resolve(_vmServiceVersionMethod);
     final HttpClient httpClient = _httpClientFactory()
       ..connectionTimeout = _hostVmServiceProbeTimeout
+      // Bypass any configured HTTP proxy so loopback probes connect directly.
       ..findProxy = (_) => _directProxy;
     Future<bool> probe() async {
       final HttpClientRequest request = await httpClient.getUrl(versionUri);
+      // Do not follow redirects so an unrelated local server cannot redirect
+      // the probe to another endpoint.
       request.followRedirects = false;
       final HttpClientResponse response = await request.close();
       if (response.statusCode != HttpStatus.ok) {
@@ -551,6 +587,8 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     }
 
     try {
+      // Bound the full request and body read so a stalled local listener cannot
+      // delay falling back to port forwarding.
       if (await probe().timeout(_hostVmServiceProbeTimeout)) {
         logger.printTrace(
           'Dart VM Service at $hostUri is already reachable on the host; skipping port forwarding.',
