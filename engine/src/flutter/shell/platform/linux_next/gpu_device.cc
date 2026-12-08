@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "flutter/fml/logging.h"
@@ -139,26 +140,26 @@ GpuDevice::~GpuDevice() {
 }
 
 bool GpuDevice::Initialize(std::optional<dev_t> device) {
-  path_ = FindRenderNode(device);
-  if (path_.empty()) {
+  std::string path = FindRenderNode(device);
+  if (path.empty()) {
     FML_LOG(ERROR) << "No GPU render node available";
     return false;
   }
-  drm_fd_.reset(open(path_.c_str(), O_RDWR | O_CLOEXEC));
+  drm_fd_.reset(open(path.c_str(), O_RDWR | O_CLOEXEC));
   if (!drm_fd_.is_valid()) {
-    FML_LOG(ERROR) << "Failed to open " << path_ << ": " << strerror(errno);
+    FML_LOG(ERROR) << "Failed to open " << path << ": " << strerror(errno);
     return false;
   }
 
   gbm_ = gbm_create_device(drm_fd_.get());
   if (gbm_ == nullptr) {
-    FML_LOG(ERROR) << "Failed to create GBM device for " << path_;
+    FML_LOG(ERROR) << "Failed to create GBM device for " << path;
     return false;
   }
 
   display_ = eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR, gbm_, nullptr);
   if (display_ == EGL_NO_DISPLAY) {
-    FML_LOG(ERROR) << "Failed to get EGL display for " << path_;
+    FML_LOG(ERROR) << "Failed to get EGL display for " << path;
     return false;
   }
   if (!eglInitialize(display_, nullptr, nullptr)) {
@@ -180,7 +181,7 @@ bool GpuDevice::Initialize(std::optional<dev_t> device) {
 
   InitializeDmabufImport(extensions);
 
-  FML_DLOG(INFO) << "Rendering with " << path_;
+  FML_DLOG(INFO) << "Rendering with " << path;
   return true;
 }
 
