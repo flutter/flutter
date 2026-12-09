@@ -90,6 +90,26 @@ build --notrim_test_configuration
 build --disk_cache=~/.cache/flutter_engine_bazel
 build --experimental_disk_cache_gc_max_size=20G
 
+# A Mac takes whole outputs from a cache. Bazel's default leaves a cached
+# output where it is until a local action needs it, and then fetches a
+# directory output file by file, which a directory with directory links
+# inside does not survive: a versioned framework bundle
+# (FlutterMacOS.framework in a host engine directory or an xcframework:
+# Versions/Current -> A, Headers -> Versions/Current/Headers, ...) comes
+# back with every link a real copy and, when several actions read it at
+# once, with files missing. The tool's commands shard stopped at its
+# sandboxes' set-up that way ("I/O exception during sandboxed execution",
+# exit 36) after the prebuilt host engine directories had been restored
+# from the disk cache into a second output root; a rule that writes such a
+# directory shows the same on Linux (Bazel 8.8.1). Fetched whole, the
+# links are links. The cost on a Mac is small: its links, archives and
+# bundles run on the Mac and take what was compiled as their inputs, so
+# little is fetched that would not have been. Linux keeps the default:
+# none of its builds' directory outputs has such links, and a build on RBE
+# counts on leaving intermediate outputs with the workers.
+common --enable_platform_specific_config
+build:macos --remote_download_outputs=all
+
 # The repository cache -- the files repository rules download: Chrome for
 # Testing (@chrome), the browser's Debian sysroot (debian_runtime: 151
 # .debs from snapshot.debian.org), the Dart SDK of a checkout without one
