@@ -121,8 +121,14 @@ class CopyArtifactsStep implements PipelineStep {
         'dart2js-canvaskit',
       ]);
       expect(config.testBundles['fallbacks']!.testSet, 'fallbacks');
-      // A run configuration is its browser here; the flags and variants are felt's.
-      expect(config.runConfigs, <String, String>{'chrome': 'chrome', 'safari-wasm': 'safari'});
+      // A run configuration is its browser and what names a screenshot's trace in
+      // Gold; the browser's flags and the wasm allow list are felt's.
+      expect(config.runConfigs.keys, <String>['chrome', 'safari-wasm']);
+      expect(config.runConfigs['chrome']!.browser, 'chrome');
+      expect(config.runConfigs['chrome']!.canvasKitVariant, 'chromium');
+      expect(config.runConfigs['chrome']!.crossOriginIsolated, isFalse);
+      expect(config.runConfigs['safari-wasm']!.browser, 'safari');
+      expect(config.runConfigs['safari-wasm']!.canvasKitVariant, isNull);
       final FeltTestSuite suite = config.testSuites['safari-fallbacks']!;
       expect(suite.testBundle, 'fallbacks');
       expect(suite.runConfig, 'safari-wasm');
@@ -168,6 +174,8 @@ class CopyArtifactsStep implements PipelineStep {
         contains(
           '        "chrome-dart2js-canvaskit-engine": {\n'
           '            "artifact_deps": ["canvaskit_chromium"],\n'
+          '            "gold_keys": {"Browser": "chrome", "CanvasKitVariant": "chromium", '
+          '"Platform": "linux", "Renderer": "canvaskit"},\n'
           '            "run_config": "chrome",\n',
         ),
       );
@@ -175,6 +183,24 @@ class CopyArtifactsStep implements PipelineStep {
       expect(
         starlark.indexOf('"chrome-dart2js-canvaskit-engine": {'),
         lessThan(starlark.indexOf('"safari-fallbacks": {')),
+      );
+    });
+
+    test("a run configuration's flag that is no boolean is refused, naming the entry", () {
+      expect(
+        () => FeltConfig.parse(
+          yaml.replaceFirst(
+            '    canvaskit-variant: chromium\n',
+            '    canvaskit-variant: chromium\n    cross-origin-isolated: sometimes\n',
+          ),
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'run config chrome has a non-boolean cross-origin-isolated: sometimes',
+          ),
+        ),
       );
     });
 
@@ -244,11 +270,380 @@ class CopyArtifactsStep implements PipelineStep {
       // Every suite's bundle and run configuration resolve (parse would have
       // thrown), and the Linux host's browsers are among the run configurations.
       expect(config.testSuites, isNotEmpty);
-      expect(config.runConfigs.values.toSet(), containsAll(<String>['chrome', 'firefox']));
+      expect(
+        config.runConfigs.values.map((FeltRunConfig run) => run.browser).toSet(),
+        containsAll(<String>['chrome', 'firefox']),
+      );
       for (final FeltTestSuite suite in config.testSuites.values) {
         expect(config.testBundles, contains(suite.testBundle));
         expect(config.runConfigs, contains(suite.runConfig));
       }
+    });
+  });
+
+  group('Gold keys', () {
+    // Every way felt's run step names a renderer, and the suites it makes no
+    // client for.
+    const goldYaml = '''
+compile-configs:
+  - name: dart2js-canvaskit
+    compiler: dart2js
+    renderer: canvaskit
+  - name: dart2wasm-canvaskit
+    compiler: dart2wasm
+    renderer: canvaskit
+  - name: dart2wasm-skwasm
+    compiler: dart2wasm
+    renderer: skwasm
+
+test-sets:
+  - name: ui
+    directory: ui
+  - name: fallbacks
+    directory: fallbacks
+
+test-bundles:
+  - name: dart2js-canvaskit-ui
+    test-set: ui
+    compile-configs: dart2js-canvaskit
+  - name: dart2wasm-canvaskit-ui
+    test-set: ui
+    compile-configs: dart2wasm-canvaskit
+  - name: dart2wasm-skwasm-ui
+    test-set: ui
+    compile-configs: dart2wasm-skwasm
+  - name: fallbacks
+    test-set: fallbacks
+    compile-configs:
+      - dart2wasm-skwasm
+      - dart2js-canvaskit
+
+run-configs:
+  - name: chrome
+    browser: chrome
+    canvaskit-variant: chromium
+  - name: chrome-full
+    browser: chrome
+    canvaskit-variant: full
+  - name: chrome-coi
+    browser: chrome
+    canvaskit-variant: chromium
+    cross-origin-isolated: true
+  - name: chrome-force-st
+    browser: chrome
+    canvaskit-variant: chromium
+    cross-origin-isolated: true
+    force-single-threaded-skwasm: true
+  - name: chrome-wimp
+    browser: chrome
+    canvaskit-variant: chromium
+    cross-origin-isolated: true
+    enable-wimp: true
+  - name: chrome-wimp-st
+    browser: chrome
+    canvaskit-variant: chromium
+    enable-wimp: true
+  - name: chrome-webparagraph
+    browser: chrome
+    browser-flags:
+      - --enable-experimental-web-platform-features
+    enable-webparagraph: true
+  - name: firefox
+    browser: firefox
+    canvaskit-variant: full
+  - name: safari
+    browser: safari
+    canvaskit-variant: full
+
+test-suites:
+  - name: chrome-canvaskit
+    test-bundle: dart2js-canvaskit-ui
+    run-config: chrome
+  - name: chrome-full-canvaskit
+    test-bundle: dart2js-canvaskit-ui
+    run-config: chrome-full
+  - name: chrome-wasm-canvaskit
+    test-bundle: dart2wasm-canvaskit-ui
+    run-config: chrome
+  - name: chrome-coi-skwasm
+    test-bundle: dart2wasm-skwasm-ui
+    run-config: chrome-coi
+  - name: chrome-skwasm
+    test-bundle: dart2wasm-skwasm-ui
+    run-config: chrome
+  - name: chrome-force-st-skwasm
+    test-bundle: dart2wasm-skwasm-ui
+    run-config: chrome-force-st
+  - name: chrome-wimp
+    test-bundle: dart2wasm-skwasm-ui
+    run-config: chrome-wimp
+  - name: chrome-wimp-st
+    test-bundle: dart2wasm-skwasm-ui
+    run-config: chrome-wimp-st
+  - name: chrome-webparagraph
+    test-bundle: dart2js-canvaskit-ui
+    run-config: chrome-webparagraph
+  - name: firefox-skwasm
+    test-bundle: dart2wasm-skwasm-ui
+    run-config: firefox
+  - name: safari-canvaskit
+    test-bundle: dart2js-canvaskit-ui
+    run-config: safari
+  - name: chrome-fallbacks
+    test-bundle: fallbacks
+    run-config: chrome
+''';
+
+    // felt's run step, as far as its Skia Gold client goes
+    // (dev/steps/run_suite_step.dart).
+    const runSuiteStep = r'''
+class RunSuiteStep implements PipelineStep {
+  Future<void> run() async {
+    final SkiaGoldClient? skiaClient = await _createSkiaClient();
+  }
+
+  Future<SkiaGoldClient?> _createSkiaClient() async {
+    if (suite.testBundle.compileConfigs.length > 1) {
+      // Multiple compile configs are only used for our fallback tests, which
+      // do not collect goldens.
+      print('Did not create SkiaGoldClient. Reason: Multiple compile configs.');
+      return null;
+    }
+    if (suite.runConfig.browser == BrowserName.safari) {
+      // See https://github.com/flutter/flutter/issues/143591
+      print('Did not create SkiaGoldClient. Reason: Safari browser.');
+      return null;
+    }
+
+    final Renderer renderer = suite.testBundle.compileConfigs.first.renderer;
+    final CanvasKitVariant? variant = suite.runConfig.variant;
+    final io.Directory workDirectory = getSkiaGoldDirectoryForSuite(suite);
+    if (workDirectory.existsSync()) {
+      workDirectory.deleteSync(recursive: true);
+    }
+    final isWasm = suite.testBundle.compileConfigs.first.compiler == Compiler.dart2wasm;
+    final bool singleThreaded =
+        suite.runConfig.forceSingleThreadedSkwasm || !suite.runConfig.crossOriginIsolated;
+    String rendererName = renderer.name;
+    if (renderer == Renderer.skwasm) {
+      if (suite.runConfig.enableWimp) {
+        rendererName = singleThreaded ? 'wimp_st' : 'wimp';
+      } else {
+        rendererName = singleThreaded ? 'skwasm_st' : 'skwasm';
+      }
+    }
+    final bool isWebParagraph = suite.runConfig.enableWebParagraph;
+
+    final dimensions = <String, String>{
+      // The screenshots' baselines are those of Linux on CI, on every host.
+      'Platform': 'linux',
+      'Browser': suite.runConfig.browser.name,
+      if (isWasm) 'Wasm': 'true',
+      'Renderer': rendererName,
+      'CanvasKitVariant': ?variant?.name,
+      if (isWebParagraph) 'WebParagraph': 'true',
+    };
+    final skiaClient = SkiaGoldClient(
+      workDirectory,
+      dimensions: dimensions,
+      goldctlTimeoutPolicy: (timeout: const Duration(seconds: 5), maxAttempts: 3),
+    );
+
+    final (bool success, String? reason) = await _checkSkiaClient(skiaClient);
+    if (success) {
+      print('Created SkiaGoldClient. Dimensions: $dimensions');
+      return skiaClient;
+    }
+    return null;
+  }
+}
+''';
+
+    test("a suite's keys are those felt's run step gives its Skia Gold client", () {
+      final config = FeltConfig.parse(goldYaml);
+      const chromium = <String, String>{
+        'Platform': 'linux',
+        'Browser': 'chrome',
+        'CanvasKitVariant': 'chromium',
+      };
+      expect(config.goldKeys('chrome-canvaskit'), <String, String>{
+        ...chromium,
+        'Renderer': 'canvaskit',
+      });
+      expect(config.goldKeys('chrome-full-canvaskit'), <String, String>{
+        'Platform': 'linux',
+        'Browser': 'chrome',
+        'Renderer': 'canvaskit',
+        'CanvasKitVariant': 'full',
+      });
+      // dart2wasm is a key of its own, whatever the renderer.
+      expect(config.goldKeys('chrome-wasm-canvaskit'), <String, String>{
+        ...chromium,
+        'Wasm': 'true',
+        'Renderer': 'canvaskit',
+      });
+      // skwasm runs on several threads only when the page is cross-origin
+      // isolated and the run configuration does not force one.
+      expect(config.goldKeys('chrome-coi-skwasm'), <String, String>{
+        ...chromium,
+        'Wasm': 'true',
+        'Renderer': 'skwasm',
+      });
+      expect(config.goldKeys('chrome-skwasm')!['Renderer'], 'skwasm_st');
+      expect(config.goldKeys('chrome-force-st-skwasm')!['Renderer'], 'skwasm_st');
+      expect(config.goldKeys('chrome-wimp')!['Renderer'], 'wimp');
+      expect(config.goldKeys('chrome-wimp-st')!['Renderer'], 'wimp_st');
+      // No variant, no key; the web paragraph is one.
+      expect(config.goldKeys('chrome-webparagraph'), <String, String>{
+        'Platform': 'linux',
+        'Browser': 'chrome',
+        'Renderer': 'canvaskit',
+        'WebParagraph': 'true',
+      });
+      // Every browser's baselines are Linux's.
+      expect(config.goldKeys('firefox-skwasm'), <String, String>{
+        'Platform': 'linux',
+        'Browser': 'firefox',
+        'Wasm': 'true',
+        'Renderer': 'skwasm_st',
+        'CanvasKitVariant': 'full',
+      });
+      // No client: Safari, and a bundle of several compile configurations.
+      expect(config.goldKeys('safari-canvaskit'), isNull);
+      expect(config.goldKeys('chrome-fallbacks'), isNull);
+    });
+
+    test('the keys go into the Starlark dict sorted, for the suites that have them', () {
+      final String starlark = FeltConfig.parse(goldYaml).toStarlark();
+      expect(
+        starlark,
+        contains(
+          '        "chrome-coi-skwasm": {\n'
+          '            "artifact_deps": [],\n'
+          '            "gold_keys": {"Browser": "chrome", "CanvasKitVariant": "chromium", '
+          '"Platform": "linux", "Renderer": "skwasm", "Wasm": "true"},\n'
+          '            "run_config": "chrome-coi",\n',
+        ),
+      );
+      expect(
+        starlark,
+        contains(
+          '            "gold_keys": {"Browser": "chrome", "Platform": "linux", '
+          '"Renderer": "canvaskit", "WebParagraph": "true"},\n'
+          '            "run_config": "chrome-webparagraph",\n',
+        ),
+      );
+      for (final suite in <String>['safari-canvaskit', 'chrome-fallbacks']) {
+        expect(
+          starlark,
+          contains(
+            '        "$suite": {\n            "artifact_deps": [],\n            "run_config": ',
+          ),
+          reason: suite,
+        );
+      }
+    });
+
+    test("felt's method as it is written is accepted; annotations and a comma may go", () {
+      FeltConfig.checkGoldKeys(runSuiteStep);
+      final String plain = runSuiteStep
+          .replaceFirst('final Renderer renderer', 'final renderer')
+          .replaceFirst('final CanvasKitVariant? variant', 'final variant')
+          .replaceFirst('final bool singleThreaded', 'final singleThreaded')
+          .replaceFirst('String rendererName', 'var rendererName')
+          .replaceFirst('final bool isWebParagraph', 'final isWebParagraph')
+          .replaceFirst('final dimensions = <String, String>{', 'final dimensions = {')
+          .replaceFirst("'WebParagraph': 'true',", "'WebParagraph': 'true'");
+      expect(RegExp(r'final (Renderer|CanvasKitVariant\?|bool) ').allMatches(plain), isEmpty);
+      FeltConfig.checkGoldKeys(plain);
+    });
+
+    test('a method written another way is refused, and the message says what was not found', () {
+      void refused(String from, String to, String message) {
+        final String source = runSuiteStep.replaceFirst(from, to);
+        expect(source, isNot(runSuiteStep), reason: from);
+        expect(
+          () => FeltConfig.checkGoldKeys(source),
+          throwsA(
+            isA<FormatException>().having((FormatException e) => e.message, 'message', message),
+          ),
+          reason: from,
+        );
+      }
+
+      refused(
+        'Future<SkiaGoldClient?> _createSkiaClient() async {',
+        'Future<SkiaGoldClient?> _makeSkiaClient() async {',
+        'there is no method _createSkiaClient',
+      );
+      refused(
+        'compileConfigs.length > 1',
+        'compileConfigs.length > 2',
+        '_createSkiaClient no longer starts by making no client for a bundle of several compile '
+            'configurations',
+      );
+      refused(
+        'BrowserName.safari',
+        'BrowserName.edge',
+        '_createSkiaClient no longer makes no client for Safari',
+      );
+      refused(
+        'compileConfigs.first.compiler == Compiler.dart2wasm',
+        'compileConfigs.last.compiler == Compiler.dart2wasm',
+        "_createSkiaClient no longer takes the renderer and the compiler from the bundle's first "
+            'compile configuration',
+      );
+      refused(
+        'suite.runConfig.enableWebParagraph;',
+        'suite.runConfig.enableWebParagraph && isWasm;',
+        "_createSkiaClient no longer takes the variant and the web paragraph from the suite's "
+            'run configuration',
+      );
+      refused(
+        "'skwasm_st' : 'skwasm'",
+        "'skwasm_single' : 'skwasm'",
+        '_createSkiaClient no longer names the skwasm renderer after wimp and the single thread '
+            'the way the converter reads it',
+      );
+      refused(
+        "'Browser': suite.runConfig.browser.name,",
+        "'Browser': suite.runConfig.browser.name,\n      'Headless': 'true',",
+        '_createSkiaClient no longer makes the keys Platform, Browser, Wasm, Renderer, '
+            'CanvasKitVariant and WebParagraph the way the converter reads them',
+      );
+      refused(
+        'dimensions: dimensions,',
+        'dimensions: <String, String>{...dimensions, ...more},',
+        '_createSkiaClient no longer gives the client those keys',
+      );
+      refused(
+        'final bool isWebParagraph',
+        "if (isWasm) {\n      rendererName = '\$rendererName-wasm';\n    }\n    final bool "
+            'isWebParagraph',
+        '_createSkiaClient names the renderer elsewhere than where the converter reads it',
+      );
+    });
+
+    test("reads the engine's own run step, and its suites' keys", () {
+      final String engine = p.normalize(p.join(Directory.current.path, '..', '..'));
+      final step = File(p.join(engine, 'lib', 'web_ui', 'dev', 'steps', 'run_suite_step.dart'));
+      expect(step.existsSync(), isTrue, reason: step.path);
+      FeltConfig.checkGoldKeys(step.readAsStringSync());
+      final config = FeltConfig.parse(
+        File(p.join(engine, 'lib', 'web_ui', 'test', 'felt_config.yaml')).readAsStringSync(),
+      );
+      expect(config.goldKeys('chrome-dart2js-canvaskit-ui'), <String, String>{
+        'Platform': 'linux',
+        'Browser': 'chrome',
+        'Renderer': 'canvaskit',
+        'CanvasKitVariant': 'chromium',
+      });
+      expect(config.goldKeys('chrome-coi-dart2wasm-skwasm-ui')!['Renderer'], 'skwasm');
+      expect(config.goldKeys('chrome-force-st-dart2wasm-skwasm-ui')!['Renderer'], 'skwasm_st');
+      expect(config.goldKeys('chrome-dart2wasm-wimp-ui')!['Renderer'], 'wimp');
+      expect(config.goldKeys('chrome-dart2js-webparagraph-ui')!['WebParagraph'], 'true');
+      expect(config.goldKeys('safari-dart2js-canvaskit-ui'), isNull);
+      expect(config.goldKeys('chrome-fallbacks'), isNull);
     });
   });
 

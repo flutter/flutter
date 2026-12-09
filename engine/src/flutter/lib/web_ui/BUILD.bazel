@@ -244,11 +244,22 @@ web_ui_tests(
         ":host_page",
         "//engine/src/flutter/web_sdk:web_engine_tester_host_files",
     ],
-    # The tests run with no network (the goldens compare nothing, as for a
-    # developer offline: web_paragraph.locales.png is 10 px wider on this
-    # host than CI's baseline, under felt too) but for the one that downloads
-    # a Noto font from fonts.gstatic.com by design.
+    # The tests run with no network (a screenshot is compared with the
+    # baseline the build fetched from Flutter Gold for its suite's keys,
+    # FELT_CONFIG's gold_keys) but for the one that downloads a Noto font
+    # from fonts.gstatic.com by design.
     network = ["test/engine/font_fallback_service_test.dart"],
+    # One file's screenshots are compared with nothing. paragraph_test's are
+    # of text the browser itself draws, Arabic and Latin mixed, in Arial and
+    # whatever the system falls back to. Gold's baselines of them are felt's
+    # own run on the bots, drawn with the bots' fonts; the build's browser
+    # has the sysroot's on every host (DejaVu and Liberation;
+    # build_defs/web/browser_launcher.bzl). Five of the file's screenshots
+    # then differ from their baselines: the four
+    # web_paragraph.mix_multiline_*_align_* by 10.0 to 10.4 % of their
+    # pixels, where felt allows 10, and web_paragraph.locales by its width
+    # (683 px for 699).
+    no_gold = ["test/webparagraph/paragraph_test.dart"],
     package_config = ":test_package_config",
     # What felt and the runner read of the package at run time: the tests
     # (the runner checks each file exists beside the bundle's compiled

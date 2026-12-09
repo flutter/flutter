@@ -122,7 +122,7 @@ including which `flutter precache` options the tool's shards need.
 
 | You changed | Run | To check without writing |
 |---|---|---|
-| A `BUILD.gn` or `.gni`, a builder file under `ci/builders`, `lib/web_ui/test/felt_config.yaml`, or the test fonts of felt's copy step (`lib/web_ui/dev/steps/copy_artifacts_step.dart`) | In `engine/src/flutter/tools/gn_to_bazel`: `../../prebuilts/<host>/dart-sdk/bin/dart bin/gn_to_bazel.dart` | Add `--check` |
+| A `BUILD.gn` or `.gni`, a builder file under `ci/builders`, `lib/web_ui/test/felt_config.yaml`, the test fonts of felt's copy step (`lib/web_ui/dev/steps/copy_artifacts_step.dart`), or the keys of felt's Skia Gold client (`lib/web_ui/dev/steps/run_suite_step.dart`) | In `engine/src/flutter/tools/gn_to_bazel`: `../../prebuilts/<host>/dart-sdk/bin/dart bin/gn_to_bazel.dart` | Add `--check` |
 | `DEPS` | In `engine/src/flutter/tools/bazel_tools`: `../../prebuilts/<host>/dart-sdk/bin/dart bin/gen_deps.dart` | Add `--check` |
 | `pubspec.lock` | `dart pub get` at the repository root and in `engine/src/flutter/lib/web_ui`, then in `tools/bazel_tools`: `dart bin/gen_pub_lock.dart` | Add `--check` |
 
@@ -174,6 +174,11 @@ sandbox contribute.
   post-submit they are neither compared nor uploaded under Bazel yet, and
   the Impeller runs compare nothing yet (Gold's Impeller images come from a
   Mac bot alone).
+- The web engine's screenshots are compared with baseline images fetched
+  from Flutter Gold beforehand (`docs/web_tests.md`, "Screenshots"), by
+  felt's own comparison; a screenshot that does not match fails its test,
+  and nothing is sent to Gold from a Bazel run of them: on CI the web
+  engine's tests are felt's own run.
 - The Dart SDK is a GN build wrapped as a single Bazel action: an edit
   inside it reruns the whole wrapped build. (The GPU test backends -- ANGLE,
   SwiftShader, the Vulkan loader and the validation layer -- are built from

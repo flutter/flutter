@@ -71,14 +71,11 @@ the sandbox) and `:tests` over both. A suite felt keeps off CI
 (`enable-ci: false`: Firefox's wimp suite) is declared `manual`: out of
 those three, run by its own name. The files run in parallel
 (felt's browsers take a free debugger port now, not a constant). The tests
-run with no network (`block-network`): felt's Skia Gold client finds Gold
-unreachable and the goldens compare nothing, as for a developer offline --
-with the network the verdict depended on the host's fonts against CI's
-baselines (`web_paragraph.locales.png` is 10 px wider here, under felt on
-the checkout just the same) and on Gold; CI's Gold comparison and upload
-stay felt's job. A file that declares no test on a suite's browser is left
-out of that suite (`exclude`: semantics_test on Firefox), since a run of
-the file alone would report that no test ran.
+run with no network (`block-network`), and compare their screenshots all the
+same: with baselines the build fetched from Flutter Gold beforehand
+("Screenshots" below). A file that declares no test on a suite's browser is
+left out of that suite (`exclude`: semantics_test on Firefox), since a run
+of the file alone would report that no test ran.
 
 The BUILD file does not repeat felt's configuration. `tools/gn_to_bazel`
 reads `test/felt_config.yaml` -- the web team's source of truth, as felt's
@@ -88,7 +85,9 @@ configurations, test sets with their directories, bundles with their set
 and compile configurations, run configurations with their browser, suites
 with their bundle, run configuration and artifact dependencies), the names
 and the references among them; a run configuration's flags and variant
-stay felt's, read from the YAML by suite name at run time. A sixth table is
+stay felt's, read from the YAML by suite name at run time, but for what
+they make of a suite's keys in Flutter Gold (`gold_keys`, "Screenshots"
+below). A sixth table is
 not the YAML's: the test fonts, which felt's copy step names in its own
 source (`dev/steps/copy_artifacts_step.dart`'s `copyTestFonts`: a family and
 a file each, and the `FontManifest.json` entry it writes for them). The
@@ -242,3 +241,81 @@ from cold with the 336 compiles; Firefox's eight then: 377 files, 6,504
 cases and 247 skipped, 19 minutes of runs. What the suites hold today:
 `bazel query 'tests(//engine/src/flutter/lib/web_ui:tests)'`. Safari and
 Edge (other hosts) stay felt's.
+
+## Screenshots: compared with Flutter Gold's baselines
+
+A test's `matchGoldenFile` has felt take a screenshot (Chrome's, over the
+DevTools protocol; Firefox takes none) and compare it with a baseline: the
+latest image Flutter Gold holds as positive for the screenshot's *trace*,
+which is its name with the keys felt gives its Skia Gold client for the
+suite -- `Browser`, `Renderer`, `CanvasKitVariant`, `Wasm`, `WebParagraph`,
+and `Platform: linux` on every host, the bots'. The comparison is of
+pixels, under a tolerance: a pixel may match a neighbour, and a tenth of
+them may differ by more than 7 a channel under CanvasKit, by more than 1
+otherwise (`web_sdk/web_test_utils/lib/image_compare.dart`). On a bot felt
+sends every screenshot to Gold with `goldctl` and Gold decides. On a
+developer's machine felt asks Gold for the trace's digest and its image at
+each comparison and keeps them in a cache
+(`lib/web_ui/.dart_tool/web_goldens_cache`), over which `felt test
+--offline` compares without the network.
+
+Under Bazel that cache is fetched beforehand, as the framework's
+expectations are (`build_defs/repositories/gold.bzl`; `docs/framework_tests.md`,
+"Golden files") -- images here, where the framework's digests are enough:
+
+- The converter writes each suite's keys into `felt_config.bzl`
+  (`gold_keys`: the suites felt makes a client for, which leaves out
+  Safari's and the fallbacks suites'). It reads `_createSkiaClient` of
+  felt's run step as text, strictly, as it reads the copy step's fonts: keys
+  made another way stop the converter with what it did not find.
+- `@web_ui_gold` is the index. For each set of keys: the screenshots Gold
+  lists under them, one request a set, each with its trace
+  (`build_defs/repositories/web_ui_gold.py`, the trace as
+  `SkiaGoldClient.getTraceID` makes it) and the digests Gold holds as
+  positive for its name. It is made again when HEAD moves and when the
+  expectations change, which costs a second.
+- `@web_ui_gold_<set>` is a set's baselines in the layout of felt's cache,
+  `baselines/<trace>.digest` and `baselines/<digest>.png`: each trace's
+  latest positive digest, one request a trace -- the request felt makes --
+  and the images; and `names.txt`, the names that have one. Gold answers
+  five such requests a second. In December 2026 six sets of keys have
+  screenshots, all of them Chrome's: 312 names, 1,371 traces, 460 images of
+  6.4 MB; a set of 270 traces takes close to a minute, all six five. A set
+  is fetched when a suite of its keys is built, and again only when its
+  index changes -- a screenshot comes or goes, or what Gold accepts for one
+  of its names changes -- or on `--repo_env=FLUTTER_GOLD_REFRESH=<another
+  value>`. A trace whose latest positive image becomes another that Gold
+  had accepted for the name before leaves the index as it was; the variable
+  fetches again then.
+- `web_ui_test` takes its suite's set (`gold`), and `felt_test_run.sh` links
+  it in as felt's cache and runs felt with `--offline`: felt's own
+  comparison, unchanged. A screenshot that does not match fails its test
+  with felt's report, and its `actual.png`, `expected.png` and `diff.png`
+  are in the test's outputs
+  (`engine/src/out/bazel-testlogs/<package>/<test>/test.outputs/goldens/`).
+  A screenshot without a baseline passes with the note felt writes of it. A
+  screenshot felt finds no baseline for, of a name the set has one for,
+  fails the test whatever the cases said: felt then looked for another
+  trace than the build fetched by.
+
+One file takes no baselines (`no_gold` in the BUILD file):
+`test/webparagraph/paragraph_test.dart`. Its screenshots are of text the
+browser itself draws, Arabic and Latin mixed, in `Arial` and whatever the
+system falls back to; Gold's baselines of them are felt's own run on the
+bots, drawn with the bots' fonts, and the build's browser has the sysroot's
+on every host (above). Five of the file's screenshots then differ from
+their baselines -- the four `web_paragraph.mix_multiline_*_align_*` by 10.0
+to 10.4 % of their pixels, where felt allows 10, and
+`web_paragraph.locales` by its width, 683 px for 699 -- so the file's
+screenshots are compared with nothing. Measured in December 2026 over the
+1,020 tests of `:tests`, that file with its baselines like the rest: 1,015
+ran with felt's client (the fallbacks suites' five have none), every
+screenshot Chrome took had a baseline, and all matched theirs but those
+five.
+
+`--no//build_defs/dart:golden_comparisons` turns the comparisons off: felt
+then looks for Gold, does not reach it from a test without the network, and
+compares nothing, and the baselines are not fetched. A set that could not be
+fetched whole holds nothing, with a note in the build's output, until the
+next move of HEAD. Nothing is sent to Gold from a Bazel run: on CI the web
+engine's tests are felt's own run, which sends its screenshots as before.

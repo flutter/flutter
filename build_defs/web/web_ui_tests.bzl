@@ -30,13 +30,21 @@ its system libraries from the build's sysroot) --
 felt's server serves a file only when the file really lies in the directory
 served, and a runfiles tree is made of links, so felt_test_run.sh starts felt
 from a tree of the test's own in which those directories are real.
-No network: felt's Skia Gold client finds Gold unreachable and the goldens
-compare nothing, as for a developer offline; CI's Gold runs stay felt's.
+
+No network. A suite whose screenshots felt compares with Flutter Gold takes
+their baselines as the build fetched them (`gold`:
+build_defs/repositories/gold.bzl's web_ui_gold), and felt compares each
+screenshot with its own offline, as it does on a developer's machine over
+the cache it keeps there. With the comparisons off
+(`--no//build_defs/dart:golden_comparisons`), and in a suite felt makes no
+Skia Gold client for, a screenshot is compared with nothing. Nothing is
+sent to Gold from here: that is felt's own run on CI.
 """
 
 load("@host_platform//:host.bzl", "HOST_DART_SDK")
 load("//build_defs/dart:pub.bzl", "PubPackageConfigInfo")
 load("//build_defs/dist:zip_bundle.bzl", "ZipBundleInfo")
+load("//build_defs/repositories:gold.bzl", "web_ui_gold_set")
 
 # felt_config.yaml's compile-configs: the compiler and the renderer each
 # names, as the -D defines the compile passes (FLUTTER_WEB_USE_SKIA,
@@ -401,6 +409,15 @@ def _web_ui_test_impl(ctx):
         if directory not in tool_directories:
             tool_directories.append(directory)
 
+    # The suite's baselines from Flutter Gold: the directory that holds
+    # their names.txt is the one felt_test_run.sh gives felt as its cache.
+    gold = ""
+    for file in ctx.files.gold:
+        if file.basename == "names.txt":
+            gold = "export WEB_UI_GOLD_BASELINES=\"$root/%s\"\n" % file.short_path.rpartition("/")[0]
+    if ctx.files.gold and not gold:
+        fail("%s: gold has no names.txt; it is a set of gold.bzl's web_ui_gold" % ctx.label)
+
     # felt_test_run.sh is given to bash, not run as a program: no file of
     # build_defs/ is an executable file (build_defs/README.md).
     launcher = ctx.actions.declare_file(ctx.label.name + ".launcher.sh")
@@ -409,12 +426,13 @@ def _web_ui_test_impl(ctx):
 set -euo pipefail
 root="$PWD"
 export {variable}="$root/{browser}"
-{env}{path}exec /bin/bash "$root/{run}" "$root/{dart}" "{package}" "{web_tests}" "{bundle}" "{suite}" "$@"
+{env}{gold}{path}exec /bin/bash "$root/{run}" "$root/{dart}" "{package}" "{web_tests}" "{bundle}" "{suite}" "$@"
 """.format(
         label = ctx.label,
         variable = ctx.attr.browser_variable,
         browser = ctx.file.browser.short_path,
         env = "".join(["export %s=\"%s\"\n" % (name, value) for name, value in ctx.attr.env.items()]),
+        gold = gold,
         path = "".join(["export PATH=\"$root/%s:$PATH\"\n" % directory for directory in tool_directories]),
         run = ctx.file._run.short_path,
         dart = ctx.file._dart.short_path,
@@ -424,7 +442,7 @@ export {variable}="$root/{browser}"
         suite = ctx.attr.suite,
     ), is_executable = True)
     runfiles = ctx.runfiles(
-        files = [ctx.file._run, ctx.file.felt, ctx.file.runtime_package_config, ctx.file.browser] + ctx.files.srcs + ctx.files.browser_files + ctx.files.tools,
+        files = [ctx.file._run, ctx.file.felt, ctx.file.runtime_package_config, ctx.file.browser] + ctx.files.srcs + ctx.files.browser_files + ctx.files.tools + ctx.files.gold,
         symlinks = symlinks,
         transitive_files = depset(transitive = [
             ctx.attr._sdk[DefaultInfo].files,
@@ -476,20 +494,26 @@ web_ui_test = rule(
             doc = "Programs felt starts by name, their directories put first on PATH: a display_launcher's Xvfb " +
                   "(browser_launcher.bzl) for Firefox, which felt gives a display of its own.",
         ),
+        "gold": attr.label(
+            allow_files = True,
+            doc = "The baselines of the suite's screenshots as fetched from Flutter Gold (gold.bzl's " +
+                  "`@web_ui_gold//:<set>`): felt compares each screenshot with its own, offline. Without them a " +
+                  "screenshot is compared with nothing.",
+        ),
         "_run": attr.label(default = "//build_defs/web:felt_test_run.sh", allow_single_file = True),
         "_sdk": attr.label(default = HOST_DART_SDK + "//:dart"),
         "_dart": attr.label(default = HOST_DART_SDK + "//:bin/dart", allow_single_file = True),
     },
 )
 
-def web_ui_test_suite(name, suite, bundle, tests, test_set, size = "large", tags = [], network = [], exclude = [], **kwargs):
+def web_ui_test_suite(name, suite, bundle, tests, test_set, size = "large", tags = [], network = [], exclude = [], gold = None, no_gold = [], **kwargs):
     """felt's test suite as Bazel tests: one web_ui_test per file, and a test_suite over them.
 
-    The tests run with no network (`block-network`): felt's Skia Gold client
-    finds Gold unreachable and the goldens compare nothing, as they do for a
-    developer offline -- a verdict that depends neither on the host's fonts
-    against CI's baselines nor on Gold. The few files that fetch from the
-    web by design (`network`) keep it, as `requires-network`.
+    The tests run with no network (`block-network`): a screenshot is compared
+    with the baseline the build fetched from Flutter Gold (`gold`), or with
+    nothing where the suite has none and in the files `no_gold` names. The
+    few files that fetch from the web by design (`network`) keep it, as
+    `requires-network`.
 
     Args:
       name: the test_suite's name (the suite's).
@@ -503,6 +527,8 @@ def web_ui_test_suite(name, suite, bundle, tests, test_set, size = "large", tags
       exclude: the test files left out of this suite (a file that declares no test on the suite's
         browser: felt's one run over the whole suite does not notice, a run of the file alone
         reports that no test ran).
+      gold: the baselines of the suite's screenshots (web_ui_test's `gold`), if it has any.
+      no_gold: the test files that do not take them: their screenshots are compared with nothing.
       **kwargs: web_ui_test's other attributes, the same for every file.
     """
     prefix = "test/%s/" % test_set
@@ -517,6 +543,7 @@ def web_ui_test_suite(name, suite, bundle, tests, test_set, size = "large", tags
             bundle = ":bundles/%s/%s" % (bundle, stem),
             suite = suite,
             size = size,
+            gold = None if test in no_gold else gold,
             # A browser's test: on the machine, never a remote worker
             # (build:rbe runs the headless tests there).
             tags = tags + ["no-remote-exec"] + (["requires-network"] if test in network else ["block-network"]),
@@ -545,6 +572,7 @@ def web_ui_tests(
         host_files = [],
         exclude = {},
         network = [],
+        no_gold = [],
         tags = ["cpu:2"],
         bundle_tags = ["manual"],
         browser_tags = {}):
@@ -556,7 +584,11 @@ def web_ui_tests(
     artifacts every test loads (`<name>_artifacts`, web_ui_test_artifacts), one
     web_ui_test per file and suite (`<suite>/<file>`, web_ui_test_suite), a
     test_suite per suite (`<suite>`), one per browser (`<browser>_tests`) and
-    one over all of them (`name`). The test sets' files are globbed from
+    one over all of them (`name`). A suite with `gold_keys` in `config` --
+    one felt makes a Skia Gold client for -- compares its screenshots with
+    the baselines of those keys (`@web_ui_gold//:<set>`), unless the
+    comparisons are off (`--no//build_defs/dart:golden_comparisons`), when
+    the baselines are not fetched either. The test sets' files are globbed from
     their directories here, so a new test file is a new target and nothing
     else changes; a new suite, bundle or set is a change to felt_config.yaml
     and a run of tools/gn_to_bazel.
@@ -583,6 +615,8 @@ def web_ui_tests(
       host_files: the host page's files.
       exclude: suite name to the test files left out of it (web_ui_test_suite's `exclude`).
       network: the test files that reach the web (web_ui_test_suite's `network`).
+      no_gold: the test files whose screenshots are compared with nothing in every suite
+        (web_ui_test_suite's `no_gold`): what they draw differs from Gold's baselines by design.
       tags: each test's tags.
       bundle_tags: the bundle targets' tags, and the artifacts' (`manual`: built by the tests that run them).
       browser_tags: further tags for one browser's tests and suites, by felt's name of the
@@ -644,6 +678,7 @@ def web_ui_tests(
         for suite in suites:
             spec = config["test_suites"][suite]
             test_set = config["test_bundles"][spec["test_bundle"]]["test_set"]
+            keys = spec.get("gold_keys")
             web_ui_test_suite(
                 name = suite,
                 srcs = package_files,
@@ -655,7 +690,12 @@ def web_ui_tests(
                 env = browsers[browser]["env"],
                 exclude = exclude.get(suite, []),
                 felt = felt,
+                gold = select({
+                    "//build_defs/dart:golden_comparisons_off": None,
+                    "//conditions:default": "@web_ui_gold//:" + web_ui_gold_set(keys),
+                }) if keys != None else None,
                 network = network,
+                no_gold = no_gold,
                 runtime_package_config = runtime_package_config,
                 suite = suite,
                 tags = tags + browser_tags.get(browser, []) + ([] if _enabled(suite) else ["manual"]),

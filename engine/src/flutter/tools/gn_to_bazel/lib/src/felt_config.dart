@@ -19,6 +19,15 @@
 /// the YAML by suite name at run time -- and `--check` holds the two files
 /// together.
 ///
+/// A suite whose screenshots felt compares with Flutter Gold carries the keys
+/// felt's run step gives its Skia Gold client (`gold_keys`,
+/// [FeltConfig.goldKeys]): with a screenshot's name they name its trace in
+/// Gold, which is what the build fetches the baseline images by
+/// (build_defs/repositories/gold.bzl). [checkGoldKeys] reads the method that
+/// makes the client (dev/steps/run_suite_step.dart) strictly, so that keys
+/// felt makes another way are an error here rather than baselines no test
+/// finds.
+///
 /// The fonts the tests load are no part of the YAML: felt's copy step has
 /// them in a table of its own, with the FontManifest.json entry it writes
 /// for each, and the build lays the same fonts and the same manifest
@@ -81,11 +90,22 @@ final class FeltConfig {
       };
       testBundles[name] = FeltTestBundle(testSet: testSet, compileConfigs: compileConfigs);
     }
-    final runConfigs = <String, String>{};
+    final runConfigs = <String, FeltRunConfig>{};
     for (final YamlMap node in _list(document, 'run-configs')) {
       final String name = _string(node, 'name', 'a run config');
       _unique(runConfigs, name, 'run config');
-      runConfigs[name] = _string(node, 'browser', 'run config $name');
+      final Object? variant = node['canvaskit-variant'];
+      if (variant != null && variant is! String) {
+        throw FormatException('run config $name has a canvaskit-variant that is no name: $variant');
+      }
+      runConfigs[name] = FeltRunConfig(
+        browser: _string(node, 'browser', 'run config $name'),
+        canvasKitVariant: variant as String?,
+        crossOriginIsolated: _flag(node, 'cross-origin-isolated', 'run config $name'),
+        forceSingleThreadedSkwasm: _flag(node, 'force-single-threaded-skwasm', 'run config $name'),
+        enableWimp: _flag(node, 'enable-wimp', 'run config $name'),
+        enableWebParagraph: _flag(node, 'enable-webparagraph', 'run config $name'),
+      );
     }
     final testSuites = <String, FeltTestSuite>{};
     for (final YamlMap node in _list(document, 'test-suites')) {
@@ -142,8 +162,8 @@ final class FeltConfig {
   /// The test bundles by name.
   final Map<String, FeltTestBundle> testBundles;
 
-  /// The run configurations: name to browser.
-  final Map<String, String> runConfigs;
+  /// The run configurations by name.
+  final Map<String, FeltRunConfig> runConfigs;
 
   /// The test suites by name.
   final Map<String, FeltTestSuite> testSuites;
@@ -151,15 +171,133 @@ final class FeltConfig {
   /// The test fonts of felt's copy step, in its FontManifest.json's order.
   final List<FeltTestFont> testFonts;
 
+  /// The keys felt gives its Skia Gold client for the suite [name] -- with a
+  /// screenshot's name, the trace of the screenshot in Flutter Gold -- or
+  /// null for a suite felt makes no client for, whose screenshots are
+  /// compared with nothing: a bundle of several compile configurations (the
+  /// fallbacks tests), and Safari.
+  ///
+  /// This is `_createSkiaClient` of felt's run step
+  /// (dev/steps/run_suite_step.dart), which [checkGoldKeys] holds to the
+  /// shape repeated here. The client adds `CI` and the screenshot's `name`
+  /// and `source_type` itself (testing/skia_gold_client).
+  Map<String, String>? goldKeys(String name) {
+    final FeltTestSuite suite = testSuites[name]!;
+    final FeltTestBundle bundle = testBundles[suite.testBundle]!;
+    final FeltRunConfig run = runConfigs[suite.runConfig]!;
+    if (bundle.compileConfigs.length > 1 || run.browser == 'safari') {
+      return null;
+    }
+    final FeltCompileConfig compile = compileConfigs[bundle.compileConfigs.single]!;
+    final bool singleThreaded = run.forceSingleThreadedSkwasm || !run.crossOriginIsolated;
+    String renderer = compile.renderer;
+    if (renderer == 'skwasm') {
+      if (run.enableWimp) {
+        renderer = singleThreaded ? 'wimp_st' : 'wimp';
+      } else {
+        renderer = singleThreaded ? 'skwasm_st' : 'skwasm';
+      }
+    }
+    return <String, String>{
+      'Platform': 'linux',
+      'Browser': run.browser,
+      if (compile.compiler == 'dart2wasm') 'Wasm': 'true',
+      'Renderer': renderer,
+      'CanvasKitVariant': ?run.canvasKitVariant,
+      if (run.enableWebParagraph) 'WebParagraph': 'true',
+    };
+  }
+
+  /// Checks that `_createSkiaClient` in the [source] of felt's
+  /// dev/steps/run_suite_step.dart makes the client's keys the way
+  /// [goldKeys] repeats: which suites get no client, the renderer's name,
+  /// and the keys with their conditions.
+  ///
+  /// The method is read as text, so it is read strictly, as the copy step's
+  /// fonts are ([FeltTestFont.parseCopyStep]): written another way it is a
+  /// [FormatException] that says what was not found, and [goldKeys] is looked
+  /// at before the keys are trusted again. Type annotations and a trailing
+  /// comma may come and go.
+  static void checkGoldKeys(String source) {
+    final String method = FeltTestFont._method(source, '_createSkiaClient');
+    for (final (String what, RegExp pattern) in _goldKeys) {
+      if (!pattern.hasMatch(method)) {
+        throw FormatException('_createSkiaClient no longer $what');
+      }
+    }
+    // Where the name is declared, and wimp's and skwasm's branches.
+    if (_rendererName.allMatches(method).length != 3) {
+      throw const FormatException(
+        '_createSkiaClient names the renderer elsewhere than where the converter reads it',
+      );
+    }
+  }
+
+  // The patterns read the method as [FeltTestFont._method] returns it: no
+  // comments, no white space outside the string literals.
+  static final _goldKeys = <(String, RegExp)>[
+    (
+      'starts by making no client for a bundle of several compile configurations',
+      RegExp(
+        r"^if\(suite\.testBundle\.compileConfigs\.length>1\)\{print\('[^'\\$]*'\);returnnull;\}",
+      ),
+    ),
+    (
+      'makes no client for Safari',
+      RegExp(
+        r"if\(suite\.runConfig\.browser==BrowserName\.safari\)\{print\('[^'\\$]*'\);returnnull;\}",
+      ),
+    ),
+    (
+      "takes the renderer and the compiler from the bundle's first compile configuration",
+      RegExp(
+        r'final(?:Renderer)?renderer=suite\.testBundle\.compileConfigs\.first\.renderer;.*'
+        r'final(?:bool)?isWasm=suite\.testBundle\.compileConfigs\.first\.compiler==Compiler\.dart2wasm;',
+      ),
+    ),
+    (
+      "takes the variant and the web paragraph from the suite's run configuration",
+      RegExp(
+        r'final(?:CanvasKitVariant\?)?variant=suite\.runConfig\.variant;.*'
+        r'final(?:bool)?isWebParagraph=suite\.runConfig\.enableWebParagraph;',
+      ),
+    ),
+    (
+      'names the skwasm renderer after wimp and the single thread the way the converter reads it',
+      RegExp(
+        r'final(?:bool)?singleThreaded=suite\.runConfig\.forceSingleThreadedSkwasm\|\|'
+        r'!suite\.runConfig\.crossOriginIsolated;'
+        r'(?:String|var)rendererName=renderer\.name;'
+        r'if\(renderer==Renderer\.skwasm\)\{if\(suite\.runConfig\.enableWimp\)\{'
+        r"rendererName=singleThreaded\?'wimp_st':'wimp';"
+        r"\}else\{rendererName=singleThreaded\?'skwasm_st':'skwasm';\}\}",
+      ),
+    ),
+    (
+      'makes the keys Platform, Browser, Wasm, Renderer, CanvasKitVariant and WebParagraph the way '
+          'the converter reads them',
+      RegExp(
+        r"finaldimensions=(?:<String,String>)?\{'Platform':'linux',"
+        r"'Browser':suite\.runConfig\.browser\.name,if\(isWasm\)'Wasm':'true',"
+        r"'Renderer':rendererName,'CanvasKitVariant':\?variant\?\.name,"
+        r"if\(isWebParagraph\)'WebParagraph':'true',?\};",
+      ),
+    ),
+    (
+      'gives the client those keys',
+      RegExp(r'SkiaGoldClient\(workDirectory,dimensions:dimensions[,)]'),
+    ),
+  ];
+  static final _rendererName = RegExp('rendererName=');
+
   /// The Starlark file: `FELT_CONFIG`, a dict of the six tables, keys
   /// sorted (buildifier's order for the file's literals).
   String toStarlark() {
     final out = StringBuffer()
-      ..writeln('# GENERATED by tools/gn_to_bazel from lib/web_ui/test/felt_config.yaml and')
-      ..writeln(
-        '# dev/steps/copy_artifacts_step.dart; do not edit. Run `dart bin/gn_to_bazel.dart`',
-      )
-      ..writeln('# in tools/gn_to_bazel after changing either; `--check` compares.')
+      ..writeln('# GENERATED by tools/gn_to_bazel from lib/web_ui/test/felt_config.yaml,')
+      ..writeln('# dev/steps/copy_artifacts_step.dart and dev/steps/run_suite_step.dart; do not')
+      ..writeln('# edit. Run `dart bin/gn_to_bazel.dart` in tools/gn_to_bazel after changing one')
+      ..writeln('# of them; `--check` compares.')
       ..writeln()
       ..writeln("\"\"\"felt's configuration (test/felt_config.yaml) as a Starlark table.")
       ..writeln()
@@ -169,7 +307,10 @@ final class FeltConfig {
       ..writeln('own, read from the YAML by suite name when the test runs. `test_fonts` is')
       ..writeln("the table of felt's copy step (copyTestFonts): the fonts the tests load, in")
       ..writeln("the order of its FontManifest.json, with what the manifest says of a font's")
-      ..writeln('file besides its place.')
+      ..writeln("file besides its place. A suite's `gold_keys` are the keys felt's run step")
+      ..writeln('gives its Skia Gold client (_createSkiaClient): with the name of a screenshot,')
+      ..writeln('its trace in Flutter Gold; a suite without them compares its screenshots with')
+      ..writeln('nothing.')
       ..writeln('"""')
       ..writeln()
       ..writeln('FELT_CONFIG = {')
@@ -184,7 +325,7 @@ final class FeltConfig {
       ..writeln('    },')
       ..writeln('    "run_configs": {');
     for (final String name in runConfigs.keys.toList()..sort()) {
-      out.writeln('        "$name": {"browser": "${runConfigs[name]}"},');
+      out.writeln('        "$name": {"browser": "${runConfigs[name]!.browser}"},');
     }
     out
       ..writeln('    },')
@@ -231,6 +372,14 @@ final class FeltConfig {
         // Only the suites that opt out carry the key, as in the YAML.
         out.writeln('            "enable_ci": False,');
       }
+      final Map<String, String>? keys = goldKeys(name);
+      if (keys != null) {
+        // Only the suites felt makes a Skia Gold client for carry the key.
+        final String pairs = (keys.keys.toList()..sort())
+            .map((String key) => '${_literal(key)}: ${_literal(keys[key]!)}')
+            .join(', ');
+        out.writeln('            "gold_keys": {$pairs},');
+      }
       out
         ..writeln('            "run_config": "${suite.runConfig}",')
         ..writeln('            "test_bundle": "${suite.testBundle}",')
@@ -269,6 +418,15 @@ final class FeltConfig {
     return value;
   }
 
+  /// A boolean felt reads as false where the entry leaves it out.
+  static bool _flag(YamlMap node, String key, String what) {
+    final Object? value = node[key];
+    if (value != null && value is! bool) {
+      throw FormatException('$what has a non-boolean $key: $value');
+    }
+    return value as bool? ?? false;
+  }
+
   static void _unique(Map<String, Object?> seen, String name, String what) {
     if (seen.containsKey(name)) {
       throw FormatException('duplicate $what name: $name');
@@ -283,6 +441,29 @@ final class FeltCompileConfig {
 
   final String compiler;
   final String renderer;
+}
+
+/// A run configuration: the browser, and what of the rest goes into the keys
+/// of a screenshot in Flutter Gold ([FeltConfig.goldKeys]) -- the CanvasKit
+/// variant, cross-origin isolation and the single-threaded skwasm (which name
+/// the skwasm renderer), wimp and the web paragraph. The browser's flags and
+/// the wasm allow list stay felt's own.
+final class FeltRunConfig {
+  const FeltRunConfig({
+    required this.browser,
+    this.canvasKitVariant,
+    this.crossOriginIsolated = false,
+    this.forceSingleThreadedSkwasm = false,
+    this.enableWimp = false,
+    this.enableWebParagraph = false,
+  });
+
+  final String browser;
+  final String? canvasKitVariant;
+  final bool crossOriginIsolated;
+  final bool forceSingleThreadedSkwasm;
+  final bool enableWimp;
+  final bool enableWebParagraph;
 }
 
 /// A test bundle: a test set compiled under its compile configurations.
