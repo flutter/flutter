@@ -3,50 +3,15 @@
 // found in the LICENSE file.
 
 import 'dart:js_interop';
-import 'dart:math' as math;
 
 import 'package:ui/ui.dart' as ui;
 import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
-import '../browser_detection.dart';
 import '../dom.dart';
 import '../platform_dispatcher.dart';
 import '../text_editing/input_type.dart';
 import '../text_editing/text_editing.dart';
 import 'semantics.dart';
-
-/// The smallest font size that does not make iOS zoom the page.
-///
-/// iOS zooms when it focuses an editable element whose font size is below this,
-/// and leaves the page zoomed afterwards.
-///
-/// See: https://github.com/flutter/flutter/issues/192327
-const double _iosMinimumEditableFontSize = 16.0;
-
-/// Raises [element]'s font size to [_iosMinimumEditableFontSize] on iOS when
-/// [frameworkFontSize] is smaller than that, or absent.
-///
-/// iOS zooms the whole page when it focuses an editable element below the
-/// threshold, and leaves it zoomed. The element is invisible, so enlarging a
-/// small size changes nothing the user sees, and a larger framework size is kept
-/// as it is.
-///
-/// Called from two places. At element creation there is no framework style yet
-/// and the element would fall back to the browser default, 11px on iOS. After
-/// each style sync the framework size has just been written by
-/// [EditableTextStyle.applyToDomElement] and may be below the threshold again.
-///
-/// Assigning `font-size` as a longhand after that inline `font` shorthand
-/// overrides only the size and leaves the rest of the shorthand alone. It also
-/// has to be set on the element rather than in the global stylesheet, because an
-/// inline declaration outranks any stylesheet rule.
-void _applyIosMinimumFontSize(DomHTMLElement element, double? frameworkFontSize) {
-  if (!isIosSafari) {
-    return;
-  }
-  final double effectiveFontSize = math.max(_iosMinimumEditableFontSize, frameworkFontSize ?? 0.0);
-  element.style.fontSize = '${effectiveFontSize}px';
-}
 
 /// Text editing used by accessibility mode.
 ///
@@ -313,7 +278,6 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
       return;
     }
     super.updateElementStyle(_queuedStyle!);
-    _applyIosMinimumFontSize(activeDomElement, _queuedStyle!.fontSize);
   }
 }
 
@@ -410,7 +374,7 @@ class SemanticTextField extends SemanticRole {
     // No framework style has arrived yet, so the element falls back to the
     // browser default, which is under the threshold. Seed the floor so a focus
     // landing before the first style cannot zoom the page.
-    _applyIosMinimumFontSize(editableElement, null);
+    applyIosMinimumFontSize(editableElement, null);
 
     append(editableElement);
 
