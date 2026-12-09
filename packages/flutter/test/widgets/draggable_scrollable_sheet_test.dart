@@ -1293,46 +1293,33 @@ void main() {
     expect(controller.pixels, closeTo(.4 * screenHeight, precisionErrorTolerance));
   });
 
-  testWidgets(
-    'Cannot attach a controller to multiple sheets',
-    experimentalLeakTesting: LeakTesting.settings
-        .withIgnoredAll(), // leaking by design because of exception
-    (WidgetTester tester) async {
-      final controller = DraggableScrollableController();
-      addTearDown(controller.dispose);
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: Stack(
-            children: <Widget>[
-              boilerplateWidget(null, controller: controller),
-              boilerplateWidget(null, controller: controller),
-            ],
-          ),
+  testWidgets('Cannot use a controller in multiple sheets at once', (WidgetTester tester) async {
+    final controller = DraggableScrollableController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: <Widget>[
+            boilerplateWidget(null, controller: controller),
+            boilerplateWidget(null, controller: controller),
+          ],
         ),
-        phase: EnginePhase.build,
-      );
-      final Object? exception = tester.takeException();
-      expect(exception, isFlutterError);
-      expect(
-        (exception! as FlutterError).toStringDeep(),
-        'FlutterError\n'
-        '   DraggableScrollableController is already attached to a sheet.\n'
-        '   A DraggableScrollableController can only be attached to one\n'
-        '   DraggableScrollableSheet at a time, but it was given to a new\n'
-        '   sheet while it was still attached to another one.\n'
-        '   This can also happen when a single DraggableScrollableSheet is\n'
-        '   recreated instead of updated because its key, or the key of one\n'
-        '   of its ancestors in a Row, Column, Stack or similar, changed. The\n'
-        '   new sheet attaches to the controller before the old sheet is\n'
-        '   removed from the tree.\n'
-        '   Use a separate DraggableScrollableController for each sheet. If a\n'
-        '   single sheet is being recreated, keep its key and the keys of its\n'
-        '   ancestors stable, or, as a last resort, give the sheet a\n'
-        '   GlobalKey so that its State is reused when it moves.\n',
-      );
-    },
-  );
+      ),
+    );
+    final Object? exception = tester.takeException();
+    expect(exception, isFlutterError);
+    expect(
+      (exception! as FlutterError).toStringDeep(),
+      'FlutterError\n'
+      '   A DraggableScrollableController was used by more than one\n'
+      '   DraggableScrollableSheet at the same time.\n'
+      '   A DraggableScrollableController can only control one sheet at a\n'
+      '   time, but at the end of the frame two sheets that use it were in\n'
+      '   the tree.\n'
+      '   Use a separate DraggableScrollableController for each sheet.\n',
+    );
+  });
 
   testWidgets('Can listen for changes in sheet size', (WidgetTester tester) async {
     const Key stackKey = ValueKey<String>('stack');
@@ -1584,7 +1571,7 @@ void main() {
       controller.jumpTo(0.3);
       await tester.pump();
       expect(controller.size, moreOrLessEquals(0.3));
-      expect(notifications, greaterThan(0));
+      expect(notifications, 1);
     });
 
     testWidgets('can be reattached after the recreated sheet is removed', (
@@ -1629,7 +1616,128 @@ void main() {
       controller.jumpTo(0.3);
       await tester.pump();
       expect(controller.size, moreOrLessEquals(0.3));
-      expect(notifications, greaterThan(0));
+      expect(notifications, 1);
+    });
+
+    testWidgets('stays attached when an un-keyed sibling before the sheet is removed', (
+      WidgetTester tester,
+    ) async {
+      final controller = DraggableScrollableController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(column(insertSibling: true, controller: controller));
+      expect(controller.isAttached, isTrue);
+
+      // The first Expanded is updated to hold a new sheet before the second
+      // Expanded, with the old sheet, is removed. The new sheet takes the
+      // controller over.
+      await tester.pumpWidget(column(insertSibling: false, controller: controller));
+      expect(tester.takeException(), isNull);
+      expect(controller.isAttached, isTrue);
+
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+      controller.jumpTo(0.3);
+      await tester.pump();
+      expect(controller.size, moreOrLessEquals(0.3));
+      expect(notifications, 1);
+    });
+
+    testWidgets('stays attached when the key of the sheet changes under an un-keyed parent', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/178145.
+      final controller = DraggableScrollableController();
+      addTearDown(controller.dispose);
+      Widget build(Key key) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: <Widget>[Expanded(child: sheet(controller, key: key))],
+          ),
+        );
+      }
+
+      await tester.pumpWidget(build(const ValueKey<int>(1)));
+      await tester.pumpWidget(build(const ValueKey<int>(2)));
+      expect(tester.takeException(), isNull);
+      expect(controller.isAttached, isTrue);
+
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+      controller.jumpTo(0.3);
+      await tester.pump();
+      expect(controller.size, moreOrLessEquals(0.3));
+      expect(notifications, 1);
+    });
+
+    testWidgets('stays attached when the key of a parent in a Column changes', (
+      WidgetTester tester,
+    ) async {
+      final controller = DraggableScrollableController();
+      addTearDown(controller.dispose);
+      Widget build(Key key) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: <Widget>[Expanded(key: key, child: sheet(controller))],
+          ),
+        );
+      }
+
+      await tester.pumpWidget(build(const ValueKey<int>(1)));
+      // The new Expanded, with a new sheet, is built before the old one is
+      // removed.
+      await tester.pumpWidget(build(const ValueKey<int>(2)));
+      expect(tester.takeException(), isNull);
+      expect(controller.isAttached, isTrue);
+
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+      controller.jumpTo(0.3);
+      await tester.pump();
+      expect(controller.size, moreOrLessEquals(0.3));
+      expect(notifications, 1);
+    });
+
+    testWidgets('a GlobalKey sheet can be put back after another sheet took its controller', (
+      WidgetTester tester,
+    ) async {
+      final controller = DraggableScrollableController();
+      addTearDown(controller.dispose);
+      final GlobalKey sheetKey = GlobalKey();
+      Widget build({required bool keyedSheet}) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: <Widget>[
+              // Keying the parents makes the new sheet be built before the old
+              // one is removed.
+              Expanded(
+                key: ValueKey<bool>(keyedSheet),
+                child: keyedSheet ? sheet(controller, key: sheetKey) : sheet(controller),
+              ),
+            ],
+          ),
+        );
+      }
+
+      await tester.pumpWidget(build(keyedSheet: true));
+      await tester.pumpWidget(build(keyedSheet: false));
+      expect(tester.takeException(), isNull);
+      expect(sheetKey.currentState, isNull);
+      expect(controller.isAttached, isTrue);
+
+      await tester.pumpWidget(build(keyedSheet: true));
+      expect(tester.takeException(), isNull);
+      expect(sheetKey.currentState, isNotNull);
+      expect(controller.isAttached, isTrue);
+
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+      controller.jumpTo(0.3);
+      await tester.pump();
+      expect(controller.size, moreOrLessEquals(0.3));
+      expect(notifications, 1);
     });
   });
 
