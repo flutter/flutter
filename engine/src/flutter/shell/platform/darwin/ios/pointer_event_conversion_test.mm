@@ -97,7 +97,7 @@ FLUTTER_ASSERT_ARC
   event.base.buttons = kFlutterPointerButtonMousePrimary;
   event.base.view_id = 42;
   event.base.pressure = 0.75;
-  event.base.pressure_min = 0.0;
+  event.base.pressure_min = 0.25;
   event.base.pressure_max = 4.0;
   event.device_id = 0x123456789ABCLL;
   event.radius_major = 8.0;
@@ -120,7 +120,7 @@ FLUTTER_ASSERT_ARC
   XCTAssertEqual(data.physical_delta_y, 0.0);
   XCTAssertEqual(data.buttons, flutter::kPointerButtonMousePrimary);
   XCTAssertEqual(data.pressure, 0.75);
-  XCTAssertEqual(data.pressure_min, 0.0);
+  XCTAssertEqual(data.pressure_min, 0.25);
   XCTAssertEqual(data.pressure_max, 4.0);
   XCTAssertEqual(data.radius_major, 8.0);
   XCTAssertEqual(data.radius_min, 6.5);
@@ -176,6 +176,12 @@ FLUTTER_ASSERT_ARC
   XCTAssertEqual(packet->GetPointerData(0).device, 1);
   XCTAssertEqual(packet->GetPointerData(1).change, flutter::PointerData::Change::kRemove);
   XCTAssertEqual(packet->GetPointerData(1).device, 1);
+}
+
+- (void)testConvertEmptyPacketWithNullEvents {
+  std::unique_ptr<flutter::PointerDataPacket> packet =
+      flutter::ConvertIOSPointerEventsToPointerDataPacket(nullptr, 0);
+  XCTAssertEqual(packet->GetLength(), 0u);
 }
 
 @end

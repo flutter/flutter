@@ -24,11 +24,11 @@ typedef struct {
   /// (`int32_t`) once iOS maps them to 32-bit IDs.
   int64_t device_id;
 
-  /// The major radius of the contact area in logical pixels.
+  /// The major radius of the contact area in physical pixels.
   double radius_major;
-  /// The minimum estimated radius of the contact area in logical pixels.
+  /// The minimum estimated radius of the contact area in physical pixels.
   double radius_min;
-  /// The maximum estimated radius of the contact area in logical pixels.
+  /// The maximum estimated radius of the contact area in physical pixels.
   double radius_max;
 
   /// The stylus tilt angle in radians (0 = perpendicular, pi/2 = flat).

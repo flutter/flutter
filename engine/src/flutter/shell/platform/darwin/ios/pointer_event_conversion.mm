@@ -49,7 +49,7 @@ PointerData::DeviceKind ToPointerDataDeviceKind(FlutterPointerDeviceKind kind) {
     case kFlutterPointerDeviceKindInvertedStylus:
       return PointerData::DeviceKind::kInvertedStylus;
   }
-  return PointerData::DeviceKind::kTouch;
+  return PointerData::DeviceKind::kMouse;
 }
 
 PointerData::SignalKind ToPointerDataSignalKind(FlutterPointerSignalKind kind) {
@@ -70,6 +70,7 @@ PointerData::SignalKind ToPointerDataSignalKind(FlutterPointerSignalKind kind) {
 
 PointerData ConvertIOSPointerEventToPointerData(const FlutterIOSPointerEvent& event) {
   const FlutterPointerEvent& base = event.base;
+  FML_DCHECK(base.struct_size == sizeof(FlutterPointerEvent));
   PointerData pointer_data{};
   pointer_data.Clear();
 

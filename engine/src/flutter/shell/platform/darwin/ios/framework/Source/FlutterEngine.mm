@@ -390,9 +390,11 @@ NSString* const kFlutterApplicationRegistrarKey = @"io.flutter.flutter.applicati
 }
 
 - (void)dispatchPointerEvents:(const FlutterIOSPointerEvent*)events count:(size_t)count {
-  if (count == 0) {
+  FML_DCHECK(events != nullptr || count == 0);
+  if (events == nullptr || count == 0) {
     return;
   }
+  // Do not inline: test fakes intercept this call.
   [self
       dispatchPointerDataPacket:flutter::ConvertIOSPointerEventsToPointerDataPacket(events, count)];
 }
