@@ -303,7 +303,7 @@ Future<DomReadableStream> handleProgressAndGetStream(
 
   final DomStreamReader reader = progressStream.getReader();
   onDisposeCallbacks?.add(() {
-    reader.cancel();
+    unawaited(reader.cancel().catchError((Object _) {}));
   });
 
   unawaited(() async {
