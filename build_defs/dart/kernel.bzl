@@ -193,6 +193,14 @@ def compile_to_kernel(ctx, main, out, srcs, package_config, platform, args = [],
         fail("%s: platform must provide %s" % (ctx.label, PLATFORM_DILLS[target]))
     arguments = ctx.actions.args()
     arguments.add(ctx.file._frontend_server)
+
+    # The frontend server prints the URI of every source it compiled -- of
+    # the whole program, for each test -- unless told not to. GN's action
+    # shows none of it (gn_run_binary.py prints a command's output only
+    # when the command fails) and `flutter test` turns it off with this
+    # flag; a Bazel action's output is printed, and here that leaves the
+    # three lines of the server's result.
+    arguments.add("--no-print-incremental-dependencies")
     if product:
         arguments.add("-Ddart.vm.product=true")
     arguments.add_all(args)
