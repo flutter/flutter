@@ -45,6 +45,7 @@ class TestSurfaceTextureExternalTexture : public SurfaceTextureExternalTexture {
                                       jni_facade) {}
 
   int draw_count() const { return draw_count_; }
+  void set_needs_reprocess(bool value) { needs_reprocess_ = value; }
 
  private:
   // |SurfaceTextureExternalTexture|
@@ -63,7 +64,14 @@ class TestSurfaceTextureExternalTexture : public SurfaceTextureExternalTexture {
     draw_count_++;
   }
 
+  // |SurfaceTextureExternalTexture|
+  bool NeedsReprocess(const PaintContext& context,
+                      const SkRect& bounds) const override {
+    return needs_reprocess_;
+  }
+
   mutable int draw_count_ = 0;
+  bool needs_reprocess_ = false;
 };
 
 class SurfaceTextureExternalTextureTest : public ::testing::Test {
@@ -81,7 +89,8 @@ class SurfaceTextureExternalTextureTest : public ::testing::Test {
   }
 
   void AllowJniCalls() {
-    // Always report a new frame so frozen tests catch it being processed.
+    // Report a new frame by default. Tests override this to check the case
+    // where there isn't one.
     EXPECT_CALL(*jni_, SurfaceTextureShouldUpdate(_))
         .Times(AnyNumber())
         .WillRepeatedly(Return(true));
@@ -128,12 +137,73 @@ TEST_F(SurfaceTextureExternalTextureTest,
   EXPECT_EQ(texture_->draw_count(), 3);
 }
 
-TEST_F(SurfaceTextureExternalTextureTest, UnfrozenProcessesEveryPaint) {
+TEST_F(SurfaceTextureExternalTextureTest, UnfrozenProcessesEveryNewFrame) {
   EXPECT_CALL(*jni_, SurfaceTextureUpdateTexImage(_)).Times(3);
 
   Paint(/*freeze=*/false);
   Paint(/*freeze=*/false);
   Paint(/*freeze=*/false);
+}
+
+TEST_F(SurfaceTextureExternalTextureTest,
+       UnfrozenDoesNotProcessFrameWithoutNewOne) {
+  Paint(/*freeze=*/false);
+  VerifyAndResetJniCalls();
+
+  EXPECT_CALL(*jni_, SurfaceTextureShouldUpdate(_))
+      .WillRepeatedly(Return(false));
+  EXPECT_CALL(*jni_, SurfaceTextureUpdateTexImage(_)).Times(0);
+  Paint(/*freeze=*/false);
+  Paint(/*freeze=*/false);
+  EXPECT_EQ(texture_->draw_count(), 3);
+}
+
+TEST_F(SurfaceTextureExternalTextureTest,
+       UnfrozenProcessesFirstFrameWithoutNewOne) {
+  EXPECT_CALL(*jni_, SurfaceTextureShouldUpdate(_))
+      .WillRepeatedly(Return(false));
+  EXPECT_CALL(*jni_, SurfaceTextureUpdateTexImage(_)).Times(1);
+
+  Paint(/*freeze=*/false);
+  EXPECT_EQ(texture_->draw_count(), 1);
+}
+
+TEST_F(SurfaceTextureExternalTextureTest,
+       UnfrozenProcessesOneFrameAfterContextIsRecreatedWithoutNewOne) {
+  Paint(/*freeze=*/false);
+  Texture& texture = *texture_;
+  texture.OnGrContextDestroyed();
+  texture.OnGrContextCreated();
+  VerifyAndResetJniCalls();
+
+  EXPECT_CALL(*jni_, SurfaceTextureShouldUpdate(_))
+      .WillRepeatedly(Return(false));
+  EXPECT_CALL(*jni_, SurfaceTextureAttachToGLContext(_, kGlTextureId)).Times(1);
+  EXPECT_CALL(*jni_, SurfaceTextureUpdateTexImage(_)).Times(1);
+  Paint(/*freeze=*/false);
+  Paint(/*freeze=*/false);
+}
+
+TEST_F(SurfaceTextureExternalTextureTest,
+       UnfrozenReprocessesFrameWithoutNewOneWhenNeeded) {
+  Paint(/*freeze=*/false);
+  VerifyAndResetJniCalls();
+
+  EXPECT_CALL(*jni_, SurfaceTextureShouldUpdate(_))
+      .WillRepeatedly(Return(false));
+  EXPECT_CALL(*jni_, SurfaceTextureUpdateTexImage(_)).Times(1);
+  texture_->set_needs_reprocess(true);
+  Paint(/*freeze=*/false);
+}
+
+TEST_F(SurfaceTextureExternalTextureTest,
+       FrozenDoesNotReprocessFrameWhenNeeded) {
+  Paint(/*freeze=*/true);
+  VerifyAndResetJniCalls();
+
+  EXPECT_CALL(*jni_, SurfaceTextureUpdateTexImage(_)).Times(0);
+  texture_->set_needs_reprocess(true);
+  Paint(/*freeze=*/true);
 }
 
 TEST_F(SurfaceTextureExternalTextureTest, UnfreezingResumesProcessingFrames) {

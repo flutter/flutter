@@ -21,6 +21,18 @@ namespace flutter {
 
 using namespace impeller;
 
+namespace {
+
+// The size, in device pixels, that the frame is copied at for these bounds.
+ISize GetCopySize(const Texture::PaintContext& context, const SkRect& bounds) {
+  DlRect mapped_bounds =
+      ToDlRect(bounds).TransformAndClipBounds(context.canvas->GetMatrix());
+  return ISize::MakeWH(mapped_bounds.GetWidth(), mapped_bounds.GetHeight())
+      .Max(ISize{1u, 1u});
+}
+
+}  // namespace
+
 SurfaceTextureExternalTextureVKImpeller::
     SurfaceTextureExternalTextureVKImpeller(
         std::shared_ptr<impeller::ContextVK> context,
@@ -122,17 +134,12 @@ void SurfaceTextureExternalTextureVKImpeller::ProcessFrame(
     VALIDATION_LOG << "Invalid external texture.";
     return;
   }
-  DlMatrix matrix = context.canvas->GetMatrix();
-  DlRect mapped_bounds = ToDlRect(bounds).TransformAndClipBounds(matrix);
-
   const auto& surface_context =
       SurfaceContextVK::Cast(*context.aiks_context->GetContext());
   const auto& context_vk = ContextVK::Cast(*surface_context.GetParent());
 
-  auto dst_texture = GetCachedTextureSource(
-      surface_context.GetParent(),                                        //
-      ISize::MakeWH(mapped_bounds.GetWidth(), mapped_bounds.GetHeight())  //
-  );
+  auto dst_texture = GetCachedTextureSource(surface_context.GetParent(),
+                                            GetCopySize(context, bounds));
   if (!dst_texture || !dst_texture->IsValid()) {
     VALIDATION_LOG << "Could not fetch trampoline texture target.";
     return;
@@ -173,6 +180,17 @@ void SurfaceTextureExternalTextureVKImpeller::ProcessFrame(
 }
 
 // |SurfaceTextureExternalTexture|
+bool SurfaceTextureExternalTextureVKImpeller::NeedsReprocess(
+    const PaintContext& context,
+    const SkRect& bounds) const {
+  // The frame is copied at its on-screen size, so copy it again if that changed
+  // or if the last copy failed.
+  return context.canvas &&
+         (!cached_texture_source_ ||
+          cached_texture_source_->GetTextureDescriptor().size !=
+              GetCopySize(context, bounds));
+}
+
 void SurfaceTextureExternalTextureVKImpeller::Detach() {
   // Detaching from the underlying surface texture requires a context to be
   // current. On the other hand, the texture source is a pure Vulkan construct
