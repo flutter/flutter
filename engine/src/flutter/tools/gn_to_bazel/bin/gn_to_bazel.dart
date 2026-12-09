@@ -406,8 +406,10 @@ Future<int> _builderOutputs(
 }
 
 /// Writes (or, with [check], compares) lib/web_ui/felt_config.bzl from
-/// lib/web_ui/test/felt_config.yaml and the test fonts of felt's copy step
-/// (dev/steps/copy_artifacts_step.dart); returns the number of failures.
+/// lib/web_ui/test/felt_config.yaml, the test fonts of felt's copy step
+/// (dev/steps/copy_artifacts_step.dart) and the keys felt's run step gives
+/// its Skia Gold client (dev/steps/run_suite_step.dart); returns the number
+/// of failures.
 Future<int> _feltOutputs(String root, {required String? buildifier, required bool check}) async {
   final String webUiDir = p.join(root, 'flutter/lib/web_ui');
   final yaml = File(p.join(webUiDir, 'test/felt_config.yaml'));
@@ -425,6 +427,18 @@ Future<int> _feltOutputs(String root, {required String? buildifier, required boo
     );
     return 1;
   }
+  final runStep = File(p.join(webUiDir, 'dev/steps/run_suite_step.dart'));
+  try {
+    FeltConfig.checkGoldKeys(runStep.readAsStringSync());
+  } on FormatException catch (e) {
+    stderr.writeln(
+      'error: ${p.relative(runStep.path, from: root)}: ${e.message} '
+      "(the suites' gold_keys in felt_config.bzl repeat the keys of felt's Skia Gold client, by "
+      "which build_defs/repositories/gold.bzl fetches the baselines; tools/gn_to_bazel's "
+      'lib/src/felt_config.dart reads the method)',
+    );
+    return 1;
+  }
   String content;
   try {
     content = FeltConfig.parse(yaml.readAsStringSync(), testFonts: testFonts).toStarlark();
@@ -438,8 +452,9 @@ Future<int> _feltOutputs(String root, {required String? buildifier, required boo
   if (check) {
     if (!bzl.existsSync() || bzl.readAsStringSync() != content) {
       stderr.writeln(
-        '$relative is out of date with respect to flutter/lib/web_ui/test/felt_config.yaml or '
-        'flutter/lib/web_ui/dev/steps/copy_artifacts_step.dart; rerun tools/gn_to_bazel',
+        '$relative is out of date with respect to flutter/lib/web_ui/test/felt_config.yaml, '
+        'flutter/lib/web_ui/dev/steps/copy_artifacts_step.dart or '
+        'flutter/lib/web_ui/dev/steps/run_suite_step.dart; rerun tools/gn_to_bazel',
       );
       return 1;
     }
@@ -448,7 +463,8 @@ Future<int> _feltOutputs(String root, {required String? buildifier, required boo
   bzl.writeAsStringSync(content);
   stdout.writeln(
     'flutter/lib/web_ui/test/felt_config.yaml, '
-    'flutter/lib/web_ui/dev/steps/copy_artifacts_step.dart -> $relative',
+    'flutter/lib/web_ui/dev/steps/copy_artifacts_step.dart, '
+    'flutter/lib/web_ui/dev/steps/run_suite_step.dart -> $relative',
   );
   return 0;
 }
