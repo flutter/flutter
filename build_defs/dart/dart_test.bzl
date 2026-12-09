@@ -670,10 +670,9 @@ dart_test = rule(
             doc = "Whether TMPDIR is exported with its symbolic links resolved. A Mac's Bazel passes the host's " +
                   "through (/var/folders/..., where /var is /private/var), and the tool's tests are written for " +
                   "that path (test/src/fs_safety.dart; the Swift Package Manager tests allow `[/private]*` " +
-                  "before it in Xcode's output, which prints /private/var as /var) -- except the widget_preview " +
-                  "tests that watch a directory, which compare the watcher's paths with the ones they created " +
-                  "while PreviewDetector resolves its project root: those resolve it. Linux's tests get no " +
-                  "TMPDIR and use the sandbox's own /tmp.",
+                  "before it in Xcode's output, which prints /private/var as /var) -- except tests that compare " +
+                  "paths under it with ones the tool has resolved (the widget previewer resolves its project " +
+                  "root): those resolve it. Linux's tests get no TMPDIR and use the sandbox's own /tmp.",
         ),
         "compile_args": attr.string_list(
             doc = "Further frontend server arguments for the compile.",
@@ -737,8 +736,8 @@ def dart_tests(name, tests, size = "medium", tags = [], network = False, large =
         tool's Apple builds run xcodebuild, which runs sandbox-exec itself,
         and a sandbox inside the sandbox is refused.
       resolved_tmpdir: test files given TMPDIR with its symbolic links
-        resolved (dart_test's resolved_tmpdir): the widget_preview tests
-        that watch a directory.
+        resolved (dart_test's resolved_tmpdir): the tool's widget_preview
+        tests.
       host: test files that run on the machine alone, never on a remote
         worker (`no-remote-exec`) when the rest of the suite does
         (build:rbe): those that run a program of the host by name

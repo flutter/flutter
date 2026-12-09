@@ -181,14 +181,6 @@ pub_cache(
     ],
 )
 
-# The tests that run the analyzer over whole projects take minutes on a
-# loaded machine.
-_LARGE_HERMETIC = [
-    "test/commands.shard/hermetic/widget_preview/preview_code_generator_test.dart",
-    "test/commands.shard/hermetic/widget_preview/preview_detector/preview_detector_test.dart",
-    "test/commands.shard/hermetic/widget_preview/preview_detector/preview_detector_workspace_test.dart",
-]
-
 # The tool itself, for the tests that run it (create_test analyzes, resolves
 # and tests the projects it creates through bin/cache/flutter_tools.snapshot;
 # icon_tree_shaker_test spawns bin/flutter): its entry point compiled for the
@@ -455,20 +447,11 @@ dart_package_tests(
     srcs = _HARNESS,
     cache = _PUB_CACHE,
     cache_files = _PUB_CACHE_FILES,
-    # daemon_test asks the daemon for the gallery project's platforms; the
-    # widget_preview tests analyze projects that depend on the SDK's packages
-    # and two of them resolve such a project with the real pub.
+    # daemon_test asks the daemon for the gallery project's platforms;
+    # widget_preview's regress_176018_test resolves a project that depends
+    # on the SDK's packages with the real pub.
     data = glob(["test/data/**"]) + ["//dev/integration_tests/flutter_gallery:project"] + _SDK_PACKAGES,
-    # preview_detector_graph_test writes a project to the real file system
-    # and expects each step's change event in turn; a write's second event
-    # (macOS FSEvents) can arrive under the next step's expectation when the
-    # machine is loaded, which the test's own note anticipates. dev/bots runs
-    # the shard one file at a time; here eight ran beside it on the Mac bot
-    # when it failed once (11-06; once before on a Mac of its own, 11-01),
-    # and the next run passed.
-    flaky = ["test/commands.shard/hermetic/widget_preview/preview_detector_graph_test.dart"],
     imports = _IMPORTS,
-    large = _LARGE_HERMETIC,
     # update_packages_test fetches the coverage data from storage.googleapis.com;
     # pub asks pub.dev which versions exist (the packages themselves are in the
     # cache).
@@ -476,10 +459,13 @@ dart_package_tests(
     package = "flutter_tools",
     packages = _PACKAGES,
     pub_cache = ":framework_pub_cache",
-    # The widget_preview tests watch a project they create under TMPDIR and
-    # compare the watcher's paths with their own, which a Mac's symlinked
-    # TMPDIR (/var/folders, /private/var there) tells apart: theirs is
-    # resolved (dart_test's resolved_tmpdir).
+    # The widget_preview tests' TMPDIR is resolved (dart_test's
+    # resolved_tmpdir). It was set for tests that watched a project they
+    # created under TMPDIR and compared the watcher's paths with their own,
+    # which a Mac's symlinked TMPDIR (/var/folders, /private/var there)
+    # tells apart. flutter/flutter#197710 removed those tests; of the ones
+    # that remain, regress_176018_test still creates its project there, and
+    # no Mac has run it without.
     resolved_tmpdir = glob(["test/commands.shard/hermetic/widget_preview/**/*_test.dart"]),
     tests = glob(["test/commands.shard/hermetic/**/*_test.dart"]),
 )
@@ -636,11 +622,10 @@ _INTEGRATION_EXCLUDED = [
     "test/integration.shard/bash_entrypoint_test.dart",
     "test/integration.shard/batch_entrypoint_test.dart",
     "test/integration.shard/dependencies_test.dart",
-    # Wait 120 s of their own for the previewer's first load -- a DDC build
+    # Waits 120 s of its own for the previewer's first load -- a DDC build
     # of the scaffold and its browser start, which takes about that here --
-    # and overrun it nearly every time (the other previewer tests make it,
+    # and overruns it nearly every time (the other previewer tests make it,
     # retried).
-    "test/integration.shard/widget_preview_legacy_test.dart",
     "test/integration.shard/widget_preview_pubspec_test.dart",
 ]
 
