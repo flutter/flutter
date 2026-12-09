@@ -458,11 +458,7 @@ class InteractiveViewer extends StatefulWidget {
   /// given Vector3.
   @visibleForTesting
   static Vector3 getNearestPointInside(Vector3 point, Quad quad) {
-    // Guard against non-finite coordinates (NaN/Infinity), which would otherwise
-    // make every distance comparison false and leave no valid nearest point.
-    if (!point.x.isFinite || !point.y.isFinite) {
-      return quad.point0;
-    }
+    assert(point.x.isFinite && point.y.isFinite);
 
     // If the point is inside the axis aligned bounding box, then it's ok where
     // it is.
@@ -556,7 +552,9 @@ class _InteractiveViewerState extends State<InteractiveViewer> with TickerProvid
   // Return a new matrix representing the given matrix after applying the given
   // translation.
   Matrix4 _matrixTranslate(Matrix4 matrix, Offset translation) {
-    if (translation == Offset.zero) {
+    // Ignore non-finite translations (e.g. from NaN pointer samples) so they
+    // do not poison the transformation matrix or reach boundary math.
+    if (translation == Offset.zero || !translation.isFinite) {
       return matrix.clone();
     }
 
@@ -732,13 +730,22 @@ class _InteractiveViewerState extends State<InteractiveViewer> with TickerProvid
     _gestureType = null;
     _currentAxis = null;
     _scaleStart = _transformer.value.getMaxScaleOnAxis();
-    _referenceFocalPoint = _transformer.toScene(details.localFocalPoint);
+    _referenceFocalPoint = details.localFocalPoint.isFinite
+        ? _transformer.toScene(details.localFocalPoint)
+        : null;
     _rotationStart = _currentRotation;
   }
 
   // Handle an update to an ongoing gesture. All of pan, scale, and rotate are
   // handled with GestureDetector's scale gesture.
   void _onScaleUpdate(ScaleUpdateDetails details) {
+    // Ignore non-finite focal points (e.g. NaN pointer samples) before
+    // updating focal-point state or applying matrix transformations.
+    if (!details.localFocalPoint.isFinite) {
+      widget.onInteractionUpdate?.call(details);
+      return;
+    }
+    _referenceFocalPoint ??= _transformer.toScene(details.localFocalPoint);
     final double scale = _transformer.value.getMaxScaleOnAxis();
     _scaleAnimationFocalPoint = details.localFocalPoint;
     final Offset focalPointScene = _transformer.toScene(details.localFocalPoint);

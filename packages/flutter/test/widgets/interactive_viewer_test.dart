@@ -2049,9 +2049,9 @@ void main() {
     expect(tester.getSize(find.byType(InteractiveViewer)), Size.zero);
   });
 
-  // Regression tests for https://github.com/flutter/flutter/issues/197984.
-  group('Regression tests for #197984', () {
-    test('getNearestPointInside handles non-finite point without throwing', () {
+  // Regression tests for https://github.com/flutter/flutter/issues/195678.
+  group('Regression tests for #195678', () {
+    test('getNearestPointInside asserts on non-finite point', () {
       final quad = Quad.points(
         Vector3(0.0, 0.0, 0.0),
         Vector3(10.0, 0.0, 0.0),
@@ -2066,8 +2066,52 @@ void main() {
         Vector3(double.infinity, 0.0, 0.0),
         Vector3(0.0, double.negativeInfinity, 0.0),
       ]) {
-        expect(InteractiveViewer.getNearestPointInside(badPoint, quad), quad.point0);
+        expect(() => InteractiveViewer.getNearestPointInside(badPoint, quad), throwsAssertionError);
       }
+    });
+
+    testWidgets('pan does not crash with NaN pointer sample', (WidgetTester tester) async {
+      final transformationController = TransformationController();
+      addTearDown(transformationController.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox(
+              width: 400.0,
+              height: 300.0,
+              child: InteractiveViewer(
+                transformationController: transformationController,
+                constrained: false,
+                minScale: 1.0,
+                maxScale: 6.0,
+                boundaryMargin: const EdgeInsets.symmetric(horizontal: 100.0),
+                child: const SizedBox(width: 2000.0, height: 300.0),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final Offset center = tester.getCenter(find.byType(InteractiveViewer));
+      final TestGesture gesture = await tester.startGesture(center);
+      await tester.pump();
+
+      await gesture.moveBy(const Offset(20.0, 0.0));
+      await tester.pump();
+
+      await gesture.moveTo(const Offset(double.nan, double.nan));
+      await tester.pump();
+
+      await gesture.moveBy(const Offset(10.0, 0.0));
+      await tester.pump();
+      await gesture.up();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        transformationController.value.storage.every((double value) => value.isFinite),
+        isTrue,
+      );
     });
 
     test('getNearestPointInside handles non-finite quad vertex without throwing', () {
