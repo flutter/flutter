@@ -284,6 +284,27 @@ void main() {
       expect(result.stdout, isNot(contains('//packages/flutter_tools:commands_shard_hermetic')));
     }, testOn: 'posix');
 
+    test('tool_integration_tests under Bazel has Android in bin/cache on Linux', () async {
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '2_9'},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains('  precache\n  --linux\n  --web\n  --android\n'));
+      expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+      expect(result.stdout, contains('//packages/flutter_tools:test_integration.shard_'));
+    }, testOn: 'linux');
+
+    test('tool_integration_tests under Bazel leaves Android out of bin/cache on a Mac', () async {
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '2_10'},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains('  precache\n  --macos\n  --web\n'));
+      expect(result.stdout, isNot(contains('--android')));
+    }, testOn: 'mac-os');
+
     test('snippets under Bazel runs the snippets suite, and through the tools without', () async {
       ProcessResult result = await runScript(
         <String, String>{'SHARD': 'snippets'},
