@@ -19,6 +19,7 @@ import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode, Category;
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
@@ -333,28 +334,29 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
                description: 'Custom Linux Build',
                name: 'custom-linux-build',
                outputDir: '{OUTPUT_DIR}/linux',
-               targetPlatform: 'linux-x64',
+               targetPlatforms: const <String>{'linux-x64'},
              ),
            ];
 
   final List<ExtensionBuildTarget> _targets;
+  ExtensionBuildContext? lastBuildContext;
+  String? lastTargetName;
 
   @override
   Future<List<ExtensionBuildTarget>> getBuildTargets() async => _targets;
 
   @override
   Future<ExtensionBuildResult> build({
-    required BuildMode buildMode,
-    required Uri flutterRoot,
-    required String mainPath,
-    required Uri outputDir,
-    required Uri projectRoot,
-    required Map<String, String> resolvedArtifacts,
+    required ExtensionBuildContext context,
     required String targetName,
-  }) async => const ExtensionBuildResult(success: true);
+  }) async {
+    lastBuildContext = context;
+    lastTargetName = targetName;
+    return const ExtensionBuildResult();
+  }
 }
 
-ExtensionBuildManager _createBuildManager({
+_FakeExtensionBuildManager _createBuildManager({
   required Logger logger,
   ExtensionManager? extensionManager,
   List<ExtensionBuildTarget>? targets,
@@ -376,6 +378,9 @@ ExtensionBuildManager _createBuildManager({
     targets: targets,
   );
 }
+
+FlutterProjectFactory _createProjectFactory(FileSystem fs, Logger logger) =>
+    FlutterProjectFactory(config: FakeConfig(), fileSystem: fs, logger: logger);
 
 Matcher _isInvalidParamsRpcException() => isA<json_rpc.RpcException>().having(
   (json_rpc.RpcException e) => e.code,
@@ -419,12 +424,14 @@ void main() {
       final List<TargetDevice> targetDevices = await client.getDevices();
       expect(targetDevices, hasLength(2));
 
+      final fs = MemoryFileSystem.test();
       final device = ExtensionBackedDevice(
         buildManager: _createBuildManager(logger: logger),
         connection: conn,
         deviceService: client,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         logger: logger,
+        projectFactory: _createProjectFactory(fs, logger),
         targetDevice: targetDevices.first,
       );
 
@@ -484,12 +491,14 @@ void main() {
 
         final client = ExtensionDeviceClient(conn, logger: logger);
         final List<TargetDevice> targetDevices = await client.getDevices();
+        final fs = MemoryFileSystem.test();
         final device = ExtensionBackedDevice(
           buildManager: _createBuildManager(logger: logger),
           connection: conn,
           deviceService: client,
-          fileSystem: MemoryFileSystem.test(),
+          fileSystem: fs,
           logger: logger,
+          projectFactory: _createProjectFactory(fs, logger),
           targetDevice: targetDevices.firstWhere((TargetDevice d) => d.id == _primaryDeviceId),
         );
         addTearDown(device.dispose);
@@ -735,12 +744,14 @@ void main() {
         final client = ExtensionDeviceClient(conn, logger: logger);
         final List<TargetDevice> targetDevices = await client.getDevices();
 
+        final fs = MemoryFileSystem.test();
         final deviceWithAppId = ExtensionBackedDevice(
           buildManager: _createBuildManager(logger: logger),
           connection: conn,
           deviceService: client,
-          fileSystem: MemoryFileSystem.test(),
+          fileSystem: fs,
           logger: logger,
+          projectFactory: _createProjectFactory(fs, logger),
           targetDevice: targetDevices.first,
         );
         addTearDown(deviceWithAppId.dispose);
@@ -762,8 +773,9 @@ void main() {
           buildManager: _createBuildManager(logger: logger),
           connection: conn,
           deviceService: client,
-          fileSystem: MemoryFileSystem.test(),
+          fileSystem: fs,
           logger: logger,
+          projectFactory: _createProjectFactory(fs, logger),
           targetDevice: targetDevices.first,
         );
         addTearDown(deviceWithEmptyAppId.dispose);
@@ -815,12 +827,14 @@ void main() {
 
       final client = ExtensionDeviceClient(conn, logger: logger);
       final List<TargetDevice> targetDevices = await client.getDevices();
+      final fs = MemoryFileSystem.test();
       final device = ExtensionBackedDevice(
         buildManager: _createBuildManager(logger: logger),
         connection: conn,
         deviceService: client,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         logger: logger,
+        projectFactory: _createProjectFactory(fs, logger),
         targetDevice: targetDevices.first,
       );
       addTearDown(device.dispose);
@@ -872,11 +886,13 @@ void main() {
       );
       addTearDown(manager.dispose);
 
+      final fs = MemoryFileSystem.test();
       final discovery = ExtensionDevices(
         extensionBuildManager: _createBuildManager(extensionManager: manager, logger: logger),
         extensionManager: manager,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         logger: logger,
+        projectFactory: _createProjectFactory(fs, logger),
       );
       addTearDown(discovery.dispose);
 
@@ -932,12 +948,14 @@ void main() {
       addTearDown(conn.dispose);
 
       final client = ExtensionDeviceClient(conn, logger: logger);
+      final fs = MemoryFileSystem.test();
       final device = ExtensionBackedDevice(
         buildManager: _createBuildManager(logger: logger, targets: const <ExtensionBuildTarget>[]),
         connection: conn,
         deviceService: client,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         logger: logger,
+        projectFactory: _createProjectFactory(fs, logger),
         targetDevice: const TargetDevice(
           buildTarget: 'custom-linux-build',
           category: Category.desktop,
@@ -956,6 +974,80 @@ void main() {
         logger.errorText,
         contains('No tool extension provides build target "custom-linux-build" for Test Device.'),
       );
+    });
+
+    test('ExtensionBackedDevice.startApp forwards targetDeviceId and absolute mainPath', () async {
+      final eventPort = ReceivePort();
+      addTearDown(eventPort.close);
+      final SendPort eventSendPort = eventPort.sendPort;
+
+      void entryPoint(SendPort sendPort) {
+        unawaited(
+          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
+            _StreamingTestDeviceService(eventSendPort: eventSendPort),
+          ]),
+        );
+      }
+
+      final ExtensionConnection conn = await ExtensionConnection.spawn(entryPoint, logger: logger);
+      addTearDown(conn.dispose);
+
+      final fs = MemoryFileSystem.test();
+      fs.currentDirectory = fs.directory('/workspace/app')..createSync(recursive: true);
+      final _FakeExtensionBuildManager buildManager = _createBuildManager(logger: logger);
+      final device = ExtensionBackedDevice(
+        buildManager: buildManager,
+        connection: conn,
+        deviceService: ExtensionDeviceClient(conn, logger: logger),
+        fileSystem: fs,
+        logger: logger,
+        projectFactory: _createProjectFactory(fs, logger),
+        targetDevice: const TargetDevice(
+          buildTarget: 'custom-linux-build',
+          category: Category.desktop,
+          id: 'test_device_id',
+          name: 'Test Device',
+        ),
+      );
+      addTearDown(device.dispose);
+
+      await device.startApp(null, debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug));
+      expect(buildManager.lastTargetName, 'custom-linux-build');
+      expect(buildManager.lastBuildContext?.targetDeviceId, 'test_device_id');
+      expect(buildManager.lastBuildContext?.mainPath, '/workspace/app/lib/main.dart');
+      expect(buildManager.lastBuildContext?.trackWidgetCreation, isTrue);
+      expect(buildManager.lastBuildContext?.treeShakeIcons, isFalse);
+
+      // Honors explicit --no-track-widget-creation in debug mode.
+      await device.startApp(
+        null,
+        debuggingOptions: DebuggingOptions.enabled(
+          const BuildInfo(
+            BuildMode.debug,
+            '',
+            treeShakeIcons: false,
+            packageConfigPath: '.dart_tool/package_config.json',
+          ),
+        ),
+      );
+      expect(buildManager.lastBuildContext?.trackWidgetCreation, isFalse);
+      expect(buildManager.lastBuildContext?.treeShakeIcons, isFalse);
+
+      // Masks trackWidgetCreation in release mode and honors explicit treeShakeIcons.
+      await device.startApp(
+        null,
+        debuggingOptions: DebuggingOptions.disabled(
+          const BuildInfo(
+            BuildMode.release,
+            '',
+            trackWidgetCreation: true,
+            treeShakeIcons: false,
+            packageConfigPath: '.dart_tool/package_config.json',
+          ),
+        ),
+      );
+      expect(buildManager.lastBuildContext?.trackWidgetCreation, isFalse);
+      expect(buildManager.lastBuildContext?.treeShakeIcons, isFalse);
     });
 
     test('ExtensionDeviceClient.launchApp and stopApp log error and return false on ToolExtensionException', () async {
@@ -1014,11 +1106,13 @@ void main() {
       );
       addTearDown(manager.dispose);
 
+      final fs = MemoryFileSystem.test();
       final discovery = ExtensionDevices(
         extensionBuildManager: _createBuildManager(extensionManager: manager, logger: logger),
         extensionManager: manager,
-        fileSystem: MemoryFileSystem.test(),
+        fileSystem: fs,
         logger: logger,
+        projectFactory: _createProjectFactory(fs, logger),
       );
       addTearDown(discovery.dispose);
 
@@ -1924,6 +2018,7 @@ void main() {
         deviceService: ExtensionDeviceClient(conn, logger: logger),
         fileSystem: fs,
         logger: logger,
+        projectFactory: _createProjectFactory(fs, logger),
         targetDevice: target,
       );
       addTearDown(device.dispose);
@@ -2137,6 +2232,7 @@ void main() {
           ),
           fileSystem: fs,
           logger: logger,
+          projectFactory: _createProjectFactory(fs, logger),
           targetDevice: targetDevice,
         );
         logger.clear();

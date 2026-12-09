@@ -238,6 +238,7 @@ List<FlutterCommand> generateCommands({
       templatePathProvider: toolDependencies.templatePathProvider,
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: toolContext,
+      extensionBuildManager: toolDependencies.extensionBuildManager,
       verboseHelp: verboseHelp,
     ),
     DaemonCommand(
