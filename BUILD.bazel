@@ -23,6 +23,9 @@ exports_files([
     # engine directories (the facsimile's ios_engine_*_directory) and into
     # every engine directory it downloads (from the facsimile's root).
     "LICENSE",
+    # The cherry-pick skill's script, which a test of dev/tools imports
+    # (dev/tools/test/flutter_cp_test.dart).
+    ".agents/skills/flutter-cherry-pick/scripts/flutter_cp.dart",
 ])
 
 # The repository's Dart and framework tests that Bazel compiles and runs
