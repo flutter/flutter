@@ -348,6 +348,9 @@ class ChromiumLauncher {
           '--use-angle=swiftshader',
           '--enable-unsafe-swiftshader',
           '--disable-gpu-sandbox',
+          // Avoid exhausting small `/dev/shm` mounts in containers.
+          // See: https://pptr.dev/troubleshooting#tips
+          '--disable-dev-shm-usage',
         ],
       ],
       ...webBrowserFlags,

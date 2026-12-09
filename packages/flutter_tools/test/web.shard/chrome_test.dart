@@ -804,6 +804,7 @@ DevTools listening on ws://127.0.0.1:12345/devtools/browser/
       '--use-angle=swiftshader',
       '--enable-unsafe-swiftshader',
       '--disable-gpu-sandbox',
+      '--disable-dev-shm-usage',
       'example_url',
     ];
 
