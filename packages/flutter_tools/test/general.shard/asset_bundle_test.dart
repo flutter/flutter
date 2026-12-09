@@ -217,6 +217,125 @@ flutter:
       );
     });
 
+    for (final rename in <bool>[false, true]) {
+      test('wildcard asset ${rename ? 'rename' : 'deletion'} rebuilds the bundle', () async {
+        final File packageConfig = writePackageConfigFiles(
+          directory: testFileSystem.currentDirectory,
+          mainLibName: 'my_app',
+        );
+        testFileSystem.file('pubspec.yaml').writeAsStringSync(r'''
+name: my_app
+flutter:
+  assets:
+    - assets/
+''');
+        final File original = testFileSystem.file(testFileSystem.path.join('assets', 'old.txt'))
+          ..createSync(recursive: true);
+        final File retained = testFileSystem.file(testFileSystem.path.join('assets', 'keep.txt'))
+          ..createSync();
+        final DateTime originalModifiedTime = original.lastModifiedSync();
+        final AssetBundle bundle = createBundle();
+        expect(
+          await bundle.build(
+            packageConfigPath: packageConfig.path,
+            targetPlatform: TargetPlatform.tester,
+          ),
+          0,
+        );
+        final AssetBundleEntry retainedEntry = bundle.entries['assets/keep.txt']!;
+        expect(bundle.needsBuild(), isFalse);
+
+        if (rename) {
+          original
+              .renameSync(testFileSystem.path.join('assets', 'new.txt'))
+              .setLastModifiedSync(originalModifiedTime);
+        } else {
+          original.deleteSync();
+        }
+
+        expect(bundle.needsBuild(), isTrue);
+        expect(
+          await bundle.build(
+            packageConfigPath: packageConfig.path,
+            targetPlatform: TargetPlatform.tester,
+          ),
+          0,
+        );
+        expect(bundle.entries.containsKey('assets/old.txt'), isFalse);
+        expect(bundle.entries['assets/keep.txt'], same(retainedEntry));
+        expect(retained.existsSync(), isTrue);
+        expect(bundle.entries.containsKey('assets/new.txt'), rename);
+        expect(bundle.needsBuild(), isFalse);
+      });
+    }
+
+    test('wildcard changes preserve file entries still used by another target', () async {
+      final File packageConfig = writePackageConfigFiles(
+        directory: testFileSystem.currentDirectory,
+        mainLibName: 'my_app',
+      );
+      final File pubspec = testFileSystem.file('pubspec.yaml')
+        ..writeAsStringSync(r'''
+name: my_app
+flutter:
+  assets:
+    - shared.txt
+    - path: assets/android/
+      platforms: [android]
+    - path: assets/linux/
+      platforms: [linux]
+''');
+      testFileSystem.file('shared.txt').createSync();
+      final File removed = testFileSystem.file(
+        testFileSystem.path.join('assets', 'android', 'a.txt'),
+      )..createSync(recursive: true);
+      testFileSystem
+          .file(testFileSystem.path.join('assets', 'linux', 'b.txt'))
+          .createSync(recursive: true);
+      final AssetBundle bundle = createBundle();
+      Future<void> build(TargetPlatform target) async {
+        expect(
+          await bundle.build(packageConfigPath: packageConfig.path, targetPlatform: target),
+          0,
+        );
+      }
+
+      await build(TargetPlatform.android_arm64);
+      await build(TargetPlatform.linux_x64);
+      final AssetBundleEntry linuxEntry = bundle.entries['assets/linux/b.txt']!;
+      final AssetBundleEntry sharedEntry = bundle.entries['shared.txt']!;
+      expect(bundle.entries.keys, contains('assets/android/a.txt'));
+      expect(bundle.needsBuild(), isFalse);
+
+      // Both wildcard directories were enumerated before filtering for Linux.
+      removed.parent.childFile('added.txt')
+        ..createSync()
+        ..setLastModifiedSync(removed.lastModifiedSync());
+      expect(bundle.needsBuild(), isTrue);
+      await build(TargetPlatform.android_arm64);
+      await build(TargetPlatform.linux_x64);
+      expect(bundle.entries.keys, contains('assets/android/added.txt'));
+      expect(bundle.needsBuild(), isFalse);
+
+      removed.deleteSync();
+      expect(bundle.needsBuild(), isTrue);
+      await build(TargetPlatform.android_arm64);
+      expect(bundle.entries.keys, isNot(contains('assets/android/a.txt')));
+      expect(bundle.entries['assets/linux/b.txt'], same(linuxEntry));
+      expect(bundle.needsBuild(), isFalse);
+
+      pubspec.writeAsStringSync('');
+      await build(TargetPlatform.android_arm64);
+      expect(bundle.entries.keys, isNot(contains('assets/android/added.txt')));
+      expect(bundle.entries['assets/linux/b.txt'], same(linuxEntry));
+      expect(bundle.entries['shared.txt'], same(sharedEntry));
+      await build(TargetPlatform.linux_x64);
+      expect(bundle.entries.keys, isNot(contains('assets/linux/b.txt')));
+      expect(bundle.entries.keys, isNot(contains('shared.txt')));
+      removed.parent.deleteSync(recursive: true);
+      expect(bundle.needsBuild(), isFalse);
+    });
+
     test('handle removal of wildcard directories', () async {
       testFileSystem
           .file(testFileSystem.path.join('assets', 'foo', 'bar.txt'))
@@ -249,23 +368,13 @@ flutter:
       );
       expect(bundle.needsBuild(), false);
 
-      // Delete the wildcard directory and update pubspec file.
+      // Only the declaration changes. The asset still exists on disk.
       final DateTime modifiedTime = pubspec.lastModifiedSync().add(const Duration(hours: 1));
-      testFileSystem
-          .directory(testFileSystem.path.join('assets', 'foo'))
-          .deleteSync(recursive: true);
-      testFileSystem.file('pubspec.yaml')
-        ..createSync()
-        ..writeAsStringSync(r'''
-name: my_app''')
+      pubspec
+        ..writeAsStringSync('name: my_app')
         ..setLastModifiedSync(modifiedTime);
-
-      // touch the package config to make sure its change time is after pubspec.yaml's
       packageConfig.setLastModifiedSync(modifiedTime);
 
-      // Even though the previous file was removed, it is left in the
-      // asset manifest and not updated. This is due to the devfs not
-      // supporting file deletion.
       expect(bundle.needsBuild(), true);
       await bundle.build(
         packageConfigPath: '.dart_tool/package_config.json',
@@ -273,13 +382,14 @@ name: my_app''')
       );
       expect(
         bundle.entries.keys,
-        unorderedEquals(<String>[
-          'AssetManifest.bin',
-          'FontManifest.json',
-          'NOTICES.Z',
-          'assets/foo/bar.txt',
-        ]),
+        unorderedEquals(<String>['AssetManifest.bin', 'FontManifest.json', 'NOTICES.Z']),
       );
+      // Restore real time after simulating the pubspec edit.
+      pubspec.setLastModifiedSync(DateTime.fromMillisecondsSinceEpoch(0));
+      testFileSystem
+          .directory(testFileSystem.path.join('assets', 'foo'))
+          .deleteSync(recursive: true);
+      expect(bundle.needsBuild(), isFalse);
     });
 
     // https://github.com/flutter/flutter/issues/42723
@@ -1229,8 +1339,8 @@ flutter:
     );
     expect(bundle.needsBuild(), false);
 
-    // Does not track dependency's wildcard directories.
-    fs.file(fs.path.join('assets', 'foo', 'bar.txt')).deleteSync();
+    // Adding a file under the dependency's own wildcard does not trigger a build.
+    fs.file(fs.path.join('foo', 'bar', 'added.txt')).createSync();
 
     expect(bundle.needsBuild(), false);
   });

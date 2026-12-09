@@ -251,10 +251,12 @@ class ManifestAssetBundle implements AssetBundle {
   @override
   final inputFiles = <File>[];
 
-  // If an asset corresponds to a wildcard directory, then it may have been
-  // updated without changes to the manifest. These are only tracked for
-  // the current project.
-  final _wildcardDirectories = <Uri, Directory>{};
+  // Exact filenames from the app's wildcard declarations, before platform
+  // filtering. A case-only rename can preserve both mtime and old-path lookup.
+  Map<String, Set<String>> _wildcardDirectories = <String, Set<String>>{};
+
+  // HotRunner builds the same bundle once for each target before syncing it.
+  final _fileKeysByTarget = <TargetPlatform, Set<String>>{};
 
   DateTime? _lastBuildTimestamp;
 
@@ -294,19 +296,33 @@ class ManifestAssetBundle implements AssetBundle {
       return true;
     }
 
-    for (final Directory directory in _wildcardDirectories.values) {
+    final listedFiles = <String>{};
+    for (final MapEntry(key: directoryPath, value: filenames) in _wildcardDirectories.entries) {
+      final Directory directory = _fileSystem.directory(directoryPath);
       if (!directory.existsSync()) {
-        return true; // directory was deleted.
+        return true;
       }
+      var fileCount = 0;
       for (final File file in directory.listSync().whereType<File>()) {
-        final DateTime lastModified = file.statSync().modified;
-        if (lastModified.isAfter(lastBuildTimestamp)) {
+        if (!filenames.contains(file.basename) ||
+            file.statSync().modified.isAfter(lastBuildTimestamp)) {
           return true;
         }
+        listedFiles.add(file.path);
+        fileCount++;
+      }
+      if (fileCount != filenames.length) {
+        return true;
       }
     }
 
-    return false;
+    // Wildcard listings above already accounted for their immediate files.
+    return entries.values.any((AssetBundleEntry entry) {
+      final DevFSContent content = entry.content;
+      return content is DevFSFileContent &&
+          !listedFiles.contains(content.file.path) &&
+          !content.file.existsSync();
+    });
   }
 
   @override
@@ -340,6 +356,8 @@ class ManifestAssetBundle implements AssetBundle {
     _lastBuildTimestamp = DateTime.now();
     _lastHookResult = flutterHookResult ?? FlutterHookResult.empty();
     if (flutterManifest.isEmpty && (flutterHookResult?.dataAssets.isEmpty ?? true)) {
+      _wildcardDirectories.clear();
+      _updateFileEntries(targetPlatform, <String, AssetBundleEntry>{});
       final ByteData emptyAssetManifest = const StandardMessageCodec().encodeMessage(
         <dynamic, dynamic>{},
       )!;
@@ -368,7 +386,7 @@ class ManifestAssetBundle implements AssetBundle {
       packageConfigFile,
       logger: _logger,
     );
-    final wildcardDirectories = <Uri>[];
+    final wildcardDirectories = <String, Set<String>>{};
 
     // The _assetVariants map contains an entry for each asset listed
     // in the pubspec.yaml file's assets and font sections. The
@@ -498,7 +516,7 @@ class ManifestAssetBundle implements AssetBundle {
           packageConfig,
           packageFlutterManifest,
           // Do not track wildcard directories for dependencies.
-          <Uri>[],
+          null,
           packageBasePath,
           targetPlatform,
           packageName: package.name,
@@ -551,6 +569,7 @@ class ManifestAssetBundle implements AssetBundle {
 
     // Save the contents of each image, image variant, and font
     // asset in [entries].
+    final fileEntries = <String, AssetBundleEntry>{};
     for (final _Asset asset in assetVariants.keys) {
       final File assetFile = asset.lookupAssetFile(_fileSystem);
       final List<_Asset> variants = assetVariants[asset]!;
@@ -576,7 +595,7 @@ class ManifestAssetBundle implements AssetBundle {
         inputFiles.add(variantFile);
         assert(variantFile.existsSync());
         _setIfConfigurationChanged(
-          entries,
+          fileEntries,
           variant.entryUri.path,
           AssetBundleEntry(
             DevFSFileContent(variantFile),
@@ -635,16 +654,11 @@ class ManifestAssetBundle implements AssetBundle {
     for (final asset in materialAndFrameworkAssets) {
       final File assetFile = asset.lookupAssetFile(_fileSystem);
       assert(assetFile.existsSync(), 'Missing ${assetFile.path}');
-      entries[asset.entryUri.path] ??= AssetBundleEntry(
+      fileEntries[asset.entryUri.path] ??= AssetBundleEntry(
         DevFSFileContent(assetFile),
         kind: asset.kind,
         transformers: const <AssetTransformerEntry>[],
       );
-    }
-
-    // Update wildcard directories we can detect changes in them.
-    for (final uri in wildcardDirectories) {
-      _wildcardDirectories[uri] ??= _fileSystem.directory(uri);
     }
 
     final Map<String, List<String>> assetManifest = _createAssetManifest(
@@ -679,6 +693,7 @@ class ManifestAssetBundle implements AssetBundle {
       );
     }
 
+    _updateFileEntries(targetPlatform, fileEntries);
     _setIfChanged(_kAssetManifestBinFilename, assetManifestBinary, AssetKind.regular);
     // Create .bin.json on web builds.
     if (targetPlatform == TargetPlatform.web_javascript) {
@@ -689,7 +704,31 @@ class ManifestAssetBundle implements AssetBundle {
     }
     _setIfChanged(kFontManifestJson, fontManifest, AssetKind.regular);
     _setLicenseIfChanged(licenseResult.combinedLicenses, targetPlatform);
+    _wildcardDirectories = wildcardDirectories;
     return 0;
+  }
+
+  void _updateFileEntries(TargetPlatform targetPlatform, Map<String, AssetBundleEntry> files) {
+    final Set<String> previousKeys = _fileKeysByTarget[targetPlatform] ?? const <String>{};
+    _fileKeysByTarget[targetPlatform] = files.keys.toSet();
+    for (final key in previousKeys) {
+      if (!files.containsKey(key) &&
+          !_fileKeysByTarget.values.any((Set<String> keys) => keys.contains(key))) {
+        entries.remove(key);
+      }
+    }
+    for (final MapEntry(key: key, value: entry) in files.entries) {
+      final AssetBundleEntry? previous = entries[key];
+      final content = entry.content as DevFSFileContent;
+      final DevFSContent? previousContent = previous?.content;
+      if (previousContent is DevFSFileContent &&
+          previousContent.file.path == content.file.path &&
+          previous!.kind == entry.kind &&
+          previous.hasEquivalentConfigurationWith(entry)) {
+        continue;
+      }
+      entries[key] = entry;
+    }
   }
 
   @override
@@ -872,7 +911,7 @@ class ManifestAssetBundle implements AssetBundle {
     FlutterManifest flutterManifest,
     PackageConfig packageConfig,
     String assetBasePath,
-    List<Uri> wildcardDirectories,
+    Map<String, Set<String>> wildcardDirectories,
     Directory projectDirectory, {
     required TargetPlatform targetPlatform,
     String? flavor,
@@ -887,7 +926,6 @@ class ManifestAssetBundle implements AssetBundle {
       final componentAssets = <_Asset, List<_Asset>>{};
       for (final AssetsEntry assetsEntry in component.assets) {
         if (assetsEntry.uri.path.endsWith('/')) {
-          wildcardDirectories.add(assetsEntry.uri);
           _parseAssetsFromFolder(
             packageConfig,
             flutterManifest,
@@ -895,6 +933,7 @@ class ManifestAssetBundle implements AssetBundle {
             cache,
             componentAssets,
             assetsEntry.uri,
+            wildcardDirectories: wildcardDirectories,
             flavors: assetsEntry.flavors,
             platforms: assetsEntry.platforms,
             transformers: assetsEntry.transformers,
@@ -1056,7 +1095,7 @@ class ManifestAssetBundle implements AssetBundle {
   Map<_Asset, List<_Asset>>? _parseAssets(
     PackageConfig packageConfig,
     FlutterManifest flutterManifest,
-    List<Uri> wildcardDirectories,
+    Map<String, Set<String>>? wildcardDirectories,
     String assetBase,
     TargetPlatform targetPlatform, {
     String? packageName,
@@ -1068,7 +1107,6 @@ class ManifestAssetBundle implements AssetBundle {
     final cache = _AssetDirectoryCache(_fileSystem);
     for (final AssetsEntry assetsEntry in flutterManifest.assets) {
       if (assetsEntry.uri.path.endsWith('/')) {
-        wildcardDirectories.add(assetsEntry.uri);
         _parseAssetsFromFolder(
           packageConfig,
           flutterManifest,
@@ -1076,6 +1114,7 @@ class ManifestAssetBundle implements AssetBundle {
           cache,
           result,
           assetsEntry.uri,
+          wildcardDirectories: wildcardDirectories,
           packageName: packageName,
           attributedPackage: attributedPackage,
           flavors: assetsEntry.flavors,
@@ -1193,6 +1232,7 @@ class ManifestAssetBundle implements AssetBundle {
     _AssetDirectoryCache cache,
     Map<_Asset, List<_Asset>> result,
     Uri assetUri, {
+    required Map<String, Set<String>>? wildcardDirectories,
     String? packageName,
     Package? attributedPackage,
     required Set<String> flavors,
@@ -1226,6 +1266,7 @@ class ManifestAssetBundle implements AssetBundle {
         transformers: transformers,
       );
       if (packageAsset == null) {
+        wildcardDirectories?[localDirectoryPath] = <String>{};
         return;
       }
       directoryPath = _fileSystem.path.join(
@@ -1238,15 +1279,18 @@ class ManifestAssetBundle implements AssetBundle {
       directoryPath = localDirectoryPath;
     }
 
-    if (!_fileSystem.directory(directoryPath).existsSync()) {
+    final Directory directory = _fileSystem.directory(directoryPath);
+    final Set<String>? filenames = wildcardDirectories?.putIfAbsent(
+      directoryPath,
+      () => <String>{},
+    );
+    if (!directory.existsSync()) {
       _logger.printError('Error: unable to find directory entry in pubspec.yaml: $directoryPath');
       return;
     }
 
-    final Iterable<FileSystemEntity> entities = _fileSystem.directory(directoryPath).listSync();
-
-    final Iterable<File> files = entities.whereType<File>();
-    for (final file in files) {
+    for (final File file in directory.listSync().whereType<File>()) {
+      filenames?.add(file.basename);
       final Uri uri;
       if (isPackageAsset) {
         final String relativePathToLib = _fileSystem.path.relative(file.path, from: packageLibPath);

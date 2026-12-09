@@ -282,6 +282,80 @@ flutter:
       await buildAndVerifyAssets(assets, <String>['test_package'], expectedAssetManifest);
     });
 
+    test('removing a local override restores the package file under the same key', () async {
+      const key = 'packages/test_package/a/foo';
+      writePubspecFile('pubspec.yaml', 'test', assets: <String>[key]);
+      final File config = writePackageConfigFiles(
+        directory: testFileSystem.currentDirectory,
+        packages: <String, String>{'test_package': 'p/p/'},
+        mainLibName: 'test',
+      );
+      writePubspecFile('p/p/pubspec.yaml', 'test_package');
+      writeAssets('p/p/lib', <String>['a/foo']);
+      final File local = testFileSystem.file(fixPath(key))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('local');
+      final AssetBundle bundle = createBundle();
+      Future<int> build() =>
+          bundle.build(packageConfigPath: config.path, targetPlatform: TargetPlatform.tester);
+
+      expect(await build(), 0);
+      final AssetBundleEntry original = bundle.entries[key]!;
+      expect(utf8.decode(await original.contentsAsBytes()), 'local');
+      original.content.markClean();
+      local.deleteSync();
+      expect(bundle.needsBuild(), isTrue);
+      expect(await build(), 0);
+      final AssetBundleEntry fallback = bundle.entries[key]!;
+      expect(utf8.decode(await fallback.contentsAsBytes()), 'a/foo');
+      expect(fallback.content.isModified, isTrue);
+      expect(bundle.needsBuild(), isFalse);
+      expect(await build(), 0);
+      expect(bundle.entries[key], same(fallback));
+    });
+
+    test(
+      'app package wildcards track the resolved directory outside the working directory',
+      () async {
+        writePubspecFile('pubspec.yaml', 'test', assets: <String>['packages/test_package/a/']);
+        final Directory project = testFileSystem.currentDirectory;
+        final File config = writePackageConfigFiles(
+          directory: project,
+          packages: <String, String>{'test_package': 'p/p/'},
+          mainLibName: 'test',
+        );
+        writePubspecFile('p/p/pubspec.yaml', 'test_package');
+        writeAssets('p/p/lib', <String>['a/foo']);
+        final File asset = project.childFile(fixPath('p/p/lib/a/foo'));
+        final String manifest = project.childFile('pubspec.yaml').path;
+        testFileSystem.currentDirectory = project.parent;
+        final AssetBundle bundle = createBundle();
+        Future<int> build() => bundle.build(
+          manifestPath: manifest,
+          packageConfigPath: config.path,
+          targetPlatform: TargetPlatform.tester,
+        );
+
+        expect(await build(), 0);
+        expect(bundle.needsBuild(manifestPath: manifest), isFalse);
+        final DateTime modified = asset.lastModifiedSync();
+        asset.parent.childFile('added')
+          ..createSync()
+          ..setLastModifiedSync(modified);
+        expect(bundle.needsBuild(manifestPath: manifest), isTrue);
+        expect(await build(), 0);
+        expect(bundle.entries.keys, contains('packages/test_package/a/added'));
+        expect(bundle.needsBuild(manifestPath: manifest), isFalse);
+
+        asset.renameSync(asset.parent.childFile('Foo').path).setLastModifiedSync(modified);
+        expect(bundle.needsBuild(manifestPath: manifest), isTrue);
+        expect(await build(), 0);
+        expect(bundle.entries.keys, isNot(contains('packages/test_package/a/foo')));
+        expect(bundle.entries.keys, contains('packages/test_package/a/Foo'));
+        expect(bundle.needsBuild(manifestPath: manifest), isFalse);
+      },
+    );
+
     test('One asset and its variant are bundled when the package '
         'has an asset and a variant, and lists the asset in its pubspec', () async {
       writePubspecFile('pubspec.yaml', 'test');
