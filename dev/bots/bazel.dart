@@ -201,7 +201,9 @@ void disableBazelRbe() {
 /// of which the bot then downloads the logs and the results, not the
 /// kernels. The tests tagged no-remote-exec stay on the bot (dart_test.bzl,
 /// flutter_test.bzl: those that may reach the network, drive a browser or
-/// a display, or run a tool of the host -- every shard of the tool's).
+/// a display, or run a tool of the host -- every shard of the tool's), and
+/// a dart_test's compile stays with it, the tag being the target's: the
+/// tool's shards compile their tests' kernels on the bot.
 /// Never on another host: the workers are Linux x64. Otherwise as the flags
 /// say ([rbe]: `--bazel-rbe` / `--no-bazel-rbe`), else on a bot unless
 /// [kBazelRbeEnvironmentVariable] says `0` -- [kBazelRbeOnBots] -- and never
