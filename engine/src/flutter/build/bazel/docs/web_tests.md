@@ -31,7 +31,11 @@ one-file `results.json` -- `bundles/<bundle>/<file>`. Every file of
 `test/` is an input of every compile (test files import other test files),
 but the compilers say what they read (dart2js's `.deps`, dart2wasm's
 `--depfile`) and the action hands Bazel the rest as its unused-inputs
-list, so a test edit recompiles what imports it and no more. The run is
+list, so a test edit recompiles what imports it and no more. The compilers
+name what they read by the paths of where the action ran -- the execroot,
+a sandbox, a remote worker's directory -- and
+`build_defs/web/unused_inputs.sh` finds the inputs among them by their
+endings, wherever that was. The run is
 felt itself: `dart_vm_kernel` compiles `dev/felt.dart` and puts the kernel at
 `dev/felt.dill`, where felt's path derivation (engine/src is five
 directories above its script) makes `engine/src/out/web_tests` beside it

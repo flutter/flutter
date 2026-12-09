@@ -15,7 +15,10 @@ package(default_visibility = ["//visibility:public"])
 # web_ui_test's launcher (web_ui_tests.bzl): it starts felt from a tree it
 # makes of the test's runfiles, in which the directories felt's server
 # serves hold the files themselves.
-exports_files(["felt_test_run.sh"])
+exports_files([
+    "felt_test_run.sh",
+    "unused_inputs.sh",
+])
 
 # The system libraries the browsers the tests drive load (GTK, NSS, X11,
 # ALSA, D-Bus, fontconfig, Mesa, ...): the runtime sysroot's by default --
