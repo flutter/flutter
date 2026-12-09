@@ -590,6 +590,10 @@ _GTEST_PARALLEL_ATTRS = {
         doc = "gtest-parallel's own options (run_tests.py's --timeout=90 for ui_unittests), ahead of the " +
               "binary; `args` are the binary's, after `--`.",
     ),
+    "allowed_failure_output": attr.string_list(
+        doc = "run_tests.py's allowed_failure_output for the suite: a run that fails with one of these strings " +
+              "in its output passes (a Mac's impeller_unittests and two messages of the Metal compiler).",
+    ),
     "_gtest_parallel_wrapper": attr.label(
         default = "//engine/src/flutter/testing:gtest_parallel_run.sh",
         allow_single_file = True,
@@ -619,6 +623,12 @@ def _gtest_parallel_words(ctx):
     )
     return words, runfiles
 
+def _gtest_parallel_env(ctx, env):
+    """The suite's environment with what the wrapper reads from it: run_tests.py's allowed_failure_output, a string a line."""
+    if ctx.attr.allowed_failure_output:
+        env = env | {"FLUTTER_GTEST_ALLOWED_FAILURE_OUTPUT": "\n".join(ctx.attr.allowed_failure_output)}
+    return env
+
 def _launcher_line(words, prologue = []):
     # The prologue's lines (the sanitizer environment of a sanitized build,
     # build_defs/cc/sanitizers.bzl), then one `exec` line: the words quoted,
@@ -641,7 +651,7 @@ def _gtest_parallel_test_impl(ctx):
         runfiles = runfiles.merge(target[DefaultInfo].default_runfiles)
     return [
         DefaultInfo(executable = launcher, runfiles = runfiles),
-        RunEnvironmentInfo(environment = dict(ctx.attr.env)),
+        RunEnvironmentInfo(environment = _gtest_parallel_env(ctx, dict(ctx.attr.env))),
     ]
 
 _gtest_parallel_test = rule(
@@ -666,7 +676,7 @@ _gtest_parallel_test = rule(
     } | _GTEST_PARALLEL_ATTRS | SANITIZER_ATTRS,
 )
 
-def flutter_cc_test(name, size = None, timeout = None, shard_count = None, flaky = None, args = [], runner_args = [], data = [], env = {}, tags = [], visibility = None, **kwargs):
+def flutter_cc_test(name, size = None, timeout = None, shard_count = None, flaky = None, args = [], runner_args = [], allowed_failure_output = [], data = [], env = {}, tags = [], visibility = None, **kwargs):
     """A googletest suite of the engine, run as testing/run_tests.py runs it: through gtest-parallel.
 
     The binary is a cc_binary (`<name>_binary`, in this package, so that the
@@ -686,6 +696,8 @@ def flutter_cc_test(name, size = None, timeout = None, shard_count = None, flaky
       flaky: the test's flaky attribute.
       args: arguments of the binary (after gtest-parallel's `--`).
       runner_args: gtest-parallel's own options (`--timeout=90`).
+      allowed_failure_output: run_tests.py's allowed_failure_output: strings
+        with one of which in its output a failed run passes.
       data: runfiles of the test.
       env: environment of the test.
       tags: tags of the test.
@@ -707,6 +719,7 @@ def flutter_cc_test(name, size = None, timeout = None, shard_count = None, flaky
         flaky = flaky,
         args = args,
         runner_args = _gtest_parallel_runner_args(runner_args),
+        allowed_failure_output = allowed_failure_output,
         data = data,
         env = env,
         tags = _gtest_parallel_tags(tags),
@@ -749,6 +762,8 @@ def _display_test_impl(ctx):
     for target in ctx.attr.data:
         runfiles = runfiles.merge(target[DefaultInfo].default_runfiles)
     env = dict(ctx.attr.env)
+    if ctx.attr.gtest_parallel:
+        env = _gtest_parallel_env(ctx, env)
     if ctx.attr.vulkan_validation:
         # testing/run_tests.py's vulkan_validation_env: the loader finds
         # SwiftShader's ICD manifest and the validation layer next to the
@@ -829,8 +844,7 @@ _display_test = rule(
         ),
         "gtest_parallel": attr.bool(
             doc = "Run the binary through gtest-parallel under the display, as run_tests.py runs the suites of its " +
-                  "run_cc_tests list (the Linux shell's). impeller_unittests, which run_tests.py puts through " +
-                  "the runner as well, does not use it yet (bazel_mapping.dart's testRuns).",
+                  "run_cc_tests list (the Linux shell's) and impeller_unittests.",
         ),
         "_wrapper": attr.label(
             default = "//engine/src/flutter/testing:xvfb_run.sh",
@@ -841,7 +855,7 @@ _display_test = rule(
     } | _GTEST_PARALLEL_ATTRS | SANITIZER_ATTRS,
 )
 
-def flutter_display_test(name, size = None, timeout = None, shard_count = None, flaky = None, args = [], runner_args = [], data = [], env = {}, vulkan_validation = True, session_bus = False, gtest_parallel = False, tags = [], visibility = None, **kwargs):
+def flutter_display_test(name, size = None, timeout = None, shard_count = None, flaky = None, args = [], runner_args = [], allowed_failure_output = [], data = [], env = {}, vulkan_validation = True, session_bus = False, gtest_parallel = False, tags = [], visibility = None, **kwargs):
     """A test suite that opens a window: the Impeller playground's (GLFW on X11).
 
     testing/run_tests.py starts an Xvfb for the Linux suites; here the binary
@@ -863,6 +877,9 @@ def flutter_display_test(name, size = None, timeout = None, shard_count = None, 
       flaky: the test's flaky attribute.
       args: arguments of the binary.
       runner_args: gtest-parallel's own options, with `gtest_parallel`.
+      allowed_failure_output: run_tests.py's allowed_failure_output, with
+        `gtest_parallel`: strings with one of which in its output a failed
+        run passes.
       data: runfiles of the test.
       env: environment of the test.
       vulkan_validation: run_tests.py's vulkan_validation_env: SwiftShader as
@@ -873,10 +890,8 @@ def flutter_display_test(name, size = None, timeout = None, shard_count = None, 
         xvfb_run.sh).
       gtest_parallel: run the binary through gtest-parallel under the
         display, as flutter_cc_test does without one: run_tests.py's
-        run_cc_tests suites (the Linux shell's). The Impeller suites keep
-        the default: impeller_dart_unittests as run_tests.py runs it,
-        impeller_unittests in the runner's place for now (bazel_mapping.dart's
-        testRuns).
+        run_cc_tests suites (the Linux shell's) and impeller_unittests.
+        impeller_dart_unittests keeps the default, as run_tests.py runs it.
       tags: tags of the test.
       visibility: visibility of the test.
       **kwargs: the binary's attributes (cc_test's: srcs, deps, copts, ...).
@@ -896,6 +911,7 @@ def flutter_display_test(name, size = None, timeout = None, shard_count = None, 
         flaky = flaky,
         args = args,
         runner_args = _gtest_parallel_runner_args(runner_args) if gtest_parallel else runner_args,
+        allowed_failure_output = allowed_failure_output,
         data = data,
         env = env,
         vulkan_validation = vulkan_validation,
@@ -905,15 +921,16 @@ def flutter_display_test(name, size = None, timeout = None, shard_count = None, 
         visibility = visibility,
     )
 
-def flutter_display_test_variant(name, test, size = None, timeout = None, shard_count = None, flaky = None, args = [], data = [], env = {}, vulkan_validation = True, session_bus = False, tags = [], visibility = None, **kwargs):
+def flutter_display_test_variant(name, test, size = None, timeout = None, shard_count = None, flaky = None, args = [], runner_args = [], data = [], env = {}, vulkan_validation = True, session_bus = False, gtest_parallel = False, tags = [], visibility = None, **kwargs):
     """A flutter_display_test's binary run again as another test, with other arguments.
 
     What testing/run_tests.py does when it runs one suite's binary under two
     names: the hand-picked Vulkan synchronization validation tests of
     impeller_unittests (`--type impeller-vulkan-sync-validation`) beside the
     suite itself (`--type impeller`). The variant is declared in the
-    suite's package (the binary is private to it) and runs the binary whole,
-    under the display, like the suite.
+    suite's package (the binary is private to it) and runs the binary under
+    the display, like the suite: whole, or with `gtest_parallel` through the
+    runner, as the script runs that subset.
 
     Args:
       name: name of the variant.
@@ -923,10 +940,13 @@ def flutter_display_test_variant(name, test, size = None, timeout = None, shard_
       shard_count: the test's shards.
       flaky: the test's flaky attribute.
       args: arguments of the binary.
+      runner_args: gtest-parallel's own options, with `gtest_parallel` (a
+        `--repeat=1` takes back the wrapper's `--repeat=2`).
       data: runfiles of the test (the suite's GPU test backends, say).
       env: environment of the test.
       vulkan_validation: as flutter_display_test's.
       session_bus: as flutter_display_test's.
+      gtest_parallel: as flutter_display_test's.
       tags: tags of the test.
       visibility: visibility of the test.
       **kwargs: the test's common attributes (target_compatible_with, ...).
@@ -939,12 +959,13 @@ def flutter_display_test_variant(name, test, size = None, timeout = None, shard_
         shard_count = shard_count,
         flaky = flaky,
         args = args,
+        runner_args = _gtest_parallel_runner_args(runner_args) if gtest_parallel else runner_args,
         data = data,
         env = env,
         vulkan_validation = vulkan_validation,
         session_bus = session_bus,
-        gtest_parallel = False,
-        tags = tags,
+        gtest_parallel = gtest_parallel,
+        tags = _gtest_parallel_tags(tags) if gtest_parallel else tags,
         visibility = visibility,
         **kwargs
     )

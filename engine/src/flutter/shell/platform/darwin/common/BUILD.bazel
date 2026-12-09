@@ -10,7 +10,7 @@ load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//build_defs/cc:copts.bzl", "FLUTTER_CFLAGS_OBJC", "FLUTTER_COPTS", "FLUTTER_LOCAL_DEFINES", "MACOS_CFLAGS_OBJC")
 load("//build_defs/cc:objc_library.bzl", "flutter_objc_library")
 load("//build_defs/cc:swift_library.bzl", "flutter_swift_library")
-load("//build_defs/testing:testing.bzl", "flutter_test_fixtures")
+load("//build_defs/testing:testing.bzl", "flutter_cc_test", "flutter_test_fixtures")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -241,7 +241,7 @@ flutter_test_fixtures(
     }),
 )
 
-cc_test(
+flutter_cc_test(
     name = "availability_version_check_unittests",
     size = "small",
     srcs = ["availability_version_check_unittests.cc"],
@@ -925,7 +925,7 @@ flutter_objc_library(
 )
 
 # Unit tests for channels.
-cc_test(
+flutter_cc_test(
     name = "framework_common_unittests",
     size = "small",
     srcs = [

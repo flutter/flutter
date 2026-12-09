@@ -292,31 +292,51 @@ timeout) -- so each suite reserves eight CPUs from Bazel (`tags = ["cpu:8"]`)
 and gives the runner the same eight workers: the same processes and
 repeats, three suites at a time on a 24-core host.
 
-Some suites are not yet run as the script runs them. `run_tests.py` puts
-`impeller_unittests` through gtest-parallel with `--repeat=2` as well
-(`--type impeller` on Linux, `run_cc_tests` on a Mac). The Bazel test runs
-the binary whole in sixteen shards (`testShardCounts`): every test once, a
-shard's tests in one process. A test that fails only the second time round,
-or passes only beside the tests of its shard, shows in the script's run and
-not in Bazel's. The same holds on a Mac for four of the five suites the
-script's list has there alone (`accessibility_unittests`,
-`availability_version_check_unittests`, `framework_common_unittests`,
-`spring_animation_unittests`), whose Bazel tests run the binaries whole.
-The fifth, `framework_common_swift_unittests`, stays whole on purpose: it
-is a Swift Testing binary, in which the runner finds no googletest to list
-and so runs nothing (`[0/0]` in upstream's bot log), while the binary run
-whole runs its tests. `impeller_dart_unittests`, the other Impeller suite,
-the script runs whole itself.
+`impeller_unittests` goes through the runner as well, though the list does
+not have it on Linux: `run_tests.py` runs it with `--repeat=2` under its
+`impeller` type there (`host_debug_unopt_impeller_tests`,
+`host_profile_test`, `host_release_test`) and in `run_cc_tests` on a Mac.
+The Bazel test is a `flutter_display_test(gtest_parallel = True)` in
+sixteen shards (`testShardCounts`), which the runner splits: each shard
+lists the suite, takes its sixteenth and runs every test of it twice, a
+process each, on eight workers. In a release build on Linux that is 5,196
+tests in 10,392 runs and half a minute a shard, in the unoptimized build
+5,204 tests in 10,408 runs and under a minute a shard: test for test and
+run for run what the script ran on upstream's bots for the same commit. On
+a Mac the script gives the runner a filter (no OpenGLES and no Vulkan
+variants), and so does the test (`macRunnerArgs`: with the filter among the
+binary's own arguments every process would run the whole filtered suite).
+The script also lets that run fail when its output has one of two messages
+of the Metal compiler (`allowed_failure_output`, flutter/flutter#123733):
+`macAllowedFailureOutput`, which reaches the wrapper as
+`FLUTTER_GTEST_ALLOWED_FAILURE_OUTPUT`, a string a line; a failed run with
+one of them in its output passes here too, and the log says so. The run is
+a shard's here and the output that shard's, where the script looks at the
+whole suite's: a shard that fails without such a message fails.
 
-The Vulkan synchronization validation run of `impeller_unittests`
-(`impeller_vulkan_sync_validation_unittests`, the script's
-`impeller-vulkan-sync-validation` type) differs as the suite does: the
-script's runner gives each of the seventeen tests a process of its own,
-without a repeat, and the Bazel test runs them in one. The switch is the
-binary's in both, `--enable_vulkan_sync_validation`. The `--` ahead of it
-among the script's flags is the runner's separator, and the binary run by
-itself must not get it: its command line ends its options there, and the
+The script's `impeller-vulkan-sync-validation` type runs seventeen of the
+suite's tests through the runner once each, with
+`--enable_vulkan_sync_validation` for the binary:
+`impeller_vulkan_sync_validation_unittests`, a
+`flutter_display_test_variant` with the script's list as the runner's
+filter and a `--repeat=1` among the runner's options, which follows the
+wrapper's `--repeat=2` and so replaces it. The `--` ahead of the switch
+among the script's flags is the runner's separator, which the launcher
+writes between the binary and the test's `args`; the binary itself must
+never get one, since its command line ends its options there, and the
 tests would run, and pass, without the validation.
+
+Four of the five suites the script's list has on a Mac alone
+(`accessibility_unittests`, `availability_version_check_unittests`,
+`framework_common_unittests`, `spring_animation_unittests`) are
+`flutter_cc_test` like the rest. The fifth,
+`framework_common_swift_unittests`, stays whole on purpose: it is a Swift
+Testing binary, in which the runner finds no googletest to list and so
+runs nothing (`[0/0]` in upstream's bot log), while the binary run whole
+runs its tests. `impeller_dart_unittests`, the other Impeller suite, the
+script runs whole itself. One run of the script's has no Bazel test: a
+Mac's second run of `impeller_unittests`, its ColorWheel test alone under
+`--enable_playground` (flutter/flutter#134852).
 
 ## The benchmarks (`--type benchmarks`)
 

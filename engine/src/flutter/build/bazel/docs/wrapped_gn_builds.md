@@ -320,17 +320,17 @@ are `run_tests.py`'s (`testRuns`), which on Linux keep
 `impeller_dart_unittests` to its Metal variants, all skipped, and give
 `impeller_unittests` none (`run_tests.py --type impeller`, the
 `host_debug_unopt_impeller_tests` builder and, since flutter/flutter#196282,
-`host_profile_test` and `host_release_test`). That suite is 4,795 tests
-and ~35 minutes serial under Bazel; `run_tests.py` runs it through
-gtest-parallel, and Bazel's form of that is `shard_count`
-(`testShardCounts` in bazel_mapping.dart: sixteen shards) -- of the runner's
-parallelism, not yet of its process per test and its `--repeat=2`
-(docs/engine_tests.md, "The harness") -- which works because
-`xvfb_run.sh` hands Bazel's `TEST_TOTAL_SHARDS`/`TEST_SHARD_INDEX`/
-`TEST_SHARD_STATUS_FILE` to googletest under the `GTEST_*` names the
-in-tree copy reads (a suite under gtest-parallel, below, is split by the
-runner instead; a plain `cc_test` has no wrapper, and the converter
-refuses to shard one). The test's environment is `run_tests.py`'s
+`host_profile_test` and `host_release_test`). That suite is some 5,200
+tests and half an hour serial in an unoptimized build; `run_tests.py` runs
+it through gtest-parallel with `--repeat=2`, and so does the Bazel test
+(`gtest_parallel = True`: the runner under the display; docs/engine_tests.md,
+"The harness"), in sixteen shards (`testShardCounts` in bazel_mapping.dart)
+that the runner splits. A display test that runs its binary whole is split
+by googletest instead (a Mac's golden suite): `xvfb_run.sh` hands Bazel's
+`TEST_TOTAL_SHARDS`/`TEST_SHARD_INDEX`/`TEST_SHARD_STATUS_FILE` to it under
+the `GTEST_*` names the in-tree copy reads. A plain `cc_test` has no
+wrapper, and the converter refuses to shard one. The test's environment is
+`run_tests.py`'s
 `vulkan_validation_env` as well (`vulkan_validation = True`): the loader is
 pointed at the copied SwiftShader manifest (`VK_ICD_FILENAMES`) and layer
 directory (`VK_LAYER_PATH`), with the Khronos layer enabled

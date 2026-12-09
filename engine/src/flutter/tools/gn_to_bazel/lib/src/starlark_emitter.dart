@@ -3970,15 +3970,39 @@ final class _Emitter {
             rule.list('args').add(const ConditionComparison('host_os', true, 'mac'), _Item(arg));
           }
         }
-        if (run.runnerArgs.isNotEmpty) {
+        final List<String>? macRunnerArgs = run.macRunnerArgs;
+        if (run.runnerArgs.isNotEmpty ||
+            macRunnerArgs != null ||
+            run.macAllowedFailureOutput.isNotEmpty) {
           if (!gtestParallel) {
             throw GnError(
               target.location,
-              '${target.name} has runnerArgs in testRuns but is not in gtestParallelSuites',
+              '${target.name} has options of the runner in testRuns (runnerArgs, macRunnerArgs '
+              'or macAllowedFailureOutput) but is not in gtestParallelSuites',
             );
           }
-          for (final String arg in run.runnerArgs) {
-            rule.list('runner_args').addUnique(Condition.always, _Item(arg));
+          // The runner's options by host where the hosts differ
+          // (macRunnerArgs), as the binary's above.
+          if (macRunnerArgs == null) {
+            for (final String arg in run.runnerArgs) {
+              rule.list('runner_args').addUnique(Condition.always, _Item(arg));
+            }
+          } else {
+            for (final String arg in run.runnerArgs) {
+              rule
+                  .list('runner_args')
+                  .add(const ConditionComparison('host_os', true, 'linux'), _Item(arg));
+            }
+            for (final String arg in macRunnerArgs) {
+              rule
+                  .list('runner_args')
+                  .add(const ConditionComparison('host_os', true, 'mac'), _Item(arg));
+            }
+          }
+          for (final String allowed in run.macAllowedFailureOutput) {
+            rule
+                .list('allowed_failure_output')
+                .add(const ConditionComparison('host_os', true, 'mac'), _Item(allowed));
           }
         }
         for (final String label in run.data) {
