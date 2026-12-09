@@ -107,8 +107,8 @@ class WebFlutterDevice extends FlutterDevice {
   final UrlTunneller? _urlTunneller;
   final WebDebugConfig _webConfig;
 
-  late Analytics _analytics;
-  late Uri _launchUrl;
+  late final Analytics _analytics;
+  late final Uri _launchUrl;
   WipConnection? _wipConnection;
   Future<ConnectionResult?>? _connectDebug;
   Directory? _generatedEntrypointDirectory;
@@ -116,7 +116,6 @@ class WebFlutterDevice extends FlutterDevice {
   StreamSubscription<vmservice.Event>? _resumeSub;
   final _registeredMethodsForService = <String, String>{};
   var _resetCompilerOnNextUpdate = false;
-  var _appStarted = false;
   var _disposed = false;
 
   FileSystem get _fs => _toolContext.fs;
@@ -593,21 +592,6 @@ class WebFlutterDevice extends FlutterDevice {
     }
   }
 
-  /// Stops the launched browser application at most once, avoiding duplicate
-  /// `stopApp` calls during runner cleanup.
-  @override
-  Future<void> exitApps({
-    @visibleForTesting Duration timeoutDelay = const Duration(seconds: 10),
-  }) async {
-    if (!_appStarted) {
-      return;
-    }
-    _appStarted = false;
-    // FlutterDevice.exitApps annotates timeoutDelay @visibleForTesting in
-    // resident_runner.dart and does not use it.
-    await super.exitApps();
-  }
-
   /// Marks this device disposed, cancels log and VM Service subscriptions,
   /// closes any Chrome DevTools tab connection, deletes the temporary
   /// generated entrypoint directory, and delegates DevFS and [device] disposal
@@ -726,7 +710,6 @@ class WebFlutterDevice extends FlutterDevice {
       _logger.printError('Error running application on ${targetDevice.displayName}.');
       return 1;
     }
-    _appStarted = true;
 
     final ChromiumLauncher? launcher = _chromiumLauncher;
     if (launcher != null && _toolLaunchesChromium) {
@@ -750,49 +733,50 @@ class WebFlutterDevice extends FlutterDevice {
   /// Generates the temporary web bootstrap entrypoint and plugin registrant
   /// needed to initialize the Flutter web engine.
   // Keep this in sync with build_system/targets/web.dart.
-  Future<Uri> _generateEntrypoint(Uri mainUri, PackageConfig? packageConfig) async {
-    final ToolContext(:Cache cache, :FileSystem fs, :Logger logger) = _toolContext;
-    File? result = _generatedEntrypointDirectory?.childFile(_kWebEntrypointFileName);
-    if (_generatedEntrypointDirectory == null) {
-      _generatedEntrypointDirectory = fs.systemTempDirectory.createTempSync('flutter_tools.')
-        ..createSync();
-      result = _generatedEntrypointDirectory!.childFile(_kWebEntrypointFileName);
-
-      await injectBuildTimePluginFilesForWebPlatform(
-        _flutterProject,
-        destination: _generatedEntrypointDirectory!,
-        logger: logger,
-        templateRenderer: _templateRenderer,
-      );
-
-      Uri? importedEntrypoint = packageConfig!.toPackageUriForWorkspace(mainUri);
-      // Special handling for entrypoints that are not under lib, such as test scripts.
-      if (importedEntrypoint == null) {
-        final String parent = fs.file(mainUri).parent.path;
-        generator!
-          ..addFileSystemRoot(parent)
-          ..addFileSystemRoot(fs.directory('test').absolute.path);
-        importedEntrypoint = Uri(
-          scheme: _kOrgDartlangAppScheme,
-          host: '',
-          path: '/${mainUri.pathSegments.last}',
-        );
-      }
-      final LanguageVersion languageVersion = determineLanguageVersion(
-        fs.file(mainUri),
-        packageConfig[_flutterProject.manifest.appName],
-        cache.flutterRoot,
-      );
-
-      final String entrypoint = main_dart.generateMainDartFile(
-        importedEntrypoint.toString(),
-        languageVersion: languageVersion,
-        pluginRegistrantEntrypoint: _kWebPluginRegistrantFileName,
-      );
-
-      result.writeAsStringSync(entrypoint);
+  Future<Uri> _generateEntrypoint(Uri mainUri, PackageConfig packageConfig) async {
+    final Directory? existingDirectory = _generatedEntrypointDirectory;
+    if (existingDirectory != null) {
+      return existingDirectory.childFile(_kWebEntrypointFileName).absolute.uri;
     }
-    return result!.absolute.uri;
+    final ToolContext(:Cache cache, :FileSystem fs, :Logger logger) = _toolContext;
+    final Directory entrypointDirectory = fs.systemTempDirectory.createTempSync('flutter_tools.');
+    _generatedEntrypointDirectory = entrypointDirectory;
+    final File result = entrypointDirectory.childFile(_kWebEntrypointFileName);
+
+    await injectBuildTimePluginFilesForWebPlatform(
+      _flutterProject,
+      destination: entrypointDirectory,
+      logger: logger,
+      templateRenderer: _templateRenderer,
+    );
+
+    Uri? importedEntrypoint = packageConfig.toPackageUriForWorkspace(mainUri);
+    // Special handling for entrypoints that are not under lib, such as test scripts.
+    if (importedEntrypoint == null) {
+      final String parent = fs.file(mainUri).parent.path;
+      generator!
+        ..addFileSystemRoot(parent)
+        ..addFileSystemRoot(fs.directory('test').absolute.path);
+      importedEntrypoint = Uri(
+        scheme: _kOrgDartlangAppScheme,
+        host: '',
+        path: '/${mainUri.pathSegments.last}',
+      );
+    }
+    final LanguageVersion languageVersion = determineLanguageVersion(
+      fs.file(mainUri),
+      packageConfig[_flutterProject.manifest.appName],
+      cache.flutterRoot,
+    );
+
+    final String entrypoint = main_dart.generateMainDartFile(
+      importedEntrypoint.toString(),
+      languageVersion: languageVersion,
+      pluginRegistrantEntrypoint: _kWebPluginRegistrantFileName,
+    );
+
+    result.writeAsStringSync(entrypoint);
+    return result.absolute.uri;
   }
 
   /// Compiles the project for cold web execution (profile, release, or Wasm)

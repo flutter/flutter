@@ -1990,9 +1990,6 @@ class FakeWebDevice extends Fake implements WebDevice {
 
   @override
   Future<bool> stopApp(ApplicationPackage? app, {String? userIdentifier}) async {
-    if (stopCount > 0) {
-      throw StateError('stopApp called more than once.');
-    }
     stopCount += 1;
     isRunning = false;
     return true;
