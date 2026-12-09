@@ -222,16 +222,9 @@ abstract class XcodeBasedProject extends FlutterProjectPlatform {
   }
 
   /// Return true if the project meets the following requirements:
-  ///   - Project is not a module
   ///   - Xcode project exists
   ///   - Xcode version is greater or equal to 15
   bool get compatibleWithSwiftPackageManager {
-    // TODO(loic-sharma): Support Swift Package Manager in add-to-app modules.
-    // https://github.com/flutter/flutter/issues/146957
-    if (parent.isModule) {
-      return false;
-    }
-
     if (!existsSync()) {
       return false;
     }
@@ -554,7 +547,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
   /// This parent folder of `Runner.xcodeproj`.
   @override
   Directory get hostAppRoot {
-    if (!isModule || _editableDirectory.existsSync()) {
+    if (!isEphemeralModule || _editableDirectory.existsSync()) {
       return _editableDirectory;
     }
     return ephemeralModuleDirectory;
@@ -566,10 +559,38 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
   ///
   /// This is the same as [hostAppRoot] except when the project is
   /// a Flutter module with an editable host app.
-  Directory get _flutterLibRoot => isModule ? ephemeralModuleDirectory : _editableDirectory;
+  Directory get _flutterLibRoot =>
+      isEphemeralModule ? ephemeralModuleDirectory : _editableDirectory;
 
-  /// True, if the parent Flutter project is a module project.
-  bool get isModule => parent.isModule;
+  @override
+  /// Return true if the Swift Package Manager feature is enabled, the project is
+  /// [compatibleWithSwiftPackageManager], and the project is not an ephemeral module.
+  bool get usesSwiftPackageManager {
+    if (isEphemeralModule) {
+      // Ephemeral modules have custom CocoaPod logic that make it difficult to integrate with SwiftPM.
+      // To use SwiftPM, they should convert to non-ephemeral modules.
+      return false;
+    }
+
+    return super.usesSwiftPackageManager;
+  }
+
+  /// Returns `true` if the project is a module (`flutter create --template module`) and does not
+  /// have `iosEphemeral` set to false in it's `pubspec.yaml`.
+  ///
+  /// Ephemeral modules use a generated `.ios` project (see [ephemeralModuleDirectory]) with files
+  /// specific to legacy Add-to-App CocoaPods integration
+  /// (see https://docs.flutter.dev/add-to-app/ios/project-setup-legacy). They are not compatible
+  /// with SwiftPM.
+  ///
+  /// Ephemeral modules can be converted to non-ephemeral projects by setting `iosEphemeral: false`
+  /// option in their `pubspec.yaml` and then running `flutter create .` within their project's
+  /// root directory.
+  ///
+  /// Non-ephemeral modules are compatible with SwiftPM as they use a standard `ios` project (see
+  /// [_editableDirectory]) like normal Flutter apps. They are not compatible with legacy
+  /// Add-to-App CocoaPods integration.
+  bool get isEphemeralModule => parent.isModule && parent.manifest.iosEphemeralModule != false;
 
   /// Whether the Flutter application has an iOS project.
   bool get exists => hostAppRoot.existsSync();
@@ -1133,7 +1154,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
     required TemplateRenderer templateRenderer,
     required ToolContext toolContext,
   }) async {
-    if (!isModule) {
+    if (!isEphemeralModule) {
       return;
     }
     final ToolContext(:Cache cache, :FileSystemUtils fileSystemUtils) = toolContext;
@@ -1198,20 +1219,20 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
   File get flutterPodspec => _flutterLibRoot.childDirectory('Flutter').childFile('Flutter.podspec');
 
   Directory get pluginRegistrantHost {
-    return isModule
+    return isEphemeralModule
         ? _flutterLibRoot.childDirectory('Flutter').childDirectory('FlutterPluginRegistrant')
         : hostAppRoot.childDirectory(XcodeBasedProject._defaultHostAppName);
   }
 
   File get pluginRegistrantHeader {
-    final Directory registryDirectory = isModule
+    final Directory registryDirectory = isEphemeralModule
         ? pluginRegistrantHost.childDirectory('Classes')
         : pluginRegistrantHost;
     return registryDirectory.childFile('GeneratedPluginRegistrant.h');
   }
 
   File get pluginRegistrantImplementation {
-    final Directory registryDirectory = isModule
+    final Directory registryDirectory = isEphemeralModule
         ? pluginRegistrantHost.childDirectory('Classes')
         : pluginRegistrantHost;
     return registryDirectory.childFile('GeneratedPluginRegistrant.m');

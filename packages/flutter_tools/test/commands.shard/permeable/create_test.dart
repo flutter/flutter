@@ -315,6 +315,44 @@ void main() {
       <String>[
         '.android/app/',
         '.gitignore',
+        'ios/Flutter',
+        'ios/Runner/AppDelegate.swift',
+        'ios/Runner/GeneratedPluginRegistrant.h',
+        '.metadata',
+        'analysis_options.yaml',
+        'lib/main.dart',
+        'pubspec.yaml',
+        'README.md',
+        'test/widget_test.dart',
+      ],
+      unexpectedPaths: <String>['android/', '.ios/'],
+      expectedGitignoreLines: flutterPluginsIgnores,
+    );
+    expect(
+      projectDir.childFile('pubspec.yaml').readAsStringSync(),
+      contains('iosEphemeral: false'),
+    );
+    return _runFlutterTest(projectDir);
+  });
+
+  test('creates a module project correctly when iosEphemeral is not included', () async {
+    // Generate a default module pubspec.yaml, remove iosEphemeral, and recreate
+    // the project from only that pubspec.yaml to simulate an existing module
+    // without iosEphemeral.
+    await _createProject(projectDir, <String>['--template=module', '--no-pub'], <String>[]);
+    final File pubspec = projectDir.childFile('pubspec.yaml');
+    final String pubspecContent = pubspec.readAsStringSync();
+    expect(pubspecContent, contains('iosEphemeral: false'));
+    projectDir.deleteSync(recursive: true);
+    projectDir.createSync(recursive: true);
+    pubspec.writeAsStringSync(pubspecContent.replaceAll('    iosEphemeral: false\n', ''));
+
+    await _createAndAnalyzeProject(
+      projectDir,
+      <String>['--template=module'],
+      <String>[
+        '.android/app/',
+        '.gitignore',
         '.ios/Flutter',
         '.ios/Runner/AppDelegate.h',
         '.ios/Runner/AppDelegate.m',
@@ -327,6 +365,10 @@ void main() {
       ],
       unexpectedPaths: <String>['android/', 'ios/'],
       expectedGitignoreLines: flutterPluginsIgnores,
+    );
+    expect(
+      projectDir.childFile('pubspec.yaml').readAsStringSync(),
+      isNot(contains('iosEphemeral')),
     );
     return _runFlutterTest(projectDir);
   });
@@ -832,6 +874,8 @@ void main() {
         '.metadata',
         '.dart_tool/package_config.json',
         'analysis_options.yaml',
+        'ios/Runner/AppDelegate.swift',
+        'ios/Runner/GeneratedPluginRegistrant.h',
         'lib/main.dart',
         'pubspec.lock',
         'pubspec.yaml',
@@ -840,7 +884,7 @@ void main() {
       ],
       unexpectedPaths: <String>[
         'android/',
-        'ios/',
+        '.ios/',
         '.android/Flutter/src/main/java/io/flutter/facade/FlutterFragment.java',
         '.android/Flutter/src/main/java/io/flutter/facade/Flutter.java',
       ],
@@ -1316,7 +1360,7 @@ void main() {
     );
 
     // Generated Xcode settings
-    final String xcodeConfigPath = localFs.path.join('.ios', 'Flutter', 'Generated.xcconfig');
+    final String xcodeConfigPath = localFs.path.join('ios', 'Flutter', 'Generated.xcconfig');
     expectExists(xcodeConfigPath);
     final File xcodeConfigFile = localFs.file(localFs.path.join(projectDir.path, xcodeConfigPath));
     final String xcodeConfig = xcodeConfigFile.readAsStringSync();
@@ -1330,7 +1374,7 @@ void main() {
 
     // Generated export environment variables script
     final String buildPhaseScriptPath = localFs.path.join(
-      '.ios',
+      'ios',
       'Flutter',
       'flutter_export_environment.sh',
     );
@@ -1347,11 +1391,7 @@ void main() {
     expect(buildPhaseScript, isNot(contains('SYMROOT')));
 
     // App identification
-    final String xcodeProjectPath = localFs.path.join(
-      '.ios',
-      'Runner.xcodeproj',
-      'project.pbxproj',
-    );
+    final String xcodeProjectPath = localFs.path.join('ios', 'Runner.xcodeproj', 'project.pbxproj');
     expectExists(xcodeProjectPath);
     final File xcodeProjectFile = localFs.file(
       localFs.path.join(projectDir.path, xcodeProjectPath),
@@ -1361,13 +1401,13 @@ void main() {
     expect(xcodeProject, contains('LastUpgradeCheck = 1510;'));
     // Xcode workspace shared data
     final Directory workspaceSharedData = localFs.directory(
-      localFs.path.join('.ios', 'Runner.xcworkspace', 'xcshareddata'),
+      localFs.path.join('ios', 'Runner.xcworkspace', 'xcshareddata'),
     );
     expectExists(workspaceSharedData.childFile('WorkspaceSettings.xcsettings').path);
     expectExists(workspaceSharedData.childFile('IDEWorkspaceChecks.plist').path);
     // Xcode project shared data
     final Directory projectSharedData = localFs.directory(
-      localFs.path.join('.ios', 'Runner.xcodeproj', 'project.xcworkspace', 'xcshareddata'),
+      localFs.path.join('ios', 'Runner.xcodeproj', 'project.xcworkspace', 'xcshareddata'),
     );
     expectExists(projectSharedData.childFile('WorkspaceSettings.xcsettings').path);
     expectExists(projectSharedData.childFile('IDEWorkspaceChecks.plist').path);
@@ -1728,7 +1768,7 @@ void main() {
       projectDir.path,
     ]);
 
-    final String plistPath = localFs.path.join('.ios', 'Runner', 'Info.plist');
+    final String plistPath = localFs.path.join('ios', 'Runner', 'Info.plist');
     final File plistFile = localFs.file(localFs.path.join(projectDir.path, plistPath));
     expect(plistFile, exists);
     final bool disabled = _getBooleanValueFromPlist(
@@ -2029,15 +2069,70 @@ void main() {
     ]);
   });
 
-  test('can re-gen module .ios/ folder, reusing custom org', () async {
+  test('can re-gen ephemeral module .ios/ folder, reusing custom org', () async {
     await _createProject(projectDir, <String>[
       '--template=module',
       '--org',
       'com.bar.foo',
     ], <String>[]);
+    final File pubspec = projectDir.childFile('pubspec.yaml');
+    pubspec.writeAsStringSync(
+      pubspec.readAsStringSync().replaceAll('    iosEphemeral: false\n', ''),
+    );
+    projectDir.childDirectory('ios').deleteSync(recursive: true);
+    await _createProject(
+      projectDir,
+      <String>[],
+      <String>['.ios/Flutter'],
+      unexpectedPaths: <String>['ios/', 'android/'],
+    );
     projectDir.childDirectory('.ios').deleteSync(recursive: true);
-    await _createProject(projectDir, <String>[], <String>[]);
+    await _createProject(
+      projectDir,
+      <String>[],
+      <String>['.ios/Flutter'],
+      unexpectedPaths: <String>['ios/', 'android/'],
+    );
     final FlutterProject project = _createToolContext().projectFactory.fromDirectory(projectDir);
+    expect(
+      await project.ios.productBundleIdentifier(BuildInfo.debug),
+      'com.bar.foo.flutterProject',
+    );
+  });
+
+  test('migrates ephemeral module to non-ephemeral module when iosEphemeral is false', () async {
+    await _createProject(projectDir, <String>[
+      '--template=module',
+      '--org',
+      'com.bar.foo',
+    ], <String>[]);
+    final File pubspec = projectDir.childFile('pubspec.yaml');
+    final String originalPubspec = pubspec.readAsStringSync();
+    // Simulate a legacy ephemeral module without iosEphemeral: false.
+    pubspec.writeAsStringSync(originalPubspec.replaceAll('    iosEphemeral: false\n', ''));
+    projectDir.childDirectory('ios').deleteSync(recursive: true);
+    await _createProject(
+      projectDir,
+      <String>[],
+      <String>['.ios/Flutter', '.android/app/'],
+      unexpectedPaths: <String>['ios/', 'android/'],
+    );
+
+    // Migrate to non-ephemeral by setting iosEphemeral: false and re-running create.
+    pubspec.writeAsStringSync(originalPubspec);
+    await _createProject(
+      projectDir,
+      <String>[],
+      <String>[
+        'ios/Flutter',
+        'ios/Runner/AppDelegate.swift',
+        'ios/Runner.xcodeproj/project.pbxproj',
+        '.android/app/',
+      ],
+      unexpectedPaths: <String>['.ios/', 'android/'],
+    );
+    final FlutterProject project = _createToolContext().projectFactory.fromDirectory(projectDir);
+    expect(project.ios.isEphemeralModule, isFalse);
     expect(
       await project.ios.productBundleIdentifier(BuildInfo.debug),
       'com.bar.foo.flutterProject',
