@@ -13,47 +13,38 @@ import 'placeholder_span.dart';
 import 'text_span.dart';
 import 'text_style.dart';
 
-/// A style for one range of a text.
+/// An attribute applied to a range of plain text via [applyAll].
 ///
-/// A list of attributes is applied to an [InlineSpan] tree with [applyAll].
-///
-/// The [range] is in the plain text of the original tree, which is
-/// `toPlainText(includeSemanticsLabels: false)`. In that text a
-/// [PlaceholderSpan] is one code unit.
+/// [range] uses offsets into `InlineSpan.toPlainText(includeSemanticsLabels: false)`,
+/// where each [PlaceholderSpan] is one code unit.
 @immutable
 class TextAttribute {
-  /// Creates an attribute that applies to the text in [range].
+  /// Creates an attribute for [range].
   const TextAttribute({required this.range, this.style});
 
-  /// The range of the original plain text that this attribute applies to.
+  /// Range in the original plain text.
   ///
-  /// The range has to be valid and normalized: its start is not negative and
-  /// is not after its end. An attribute with a collapsed range does nothing.
-  /// The part of a range that is outside of the text is ignored.
+  /// Must be valid and normalized (`0 <= start <= end`). Collapsed ranges do
+  /// nothing, and portions past the end of the text are ignored.
   final TextRange range;
 
-  /// The style that is merged onto the style of the text in [range].
+  /// Style merged onto the text in [range], keeping unset properties.
   ///
-  /// The text keeps the properties that this style does not set. If null, no
-  /// style is applied.
+  /// If null, no style is applied.
   final TextStyle? style;
 
-  /// Applies [attributes] to [span] and returns the attributed tree.
+  /// Applies [attributes] to [span] and returns the resulting [InlineSpan] tree.
   ///
-  /// Each [range] is in the plain text of [span]. Where attributes overlap,
-  /// their styles are merged in the order of the list, so a later attribute
-  /// wins over an earlier one for a property that both set.
+  /// [range] offsets are in `span.toPlainText(includeSemanticsLabels: false)`,
+  /// and the result has the same plain text. Overlapping attributes merge in
+  /// list order (later wins).
   ///
-  /// The plain text of the result is the plain text of [span].
+  /// Tree structure and style inheritance are preserved: a touched [TextSpan]
+  /// becomes a textless parent whose children are its text pieces followed by
+  /// its original children. Untouched spans (with untouched descendants) are
+  /// kept by identity; if nothing is touched, [span] is returned unchanged.
   ///
-  /// The structure of the tree is kept. A [TextSpan] whose text is touched by
-  /// an attribute is turned into a span without text that has one child for
-  /// each piece of the text, followed by the original children. Styles are
-  /// therefore inherited exactly as before. A span that no attribute touches,
-  /// and that has no descendant that an attribute touches, is kept by
-  /// identity. If no attribute touches anything, the result is [span] itself.
-  ///
-  /// For example, applying a yellow background to range `[3, 5)` of:
+  /// For example, applying a yellow background to `[3, 5)` of:
   ///
   /// ```dart
   /// TextSpan(
@@ -77,23 +68,16 @@ class TextAttribute {
   /// )
   /// ```
   ///
-  /// A [TextSpan.mouseCursor] is not inherited by children, so it is copied to
-  /// each piece. The pieces are plain [TextSpan]s, also if the span that was
-  /// split is of a subclass of [TextSpan].
-  ///
-  /// A span that is one unit for a pointer or for assistive technology is
-  /// never split: a span with a [TextSpan.recognizer], a [TextSpan.onEnter], a
-  /// [TextSpan.onExit], a [TextSpan.semanticsLabel] or a
-  /// [TextSpan.semanticsIdentifier]. Each piece would be a tap target, a hover
-  /// region or an announcement of its own. An attribute that covers a part of
-  /// such a span is applied to all of it.
-  ///
-  /// A range must not start or end between the two code units of a surrogate
-  /// pair, which is in the middle of a character. In debug mode such a range
-  /// fails an assertion. In release mode a span is still never split there:
-  /// that start or end is moved to after the pair.
-  ///
-  /// A [PlaceholderSpan] is never changed.
+  /// Edge cases:
+  /// - [TextSpan.mouseCursor] is copied to each piece (it is not inherited).
+  ///   Rebuilt spans and pieces are plain [TextSpan]s, even for subclasses.
+  /// - Spans with [TextSpan.recognizer], [TextSpan.onEnter], [TextSpan.onExit],
+  ///   [TextSpan.semanticsLabel], or [TextSpan.semanticsIdentifier] are never
+  ///   split (to avoid duplicating hit targets or semantics); any overlapping
+  ///   attribute applies to the whole span.
+  /// - Ranges must not start or end inside a UTF-16 surrogate pair (asserts in
+  ///   debug mode; snaps past the pair in release mode).
+  /// - [PlaceholderSpan]s are never changed.
   static InlineSpan applyAll(InlineSpan span, List<TextAttribute> attributes) {
     assert(() {
       for (final attribute in attributes) {
@@ -157,13 +141,8 @@ class TextAttribute {
   String toString() => '${objectRuntimeType(this, 'TextAttribute')}($range, $style)';
 }
 
-// Walks a span tree in the order of its plain text, and applies attributes
-// to it.
-//
-// The attributes are swept in the same order: while the walk moves forward
-// through the text, [_active] holds the attributes that cover the current
-// offset. A piece of text ends where that set changes, so each attribute is
-// looked at when it starts and when it ends, and not for every piece.
+// Walks a span tree in plain-text order while sweeping [_active] attributes
+// across start/end boundaries.
 class _AttributeApplier {
   _AttributeApplier(this._attributes) {
     for (var i = 0; i < _attributes.length; i += 1) {
@@ -180,8 +159,7 @@ class _AttributeApplier {
 
   final List<TextAttribute> _attributes;
 
-  // The indices of the attributes that do something, sorted by where they
-  // start and by where they end.
+  // Indices of active-eligible attributes, sorted by start and by end offset.
   final List<int> _byStart = <int>[];
   late final List<int> _byEnd;
 
@@ -190,21 +168,16 @@ class _AttributeApplier {
   int _start(int index) => _attributes[index].range.start;
   int _end(int index) => _attributes[index].range.end;
 
-  // The offset in the plain text of the span that is visited next.
   int _offset = 0;
 
-  // The sweep: the indices of the attributes that cover the offset that
-  // [_moveTo] was called with last. It is sorted, so that the styles are
-  // merged in the order of the list of attributes.
+  // Attribute indices covering the current sweep offset, ordered by list index.
   final SplayTreeSet<int> _active = SplayTreeSet<int>();
   int _nextStart = 0;
   int _nextEnd = 0;
 
-  // The merged style of [_active], until [_active] changes.
   TextStyle? _activeStyle;
   bool _activeStyleIsValid = true;
 
-  // Moves the sweep forward to [offset].
   void _moveTo(int offset) {
     while (_nextEnd < _byEnd.length && _end(_byEnd[_nextEnd]) <= offset) {
       if (_active.remove(_byEnd[_nextEnd])) {
@@ -214,8 +187,7 @@ class _AttributeApplier {
     }
     while (_nextStart < _byStart.length && _start(_byStart[_nextStart]) <= offset) {
       final int index = _byStart[_nextStart];
-      // An attribute can be over before the sweep gets to it, if all of it is
-      // inside something that is not split.
+      // Skip attributes that ended inside an unsplit span or placeholder.
       if (_end(index) > offset) {
         _active.add(index);
         _activeStyleIsValid = false;
@@ -224,8 +196,7 @@ class _AttributeApplier {
     }
   }
 
-  // The first offset after the position of the sweep at which [_active]
-  // changes, or [limit] if that comes first.
+  // Next offset where [_active] changes, or [limit] if earlier.
   int _nextChange(int limit) {
     var result = limit;
     if (_nextStart < _byStart.length) {
@@ -246,8 +217,6 @@ class _AttributeApplier {
     return style;
   }
 
-  // The style of the attributes that cover the position of the sweep, or
-  // null if there is none.
   TextStyle? get _style {
     if (!_activeStyleIsValid) {
       _activeStyle = _merge(_active);
@@ -256,16 +225,12 @@ class _AttributeApplier {
     return _activeStyle;
   }
 
-  // Whether the text of [span] is one unit for a pointer or for assistive
-  // technology. Each piece of such a span would be a tap target, a hover
-  // region or an announcement of its own, so it is not split.
+  // Spans that act as a single pointer/semantics unit cannot be split.
   //
-  // TODO(hannah-hyj): Split such a span, and put its pieces under one span
-  // that has the recognizer, the hover callbacks, the label and the
-  // identifier, once a TextSpan can have those for the text of its children:
-  // https://github.com/flutter/flutter/issues/197907 for the label and the
-  // identifier, and https://github.com/flutter/flutter/issues/197960 for the
-  // recognizer and the hover callbacks.
+  // TODO(hannah-hyj): Split and wrap under a parent carrying these properties
+  // once TextSpan supports them for children:
+  // https://github.com/flutter/flutter/issues/197907 (label, identifier) and
+  // https://github.com/flutter/flutter/issues/197960 (recognizer, hover).
   static bool _isOneUnit(TextSpan span) {
     return span.recognizer != null ||
         span.onEnter != null ||
@@ -281,14 +246,8 @@ class _AttributeApplier {
         (text.codeUnitAt(index - 1) & 0xFC00) == 0xD800;
   }
 
-  /// Returns the attributed version of [span], or [span] itself if nothing in
-  /// it is touched.
-  ///
-  /// The spans of a tree have to be visited in the order of the plain text.
   InlineSpan visit(InlineSpan span) {
     if (span is! TextSpan) {
-      // A placeholder, or an unknown kind of span, which is treated like one:
-      // it is not changed.
       _offset += span is PlaceholderSpan
           ? 1
           : span.toPlainText(includeSemanticsLabels: false).length;
@@ -311,8 +270,7 @@ class _AttributeApplier {
         final InlineSpan child = children[i];
         final InlineSpan result = visit(child);
         if (newChildren == null && !identical(result, child)) {
-          // Not sublist: the list of the app may be a List<TextSpan>, and the
-          // new list has to be a List<InlineSpan>.
+          // Avoid sublist: children may be a List<TextSpan>.
           newChildren = <InlineSpan>[...children.take(i)];
         }
         newChildren?.add(result);
@@ -323,7 +281,6 @@ class _AttributeApplier {
       return span;
     }
     if (pieces == null) {
-      // Only the children changed.
       return TextSpan(
         text: span.text,
         children: newChildren,
@@ -338,8 +295,7 @@ class _AttributeApplier {
         spellOut: span.spellOut,
       );
     }
-    // The text is now in the pieces. This span keeps what its children
-    // inherit from it. What they do not inherit is on each piece.
+    // Inherited properties stay on the parent; non-inherited ones move to pieces.
     return TextSpan(
       style: span.style,
       locale: span.locale,
@@ -348,13 +304,10 @@ class _AttributeApplier {
     );
   }
 
-  // The pieces of the text of [span], which is at [start] to [end] of the
-  // plain text. Returns null if no attribute touches the text.
+  // Splits [text] (spanning [start, end)) into attributed pieces, or null if untouched.
   List<InlineSpan>? _split(TextSpan span, String text, int start, int end) {
     _moveTo(start);
     if (_isOneUnit(span)) {
-      // Not split: one piece with every attribute that overlaps it. Those
-      // are the ones that cover its start, and the ones that start inside it.
       final overlapping = SplayTreeSet<int>.of(_active);
       for (int i = _nextStart; i < _byStart.length && _start(_byStart[i]) < end; i += 1) {
         overlapping.add(_byStart[i]);
@@ -373,28 +326,20 @@ class _AttributeApplier {
       final TextStyle? style = _style;
       int pieceEnd = _nextChange(end);
       if (_isInsideSurrogatePair(text, pieceEnd - start)) {
-        // A span that ends inside a surrogate pair is drawn as two broken
-        // characters, so the piece ends after the pair. Pushing pieceEnd past
-        // the pair also guarantees the next pieceStart never lands inside one.
-        // This is reached in release mode only: applyAll asserts that no range
-        // starts or ends inside a surrogate pair.
+        // Release-mode guard (debug asserts in applyAll): snap past the pair so
+        // neither this pieceEnd nor the next pieceStart splits a surrogate pair.
         pieceEnd += 1;
       }
       attributed = attributed || style != null;
       pieces.add(_piece(span, text.substring(pieceStart - start, pieceEnd - start), style));
       pieceStart = pieceEnd;
     }
-    // Not attributed: the only attributes in this text were inside one
-    // surrogate pair.
+    // All touching attributes fell inside a single surrogate pair.
     return attributed ? pieces : null;
   }
 
-  // A piece of the text of [span], with what a child does not inherit from
-  // its parent.
-  //
-  // For a split span, recognizer, onEnter, onExit, semanticsLabel and
-  // semanticsIdentifier are all null. For a one-unit span there is only one
-  // piece, so it keeps those five on the piece rather than duplicating them.
+  // Copies non-inherited properties to a piece (one-unit spans have a single
+  // piece; split spans have null recognizer/hover/semantics fields).
   static TextSpan _piece(TextSpan span, String text, TextStyle? style) {
     return TextSpan(
       text: text,
