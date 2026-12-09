@@ -308,6 +308,7 @@ class _AttributeApplier {
 
   // Splits [text] (spanning [start, end)) into attributed pieces, or null if untouched.
   List<InlineSpan>? _split(TextSpan span, String text, int start, int end) {
+    // Skip interactive/semantic spans until TextSpan supports them on parents (#197907, #197960).
     if (_isOneUnit(span)) {
       return null;
     }
