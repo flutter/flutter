@@ -661,6 +661,7 @@ Future<ui.Codec> engineInstantiateImageCodecFromUrl(
       await decoder.initialize();
     } catch (e) {
       decoder.dispose();
+      unawaited(sniffed.stream.cancel().catchError((Object _) {}));
       rethrow;
     }
     return EngineCodec.browser(decoder);
