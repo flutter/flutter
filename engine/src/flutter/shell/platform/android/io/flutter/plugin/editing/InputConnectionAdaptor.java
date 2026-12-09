@@ -312,6 +312,7 @@ public class InputConnectionAdaptor extends BaseInputConnection
    * commit without one reports the state of the composing text it commits; see {@link
    * #mIsComposingTextSelectedSuggestion}.
    */
+  @RequiresApi(API_LEVELS.API_37)
   private int getCommittedTextChangeTypes(@Nullable TextAttribute textAttribute) {
     final boolean isSelectedSuggestion =
         textAttribute != null
