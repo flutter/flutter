@@ -562,6 +562,21 @@ targets:
           "runtime_versions": ["ios-27-2_27b52"]
         }
 
+  # Runs the iOS tests with the iOS embedder API enabled.
+  # See https://github.com/flutter/flutter/issues/112232.
+  - name: Mac mac_ios_debug_unopt_sim_arm64_embedder_api
+    recipe: engine_v2/builder
+    bringup: true
+    timeout: 120
+    properties:
+      config_name: mac_ios_debug_unopt_sim_arm64_embedder_api
+      cpu: arm64
+      $flutter/osx_sdk: >-
+        {
+          "sdk_version": "27b52",
+          "runtime_versions": ["ios-27-2_27b52"]
+        }
+
   - name: Mac mac_ios_debug_unopt_sim_arm64_extension_safe
     recipe: engine_v2/builder
     timeout: 120

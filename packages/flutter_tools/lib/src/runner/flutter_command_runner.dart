@@ -476,11 +476,24 @@ class FlutterCommandRunner extends CommandRunner<void> {
               .command ??
           current;
     }
+    var rebuiltAnyParser = false;
     while (current != null) {
       if (current case final FlutterCommand flutterCommand) {
+        final ArgParser previousParser = flutterCommand.argParser;
         await flutterCommand.initializeDynamicOptions();
+        if (!identical(previousParser, flutterCommand.argParser)) {
+          rebuiltAnyParser = true;
+        }
       }
       current = current.parent;
+    }
+    if (rebuiltAnyParser) {
+      // `initializeDynamicOptions()` rebuilds `command.argParser` via `ExtensionArgParserMixin`,
+      // so `_argParser` must re-register command parsers before `super.run(args)` parses CLI flags.
+      final OutputPreferences outputPreferences = toolContext.outputPreferences;
+      _updateArgParser(
+        wrapColumn: outputPreferences.wrapText ? outputPreferences.wrapColumn : null,
+      );
     }
   }
 
