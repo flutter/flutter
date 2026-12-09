@@ -128,40 +128,124 @@ void main() {
     ]);
   });
 
-  test('a Paint wins over a Color, whichever comes later, as in TextStyle.merge', () {
+  test('a later color wins over an earlier Paint, and a later Paint over an earlier color', () {
     final background = Paint()..color = const Color(0xFF00FF00);
     final foreground = Paint()..color = const Color(0xFF0000FF);
+    const yellow = Color(0xFFFFFF00);
+    const red = Color(0xFFFF0000);
     const span = TextSpan(text: 'hello');
 
     // The earlier attribute has the paints, the later one the colors.
+    // TextStyle.merge alone would keep the paints.
     InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[
       _style(0, 5, TextStyle(background: background, foreground: foreground)),
-      _style(0, 5, const TextStyle(backgroundColor: Color(0xFFFFFF00), color: Color(0xFFFF0000))),
+      _style(0, 5, const TextStyle(backgroundColor: yellow, color: red)),
     ]);
-    TextStyle style = _leaves(result).single.$2!;
-    expect(style.background, same(background));
-    expect(style.backgroundColor, isNull);
-    expect(style.foreground, same(foreground));
-    expect(style.color, isNull);
+    expect(_leaves(result).single.$2, const TextStyle(backgroundColor: yellow, color: red));
 
-    // The other way around: here the later one wins as usual.
+    // Only one of the two pairs meets. The other Paint stays.
     result = TextAttribute.applyAll(span, <TextAttribute>[
-      _style(0, 5, const TextStyle(backgroundColor: Color(0xFFFFFF00), color: Color(0xFFFF0000))),
+      _style(0, 5, TextStyle(background: background, foreground: foreground)),
+      _style(0, 5, const TextStyle(color: red)),
+    ]);
+    expect(_leaves(result).single.$2, TextStyle(background: background, color: red));
+
+    // The other way around.
+    result = TextAttribute.applyAll(span, <TextAttribute>[
+      _style(0, 5, const TextStyle(backgroundColor: yellow, color: red)),
       _style(0, 5, TextStyle(background: background, foreground: foreground)),
     ]);
-    style = _leaves(result).single.$2!;
-    expect(style.background, same(background));
-    expect(style.backgroundColor, isNull);
-    expect(style.foreground, same(foreground));
-    expect(style.color, isNull);
+    expect(_leaves(result).single.$2, TextStyle(background: background, foreground: foreground));
 
-    // Two paints follow the rule: the later one wins.
+    // Two paints.
     final laterBackground = Paint()..color = const Color(0xFF00FFFF);
     result = TextAttribute.applyAll(span, <TextAttribute>[
       _style(0, 5, TextStyle(background: background)),
       _style(0, 5, TextStyle(background: laterBackground)),
     ]);
     expect(_leaves(result).single.$2!.background, same(laterBackground));
+
+    // Three attributes: the last one that sets the background wins.
+    result = TextAttribute.applyAll(span, <TextAttribute>[
+      _style(0, 5, const TextStyle(backgroundColor: yellow)),
+      _style(0, 5, TextStyle(background: background)),
+      _style(0, 5, const TextStyle(backgroundColor: red)),
+    ]);
+    expect(_leaves(result).single.$2, const TextStyle(backgroundColor: red));
+  });
+
+  test('dropping an earlier Paint keeps every other property of the earlier style', () {
+    final foreground = Paint()..color = const Color(0xFF0000FF);
+    final background = Paint()..color = const Color(0xFF00FF00);
+    const red = Color(0xFFFF0000);
+    const yellow = Color(0xFFFFFF00);
+    // Every property of TextStyle but color and backgroundColor.
+    final earlier = TextStyle(
+      inherit: false,
+      fontSize: 21,
+      fontWeight: FontWeight.w700,
+      fontStyle: FontStyle.italic,
+      letterSpacing: 2,
+      wordSpacing: 3,
+      textBaseline: TextBaseline.ideographic,
+      height: 1.5,
+      leadingDistribution: TextLeadingDistribution.even,
+      locale: const Locale('de', 'CH'),
+      foreground: foreground,
+      background: background,
+      shadows: const <Shadow>[Shadow(blurRadius: 4)],
+      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+      fontVariations: const <FontVariation>[FontVariation('wght', 600)],
+      decoration: TextDecoration.underline,
+      decorationColor: const Color(0xFF123456),
+      decorationStyle: TextDecorationStyle.wavy,
+      decorationThickness: 2,
+      debugLabel: 'earlier',
+      fontFamily: 'Family',
+      fontFamilyFallback: const <String>['Fallback'],
+      package: 'pkg',
+      overflow: TextOverflow.ellipsis,
+    );
+    final InlineSpan result = TextAttribute.applyAll(const TextSpan(text: 'hello'), <TextAttribute>[
+      _style(0, 5, earlier),
+      _style(0, 5, const TextStyle(color: red, backgroundColor: yellow)),
+    ]);
+    final TextStyle style = _leaves(result).single.$2!;
+    expect(style.foreground, isNull);
+    expect(style.background, isNull);
+    expect(style.color, red);
+    expect(style.backgroundColor, yellow);
+    // The same as the earlier style without its paints, in what is laid out
+    // and painted.
+    const expected = TextStyle(
+      inherit: false,
+      color: red,
+      backgroundColor: yellow,
+      fontSize: 21,
+      fontWeight: FontWeight.w700,
+      fontStyle: FontStyle.italic,
+      letterSpacing: 2,
+      wordSpacing: 3,
+      textBaseline: TextBaseline.ideographic,
+      height: 1.5,
+      leadingDistribution: TextLeadingDistribution.even,
+      locale: Locale('de', 'CH'),
+      shadows: <Shadow>[Shadow(blurRadius: 4)],
+      fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+      fontVariations: <FontVariation>[FontVariation('wght', 600)],
+      decoration: TextDecoration.underline,
+      decorationColor: Color(0xFF123456),
+      decorationStyle: TextDecorationStyle.wavy,
+      decorationThickness: 2,
+      fontFamily: 'Family',
+      fontFamilyFallback: <String>['Fallback'],
+      package: 'pkg',
+      overflow: TextOverflow.ellipsis,
+    );
+    expect(style.compareTo(expected), RenderComparison.identical);
+    expect(style.fontFamily, 'packages/pkg/Family');
+    expect(style.fontFamilyFallback, <String>['packages/pkg/Fallback']);
+    expect(style.getTextStyle().toString(), expected.getTextStyle().toString());
   });
 
   test('the order of the list decides, not the order of the ranges', () {

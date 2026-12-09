@@ -30,14 +30,16 @@ class TextAttribute {
 
   /// Style merged onto the text in [range], keeping unset properties.
   ///
-  /// Styles are merged with [TextStyle.merge]. Where attributes overlap, a
-  /// later one wins for a property that both set, with the exception that
-  /// [TextStyle.merge] has: a [TextStyle.foreground] wins over a
-  /// [TextStyle.color], and a [TextStyle.background] over a
-  /// [TextStyle.backgroundColor], whichever comes later.
+  /// Where attributes overlap, a later one wins for a property that both
+  /// set. That includes the two pairs of properties of which a style can only
+  /// have one: a later [TextStyle.color] replaces an earlier
+  /// [TextStyle.foreground], and a later [TextStyle.backgroundColor] replaces
+  /// an earlier [TextStyle.background], and the other way around. This is
+  /// unlike [TextStyle.merge], which keeps the `Paint`.
   ///
-  /// Against the style that the text already has, a [TextStyle.color] does
-  /// not show on text whose style has a [TextStyle.foreground].
+  /// Against the style that the text already has, the rules of a child
+  /// [TextSpan] apply: a [TextStyle.color] does not show on text whose style
+  /// has a [TextStyle.foreground].
   ///
   /// If null, no style is applied.
   final TextStyle? style;
@@ -46,8 +48,7 @@ class TextAttribute {
   ///
   /// [range] offsets are in `span.toPlainText(includeSemanticsLabels: false)`,
   /// and the result has the same plain text. Overlapping attributes merge in
-  /// list order with [TextStyle.merge]: later wins, except that a `Paint`
-  /// wins over a `Color` (see [style]).
+  /// list order (later wins, see [style]).
   ///
   /// Tree structure and style inheritance are preserved: a touched [TextSpan]
   /// becomes a textless parent whose children are its text pieces followed by
@@ -225,7 +226,7 @@ class _AttributeApplier {
     TextStyle? style;
     for (final index in indices) {
       final TextStyle next = _attributes[index].style!;
-      style = style?.merge(next) ?? next;
+      style = style == null ? next : _mergeLaterWins(style, next);
     }
     return style;
   }
@@ -351,4 +352,52 @@ class _AttributeApplier {
     // All touching attributes fell inside a single surrogate pair.
     return attributed ? pieces : null;
   }
+}
+
+// Merges [next] onto [base] so that [next] wins every property that it sets.
+//
+// [TextStyle.merge] alone does not do that for two pairs of properties. A
+// style has either a color or a Paint for its glyphs ([TextStyle.color] or
+// [TextStyle.foreground]), and for its background
+// ([TextStyle.backgroundColor] or [TextStyle.background]), and
+// [TextStyle.merge] keeps the Paint when either side has one. So a Paint of
+// [base] would win over a color of [next]. Here it is dropped first.
+TextStyle _mergeLaterWins(TextStyle base, TextStyle next) {
+  // A style cannot have both of a pair, so a [next] that has the color has no
+  // Paint of its own.
+  final bool dropForeground = base.foreground != null && next.color != null;
+  final bool dropBackground = base.background != null && next.backgroundColor != null;
+  if (!dropForeground && !dropBackground) {
+    return base.merge(next);
+  }
+  // [TextStyle.copyWith] cannot set a property to null, so the style is built
+  // again. This has to list every property of [TextStyle].
+  return TextStyle(
+    inherit: base.inherit,
+    color: base.color,
+    backgroundColor: base.backgroundColor,
+    fontSize: base.fontSize,
+    fontWeight: base.fontWeight,
+    fontStyle: base.fontStyle,
+    letterSpacing: base.letterSpacing,
+    wordSpacing: base.wordSpacing,
+    textBaseline: base.textBaseline,
+    height: base.height,
+    leadingDistribution: base.leadingDistribution,
+    locale: base.locale,
+    foreground: dropForeground ? null : base.foreground,
+    background: dropBackground ? null : base.background,
+    shadows: base.shadows,
+    fontFeatures: base.fontFeatures,
+    fontVariations: base.fontVariations,
+    decoration: base.decoration,
+    decorationColor: base.decorationColor,
+    decorationStyle: base.decorationStyle,
+    decorationThickness: base.decorationThickness,
+    debugLabel: base.debugLabel,
+    // These two getters already have the package in them.
+    fontFamily: base.fontFamily,
+    fontFamilyFallback: base.fontFamilyFallback,
+    overflow: base.overflow,
+  ).merge(next);
 }
