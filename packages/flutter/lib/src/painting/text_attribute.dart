@@ -44,7 +44,8 @@ class TextAttribute {
   /// its original children. Untouched spans (with untouched descendants) are
   /// kept by identity; if nothing is touched, [span] is returned unchanged.
   ///
-  /// For example, applying a yellow background to `[3, 5)` of:
+  /// For example, applying `TextRange(start: 3, end: 5)` with
+  /// `yellowBackground` to:
   ///
   /// ```dart
   /// TextSpan(
@@ -72,9 +73,11 @@ class TextAttribute {
   /// - [TextSpan.mouseCursor] is copied to each piece (it is not inherited).
   ///   Rebuilt spans and pieces are plain [TextSpan]s, even for subclasses.
   /// - Spans with [TextSpan.recognizer], [TextSpan.onEnter], [TextSpan.onExit],
-  ///   [TextSpan.semanticsLabel], or [TextSpan.semanticsIdentifier] are never
-  ///   split (to avoid duplicating hit targets or semantics); any overlapping
-  ///   attribute applies to the whole span.
+  ///   [TextSpan.semanticsLabel], or [TextSpan.semanticsIdentifier] are currently
+  ///   skipped (left unchanged) because [TextSpan] does not yet support these
+  ///   properties on a parent span for its children; see
+  ///   https://github.com/flutter/flutter/issues/197907 and
+  ///   https://github.com/flutter/flutter/issues/197960.
   /// - Ranges must not start or end inside a UTF-16 surrogate pair (asserts in
   ///   debug mode; snaps past the pair in release mode).
   /// - [PlaceholderSpan]s are never changed.
@@ -225,12 +228,11 @@ class _AttributeApplier {
     return _activeStyle;
   }
 
-  // Spans that act as a single pointer/semantics unit cannot be split.
-  //
-  // TODO(hannah-hyj): Split and wrap under a parent carrying these properties
-  // once TextSpan supports them for children:
-  // https://github.com/flutter/flutter/issues/197907 (label, identifier) and
-  // https://github.com/flutter/flutter/issues/197960 (recognizer, hover).
+  // TODO(hannah-hyj): Because of a limitation in TextSpan, these spans are
+  // currently skipped. Support them (split and keep these properties on a
+  // parent TextSpan) once https://github.com/flutter/flutter/issues/197907
+  // (label, identifier) and https://github.com/flutter/flutter/issues/197960
+  // (recognizer, hover) land.
   static bool _isOneUnit(TextSpan span) {
     return span.recognizer != null ||
         span.onEnter != null ||
@@ -306,15 +308,10 @@ class _AttributeApplier {
 
   // Splits [text] (spanning [start, end)) into attributed pieces, or null if untouched.
   List<InlineSpan>? _split(TextSpan span, String text, int start, int end) {
-    _moveTo(start);
     if (_isOneUnit(span)) {
-      final overlapping = SplayTreeSet<int>.of(_active);
-      for (int i = _nextStart; i < _byStart.length && _start(_byStart[i]) < end; i += 1) {
-        overlapping.add(_byStart[i]);
-      }
-      final TextStyle? style = _merge(overlapping);
-      return style == null ? null : <InlineSpan>[_piece(span, text, style)];
+      return null;
     }
+    _moveTo(start);
     if (_active.isEmpty && _nextChange(end) == end) {
       return null;
     }
@@ -331,25 +328,16 @@ class _AttributeApplier {
         pieceEnd += 1;
       }
       attributed = attributed || style != null;
-      pieces.add(_piece(span, text.substring(pieceStart - start, pieceEnd - start), style));
+      pieces.add(
+        TextSpan(
+          text: text.substring(pieceStart - start, pieceEnd - start),
+          style: style,
+          mouseCursor: span.mouseCursor,
+        ),
+      );
       pieceStart = pieceEnd;
     }
     // All touching attributes fell inside a single surrogate pair.
     return attributed ? pieces : null;
-  }
-
-  // Copies non-inherited properties to a piece (one-unit spans have a single
-  // piece; split spans have null recognizer/hover/semantics fields).
-  static TextSpan _piece(TextSpan span, String text, TextStyle? style) {
-    return TextSpan(
-      text: text,
-      style: style,
-      recognizer: span.recognizer,
-      mouseCursor: span.mouseCursor,
-      onEnter: span.onEnter,
-      onExit: span.onExit,
-      semanticsLabel: span.semanticsLabel,
-      semanticsIdentifier: span.semanticsIdentifier,
-    );
   }
 }
