@@ -92,8 +92,9 @@ tester gets `--vm-service-port=0` (any free port), and the engine loads the
 service isolate from `vmservice_snapshot.dill` next to the executable, where
 GN's build directory has it: both testers carry a copy in their package as
 runfiles (`flutter_vm_service_files`), and so does `runtime_unittests`, whose
-`DartIsolateTest` starts a service isolate -- in profile the copy is the AOT
-library the precompiled VM opens instead. `testing/testing.bzl`
+`DartIsolateTest` starts a service isolate -- in profile the kernel again (a
+host's testers are JIT VMs in that mode too) and, beside it, the AOT library
+a precompiled runtime opens. `testing/testing.bzl`
 reproduces this:
 
 1. `flutter_dart_tests` compiles each test to kernel with `dart_kernel`

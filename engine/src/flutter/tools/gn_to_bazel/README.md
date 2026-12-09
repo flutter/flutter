@@ -789,7 +789,7 @@ bus, which the run inherited from the bot), and which executables need the GPU t
 to them (`gpuBackendTests`: suites, and `flutter_tester_opengles`, an
 ordinary executable that the Dart suites run and that carries them as
 runfiles), and which start the VM's service isolate and need its kernel,
-or in profile its AOT snapshot, there too (`vmServiceBinaries`:
+and in profile its AOT snapshot besides, there too (`vmServiceBinaries`:
 `runtime_unittests` and the two testers; the engine looks next to the
 executable, where GN's root group lays `//flutter/shell/vmservice`'s files,
 and each package gets a `flutter_vm_service_files` copy).
