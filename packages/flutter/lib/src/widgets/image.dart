@@ -1156,7 +1156,14 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
   late DisposableBuildContext<State<Image>> _scrollAwareContext;
   Object? _lastException;
   StackTrace? _lastStack;
-  ImageStreamCompleterHandle? _completerHandle;
+
+  /// Keeps [_imageStream]'s [ImageStreamCompleter] alive while this state has
+  /// temporarily stopped listening to it.
+  ///
+  /// Managed exclusively by [_listenToStream] and [_stopListeningToStream].
+  ///
+  /// One should not change this directly.
+  ImageStreamCompleterHandle? _keepAliveHandle;
 
   /// True when animations are disabled and the image should not update, such as
   /// when [TickerMode] is disabled or [MediaQueryData.disableAnimations] is
@@ -1171,6 +1178,13 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
 
   /// The [MediaQueryData.disableAnimations] value that decides [_isPaused].
   bool _disableAnimations = false;
+
+  /// Whether this state should currently be listening to [_imageStream].
+  ///
+  /// When [_isPaused] is true, the stream is still listened to until the first
+  /// frame loads ([_frameNumber] is non-null) so the image can display its
+  /// initial frame before pausing.
+  bool get _shouldListenToStream => !_isPaused || _frameNumber == null;
 
   @override
   void initState() {
@@ -1192,7 +1206,6 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     assert(_tickerModeNotifier == null);
     _stopListeningToStream();
-    _completerHandle?.dispose();
     _scrollAwareContext.dispose();
     _replaceImage(info: null);
     super.dispose();
@@ -1223,10 +1236,10 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
 
   void _updatePaused() {
     _isPaused = !_tickerModeNotifier!.value.enabled || _disableAnimations;
-    if (_isPaused && _frameNumber != null) {
-      _stopListeningToStream(keepStreamAlive: true);
-    } else {
+    if (_shouldListenToStream) {
       _listenToStream();
+    } else {
+      _stopListeningToStream(keepStreamAlive: true);
     }
   }
 
@@ -1241,7 +1254,9 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
     }
     if (widget.image != oldWidget.image) {
       _resolveImage();
-      _listenToStream();
+      if (_shouldListenToStream) {
+        _listenToStream();
+      }
     }
   }
 
@@ -1256,6 +1271,9 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
   @override
   void reassemble() {
     _resolveImage(); // in case the image cache was flushed
+    if (_shouldListenToStream) {
+      _listenToStream();
+    }
     super.reassemble();
   }
 
@@ -1323,8 +1341,7 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
       // a listener is added. When we already show that frame, drop the clone
       // so that the frame number and wasSynchronouslyLoaded stay unchanged.
       imageInfo.dispose();
-      // didUpdateWidget may listen again while paused (when a new provider
-      // resolves to the same stream), so stop listening again.
+      // Keep the stream paused if a listener was added while paused.
       if (_isPaused) {
         _stopListeningToStream(keepStreamAlive: true);
       }
@@ -1371,9 +1388,8 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
       return;
     }
 
-    if (_isListeningToStream) {
-      _imageStream!.removeListener(_getListener());
-    }
+    final bool wasListening = _isListeningToStream;
+    _stopListeningToStream();
 
     if (!widget.gaplessPlayback) {
       setState(() {
@@ -1388,8 +1404,8 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
     });
 
     _imageStream = newStream;
-    if (_isListeningToStream) {
-      _imageStream!.addListener(_getListener());
+    if (wasListening) {
+      _listenToStream();
     }
   }
 
@@ -1398,26 +1414,44 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
       return;
     }
 
+    // Detach the previous keep-alive handle before adding the listener so a
+    // synchronous _handleImageFrame -> _stopListeningToStream(keepStreamAlive: true)
+    // can acquire and retain a handle for the current stream, while keeping the
+    // old handle alive across addListener so the stream is not disposed first.
+    final ImageStreamCompleterHandle? oldHandle = _keepAliveHandle;
+    _keepAliveHandle = null;
     _isListeningToStream = true;
-    _imageStream!.addListener(_getListener());
-    _completerHandle?.dispose();
-    _completerHandle = null;
+    try {
+      _imageStream!.addListener(_getListener());
+    } finally {
+      oldHandle?.dispose();
+    }
   }
 
   /// Stops listening to the image stream, if this state object has attached a
   /// listener.
   ///
-  /// If the listener from this state is the last listener on the stream, the
-  /// stream will be disposed. To keep the stream alive, set `keepStreamAlive`
-  /// to true, which create [ImageStreamCompleterHandle] to keep the completer
-  /// alive and is compatible with the [TickerMode] being off.
+  /// When `keepStreamAlive` is false (the default), any existing
+  /// [_keepAliveHandle] is also disposed, fully detaching this state from
+  /// [_imageStream] (which allows the stream to be disposed if no other
+  /// listeners or handles remain).
+  ///
+  /// When `keepStreamAlive` is true, an [ImageStreamCompleterHandle] is
+  /// acquired in [_keepAliveHandle] before removing the listener to keep the
+  /// completer alive across pauses such as [TickerMode] being off.
   void _stopListeningToStream({bool keepStreamAlive = false}) {
+    if (!keepStreamAlive) {
+      _keepAliveHandle?.dispose();
+      _keepAliveHandle = null;
+    }
+
     if (!_isListeningToStream) {
       return;
     }
 
-    if (keepStreamAlive && _completerHandle == null && _imageStream?.completer != null) {
-      _completerHandle = _imageStream!.completer!.keepAlive();
+    assert(_keepAliveHandle == null);
+    if (keepStreamAlive && _imageStream?.completer != null) {
+      _keepAliveHandle = _imageStream!.completer!.keepAlive();
     }
 
     // It's almost time to remove the last listener, which triggers the
