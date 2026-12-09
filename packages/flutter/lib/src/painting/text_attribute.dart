@@ -15,20 +15,20 @@ import 'text_style.dart';
 
 /// A style for one range of a text.
 ///
-/// A list of decorations is applied to an [InlineSpan] tree with [applyAll].
+/// A list of attributes is applied to an [InlineSpan] tree with [applyAll].
 ///
-/// The [range] is in the plain text of the undecorated tree, which is
+/// The [range] is in the plain text of the original tree, which is
 /// `toPlainText(includeSemanticsLabels: false)`. In that text a
 /// [PlaceholderSpan] is one code unit.
 @immutable
-class TextSpanDecoration {
-  /// Creates a decoration that merges [style] onto the text in [range].
-  const TextSpanDecoration({required this.range, required this.style});
+class TextAttribute {
+  /// Creates an attribute that merges [style] onto the text in [range].
+  const TextAttribute({required this.range, required this.style});
 
-  /// The range of the undecorated plain text that this decoration applies to.
+  /// The range of the original plain text that this attribute applies to.
   ///
   /// The range has to be valid and normalized: its start is not negative and
-  /// is not after its end. A decoration with a collapsed range does nothing.
+  /// is not after its end. An attribute with a collapsed range does nothing.
   /// The part of a range that is outside of the text is ignored.
   final TextRange range;
 
@@ -37,20 +37,20 @@ class TextSpanDecoration {
   /// The text keeps the properties that this style does not set.
   final TextStyle style;
 
-  /// Applies [decorations] to [span] and returns the decorated tree.
+  /// Applies [attributes] to [span] and returns the attributed tree.
   ///
-  /// Each [range] is in the plain text of [span]. Where decorations overlap,
-  /// their styles are merged in the order of the list, so a later decoration
+  /// Each [range] is in the plain text of [span]. Where attributes overlap,
+  /// their styles are merged in the order of the list, so a later attribute
   /// wins over an earlier one for a property that both set.
   ///
   /// The plain text of the result is the plain text of [span].
   ///
   /// The structure of the tree is kept. A [TextSpan] whose text is touched by
-  /// a decoration is turned into a span without text that has one child for
+  /// an attribute is turned into a span without text that has one child for
   /// each piece of the text, followed by the original children. Styles are
-  /// therefore inherited exactly as before. A span that no decoration touches,
-  /// and that has no descendant that a decoration touches, is kept by
-  /// identity. If no decoration touches anything, the result is [span] itself.
+  /// therefore inherited exactly as before. A span that no attribute touches,
+  /// and that has no descendant that an attribute touches, is kept by
+  /// identity. If no attribute touches anything, the result is [span] itself.
   ///
   /// A [TextSpan.mouseCursor] is not inherited by children, so it is copied to
   /// each piece. The pieces are plain [TextSpan]s, also if the span that was
@@ -60,7 +60,7 @@ class TextSpanDecoration {
   /// never split: a span with a [TextSpan.recognizer], a [TextSpan.onEnter], a
   /// [TextSpan.onExit], a [TextSpan.semanticsLabel] or a
   /// [TextSpan.semanticsIdentifier]. Each piece would be a tap target, a hover
-  /// region or an announcement of its own. A decoration that covers a part of
+  /// region or an announcement of its own. An attribute that covers a part of
   /// such a span is applied to all of it.
   ///
   /// A range must not start or end between the two code units of a surrogate
@@ -69,33 +69,33 @@ class TextSpanDecoration {
   /// that start or end is moved to after the pair.
   ///
   /// A [PlaceholderSpan] is never changed.
-  static InlineSpan applyAll(InlineSpan span, List<TextSpanDecoration> decorations) {
+  static InlineSpan applyAll(InlineSpan span, List<TextAttribute> attributes) {
     assert(() {
-      for (final decoration in decorations) {
-        if (!decoration.range.isValid || !decoration.range.isNormalized) {
+      for (final attribute in attributes) {
+        if (!attribute.range.isValid || !attribute.range.isNormalized) {
           throw FlutterError.fromParts(<DiagnosticsNode>[
-            ErrorSummary('A TextSpanDecoration has a range that is not valid.'),
+            ErrorSummary('A TextAttribute has a range that is not valid.'),
             ErrorDescription(
-              'The range of a decoration has to have a start that is not negative and that is '
-              'not after its end. The decoration was: $decoration',
+              'The range of an attribute has to have a start that is not negative and that is '
+              'not after its end. The attribute was: $attribute',
             ),
           ]);
         }
       }
-      if (decorations.isEmpty) {
+      if (attributes.isEmpty) {
         return true;
       }
       final String text = span.toPlainText(includeSemanticsLabels: false);
-      for (final decoration in decorations) {
-        for (final offset in <int>[decoration.range.start, decoration.range.end]) {
-          if (_Decorator._isInsideSurrogatePair(text, offset)) {
+      for (final attribute in attributes) {
+        for (final offset in <int>[attribute.range.start, attribute.range.end]) {
+          if (_AttributeApplier._isInsideSurrogatePair(text, offset)) {
             throw FlutterError.fromParts(<DiagnosticsNode>[
               ErrorSummary(
-                'A TextSpanDecoration has a range that starts or ends inside a surrogate pair.',
+                'A TextAttribute has a range that starts or ends inside a surrogate pair.',
               ),
               ErrorDescription(
                 'The offset $offset is between the two code units of one character. A range '
-                'has to start and end between characters. The decoration was: $decoration',
+                'has to start and end between characters. The attribute was: $attribute',
               ),
               ErrorHint(
                 'A match of a RegExp can start or end there if the RegExp was not created with '
@@ -107,11 +107,11 @@ class TextSpanDecoration {
       }
       return true;
     }());
-    if (decorations.isEmpty) {
+    if (attributes.isEmpty) {
       return span;
     }
-    final decorator = _Decorator(decorations);
-    return decorator.isEmpty ? span : decorator.visit(span);
+    final applier = _AttributeApplier(attributes);
+    return applier.isEmpty ? span : applier.visit(span);
   }
 
   @override
@@ -122,27 +122,27 @@ class TextSpanDecoration {
     if (other.runtimeType != runtimeType) {
       return false;
     }
-    return other is TextSpanDecoration && other.range == range && other.style == style;
+    return other is TextAttribute && other.range == range && other.style == style;
   }
 
   @override
   int get hashCode => Object.hash(range, style);
 
   @override
-  String toString() => '${objectRuntimeType(this, 'TextSpanDecoration')}($range, $style)';
+  String toString() => '${objectRuntimeType(this, 'TextAttribute')}($range, $style)';
 }
 
-// Walks a span tree in the order of its plain text, and applies decorations
+// Walks a span tree in the order of its plain text, and applies attributes
 // to it.
 //
-// The decorations are swept in the same order: while the walk moves forward
-// through the text, [_active] holds the decorations that cover the current
-// offset. A piece of text ends where that set changes, so each decoration is
+// The attributes are swept in the same order: while the walk moves forward
+// through the text, [_active] holds the attributes that cover the current
+// offset. A piece of text ends where that set changes, so each attribute is
 // looked at when it starts and when it ends, and not for every piece.
-class _Decorator {
-  _Decorator(this._decorations) {
-    for (var i = 0; i < _decorations.length; i += 1) {
-      final TextRange range = _decorations[i].range;
+class _AttributeApplier {
+  _AttributeApplier(this._attributes) {
+    for (var i = 0; i < _attributes.length; i += 1) {
+      final TextRange range = _attributes[i].range;
       if (range.isValid && range.isNormalized && !range.isCollapsed) {
         _byStart.add(i);
       }
@@ -152,24 +152,24 @@ class _Decorator {
     _byEnd.sort((int a, int b) => _end(a).compareTo(_end(b)));
   }
 
-  final List<TextSpanDecoration> _decorations;
+  final List<TextAttribute> _attributes;
 
-  // The indices of the decorations that do something, sorted by where they
+  // The indices of the attributes that do something, sorted by where they
   // start and by where they end.
   final List<int> _byStart = <int>[];
   late final List<int> _byEnd;
 
   bool get isEmpty => _byStart.isEmpty;
 
-  int _start(int index) => _decorations[index].range.start;
-  int _end(int index) => _decorations[index].range.end;
+  int _start(int index) => _attributes[index].range.start;
+  int _end(int index) => _attributes[index].range.end;
 
   // The offset in the plain text of the span that is visited next.
   int _offset = 0;
 
-  // The sweep: the indices of the decorations that cover the offset that
+  // The sweep: the indices of the attributes that cover the offset that
   // [_moveTo] was called with last. It is sorted, so that the styles are
-  // merged in the order of the list of decorations.
+  // merged in the order of the list of attributes.
   final SplayTreeSet<int> _active = SplayTreeSet<int>();
   int _nextStart = 0;
   int _nextEnd = 0;
@@ -188,7 +188,7 @@ class _Decorator {
     }
     while (_nextStart < _byStart.length && _start(_byStart[_nextStart]) <= offset) {
       final int index = _byStart[_nextStart];
-      // A decoration can be over before the sweep gets to it, if all of it is
+      // An attribute can be over before the sweep gets to it, if all of it is
       // inside something that is not split.
       if (_end(index) > offset) {
         _active.add(index);
@@ -214,13 +214,13 @@ class _Decorator {
   TextStyle? _merge(Iterable<int> indices) {
     TextStyle? style;
     for (final index in indices) {
-      final TextStyle next = _decorations[index].style;
+      final TextStyle next = _attributes[index].style;
       style = style?.merge(next) ?? next;
     }
     return style;
   }
 
-  // The style of the decorations that cover the position of the sweep, or
+  // The style of the attributes that cover the position of the sweep, or
   // null if there is none.
   TextStyle? get _style {
     if (!_activeStyleIsValid) {
@@ -255,7 +255,7 @@ class _Decorator {
         (text.codeUnitAt(index - 1) & 0xFC00) == 0xD800;
   }
 
-  /// Returns the decorated version of [span], or [span] itself if nothing in
+  /// Returns the attributed version of [span], or [span] itself if nothing in
   /// it is touched.
   ///
   /// The spans of a tree have to be visited in the order of the plain text.
@@ -323,11 +323,11 @@ class _Decorator {
   }
 
   // The pieces of the text of [span], which is at [start] to [end] of the
-  // plain text. Returns null if no decoration touches the text.
+  // plain text. Returns null if no attribute touches the text.
   List<InlineSpan>? _split(TextSpan span, String text, int start, int end) {
     _moveTo(start);
     if (_isOneUnit(span)) {
-      // Not split: one piece with every decoration that overlaps it. Those
+      // Not split: one piece with every attribute that overlaps it. Those
       // are the ones that cover its start, and the ones that start inside it.
       final overlapping = SplayTreeSet<int>.of(_active);
       for (int i = _nextStart; i < _byStart.length && _start(_byStart[i]) < end; i += 1) {
@@ -340,7 +340,7 @@ class _Decorator {
       return null;
     }
     final pieces = <InlineSpan>[];
-    var decorated = false;
+    var attributed = false;
     var pieceStart = start;
     while (pieceStart < end) {
       _moveTo(pieceStart);
@@ -352,13 +352,13 @@ class _Decorator {
         // release mode only: applyAll asserts that no range does this.
         pieceEnd += 1;
       }
-      decorated = decorated || style != null;
+      attributed = attributed || style != null;
       pieces.add(_piece(span, text.substring(pieceStart - start, pieceEnd - start), style));
       pieceStart = pieceEnd;
     }
-    // Not decorated: the only decorations in this text were inside one
+    // Not attributed: the only attributes in this text were inside one
     // surrogate pair.
-    return decorated ? pieces : null;
+    return attributed ? pieces : null;
   }
 
   // A piece of the text of [span], with what a child does not inherit from
