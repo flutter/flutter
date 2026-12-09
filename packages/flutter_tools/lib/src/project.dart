@@ -1720,3 +1720,8 @@ String? versionToParsableString(Version? version) {
 
   return '${version.major}.${version.minor}.${version.patch}';
 }
+
+/// Provides access to [FlutterProjectFactory].
+abstract interface class FlutterProjectFactoryProvider {
+  FlutterProjectFactory get projectFactory;
+}

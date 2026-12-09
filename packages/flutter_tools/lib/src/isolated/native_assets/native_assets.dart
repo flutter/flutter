@@ -12,6 +12,7 @@ import 'package:logging/logging.dart' as logging;
 import 'package:package_config/package_config_types.dart';
 import 'package:process/process.dart';
 
+import '../../android/android_sdk.dart' show AndroidSdkLocator;
 import '../../base/common.dart';
 import '../../base/error_handling_io.dart';
 import '../../base/file_system.dart';
@@ -20,7 +21,6 @@ import '../../base/platform.dart';
 import '../../base/process.dart';
 import '../../build_info.dart';
 import '../../build_system/exceptions.dart';
-import '../../context/android_context.dart' show AndroidSdkProvider;
 import '../../features.dart' show FeatureFlags;
 import '../../windows/visual_studio.dart';
 import 'android/native_assets.dart';
@@ -90,7 +90,7 @@ Future<DartHooksResult> runFlutterSpecificHooks({
   required BuildCodeAssetsOptions? buildCodeAssets,
   required bool buildDataAssets,
   required File? recordedUsesFile,
-  AndroidSdkProvider? androidSdkProvider,
+  AndroidSdkLocator? androidSdkLocator,
   VisualStudio? visualStudio,
 }) async {
   if (!await _hookRunRequired(buildRunner, featureFlags: featureFlags, logger: logger)) {
@@ -100,7 +100,7 @@ Future<DartHooksResult> runFlutterSpecificHooks({
   final buildStart = DateTime.now();
 
   final (:SerializedBuildResults results, buildResult: _) = await runFlutterSpecificBuildHooks(
-    androidSdkProvider: androidSdkProvider,
+    androidSdkLocator: androidSdkLocator,
     environmentDefines: environmentDefines,
     buildRunner: buildRunner,
     targetPlatform: targetPlatform,
@@ -121,7 +121,7 @@ Future<DartHooksResult> runFlutterSpecificHooks({
   final DartHooksResult linkResult;
   if (linkingEnabled) {
     linkResult = await runFlutterSpecificLinkHooks(
-      androidSdkProvider: androidSdkProvider,
+      androidSdkLocator: androidSdkLocator,
       environmentDefines: environmentDefines,
       buildRunner: buildRunner,
       targetPlatform: targetPlatform,
@@ -165,7 +165,7 @@ Future<DartHooksResult> runFlutterSpecificHooks({
 /// collected during the build stage.
 Future<({SerializedBuildResults results, DartHooksResult buildResult})>
 runFlutterSpecificBuildHooks({
-  required AndroidSdkProvider? androidSdkProvider,
+  required AndroidSdkLocator? androidSdkLocator,
   required Map<String, String> environmentDefines,
   required FlutterNativeAssetsBuildRunner buildRunner,
   required TargetPlatform targetPlatform,
@@ -188,7 +188,7 @@ runFlutterSpecificBuildHooks({
     buildMode: BuildMode buildMode,
     linkingEnabled: bool linkingEnabled,
   ) = await _setupHooks(
-    androidSdkProvider: androidSdkProvider,
+    androidSdkLocator: androidSdkLocator,
     environmentDefines: environmentDefines,
     buildRunner: buildRunner,
     targetPlatform: targetPlatform,
@@ -248,7 +248,7 @@ runFlutterSpecificBuildHooks({
 }
 
 List<AssetBuildTarget> _getTargets({
-  required AndroidSdkProvider? androidSdkProvider,
+  required AndroidSdkLocator? androidSdkLocator,
   required Map<String, String> environmentDefines,
   required TargetPlatform targetPlatform,
   required FileSystem fileSystem,
@@ -269,7 +269,7 @@ List<AssetBuildTarget> _getTargets({
   );
 
   return AssetBuildTarget.targetsFor(
-    androidSdkProvider: androidSdkProvider,
+    androidSdkLocator: androidSdkLocator,
     targetPlatform: targetPlatform,
     buildMode: buildMode,
     environmentDefines: environmentDefines,
@@ -281,7 +281,7 @@ List<AssetBuildTarget> _getTargets({
 }
 
 Future<({List<AssetBuildTarget> targets, BuildMode buildMode, bool linkingEnabled})> _setupHooks({
-  required AndroidSdkProvider? androidSdkProvider,
+  required AndroidSdkLocator? androidSdkLocator,
   required Map<String, String> environmentDefines,
   required FlutterNativeAssetsBuildRunner buildRunner,
   required TargetPlatform targetPlatform,
@@ -292,7 +292,7 @@ Future<({List<AssetBuildTarget> targets, BuildMode buildMode, bool linkingEnable
   required VisualStudio? visualStudio,
 }) async {
   final List<AssetBuildTarget> targets = _getTargets(
-    androidSdkProvider: androidSdkProvider,
+    androidSdkLocator: androidSdkLocator,
     environmentDefines: environmentDefines,
     targetPlatform: targetPlatform,
     fileSystem: fileSystem,
@@ -329,7 +329,7 @@ Future<({List<AssetBuildTarget> targets, BuildMode buildMode, bool linkingEnable
 /// The returned dependencies only include those collected during the link stage.
 /// The returned assets only include those produced during the link stage.
 Future<DartHooksResult> runFlutterSpecificLinkHooks({
-  required AndroidSdkProvider? androidSdkProvider,
+  required AndroidSdkLocator? androidSdkLocator,
   required Map<String, String> environmentDefines,
   required FlutterNativeAssetsBuildRunner buildRunner,
   required TargetPlatform targetPlatform,
@@ -352,7 +352,7 @@ Future<DartHooksResult> runFlutterSpecificLinkHooks({
     buildMode: BuildMode buildMode,
     linkingEnabled: bool linkingEnabled,
   ) = await _setupHooks(
-    androidSdkProvider: androidSdkProvider,
+    androidSdkLocator: androidSdkLocator,
     environmentDefines: environmentDefines,
     buildRunner: buildRunner,
     targetPlatform: targetPlatform,
@@ -432,7 +432,7 @@ DartHooksResult combineBuildAndLinkResults({
   required DartHooksResult linkResult,
 }) {
   final List<AssetBuildTarget> targets = _getTargets(
-    androidSdkProvider: null,
+    androidSdkLocator: null,
     environmentDefines: environmentDefines,
     targetPlatform: targetPlatform,
     fileSystem: fileSystem,
