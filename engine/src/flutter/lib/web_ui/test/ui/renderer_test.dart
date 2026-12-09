@@ -26,32 +26,23 @@ Future<void> testMain() async {
     EngineFlutterDisplay.instance.debugOverrideDevicePixelRatio(1.0);
   });
 
+  EngineFlutterView registerTestView(ui.Rect rect) {
+    final DomElement host = createHostElement(rect);
+    final view = EngineFlutterView(EnginePlatformDispatcher.instance, host);
+    EnginePlatformDispatcher.instance.viewManager.registerView(view);
+    addTearDown(() {
+      EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view.viewId);
+      host.remove();
+    });
+    return view;
+  }
+
   test('can render into multiple views', () async {
     const rect = ui.Rect.fromLTRB(0, 0, 180, 120);
 
-    final DomElement host1 = createHostElement(rect);
-    final view1 = EngineFlutterView(EnginePlatformDispatcher.instance, host1);
-    EnginePlatformDispatcher.instance.viewManager.registerView(view1);
-    addTearDown(() {
-      EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view1.viewId);
-      host1.remove();
-    });
-
-    final DomElement host2 = createHostElement(rect);
-    final view2 = EngineFlutterView(EnginePlatformDispatcher.instance, host2);
-    EnginePlatformDispatcher.instance.viewManager.registerView(view2);
-    addTearDown(() {
-      EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view2.viewId);
-      host2.remove();
-    });
-
-    final DomElement host3 = createHostElement(rect);
-    final view3 = EngineFlutterView(EnginePlatformDispatcher.instance, host3);
-    EnginePlatformDispatcher.instance.viewManager.registerView(view3);
-    addTearDown(() {
-      EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view3.viewId);
-      host3.remove();
-    });
+    final EngineFlutterView view1 = registerTestView(rect);
+    final EngineFlutterView view2 = registerTestView(rect);
+    final EngineFlutterView view3 = registerTestView(rect);
 
     await Future.wait([
       renderer.renderScene(paintRect(rect, red), view1, size: view1.physicalSize),
@@ -96,17 +87,6 @@ Future<void> testMain() async {
       'surfaceCount',
       'verticesCount',
     };
-
-    EngineFlutterView registerTestView(ui.Rect rect) {
-      final DomElement host = createHostElement(rect);
-      final view = EngineFlutterView(EnginePlatformDispatcher.instance, host);
-      EnginePlatformDispatcher.instance.viewManager.registerView(view);
-      addTearDown(() {
-        EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(view.viewId);
-        host.remove();
-      });
-      return view;
-    }
 
     test('dumps sequential scene payloads and skips unrendered views', () async {
       final dumps = <(String, Map<String, dynamic>)>[];

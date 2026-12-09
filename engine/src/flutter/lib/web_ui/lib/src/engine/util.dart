@@ -862,6 +862,8 @@ typedef DebugInfoDownloader = void Function(String filePrefix, Map<String, dynam
 @visibleForTesting
 DebugInfoDownloader? debugDownloadDebugInfoOverride;
 
+/// Downloads [json] as a timestamped JSON file prefixed with [filePrefix], or
+/// invokes [debugDownloadDebugInfoOverride] when set in tests.
 void downloadDebugInfo(String filePrefix, Map<String, dynamic> json) {
   final DebugInfoDownloader? override = debugDownloadDebugInfoOverride;
   if (override != null) {
