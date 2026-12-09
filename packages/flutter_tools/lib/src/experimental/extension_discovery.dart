@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:flutter_tools_core/flutter_tools_core.dart';
+import 'package:flutter_tools_core/isolate_transport.dart';
 import 'package:flutter_tools_core/json.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
@@ -153,10 +154,13 @@ class ExtensionConnection {
       throw StateError('ExtensionConnection has been disposed.');
     }
     _peer.registerMethod(method, (json_rpc.Parameters params) async {
-      final Object? rawValue = params.value;
-      final Map<String, Object?> paramMap = rawValue is Map<String, Object?>
-          ? rawValue
-          : const <String, Object?>{};
+      final Map<String, Object?> paramMap = switch (params.value) {
+        null => const <String, Object?>{},
+        final Map<String, Object?> map => map,
+        final Object other => throw json_rpc.RpcException.invalidParams(
+          'Expected params for "$method" to be a Map<String, Object?>, got ${other.runtimeType}.',
+        ),
+      };
       try {
         return await handler(paramMap);
       } on ToolExtensionException catch (error) {

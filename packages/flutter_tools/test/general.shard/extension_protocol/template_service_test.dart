@@ -63,7 +63,18 @@ final class _ConflictingPluginLinuxTemplateService extends TemplateService {
 final class _BuiltInCollisionTemplateService extends TemplateService {
   @override
   Set<String> supportedPlatforms(ExtensionTemplateType templateType) => switch (templateType) {
-    .app => const <String>{'linux', 'LINUX', '   ', ' padded_os ', 'valid_custom'},
+    .app => const <String>{
+      'linux',
+      'LINUX',
+      'MyOS',
+      'a/b',
+      '..',
+      'x,y',
+      '--help',
+      '   ',
+      ' padded_os ',
+      'valid_custom',
+    },
     _ => const <String>{},
   };
 
@@ -173,17 +184,13 @@ final class _FakeTemplateConnection extends Fake implements ExtensionConnection 
 }
 
 final class _FakeExtensionManager extends Fake implements ExtensionManager {
-  _FakeExtensionManager({required this.connections, this.onEnsureInitialized});
+  _FakeExtensionManager({required this.connections});
 
   @override
   final List<ExtensionConnection> connections;
 
-  final Future<void> Function()? onEnsureInitialized;
-
   @override
-  Future<void> ensureInitialized() async {
-    await onEnsureInitialized?.call();
-  }
+  Future<void> ensureInitialized() async {}
 }
 
 void main() {
@@ -342,51 +349,52 @@ void main() {
       );
     });
 
-    test('rejects built-in platform collisions with a warning', () async {
-      final (_, ExtensionTemplateManager templateManager) = await createManagers(
-        entryPoints: <ExtensionEntryPoint>[
-          _templateEntryPoint('builtin_collision_ext', _BuiltInCollisionTemplateService.new),
-        ],
-      );
+    test(
+      'rejects built-in platform collisions and invalid platform names with a warning',
+      () async {
+        final (_, ExtensionTemplateManager templateManager) = await createManagers(
+          entryPoints: <ExtensionEntryPoint>[
+            _templateEntryPoint('builtin_collision_ext', _BuiltInCollisionTemplateService.new),
+          ],
+        );
 
-      final Set<String> appPlatforms = await templateManager.getSupportedPlatforms(.app);
-      expect(appPlatforms, equals(const <String>{'valid_custom'}));
-      expect(
-        logger.warningText,
-        contains(
-          'Extension "builtin_collision_ext" attempted to register app platform template '
-          '"linux", which conflicts with a built-in Flutter platform.',
-        ),
-      );
-      expect(
-        logger.warningText,
-        contains(
-          'Extension "builtin_collision_ext" attempted to register app platform template '
-          '"LINUX", which conflicts with a built-in Flutter platform.',
-        ),
-      );
-      expect(
-        logger.warningText,
-        contains(
-          'Extension "builtin_collision_ext" returned invalid app platform identifier "   ".',
-        ),
-      );
-      expect(
-        logger.warningText,
-        contains(
-          'Extension "builtin_collision_ext" returned invalid app platform identifier '
-          '" padded_os ".',
-        ),
-      );
-      expect(
-        await templateManager.resolvePlatformTemplate(
-          platform: 'linux',
-          templateType: .app,
-          toolParameters: const <String, Object?>{},
-        ),
-        isNull,
-      );
-    });
+        final Set<String> appPlatforms = await templateManager.getSupportedPlatforms(.app);
+        expect(appPlatforms, equals(const <String>{'valid_custom'}));
+        expect(
+          logger.warningText,
+          contains(
+            'Extension "builtin_collision_ext" attempted to register app platform template '
+            '"linux", which conflicts with a built-in Flutter platform.',
+          ),
+        );
+        for (final invalid in const <String>[
+          'LINUX',
+          'MyOS',
+          'a/b',
+          '..',
+          'x,y',
+          '--help',
+          '   ',
+          ' padded_os ',
+        ]) {
+          expect(
+            logger.warningText,
+            contains(
+              'Extension "builtin_collision_ext" returned invalid app platform identifier '
+              '"$invalid".',
+            ),
+          );
+        }
+        expect(
+          await templateManager.resolvePlatformTemplate(
+            platform: 'linux',
+            templateType: .app,
+            toolParameters: const <String, Object?>{},
+          ),
+          isNull,
+        );
+      },
+    );
 
     test('logs warning when duplicate platform template is encountered', () async {
       final (_, ExtensionTemplateManager templateManager) = await createManagers(
@@ -635,35 +643,6 @@ void main() {
         );
       },
     );
-
-    test('retries loading after transient ensureInitialized failure', () async {
-      var attempts = 0;
-      final connection = _FakeTemplateConnection(
-        extensionName: 'retry_ext',
-        onSendRequest: (String method, Object? _) async => const <String, Object?>{
-          'app': <Object?>['retry_os'],
-        },
-      );
-      final templateManager = ExtensionTemplateManager(
-        extensionManager: _FakeExtensionManager(
-          connections: <ExtensionConnection>[connection],
-          onEnsureInitialized: () async {
-            attempts++;
-            if (attempts == 1) {
-              throw StateError('transient init error');
-            }
-          },
-        ),
-        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-        fileSystem: fs,
-        flutterRoot: '/flutter',
-        logger: logger,
-      );
-
-      await expectLater(templateManager.getSupportedPlatforms(.app), throwsStateError);
-      expect(await templateManager.getSupportedPlatforms(.app), const <String>{'retry_os'});
-      expect(attempts, 2);
-    });
 
     test('logs warnings for failed and malformed getSupportedPlatforms and rejects invalid RPC payloads', () async {
       final failingConnection = _FakeTemplateConnection(

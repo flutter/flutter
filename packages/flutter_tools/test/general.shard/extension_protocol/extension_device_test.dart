@@ -1975,45 +1975,72 @@ void main() {
       expect(logger.errorText, isEmpty);
     });
 
-    test(
-      'handles host-bearing UNC file URIs on POSIX without unhandled UnsupportedError',
-      () async {
-        final File prebuiltFile = fs.file('/prebuilt/app.pkg')..createSync(recursive: true);
-        final Uri uncUri = Uri.parse('file://server/share/app.pkg');
-        final device = ExtensionBackedDevice(
-          buildManager: _createBuildManager(logger: logger),
-          connection: _FakeExtensionConnection(extensionName: 'unc_ext'),
-          deviceService: _TestDeviceService(
-            onResolveApplication: (ExtensionApplicationResolutionContext _) async =>
-                ExtensionApplicationPackage(appId: 'com.example.app', bundleUri: uncUri),
-          ),
-          fileSystem: fs,
-          logger: logger,
-          targetDevice: targetDevice,
-        );
-        addTearDown(device.dispose);
+    test('rejects host-bearing UNC file URIs on POSIX and accepts them on Windows', () async {
+      final File prebuiltFile = fs.file('/prebuilt/app.pkg')..createSync(recursive: true);
+      // Create the authority-stripped POSIX path to confirm `package:path`'s
+      // POSIX `fromUri` does not silently match `/share/app.pkg`.
+      fs.file('/share/app.pkg').createSync(recursive: true);
+      final Uri uncUri = Uri.parse('file://server/share/app.pkg');
+      final posixDevice = ExtensionBackedDevice(
+        buildManager: _createBuildManager(logger: logger),
+        connection: _FakeExtensionConnection(extensionName: 'unc_ext'),
+        deviceService: _TestDeviceService(
+          onResolveApplication: (ExtensionApplicationResolutionContext _) async =>
+              ExtensionApplicationPackage(appId: 'com.example.app', bundleUri: uncUri),
+        ),
+        fileSystem: fs,
+        logger: logger,
+        targetDevice: targetDevice,
+      );
+      addTearDown(posixDevice.dispose);
 
-        expect(
-          await device.resolveApplicationPackage(
-            applicationBinary: prebuiltFile,
-            buildInfo: BuildInfo.debug,
-          ),
-          isNull,
-        );
-        expect(
-          logger.errorText,
-          contains('Extension "unc_ext" returned an unsupported bundle URI for "ext-device-1"'),
-        );
+      expect(
+        await posixDevice.resolveApplicationPackage(
+          applicationBinary: prebuiltFile,
+          buildInfo: BuildInfo.debug,
+        ),
+        isNull,
+      );
+      expect(
+        logger.errorText,
+        contains('Extension "unc_ext" returned an unsupported bundle URI for "ext-device-1"'),
+      );
 
-        logger.clear();
-        final app = ExtensionBackedApplicationPackage(bundleUri: uncUri, id: 'com.example.app');
-        expect(device.installBundleUri(app), isNull);
-        expect(
-          logger.errorText,
-          contains('Application bundle for "com.example.app" was not found.'),
-        );
-      },
-    );
+      logger.clear();
+      final app = ExtensionBackedApplicationPackage(bundleUri: uncUri, id: 'com.example.app');
+      expect(posixDevice.installBundleUri(app), isNull);
+      expect(logger.errorText, contains('Application bundle for "com.example.app" was not found.'));
+
+      logger.clear();
+      final windowsFs = MemoryFileSystem.test(style: FileSystemStyle.windows);
+      final File windowsPrebuilt = windowsFs.file(r'C:\prebuilt\app.pkg')
+        ..createSync(recursive: true);
+      windowsFs.file(r'\\server\share\app.pkg').createSync(recursive: true);
+      final windowsDevice = ExtensionBackedDevice(
+        buildManager: _createBuildManager(logger: logger),
+        connection: _FakeExtensionConnection(extensionName: 'unc_ext'),
+        deviceService: _TestDeviceService(
+          onResolveApplication: (ExtensionApplicationResolutionContext _) async =>
+              ExtensionApplicationPackage(appId: 'com.example.app', bundleUri: uncUri),
+        ),
+        fileSystem: windowsFs,
+        logger: logger,
+        targetDevice: targetDevice,
+      );
+      addTearDown(windowsDevice.dispose);
+
+      final ApplicationPackage? resolved = await windowsDevice.resolveApplicationPackage(
+        applicationBinary: windowsPrebuilt,
+        buildInfo: BuildInfo.debug,
+      );
+      expect(resolved, isA<PrebuiltExtensionBackedApplicationPackage>());
+      expect(
+        (resolved! as PrebuiltExtensionBackedApplicationPackage).applicationPackage.path,
+        r'\\server\share\app.pkg',
+      );
+      expect(windowsDevice.installBundleUri(resolved), uncUri);
+      expect(logger.errorText, isEmpty);
+    });
 
     test('formats ToolExtensionException (-32001) and default DeviceService UnsupportedError over real RPC', () async {
       final File bundleFile = fs.file('/build/app.pkg')..createSync(recursive: true);

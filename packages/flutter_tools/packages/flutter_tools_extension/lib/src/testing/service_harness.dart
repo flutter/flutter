@@ -30,7 +30,7 @@ final class ServiceTestHarness<T extends ToolExtensionService> {
 
   final _logs = <ExtensionLogMessage>[];
   final _notifications = <ExtensionRecordedNotification>[];
-  bool _disposed = false;
+  Future<void>? _disposeFuture;
 
   /// All `'extension.log'` notifications emitted by [service] in order.
   late final List<ExtensionLogMessage> logs = UnmodifiableListView<ExtensionLogMessage>(_logs);
@@ -49,10 +49,18 @@ final class ServiceTestHarness<T extends ToolExtensionService> {
 
   /// Awaits [ToolExtensionService.shutdown] and detaches from [service].
   Future<void> dispose() async {
-    if (_disposed) {
+    if (_disposeFuture case final Future<void> pending) {
+      try {
+        await pending;
+      } on Object {
+        // Already surfaced to the first caller.
+      }
       return;
     }
-    _disposed = true;
+    await (_disposeFuture = _dispose());
+  }
+
+  Future<void> _dispose() async {
     try {
       await service.shutdown();
     } finally {

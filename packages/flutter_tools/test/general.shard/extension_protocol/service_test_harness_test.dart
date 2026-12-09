@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension/testing.dart';
@@ -21,9 +23,9 @@ final class _FakeService extends ToolExtensionService {
   Future<Map<String, ExtensionRpcHandler>> initialize() async => <String, ExtensionRpcHandler>{};
 
   @override
-  Future<void> shutdown() async {
+  Future<void> shutdown() {
     shutdownCount++;
-    await onShutdown?.call(this);
+    return onShutdown?.call(this) ?? Future<void>.value();
   }
 }
 
@@ -147,21 +149,55 @@ void main() {
     });
 
     test('dispose detaches even when shutdown throws and remains idempotent', () async {
+      for (final onShutdown in <Future<void> Function(_FakeService)>[
+        (_FakeService _) async => throw StateError('async shutdown boom'),
+        (_FakeService _) => throw StateError('sync shutdown boom'),
+      ]) {
+        final service = _FakeService(onShutdown: onShutdown);
+        final harness = ServiceTestHarness<_FakeService>(service);
+        addTearDown(harness.dispose);
+
+        await expectLater(harness.dispose(), throwsStateError);
+        expect(service.shutdownCount, 1);
+        expect(() => service.log('after failed shutdown'), throwsStateError);
+
+        // Subsequent dispose (e.g., from addTearDown) is a no-op.
+        await harness.dispose();
+        expect(service.shutdownCount, 1);
+      }
+    });
+
+    test('concurrent dispose calls await the same shutdown and detach once', () async {
+      final shutdownCompleter = Completer<void>();
       final service = _FakeService(
-        onShutdown: (_FakeService _) async {
-          throw StateError('shutdown boom');
+        onShutdown: (_FakeService s) async {
+          await shutdownCompleter.future;
+          s.log('shutdown complete');
         },
       );
       final harness = ServiceTestHarness<_FakeService>(service);
       addTearDown(harness.dispose);
 
-      await expectLater(harness.dispose(), throwsStateError);
-      expect(service.shutdownCount, 1);
-      expect(() => service.log('after failed shutdown'), throwsStateError);
+      var secondCompleted = false;
+      final Future<void> first = harness.dispose();
+      final Future<void> second = harness.dispose().then((_) {
+        secondCompleted = true;
+      });
 
-      // Subsequent dispose (e.g., from addTearDown) is a no-op.
-      await harness.dispose();
+      await pumpEventQueue();
+      expect(secondCompleted, isFalse);
       expect(service.shutdownCount, 1);
+      service.log('during shutdown');
+
+      shutdownCompleter.complete();
+      await Future.wait<void>(<Future<void>>[first, second]);
+      expect(secondCompleted, isTrue);
+      expect(service.shutdownCount, 1);
+      expect(() => service.log('after dispose'), throwsStateError);
+      expect(harness.logs.map((ExtensionLogMessage m) => m.message), <String>[
+        'during shutdown',
+        'shutdown complete',
+      ]);
     });
   });
 }

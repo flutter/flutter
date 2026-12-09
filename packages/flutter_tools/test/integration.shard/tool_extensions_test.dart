@@ -320,22 +320,25 @@ final class _ConstMapService extends ToolExtensionService {
   @override
   Future<Map<String, ExtensionRpcHandler>> initialize() async => <String, ExtensionRpcHandler>{
     'roundTrip': (Map<String, Object?> params) {
-      final Object? top = params['k'];
-      final Map<String, Object?> nested = params['nested']! as Map<String, Object?>;
-      final List<Object?> items = params['items']! as List<Object?>;
+      final Object? top = params['hostKey'];
+      final Map<String, Object?> nested = params['hostNested']! as Map<String, Object?>;
+      final List<Object?> items = params['hostItems']! as List<Object?>;
       final Map<String, Object?> itemMap = items.first! as Map<String, Object?>;
-      if (top != 'v' || nested['inner'] != 'ok' || itemMap['item'] != 1) {
+      if (top != 'hostVal' || nested['inner'] != 'fromHost' || itemMap['item'] != 1) {
         throw StateError('Unexpected params: $params');
       }
+      // Return a const map distinct from the host's const map so receiver
+      // canonicalization cannot mask an unsanitized extension-to-host response.
       return const <String, Object?>{
-        'k': 'v',
-        'nested': <String, Object?>{'inner': 'ok'},
-        'items': <Object?>[
-          <String, Object?>{'item': 1},
+        'extKey': 'extVal',
+        'extNested': <String, Object?>{'inner': 'fromExt'},
+        'extItems': <Object?>[
+          <String, Object?>{'item': 2},
         ],
       };
     },
-    'echoCast': (Map<String, Object?> params) => params['castKey'],
+    'echoCast': (Map<String, Object?> params) =>
+        <Object?, Object?>{'extCastKey': params['hostCastKey']}.cast<String, Object?>(),
   };
 }
 
@@ -365,27 +368,26 @@ void main(List<String> args, Object? sendPort) {
       final Object? response = await connection.sendRequest(
         'echo.roundTrip',
         params: const <String, Object?>{
-          'k': 'v',
-          'nested': <String, Object?>{'inner': 'ok'},
-          'items': <Object?>[
+          'hostKey': 'hostVal',
+          'hostNested': <String, Object?>{'inner': 'fromHost'},
+          'hostItems': <Object?>[
             <String, Object?>{'item': 1},
           ],
         },
       );
       expect(response, isA<Map<String, Object?>>());
       final resultMap = response! as Map<String, Object?>;
-      expect(resultMap['k'], 'v');
-      expect((resultMap['nested']! as Map<String, Object?>)['inner'], 'ok');
-      expect(((resultMap['items']! as List<Object?>).first! as Map<String, Object?>)['item'], 1);
+      expect(resultMap['extKey'], 'extVal');
+      expect((resultMap['extNested']! as Map<String, Object?>)['inner'], 'fromExt');
+      expect(((resultMap['extItems']! as List<Object?>).first! as Map<String, Object?>)['item'], 2);
 
-      final rawCastSource = <Object?, Object?>{'castKey': 'castVal'};
-      expect(
-        await connection.sendRequest(
-          'echo.echoCast',
-          params: rawCastSource.cast<String, Object?>(),
-        ),
-        'castVal',
+      final rawCastSource = <Object?, Object?>{'hostCastKey': 'castVal'};
+      final Object? castResponse = await connection.sendRequest(
+        'echo.echoCast',
+        params: rawCastSource.cast<String, Object?>(),
       );
+      expect(castResponse, isA<Map<String, Object?>>());
+      expect((castResponse! as Map<String, Object?>)['extCastKey'], 'castVal');
     },
   );
 }

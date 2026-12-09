@@ -48,25 +48,13 @@ base class ExtensionTemplateManager {
   /// Retrieves custom platform identifiers for [templateType] by routing
   /// `template.getSupportedPlatforms` to active tool extensions.
   ///
-  /// Results are cached after the first successful load.
+  /// Results are cached after the first call.
   Future<Set<String>> getSupportedPlatforms(ExtensionTemplateType templateType) async {
     if (!_featureFlags.isToolExtensionsEnabled) {
       return const <String>{};
     }
-    await _ensureLoaded();
+    await (_loadFuture ??= _loadSupportedPlatforms());
     return cachedPlatforms(templateType);
-  }
-
-  Future<void> _ensureLoaded() async {
-    final Future<void> future = _loadFuture ??= _loadSupportedPlatforms();
-    try {
-      await future;
-    } on Object {
-      if (identical(_loadFuture, future)) {
-        _loadFuture = null;
-      }
-      rethrow;
-    }
   }
 
   Future<void> _loadSupportedPlatforms() async {
@@ -149,14 +137,14 @@ base class ExtensionTemplateManager {
           );
           continue;
         }
-        if (entry.isEmpty || entry.trim() != entry) {
+        if (!DeviceService.isValidPlatformName(entry)) {
           _logger.printWarning(
             'Extension "${connection.extensionName}" returned invalid ${type.name} '
             'platform identifier "$entry". Ignoring entry.',
           );
           continue;
         }
-        if (kAllCreatePlatforms.contains(entry.toLowerCase())) {
+        if (kAllCreatePlatforms.contains(entry)) {
           _logger.printWarning(
             'Extension "${connection.extensionName}" attempted to register ${type.name} '
             'platform template "$entry", which conflicts with a built-in Flutter platform. '
@@ -197,7 +185,7 @@ base class ExtensionTemplateManager {
     if (!_featureFlags.isToolExtensionsEnabled) {
       return null;
     }
-    await _ensureLoaded();
+    await (_loadFuture ??= _loadSupportedPlatforms());
 
     final ExtensionConnection? owner = _platformOwners[platform];
     if (owner == null || !cachedPlatforms(templateType).contains(platform)) {

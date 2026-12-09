@@ -11,6 +11,7 @@ import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:json_rpc_2/error_code.dart' as error_code;
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:meta/meta.dart';
+import 'package:path/path.dart' show Style; // flutter_ignore: package_path_import
 
 import '../application_package.dart';
 import '../artifacts.dart';
@@ -923,8 +924,12 @@ class ExtensionBackedDevice extends Device {
     return null;
   }
 
+  // `isValidArtifactUri` permits Windows UNC `file:` URIs (`file://server/share/...`),
+  // which `package:path`'s POSIX `fromUri` silently strips of their host authority
+  // (turning `file://server/share/app.pkg` into `/share/app.pkg`). Reject
+  // host-bearing URIs on non-Windows hosts instead of resolving the wrong path.
   static String? _tryFromFileUri(FileSystem fs, Uri uri) =>
-      uri.host.isNotEmpty && fs.path.separator != r'\' ? null : fs.path.fromUri(uri);
+      uri.host.isNotEmpty && fs.path.style != Style.windows ? null : fs.path.fromUri(uri);
 
   static Uri _resolveArtifactUri(FileSystem fs, File entity) {
     final String normalizedPath = fs.path.normalize(entity.absolute.path);
