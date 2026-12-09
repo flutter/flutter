@@ -207,17 +207,13 @@ void SurfaceTextureExternalTextureVKImpeller::ProcessFrame(
     VALIDATION_LOG << "Invalid external texture.";
     return;
   }
-  DlMatrix matrix = context.canvas->GetMatrix();
-  DlRect mapped_bounds = ToDlRect(bounds).TransformAndClipBounds(matrix);
-
   const auto& surface_context =
       SurfaceContextVK::Cast(*context.aiks_context->GetContext());
   const auto& context_vk = ContextVK::Cast(*surface_context.GetParent());
 
   auto dst_texture = GetCachedTextureSource(
-      surface_context.GetParent(),                                        //
-      ISize::MakeWH(mapped_bounds.GetWidth(), mapped_bounds.GetHeight())  //
-  );
+      surface_context.GetParent(),
+      ComputeTextureSize(ToDlRect(bounds), context.canvas->GetMatrix()));
   if (!dst_texture || !dst_texture->IsValid()) {
     VALIDATION_LOG << "Could not fetch trampoline texture target.";
     return;
@@ -281,6 +277,22 @@ void SurfaceTextureExternalTextureVKImpeller::Detach() {
   auto context = trampoline_->MakeCurrentContext();
   SurfaceTextureExternalTexture::Detach();
   cached_texture_source_.reset();
+}
+
+impeller::ISize SurfaceTextureExternalTextureVKImpeller::ComputeTextureSize(
+    const DlRect& bounds,
+    const DlMatrix& matrix) {
+  // Round rather than truncate. Under a fractional translation (for example,
+  // while scrolling), floating point error can produce a mapped size such as
+  // 891.99994 for a 892 pixel tall texture. Truncating that would make the
+  // size alternate between frames and reallocate the intermediate texture
+  // each time. See https://github.com/flutter/flutter/issues/197775.
+  const DlRect transformed = bounds.TransformAndClipBounds(matrix);
+  // Converting a non-finite size to integers is undefined behavior.
+  if (!transformed.IsFinite()) {
+    return {};
+  }
+  return impeller::ISize(transformed.GetSize().Round());
 }
 
 std::shared_ptr<impeller::AHBTextureSourceVK>
