@@ -369,13 +369,10 @@ class DependencyVersionCheckerTest {
             MockProjectFactory.createMockProjectContext(
                 minSdkVersions =
                     listOf(
-                        MinSdkVersion("debug", 24),
-                        MinSdkVersion("release", 24)
+                        MinSdkVersion("debug", SUPPORTED_SDK_VERSION.version),
+                        MinSdkVersion("release", SUPPORTED_SDK_VERSION.version)
                     )
             )
-
-        val mockLogger = context.project.logger
-        every { mockLogger.error(any()) } returns Unit
 
         DependencyVersionChecker.checkDependencyVersions(context.project)
 

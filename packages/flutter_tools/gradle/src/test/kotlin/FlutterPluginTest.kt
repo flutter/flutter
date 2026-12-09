@@ -781,6 +781,7 @@ class FlutterPluginTest {
 
         FlutterPlugin().apply(env.project)
         finalizeDslCallbacks.forEach { callback -> callback(appExtension) }
+        assertTrue(onVariantCallbacks.isNotEmpty(), "Expected FlutterPlugin.apply to register at least one onVariants callback")
         return { variant -> onVariantCallbacks.forEach { callback -> callback(variant) } }
     }
 
@@ -817,6 +818,7 @@ class FlutterPluginTest {
         every { mockComponentsExtension.onVariants(any(), capture(onVariantCallbacks)) } returns Unit
 
         FlutterPlugin().apply(project)
+        assertTrue(onVariantCallbacks.isNotEmpty(), "Expected FlutterPlugin.apply to register at least one onVariants callback")
         return { variant -> onVariantCallbacks.forEach { callback -> callback(variant) } }
     }
 

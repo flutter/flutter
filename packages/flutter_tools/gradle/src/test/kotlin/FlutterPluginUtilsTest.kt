@@ -720,14 +720,20 @@ class FlutterPluginUtilsTest {
         assertEquals("Baklava", result.toString())
     }
 
-    @Test
-    fun `detectLowCompileSdkVersionOrNdkVersion registers ValidateCompileSdkVersionTask`() {
+    private data class DetectLowCompileSdkHarness(
+        val project: Project,
+        val taskContainer: org.gradle.api.tasks.TaskContainer,
+        val taskProvider: org.gradle.api.tasks.TaskProvider<com.flutter.gradle.tasks.ValidateCompileSdkVersionTask>,
+        val androidComponents: AndroidComponentsExtension<Any, VariantBuilder, Variant>,
+        val onVariantsSlot: io.mockk.CapturingSlot<(Variant) -> Unit>
+    )
+
+    private fun stubDetectLowCompileSdkProject(): DetectLowCompileSdkHarness {
         val project = mockk<Project>()
         val taskContainer = mockk<org.gradle.api.tasks.TaskContainer>()
         val taskProvider = mockk<org.gradle.api.tasks.TaskProvider<com.flutter.gradle.tasks.ValidateCompileSdkVersionTask>>()
         val androidComponents = mockk<AndroidComponentsExtension<Any, VariantBuilder, Variant>>()
-        val variant = mockk<Variant>()
-        val lifecycleTasks = mockk<LifecycleTasks>()
+        val onVariantsSlot = slot<(Variant) -> Unit>()
 
         every { project.tasks } returns taskContainer
         every {
@@ -737,77 +743,70 @@ class FlutterPluginUtilsTest {
                 any<org.gradle.api.Action<com.flutter.gradle.tasks.ValidateCompileSdkVersionTask>>()
             )
         } returns taskProvider
-
         every {
             project.extensions.getByType(AndroidComponentsExtension::class.java)
         } returns androidComponents as AndroidComponentsExtension<*, *, *>
         every { androidComponents.finalizeDsl(match<(Any) -> Unit> { true }) } returns Unit
         every { androidComponents.selector() } returns mockk { every { all() } returns mockk() }
-        val onVariantsSlot = slot<(Variant) -> Unit>()
         every { androidComponents.onVariants(any(), capture(onVariantsSlot)) } returns Unit
+
+        return DetectLowCompileSdkHarness(
+            project = project,
+            taskContainer = taskContainer,
+            taskProvider = taskProvider,
+            androidComponents = androidComponents,
+            onVariantsSlot = onVariantsSlot
+        )
+    }
+
+    private fun mockVariantWithLifecycleTasks(): Pair<Variant, LifecycleTasks> {
+        val variant = mockk<Variant>()
+        val lifecycleTasks = mockk<LifecycleTasks>()
         every { variant.lifecycleTasks } returns lifecycleTasks
         every { lifecycleTasks.registerPreBuild(*anyVararg()) } returns Unit
+        return variant to lifecycleTasks
+    }
 
-        FlutterPluginUtils.detectLowCompileSdkVersionOrNdkVersion(project, emptyList())
-        onVariantsSlot.captured.invoke(variant)
+    @Test
+    fun `detectLowCompileSdkVersionOrNdkVersion registers ValidateCompileSdkVersionTask`() {
+        val harness = stubDetectLowCompileSdkProject()
+        val (variant, lifecycleTasks) = mockVariantWithLifecycleTasks()
+
+        FlutterPluginUtils.detectLowCompileSdkVersionOrNdkVersion(harness.project, emptyList())
+        harness.onVariantsSlot.captured.invoke(variant)
 
         verify(exactly = 1) {
-            taskContainer.register(
+            harness.taskContainer.register(
                 "validateCompileSdkVersion",
                 com.flutter.gradle.tasks.ValidateCompileSdkVersionTask::class.java,
                 any()
             )
         }
-        verify { androidComponents.finalizeDsl(match<(Any) -> Unit> { true }) }
-        verify(exactly = 1) { lifecycleTasks.registerPreBuild(taskProvider) }
-        verify(exactly = 0) { taskContainer.named(any<String>()) }
+        verify { harness.androidComponents.finalizeDsl(match<(Any) -> Unit> { true }) }
+        verify(exactly = 1) { lifecycleTasks.registerPreBuild(harness.taskProvider) }
+        verify(exactly = 0) { harness.taskContainer.named(any<String>()) }
     }
 
     @Test
     fun `detectLowCompileSdkVersionOrNdkVersion registers shared task as preBuild on each variant`() {
-        val project = mockk<Project>()
-        val taskContainer = mockk<org.gradle.api.tasks.TaskContainer>()
-        val taskProvider = mockk<org.gradle.api.tasks.TaskProvider<com.flutter.gradle.tasks.ValidateCompileSdkVersionTask>>()
-        val androidComponents = mockk<AndroidComponentsExtension<Any, VariantBuilder, Variant>>()
-        val debugVariant = mockk<Variant>()
-        val releaseVariant = mockk<Variant>()
-        val debugLifecycleTasks = mockk<LifecycleTasks>()
-        val releaseLifecycleTasks = mockk<LifecycleTasks>()
+        val harness = stubDetectLowCompileSdkProject()
+        val (debugVariant, debugLifecycleTasks) = mockVariantWithLifecycleTasks()
+        val (releaseVariant, releaseLifecycleTasks) = mockVariantWithLifecycleTasks()
 
-        every { project.tasks } returns taskContainer
-        every {
-            taskContainer.register(
-                "validateCompileSdkVersion",
-                com.flutter.gradle.tasks.ValidateCompileSdkVersionTask::class.java,
-                any<org.gradle.api.Action<com.flutter.gradle.tasks.ValidateCompileSdkVersionTask>>()
-            )
-        } returns taskProvider
-        every {
-            project.extensions.getByType(AndroidComponentsExtension::class.java)
-        } returns androidComponents as AndroidComponentsExtension<*, *, *>
-        every { androidComponents.finalizeDsl(match<(Any) -> Unit> { true }) } returns Unit
-        every { androidComponents.selector() } returns mockk { every { all() } returns mockk() }
-        val onVariantsSlot = slot<(Variant) -> Unit>()
-        every { androidComponents.onVariants(any(), capture(onVariantsSlot)) } returns Unit
-        every { debugVariant.lifecycleTasks } returns debugLifecycleTasks
-        every { releaseVariant.lifecycleTasks } returns releaseLifecycleTasks
-        every { debugLifecycleTasks.registerPreBuild(*anyVararg()) } returns Unit
-        every { releaseLifecycleTasks.registerPreBuild(*anyVararg()) } returns Unit
-
-        FlutterPluginUtils.detectLowCompileSdkVersionOrNdkVersion(project, emptyList())
-        onVariantsSlot.captured.invoke(debugVariant)
-        onVariantsSlot.captured.invoke(releaseVariant)
+        FlutterPluginUtils.detectLowCompileSdkVersionOrNdkVersion(harness.project, emptyList())
+        harness.onVariantsSlot.captured.invoke(debugVariant)
+        harness.onVariantsSlot.captured.invoke(releaseVariant)
 
         verify(exactly = 1) {
-            taskContainer.register(
+            harness.taskContainer.register(
                 "validateCompileSdkVersion",
                 com.flutter.gradle.tasks.ValidateCompileSdkVersionTask::class.java,
                 any()
             )
         }
-        verify(exactly = 1) { debugLifecycleTasks.registerPreBuild(taskProvider) }
-        verify(exactly = 1) { releaseLifecycleTasks.registerPreBuild(taskProvider) }
-        verify(exactly = 0) { taskContainer.named(any<String>()) }
+        verify(exactly = 1) { debugLifecycleTasks.registerPreBuild(harness.taskProvider) }
+        verify(exactly = 1) { releaseLifecycleTasks.registerPreBuild(harness.taskProvider) }
+        verify(exactly = 0) { harness.taskContainer.named(any<String>()) }
     }
 
     @Test
