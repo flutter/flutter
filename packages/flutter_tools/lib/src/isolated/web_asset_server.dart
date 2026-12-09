@@ -571,7 +571,9 @@ class WebAssetServer implements AssetReader {
     final String mimeType =
         mime.lookupMimeType(
           file.path,
-          headerBytes: await file.openRead(0, mime.defaultMagicNumbersMaxLength).first,
+          headerBytes: length > 0
+              ? await file.openRead(0, mime.defaultMagicNumbersMaxLength).first
+              : const <int>[],
         ) ??
         _kDefaultMimeType;
 
