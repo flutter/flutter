@@ -39,14 +39,14 @@ class InternalAgpApiImportTest {
 
     private fun findOffendingLines(
         sourceDir: File,
-        excludeFileNames: Set<String> = emptySet()
+        excludeRelativePaths: Set<String> = emptySet()
     ): List<String> =
         sourceDir
             .walkTopDown()
             .filter {
                 it.isFile &&
-                    it.extension in setOf("kt", "java", "groovy", "gradle") &&
-                    it.name !in excludeFileNames
+                    it.extension in setOf("kt", "kts", "java", "groovy", "gradle") &&
+                    it.relativeTo(sourceDir).invariantSeparatorsPath !in excludeRelativePaths
             }.flatMap { file ->
                 file.readLines().mapIndexedNotNull { index, line ->
                     if (internalApiPattern.containsMatchIn(line)) {
@@ -73,7 +73,7 @@ class InternalAgpApiImportTest {
         val offendingLines =
             findOffendingLines(
                 findSourceDir("src/test"),
-                excludeFileNames = setOf("InternalAgpApiImportTest.kt")
+                excludeRelativePaths = setOf("kotlin/validation/InternalAgpApiImportTest.kt")
             )
         assertTrue(
             offendingLines.isEmpty(),
