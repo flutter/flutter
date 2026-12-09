@@ -10,6 +10,7 @@ import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.DynamicFeatureBuildType
 import com.android.build.api.dsl.LibraryBuildType
 import com.android.build.api.variant.AndroidComponentsExtension
+import com.android.build.api.variant.LifecycleTasks
 import com.android.build.api.variant.Variant
 import com.android.build.api.variant.VariantBuilder
 import com.flutter.gradle.FlutterPluginUtils.BUILT_IN_KOTLIN_DOCS
@@ -724,9 +725,9 @@ class FlutterPluginUtilsTest {
         val project = mockk<Project>()
         val taskContainer = mockk<org.gradle.api.tasks.TaskContainer>()
         val taskProvider = mockk<org.gradle.api.tasks.TaskProvider<com.flutter.gradle.tasks.ValidateCompileSdkVersionTask>>()
-        val preBuildTaskProvider = mockk<org.gradle.api.tasks.TaskProvider<org.gradle.api.Task>>()
-
         val androidComponents = mockk<AndroidComponentsExtension<Any, VariantBuilder, Variant>>()
+        val variant = mockk<Variant>()
+        val lifecycleTasks = mockk<LifecycleTasks>()
 
         every { project.tasks } returns taskContainer
         every {
@@ -741,13 +742,16 @@ class FlutterPluginUtilsTest {
             project.extensions.getByType(AndroidComponentsExtension::class.java)
         } returns androidComponents as AndroidComponentsExtension<*, *, *>
         every { androidComponents.finalizeDsl(match<(Any) -> Unit> { true }) } returns Unit
-
-        every { taskContainer.named("preBuild") } returns preBuildTaskProvider
-        every { preBuildTaskProvider.configure(any()) } returns Unit
+        every { androidComponents.selector() } returns mockk { every { all() } returns mockk() }
+        val onVariantsSlot = slot<(Variant) -> Unit>()
+        every { androidComponents.onVariants(any(), capture(onVariantsSlot)) } returns Unit
+        every { variant.lifecycleTasks } returns lifecycleTasks
+        every { lifecycleTasks.registerPreBuild(*anyVararg()) } returns Unit
 
         FlutterPluginUtils.detectLowCompileSdkVersionOrNdkVersion(project, emptyList())
+        onVariantsSlot.captured.invoke(variant)
 
-        verify {
+        verify(exactly = 1) {
             taskContainer.register(
                 "validateCompileSdkVersion",
                 com.flutter.gradle.tasks.ValidateCompileSdkVersionTask::class.java,
@@ -755,7 +759,55 @@ class FlutterPluginUtilsTest {
             )
         }
         verify { androidComponents.finalizeDsl(match<(Any) -> Unit> { true }) }
-        verify { taskContainer.named("preBuild") }
+        verify(exactly = 1) { lifecycleTasks.registerPreBuild(taskProvider) }
+        verify(exactly = 0) { taskContainer.named(any<String>()) }
+    }
+
+    @Test
+    fun `detectLowCompileSdkVersionOrNdkVersion registers shared task as preBuild on each variant`() {
+        val project = mockk<Project>()
+        val taskContainer = mockk<org.gradle.api.tasks.TaskContainer>()
+        val taskProvider = mockk<org.gradle.api.tasks.TaskProvider<com.flutter.gradle.tasks.ValidateCompileSdkVersionTask>>()
+        val androidComponents = mockk<AndroidComponentsExtension<Any, VariantBuilder, Variant>>()
+        val debugVariant = mockk<Variant>()
+        val releaseVariant = mockk<Variant>()
+        val debugLifecycleTasks = mockk<LifecycleTasks>()
+        val releaseLifecycleTasks = mockk<LifecycleTasks>()
+
+        every { project.tasks } returns taskContainer
+        every {
+            taskContainer.register(
+                "validateCompileSdkVersion",
+                com.flutter.gradle.tasks.ValidateCompileSdkVersionTask::class.java,
+                any<org.gradle.api.Action<com.flutter.gradle.tasks.ValidateCompileSdkVersionTask>>()
+            )
+        } returns taskProvider
+        every {
+            project.extensions.getByType(AndroidComponentsExtension::class.java)
+        } returns androidComponents as AndroidComponentsExtension<*, *, *>
+        every { androidComponents.finalizeDsl(match<(Any) -> Unit> { true }) } returns Unit
+        every { androidComponents.selector() } returns mockk { every { all() } returns mockk() }
+        val onVariantsSlot = slot<(Variant) -> Unit>()
+        every { androidComponents.onVariants(any(), capture(onVariantsSlot)) } returns Unit
+        every { debugVariant.lifecycleTasks } returns debugLifecycleTasks
+        every { releaseVariant.lifecycleTasks } returns releaseLifecycleTasks
+        every { debugLifecycleTasks.registerPreBuild(*anyVararg()) } returns Unit
+        every { releaseLifecycleTasks.registerPreBuild(*anyVararg()) } returns Unit
+
+        FlutterPluginUtils.detectLowCompileSdkVersionOrNdkVersion(project, emptyList())
+        onVariantsSlot.captured.invoke(debugVariant)
+        onVariantsSlot.captured.invoke(releaseVariant)
+
+        verify(exactly = 1) {
+            taskContainer.register(
+                "validateCompileSdkVersion",
+                com.flutter.gradle.tasks.ValidateCompileSdkVersionTask::class.java,
+                any()
+            )
+        }
+        verify(exactly = 1) { debugLifecycleTasks.registerPreBuild(taskProvider) }
+        verify(exactly = 1) { releaseLifecycleTasks.registerPreBuild(taskProvider) }
+        verify(exactly = 0) { taskContainer.named(any<String>()) }
     }
 
     @Test
@@ -764,7 +816,6 @@ class FlutterPluginUtilsTest {
         val rootProject = mockk<Project>()
         val taskContainer = mockk<org.gradle.api.tasks.TaskContainer>()
         val taskProvider = mockk<org.gradle.api.tasks.TaskProvider<com.flutter.gradle.tasks.ValidateCompileSdkVersionTask>>()
-        val preBuildTaskProvider = mockk<org.gradle.api.tasks.TaskProvider<org.gradle.api.Task>>()
         val androidComponents = mockk<AndroidComponentsExtension<Any, VariantBuilder, Variant>>()
         val pluginProject = mockk<Project>()
         val extensionContainer = mockk<org.gradle.api.plugins.ExtensionContainer>()
@@ -796,9 +847,8 @@ class FlutterPluginUtilsTest {
             project.extensions.getByType(AndroidComponentsExtension::class.java)
         } returns androidComponents as AndroidComponentsExtension<*, *, *>
         every { androidComponents.finalizeDsl(match<(Any) -> Unit> { true }) } returns Unit
-
-        every { taskContainer.named("preBuild") } returns preBuildTaskProvider
-        every { preBuildTaskProvider.configure(any()) } returns Unit
+        every { androidComponents.selector() } returns mockk { every { all() } returns mockk() }
+        every { androidComponents.onVariants(any(), any<(Variant) -> Unit>()) } returns Unit
 
         val pluginList: List<Map<String?, Any?>> = listOf(mapOf("name" to "nonAndroidPlugin"))
         every { rootProject.findProject(":nonAndroidPlugin") } returns pluginProject
