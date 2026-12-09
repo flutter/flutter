@@ -228,6 +228,14 @@ const List<String> _bazelToolEnvironment = <String>[
 ];
 
 Future<void> _runGeneralToolTests() async {
+  final subpackageTestPaths = <String>[
+    for (final Directory dir in Directory(
+      path.join(_toolsPath, 'packages'),
+    ).listSync().whereType<Directory>())
+      if (Directory(path.join(dir.path, 'test')).existsSync())
+        path.join('packages', path.basename(dir.path), 'test'),
+  ]..sort();
+
   Future<void> runTests(List<String> testPaths, {bool allowNoTests = false}) {
     return runDartTest(
       _toolsPath,
@@ -252,9 +260,14 @@ Future<void> _runGeneralToolTests() async {
       orElse: (List<String> testPaths) => runTests(testPaths, allowNoTests: true),
     );
     await shard.run();
+    // The tool's subpackages (packages/flutter_tools/packages) have no Bazel
+    // test suites: their tests run as they do without --bazel.
+    if (subpackageTestPaths.isNotEmpty) {
+      await runTests(subpackageTestPaths);
+    }
     return;
   }
-  await runTests(<String>[path.join('test', 'general.shard')]);
+  await runTests(<String>[path.join('test', 'general.shard'), ...subpackageTestPaths]);
 }
 
 Future<void> _runCommandsToolTests() async {
