@@ -17,7 +17,8 @@ filegroup(
 
 # The tests parse the checkout's DEPS and pubspec.lock and check the
 # generated files against them, and the sysroot patch of fetched_archive.bzl
-# against install-sysroot.py's. lib/web_ui's pubspec.lock, the other lock
+# against install-sysroot.py's; one runs build_defs/web/felt_test_run.sh on
+# a made-up runfiles tree. lib/web_ui's pubspec.lock, the other lock
 # pub.lock.bzl mirrors, is not here: the engine's .gitignore ignores every
 # *.lock, so it exists only where `pub get` (felt) has run -- the test
 # checks it when it is there, under `dart test` in this directory.
@@ -30,6 +31,7 @@ dart_package_test(
         "//build_defs/dart:pub.lock.bzl",
         "//build_defs/repositories:deps.lock.bzl",
         "//build_defs/repositories:fetched_archive.bzl",
+        "//build_defs/web:felt_test_run.sh",
         "//engine/src/build/linux/sysroot_scripts:install-sysroot.py",
     ],
 )
