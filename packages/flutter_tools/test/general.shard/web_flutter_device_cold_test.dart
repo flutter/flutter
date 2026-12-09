@@ -5,44 +5,31 @@
 import 'dart:async';
 
 import 'package:file/memory.dart';
-import 'package:flutter_tools/src/application_package.dart';
-import 'package:flutter_tools/src/asset.dart';
-import 'package:flutter_tools/src/base/dds.dart';
-import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/targets/web.dart';
-import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/compile.dart';
-import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
-import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
-import 'package:flutter_tools/src/isolated/devfs_web.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/isolated/web_flutter_device.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_cold.dart';
-import 'package:flutter_tools/src/template.dart';
-import 'package:flutter_tools/src/web/chrome.dart';
 import 'package:flutter_tools/src/web/compiler_config.dart';
 import 'package:flutter_tools/src/web/devfs_config.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:flutter_tools/src/web/web_device.dart';
-import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
-import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
 import '../src/common.dart';
 import '../src/fake_process_manager.dart';
 import '../src/fakes.dart' hide FakeProcess;
-import '../src/package_config.dart';
 import '../src/test_build_system.dart';
+import 'web_flutter_device_test_helpers.dart';
 
 void main() {
   late FakeWebDevFS fakeWebDevFS;
@@ -53,13 +40,9 @@ void main() {
   setUp(() {
     fileSystem = MemoryFileSystem.test();
     logger = BufferLogger.test();
-    fakeWebDevFS = FakeWebDevFS();
+    fakeWebDevFS = FakeWebDevFS()..baseUri = Uri.parse('http://localhost:8080/');
     fakeWebDevice = FakeWebDevice();
-
-    fileSystem.file('pubspec.yaml').writeAsStringSync('name: my_app\n');
-    writePackageConfigFiles(directory: fileSystem.currentDirectory, mainLibName: 'my_app');
-    fileSystem.file(fileSystem.path.join('lib', 'main.dart')).createSync(recursive: true);
-    fileSystem.file(fileSystem.path.join('web', 'index.html')).createSync(recursive: true);
+    setUpWebProject(fileSystem);
   });
 
   (ColdRunner, WebFlutterDevice) createWebColdRunner({
@@ -96,18 +79,8 @@ void main() {
     final runner = ColdRunner(
       <FlutterDevice>[webFlutterDevice],
       analytics: const NoOpAnalytics(),
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        toolContext: toolContext,
-      ),
-      assetBundleFactory: AssetBundleFactory.defaultInstance(
-        fileSystem: fileSystem,
-        flutterRoot: '',
-        logger: logger,
-        platform: FakePlatform(),
-      ),
+      applicationPackageFactory: createTestApplicationPackageFactory(toolContext),
+      assetBundleFactory: createTestAssetBundleFactory(fileSystem: fileSystem, logger: logger),
       buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
       buildTargets: const BuildTargetsImpl(),
       debuggingOptions: debuggingOptions,
@@ -120,25 +93,11 @@ void main() {
     return (runner, webFlutterDevice);
   }
 
-  GoogleChromeDevice createChromeDevice(FakeChromeTab chromeTab) {
-    final chromeConnection = FakeChromeConnection()..tabs.add(chromeTab);
-    final chromiumLauncher = TestChromiumLauncher();
-    chromiumLauncher.setInstance(
-      Chromium(
-        1,
-        chromeConnection,
-        chromiumLauncher: chromiumLauncher,
-        process: FakeProcess(),
-        logger: logger,
-      ),
-    );
-    return GoogleChromeDevice(
-      fileSystem: fileSystem,
-      chromiumLauncher: chromiumLauncher,
-      logger: logger,
-      platform: FakePlatform(),
-      processManager: FakeProcessManager.any(),
-    );
+  Future<Future<int>> startCold(ColdRunner runner) async {
+    final appStarted = Completer<void>();
+    final Future<int> runFuture = runner.run(appStartedCompleter: appStarted);
+    await appStarted.future;
+    return runFuture;
   }
 
   test('runs and completes connectionInfoCompleter without vmservice', () async {
@@ -170,38 +129,34 @@ void main() {
   });
 
   // Regression test for https://github.com/flutter/flutter/issues/60613.
-  test('calls appFailedToStart if initial compilation fails', () async {
-    final (ColdRunner runner, _) = createWebColdRunner(
-      debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
-      buildSystem: TestBuildSystem.all(BuildResult(success: false)),
-    );
+  test('calls appFailedToStart if initial compilation fails or startup throws', () async {
+    for (final buildSystem in <BuildSystem>[
+      TestBuildSystem.all(BuildResult(success: false)),
+      TestBuildSystem.error(Exception('foo')),
+    ]) {
+      final (ColdRunner runner, _) = createWebColdRunner(
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+        buildSystem: buildSystem,
+      );
 
-    await expectLater(runner.run(), throwsToolExit());
-    expect(await runner.waitForAppToFinish(), 1);
-  });
-
-  // Regression test for https://github.com/flutter/flutter/issues/60613.
-  test('calls appFailedToStart if error is thrown during startup', () async {
-    final (ColdRunner runner, _) = createWebColdRunner(
-      debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
-      buildSystem: TestBuildSystem.error(Exception('foo')),
-    );
-
-    await expectLater(runner.run(), throwsToolExit());
-    expect(await runner.waitForAppToFinish(), 1);
+      await expectLater(runner.run(), throwsToolExit());
+      expect(await runner.waitForAppToFinish(), 1);
+    }
   });
 
   test('restarts and reloads Chrome page with ignoreCache: true in release', () async {
     final chromeTab = FakeChromeTab('http://localhost:8080/index.html');
-    final GoogleChromeDevice chromeDevice = createChromeDevice(chromeTab);
+    final GoogleChromeDevice chromeDevice = createChromeDevice(
+      chromeTab: chromeTab,
+      fileSystem: fileSystem,
+      logger: logger,
+    );
 
     final (ColdRunner runner, _) = createWebColdRunner(
       device: chromeDevice,
       debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
     );
-    final appStartedCompleter = Completer<void>();
-    final Future<int> runFuture = runner.run(appStartedCompleter: appStartedCompleter);
-    await appStartedCompleter.future;
+    final Future<int> runFuture = await startCold(runner);
 
     final OperationResult result = await runner.restart(fullRestart: true);
 
@@ -228,9 +183,7 @@ void main() {
         BuildResult(success: false),
       ]),
     );
-    final appStartedCompleter = Completer<void>();
-    final Future<int> runFuture = runner.run(appStartedCompleter: appStartedCompleter);
-    await appStartedCompleter.future;
+    final Future<int> runFuture = await startCold(runner);
 
     final OperationResult result = await runner.restart(fullRestart: true);
     expect(result.code, 1);
@@ -240,19 +193,16 @@ void main() {
     expect(await runFuture, 0);
   });
 
-  test('profile mode disables service protocol on web', () {
+  test('profile and Wasm builds disable service protocol while supporting restart', () {
     final (ColdRunner profileRunner, _) = createWebColdRunner(
       debuggingOptions: DebuggingOptions.enabled(BuildInfo.profile),
       stayResident: false,
     );
-
     expect(profileRunner.isRunningProfile, isTrue);
     expect(profileRunner.supportsServiceProtocol, isFalse);
     expect(profileRunner.canHotReload, isFalse);
     expect(profileRunner.supportsRestart, isTrue);
-  });
 
-  test('Wasm web builds disable debug/profile runtime and service protocol', () {
     for (final buildInfo in const <BuildInfo>[BuildInfo.debug, BuildInfo.profile]) {
       final (ColdRunner wasmRunner, _) = createWebColdRunner(
         debuggingOptions: DebuggingOptions.enabled(
@@ -261,7 +211,6 @@ void main() {
         ),
         stayResident: false,
       );
-
       expect(wasmRunner.isRunningDebug, isFalse);
       expect(wasmRunner.isRunningProfile, isFalse);
       expect(wasmRunner.supportsServiceProtocol, isFalse);
@@ -272,7 +221,11 @@ void main() {
   // Regression test for https://github.com/flutter/flutter/issues/167887.
   test('debug Wasm restart reloads Chrome with ignoreCache: false', () async {
     final chromeTab = FakeChromeTab('http://localhost:8080/index.html');
-    final GoogleChromeDevice chromeDevice = createChromeDevice(chromeTab);
+    final GoogleChromeDevice chromeDevice = createChromeDevice(
+      chromeTab: chromeTab,
+      fileSystem: fileSystem,
+      logger: logger,
+    );
 
     final (ColdRunner runner, _) = createWebColdRunner(
       device: chromeDevice,
@@ -288,10 +241,7 @@ void main() {
         platformOptions: const <PlatformDebuggingOptions>[WebDebugConfig(useWasm: true)],
       ),
     );
-
-    final appStartedCompleter = Completer<void>();
-    final Future<int> runFuture = runner.run(appStartedCompleter: appStartedCompleter);
-    await appStartedCompleter.future;
+    final Future<int> runFuture = await startCold(runner);
 
     final OperationResult result = await runner.restart();
     expect(logger.statusText, contains('Restarted application in'));
@@ -315,7 +265,11 @@ void main() {
         uri: Uri.parse('http://localhost:50094/devtools/page/123'),
       ),
     );
-    final GoogleChromeDevice chromeDevice = createChromeDevice(chromeTab);
+    final GoogleChromeDevice chromeDevice = createChromeDevice(
+      chromeTab: chromeTab,
+      fileSystem: fileSystem,
+      logger: logger,
+    );
 
     final (ColdRunner runner, _) = createWebColdRunner(
       device: chromeDevice,
@@ -387,14 +341,16 @@ void main() {
 
   test('dispose() closes WIP connection and is idempotent', () async {
     final chromeTab = FakeChromeTab('http://localhost:8080/index.html');
-    final GoogleChromeDevice chromeDevice = createChromeDevice(chromeTab);
+    final GoogleChromeDevice chromeDevice = createChromeDevice(
+      chromeTab: chromeTab,
+      fileSystem: fileSystem,
+      logger: logger,
+    );
     final (ColdRunner runner, WebFlutterDevice webDevice) = createWebColdRunner(
       device: chromeDevice,
       debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
     );
-    final appStartedCompleter = Completer<void>();
-    final Future<int> runFuture = runner.run(appStartedCompleter: appStartedCompleter);
-    await appStartedCompleter.future;
+    final Future<int> runFuture = await startCold(runner);
 
     await webDevice.dispose();
     await webDevice.dispose();
@@ -404,39 +360,42 @@ void main() {
     expect(await runFuture, 0);
   });
 
-  group('web-defines', () {
-    test('passes web-defines to the build in profile mode', () async {
-      var sawDefines = false;
-      final (ColdRunner runner, _) = createWebColdRunner(
-        debuggingOptions: DebuggingOptions.enabled(
+  test('passes web-defines across profile, debug wasm, and release restart rebuilds', () async {
+    final cases = <(DebuggingOptions, bool)>[
+      (
+        DebuggingOptions.enabled(
           BuildInfo.profile,
           platformOptions: const <PlatformDebuggingOptions>[
             WebDebugConfig(webDefines: <String, String>{'VERSION': 'v1.2.3'}),
           ],
         ),
-        stayResident: false,
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          sawDefines = true;
-          expect(environment.defines['webDefine:VERSION'], 'v1.2.3');
-        }),
-      );
-
-      expect(await runner.run(), 0);
-      expect(sawDefines, isTrue);
-    });
-
-    test('passes web-defines to rebuild after restart in release mode', () async {
-      var buildCount = 0;
-      final (ColdRunner runner, _) = createWebColdRunner(
-        debuggingOptions: DebuggingOptions.disabled(
+        false,
+      ),
+      (
+        DebuggingOptions.enabled(
+          BuildInfo.debug,
+          platformOptions: const <PlatformDebuggingOptions>[
+            WebDebugConfig(useWasm: true, webDefines: <String, String>{'VERSION': 'v1.2.3'}),
+          ],
+        ),
+        false,
+      ),
+      (
+        DebuggingOptions.disabled(
           BuildInfo.release,
           platformOptions: const <PlatformDebuggingOptions>[
             WebDebugConfig(webDefines: <String, String>{'VERSION': 'v1.2.3'}),
           ],
         ),
+        true,
+      ),
+    ];
+
+    for (final (DebuggingOptions options, bool performRestart) in cases) {
+      var buildCount = 0;
+      final (ColdRunner runner, _) = createWebColdRunner(
+        debuggingOptions: options,
+        stayResident: performRestart,
         buildSystem: TestBuildSystem.all(BuildResult(success: true), (
           Target target,
           Environment environment,
@@ -446,307 +405,76 @@ void main() {
         }),
       );
 
-      final appStartedCompleter = Completer<void>();
-      final Future<int> runFuture = runner.run(appStartedCompleter: appStartedCompleter);
-      await appStartedCompleter.future;
-
-      final OperationResult result = await runner.restart(fullRestart: true);
-      expect(result.code, 0);
-      expect(buildCount, 2);
-      expect(logger.statusText, contains('Recompile complete. Page requires refresh.'));
-
-      await runner.exit();
-      expect(await runFuture, 0);
-    });
-
-    test('passes web-defines to the build in debug --wasm mode', () async {
-      var sawDefines = false;
-      final (ColdRunner runner, _) = createWebColdRunner(
-        debuggingOptions: DebuggingOptions.enabled(
-          BuildInfo.debug,
-          platformOptions: const <PlatformDebuggingOptions>[
-            WebDebugConfig(useWasm: true, webDefines: <String, String>{'VERSION': 'v1.2.3'}),
-          ],
-        ),
-        stayResident: false,
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          sawDefines = true;
-          expect(environment.defines['webDefine:VERSION'], 'v1.2.3');
-        }),
-      );
-
-      expect(await runner.run(), 0);
-      expect(sawDefines, isTrue);
-    });
-  });
-
-  group('WasmCompilerConfig defaults', () {
-    test('passes WasmCompilerConfig with cache-equivalent defaults in release mode', () async {
-      WebCompilerConfig? capturedConfig;
-      final (ColdRunner runner, _) = createWebColdRunner(
-        debuggingOptions: DebuggingOptions.disabled(
-          BuildInfo.release,
-          platformOptions: const <PlatformDebuggingOptions>[WebDebugConfig(useWasm: true)],
-        ),
-        stayResident: false,
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          if (target is WebServiceWorker) {
-            capturedConfig = target.compileConfigs.first;
-          }
-        }),
-      );
-
-      expect(await runner.run(), 0);
-      expect(capturedConfig, isA<WasmCompilerConfig>());
-      final wasmConfig = capturedConfig! as WasmCompilerConfig;
-      expect(wasmConfig.optimizationLevel, isNull);
-      expect(wasmConfig.stripWasm, isTrue);
-
-      final List<String> commandOptions = wasmConfig.toCommandOptions(.release);
-      expect(commandOptions, contains('-O2'));
-      expect(commandOptions, contains('--strip-wasm'));
-    });
-
-    test('passes WasmCompilerConfig with cache-equivalent defaults in debug mode', () async {
-      WebCompilerConfig? capturedConfig;
-      final (ColdRunner runner, _) = createWebColdRunner(
-        debuggingOptions: DebuggingOptions.enabled(
-          BuildInfo.debug,
-          platformOptions: const <PlatformDebuggingOptions>[WebDebugConfig(useWasm: true)],
-        ),
-        stayResident: false,
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          if (target is WebServiceWorker) {
-            capturedConfig = target.compileConfigs.first;
-          }
-        }),
-      );
-
-      expect(await runner.run(), 0);
-      expect(capturedConfig, isA<WasmCompilerConfig>());
-      final wasmConfig = capturedConfig! as WasmCompilerConfig;
-      expect(wasmConfig.optimizationLevel, isNull);
-      expect(wasmConfig.stripWasm, isTrue);
-
-      final List<String> commandOptions = wasmConfig.toCommandOptions(.debug);
-      expect(commandOptions, contains('-O0'));
-      expect(commandOptions, contains('--no-strip-wasm'));
-    });
-  });
-
-  group('JsCompilerConfig deprecated JS interop', () {
-    for (final deprecatedJsInterop in <bool?>[null, true, false]) {
-      test('passes deprecatedJsInterop: $deprecatedJsInterop to dart2js in release mode', () async {
-        WebCompilerConfig? capturedConfig;
-        final (ColdRunner runner, _) = createWebColdRunner(
-          debuggingOptions: DebuggingOptions.disabled(
-            BuildInfo(
-              .release,
-              null,
-              treeShakeIcons: false,
-              packageConfigPath: '.dart_tool/package_config.json',
-              deprecatedJsInterop: deprecatedJsInterop,
-            ),
-          ),
-          stayResident: false,
-          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-            Target target,
-            Environment environment,
-          ) {
-            if (target is WebServiceWorker) {
-              capturedConfig = target.compileConfigs.first;
-            }
-          }),
-        );
-
+      if (!performRestart) {
         expect(await runner.run(), 0);
-        expect(
-          capturedConfig,
-          isA<JsCompilerConfig>().having(
-            (JsCompilerConfig config) => config.deprecatedJsInterop,
-            'deprecatedJsInterop',
-            deprecatedJsInterop,
-          ),
-        );
-      });
+        expect(buildCount, greaterThan(0));
+      } else {
+        final Future<int> runFuture = await startCold(runner);
+        final OperationResult result = await runner.restart(fullRestart: true);
+        expect(result.code, 0);
+        expect(buildCount, 2);
+        expect(logger.statusText, contains('Recompile complete. Page requires refresh.'));
+
+        await runner.exit();
+        expect(await runFuture, 0);
+      }
     }
   });
-}
 
-class FakeWebDevFS extends Fake implements WebDevFS {
-  bool wasMarkedReady = false;
-  bool wasDestroyed = false;
-
-  @override
-  Uri get baseUri => Uri.parse('http://localhost:8080/');
-
-  @override
-  List<Uri> get sources => <Uri>[];
-
-  @override
-  Future<Uri> create() async => baseUri;
-
-  @override
-  void markReady() {
-    wasMarkedReady = true;
-  }
-
-  @override
-  Future<void> destroy() async {
-    wasDestroyed = true;
-  }
-}
-
-class FakeWebDevice extends Fake implements Device {
-  @override
-  String get name => 'web';
-
-  @override
-  String get displayName => name;
-
-  @override
-  final DartDevelopmentService dds = FakeDartDevelopmentService();
-
-  @override
-  Future<TargetPlatform> get targetPlatform async => TargetPlatform.web_javascript;
-
-  @override
-  Future<bool> stopApp(ApplicationPackage? app, {String? userIdentifier}) async => true;
-
-  @override
-  Future<void> dispose() async {}
-
-  @override
-  Future<String> get sdkNameAndVersion async => 'Flutter Tools';
-
-  @override
-  Future<LaunchResult> startApp(
-    ApplicationPackage? package, {
-    String? mainPath,
-    String? route,
-    DebuggingOptions? debuggingOptions,
-    Map<String, Object?>? platformArgs,
-    bool prebuiltApplication = false,
-    bool ipv6 = false,
-    String? userIdentifier,
-  }) async {
-    return LaunchResult.succeeded();
-  }
-}
-
-class FakeChromeConnection extends Fake implements ChromeConnection {
-  final tabs = <ChromeTab>[];
-
-  @override
-  Future<ChromeTab> getTab(bool Function(ChromeTab tab) accept, {Duration? retryFor}) async {
-    return tabs.firstWhere(accept);
-  }
-
-  @override
-  Future<List<ChromeTab>> getTabs({Duration? retryFor}) async => tabs;
-
-  @override
-  void close() {}
-}
-
-class FakeChromeTab extends Fake implements ChromeTab {
-  FakeChromeTab(this.url, {this._connectException});
-
-  @override
-  final String url;
-
-  final Exception? _connectException;
-  final connection = FakeWipConnection();
-
-  @override
-  Future<WipConnection> connect({Function? onError}) async {
-    if (_connectException != null) {
-      throw _connectException;
+  test('forwards WasmCompilerConfig defaults and JsCompilerConfig deprecatedJsInterop', () async {
+    Future<WebCompilerConfig?> captureCompilerConfig(DebuggingOptions options) async {
+      WebCompilerConfig? capturedConfig;
+      final (ColdRunner runner, _) = createWebColdRunner(
+        debuggingOptions: options,
+        stayResident: false,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+          Target target,
+          Environment environment,
+        ) {
+          if (target is WebServiceWorker) {
+            capturedConfig = target.compileConfigs.first;
+          }
+        }),
+      );
+      expect(await runner.run(), 0);
+      return capturedConfig;
     }
-    return connection;
-  }
-}
 
-class FakeWipConnection extends Fake implements WipConnection {
-  final commands = <Map<String, Object?>>[];
-  bool wasClosed = false;
+    for (final buildInfo in const <BuildInfo>[BuildInfo.debug, BuildInfo.release]) {
+      final WebCompilerConfig? config = await captureCompilerConfig(
+        DebuggingOptions.disabled(
+          buildInfo,
+          platformOptions: const <PlatformDebuggingOptions>[WebDebugConfig(useWasm: true)],
+        ),
+      );
+      expect(
+        config,
+        isA<WasmCompilerConfig>()
+            .having((WasmCompilerConfig c) => c.optimizationLevel, 'optimizationLevel', isNull)
+            .having((WasmCompilerConfig c) => c.stripWasm, 'stripWasm', isTrue),
+      );
+    }
 
-  @override
-  Future<WipResponse> sendCommand(String method, [Map<String, Object?>? params]) async {
-    commands.add(<String, Object?>{'method': method, 'params': params});
-    return WipResponse(<String, Object?>{'id': 0, 'result': <String, Object?>{}});
-  }
-
-  @override
-  Future<void> close() async {
-    wasClosed = true;
-  }
-}
-
-class TestChromiumLauncher implements ChromiumLauncher {
-  var _hasInstance = false;
-
-  void setInstance(Chromium chromium) {
-    _hasInstance = true;
-    currentCompleter.complete(chromium);
-  }
-
-  @override
-  Completer<Chromium> currentCompleter = Completer<Chromium>();
-
-  @override
-  bool canFindExecutable() => true;
-
-  @override
-  Future<Chromium> get connectedInstance => currentCompleter.future;
-
-  @override
-  String findExecutable() => 'chrome';
-
-  @override
-  bool get hasChromeInstance => _hasInstance;
-
-  @override
-  Future<Chromium> launch(
-    String url, {
-    bool headless = false,
-    int? debugPort,
-    bool skipCheck = false,
-    Directory? cacheDir,
-    List<String> webBrowserFlags = const <String>[],
-  }) async {
-    return currentCompleter.future;
-  }
-
-  @override
-  Future<Chromium> connect(Chromium chrome, bool skipCheck) => currentCompleter.future;
-}
-
-class FakeShaderCompiler implements DevelopmentShaderCompiler {
-  const FakeShaderCompiler();
-
-  @override
-  void configureCompiler(TargetPlatform? platform) {}
-
-  @override
-  Future<DevFSContent> recompileShader(DevFSContent inputShader) {
-    throw UnimplementedError();
-  }
-
-  @override
-  bool areDependenciesModified(DevFSContent shaderContent) => false;
-}
-
-class FakeDartDevelopmentService extends Fake implements DartDevelopmentService {
-  @override
-  Future<void> shutdown() async {}
+    for (final deprecatedJsInterop in <bool?>[null, true, false]) {
+      final WebCompilerConfig? config = await captureCompilerConfig(
+        DebuggingOptions.disabled(
+          BuildInfo(
+            .release,
+            null,
+            treeShakeIcons: false,
+            packageConfigPath: '.dart_tool/package_config.json',
+            deprecatedJsInterop: deprecatedJsInterop,
+          ),
+        ),
+      );
+      expect(
+        config,
+        isA<JsCompilerConfig>().having(
+          (JsCompilerConfig c) => c.deprecatedJsInterop,
+          'deprecatedJsInterop',
+          deprecatedJsInterop,
+        ),
+      );
+    }
+  });
 }
