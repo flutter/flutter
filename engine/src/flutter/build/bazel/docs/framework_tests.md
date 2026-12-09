@@ -557,9 +557,9 @@ is laid when a local test needs it). A test stays on the bot by tag:
 `flutter_tests`' `network = True` suites, and `dart_tests`' `network`,
 `browser`, `browser_driver`, `browser_files`, `display`, `tools`,
 `unsandboxed` and `host` (a per-file list: dev/tools' engine-version tests
-run `git`, which a worker's image lacks; devicelab's runner_test starts
-thirty VMs against a minute), which is every shard of the tool's and four
-pure-Dart files.
+run `git` and its update_dart_sdk_test `curl` and `unzip`, which a worker's
+image lacks; devicelab's runner_test starts thirty VMs against a minute),
+which is every shard of the tool's and five pure-Dart files.
 The workers are
 2-vCPU Debian 11 machines whose clock is UTC, which is why archives are
 zipped on the bot (build_defs/dist/zip_bundle.bzl). `test.dart --no-bazel-rbe` keeps a shard's
