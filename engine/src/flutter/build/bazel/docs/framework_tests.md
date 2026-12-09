@@ -466,8 +466,8 @@ bin/cache/dart-sdk/bin/dart dev/bots/test.dart --dry-run                        
 One `bazelisk test --config=prebuilt_engine --keep_going --test_output=errors
 --skip_incompatible_explicit_targets` runs a shard's targets from the
 repository root (`--config=ci` too on a bot; the other shards -- web,
-analyze, docs, Android, customer testing -- have no Bazel path and run as
-they always did). A shard's
+analyze, docs, the Android shards of their own, customer testing -- have no
+Bazel path and run as they always did). A shard's
 steps map to the suites the root `BUILD.bazel` gathers: the `flutter test`
 or `dart test` of a package to its `tests` suite, each packages/flutter test
 directory to its own, the tool's shards to theirs. Because a BUILD file
@@ -490,8 +490,12 @@ private tests, integration_test's Gradle unit test and the tracing app
 builds (the slow subshard is mostly these), android_semantics_testing and
 examples/image_list (no BUILD file), packages/flutter/test/dart (a
 browser's test), the bindings_test_failure check, the tool's native-asset
-example apps, and the integration shard's Android and Apple files (their
-Bazel shards want the engine's Android artifacts or a Mac). What differs
+example apps, and of the integration shard the Apple files and, on a Mac,
+the Android files. On a Linux host the integration shard's files that
+build for Android are covered with `//packages/flutter_tools:android_shard`
+(Gradle's downloads come from the network, as above); test.dart does not
+route that shard on a Mac, where it has not been run this way, nor the
+apple shard. What differs
 from `flutter test` by design: the gallery and the libraries run once, with
 creation locations (the Bazel tree builds the no-tracking variant for
 test/widgets only); `REDUCED_TEST_SET` is ignored
@@ -509,7 +513,9 @@ the same `ResultDbRecorder` (`BazelShard`'s `_reportToResultDb`;
 `bazelTestResults`), a no-op off LUCI.
 Before the tool's commands, integration and web shards, test.dart runs
 `flutter precache --<host desktop> --web` (the sets the facsimile lays and
-the sandboxed tool cannot fetch).
+the sandboxed tool cannot fetch), and before the integration shard on a
+Linux host `--android` too (the Android files' tests have the network, but
+without the set in `bin/cache` each would fetch it for itself).
 
 Bazel's state goes where `bazel_ci.py` keeps it for this checkout, so that
 the two share a server and its caches: `.bazel_ci/` in the checkout for a
