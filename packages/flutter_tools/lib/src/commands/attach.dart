@@ -150,7 +150,9 @@ class AttachCommand extends FlutterCommand {
   // time to respond.
   static const _hostVmServiceProbeTimeout = Duration(milliseconds: 500);
   static const _localhostHostname = 'localhost';
-  static const _supportedProbeSchemes = <String>{'http', 'ws'};
+  static const _wsScheme = 'ws';
+  static const _wsPathSegment = 'ws';
+  static const _supportedProbeSchemes = <String>{'http', _wsScheme};
   static const _vmServiceVersionMethod = 'getVersion';
   static const _vmServiceVersionType = 'Version';
 
@@ -541,16 +543,18 @@ known, it can be explicitly provided to attach via the command-line, e.g.
   /// Checks whether [uri] is already served by a live Dart VM Service or DDS
   /// instance on the host machine.
   ///
-  /// Returns the normalized HTTP base URI (with a trailing slash) when the host
-  /// responds to `GET <uri>/getVersion` with a VM Service `Version` payload, or
-  /// `null` if the probe fails so the caller falls back to device port
-  /// forwarding.
+  /// Returns the normalized HTTP base URI (with a trailing slash, and with any
+  /// trailing `/ws` segment stripped for `ws://` URIs) when the host responds
+  /// to `GET <uri>/getVersion` with a VM Service `Version` payload, or `null`
+  /// if the probe fails so the caller falls back to device port forwarding.
   ///
   /// Only loopback `http` and `ws` URIs are probed so non-local addresses are
   /// never contacted directly. Verifying the auth-coded `getVersion` response
   /// prevents false positives if an unrelated local server, or a different VM
   /// Service instance with another auth code (which returns HTTP 403), is
-  /// listening on the same port.
+  /// listening on the same port. When the target was launched with
+  /// `--disable-service-auth-codes`, the path is `/` and any unauthenticated VM
+  /// Service listening on that loopback port will match.
   Future<Uri?> _probeHostVmServiceUri(Uri uri, {required Logger logger}) async {
     final String host = uri.host;
     final bool isLoopback =
@@ -559,10 +563,14 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     if (!_supportedProbeSchemes.contains(uri.scheme) || !isLoopback) {
       return null;
     }
-    // Normalize `ws://` to `http://` and ensure a trailing slash so `resolve`
-    // appends `getVersion` beneath the auth-code path segment and the returned
-    // URI matches the shape produced by `buildVMServiceUri`.
-    final String path = uri.path.endsWith('/') ? uri.path : '${uri.path}/';
+    // Normalize `ws://` to `http://`, strip any trailing `/ws` segment from
+    // WebSocket URLs, and ensure a trailing slash so `resolve` appends
+    // `getVersion` beneath the auth-code path segment and the returned URI
+    // matches the shape produced by `buildVMServiceUri`.
+    String path = uri.path.endsWith('/') ? uri.path : '${uri.path}/';
+    if (uri.scheme == _wsScheme && path.endsWith('/$_wsPathSegment/')) {
+      path = path.substring(0, path.length - _wsPathSegment.length - 1);
+    }
     final hostUri = Uri(scheme: 'http', host: host, port: uri.port, path: path);
     final Uri versionUri = hostUri.resolve(_vmServiceVersionMethod);
     final HttpClient httpClient = _httpClientFactory()
@@ -590,7 +598,7 @@ known, it can be explicitly provided to attach via the command-line, e.g.
       // Bound the full request and body read so a stalled local listener cannot
       // delay falling back to port forwarding.
       if (await probe().timeout(_hostVmServiceProbeTimeout)) {
-        logger.printTrace(
+        logger.printStatus(
           'Dart VM Service at $hostUri is already reachable on the host; skipping port forwarding.',
         );
         return hostUri;

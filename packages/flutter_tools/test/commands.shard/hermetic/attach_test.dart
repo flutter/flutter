@@ -61,6 +61,28 @@ class FakeProcessInfo extends Fake implements ProcessInfo {
   int maxRss = 0;
 }
 
+class _HangingHttpClient extends FakeHttpClient {
+  _HangingHttpClient() : super.list(const <FakeRequest>[]);
+
+  bool closedWithForce = false;
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async => _HangingHttpClientRequest();
+
+  @override
+  void close({bool force = false}) {
+    closedWithForce = force;
+  }
+}
+
+class _HangingHttpClientRequest extends Fake implements HttpClientRequest {
+  @override
+  bool followRedirects = true;
+
+  @override
+  Future<HttpClientResponse> close() => Completer<HttpClientResponse>().future;
+}
+
 void main() {
   tearDown(() {
     MacOSDesignedForIPadDevices.allowDiscovery = false;
@@ -1126,7 +1148,9 @@ void main() {
       test('skips port forwarding when loopback VM Service responds on host', () async {
         final cases = <(String, String)>[
           ('http://127.0.0.1:$targetPort$authPath', 'http://127.0.0.1:$targetPort$authPath'),
-          ('ws://127.0.0.1:$targetPort/xsSxFdf3-el=', 'http://127.0.0.1:$targetPort$authPath'),
+          ('http://127.0.0.1:$targetPort/xsSxFdf3-el=', 'http://127.0.0.1:$targetPort$authPath'),
+          ('ws://127.0.0.1:$targetPort${authPath}ws', 'http://127.0.0.1:$targetPort$authPath'),
+          ('ws://127.0.0.1:$targetPort/ws', 'http://127.0.0.1:$targetPort/'),
           ('http://localhost:$targetPort$authPath', 'http://localhost:$targetPort$authPath'),
           ('http://[::1]:$targetPort$authPath', 'http://[::1]:$targetPort$authPath'),
         ];
@@ -1173,10 +1197,6 @@ void main() {
             'invalid JSON',
             FakeRequest(defaultProbeUri, response: FakeResponse(body: utf8.encode('<html>'))),
           ),
-          (
-            'TimeoutException',
-            FakeRequest(defaultProbeUri, responseError: TimeoutException('timed out')),
-          ),
         ];
 
         for (final (String reason, FakeRequest request) in cases) {
@@ -1196,6 +1216,32 @@ void main() {
           expect(portForwarder.forwardedPorts, hasLength(1), reason: reason);
           expect(portForwarder.forwardedPorts.single.devicePort, targetPort, reason: reason);
         }
+      });
+
+      test('falls back to port forwarding when host probe times out', () {
+        FakeAsync().run((FakeAsync fakeAsync) {
+          final httpClient = _HangingHttpClient();
+          Uri? resolvedUri;
+          unawaited(
+            runAttach(<String>[
+              '--debug-url',
+              'http://127.0.0.1:$targetPort$authPath',
+            ], httpClientFactory: () => httpClient).then((Uri uri) {
+              resolvedUri = uri;
+            }),
+          );
+
+          fakeAsync.flushMicrotasks();
+          expect(resolvedUri, isNull);
+          expect(portForwarder.forwardedPorts, isEmpty);
+
+          fakeAsync.elapse(const Duration(milliseconds: 500));
+
+          expect(httpClient.closedWithForce, isTrue);
+          expect(resolvedUri, Uri.parse('http://127.0.0.1:$forwardedHostPort$authPath'));
+          expect(portForwarder.forwardedPorts, hasLength(1));
+          expect(portForwarder.forwardedPorts.single.devicePort, targetPort);
+        });
       });
 
       test('does not probe non-loopback host', () async {
