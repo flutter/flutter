@@ -791,39 +791,16 @@ class Chromium implements WebTestBrowser {
     chromeConnection.close();
     _hasValidChromeConnection = false;
 
-    // If the browser close command did not shut down the process, then try to
-    // exit Chromium using SIGTERM.
-    await _process.exitCode.timeout(
-      sigtermDelay,
-      onTimeout: () {
-        ProcessSignal.sigterm.kill(_process);
-        return 0;
-      },
-    );
-    // If the process still has not ended, then use SIGKILL. Wait up to 5
-    // seconds for Chromium to exit before falling back to SIGKILL and then to
-    // a warning message.
-    await _process.exitCode.timeout(
-      const Duration(seconds: 5),
-      onTimeout: () {
-        _logger.printWarning(
-          'Failed to exit Chromium (pid: ${_process.pid}) using SIGTERM. Will try '
-          'sending SIGKILL instead.',
-        );
-        ProcessSignal.sigkill.kill(_process);
-        return _process.exitCode.timeout(
-          const Duration(seconds: 5),
-          onTimeout: () async {
-            _logger.printWarning(
-              'Failed to exit Chromium (pid: ${_process.pid}) using SIGKILL. Giving '
-              'up. Will continue, assuming Chromium has exited successfully, but '
-              'it is possible that this left a dangling Chromium process running '
-              'on the system.',
-            );
-            return 0;
-          },
-        );
-      },
+    // If the browser close command did not shut down the process, escalate from
+    // SIGTERM to SIGKILL.
+    await terminateProcess(
+      _process,
+      logger: _logger,
+      name: 'Chromium',
+      initialGracePeriod: sigtermDelay,
+      sigkillTimeoutWarningSuffix:
+          ', but it is possible that this left a dangling Chromium process '
+          'running on the system',
     );
   }
 }

@@ -18,6 +18,7 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_web_platform.dart';
+import 'package:flutter_tools/src/test/test_wrapper.dart' show OperatingSystem;
 import 'package:flutter_tools/src/web/chrome.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/memory_fs.dart';
@@ -102,6 +103,7 @@ class FakeWebSocketSink implements WebSocketSink {
   FakeWebSocketSink(this._sink);
 
   final StreamSink<Object?> _sink;
+  bool closed = false;
 
   @override
   void add(Object? data) => _sink.add(data);
@@ -113,7 +115,10 @@ class FakeWebSocketSink implements WebSocketSink {
   Future<void> addStream(Stream<Object?> stream) => _sink.addStream(stream);
 
   @override
-  Future<void> close([int? closeCode, String? closeReason]) => _sink.close();
+  Future<void> close([int? closeCode, String? closeReason]) {
+    closed = true;
+    return _sink.close();
+  }
 
   @override
   Future<void> get done => _sink.done;
@@ -129,7 +134,7 @@ class FakeWebSocketChannel extends StreamChannelMixin<Object?> implements WebSoc
   Stream<Object?> get stream => controller.foreign.stream;
 
   @override
-  final WebSocketSink sink;
+  final FakeWebSocketSink sink;
 
   @override
   int? get closeCode => null;
@@ -1448,4 +1453,699 @@ void main() {
       time.flushMicrotasks();
     });
   });
+
+  group('Non-Blink FlutterWebPlatform and BrowserManager', () {
+    Future<({FlutterWebPlatform webPlatform, FakeServer server, BufferLogger logger})>
+    startNonBlinkPlatform({
+      required MemoryFileSystem fs,
+      required Runtime runtime,
+      required WebTestBrowserLauncher launcher,
+      required bool crossOriginIsolation,
+      required WebRendererMode webRenderer,
+      bool useWasm = false,
+      bool headless = true,
+      List<String> webBrowserFlags = const <String>[],
+      PackageConfig? packageConfig,
+      Directory? projectDir,
+      FakeProcessManager? fakeProcessManager,
+    }) async {
+      final localLogger = BufferLogger.test();
+      final localArtifacts = Artifacts.test(fileSystem: fs);
+      final Directory resolvedProjectDir =
+          projectDir ?? fs.systemTempDirectory.createTempSync('project.');
+      final server = FakeServer();
+      final Directory flutterJsDir = fs.directory(
+        localArtifacts.getHostArtifact(HostArtifact.flutterJsDirectory).path,
+      )..createSync(recursive: true);
+      flutterJsDir.childFile('flutter.js').writeAsStringSync('// flutter.js');
+
+      final FlutterWebPlatform webPlatform = await FlutterWebPlatform.start(
+        resolvedProjectDir.path,
+        buildDirectory: resolvedProjectDir.childDirectory('build'),
+        buildInfo: BuildInfo(
+          BuildMode.debug,
+          '',
+          packageConfigPath: '.dart_tool/package_config.json',
+          packageConfig: packageConfig ?? PackageConfig.empty,
+          treeShakeIcons: false,
+        ),
+        browserLauncher: launcher,
+        runtime: runtime,
+        headless: headless,
+        webBrowserFlags: webBrowserFlags,
+        crossOriginIsolation: crossOriginIsolation,
+        flutterProject: FlutterProject.fromDirectoryTest(resolvedProjectDir),
+        flutterTesterBinPath: localArtifacts.getArtifactPath(Artifact.flutterTester),
+        toolContext: FakeToolContext(
+          artifacts: localArtifacts,
+          fs: fs,
+          logger: localLogger,
+          processManager: fakeProcessManager ?? FakeProcessManager.empty(),
+        ),
+        useWasm: useWasm,
+        webMemoryFS: WebMemoryFS(),
+        webRenderer: webRenderer,
+        serverFactory: () async => server,
+        testPackageUri: Uri.parse('test'),
+        templateRenderer: const MustacheTemplateRenderer(),
+      );
+      return (webPlatform: webPlatform, server: server, logger: localLogger);
+    }
+
+    test('serves full CanvasKit variant, wasmAllowList, loader .catch, require-corp COI headers, and FLUTTER_TEST_BROWSER=firefox', () async {
+      final fs = MemoryFileSystem.test();
+      final localArtifacts = Artifacts.test(fileSystem: fs);
+      final Directory pkgRoot = fs.directory('/pkg_root')..createSync(recursive: true);
+      final Directory pkgLib = pkgRoot.childDirectory('lib')..createSync(recursive: true);
+      pkgLib.childFile('worker.mjs').writeAsStringSync('export default 1;');
+      fs.file('test/support.js')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('// support');
+      final Directory canvasKitDir = fs.directory(
+        fs.path.join(localArtifacts.getHostArtifact(HostArtifact.flutterWebSdk).path, 'canvaskit'),
+      )..createSync(recursive: true);
+      canvasKitDir.childFile('canvaskit.js').writeAsStringSync('// ck js');
+      canvasKitDir.childFile('canvaskit.wasm').writeAsBytesSync(<int>[0, 97, 115, 109]);
+
+      final recordingLauncher = _RecordingWebTestBrowserLauncher();
+      final (
+        :FlutterWebPlatform webPlatform,
+        :FakeServer server,
+        logger: BufferLogger localLogger,
+      ) = await startNonBlinkPlatform(
+        fs: fs,
+        runtime: Runtime.firefox,
+        launcher: recordingLauncher,
+        crossOriginIsolation: true,
+        webRenderer: WebRendererMode.skwasm,
+        useWasm: true,
+        headless: false,
+        webBrowserFlags: const <String>['--custom-ff-flag'],
+        packageConfig: PackageConfig(<Package>[
+          Package('my_pkg', pkgRoot.uri, packageUriRoot: pkgLib.uri),
+        ]),
+      );
+
+      expect(webPlatform.testGoldenComparator.environment['FLUTTER_TEST_BROWSER'], 'firefox');
+      // Starting the platform does not print prose to stdout before any golden runs.
+      expect(localLogger.statusText, isEmpty);
+
+      final shelf.Handler handler = server.mountedHandler!;
+      final shelf.Response wrapperResponse = await handler(
+        shelf.Request('GET', Uri.parse('http://localhost/widgets/basic_test.html')),
+      );
+      expect(wrapperResponse.statusCode, HttpStatus.ok);
+      expect(wrapperResponse.headers['Cross-Origin-Opener-Policy'], 'same-origin');
+      expect(wrapperResponse.headers['Cross-Origin-Embedder-Policy'], 'require-corp');
+      final String wrapperHtml = await wrapperResponse.readAsString();
+      expect(wrapperHtml, contains('canvasKitVariant: "full"'));
+      expect(wrapperHtml, contains('gecko: true'));
+      expect(wrapperHtml, contains('webkit: true'));
+      expect(wrapperHtml, contains("type: 'loadException'"));
+
+      final shelf.Response flutterJsResponse = await handler(
+        shelf.Request('GET', Uri.parse('http://localhost/flutter.js')),
+      );
+      expect(flutterJsResponse.headers['Cross-Origin-Embedder-Policy'], 'require-corp');
+      await flutterJsResponse.read().drain<void>();
+
+      final shelf.Response testJsResponse = await handler(
+        shelf.Request('GET', Uri.parse('http://localhost/support.js')),
+      );
+      expect(testJsResponse.headers['Cross-Origin-Embedder-Policy'], 'require-corp');
+      await testJsResponse.read().drain<void>();
+
+      final shelf.Response pkgMjsResponse = await handler(
+        shelf.Request('GET', Uri.parse('http://localhost/packages/my_pkg/worker.mjs')),
+      );
+      expect(pkgMjsResponse.headers['Cross-Origin-Embedder-Policy'], 'require-corp');
+      await pkgMjsResponse.read().drain<void>();
+
+      final shelf.Response ckJsResponse = await handler(
+        shelf.Request('GET', Uri.parse('http://localhost/canvaskit/canvaskit.js')),
+      );
+      expect(ckJsResponse.headers['Cross-Origin-Embedder-Policy'], 'require-corp');
+      await ckJsResponse.read().drain<void>();
+
+      final shelf.Response ckWasmResponse = await handler(
+        shelf.Request('GET', Uri.parse('http://localhost/canvaskit/canvaskit.wasm')),
+      );
+      expect(ckWasmResponse.headers['Cross-Origin-Embedder-Policy'], isNull);
+      await ckWasmResponse.read().drain<void>();
+
+      try {
+        await webPlatform.load(
+          'test/widgets/basic_test.dart',
+          SuitePlatform(Runtime.firefox),
+          SuiteConfiguration.empty,
+          Object(),
+        );
+      } on _TestBrowserLaunchException catch (_) {}
+
+      expect(recordingLauncher.lastHeadless, isFalse);
+      expect(recordingLauncher.lastWebBrowserFlags, <String>['--custom-ff-flag']);
+
+      await webPlatform.close();
+    });
+
+    test('logs non-Chrome Skia Gold note once on first golden request and skips for json/silent reporters', () async {
+      for (final reporter in <String>['compact', 'json', 'silent']) {
+        final fs = MemoryFileSystem.test();
+        final Directory projectDir = fs.directory('/project')..createSync(recursive: true);
+        final File testFile = projectDir.childFile('test/sample_test.dart')
+          ..createSync(recursive: true);
+
+        await Configuration.empty.change(reporter: reporter).asCurrent(() async {
+          final (
+            :FlutterWebPlatform webPlatform,
+            :FakeServer server,
+            logger: BufferLogger localLogger,
+          ) = await startNonBlinkPlatform(
+            fs: fs,
+            runtime: Runtime.firefox,
+            launcher: _RecordingWebTestBrowserLauncher(),
+            crossOriginIsolation: false,
+            webRenderer: WebRendererMode.canvaskit,
+            projectDir: projectDir,
+          );
+
+          expect(localLogger.statusText, isEmpty);
+
+          final String payload = jsonEncode(<String, Object?>{
+            'key': 'gold.png',
+            'testUri': testFile.uri.toString(),
+            'bytes': base64.encode(<int>[1, 2, 3]),
+          });
+          // Exercise _goldenFileHandler twice (compile will fail harmlessly in empty FakeProcessManager,
+          // returning an error response after the note gate runs).
+          for (var i = 0; i < 2; i++) {
+            final shelf.Response resp = await server.mountedHandler!(
+              shelf.Request('POST', Uri.parse('http://localhost/flutter_goldens'), body: payload),
+            );
+            await resp.read().drain<void>();
+          }
+
+          final int noteCount = 'Skia Gold does not currently maintain baselines'
+              .allMatches(localLogger.statusText)
+              .length;
+          expect(noteCount, reporter == 'compact' ? 1 : 0);
+
+          await webPlatform.close();
+        });
+      }
+    });
+
+    test(
+      'omits wrapper HTML COI headers when crossOriginIsolation is false even for skwasm',
+      () async {
+        final fs = MemoryFileSystem.test();
+        final (
+          :FlutterWebPlatform webPlatform,
+          :FakeServer server,
+          logger: _,
+        ) = await startNonBlinkPlatform(
+          fs: fs,
+          runtime: Runtime.firefox,
+          launcher: _RecordingWebTestBrowserLauncher(),
+          crossOriginIsolation: false,
+          webRenderer: WebRendererMode.skwasm,
+          useWasm: true,
+        );
+
+        final shelf.Response wrapperResponse = await server.mountedHandler!(
+          shelf.Request('GET', Uri.parse('http://localhost/widgets/basic_test.html')),
+        );
+        expect(wrapperResponse.headers['Cross-Origin-Opener-Policy'], isNull);
+        expect(wrapperResponse.headers['Cross-Origin-Embedder-Policy'], isNull);
+        await wrapperResponse.read().drain<void>();
+
+        await webPlatform.close();
+      },
+    );
+
+    test('Chrome applies default --window-size=800,600 unless overridden and sends COI headers when enabled', () async {
+      final fs = MemoryFileSystem.test();
+      final defaultLauncher = _RecordingWebTestBrowserLauncher();
+      final (
+        webPlatform: FlutterWebPlatform defaultPlatform,
+        server: FakeServer defaultServer,
+        logger: _,
+      ) = await startNonBlinkPlatform(
+        fs: fs,
+        runtime: Runtime.chrome,
+        launcher: defaultLauncher,
+        crossOriginIsolation: true,
+        webRenderer: WebRendererMode.canvaskit,
+      );
+      final shelf.Response wrapperResponse = await defaultServer.mountedHandler!(
+        shelf.Request('GET', Uri.parse('http://localhost/widgets/basic_test.html')),
+      );
+      expect(wrapperResponse.headers['Cross-Origin-Embedder-Policy'], 'credentialless');
+      expect(await wrapperResponse.readAsString(), contains("type: 'loadException'"));
+      try {
+        await defaultPlatform.load(
+          'test/widgets/basic_test.dart',
+          SuitePlatform(Runtime.chrome),
+          SuiteConfiguration.empty,
+          Object(),
+        );
+      } on _TestBrowserLaunchException catch (_) {}
+      expect(defaultLauncher.lastWebBrowserFlags, contains('--window-size=800,600'));
+      await defaultPlatform.close();
+
+      final overrideLauncher = _RecordingWebTestBrowserLauncher();
+      final (
+        webPlatform: FlutterWebPlatform overridePlatform,
+        server: _,
+        logger: _,
+      ) = await startNonBlinkPlatform(
+        fs: fs,
+        runtime: Runtime.chrome,
+        launcher: overrideLauncher,
+        crossOriginIsolation: false,
+        webRenderer: WebRendererMode.canvaskit,
+        webBrowserFlags: const <String>['--window-size=1024,768'],
+      );
+      try {
+        await overridePlatform.load(
+          'test/widgets/basic_test.dart',
+          SuitePlatform(Runtime.chrome),
+          SuiteConfiguration.empty,
+          Object(),
+        );
+      } on _TestBrowserLaunchException catch (_) {}
+      expect(overrideLauncher.lastWebBrowserFlags, contains('--window-size=1024,768'));
+      expect(overrideLauncher.lastWebBrowserFlags, isNot(contains('--window-size=800,600')));
+      await overridePlatform.close();
+    });
+
+    test('FlutterWebPlatform.load forwards SuitePlatform into deserialized RunnerSuite', () {
+      FakeAsync().run((FakeAsync time) {
+        final _WebPlatformHarness harness = createWebPlatformHarness(time);
+        final expectedPlatform = SuitePlatform(
+          Runtime.firefox,
+          compiler: Compiler.dart2wasm,
+          os: OperatingSystem.linux,
+        );
+
+        RunnerSuite? loadedSuite;
+        harness.webPlatform
+            .load(
+              tempDir.childDirectory('test').childFile('firefox_wasm_test.dart').path,
+              expectedPlatform,
+              SuiteConfiguration.empty,
+              <String, Object?>{},
+            )
+            .then((RunnerSuite suite) => loadedSuite = suite);
+        time.flushMicrotasks();
+
+        final VirtualChannel<Object?> suiteChannel = suiteChannelForLoad(
+          harness.hostChannel,
+          harness.hostMessages,
+          0,
+        );
+        MultiChannel<Object?>(suiteChannel).sink.add(suiteSuccessMessage());
+        time.flushMicrotasks();
+
+        expect(loadedSuite, isNotNull);
+        expect(loadedSuite!.platform.runtime, Runtime.firefox);
+        expect(loadedSuite!.platform.compiler, Compiler.dart2wasm);
+        expect(loadedSuite!.platform.os, OperatingSystem.linux);
+
+        unawaited(loadedSuite!.close());
+        unawaited(harness.webPlatform.close());
+        harness.exitCode.complete(0);
+        time.flushMicrotasks();
+      });
+    });
+
+    test('caches first browser launch ToolExit so subsequent suites fail immediately without relaunching', () async {
+      final fs = MemoryFileSystem.test();
+      final launcher = _RecordingWebTestBrowserLauncher(
+        onLaunch: () => throwToolExit('Timed out waiting for Firefox'),
+      );
+      final (:FlutterWebPlatform webPlatform, server: _, logger: _) = await startNonBlinkPlatform(
+        fs: fs,
+        runtime: Runtime.firefox,
+        launcher: launcher,
+        crossOriginIsolation: false,
+        webRenderer: WebRendererMode.canvaskit,
+      );
+
+      await expectLater(
+        () => webPlatform.load(
+          'test/a_test.dart',
+          SuitePlatform(Runtime.firefox),
+          SuiteConfiguration.empty,
+          Object(),
+        ),
+        throwsToolExit(message: 'Timed out waiting for Firefox'),
+      );
+      await expectLater(
+        () => webPlatform.load(
+          'test/b_test.dart',
+          SuitePlatform(Runtime.firefox),
+          SuiteConfiguration.empty,
+          Object(),
+        ),
+        throwsToolExit(message: 'Timed out waiting for Firefox'),
+      );
+      expect(launcher.launchCount, 1);
+
+      await webPlatform.close();
+    });
+
+    test('FlutterWebPlatform.close cancels and awaits in-flight browser launch teardown before returning', () async {
+      final fs = MemoryFileSystem.test();
+      final closeCompleter = Completer<void>();
+      final browser = _CloseTrackingBrowser(closeCompleter: closeCompleter);
+      final (:FlutterWebPlatform webPlatform, server: _, logger: _) = await startNonBlinkPlatform(
+        fs: fs,
+        runtime: Runtime.firefox,
+        launcher: _FixedBrowserLauncher(browser),
+        crossOriginIsolation: false,
+        webRenderer: WebRendererMode.canvaskit,
+      );
+
+      Object? loadError;
+      final Future<void> loadFuture = webPlatform
+          .load(
+            'test/in_flight_test.dart',
+            SuitePlatform(Runtime.firefox),
+            SuiteConfiguration.empty,
+            Object(),
+          )
+          .then<void>((_) {}, onError: (Object e) => loadError = e);
+
+      // Allow _launchBrowser to spawn the browser and enter WebSocket wait.
+      await pumpEventQueue();
+      expect(browser.closed, isFalse);
+
+      var platformClosed = false;
+      final Future<void> closeFuture = webPlatform.close().then((_) => platformClosed = true);
+      await pumpEventQueue();
+
+      // close() triggered browser.close() and is still awaiting its completion.
+      expect(browser.closed, isTrue);
+      expect(platformClosed, isFalse);
+
+      closeCompleter.complete();
+      await closeFuture;
+      await loadFuture;
+
+      expect(platformClosed, isTrue);
+      expect(loadError, isA<StateError>());
+    });
+
+    test(
+      'BrowserManager.start awaits browser.close() on premature onExit and WebSocket future error',
+      () async {
+        // 1. Premature onExit awaits browser.close() before rejecting with ToolExit.
+        final exitCloseGate = Completer<void>();
+        final exitBrowser = _CloseTrackingBrowser(closeCompleter: exitCloseGate);
+        final neverSocket = Completer<WebSocketChannel>();
+        Object? exitError;
+        final Future<void> startExitFuture = BrowserManager.start(
+          _FixedBrowserLauncher(exitBrowser),
+          Runtime.firefox,
+          Uri.parse('http://localhost/static/index.html'),
+          neverSocket.future,
+          logger: BufferLogger.test(),
+          systemClock: const SystemClock(),
+        ).then<void>((_) {}, onError: (Object e) => exitError = e);
+
+        await pumpEventQueue();
+        exitBrowser.completeExit(1);
+        await pumpEventQueue();
+        expect(exitBrowser.closed, isTrue);
+        expect(exitError, isNull);
+
+        exitCloseGate.complete();
+        await startExitFuture;
+        expect(exitError, isA<ToolExit>());
+
+        // 2. WebSocket future error awaits browser.close() before rejecting.
+        final wsCloseGate = Completer<void>();
+        final wsBrowser = _CloseTrackingBrowser(closeCompleter: wsCloseGate);
+        final wsCompleter = Completer<WebSocketChannel>();
+        Object? wsError;
+        final Future<void> startWsFuture = BrowserManager.start(
+          _FixedBrowserLauncher(wsBrowser),
+          Runtime.firefox,
+          Uri.parse('http://localhost/static/index.html'),
+          wsCompleter.future,
+          logger: BufferLogger.test(),
+          systemClock: const SystemClock(),
+        ).then<void>((_) {}, onError: (Object e) => wsError = e);
+
+        await pumpEventQueue();
+        wsCompleter.completeError(StateError('ws failed'));
+        await pumpEventQueue();
+        expect(wsBrowser.closed, isTrue);
+        expect(wsError, isNull);
+
+        wsCloseGate.complete();
+        await startWsFuture;
+        expect(wsError, isA<StateError>());
+      },
+    );
+
+    test(
+      'BrowserManager.start closes browser and throws ToolExit when WebSocket connection times out',
+      () {
+        FakeAsync().run((FakeAsync time) {
+          final browser = _CloseTrackingBrowser();
+          final neverSocket = Completer<WebSocketChannel>();
+          Object? caughtError;
+
+          BrowserManager.start(
+            _FixedBrowserLauncher(browser),
+            Runtime.firefox,
+            Uri.parse('http://localhost/static/index.html'),
+            neverSocket.future,
+            connectTimeout: const Duration(seconds: 10),
+            logger: BufferLogger.test(),
+            systemClock: const SystemClock(),
+          ).then<void>((_) {}, onError: (Object error) => caughtError = error);
+
+          time.elapse(const Duration(seconds: 11));
+
+          expect(browser.closed, isTrue);
+          expect(caughtError, isA<ToolExit>());
+          expect(
+            (caughtError! as ToolExit).message,
+            contains('Timed out waiting for Firefox to connect to the test host'),
+          );
+        });
+      },
+    );
+
+    test('BrowserManager.start closes late WebSocket arriving during timeout teardown and still throws ToolExit', () {
+      FakeAsync().run((FakeAsync time) {
+        final closeCompleter = Completer<void>();
+        final browser = _CloseTrackingBrowser(closeCompleter: closeCompleter);
+        final socketCompleter = Completer<WebSocketChannel>();
+        final channel = FakeWebSocketChannel(StreamChannelController<Object?>());
+        Object? caughtError;
+        BrowserManager? manager;
+
+        BrowserManager.start(
+          _FixedBrowserLauncher(browser),
+          Runtime.firefox,
+          Uri.parse('http://localhost/static/index.html'),
+          socketCompleter.future,
+          connectTimeout: const Duration(seconds: 10),
+          logger: BufferLogger.test(),
+          systemClock: const SystemClock(),
+        ).then<void>((BrowserManager m) => manager = m, onError: (Object e) => caughtError = e);
+
+        time.elapse(const Duration(seconds: 11));
+        expect(browser.closed, isTrue);
+        expect(caughtError, isNull);
+
+        socketCompleter.complete(channel);
+        time.flushMicrotasks();
+        expect(channel.sink.closed, isTrue);
+        expect(manager, isNull);
+
+        closeCompleter.complete();
+        time.flushMicrotasks();
+        expect(caughtError, isA<ToolExit>());
+      });
+    });
+
+    test('BrowserManager.start still throws ToolExit on connect timeout even if browser.close() throws', () {
+      FakeAsync().run((FakeAsync time) {
+        final browser = _CloseTrackingBrowser(closeError: StateError('close failed'));
+        final neverSocket = Completer<WebSocketChannel>();
+        final localLogger = BufferLogger.test();
+        Object? caughtError;
+
+        BrowserManager.start(
+          _FixedBrowserLauncher(browser),
+          Runtime.firefox,
+          Uri.parse('http://localhost/static/index.html'),
+          neverSocket.future,
+          connectTimeout: const Duration(seconds: 10),
+          logger: localLogger,
+          systemClock: const SystemClock(),
+        ).then<void>((_) {}, onError: (Object error) => caughtError = error);
+
+        time.elapse(const Duration(seconds: 11));
+
+        expect(caughtError, isA<ToolExit>());
+        expect(localLogger.traceText, contains('Failed to close Firefox after connect timeout'));
+      });
+    });
+
+    test('BrowserManager.start disables connectTimeout when debug is true', () {
+      FakeAsync().run((FakeAsync time) {
+        final browser = _CloseTrackingBrowser();
+        final socketCompleter = Completer<WebSocketChannel>();
+        final channel = FakeWebSocketChannel(StreamChannelController<Object?>());
+        Object? caughtError;
+        BrowserManager? manager;
+
+        BrowserManager.start(
+          _FixedBrowserLauncher(browser),
+          Runtime.firefox,
+          Uri.parse('http://localhost/static/index.html'),
+          socketCompleter.future,
+          debug: true,
+          connectTimeout: const Duration(seconds: 10),
+          logger: BufferLogger.test(),
+          systemClock: const SystemClock(),
+        ).then<void>((BrowserManager m) => manager = m, onError: (Object e) => caughtError = e);
+
+        time.elapse(const Duration(minutes: 5));
+        expect(browser.closed, isFalse);
+        expect(caughtError, isNull);
+        expect(manager, isNull);
+
+        socketCompleter.complete(channel);
+        time.flushMicrotasks();
+        expect(manager, isNotNull);
+        unawaited(manager!.close());
+      });
+    });
+
+    test(
+      'BrowserManager.diagnoseHang branches on WebSocket activity when CDP is unavailable',
+      () async {
+        final browser = _CloseTrackingBrowser();
+        final controller = StreamChannelController<Object?>();
+        final channel = FakeWebSocketChannel(controller);
+        final clock = SystemClock.fixed(DateTime(2026, 12, 8, 12));
+        final manager = BrowserManager.test(
+          browser,
+          Runtime.firefox,
+          channel,
+          BufferLogger.test(),
+          clock,
+        );
+
+        final String inactiveReport = await manager.diagnoseHang();
+        expect(
+          inactiveReport,
+          contains('[Browser Process Unresponsive / Crash (CDP Unavailable)]'),
+        );
+
+        controller.local.sink.add(
+          jsonEncode(<Object>[
+            0,
+            <String, Object>{'command': 'ping'},
+          ]),
+        );
+        await pumpEventQueue();
+
+        final String activeReport = await manager.diagnoseHang();
+        expect(activeReport, contains('WebSocket Traffic: Active'));
+        expect(activeReport, contains('[Iframe Execution Stalled (CDP Unavailable)]'));
+        expect(activeReport, isNot(contains('[Browser Process Freeze / Crash]')));
+
+        await manager.close();
+        await controller.local.sink.close();
+      },
+    );
+  });
+}
+
+class _RecordingWebTestBrowserLauncher implements WebTestBrowserLauncher {
+  _RecordingWebTestBrowserLauncher({this.onLaunch});
+
+  final Never Function()? onLaunch;
+  String? lastUrl;
+  bool? lastHeadless;
+  List<String>? lastWebBrowserFlags;
+  int launchCount = 0;
+
+  @override
+  Future<WebTestBrowser> launch(
+    String url, {
+    bool headless = false,
+    List<String> webBrowserFlags = const <String>[],
+  }) {
+    launchCount++;
+    lastUrl = url;
+    lastHeadless = headless;
+    lastWebBrowserFlags = List<String>.from(webBrowserFlags);
+    if (onLaunch != null) {
+      onLaunch!();
+    }
+    throw const _TestBrowserLaunchException();
+  }
+}
+
+class _CloseTrackingBrowser implements WebTestBrowser {
+  _CloseTrackingBrowser({this.closeCompleter, this.closeError});
+
+  final Completer<void>? closeCompleter;
+  final Error? closeError;
+  final _exitCompleter = Completer<int>();
+  bool closed = false;
+
+  void completeExit(int code) {
+    if (!_exitCompleter.isCompleted) {
+      _exitCompleter.complete(code);
+    }
+  }
+
+  @override
+  String get name => 'Firefox';
+
+  @override
+  int? get pid => 4242;
+
+  @override
+  Future<int> get onExit => _exitCompleter.future;
+
+  @override
+  Uri? get remoteDebuggerUrl => null;
+
+  @override
+  Future<void> close() async {
+    closed = true;
+    if (closeCompleter != null) {
+      await closeCompleter!.future;
+    }
+    if (closeError != null) {
+      throw closeError!;
+    }
+    if (!_exitCompleter.isCompleted) {
+      _exitCompleter.complete(0);
+    }
+  }
+}
+
+class _FixedBrowserLauncher implements WebTestBrowserLauncher {
+  _FixedBrowserLauncher(this.browser);
+
+  final WebTestBrowser browser;
+
+  @override
+  Future<WebTestBrowser> launch(
+    String url, {
+    bool headless = false,
+    List<String> webBrowserFlags = const <String>[],
+  }) async => browser;
 }

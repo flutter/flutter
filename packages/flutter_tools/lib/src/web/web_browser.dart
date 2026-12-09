@@ -5,10 +5,61 @@
 import 'package:process/process.dart';
 
 import '../base/file_system.dart';
+import '../base/io.dart';
+import '../base/logger.dart';
 import '../base/platform.dart';
 
 /// Resolves the browser executable path for the current host [Platform].
 typedef BrowserFinder = String Function(Platform, FileSystem, ProcessManager);
+
+/// Default timeout for each stage of [terminateProcess].
+const kBrowserProcessCloseTimeout = Duration(seconds: 5);
+
+/// Terminates [process] by sending `SIGTERM` (after [initialGracePeriod] if it
+/// has not already exited) and escalating to `SIGKILL` if it does not exit
+/// within [timeout].
+Future<void> terminateProcess(
+  Process process, {
+  required Logger logger,
+  required String name,
+  Duration timeout = kBrowserProcessCloseTimeout,
+  Duration initialGracePeriod = Duration.zero,
+  bool warnOnTimeout = true,
+  String sigkillTimeoutWarningSuffix = '',
+}) async {
+  await process.exitCode.timeout(
+    initialGracePeriod,
+    onTimeout: () {
+      ProcessSignal.sigterm.kill(process);
+      return 0;
+    },
+  );
+  await process.exitCode.timeout(
+    timeout,
+    onTimeout: () {
+      if (warnOnTimeout) {
+        logger.printWarning(
+          'Failed to exit $name (pid: ${process.pid}) using SIGTERM. Will try '
+          'sending SIGKILL instead.',
+        );
+      }
+      ProcessSignal.sigkill.kill(process);
+      return process.exitCode.timeout(
+        timeout,
+        onTimeout: () async {
+          if (warnOnTimeout) {
+            logger.printWarning(
+              'Failed to exit $name (pid: ${process.pid}) using SIGKILL. Giving '
+              'up. Will continue, assuming $name has exited successfully'
+              '$sigkillTimeoutWarningSuffix.',
+            );
+          }
+          return 0;
+        },
+      );
+    },
+  );
+}
 
 /// An active web browser instance launched to execute `flutter test` web suites.
 abstract interface class WebTestBrowser {

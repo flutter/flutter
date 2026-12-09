@@ -54,8 +54,12 @@ final class TestGoldenComparator {
   late final Directory _tempDir;
   final ToolContext _toolContext;
   final Map<String, String> _environment;
+
+  @visibleForTesting
+  Map<String, String> get environment => _environment;
+
   final TestCompiler Function() _compilerFactory;
-  late final TestCompiler _compiler = _compilerFactory();
+  TestCompiler? _compiler;
 
   TestGoldenComparatorProcess? _previousComparator;
   Uri? _previousTestUri;
@@ -65,7 +69,7 @@ final class TestGoldenComparator {
   /// Any operation in process is terminated and the comparator can no longer be used.
   Future<void> close() async {
     ErrorHandlingFileSystem.deleteIfExists(_tempDir, recursive: true);
-    await _compiler.dispose();
+    await _compiler?.dispose();
     await _previousComparator?.close();
   }
 
@@ -99,7 +103,8 @@ final class TestGoldenComparator {
     await listenerFile.writeAsString(testBootstrap);
 
     final ToolContext(:Logger logger, :ProcessManager processManager) = _toolContext;
-    final TestCompilerResult result = await _compiler.compile(listenerFile.uri);
+    final TestCompiler compiler = _compiler ??= _compilerFactory();
+    final TestCompilerResult result = await compiler.compile(listenerFile.uri);
     switch (result) {
       case TestCompilerFailure(:final String error):
         logger.printWarning('An error occurred compiling ${listenerFile.uri}: $error.');

@@ -125,6 +125,10 @@ shelf.Response _cachedFileResponse(
   );
 }
 
+// Non-Blink browsers (Firefox, Safari) do not support `COEP: credentialless`
+// for cross-origin isolation (`SharedArrayBuffer` / multi-threaded Skwasm),
+// so they require `COEP: require-corp` on both HTML documents and JS/worker
+// module scripts loaded by the test host and iframe.
 const _kNonBlinkCrossOriginIsolationHeaders = <String, String>{
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Embedder-Policy': 'require-corp',
@@ -238,13 +242,6 @@ class FlutterWebPlatform extends PlatformPlugin {
         'FLUTTER_ROOT': _toolContext.cache.flutterRoot,
       },
     );
-    if (_runtime != Runtime.chrome) {
-      _logger.printStatus(
-        'Note: Skia Gold does not currently maintain baselines for ${_runtime.name}; '
-        'matchesGoldenFile() calls without baselines will log "No expectations" and '
-        'pass without pixel comparison.',
-      );
-    }
   }
 
   final WebMemoryFS webMemoryFS;
@@ -282,8 +279,15 @@ class FlutterWebPlatform extends PlatformPlugin {
 
   final Future<BrowserManager> Function(Runtime)? _browserManagerFactory;
   BrowserManager? _browserManager;
+  Future<BrowserManager>? _inFlightLaunch;
+  Completer<void>? _launchCancelCompleter;
+  var _inFlightBrowserLaunched = false;
   (ToolExit, StackTrace)? _browserLaunchFailure;
+  var _loggedNonChromeGoldenNote = false;
   late final TestGoldenComparator _testGoldenComparator;
+
+  @visibleForTesting
+  TestGoldenComparator get testGoldenComparator => _testGoldenComparator;
 
   static Future<shelf.Server> defaultServerFactory() async {
     return shelf_io.IOServer(await HttpMultiServer.loopback(0));
@@ -645,6 +649,17 @@ window.\$dartLoader.loader.nextAttempt();
     } else {
       return shelf.Response.ok('Request must contain bytes in the body.');
     }
+    if (_runtime != Runtime.chrome &&
+        !_loggedNonChromeGoldenNote &&
+        _config.reporter != 'json' &&
+        _config.reporter != 'silent') {
+      _loggedNonChromeGoldenNote = true;
+      _logger.printStatus(
+        'Note: Skia Gold does not currently maintain baselines for ${_runtime.name}; '
+        'matchesGoldenFile() calls without baselines will log "No expectations" and '
+        'pass without pixel comparison.',
+      );
+    }
     if (updateGoldens) {
       return switch (await _testGoldenComparator.update(resolvedTestUri, bytes, goldenKey)) {
         TestGoldenUpdateDone() => shelf.Response.ok('true'),
@@ -721,6 +736,10 @@ window.\$dartLoader.loader.nextAttempt();
       // TODO(vegorov): this should probably be part of Wasm bootstrapping
       // script when compiling for testing (just like it is part of DDC runtime)
       final bumpStackTraceLimit = useWasm ? 'Error.stackTraceLimit = Infinity;' : '';
+      // Non-Blink browsers cannot use the `chromium` CanvasKit build (which
+      // assumes Blink image-decoding APIs), so force the `full` variant; also
+      // explicitly allow Gecko/WebKit in `wasmAllowList` so `--wasm` tests run
+      // regardless of flutter.js's default browser allowlist.
       final canvasKitVariant = _runtime.isBlink ? 'auto' : 'full';
       return shelf.Response.ok(
         '''
@@ -930,7 +949,7 @@ window.\$dartLoader.loader.nextAttempt();
   /// Returns the [BrowserManager] for [browser], which should be a browser.
   ///
   /// If no browser manager is running yet, starts one.
-  Future<BrowserManager> _launchBrowser(Runtime browser) {
+  Future<BrowserManager> _launchBrowser(Runtime browser) async {
     if (_browserManager != null) {
       throw StateError('Another browser is currently running.');
     }
@@ -964,17 +983,34 @@ window.\$dartLoader.loader.nextAttempt();
       ..._webBrowserFlags,
     ];
 
-    return BrowserManager.start(
+    final launchCancel = Completer<void>();
+    _launchCancelCompleter = launchCancel;
+    _inFlightBrowserLaunched = false;
+    final Future<BrowserManager> launchFuture = BrowserManager.start(
       _browserLauncher,
       browser,
       hostUrl,
       completer.future,
+      cancel: launchCancel.future,
+      onBrowserLaunched: (_) {
+        _inFlightBrowserLaunched = true;
+      },
       debug: _config.pauseAfterLoad,
       headless: _headless && !_config.pauseAfterLoad,
       logger: _logger,
       systemClock: _toolContext.systemClock,
       webBrowserFlags: effectiveBrowserFlags,
     );
+    _inFlightLaunch = launchFuture;
+    try {
+      return await launchFuture;
+    } finally {
+      if (identical(_inFlightLaunch, launchFuture)) {
+        _inFlightLaunch = null;
+        _launchCancelCompleter = null;
+        _inFlightBrowserLaunched = false;
+      }
+    }
   }
 
   @override
@@ -986,7 +1022,16 @@ window.\$dartLoader.loader.nextAttempt();
 
   @override
   Future<void> close() => _closeMemo.runOnce(() async {
+    final Completer<void>? launchCancel = _launchCancelCompleter;
+    if (launchCancel != null && !launchCancel.isCompleted) {
+      launchCancel.complete();
+    }
+    final Future<BrowserManager>? inFlightLaunch = _inFlightBrowserLaunched
+        ? _inFlightLaunch
+        : null;
     await Future.wait<void>(<Future<void>>[
+      if (inFlightLaunch != null)
+        inFlightLaunch.then<void>((BrowserManager manager) => manager.close(), onError: (_) {}),
       ?_browserManager?.close(),
       _server.close(),
       _testGoldenComparator.close(),
@@ -1207,12 +1252,18 @@ class BrowserManager {
   ///
   /// [url] should serve a page that establishes a WebSocket connection with
   /// this process. That connection, once established, should be emitted via
-  /// [future]. If [debug] is true, starts the browser in debug mode, with its
-  /// debugger interfaces on and detected.
+  /// [future].
+  ///
+  /// When [debug] is `false`, waits at most [connectTimeout] for [future] to
+  /// emit a connection before closing the browser and throwing a [ToolExit].
+  /// When [debug] is `true` (used for `--start-paused`), the connect timeout is
+  /// disabled.
   ///
   /// The browser will start in headless mode if [headless] is `true`.
   ///
-  /// Add arbitrary browser flags via [webBrowserFlags].
+  /// Add arbitrary browser flags via [webBrowserFlags]. If [cancel] completes
+  /// before the connection is established, the launched browser is closed and
+  /// the returned future completes with a [StateError].
   ///
   /// Returns the browser manager, or throws an exception if
   /// a connection fails to be established.
@@ -1225,9 +1276,19 @@ class BrowserManager {
     bool headless = true,
     List<String> webBrowserFlags = const <String>[],
     Duration connectTimeout = kBrowserConnectTimeout,
+    Future<void>? cancel,
+    void Function(WebTestBrowser browser)? onBrowserLaunched,
     required Logger logger,
     required SystemClock systemClock,
   }) async {
+    var canceled = false;
+    if (cancel != null) {
+      unawaited(
+        cancel.then<void>((_) {
+          canceled = true;
+        }),
+      );
+    }
     // WARNING: Do not pass a reused `--user-data-dir` / profile directory here.
     // The cached test assets (see [_kStaticAssetCacheControl]) have no
     // validator, so an HTTP cache that survives this invocation can serve stale
@@ -1237,25 +1298,36 @@ class BrowserManager {
       headless: headless,
       webBrowserFlags: webBrowserFlags,
     );
+
+    Future<void> closeBrowserQuietly(String reason) async {
+      try {
+        await browser.close();
+      } on Object catch (error, stackTrace) {
+        logger.printTrace('Failed to close ${runtime.name} $reason: $error\n$stackTrace');
+      }
+    }
+
+    if (canceled) {
+      await closeBrowserQuietly('after launch cancel');
+      throw StateError('${runtime.name} launch canceled because FlutterWebPlatform was closed.');
+    }
+    onBrowserLaunched?.call(browser);
+
     final Future<WipConnection?>? wipConnectionFuture = browser is Chromium
         ? _connectChromiumWip(browser, logger)
         : null;
     final completer = Completer<BrowserManager>();
-    var timedOut = false;
+    var stopped = false;
 
     Timer? connectTimer;
     if (!debug) {
       connectTimer = Timer(connectTimeout, () async {
-        if (completer.isCompleted) {
+        if (stopped || completer.isCompleted) {
           return;
         }
-        timedOut = true;
+        stopped = true;
         try {
-          await browser.close();
-        } on Object catch (error, stackTrace) {
-          logger.printTrace(
-            'Failed to close ${runtime.name} after connect timeout: $error\n$stackTrace',
-          );
+          await closeBrowserQuietly('after connect timeout');
         } finally {
           if (!completer.isCompleted) {
             completer.completeWithToolExit(
@@ -1267,30 +1339,68 @@ class BrowserManager {
       });
     }
 
-    unawaited(
-      browser.onExit
-          .then<Object?>((int? browserExitCode) {
-            if (!timedOut) {
-              throwToolExit('${runtime.name} exited with code $browserExitCode before connecting.');
+    if (cancel != null) {
+      unawaited(
+        cancel.then<void>((_) async {
+          if (stopped || completer.isCompleted) {
+            return;
+          }
+          stopped = true;
+          connectTimer?.cancel();
+          try {
+            await closeBrowserQuietly('after launch cancel');
+          } finally {
+            if (!completer.isCompleted) {
+              completer.completeError(
+                StateError(
+                  '${runtime.name} launch canceled because FlutterWebPlatform was closed.',
+                ),
+              );
             }
-            return null;
-          })
-          .then(
-            (Object? obj) => obj,
-            onError: (Object error, StackTrace stackTrace) {
-              connectTimer?.cancel();
-              if (!completer.isCompleted) {
-                completer.completeError(error, stackTrace);
-              }
-              return null;
-            },
-          ),
+          }
+        }),
+      );
+    }
+
+    unawaited(
+      browser.onExit.then<void>(
+        (int? browserExitCode) async {
+          if (stopped || completer.isCompleted) {
+            return;
+          }
+          stopped = true;
+          connectTimer?.cancel();
+          try {
+            await closeBrowserQuietly('after premature exit');
+          } finally {
+            if (!completer.isCompleted) {
+              completer.completeWithToolExit(
+                '${runtime.name} exited with code $browserExitCode before connecting.',
+              );
+            }
+          }
+        },
+        onError: (Object error, StackTrace stackTrace) async {
+          if (stopped || completer.isCompleted) {
+            return;
+          }
+          stopped = true;
+          connectTimer?.cancel();
+          try {
+            await closeBrowserQuietly('after exit error');
+          } finally {
+            if (!completer.isCompleted) {
+              completer.completeError(error, stackTrace);
+            }
+          }
+        },
+      ),
     );
     unawaited(
       future.then(
         (WebSocketChannel webSocket) async {
           connectTimer?.cancel();
-          if (timedOut || completer.isCompleted) {
+          if (stopped || completer.isCompleted) {
             unawaited(webSocket.sink.close());
             return;
           }
@@ -1302,7 +1412,7 @@ class BrowserManager {
                   onTimeout: () => null,
                 )
               : null;
-          if (timedOut || completer.isCompleted) {
+          if (stopped || completer.isCompleted) {
             unawaited(webSocket.sink.close());
             return;
           }
@@ -1317,11 +1427,18 @@ class BrowserManager {
             ),
           );
         },
-        onError: (Object error, StackTrace stackTrace) {
+        onError: (Object error, StackTrace stackTrace) async {
+          if (stopped || completer.isCompleted) {
+            return;
+          }
+          stopped = true;
           connectTimer?.cancel();
-          browser.close();
-          if (!completer.isCompleted) {
-            completer.completeError(error, stackTrace);
+          try {
+            await closeBrowserQuietly('after WebSocket error');
+          } finally {
+            if (!completer.isCompleted) {
+              completer.completeError(error, stackTrace);
+            }
           }
         },
       ),

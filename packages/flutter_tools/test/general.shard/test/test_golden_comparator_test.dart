@@ -252,10 +252,37 @@ void main() {
     expect(fileSystem.systemTempDirectory.listSync(recursive: true), isEmpty);
   });
 
-  test('disposes the test compiler when closed', () async {
+  test('disposes the test compiler when closed after a comparison', () async {
     final testCompiler = _FakeTestCompiler();
     final comparator = TestGoldenComparator(
       compilerFactory: () => testCompiler,
+      flutterTesterBinPath: 'flutter_tester',
+      toolContext: FakeToolContext(
+        fs: fileSystem,
+        logger: logger,
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          fakeFluterTester(
+            'flutter_tester',
+            stdout: _encodeStdout(success: true),
+            mainUri: testUri1,
+          ),
+        ]),
+      ),
+    );
+
+    await comparator.compare(testUri1, imageBytes, goldenKey1);
+    expect(testCompiler.disposed, false);
+    await comparator.close();
+    expect(testCompiler.disposed, true);
+  });
+
+  test('does not instantiate the test compiler when closed without comparisons', () async {
+    var factoryCalls = 0;
+    final comparator = TestGoldenComparator(
+      compilerFactory: () {
+        factoryCalls++;
+        return _FakeTestCompiler();
+      },
       flutterTesterBinPath: 'flutter_tester',
       toolContext: FakeToolContext(
         fs: fileSystem,
@@ -264,15 +291,17 @@ void main() {
       ),
     );
 
-    expect(testCompiler.disposed, false);
     await comparator.close();
-    expect(testCompiler.disposed, true);
+    expect(factoryCalls, 0);
   });
 
   test('tolerates pre-deleted temp directory during concurrent shutdown', () async {
-    final testCompiler = _FakeTestCompiler();
+    var factoryCalls = 0;
     final comparator = TestGoldenComparator(
-      compilerFactory: () => testCompiler,
+      compilerFactory: () {
+        factoryCalls++;
+        return _FakeTestCompiler();
+      },
       flutterTesterBinPath: 'flutter_tester',
       toolContext: FakeToolContext(
         fs: fileSystem,
@@ -287,7 +316,7 @@ void main() {
     }
 
     await comparator.close();
-    expect(testCompiler.disposed, isTrue);
+    expect(factoryCalls, 0);
   });
 }
 

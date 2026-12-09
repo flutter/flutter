@@ -204,7 +204,7 @@ interface class FlutterTestRunner {
         platform: platform,
         useWasm: useWasm,
       );
-      final compilableTestFiles = <String>[];
+      final compilableTestFiles = <String>{};
       for (final uri in testFiles) {
         final String filePath = uri.replace(query: '').toFilePath(windows: platform.isWindows);
         if (matchesWebSuitePlatform(fs.file(filePath), suitePlatform)) {
@@ -226,7 +226,7 @@ interface class FlutterTestRunner {
         final WebMemoryFS result = await compiler.initialize(
           projectDirectory: flutterProject!.directory,
           testOutputDir: tempBuildDir.absolute.uri.toFilePath(windows: platform.isWindows),
-          testFiles: compilableTestFiles,
+          testFiles: compilableTestFiles.toList(),
           buildInfo: debuggingOptions.buildInfo,
           webRenderer: debuggingOptions.webConfig.renderer,
           useWasm: useWasm,
@@ -245,6 +245,7 @@ interface class FlutterTestRunner {
             platform: platform,
             processManager: processManager,
             logger: logger,
+            isRunningOnBot: _toolContext.botDetector.isRunningOnBot,
           ),
           _ => ChromiumLauncher(
             fileSystem: fs,
@@ -344,7 +345,9 @@ SuitePlatform webSuitePlatform(
 }) {
   return SuitePlatform(
     runtime,
-    compiler: useWasm ? Compiler.dart2wasm : Compiler.dart2js,
+    compiler: useWasm && runtime.supportedCompilers.contains(Compiler.dart2wasm)
+        ? Compiler.dart2wasm
+        : runtime.defaultCompiler,
     os: OperatingSystem.findByIoName(platform.operatingSystem),
     inGoogle: platform.version.contains('(google3)'),
   );
@@ -355,7 +358,8 @@ SuitePlatform webSuitePlatform(
 /// Used before [WebTestCompiler] compiles all test files into a single web
 /// entrypoint so VM-only test suites (for example `@TestOn('!browser')` suites
 /// using 64-bit integer literals or host-only imports) are excluded from web
-/// compilation while `package:test` still handles suite skipping/reporting.
+/// compilation while `package:test` still evaluates `@TestOn` and excludes
+/// non-matching suites.
 @visibleForTesting
 bool matchesWebSuitePlatform(File testFile, SuitePlatform suitePlatform) {
   if (!testFile.existsSync()) {
