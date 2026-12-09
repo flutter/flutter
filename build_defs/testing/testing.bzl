@@ -482,11 +482,15 @@ def flutter_vm_service_files(name, visibility = None, **kwargs):
     SearchMapping for the AOT snapshot). Here an executable that starts the
     service isolate -- runtime_unittests, whose DartIsolateTest starts one,
     and flutter_tester, which serves the VM service unless told not to --
-    lists this target as `data`: a copy of the mode's file in the
+    lists this target as `data`: a copy of the mode's files in the
     executable's package, which is where the binary sits in the runfiles
-    tree, in bazel-bin and for `bazel run`. The debug mode's is the kernel
-    (the service is compiled out of the release modes, and the profile
-    mode's VM is precompiled); the profile mode's is the library.
+    tree, in bazel-bin and for `bazel run`. The debug mode's is the kernel.
+    The profile mode's are the kernel and the library: a host's testers
+    are JIT VMs in the profile mode too (they run the tests' kernels) and
+    start the service isolate from the kernel, as in debug; the library is
+    what a precompiled runtime opens. The release modes get neither: the
+    service is compiled out of them, and the kernel GN lays there has no
+    reader.
 
     Args:
       name: name of the target (a filegroup of the copies).
@@ -523,7 +527,7 @@ def flutter_vm_service_files(name, visibility = None, **kwargs):
         name = name,
         srcs = select({
             "//engine/src/flutter/common:runtime_mode_debug": ["vmservice_snapshot.dill"],
-            _PROFILE_MODE: [":_vs_%s_library" % name],
+            _PROFILE_MODE: ["vmservice_snapshot.dill", ":_vs_%s_library" % name],
             "//conditions:default": [],
         }),
         visibility = visibility,
