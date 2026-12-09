@@ -48,6 +48,10 @@
 // The `path` is transformed with the `matrix` before adding to the queue.
 - (void)clipPath:(CGPathRef)path matrix:(CATransform3D)matrix;
 
+// Returns whether `point`, in this view's coordinates, is inside all of the clips added since
+// the last `reset`.
+- (BOOL)containsPoint:(CGPoint)point;
+
 @end
 
 // A pool that provides |FlutterClippingMaskView|s.
