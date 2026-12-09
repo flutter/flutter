@@ -13,6 +13,7 @@ import("//flutter/tools/fuchsia/gn-sdk/src/gn_configs.gni")
 
 template("runner_sources") {
   assert(defined(invoker.product), "runner_sources must define product")
+
   source_set(target_name) {
     forward_variables_from(invoker, [ "defines" ])
     sources = [
@@ -161,6 +162,7 @@ template("aot_runner_package") {
   if (invoker.product) {
     product_suffix = "_product"
   }
+
   fuchsia_archive(target_name) {
     deps = [
       ":dart_aot${product_suffix}_runner_bin",
@@ -244,8 +246,20 @@ template("jit_runner_package") {
     ]
 
     if (!invoker.product) {
-      deps += [ "//flutter/shell/platform/fuchsia/runtime/dart/profiler_symbols:dart_jit_runner" ]
+      deps += [
+        "vmservice:vmservice_jit_kernel",
+        "//flutter/shell/platform/fuchsia/runtime/dart/profiler_symbols:dart_jit_runner",
+      ]
+
+      vmservice_kernel = rebase_path(
+              get_label_info("vmservice:vmservice_jit_kernel",
+                             "target_gen_dir") + "/vmservice_jit_kernel.dill")
+
       resources += [
+        {
+          path = vmservice_kernel
+          dest = "data/vmservice_snapshot.dill"
+        },
         {
           path = rebase_path(
                   get_label_info(

@@ -10,6 +10,7 @@ import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/logger.dart' show BufferLogger;
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
@@ -21,6 +22,7 @@ import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
+import '../../src/fakes.dart';
 
 const _doubleIndent = '        ';
 
@@ -34,24 +36,27 @@ void main() {
     for (final platform in supportedPlatforms) {
       group('for ${platform.name}', () {
         group('generatePluginsSwiftPackage', () {
-          testWithoutContext('skip if no dependencies and not already migrated', () async {
+          test('skip if no dependencies and not already migrated', () async {
             final fs = MemoryFileSystem();
             final processManager = FakeProcessManager.any();
             final logger = BufferLogger.test();
             final project = FakeXcodeProject(platform: platform.name, fileSystem: fs);
 
             final spm = SwiftPackageManager(
-              fileSystem: fs,
               templateRenderer: const MustacheTemplateRenderer(),
-              processUtils: ProcessUtils(processManager: processManager, logger: logger),
-              config: FakeConfig(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                fs: fs,
+                logger: logger,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
+              ),
             );
             await spm.generatePluginsSwiftPackage(<Plugin>[], platform, project);
 
             expect(project.flutterPluginSwiftPackageManifest.existsSync(), isFalse);
           });
 
-          testWithoutContext('generate if no dependencies and already migrated', () async {
+          test('generate if no dependencies and already migrated', () async {
             final fs = MemoryFileSystem();
             final processManager = FakeProcessManager.any();
             final logger = BufferLogger.test();
@@ -62,10 +67,13 @@ void main() {
 ''');
 
             final spm = SwiftPackageManager(
-              fileSystem: fs,
               templateRenderer: const MustacheTemplateRenderer(),
-              processUtils: ProcessUtils(processManager: processManager, logger: logger),
-              config: FakeConfig(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                fs: fs,
+                logger: logger,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
+              ),
             );
             await spm.generatePluginsSwiftPackage(<Plugin>[], platform, project);
 
@@ -139,7 +147,7 @@ $_doubleIndent
             );
           });
 
-          testWithoutContext(
+          test(
             'generate if no dependencies, no Flutter dependency, and already migrated',
             () async {
               final fs = MemoryFileSystem();
@@ -152,10 +160,13 @@ $_doubleIndent
 ''');
 
               final spm = SwiftPackageManager(
-                fileSystem: fs,
                 templateRenderer: const MustacheTemplateRenderer(),
-                processUtils: ProcessUtils(processManager: processManager, logger: logger),
-                config: FakeConfig(),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  fs: fs,
+                  logger: logger,
+                  processUtils: ProcessUtils(processManager: processManager, logger: logger),
+                ),
               );
               await spm.generatePluginsSwiftPackage(
                 <Plugin>[],
@@ -198,7 +209,7 @@ $_doubleIndent
             },
           );
 
-          testWithoutContext('generate with single dependency', () async {
+          test('generate with single dependency', () async {
             final fs = MemoryFileSystem();
             final processManager = FakeProcessManager.any();
             final logger = BufferLogger.test();
@@ -212,10 +223,13 @@ $_doubleIndent
                 .file('${validPlugin1.path}/${platform.name}/${validPlugin1.name}/Package.swift')
                 .createSync(recursive: true);
             final spm = SwiftPackageManager(
-              fileSystem: fs,
               templateRenderer: const MustacheTemplateRenderer(),
-              processUtils: ProcessUtils(processManager: processManager, logger: logger),
-              config: FakeConfig(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                fs: fs,
+                logger: logger,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
+              ),
             );
             await spm.generatePluginsSwiftPackage(<Plugin>[validPlugin1], platform, project);
 
@@ -265,7 +279,7 @@ let package = Package(
 ''');
           });
 
-          testWithoutContext('generate with multiple dependencies', () async {
+          test('generate with multiple dependencies', () async {
             final fs = MemoryFileSystem();
             final processManager = FakeProcessManager.any();
             final logger = BufferLogger.test();
@@ -301,10 +315,13 @@ let package = Package(
                 .createSync(recursive: true);
 
             final spm = SwiftPackageManager(
-              fileSystem: fs,
               templateRenderer: const MustacheTemplateRenderer(),
-              processUtils: ProcessUtils(processManager: processManager, logger: logger),
-              config: FakeConfig(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                fs: fs,
+                logger: logger,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
+              ),
             );
             await spm.generatePluginsSwiftPackage(
               <Plugin>[
@@ -374,7 +391,7 @@ let package = Package(
 ''');
           });
 
-          testWithoutContext('generate with plugin with dependency on plugin', () async {
+          test('generate with plugin with dependency on plugin', () async {
             final fs = MemoryFileSystem();
             final logger = BufferLogger.test();
             final project = FakeXcodeProject(platform: platform.name, fileSystem: fs);
@@ -479,10 +496,13 @@ let package = Package(
             ]);
 
             final spm = SwiftPackageManager(
-              fileSystem: fs,
               templateRenderer: const MustacheTemplateRenderer(),
-              processUtils: ProcessUtils(processManager: processManager, logger: logger),
-              config: FakeConfig(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                fs: fs,
+                logger: logger,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
+              ),
             );
             await spm.generatePluginsSwiftPackage(
               <Plugin>[validPlugin1, validPlugin2, validPlugin3],
@@ -559,7 +579,7 @@ let package = Package(
             expect(processManager, hasNoRemainingExpectations);
           });
 
-          testWithoutContext('generate with plugin whose basename does not match its name', () async {
+          test('generate with plugin whose basename does not match its name', () async {
             final fs = MemoryFileSystem();
             final logger = BufferLogger.test();
             final project = FakeXcodeProject(platform: platform.name, fileSystem: fs);
@@ -599,10 +619,13 @@ let package = Package(
             ]);
 
             final spm = SwiftPackageManager(
-              fileSystem: fs,
               templateRenderer: const MustacheTemplateRenderer(),
-              processUtils: ProcessUtils(processManager: processManager, logger: logger),
-              config: FakeConfig(),
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                fs: fs,
+                logger: logger,
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
+              ),
             );
             await spm.generatePluginsSwiftPackage(<Plugin>[validPlugin1], platform, project);
 
@@ -659,7 +682,7 @@ let package = Package(
           });
 
           group('robust symlink creation', () {
-            testWithoutContext('directory already exists at symlink path', () async {
+            test('directory already exists at symlink path', () async {
               final fs = MemoryFileSystem();
               final processManager = FakeProcessManager.any();
               final logger = BufferLogger.test();
@@ -680,10 +703,13 @@ let package = Package(
               symlinkPath.createSync(recursive: true);
 
               final spm = SwiftPackageManager(
-                fileSystem: fs,
                 templateRenderer: const MustacheTemplateRenderer(),
-                processUtils: ProcessUtils(processManager: processManager, logger: logger),
-                config: FakeConfig(),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  fs: fs,
+                  logger: logger,
+                  processUtils: ProcessUtils(processManager: processManager, logger: logger),
+                ),
               );
               await spm.generatePluginsSwiftPackage(<Plugin>[validPlugin1], platform, project);
 
@@ -699,7 +725,7 @@ let package = Package(
               );
             });
 
-            testWithoutContext('file already exists at symlink path', () async {
+            test('file already exists at symlink path', () async {
               final fs = MemoryFileSystem();
               final processManager = FakeProcessManager.any();
               final logger = BufferLogger.test();
@@ -720,10 +746,13 @@ let package = Package(
               symlinkPath.createSync(recursive: true);
 
               final spm = SwiftPackageManager(
-                fileSystem: fs,
                 templateRenderer: const MustacheTemplateRenderer(),
-                processUtils: ProcessUtils(processManager: processManager, logger: logger),
-                config: FakeConfig(),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  fs: fs,
+                  logger: logger,
+                  processUtils: ProcessUtils(processManager: processManager, logger: logger),
+                ),
               );
               await spm.generatePluginsSwiftPackage(<Plugin>[validPlugin1], platform, project);
 
@@ -739,7 +768,7 @@ let package = Package(
               );
             });
 
-            testWithoutContext('broken symlink already exists at symlink path', () async {
+            test('broken symlink already exists at symlink path', () async {
               final fs = MemoryFileSystem();
               final processManager = FakeProcessManager.any();
               final logger = BufferLogger.test();
@@ -761,10 +790,13 @@ let package = Package(
               symlinkPath.createSync('/nonexistent/path');
 
               final spm = SwiftPackageManager(
-                fileSystem: fs,
                 templateRenderer: const MustacheTemplateRenderer(),
-                processUtils: ProcessUtils(processManager: processManager, logger: logger),
-                config: FakeConfig(),
+                toolContext: FakeToolContext(
+                  config: FakeConfig(),
+                  fs: fs,
+                  logger: logger,
+                  processUtils: ProcessUtils(processManager: processManager, logger: logger),
+                ),
               );
               await spm.generatePluginsSwiftPackage(<Plugin>[validPlugin1], platform, project);
 
@@ -780,7 +812,7 @@ let package = Package(
               );
             });
 
-            testWithoutContext(
+            test(
               'parallel build concurrently creates correct symlink and throws OS error 17',
               () async {
                 final delegateFs = MemoryFileSystem();
@@ -813,10 +845,13 @@ let package = Package(
                   ..createSync('${validPlugin1.path}/${platform.name}/valid_plugin_1');
 
                 final spm = SwiftPackageManager(
-                  fileSystem: fs,
                   templateRenderer: const MustacheTemplateRenderer(),
-                  processUtils: ProcessUtils(processManager: processManager, logger: logger),
-                  config: FakeConfig(),
+                  toolContext: FakeToolContext(
+                    config: FakeConfig(),
+                    fs: fs,
+                    logger: logger,
+                    processUtils: ProcessUtils(processManager: processManager, logger: logger),
+                  ),
                 );
                 await spm.generatePluginsSwiftPackage(<Plugin>[validPlugin1], platform, project);
 
@@ -851,15 +886,18 @@ let package = Package(
             project = FakeXcodeProject(platform: platform.name, fileSystem: trackingFs);
 
             spm = SwiftPackageManager(
-              fileSystem: trackingFs,
               templateRenderer: const MustacheTemplateRenderer(),
-              processUtils: ProcessUtils(processManager: processManager, logger: logger),
-              config: FakeConfig(),
-              logger: logger,
+              toolContext: FakeToolContext(
+                config: FakeConfig(),
+                fs: trackingFs,
+                logger: logger,
+                platform: FakePlatform(operatingSystem: 'macos'),
+                processUtils: ProcessUtils(processManager: processManager, logger: logger),
+              ),
             );
           });
 
-          testWithoutContext('acquires and releases lock successfully', () async {
+          test('acquires and releases lock successfully', () async {
             project.xcodeProjectInfoFile.createSync(recursive: true);
             project.xcodeProjectInfoFile.writeAsStringSync('FlutterGeneratedPluginSwiftPackage');
 
@@ -870,32 +908,29 @@ let package = Package(
             expect(trackingFs.lockAttempts, 1);
           });
 
-          testWithoutContext(
-            'retries lock on FileSystemException and eventually succeeds',
-            () async {
-              project.xcodeProjectInfoFile.createSync(recursive: true);
-              project.xcodeProjectInfoFile.writeAsStringSync('FlutterGeneratedPluginSwiftPackage');
+          test('retries lock on FileSystemException and eventually succeeds', () async {
+            project.xcodeProjectInfoFile.createSync(recursive: true);
+            project.xcodeProjectInfoFile.writeAsStringSync('FlutterGeneratedPluginSwiftPackage');
 
-              trackingFs.throwErrorOnLock = true;
-              trackingFs.throwErrorOnLockTimes = 2; // Fail twice, succeed on 3rd attempt
+            trackingFs.throwErrorOnLock = true;
+            trackingFs.throwErrorOnLockTimes = 2; // Fail twice, succeed on 3rd attempt
 
-              await spm.generatePluginsSwiftPackage(<Plugin>[], platform, project);
+            await spm.generatePluginsSwiftPackage(<Plugin>[], platform, project);
 
-              expect(trackingFs.lockCount, 1);
-              expect(trackingFs.unlockCount, 3); // Closed on every retry + final release
-              expect(trackingFs.lockAttempts, 3); // 2 failures + 1 success
+            expect(trackingFs.lockCount, 1);
+            expect(trackingFs.unlockCount, 3); // Closed on every retry + final release
+            expect(trackingFs.lockAttempts, 3); // 2 failures + 1 success
 
-              // Verify the warning was printed to the logger
-              expect(
-                logger.warningText,
-                contains(
-                  'Waiting for another flutter command to release the Swift Package Manager lock...',
-                ),
-              );
-            },
-          );
+            // Verify the warning was printed to the logger
+            expect(
+              logger.warningText,
+              contains(
+                'Waiting for another flutter command to release the Swift Package Manager lock...',
+              ),
+            );
+          });
 
-          testWithoutContext('proceeds without lock on UnimplementedError', () async {
+          test('proceeds without lock on UnimplementedError', () async {
             project.xcodeProjectInfoFile.createSync(recursive: true);
             project.xcodeProjectInfoFile.writeAsStringSync('FlutterGeneratedPluginSwiftPackage');
 
@@ -908,7 +943,35 @@ let package = Package(
             expect(trackingFs.lockAttempts, 1); // 1 attempt that threw
           });
 
-          testWithoutContext(
+          test(
+            'proceeds without lock when filesystem does not support locking (e.g. SMB ENOTSUP)',
+            () async {
+              project.xcodeProjectInfoFile.createSync(recursive: true);
+              project.xcodeProjectInfoFile.writeAsStringSync('FlutterGeneratedPluginSwiftPackage');
+
+              trackingFs.throwErrorOnLock = true;
+              trackingFs.throwErrorOnLockTimes = 100;
+              addTearDown(() => trackingFs.throwErrorOnLockTimes = 0);
+              trackingFs.lockException = const FileSystemException(
+                'lock failed',
+                '.swift_pm.lock',
+                io.OSError('Operation not supported', 45),
+              );
+
+              await spm
+                  .generatePluginsSwiftPackage(<Plugin>[], platform, project)
+                  .timeout(const Duration(seconds: 1));
+
+              expect(trackingFs.lockCount, 0);
+              expect(trackingFs.unlockCount, 1);
+              expect(trackingFs.lockAttempts, 1);
+              expect(logger.warningText, isEmpty);
+              expect(logger.traceText, contains('proceeding without lock'));
+              expect(project.flutterPluginSwiftPackageManifest, exists);
+            },
+          );
+
+          test(
             'non-destructive symlink update: preserves active, creates new, deletes obsolete',
             () async {
               project.xcodeProjectInfoFile.createSync(recursive: true);
@@ -972,34 +1035,31 @@ let package = Package(
             },
           );
 
-          testWithoutContext(
-            'optimizes Package.swift generation: does not rewrite if identical',
-            () async {
-              project.xcodeProjectInfoFile.createSync(recursive: true);
-              project.xcodeProjectInfoFile.writeAsStringSync('FlutterGeneratedPluginSwiftPackage');
+          test('optimizes Package.swift generation: does not rewrite if identical', () async {
+            project.xcodeProjectInfoFile.createSync(recursive: true);
+            project.xcodeProjectInfoFile.writeAsStringSync('FlutterGeneratedPluginSwiftPackage');
 
-              final plugin1 = FakePlugin(
-                name: 'plugin_1',
-                platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
-              );
-              trackingFs
-                  .file('${plugin1.path}/${platform.name}/${plugin1.name}/Package.swift')
-                  .createSync(recursive: true);
+            final plugin1 = FakePlugin(
+              name: 'plugin_1',
+              platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+            );
+            trackingFs
+                .file('${plugin1.path}/${platform.name}/${plugin1.name}/Package.swift')
+                .createSync(recursive: true);
 
-              // Reset write count after setup to only track writes during SPM generation
-              trackingFs.writeCount = 0;
+            // Reset write count after setup to only track writes during SPM generation
+            trackingFs.writeCount = 0;
 
-              // First run: generates Package.swift and placeholders
-              await spm.generatePluginsSwiftPackage(<Plugin>[plugin1], platform, project);
-              expect(trackingFs.writeCount, 4); // 2 Package.swift + 2 placeholder .swift files
+            // First run: generates Package.swift and placeholders
+            await spm.generatePluginsSwiftPackage(<Plugin>[plugin1], platform, project);
+            expect(trackingFs.writeCount, 4); // 2 Package.swift + 2 placeholder .swift files
 
-              trackingFs.writeCount = 0;
+            trackingFs.writeCount = 0;
 
-              // Second run with same plugin: should skip writing everything
-              await spm.generatePluginsSwiftPackage(<Plugin>[plugin1], platform, project);
-              expect(trackingFs.writeCount, 0); // All skipped!
-            },
-          );
+            // Second run with same plugin: should skip writing everything
+            await spm.generatePluginsSwiftPackage(<Plugin>[plugin1], platform, project);
+            expect(trackingFs.writeCount, 0); // All skipped!
+          });
         });
       });
     }
@@ -1159,6 +1219,7 @@ class LockTrackingFileSystem extends ForwardingFileSystem {
   bool throwErrorOnLock = false;
   int throwErrorOnLockTimes = 0;
   bool throwUnimplementedOnLock = false;
+  FileSystemException? lockException;
 
   final Map<String, int> linkDeleteCount = <String, int>{};
   final Map<String, int> linkCreateCount = <String, int>{};
@@ -1261,7 +1322,7 @@ class _LockTrackingRandomAccessFile extends Fake implements RandomAccessFile {
     if (_fileSystem.throwErrorOnLock) {
       if (_fileSystem.throwErrorOnLockTimes > 0) {
         _fileSystem.throwErrorOnLockTimes--;
-        throw const FileSystemException('Lock failed');
+        throw _fileSystem.lockException ?? const FileSystemException('Lock failed');
       }
     }
     _fileSystem.lockCount++;

@@ -662,6 +662,106 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final bounded in <bool>[false, true]) {
+    for (final useLayoutBuilder in <bool>[false, true]) {
+      for (final tightAnchor in <bool>[false, true]) {
+        testWidgets('OverlayPortal opens in a shrink-wrapped Overlay '
+            '(bounded: $bounded, layoutBuilder: $useLayoutBuilder, tightAnchor: $tightAnchor)', (
+          WidgetTester tester,
+        ) async {
+          // Regression test for https://github.com/flutter/flutter/issues/192861.
+          final controller = OverlayPortalController();
+          const overlayChildKey = ValueKey<String>('overlay child');
+          const anchorDimension = 40.0;
+          double dimension = 100;
+          OverlayChildLayoutInfo? layoutInfo;
+
+          Widget portal = useLayoutBuilder
+              ? OverlayPortal.overlayChildLayoutBuilder(
+                  controller: controller,
+                  overlayChildBuilder: (BuildContext context, OverlayChildLayoutInfo info) {
+                    layoutInfo = info;
+                    return const SizedBox(key: overlayChildKey);
+                  },
+                  child: const SizedBox.square(dimension: anchorDimension),
+                )
+              : OverlayPortal(
+                  controller: controller,
+                  overlayChildBuilder: (BuildContext context) =>
+                      const SizedBox(key: overlayChildKey),
+                  child: const SizedBox.square(dimension: anchorDimension),
+                );
+          if (tightAnchor) {
+            // Tight constraints make the layout surrogate its own relayout
+            // boundary instead of a shallower ancestor, so layout starts at
+            // the surrogate and it lays out the deferred child from the
+            // theater's cached constraints.
+            portal = SizedBox.square(dimension: anchorDimension, child: portal);
+          }
+
+          final overlayEntry = OverlayEntry(
+            canSizeOverlay: true,
+            builder: (BuildContext context) {
+              return SizedBox.square(
+                dimension: dimension,
+                child: Center(child: portal),
+              );
+            },
+          );
+          addTearDown(
+            () => overlayEntry
+              ..remove()
+              ..dispose(),
+          );
+          final Widget overlay = Overlay(
+            alwaysSizeToContent: bounded,
+            initialEntries: <OverlayEntry>[overlayEntry],
+          );
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: bounded ? Center(child: overlay) : UnconstrainedBox(child: overlay),
+            ),
+          );
+          expect(tester.getSize(find.byType(Overlay)), const Size.square(100));
+          expect(find.byKey(overlayChildKey), findsNothing);
+
+          controller.show();
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          expect(tester.getSize(find.byKey(overlayChildKey)), const Size.square(100));
+          if (useLayoutBuilder) {
+            expect(layoutInfo?.overlaySize, const Size.square(100));
+            expect(layoutInfo?.childSize, const Size.square(anchorDimension));
+          }
+          verifyTreeIsClean();
+
+          dimension = 200;
+          overlayEntry.markNeedsBuild();
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          expect(tester.getSize(find.byType(Overlay)), const Size.square(200));
+          expect(tester.getSize(find.byKey(overlayChildKey)), const Size.square(200));
+          if (useLayoutBuilder) {
+            expect(layoutInfo?.overlaySize, const Size.square(200));
+            expect(layoutInfo?.childSize, const Size.square(anchorDimension));
+          }
+          verifyTreeIsClean();
+
+          controller.hide();
+          await tester.pump();
+          expect(find.byKey(overlayChildKey), findsNothing);
+
+          controller.show();
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          expect(tester.getSize(find.byKey(overlayChildKey)), const Size.square(200));
+          verifyTreeIsClean();
+        });
+      }
+    }
+  }
+
   testWidgets('show/hide works', (WidgetTester tester) async {
     late final OverlayEntry overlayEntry;
     addTearDown(
@@ -2956,6 +3056,130 @@ void main() {
     });
   });
 
+  for (final useLayoutBuilder in <bool>[false, true]) {
+    for (final entryHasBaseline in <bool>[false, true]) {
+      testWidgets(
+        'Overlay inside Baseline excludes portal baseline, layoutBuilder: $useLayoutBuilder, entry baseline: $entryHasBaseline',
+        (WidgetTester tester) async {
+          final controller = OverlayPortalController()..show();
+          late final OverlayEntry entry;
+          addTearDown(() {
+            entry.remove();
+            entry.dispose();
+          });
+          const Widget overlayChild = Text('Portal baseline');
+          final Widget entryChild = entryHasBaseline
+              ? const Text('Entry baseline', style: TextStyle(fontSize: 20.0))
+              : const SizedBox.shrink();
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Baseline(
+                baseline: 30.0,
+                baselineType: TextBaseline.alphabetic,
+                child: Overlay(
+                  initialEntries: <OverlayEntry>[
+                    entry = OverlayEntry(
+                      builder: (BuildContext context) => useLayoutBuilder
+                          ? OverlayPortal.overlayChildLayoutBuilder(
+                              controller: controller,
+                              overlayChildBuilder: (
+                                BuildContext context,
+                                OverlayChildLayoutInfo info,
+                              ) => overlayChild,
+                              child: entryChild,
+                            )
+                          : OverlayPortal(
+                              controller: controller,
+                              overlayChildBuilder: (BuildContext context) => overlayChild,
+                              child: entryChild,
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          expect(tester.takeException(), isNull);
+          final RenderBox theater = tester.renderObject(find.byType(Overlay));
+          final double? entryBaseline = entryHasBaseline
+              ? tester
+                    .renderObject<RenderBox>(find.text('Entry baseline'))
+                    .getDryBaseline(theater.constraints, TextBaseline.alphabetic)
+              : null;
+          expect(
+            theater.getDryBaseline(theater.constraints, TextBaseline.alphabetic),
+            entryBaseline,
+          );
+          // Query again after deferred layout has completed, with unchanged constraints.
+          tester.renderObject(find.byType(Baseline)).markNeedsLayout();
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  for (final useLayoutBuilder in <bool>[false, true]) {
+    testWidgets(
+      'Overlay intrinsic dimensions exclude the overlay child, layoutBuilder: $useLayoutBuilder',
+      (WidgetTester tester) async {
+        final controller = OverlayPortalController()..show();
+        late final OverlayEntry entry;
+        addTearDown(() {
+          entry.remove();
+          entry.dispose();
+        });
+
+        const Widget overlayChild = Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: 350.0, height: 250.0),
+        );
+
+        const Widget entryChild = Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: 100.0, height: 50.0),
+        );
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Overlay(
+              initialEntries: <OverlayEntry>[
+                entry = OverlayEntry(
+                  builder: (BuildContext context) => useLayoutBuilder
+                      ? OverlayPortal.overlayChildLayoutBuilder(
+                          controller: controller,
+                          overlayChildBuilder: (
+                            BuildContext context,
+                            OverlayChildLayoutInfo info,
+                          ) => overlayChild,
+                          child: entryChild,
+                        )
+                      : OverlayPortal(
+                          controller: controller,
+                          overlayChildBuilder: (BuildContext context) => overlayChild,
+                          child: entryChild,
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        expect(find.byWidget(overlayChild), findsOneWidget);
+
+        final RenderBox theater = tester.renderObject(find.byType(Overlay));
+
+        // The entry is 100x50 and the overlay child is 350x250.
+        expect(theater.getMinIntrinsicWidth(double.infinity), 100.0);
+        expect(theater.getMaxIntrinsicWidth(double.infinity), 100.0);
+        expect(theater.getMinIntrinsicHeight(double.infinity), 50.0);
+        expect(theater.getMaxIntrinsicHeight(double.infinity), 50.0);
+      },
+    );
+  }
+
   group('Semantics', () {
     testWidgets('ordering and transform', (WidgetTester tester) async {
       final semantics = SemanticsTester(tester);
@@ -3241,6 +3465,60 @@ void main() {
             ..paragraph(),
         ),
       );
+    });
+
+    // Regression test for https://github.com/flutter/flutter/issues/189902 and
+    // https://github.com/flutter/flutter/issues/187198.
+    testWidgets('toggling an overlay child does not leave a parentless attached semantics node', (
+      WidgetTester tester,
+    ) async {
+      final controller = OverlayPortalController();
+      final siblingController = OverlayPortalController();
+
+      // A second anchor is required: the fragment whose conflict changes is the
+      // sibling's, not the one belonging to the portal being toggled.
+      final Widget sibling = OverlayPortal.overlayChildLayoutBuilder(
+        controller: siblingController,
+        overlayChildBuilder: (BuildContext context, OverlayChildLayoutInfo info) =>
+            const SizedBox.shrink(),
+        child: Semantics(explicitChildNodes: true, child: const Text('sibling')),
+      );
+
+      Widget portal = OverlayPortal.overlayChildLayoutBuilder(
+        controller: controller,
+        overlayChildBuilder: (BuildContext context, OverlayChildLayoutInfo info) =>
+            const Align(alignment: Alignment.topLeft, child: Text('overlay child')),
+        child: Semantics(explicitChildNodes: true, child: const Text('anchor')),
+      );
+      portal = Overlay.wrap(child: ExcludeSemantics(child: portal));
+      portal = SizedBox(width: 200, height: 100, child: portal);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Overlay.wrap(
+            child: Semantics(container: true, child: Column(children: <Widget>[sibling, portal])),
+          ),
+        ),
+      );
+
+      // Showing the overlay child gives the sibling anchor a sibling conflict,
+      // and hiding it takes that conflict away again. The conflict feeds
+      // shouldFormSemanticsNode, so the sibling's fragment stops producing a
+      // node of its own while keeping the one it cached. Its children are taken
+      // by an ancestor while it is out of the tree, and it used to be handed
+      // back in still holding them, leaving a SemanticsNode that was attached
+      // but had no parent. That only becomes observable on the second round
+      // trip.
+      for (var i = 0; i < 2; i += 1) {
+        controller.show();
+        await tester.pumpAndSettle();
+        expect(find.text('overlay child'), findsOneWidget);
+
+        controller.hide();
+        await tester.pumpAndSettle();
+        expect(find.text('overlay child'), findsNothing);
+      }
     });
   });
 

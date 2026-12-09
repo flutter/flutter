@@ -4,11 +4,13 @@
 
 import 'dart:async';
 
+import 'base/common.dart';
 import 'base/dds.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
+import 'base/time.dart';
+import 'base/utils.dart';
 import 'build_info.dart';
-import 'globals.dart' as globals;
 import 'resident_runner.dart';
 import 'tracing.dart';
 import 'vmservice.dart';
@@ -18,32 +20,38 @@ const kFlutterTestOutputsDirEnvName = 'FLUTTER_TEST_OUTPUTS_DIR';
 class ColdRunner extends ResidentRunner {
   ColdRunner(
     super.flutterDevices, {
-    required super.target,
+    required super.analytics,
+    required super.applicationPackageFactory,
+    required super.assetBundleFactory,
+    required super.buildSystem,
+    required super.buildTargets,
     required super.debuggingOptions,
-    this.traceStartup = false,
-    this.awaitFirstFrameWhenTracing = true,
+    required super.featureFlags,
+    required super.target,
+    required super.toolContext,
+    required super.xcode,
     this.applicationBinary,
-    super.stayResident,
-    super.machine,
+    this.awaitFirstFrameWhenTracing = true,
     super.dartBuilder,
+    super.machine,
+    super.projectRootPath,
+    super.stayResident,
+    this.traceStartup = false,
   }) : super(hotMode: false);
+
+  static const _kHotRestartProgressId = 'hot.restart';
 
   final bool traceStartup;
   final bool awaitFirstFrameWhenTracing;
   final File? applicationBinary;
   var _didAttach = false;
+  var _isRestarting = false;
 
   @override
   bool get canHotReload => false;
 
   @override
-  bool get reloadIsRestart => false;
-
-  @override
-  Logger get logger => globals.logger;
-
-  @override
-  FileSystem get fileSystem => globals.fs;
+  bool get reloadIsRestart => supportsRestart;
 
   @override
   bool get supportsDetach => _didAttach;
@@ -62,18 +70,21 @@ class ColdRunner extends ResidentRunner {
           return result;
         }
       }
+    } on ToolExit {
+      appFailedToStart();
+      rethrow;
     } on Exception catch (err, stack) {
-      globals.printError('$err\n$stack');
+      logger.printError('$err\n$stack');
       appFailedToStart();
       return 1;
     }
 
     // Connect to the VM Service.
-    if (debuggingEnabled) {
+    if (debuggingEnabled && supportsServiceProtocol) {
       try {
         await connectToServiceProtocol();
       } on Exception catch (exception) {
-        globals.printError(exception.toString());
+        logger.printError(exception.toString());
         appFailedToStart();
         return 2;
       }
@@ -92,29 +103,32 @@ class ColdRunner extends ResidentRunner {
           dtdUri: dds.dtdUri,
         ),
       );
+    } else if (!supportsServiceProtocol && flutterDevice.defersServiceProtocolConnection) {
+      connectionInfoCompleter?.complete(DebugConnectionInfo());
     }
 
-    globals.printTrace('Application running.');
+    logger.printTrace('Application running.');
 
     for (final FlutterDevice? device in flutterDevices) {
       if (device!.vmService == null) {
         continue;
       }
-      globals.printTrace('Connected to ${device.device!.displayName}');
+      logger.printTrace('Connected to ${device.device!.displayName}');
     }
 
     if (traceStartup) {
       // Only trace startup for the first device.
       final FlutterDevice device = flutterDevices.first;
       if (device.vmService != null) {
-        globals.printStatus('Tracing startup on ${device.device!.displayName}.');
+        logger.printStatus('Tracing startup on ${device.device!.displayName}.');
         final String outputPath =
-            globals.platform.environment[kFlutterTestOutputsDirEnvName] ?? getBuildDirectory();
+            platform.environment[kFlutterTestOutputsDirEnvName] ??
+            getBuildDirectory(config, fileSystem);
         await downloadStartupTrace(
           device.vmService!,
           awaitFirstFrame: awaitFirstFrameWhenTracing,
-          logger: globals.logger,
-          output: globals.fs.directory(outputPath),
+          logger: logger,
+          output: fileSystem.directory(outputPath),
         );
       }
       appFinished();
@@ -132,6 +146,56 @@ class ColdRunner extends ResidentRunner {
   }
 
   @override
+  Future<OperationResult> restart({
+    bool fullRestart = false,
+    bool pause = false,
+    String? reason,
+  }) async {
+    if (!supportsRestart) {
+      return super.restart(fullRestart: fullRestart, pause: pause, reason: reason);
+    }
+    if (exited) {
+      return OperationResult(1, 'Application has exited.');
+    }
+    if (_isRestarting) {
+      return OperationResult(1, 'A restart is already in progress.');
+    }
+    _isRestarting = true;
+    final SystemClock systemClock = toolContext.systemClock;
+    final DateTime start = systemClock.now();
+    final Status status = logger.startProgress(
+      'Performing hot restart...',
+      progressId: _kHotRestartProgressId,
+    );
+    var restartedAnyClient = false;
+    try {
+      for (final FlutterDevice device in flutterDevices) {
+        final bool? restarted = await device.performRestart(runner: this);
+        if (restarted == null) {
+          throw StateError('Cold restart is not supported by ${device.device?.displayName}.');
+        }
+        restartedAnyClient = restartedAnyClient || restarted;
+      }
+    } on ToolExit {
+      return OperationResult(1, 'Failed to recompile application.');
+    } on Exception catch (err) {
+      return OperationResult(1, err.toString(), fatal: true);
+    } finally {
+      _isRestarting = false;
+      status.stop();
+    }
+
+    if (!restartedAnyClient) {
+      logger.printStatus(kNoClientConnectedMessage);
+      return OperationResult(0, '', noClientsConnected: true);
+    }
+
+    final Duration elapsed = systemClock.now().difference(start);
+    logger.printStatus('Restarted application in ${getElapsedAsMilliseconds(elapsed)}.');
+    return OperationResult.ok;
+  }
+
+  @override
   Future<int> attach({
     Completer<DebugConnectionInfo>? connectionInfoCompleter,
     Completer<void>? appStartedCompleter,
@@ -141,14 +205,14 @@ class ColdRunner extends ResidentRunner {
     try {
       await connectToServiceProtocol();
     } on Exception catch (error) {
-      globals.printError('Error connecting to the service protocol: $error');
+      logger.printError('Error connecting to the service protocol: $error');
       return 2;
     }
 
     for (final FlutterDevice? device in flutterDevices) {
       final List<FlutterView> views = await device!.vmService!.getFlutterViews();
       for (final view in views) {
-        globals.printTrace('Connected to $view.');
+        logger.printTrace('Connected to $view.');
       }
     }
 
@@ -171,8 +235,8 @@ class ColdRunner extends ResidentRunner {
 
   @override
   Future<void> cleanupAtFinish() async {
-    for (final FlutterDevice? flutterDevice in flutterDevices) {
-      await flutterDevice!.device!.dispose();
+    for (final FlutterDevice flutterDevice in flutterDevices) {
+      await flutterDevice.dispose();
     }
     await stopEchoingDeviceLog();
   }

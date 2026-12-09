@@ -260,6 +260,12 @@ static void fl_view_present_layers(FlRenderable* renderable,
                                    size_t layers_count) {
   FlView* self = FL_VIEW(renderable);
 
+  // If widget was destroyed then dispose will have been called and the
+  // renderer will be null.
+  if (self->renderer == nullptr) {
+    return;
+  }
+
   fl_view_renderer_present_layers(self->renderer, layers, layers_count);
 }
 
@@ -291,10 +297,40 @@ static void sync_modifier_if_needed(FlView* self, GdkEvent* event) {
       fl_engine_get_keyboard_manager(self->engine), event_state, event_time);
 }
 
-static void set_scrolling_position(FlView* self, gdouble x, gdouble y) {
-  gint scale_factor = gtk_widget_get_scale_factor(GTK_WIDGET(self));
-  fl_scrolling_manager_set_last_mouse_position(
-      self->scrolling_manager, x * scale_factor, y * scale_factor);
+// Returns the position of the gesture being processed, in physical pixels.
+//
+// The position is taken from the gesture rather than from a position cached
+// from earlier pointer activity. A pinch is frequently the very first
+// interaction with a freshly opened window, so there is no cached position to
+// use; without this the gesture would be delivered to Flutter at (0, 0), and
+// the framework hit-tests a pan/zoom gesture at that position, so it would land
+// on the top-left corner of the window instead of on whatever is under the
+// user's fingers.
+//
+// |sequence| is the sequence the signal was emitted for; touchpad pinches are
+// not associated with a GdkEventSequence, so they pass NULL.
+static void get_gesture_position(GtkGesture* gesture,
+                                 GdkEventSequence* sequence,
+                                 gint scale_factor,
+                                 gdouble* x,
+                                 gdouble* y) {
+  gdouble event_x = 0.0, event_y = 0.0;
+  // GTK retains the event for the duration of the begin/update/end callbacks,
+  // except when the gesture is cancelled, in which case the event has already
+  // been discarded and there is no position to report.
+  const GdkEvent* event = gtk_gesture_get_last_event(gesture, sequence);
+  if (event != nullptr) {
+    if (event->type == GDK_TOUCHPAD_PINCH) {
+      // A touchpad pinch reports the position of the pinch itself.
+      gdk_event_get_coords(event, &event_x, &event_y);
+    } else {
+      // A touchscreen pinch is positioned at the centre of the gesture; the
+      // last updated event is the position of only one of the fingers.
+      gtk_gesture_get_bounding_box_center(gesture, &event_x, &event_y);
+    }
+  }
+  *x = event_x * scale_factor;
+  *y = event_y * scale_factor;
 }
 
 // Signal handler for GtkWidget::button-press-event
@@ -315,7 +351,6 @@ static gboolean button_press_event_cb(FlView* self,
   gdouble x = 0.0, y = 0.0;
   gdk_event_get_coords(event, &x, &y);
 
-  set_scrolling_position(self, x, y);
   sync_modifier_if_needed(self, event);
 
   gint scale_factor = gtk_widget_get_scale_factor(GTK_WIDGET(self));
@@ -339,7 +374,6 @@ static gboolean button_release_event_cb(FlView* self,
   gdouble x = 0.0, y = 0.0;
   gdk_event_get_coords(event, &x, &y);
 
-  set_scrolling_position(self, x, y);
   sync_modifier_if_needed(self, event);
 
   gint scale_factor = gtk_widget_get_scale_factor(GTK_WIDGET(self));
@@ -350,6 +384,45 @@ static gboolean button_release_event_cb(FlView* self,
       self->pointer_manager, gdk_event_get_time(event),
       get_pointer_device_kind(event), x * scale_factor, y * scale_factor,
       button, rotation, pressure);
+}
+
+// Cancels any pointers and touches that are in contact with this view because
+// their events are no longer being delivered to it.
+static gboolean cancel_input(FlView* self, guint event_time) {
+  if (self->touch_manager != nullptr) {
+    fl_touch_manager_cancel_input(self->touch_manager, event_time);
+  }
+
+  if (self->pointer_manager == nullptr) {
+    return FALSE;
+  }
+  return fl_pointer_manager_cancel_input(self->pointer_manager, event_time);
+}
+
+// Signal handler for GtkWidget::grab-broken-event
+static gboolean grab_broken_event_cb(FlView* self,
+                                     GdkEventGrabBroken* grab_broken_event) {
+  GdkEvent* event = reinterpret_cast<GdkEvent*>(grab_broken_event);
+  return cancel_input(self, gdk_event_get_time(event));
+}
+
+// Signal handler for GtkWidget::grab-notify
+static void grab_notify_cb(FlView* self, gboolean was_grabbed) {
+  // A GTK grab has been taken by another widget, e.g. a menu has been opened.
+  // Events are redirected to that widget, so the button releases that end the
+  // current presses will not be received.
+  if (was_grabbed) {
+    return;
+  }
+
+  cancel_input(self, gtk_get_current_event_time());
+}
+
+// Signal handler for GtkWidget::unmap
+static void unmap_cb(FlView* self) {
+  // The view is no longer visible, so no further input events will be
+  // received for the presses currently in progress.
+  cancel_input(self, gtk_get_current_event_time());
 }
 
 // Signal handler for GtkWidget::scroll-event
@@ -401,13 +474,15 @@ static gboolean enter_notify_event_cb(FlView* self,
   GdkEvent* event = reinterpret_cast<GdkEvent*>(crossing_event);
   gdouble x = 0.0, y = 0.0;
   gdk_event_get_coords(event, &x, &y);
+  GdkModifierType state = static_cast<GdkModifierType>(0);
+  gdk_event_get_state(event, &state);
   gint scale_factor = gtk_widget_get_scale_factor(GTK_WIDGET(self));
   gdouble rotation = 0.0;
   gdouble pressure = 0.0;
   get_pointer_device_state(event, &rotation, &pressure);
   return fl_pointer_manager_handle_enter(
       self->pointer_manager, gdk_event_get_time(event),
-      get_pointer_device_kind(event), x * scale_factor, y * scale_factor,
+      get_pointer_device_kind(event), x * scale_factor, y * scale_factor, state,
       rotation, pressure);
 }
 
@@ -431,31 +506,66 @@ static gboolean leave_notify_event_cb(FlView* self,
       rotation, pressure);
 }
 
-static void gesture_rotation_begin_cb(FlView* self) {
-  fl_scrolling_manager_handle_rotation_begin(self->scrolling_manager);
+static void gesture_rotation_begin_cb(FlView* self,
+                                      GdkEventSequence* sequence,
+                                      GtkGesture* gesture) {
+  gdouble x = 0.0, y = 0.0;
+  gint scale_factor = gtk_widget_get_scale_factor(GTK_WIDGET(self));
+  get_gesture_position(gesture, sequence, scale_factor, &x, &y);
+  fl_scrolling_manager_handle_rotation_begin(self->scrolling_manager, x, y);
 }
 
 static void gesture_rotation_update_cb(FlView* self,
                                        gdouble rotation,
-                                       gdouble delta) {
-  fl_scrolling_manager_handle_rotation_update(self->scrolling_manager,
+                                       gdouble delta,
+                                       GtkGestureRotate* gesture) {
+  gdouble x = 0.0, y = 0.0;
+  gint scale_factor = gtk_widget_get_scale_factor(GTK_WIDGET(self));
+  get_gesture_position(
+      GTK_GESTURE(gesture),
+      gtk_gesture_get_last_updated_sequence(GTK_GESTURE(gesture)), scale_factor,
+      &x, &y);
+  fl_scrolling_manager_handle_rotation_update(self->scrolling_manager, x, y,
                                               rotation);
 }
 
-static void gesture_rotation_end_cb(FlView* self) {
-  fl_scrolling_manager_handle_rotation_end(self->scrolling_manager);
+static void gesture_rotation_end_cb(FlView* self,
+                                    GdkEventSequence* sequence,
+                                    GtkGesture* gesture) {
+  gdouble x = 0.0, y = 0.0;
+  gint scale_factor = gtk_widget_get_scale_factor(GTK_WIDGET(self));
+  get_gesture_position(gesture, sequence, scale_factor, &x, &y);
+  fl_scrolling_manager_handle_rotation_end(self->scrolling_manager, x, y);
 }
 
-static void gesture_zoom_begin_cb(FlView* self) {
-  fl_scrolling_manager_handle_zoom_begin(self->scrolling_manager);
+static void gesture_zoom_begin_cb(FlView* self,
+                                  GdkEventSequence* sequence,
+                                  GtkGesture* gesture) {
+  gdouble x = 0.0, y = 0.0;
+  gint scale_factor = gtk_widget_get_scale_factor(GTK_WIDGET(self));
+  get_gesture_position(gesture, sequence, scale_factor, &x, &y);
+  fl_scrolling_manager_handle_zoom_begin(self->scrolling_manager, x, y);
 }
 
-static void gesture_zoom_update_cb(FlView* self, gdouble scale) {
-  fl_scrolling_manager_handle_zoom_update(self->scrolling_manager, scale);
+static void gesture_zoom_update_cb(FlView* self,
+                                   gdouble scale,
+                                   GtkGestureZoom* gesture) {
+  gdouble x = 0.0, y = 0.0;
+  gint scale_factor = gtk_widget_get_scale_factor(GTK_WIDGET(self));
+  get_gesture_position(
+      GTK_GESTURE(gesture),
+      gtk_gesture_get_last_updated_sequence(GTK_GESTURE(gesture)), scale_factor,
+      &x, &y);
+  fl_scrolling_manager_handle_zoom_update(self->scrolling_manager, x, y, scale);
 }
 
-static void gesture_zoom_end_cb(FlView* self) {
-  fl_scrolling_manager_handle_zoom_end(self->scrolling_manager);
+static void gesture_zoom_end_cb(FlView* self,
+                                GdkEventSequence* sequence,
+                                GtkGesture* gesture) {
+  gdouble x = 0.0, y = 0.0;
+  gint scale_factor = gtk_widget_get_scale_factor(GTK_WIDGET(self));
+  get_gesture_position(gesture, sequence, scale_factor, &x, &y);
+  fl_scrolling_manager_handle_zoom_end(self->scrolling_manager, x, y);
 }
 
 static void realize_cb(FlView* self) {
@@ -529,6 +639,7 @@ static void fl_view_dispose(GObject* object) {
                           nullptr);
   }
 
+  g_clear_object(&self->renderer);
   g_clear_object(&self->engine);
   g_clear_object(&self->window_state_monitor);
   g_clear_object(&self->scrolling_manager);
@@ -595,6 +706,18 @@ static gboolean fl_view_focus_in_event(GtkWidget* widget,
   return FALSE;
 }
 
+// Implements GtkWidget::focus_out_event.
+static gboolean fl_view_focus_out_event(GtkWidget* widget,
+                                        GdkEventFocus* event) {
+  FlView* self = FL_VIEW(widget);
+  // Key up events for keys held now will go to the newly focused window, so
+  // release them to avoid them being stuck down.
+  fl_keyboard_manager_release_pressed_keys(
+      fl_engine_get_keyboard_manager(self->engine),
+      gdk_event_get_time(reinterpret_cast<GdkEvent*>(event)));
+  return FALSE;
+}
+
 // Implements GtkWidget::key_press_event.
 static gboolean fl_view_key_press_event(GtkWidget* widget,
                                         GdkEventKey* key_event) {
@@ -617,6 +740,7 @@ static void fl_view_class_init(FlViewClass* klass) {
   GtkWidgetClass* widget_class = GTK_WIDGET_CLASS(klass);
   widget_class->realize = fl_view_realize;
   widget_class->focus_in_event = fl_view_focus_in_event;
+  widget_class->focus_out_event = fl_view_focus_out_event;
   widget_class->key_press_event = fl_view_key_press_event;
   widget_class->key_release_event = fl_view_key_release_event;
 
@@ -633,7 +757,7 @@ static void setup_engine(FlView* self) {
   self->view_accessible = fl_view_accessible_new(self->engine, self->view_id);
   fl_socket_accessible_embed(
       FL_SOCKET_ACCESSIBLE(gtk_widget_get_accessible(GTK_WIDGET(self))),
-      atk_plug_get_id(ATK_PLUG(self->view_accessible)));
+      ATK_PLUG(self->view_accessible));
 
   self->pointer_manager = fl_pointer_manager_new(self->view_id, self->engine);
 
@@ -663,6 +787,7 @@ static void setup_engine(FlView* self) {
       }
       break;
   }
+  g_object_ref_sink(self->renderer);
   gtk_widget_show(GTK_WIDGET(self->renderer));
   gtk_container_add(GTK_CONTAINER(self->event_box), GTK_WIDGET(self->renderer));
   g_signal_connect_swapped(self->renderer, "realize", G_CALLBACK(realize_cb),
@@ -694,6 +819,12 @@ static void fl_view_init(FlView* self) {
                            G_CALLBACK(button_press_event_cb), self);
   g_signal_connect_swapped(self->event_box, "button-release-event",
                            G_CALLBACK(button_release_event_cb), self);
+  g_signal_connect_swapped(self->event_box, "grab-broken-event",
+                           G_CALLBACK(grab_broken_event_cb), self);
+  g_signal_connect_swapped(self->event_box, "grab-notify",
+                           G_CALLBACK(grab_notify_cb), self);
+  g_signal_connect_swapped(self->event_box, "unmap", G_CALLBACK(unmap_cb),
+                           self);
   g_signal_connect_swapped(self->event_box, "scroll-event",
                            G_CALLBACK(scroll_event_cb), self);
   g_signal_connect_swapped(self->event_box, "motion-notify-event",

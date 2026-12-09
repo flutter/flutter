@@ -2,8 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:engine_repo_tools/engine_repo_tools.dart';
@@ -22,6 +24,13 @@ const String _kLuciEnvName = 'LUCI_CONTEXT';
 
 const String _skiaGoldHost = 'https://flutter-gold.skia.org';
 const String _instance = 'flutter';
+const Duration _kMaxPipeDrainTimeout = Duration(seconds: 1);
+
+/// Timeout and total attempt limit for a single `goldctl` command invocation.
+///
+/// Used by [SkiaGoldClient] to kill stalled `goldctl` calls after `timeout`
+/// and run them up to `maxAttempts` times.
+typedef GoldctlTimeoutPolicy = ({Duration timeout, int maxAttempts});
 
 /// Uploads images and makes baseline requests to Skia Gold.
 ///
@@ -45,17 +54,23 @@ interface class SkiaGoldClient {
   /// The [verbose] flag is intended for use in debugging CI issues, and
   /// produces more detailed output that some may find useful, but would be too
   /// spammy for regular use.
+  ///
+  /// If [goldctlTimeoutPolicy] is provided, each `goldctl` command is run up
+  /// to `maxAttempts` times, killing any attempt that runs longer than
+  /// `timeout`.
   factory SkiaGoldClient(
     io.Directory workDirectory, {
     String prefix = 'engine.',
     Map<String, String>? dimensions,
     bool verbose = false,
+    GoldctlTimeoutPolicy? goldctlTimeoutPolicy,
   }) {
     return SkiaGoldClient.forTesting(
       workDirectory,
       dimensions: dimensions,
       verbose: verbose,
       prefix: prefix,
+      goldctlTimeoutPolicy: goldctlTimeoutPolicy,
     );
   }
 
@@ -64,6 +79,9 @@ interface class SkiaGoldClient {
   /// Similar to the default constructor, but allows for dependency injection
   /// for testing purposes:
   ///
+  /// - [goldctlTimeoutPolicy] limits the duration and number of attempts for
+  ///   each `goldctl` invocation; when provided, `timeout` must be greater
+  ///   than [Duration.zero] and `maxAttempts` must be greater than zero.
   /// - [httpClient] makes requests to Skia Gold to fetch expectations.
   /// - [processManager] launches sub-processes.
   /// - [stderr] is where output is written for diagnostics.
@@ -80,14 +98,20 @@ interface class SkiaGoldClient {
     this.dimensions,
     this.verbose = false,
     String? prefix,
+    GoldctlTimeoutPolicy? goldctlTimeoutPolicy,
     io.HttpClient? httpClient,
     ProcessManager? processManager,
     StringSink? stderr,
     Map<String, String>? environment,
     Engine? engineRoot,
-  }) : httpClient = httpClient ?? io.HttpClient(),
+  }) : assert(
+         goldctlTimeoutPolicy == null ||
+             (goldctlTimeoutPolicy.timeout > Duration.zero && goldctlTimeoutPolicy.maxAttempts > 0),
+       ),
+       httpClient = httpClient ?? io.HttpClient(),
        process = processManager ?? const LocalProcessManager(),
        _prefix = prefix,
+       _goldctlTimeoutPolicy = goldctlTimeoutPolicy,
        _stderr = stderr ?? io.stderr,
        _environment = environment ?? io.Platform.environment,
        _engineRoot = engineRoot ?? Engine.findWithin() {
@@ -177,6 +201,12 @@ interface class SkiaGoldClient {
   /// Prefix to add to all test names, if any.
   final String? _prefix;
 
+  /// Timeout and max attempts for `goldctl` commands, if bounded.
+  final GoldctlTimeoutPolicy? _goldctlTimeoutPolicy;
+
+  /// Prefix to add to all test names.
+  String get prefix => _prefix ?? 'engine.';
+
   String get _tempPath => path.join(workDirectory.path, 'temp');
   String get _keysPath => path.join(workDirectory.path, 'keys.json');
   String get _failuresPath => path.join(workDirectory.path, 'failures.json');
@@ -249,8 +279,53 @@ interface class SkiaGoldClient {
     }
   }
 
-  Future<io.ProcessResult> _runCommand(List<String> command) {
-    return process.run(command);
+  Future<io.ProcessResult> _runCommand(List<String> command) async {
+    if (_goldctlTimeoutPolicy == null) {
+      return process.run(command);
+    }
+    final (:Duration timeout, :int maxAttempts) = _goldctlTimeoutPolicy;
+    final Duration drainTimeout = timeout < _kMaxPipeDrainTimeout ? timeout : _kMaxPipeDrainTimeout;
+    var stdout = '';
+    var stderr = '';
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      final io.Process goldctl = await process.start(command);
+      final stdoutBuffer = _ProcessOutputBuffer(goldctl.stdout);
+      final stderrBuffer = _ProcessOutputBuffer(goldctl.stderr);
+      try {
+        final int exitCode = await goldctl.exitCode.timeout(timeout);
+        final bool drained = await _drainOutput(stdoutBuffer, stderrBuffer, drainTimeout);
+        stdoutBuffer.throwIfError();
+        stderrBuffer.throwIfError();
+        return io.ProcessResult(
+          goldctl.pid,
+          exitCode,
+          stdoutBuffer.decode(allowMalformed: !drained),
+          stderrBuffer.decode(allowMalformed: !drained),
+        );
+      } on TimeoutException {
+        // Wait for the killed process to exit, so it can't race the next
+        // attempt on the files in the work directory.
+        goldctl.kill(io.ProcessSignal.sigkill);
+        await goldctl.exitCode;
+        await _drainOutput(stdoutBuffer, stderrBuffer, drainTimeout);
+        stdout = stdoutBuffer.decode(allowMalformed: true);
+        stderr = stderrBuffer.decode(allowMalformed: true);
+        _stderr.writeln(
+          'goldctl did not finish within ${_formatTimeout(timeout)} '
+          '(attempt $attempt of $maxAttempts): ${command.join(' ')}',
+        );
+      } finally {
+        await (stdoutBuffer.cancel(), stderrBuffer.cancel()).wait;
+      }
+    }
+    throw SkiaGoldProcessError(
+      command: command,
+      stdout: stdout,
+      stderr: stderr,
+      message:
+          'goldctl did not finish within ${_formatTimeout(timeout)} in any of '
+          '$maxAttempts attempts.',
+    );
   }
 
   /// Executes the `imgtest init` command in the `goldctl` tool.
@@ -602,12 +677,30 @@ interface class SkiaGoldClient {
     try {
       final io.HttpClientRequest request = await httpClient.getUrl(requestForExpectations);
       final io.HttpClientResponse response = await request.close();
+      // When querying Skia Gold for a newly added test that has not yet had any
+      // baseline images uploaded or approved, the Skia Gold REST endpoint returns
+      // HTTP 404 (with a plain text body). Returning null indicates to callers
+      // that there is no existing positive baseline expectation for this test yet.
+      if (response.statusCode == 404) {
+        await response.drain<void>();
+        return null;
+      }
+      if (response.statusCode != 200) {
+        await response.drain<void>();
+        throw io.HttpException(
+          'Failed to fetch expectation from $requestForExpectations: HTTP ${response.statusCode}',
+          uri: requestForExpectations,
+        );
+      }
       rawResponse = await utf8.decodeStream(response);
       final dynamic jsonResponse = json.decode(rawResponse);
       if (jsonResponse is! Map<String, dynamic>) {
         throw const FormatException('Skia gold expectations do not match expected format.');
       }
       expectation = jsonResponse['digest'] as String?;
+      if (expectation != null && expectation.isEmpty) {
+        expectation = null;
+      }
     } on FormatException catch (error) {
       _stderr.writeln(
         'Formatting error detected requesting expectations from Flutter Gold.\n'
@@ -618,6 +711,25 @@ interface class SkiaGoldClient {
       rethrow;
     }
     return expectation;
+  }
+
+  /// Returns the raw PNG bytes for the given [digest] from Skia Gold.
+  Future<Uint8List> getImageBytes(String digest) async {
+    final Uri requestForImage = Uri.parse('$_skiaGoldHost/img/images/$digest.png');
+    final io.HttpClientRequest request = await httpClient.getUrl(requestForImage);
+    final io.HttpClientResponse response = await request.close();
+    if (response.statusCode != 200) {
+      await response.drain<void>();
+      throw io.HttpException(
+        'Failed to fetch image from $requestForImage: HTTP ${response.statusCode}',
+        uri: requestForImage,
+      );
+    }
+    final BytesBuilder bytesBuilder = await response.fold<BytesBuilder>(
+      BytesBuilder(),
+      (BytesBuilder builder, List<int> chunk) => builder..add(chunk),
+    );
+    return bytesBuilder.takeBytes();
   }
 
   /// Returns the current commit hash of the engine repository.
@@ -665,11 +777,87 @@ interface class SkiaGoldClient {
   /// Returns a trace id based on the current testing environment to lookup
   /// the latest positive digest on Skia Gold with a hex-encoded md5 hash of
   /// the image keys.
-  @visibleForTesting
   String getTraceID(String testName) {
     final keys = <String, dynamic>{..._getKeys(), 'name': testName, 'source_type': _instance};
-    final String jsonTrace = json.encode(keys);
+    final sorted = <String, dynamic>{};
+    for (final String key in keys.keys.toList()..sort()) {
+      sorted[key] = keys[key];
+    }
+    final String jsonTrace = json.encode(sorted);
     final md5Sum = md5.convert(utf8.encode(jsonTrace)).toString();
     return md5Sum;
   }
+}
+
+final class _ProcessOutputBuffer {
+  _ProcessOutputBuffer(Stream<List<int>> stream) {
+    _subscription = stream.listen(
+      _bytes.add,
+      onError: (Object error, StackTrace stackTrace) {
+        _error = (error, stackTrace);
+        if (!_done.isCompleted) {
+          _done.complete();
+        }
+      },
+      onDone: () {
+        if (!_done.isCompleted) {
+          _done.complete();
+        }
+      },
+      cancelOnError: true,
+    );
+  }
+
+  final BytesBuilder _bytes = BytesBuilder();
+  final Completer<void> _done = Completer<void>();
+  late final StreamSubscription<List<int>> _subscription;
+  (Object, StackTrace)? _error;
+
+  Future<void> get done => _done.future;
+
+  Future<void> cancel() => _subscription.cancel();
+
+  void throwIfError() {
+    if (_error case (final Object error, final StackTrace stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
+  String decode({required bool allowMalformed}) {
+    final Uint8List bytes = _bytes.takeBytes();
+    try {
+      return io.systemEncoding.decode(bytes);
+    } on FormatException {
+      if (!allowMalformed) {
+        rethrow;
+      }
+      return utf8.decode(bytes, allowMalformed: true);
+    }
+  }
+}
+
+Future<bool> _drainOutput(
+  _ProcessOutputBuffer stdoutBuffer,
+  _ProcessOutputBuffer stderrBuffer,
+  Duration timeout,
+) async {
+  try {
+    await (stdoutBuffer.done, stderrBuffer.done).wait.timeout(timeout);
+    return true;
+  } on TimeoutException {
+    // A descendant holding the pipe FDs open keeps stdout/stderr from closing
+    // after the direct child exits; stop waiting so the command cannot hang.
+    return false;
+  }
+}
+
+String _formatTimeout(Duration timeout) {
+  if (timeout >= const Duration(seconds: 1) &&
+      timeout.inMilliseconds % Duration.millisecondsPerSecond == 0) {
+    return '${timeout.inSeconds}s';
+  }
+  if (timeout >= const Duration(milliseconds: 1)) {
+    return '${timeout.inMilliseconds}ms';
+  }
+  return '${timeout.inMicroseconds}us';
 }

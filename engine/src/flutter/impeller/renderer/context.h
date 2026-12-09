@@ -235,6 +235,13 @@ class Context {
   /// operation completes in order to clear the cache.
   virtual void DisposeThreadLocalCachedResources() {}
 
+  //----------------------------------------------------------------------------
+  /// @brief      Release transient render target attachments the backend keeps
+  ///             for reuse across frames. Called under memory pressure. Render
+  ///             targets in use keep theirs until they are done with them.
+  ///
+  virtual void ClearCachedTransients() {}
+
   /// @brief Enqueue command_buffer for submission by the end of the frame.
   ///
   /// Certain backends may immediately flush the command buffer if batch

@@ -290,9 +290,7 @@ Future<DomImageBitmap> createImageBitmap(
   ({int x, int y, int width, int height})? bounds,
   ImageBitmapOptions? options,
 }) {
-  if (debugThrowOnCreateImageBitmapIfDisabled && !browserSupportsCreateImageBitmap) {
-    throw UnsupportedError('createImageBitmap is not supported in this browser');
-  }
+  checkCreateImageBitmapSupport();
   final JSPromise<JSAny?> jsPromise;
   if (bounds != null) {
     if (options != null) {
@@ -514,6 +512,31 @@ extension type DomNode._(JSObject _) implements DomEventTarget {
   external DomNode? get parentNode;
   external DomNode? get nextSibling;
   external DomNode insertBefore(DomNode newNode, DomNode? referenceNode);
+  external void moveBefore(DomNode movedNode, DomNode? referenceNode);
+
+  /// Inserts [node] before [referenceNode], or last when it is null.
+  ///
+  /// If [node] is already in the document, it is moved with `moveBefore` when
+  /// the browser supports it. Unlike a remove-and-insert, `moveBefore` keeps the
+  /// focus inside [node], so a focused descendant is not blurred.
+  ///
+  /// Without `moveBefore`, the browser drops the focus of a moved descendant
+  /// (Safari does so without firing `blur`), so the focus is restored after the
+  /// move.
+  void insertOrMoveBefore(DomNode node, DomNode? referenceNode) {
+    final bool isMove = node.isConnected == true && isConnected == true;
+    if (isMove && (this as JSObject).has('moveBefore')) {
+      moveBefore(node, referenceNode);
+      return;
+    }
+    final DomElement? focused = isMove ? domDocument.activeElement : null;
+    final bool restoreFocus = focused != null && node.contains(focused);
+    insertBefore(node, referenceNode);
+    if (restoreFocus && domDocument.activeElement != focused) {
+      focused.focusWithoutScroll();
+    }
+  }
+
   void remove() {
     if (parentNode != null) {
       final DomNode parent = parentNode!;
@@ -831,6 +854,8 @@ extension type DomCSSStyleDeclaration._(JSObject _) implements JSObject {
 
   external String getPropertyValue(String property);
 
+  external String getPropertyPriority(String property);
+
   @JS('setProperty')
   external void _setProperty(String propertyName, String value, String priority);
   void setProperty(String propertyName, String value, [String? priority]) {
@@ -1007,11 +1032,17 @@ DomHTMLCanvasElement createDomCanvasElement({int? width, int? height}) {
 extension type WebGLContext._(JSObject _) implements JSObject {
   external int getParameter(int value);
 
+  external int get drawingBufferWidth;
+  external int get drawingBufferHeight;
+
   @JS('SAMPLES')
   external int get samples;
 
   @JS('STENCIL_BITS')
   external int get stencilBits;
+
+  @JS('MAX_TEXTURE_SIZE')
+  external int get maxTextureSize;
 
   external JSAny? getExtension(String name);
 
@@ -1070,9 +1101,9 @@ extension type DomCanvasRenderingContext2D._(JSObject _) implements JSObject {
   external DomCanvasGradient createLinearGradient(num x0, num y0, num x1, num y1);
 
   @JS('createPattern')
-  external DomCanvasPattern? _createPattern(JSAny image, String reptitionType);
-  DomCanvasPattern? createPattern(Object image, String reptitionType) =>
-      _createPattern(image.toJSAnyShallow, reptitionType);
+  external DomCanvasPattern? _createPattern(JSAny image, String repetitionType);
+  DomCanvasPattern? createPattern(Object image, String repetitionType) =>
+      _createPattern(image.toJSAnyShallow, repetitionType);
 
   external DomCanvasGradient createRadialGradient(num x0, num y0, num r0, num x1, num y1, num r1);
 
@@ -1758,8 +1789,11 @@ extension type DomFontFaceSet._(JSObject _) implements DomEventTarget {
   void forEach(DomFontFaceSetForEachCallback callback) => _forEach(callback.toJS);
 }
 
-typedef DomFontFaceSetForEachCallback =
-    void Function(DomFontFace fontFace, DomFontFace fontFaceAgain, DomFontFaceSet set);
+typedef DomFontFaceSetForEachCallback = void Function(
+  DomFontFace fontFace,
+  DomFontFace fontFaceAgain,
+  DomFontFaceSet set,
+);
 
 @JS('VisualViewport')
 extension type DomVisualViewport._(JSObject _) implements DomEventTarget {
@@ -2379,8 +2413,10 @@ extension type DomResizeObserverObserveOptions._(JSObject _) implements JSObject
 }
 
 /// Type of the function used to create a Resize Observer.
-typedef DomResizeObserverCallbackFn =
-    void Function(List<DomResizeObserverEntry> entries, DomResizeObserver observer);
+typedef DomResizeObserverCallbackFn = void Function(
+  List<DomResizeObserverEntry> entries,
+  DomResizeObserver observer,
+);
 
 /// The object passed to the [DomResizeObserverCallbackFn], which allows access to the new dimensions of the observed element.
 ///
@@ -2743,6 +2779,14 @@ bool get browserSupportsCreateImageBitmap =>
     domWindow.has('createImageBitmap') &&
     !isChrome110OrOlder &&
     !debugDisableCreateImageBitmapSupport;
+
+/// Throws an [UnsupportedError] if [browserSupportsCreateImageBitmap] is false
+/// and [debugThrowOnCreateImageBitmapIfDisabled] is set.
+void checkCreateImageBitmapSupport() {
+  if (debugThrowOnCreateImageBitmapIfDisabled && !browserSupportsCreateImageBitmap) {
+    throw UnsupportedError('createImageBitmap is not supported in this browser');
+  }
+}
 
 extension JSArrayExtension on JSArray<JSAny?> {
   external void push(JSAny value);

@@ -37,17 +37,27 @@ bool get isWasm => ui_web.browser.isWasm;
 // Whether the detected `operatingSystem` is `OperatingSystem.iOs`.
 bool get _isIOS => ui_web.browser.operatingSystem == ui_web.OperatingSystem.iOs;
 
+/// Returns true if the browser is on macOS, false otherwise.
+bool get isMacOS => ui_web.browser.operatingSystem == ui_web.OperatingSystem.macOs;
+
 /// Whether the browser is running on macOS or iOS.
 ///
 /// - See [operatingSystem].
 /// - See [OperatingSystem].
-bool get isMacOrIOS => _isIOS || ui_web.browser.operatingSystem == ui_web.OperatingSystem.macOs;
+bool get isMacOrIOS => _isIOS || isMacOS;
 
 /// Detect iOS 15.
 bool get isIOS15 => debugIsIOS15 ?? _isIOS && ui_web.browser.userAgent.contains('OS 15_');
 
 /// Use in tests to simulate the detection of iOS 15.
 bool? debugIsIOS15;
+
+final RegExp _chromeMajorVersionRegexp = RegExp(r'Chrom(e|ium)\/([0-9]+)\.');
+
+int? _parseChromeMajorVersion(String userAgent) {
+  final RegExpMatch? match = _chromeMajorVersionRegexp.firstMatch(userAgent);
+  return match != null ? int.parse(match.group(2)!) : null;
+}
 
 /// Detect if running on Chrome version 110 or older.
 ///
@@ -60,16 +70,10 @@ bool get isChrome110OrOlder {
   if (debugIsChrome110OrOlder != null) {
     return debugIsChrome110OrOlder!;
   }
-  if (_cachedIsChrome110OrOlder != null) {
-    return _cachedIsChrome110OrOlder!;
-  }
-  final chromeRegexp = RegExp(r'Chrom(e|ium)\/([0-9]+)\.');
-  final RegExpMatch? match = chromeRegexp.firstMatch(ui_web.browser.userAgent);
-  if (match != null) {
-    final int chromeVersion = int.parse(match.group(2)!);
-    return _cachedIsChrome110OrOlder = chromeVersion <= 110;
-  }
-  return _cachedIsChrome110OrOlder = false;
+  return _cachedIsChrome110OrOlder ??= () {
+    final int? version = _parseChromeMajorVersion(ui_web.browser.userAgent);
+    return version != null && version <= 110;
+  }();
 }
 
 // Cache the result of checking if the app is running on Chrome 110 on Windows
@@ -78,6 +82,36 @@ bool? _cachedIsChrome110OrOlder;
 
 /// Used in tests to simulate the detection of Chrome 110 or older on Windows.
 bool? debugIsChrome110OrOlder;
+
+/// Detects whether the browser is Chromium 137 or older.
+///
+/// Older Chromium builds (including Huawei Browser 16's Chromium 114 engine)
+/// exhibit `OffscreenCanvas.transferToImageBitmap()` shared-image flickering
+/// (https://github.com/flutter/flutter/issues/166980) and software-compositing
+/// defects fixed in Chrome 138 (https://crbug.com/428198855), so CanvasKit
+/// keeps `createImageBitmap` on these versions.
+bool get isChrome137OrOlder {
+  if (debugIsChrome137OrOlder != null) {
+    return debugIsChrome137OrOlder!;
+  }
+  return _cachedIsChrome137OrOlder ??= () {
+    final int? version = _parseChromeMajorVersion(ui_web.browser.userAgent);
+    return version != null && version <= 137;
+  }();
+}
+
+bool? _cachedIsChrome137OrOlder;
+
+/// Resets the cached [isChrome137OrOlder] result so tests can re-evaluate
+/// different user-agent strings.
+@visibleForTesting
+void debugResetChrome137OrOlderCache() {
+  _cachedIsChrome137OrOlder = null;
+}
+
+/// Used in tests to simulate Chromium 137 or older.
+@visibleForTesting
+bool? debugIsChrome137OrOlder;
 
 /// Returns true if the browser is iOS Safari, false otherwise.
 bool get isIosSafari => debugEmulateIosSafari || _isActualIosSafari;

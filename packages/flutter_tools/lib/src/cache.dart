@@ -16,9 +16,7 @@ import 'package:file/memory.dart';
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 
-import 'artifacts.dart';
 import 'base/common.dart';
-import 'base/context.dart';
 import 'base/error_handling_io.dart';
 import 'base/file_system.dart';
 import 'base/io.dart'
@@ -149,25 +147,27 @@ class DevelopmentArtifact {
 /// For more details on specific URLs used to download artifacts, see
 /// [storageBaseUrl] and [cipdBaseUrl].
 class Cache {
-  /// [rootOverride] is configurable for testing.
+  /// [_rootOverride] is configurable for testing.
   /// [artifacts] is configurable for testing.
+  /// [artifactUpdater] is configurable for testing.
   Cache({
-    @protected Directory? rootOverride,
-    @protected List<ArtifactSet>? artifacts,
-    required Logger logger,
     required FileSystem fileSystem,
+    required this._isLocalEngineBuilder,
+    required Logger logger,
+    required this._osUtils,
     required Platform platform,
-    required OperatingSystemUtils osUtils,
-    Stdio? stdio,
-  }) : _rootOverride = rootOverride,
+    @protected List<ArtifactSet>? artifacts,
+    @visibleForTesting ArtifactUpdater? artifactUpdater,
+    this._flutterRoot,
+    @protected this._rootOverride,
+    this._stdio,
+  }) : _fileSystem = fileSystem,
        _logger = logger,
-       _fileSystem = fileSystem,
        _platform = platform,
-       _osUtils = osUtils,
-       _stdio = stdio,
+       _artifacts = artifacts ?? <ArtifactSet>[],
+       _artifactUpdaterOverride = artifactUpdater,
        _net = Net(logger: logger, platform: platform),
-       _fsUtils = FileSystemUtils(fileSystem: fileSystem, platform: platform),
-       _artifacts = artifacts ?? <ArtifactSet>[];
+       _fsUtils = FileSystemUtils(fileSystem: fileSystem, platform: platform);
 
   /// Create a [Cache] for testing.
   ///
@@ -177,6 +177,9 @@ class Cache {
   factory Cache.test({
     Directory? rootOverride,
     List<ArtifactSet>? artifacts,
+    ArtifactUpdater? artifactUpdater,
+    String? flutterRoot,
+    bool Function()? isLocalEngineBuilder,
     Logger? logger,
     FileSystem? fileSystem,
     Platform? platform,
@@ -199,6 +202,9 @@ class Cache {
     return Cache(
       rootOverride: rootOverride ?? fileSystem.currentDirectory,
       artifacts: artifacts ?? <ArtifactSet>[],
+      artifactUpdater: artifactUpdater,
+      flutterRoot: flutterRoot,
+      isLocalEngineBuilder: isLocalEngineBuilder ?? _defaultIsLocalEngine,
       logger: logger,
       fileSystem: fileSystem,
       platform: platform,
@@ -213,6 +219,8 @@ class Cache {
     );
   }
 
+  static bool _defaultIsLocalEngine() => false;
+
   final Logger _logger;
   final Platform _platform;
   final FileSystem _fileSystem;
@@ -220,11 +228,13 @@ class Cache {
   OperatingSystemUtils get osUtils => _osUtils;
   final Directory? _rootOverride;
   final List<ArtifactSet> _artifacts;
+  final bool Function() _isLocalEngineBuilder;
   final Stdio? _stdio;
   final Net _net;
   final FileSystemUtils _fsUtils;
 
-  late final ArtifactUpdater _artifactUpdater = _createUpdater();
+  final ArtifactUpdater? _artifactUpdaterOverride;
+  late final ArtifactUpdater _artifactUpdater = _artifactUpdaterOverride ?? _createUpdater();
 
   @visibleForTesting
   @protected
@@ -251,9 +261,25 @@ class Cache {
     'chrome-infra-packages.appspot.com',
   ];
 
-  // Initialized by FlutterCommandRunner on startup.
-  // Explore making this field lazy to catch non-initialized access.
-  static String? flutterRoot;
+  /// The root directory of the Flutter SDK checkout.
+  String get flutterRoot {
+    if (_flutterRoot != null) {
+      return _flutterRoot!;
+    }
+    if (_rootOverride != null) {
+      return _rootOverride.path;
+    }
+    return _flutterRoot = defaultFlutterRoot(
+      platform: _platform,
+      fileSystem: _fileSystem,
+      userMessages: UserMessages(),
+    );
+  }
+
+  @visibleForTesting
+  set flutterRoot(String? value) => _flutterRoot = value;
+
+  String? _flutterRoot;
 
   /// Determine the absolute and normalized path for the root of the current
   /// Flutter checkout.
@@ -295,9 +321,8 @@ class Cache {
       final String Function(String) dirname = fileSystem.path.dirname;
 
       if (platform.script.scheme == 'package') {
-        final String packageConfigPath = Uri.parse(
-          platform.packageConfig!,
-        ).toFilePath(windows: platform.isWindows);
+        final String packageConfigPath = Uri.parse(platform.packageConfig!)
+            .toFilePath(windows: platform.isWindows);
         return normalize(dirname(dirname(dirname(dirname(packageConfigPath)))));
       }
 
@@ -372,7 +397,7 @@ class Cache {
     }
     assert(_lock == null);
     final File lockFile = _fileSystem.file(
-      _fileSystem.path.join(flutterRoot!, 'bin', 'cache', 'lockfile'),
+      _fileSystem.path.join(flutterRoot, 'bin', 'cache', 'lockfile'),
     );
     try {
       _lock = lockFile.openSync(mode: FileMode.write);
@@ -433,39 +458,49 @@ class Cache {
     }
   }
 
-  String get devToolsVersion {
-    if (_devToolsVersion == null) {
-      const devToolsDirPath = 'dart-sdk/bin/resources/devtools';
-      final Directory devToolsDir = getCacheDir(devToolsDirPath, shouldCreate: false);
-      if (!devToolsDir.existsSync()) {
-        throw Exception('Could not find directory at ${devToolsDir.path}');
-      }
-      final versionFilePath = '${devToolsDir.path}/version.json';
-      final File versionFile = _fileSystem.file(versionFilePath);
-      if (!versionFile.existsSync()) {
-        throw Exception('Could not find file at $versionFilePath');
-      }
-      final dynamic data = jsonDecode(versionFile.readAsStringSync());
-      if (data is! Map<String, Object?>) {
-        throw Exception(
-          "Expected object of type 'Map<String, Object?>' but got one of type '${data.runtimeType}'",
-        );
-      }
-      final Object? version = data['version'];
-      if (version == null) {
-        throw Exception('Could not parse DevTools version from $version');
-      }
-      if (version is! String) {
-        throw Exception(
-          "Could not parse DevTools version. Expected object of type 'String', but got one of type '${version.runtimeType}'",
-        );
-      }
-      return _devToolsVersion = version;
-    }
-    return _devToolsVersion!;
-  }
+  /// The version of DevTools currently bundled in the Dart SDK cache.
+  ///
+  /// Throws a [ToolExit] with recovery instructions if `version.json` is
+  /// missing or malformed.
+  String get devToolsVersion => _devToolsVersion ??= _readDevToolsVersion();
 
   String? _devToolsVersion;
+
+  String _readDevToolsVersion() {
+    const devToolsDirPath = 'dart-sdk/bin/resources/devtools';
+    final File versionFile = getCacheDir(
+      devToolsDirPath,
+      shouldCreate: false,
+    ).childFile('version.json');
+    if (versionFile.existsSync()) {
+      try {
+        if (jsonDecode(versionFile.readAsStringSync()) case {'version': final String version}) {
+          return version;
+        }
+      } on FormatException catch (e) {
+        _logger.printTrace('Failed to parse DevTools version file: $e');
+      }
+    }
+
+    throwDartSdkCacheCorruptionToolExit(
+      cacheDir: getRoot(),
+      message: 'Could not read the DevTools version from ${versionFile.path}.',
+    );
+  }
+
+  /// Throws a [ToolExit] with recovery instructions for a missing, incomplete,
+  /// or corrupted Dart SDK cache in [cacheDir].
+  static Never throwDartSdkCacheCorruptionToolExit({
+    required Directory cacheDir,
+    required String message,
+  }) {
+    throwToolExit(
+      '''
+$message
+The Dart SDK cache appears to be incomplete or corrupted (often caused by antivirus software quarantining files).
+Please delete ${cacheDir.path} and re-run your command to re-download the Dart SDK. If this issue persists, add your Flutter SDK directory to your antivirus exclusions.''',
+    );
+  }
 
   /// The current version of Dart used to build Flutter and run the tool.
   String get dartSdkVersion {
@@ -617,12 +652,12 @@ class Cache {
   /// Return the top-level directory in the cache; this is `bin/cache`.
   Directory getRoot() {
     return _fileSystem.directory(
-      _fileSystem.path.join(_rootOverride?.path ?? flutterRoot!, 'bin', 'cache'),
+      _fileSystem.path.join(_rootOverride?.path ?? flutterRoot, 'bin', 'cache'),
     );
   }
 
   String getHostPlatformArchName() {
-    return _osUtils.hostPlatform.platformName;
+    return _osUtils.hostPlatform.cpuArchName;
   }
 
   /// Return a directory in the cache dir. For `pkg`, this will return `bin/cache/pkg`.
@@ -642,10 +677,10 @@ class Cache {
   Directory getDownloadDir() => getCacheDir('downloads');
 
   /// Return the top-level mutable directory in the cache; this is `bin/cache/artifacts`.
-  Directory getCacheArtifacts() => getCacheDir('artifacts');
+  Directory getCacheArtifacts() => getCacheDir('artifacts', shouldCreate: false);
 
   /// Location of LICENSE file.
-  File getLicenseFile() => _fileSystem.file(_fileSystem.path.join(flutterRoot!, 'LICENSE'));
+  File getLicenseFile() => _fileSystem.file(_fileSystem.path.join(flutterRoot, 'LICENSE'));
 
   /// Get a named directory from with the cache's artifact directory; for example,
   /// `material_fonts` would return `bin/cache/artifacts/material_fonts`.
@@ -684,7 +719,7 @@ class Cache {
   String? getVersionFor(String artifactName) {
     final File versionFile = _fileSystem.file(
       _fileSystem.path.join(
-        _rootOverride?.path ?? flutterRoot!,
+        _rootOverride?.path ?? flutterRoot,
         'bin',
         'internal',
         '$artifactName.version',
@@ -698,7 +733,7 @@ class Cache {
   String? getRealmFor(String artifactName) {
     final File realmFile = _fileSystem.file(
       _fileSystem.path.join(
-        _rootOverride?.path ?? flutterRoot!,
+        _rootOverride?.path ?? flutterRoot,
         'bin',
         'cache',
         '$artifactName.realm',
@@ -764,7 +799,7 @@ class Cache {
     Set<DevelopmentArtifact> requiredArtifacts,
   ) async {
     final artifactsToUpdate = <ArtifactSet>[];
-    final isLocalEngine = context.get<Artifacts>()?.localEngineInfo != null;
+    final bool isLocalEngine = _isLocalEngineBuilder();
 
     for (final ArtifactSet artifact in _artifacts) {
       if (!requiredArtifacts.contains(artifact.developmentArtifact)) {
@@ -798,38 +833,45 @@ class Cache {
     }
 
     // Download artifacts and display progress
-    final int total = artifactsToUpdate.length;
-    for (var i = 0; i < artifactsToUpdate.length; i++) {
-      final ArtifactSet artifact = artifactsToUpdate[i];
-      final int current = i + 1;
+    final int total = artifactsToUpdate
+        .where((ArtifactSet artifact) => artifact.downloadCount > 0)
+        .length;
+    var current = 0;
+    try {
+      for (final artifact in artifactsToUpdate) {
+        if (artifact.downloadCount > 0) {
+          current += 1;
 
-      // Set progress context for the artifact updater
-      _artifactUpdater.setProgressContext(
-        artifactIndex: current,
-        artifactTotal: total,
-        downloadTotal: artifact.downloadCount,
-      );
-
-      // For artifacts containing multiple downloads, print the artifact name
-      if (artifact.downloadCount > 1) {
-        _logger.printStatus('[$current/$total] ${artifact.displayName}');
-      }
-
-      try {
-        await artifact.update(_artifactUpdater, _logger, _fileSystem, _osUtils, offline: offline);
-      } on SocketException catch (e) {
-        if (_hostsBlockedInChina.contains(e.address?.host)) {
-          _logger.printError(
-            'Failed to retrieve Flutter tool dependencies: ${e.message}.\n'
-            "If you're in China, please see this page: "
-            'https://flutter.dev/to/china-setup',
-            emphasis: true,
+          // Set progress context for the artifact updater
+          _artifactUpdater.setProgressContext(
+            artifactIndex: current,
+            artifactTotal: total,
+            downloadTotal: artifact.downloadCount,
           );
+
+          // For artifacts containing multiple downloads, print the artifact name
+          if (artifact.downloadCount > 1) {
+            _logger.printStatus('[$current/$total] ${artifact.displayName}');
+          }
         }
-        rethrow;
+
+        try {
+          await artifact.update(_artifactUpdater, _logger, _fileSystem, _osUtils, offline: offline);
+        } on SocketException catch (e) {
+          if (_hostsBlockedInChina.contains(e.address?.host)) {
+            _logger.printError(
+              'Failed to retrieve Flutter tool dependencies: ${e.message}.\n'
+              "If you're in China, please see this page: "
+              'https://flutter.dev/to/china-setup',
+              emphasis: true,
+            );
+          }
+          rethrow;
+        }
       }
+    } finally {
+      _artifactUpdater.resetProgressContext();
     }
-    _artifactUpdater.resetProgressContext();
   }
 
   Future<bool> areRemoteArtifactsAvailable({
@@ -899,8 +941,8 @@ abstract class ArtifactSet {
 
   /// The number of individual downloads this artifact will perform.
   ///
-  /// Defaults to 1.
-  int get downloadCount => 1;
+  /// Defaults to 0.
+  int get downloadCount => 0;
 }
 
 /// An artifact set managed by the cache.
@@ -912,6 +954,12 @@ abstract class CachedArtifact extends ArtifactSet {
 
   @override
   final String name;
+
+  /// The number of individual downloads this artifact will perform.
+  ///
+  /// Defaults to 1 for cached artifacts.
+  @override
+  int get downloadCount => 1;
 
   @override
   String get stampName => name;
@@ -948,6 +996,10 @@ abstract class CachedArtifact extends ArtifactSet {
   }) async {
     if (!location.existsSync()) {
       try {
+        // Ensure bin/cache/artifacts exists with 755 permissions before creating location.
+        if (fileSystem.path.isWithin(cache.getCacheArtifacts().path, location.path)) {
+          cache.getCacheDir('artifacts');
+        }
         location.createSync(recursive: true);
       } on FileSystemException catch (err) {
         logger.printError(err.toString());
@@ -1014,7 +1066,7 @@ abstract class EngineCachedArtifact extends CachedArtifact {
 
   @override
   bool isUpToDateInner(FileSystem fileSystem) {
-    final Directory pkgDir = cache.getCacheDir('pkg');
+    final Directory pkgDir = cache.getCacheDir('pkg', shouldCreate: false);
     for (final String pkgName in getPackageDirs()) {
       final String pkgPath = fileSystem.path.join(pkgDir.path, pkgName);
       if (!fileSystem.directory(pkgPath).existsSync()) {
@@ -1119,22 +1171,15 @@ abstract class EngineCachedArtifact extends CachedArtifact {
 /// additional source code.
 class ArtifactUpdater {
   ArtifactUpdater({
-    required OperatingSystemUtils operatingSystemUtils,
-    required Logger logger,
-    required FileSystem fileSystem,
-    required Directory tempStorage,
-    required HttpClient httpClient,
-    required Platform platform,
-    required List<String> allowedBaseUrls,
-    Stdio? stdio,
-  }) : _operatingSystemUtils = operatingSystemUtils,
-       _httpClient = httpClient,
-       _logger = logger,
-       _fileSystem = fileSystem,
-       _tempStorage = tempStorage,
-       _platform = platform,
-       _allowedBaseUrls = allowedBaseUrls,
-       _stdio = stdio;
+    required this._operatingSystemUtils,
+    required this._logger,
+    required this._fileSystem,
+    required this._tempStorage,
+    required this._httpClient,
+    required this._platform,
+    required this._allowedBaseUrls,
+    this._stdio,
+  });
 
   /// The number of times the artifact updater will repeat the artifact download loop.
   static const _kRetryCount = 2;
@@ -1389,12 +1434,18 @@ class ArtifactUpdater {
     }
     final int contentLength = response.contentLength;
     final RandomAccessFile randomAccessFile = file.openSync(mode: FileMode.writeOnly);
-    await response.forEach((List<int> chunk) {
-      inputSink?.add(chunk);
-      randomAccessFile.writeFromSync(chunk);
-      display.onChunk(chunk.length, contentLength);
-    });
-    randomAccessFile.closeSync();
+    try {
+      await response.forEach((List<int> chunk) {
+        inputSink?.add(chunk);
+        randomAccessFile.writeFromSync(chunk);
+        display.onChunk(chunk.length, contentLength);
+      });
+    } finally {
+      // Always release the handle, even if the connection drops mid-download.
+      // On Windows an open handle prevents the file from being deleted before
+      // the download is retried.
+      randomAccessFile.closeSync();
+    }
     if (inputSink != null) {
       inputSink.close();
       final Digest digest = await digests.stream.last;
@@ -1550,7 +1601,7 @@ abstract class _DownloadDisplay {
 
 /// Displays an ANSI progress bar with speed, ETA, and percentage.
 class _ProgressBarDisplay extends _DownloadDisplay {
-  _ProgressBarDisplay({required Stdio stdio, required this.statusMessage}) : _stdio = stdio;
+  _ProgressBarDisplay({required this._stdio, required this.statusMessage});
 
   static const int _maxTerminalWidth = 80;
   static const int _progressUpdateIntervalMs = 100;
@@ -1619,9 +1670,7 @@ class _ProgressBarDisplay extends _DownloadDisplay {
 
 /// Displays a spinner via [Logger.startProgress].
 class _SpinnerDisplay extends _DownloadDisplay {
-  _SpinnerDisplay({required Logger logger, required String statusMessage})
-    : _logger = logger,
-      _statusMessage = statusMessage;
+  _SpinnerDisplay({required this._logger, required this._statusMessage});
 
   final Logger _logger;
   final String _statusMessage;

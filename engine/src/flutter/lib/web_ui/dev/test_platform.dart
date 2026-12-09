@@ -11,12 +11,12 @@ import 'dart:math';
 import 'package:async/async.dart';
 import 'package:http_multi_server/http_multi_server.dart';
 import 'package:image/image.dart';
+import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:path/path.dart' as p;
 import 'package:pool/pool.dart';
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf/shelf_io.dart' as shelf_io;
-import 'package:shelf_packages_handler/shelf_packages_handler.dart';
 import 'package:shelf_static/shelf_static.dart';
 import 'package:shelf_web_socket/shelf_web_socket.dart';
 import 'package:skia_gold_client/skia_gold_client.dart';
@@ -43,6 +43,357 @@ const Map<String, String> coopCoepHeaders = <String, String>{
   'Cross-Origin-Embedder-Policy': 'require-corp',
 };
 
+const Set<String> _loopbackHosts = <String>{'localhost', '127.0.0.1', '::1'};
+
+String _jsString(String value) => jsonEncode(value).replaceAll('<', r'\u003c');
+
+bool _isLoopbackHostHeader(String hostHeader) {
+  final Uri? uri = Uri.tryParse('http://$hostHeader');
+  return uri != null &&
+      uri.userInfo.isEmpty &&
+      uri.path.isEmpty &&
+      !uri.hasQuery &&
+      !uri.hasFragment &&
+      _loopbackHosts.contains(uri.host);
+}
+
+/// Middleware that only forwards requests addressed to a loopback host and origin.
+@visibleForTesting
+shelf.Middleware loopbackHostMiddleware() {
+  return (shelf.Handler innerHandler) {
+    return (shelf.Request request) {
+      final String? hostHeader = request.headers[HttpHeaders.hostHeader];
+      final bool validHost = hostHeader != null
+          ? _isLoopbackHostHeader(hostHeader)
+          : _loopbackHosts.contains(request.requestedUri.host);
+      if (!validHost) {
+        return shelf.Response.forbidden('Invalid Host header.');
+      }
+      final String? originHeader = request.headers['origin'];
+      if (originHeader != null) {
+        final Uri? origin = Uri.tryParse(originHeader);
+        if (origin == null ||
+            (origin.scheme != 'http' && origin.scheme != 'https') ||
+            origin.userInfo.isNotEmpty ||
+            origin.path.isNotEmpty ||
+            origin.hasQuery ||
+            origin.hasFragment ||
+            !_loopbackHosts.contains(origin.host)) {
+          return shelf.Response.forbidden('Invalid Origin header.');
+        }
+      }
+      return innerHandler(request);
+    };
+  };
+}
+
+/// Resolves [segments] to an existing regular file strictly under [root].
+@visibleForTesting
+File? resolveFileInDirectory(Directory root, Iterable<String> segments) {
+  if (segments.isEmpty || segments.any((String s) => s.isEmpty || s.contains('\u0000'))) {
+    return null;
+  }
+  final String filePath = p.joinAll(<String>[root.path, ...segments]);
+  if (!FileSystemEntity.isFileSync(filePath)) {
+    return null;
+  }
+  try {
+    final String realRoot = root.resolveSymbolicLinksSync();
+    final String realFile = File(filePath).resolveSymbolicLinksSync();
+    if (!p.isWithin(realRoot, realFile)) {
+      return null;
+    }
+    return File(realFile);
+  } on FileSystemException {
+    return null;
+  }
+}
+
+bool _hasSegmentPrefix(List<String> segments, List<String> prefix) {
+  if (segments.length <= prefix.length) {
+    return false;
+  }
+  for (var i = 0; i < prefix.length; i++) {
+    if (segments[i] != prefix[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Serves source files (`.dart`, `.c`, `.cc`, `.cpp`, `.h`) strictly under [root].
+@visibleForTesting
+shelf.Handler createSourceHandler(Directory root) {
+  return (shelf.Request request) async {
+    final File? file = resolveFileInDirectory(root, request.url.pathSegments);
+    if (file != null) {
+      final String extension = p.extension(request.url.pathSegments.last);
+      if (extension == '.dart' ||
+          extension == '.c' ||
+          extension == '.cc' ||
+          extension == '.cpp' ||
+          extension == '.h') {
+        return shelf.Response.ok(file.openRead());
+      }
+    }
+    return shelf.Response.notFound('Not found.');
+  };
+}
+
+shelf.Response _serveFileFromDirectory(
+  Directory directory,
+  Iterable<String> segments, {
+  required String requestPath,
+  required bool crossOriginIsolated,
+}) {
+  final File? file = resolveFileInDirectory(directory, segments);
+
+  if (file == null) {
+    return shelf.Response.notFound('File not found: $requestPath');
+  }
+
+  final String extension = p.extension(segments.last);
+  final String? contentType = BrowserPlatform.contentTypes[extension];
+
+  if (contentType == null) {
+    final error = 'Failed to determine Content-Type for "$requestPath".';
+    stderr.writeln(error);
+    return shelf.Response.internalServerError(body: error);
+  }
+
+  final bool isScript = extension == '.js' || extension == '.mjs' || extension == '.html';
+  return shelf.Response.ok(
+    file.readAsBytesSync(),
+    headers: <String, Object>{
+      HttpHeaders.contentTypeHeader: contentType,
+      if (isScript && crossOriginIsolated) ...coopCoepHeaders,
+    },
+  );
+}
+
+/// Serves files strictly under [directory] using static content-type mappings.
+@visibleForTesting
+shelf.Handler createDirectoryHandler(Directory directory, {required bool crossOriginIsolated}) {
+  return (shelf.Request request) => _serveFileFromDirectory(
+    directory,
+    request.url.pathSegments,
+    requestPath: request.url.path,
+    crossOriginIsolated: crossOriginIsolated,
+  );
+}
+
+/// Serves `/canvaskit/<path>` requests from a custom local CanvasKit build directory.
+@visibleForTesting
+shelf.Handler createCanvasKitOverrideHandler(String? overridePathToCanvasKit) {
+  return (shelf.Request request) {
+    final List<String> segments = request.url.pathSegments;
+
+    if (overridePathToCanvasKit == null || segments.length < 2 || segments.first != 'canvaskit') {
+      return shelf.Response.notFound('Not a request for CanvasKit.');
+    }
+
+    return _serveFileFromDirectory(
+      Directory(overridePathToCanvasKit),
+      segments.skip(1),
+      requestPath: request.url.path,
+      crossOriginIsolated: false,
+    );
+  };
+}
+
+String _canvasKitVariant(CanvasKitVariant? variant) {
+  return switch (variant) {
+    CanvasKitVariant.full => 'full',
+    CanvasKitVariant.chromium => 'chromium',
+    null => 'auto',
+  };
+}
+
+String _makeBuildConfigString(String scriptBase, CompileConfiguration config) {
+  return config.compiler == Compiler.dart2wasm
+      ? '''
+      {
+        compileTarget: "${config.compiler.name}",
+        renderer: "${config.renderer.name}",
+        mainWasmPath: ${_jsString('$scriptBase.browser_test.dart.wasm')},
+        jsSupportRuntimePath: ${_jsString('$scriptBase.browser_test.dart.mjs')},
+      }
+'''
+      : '''
+      {
+        compileTarget: "${config.compiler.name}",
+        renderer: "${config.renderer.name}",
+        mainJsPath: ${_jsString('$scriptBase.browser_test.dart.js')},
+      }
+''';
+}
+
+/// Serves the HTML file that bootstraps a test for [suite].
+@visibleForTesting
+shelf.Handler createTestBootstrapHandler(TestSuite suite) {
+  return (shelf.Request request) {
+    final List<String> segments = request.url.pathSegments;
+    if (request.url.path.startsWith('/') ||
+        segments.isEmpty ||
+        segments.contains('') ||
+        !segments.last.endsWith('.html')) {
+      return shelf.Response.notFound('Not found.');
+    }
+    final scriptBase = '${p.withoutExtension(segments.last)}.dart';
+
+    final String buildConfigsString = suite.testBundle.compileConfigs
+        .map((CompileConfiguration config) => _makeBuildConfigString(scriptBase, config))
+        .join(',\n');
+    final bootstrapScript =
+        '''
+<script>
+  // Define this before loading flutter.js to test PR flutter/engine#51294
+  if (!window._flutter) {
+    window._flutter = {};
+  }
+</script>
+<script>
+  _flutter.buildConfig = {
+    useLocalCanvaskit: true,
+    builds: [
+      $buildConfigsString
+    ]
+  };
+</script>
+<script src="/flutter_js/flutter.js"></script>
+<script>
+  const _loaderWarnings = [];
+  const _origWarn = console.warn;
+  console.warn = function(...args) {
+    _loaderWarnings.push(args.map(String).join(' '));
+    return _origWarn.apply(console, args);
+  };
+  _flutter.loader.load({
+    config: {
+      canvasKitVariant: "${_canvasKitVariant(suite.runConfig.variant)}",
+      canvasKitBaseUrl: "/canvaskit",
+      forceSingleThreadedSkwasm: ${suite.runConfig.forceSingleThreadedSkwasm},
+      wasmAllowList: ${jsonEncode(suite.runConfig.wasmAllowList)},
+      preferWebParagraph: ${suite.runConfig.enableWebParagraph},
+      enableWimp: ${suite.runConfig.enableWimp},
+      verboseBuildSelection: true,
+    },
+  }).catch((error) => {
+    console.error(error);
+    const errorMessage = (error && error.stack) ? error.stack.toString() : String(error);
+    const details = _loaderWarnings.length > 0
+      ? errorMessage + '\\nLoader warnings:\\n  ' + _loaderWarnings.join('\\n  ')
+      : errorMessage;
+    window.parent.postMessage({
+      exception: true,
+      data: [0, { type: 'loadException', message: details }],
+    }, window.location.origin);
+  });
+</script>
+''';
+
+    return shelf.Response.ok(
+      '''
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta name="assetBase" content="/">
+          $bootstrapScript
+        </head>
+        </html>
+      ''',
+      headers: <String, String>{
+        'Content-Type': 'text/html',
+        if (suite.runConfig.crossOriginIsolated) ...coopCoepHeaders,
+      },
+    );
+  };
+}
+
+/// Handles URLs pointing to Dart sources using absolute URI paths.
+///
+/// Dart source paths that dart2js puts in source maps for pub packages are
+/// relative to the source map file. Example:
+///
+///     ../../../../../../../../../Users/yegor/AppData/Local/Pub/Cache/hosted/pub.dartlang.org/stack_trace-1.10.0/lib/src/frame.dart
+///
+/// When the browser requests the file from the source map it sends a GET
+/// request like this:
+///
+///     GET /Users/yegor/AppData/Local/Pub/Cache/hosted/pub.dartlang.org/stack_trace-1.10.0/lib/src/frame.dart
+///
+/// This handler treats the URL as an absolute path, but instead of
+/// unconditionally serving it, it first checks with `package_config.json` on
+/// whether this is a request for a Dart source that's listed in pubspec
+/// dependencies. For example, the `stack_trace` package would be listed in
+/// `package_config.json` as:
+///
+///     file:///C:/Users/yegor/AppData/Local/Pub/Cache/hosted/pub.dartlang.org/stack_trace-1.10.0
+///
+/// If the requested URL points into one of the packages in the package config,
+/// the file is served. Otherwise, HTTP 404 is returned without file contents.
+///
+/// To handle drive letters (C:\) and *nix file system roots, the URL and
+/// package paths are initially stripped of the root and compared to each
+/// other as segment prefixes (e.g. `C:\Users\user\AppData` => `Users\user\AppData`).
+@visibleForTesting
+shelf.Handler createAbsolutePackageUrlHandler(PackageConfig packageConfig) {
+  final packagePrefixes = <({List<String> segments, Directory root})>[];
+  for (final Package package in packageConfig.packages) {
+    final String configPath = p.fromUri(package.root);
+    final String rootRelativePath = p.relative(configPath, from: p.rootPrefix(configPath));
+    packagePrefixes.add((segments: p.split(rootRelativePath), root: Directory(configPath)));
+  }
+  return (shelf.Request request) async {
+    final List<String> requestedSegments = request.url.pathSegments;
+    for (final (:List<String> segments, :Directory root) in packagePrefixes) {
+      if (!_hasSegmentPrefix(requestedSegments, segments)) {
+        continue;
+      }
+      final File? fileInPackage = resolveFileInDirectory(
+        root,
+        requestedSegments.skip(segments.length),
+      );
+      if (fileInPackage == null) {
+        return shelf.Response.notFound('File not found: ${request.url.path}');
+      }
+      return shelf.Response.ok(fileInPackage.openRead());
+    }
+    return shelf.Response.notFound('Not a pub.dartlang.org request');
+  };
+}
+
+/// Serves `/packages/<package>/<path>` requests within each package's `packageUriRoot`.
+@visibleForTesting
+shelf.Handler createPackageUrlHandler(PackageConfig config) {
+  final handlers = <String, shelf.Handler>{};
+  return (shelf.Request request) {
+    final List<String> segments = request.url.pathSegments;
+    final int packagesIndex = segments.indexOf('packages');
+    if (packagesIndex == -1 ||
+        packagesIndex + 2 >= segments.length ||
+        segments.any((String s) => s.isEmpty || s.contains('\u0000'))) {
+      return shelf.Response.notFound('Not found.');
+    }
+    final String packageName = segments[packagesIndex + 1];
+    final Package? package = config[packageName];
+    if (package == null) {
+      return shelf.Response.notFound('Package not found.');
+    }
+    final String rootPath = p.fromUri(package.packageUriRoot);
+    if (!Directory(rootPath).existsSync()) {
+      return shelf.Response.notFound('Package directory not found.');
+    }
+    final shelf.Handler staticHandler = handlers.putIfAbsent(
+      packageName,
+      () => createStaticHandler(rootPath),
+    );
+    final String remainingPath = request.requestedUri.path.substring(request.handlerPath.length);
+    final String prefix = remainingPath.split('/').take(packagesIndex + 2).join('/');
+    return staticHandler(request.change(path: prefix));
+  };
+}
+
 /// Custom test platform that serves web engine unit tests.
 class BrowserPlatform extends PlatformPlugin {
   BrowserPlatform._(
@@ -55,6 +406,8 @@ class BrowserPlatform extends PlatformPlugin {
     required this.packageConfig,
     required this.skiaClient,
     required this.overridePathToCanvasKit,
+    required this.isOffline,
+    required this.refreshGoldens,
   }) {
     // The cascade of request handlers.
     final shelf.Cascade cascade = shelf.Cascade()
@@ -80,21 +433,23 @@ class BrowserPlatform extends PlatformPlugin {
         // Serves the initial HTML for the test.
         .add(_testBootstrapHandler)
         // Serves source files from the engine src root for devtools debugging.
-        .add(_createSourceHandler())
+        .add(createSourceHandler(env.environment.engineSrcDir))
         // Serves files from the root of web_ui. Some tests download assets that are embedded
         // directly in the test folder, such as test/html/image/sample_image1.png etc
         .add(createStaticHandler(env.environment.webUiRootDir.path))
         // Serves absolute package URLs (i.e. not /packages/* but /Users/user/*/hosted/pub.dartlang.org/*).
         // This handler goes last, after all more specific handlers failed to handle the request.
-        .add(_createAbsolutePackageUrlHandler())
+        .add(createAbsolutePackageUrlHandler(packageConfig))
         .add(_screenshotHandler)
         // Generates and serves a test payload of given length, split into chunks
-        // of given size. Reponds to requests to /long_test_payload.
+        // of given size. Responds to requests to /long_test_payload.
         .add(_testPayloadGenerator)
         // If none of the handlers above handled the request, return 404.
         .add(_fileNotFoundCatcher);
 
-    server.mount(cascade.handler);
+    server.mount(
+      const shelf.Pipeline().addMiddleware(loopbackHostMiddleware()).addHandler(cascade.handler),
+    );
   }
 
   /// Starts the server.
@@ -110,6 +465,8 @@ class BrowserPlatform extends PlatformPlugin {
     required SkiaGoldClient? skiaClient,
     required String? overridePathToCanvasKit,
     required bool isVerbose,
+    bool isOffline = false,
+    bool refreshGoldens = false,
   }) async {
     final server = shelf_io.IOServer(await HttpMultiServer.loopback(0));
     return BrowserPlatform._(
@@ -122,10 +479,18 @@ class BrowserPlatform extends PlatformPlugin {
       packageConfig: await loadPackageConfigUri((await Isolate.packageConfig)!),
       skiaClient: skiaClient,
       overridePathToCanvasKit: overridePathToCanvasKit,
+      isOffline: isOffline,
+      refreshGoldens: refreshGoldens,
     );
   }
 
   final TestSuite suite;
+
+  /// Provides the environment for the browser running tests.
+  final BrowserEnvironment browserEnvironment;
+
+  /// The underlying server.
+  final shelf.Server server;
 
   /// If true, runs the browser with a visible windows (i.e. not headless) and
   /// pauses before running the tests to give the developer a chance to set
@@ -134,29 +499,8 @@ class BrowserPlatform extends PlatformPlugin {
 
   final bool isVerbose;
 
-  /// The underlying server.
-  final shelf.Server server;
-
-  /// Provides the environment for the browser running tests.
-  final BrowserEnvironment browserEnvironment;
-
-  /// The URL for this server.
-  Uri get url => server.url.resolve('/');
-
-  /// A [OneOffHandler] for servicing WebSocket connections for
-  /// [BrowserManager]s.
-  ///
-  /// This is one-off because each [BrowserManager] can only connect to a single
-  /// WebSocket,
-  final OneOffHandler _webSocketHandler = OneOffHandler();
-
-  /// Whether [close] has been called.
-  bool get _closed => _closeMemo.hasRun;
-
   /// Whether to update screenshot golden files.
   final bool doUpdateScreenshotGoldens;
-
-  late final shelf.Handler _packageUrlHandler = packagesDirHandler();
 
   final PackageConfig packageConfig;
 
@@ -166,35 +510,35 @@ class BrowserPlatform extends PlatformPlugin {
 
   final String? overridePathToCanvasKit;
 
+  /// Whether to run tests offline using cached baselines without querying Skia Gold.
+  final bool isOffline;
+
+  /// Whether to force re-downloading baseline images from Skia Gold even if cached.
+  final bool refreshGoldens;
+
+  /// The URL for this server.
+  Uri get url => server.url.resolve('/');
+
+  /// A [OneOffHandler] for servicing WebSocket connections for
+  /// [BrowserManager]s.
+  ///
+  /// This is one-off because each [BrowserManager] can only connect to a single
+  /// WebSocket.
+  final OneOffHandler _webSocketHandler = OneOffHandler();
+
+  /// Whether [close] has been called.
+  bool get _closed => _closeMemo.hasRun;
+
+  late final shelf.Handler _packageUrlHandler = createPackageUrlHandler(packageConfig);
+
   /// If a path to a custom local build of CanvasKit was specified, serve from
   /// there instead of serving the default CanvasKit in the build/ directory.
-  Future<shelf.Response> _canvasKitOverrideHandler(shelf.Request request) async {
-    final String? pathOverride = overridePathToCanvasKit;
+  late final shelf.Handler _canvasKitOverrideHandler = createCanvasKitOverrideHandler(
+    overridePathToCanvasKit,
+  );
 
-    if (pathOverride == null || !request.url.path.startsWith('canvaskit/')) {
-      return shelf.Response.notFound('Not a request for CanvasKit.');
-    }
-
-    final file = File(p.joinAll(<String>[pathOverride, ...p.split(request.url.path).skip(1)]));
-
-    if (!file.existsSync()) {
-      return shelf.Response.notFound('File not found: ${request.url.path}');
-    }
-
-    final String extension = p.extension(file.path);
-    final String? contentType = contentTypes[extension];
-
-    if (contentType == null) {
-      final error = 'Failed to determine Content-Type for "${request.url.path}".';
-      stderr.writeln(error);
-      return shelf.Response.internalServerError(body: error);
-    }
-
-    return shelf.Response.ok(
-      file.readAsBytesSync(),
-      headers: <String, Object>{HttpHeaders.contentTypeHeader: contentType},
-    );
-  }
+  /// Serves the HTML file that bootstraps the test.
+  late final shelf.Handler _testBootstrapHandler = createTestBootstrapHandler(suite);
 
   /// Lists available test images under `out/web_tests/test_images`.
   Future<shelf.Response> _testImageListingHandler(shelf.Request request) async {
@@ -233,100 +577,6 @@ class BrowserPlatform extends PlatformPlugin {
       print('HTTP 404: ${request.url}');
     }
     return shelf.Response.notFound('File not found');
-  }
-
-  shelf.Handler _createSourceHandler() => (shelf.Request request) async {
-    final String path = p.fromUri(request.url);
-    final String extension = p.extension(path);
-    final bool isSource =
-        extension == '.dart' ||
-        extension == '.c' ||
-        extension == '.cc' ||
-        extension == '.cpp' ||
-        extension == '.h';
-    if (isSource && p.isRelative(path)) {
-      final String fullPath = p.join(env.environment.engineSrcDir.path, path);
-      final file = File(fullPath);
-      if (file.existsSync()) {
-        return shelf.Response.ok(file.openRead());
-      }
-    }
-
-    return shelf.Response.notFound('Not found.');
-  };
-
-  /// Handles URLs pointing to Dart sources using absolute URI paths.
-  ///
-  /// Dart source paths that dart2js puts in source maps for pub packages are
-  /// relative to the source map file. Example:
-  ///
-  ///     ../../../../../../../../../Users/yegor/AppData/Local/Pub/Cache/hosted/pub.dartlang.org/stack_trace-1.10.0/lib/src/frame.dart
-  ///
-  /// When the browser requests the file from the source map it sends a GET
-  /// request like this:
-  ///
-  ///     GET /Users/yegor/AppData/Local/Pub/Cache/hosted/pub.dartlang.org/stack_trace-1.10.0/lib/src/frame.dart
-  ///
-  /// There's no predictable structure in this URL. It's unclear whether this
-  /// is a request for a source file, or someone trying to hack your
-  /// workstation.
-  ///
-  /// This handler treats the URL as an absolute path, but instead of
-  /// unconditionally serving it, it first checks with `package_config.json` on
-  /// whether this is a request for a Dart source that's listed in pubspec
-  /// dependencies. For example, the `stack_trace` package would be listed in
-  /// `package_config.json` as:
-  ///
-  ///     file:///C:/Users/yegor/AppData/Local/Pub/Cache/hosted/pub.dartlang.org/stack_trace-1.10.0
-  ///
-  /// If the requested URL points into one of the packages in the package config,
-  /// the file is served. Otherwise, HTTP 404 is returned without file contents.
-  ///
-  /// To handle drive letters (C:\) and *nix file system roots, the URL and
-  /// package paths are initially stripped of the root and compared to each
-  /// other as prefixes. To actually read the file, the file system root is
-  /// prepended before creating the file.
-  shelf.Handler _createAbsolutePackageUrlHandler() {
-    final urlToPackage = <String, Package>{};
-    for (final Package package in packageConfig.packages) {
-      // Turns the URI as encoded in package_config.json to a file path.
-      final String configPath = p.fromUri(package.root);
-
-      // Strips drive letter and root prefix, if any, for example:
-      //
-      // C:\Users\user\AppData => Users\user\AppData
-      // /home/user/path.dart => home/user/path.dart
-      final String rootRelativePath = p.relative(configPath, from: p.rootPrefix(configPath));
-      urlToPackage[p.toUri(rootRelativePath).path] = package;
-    }
-    return (shelf.Request request) async {
-      final String requestedPath = request.url.path;
-      // The cast is needed because keys are non-null String, so there's no way
-      // to return null for a mismatch.
-      final String? packagePath = urlToPackage.keys.cast<String?>().firstWhere(
-        (String? packageUrl) => requestedPath.startsWith(packageUrl!),
-        orElse: () => null,
-      );
-      if (packagePath == null) {
-        return shelf.Response.notFound('Not a pub.dartlang.org request');
-      }
-
-      // Attach the root prefix, such as drive letter, and convert from URI to path.
-      // Examples:
-      //
-      // Users\user\AppData => C:\Users\user\AppData
-      // home/user/path.dart => /home/user/path.dart
-      final Package package = urlToPackage[packagePath]!;
-      final String filePath = p.join(
-        p.rootPrefix(p.fromUri(package.root.path)),
-        p.fromUri(requestedPath),
-      );
-      final fileInPackage = File(filePath);
-      if (!fileInPackage.existsSync()) {
-        return shelf.Response.notFound('File not found: $requestedPath');
-      }
-      return shelf.Response.ok(fileInPackage.openRead());
-    };
   }
 
   Future<shelf.Response> _testPayloadGenerator(shelf.Request request) async {
@@ -386,16 +636,33 @@ class BrowserPlatform extends PlatformPlugin {
 
     final region = requestData['region'] as Map<String, dynamic>;
     final isCanvaskitTest = requestData['isCanvaskitTest'] as bool;
-    final String result = await _diffScreenshot(filename, region, isCanvaskitTest);
+    final pixelComparisonName = requestData['pixelComparison'] as String?;
+    final PixelComparison pixelComparison = pixelComparisonName == 'precise'
+        ? PixelComparison.precise
+        : PixelComparison.fuzzy;
+    final double? maxDiffRate = (requestData['maxDiffRate'] as num?)?.toDouble();
+    final pixelColorDeltaPerChannel = requestData['pixelColorDeltaPerChannel'] as int?;
+
+    final String result = await _diffScreenshot(
+      filename,
+      region,
+      isCanvaskitTest,
+      pixelComparison: pixelComparison,
+      maxDiffRate: maxDiffRate,
+      pixelColorDeltaPerChannel: pixelColorDeltaPerChannel,
+    );
     return shelf.Response.ok(json.encode(result));
   }
 
   Future<String> _diffScreenshot(
     String filename,
     Map<String, dynamic> region,
-    bool isCanvaskitTest,
-  ) async {
-    final regionAsRectange = Rectangle<num>(
+    bool isCanvaskitTest, {
+    PixelComparison pixelComparison = PixelComparison.fuzzy,
+    double? maxDiffRate,
+    int? pixelColorDeltaPerChannel,
+  }) async {
+    final regionAsRectangle = Rectangle<num>(
       region['x'] as num,
       region['y'] as num,
       region['width'] as num,
@@ -403,7 +670,7 @@ class BrowserPlatform extends PlatformPlugin {
     );
 
     // Take screenshot.
-    final Image screenshot = await (await browserManager).captureScreenshot(regionAsRectange);
+    final Image screenshot = await (await browserManager).captureScreenshot(regionAsRectangle);
 
     return compareImage(
       screenshot,
@@ -413,6 +680,12 @@ class BrowserPlatform extends PlatformPlugin {
       skiaClient,
       isCanvaskitTest: isCanvaskitTest,
       verbose: isVerbose,
+      pixelComparison: pixelComparison,
+      maxDiffRate: maxDiffRate,
+      pixelColorDeltaPerChannel: pixelColorDeltaPerChannel,
+      isOffline: isOffline,
+      refreshGoldens: refreshGoldens,
+      cacheDirectory: env.environment.webUiGoldensCacheDirectory,
     );
   }
 
@@ -430,6 +703,7 @@ class BrowserPlatform extends PlatformPlugin {
     '.gif': 'image/gif',
     '.webp': 'image/webp',
     '.bmp': 'image/bmp',
+    '.avif': 'image/avif',
     '.svg': 'image/svg+xml',
     '.json': 'application/json',
     '.map': 'application/json',
@@ -444,120 +718,10 @@ class BrowserPlatform extends PlatformPlugin {
   ///
   /// This is used for trivial use-cases, such as `favicon.ico`, host pages, etc.
   shelf.Handler createSimpleDirectoryHandler(Directory directory) {
-    return (shelf.Request request) {
-      final fileInDirectory = File(p.join(directory.path, request.url.path));
-
-      if (request.url.path.contains('//') || !fileInDirectory.existsSync()) {
-        return shelf.Response.notFound('File not found: ${request.url.path}');
-      }
-
-      final String extension = p.extension(fileInDirectory.path);
-      final String? contentType = contentTypes[extension];
-
-      if (contentType == null) {
-        final error = 'Failed to determine Content-Type for "${request.url.path}".';
-        stderr.writeln(error);
-        return shelf.Response.internalServerError(body: error);
-      }
-
-      final bool isScript = extension == '.js' || extension == '.mjs' || extension == '.html';
-      return shelf.Response.ok(
-        fileInDirectory.readAsBytesSync(),
-        headers: <String, Object>{
-          HttpHeaders.contentTypeHeader: contentType,
-          if (isScript && suite.runConfig.crossOriginIsolated) ...coopCoepHeaders,
-        },
-      );
-    };
-  }
-
-  String getCanvasKitVariant() {
-    return switch (suite.runConfig.variant) {
-      CanvasKitVariant.full => 'full',
-      CanvasKitVariant.chromium => 'chromium',
-      null => 'auto',
-    };
-  }
-
-  String _makeBuildConfigString(String scriptBase, CompileConfiguration config) {
-    return config.compiler == Compiler.dart2wasm
-        ? '''
-      {
-        compileTarget: "${config.compiler.name}",
-        renderer: "${config.renderer.name}",
-        mainWasmPath: "$scriptBase.browser_test.dart.wasm",
-        jsSupportRuntimePath: "$scriptBase.browser_test.dart.mjs",
-      }
-'''
-        : '''
-      {
-        compileTarget: "${config.compiler.name}",
-        renderer: "${config.renderer.name}",
-        mainJsPath: "$scriptBase.browser_test.dart.js",
-      }
-''';
-  }
-
-  /// Serves the HTML file that bootstraps the test.
-  shelf.Response _testBootstrapHandler(shelf.Request request) {
-    final String path = p.fromUri(request.url);
-
-    if (path.endsWith('.html')) {
-      final test = '${p.withoutExtension(path)}.dart';
-      final String scriptBase = htmlEscape.convert(p.basename(test));
-
-      final String buildConfigsString = suite.testBundle.compileConfigs
-          .map((CompileConfiguration config) => _makeBuildConfigString(scriptBase, config))
-          .join(',\n');
-      final bootstrapScript =
-          '''
-<script>
-  // Define this before loading flutter.js to test PR flutter/engine#51294
-  if (!window._flutter) {
-    window._flutter = {};
-  }
-</script>
-<script>
-  _flutter.buildConfig = {
-    useLocalCanvaskit: true,
-    builds: [
-      $buildConfigsString
-    ]
-  };
-</script>
-<script src="/flutter_js/flutter.js"></script>
-<script>
-  _flutter.loader.load({
-    config: {
-      canvasKitVariant: "${getCanvasKitVariant()}",
-      canvasKitBaseUrl: "/canvaskit",
-      forceSingleThreadedSkwasm: ${suite.runConfig.forceSingleThreadedSkwasm},
-      wasmAllowList: ${jsonEncode(suite.runConfig.wasmAllowList)},
-      preferWebParagraph: ${suite.runConfig.enableWebParagraph},
-      enableWimp: ${suite.runConfig.enableWimp},
-    },
-  });
-</script>
-''';
-
-      return shelf.Response.ok(
-        '''
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta name="assetBase" content="/">
-          $bootstrapScript
-        </head>
-        </html>
-      ''',
-        headers: <String, String>{
-          'Content-Type': 'text/html',
-          if (suite.runConfig.crossOriginIsolated) ...coopCoepHeaders,
-        },
-      );
-    }
-
-    return shelf.Response.notFound('Not found.');
+    return createDirectoryHandler(
+      directory,
+      crossOriginIsolated: suite.runConfig.crossOriginIsolated,
+    );
   }
 
   void _checkNotClosed() {

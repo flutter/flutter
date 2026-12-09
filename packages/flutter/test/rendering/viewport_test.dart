@@ -48,6 +48,23 @@ class _TestSliverPersistentHeaderDelegate extends SliverPersistentHeaderDelegate
 }
 
 void main() {
+  test('RenderViewport cacheExtent setter bug reproduction', () {
+    final offset = ViewportOffset.fixed(0.0);
+    addTearDown(offset.dispose);
+    final viewport = RenderViewport(crossAxisDirection: AxisDirection.right, offset: offset);
+    addTearDown(viewport.dispose);
+
+    // New default is viewport-based
+    expect(viewport.scrollCacheExtent.style, CacheExtentStyle.viewport);
+
+    // Using deprecated setter with a pixel value
+    viewport.cacheExtent = 300.0;
+
+    // BUG: It still thinks it's in 'viewport' style, so it's now 300 viewports.
+    expect(viewport.scrollCacheExtent.style, CacheExtentStyle.pixel);
+    expect(viewport.scrollCacheExtent.value, 300.0);
+  });
+
   testWidgets('Scrollable widget scrollDirection update test', (WidgetTester tester) async {
     final controller = ScrollController();
     addTearDown(controller.dispose);
@@ -1168,13 +1185,14 @@ void main() {
               height: 200.0,
               width: 300.0,
               child: ListView(
+                cacheExtent: 250.0,
                 controller: outer,
                 children: <Widget>[
                   const SizedBox(height: 200.0),
                   SizedBox(
                     height: 200.0,
                     width: 300.0,
-                    child: ListView(controller: inner, children: children),
+                    child: ListView(cacheExtent: 250.0, controller: inner, children: children),
                   ),
                   const SizedBox(height: 200.0),
                 ],
@@ -2855,6 +2873,20 @@ void main() {
       widget: buildWidget(sliverCount: 1, correctionsCount: 15),
       tester: tester,
     );
+  });
+
+  testWidgets('Viewport does not crash at zero area', (WidgetTester tester) async {
+    tester.view.physicalSize = Size.zero;
+    final viewportOffset = ViewportOffset.fixed(100);
+    addTearDown(viewportOffset.dispose);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(child: Viewport(offset: viewportOffset)),
+      ),
+    );
+    expect(tester.getSize(find.byType(Viewport)), Size.zero);
   });
 }
 
