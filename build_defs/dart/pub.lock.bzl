@@ -156,9 +156,9 @@ PUB_HOSTED = {
         deps = [],
     ),
     "built_value": struct(
-        version = "8.13.0",
-        sha256 = "f87ea98192116f7093cb214551ce1929caae0681fdba282b3d8b4462adee7bb7",
-        url = "https://pub.dev/api/archives/built_value-8.13.0.tar.gz",
+        version = "8.13.1",
+        sha256 = "c909bcf7b192256e8dc710efb11df369fdf069aa4f0615f49371d00eb0d7679f",
+        url = "https://pub.dev/api/archives/built_value-8.13.1.tar.gz",
         deps = [
             "built_collection",
             "collection",
@@ -291,9 +291,9 @@ PUB_HOSTED = {
         deps = [],
     ),
     "cupertino_ui": struct(
-        version = "1.1.7",
-        sha256 = "c3eaf7f5bdfee36deb0b14a4cbf7602f1b6b8d8b8576b81f38fc08c25881c94c",
-        url = "https://pub.dev/api/archives/cupertino_ui-1.1.7.tar.gz",
+        version = "1.1.8",
+        sha256 = "97e193a476a8aae209594f9378dfffe4912ab9a4fe9616a8caacdcb788a8133f",
+        url = "https://pub.dev/api/archives/cupertino_ui-1.1.8.tar.gz",
         deps = [
             "collection",
             "flutter",
@@ -481,19 +481,22 @@ PUB_HOSTED = {
         deps = [],
     ),
     "ffigen": struct(
-        version = "20.1.1",
-        sha256 = "b7803707faeec4ce3c1b0c2274906504b796e3b70ad573577e72333bd1c9b3ba",
-        url = "https://pub.dev/api/archives/ffigen-20.1.1.tar.gz",
+        version = "23.0.0",
+        sha256 = "6f55d99ac1857fc063b58c3b31753df2bba417028ba98d30c6d625a385855064",
+        url = "https://pub.dev/api/archives/ffigen-23.0.0.tar.gz",
         deps = [
             "args",
             "cli_util",
+            "code_assets",
             "collection",
             "dart_style",
             "ffi",
             "file",
             "glob",
+            "hooks",
             "logging",
             "meta",
+            "native_toolchain_c",
             "package_config",
             "path",
             "pub_semver",
@@ -649,9 +652,9 @@ PUB_HOSTED = {
         ],
     ),
     "googleapis_auth": struct(
-        version = "2.3.7",
-        sha256 = "6c37e60a7e9139b6cb143615b740663f427ffd5162f47c06eb8b9632fc217520",
-        url = "https://pub.dev/api/archives/googleapis_auth-2.3.7.tar.gz",
+        version = "2.4.0",
+        sha256 = "2456534364fe2be73edb694a550daed1d29e9b88ebba2dae05e196c96db1e691",
+        url = "https://pub.dev/api/archives/googleapis_auth-2.4.0.tar.gz",
         deps = [
             "crypto",
             "google_cloud",
@@ -683,11 +686,10 @@ PUB_HOSTED = {
         ],
     ),
     "hooks_runner": struct(
-        version = "1.6.4",
-        sha256 = "f9b924b204fd325d6945d5f92821ab3ac626e425c4aff1c6ffda48ba5e22c896",
-        url = "https://pub.dev/api/archives/hooks_runner-1.6.4.tar.gz",
+        version = "2.0.0",
+        sha256 = "a21f2dd6c467b7eeda0f8fa0a88b67185763b647469d40e21c1d2ccf44a09dd0",
+        url = "https://pub.dev/api/archives/hooks_runner-2.0.0.tar.gz",
         deps = [
-            "code_assets",
             "collection",
             "crypto",
             "file",
@@ -893,9 +895,9 @@ PUB_HOSTED = {
         ],
     ),
     "material_ui": struct(
-        version = "1.11.1",
-        sha256 = "a6b19012df437a356cbc01f8ea22a105e07194c47c9a6009da0032a0ce35c4ab",
-        url = "https://pub.dev/api/archives/material_ui-1.11.1.tar.gz",
+        version = "1.13.0",
+        sha256 = "a18af9f26adffed477925df0217e9a34e0ec932c5a67cc5588a7fa1e21e1cad7",
+        url = "https://pub.dev/api/archives/material_ui-1.13.0.tar.gz",
         deps = [
             "collection",
             "cupertino_ui",
@@ -1080,9 +1082,9 @@ PUB_HOSTED = {
         ],
     ),
     "petitparser": struct(
-        version = "7.1.0",
-        sha256 = "2f1564aadb14215e478563b5406cb80729d022158c01dc50c96013c2f7eb4790",
-        url = "https://pub.dev/api/archives/petitparser-7.1.0.tar.gz",
+        version = "7.3.0",
+        sha256 = "e26319313eacfffd9bd6050936e8f737348774320a1413df686c5568abfa14f8",
+        url = "https://pub.dev/api/archives/petitparser-7.3.0.tar.gz",
         deps = [
             "collection",
             "meta",
@@ -1222,9 +1224,9 @@ PUB_HOSTED = {
         ],
     ),
     "shelf_packages_handler": struct(
-        version = "3.0.2",
-        sha256 = "89f967eca29607c933ba9571d838be31d67f53f6e4ee15147d5dc2934fee1b1e",
-        url = "https://pub.dev/api/archives/shelf_packages_handler-3.0.2.tar.gz",
+        version = "3.0.3",
+        sha256 = "7b777031586485816f79d8ea15470dcac045aee762d77b930185ae23374721ab",
+        url = "https://pub.dev/api/archives/shelf_packages_handler-3.0.3.tar.gz",
         deps = [
             "path",
             "shelf",
@@ -1242,9 +1244,9 @@ PUB_HOSTED = {
         ],
     ),
     "shelf_static": struct(
-        version = "1.2.0",
-        sha256 = "480504af9e5323899c5be26a4f6c2fc4437d50954d39842f0290f4ae733d57b4",
-        url = "https://pub.dev/api/archives/shelf_static-1.2.0.tar.gz",
+        version = "1.2.1",
+        sha256 = "fe0820d26d78b824abb2d5bfdecf10606b586144c43b8304402c1c3fb1df62dd",
+        url = "https://pub.dev/api/archives/shelf_static-1.2.1.tar.gz",
         deps = [
             "convert",
             "http_parser",
@@ -1272,11 +1274,13 @@ PUB_HOSTED = {
         ],
     ),
     "skills_lint": struct(
-        version = "0.5.3",
-        sha256 = "b7af62b95189d9f80c397c13133bb9a5dfae079cc18a7e3236ab3ea2d79edc41",
-        url = "https://pub.dev/api/archives/skills_lint-0.5.3.tar.gz",
+        version = "0.5.4",
+        sha256 = "a9b2b01de67d5bcd642ed2aa980a8146bad72a1ad8fb1fa13eaa7395086cc9c5",
+        url = "https://pub.dev/api/archives/skills_lint-0.5.4.tar.gz",
         deps = [
             "args",
+            "checked_yaml",
+            "io",
             "json_annotation",
             "logging",
             "meta",
@@ -1366,9 +1370,9 @@ PUB_HOSTED = {
         ],
     ),
     "sync_http": struct(
-        version = "0.3.1",
-        sha256 = "7f0cd72eca000d2e026bcd6f990b81d0ca06022ef4e32fb257b30d3d1014a961",
-        url = "https://pub.dev/api/archives/sync_http-0.3.1.tar.gz",
+        version = "0.3.2",
+        sha256 = "c98e5af8b82c620279a77463f3559eddd61017cc1c6502b57b62a07fff84b221",
+        url = "https://pub.dev/api/archives/sync_http-0.3.2.tar.gz",
         deps = [],
     ),
     "tar": struct(
@@ -1499,9 +1503,9 @@ PUB_HOSTED = {
         ],
     ),
     "url_launcher_android": struct(
-        version = "6.3.33",
-        sha256 = "611e87fb320b70d1dd721dc46af89c98aceccea9b31fde49e084591414e0c610",
-        url = "https://pub.dev/api/archives/url_launcher_android-6.3.33.tar.gz",
+        version = "6.3.35",
+        sha256 = "b8073b1e5173d63afe1a18985a75896d72f759d3bc1817eb1ae8d26e8527cceb",
+        url = "https://pub.dev/api/archives/url_launcher_android-6.3.35.tar.gz",
         deps = [
             "flutter",
             "meta",
@@ -1559,9 +1563,9 @@ PUB_HOSTED = {
         ],
     ),
     "url_launcher_windows": struct(
-        version = "3.1.6",
-        sha256 = "6c5ad3f22cd4c38e089b81963b3cd7bb83b111b2df5dce008bb066162f42e429",
-        url = "https://pub.dev/api/archives/url_launcher_windows-3.1.6.tar.gz",
+        version = "3.1.7",
+        sha256 = "6c8c27735f7fe778dce3d6e534d3b480ca58ad82432514c9d8c43bf94290e665",
+        url = "https://pub.dev/api/archives/url_launcher_windows-3.1.7.tar.gz",
         deps = [
             "flutter",
             "meta",
@@ -1598,9 +1602,9 @@ PUB_HOSTED = {
         ],
     ),
     "video_player_android": struct(
-        version = "2.12.4",
-        sha256 = "73af648c6fbd0ced6b4863b3ae995bf86e9f976544891d92a3e38452647b91c5",
-        url = "https://pub.dev/api/archives/video_player_android-2.12.4.tar.gz",
+        version = "2.13.0",
+        sha256 = "dbae03b7d74b30f2265f0d0c97849b26d2763811bbe6440b93ccd2281041c03a",
+        url = "https://pub.dev/api/archives/video_player_android-2.13.0.tar.gz",
         deps = [
             "flutter",
             "meta",
@@ -1608,9 +1612,9 @@ PUB_HOSTED = {
         ],
     ),
     "video_player_avfoundation": struct(
-        version = "2.12.4",
-        sha256 = "5af728d811c218fdc100b7e89bcda789fe34d36d53a968912011bc2d7df14b46",
-        url = "https://pub.dev/api/archives/video_player_avfoundation-2.12.4.tar.gz",
+        version = "2.12.6",
+        sha256 = "0cfda676a6be169159cae63be46786d5cc1b13fbd69866246a254ce1349e444f",
+        url = "https://pub.dev/api/archives/video_player_avfoundation-2.12.6.tar.gz",
         deps = [
             "flutter",
             "meta",
@@ -3870,7 +3874,6 @@ PUB_LOCKS = {
                     "pool",
                     "quiver",
                     "shelf",
-                    "shelf_packages_handler",
                     "shelf_static",
                     "shelf_web_socket",
                     "skia_gold_client",

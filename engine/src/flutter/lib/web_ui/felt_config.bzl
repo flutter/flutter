@@ -27,12 +27,11 @@ FELT_CONFIG = {
         "edge": {"browser": "edge"},
         "edge-full": {"browser": "edge"},
         "firefox": {"browser": "firefox"},
-        "firefox-coi-wasm": {"browser": "firefox"},
-        "firefox-wasm": {"browser": "firefox"},
+        "firefox-coi": {"browser": "firefox"},
+        "firefox-no-wasm": {"browser": "firefox"},
         "firefox-wimp": {"browser": "firefox"},
         "safari": {"browser": "safari"},
-        "safari-coi-wasm": {"browser": "safari"},
-        "safari-wasm": {"browser": "safari"},
+        "safari-coi": {"browser": "safari"},
         "safari-wimp": {"browser": "safari"},
     },
     "test_bundles": {
@@ -185,12 +184,12 @@ FELT_CONFIG = {
         },
         "firefox-coi-dart2wasm-skwasm-skwasm": {
             "artifact_deps": ["skwasm"],
-            "run_config": "firefox-coi-wasm",
+            "run_config": "firefox-coi",
             "test_bundle": "dart2wasm-skwasm-skwasm",
         },
         "firefox-coi-dart2wasm-skwasm-ui": {
             "artifact_deps": ["skwasm"],
-            "run_config": "firefox-coi-wasm",
+            "run_config": "firefox-coi",
             "test_bundle": "dart2wasm-skwasm-ui",
         },
         "firefox-dart2js-canvaskit-canvaskit": {
@@ -210,12 +209,12 @@ FELT_CONFIG = {
         },
         "firefox-dart2wasm-canvaskit-engine": {
             "artifact_deps": ["canvaskit"],
-            "run_config": "firefox-wasm",
+            "run_config": "firefox",
             "test_bundle": "dart2wasm-canvaskit-engine",
         },
         "firefox-dart2wasm-skwasm-ui": {
             "artifact_deps": ["skwasm"],
-            "run_config": "firefox-wasm",
+            "run_config": "firefox",
             "test_bundle": "dart2wasm-skwasm-ui",
         },
         "firefox-dart2wasm-wimp-ui": {
@@ -229,14 +228,19 @@ FELT_CONFIG = {
             "run_config": "firefox",
             "test_bundle": "fallbacks",
         },
+        "firefox-no-wasm-fallbacks": {
+            "artifact_deps": ["canvaskit", "skwasm"],
+            "run_config": "firefox-no-wasm",
+            "test_bundle": "fallbacks",
+        },
         "safari-coi-dart2wasm-skwasm-skwasm": {
             "artifact_deps": ["skwasm"],
-            "run_config": "safari-coi-wasm",
+            "run_config": "safari-coi",
             "test_bundle": "dart2wasm-skwasm-skwasm",
         },
         "safari-coi-dart2wasm-skwasm-ui": {
             "artifact_deps": ["skwasm"],
-            "run_config": "safari-coi-wasm",
+            "run_config": "safari-coi",
             "test_bundle": "dart2wasm-skwasm-ui",
         },
         "safari-dart2js-canvaskit-canvaskit": {
@@ -256,12 +260,12 @@ FELT_CONFIG = {
         },
         "safari-dart2wasm-canvaskit-engine": {
             "artifact_deps": ["canvaskit"],
-            "run_config": "safari-wasm",
+            "run_config": "safari",
             "test_bundle": "dart2wasm-canvaskit-engine",
         },
         "safari-dart2wasm-skwasm-ui": {
             "artifact_deps": ["skwasm"],
-            "run_config": "safari-wasm",
+            "run_config": "safari",
             "test_bundle": "dart2wasm-skwasm-ui",
         },
         "safari-dart2wasm-wimp-ui": {
