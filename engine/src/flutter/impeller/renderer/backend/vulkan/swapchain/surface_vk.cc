@@ -59,16 +59,18 @@ std::unique_ptr<SurfaceVK> SurfaceVK::WrapSwapchainImage(
 
   RenderTarget render_target_desc;
   render_target_desc.SetColorAttachment(color0, 0u);
-  render_target_desc.SetupDepthStencilAttachments(
-      /*context=*/*context,                            //
-      /*allocator=*/*context->GetResourceAllocator(),  //
-      /*size=*/swapchain_tex_desc.size,                //
-      /*msaa=*/enable_msaa,                            //
-      /*label=*/"Onscreen",                            //
-      /*stencil_attachment_config=*/
-      RenderTarget::kDefaultStencilAttachmentConfig,                  //
-      /*depth_stencil_texture=*/transients->GetDepthStencilTexture()  //
-  );
+  if (!render_target_desc.SetupDepthStencilAttachments(
+          /*context=*/*context,                            //
+          /*allocator=*/*context->GetResourceAllocator(),  //
+          /*size=*/swapchain_tex_desc.size,                //
+          /*msaa=*/enable_msaa,                            //
+          /*label=*/"Onscreen",                            //
+          /*stencil_attachment_config=*/
+          RenderTarget::kDefaultStencilAttachmentConfig,                  //
+          /*depth_stencil_texture=*/transients->GetDepthStencilTexture()  //
+          )) {
+    return nullptr;
+  }
 
   // The constructor is private. So make_unique may not be used.
   return std::unique_ptr<SurfaceVK>(

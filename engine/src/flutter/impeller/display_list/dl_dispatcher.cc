@@ -939,7 +939,7 @@ static bool RequiresReadbackForBlends(
 
 absl::StatusOr<CanvasDlDispatcher> CanvasDlDispatcher::Create(
     ContentContext& renderer,
-    RenderTarget& render_target,
+    const RenderTarget& render_target,
     bool is_onscreen,
     bool has_root_backdrop_filter,
     flutter::DlBlendMode max_root_blend_mode,

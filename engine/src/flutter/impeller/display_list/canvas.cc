@@ -188,7 +188,7 @@ static const constexpr RenderTarget::AttachmentConfig kDefaultStencilConfig =
         .store_action = StoreAction::kDontCare,
 };
 
-static std::unique_ptr<EntityPassTarget> CreateRenderTarget(
+static absl::StatusOr<std::unique_ptr<EntityPassTarget>> CreateRenderTarget(
     ContentContext& renderer,
     ISize size,
     const Color& clear_color) {
@@ -228,6 +228,11 @@ static std::unique_ptr<EntityPassTarget> CreateRenderTarget(
         },                     // color_attachment_config
         kDefaultStencilConfig  //
     );
+  }
+
+  if (!target.HasColorAttachment(0u)) {
+    return absl::ResourceExhaustedError(
+        "Failed to allocate offscreen render target.");
   }
 
   return std::make_unique<EntityPassTarget>(
@@ -1752,16 +1757,16 @@ absl::Status Canvas::SetupRenderPass() {
   // a second save layer with the same dimensions as the onscreen. When
   // rendering is completed, we must blit this saveLayer to the onscreen.
   if (requires_readback_) {
-    auto entity_pass_target =
+    absl::StatusOr<std::unique_ptr<EntityPassTarget>> entity_pass_target =
         CreateRenderTarget(renderer_,                  //
                            color0.texture->GetSize(),  //
                            /*clear_color=*/Color::BlackTransparent());
-    if (!entity_pass_target->IsValid()) {
+    if (!entity_pass_target.ok()) {
       return absl::ResourceExhaustedError(
           "Failed to allocate offscreen root render target for readback.");
     }
     render_passes_.push_back(
-        LazyRenderingConfig(renderer_, std::move(entity_pass_target)));
+        LazyRenderingConfig(renderer_, std::move(*entity_pass_target)));
   } else {
     auto entity_pass_target = std::make_unique<EntityPassTarget>(
         render_target_,                                                    //
@@ -2028,11 +2033,12 @@ void Canvas::SaveLayer(const Paint& paint,
     }
   }
 
-  auto entity_pass_target = CreateRenderTarget(renderer_,                 //
-                                               subpass_size,              //
-                                               Color::BlackTransparent()  //
-  );
-  if (!entity_pass_target->IsValid()) {
+  absl::StatusOr<std::unique_ptr<EntityPassTarget>> entity_pass_target =
+      CreateRenderTarget(renderer_,                 //
+                         subpass_size,              //
+                         Color::BlackTransparent()  //
+      );
+  if (!entity_pass_target.ok()) {
     VALIDATION_LOG << "Failed to allocate render target for SaveLayer of "
                       "size "
                    << subpass_size << "; skipping layer.";
@@ -2045,7 +2051,7 @@ void Canvas::SaveLayer(const Paint& paint,
   transform_stack_.back().distributed_opacity = 1.0;
 
   render_passes_.push_back(
-      LazyRenderingConfig(renderer_, std::move(entity_pass_target)));
+      LazyRenderingConfig(renderer_, std::move(*entity_pass_target)));
   save_layer_state_.push_back(SaveLayerState{
       paint_copy, subpass_coverage.Shift(-coverage_origin_adjustment)});
 

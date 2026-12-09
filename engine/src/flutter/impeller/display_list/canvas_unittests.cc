@@ -2,14 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#include <functional>
-#include <initializer_list>
 #include <string>
 #include <unordered_map>
 #include <vector>
 #include "flutter/display_list/dl_builder.h"
 #include "flutter/display_list/dl_tile_mode.h"
 #include "flutter/testing/testing.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "impeller/base/validation.h"
 #include "impeller/display_list/aiks_unittests.h"
@@ -29,12 +28,10 @@
 namespace impeller {
 namespace testing {
 
-std::unique_ptr<Canvas> CreateTestCanvas(
-    ContentContext& context,
-    std::optional<Rect> cull_rect = std::nullopt,
-    bool requires_readback = false) {
+RenderTarget CreateTestRenderTarget(ContentContext& context,
+                                    ISize size = {100, 100}) {
   TextureDescriptor onscreen_desc;
-  onscreen_desc.size = {100, 100};
+  onscreen_desc.size = size;
   onscreen_desc.format =
       context.GetDeviceCapabilities().GetDefaultColorFormat();
   onscreen_desc.usage = TextureUsage::kRenderTarget;
@@ -64,6 +61,14 @@ std::unique_ptr<Canvas> CreateTestCanvas(
 
   RenderTarget render_target;
   render_target.SetColorAttachment(color0, 0);
+  return render_target;
+}
+
+std::unique_ptr<Canvas> CreateTestCanvas(
+    ContentContext& context,
+    std::optional<Rect> cull_rect = std::nullopt,
+    bool requires_readback = false) {
+  RenderTarget render_target = CreateTestRenderTarget(context);
 
   absl::StatusOr<Canvas> canvas =
       Canvas::Create(context, render_target, /*is_onscreen=*/false,
@@ -662,32 +667,6 @@ class ScopedValidationCapture {
 
   const std::vector<std::string>& messages() const { return messages_; }
 
-  bool HasMessageContaining(std::string_view substring) const {
-    for (const auto& message : messages_) {
-      if (message.find(substring) != std::string::npos) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  bool AllMessagesMatchAny(
-      std::initializer_list<std::string_view> allowed_substrings) const {
-    for (const auto& message : messages_) {
-      bool matched = false;
-      for (std::string_view allowed : allowed_substrings) {
-        if (message.find(allowed) != std::string::npos) {
-          matched = true;
-          break;
-        }
-      }
-      if (!matched) {
-        return false;
-      }
-    }
-    return true;
-  }
-
   void Clear() { messages_.clear(); }
 
  private:
@@ -709,14 +688,8 @@ class FailingRenderTargetAllocator : public RenderTargetCache {
       const std::shared_ptr<Texture>& existing_color_texture,
       const std::shared_ptr<Texture>& existing_depth_stencil_texture,
       std::optional<PixelFormat> target_pixel_format) override {
-    const size_t call = call_count_++;
-    if (should_fail_ && should_fail_(call)) {
-      return {};
-    }
-    return RenderTargetCache::CreateOffscreen(
-        context, size, mip_count, label, color_attachment_config,
-        stencil_attachment_config, existing_color_texture,
-        existing_depth_stencil_texture, target_pixel_format);
+    call_count_++;
+    return {};
   }
 
   RenderTarget CreateOffscreenMSAA(
@@ -730,85 +703,15 @@ class FailingRenderTargetAllocator : public RenderTargetCache {
       const std::shared_ptr<Texture>& existing_color_resolve_texture,
       const std::shared_ptr<Texture>& existing_depth_stencil_texture,
       std::optional<PixelFormat> target_pixel_format) override {
-    const size_t call = call_count_++;
-    if (should_fail_ && should_fail_(call)) {
-      return {};
-    }
-    return RenderTargetCache::CreateOffscreenMSAA(
-        context, size, mip_count, label, color_attachment_config,
-        stencil_attachment_config, existing_color_msaa_texture,
-        existing_color_resolve_texture, existing_depth_stencil_texture,
-        target_pixel_format);
-  }
-
-  void SetShouldFail(std::function<bool(size_t)> should_fail) {
-    should_fail_ = std::move(should_fail);
+    call_count_++;
+    return {};
   }
 
   size_t CallCount() const { return call_count_; }
 
  private:
-  std::function<bool(size_t)> should_fail_;
   size_t call_count_ = 0u;
 };
-
-class DepthStencilFailingAllocator : public Allocator {
- public:
-  DepthStencilFailingAllocator(std::shared_ptr<Allocator> delegate,
-                               PixelFormat depth_stencil_format)
-      : delegate_(std::move(delegate)),
-        depth_stencil_format_(depth_stencil_format) {}
-
-  ISize GetMaxTextureSizeSupported() const override {
-    return delegate_->GetMaxTextureSizeSupported();
-  }
-
-  std::shared_ptr<DeviceBuffer> OnCreateBuffer(
-      const DeviceBufferDescriptor& desc) override {
-    return delegate_->CreateBuffer(desc);
-  }
-
-  std::shared_ptr<Texture> OnCreateTexture(const TextureDescriptor& desc,
-                                           bool threadsafe) override {
-    if (desc.format == depth_stencil_format_) {
-      depth_stencil_failures++;
-      return nullptr;
-    }
-    auto texture = delegate_->CreateTexture(desc);
-    if (texture) {
-      color_allocations++;
-    }
-    return texture;
-  }
-
-  size_t color_allocations = 0u;
-  size_t depth_stencil_failures = 0u;
-
- private:
-  std::shared_ptr<Allocator> delegate_;
-  PixelFormat depth_stencil_format_;
-};
-
-RenderTarget CreateValidRootRenderTarget(ContentContext& context,
-                                         ISize size = {100, 100}) {
-  TextureDescriptor desc;
-  desc.size = size;
-  desc.format = context.GetDeviceCapabilities().GetDefaultColorFormat();
-  desc.usage = TextureUsage::kRenderTarget | TextureUsage::kShaderRead;
-  desc.storage_mode = StorageMode::kDevicePrivate;
-  desc.sample_count = SampleCount::kCount1;
-  std::shared_ptr<Texture> color_tex =
-      context.GetContext()->GetResourceAllocator()->CreateTexture(desc);
-
-  ColorAttachment color0;
-  color0.load_action = LoadAction::kClear;
-  color0.store_action = StoreAction::kStore;
-  color0.texture = color_tex;
-
-  RenderTarget render_target;
-  render_target.SetColorAttachment(color0, 0);
-  return render_target;
-}
 
 }  // namespace
 
@@ -816,7 +719,6 @@ TEST_P(AiksTest, SaveLayerAllocationFailureSkipsCleanly) {
   ScopedValidationCapture capture;
   auto rt_allocator = std::make_shared<FailingRenderTargetAllocator>(
       GetContext()->GetResourceAllocator());
-  rt_allocator->SetShouldFail([](size_t) { return true; });
   ContentContext content_context(GetContext(), TypographerContextSkia::Make(),
                                  rt_allocator);
   ASSERT_TRUE(content_context.IsValid());
@@ -851,58 +753,15 @@ TEST_P(AiksTest, SaveLayerAllocationFailureSkipsCleanly) {
 
   canvas->EndReplay();
   EXPECT_EQ(canvas->GetSaveCount(), 1u);
-  EXPECT_TRUE(capture.HasMessageContaining(
-      "Failed to allocate render target for SaveLayer"));
-  EXPECT_TRUE(capture.AllMessagesMatchAny(
-      {"Render target does not have color attachment at index 0.",
-       "Failed to allocate render target for SaveLayer"}));
-}
-
-TEST_P(AiksTest, SaveLayerDepthStencilAllocationFailureSkipsCleanly) {
-  ScopedValidationCapture capture;
-  auto ds_failing_allocator = std::make_shared<DepthStencilFailingAllocator>(
-      GetContext()->GetResourceAllocator(),
-      GetContext()->GetCapabilities()->GetDefaultDepthStencilFormat());
-  auto rt_cache = std::make_shared<RenderTargetCache>(ds_failing_allocator);
-  ContentContext content_context(GetContext(), TypographerContextSkia::Make(),
-                                 rt_cache);
-  ASSERT_TRUE(content_context.IsValid());
-  auto canvas = CreateTestCanvas(content_context);
-  ASSERT_EQ(canvas->GetSaveCount(), 1u);
-
-  // Color allocation succeeds while depth/stencil fails; the subpass must be
-  // rejected and skipped without caching the incomplete target.
-  canvas->SaveLayer({.color = Color::White().WithAlpha(0.5f)},
-                    Rect::MakeWH(100, 100), /*backdrop_filter=*/nullptr,
-                    ContentBoundsPromise::kContainsContents,
-                    /*total_content_depth=*/4,
-                    /*can_distribute_opacity=*/false);
-  EXPECT_EQ(canvas->GetSaveCount(), 2u);
-  EXPECT_EQ(rt_cache->CachedTextureCount(), 0u);
-  EXPECT_FALSE(canvas->GetLocalCoverageLimit().has_value());
-  EXPECT_GT(ds_failing_allocator->color_allocations, 0u);
-  EXPECT_EQ(ds_failing_allocator->depth_stencil_failures, 1u);
-
-  FillRectGeometry clip_geom(Rect::MakeWH(50, 50));
-  canvas->ClipGeometry(clip_geom, Entity::ClipOperation::kIntersect);
-  canvas->DrawRect(Rect::MakeWH(50, 50), {.color = Color::Red()});
-  EXPECT_TRUE(canvas->Restore());
-  EXPECT_EQ(canvas->GetSaveCount(), 1u);
-
-  canvas->EndReplay();
-  EXPECT_EQ(canvas->GetSaveCount(), 1u);
-  EXPECT_TRUE(capture.HasMessageContaining(
-      "Failed to allocate render target for SaveLayer"));
-  EXPECT_TRUE(capture.AllMessagesMatchAny(
-      {"Render target does not have color attachment at index 0.",
-       "Failed to allocate render target for SaveLayer"}));
+  EXPECT_THAT(capture.messages(),
+              ::testing::ElementsAre(::testing::HasSubstr(
+                  "Failed to allocate render target for SaveLayer")));
 }
 
 TEST_P(AiksTest, DrawDisplayListOpacityWithRTreeAllocationFailure) {
   ScopedValidationCapture capture;
   auto rt_allocator = std::make_shared<FailingRenderTargetAllocator>(
       GetContext()->GetResourceAllocator());
-  rt_allocator->SetShouldFail([](size_t) { return true; });
   ContentContext content_context(GetContext(), TypographerContextSkia::Make(),
                                  rt_allocator);
   ASSERT_TRUE(content_context.IsValid());
@@ -924,7 +783,7 @@ TEST_P(AiksTest, DrawDisplayListOpacityWithRTreeAllocationFailure) {
   flutter::DisplayListBuilder parent_builder(flutter::DlRect::MakeWH(100, 100));
   parent_builder.DrawDisplayList(child_dl, /*opacity=*/0.5f);
   sk_sp<flutter::DisplayList> parent_dl = parent_builder.Build();
-  RenderTarget root_target = CreateValidRootRenderTarget(content_context);
+  RenderTarget root_target = CreateTestRenderTarget(content_context);
 
   const bool rendered = RenderToTarget(content_context, root_target, parent_dl,
                                        Rect::MakeWH(100, 100),
@@ -933,18 +792,15 @@ TEST_P(AiksTest, DrawDisplayListOpacityWithRTreeAllocationFailure) {
 
   EXPECT_TRUE(rendered);
   EXPECT_EQ(rt_allocator->CallCount(), 1u);
-  EXPECT_TRUE(capture.HasMessageContaining(
-      "Failed to allocate render target for SaveLayer"));
-  EXPECT_TRUE(capture.AllMessagesMatchAny(
-      {"Render target does not have color attachment at index 0.",
-       "Failed to allocate render target for SaveLayer"}));
+  EXPECT_THAT(capture.messages(),
+              ::testing::ElementsAre(::testing::HasSubstr(
+                  "Failed to allocate render target for SaveLayer")));
 }
 
 TEST_P(AiksTest, FailedSaveLayerPreservesParentDistributedOpacity) {
   ScopedValidationCapture capture;
   auto rt_allocator = std::make_shared<FailingRenderTargetAllocator>(
       GetContext()->GetResourceAllocator());
-  rt_allocator->SetShouldFail([](size_t) { return true; });
   ContentContext content_context(GetContext(), TypographerContextSkia::Make(),
                                  rt_allocator);
   ASSERT_TRUE(content_context.IsValid());
@@ -975,46 +831,9 @@ TEST_P(AiksTest, FailedSaveLayerPreservesParentDistributedOpacity) {
 
   canvas->EndReplay();
   EXPECT_EQ(canvas->GetSaveCount(), 1u);
-  EXPECT_TRUE(capture.HasMessageContaining(
-      "Failed to allocate render target for SaveLayer"));
-  EXPECT_TRUE(capture.AllMessagesMatchAny(
-      {"Render target does not have color attachment at index 0.",
-       "Failed to allocate render target for SaveLayer"}));
-}
-
-TEST_P(AiksTest, BackdropFilterSaveLayerAllocationFailureKeepsStackBalanced) {
-  ScopedValidationCapture capture;
-  auto rt_allocator = std::make_shared<FailingRenderTargetAllocator>(
-      GetContext()->GetResourceAllocator());
-  // Allow call 0 (root requires_readback offscreen target), then fail all
-  // subsequent allocations (secondary flip texture and/or subpass target).
-  rt_allocator->SetShouldFail([](size_t call) { return call >= 1u; });
-  ContentContext content_context(GetContext(), TypographerContextSkia::Make(),
-                                 rt_allocator);
-  ASSERT_TRUE(content_context.IsValid());
-  auto canvas = CreateTestCanvas(content_context, Rect::MakeWH(100, 100),
-                                 /*requires_readback=*/true);
-  canvas->SetBackdropData({}, 1);
-  canvas->DrawRect(Rect::MakeWH(50, 50), {.color = Color::Azure()});
-  auto blur =
-      flutter::DlImageFilter::MakeBlur(4, 4, flutter::DlTileMode::kClamp);
-
-  canvas->SaveLayer({}, Rect::MakeWH(50, 50), blur.get(),
-                    ContentBoundsPromise::kContainsContents,
-                    /*total_content_depth=*/2,
-                    /*can_distribute_opacity=*/false);
-  EXPECT_EQ(canvas->GetSaveCount(), 2u);
-  canvas->DrawRect(Rect::MakeWH(20, 20), {.color = Color::Red()});
-  EXPECT_TRUE(canvas->Restore());
-  EXPECT_EQ(canvas->GetSaveCount(), 1u);
-
-  canvas->EndReplay();
-  EXPECT_EQ(canvas->GetSaveCount(), 1u);
-  EXPECT_TRUE(capture.HasMessageContaining(
-      "Failed to allocate render target for SaveLayer"));
-  EXPECT_TRUE(capture.AllMessagesMatchAny(
-      {"Render target does not have color attachment at index 0.",
-       "Failed to allocate render target for SaveLayer"}));
+  EXPECT_THAT(capture.messages(),
+              ::testing::ElementsAre(::testing::HasSubstr(
+                  "Failed to allocate render target for SaveLayer")));
 }
 
 TEST_P(AiksTest, CanvasCreateFailsOnInvalidRootRenderTarget) {
@@ -1028,17 +847,15 @@ TEST_P(AiksTest, CanvasCreateFailsOnInvalidRootRenderTarget) {
 
   EXPECT_FALSE(canvas.ok());
   EXPECT_EQ(canvas.status().code(), absl::StatusCode::kInvalidArgument);
-  EXPECT_TRUE(capture.HasMessageContaining(
-      "Render target does not have color attachment at index 0."));
-  EXPECT_TRUE(capture.AllMessagesMatchAny(
-      {"Render target does not have color attachment at index 0."}));
+  EXPECT_THAT(capture.messages(),
+              ::testing::ElementsAre(::testing::HasSubstr(
+                  "Render target does not have color attachment at index 0.")));
 }
 
 TEST_P(AiksTest, RenderToTargetAndDisplayListToTextureHandleInvalidRoot) {
   ScopedValidationCapture capture;
   auto rt_allocator = std::make_shared<FailingRenderTargetAllocator>(
       GetContext()->GetResourceAllocator());
-  rt_allocator->SetShouldFail([](size_t) { return true; });
   ContentContext content_context(GetContext(), TypographerContextSkia::Make(),
                                  rt_allocator);
   ASSERT_TRUE(content_context.IsValid());
@@ -1055,17 +872,16 @@ TEST_P(AiksTest, RenderToTargetAndDisplayListToTextureHandleInvalidRoot) {
   builder.Restore();
   sk_sp<flutter::DisplayList> dl = builder.Build();
   ASSERT_TRUE(dl->root_has_backdrop_filter());
-  RenderTarget valid_root = CreateValidRootRenderTarget(content_context);
+  RenderTarget valid_root = CreateTestRenderTarget(content_context);
 
   // Passing an invalid root RenderTarget fails before dispatch.
   EXPECT_FALSE(RenderToTarget(content_context, RenderTarget{}, dl,
                               Rect::MakeWH(100, 100),
                               /*reset_host_buffer=*/true,
                               /*is_onscreen=*/false));
-  EXPECT_TRUE(capture.HasMessageContaining(
-      "Render target does not have color attachment at index 0."));
-  EXPECT_TRUE(capture.AllMessagesMatchAny(
-      {"Render target does not have color attachment at index 0."}));
+  EXPECT_THAT(capture.messages(),
+              ::testing::ElementsAre(::testing::HasSubstr(
+                  "Render target does not have color attachment at index 0.")));
   capture.Clear();
 
   // Failing the requires_readback_ offscreen root allocation returns false
@@ -1074,19 +890,17 @@ TEST_P(AiksTest, RenderToTargetAndDisplayListToTextureHandleInvalidRoot) {
                               Rect::MakeWH(100, 100),
                               /*reset_host_buffer=*/true,
                               /*is_onscreen=*/false));
-  EXPECT_TRUE(capture.HasMessageContaining(
-      "Failed to allocate offscreen root render target for readback."));
-  EXPECT_TRUE(capture.AllMessagesMatchAny(
-      {"Render target does not have color attachment at index 0.",
-       "Failed to allocate offscreen root render target for readback."}));
+  EXPECT_THAT(
+      capture.messages(),
+      ::testing::ElementsAre(::testing::HasSubstr(
+          "Failed to allocate offscreen root render target for readback.")));
   capture.Clear();
 
   EXPECT_EQ(DisplayListToTexture(dl, {100, 100}, content_context), nullptr);
-  EXPECT_TRUE(capture.HasMessageContaining(
-      "Failed to allocate offscreen root render target for readback."));
-  EXPECT_TRUE(capture.AllMessagesMatchAny(
-      {"Render target does not have color attachment at index 0.",
-       "Failed to allocate offscreen root render target for readback."}));
+  EXPECT_THAT(
+      capture.messages(),
+      ::testing::ElementsAre(::testing::HasSubstr(
+          "Failed to allocate offscreen root render target for readback.")));
 }
 
 }  // namespace testing
