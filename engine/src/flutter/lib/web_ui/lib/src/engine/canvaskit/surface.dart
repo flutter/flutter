@@ -4,7 +4,6 @@
 
 import 'dart:async';
 import 'dart:js_interop';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -347,22 +346,27 @@ abstract class CkSurface extends Surface {
 
   double _currentDevicePixelRatio = -1;
 
+  /// Resizes the underlying canvas and Skia surface to [size].
+  ///
+  /// Throws an [ArgumentError] if [size] has a non-positive width or height,
+  /// before touching any canvas or GL state, so bad input never degrades WebGL
+  /// to software rendering.
   @override
   void setSize(BitmapSize size) {
+    if (size.width <= 0 || size.height <= 0) {
+      throw ArgumentError.value(size, 'size', 'must have a positive width and height');
+    }
     final double devicePixelRatio = EngineFlutterDisplay.instance.devicePixelRatio;
-    // A zero-sized canvas cannot back a WebGL SkSurface and would force the
-    // surface into a permanent software fallback, so never go below 1x1.
-    final clampedSize = BitmapSize(math.max(1, size.width), math.max(1, size.height));
     final SkSurface? surface = _skSurface;
     if (surface != null &&
-        surface.width().toInt() == clampedSize.width &&
-        surface.height().toInt() == clampedSize.height &&
+        surface.width().toInt() == size.width &&
+        surface.height().toInt() == size.height &&
         devicePixelRatio == _currentDevicePixelRatio) {
       return;
     }
     final BitmapSize previousSize = _canvasSize;
     try {
-      _resizeCanvas(clampedSize, previousSize);
+      _resizeCanvas(size, previousSize);
     } catch (e) {
       // An `UnsupportedError` means `_resizeCanvas` left a usable surface at
       // the previous size. After any other failure, dispose the SkSurface so
