@@ -70,16 +70,21 @@ void ResourceManagerVK::Reclaim(std::unique_ptr<ResourceVK> resource) {
   if (!resource) {
     return;
   }
+  bool queued = false;
   {
     std::scoped_lock lock(reclaimables_mutex_);
     if (!should_exit_) {
       reclaimables_.emplace_back(std::move(resource));
-      reclaimables_cv_.notify_one();
-      return;
+      queued = true;
     }
   }
-  // ResourceManagerVK has already terminated; destroy inline outside the lock.
-  resource.reset();
+  if (queued) {
+    reclaimables_cv_.notify_one();
+  } else {
+    // ResourceManagerVK has already terminated; destroy inline outside the
+    // lock.
+    resource.reset();
+  }
 }
 
 void ResourceManagerVK::Terminate() {
