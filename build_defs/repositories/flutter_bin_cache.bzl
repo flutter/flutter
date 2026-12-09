@@ -9,8 +9,9 @@ prebuilt engine of the version bin/cache/engine.stamp names -- what
 bin/internal/update_engine_version.sh resolves from
 FLUTTER_PREBUILT_ENGINE_VERSION, a tracked bin/internal/engine.version or
 the checkout's content hash -- under bin/cache: artifacts/engine/<host>/
-(flutter_tester, impellerc and its shader_lib, icudtl.dat, font-subset,
-gen_snapshot, the frontend server snapshot), artifacts/engine/common/
+(flutter_tester and the VM service's kernel beside it, impellerc and its
+shader_lib, icudtl.dat, font-subset, gen_snapshot, the frontend server
+snapshot), artifacts/engine/common/
 (flutter_patched_sdk, the platform kernels), pkg/sky_engine and
 pkg/flutter_gpu, dart-sdk/, and with `--linux` and `--web` the profile and
 release host engines and flutter_web_sdk/.
@@ -204,6 +205,7 @@ filegroup(
 
 exports_files([
     "artifacts/engine/{host}/flutter_tester",
+    "artifacts/engine/{host}/vmservice_snapshot.dill",
     "artifacts/engine/{host}/icudtl.dat",
     "artifacts/engine/{host}/impellerc",
     "artifacts/engine/{host}/font-subset",
@@ -213,6 +215,16 @@ exports_files([
 alias(
     name = "flutter_tester",
     actual = "artifacts/engine/{host}/flutter_tester",
+)
+
+# The VM service's kernel. The engine looks for it in the directory of the
+# running executable (runtime/dart_isolate.cc's ResolveVMServiceKernel),
+# which is where the tool's cache has it; a test that runs this
+# flutter_tester with the VM service on takes the file along with it
+# (//build_defs/engine:flutter_tester_files).
+alias(
+    name = "vm_service_kernel",
+    actual = "artifacts/engine/{host}/vmservice_snapshot.dill",
 )
 
 alias(

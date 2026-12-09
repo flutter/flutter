@@ -41,6 +41,21 @@ alias(
     }),
 )
 
+# What a flutter_tester needs beside it to serve the VM service: the
+# service's kernel, which the engine looks for in the running executable's
+# directory. A tester built from the tree brings the file in its runfiles.
+# A prebuilt one is one file of the tool's cache, and the kernel lies beside
+# it there -- on the machine, where a test finds it whether it was named or
+# not; a test that runs on a remote worker has only the files it names, so
+# the test rule names this one (flutter_test.bzl's flutter_tester_files).
+filegroup(
+    name = "flutter_tester_files",
+    srcs = select({
+        ":prebuilt": ["@flutter_bin_cache//:vm_service_kernel"],
+        "//conditions:default": [],
+    }),
+)
+
 # ICU's data file flutter_tester loads (--icu-data-file-path).
 alias(
     name = "icudtl",
