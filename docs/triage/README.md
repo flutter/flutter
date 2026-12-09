@@ -96,7 +96,7 @@ In general the flow chart for team assignment is as follows, stopping as soon as
   - if it's specific to a single platform, also add that platform's `fyi-*` label.
   - if it's specific to text fields or text input, also add `a: text input`.
   - if it's specific to text selection or selectable region also add `f: selection`.
-- If it's specific to a single platform, add that platform's team (`team-android`, `team-ios`, `team-linux`, `team-macos`, `team-web`, or `team-windows`). And:
+- If it's specific to a single platform, but not about the pigeon package, add that platform's team (`team-android`, `team-ios`, `team-linux`, `team-macos`, `team-web`, or `team-windows`). And:
   - if the issue is about a first-party package, also add `fyi-ecosystem`.
 - If it's about the Flutter engine, add `team-engine`.
 - If it's about the Flutter framework, add `team-framework`.

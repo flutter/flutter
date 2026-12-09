@@ -229,14 +229,8 @@ abstract class CkSurface extends Surface {
     }
     try {
       previousSurface.dispose();
-    } catch (e) {
-      // CanvasKit may throw bare JavaScript values (such as strings), which
-      // are not Dart errors. Convert those to a StateError and let Dart
-      // errors and exceptions propagate unchanged.
-      if (e is Error || e is Exception) {
-        rethrow;
-      }
-      throw StateError('Failed to dispose CanvasKit SkSurface: $e');
+    } catch (error, stackTrace) {
+      rethrowOrWrapJsError(error, stackTrace, 'Failed to dispose CanvasKit SkSurface');
     }
   }
 
@@ -247,13 +241,8 @@ abstract class CkSurface extends Surface {
     final SkSurface? newSurface;
     try {
       newSurface = createSurface();
-    } catch (e) {
-      // As in `_disposeSkSurface`, convert bare JavaScript throwables to a
-      // StateError.
-      if (e is Error || e is Exception) {
-        rethrow;
-      }
-      throw StateError('Failed to create CanvasKit SkSurface: $e');
+    } catch (error, stackTrace) {
+      rethrowOrWrapJsError(error, stackTrace, 'Failed to create CanvasKit SkSurface');
     }
     if (newSurface == null) {
       throw StateError('Failed to initialize CanvasKit SkSurface.');
@@ -470,7 +459,10 @@ abstract class CkSurface extends Surface {
     final paint = ui.Paint();
 
     canvas.drawImage(engineImage, ui.Offset.zero, paint);
-    final SkImage snapshot = skSurface.makeImageSnapshot();
+    final SkImage? snapshot = skSurface.makeImageSnapshot();
+    if (snapshot == null) {
+      return null;
+    }
 
     try {
       if (format == ui.ImageByteFormat.rawRgba || format == ui.ImageByteFormat.rawStraightRgba) {
@@ -539,24 +531,102 @@ class CkOffscreenSurface extends CkSurface implements OffscreenSurface {
     return canvasKit.MakeOffscreenSWCanvasSurface(canvas as DomOffscreenCanvas);
   }
 
+  bool _transferToImageBitmapFailed = false;
+
+  bool get _shouldUseTransferToImageBitmap => !_transferToImageBitmapFailed && !isChrome137OrOlder;
+
   @override
   Future<List<DomImageBitmap>> rasterizeToImageBitmaps(
     BitmapSize size,
     List<ui.Picture> pictures,
   ) async {
+    checkCreateImageBitmapSupport();
     await _initialized.future;
-    // Everything from here until all bitmaps have been requested must be
-    // synchronous so that no other operation can resize or draw into the
-    // canvas in between. `createImageBitmap` copies the canvas contents at the
-    // time it is called; only the resolution of the returned promise is
-    // asynchronous.
+    if (isDisposed) {
+      return <DomImageBitmap>[];
+    }
+    // Everything up to bitmap capture (or initiating `createImageBitmap`) must
+    // be synchronous so that no other operation can resize or draw into the
+    // canvas in between.
     setSize(size);
-    final bitmapFutures = <Future<DomImageBitmap>>[];
+    if (!_shouldUseTransferToImageBitmap) {
+      return _rasterizeViaCreateImageBitmap(pictures);
+    }
+
+    final List<DomImageBitmap>? bitmaps = _tryCaptureBitmaps(pictures);
+    if (bitmaps != null) {
+      return bitmaps;
+    }
+    if (!_shouldUseTransferToImageBitmap) {
+      return _rasterizeViaCreateImageBitmap(pictures);
+    }
+
+    // Context lost: retry on a fresh canvas.
+    onContextLost();
+    final List<DomImageBitmap>? retriedBitmaps = _tryCaptureBitmaps(pictures);
+    if (retriedBitmaps != null) {
+      return retriedBitmaps;
+    }
+    if (!_shouldUseTransferToImageBitmap) {
+      return _rasterizeViaCreateImageBitmap(pictures);
+    }
+
+    // Lost again: fall back to software rendering.
+    _markWebGlFailed('WebGL context remained lost after recovery.');
+    _recreateSkSurface();
+    final List<DomImageBitmap>? softwareBitmaps = _tryCaptureBitmaps(pictures);
+    if (softwareBitmaps != null) {
+      return softwareBitmaps;
+    }
+    return _rasterizeViaCreateImageBitmap(pictures);
+  }
+
+  /// Draws [pictures] and transfers each into a [DomImageBitmap], or closes any
+  /// partial bitmaps and returns `null` if the WebGL context was lost or
+  /// `transferToImageBitmap()` failed on a live context.
+  ///
+  /// Blink throws `InvalidStateError` from `transferToImageBitmap()` on a lost
+  /// WebGL context, whereas Gecko and WebKit silently return a blank bitmap, so
+  /// `isContextLost()` is checked explicitly as well.
+  List<DomImageBitmap>? _tryCaptureBitmaps(List<ui.Picture> pictures) {
+    final offscreenCanvas = canvas as DomOffscreenCanvas;
+    final WebGLContext? gl = supportsWebGl ? _webGlContextOf(offscreenCanvas) : null;
+    final bitmaps = <DomImageBitmap>[];
     for (final picture in pictures) {
       _drawPicture(picture as EnginePicture);
-      bitmapFutures.add(createImageBitmap(_canvas));
+      if (gl != null && gl.isContextLost()) {
+        _closeBitmaps(bitmaps);
+        return null;
+      }
+      try {
+        bitmaps.add(offscreenCanvas.transferToImageBitmap());
+      } catch (_) {
+        _closeBitmaps(bitmaps);
+        if (gl == null || !gl.isContextLost()) {
+          _transferToImageBitmapFailed = true;
+        }
+        return null;
+      }
     }
-    return Future.wait(bitmapFutures);
+    return bitmaps;
+  }
+
+  Future<List<DomImageBitmap>> _rasterizeViaCreateImageBitmap(List<ui.Picture> pictures) {
+    if (supportsWebGl && _webGlContextOf(canvas).isContextLost()) {
+      onContextLost();
+    }
+    final snapshotPromises = <Future<DomImageBitmap>>[];
+    for (final picture in pictures) {
+      _drawPicture(picture as EnginePicture);
+      snapshotPromises.add(createImageBitmap(canvasImageSource));
+    }
+    return Future.wait(snapshotPromises);
+  }
+
+  static void _closeBitmaps(List<DomImageBitmap> bitmaps) {
+    for (final bitmap in bitmaps) {
+      bitmap.close();
+    }
   }
 
   @override

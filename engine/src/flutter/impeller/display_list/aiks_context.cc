@@ -47,6 +47,9 @@ void AiksContext::ClearRenderTargetCache() const {
   if (content_context_) {
     content_context_->ClearRenderTargetCache();
   }
+  if (context_) {
+    context_->ClearCachedTransients();
+  }
 }
 
 void AiksContext::ClearCachedTextures() const {
