@@ -52,6 +52,30 @@ class TextAttribute {
   /// and that has no descendant that an attribute touches, is kept by
   /// identity. If no attribute touches anything, the result is [span] itself.
   ///
+  /// For example, applying a yellow background to range `[3, 5)` of:
+  ///
+  /// ```dart
+  /// TextSpan(
+  ///   text: 'hello ',
+  ///   style: baseStyle,
+  ///   children: <InlineSpan>[TextSpan(text: 'world')],
+  /// )
+  /// ```
+  ///
+  /// produces:
+  ///
+  /// ```dart
+  /// TextSpan(
+  ///   style: baseStyle,
+  ///   children: <InlineSpan>[
+  ///     TextSpan(text: 'hel'),
+  ///     TextSpan(text: 'lo', style: yellowBackground),
+  ///     TextSpan(text: ' '),
+  ///     TextSpan(text: 'world'), // kept by identity
+  ///   ],
+  /// )
+  /// ```
+  ///
   /// A [TextSpan.mouseCursor] is not inherited by children, so it is copied to
   /// each piece. The pieces are plain [TextSpan]s, also if the span that was
   /// split is of a subclass of [TextSpan].
@@ -348,8 +372,10 @@ class _AttributeApplier {
       int pieceEnd = _nextChange(end);
       if (_isInsideSurrogatePair(text, pieceEnd - start)) {
         // A span that ends inside a surrogate pair is drawn as two broken
-        // characters, so the piece ends after the pair. This is reached in
-        // release mode only: applyAll asserts that no range does this.
+        // characters, so the piece ends after the pair. Pushing pieceEnd past
+        // the pair also guarantees the next pieceStart never lands inside one.
+        // This is reached in release mode only: applyAll asserts that no range
+        // starts or ends inside a surrogate pair.
         pieceEnd += 1;
       }
       attributed = attributed || style != null;
@@ -363,6 +389,10 @@ class _AttributeApplier {
 
   // A piece of the text of [span], with what a child does not inherit from
   // its parent.
+  //
+  // For a split span, recognizer, onEnter, onExit, semanticsLabel and
+  // semanticsIdentifier are all null. For a one-unit span there is only one
+  // piece, so it keeps those five on the piece rather than duplicating them.
   static TextSpan _piece(TextSpan span, String text, TextStyle? style) {
     return TextSpan(
       text: text,
