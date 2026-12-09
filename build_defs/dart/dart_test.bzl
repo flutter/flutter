@@ -279,61 +279,123 @@ dart_vm_kernel = rule(
     } | KERNEL_TOOL_ATTRS,
 )
 
-def _dart_test_impl(ctx):
-    test = ctx.file.test
-    if test.dirname != ctx.label.package and not test.dirname.startswith(ctx.label.package + "/"):
-        fail("%s: the test %s must be in this package: the kernel is written beside it" % (ctx.label, test.short_path))
+# What a test that runs in the repository's layout -- the runfiles tree as
+# FLUTTER_ROOT, with what it reads of the SDK's cache, the tool and the
+# programs it runs: the tests' SDK facsimile -- is given, as attributes:
+# dart_test's, and flutter_tool_test's (flutter_tool_test.bzl), whose
+# launchers begin alike (sdk_facsimile_environment) over the same runfiles
+# (sdk_facsimile_runfiles).
+SDK_FACSIMILE_ATTRS = {
+    "data": attr.label_list(
+        allow_files = True,
+        doc = "What the test reads at run time, at its repository path under the runfiles root.",
+    ),
+    "cache": attr.label_keyed_string_dict(
+        allow_files = True,
+        doc = "What the test reads of the Flutter SDK's cache (FLUTTER_ROOT/bin/cache): each " +
+              "target's files, at their paths within their repository (this repository's: within " +
+              "their package), under the directory named (`dart-sdk`); flutter_sdk_cache.bzl.",
+    ),
+    "pub_cache": attr.label(
+        providers = [PubCacheInfo],
+        doc = "A pub cache (pub_cache) laid in the runfiles tree as .pub-cache, PUB_CACHE for the " +
+              "test: for a test that resolves a project of its own with the real pub.",
+    ),
+    "cache_files": attr.label_keyed_string_dict(
+        allow_files = True,
+        doc = "Single files (or directory artifacts) of the SDK's cache, each at the path named under " +
+              "bin/cache (`engine.stamp`, which the tool's bootstrap writes; `artifacts/engine/linux-x64`, " +
+              "a bundle_directory).",
+    ),
+    "sdk_files": attr.label_keyed_string_dict(
+        allow_files = True,
+        doc = "Single files of the SDK laid at the path named under FLUTTER_ROOT in place of the " +
+              "repository's own (`bin/flutter`: a launcher of the tool Bazel compiled, where the " +
+              "repository's script would bootstrap from the network).",
+    ),
+    "sdk_trees": attr.label_keyed_string_dict(
+        allow_files = True,
+        doc = "Trees of the SDK laid under the directory named of FLUTTER_ROOT, each target's files " +
+              "at their paths within their repository, as `cache` lays them under bin/cache " +
+              "(`@pub_workspace//:pubspecs` at the root: every workspace member's pubspec, for a " +
+              "test that runs pub in a member).",
+    ),
+    "browser": attr.label(
+        allow_single_file = True,
+        doc = "A browser's executable, exported as CHROME_EXECUTABLE: a browser_launcher " +
+              "(//build_defs/web:browser_launcher.bzl; Chrome for Testing at the web engine's pinned version with " +
+              "the build's libraries), or the executable itself with `browser_files` carrying its directory.",
+    ),
+    "browser_files": attr.label_list(
+        allow_files = True,
+        doc = "The browser's directory, whole (`@chrome//:chrome`): the executable loads its libraries and " +
+              "resources from beside itself.",
+    ),
+    "browser_driver": attr.label(
+        allow_single_file = True,
+        doc = "The browser's WebDriver executable (a browser_launcher of `@chrome//:chromedriver`, " +
+              "or the executable); its directory goes first on PATH, where the web-server device's tests spawn `chromedriver`.",
+    ),
+    "tools": attr.label_list(
+        allow_files = True,
+        doc = "Programs the test (or the tool under test) runs by name: each target's files' directories go first " +
+              "on PATH, and a target's ToolEnvironmentInfo is exported (//build_defs/desktop:build_tools.bzl's " +
+              "linux_build_tools: cmake, ninja, pkg-config and the compilers `flutter build linux` runs).",
+    ),
+    "display": attr.label(
+        allow_single_file = True,
+        doc = "An X server taking -displayfd (a display_launcher's Xvfb, //build_defs/web:browser_launcher.bzl): " +
+              "started before the test with a screen of its own, DISPLAY exported, stopped after -- for a test " +
+              "that runs a desktop app, as xvfb-run would.",
+    ),
+    "writable": attr.string_list(
+        doc = "Paths under FLUTTER_ROOT the tool under test rewrites in place (`pubspec.lock`: pub " +
+              "touches the workspace's lock when it resolves a member), copied over their runfiles " +
+              "symlinks when the test starts so that the sources stay as they are -- a file, or a whole " +
+              "directory (an Xcode project the tool migrates), its links followed -- which also " +
+              "serves a script that resolves its own symlink to find FLUTTER_ROOT (xcode_backend.sh).",
+    ),
+    "host_tools": attr.bool(
+        default = False,
+        doc = "Whether the test runs programs of the host by name. On a Mac its PATH then ends in /usr/sbin and " +
+              "/sbin, where the system keeps sysctl and its like and which Bazel's test PATH leaves out.",
+    ),
+    "resolved_tmpdir": attr.bool(
+        default = False,
+        doc = "Whether TMPDIR is exported with its symbolic links resolved. A Mac's Bazel passes the host's " +
+              "through (/var/folders/..., where /var is /private/var), and the tool's tests are written for " +
+              "that path (test/src/fs_safety.dart; the Swift Package Manager tests allow `[/private]*` " +
+              "before it in Xcode's output, which prints /private/var as /var) -- except tests that compare " +
+              "paths under it with ones the tool has resolved (the widget previewer resolves its project " +
+              "root): those resolve it. Linux's tests get no TMPDIR and use the sandbox's own /tmp.",
+    ),
+    "runtime_package_config": attr.label(
+        allow_single_file = True,
+        mandatory = True,
+        providers = [PubPackageConfigInfo],
+        doc = "The package configuration for the run (pub_package_config, runfiles layout, " +
+              "written for `<this package>/.dart_tool/package_config.json`, where the run " +
+              "places it): the test's packages and package:test's.",
+    ),
+    # The command-line SDK: `dart` with the snapshots and libraries it loads.
+    "_sdk": attr.label(
+        default = HOST_DART_SDK + "//:dart",
+        allow_files = True,
+    ),
+}
 
-    # test_core's names: `<test>.vm_test.dart` beside the test, its kernel
-    # `<test>.vm_test.vm.app.dill` (the `.dart` of the test's name kept).
-    relative = test.short_path[len(ctx.label.package) + 1:] if ctx.label.package else test.short_path
-    bootstrap = ctx.actions.declare_file(relative + ".vm_test.dart")
-    ctx.actions.write(bootstrap, "\n".join([
-        "// Generated by dart_test (build_defs/dart/dart_test.bzl):",
-        "// %s under `dart test --precompiled`." % test.short_path,
-        "import 'dart:isolate';",
-        "",
-        "import 'package:test_core/src/bootstrap/vm.dart';",
-        "",
-        "import '%s:///%s' as test;" % (SOURCE_URI_SCHEME, test.path),
-        "",
-        "void main(List<String> _, SendPort sendPort) {",
-        "  internalBootstrapVmTest(() => test.main, sendPort);",
-        "}",
-        "",
-    ]))
-    kernel = ctx.actions.declare_file(relative + ".vm_test.vm.app.dill")
-    prelude = ctx.attr.prelude[DartTestPreludeInfo].kernel if ctx.attr.prelude else None
-    compile_to_kernel(
-        ctx,
-        main = bootstrap,
-        out = kernel,
-        srcs = depset(
-            [test] + ctx.files.srcs,
-            transitive = [ctx.attr.package_config[PubPackageConfigInfo].sources] +
-                         [dep[DefaultInfo].files for dep in ctx.attr.deps],
-        ),
-        package_config = ctx.file.package_config,
-        platform = ctx.files._vm_platform,
-        args = ctx.attr.compile_args + (
-            # Start from the prelude's kernel: the frontend server's
-            # incremental mode, initialized from it, reuses its libraries.
-            ["--incremental", "--initialize-from-dill", prelude.path] if prelude else []
-        ),
-        extra_inputs = [prelude] if prelude else [],
-        target = "vm",
-    )
+def sdk_facsimile_environment(ctx):
+    """The start of a test's launcher: the runfiles tree made the SDK facsimile SDK_FACSIMILE_ATTRS describe.
 
-    dart = [f for f in ctx.files._sdk if f.short_path.endswith("/bin/dart")]
-    if len(dart) != 1:
-        fail("%s: the SDK should hold one bin/dart" % ctx.label)
-    runner = ctx.attr._runner[DartTestRunnerInfo]
+    Args:
+      ctx: the context of a rule with SDK_FACSIMILE_ATTRS.
 
-    # The working directory: the BUILD file's package, which is the pub
-    # package's root when the file sits there (dev/snippets) -- `dart test`
-    # runs from the package, and tests read `data/`, `test/fixtures/` relative
-    # to it. The kernel sits beside the test, so --precompiled is the same
-    # directory.
+    Returns:
+      The script up to the test's own lines, which begin in the runfiles
+      root (`$root`); and what its last command starts with: `exec `, or
+      nothing where the script has a display to stop afterwards.
+    """
+
     # The programs the test runs by name (`tools`): their directories first
     # on PATH, and the variables they ask the test to export.
     tool_directories = []
@@ -378,8 +440,6 @@ trap 'kill "$display_pid" 2>/dev/null' EXIT
         display_env = ""
         run = "exec "
 
-    launcher = ctx.actions.declare_file(ctx.label.name + ".launcher.sh")
-
     # On a Mac, `security` (and so codesign, xcodebuild, and the tool's
     # code-signing lookup) reads the user's keychain search list from
     # ~/Library/Preferences/com.apple.security.plist: under a home of the
@@ -412,9 +472,7 @@ trap 'kill "$display_pid" 2>/dev/null' EXIT
             "  fi\n" +
             "fi\n"
         )
-    ctx.actions.write(
-        output = launcher,
-        content = """#!/bin/bash
+    return """#!/bin/bash
 set -euo pipefail
 root="$PWD"
 # The repository's root, for tests that find it there (flutter_tools' read
@@ -425,81 +483,73 @@ export FLUTTER_ROOT="$root"
 # (Cache.lock opens bin/cache/lockfile); what tests read of it is laid
 # in by `cache` and `cache_files`.
 mkdir -p "$root/bin/cache"
-{pub_cache_env}{tool_env}{host_env}{browser_env}{tools_env}{display_env}{writable}cd "{package}"
-# The runner's JSON reporter to Bazel's undeclared outputs
-# (test.outputs/test_results.json), as `dart test --file-reporter=json:`
-# writes it, for dev/bots' ResultDB reporting of a shard under Bazel
-# (test.dart --bazel). An array that may be empty, as bash 3.2 allows it.
-results=()
-if [ -n "${{TEST_UNDECLARED_OUTPUTS_DIR:-}}" ]; then
-  results=("--file-reporter=json:$TEST_UNDECLARED_OUTPUTS_DIR/test_results.json")
-fi
-{run}"$root/{dart}" --packages="$root/{runner_config}" "$root/{runner}" --precompiled="$PWD" {args} ${{results[@]+"${{results[@]}}"}} "{test}" "$@"
-""".format(
-            tools_env = tools_env,
-            display_env = display_env,
-            run = run,
-            package = ctx.label.package or ".",
-            # A pub cache of the rule's own for a test that runs pub (pub_cache),
-            # in the runfiles tree; pub writes nothing to it that is already
-            # there.
-            pub_cache_env = "export PUB_CACHE=\"$root/.pub-cache\"\n" if ctx.attr.pub_cache else "",
-            # When the facsimile holds the tool (sdk_files): the SDK's bin on
-            # PATH, as a developer's shell has it (integration tests run
-            # `flutter` by name) -- and on a Mac, after it, where the host's
-            # CocoaPods is (`pod`, which the tool's Apple builds run: a brew
-            # install's /opt/homebrew/bin on Apple silicon or /usr/local/bin
-            # on Intel, a gem install's /usr/local/bin; Bazel's test PATH has
-            # neither) -- and a home of the test's own for the tool's
-            # settings and analytics (`flutter config --enable-...` writes
-            # them there; the developer's are not read).
-            tool_env = (("export PATH=\"$root/bin:$PATH%s\"\n" % (":/opt/homebrew/bin:/usr/local/bin" if HOST_OS == "mac" else "")) +
-                        "real_home=\"${HOME:-}\"\n" +
-                        "export HOME=\"${TEST_TMPDIR:-$(mktemp -d)}/home\"\n" +
-                        "mkdir -p \"$HOME\"\n" +
-                        keychain_env) if [p for p in ctx.attr.sdk_files.values() if p.startswith("bin/")] else "",
-            # A test that runs programs of the host by name (host_tools): on
-            # a Mac the system's own are in four directories, and Bazel's
-            # test PATH has /bin and /usr/bin of them; /usr/sbin and /sbin
-            # follow it here (sysctl, which bin/internal/update_dart_sdk.sh
-            # asks for the processor: dev/tools' update_dart_sdk_test).
-            host_env = "export PATH=\"$PATH:/usr/sbin:/sbin\"\n" if HOST_OS == "mac" and ctx.attr.host_tools else "",
-            # The temporary directory with its symbolic links resolved, for
-            # the tests that want it so (resolved_tmpdir); the others get the
-            # host's as Bazel passes it.
-            tmpdir_env = ("# The temporary directory with its symbolic links resolved (resolved_tmpdir).\n" +
-                          "if [ -n \"${TMPDIR:-}\" ] && [ -d \"$TMPDIR\" ]; then export TMPDIR=\"$(cd \"$TMPDIR\" && pwd -P)\"; fi\n") if ctx.attr.resolved_tmpdir else "",
-            # The browser the test drives, by the variable the tool and the web
-            # engine's test runner both read, and its driver's directory on
-            # PATH (the web-server device's tests spawn `chromedriver`). A
-            # file of another repository lies under `../<repository>/`, which
-            # short_path says.
-            browser_env = ("export CHROME_EXECUTABLE=\"$root/%s\"\n" % ctx.file.browser.short_path if ctx.file.browser else "") +
-                          ("export PATH=\"$root/%s:$PATH\"\n" % paths.dirname(ctx.file.browser_driver.short_path) if ctx.file.browser_driver else ""),
-            # Files the tool rewrites in place (pub touches the workspace's
-            # lock), copied over their symlinks into the writable runfiles
-            # tree so that the source stays as it is -- or whole directories
-            # of them (an Xcode project the tool migrates), their trees
-            # copied with the links followed. An unsandboxed test runs in
-            # the real runfiles tree, where the last run's copies would
-            # stand: each path's links are made again from the runfiles
-            # manifest first (every file of the tree, or a directory output
-            # as one entry), so that a run starts from the sources as they
-            # are.
-            writable = (_WRITABLE_FUNCTION.replace("@CLONE@", _CLONE_FLAG) if ctx.attr.writable else "") + "".join([
-                "writable_path \"{f}\"\n".format(f = f)
-                for f in ctx.attr.writable
-            ]),
-            dart = dart[0].short_path,
-            runner_config = runner.package_config.short_path,
-            runner = runner.kernel.short_path,
-            # Each argument as one shell word (a `--name` regular expression
-            # has spaces and parentheses).
-            args = " ".join([shell.quote(arg) for arg in ctx.attr.runner_args]),
-            test = relative,
-        ),
-        is_executable = True,
-    )
+{pub_cache_env}{tool_env}{host_env}{browser_env}{tools_env}{display_env}{writable}""".format(
+        tools_env = tools_env,
+        display_env = display_env,
+        # A pub cache of the rule's own for a test that runs pub (pub_cache),
+        # in the runfiles tree; pub writes nothing to it that is already
+        # there.
+        pub_cache_env = "export PUB_CACHE=\"$root/.pub-cache\"\n" if ctx.attr.pub_cache else "",
+        # When the facsimile holds the tool (sdk_files): the SDK's bin on
+        # PATH, as a developer's shell has it (integration tests run
+        # `flutter` by name) -- and on a Mac, after it, where the host's
+        # CocoaPods is (`pod`, which the tool's Apple builds run: a brew
+        # install's /opt/homebrew/bin on Apple silicon or /usr/local/bin
+        # on Intel, a gem install's /usr/local/bin; Bazel's test PATH has
+        # neither) -- and a home of the test's own for the tool's
+        # settings and analytics (`flutter config --enable-...` writes
+        # them there; the developer's are not read).
+        tool_env = (("export PATH=\"$root/bin:$PATH%s\"\n" % (":/opt/homebrew/bin:/usr/local/bin" if HOST_OS == "mac" else "")) +
+                    "real_home=\"${HOME:-}\"\n" +
+                    "export HOME=\"${TEST_TMPDIR:-$(mktemp -d)}/home\"\n" +
+                    "mkdir -p \"$HOME\"\n" +
+                    keychain_env) if [p for p in ctx.attr.sdk_files.values() if p.startswith("bin/")] else "",
+        # A test that runs programs of the host by name (host_tools): on
+        # a Mac the system's own are in four directories, and Bazel's
+        # test PATH has /bin and /usr/bin of them; /usr/sbin and /sbin
+        # follow it here (sysctl, which bin/internal/update_dart_sdk.sh
+        # asks for the processor: dev/tools' update_dart_sdk_test).
+        host_env = "export PATH=\"$PATH:/usr/sbin:/sbin\"\n" if HOST_OS == "mac" and ctx.attr.host_tools else "",
+        # The temporary directory with its symbolic links resolved, for
+        # the tests that want it so (resolved_tmpdir); the others get the
+        # host's as Bazel passes it.
+        tmpdir_env = ("# The temporary directory with its symbolic links resolved (resolved_tmpdir).\n" +
+                      "if [ -n \"${TMPDIR:-}\" ] && [ -d \"$TMPDIR\" ]; then export TMPDIR=\"$(cd \"$TMPDIR\" && pwd -P)\"; fi\n") if ctx.attr.resolved_tmpdir else "",
+        # The browser the test drives, by the variable the tool and the web
+        # engine's test runner both read, and its driver's directory on
+        # PATH (the web-server device's tests spawn `chromedriver`). A
+        # file of another repository lies under `../<repository>/`, which
+        # short_path says.
+        browser_env = ("export CHROME_EXECUTABLE=\"$root/%s\"\n" % ctx.file.browser.short_path if ctx.file.browser else "") +
+                      ("export PATH=\"$root/%s:$PATH\"\n" % paths.dirname(ctx.file.browser_driver.short_path) if ctx.file.browser_driver else ""),
+        # Files the tool rewrites in place (pub touches the workspace's
+        # lock), copied over their symlinks into the writable runfiles
+        # tree so that the source stays as it is -- or whole directories
+        # of them (an Xcode project the tool migrates), their trees
+        # copied with the links followed. An unsandboxed test runs in
+        # the real runfiles tree, where the last run's copies would
+        # stand: each path's links are made again from the runfiles
+        # manifest first (every file of the tree, or a directory output
+        # as one entry), so that a run starts from the sources as they
+        # are.
+        writable = (_WRITABLE_FUNCTION.replace("@CLONE@", _CLONE_FLAG) if ctx.attr.writable else "") + "".join([
+            "writable_path \"{f}\"\n".format(f = f)
+            for f in ctx.attr.writable
+        ]),
+    ), run
+
+def sdk_facsimile_runfiles(ctx, files):
+    """The runfiles of a test in the SDK facsimile SDK_FACSIMILE_ATTRS describe.
+
+    Args:
+      ctx: the context of a rule with SDK_FACSIMILE_ATTRS.
+      files: the rule's own files, at their repository paths.
+
+    Returns:
+      The runfiles: those files, the data, the SDK, the cache's paths, the
+      runtime package configuration at this package's .dart_tool/ with its
+      packages, and the runfiles of the browser, the tools and the display.
+    """
 
     # The SDK cache's paths under FLUTTER_ROOT/bin/cache (as flutter_test lays
     # them): each tree's files at their paths within their repository -- or,
@@ -509,7 +559,7 @@ fi
     # workspace member's pubspec among the data, and again in
     # @pub_workspace).
     runtime = ctx.attr.runtime_package_config
-    regular = [kernel, test, runner.kernel, runner.package_config] + ctx.files.data + ctx.files._sdk
+    regular = files + ctx.files.data + ctx.files._sdk
     present = {}
     if ctx.attr.sdk_trees:
         present = {file.short_path: True for file in regular + runtime[PubPackageConfigInfo].sources.to_list()}
@@ -566,6 +616,92 @@ fi
     for target in [ctx.attr.browser, ctx.attr.browser_driver, ctx.attr.display] + ctx.attr.tools:
         if target:
             runfiles = runfiles.merge(target[DefaultInfo].default_runfiles)
+    return runfiles
+
+def _dart_test_impl(ctx):
+    test = ctx.file.test
+    if test.dirname != ctx.label.package and not test.dirname.startswith(ctx.label.package + "/"):
+        fail("%s: the test %s must be in this package: the kernel is written beside it" % (ctx.label, test.short_path))
+
+    # test_core's names: `<test>.vm_test.dart` beside the test, its kernel
+    # `<test>.vm_test.vm.app.dill` (the `.dart` of the test's name kept).
+    relative = test.short_path[len(ctx.label.package) + 1:] if ctx.label.package else test.short_path
+    bootstrap = ctx.actions.declare_file(relative + ".vm_test.dart")
+    ctx.actions.write(bootstrap, "\n".join([
+        "// Generated by dart_test (build_defs/dart/dart_test.bzl):",
+        "// %s under `dart test --precompiled`." % test.short_path,
+        "import 'dart:isolate';",
+        "",
+        "import 'package:test_core/src/bootstrap/vm.dart';",
+        "",
+        "import '%s:///%s' as test;" % (SOURCE_URI_SCHEME, test.path),
+        "",
+        "void main(List<String> _, SendPort sendPort) {",
+        "  internalBootstrapVmTest(() => test.main, sendPort);",
+        "}",
+        "",
+    ]))
+    kernel = ctx.actions.declare_file(relative + ".vm_test.vm.app.dill")
+    prelude = ctx.attr.prelude[DartTestPreludeInfo].kernel if ctx.attr.prelude else None
+    compile_to_kernel(
+        ctx,
+        main = bootstrap,
+        out = kernel,
+        srcs = depset(
+            [test] + ctx.files.srcs,
+            transitive = [ctx.attr.package_config[PubPackageConfigInfo].sources] +
+                         [dep[DefaultInfo].files for dep in ctx.attr.deps],
+        ),
+        package_config = ctx.file.package_config,
+        platform = ctx.files._vm_platform,
+        args = ctx.attr.compile_args + (
+            # Start from the prelude's kernel: the frontend server's
+            # incremental mode, initialized from it, reuses its libraries.
+            ["--incremental", "--initialize-from-dill", prelude.path] if prelude else []
+        ),
+        extra_inputs = [prelude] if prelude else [],
+        target = "vm",
+    )
+
+    dart = [f for f in ctx.files._sdk if f.short_path.endswith("/bin/dart")]
+    if len(dart) != 1:
+        fail("%s: the SDK should hold one bin/dart" % ctx.label)
+    runner = ctx.attr._runner[DartTestRunnerInfo]
+
+    environment, run = sdk_facsimile_environment(ctx)
+    launcher = ctx.actions.declare_file(ctx.label.name + ".launcher.sh")
+
+    # The working directory: the BUILD file's package, which is the pub
+    # package's root when the file sits there (dev/snippets) -- `dart test`
+    # runs from the package, and tests read `data/`, `test/fixtures/` relative
+    # to it. The kernel sits beside the test, so --precompiled is the same
+    # directory.
+    ctx.actions.write(
+        output = launcher,
+        content = environment + """cd "{package}"
+# The runner's JSON reporter to Bazel's undeclared outputs
+# (test.outputs/test_results.json), as `dart test --file-reporter=json:`
+# writes it, for dev/bots' ResultDB reporting of a shard under Bazel
+# (test.dart --bazel). An array that may be empty, as bash 3.2 allows it.
+results=()
+if [ -n "${{TEST_UNDECLARED_OUTPUTS_DIR:-}}" ]; then
+  results=("--file-reporter=json:$TEST_UNDECLARED_OUTPUTS_DIR/test_results.json")
+fi
+{run}"$root/{dart}" --packages="$root/{runner_config}" "$root/{runner}" --precompiled="$PWD" {args} ${{results[@]+"${{results[@]}}"}} "{test}" "$@"
+""".format(
+            run = run,
+            package = ctx.label.package or ".",
+            dart = dart[0].short_path,
+            runner_config = runner.package_config.short_path,
+            runner = runner.kernel.short_path,
+            # Each argument as one shell word (a `--name` regular expression
+            # has spaces and parentheses).
+            args = " ".join([shell.quote(arg) for arg in ctx.attr.runner_args]),
+            test = relative,
+        ),
+        is_executable = True,
+    )
+    runfiles = sdk_facsimile_runfiles(ctx, [kernel, test, runner.kernel, runner.package_config])
     return [DefaultInfo(executable = launcher, runfiles = runfiles)]
 
 dart_test = rule(
@@ -586,93 +722,10 @@ dart_test = rule(
             allow_files = True,
             doc = "Other files the compile may read besides the configuration's packages.",
         ),
-        "data": attr.label_list(
-            allow_files = True,
-            doc = "What the test reads at run time, at its repository path under the runfiles root.",
-        ),
         "prelude": attr.label(
             providers = [DartTestPreludeInfo],
             doc = "The kernel the compile starts from (dart_test_prelude), compiled with the same " +
                   "configuration and arguments; none compiles the test from scratch.",
-        ),
-        "cache": attr.label_keyed_string_dict(
-            allow_files = True,
-            doc = "What the test reads of the Flutter SDK's cache (FLUTTER_ROOT/bin/cache): each " +
-                  "target's files, at their paths within their repository (this repository's: within " +
-                  "their package), under the directory named (`dart-sdk`); flutter_sdk_cache.bzl.",
-        ),
-        "pub_cache": attr.label(
-            providers = [PubCacheInfo],
-            doc = "A pub cache (pub_cache) laid in the runfiles tree as .pub-cache, PUB_CACHE for the " +
-                  "test: for a test that resolves a project of its own with the real pub.",
-        ),
-        "cache_files": attr.label_keyed_string_dict(
-            allow_files = True,
-            doc = "Single files (or directory artifacts) of the SDK's cache, each at the path named under " +
-                  "bin/cache (`engine.stamp`, which the tool's bootstrap writes; `artifacts/engine/linux-x64`, " +
-                  "a bundle_directory).",
-        ),
-        "sdk_files": attr.label_keyed_string_dict(
-            allow_files = True,
-            doc = "Single files of the SDK laid at the path named under FLUTTER_ROOT in place of the " +
-                  "repository's own (`bin/flutter`: a launcher of the tool Bazel compiled, where the " +
-                  "repository's script would bootstrap from the network).",
-        ),
-        "sdk_trees": attr.label_keyed_string_dict(
-            allow_files = True,
-            doc = "Trees of the SDK laid under the directory named of FLUTTER_ROOT, each target's files " +
-                  "at their paths within their repository, as `cache` lays them under bin/cache " +
-                  "(`@pub_workspace//:pubspecs` at the root: every workspace member's pubspec, for a " +
-                  "test that runs pub in a member).",
-        ),
-        "browser": attr.label(
-            allow_single_file = True,
-            doc = "A browser's executable, exported as CHROME_EXECUTABLE: a browser_launcher " +
-                  "(//build_defs/web:browser_launcher.bzl; Chrome for Testing at the web engine's pinned version with " +
-                  "the build's libraries), or the executable itself with `browser_files` carrying its directory.",
-        ),
-        "browser_files": attr.label_list(
-            allow_files = True,
-            doc = "The browser's directory, whole (`@chrome//:chrome`): the executable loads its libraries and " +
-                  "resources from beside itself.",
-        ),
-        "browser_driver": attr.label(
-            allow_single_file = True,
-            doc = "The browser's WebDriver executable (a browser_launcher of `@chrome//:chromedriver`, " +
-                  "or the executable); its directory goes first on PATH, where the web-server device's tests spawn `chromedriver`.",
-        ),
-        "tools": attr.label_list(
-            allow_files = True,
-            doc = "Programs the test (or the tool under test) runs by name: each target's files' directories go first " +
-                  "on PATH, and a target's ToolEnvironmentInfo is exported (//build_defs/desktop:build_tools.bzl's " +
-                  "linux_build_tools: cmake, ninja, pkg-config and the compilers `flutter build linux` runs).",
-        ),
-        "display": attr.label(
-            allow_single_file = True,
-            doc = "An X server taking -displayfd (a display_launcher's Xvfb, //build_defs/web:browser_launcher.bzl): " +
-                  "started before the test with a screen of its own, DISPLAY exported, stopped after -- for a test " +
-                  "that runs a desktop app, as xvfb-run would.",
-        ),
-        "writable": attr.string_list(
-            doc = "Paths under FLUTTER_ROOT the tool under test rewrites in place (`pubspec.lock`: pub " +
-                  "touches the workspace's lock when it resolves a member), copied over their runfiles " +
-                  "symlinks when the test starts so that the sources stay as they are -- a file, or a whole " +
-                  "directory (an Xcode project the tool migrates), its links followed -- which also " +
-                  "serves a script that resolves its own symlink to find FLUTTER_ROOT (xcode_backend.sh).",
-        ),
-        "host_tools": attr.bool(
-            default = False,
-            doc = "Whether the test runs programs of the host by name. On a Mac its PATH then ends in /usr/sbin and " +
-                  "/sbin, where the system keeps sysctl and its like and which Bazel's test PATH leaves out.",
-        ),
-        "resolved_tmpdir": attr.bool(
-            default = False,
-            doc = "Whether TMPDIR is exported with its symbolic links resolved. A Mac's Bazel passes the host's " +
-                  "through (/var/folders/..., where /var is /private/var), and the tool's tests are written for " +
-                  "that path (test/src/fs_safety.dart; the Swift Package Manager tests allow `[/private]*` " +
-                  "before it in Xcode's output, which prints /private/var as /var) -- except tests that compare " +
-                  "paths under it with ones the tool has resolved (the widget previewer resolves its project " +
-                  "root): those resolve it. Linux's tests get no TMPDIR and use the sandbox's own /tmp.",
         ),
         "compile_args": attr.string_list(
             doc = "Further frontend server arguments for the compile.",
@@ -687,28 +740,15 @@ dart_test = rule(
             providers = [PubPackageConfigInfo],
             doc = "The package configuration for the compile (pub_package_config, execroot layout).",
         ),
-        "runtime_package_config": attr.label(
-            allow_single_file = True,
-            mandatory = True,
-            providers = [PubPackageConfigInfo],
-            doc = "The package configuration for the run (pub_package_config, runfiles layout, " +
-                  "written for `<this package>/.dart_tool/package_config.json`, where the run " +
-                  "places it): the test's packages and package:test's.",
-        ),
         "_vm_platform": attr.label(
             default = HOST_DART_SDK + "//:vm_platform",
-            allow_files = True,
-        ),
-        # The command-line SDK: `dart` with the snapshots and libraries it loads.
-        "_sdk": attr.label(
-            default = HOST_DART_SDK + "//:dart",
             allow_files = True,
         ),
         "_runner": attr.label(
             default = "//build_defs/dart:test_runner",
             providers = [DartTestRunnerInfo],
         ),
-    } | KERNEL_TOOL_ATTRS,
+    } | SDK_FACSIMILE_ATTRS | KERNEL_TOOL_ATTRS,
 )
 
 def dart_tests(name, tests, size = "medium", tags = [], network = False, large = [], sizes = {}, flaky = [], cases = {}, unsandboxed = [], resolved_tmpdir = [], host = [], runner_args = [], suffix = "", **kwargs):
