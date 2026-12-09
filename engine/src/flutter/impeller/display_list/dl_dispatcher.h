@@ -18,6 +18,7 @@
 #include "impeller/display_list/paint.h"
 #include "impeller/entity/contents/content_context.h"
 #include "impeller/geometry/rect.h"
+#include "third_party/abseil-cpp/absl/status/statusor.h"
 
 #include "flutter/display_list/image/dl_image.h"
 
@@ -308,12 +309,15 @@ class DlDispatcherBase : public flutter::DlOpReceiver {
 /// 2-pass rendering procedure.
 class CanvasDlDispatcher : public DlDispatcherBase {
  public:
-  CanvasDlDispatcher(ContentContext& renderer,
-                     RenderTarget& render_target,
-                     bool is_onscreen,
-                     bool has_root_backdrop_filter,
-                     flutter::DlBlendMode max_root_blend_mode,
-                     IRect32 cull_rect);
+  static absl::StatusOr<CanvasDlDispatcher> Create(
+      ContentContext& renderer,
+      RenderTarget& render_target,
+      bool is_onscreen,
+      bool has_root_backdrop_filter,
+      flutter::DlBlendMode max_root_blend_mode,
+      IRect32 cull_rect);
+
+  CanvasDlDispatcher(CanvasDlDispatcher&&) = default;
 
   ~CanvasDlDispatcher() = default;
 
@@ -339,8 +343,6 @@ class CanvasDlDispatcher : public DlDispatcherBase {
   }
   using DlDispatcherBase::saveLayer;
 
-  bool IsValid() const { return canvas_.IsValid(); }
-
   void FinishRecording() { canvas_.EndReplay(); }
 
   // |flutter::DlOpReceiver|
@@ -348,6 +350,8 @@ class CanvasDlDispatcher : public DlDispatcherBase {
                     flutter::DlBlendMode dl_mode) override;
 
  private:
+  CanvasDlDispatcher(ContentContext& renderer, Canvas canvas);
+
   Canvas canvas_;
   ContentContext& renderer_;
 

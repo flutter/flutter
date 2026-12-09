@@ -16,6 +16,7 @@
 #include "display_list/effects/dl_color_source.h"
 #include "display_list/effects/dl_image_filter.h"
 #include "display_list/image/dl_image.h"
+#include "flutter/fml/closure.h"
 #include "flutter/fml/logging.h"
 #include "flutter/fml/trace_event.h"
 #include "flutter/impeller/geometry/round_superellipse_param.h"
@@ -451,6 +452,30 @@ class Canvas::PathBlurShape : public BlurShape {
   std::optional<FillPathFromSourceGeometry> source_geometry_;
 };
 
+absl::StatusOr<Canvas> Canvas::Create(ContentContext& renderer,
+                                      const RenderTarget& render_target,
+                                      bool is_onscreen,
+                                      bool requires_readback,
+                                      std::optional<Rect> cull_rect) {
+  Canvas canvas(renderer, render_target, is_onscreen, requires_readback);
+  canvas.Initialize(cull_rect);
+  absl::Status status = canvas.SetupRenderPass();
+  if (!status.ok()) {
+    return status;
+  }
+  return canvas;
+}
+
+absl::StatusOr<Canvas> Canvas::Create(ContentContext& renderer,
+                                      const RenderTarget& render_target,
+                                      bool is_onscreen,
+                                      bool requires_readback,
+                                      IRect32 cull_rect) {
+  return Create(renderer, render_target, is_onscreen, requires_readback,
+                Rect::MakeLTRB(cull_rect.GetLeft(), cull_rect.GetTop(),
+                               cull_rect.GetRight(), cull_rect.GetBottom()));
+}
+
 Canvas::Canvas(ContentContext& renderer,
                const RenderTarget& render_target,
                bool is_onscreen,
@@ -460,41 +485,7 @@ Canvas::Canvas(ContentContext& renderer,
       is_onscreen_(is_onscreen),
       requires_readback_(requires_readback),
       clip_coverage_stack_(EntityPassClipStack(
-          Rect::MakeSize(render_target.GetRenderTargetSize()))) {
-  Initialize(std::nullopt);
-  SetupRenderPass();
-}
-
-Canvas::Canvas(ContentContext& renderer,
-               const RenderTarget& render_target,
-               bool is_onscreen,
-               bool requires_readback,
-               Rect cull_rect)
-    : renderer_(renderer),
-      render_target_(render_target),
-      is_onscreen_(is_onscreen),
-      requires_readback_(requires_readback),
-      clip_coverage_stack_(EntityPassClipStack(
-          Rect::MakeSize(render_target.GetRenderTargetSize()))) {
-  Initialize(cull_rect);
-  SetupRenderPass();
-}
-
-Canvas::Canvas(ContentContext& renderer,
-               const RenderTarget& render_target,
-               bool is_onscreen,
-               bool requires_readback,
-               IRect32 cull_rect)
-    : renderer_(renderer),
-      render_target_(render_target),
-      is_onscreen_(is_onscreen),
-      requires_readback_(requires_readback),
-      clip_coverage_stack_(EntityPassClipStack(
-          Rect::MakeSize(render_target.GetRenderTargetSize()))) {
-  Initialize(Rect::MakeLTRB(cull_rect.GetLeft(), cull_rect.GetTop(),
-                            cull_rect.GetRight(), cull_rect.GetBottom()));
-  SetupRenderPass();
-}
+          Rect::MakeSize(render_target.GetRenderTargetSize()))) {}
 
 void Canvas::Initialize(std::optional<Rect> cull_rect) {
   initial_cull_rect_ = cull_rect;
@@ -1720,21 +1711,16 @@ void Canvas::DrawAtlas(const std::shared_ptr<AtlasContents>& atlas_contents,
 /// Compositor Functionality
 /////////////////////////////////////////
 
-void Canvas::SetupRenderPass() {
-  auto mark_invalid = [&]() {
-    is_valid_ = false;
-    transform_stack_.back().skipping = true;
-  };
-
+absl::Status Canvas::SetupRenderPass() {
   if (!render_target_.IsValid()) {
-    VALIDATION_LOG
-        << "Cannot setup root render pass with an invalid render target.";
-    mark_invalid();
-    return;
+    return absl::InvalidArgumentError(
+        "Cannot setup root render pass with an invalid render target.");
   }
 
   ColorAttachment color0 = render_target_.GetColorAttachment(0);
   renderer_.GetRenderTargetCache()->Start();
+  fml::ScopedCleanupClosure end_cache(
+      [&]() { renderer_.GetRenderTargetCache()->End(); });
 
   auto& stencil_attachment = render_target_.GetStencilAttachment();
   auto& depth_attachment = render_target_.GetDepthAttachment();
@@ -1751,10 +1737,8 @@ void Canvas::SetupRenderPass() {
                 color0.texture->GetTextureDescriptor().sample_count >
                     SampleCount::kCount1,
             "ImpellerOnscreen", kDefaultStencilConfig)) {
-      VALIDATION_LOG << "Failed to allocate root depth/stencil attachments.";
-      renderer_.GetRenderTargetCache()->End();
-      mark_invalid();
-      return;
+      return absl::ResourceExhaustedError(
+          "Failed to allocate root depth/stencil attachments.");
     }
   }
 
@@ -1773,11 +1757,8 @@ void Canvas::SetupRenderPass() {
                            color0.texture->GetSize(),  //
                            /*clear_color=*/Color::BlackTransparent());
     if (!entity_pass_target->IsValid()) {
-      VALIDATION_LOG
-          << "Failed to allocate offscreen root render target for readback.";
-      renderer_.GetRenderTargetCache()->End();
-      mark_invalid();
-      return;
+      return absl::ResourceExhaustedError(
+          "Failed to allocate offscreen root render target for readback.");
     }
     render_passes_.push_back(
         LazyRenderingConfig(renderer_, std::move(entity_pass_target)));
@@ -1790,7 +1771,9 @@ void Canvas::SetupRenderPass() {
     render_passes_.push_back(
         LazyRenderingConfig(renderer_, std::move(entity_pass_target)));
   }
-  is_valid_ = true;
+
+  end_cache.Release();
+  return absl::OkStatus();
 }
 
 void Canvas::SkipUntilMatchingRestore(size_t total_content_depth) {
@@ -1836,20 +1819,12 @@ std::optional<Rect> Canvas::GetLocalCoverageLimit() const {
 
   Rect current_clip_coverage = maybe_current_clip_coverage.value();
 
-  if (render_passes_.empty()) {
-    VALIDATION_LOG << "Cannot compute local coverage limit without an active "
-                      "render pass.";
-    return std::nullopt;
-  }
+  FML_CHECK(!render_passes_.empty());
   const LazyRenderingConfig& back_render_pass = render_passes_.back();
   std::shared_ptr<Texture> back_texture =
       back_render_pass.GetInlinePassContext()->GetTexture();
-  if (!back_texture) {
-    VALIDATION_LOG << "Cannot compute local coverage limit with a null "
-                      "render pass texture. Context is valid: "
-                   << back_render_pass.GetInlinePassContext()->IsValid();
-    return std::nullopt;
-  }
+  FML_CHECK(back_texture) << "Context is valid:"
+                          << back_render_pass.GetInlinePassContext()->IsValid();
 
   // The maximum coverage of the subpass. Subpasses textures should never
   // extend outside the parent pass texture or the current clip coverage.
@@ -2148,18 +2123,9 @@ bool Canvas::Restore() {
     clip_coverage_stack_.PopSubpass();
     auto global_pass_position = GetGlobalPassPosition();
 
-    std::shared_ptr<Texture> subpass_texture =
-        lazy_render_pass.GetInlinePassContext()->GetTexture();
-    if (!subpass_texture) {
-      VALIDATION_LOG << "Failed to fetch subpass texture during Restore.";
-      lazy_render_pass.GetInlinePassContext()->EndPass();
-      transform_stack_.pop_back();
-      return true;
-    }
-
     std::shared_ptr<Contents> contents = CreateContentsForSubpassTarget(
         renderer_, save_layer_state.paint,                         //
-        subpass_texture,                                           //
+        lazy_render_pass.GetInlinePassContext()->GetTexture(),     //
         Matrix::MakeTranslation(Vector3{-global_pass_position}) *  //
             transform_stack_.back().transform                      //
     );
@@ -2515,13 +2481,8 @@ void Canvas::AddRenderEntityToCurrentPass(Entity& entity, bool reuse_depth) {
   // conditionally update the backdrop color to its solid color value blended
   // with the current backdrop.
   if (render_passes_.back().IsApplyingClearColor()) {
-    std::shared_ptr<Texture> back_texture =
-        render_passes_.back().GetInlinePassContext()->GetTexture();
-    if (!back_texture) {
-      return;
-    }
-    std::optional<Color> maybe_color =
-        entity.AsBackgroundColor(back_texture->GetSize());
+    std::optional<Color> maybe_color = entity.AsBackgroundColor(
+        render_passes_.back().GetInlinePassContext()->GetTexture()->GetSize());
     if (maybe_color.has_value()) {
       Color color = maybe_color.value();
       RenderTarget& render_target = render_passes_.back()
@@ -2817,16 +2778,6 @@ bool Canvas::EnsureFinalMipmapGeneration() const {
 }
 
 void Canvas::EndReplay() {
-  if (!is_valid_) {
-    backdrop_data_.clear();
-    render_passes_.clear();
-    clip_geometry_.clear();
-    Reset();
-    Initialize(initial_cull_rect_);
-    transform_stack_.back().skipping = true;
-    return;
-  }
-
   FML_DCHECK(render_passes_.size() == 1u);
   render_passes_.back().GetInlinePassContext()->GetRenderPass();
   render_passes_.back().GetInlinePassContext()->EndPass(

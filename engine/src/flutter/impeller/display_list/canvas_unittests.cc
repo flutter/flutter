@@ -65,13 +65,11 @@ std::unique_ptr<Canvas> CreateTestCanvas(
   RenderTarget render_target;
   render_target.SetColorAttachment(color0, 0);
 
-  if (cull_rect.has_value()) {
-    return std::make_unique<Canvas>(
-        context, render_target, /*is_onscreen=*/false,
-        /*requires_readback=*/requires_readback, cull_rect.value());
-  }
-  return std::make_unique<Canvas>(context, render_target, /*is_onscreen=*/false,
-                                  /*requires_readback=*/requires_readback);
+  absl::StatusOr<Canvas> canvas =
+      Canvas::Create(context, render_target, /*is_onscreen=*/false,
+                     /*requires_readback=*/requires_readback, cull_rect);
+  FML_CHECK(canvas.ok()) << canvas.status();
+  return std::make_unique<Canvas>(std::move(*canvas));
 }
 
 TEST_P(AiksTest, TransformMultipliesCorrectly) {
@@ -365,7 +363,11 @@ TEST_P(AiksTest, BackdropCountDownWithNestedSaveLayers) {
 TEST_P(AiksTest, DrawVerticesLinearGradientWithEmptySize) {
   RenderCallback callback = [&](RenderTarget& render_target) {
     ContentContext& context = GetContentContext();
-    Canvas canvas(context, render_target, true, false);
+    auto canvas_result = Canvas::Create(context, render_target, true, false);
+    if (!canvas_result.ok()) {
+      return false;
+    }
+    Canvas& canvas = *canvas_result;
 
     std::vector<flutter::DlPoint> vertex_coordinates = {
         flutter::DlPoint(0, 0),
@@ -421,7 +423,11 @@ TEST_P(AiksTest, DrawVerticesWithEmptyTextureCoordinates) {
 
   RenderCallback callback = [&](RenderTarget& render_target) {
     ContentContext& context = GetContentContext();
-    Canvas canvas(context, render_target, true, false);
+    auto canvas_result = Canvas::Create(context, render_target, true, false);
+    if (!canvas_result.ok()) {
+      return false;
+    }
+    Canvas& canvas = *canvas_result;
 
     std::vector<flutter::DlPoint> vertex_coordinates = {
         flutter::DlPoint(100, 100),
@@ -490,7 +496,11 @@ TEST_P(AiksTest, RoundSuperellipseShadowComparison) {
 
   RenderCallback callback = [&](RenderTarget& render_target) {
     ContentContext& context = GetContentContext();
-    Canvas canvas(context, render_target, true, false);
+    auto canvas_result = Canvas::Create(context, render_target, true, false);
+    if (!canvas_result.ok()) {
+      return false;
+    }
+    Canvas& canvas = *canvas_result;
     // Somehow there's a scaling factor between PlaygroundPoint and Canvas.
     Matrix ctm = Matrix::MakeScale(Vector2(1, 1) * 0.5);
     Matrix i_ctm = ctm.Invert();
@@ -811,7 +821,6 @@ TEST_P(AiksTest, SaveLayerAllocationFailureSkipsCleanly) {
                                  rt_allocator);
   ASSERT_TRUE(content_context.IsValid());
   auto canvas = CreateTestCanvas(content_context);
-  ASSERT_TRUE(canvas->IsValid());
   ASSERT_EQ(canvas->GetSaveCount(), 1u);
 
   // Failing the outer SaveLayer enters skipping mode without aborting.
@@ -859,7 +868,6 @@ TEST_P(AiksTest, SaveLayerDepthStencilAllocationFailureSkipsCleanly) {
                                  rt_cache);
   ASSERT_TRUE(content_context.IsValid());
   auto canvas = CreateTestCanvas(content_context);
-  ASSERT_TRUE(canvas->IsValid());
   ASSERT_EQ(canvas->GetSaveCount(), 1u);
 
   // Color allocation succeeds while depth/stencil fails; the subpass must be
@@ -941,7 +949,6 @@ TEST_P(AiksTest, FailedSaveLayerPreservesParentDistributedOpacity) {
                                  rt_allocator);
   ASSERT_TRUE(content_context.IsValid());
   auto canvas = CreateTestCanvas(content_context);
-  ASSERT_TRUE(canvas->IsValid());
 
   // Enter a peephole distributed-opacity SaveLayer (no offscreen allocation).
   canvas->SaveLayer({.color = Color::White().WithAlpha(0.5f)},
@@ -987,7 +994,6 @@ TEST_P(AiksTest, BackdropFilterSaveLayerAllocationFailureKeepsStackBalanced) {
   ASSERT_TRUE(content_context.IsValid());
   auto canvas = CreateTestCanvas(content_context, Rect::MakeWH(100, 100),
                                  /*requires_readback=*/true);
-  ASSERT_TRUE(canvas->IsValid());
   canvas->SetBackdropData({}, 1);
   canvas->DrawRect(Rect::MakeWH(50, 50), {.color = Color::Azure()});
   auto blur =
@@ -1011,34 +1017,21 @@ TEST_P(AiksTest, BackdropFilterSaveLayerAllocationFailureKeepsStackBalanced) {
        "Failed to allocate render target for SaveLayer"}));
 }
 
-TEST_P(AiksTest, InvalidRootRenderTargetSkipsDrawsAndEndReplay) {
+TEST_P(AiksTest, CanvasCreateFailsOnInvalidRootRenderTarget) {
   ScopedValidationCapture capture;
   ContentContext& context = GetContentContext();
   RenderTarget empty_target;
 
-  Canvas canvas(context, empty_target, /*is_onscreen=*/false,
-                /*requires_readback=*/false);
-  EXPECT_FALSE(canvas.IsValid());
-  EXPECT_FALSE(canvas.GetLocalCoverageLimit().has_value());
+  absl::StatusOr<Canvas> canvas =
+      Canvas::Create(context, empty_target, /*is_onscreen=*/false,
+                     /*requires_readback=*/false);
 
-  canvas.DrawPaint({.color = Color::Red()});
-  canvas.DrawRect(Rect::MakeWH(100, 100), {.color = Color::Blue()});
-  canvas.Save(1);
-  EXPECT_EQ(canvas.GetSaveCount(), 2u);
-  EXPECT_TRUE(canvas.Restore());
-  EXPECT_EQ(canvas.GetSaveCount(), 1u);
-
-  // EndReplay() must be a safe no-op that leaves the canvas invalid and in
-  // skipping mode.
-  canvas.EndReplay();
-  EXPECT_EQ(canvas.GetSaveCount(), 1u);
-  EXPECT_FALSE(canvas.IsValid());
-  EXPECT_FALSE(canvas.GetLocalCoverageLimit().has_value());
+  EXPECT_FALSE(canvas.ok());
+  EXPECT_EQ(canvas.status().code(), absl::StatusCode::kInvalidArgument);
   EXPECT_TRUE(capture.HasMessageContaining(
-      "Cannot setup root render pass with an invalid render target."));
+      "Render target does not have color attachment at index 0."));
   EXPECT_TRUE(capture.AllMessagesMatchAny(
-      {"Render target does not have color attachment at index 0.",
-       "Cannot setup root render pass with an invalid render target."}));
+      {"Render target does not have color attachment at index 0."}));
 }
 
 TEST_P(AiksTest, RenderToTargetAndDisplayListToTextureHandleInvalidRoot) {

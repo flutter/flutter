@@ -35,6 +35,8 @@
 #include "impeller/geometry/vector.h"
 #include "impeller/renderer/snapshot.h"
 #include "impeller/typographer/text_frame.h"
+#include "third_party/abseil-cpp/absl/status/status.h"
+#include "third_party/abseil-cpp/absl/status/statusor.h"
 
 namespace impeller {
 
@@ -123,26 +125,22 @@ class Canvas {
  public:
   static constexpr uint32_t kMaxDepth = 1 << 24;
 
-  Canvas(ContentContext& renderer,
-         const RenderTarget& render_target,
-         bool is_onscreen,
-         bool requires_readback);
+  static absl::StatusOr<Canvas> Create(
+      ContentContext& renderer,
+      const RenderTarget& render_target,
+      bool is_onscreen,
+      bool requires_readback,
+      std::optional<Rect> cull_rect = std::nullopt);
 
-  explicit Canvas(ContentContext& renderer,
-                  const RenderTarget& render_target,
-                  bool is_onscreen,
-                  bool requires_readback,
-                  Rect cull_rect);
+  static absl::StatusOr<Canvas> Create(ContentContext& renderer,
+                                       const RenderTarget& render_target,
+                                       bool is_onscreen,
+                                       bool requires_readback,
+                                       IRect32 cull_rect);
 
-  explicit Canvas(ContentContext& renderer,
-                  const RenderTarget& render_target,
-                  bool is_onscreen,
-                  bool requires_readback,
-                  IRect32 cull_rect);
+  Canvas(Canvas&&) = default;
 
   ~Canvas() = default;
-
-  bool IsValid() const { return is_valid_; }
 
   /// @brief Update the backdrop data used to group together backdrop filters
   ///        within the same layer
@@ -356,7 +354,11 @@ class Canvas {
   std::vector<std::unique_ptr<Geometry>> clip_geometry_;
 
   uint64_t current_depth_ = 0u;
-  bool is_valid_ = false;
+
+  Canvas(ContentContext& renderer,
+         const RenderTarget& render_target,
+         bool is_onscreen,
+         bool requires_readback);
 
   Point GetGlobalPassPosition() const;
 
@@ -370,7 +372,7 @@ class Canvas {
   /// @brief Skip all rendering/clipping entities until next restore.
   void SkipUntilMatchingRestore(size_t total_content_depth);
 
-  void SetupRenderPass();
+  absl::Status SetupRenderPass();
 
   /// @brief  Ends the current render pass, saving the result as a texture, and
   ///         thenrestart it with the backdrop cleared to the previous contents.
@@ -475,6 +477,8 @@ class Canvas {
   Canvas(const Canvas&) = delete;
 
   Canvas& operator=(const Canvas&) = delete;
+
+  Canvas& operator=(Canvas&&) = delete;
 };
 
 }  // namespace impeller
