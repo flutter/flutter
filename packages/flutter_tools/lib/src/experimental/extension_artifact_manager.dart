@@ -419,6 +419,7 @@ class ExtensionArtifactManager {
       await fs.runLocked<void>(
         lockPath: lockFile.path,
         logger: logger,
+        platform: platform,
         scope: () async {
           if (!force && isArtifactCached()) {
             return;

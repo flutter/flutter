@@ -606,9 +606,10 @@ class TestFeatureFlags implements FeatureFlags {
     this.isUISceneMigrationEnabled = false,
     this.isRiscv64SupportEnabled = false,
     this.isMacOSArm64OnlyEnabled = false,
-    this.isHcppEnabled = false,
+    bool? isHcppEnabled,
+    this.explicitHcppEnabled,
     this.isToolExtensionsEnabled = false,
-  });
+  }) : isHcppEnabled = isHcppEnabled ?? explicitHcppEnabled ?? false;
 
   @override
   final bool isLinuxEnabled;
@@ -670,8 +671,18 @@ class TestFeatureFlags implements FeatureFlags {
   @override
   final bool isHcppEnabled;
 
+  final bool? explicitHcppEnabled;
+
   @override
   final bool isToolExtensionsEnabled;
+
+  @override
+  bool? explicitSetting(Feature feature) {
+    return switch (feature) {
+      hcpp => explicitHcppEnabled,
+      _ => null,
+    };
+  }
 
   @override
   bool isEnabled(Feature feature) {

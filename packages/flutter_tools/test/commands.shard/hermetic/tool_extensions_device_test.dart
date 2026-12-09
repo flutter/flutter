@@ -13,7 +13,6 @@ import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/signals.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
@@ -46,6 +45,7 @@ import 'package:flutter_tools_core/flutter_tools_core.dart'
         ExtensionBuildResult,
         ExtensionDebuggingOptions,
         ExtensionFlutterProject,
+        HostPlatform,
         TargetDevice,
         ToolExtensionException;
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
@@ -467,8 +467,7 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags();
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -496,8 +495,7 @@ void main() {
         final logger = BufferLogger.test();
         final featureFlags = TestFeatureFlags();
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
@@ -597,8 +595,7 @@ flutter:
 
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -638,8 +635,7 @@ flutter:
         final logger = BufferLogger.test();
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
@@ -687,8 +683,7 @@ flutter:
         logsExtensionManager = ExtensionManager(
           entryPoints: <ExtensionEntryPoint>[_customLogStreamingExtensionEntryPoint],
           featureFlags: featureFlags,
-          hostPlatform: HostPlatform.linux_x64,
-          logger: extensionLogger,
+          toolContext: FakeToolContext(logger: extensionLogger),
         );
         final deviceManager = TestDeviceManager(
           logger: extensionLogger,
@@ -747,8 +742,7 @@ flutter:
         fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: test_app\n');
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[_fakeAppLaunchExtensionEntryPoint],
           featureFlags: featureFlags,
         );
@@ -877,6 +871,14 @@ flutter:
         addTearDown(resolvedArtifactsPort.close);
 
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final artifacts = Artifacts.test(fileSystem: fileSystem);
+        final toolContext = FakeToolContext(
+          artifacts: artifacts,
+          fs: fileSystem,
+          logger: logger,
+          os: FakeOperatingSystemUtils(),
+          platform: FakePlatform(),
+        );
         final manager = ExtensionManager(
           entryPoints: <ExtensionEntryPoint>[
             _createArtifactAwareDeviceEntryPoint(
@@ -885,23 +887,15 @@ flutter:
             ),
           ],
           featureFlags: featureFlags,
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: toolContext,
         );
         addTearDown(manager.dispose);
 
-        final artifacts = Artifacts.test(fileSystem: fileSystem);
         final artifactManager = ExtensionArtifactManager(
           cacheDir: fileSystem.directory('/cache'),
           extensionManager: manager,
           featureFlags: featureFlags,
-          toolContext: FakeToolContext(
-            artifacts: artifacts,
-            fs: fileSystem,
-            logger: logger,
-            os: FakeOperatingSystemUtils(),
-            platform: FakePlatform(),
-          ),
+          toolContext: toolContext,
         );
         final discovery = ExtensionDevices(
           artifacts: artifacts,
@@ -974,8 +968,7 @@ flutter:
         extensionManager = ExtensionManager(
           entryPoints: <ExtensionEntryPoint>[_createInstallTestEntryPoint(eventPort.sendPort)],
           featureFlags: featureFlags,
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
         );
         deviceManager = TestDeviceManager(
           discoverers: <DeviceDiscovery>[

@@ -151,11 +151,17 @@ void main() {
               targetPlatformsObserver: targetPlatformsObserver,
             ),
           ];
+      final toolContext = FakeToolContext(
+        cache: cache,
+        fs: fileSystem ?? fs,
+        logger: logger,
+        os: os ?? osUtils,
+        platform: platform ?? FakePlatform(),
+      );
       final manager = ExtensionManager(
         entryPoints: resolvedEntryPoints,
         featureFlags: managerFeatureFlags ?? resolvedFlags,
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: toolContext,
       );
       addTearDown(manager.dispose);
       final artifactManager = ExtensionArtifactManager(
@@ -163,29 +169,24 @@ void main() {
         extensionManager: manager,
         featureFlags: resolvedFlags,
         httpClientFactory: httpClient != null ? () => httpClient : null,
-        toolContext: FakeToolContext(
-          cache: cache,
-          fs: fileSystem ?? fs,
-          logger: logger,
-          os: os ?? osUtils,
-          platform: platform ?? FakePlatform(),
-        ),
+        toolContext: toolContext,
       );
       return (artifactManager: artifactManager, manager: manager);
     }
 
     test('resolves shared cache directory from cacheDir override, DART_DATA_HOME, HOME, and LOCALAPPDATA, and throws ToolExit when unset', () {
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
         featureFlags: TestFeatureFlags(),
+        toolContext: FakeToolContext(logger: logger),
       );
       expect(manager.hostPlatformName, 'linux');
       expect(
         ExtensionManager(
-          hostPlatform: HostPlatform('freebsd', .x64),
-          logger: logger,
           featureFlags: TestFeatureFlags(),
+          toolContext: FakeToolContext(
+            logger: logger,
+            os: FakeOperatingSystemUtils(hostPlatform: HostPlatform('freebsd', .x64)),
+          ),
         ).hostPlatformName,
         'freebsd',
       );
