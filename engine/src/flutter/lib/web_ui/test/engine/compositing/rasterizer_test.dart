@@ -82,6 +82,44 @@ class TestViewRasterizer extends ViewRasterizer {
   }
 }
 
+/// A [ViewRasterizer] that uses the real [ViewRasterizer.draw] and records the
+/// frame sizes it is asked to prepare surfaces for.
+class SizeRecordingViewRasterizer extends ViewRasterizer {
+  SizeRecordingViewRasterizer(super.view);
+
+  final List<BitmapSize> preparedSizes = <BitmapSize>[];
+  int rasterizeCount = 0;
+
+  @override
+  final DisplayCanvasFactory<RenderCanvas> displayFactory = DisplayCanvasFactory<RenderCanvas>(
+    createCanvas: () => RenderCanvas(),
+  );
+
+  @override
+  Future<void> prepareToDraw() {
+    // Records the frame size prepared before rasterization.
+    preparedSizes.add(currentFrameSize);
+    return Future<void>.value();
+  }
+
+  @override
+  Future<void> rasterize(
+    List<DisplayCanvas> displayCanvases,
+    List<ui.Picture> pictures,
+    FrameTimingRecorder? recorder,
+  ) {
+    rasterizeCount++;
+    recorder?.recordRasterFinish();
+    return Future<void>.value();
+  }
+
+  @override
+  void dispose() {
+    super.dispose();
+    displayFactory.dispose();
+  }
+}
+
 void testMain() {
   group('Rasterizer', () {
     setUpUnitTests();
@@ -195,6 +233,205 @@ void testMain() {
       expect(treesRenderedInView3.length, 2);
       expect(treesRenderedInView3.first, treesToRenderInView3.first);
       expect(treesRenderedInView3.last, treesToRenderInView3.last);
+    });
+
+    test('a disposed view rasterizer is removed from OffscreenCanvasRasterizer', () {
+      renderer.rasterizer.dispose();
+      final offscreenRasterizer = OffscreenCanvasRasterizer(
+        (_) => throw StateError('Unexpected offscreen surface creation'),
+      );
+      renderer.debugOverrideRasterizer(offscreenRasterizer);
+
+      final testView = EngineFlutterView(
+        EnginePlatformDispatcher.instance,
+        createDomElement('test-view'),
+      );
+      EnginePlatformDispatcher.instance.viewManager.registerView(testView);
+      final ViewRasterizer viewRasterizer = renderer.rasterizers[testView.viewId]!;
+
+      EnginePlatformDispatcher.instance.viewManager.disposeAndUnregisterView(testView.viewId);
+
+      final OffscreenCanvasViewRasterizer recreated = offscreenRasterizer.createViewRasterizer(
+        testView,
+      );
+      addTearDown(recreated.dispose);
+      expect(recreated, isNot(same(viewRasterizer)));
+    });
+
+    test('MultiSurfaceViewRasterizer.prepareToDraw does not allocate a surface', () async {
+      final multiSurfaceRasterizer = MultiSurfaceRasterizer(
+        (_) => throw StateError('Unexpected onscreen surface creation'),
+      );
+      addTearDown(multiSurfaceRasterizer.dispose);
+
+      final testView = EngineFlutterView(
+        EnginePlatformDispatcher.instance,
+        createDomElement('test-view'),
+      );
+      final MultiSurfaceViewRasterizer viewRasterizer = multiSurfaceRasterizer.createViewRasterizer(
+        testView,
+      );
+
+      await viewRasterizer.prepareToDraw();
+      expect(viewRasterizer.displayFactory.debugSurfaceCount, 0);
+    });
+
+    test(
+      'OffscreenCanvasViewRasterizer.rasterize skips surface creation when pictures is empty',
+      () async {
+        final offscreenRasterizer = OffscreenCanvasRasterizer(
+          (_) => throw StateError('Unexpected offscreen surface creation'),
+        );
+        addTearDown(offscreenRasterizer.dispose);
+
+        final testView = EngineFlutterView(
+          EnginePlatformDispatcher.instance,
+          createDomElement('test-view'),
+        );
+        addTearDown(testView.dispose);
+        final OffscreenCanvasViewRasterizer viewRasterizer = offscreenRasterizer
+            .createViewRasterizer(testView);
+
+        final reportedTimings = <ui.FrameTiming>[];
+        EnginePlatformDispatcher.instance.onReportTimings = reportedTimings.addAll;
+        addTearDown(() {
+          EnginePlatformDispatcher.instance.onReportTimings = null;
+          FrameTimingRecorder.debugResetFrameTimings();
+        });
+
+        final recorder = FrameTimingRecorder()
+          ..recordBuildFinish()
+          ..recordRasterStart();
+        await viewRasterizer.rasterize(<DisplayCanvas>[], <ui.Picture>[], recorder);
+        recorder.submitTimings();
+
+        expect(<ui.FrameTiming>[
+          ...reportedTimings,
+          ...FrameTimingRecorder.debugFrameTimings,
+        ], hasLength(1));
+      },
+    );
+
+    test('platform-view-only scene commits DOM without creating an offscreen surface', () async {
+      final offscreenRasterizer = OffscreenCanvasRasterizer(
+        (_) => throw StateError('Unexpected offscreen surface creation'),
+      );
+      addTearDown(offscreenRasterizer.dispose);
+
+      final DomElement host = createDomHTMLDivElement();
+      domDocument.body!.append(host);
+      addTearDown(() => host.remove());
+
+      final testView = EngineFlutterView(EnginePlatformDispatcher.instance, host);
+      testView.debugPhysicalSizeOverride = const ui.Size(100, 100);
+      testView.debugForceResize();
+      addTearDown(testView.dispose);
+
+      final OffscreenCanvasViewRasterizer viewRasterizer = offscreenRasterizer.createViewRasterizer(
+        testView,
+      );
+      PlatformViewManager.instance.registerFactory(
+        'empty-pictures-test',
+        (int id) => createDomHTMLDivElement(),
+      );
+      final DomElement content = PlatformViewManager.instance.renderContent(
+        'empty-pictures-test',
+        42,
+        null,
+      );
+      addTearDown(PlatformViewManager.instance.debugClear);
+      expect(content.isConnected, isFalse);
+
+      final reportedTimings = <ui.FrameTiming>[];
+      EnginePlatformDispatcher.instance.onReportTimings = reportedTimings.addAll;
+      addTearDown(() {
+        EnginePlatformDispatcher.instance.onReportTimings = null;
+        FrameTimingRecorder.debugResetFrameTimings();
+      });
+
+      final builder = ui.SceneBuilder()..addPlatformView(42, width: 50, height: 30);
+      final scene = builder.build() as LayerScene;
+      addTearDown(scene.dispose);
+
+      final recorder = FrameTimingRecorder()..recordBuildFinish();
+      await viewRasterizer.draw(scene.layerTree, testView.physicalSize, recorder);
+      recorder.submitTimings();
+
+      final DomElement? slot = viewRasterizer.sceneElement.querySelector('flt-platform-view-slot');
+      expect(slot, isNotNull);
+      expect(slot!.isConnected, isTrue);
+      expect(slot.style.width, '50px');
+      expect(slot.style.height, '30px');
+      expect(content.isConnected, isTrue);
+      expect(<ui.FrameTiming>[
+        ...reportedTimings,
+        ...FrameTimingRecorder.debugFrameTimings,
+      ], hasLength(1));
+    });
+
+    test('skips frames whose physical size rounds to an empty bitmap', () async {
+      final testView = EngineFlutterView(
+        EnginePlatformDispatcher.instance,
+        createDomElement('test-view'),
+      );
+      addTearDown(testView.dispose);
+      addTearDown(FrameTimingRecorder.debugResetFrameTimings);
+
+      final viewRasterizer = SizeRecordingViewRasterizer(testView);
+      addTearDown(viewRasterizer.dispose);
+
+      // Frames are skipped only when the rounded size is empty, and a skipped
+      // frame keeps the size of the last drawn frame.
+      final expectedPreparedSizes = <BitmapSize>[];
+      for (final (ui.Size physicalSize, BitmapSize? expectedFrameSize) in <(ui.Size, BitmapSize?)>[
+        (const ui.Size(0.4, 100), null),
+        (const ui.Size(100, 0.4), null),
+        (const ui.Size(0.6, 100.4), const BitmapSize(1, 100)),
+        (const ui.Size(0.4, 0.4), null),
+        (const ui.Size(100, 50), const BitmapSize(100, 50)),
+        (const ui.Size(0.4, 50), null),
+      ]) {
+        final frameRecorder = ui.PictureRecorder();
+        ui.Canvas(frameRecorder).drawRect(
+          const ui.Rect.fromLTWH(0, 0, 50, 50),
+          ui.Paint()..color = const ui.Color(0xff00ff00),
+        );
+        final ui.Picture framePicture = frameRecorder.endRecording();
+        final frameBuilder = ui.SceneBuilder();
+        frameBuilder.addPicture(ui.Offset.zero, framePicture);
+        final frameScene = frameBuilder.build() as LayerScene;
+
+        // `Renderer.renderScene` records build finish before queuing `draw`.
+        final frameTimingRecorder = FrameTimingRecorder()..recordBuildFinish();
+        try {
+          await viewRasterizer.draw(frameScene.layerTree, physicalSize, frameTimingRecorder);
+        } finally {
+          frameScene.dispose();
+          framePicture.dispose();
+        }
+
+        final String outcome;
+        if (expectedFrameSize != null) {
+          expectedPreparedSizes.add(expectedFrameSize);
+          outcome = '$physicalSize rounds to $expectedFrameSize, so the frame is drawn';
+        } else {
+          outcome = '$physicalSize rounds to an empty bitmap, so the frame is skipped';
+          // `submitTimings` only succeeds once the build and raster timings
+          // have each been recorded.
+          expect(
+            frameTimingRecorder.submitTimings,
+            returnsNormally,
+            reason: 'a skipped frame still records its build and raster timings',
+          );
+        }
+        expect(viewRasterizer.preparedSizes, expectedPreparedSizes, reason: outcome);
+        expect(viewRasterizer.rasterizeCount, expectedPreparedSizes.length, reason: outcome);
+        expect(
+          viewRasterizer.currentFrameSize,
+          expectedPreparedSizes.isEmpty ? BitmapSize.zero : expectedPreparedSizes.last,
+          reason: outcome,
+        );
+      }
     });
   });
 }

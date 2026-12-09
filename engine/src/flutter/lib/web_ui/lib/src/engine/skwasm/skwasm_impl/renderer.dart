@@ -10,7 +10,6 @@ import 'dart:typed_data';
 import 'package:ui/src/engine.dart';
 import 'package:ui/src/engine/skwasm/skwasm_impl.dart';
 import 'package:ui/ui.dart' as ui;
-import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 class SkwasmRenderer extends Renderer {
   @override
@@ -34,16 +33,18 @@ class SkwasmRenderer extends Renderer {
   late final EngineFontCollection fontCollection = EngineFontCollection(skwasmFontCollection);
 
   @override
-  ui.Canvas createCanvas(ui.PictureRecorder recorder, [ui.Rect? cullRect]) =>
-      SkwasmCanvas(recorder, cullRect);
-
-  @override
   BackendImageFilter createBlurImageFilter({
     required double sigmaX,
     required double sigmaY,
     required ui.TileMode tileMode,
+    ui.Rect? bounds,
   }) {
-    return SkwasmBlurImageFilter(sigmaX: sigmaX, sigmaY: sigmaY, tileMode: tileMode);
+    return SkwasmBlurImageFilter(
+      sigmaX: sigmaX,
+      sigmaY: sigmaY,
+      tileMode: tileMode,
+      bounds: bounds,
+    );
   }
 
   @override
@@ -172,10 +173,7 @@ class SkwasmRenderer extends Renderer {
   }
 
   @override
-  ui.PictureRecorder createPictureRecorder() => SkwasmPictureRecorder();
-
-  @override
-  ui.SceneBuilder createSceneBuilder() => LayerSceneBuilder();
+  BackendPictureRecorder createPictureRecorder() => SkwasmPictureRecorder();
 
   @override
   BackendVertices createVertices(
@@ -228,23 +226,9 @@ class SkwasmRenderer extends Renderer {
   @override
   String get rendererTag => 'skwasm';
 
-  static final Map<String, Future<ui.FragmentProgram>> _programs =
-      <String, Future<ui.FragmentProgram>>{};
-
   @override
-  void clearFragmentProgramCache() {
-    _programs.clear();
-  }
-
-  @override
-  Future<ui.FragmentProgram> createFragmentProgram(String assetKey) {
-    if (_programs.containsKey(assetKey)) {
-      return _programs[assetKey]!;
-    }
-    return _programs[assetKey] = ui_web.assetManager.load(assetKey).then((ByteData data) {
-      return SkwasmFragmentProgram.fromBytes(assetKey, data.buffer.asUint8List());
-    });
-  }
+  BackendFragmentProgram createFragmentProgramFromSource(String source) =>
+      SkwasmFragmentProgram.fromSource(source);
 
   @override
   void dumpDebugInfo() {
@@ -298,9 +282,12 @@ class SkwasmRenderer extends Renderer {
 
   @override
   void debugResetRasterizer() {
+    // Release the WebGL context held by the previous rasterizer.
+    rasterizer.dispose();
     rasterizer = OffscreenCanvasRasterizer(
       (OffscreenCanvasProvider canvasProvider) => SkwasmSurface(canvasProvider),
     );
+    debugClear();
   }
 
   @override

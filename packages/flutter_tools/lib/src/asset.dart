@@ -9,7 +9,6 @@ import 'package:package_config/package_config.dart';
 import 'package:standard_message_codec/standard_message_codec.dart';
 
 import 'base/common.dart';
-import 'base/context.dart';
 import 'base/deferred_component.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
@@ -129,9 +128,6 @@ const kMaterialFonts = <Map<String, Object>>[
 
 /// Injected factory class for spawning [AssetBundle] instances.
 abstract class AssetBundleFactory {
-  /// The singleton instance, pulled from the [AppContext].
-  static AssetBundleFactory get instance => context.get<AssetBundleFactory>()!;
-
   static AssetBundleFactory defaultInstance({
     required FileSystem fileSystem,
     required String flutterRoot,
@@ -1708,4 +1704,9 @@ class _AssetDirectoryCache {
           .map((File file) => file.path),
     ];
   }
+}
+
+/// Provides access to [AssetBundleFactory].
+abstract interface class AssetBundleFactoryProvider {
+  AssetBundleFactory get assetBundleFactory;
 }

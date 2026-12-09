@@ -7,7 +7,6 @@ import 'package:package_config/package_config.dart';
 import 'package:package_config/package_config_types.dart';
 
 import 'base/common.dart';
-import 'base/context.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
 import 'base/template.dart';
@@ -18,6 +17,21 @@ import 'dart/package_map.dart';
 ///
 /// https://kotlinlang.org/docs/keyword-reference.html
 const kReservedKotlinKeywords = <String>['when', 'in', 'is'];
+
+/// A list of all possible create platforms, even those that may not be enabled
+/// with the current config.
+// Defined here rather than commands/create_base.dart because non-command
+// libraries (such as experimental/templates.dart) cannot import commands/*
+// (enforced by test/integration.shard/forbidden_imports_test.dart).
+const kAllCreatePlatforms = <String>[
+  'ios',
+  'android',
+  'windows',
+  'linux',
+  'macos',
+  'web',
+  'darwin',
+];
 
 /// Provides the path where templates used by flutter_tools are stored.
 class TemplatePathProvider {
@@ -58,8 +72,6 @@ class TemplatePathProvider {
     return name == null ? templateDirectory : templateDirectory.childDirectory(name);
   }
 }
-
-TemplatePathProvider get templatePathProvider => context.get<TemplatePathProvider>()!;
 
 /// Expands templates in a directory to a destination. All files that must
 /// undergo template expansion should end with the `.tmpl` extension. All files
@@ -142,30 +154,12 @@ class Template {
     }
   }
 
-  /// Creates a [Template] by resolving one or more source directories.
-  static Future<Template> fromDirectories(
-    List<Directory> templateSources, {
-    List<Directory> imageSourceDirectories = const <Directory>[],
-    required FileSystem fileSystem,
-    required Logger logger,
-    required TemplateRenderer templateRenderer,
-    Set<Uri>? templateManifest,
-  }) async {
-    return Template._(
-      templateSources,
-      imageSourceDirectories,
-      fileSystem: fileSystem,
-      logger: logger,
-      templateRenderer: templateRenderer,
-      templateManifest: templateManifest,
-    );
-  }
-
   static Future<Template> fromName(
     String name, {
     required FileSystem fileSystem,
-    required Set<Uri>? templateManifest,
     required Logger logger,
+    required Set<Uri>? templateManifest,
+    required TemplatePathProvider templatePathProvider,
     required TemplateRenderer templateRenderer,
   }) async {
     // All named templates are placed in the 'templates' directory
@@ -185,8 +179,9 @@ class Template {
     List<String> names,
     Directory directory, {
     required FileSystem fileSystem,
-    required Set<Uri> templateManifest,
     required Logger logger,
+    required Set<Uri> templateManifest,
+    required TemplatePathProvider templatePathProvider,
     required TemplateRenderer templateRenderer,
   }) async {
     // All named templates are placed in the 'templates' directory
@@ -475,4 +470,9 @@ String escapeYamlString(String value) {
   }
   result.write('"');
   return result.toString();
+}
+
+/// Provides access to [TemplatePathProvider].
+abstract interface class TemplatePathProviderProvider {
+  TemplatePathProvider get templatePathProvider;
 }
