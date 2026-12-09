@@ -4,6 +4,7 @@
 
 #include "impeller/compiler/shader_bundle.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <sstream>
 
@@ -215,31 +216,47 @@ GenerateShaderBackendFB(TargetPlatform target_platform,
   return result;
 }
 
-/// The field of `Shader` that holds the compiled shader for `platform`, or
-/// nullptr when the platform has no place in a shader bundle.
-static std::unique_ptr<fb::shaderbundle::BackendShaderT>* GetBackendShaderSlot(
+std::vector<TargetPlatform> ShaderBundlePlatforms() {
+  return {
+      TargetPlatform::kMetalIOS,       //
+      TargetPlatform::kMetalDesktop,   //
+      TargetPlatform::kOpenGLES,       //
+      TargetPlatform::kOpenGLDesktop,  //
+      TargetPlatform::kVulkan,         //
+  };
+}
+
+/// Stores `backend_shader` in the field of `shader` that holds `platform`.
+/// Returns false when the platform has no field in a shader bundle.
+static bool SetBackendShader(
     TargetPlatform platform,
-    fb::shaderbundle::ShaderT* shader) {
+    fb::shaderbundle::ShaderT* shader,
+    std::unique_ptr<fb::shaderbundle::BackendShaderT> backend_shader) {
   switch (platform) {
     case TargetPlatform::kMetalIOS:
-      return &shader->metal_ios;
+      shader->metal_ios = std::move(backend_shader);
+      return true;
     case TargetPlatform::kMetalDesktop:
-      return &shader->metal_desktop;
+      shader->metal_desktop = std::move(backend_shader);
+      return true;
     case TargetPlatform::kOpenGLES:
-      return &shader->opengl_es;
+      shader->opengl_es = std::move(backend_shader);
+      return true;
     case TargetPlatform::kOpenGLDesktop:
-      return &shader->opengl_desktop;
+      shader->opengl_desktop = std::move(backend_shader);
+      return true;
     case TargetPlatform::kVulkan:
-      return &shader->vulkan;
+      shader->vulkan = std::move(backend_shader);
+      return true;
     case TargetPlatform::kSkSL:
     case TargetPlatform::kRuntimeStageMetal:
     case TargetPlatform::kRuntimeStageGLES:
     case TargetPlatform::kRuntimeStageGLES3:
     case TargetPlatform::kRuntimeStageVulkan:
     case TargetPlatform::kUnknown:
-      return nullptr;
+      return false;
   }
-  return nullptr;
+  return false;
 }
 
 static std::unique_ptr<fb::shaderbundle::ShaderT> GenerateShaderFB(
@@ -251,16 +268,11 @@ static std::unique_ptr<fb::shaderbundle::ShaderT> GenerateShaderFB(
   auto result = std::make_unique<fb::shaderbundle::ShaderT>();
   result->name = shader_name;
   for (TargetPlatform platform : target_platforms) {
-    std::unique_ptr<fb::shaderbundle::BackendShaderT>* slot =
-        GetBackendShaderSlot(platform, result.get());
-    if (!slot) {
-      std::cerr << "Target platform \"" << TargetPlatformToString(platform)
-                << "\" cannot be stored in a shader bundle." << std::endl;
-      return nullptr;
-    }
-    *slot = GenerateShaderBackendFB(platform, options, shader_name,
-                                    shader_config, out_dependencies);
-    if (!*slot) {
+    std::unique_ptr<fb::shaderbundle::BackendShaderT> backend_shader =
+        GenerateShaderBackendFB(platform, options, shader_name, shader_config,
+                                out_dependencies);
+    if (!backend_shader ||
+        !SetBackendShader(platform, result.get(), std::move(backend_shader))) {
       return nullptr;
     }
   }
@@ -272,6 +284,21 @@ std::optional<fb::shaderbundle::ShaderBundleT> GenerateShaderBundleFlatbuffer(
     const SourceOptions& options,
     const std::vector<TargetPlatform>& target_platforms,
     std::set<std::string>* out_dependencies) {
+  if (target_platforms.empty()) {
+    std::cerr << "No backends were selected for the shader bundle."
+              << std::endl;
+    return std::nullopt;
+  }
+  const std::vector<TargetPlatform> bundle_platforms = ShaderBundlePlatforms();
+  for (TargetPlatform platform : target_platforms) {
+    if (std::find(bundle_platforms.begin(), bundle_platforms.end(), platform) ==
+        bundle_platforms.end()) {
+      std::cerr << "Target platform \"" << TargetPlatformToString(platform)
+                << "\" cannot be stored in a shader bundle." << std::endl;
+      return std::nullopt;
+    }
+  }
+
   // --------------------------------------------------------------------------
   /// 1. Parse the bundle configuration.
   ///

@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #include <initializer_list>
+#include <sstream>
 #include <vector>
 
 #include "flutter/fml/command_line.h"
@@ -85,8 +86,8 @@ TEST(SwitchesTEst, ConvertToEntrypointName) {
 TEST(SwitchesTest, ShaderBundleModeValid) {
   // Shader bundles process multiple shaders, and so the single-file input/spirv
   // flags are not required.
-  std::vector<const char*> options = {
-      "--shader-bundle={}", "--sl=test.shaderbundle", "--runtime-stage-metal"};
+  std::vector<const char*> options = {"--shader-bundle={}",
+                                      "--sl=test.shaderbundle"};
 
   auto cl = fml::CommandLineFromIteratorsWithArgv0("impellerc", options.begin(),
                                                    options.end());
@@ -136,6 +137,36 @@ TEST(SwitchesTest, ShaderBundleTargetsCombineAcrossPlatformFlags) {
   EXPECT_EQ(switches.PlatformsToBundle(),
             (std::vector<TargetPlatform>{TargetPlatform::kOpenGLES,
                                          TargetPlatform::kVulkan}));
+}
+
+TEST(SwitchesTest, ShaderBundleRejectsRuntimeStages) {
+  std::vector<const char*> options = {
+      "--shader-bundle={}", "--sl=test.shaderbundle", "--runtime-stage-metal"};
+
+  auto cl = fml::CommandLineFromIteratorsWithArgv0("impellerc", options.begin(),
+                                                   options.end());
+  Switches switches(cl);
+  std::stringstream explain;
+  EXPECT_FALSE(switches.AreValid(explain));
+  EXPECT_NE(explain.str().find("Runtime stages cannot be compiled into a "
+                               "shader bundle"),
+            std::string::npos)
+      << explain.str();
+}
+
+TEST(SwitchesTest, RejectsMoreThanOnePlatformOutsideAShaderBundle) {
+  std::vector<const char*> options = {"--input=input.vert", "--sl=test.sl",
+                                      "--spirv=test.spirv", "--metal-ios",
+                                      "--vulkan"};
+
+  auto cl = fml::CommandLineFromIteratorsWithArgv0("impellerc", options.begin(),
+                                                   options.end());
+  Switches switches(cl);
+  std::stringstream explain;
+  EXPECT_FALSE(switches.AreValid(explain));
+  EXPECT_NE(explain.str().find("Only one target platform may be specified"),
+            std::string::npos)
+      << explain.str();
 }
 
 TEST(SwitchesTest, EntryPointPrefixIsApplied) {

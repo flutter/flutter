@@ -20,18 +20,6 @@ namespace impeller {
 namespace compiler {
 namespace testing {
 
-/// Every backend a shader bundle can hold, the default when no platform flag
-/// narrows the selection.
-static std::vector<TargetPlatform> AllBundlePlatforms() {
-  return {
-      TargetPlatform::kMetalIOS,       //
-      TargetPlatform::kMetalDesktop,   //
-      TargetPlatform::kOpenGLES,       //
-      TargetPlatform::kOpenGLDesktop,  //
-      TargetPlatform::kVulkan,         //
-  };
-}
-
 const std::string kUnlitFragmentBundleConfig =
     "\"UnlitFragment\": {\"type\": \"fragment\", \"file\": "
     "\"shaders/flutter_gpu_unlit.frag\"}";
@@ -159,7 +147,7 @@ TEST(ShaderBundleTest, GenerateShaderBundleFlatbufferProducesCorrectResult) {
   options.source_language = SourceLanguage::kGLSL;
 
   std::optional<fb::shaderbundle::ShaderBundleT> bundle =
-      GenerateShaderBundleFlatbuffer(config, options, AllBundlePlatforms());
+      GenerateShaderBundleFlatbuffer(config, options, ShaderBundlePlatforms());
   ASSERT_TRUE(bundle.has_value());
 
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
@@ -253,7 +241,7 @@ TEST(ShaderBundleTest,
 
   std::set<std::string> dependencies;
   std::optional<fb::shaderbundle::ShaderBundleT> bundle =
-      GenerateShaderBundleFlatbuffer(config, options, AllBundlePlatforms(),
+      GenerateShaderBundleFlatbuffer(config, options, ShaderBundlePlatforms(),
                                      &dependencies);
   ASSERT_TRUE(bundle.has_value());
 
@@ -283,7 +271,7 @@ TEST(ShaderBundleTest,
   options.source_language = SourceLanguage::kGLSL;
 
   std::optional<fb::shaderbundle::ShaderBundleT> bundle =
-      GenerateShaderBundleFlatbuffer(config, options, AllBundlePlatforms(),
+      GenerateShaderBundleFlatbuffer(config, options, ShaderBundlePlatforms(),
                                      /*out_dependencies=*/nullptr);
   ASSERT_TRUE(bundle.has_value());
 }
@@ -362,7 +350,7 @@ TEST(ShaderBundleTest, InjectsTargetDefinesDuringCompilation) {
   options.source_language = SourceLanguage::kGLSL;
 
   std::optional<fb::shaderbundle::ShaderBundleT> bundle =
-      GenerateShaderBundleFlatbuffer(config, options, AllBundlePlatforms());
+      GenerateShaderBundleFlatbuffer(config, options, ShaderBundlePlatforms());
   EXPECT_FALSE(bundle.has_value());
 }
 
@@ -374,7 +362,8 @@ static std::optional<fb::shaderbundle::ShaderBundleT> GenerateComputeBundle(
   SourceOptions options;
   options.target_platform = TargetPlatform::kRuntimeStageMetal;
   options.source_language = SourceLanguage::kGLSL;
-  return GenerateShaderBundleFlatbuffer(config, options, AllBundlePlatforms());
+  return GenerateShaderBundleFlatbuffer(config, options,
+                                        ShaderBundlePlatforms());
 }
 
 TEST(ShaderBundleTest, GenerateShaderBundleFlatbufferReflectsComputeShader) {
@@ -509,7 +498,7 @@ TEST(ShaderBundleTest, RenderShadersCarryNoComputeMetadata) {
   options.source_language = SourceLanguage::kGLSL;
 
   std::optional<fb::shaderbundle::ShaderBundleT> bundle =
-      GenerateShaderBundleFlatbuffer(config, options, AllBundlePlatforms());
+      GenerateShaderBundleFlatbuffer(config, options, ShaderBundlePlatforms());
   ASSERT_TRUE(bundle.has_value());
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
   for (const auto& shader : bundle->shaders) {

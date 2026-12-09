@@ -73,10 +73,8 @@ class Switches {
   static void PrintHelp(std::ostream& stream);
 
  private:
-  // Use |SelectDefaultTargetPlatform|.
-  TargetPlatform target_platform_ = TargetPlatform::kUnknown;
-  // Every platform flag given, in contrast to |target_platform_|, which is
-  // unknown when more than one was specified. Use |PlatformsToBundle|.
+  // Every platform flag given. Use |PlatformsToCompile| or
+  // |PlatformsToBundle|.
   std::vector<TargetPlatform> target_platforms_;
   // Use |PlatformsToCompile|.
   std::vector<TargetPlatform> runtime_stages_;

@@ -28,6 +28,10 @@ namespace compiler {
 std::vector<std::string_view> GetShaderBundleTargetPlatformDefines(
     TargetPlatform platform);
 
+/// @brief  Every backend a shader bundle can hold, one for each backend field
+///         of the `Shader` table in shader_bundle.fbs.
+std::vector<TargetPlatform> ShaderBundlePlatforms();
+
 /// @brief  Parse a shader bundle configuration from a given JSON string.
 ///
 /// @note   Exposed only for testing purposes. Use `GenerateShaderBundle`
@@ -42,7 +46,8 @@ std::optional<ShaderBundleConfig> ParseShaderBundleConfig(
 /// @note   Exposed only for testing purposes. Use `GenerateShaderBundle`
 ///         directly.
 ///
-/// @param  target_platforms  The backends to compile each shader for. Only
+/// @param  target_platforms  The backends to compile each shader for, a
+///                           non-empty subset of `ShaderBundlePlatforms`. Only
 ///                           these entries are populated on the resulting
 ///                           shaders; the rest are left absent.
 ///
