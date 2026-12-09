@@ -209,10 +209,8 @@ Future<void> testMain() async {
       ];
       final DomReadableStream input = _createChunkedStream(chunks);
 
-      final ({ImageType? imageType, DomReadableStream stream}) result = await sniffImageStream(
-        input,
-      );
-      expect(result.imageType, ImageType.avif);
+      final ({String? mimeType, DomReadableStream stream}) result = await sniffImageStream(input);
+      expect(result.mimeType, 'image/avif');
 
       final Uint8List outputBytes = await _drainStream(result.stream);
       expect(outputBytes, avifBytes);
@@ -243,25 +241,25 @@ Future<void> testMain() async {
         0x00,
         0x00,
       ]);
-      final ({ImageType? imageType, DomReadableStream stream}) result = await sniffImageStream(
+      final ({String? mimeType, DomReadableStream stream}) result = await sniffImageStream(
         _createChunkedStream(<Uint8List>[icoBytes]),
       );
-      expect(result.imageType, isNull);
+      expect(result.mimeType, isNull);
       expect(await _drainStream(result.stream), icoBytes);
     });
 
     test('handles empty and short streams without padding', () async {
-      final ({ImageType? imageType, DomReadableStream stream}) emptyResult = await sniffImageStream(
+      final ({String? mimeType, DomReadableStream stream}) emptyResult = await sniffImageStream(
         _createChunkedStream(const <Uint8List>[]),
       );
-      expect(emptyResult.imageType, isNull);
+      expect(emptyResult.mimeType, isNull);
       expect(await _drainStream(emptyResult.stream), isEmpty);
 
       final shortJpeg = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF]);
-      final ({ImageType? imageType, DomReadableStream stream}) shortResult = await sniffImageStream(
+      final ({String? mimeType, DomReadableStream stream}) shortResult = await sniffImageStream(
         _createChunkedStream(<Uint8List>[shortJpeg]),
       );
-      expect(shortResult.imageType, ImageType.jpeg);
+      expect(shortResult.mimeType, 'image/jpeg');
       expect(await _drainStream(shortResult.stream), shortJpeg);
     });
 

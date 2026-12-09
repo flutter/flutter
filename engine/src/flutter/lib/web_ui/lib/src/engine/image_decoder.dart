@@ -529,9 +529,9 @@ const int _kImageHeaderSniffLength = 19;
 /// Splits [stream] via `ReadableStream.tee()`, reads at most
 /// [_kImageHeaderSniffLength] bytes from one branch to sniff the file header,
 /// and immediately cancels that branch so the browser does not buffer the rest
-/// of the response for sniffing. Returns the detected [ImageType] (or `null` if
+/// of the response for sniffing. Returns the detected MIME type (or `null` if
 /// unrecognized) along with the intact data stream for decoding.
-Future<({ImageType? imageType, DomReadableStream stream})> sniffImageStream(
+Future<({String? mimeType, DomReadableStream stream})> sniffImageStream(
   DomReadableStream stream,
 ) async {
   final List<DomReadableStream> streams = stream.tee().toDart.cast<DomReadableStream>();
@@ -581,7 +581,7 @@ Future<({ImageType? imageType, DomReadableStream stream})> sniffImageStream(
   final headerBytes = bytesCollected == _kImageHeaderSniffLength
       ? headerBuffer
       : Uint8List.sublistView(headerBuffer, 0, bytesCollected);
-  return (imageType: detectImageType(headerBytes), stream: dataStream);
+  return (mimeType: detectImageType(headerBytes)?.mimeType, stream: dataStream);
 }
 
 /// Consolidates the progressive network image decoding and routing strategy.
@@ -637,7 +637,7 @@ Future<ui.Codec> engineInstantiateImageCodecFromUrl(
       chunkCallback,
       onDisposeCallbacks,
     );
-    final ({ImageType? imageType, DomReadableStream stream}) sniffed;
+    final ({String? mimeType, DomReadableStream stream}) sniffed;
     try {
       sniffed = await sniffImageStream(progressHandledStream);
     } catch (e) {
@@ -650,7 +650,7 @@ Future<ui.Codec> engineInstantiateImageCodecFromUrl(
       }
       throw ImageCodecException('Failed to load network image: $e');
     }
-    final String contentType = sniffed.imageType?.mimeType ?? cleanContentType;
+    final String contentType = sniffed.mimeType ?? cleanContentType;
     final decoder = BrowserImageDecoder(
       contentType: contentType,
       dataSource: sniffed.stream,
