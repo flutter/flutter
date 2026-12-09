@@ -4,8 +4,10 @@
 
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/ahb_swapchain_impl_vk.h"
 
+#include "fml/closure.h"
 #include "impeller/base/validation.h"
 #include "impeller/renderer/backend/vulkan/command_buffer_vk.h"
+#include "impeller/renderer/backend/vulkan/gpu_tracer_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/ahb_formats.h"
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/external_semaphore_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/surface_vk.h"
@@ -92,7 +94,7 @@ AHBSwapchainImplVK::AHBSwapchainImplVK(
   transients_ = std::make_shared<SwapchainTransientsVK>(
       context, ToSwapchainTextureDescriptor(desc_), enable_msaa);
 
-  for (auto i = 0u; i < kMaxPendingPresents; i++) {
+  for (auto i = 0u; i < kMaxFramesInFlight; i++) {
     auto sync = std::make_unique<AHBFrameSynchronizerVK>(
         ContextVK::Cast(*context.lock()).GetDeviceHolder()->GetDevice());
     if (!sync->IsValid()) {
@@ -127,7 +129,7 @@ const android::HardwareBufferDescriptor& AHBSwapchainImplVK::GetDescriptor()
 void AHBSwapchainImplVK::WaitIdle() const {
   if (transients_) {
     if (auto context = transients_->GetContext().lock()) {
-      auto result = ContextVK::Cast(*context).GetDevice().waitIdle();
+      auto result = ContextVK::Cast(*context).WaitIdle();
       if (result != vk::Result::eSuccess) {
         FML_LOG(INFO) << "Device waitIdle failed: " << vk::to_string(result);
       }
@@ -141,7 +143,18 @@ std::unique_ptr<Surface> AHBSwapchainImplVK::AcquireNextDrawable() {
     return nullptr;
   }
 
-  frame_index_ = (frame_index_ + 1) % kMaxPendingPresents;
+  // If too many presents are still waiting for their transaction to complete
+  // (e.g. the display is off), skip the frame instead of allocating another
+  // image.
+  const uint64_t last_present_id = next_present_id_ - 1;
+  const uint64_t outstanding_presents =
+      last_present_id -
+      last_completed_present_id_.load(std::memory_order_relaxed);
+  if (outstanding_presents >= kMaxOutstandingPresents) {
+    return nullptr;
+  }
+
+  frame_index_ = (frame_index_ + 1) % kMaxFramesInFlight;
 
   if (!frame_data_[frame_index_]->WaitForFence(
           ContextVK::Cast(*context).GetDevice())) {
@@ -192,19 +205,19 @@ std::unique_ptr<Surface> AHBSwapchainImplVK::AcquireNextDrawable() {
 
 bool AHBSwapchainImplVK::Present(
     const std::shared_ptr<AHBTextureSourceVK>& texture) {
+  fml::ScopedCleanupClosure mark_frame_end([&transients = transients_]() {
+    auto context = transients->GetContext().lock();
+    if (context) {
+      ContextVK::Cast(*context).GetGPUTracer()->MarkFrameEnd();
+    }
+  });
+
   auto control = surface_control_.lock();
   if (!control || !control->IsValid()) {
     VALIDATION_LOG << "Surface control died before swapchain image could be "
                       "presented.";
     return false;
   }
-
-#if IMPELLER_DEBUG
-  auto context = transients_->GetContext().lock();
-  if (context) {
-    ContextVK::Cast(*context).GetGPUTracer()->MarkFrameEnd();
-  }
-#endif  // IMPELLER_DEBUG
 
   if (!texture) {
     return false;
@@ -386,8 +399,8 @@ void AHBSwapchainImplVK::OnTextureUpdatedOnSurfaceControl(
   // monotonic present ID so a superseded callback recycles its own dropped
   // texture directly instead of displacing the currently displayed texture.
   Lock lock(currently_displayed_texture_mutex_);
-  if (present_id > last_completed_present_id_) {
-    last_completed_present_id_ = present_id;
+  if (present_id > last_completed_present_id_.load(std::memory_order_relaxed)) {
+    last_completed_present_id_.store(present_id, std::memory_order_relaxed);
     auto old_texture = currently_displayed_texture_;
     currently_displayed_texture_ = std::move(texture);
     pool_->Push(std::move(old_texture), std::move(render_ready_fence));

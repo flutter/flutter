@@ -9,9 +9,11 @@ import 'package:dtd/dtd.dart';
 import 'package:file/file.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/io.dart';
+import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
+import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/widget_preview.dart';
 import 'package:flutter_tools/src/dart/analysis.dart';
-import 'package:flutter_tools/src/globals.dart' as globals;
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/widget_preview/dtd_types.dart';
 import 'package:process/process.dart';
@@ -43,25 +45,50 @@ final List<Pattern> subsequentLaunchMessagesWeb = <Pattern>[
 
 const ProcessManager _processManager = LocalProcessManager();
 
+Artifacts createWidgetPreviewTestArtifacts({
+  Logger? logger,
+  ProcessManager processManager = _processManager,
+}) {
+  final String flutterRoot = getFlutterRoot();
+  final cache = Cache.test(
+    rootOverride: fileSystem.directory(flutterRoot),
+    flutterRoot: flutterRoot,
+    fileSystem: fileSystem,
+    logger: logger,
+    platform: platform,
+    processManager: processManager,
+  );
+  return CachedArtifacts(
+    fileSystem: fileSystem,
+    cache: cache,
+    platform: platform,
+    operatingSystemUtils: cache.osUtils,
+  );
+}
+
 Future<Stream<String>> startWidgetPreview({
   required Directory tempDir,
   Uri? dtdUri,
   bool useWebServer = false,
   Uri? devToolsServerAddress,
-  bool legacyPreviewDetection = false,
   ProcessManager processManager = _processManager, // Allow overriding for testing if needed
 }) async {
-  if (dtdUri != null && !legacyPreviewDetection) {
+  if (dtdUri != null) {
+    final logger = BufferLogger.test();
+    final Artifacts artifacts = createWidgetPreviewTestArtifacts(
+      logger: logger,
+      processManager: processManager,
+    );
     final analysisServer = AnalysisServer(
-      globals.artifacts!.getArtifactPath(Artifact.engineDartSdkPath),
+      artifacts.getArtifactPath(Artifact.engineDartSdkPath),
       <String>[tempDir.path],
       suppressAnalytics: true,
       toolContext: FakeToolContext(
-        fs: globals.fs,
-        logger: globals.logger,
-        platform: globals.platform,
+        fs: fileSystem,
+        logger: logger,
+        platform: platform,
         processManager: processManager,
-        terminal: globals.terminal,
+        terminal: AnsiTerminal(stdio: Stdio(), platform: platform),
       ),
     );
     addTearDown(() async {
@@ -83,7 +110,6 @@ Future<Stream<String>> startWidgetPreview({
     if (dtdUri != null) '--${WidgetPreviewStartCommand.kDtdUrl}=$dtdUri',
     if (devToolsServerAddress != null)
       '--${FlutterCommand.kDevToolsServerAddress}=$devToolsServerAddress',
-    if (legacyPreviewDetection) '--legacy-preview-detection',
   ], workingDirectory: tempDir.path);
 
   addTearDown(() async {
@@ -140,7 +166,6 @@ Future<Stream<String>> runWidgetPreview({
   Uri? dtdUri,
   bool useWebServer = false,
   Uri? devToolsServerAddress,
-  bool legacyPreviewDetection = false,
   ProcessManager processManager = _processManager,
 }) async {
   expect(expectedMessages, isNotEmpty);
@@ -150,7 +175,6 @@ Future<Stream<String>> runWidgetPreview({
     dtdUri: dtdUri,
     useWebServer: useWebServer,
     devToolsServerAddress: devToolsServerAddress,
-    legacyPreviewDetection: legacyPreviewDetection,
     processManager: processManager,
   );
 
@@ -185,15 +209,6 @@ Future<Stream<String>> runWidgetPreview({
 
 void runFlutterClean(Directory tempDir, [ProcessManager processManager = _processManager]) {
   processManager.runSync(<String>[flutterBin, 'clean'], workingDirectory: tempDir.path);
-}
-
-Future<DTDResponse> getPreviews(DartToolingDaemon dtdConnection) async {
-  if (platform.isWindows) {
-    // Give the slow Windows filesystem and analysis server plenty of time
-    // to finish subsequent analysis runs and rebuild the semantic model.
-    await Future<void>.delayed(const Duration(seconds: 2));
-  }
-  return dtdConnection.call('Lsp', 'dart/workspace/getFlutterWidgetPreviews');
 }
 
 /// Polls DTD for widget previews until the [predicate] is met, or [timeout] is reached.
