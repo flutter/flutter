@@ -208,8 +208,7 @@ void main() {
     }) async {
       final manager = ExtensionManager(
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
       );
       addTearDown(manager.dispose);
       await manager.initialize(entryPoints: entryPoints);
@@ -229,8 +228,7 @@ void main() {
         final manager = ExtensionManager(
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
         );
         addTearDown(manager.dispose);
         final templateManager = ExtensionTemplateManager(
@@ -548,8 +546,7 @@ void main() {
     test('resolveTemplateDirectory resolves package URIs correctly', () {
       final manager = ExtensionManager(
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
       );
       final templateManager = ExtensionTemplateManager(
         extensionManager: manager,

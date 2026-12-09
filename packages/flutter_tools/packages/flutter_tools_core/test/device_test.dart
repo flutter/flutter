@@ -28,6 +28,7 @@ void main() {
         ephemeral: false,
         sdkNameAndVersion: 'Custom Linux 1.0.0',
         supportsInstall: true,
+        supportsScreenshot: true,
         targetPlatform: 'linux-x64',
       );
 
@@ -40,6 +41,7 @@ void main() {
       expect(map['isSupported'], isTrue);
       expect(map['sdkNameAndVersion'], 'Custom Linux 1.0.0');
       expect(map[TargetDevice.supportsInstallKey], isTrue);
+      expect(map[TargetDevice.supportsScreenshotKey], isTrue);
       expect(map['targetPlatform'], 'linux-x64');
 
       final parsed = TargetDevice.fromJson(map);
@@ -48,6 +50,7 @@ void main() {
       expect(parsed.toString(), contains('custom_linux_device'));
       expect(parsed.toString(), contains('custom-linux-build'));
       expect(parsed.toString(), contains('supportsInstall: true'));
+      expect(parsed.toString(), contains('supportsScreenshot: true'));
     });
 
     test('deserializes correctly with minimal fields and default values', () {
@@ -66,12 +69,14 @@ void main() {
       expect(device.isSupported, isTrue);
       expect(device.sdkNameAndVersion, isNull);
       expect(device.supportsInstall, isFalse);
+      expect(device.supportsScreenshot, isFalse);
       expect(device.targetPlatform, isNull);
 
       final Map<String, Object?> map = device.toMap();
       expect(map.containsKey('buildTarget'), isFalse);
       expect(map.containsKey('sdkNameAndVersion'), isFalse);
       expect(map[TargetDevice.supportsInstallKey], isFalse);
+      expect(map[TargetDevice.supportsScreenshotKey], isFalse);
       expect(map.containsKey('targetPlatform'), isFalse);
     });
 
@@ -94,9 +99,17 @@ void main() {
     test('equality and hashCode distinguish different devices', () {
       const device1 = TargetDevice(category: Category.desktop, id: 'device_1', name: 'Device 1');
       const device2 = TargetDevice(category: Category.desktop, id: 'device_2', name: 'Device 2');
+      const device1Screenshot = TargetDevice(
+        category: Category.desktop,
+        id: 'device_1',
+        name: 'Device 1',
+        supportsScreenshot: true,
+      );
 
       expect(device1, isNot(equals(device2)));
       expect(device1.hashCode, isNot(equals(device2.hashCode)));
+      expect(device1, isNot(equals(device1Screenshot)));
+      expect(device1.hashCode, isNot(equals(device1Screenshot.hashCode)));
     });
 
     test('fromJson throws FormatException when fields have invalid types', () {
@@ -110,6 +123,12 @@ void main() {
       );
       expect(
         () => TargetDevice.fromJson(const <String, Object?>{TargetDevice.buildTargetKey: 123}),
+        throwsFormatException,
+      );
+      expect(
+        () => TargetDevice.fromJson(const <String, Object?>{
+          TargetDevice.supportsScreenshotKey: 'true',
+        }),
         throwsFormatException,
       );
     });
