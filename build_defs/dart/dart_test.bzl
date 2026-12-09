@@ -425,7 +425,7 @@ export FLUTTER_ROOT="$root"
 # (Cache.lock opens bin/cache/lockfile); what tests read of it is laid
 # in by `cache` and `cache_files`.
 mkdir -p "$root/bin/cache"
-{pub_cache_env}{tool_env}{browser_env}{tools_env}{display_env}{writable}cd "{package}"
+{pub_cache_env}{tool_env}{host_env}{browser_env}{tools_env}{display_env}{writable}cd "{package}"
 # The runner's JSON reporter to Bazel's undeclared outputs
 # (test.outputs/test_results.json), as `dart test --file-reporter=json:`
 # writes it, for dev/bots' ResultDB reporting of a shard under Bazel
@@ -458,6 +458,12 @@ fi
                         "export HOME=\"${TEST_TMPDIR:-$(mktemp -d)}/home\"\n" +
                         "mkdir -p \"$HOME\"\n" +
                         keychain_env) if [p for p in ctx.attr.sdk_files.values() if p.startswith("bin/")] else "",
+            # A test that runs programs of the host by name (host_tools): on
+            # a Mac the system's own are in four directories, and Bazel's
+            # test PATH has /bin and /usr/bin of them; /usr/sbin and /sbin
+            # follow it here (sysctl, which bin/internal/update_dart_sdk.sh
+            # asks for the processor: dev/tools' update_dart_sdk_test).
+            host_env = "export PATH=\"$PATH:/usr/sbin:/sbin\"\n" if HOST_OS == "mac" and ctx.attr.host_tools else "",
             # The temporary directory with its symbolic links resolved, for
             # the tests that want it so (resolved_tmpdir); the others get the
             # host's as Bazel passes it.
@@ -654,6 +660,11 @@ dart_test = rule(
                   "directory (an Xcode project the tool migrates), its links followed -- which also " +
                   "serves a script that resolves its own symlink to find FLUTTER_ROOT (xcode_backend.sh).",
         ),
+        "host_tools": attr.bool(
+            default = False,
+            doc = "Whether the test runs programs of the host by name. On a Mac its PATH then ends in /usr/sbin and " +
+                  "/sbin, where the system keeps sysctl and its like and which Bazel's test PATH leaves out.",
+        ),
         "resolved_tmpdir": attr.bool(
             default = False,
             doc = "Whether TMPDIR is exported with its symbolic links resolved. A Mac's Bazel passes the host's " +
@@ -734,7 +745,8 @@ def dart_tests(name, tests, size = "medium", tags = [], network = False, large =
         (dev/tools' engine-version tests run `git`, which a worker's image
         lacks) or time themselves against the machine (devicelab's
         runner_test starts thirty Dart VMs at once and gives them a minute,
-        which two vCPUs overrun).
+        which two vCPUs overrun). They get dart_test's host_tools: on a
+        Mac, the system's /usr/sbin and /sbin on PATH.
       runner_args: further runner arguments for every file.
       suffix: appended to each file's target name (which is the file's path
         otherwise), for a second suite over some of the same files: the
@@ -761,6 +773,7 @@ def dart_tests(name, tests, size = "medium", tags = [], network = False, large =
             tags = test_tags + own_tags,
             flaky = test in flaky,
             resolved_tmpdir = test in resolved_tmpdir,
+            host_tools = test in host,
             runner_args = runner_args + (["--name=" + cases[test]] if test in cases else []),
             **kwargs
         )
