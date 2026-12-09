@@ -99,8 +99,19 @@ external ShaderHandle shaderCreateSweepGradient(
 @Native<Void Function(ShaderHandle)>(symbol: 'shader_dispose', isLeaf: true)
 external void shaderDispose(ShaderHandle handle);
 
-@Native<RuntimeEffectHandle Function(SkStringHandle)>(symbol: 'runtimeEffect_create', isLeaf: true)
-external RuntimeEffectHandle runtimeEffectCreate(SkStringHandle source);
+/// Compiles [source] into a runtime effect.
+///
+/// Returns `nullptr` if [source] does not compile. In that case, if [errorOut]
+/// is not `nullptr`, it is set to a newly allocated string holding the compiler
+/// error, which the caller must free with `skStringFree`.
+@Native<RuntimeEffectHandle Function(SkStringHandle, Pointer<SkStringHandle>)>(
+  symbol: 'runtimeEffect_create',
+  isLeaf: true,
+)
+external RuntimeEffectHandle runtimeEffectCreate(
+  SkStringHandle source,
+  Pointer<SkStringHandle> errorOut,
+);
 
 @Native<Void Function(RuntimeEffectHandle)>(symbol: 'runtimeEffect_dispose', isLeaf: true)
 external void runtimeEffectDispose(RuntimeEffectHandle handle);

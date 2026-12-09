@@ -41,6 +41,8 @@ MockGtk::MockGtk() {
       .WillByDefault(::testing::Return(100));
   ON_CALL(*this, gtk_widget_get_scale_factor(::testing::_))
       .WillByDefault(::testing::Return(1));
+  ON_CALL(*this, gtk_widget_get_toplevel(::testing::_))
+      .WillByDefault(::testing::ReturnArg<0>());
 }
 
 MockGtk::~MockGtk() {
@@ -327,7 +329,10 @@ gboolean gtk_widget_translate_coordinates(GtkWidget* src_widget,
 
 GtkWidget* gtk_widget_get_toplevel(GtkWidget* widget) {
   check_thread();
-  return widget;
+  if (mock == nullptr) {
+    return widget;
+  }
+  return mock->gtk_widget_get_toplevel(widget);
 }
 
 GdkWindow* gtk_widget_get_window(GtkWidget* widget) {
