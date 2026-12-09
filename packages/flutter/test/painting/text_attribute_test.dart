@@ -48,6 +48,11 @@ void main() {
     expect(_style(1, 2, _yellow).hashCode, _style(1, 2, _yellow).hashCode);
     expect(_style(1, 2, _yellow), isNot(_style(1, 3, _yellow)));
     expect(_style(1, 2, _yellow), isNot(_style(1, 2, _red)));
+    expect(
+      const TextAttribute(range: TextRange(start: 1, end: 2)),
+      const TextAttribute(range: TextRange(start: 1, end: 2)),
+    );
+    expect(_style(1, 2, _yellow), isNot(const TextAttribute(range: TextRange(start: 1, end: 2))));
   });
 
   test('returns the same span when there is nothing to do', () {
@@ -57,6 +62,13 @@ void main() {
     expect(TextAttribute.applyAll(span, <TextAttribute>[_style(50, 60, _yellow)]), same(span));
     // A collapsed range.
     expect(TextAttribute.applyAll(span, <TextAttribute>[_style(3, 3, _yellow)]), same(span));
+    // An attribute without a style.
+    expect(
+      TextAttribute.applyAll(span, const <TextAttribute>[
+        TextAttribute(range: TextRange(start: 0, end: 5)),
+      ]),
+      same(span),
+    );
   });
 
   test('a range that is not valid or not normalized fails an assertion', () {

@@ -22,8 +22,8 @@ import 'text_style.dart';
 /// [PlaceholderSpan] is one code unit.
 @immutable
 class TextAttribute {
-  /// Creates an attribute that merges [style] onto the text in [range].
-  const TextAttribute({required this.range, required this.style});
+  /// Creates an attribute that applies to the text in [range].
+  const TextAttribute({required this.range, this.style});
 
   /// The range of the original plain text that this attribute applies to.
   ///
@@ -34,8 +34,9 @@ class TextAttribute {
 
   /// The style that is merged onto the style of the text in [range].
   ///
-  /// The text keeps the properties that this style does not set.
-  final TextStyle style;
+  /// The text keeps the properties that this style does not set. If null, no
+  /// style is applied.
+  final TextStyle? style;
 
   /// Applies [attributes] to [span] and returns the attributed tree.
   ///
@@ -166,8 +167,9 @@ class TextAttribute {
 class _AttributeApplier {
   _AttributeApplier(this._attributes) {
     for (var i = 0; i < _attributes.length; i += 1) {
-      final TextRange range = _attributes[i].range;
-      if (range.isValid && range.isNormalized && !range.isCollapsed) {
+      final TextAttribute attribute = _attributes[i];
+      final TextRange range = attribute.range;
+      if (attribute.style != null && range.isValid && range.isNormalized && !range.isCollapsed) {
         _byStart.add(i);
       }
     }
@@ -238,7 +240,7 @@ class _AttributeApplier {
   TextStyle? _merge(Iterable<int> indices) {
     TextStyle? style;
     for (final index in indices) {
-      final TextStyle next = _attributes[index].style;
+      final TextStyle next = _attributes[index].style!;
       style = style?.merge(next) ?? next;
     }
     return style;
