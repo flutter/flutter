@@ -828,7 +828,7 @@ def __lldb_init_module(debugger: lldb.SBDebugger, _):
 
   @override
   bool existsSync() {
-    return parent.isModule || _editableDirectory.existsSync();
+    return isEphemeralModule || _editableDirectory.existsSync();
   }
 
   /// Outputs universal link related project settings of the iOS sub-project into

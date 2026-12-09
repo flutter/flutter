@@ -245,8 +245,9 @@ void main() {
           expect(
             logger.warningText,
             'Swift Package Manager does not support this command. '
-            'CocoaPods will be used instead. '
-            'Please use "flutter build swift-package --platform ios" instead.\n',
+            'CocoaPods will be used instead.\n'
+            'Please migrate to "flutter build swift-package --platform ios" instead.\n'
+            'For more information, see: https://docs.flutter.dev/add-to-app/ios/project-setup\n',
           );
           expect(generatedManifestFile, exists);
           const emptyDependencies = 'dependencies: [\n        \n    ],\n';
@@ -374,8 +375,9 @@ void main() {
           expect(
             logger.warningText,
             'Swift Package Manager does not support this command. '
-            'CocoaPods will be used instead. '
-            'Please use "flutter build swift-package --platform macos" instead.\n',
+            'CocoaPods will be used instead.\n'
+            'Please migrate to "flutter build swift-package --platform macos" instead.\n'
+            'For more information, see: https://docs.flutter.dev/add-to-app/macos/project-setup\n',
           );
 
           expect(generatedManifestFile, exists);

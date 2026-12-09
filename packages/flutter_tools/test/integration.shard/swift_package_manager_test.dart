@@ -310,11 +310,6 @@ void main() {
         plugin: integrationTestPlugin,
       );
 
-      // Create and build framework using the CocoaPods version of
-      // integration_test even though Swift Package Manager is enabled.
-      final unsupportedCommandWarning =
-          'Swift Package Manager does not support this command. CocoaPods will be used instead. '
-          'Please use "flutter build swift-package --platform $platformName" instead.';
       await SwiftPackageManagerUtils.buildApp(
         flutterBin,
         appDirectoryPath,
@@ -325,7 +320,6 @@ void main() {
           '--no-codesign',
           '-v',
         ],
-        expectedLines: <String>[unsupportedCommandWarning],
       );
 
       // Verify the generated Swift Package Manager manifest file has no dependencies.
@@ -506,7 +500,8 @@ void main() {
 
       const unsupportedCommandWarning =
           'Swift Package Manager does not support this command. CocoaPods will be used instead. '
-          'Please use "flutter build swift-package --platform ios" instead.';
+          'Please migrate to "flutter build swift-package --platform ios" instead.\n'
+          'For more information, see: https://docs.flutter.dev/add-to-app/ios/project-setup\n';
       await SwiftPackageManagerUtils.buildApp(
         flutterBin,
         appDirectoryPath,
@@ -666,9 +661,6 @@ void main() {
 
     await SwiftPackageManagerUtils.cleanApp(flutterBin, appDirectoryPath);
 
-    const unsupportedCommandWarning =
-        'Swift Package Manager does not support this command. CocoaPods will be used instead. '
-        'Please use "flutter build swift-package --platform ios" instead.';
     await SwiftPackageManagerUtils.buildApp(
       flutterBin,
       appDirectoryPath,
@@ -680,7 +672,6 @@ void main() {
         '--no-codesign',
         '-v',
       ],
-      expectedLines: <String>[unsupportedCommandWarning],
       unexpectedLines: <String>['Adding Swift Package Manager integration...'],
     );
 

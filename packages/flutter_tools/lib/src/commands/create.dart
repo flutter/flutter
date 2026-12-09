@@ -565,9 +565,13 @@ class CreateCommand extends FlutterCommand with CreateBase {
           if (project.ios.ephemeralModuleDirectory.existsSync()) {
             project.ios.ephemeralModuleDirectory.deleteSync(recursive: true);
           }
+          final Object? originalIosIdentifier = templateContext['iosIdentifier'];
+          if (!argResults!.wasParsed('org') && project.manifest.iosBundleIdentifier != null) {
+            templateContext['iosIdentifier'] = project.manifest.iosBundleIdentifier;
+          }
           templateContext['android'] = false;
           generatedFileCount += await generateApp(
-            <String>[fs.path.join('app')],
+            <String>['app'],
             relativeDir,
             templateContext,
             overwrite: overwrite,
@@ -575,6 +579,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
             projectType: template as FlutterTemplateType?,
           );
           templateContext['android'] = includeAndroid;
+          templateContext['iosIdentifier'] = originalIosIdentifier;
         }
         pubContext = PubContext.create;
       case FlutterTemplateType.package:
