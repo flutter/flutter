@@ -61,7 +61,11 @@ dart_package_tests(
         ["test/*_test.dart"],
         exclude = ["test/validate_skills_test.dart"],
     ),
-    # flutter_tools' test harness: create_api_docs_test imports its
-    # fake_process_manager.dart.
-    deps = ["//packages/flutter_tools:test_harness"],
+    # What the tests import from outside this directory: the cherry-pick
+    # skill's script (flutter_cp_test), and flutter_tools' test harness
+    # (create_api_docs_test imports its fake_process_manager.dart).
+    deps = [
+        "//:.agents/skills/flutter-cherry-pick/scripts/flutter_cp.dart",
+        "//packages/flutter_tools:test_harness",
+    ],
 )
