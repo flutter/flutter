@@ -230,7 +230,7 @@ def _flutter_swift_library_impl(ctx):
     # (the converter's <name>_swift), whose module is the executable's
     # name -- would put its header's directory where that target's output
     # goes; such a header, which nothing imports, sits with the module's
-    # other files instead (the Mac's T19).
+    # other files instead.
     out_dir = "_swift/" + ctx.label.name
     header = ctx.actions.declare_file(
         paths.join(module, module + ".h") if module == ctx.label.name else paths.join(out_dir, module + ".h"),

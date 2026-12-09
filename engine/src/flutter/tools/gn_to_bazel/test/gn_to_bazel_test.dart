@@ -869,7 +869,7 @@ source_set("x") {
         'impeller_enable_opengles',
         'impeller_enable_vulkan',
         'is_android',
-        // The macOS port (research/20) and the iOS port (research/21):
+        // The macOS port and the iOS port:
         // is_mac and is_ios are the Apple platforms' (is_apple is their
         // formula, above).
         'is_ios',
@@ -4973,7 +4973,7 @@ executable("x_unittests") {
       // darwin/common's Objective-C suite includes the iOS embedding's task
       // queue header, which no target of a macOS build owns: GN's check
       // passes over it (listed in GN's sources it would be the suite's own,
-      // an error for the iOS targets that include it -- the Mac's T22), a
+      // an error for the iOS targets that include it), a
       // sandboxed compile must be given it. The manifest's extraSources
       // puts it in the rule's srcs, and in the Objective-C companion's hdrs
       // as a binary's headers go.
@@ -11770,7 +11770,7 @@ OTHER = [
 ]}''',
         'mac_android_aot_engine.json':
             '{"builds": [${build('ci/android_profile', '--target-dir ci/android_profile --runtime-mode profile --android --xcode-symlinks', <String>['flutter/lib/snapshot', 'flutter/shell/platform/android:gen_snapshot'])}]}',
-        // iOS (research/21): --ios a device, --simulator the simulator of
+        // iOS: --ios a device, --simulator the simulator of
         // --simulator-cpu (x64 unless given); --darwin-extension-safe is
         // the same build under another name.
         'mac_ios_engine.json':

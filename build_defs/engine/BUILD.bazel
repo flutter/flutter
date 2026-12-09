@@ -111,8 +111,8 @@ alias(
 # -> A, Headers -> Versions/Current/Headers, ...). @flutter_bin_cache's globs
 # follow the links, so laid file by file the bundle comes flat, its contents
 # three times over, which a codesign refuses ("bundle format is ambiguous";
-# the apple shard's `flutter build macos` under --config=prebuilt_engine,
-# the Mac's T78). files_directory copies the files and makes the links
+# the apple shard's `flutter build macos` under --config=prebuilt_engine).
+# files_directory copies the files and makes the links
 # again (assemble_directory.py's relink_frameworks), as the tree's
 # host_engine_directory has them. On Linux the files lie flat anyway and
 # are laid in place (no frameworks).

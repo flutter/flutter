@@ -2,7 +2,8 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-# The framework's tests under Bazel (NEED_DECISION D14, research/15): the
+# The framework's tests under Bazel
+# (engine/src/flutter/build/bazel/docs/framework_tests.md): the
 # package configurations the tests compile and run with, and the test
 # configuration every test of this directory tree is wrapped in. The tests
 # themselves are declared per directory (widgets/BUILD.bazel, ...).

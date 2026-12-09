@@ -1,4 +1,4 @@
-# The Maven artifacts the Android embedding's Java tests run with (D12):
+# The Maven artifacts the Android embedding's Java tests run with:
 # shell/platform/android/test_runner/build.gradle's test dependencies and the
 # embedding's own (tools/androidx/files.json), resolved by Gradle --
 #

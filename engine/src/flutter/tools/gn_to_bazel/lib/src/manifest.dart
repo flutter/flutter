@@ -124,8 +124,8 @@ final class ConvertedFile {
   /// package-relative paths: `srcs` of the rule (and `hdrs` of its
   /// Objective-C companion, as a binary's headers are). Listing such a file
   /// in GN's `sources` instead would make it the target's own in GN's
-  /// check, and an error for every other target that includes it (the Mac's
-  /// T21: the iOS build's check).
+  /// check, and an error for every other target that includes it (the iOS
+  /// build's check).
   final Map<String, List<String>> extraSources;
 
   /// What a shared library's dependents include beyond what GN hands them
@@ -150,10 +150,9 @@ final class ConvertedFile {
   final Map<String, String> installNames;
 
   /// Assumptions for this file over the generation's (gn_eval's
-  /// Assumptions.withValues): a platform whose branches of the file are
-  /// deferred -- `is_mac` false where the macOS branch is a product of the
-  /// Apple phase's (the entitlements lists, the dylib) that the macOS port
-  /// has not reached, so that the file keeps converting for the others.
+  /// Assumptions.withValues): what the file's GN reads that is not the same
+  /// for every build of it -- the host's cases where its targets differ by
+  /// host ([hostOsCases], [angleHosts]), or an argument fixed for the file.
   final Map<String, GnValue> assume;
 
   /// The GN variable under which a target of the file is reached at all,
@@ -174,11 +173,6 @@ final class ConvertedFile {
   /// of files (filesGroups) lists its data_deps as members.
   final Map<String, String> uncarriedDataDeps;
 }
-
-/// The macOS branches of a file deferred to the Apple products' phase
-/// (research/20, M4): evaluated as if `is_mac` were false, as before the
-/// macOS port, so the file's Linux targets stay what they were.
-const Map<String, GnValue> macosDeferred = <String, GnValue>{'is_mac': GnBoolValue(false)};
 
 /// What ANGLE's files are evaluated under: ANGLE is the hosts' (the GPU
 /// suites' GL implementation), Linux's and a Mac's -- its Vulkan backend on
@@ -463,7 +457,7 @@ filegroup(
 
 # What the flutter tool reads from a developer's build, where Bazel built
 # it: `local_engine` writes local_engine.json beside the files
-# (build_defs/dist/local_engine.bzl; NEED_DECISION D15), a map from each
+# (build_defs/dist/local_engine.bzl), a map from each
 # GN path the tool reads to Bazel's file, and `--local-engine` /
 # `--local-engine-host` take the directory holding it -- the Gradle plugin
 # and the desktop CMake re-entry included. For a Linux host build:
@@ -918,7 +912,7 @@ exports_files(
   // flutter.js, the web SDK's loader: its sources copied under
   // flutter_web_sdk/flutter_js and bundled by esbuild (build/esbuild).
   ConvertedFile('//flutter/lib/web_ui/flutter_js'),
-  // The archives a host build uploads (research/09): artifacts.zip, the
+  // The archives a host build uploads: artifacts.zip, the
   // patched SDK's, the prebuilt Dart SDK's, the embedder's. The
   // entitlement lists are the macOS signing step's.
   ConvertedFile(
@@ -953,8 +947,8 @@ filegroup(
 # gen_snapshots' below -- <host>-profile and <host>-release the other
 # modes' (gen_snapshot and the embedding, built under that mode's
 # configuration: in_configuration), common/ the patched SDK's debug and
-# product archives. The directories exist for the Linux and Mac hosts (the
-# Mac's T43); elsewhere they are incompatible rather than failing the
+# product archives. The directories exist for the Linux and Mac hosts;
+# elsewhere they are incompatible rather than failing the
 # package's analysis.
 bundle_directory(
     name = "host_engine_directory",
@@ -1354,7 +1348,7 @@ bundle_directory(
 # configurations, through in_configuration.
 # The Linux host's for now: the JDK overlay (@openjdk) lays out a Linux
 # JDK, not a Mac's bundle (Contents/Home), so the jars' actions do not
-# analyze on a Mac (the Mac's T14).
+# analyze on a Mac.
 android_engine_artifacts(
     name = "android_engine",
     target_compatible_with = ["@platforms//os:linux"],
@@ -1610,8 +1604,7 @@ ios_xctest(
   ConvertedFile('//flutter/impeller/base'),
   ConvertedFile('//flutter/impeller/geometry'),
   ConvertedFile('//flutter/display_list'),
-  // The shader compiler, impellerc, and what it needs of Impeller
-  // (research/08, step 3).
+  // The shader compiler, impellerc, and what it needs of Impeller.
   ConvertedFile('//flutter/impeller/core'),
   ConvertedFile('//flutter/impeller/runtime_stage'),
   ConvertedFile('//flutter/impeller/shader_bundle'),
@@ -1653,7 +1646,7 @@ filegroup(
 )
 ''',
   ),
-  // The shader pipeline's users (research/08, step 4): impeller_shaders()
+  // The shader pipeline's users: impeller_shaders()
   // invocations become the macro in build_defs/impeller.
   ConvertedFile('//flutter/impeller/shader_archive'),
   ConvertedFile('//flutter/impeller/tessellator'),
@@ -1692,7 +1685,7 @@ filegroup(
   // Java targets are skipped in its file) and the Linux one. What the root
   // group reaches through //flutter/sky.
   // The darwin packages the shell's Metal test fixtures and the embedder's
-  // Mac build reach (research/20 §9): the Metal/Impeller context, and
+  // Mac build reach: the Metal/Impeller context, and
   // what the Flutter frameworks share -- the channels and codecs, the
   // tracing bindings, and the Swift module behind them
   // (InternalFlutterSwiftCommon, a flutter_swift_library), and their
@@ -1704,21 +1697,21 @@ filegroup(
   // path and an rpath to the platform's Frameworks directory, which the
   // emitter names outright where GN had it relative to the executable),
   // an executable of Swift sources, which is a flutter_swift_library the
-  // cc_test links (research/20 §12). Both files are the two Apple shells'
-  // (`assert(is_mac || is_ios)`): under iOS since the iOS port's converter
-  // flip (research/21 I2), where the test configs take the iPhone
+  // cc_test links. Both files are the two Apple shells'
+  // (`assert(is_mac || is_ios)`): under iOS as well as macOS,
+  // where the test configs take the iPhone
   // platform's directories and the Swift triple of the device or the
   // simulator, and the suites stay macOS's (GN's enable_unittests).
   ConvertedFile('//flutter/shell/platform/darwin/graphics', condition: 'is_ios || is_mac'),
-  // The iOS shell (research/21 I2): Flutter.framework -- the dylib
+  // The iOS shell: Flutter.framework -- the dylib
   // (create_flutter_framework_dylib, app-extension-safe), its copies into
   // the bundle (the headers through install_framework_headers.py, the
   // Info.plist, the module map, the privacy manifest, icudtl.dat), the
   // umbrella-import check against the assembled bundle, the xcframework
   // over the one framework -- and the Swift module behind it
   // (InternalFlutterSwift). Device or simulator by the platform; the XCTest
-  // suite (ios_test_flutter, under enable_ios_unittests) is the test
-  // phase's (I3).
+  // suite (ios_test_flutter, under enable_ios_unittests) is here too, and
+  // run_tests.py's objc type hands it to xcodebuild.
   ConvertedFile(
     '//flutter/shell/platform/darwin/ios',
     condition: 'is_ios',
@@ -1729,7 +1722,7 @@ filegroup(
     // Headers GN's check would not let the targets own: the embedding's
     // task queue header, which darwin/common's macOS suite includes (listed
     // in the framework's sources it is the framework's in GN's eyes, an
-    // error for that suite on an iOS out directory: the Mac's T28), and the
+    // error for that suite on an iOS out directory), and the
     // XCTest project's AppDelegate.h (testing/ios, no GN file), which
     // FlutterViewControllerTest.mm includes. A sandboxed compile needs both.
     extraSources: <String, List<String>>{
@@ -1752,7 +1745,7 @@ exports_files([
           "clang's ASan runtime for iOS from the host's toolchain directory "
           r'($buildtools_path/mac-$host_cpu/clang/lib/clang/24/lib/darwin, a file of '
           '@clang_mac_<host cpu>), copied beside the framework in an is_asan build: a '
-          'per-host label the converter has no mapping for yet (research/21).',
+          'per-host label the converter has no mapping for yet.',
     },
   ),
   // The iOS embedding's spring animation (and its macOS unit test): under
@@ -1765,7 +1758,7 @@ exports_files([
     // a file no target of a macOS build owns: GN's check passes over it, a
     // sandboxed compile needs it. (Listed in GN's sources it would be the
     // suite's own in the check, an error for the iOS targets that include
-    // it: the Mac's T21/T22.)
+    // it.)
     extraSources: <String, List<String>>{
       'framework_common_unittests': <String>[
         '//engine/src/flutter/shell/platform/darwin/ios:flutter_task_queue_dispatch.h',
@@ -1848,8 +1841,8 @@ exports_files([
   // The EGL and GLES toolkits include the system's <EGL/egl.h> and
   // <GLES3/gl3.h>, and only the Android shell and the GL-over-Vulkan
   // trampoline below reach them in GN (both under is_android): the Debian
-  // sysroot happens to have the headers, the macOS SDK has not (the Mac's
-  // T53B), and GN builds neither on either host.
+  // sysroot happens to have the headers, the macOS SDK has not, and GN
+  // builds neither on either host.
   ConvertedFile('//flutter/impeller/toolkit/egl', condition: 'is_android'),
   ConvertedFile('//flutter/impeller/toolkit/gles', condition: 'is_android'),
   // The GL-over-Vulkan trampoline: its header includes the Vulkan backend's
@@ -1904,7 +1897,7 @@ exports_files(glob([
   ),
   ConvertedFile('//flutter/impeller/typographer'),
   ConvertedFile('//flutter/impeller/entity'),
-  // The display_list_unittests chain (research/08, step 5): the text stack
+  // The display_list_unittests chain: the text stack
   // and Impeller's display list.
   ConvertedFile('//flutter/impeller/typographer/backends/skia'),
   ConvertedFile('//flutter/impeller/display_list'),
@@ -1966,7 +1959,7 @@ exports_files(["README"] + glob(
   // build_glfw_shell (config.gni: is_linux on the host toolchain by
   // default), so they are a Linux build's here -- a Mac compiles the shell
   // only with the flag, and its text_input_plugin.cc does not compile
-  // there as it stands (the Mac's T53B) -- while the headers and their
+  // there as it stands -- while the headers and their
   // config serve the client wrapper on every desktop host.
   ConvertedFile(
     '//flutter/shell/platform/glfw',
@@ -1984,7 +1977,7 @@ exports_files(["README"] + glob(
   // The file asserts is_linux: a Linux build's alone, as the darwin files
   // are the Apple builds' (a Mac host build, or an Apple cross build from
   // a Linux host, must not reach the GTK embedding or its sysroot's
-  // libraries: the Mac's T27).
+  // libraries).
   ConvertedFile('//flutter/shell/platform/linux', condition: 'is_linux'),
   // The Android embedding's host-testable pieces (the JNI facade with its
   // mock, the native window, the context, the surfaces, the external view
@@ -1997,19 +1990,18 @@ exports_files(["README"] + glob(
   // The Android shell itself: libflutter.so (flutter_shell_native, under
   // GN's output_name "flutter", with its export list), its sources, the
   // symbols archive. GN reaches the file under is_android alone. The Java
-  // half -- the embedding's sources through javac and d8 (build/android/
-  // gyp), flutter.jar and the ABI jars, the Maven tree, the javadoc -- is
-  // the Android phase's second part (NEED_DECISION D10), as are the host
-  // tools' archives for the AOT builders (gen_snapshot, analyze_snapshot:
-  // get_label_info over the host toolchain) and the `android` group that
-  // gathers them. The header the sub-packages share and the Java enums
-  // tools/api_check reads are in the appendix, as the hand-written file had
-  // them.
+  // half is here too -- the embedding's sources through javac and d8
+  // (build/android/gyp), flutter.jar and the ABI jars, the Maven tree, the
+  // javadoc -- with the host tools' archives for the AOT builders
+  // (gen_snapshot, analyze_snapshot: get_label_info over the host
+  // toolchain) and the `android` group that gathers them. The header the
+  // sub-packages share and the Java enums tools/api_check reads are in the
+  // appendix.
   // The host's branches -- the gen_snapshot archive's name (linux-x64.zip,
   // darwin-x64.zip), a Mac host's universal gen_snapshot as its source
   // with the entitlements file beside it, analyze_snapshot's archive a
   // Linux host's -- are select()s on the host's setting (hostOsCases): the
-  // Mac's Android AOT builders build this file too (NEED_DECISION Q32).
+  // Mac's Android AOT builders build this file too.
   ConvertedFile(
     '//flutter/shell/platform/android',
     condition: 'is_android',
@@ -2038,8 +2030,8 @@ exports_files([
 # The embedding's Java tests (test/; run_tests.py --type java runs them
 # through Gradle in test_runner/): compiled against this build's flutter.jar,
 # android.jar and the pinned Maven test dependencies, and run one class per
-# target under Robolectric on the engine's JDK (build_defs/java/robolectric.bzl;
-# NEED_DECISION D12). Under an Android configuration, as flutter.jar is --
+# target under Robolectric on the engine's JDK (build_defs/java/robolectric.bzl).
+# Under an Android configuration, as flutter.jar is --
 # and incompatible with any other outright, so that a wildcard build on a
 # host of another OS analyzes nothing of theirs (the Maven test
 # dependencies are a 1.9 GB fetch).
@@ -2184,8 +2176,7 @@ selects.config_setting_group(
   // Metal backend is the Apple platforms' alone (impeller_enable_metal, the
   // condition //flutter/impeller/renderer/backend reaches it under):
   // Objective-C++ over Metal.framework, its shaders by Xcode's metal
-  // compiler (build_defs/impeller/shaders.bzl's mtl backend; research/20
-  // M4, research/21 for iOS).
+  // compiler (build_defs/impeller/shaders.bzl's mtl backend).
   ConvertedFile('//flutter/impeller/renderer/backend/gles'),
   ConvertedFile('//flutter/impeller/renderer/backend/metal', condition: 'impeller_enable_metal'),
   ConvertedFile('//flutter/impeller/renderer/backend/vulkan'),
@@ -2420,7 +2411,7 @@ _BACKEND_PLATFORMS = {
   // sources (`ax/ax_tree_unittest.cc`, ...), which no target of theirs
   // names: a file another package's target lists must be exported by the
   // package that owns it, so each subpackage's appendix exports its test
-  // files (the Mac's T14 found the first of them).
+  // files.
   ConvertedFile('//flutter/third_party/accessibility', condition: 'is_mac'),
   ConvertedFile(
     '//flutter/third_party/accessibility/ax',
@@ -2485,7 +2476,7 @@ exports_files([
 
 /// The files generated into `@skia` at fetch time: the engine's GN for Skia
 /// (`//flutter/skia`, a fork of Skia's BUILD.gn over Skia's `gn/*.gni`
-/// source lists) laid out over Skia's synced tree (research/07).
+/// source lists) laid out over Skia's synced tree.
 const List<ConvertedFile> fetchTimeFiles = <ConvertedFile>[
   ConvertedFile(
     '//flutter/skia',
@@ -2576,7 +2567,7 @@ cc_library(
 )
 ''',
   ),
-  // Skia's text modules (research/08, step 5): the engine's GN over Skia's
+  // Skia's text modules: the engine's GN over Skia's
   // module source lists, like //flutter/skia itself. Each is a package, so
   // the root's glob stops at it: each exports its own headers under the
   // path engine code includes them by, as skcms does.
@@ -2682,7 +2673,7 @@ cc_library(
     // directory), which reaches it as `interface_deps` of ocmock_shared's
     // cc_import; the header files themselves are ocmock_src's, a private
     // dependency of the dylib, so the headers library below joins the
-    // interface (the Mac's T28).
+    // interface.
     interfaceDeps: <String, List<String>>{
       'ocmock_shared': <String>['@ocmock//:ocmock_headers'],
     },
@@ -2796,7 +2787,7 @@ cc_library(
 )
 ''',
   ),
-  // The shader compiler's dependencies (research/08, step 1): the engine's
+  // The shader compiler's dependencies: the engine's
   // GN in the secondary source tree over synced trees it names by absolute
   // path (`$source_root/...`), and SPIRV-Headers' own GN.
   ConvertedFile('//third_party/inja'),
@@ -2886,7 +2877,7 @@ cc_library(
   ),
   // The two Khronos trees whose GN runs scripts (tables and headers
   // generated from SPIRV-Headers' grammars; glslang's build info): their
-  // action() targets become gn_action rules (research/08, step 2).
+  // action() targets become gn_action rules.
   ConvertedFile(
     '//flutter/third_party/vulkan-deps/spirv-tools/src',
     implicitDeps: <String>['@spirv-tools//:headers'],
@@ -3463,7 +3454,7 @@ exports_files(glob([
     // build directory, where run_tests.py runs the suites. Bazel runs a test
     // from its runfiles tree with the loader beside the binary, which
     // `@rpath/libvulkan.dylib` finds through the binary's @loader_path rpath
-    // (the Mac's T11: `Library not loaded: ./libvulkan.dylib`).
+    // (without it: `Library not loaded: ./libvulkan.dylib`).
     installNames: <String, String>{'libvulkan': '@rpath/libvulkan.dylib'},
     // loader.c includes generated/vk_loader_extensions.c, a source no GN
     // list names (ninja finds it through the depfile; a sandboxed compile

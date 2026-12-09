@@ -4,7 +4,7 @@
 
 # The snippets package under Bazel: its tests compiled by the frontend
 # server and run by package:test's precompiled runner
-# (build_defs/dart/dart_test.bzl; NEED_DECISION D14).
+# (build_defs/dart/dart_test.bzl).
 #
 #   bazel test //dev/snippets:tests
 

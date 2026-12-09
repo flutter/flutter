@@ -24,7 +24,7 @@ package(default_visibility = ["//visibility:public"])
 
 # The Linux embedding's alone (GN declares the configs under is_linux): a
 # wildcard build on a Mac skips them without fetching the arm64 sysroot
-# that gtk's select names there (the Mac's T53).
+# that gtk's select names there.
 _LINUX = ["@platforms//os:linux"]
 
 # pkg-config x11: [[], [], ["X11"], []]

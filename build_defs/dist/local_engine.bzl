@@ -27,7 +27,7 @@ entry that is a prefix of the path. `bazel build //engine/src/flutter:local_engi
 builds every artifact and the manifest; nothing is copied out of the output
 tree, and `--local-engine bazel-bin/engine/src/flutter` (or the
 configuration's bazel-out/<cfg>/bin/engine/src/flutter) is the directory to
-name (NEED_DECISION D15, research/16).
+name (engine/src/flutter/build/bazel/docs/artifacts.md).
 
 The entries come from the same attributes as install's (`contents`,
 `files`, `trees`; install_entries). Three cases keep a GN path one
@@ -239,7 +239,7 @@ assembled_directory = rule(
 # (Cache._denylistedBasenames): the code-signing lists a Mac's archives
 # carry for the recipe (entitlements.txt, without_entitlements.txt,
 # unsigned_binaries.txt), which every archive has at its root -- artifacts.zip's
-# and font-subset's would otherwise collide there (the Mac's T44).
+# and font-subset's would otherwise collide there.
 _CACHE_DENYLISTED_BASENAMES = ["entitlements.txt", "without_entitlements.txt", "unsigned_binaries.txt"]
 
 def _bundle_directory_impl(ctx):

@@ -142,8 +142,8 @@ FLUTTER_COPTS = CHROMIUM_CODE_COPTS + [
 # selector and override checks as errors). Plain lists, since a file names
 # them inside a select() branch (testing's suites under test_enable_metal),
 # where a select() cannot nest: macOS's extra -fapplication-extension is
-# the Apple phase's, on its platform. Nothing compiles Objective-C on the
-# other platforms.
+# MACOS_CFLAGS_OBJC's, below. Nothing compiles Objective-C off the Apple
+# platforms.
 FLUTTER_CFLAGS_OBJC = [
     "-Werror=overriding-method-mismatch",
     "-Werror=undeclared-selector",

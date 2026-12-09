@@ -6,10 +6,10 @@
 # tools (compile_platform from utils/compile_platform.gni, compiled_action
 # around gen_snapshot, bin_to_linkable) plus the macOS universal-binary and
 # cross-target plumbing of gen_snapshot itself, none of which the converter
-# reads yet. The pipeline below is that file's host path, target for target,
-# on the rules in //build_defs/dart:snapshot.bzl, with the
-# tools the wrapped Dart SDK build provides. The gen_snapshot/analyze_snapshot
-# exports (generate_snapshot_bins) are artifact packaging, a later phase.
+# reads. The pipeline below is that file's, target for target, on the rules
+# in //build_defs/dart:snapshot.bzl, with the tools the wrapped Dart SDK
+# build provides; a Mac host's universal gen_snapshot and
+# generate_snapshot_bins, which the root group lists, are at the end.
 
 load("@bazel_skylib//lib:selects.bzl", "selects")
 load("@rules_cc//cc:defs.bzl", "cc_library")
