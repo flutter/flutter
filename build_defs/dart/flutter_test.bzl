@@ -25,9 +25,11 @@ engine in the process (test_core's direct runner, the mode of `dart
 some_test.dart`, with stack traces chained as `flutter test` has them):
 results on stdout, exit status 1 on a failure. One flutter_tester per
 test file, from the package's directory,
-as `flutter test` runs them. The runner process that hosts package:test's
-protocol (per-test-case results, --name filters, test_core's shards) is the
-next step; see research/15.
+as `flutter test` runs them. `bazel test --test_filter=<regex>` selects
+tests by name as `flutter test --name` does, a `shard_count` splits a
+file's tests as test_core shards a suite, and the run's events go to
+test.outputs/test_results.json in package:test's JSON form (the bootstrap
+below).
 
 Sources are compiled under the virtual root kernel.bzl describes
 (org-dartlang-root:///<path from the execution root>), so the kernel is the

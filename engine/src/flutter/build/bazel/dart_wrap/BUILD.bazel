@@ -8,7 +8,7 @@
 # as cc_library facades around archives of their object files.
 #
 # The host is whatever runs the build (@host_platform: Linux x64 today, a
-# Mac of either CPU since the macOS port, research/20 M3): its clang, its
+# Mac of either CPU): its clang, its
 # cpython3 and its prebuilt Dart SDK go into the GN tree at the paths GN's
 # host_os/host_cpu name them by. The targets are the host's own, Linux
 # arm64, Android's ABIs, the Mac's two CPUs and iOS's device and simulator
@@ -591,7 +591,7 @@ gn_build(
         # host's and the arm64 cross build's (sysroot.gni asserts the
         # target CPU's exists; the host's own build does not read it). By
         # the host: a Mac building for Android has no Linux sysroot to
-        # offer and no use for one (the Mac's T14).
+        # offer and no use for one.
         "//engine/src/flutter/build/bazel:host_os_is_mac": {},
         "//conditions:default": {
             "@sysroot_linux_x64//:build_tree": "build/linux/debian_bullseye_amd64-sysroot",
@@ -765,7 +765,7 @@ cc_import(
 # for embedders, on BoringSSL and zlib. On the Apple platforms its GN target
 # (the dart_io template) names CoreFoundation, Security, Foundation and
 # CoreServices; without them a Mac's flutter_tester link fails on dart:io's
-# symbols (the Mac's T9 finding).
+# symbols.
 # buildifier: disable=no-hdrs-no-alwayslink
 cc_library(
     name = "common_embedder_dart_io",

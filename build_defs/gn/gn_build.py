@@ -392,7 +392,7 @@ def _make_archives(params, archive_objects, out_dir):
         # D: deterministic (zeroed uids and timestamps); c: create; s: index.
         _run([os.path.abspath(params["ar"]), "rcsD", os.path.abspath(output), "@" + response], cwd=out_dir)
         # The archive holds every object: an archiver that quietly skipped
-        # them (an 8-byte `!<arch>` with 404 objects listed, the Mac's T11)
+        # them (an 8-byte `!<arch>` with 404 objects listed, seen on a Mac)
         # would leave a link to fail far from here.
         listing = subprocess.run(
             [os.path.abspath(params["ar"]), "t", os.path.abspath(output)],
@@ -469,7 +469,7 @@ def _rbe_jobs(cpus):
     most 800 as the recipe caps it there (crbug.com/936864): ninja's Darwin
     build waits on its jobs' pipes with pselect(2), which is bounded by
     FD_SETSIZE, 1024 descriptors -- `ninja -j1280` on a 16-core Mac died
-    with "pipe: Too many open files" (the Mac tester's T76). A pipe per
+    with "pipe: Too many open files". A pipe per
     job besides needs the process's descriptor limit raised: macOS's
     default soft limit is 256.
     """

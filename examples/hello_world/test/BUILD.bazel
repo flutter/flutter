@@ -4,8 +4,7 @@
 
 # hello_world's tests under Bazel: each *_test.dart compiled by the frontend server
 # from a prelude kernel and run on the Bazel-built flutter_tester, as
-# `flutter test` runs it (//build_defs/dart:flutter_package_tests.bzl;
-# research/15).
+# `flutter test` runs it (//build_defs/dart:flutter_package_tests.bzl).
 #
 #   bazel test //examples/hello_world/test:tests
 

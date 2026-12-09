@@ -37,7 +37,7 @@ load("//build_defs/cc:apple.bzl", "MACOS_DEPLOYMENT_TARGET")
 # SDK, platform and toolchain paths GN's mac host toolchain compiles the
 # build's host tools with (build/toolchain/mac: -isysroot, -mmacosx-version-min).
 # A wrapped build on a Mac host takes these for every target -- an Android
-# target's gen_snapshot is a Mac binary (the Mac's T61: without them the
+# target's gen_snapshot is a Mac binary (without them the
 # host compiles ran with an empty -mmacosx-version-min=).
 MAC_HOST_GN_ARGS = {
     "mac_deployment_target": '"%s"' % MACOS_DEPLOYMENT_TARGET,

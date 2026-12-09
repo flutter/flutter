@@ -18,8 +18,8 @@ backend under its setting (//engine/src/flutter/impeller/tools: args.gni's
 impeller_enable_* as GN's formulas over the platform, or overridden): GLES 2
 (`gles`; not on the web), GLES 3 (`gles3`, language version 300) on the
 desktops, Android and the web, Vulkan (`vk`) on the desktops and Android,
-Metal (`mtl`) on the Apple platforms -- iOS has Metal alone (research/20
-M4, research/21). A backend's targets are incompatible where its setting is
+Metal (`mtl`) on the Apple platforms -- iOS has Metal alone. A backend's
+targets are incompatible where its setting is
 off, and the group lists the backends the setting admits. One backend's
 reflection library is the one dependents see, and its intermediates sit in
 the target's directory while the others' go under subdirectories: Metal's

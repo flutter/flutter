@@ -50,7 +50,7 @@ cold build drops from ~770 s to ~550 s on this machine, at the price of not
 catching undeclared inputs -- fine for a developer, not for CI.
 `--sandbox_base=/dev/shm` keeps the sandbox and puts its trees on tmpfs
 (~620 s), but Bazel deletes sandbox directories asynchronously and a large
-build can exhaust the tmpfs's inodes (the exit test alone used 7 M of 12 M
+build can exhaust the tmpfs's inodes (`display_list_unittests` alone used 7 M of 12 M
 and left its tree behind after `bazel shutdown`); use it knowingly, with
 `--experimental_sandbox_async_tree_delete_idle_threads=0` or a sweep of
 `/dev/shm/bazel-sandbox.*`. Both belong in `user.bazelrc`, not here.

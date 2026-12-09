@@ -154,7 +154,7 @@ _SOURCE_REPOSITORIES = {
         gn_build_files = ["engine/src/flutter/third_party/vulkan-deps/glslang/src/BUILD.gn"],
         gn_repository = "@glslang=//flutter/third_party/vulkan-deps/glslang/src",
     ),
-    # The shader compiler's dependencies (research/08): engine GN in the
+    # The shader compiler's dependencies: engine GN in the
     # secondary tree describing a synced tree by absolute path, converted at
     # fetch time like the codecs above.
     "flatbuffers": struct(
@@ -224,7 +224,7 @@ _SOURCE_REPOSITORIES = {
         path = "engine/src/flutter/third_party/llvm_libc",
         build_file = _OVERLAYS + ":llvm_libc/BUILD.llvm_libc.bazel",
     ),
-    # Text shaping for txt and Skia's skshaper (research/08, step 5): the
+    # Text shaping for txt and Skia's skshaper: the
     # secondary tree's GN over the synced tree.
     "harfbuzz": struct(
         path = "engine/src/flutter/third_party/harfbuzz",
@@ -232,7 +232,7 @@ _SOURCE_REPOSITORIES = {
         gn_build_files = ["engine/src/flutter/build/secondary/flutter/third_party/harfbuzz/BUILD.gn"],
         gn_repository = "@harfbuzz=//flutter/third_party/harfbuzz",
     ),
-    # Impeller's tessellator (research/08, step 4): the secondary tree's GN
+    # Impeller's tessellator: the secondary tree's GN
     # over the synced tree.
     "libtess2": struct(
         path = "engine/src/flutter/third_party/libtess2",
@@ -264,7 +264,7 @@ _SOURCE_REPOSITORIES = {
     ),
     # Skia as the engine builds it: //flutter/skia/BUILD.gn (the engine's
     # wrapper over Skia's gn/*.gni source lists), converted at fetch time so
-    # that Skia rolls need no regeneration (research/07). Skia's own Bazel
+    # that Skia rolls need no regeneration. Skia's own Bazel
     # files are not used: the engine builds Skia with its own flags.
     "skia": struct(
         path = "engine/src/flutter/third_party/skia",

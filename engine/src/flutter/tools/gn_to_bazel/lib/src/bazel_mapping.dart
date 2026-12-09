@@ -73,7 +73,7 @@ const Map<String, String> testSizes = <String, String>{
   // out at small's 60 s on a machine running the other suites.
   'display_list_rendertests': 'medium',
   // 91 s on a Mac (504 tests: the accessibility bridge's there), where
-  // small's 60 s stopped it at 364 (the Mac's T14).
+  // small's 60 s stopped it at 364.
   'common_cpp_unittests': 'medium',
   // The macOS shell's suite: 29 files of engine runs over the fixtures,
   // each test twice and shuffled (testRuns), on a Mac.
@@ -81,8 +81,8 @@ const Map<String, String> testSizes = <String, String>{
   // 56 tests, each initializing a git repository and committing to it:
   // ~2 s a test on Linux (54 of them inside small's 60 s on a machine
   // building the GPU backends at the same time), 10–13 s on a Mac
-  // (medium's 300 s stopped it twice on a Mac running the engine wildcard,
-  // the Mac tester's T73 and T81; the licenses builder's bot, with the
+  // (medium's 300 s stopped it twice on a Mac running the engine wildcard;
+  // the licenses builder's bot, with the
   // machine to itself, is well inside).
   'licenses_cpp_testrunner': 'large',
   // 77 s alone (195 tests: the embedder on the software, GL and Vulkan
@@ -122,8 +122,8 @@ const Map<String, int> testShardCounts = <String, int>{
   // and under a minute in an unoptimized one when the machine has the
   // cores.
   'impeller_unittests': 16,
-  // 2,967 goldens over five backends on a Mac, some 10 a second (the Mac's
-  // T53D: 630 in 60 s): eight shards of a minute or so.
+  // 2,967 goldens over five backends on a Mac, some 10 a second (630 in
+  // 60 s): eight shards of a minute or so.
   'impeller_golden_tests': 8,
 };
 
@@ -342,7 +342,7 @@ const Map<String, TestRun> testRuns = <String, TestRun>{
   // (flutter/flutter#104789). It skips the suite on host_debug builds for
   // flakiness (flutter/flutter#127441); Bazel runs it in every
   // configuration and retries it (`flaky`): the shuffled second pass
-  // depends on the order it draws (the Mac's T53C: 235/235, then
+  // depends on the order it draws (on a Mac: 235/235, then
   // FlutterTextInputSemanticsObjectTest after an engine shutdown) -- the
   // flakiness is the suite's to fix.
   '//flutter/shell/platform/darwin/macos:flutter_desktop_darwin_unittests': TestRun(
@@ -520,7 +520,7 @@ const Map<String, Map<String, String>> templateAttributeOverrides = <String, Map
         '{"@vector_math//:dart_sources": "engine/src/flutter/third_party/pkg/vector_math"}',
   },
   // The iOS scenario app's platform_view.dart and locale_initialization.dart
-  // import package:vector_math (the Mac's T29).
+  // import package:vector_math.
   '//flutter/testing/ios_scenario_app:ios_scenario_app_snapshot': <String, String>{
     'dart_packages':
         '{"@vector_math//:dart_sources": "engine/src/flutter/third_party/pkg/vector_math"}',
@@ -592,7 +592,7 @@ const Map<String, String> labelOverrides = <String, String>{
       '//engine/src/flutter/build/bazel/dart_wrap:libprotozero',
   '//third_party/perfetto:libprotozero': '//engine/src/flutter/build/bazel/dart_wrap:libprotozero',
   // Skia, generated into @skia at fetch time from the engine's GN over the
-  // synced tree (research/07), and Skia's codec and font dependencies, each
+  // synced tree, and Skia's codec and font dependencies, each
   // generated the same way from its own small GN file.
   '//flutter/skia': '@skia',
   '//flutter/skia:skia': '@skia',
@@ -607,7 +607,7 @@ const Map<String, String> labelOverrides = <String, String>{
   // secondary tree over the synced tree.
   '//flutter/third_party/ocmock': '@ocmock',
   '//third_party/libpng': '@libpng',
-  // The shader compiler's dependencies (research/08): engine GN in the
+  // The shader compiler's dependencies: engine GN in the
   // secondary tree over synced trees (inja, json, SPIRV-Cross, flatbuffers)
   // and SPIRV-Headers' own GN, each a fetch-time repository.
   '//third_party/inja': '@inja',
@@ -1659,7 +1659,7 @@ final Map<String, String> conditionSettings = Map<String, String>.unmodifiable(<
   'skia_use_fontconfig': '//engine/src/flutter/txt:fontconfig',
   // The web build's per-variant arguments (the wasm toolchains'
   // extra_toolchain_args in //flutter/third_party/canvaskit/BUILD.gn):
-  // build settings a variant's platform sets (build/bazel/web; research/12).
+  // build settings a variant's platform sets (build/bazel/web).
   for (final String argument in webVariantArguments) argument: '$_webSettings:${argument}_on',
   // skia.gni's `skia_enable_fontmgr_custom_directory = skia_use_freetype &&
   // !is_canvaskit`, which tools/gn passes as false for the web build and no
@@ -1686,7 +1686,7 @@ final Map<String, String> conditionSettings = Map<String, String>.unmodifiable(<
   'use_flutter_cxx': '//engine/src/flutter/build/bazel:flutter_cxx',
   // build/toolchain/clang.gni's stripped_symbols (tools/gn: on unless
   // --no-stripped; off for Android): build/bazel's `stripped` flag, which
-  // the aspect that places binaries reads (D9).
+  // the aspect that places binaries reads.
   'stripped_symbols': '//engine/src/flutter/build/bazel:stripped_enabled',
   // shell/config.gni's backend arguments, as its defaults and tools/gn set
   // them by platform: the groups in //flutter/shell's appendix.
@@ -1792,7 +1792,7 @@ const Map<String, String> _hostOsSettings = <String, String>{
 /// (txt, impeller/fixtures: a Mac's emoji font, see [hostFiles]). Not the
 /// generation's own assumption, since the strings GN builds from host_os
 /// (the prebuilt SDK's directory, the artifacts' names) are the host's
-/// constants of @host_platform at their use sites (research/20 §8).
+/// constants of @host_platform at their use sites.
 const Map<String, GnValue> hostOsCases = <String, GnValue>{
   // The hosts the Bazel build runs on: Linux and a Mac. A Windows host's
   // branches (`.exe`, `.dll`) are no case, as a Windows host is no
@@ -2702,8 +2702,8 @@ const Map<String, TemplateMapping> templateMappings = <String, TemplateMapping>{
   // an APK around android.app.NativeActivity -- the manifest from its
   // template, the suite's shared library over the invocation's deps, the
   // script that links, aligns and signs the APK (build_defs/android's
-  // native_activity_apk, the same three targets); the Android test phase
-  // runs it.
+  // native_activity_apk, the same three targets); CI's emulator builder
+  // builds it, and nothing there runs it.
   'native_activity_apk': TemplateMapping(
     '//build_defs/android:native_activity_apk.bzl',
     'native_activity_apk',
@@ -2737,7 +2737,7 @@ const Map<String, TemplateMapping> templateMappings = <String, TemplateMapping>{
   // with extra_toolchain_args, the arguments GN re-evaluates Skia and the
   // engine's libraries under in that toolchain; a platform here, whose
   // flags set the web build's settings and the emscripten toolchain's
-  // features (wasm_platform; research/12).
+  // features (wasm_platform).
   'wasm_toolchain': TemplateMapping(
     '//build_defs/web:wasm.bzl',
     'wasm_platform',
@@ -3221,7 +3221,7 @@ const GnCasedValue _skiaGlStandard = GnCasedValue('target_os', <String, String>{
 /// builders.dart assumes it): the name GLFW opens the Vulkan loader by --
 /// libvulkan.so.1 on a Linux host, GLFW's own default there, and
 /// libvulkan.dylib on a Mac, where GLFW would otherwise open
-/// libvulkan.1.dylib, a Vulkan SDK's (the Mac's T53D: the golden suite's
+/// libvulkan.1.dylib, a Vulkan SDK's (without it the golden suite's
 /// Vulkan variants find no Vulkan). Empty for the other targets, as GN
 /// builds nothing of GLFW for them. The values carry their quotes, as
 /// tools/gn passes them (`\\"libvulkan.dylib\\"`): the define is a C string.
@@ -3297,8 +3297,8 @@ Assumptions generationAssumptions() {
     'default_library_type': const GnStringValue('static_library'),
     'host_cpu': const GnStringValue('x64'),
     'host_os': const GnStringValue('linux'),
-    // Not here: is_mac, a condition since the macOS port (10-26,
-    // research/20), and is_ios since the iOS port's (10-27, research/21):
+    // Not here: is_mac, a condition since the macOS port, and is_ios
+    // since the iOS port's:
     // the macOS and iOS platforms select their branches, as Android's and
     // the web's do theirs. is_apple is BUILDCONFIG.gn's `is_ios || is_mac`,
     // which the scope does not evaluate and so spells here
@@ -3414,7 +3414,7 @@ Assumptions generationAssumptions() {
       '//flutter/third_party/canvaskit/icu_bidi',
     ),
     // The arguments tools/gn passes differently for the web, for a Mac and
-    // for iOS (research/12, research/20, research/21): the host's value
+    // for iOS: the host's value
     // elsewhere.
     for (final MapEntry<String, ({bool host, bool web, bool mac, bool ios})> argument
         in perTargetOsArguments.entries)
@@ -3450,7 +3450,7 @@ Condition _perOsCondition(
 /// branches of `to_gn_args`), which GN derives from nothing and the
 /// generation scope takes as formulas over the OS, so that `if
 /// (skia_use_vulkan)` renders as a select() on the platform: what GN's
-/// builds say, with no flag (NEED_DECISION D4, design A). The arguments the
+/// builds say, with no flag. The arguments the
 /// six wasm toolchains set per variant (`skia_use_icu`, the codec decoders,
 /// ...) are not here: those are the variants' flags. An Android or Fuchsia
 /// build takes the host's values, as tools/gn gives them; an iOS build
@@ -3723,7 +3723,7 @@ Assumptions linuxHostAssumptions() {
     'skia_use_dng_sdk': GnBoolValue(false),
     'skia_use_expat': GnBoolValue(true),
     'skia_use_gl': GnBoolValue(true),
-    // tools/gn on a Mac alone (research/20): off for a Linux host.
+    // tools/gn on a Mac alone: off for a Linux host.
     'allow_deprecated_api_calls': GnBoolValue(false),
     'skia_use_metal': GnBoolValue(false),
     'skia_use_icu': GnBoolValue(true),

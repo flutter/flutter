@@ -5,7 +5,7 @@
         "runs each --type as the Bazel suites of the build (ci/builders/BUILD.bazel). Not yet:",
         "ci/host_debug_no_prebuilt_dart_sdk (the Dart SDK from source: too slow for a cold bot),",
         "and the malioc diff (GN's Mali offline compiler analysis has no Bazel counterpart).",
-        "Bazel's actions run on the bot (--no-rbe, use_rbe false); a remote cache is for later."
+        "Bazel's actions run on RBE (--bazel-rbe); --no-rbe keeps the recipe from starting reclient."
     ],
     "builds": [
         {

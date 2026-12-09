@@ -56,14 +56,16 @@ the package's `lib/` and `test/` are copies (7.5 MB: dom_http_fetch_test
 fetches a file of `lib/`, other tests their fixtures), with a `.dart_tool`
 of its own, so that what felt writes there stays out of the runfiles.
 One test target per file and suite, `<suite>/<file>`, a `test_suite` per
-felt suite, `:chrome_tests` over the sixteen Chrome suites -- the CanvasKit
+felt suite, `:chrome_tests` over Chrome's suites -- the CanvasKit
 `chromium` and `full` variants, skwasm's cross-origin-isolated and
 single-threaded runs, wimp, WebParagraph, dart2wasm's engine suite, the
-three fallbacks suites (whose bundle compiles a file twice, dart2wasm-skwasm
-and dart2js-canvaskit side by side) -- `:firefox_tests` over the nine
-Firefox suites (`@firefox`, the release the lock pins, through
-`FIREFOX_EXECUTABLE`; felt starts an X display itself, the host's Xvfb,
-inside the sandbox) and `:tests` over both; the files run in parallel
+fallbacks suites (whose bundle compiles a file twice, dart2wasm-skwasm
+and dart2js-canvaskit side by side) -- `:firefox_tests` over Firefox's
+(`@firefox`, the release the lock pins, through `FIREFOX_EXECUTABLE`; on
+Linux felt starts an X display for it, the build's `Xvfb` below, inside
+the sandbox) and `:tests` over both. A suite felt keeps off CI
+(`enable-ci: false`: Firefox's wimp suite) is declared `manual`: out of
+those three, run by its own name. The files run in parallel
 (felt's browsers take a free debugger port now, not a constant). The tests
 run with no network (`block-network`): felt's Skia Gold client finds Gold
 unreachable and the goldens compare nothing, as for a developer offline --
@@ -149,8 +151,9 @@ fontconfig to the sysroot's
 directory of the test's own
 (`FONTCONFIG_FILE`: a rendering depends on no font of the host, and
 fontconfig scans twenty files rather than the host's hundreds), and execs the
-browser: the browser process alone, so that felt's Dart VM and the Xvfb
-it starts keep the host's libraries. `web_ui_test` and
+browser: the browser process alone, so that felt's Dart VM keeps the
+host's libraries (the Xvfb it starts has a launcher of its own, below).
+`web_ui_test` and
 `dart_test` take the launcher as their `browser` (flutter_tools' web shard
 also wraps chromedriver). Under it Chrome loads 80 libraries from the
 sysroot and 8 from the host: `ld-linux`, `libc`, `libm`, `libdl`,
@@ -167,8 +170,9 @@ written beside the launcher's script by the rule. The label flag
 nothing). Without Mesa, Firefox's WebGL suites fail as "Skwasm requires
 WebGL support": the host's Mesa cannot load beside the sysroot's older
 `libdrm` and `libexpat`, which is the general hazard of mixing the two --
-the closure must be complete. Measured on this host, the 923 tests with
-`--local_test_jobs=6`: with the sysroot's libraries but the host's fonts
+the closure must be complete. Measured on this host when the suites held
+923 tests, with `--local_test_jobs=6`: with the sysroot's libraries but
+the host's fonts
 (the first form of this), 923 pass in 2,071 s of wall time, the per-test
 sums Chrome 4,028 s (545 tests, median 5.7 s) and Firefox 4,764 s (375,
 median 12.0 s); with the host's libraries (the flag) 923 pass in 2,295 s
@@ -209,26 +213,28 @@ Firefox names it). One thing of X stays the host's: `xkbcomp`, the keymap
 compiler Xvfb runs at the path built into it, `/usr/bin/xkbcomp`
 (x11-xkb-utils; without it the server falls back to its pre-XKB keymap,
 with a warning). Under `--//build_defs/web:browser_libraries=//build_defs/web:host_libraries`
-the script hands over to the host's Xvfb, the next on PATH. Measured: the
-923 tests pass in 1,488 s of wall time, Firefox's 377 at a median of 7.9 s
+the script hands over to the host's Xvfb, the next on PATH. Measured on
+the same 923 tests: they pass in 1,488 s of wall time, Firefox's 377 at a
+median of 7.9 s
 (9.3 s on the host's Xvfb, which scans the host's font directories at
 start; the host-libraries form's 8.0), Chrome's 546 at 5.0 s (unchanged
 path; 5.1 before). The sysroot's Xvfb loads 29 libraries from the sysroot
 and glibc's 6 from the host.
 
 ```sh
-bazel test //engine/src/flutter/lib/web_ui:tests                              # Chrome's sixteen suites and Firefox's nine (923 tests with the eight before the roll)
+bazel test //engine/src/flutter/lib/web_ui:tests                              # the suites CI runs on Chrome and on Firefox
 bazel test --//build_defs/web:browser_libraries=//build_defs/web:host_libraries //engine/src/flutter/lib/web_ui:tests   # the host's libraries
-bazel test //engine/src/flutter/lib/web_ui:chrome_tests                       # 546 tests
-bazel test //engine/src/flutter/lib/web_ui:chrome-dart2js-canvaskit-engine   # 86 files; felt's suite of that name
+bazel test //engine/src/flutter/lib/web_ui:chrome_tests                       # Chrome's alone
+bazel test //engine/src/flutter/lib/web_ui:chrome-dart2js-canvaskit-engine   # felt's suite of that name
 bazel test //engine/src/flutter/lib/web_ui:chrome-dart2js-canvaskit-engine/alarm_clock_test
 bazel build //engine/src/flutter/lib/web_ui:bundles/dart2js-canvaskit-engine   # the compiles alone
 ```
 
-`chrome-dart2js-canvaskit-engine`: 86 of 86 files, 1,274 cases and 13
-skipped, in 4m18s from cold (the compiles included) -- what `felt test
---suite=chrome-dart2js-canvaskit-engine` counts. Chrome's sixteen: 546
-files, 10,448 cases and 121 skipped, 19 minutes from cold with the 336
-compiles; Firefox's eight before the roll (nine since, with
-`firefox-dart2wasm-wimp-ui`): 377 files, 6,504 cases and 247 skipped, 19
-minutes of runs. Safari and Edge (other hosts) stay felt's.
+Measured when `chrome-dart2js-canvaskit-engine` had 86 files: 86 of 86,
+1,274 cases and 13 skipped, in 4m18s from cold (the compiles included) --
+what `felt test --suite=chrome-dart2js-canvaskit-engine` counted. Chrome's
+sixteen suites then: 546 files, 10,448 cases and 121 skipped, 19 minutes
+from cold with the 336 compiles; Firefox's eight then: 377 files, 6,504
+cases and 247 skipped, 19 minutes of runs. What the suites hold today:
+`bazel query 'tests(//engine/src/flutter/lib/web_ui:tests)'`. Safari and
+Edge (other hosts) stay felt's.

@@ -91,7 +91,7 @@ Future<int> run(List<String> arguments) async {
       help:
           'EXPERIMENTAL: evaluate for another host than the Linux x64 one the checked-in files '
           'assume (macos-arm64, macos-x64), with --out-dir, to see what of the generated files '
-          'depends on the host (research/20 §8).',
+          'depends on the host.',
     )
     ..addFlag(
       'check',

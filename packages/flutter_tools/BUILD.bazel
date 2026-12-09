@@ -5,7 +5,7 @@
 # flutter_tools' sources and its tests under Bazel: each test compiled by
 # the frontend server for the VM and run by package:test's precompiled
 # runner from this directory, as `dart test` runs them
-# (build_defs/dart/dart_test.bzl; research/15).
+# (build_defs/dart/dart_test.bzl).
 #
 #   bazel test //packages/flutter_tools:general_shard
 
@@ -281,7 +281,7 @@ _IOS_USB_CACHE = {
 # versioned bundle of directory links that the repository's globs follow,
 # so that laid file by file it comes flat and a codesign refuses it;
 # //build_defs/engine's prebuilt_host_engine_*_directory lay those as
-# directory artifacts with the links made again (the Mac's T78).
+# directory artifacts with the links made again.
 _TREE_ENGINE_CACHE_FILES = {
     "//engine/src/flutter/build/archives:host_engine_directory": "artifacts/engine/" + _HOST_ENGINE,
     "//engine/src/flutter/build/archives:host_engine_profile_directory": "artifacts/engine/" + _HOST_ENGINE + "-profile",
@@ -595,7 +595,7 @@ _INTEGRATION_ANDROID = [
 # macos and ios targets a created project. Those cases want the apple
 # shard's arrangement -- xcodebuild outside the sandbox, the iOS engine, the
 # engine directories and the Xcode build-phase scripts writable -- which
-# the android shard has no reason to carry (the Mac tester's T85: the iOS
+# the android shard has no reason to carry (on a Mac the iOS
 # case fetched the engine into the read-only cache, the macOS case's build
 # phase bootstrapped the checkout's own tool). So the android shard runs
 # the files' other cases on every host (_INTEGRATION_ANDROID_CASES, `dart
@@ -632,7 +632,7 @@ _INTEGRATION_EXCLUDED = [
 # The integration shard's files that build for macOS or iOS through the tool
 # (`flutter build macos|ios`, Xcode, Swift Package Manager, CocoaPods): a
 # shard of their own, the apple shard below, compatible with a Mac host
-# alone (NEED_DECISION Q31), from the facsimile's universal
+# alone, from the facsimile's universal
 # FlutterMacOS.xcframework and gen_snapshots and its iOS engine artifacts.
 # On Linux each would only report itself skipped (`skip: !platform.isMacOS`).
 _INTEGRATION_APPLE_MACOS = [
@@ -664,7 +664,7 @@ _INTEGRATION_APPLE = _INTEGRATION_APPLE_MACOS + _INTEGRATION_APPLE_IOS
 # add-to-app project's `xcodebuild -sdk iphoneos` with automatic signing.
 # They want an Apple development certificate in the host's keychain and a
 # provisioning profile for the app -- a CI Mac's, not every developer's
-# ("No valid code signing certificates were found", the Mac's T50 and T51)
+# ("No valid code signing certificates were found")
 # -- so they are a shard of their own (apple_signed_shard, manual: run by
 # name on a Mac so provisioned). Two files sign in some of their cases only:
 # the apple shard runs their other cases (_INTEGRATION_APPLE_UNSIGNED_CASES),
@@ -1036,7 +1036,7 @@ _ANDROID_TOOL_CACHE = select({
 # Gradle plugin's own tests -- from the facsimile with the engine's Android
 # artifacts, the checkout's SDK and the engine's JDK.
 #
-# These tests reach the network, by decision (10-26): Gradle fetches its
+# These tests reach the network, by design: Gradle fetches its
 # distribution, the Android Gradle plugin, Kotlin and the libraries an app
 # depends on from Google's and Maven Central's repositories at build time
 # -- nothing of that is in the checkout, and a pinned mirror of it would be

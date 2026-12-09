@@ -6,7 +6,7 @@
 # --dart-define=dart.vm.product=true test_release/` runs (dev/bots; the
 # README beside them), compiled with kReleaseMode true from a prelude of its
 # own, and run on the Bazel-built flutter_tester
-# (//build_defs/dart:flutter_package_tests.bzl; research/15).
+# (//build_defs/dart:flutter_package_tests.bzl).
 #
 #   bazel test //packages/flutter/test_release:tests
 

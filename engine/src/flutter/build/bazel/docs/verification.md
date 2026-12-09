@@ -3,12 +3,12 @@
 ## What to run before landing: the suites no single wildcard covers
 
 `bazel test //engine/src/flutter/...` is the engine's gate on either host
-(1,427 tests on Linux x64 after the roll, 968 declared on a Mac), but
+(some 1,400 tests on Linux x64, some 970 declared on a Mac), but
 several suites are
 outside it by design, and a change can break one of them without a wildcard
-noticing -- as 418 did to the Android tool tests (the facsimile's engine
-stamp changed under the Maven repository the Gradle plugin reads; found at
-the first rerun, 440) and 436 to a Mac's wildcard (the aggregate `:tests`
+noticing -- as one change did to the Android tool tests (the facsimile's
+engine stamp changed under the Maven repository the Gradle plugin reads;
+found at the first rerun) and another to a Mac's wildcard (the aggregate `:tests`
 listed suites tagged `manual`; a test_suite runs what it lists). The full
 set, per host, with what each takes from a warm cache on a 24-core machine:
 
@@ -38,8 +38,8 @@ other configurations besides the default one -- the ASan build
 (`--config=host_release_test`), each with
 `//engine/src/flutter/build/bazel/gl_wrap/tests:all` and a suite that loads
 the backends (`shell_unittests` under ASan, `impeller_unittests` under
-ThinLTO): 576, run in the debug configuration alone, left the ASan build
-unable to link the backends' three shared libraries (577). GN's link flags
+ThinLTO): a change run in the debug configuration alone once left the ASan
+build unable to link the backends' three shared libraries. GN's link flags
 depend on the configuration in ways a comparison of compile commands does
 not show (a sanitizer takes `-z defs` and `--as-needed` off), so a new
 shared library's link line is compared with GN's in those configurations
@@ -57,7 +57,13 @@ binaries nobody thought to look at (`flutter_tester` linked Metal weakly,
 the iOS test library was linked `-fapplication-extension`, and
 `impeller_golden_tests` lacked an rpath GN gives it).
 `bazel query 'tests(<suite>)' | wc -l` says what a suite
-holds on this host before a run. Disk: the framework tests' kernels and the
+holds on this host before a run. A test that fails once is not always
+the change's: CI's recipe runs a failed test step again, three attempts
+in all, and a few of upstream's tests fail a first attempt now and then
+on upstream's own bots, where a later attempt hides it. A local run has
+one attempt unless `--flaky_test_attempts=3` gives it the recipe's; its
+summary then says `FLAKY` for what had to run again.
+Disk: the framework tests' kernels and the
 engine's extra configurations write on the order of a gigabyte a minute at
 full load, and the home-directory disk cache (`--disk_cache` in the root
 `.bazelrc`, collected to its cap by the idle server) grows with them -- the

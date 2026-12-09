@@ -185,7 +185,7 @@ engine for three CPUs in three modes through `in_configuration` -- the
 Android builders' configurations, `-c opt` in debug too (`compilation_mode`),
 so that a debug build shares `bazel-out/android_<cpu>_debug-opt/` with
 `--config=android_debug_<cpu>` -- hours the first time, cached afterwards.
-**These tests reach the network, by decision:** Gradle fetches its
+**These tests reach the network, by design:** Gradle fetches its
 distribution, the Android Gradle plugin, Kotlin and the libraries an app
 depends on from Google's and Maven Central's repositories at build time;
 nothing of that is in the checkout, and a pinned mirror of it would be a
