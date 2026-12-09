@@ -122,7 +122,7 @@ pinned browser wherever they run and not the host's; Chrome's system
 libraries (X11, NSS, GTK, ...) come from the runtime sysroot through the
 same launcher the web engine's tests use (see "The web engine's unit
 tests").
-The desktop shard (`//packages/flutter_tools:desktop_shard`, 13 files)
+The desktop shard (`//packages/flutter_tools:desktop_shard`, 14 files)
 builds and runs Linux desktop apps through the tool: `flutter build linux`
 (`--config-only` and whole), the native-asset and data-asset tests,
 `flutter run -d linux`, and overall_experience_test, which runs the tool
@@ -153,9 +153,10 @@ at the sysroot's modules rather than the host's, which GLib would load into
 the sysroot's GLib from the path built into it), and `display` (the same
 `display_launcher` Xvfb) gives each test an X display of its own: the
 runner starts the server with `-displayfd`, exports `DISPLAY` and stops it
-after, as xvfb-run would. Measured: the 13 files pass in 719 s of wall
-time at `--local_test_jobs=3` (per-test sum 1,986 s; record_use_caching_test
-the longest at 336 s), on a host with no cmake, clang or GTK of its own.
+after, as xvfb-run would. Measured: the 14 files pass in 690 s of wall
+time at `--local_test_jobs=2` under the prebuilt engine (per-test sum
+1,161 s; record_use_caching_test the longest at 188 s), on a host with no
+cmake, clang or GTK of its own.
 
 The Android shard (`//packages/flutter_tools:android_shard`, 25 files; the
 root's `//:android_tool_tests`) builds apps, plugins and modules for
@@ -241,9 +242,9 @@ multiple_windows' (a package outside the pub workspace: its dependencies
 named as `roots`, since the lock's tables do not know them) -- 1,644 files
 and 22,676 cases, every `flutter test` tree of the framework_tests shard a
 Linux host runs -- plus the Impeller, no-tracking and release/profile runs,
-flutter_tools' general shard (277 files) and commands shard (the hermetic
+flutter_tools' general shard (278 files) and commands shard (the hermetic
 half, 68; the permeable half, 11) and its integration shard where a Linux host
-can run it (73 of 117 files), its desktop shard (13 more) and its Android
+can run it (65 of 123 files), its desktop shard (14 more) and its Android
 shard (25, with the network; one file is macOS's), its web shard
 (18 files, on the pinned Chrome) and, on a Mac host, its apple shard (the
 13 files that build for macOS or iOS through Xcode: 6 whole and 2 in part

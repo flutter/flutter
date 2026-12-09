@@ -754,6 +754,7 @@ browser_launcher(
 # build and a display of each test's own.
 _INTEGRATION_DESKTOP = [
     "test/integration.shard/build_linux_config_only_test.dart",
+    "test/integration.shard/flutter_build_linux_test.dart",
     "test/integration.shard/overall_experience_test.dart",
     "test/integration.shard/isolated/dart_data_asset_conflicting_assets_test.dart",
     "test/integration.shard/isolated/dart_data_asset_flutter_build_test.dart",
