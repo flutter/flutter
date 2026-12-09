@@ -24,6 +24,7 @@ import '../cache.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
 import '../emulator.dart';
+import '../flutter_plugins.dart';
 import '../project.dart';
 import '../vmservice.dart';
 import 'extension_build_manager.dart';
@@ -569,6 +570,7 @@ class ExtensionDevices extends PollingDeviceDiscovery {
     required this._extensionManager,
     required this._fileSystem,
     required this._logger,
+    required this._projectFactory,
     this._artifacts,
     this._cache,
     this._config,
@@ -581,6 +583,7 @@ class ExtensionDevices extends PollingDeviceDiscovery {
   final ExtensionManager _extensionManager;
   final FileSystem _fileSystem;
   final Logger _logger;
+  final FlutterProjectFactory _projectFactory;
   final _devicesByKey = <(ExtensionConnection, String), ExtensionBackedDevice>{};
   final _diagnosticsByConnection = <ExtensionConnection, String>{};
 
@@ -663,6 +666,7 @@ class ExtensionDevices extends PollingDeviceDiscovery {
             deviceService: service,
             fileSystem: _fileSystem,
             logger: _logger,
+            projectFactory: _projectFactory,
             targetDevice: targetDevice,
           );
           _devicesByKey[key] = device;
@@ -717,6 +721,7 @@ class ExtensionBackedDevice extends Device {
     required this._deviceService,
     required this._fileSystem,
     required super.logger,
+    required this._projectFactory,
     required this._targetDevice,
     this._artifacts,
     this._cache,
@@ -735,6 +740,7 @@ class ExtensionBackedDevice extends Device {
   final ExtensionConnection connection;
   final DeviceService _deviceService;
   final FileSystem _fileSystem;
+  final FlutterProjectFactory _projectFactory;
   TargetDevice _targetDevice;
   Future<ExtensionDeviceLogReader>? _logReader;
   bool _disposed = false;
@@ -989,7 +995,11 @@ class ExtensionBackedDevice extends Device {
       return LaunchResult.failed();
     }
 
-    final String targetMainPath = mainPath ?? 'lib/main.dart';
+    final Directory projectDir = _fileSystem.currentDirectory;
+    final String targetMainPath = _fileSystem
+        .file(mainPath ?? _fileSystem.path.join('lib', 'main.dart'))
+        .absolute
+        .path;
     logger.printTrace('Building application using extension target "$buildTargetName"...');
 
     final List<ExtensionBuildTarget> targets = await _buildManager.getBuildTargets();
@@ -1001,53 +1011,61 @@ class ExtensionBackedDevice extends Device {
       return LaunchResult.failed();
     }
 
-    final Directory projectDir = _fileSystem.currentDirectory;
     final Directory buildOutputDir = projectDir.childDirectory(
       _config != null ? getBuildDirectory(_config, _fileSystem) : 'build',
     );
-    final Directory outputDir = target.outputDir.contains('{')
-        ? resolveExtensionOutputDir(
-            buildMode: buildMode,
-            buildOutputDir: buildOutputDir,
-            fileSystem: _fileSystem,
-            projectDir: projectDir,
-            target: target,
-          )
-        : _fileSystem.directory(
-            _fileSystem.path.isRelative(target.outputDir)
-                ? _fileSystem.path.join(projectDir.path, target.outputDir)
-                : target.outputDir,
-          );
+    final String? selectedTargetPlatform =
+        _targetDevice.targetPlatform ?? target.targetPlatforms.firstOrNull;
+    final Directory outputDir = resolveExtensionOutputDir(
+      buildMode: buildMode,
+      buildOutputDir: buildOutputDir,
+      fileSystem: _fileSystem,
+      projectDir: projectDir,
+      target: target,
+      targetPlatform: selectedTargetPlatform,
+    );
     final Map<String, String> resolvedArtifacts = _artifacts != null
         ? resolveExtensionBuildTargetArtifacts(
             artifacts: _artifacts,
             buildMode: buildMode,
             target: target,
+            targetPlatform: selectedTargetPlatform,
           )
         : const <String, String>{};
+    final List<ExtensionPlugin> plugins = await resolveExtensionBuildTargetPlugins(
+      logger: logger,
+      project: _projectFactory.fromDirectory(projectDir),
+      releaseMode: buildMode.isRelease,
+      target: target,
+    );
 
     final String flutterRootPath = _cache?.flutterRoot ?? projectDir.path;
 
-    final ExtensionBuildResult result = await _buildManager.build(
-      buildMode: buildMode,
-      flutterRoot: _fileSystem.directory(flutterRootPath).uri,
-      mainPath: targetMainPath,
-      outputDir: outputDir.uri,
-      projectRoot: projectDir.uri,
-      resolvedArtifacts: resolvedArtifacts,
-      targetName: buildTargetName,
-    );
-    if (!result.success) {
-      final String? errorMessage = result.errorMessage;
-      logger.printError(
-        errorMessage != null && errorMessage.isNotEmpty
-            ? 'Build failed: $errorMessage'
-            : 'Build failed.',
+    final ExtensionBuildResult result;
+    try {
+      result = await _buildManager.build(
+        context: ExtensionBuildContext(
+          buildMode: buildMode,
+          flutterRoot: _fileSystem.directory(flutterRootPath).uri,
+          mainPath: targetMainPath,
+          outputDir: outputDir.uri,
+          plugins: plugins,
+          projectRoot: projectDir.uri,
+          resolvedArtifacts: resolvedArtifacts,
+          targetDeviceId: id,
+          targetPlatform: selectedTargetPlatform,
+          trackWidgetCreation:
+              buildMode == BuildMode.debug && debuggingOptions.buildInfo.trackWidgetCreation,
+          treeShakeIcons: debuggingOptions.buildInfo.treeShakeIcons,
+        ),
+        targetName: buildTargetName,
       );
+    } on ToolExtensionException catch (e) {
+      logger.printError(e.message.isNotEmpty ? 'Build failed: ${e.message}' : 'Build failed.');
       return LaunchResult.failed();
     }
     final Uri? executableUri = result.executableUri;
-    if (executableUri == null || !executableUri.isValidFileUri) {
+    if (executableUri == null || !executableUri.isValidArtifactUri) {
       logger.printError(
         'Extension build target "$buildTargetName" did not return a valid executableUri.',
       );
