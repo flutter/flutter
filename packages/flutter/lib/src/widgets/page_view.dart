@@ -12,6 +12,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 
 import 'basic.dart';
@@ -385,18 +386,9 @@ class _PagePosition extends ScrollPositionWithSingleContext implements PageMetri
       return;
     }
     final double? oldPage = page;
-    final double oldViewportFraction = _viewportFraction;
     _viewportFraction = value;
     if (oldPage != null) {
       forcePixels(getPixelsFromPage(oldPage));
-      // A ballistic simulation, such as the one that follows a fling, targets
-      // pixels computed with the old viewport fraction. Restart it from the
-      // new pixels, scaling the velocity to the new page size, so that it
-      // settles on a page.
-      final ScrollActivity? currentActivity = activity;
-      if (currentActivity is BallisticScrollActivity) {
-        goBallistic(currentActivity.velocity * value / oldViewportFraction);
-      }
     }
   }
 
@@ -407,6 +399,52 @@ class _PagePosition extends ScrollPositionWithSingleContext implements PageMetri
   // The value is 0 if viewportFraction is less than or equal to 1, larger than 0
   // otherwise.
   double get _initialPageOffset => math.max(0, viewportDimension * (viewportFraction - 1) / 2);
+
+  // The size of a page along the scroll axis.
+  double get _pageExtent => viewportDimension * viewportFraction;
+
+  // Converts pixels computed with an earlier page extent and initial page
+  // offset to the pixels of the same page position with the current ones.
+  double _convertPixels(double pixels, double pageExtent, double initialPageOffset) {
+    if (pageExtent == 0.0 ||
+        (pageExtent == _pageExtent && initialPageOffset == _initialPageOffset)) {
+      return pixels;
+    }
+    return (pixels - initialPageOffset) / pageExtent * _pageExtent + _initialPageOffset;
+  }
+
+  @override
+  void goBallistic(double velocity) {
+    assert(hasPixels);
+    final Simulation? simulation = physics.createBallisticSimulation(this, velocity);
+    if (simulation != null) {
+      beginActivity(
+        _PageBallisticScrollActivity(this, simulation, context.vsync, shouldIgnorePointer),
+      );
+    } else {
+      goIdle();
+    }
+  }
+
+  @override
+  Future<void> animateTo(double to, {required Duration duration, required Curve curve}) {
+    if (nearEqual(to, pixels, physics.toleranceFor(this).distance)) {
+      // Skip the animation, go straight to the position as we are already close.
+      jumpTo(to);
+      return Future<void>.value();
+    }
+
+    final activity = _PageDrivenScrollActivity(
+      this,
+      from: pixels,
+      to: to,
+      duration: duration,
+      curve: curve,
+      vsync: context.vsync,
+    );
+    beginActivity(activity);
+    return activity.done;
+  }
 
   double getPageFromPixels(double pixels, double viewportDimension) {
     assert(viewportDimension > 0.0);
@@ -550,6 +588,107 @@ class _PagePosition extends ScrollPositionWithSingleContext implements PageMetri
       viewportFraction: viewportFraction ?? this.viewportFraction,
       devicePixelRatio: devicePixelRatio ?? this.devicePixelRatio,
     );
+  }
+}
+
+// A [BallisticScrollActivity] for a [_PagePosition] that keeps its simulation
+// in the page space it was created in.
+//
+// The simulation runs in the pixels of the page extent and initial page offset
+// of the position when the activity started. When the viewport fraction or the
+// viewport size changes, [applyMoveTo] converts those pixels to the same page
+// position with the new page extent, so the activity does not need to restart.
+class _PageBallisticScrollActivity extends BallisticScrollActivity {
+  _PageBallisticScrollActivity(
+    _PagePosition super.delegate,
+    super.simulation,
+    super.vsync,
+    super.shouldIgnorePointer,
+  ) : _pageExtent = delegate._pageExtent,
+      _initialPageOffset = delegate._initialPageOffset,
+      _minPage = delegate._pageExtent == 0.0
+          ? null
+          : (delegate.minScrollExtent - delegate._initialPageOffset) / delegate._pageExtent,
+      _maxPage = delegate._pageExtent == 0.0
+          ? null
+          : (delegate.maxScrollExtent - delegate._initialPageOffset) / delegate._pageExtent;
+
+  final double _pageExtent;
+  final double _initialPageOffset;
+  final double? _minPage;
+  final double? _maxPage;
+
+  @override
+  void applyNewDimensions() {
+    if (delegate case final _PagePosition position
+        when _pageExtent != 0.0 &&
+            position._pageExtent != 0.0 &&
+            !position.outOfRange &&
+            _minPage != null &&
+            _maxPage != null) {
+      final double minPage =
+          (position.minScrollExtent - position._initialPageOffset) / position._pageExtent;
+      final double maxPage =
+          (position.maxScrollExtent - position._initialPageOffset) / position._pageExtent;
+      // Only the page extent changed, so applyMoveTo already keeps the
+      // simulation aligned with the pages.
+      if (nearEqual(_minPage, minPage, precisionErrorTolerance) &&
+          nearEqual(_maxPage, maxPage, precisionErrorTolerance)) {
+        return;
+      }
+    }
+    super.applyNewDimensions();
+  }
+
+  @override
+  bool applyMoveTo(double value) {
+    if (delegate case final _PagePosition position) {
+      return super.applyMoveTo(position._convertPixels(value, _pageExtent, _initialPageOffset));
+    }
+    return super.applyMoveTo(value);
+  }
+
+  @override
+  double get velocity {
+    if (delegate case final _PagePosition position when _pageExtent != 0.0) {
+      return super.velocity * position._pageExtent / _pageExtent;
+    }
+    return super.velocity;
+  }
+}
+
+// A [DrivenScrollActivity] for a [_PagePosition] that keeps its animation in
+// the page space it was created in, like [_PageBallisticScrollActivity], so
+// [PageController.animateToPage] still lands on the target page when the
+// viewport fraction or the viewport size changes.
+class _PageDrivenScrollActivity extends DrivenScrollActivity {
+  _PageDrivenScrollActivity(
+    _PagePosition super.delegate, {
+    required super.from,
+    required super.to,
+    required super.duration,
+    required super.curve,
+    required super.vsync,
+  }) : _pageExtent = delegate._pageExtent,
+       _initialPageOffset = delegate._initialPageOffset;
+
+  final double _pageExtent;
+  final double _initialPageOffset;
+
+  @override
+  bool applyMoveTo(double value) {
+    if (delegate case final _PagePosition position) {
+      return super.applyMoveTo(position._convertPixels(value, _pageExtent, _initialPageOffset));
+    }
+    return super.applyMoveTo(value);
+  }
+
+  @override
+  double get velocity {
+    if (delegate case final _PagePosition position when _pageExtent != 0.0) {
+      return super.velocity * position._pageExtent / _pageExtent;
+    }
+    return super.velocity;
   }
 }
 
