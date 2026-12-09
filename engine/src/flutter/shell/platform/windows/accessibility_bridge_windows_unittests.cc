@@ -310,6 +310,64 @@ TEST(AccessibilityBridgeWindows, GetParentOnRootRetunsNullptr) {
   ASSERT_TRUE(node0_delegate->GetParent() == nullptr);
 }
 
+// A semantics update that lists a child the framework never sent is rejected
+// by the AXTree after it has already added a placeholder for that child, so
+// the placeholder has no platform node delegate. A UI Automation hit test that
+// reaches its parent must skip it instead of dereferencing an empty delegate.
+TEST(AccessibilityBridgeWindows, HitTestSyncSkipsChildWithoutDelegate) {
+  auto engine = GetTestEngine();
+  FlutterWindowsViewSpy view{
+      engine.get(), std::make_unique<NiceMock<MockWindowBindingHandler>>()};
+  EngineModifier modifier{engine.get()};
+  modifier.SetImplicitView(&view);
+  view.OnUpdateSemanticsEnabled(true);
+
+  auto bridge = view.accessibility_bridge().lock();
+  auto empty_flags = FlutterSemanticsFlags{};
+  constexpr FlutterTransformation kIdentityTransform = {1, 0, 0, 0, 1,
+                                                        0, 0, 0, 1};
+
+  FlutterSemanticsNode2 root{sizeof(FlutterSemanticsNode2), 0};
+  std::vector<int32_t> root_children{1};
+  root.child_count = root_children.size();
+  root.children_in_traversal_order = root_children.data();
+  root.children_in_hit_test_order = root_children.data();
+  root.flags2 = &empty_flags;
+  root.rect = {0, 0, 100, 100};
+  root.transform = kIdentityTransform;
+
+  FlutterSemanticsNode2 child{sizeof(FlutterSemanticsNode2), 1};
+  child.flags2 = &empty_flags;
+  child.rect = {0, 0, 100, 100};
+  child.transform = kIdentityTransform;
+
+  bridge->AddFlutterSemanticsNodeUpdate(root);
+  bridge->AddFlutterSemanticsNodeUpdate(child);
+  bridge->CommitUpdates();
+
+  // Node 2 is listed before node 1 but never sent, so the update is rejected.
+  std::vector<int32_t> invalid_children{2, 1};
+  root.child_count = invalid_children.size();
+  root.children_in_traversal_order = invalid_children.data();
+  root.children_in_hit_test_order = invalid_children.data();
+  bridge->AddFlutterSemanticsNodeUpdate(root);
+  bridge->CommitUpdates();
+
+  ASSERT_NE(bridge->GetTree()->GetFromId(2), nullptr);
+  ASSERT_TRUE(bridge->GetFlutterPlatformNodeDelegateFromID(2).expired());
+
+  auto root_delegate =
+      std::static_pointer_cast<FlutterPlatformNodeDelegateWindows>(
+          bridge->GetFlutterPlatformNodeDelegateFromID(0).lock());
+  auto child_delegate =
+      std::static_pointer_cast<FlutterPlatformNodeDelegateWindows>(
+          bridge->GetFlutterPlatformNodeDelegateFromID(1).lock());
+  ASSERT_TRUE(root_delegate);
+  ASSERT_TRUE(child_delegate);
+  EXPECT_EQ(root_delegate->HitTestSync(10, 10),
+            child_delegate->GetNativeViewAccessible());
+}
+
 TEST(AccessibilityBridgeWindows, DispatchAccessibilityAction) {
   auto engine = GetTestEngine();
   FlutterWindowsViewSpy view{
