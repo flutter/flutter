@@ -25,9 +25,8 @@ namespace {
 
 // The size, in device pixels, that the frame is copied at for these bounds.
 ISize GetCopySize(const Texture::PaintContext& context, const SkRect& bounds) {
-  DlRect mapped_bounds =
-      ToDlRect(bounds).TransformAndClipBounds(context.canvas->GetMatrix());
-  return ISize::MakeWH(mapped_bounds.GetWidth(), mapped_bounds.GetHeight())
+  return SurfaceTextureExternalTextureVKImpeller::ComputeTextureSize(
+             ToDlRect(bounds), context.canvas->GetMatrix())
       .Max(ISize{1u, 1u});
 }
 
@@ -198,6 +197,22 @@ void SurfaceTextureExternalTextureVKImpeller::Detach() {
   auto context = trampoline_->MakeCurrentContext();
   SurfaceTextureExternalTexture::Detach();
   cached_texture_source_.reset();
+}
+
+impeller::ISize SurfaceTextureExternalTextureVKImpeller::ComputeTextureSize(
+    const DlRect& bounds,
+    const DlMatrix& matrix) {
+  // Round rather than truncate. Under a fractional translation (for example,
+  // while scrolling), floating point error can produce a mapped size such as
+  // 891.99994 for a 892 pixel tall texture. Truncating that would make the
+  // size alternate between frames and reallocate the intermediate texture
+  // each time. See https://github.com/flutter/flutter/issues/197775.
+  const DlRect transformed = bounds.TransformAndClipBounds(matrix);
+  // Converting a non-finite size to integers is undefined behavior.
+  if (!transformed.IsFinite()) {
+    return {};
+  }
+  return impeller::ISize(transformed.GetSize().Round());
 }
 
 std::shared_ptr<impeller::AHBTextureSourceVK>
