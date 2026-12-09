@@ -284,6 +284,26 @@ void main() {
       expect(result.stdout, isNot(contains('//packages/flutter_tools:commands_shard_hermetic')));
     }, testOn: 'posix');
 
+    test('snippets under Bazel runs the snippets suite, and through the tools without', () async {
+      ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'snippets'},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+      expect(result.stdout, contains('//dev/snippets:tests'));
+      expect(result.stdout, isNot(contains('|> bin/cache/dart-sdk/bin/dart')));
+
+      result = await runScript(
+        <String, String>{'SHARD': 'snippets'},
+        <String>['--dry-run', '--no-bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, isNot(contains('bazelisk')));
+      expect(result.stdout, contains('|> bin/cache/dart-sdk/bin/dart'));
+      expect(result.stdout, contains(path.join('dev', 'snippets', 'test')));
+    }, testOn: 'posix');
+
     test('--no-bazel runs a shard through the tools', () async {
       final ProcessResult result = await runScript(
         <String, String>{'SHARD': 'tool_tests', 'SUBSHARD': 'general'},
