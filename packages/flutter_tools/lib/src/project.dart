@@ -340,7 +340,7 @@ class FlutterProject {
       return;
     }
     for (final String entry in manifest.workspace) {
-      for (final Directory entity in _resolveWorkspacePattern(directory, entry)) {
+      for (final Directory entity in resolveWorkspacePattern(directory, entry)) {
         if (entity.childFile('pubspec.yaml').existsSync()) {
           try {
             _workspaceProjects.add(
@@ -366,7 +366,7 @@ class FlutterProject {
   ///
   /// Supports exact relative paths, single-level glob patterns (e.g. `packages/*`),
   /// and recursive multi-level directory descent (`**`).
-  static List<Directory> _resolveWorkspacePattern(Directory root, String pattern) {
+  static List<Directory> resolveWorkspacePattern(Directory root, String pattern) {
     final List<String> segments = pattern
         .replaceAll(r'\', '/')
         .split('/')
@@ -1521,27 +1521,48 @@ See the link below for more information:
     );
   }
 
+  /// Returns the explicit `io.flutter.embedding.android.EnableHcpp` setting
+  /// under `<application>` in the app's primary source manifest, or `null` if
+  /// there is no manifest file or no matching `<meta-data>` entry.
+  ///
+  /// Matches Gradle's `EnableHcppManifestTaskHelper` by inspecting only direct
+  /// `<meta-data>` children of `<application>` and reporting non-literal values
+  /// (such as `@bool/...` or `${placeholder}`) as [ManifestBoolSetting.unknown]
+  /// rather than absent, since Gradle leaves them untouched instead of
+  /// injecting the tool default.
+  ///
+  /// This reads the app's primary source manifest, so it does not account for
+  /// contributions from build type/flavor overlay manifests or library
+  /// manifests merged in at build time. Intended for analytics, not for
+  /// correctness-sensitive decisions.
+  ManifestBoolSetting? computeManifestHcppSetting() {
+    return _computeManifestMetadataBoolSetting('io.flutter.embedding.android.EnableHcpp');
+  }
+
   /// Returns the `io.flutter.embedding.android.EnableHcpp` manifest value.
   ///
-  /// If there is no manifest file, or the key is not present, returns
-  /// [ifAbsent]. Callers should pass the value the build injects into the
-  /// manifest when the key is not explicitly set, so that the result reflects
-  /// what is actually packaged.
+  /// If there is no manifest file, or the key is absent or non-literal under
+  /// `<application>`, returns [ifAbsent]. Callers should pass the value the
+  /// build injects into the manifest when the key is not explicitly set, so
+  /// that the result reflects what is actually packaged.
   ///
   /// This reads the app's primary source manifest, so it is an estimate of the
   /// packaged value: it does not account for contributions from build
   /// type/flavor overlay manifests or library manifests merged in at build
   /// time. Intended for analytics, not for correctness-sensitive decisions.
   bool computeHcppEnabled({bool ifAbsent = false}) {
-    return _computeManifestMetadataBoolValueOrNull('io.flutter.embedding.android.EnableHcpp') ??
-        ifAbsent;
+    return _computeManifestMetadataBoolValue('io.flutter.embedding.android.EnableHcpp', ifAbsent);
   }
 
   bool _computeManifestMetadataBoolValue(String metadataKey, bool defaultValue) {
-    return _computeManifestMetadataBoolValueOrNull(metadataKey) ?? defaultValue;
+    return switch (_computeManifestMetadataBoolSetting(metadataKey)) {
+      ManifestBoolSetting.enabled => true,
+      ManifestBoolSetting.disabled => false,
+      ManifestBoolSetting.unknown || null => defaultValue,
+    };
   }
 
-  bool? _computeManifestMetadataBoolValueOrNull(String metadataKey) {
+  ManifestBoolSetting? _computeManifestMetadataBoolSetting(String metadataKey) {
     if (!appManifestFile.existsSync()) {
       return null;
     }
@@ -1559,23 +1580,36 @@ See the link below for more information:
         'Please ensure that you have read permission to this file and try again.',
       );
     }
-    for (final XmlElement metaData in document.findAllElements('meta-data')) {
-      final String? name = metaData.getAttribute('android:name');
-      if (name == metadataKey) {
-        final String? value = metaData.getAttribute('android:value');
-        if (value == null) {
-          continue;
-        }
-        if (value.toLowerCase() == 'true') {
-          return true;
-        }
-        if (value.toLowerCase() == 'false') {
-          return false;
+    for (final XmlElement application in document.rootElement.findElements('application')) {
+      for (final XmlElement metaData in application.findElements('meta-data')) {
+        if (metaData.getAttribute('android:name') == metadataKey) {
+          final String? value = metaData.getAttribute('android:value')?.toLowerCase();
+          if (value == 'true') {
+            return ManifestBoolSetting.enabled;
+          }
+          if (value == 'false') {
+            return ManifestBoolSetting.disabled;
+          }
+          return ManifestBoolSetting.unknown;
         }
       }
     }
     return null;
   }
+}
+
+/// The state of a boolean `<meta-data>` entry under `<application>` in
+/// `AndroidManifest.xml`.
+enum ManifestBoolSetting {
+  /// Explicitly set to literal `true`.
+  enabled,
+
+  /// Explicitly set to literal `false`.
+  disabled,
+
+  /// Present under `<application>` with a non-literal value (e.g. a manifest
+  /// placeholder `${...}` or resource reference `@bool/...`).
+  unknown,
 }
 
 /// Iteration of the embedding Java API in the engine used by the Android project.

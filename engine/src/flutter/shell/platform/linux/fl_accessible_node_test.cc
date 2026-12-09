@@ -184,30 +184,76 @@ TEST_F(FlAccessibleNodeTest, SelectedFlags) {
   g_object_unref(state3);
 }
 
+// Checks the Flutter expanded flag is mapped to ATK flags.
+TEST_F(FlAccessibleNodeTest, ExpandedFlags) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  FlutterSemanticsFlags flags1 = {};
+  flags1.is_expanded = kFlutterTristateNone;
+  fl_accessible_node_set_flags(node, &flags1);
+  AtkStateSet* state1 = atk_object_ref_state_set(ATK_OBJECT(node));
+  EXPECT_FALSE(atk_state_set_contains_state(state1, ATK_STATE_EXPANDABLE));
+  EXPECT_FALSE(atk_state_set_contains_state(state1, ATK_STATE_EXPANDED));
+  g_object_unref(state1);
+
+  FlutterSemanticsFlags flags2 = {};
+  flags2.is_expanded = kFlutterTristateFalse;
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_EXPANDABLE, TRUE));
+  fl_accessible_node_set_flags(node, &flags2);
+  AtkStateSet* state2 = atk_object_ref_state_set(ATK_OBJECT(node));
+  EXPECT_TRUE(atk_state_set_contains_state(state2, ATK_STATE_EXPANDABLE));
+  EXPECT_FALSE(atk_state_set_contains_state(state2, ATK_STATE_EXPANDED));
+  g_object_unref(state2);
+
+  FlutterSemanticsFlags flags3 = {};
+  flags3.is_expanded = kFlutterTristateTrue;
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_EXPANDED, TRUE));
+  fl_accessible_node_set_flags(node, &flags3);
+  AtkStateSet* state3 = atk_object_ref_state_set(ATK_OBJECT(node));
+  EXPECT_TRUE(atk_state_set_contains_state(state3, ATK_STATE_EXPANDABLE));
+  EXPECT_TRUE(atk_state_set_contains_state(state3, ATK_STATE_EXPANDED));
+  g_object_unref(state3);
+
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_EXPANDED, FALSE));
+  fl_accessible_node_set_flags(node, &flags2);
+  AtkStateSet* state4 = atk_object_ref_state_set(ATK_OBJECT(node));
+  EXPECT_TRUE(atk_state_set_contains_state(state4, ATK_STATE_EXPANDABLE));
+  EXPECT_FALSE(atk_state_set_contains_state(state4, ATK_STATE_EXPANDED));
+  g_object_unref(state4);
+}
+
 // Checks the Flutter enabled flag is mapped to ATK flags.
 TEST_F(FlAccessibleNodeTest, EnabledFlags) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
 
+  // Nodes without an enabled state are treated as enabled.
   FlutterSemanticsFlags flags1 = {};
   flags1.is_enabled = kFlutterTristateNone;
   fl_accessible_node_set_flags(node, &flags1);
   AtkStateSet* state1 = atk_object_ref_state_set(ATK_OBJECT(node));
-  EXPECT_FALSE(atk_state_set_contains_state(state1, ATK_STATE_SENSITIVE));
-  EXPECT_FALSE(atk_state_set_contains_state(state1, ATK_STATE_ENABLED));
+  EXPECT_TRUE(atk_state_set_contains_state(state1, ATK_STATE_SENSITIVE));
+  EXPECT_TRUE(atk_state_set_contains_state(state1, ATK_STATE_ENABLED));
   g_object_unref(state1);
 
   FlutterSemanticsFlags flags2 = {};
   flags2.is_enabled = kFlutterTristateFalse;
   EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
-                            ::testing::_, ATK_STATE_SENSITIVE, TRUE));
+                            ::testing::_, ATK_STATE_SENSITIVE, FALSE));
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_ENABLED, FALSE));
   fl_accessible_node_set_flags(node, &flags2);
   AtkStateSet* state2 = atk_object_ref_state_set(ATK_OBJECT(node));
-  EXPECT_TRUE(atk_state_set_contains_state(state2, ATK_STATE_SENSITIVE));
+  EXPECT_FALSE(atk_state_set_contains_state(state2, ATK_STATE_SENSITIVE));
   EXPECT_FALSE(atk_state_set_contains_state(state2, ATK_STATE_ENABLED));
   g_object_unref(state2);
 
   FlutterSemanticsFlags flags3 = {};
   flags3.is_enabled = kFlutterTristateTrue;
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_SENSITIVE, TRUE));
   EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
                             ::testing::_, ATK_STATE_ENABLED, TRUE));
   fl_accessible_node_set_flags(node, &flags3);
@@ -340,7 +386,30 @@ TEST_F(FlAccessibleNodeTest, GetRole) {
   FlutterSemanticsFlags flags7 = {};
   flags7.is_header = true;
   fl_accessible_node_set_flags(node, &flags7);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_HEADER);
+}
+
+// Checks the heading level is exposed as a role and "level" attribute.
+TEST_F(FlAccessibleNodeTest, HeadingLevel) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  AtkAttributeSet* attributes = atk_object_get_attributes(ATK_OBJECT(node));
+  EXPECT_EQ(attributes, nullptr);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_PANEL);
+
+  fl_accessible_node_set_heading_level(node, 2);
   EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_HEADING);
+  attributes = atk_object_get_attributes(ATK_OBJECT(node));
+  ASSERT_EQ(g_slist_length(attributes), 1u);
+  AtkAttribute* attribute = static_cast<AtkAttribute*>(attributes->data);
+  EXPECT_STREQ(attribute->name, "level");
+  EXPECT_STREQ(attribute->value, "2");
+  atk_attribute_set_free(attributes);
+
+  fl_accessible_node_set_heading_level(node, 0);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_PANEL);
+  attributes = atk_object_get_attributes(ATK_OBJECT(node));
+  EXPECT_EQ(attributes, nullptr);
 }
 
 // Checks the node's name is exposed through the AtkText interface so that
@@ -440,4 +509,19 @@ TEST_F(FlAccessibleNodeTest, SurvivesParentDestruction) {
   gint x = 0, y = 0, width = 0, height = 0;
   atk_component_get_extents(ATK_COMPONENT(child), &x, &y, &width, &height,
                             ATK_XY_SCREEN);
+}
+
+TEST_F(FlAccessibleNodeTest, ParentCoordinatesDoNotAddAncestorOrigin) {
+  g_autoptr(FlAccessibleNode) parent = fl_accessible_node_new(engine, 456, 0);
+  g_autoptr(FlAccessibleNode) child = fl_accessible_node_new(engine, 456, 1);
+  fl_accessible_node_set_extents(parent, 70, 90, 300, 200);
+  fl_accessible_node_set_extents(child, 11, 13, 60, 40);
+  fl_accessible_node_set_parent(child, ATK_OBJECT(parent), 0);
+  gint x, y, width, height;
+  atk_component_get_extents(ATK_COMPONENT(child), &x, &y, &width, &height,
+                            ATK_XY_PARENT);
+  EXPECT_EQ(x, 11);
+  EXPECT_EQ(y, 13);
+  EXPECT_EQ(width, 60);
+  EXPECT_EQ(height, 40);
 }
