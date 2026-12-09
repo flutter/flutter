@@ -4957,6 +4957,16 @@ Future<void> testMain() async {
       expect(strategy.activeDomElement.style.fontFamily, contains('Arial'));
       expect(strategy.activeDomElement.style.fontWeight, 'normal');
     });
+
+    test('preserves a framework font above 16px sent before enable', () {
+      strategy.updateElementStyle(styleWithFontSize(24.0));
+
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.fontSize, '24px');
+      expect(strategy.activeDomElement.style.fontFamily, contains('Arial'));
+      expect(strategy.activeDomElement.style.fontWeight, 'normal');
+    });
   });
 
   group('$DefaultTextEditingStrategy non-iOS font size', () {
