@@ -550,9 +550,14 @@ exec "$root/{flutter_tester}" \\
             cache[paths.join("bin/cache", directory, path)] = file
 
     # The tester itself is among the files: a built one brings its runfiles
-    # (merged below), a prebuilt one is a plain file (//build_defs/engine).
+    # (merged below), a prebuilt one is a plain file (//build_defs/engine)
+    # and, for a test that asks for the VM service, the service's kernel
+    # beside it. The engine looks for that file in the executable's
+    # directory; on the machine the cache's directory is there to look in,
+    # on a remote worker only what the test names is.
+    vm_service_files = ctx.files.flutter_tester_files if ctx.attr.vm_service else []
     runfiles = ctx.runfiles(
-        files = [kernel, fonts_conf, ctx.executable.flutter_tester, ctx.file.icudtl, ctx.file.runtime_package_config, compiled.test, compiled.pubspec] + gold_files + ctx.files.data,
+        files = [kernel, fonts_conf, ctx.executable.flutter_tester, ctx.file.icudtl, ctx.file.runtime_package_config, compiled.test, compiled.pubspec] + vm_service_files + gold_files + ctx.files.data,
         transitive_files = assets[DefaultInfo].files if assets != None else None,
         symlinks = cache,
     ).merge(ctx.attr.flutter_tester[DefaultInfo].default_runfiles)
@@ -613,6 +618,13 @@ flutter_test = rule(
             executable = True,
             cfg = "target",
             doc = "The flutter_tester to run on.",
+        ),
+        "flutter_tester_files": attr.label(
+            default = "//build_defs/engine:flutter_tester_files",
+            allow_files = True,
+            doc = "What a prebuilt flutter_tester needs beside it to serve the VM service: the service's " +
+                  "kernel, laid for a test with `vm_service`. Empty for a tester built from the tree, " +
+                  "whose runfiles bring it.",
         ),
         "icudtl": attr.label(
             default = "//build_defs/engine:icudtl",
