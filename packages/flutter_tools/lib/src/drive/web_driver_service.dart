@@ -255,7 +255,7 @@ class WebDriverService extends DriverService {
           // Navigate before starting the driver process so VM_SERVICE_URL is available
           // in the driver script's environment.
           final Uri targetUri = isAndroidChrome && spec.androidEmulator!
-              ? Uri(scheme: _webUri!.scheme, host: '10.0.2.2', port: _webUri!.port)
+              ? _webUri!.replace(host: '10.0.2.2')
               : _webUri!;
           await webDriver.get(targetUri.toString());
         }

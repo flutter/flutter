@@ -300,13 +300,7 @@ class FlutterWebConnection {
       // https://developer.android.com/studio/run/emulator-networking
       url = Uri(scheme: localUri.scheme, host: '10.0.2.2', port: localUri.port).toString();
     }
-    Uri normalizeUri(Uri uri) =>
-        uri.removeFragment().replace(path: uri.path.isEmpty ? '/' : uri.path);
-    final Uri targetUri = Uri.parse(url);
-    final Uri? currentUri = Uri.tryParse(await driver.currentUrl);
-    if (currentUri == null || normalizeUri(currentUri) != normalizeUri(targetUri)) {
-      await driver.get(url);
-    }
+    await driver.get(url);
 
     await waitUntilExtensionInstalled(driver, timeout);
     return FlutterWebConnection(driver, settings['support-timeline-action'] as bool);
