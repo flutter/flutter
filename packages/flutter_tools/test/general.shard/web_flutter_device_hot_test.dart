@@ -1598,6 +1598,7 @@ flutter:
         expect(connectionInfoCompleter.isCompleted, isFalse);
         expect(appConnection.ranMain, isFalse);
         expect(methodsAfterDispose, isEmpty);
+        expect(fakeWebDevice.disposeCount, 1);
 
         await runner.exit();
         expect(await runFuture, 0);
@@ -1606,6 +1607,27 @@ flutter:
         await serviceOutput.close();
       },
     );
+
+    test('returns cleanly without throwing when deferred connection completes with null', () async {
+      fakeWebDevFS.autoConnect = false;
+      final (HotRunner runner, WebFlutterDevice webDevice) = createWebHotRunner();
+      final appStarted = Completer<void>();
+      final connectionInfo = Completer<DebugConnectionInfo>();
+      final Future<int> runFuture = runner.run(
+        appStartedCompleter: appStarted,
+        connectionInfoCompleter: connectionInfo,
+      );
+      await appStarted.future;
+
+      fakeWebDevFS.resultCompleter.complete();
+      await pumpEventQueue();
+
+      expect(webDevice.vmService, isNull);
+      expect(connectionInfo.isCompleted, isFalse);
+
+      await runner.exit();
+      expect(await runFuture, 0);
+    });
 
     test('tolerates empty isolates on hot reload', () async {
       final emptyIsolatesVM = vm_service.VM(
@@ -1932,6 +1954,47 @@ flutter:
       await dds.maybeCallDevToolsUriServiceExtension(device: nativeDevice, uri: devToolsUri);
       expect(nativeVmHost.hasRemainingExpectations, isFalse);
     });
+
+    test(
+      'takeVmServiceScreenshot decodes base64 PNG data and returns null on missing service or data',
+      () async {
+        final (_, WebFlutterDevice webDevice) = createWebHotRunner();
+
+        expect(await webDevice.takeVmServiceScreenshot(), isNull);
+
+        final expectedBytes = <int>[137, 80, 78, 71];
+        final screenshotHost = FakeVmServiceHost(
+          requests: <VmServiceExpectation>[
+            FakeVmServiceRequest(
+              method: 'ext.dwds.screenshot',
+              jsonResponse: <String, Object>{
+                'type': 'Success',
+                'data': base64.encode(expectedBytes),
+              },
+            ),
+            FakeVmServiceRequest(
+              method: 'ext.dwds.screenshot',
+              error: FakeRPCError(code: vm_service.RPCErrorKind.kServiceDisappeared.code),
+            ),
+            const FakeVmServiceRequest(
+              method: 'ext.dwds.screenshot',
+              jsonResponse: <String, Object>{'type': 'Success'},
+            ),
+            const FakeVmServiceRequest(
+              method: 'ext.dwds.screenshot',
+              jsonResponse: <String, Object>{'type': 'Success', 'data': 42},
+            ),
+          ],
+        );
+        webDevice.vmService = screenshotHost.vmService;
+
+        expect(await webDevice.takeVmServiceScreenshot(), expectedBytes);
+        expect(await webDevice.takeVmServiceScreenshot(), isNull);
+        expect(await webDevice.takeVmServiceScreenshot(), isNull);
+        expect(await webDevice.takeVmServiceScreenshot(), isNull);
+        expect(screenshotHost.hasRemainingExpectations, isFalse);
+      },
+    );
   });
 }
 
@@ -1962,6 +2025,7 @@ class FakeWebDevice extends Fake implements WebDevice {
 
   bool isRunning = false;
   int stopCount = 0;
+  int disposeCount = 0;
   Map<String, Object?>? lastPlatformArgs;
   void Function()? onStartApp;
   DeviceLogReader? _logReader;
@@ -1997,6 +2061,7 @@ class FakeWebDevice extends Fake implements WebDevice {
 
   @override
   Future<void> dispose() async {
+    disposeCount += 1;
     await _logReader?.dispose();
   }
 }

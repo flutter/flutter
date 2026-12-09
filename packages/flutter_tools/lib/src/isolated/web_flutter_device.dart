@@ -171,12 +171,11 @@ class WebFlutterDevice extends FlutterDevice {
   /// Captures a PNG screenshot through DWDS's `ext.dwds.screenshot` method.
   @override
   Future<Uint8List?> takeVmServiceScreenshot() async {
-    final vmservice.Response? response = await vmService!.callMethodWrapper(_kDwdsScreenshotMethod);
-    if (response == null) {
-      return null;
+    final vmservice.Response? response = await vmService?.callMethodWrapper(_kDwdsScreenshotMethod);
+    if (response?.json case {_kScreenshotDataKey: final String data}) {
+      return base64.decode(data);
     }
-    final data = response.json![_kScreenshotDataKey] as String;
-    return base64.decode(data);
+    return null;
   }
 
   /// Wasm web builds are ahead-of-time compiled and do not expose a Dart VM
@@ -298,10 +297,10 @@ class WebFlutterDevice extends FlutterDevice {
     assert(_connectDebug != null);
     unawaited(
       _connectDebug!.then((ConnectionResult? connectionResult) async {
-        if (_disposed) {
+        if (_disposed || connectionResult == null) {
           return;
         }
-        final DebugConnection debugConnection = connectionResult!.debugConnection!;
+        final DebugConnection debugConnection = connectionResult.debugConnection!;
         unawaited(
           debugConnection.onDone.whenComplete(() {
             if (!_disposed) {
@@ -343,12 +342,12 @@ class WebFlutterDevice extends FlutterDevice {
         // streamListen order (Stdout, Stderr, Service, Isolate, Extension).
         await startEchoingDeviceLog(debuggingOptions);
         if (_disposed) {
-          await dispose();
+          await _cancelSubscriptions();
           return;
         }
         await (await targetDevice.getLogReader(app: package)).provideVmService(service);
         if (_disposed) {
-          await dispose();
+          await _cancelSubscriptions();
           return;
         }
 
@@ -364,7 +363,7 @@ class WebFlutterDevice extends FlutterDevice {
             // thrown if we're already subscribed.
           }
           if (_disposed) {
-            await dispose();
+            await _cancelSubscriptions();
             return;
           }
         }
@@ -378,7 +377,7 @@ class WebFlutterDevice extends FlutterDevice {
           vmService: service.service,
         );
         if (_disposed) {
-          await dispose();
+          await _cancelSubscriptions();
           return;
         }
 
@@ -599,12 +598,7 @@ class WebFlutterDevice extends FlutterDevice {
   @override
   Future<void> dispose() async {
     _disposed = true;
-    await stopEchoingDeviceLog();
-    await _serviceSub?.cancel();
-    _serviceSub = null;
-    await _resumeSub?.cancel();
-    _resumeSub = null;
-    _registeredMethodsForService.clear();
+    await _cancelSubscriptions();
     await _wipConnection?.close();
     _wipConnection = null;
     final Directory? entrypointDirectory = _generatedEntrypointDirectory;
@@ -617,6 +611,15 @@ class WebFlutterDevice extends FlutterDevice {
       }
     }
     await super.dispose();
+  }
+
+  Future<void> _cancelSubscriptions() async {
+    await stopEchoingDeviceLog();
+    await _serviceSub?.cancel();
+    _serviceSub = null;
+    await _resumeSub?.cancel();
+    _resumeSub = null;
+    _registeredMethodsForService.clear();
   }
 
   void _onServiceEvent(vmservice.Event e) {
