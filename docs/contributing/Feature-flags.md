@@ -280,14 +280,11 @@ provide a different execution branch.
 
 ### Tool
 
-In the `flutter` tool, feature flags. flags can be accessed either by adding
-(and providing) an explicit `FeatureFlags` parameter (**recommended**):
+In the `flutter` tool, feature flags are accessed by adding and providing an
+explicit `FeatureFlags` parameter:
 
 ```dart
 class WebDevices extends PollingDeviceDiscovery {
-  // While it could be injected from the global scope (see below), this larger
-  // feature (and tests of it) are made more explicit by directly taking a
-  // reference to a `FeatureFlags` instance.
   WebDevices({required FeatureFlags featureFlags}) : _featureFlags = featureFlags;
 
   final FeatureFlags _featureFlags;
@@ -296,24 +293,6 @@ class WebDevices extends PollingDeviceDiscovery {
   Future<List<Device>> pollingGetDevices({Duration? timeout}) async {
     if (!_featureFlags.isWebEnabled) {
       return <Device>[];
-    }
-    /* ... omitted for brevity ... */
-  }
-}
-```
-
-Or by injecting the currently set flags using the `globals` pattern:
-
-```dart
-// Relative path depends on location in the tool.
-import '../src/features.dart';
-
-class CreateCommand extends FlutterCommand with CreateBase {
-  Future<int> _generateMethodChannelPlugin() async {
-    /* ... omitted for brevity ... */
-    final List<String> templates = <String>['plugin', 'plugin_shared'];
-    if ((isIos || isMacos) && featureFlags.isSwiftPackageManagerEnabled) {
-      templates.add('plugin_swift_package_manager');
     }
     /* ... omitted for brevity ... */
   }
@@ -362,7 +341,7 @@ You may see legacy cases where the flag is enabled or disabled globally using
 
 #### Tool unit tests
 
-For unit tests where the code directly takes a `FeatureFlags` instance:
+For unit tests, pass `TestFeatureFlags`:
 
 ```dart
 final WindowsWorkflow windowsWorkflow = WindowsWorkflow(
@@ -370,17 +349,6 @@ final WindowsWorkflow windowsWorkflow = WindowsWorkflow(
   featureFlags: TestFeatureFlags(isWindowsEnabled: true),
 );
 /* ... omitted for brevity ... */
-```
-
-Or, for larger test suites, or code that uses the global `featureFlags` getter:
-
-```dart
-testUsingContext('prints unicorns when enabled', () async {
-  // You'd write a real test, this is just an example.
-  expect(featureFlags.isUnicornEmojisEnabled, true);
-}, overrides: <Type, Generator>{
-  FeatureFlags: () => TestFeatureFlags(isUnicornEmojisEnabled: true),
-});
 ```
 
 #### Framework unit tests
@@ -405,9 +373,25 @@ to evolve over time.
 
 # Limitations
 
-The Flutter engine and embedders cannot use Flutter's feature flags directly.
+The Flutter engine and embedders cannot query Flutter's feature flags directly at runtime.
 
-If an embedder needs feature flags, you can instead use the project's platform-specific configuration.
+However, the Flutter tool runs upstream of the platform builds, so it can query a
+feature flag and pipe the value into the build, where it is baked into the
+platform-specific configuration that the engine or embedder reads. For example, the
+`enable-hcpp` flag is passed to Gradle as `-Penable-hcpp`, and the Flutter Gradle
+Plugin injects the corresponding `io.flutter.embedding.android.EnableHcpp` manifest
+metadata into the merged manifest, unless the merged manifest already sets it. The
+resulting precedence is `--[no-]enable-hcpp` > `AndroidManifest.xml` > the feature
+flag.
+
+Note that this technique only works where the injected configuration cannot conflict
+with configuration the developer owns. For example, the `EnableHcpp` injection is
+limited to application projects: injecting into an add-to-app module (aar) manifest
+would merge into the host app's manifest, where a conflicting explicit value in the
+host manifest fails the host build in the Android manifest merger rather than taking
+priority.
+
+If an embedder needs feature flags and no such piping exists, you can instead use the project's platform-specific configuration.
 
 On Android, use `AndroidManifest.xml`:
 

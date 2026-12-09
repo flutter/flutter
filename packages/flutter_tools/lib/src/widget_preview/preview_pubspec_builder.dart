@@ -17,10 +17,11 @@ import 'preview_manifest.dart';
 class PreviewPubspecBuilder {
   const PreviewPubspecBuilder({
     required this.logger,
-    required this.verbose,
     required this.offline,
-    required this.rootProject,
     required this.previewManifest,
+    required this.pub,
+    required this.rootProject,
+    required this.verbose,
   });
 
   final Logger logger;
@@ -28,6 +29,9 @@ class PreviewPubspecBuilder {
 
   /// Set to true if pub should operate in offline mode.
   final bool offline;
+
+  /// The [Pub] instance used to resolve and update preview scaffold dependencies.
+  final Pub pub;
 
   /// The Flutter project that contains widget previews.
   final FlutterProject rootProject;
@@ -53,6 +57,7 @@ class PreviewPubspecBuilder {
     'flutter_lints',
     'google_fonts',
     'json_rpc_2',
+    'material_ui',
     'path',
     'stack_trace',
     'url_launcher',
@@ -99,10 +104,7 @@ class PreviewPubspecBuilder {
 
   PubOutputMode get _outputMode => verbose ? PubOutputMode.all : PubOutputMode.failuresOnly;
 
-  Future<void> populatePreviewPubspec({
-    required FlutterProject rootProject,
-    String? updatedPubspecPath,
-  }) async {
+  Future<void> populatePreviewPubspec({String? updatedPubspecPath}) async {
     final FlutterProject widgetPreviewScaffoldProject = rootProject.widgetPreviewScaffoldProject;
 
     // Overwrite the pubspec for the preview scaffold project to include assets
@@ -127,9 +129,9 @@ class PreviewPubspecBuilder {
         if (project.manifest.appName.isNotEmpty)
           // Use `json.encode` to handle escapes correctly.
           project.manifest.appName: json.encode(<String, Object?>{
-            'path': widgetPreviewScaffoldProject.directory.fileSystem.path.absolute(
-              project.directory.path,
-            ),
+            'path': widgetPreviewScaffoldProject.directory.fileSystem.path
+                .absolute(project.directory.path)
+                .replaceAll(r'\', '/'),
           }),
     };
 
@@ -183,12 +185,6 @@ class PreviewPubspecBuilder {
       offline: offline,
       outputMode: _outputMode,
     );
-  }
-
-  void onPubspecChangeDetected(String path) {
-    // TODO(bkonyi): trigger hot reload or restart?
-    logger.printStatus('Changes to $path detected.');
-    populatePreviewPubspec(rootProject: rootProject, updatedPubspecPath: path);
   }
 
   @visibleForTesting

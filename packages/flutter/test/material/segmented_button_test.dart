@@ -1222,12 +1222,24 @@ void main() {
     );
 
     const tapTargetSize = 48.0;
+    // The divider x depends on the label width, so it is compared with a small tolerance.
     expect(
       find.byType(SegmentedButton<int>),
-      paints..line(
-        p1: const Offset(166.8000030517578, 4.0),
-        p2: const Offset(166.8000030517578, tapTargetSize - 4.0),
-      ),
+      paints..something((Symbol methodName, List<dynamic> arguments) {
+        if (methodName != #drawLine) {
+          return false;
+        }
+        final p1 = arguments[0] as Offset;
+        final p2 = arguments[1] as Offset;
+        if (p1.dx != p2.dx ||
+            (p1.dx - 166.8).abs() >= 0.01 ||
+            p1.dy != 4.0 ||
+            p2.dy != tapTargetSize - 4.0) {
+          throw 'Expected a vertical divider at x=166.8 from y=4.0 to y=${tapTargetSize - 4.0}, '
+              'but it was drawn from $p1 to $p2.';
+        }
+        return true;
+      }),
     );
   });
 
@@ -1469,11 +1481,12 @@ void main() {
           child: Center(
             child: SegmentedButton<int>(
               style: const ButtonStyle(
-                side:
-                    WidgetStateProperty<BorderSide?>.fromMap(<WidgetStatesConstraint, BorderSide?>{
-                      WidgetState.disabled: BorderSide(color: disabledColor),
-                      WidgetState.any: BorderSide(color: enabledColor),
-                    }),
+                side: WidgetStateProperty<BorderSide?>.fromMap(
+                  <WidgetStatesConstraint, BorderSide?>{
+                    WidgetState.disabled: BorderSide(color: disabledColor),
+                    WidgetState.any: BorderSide(color: enabledColor),
+                  },
+                ),
               ),
               // First segment is enabled, second is disabled.
               segments: const <ButtonSegment<int>>[

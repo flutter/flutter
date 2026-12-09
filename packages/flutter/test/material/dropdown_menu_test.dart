@@ -3002,18 +3002,51 @@ void main() {
     await tester.tap(find.byType(DropdownMenu<TestMenu>));
     expect(tester.takeException(), isNull);
     await tester.pumpAndSettle();
+    // A layout overflow in the opened menu is reported as an exception.
+    expect(tester.takeException(), isNull);
 
     Finder findMenuItemText(String label) {
       final labelText = '$label $longText';
       return find.descendant(of: findMenuItemButton(labelText), matching: find.byType(Text)).last;
     }
 
-    // Actual size varies a little on web platforms.
-    final Matcher closeTo300 = closeTo(300, 0.25);
-    expect(tester.getSize(findMenuItemText('Item 0')).height, closeTo300);
-    expect(tester.getSize(findMenuItemText('Menu 1')).height, closeTo300);
-    expect(tester.getSize(findMenuItemText('Item 2')).height, closeTo300);
-    expect(tester.getSize(findMenuItemText('Item 3')).height, closeTo300);
+    // Each label must wrap inside the 100px menu instead of overflowing it.
+    // The line count is up to the text engine's line breaker (words wider than
+    // the line, like "eleven", are split inside the word), so this checks that
+    // every glyph is shown inside the label rather than pinning a height.
+    void expectLabelWrapsInsideMenu(String label) {
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: findMenuItemText(label), matching: find.byType(RichText)),
+      );
+      final String text = paragraph.text.toPlainText();
+      final List<TextBox> boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: text.length),
+      );
+      final lineTops = <double>{for (final TextBox box in boxes) box.top};
+      expect(lineTops.length, greaterThan(1), reason: '$label should wrap');
+      expect(paragraph.size.width, lessThanOrEqualTo(100), reason: label);
+      expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+      for (var i = 0; i < text.length; i++) {
+        // A trailing space may hang past the line end; it draws nothing.
+        if (text[i] == ' ') {
+          continue;
+        }
+        final List<TextBox> glyphBoxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: i, extentOffset: i + 1),
+        );
+        // Actual size varies a little on web platforms.
+        for (final box in glyphBoxes) {
+          final reason = '$label: "${text[i]}" at $i';
+          expect(box.right, lessThanOrEqualTo(paragraph.size.width + 0.25), reason: reason);
+          expect(box.bottom, lessThanOrEqualTo(paragraph.size.height + 0.25), reason: reason);
+        }
+      }
+    }
+
+    expectLabelWrapsInsideMenu('Item 0');
+    expectLabelWrapsInsideMenu('Menu 1');
+    expectLabelWrapsInsideMenu('Item 2');
+    expectLabelWrapsInsideMenu('Item 3');
 
     await tester.tap(findMenuItemText('Item 0'));
     await tester.pumpAndSettle();
@@ -4055,47 +4088,45 @@ void main() {
   }, variant: TargetPlatformVariant.all());
 
   // Regression test for https://github.com/flutter/flutter/issues/143505.
-  testWidgets(
-    'Using keyboard navigation to select and without setting the FocusNode parameter',
-    (WidgetTester tester) async {
-      TestMenu? selectedMenu;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Material(
-            child: Center(
-              child: DropdownMenu<TestMenu>(
-                dropdownMenuEntries: menuChildren,
-                onSelected: (TestMenu? menu) {
-                  selectedMenu = menu;
-                },
-              ),
+  testWidgets('Using keyboard navigation to select and without setting the FocusNode parameter', (
+    WidgetTester tester,
+  ) async {
+    TestMenu? selectedMenu;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: Center(
+            child: DropdownMenu<TestMenu>(
+              dropdownMenuEntries: menuChildren,
+              onSelected: (TestMenu? menu) {
+                selectedMenu = menu;
+              },
             ),
           ),
         ),
-      );
+      ),
+    );
 
-      // Adding FocusNode to IconButton causes the IconButton to receive focus.
-      // Thus it does not matter if the TextField has a FocusNode or not.
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
+    // Adding FocusNode to IconButton causes the IconButton to receive focus.
+    // Thus it does not matter if the TextField has a FocusNode or not.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
 
-      // Now the focus is on the icon button.
-      final Element iconButton = tester.firstElement(find.byIcon(Icons.arrow_drop_down));
-      expect(Focus.of(iconButton).hasPrimaryFocus, isTrue);
+    // Now the focus is on the icon button.
+    final Element iconButton = tester.firstElement(find.byIcon(Icons.arrow_drop_down));
+    expect(Focus.of(iconButton).hasPrimaryFocus, isTrue);
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
 
-      expect(selectedMenu, TestMenu.mainMenu0);
-    },
-    variant: TargetPlatformVariant.all(),
-  );
+    expect(selectedMenu, TestMenu.mainMenu0);
+  }, variant: TargetPlatformVariant.all());
 
   // Regression test for https://github.com/flutter/flutter/issues/177993.
   testWidgets('Pressing ESC key closes the menu when requestFocusOnTap is false', (
@@ -4152,41 +4183,39 @@ void main() {
     expect(findMenuPanel(), findsNothing);
   });
 
-  testWidgets(
-    'Pressing ESC key after changing the selected item closes the menu',
-    (WidgetTester tester) async {
-      final themeData = ThemeData();
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: themeData,
-          home: Material(
-            child: Center(
-              child: DropdownMenu<TestMenu>(
-                dropdownMenuEntries: menuChildren,
-                initialSelection: menuChildren[2].value,
-              ),
+  testWidgets('Pressing ESC key after changing the selected item closes the menu', (
+    WidgetTester tester,
+  ) async {
+    final themeData = ThemeData();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: themeData,
+        home: Material(
+          child: Center(
+            child: DropdownMenu<TestMenu>(
+              dropdownMenuEntries: menuChildren,
+              initialSelection: menuChildren[2].value,
             ),
           ),
         ),
-      );
+      ),
+    );
 
-      // Move focus to the TextField and open the menu.
-      await tester.tap(find.byType(TextField));
-      await tester.pump();
-      expect(findMenuPanel(), findsOne);
+    // Move focus to the TextField and open the menu.
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(findMenuPanel(), findsOne);
 
-      // Move the selection.
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pump();
-      expect(isItemHighlighted(tester, themeData, menuChildren[3].label), isTrue);
+    // Move the selection.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(isItemHighlighted(tester, themeData, menuChildren[3].label), isTrue);
 
-      // Press ESC to close the menu.
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump();
-      expect(findMenuPanel(), findsNothing);
-    },
-    variant: TargetPlatformVariant.all(),
-  );
+    // Press ESC to close the menu.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(findMenuPanel(), findsNothing);
+  }, variant: TargetPlatformVariant.all());
 
   testWidgets('DropdownMenu passes maxLines to TextField', (WidgetTester tester) async {
     await tester.pumpWidget(

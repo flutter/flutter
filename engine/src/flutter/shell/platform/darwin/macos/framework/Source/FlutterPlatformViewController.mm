@@ -6,6 +6,8 @@
 
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterPlatformViewController.h"
 
+#import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
+
 @implementation FlutterPlatformViewController {
   // NSDictionary maps platform view type identifiers to FlutterPlatformViewFactories.
   NSMutableDictionary<NSString*, NSObject<FlutterPlatformViewFactory>*>* _platformViewFactories;
@@ -54,6 +56,21 @@
   }
 
   NSView* platform_view = [factory createWithViewIdentifier:viewId arguments:args];
+
+  // Even though `createWithViewIdentifier:arguments:` is declared nonnull, some plugins return nil
+  // from it. Report an error.
+  if (platform_view == nil) {
+    NSString* message = [NSString
+        stringWithFormat:@"The FlutterPlatformViewFactory for view type '%@' returned nil from "
+                         @"createWithViewIdentifier:arguments:.",
+                         viewType];
+    [FlutterLogger logError:message];
+    result([FlutterError errorWithCode:@"invalid_platform_view"
+                               message:message
+                               details:[NSString stringWithFormat:@"view id: '%lld'", viewId]]);
+    return;
+  }
+
   // Flutter compositing requires CALayer-backed platform views.
   // Force the platform view to be backed by a CALayer.
   [platform_view setWantsLayer:YES];
@@ -92,15 +109,32 @@
     NSMutableDictionary<NSString*, id>* args = [call arguments];
     if ([args objectForKey:@"id"]) {
       int64_t viewId = [args[@"id"] longLongValue];
-      NSString* viewType = [NSString stringWithUTF8String:([args[@"viewType"] UTF8String])];
+      // A missing argument arrives as nil and an explicit Dart null as NSNull, neither of which is
+      // a usable factory key.
+      NSString* viewType = args[@"viewType"];
+      if (![viewType isKindOfClass:[NSString class]]) {
+        result([FlutterError
+            errorWithCode:@"unknown_view"
+                  message:@"'viewType' argument must be a string to create a platform view."
+                  details:nil]);
+        return;
+      }
 
       id creationArgs = nil;
       NSObject<FlutterPlatformViewFactory>* factory = _platformViewFactories[viewType];
       if ([factory respondsToSelector:@selector(createArgsCodec)]) {
         NSObject<FlutterMessageCodec>* codec = [factory createArgsCodec];
-        if (codec != nil && args[@"params"] != nil) {
-          FlutterStandardTypedData* creationArgsData = args[@"params"];
-          creationArgs = [codec decode:creationArgsData.data];
+        id paramsArgument = args[@"params"];
+        if (codec != nil && paramsArgument != nil) {
+          // The framework sends the creation params encoded by the factory's codec, as typed data.
+          if (![paramsArgument isKindOfClass:[FlutterStandardTypedData class]]) {
+            result([FlutterError
+                errorWithCode:@"invalid_creation_params"
+                      message:@"'params' argument must be typed data to create a platform view."
+                      details:[NSString stringWithFormat:@"view id: '%lld'", viewId]]);
+            return;
+          }
+          creationArgs = [codec decode:((FlutterStandardTypedData*)paramsArgument).data];
         }
       }
       [self onCreateWithViewIdentifier:viewId

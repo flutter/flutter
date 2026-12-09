@@ -12,6 +12,7 @@ import 'package:meta/meta.dart';
 import 'package:ui/ui.dart' as ui;
 import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
+import '../browser_detection.dart' show isIosSafari;
 import '../configuration.dart';
 import '../dom.dart';
 import '../mouse/prevent_default.dart';
@@ -49,6 +50,18 @@ bool browserHasAutofillOverlay() =>
 /// `transparentTextEditing` class is configured to make the autofill overlay
 /// transparent.
 const String transparentTextEditingClass = 'transparentTextEditing';
+
+/// How long to wait before treating a blur that named no incoming element as a
+/// real focus loss.
+///
+/// Several browser behaviors blur transiently and restore focus a moment later:
+/// backgrounding a tab fires blur before `visibilitychange`, and on iOS a
+/// native caret or selection drag blurs the input mid-gesture before WebKit
+/// refocuses it. Waiting this long lets those settle before the engine acts.
+///
+/// Shared by [DefaultTextEditingStrategy.handleBlur] and [ViewFocusBinding],
+/// which defer the same gesture and must not disagree about the window.
+const Duration kTransientBlurSettleDelay = Duration(milliseconds: 100);
 
 void _emptyCallback(dynamic _) {}
 
@@ -440,7 +453,8 @@ class EngineAutofillForm {
       // A synthetic placeholder already represents this field.
       return;
     }
-    final DomHTMLElement synthetic = field.inputType.createDomElement();
+    // The -1 tab index value makes this element not reachable by keyboard.
+    final DomHTMLElement synthetic = field.inputType.createDomElement()..tabIndex = -1;
     field.autofillInfo.applyToDomElement(synthetic);
     // Preserve the value the user (or autofill) just put in the real element so
     // the field still submits correctly for credential save.
@@ -450,8 +464,33 @@ class EngineAutofillForm {
       shouldHideElement: !_isWebKit,
       shouldDisablePointerEvents: _isWebKit,
     );
+    _hideSyntheticElementFromAssistiveTechnology(synthetic);
     elements[id] = synthetic;
     formElement!.append(synthetic);
+  }
+
+  /// Hides a synthetic autofill element from screen readers in semantics mode.
+  ///
+  /// Synthetic elements exist for the browser's autofill and form submission.
+  /// They always use `tabIndex = -1` so keyboard and IME focus traversal cannot
+  /// land on them (see https://github.com/flutter/flutter/issues/195741).
+  ///
+  /// The semantics tree already exposes each field through its own element, so
+  /// a synthetic copy would show up as an extra, unlabeled control, and the
+  /// dormant form keeps it in the page for the rest of the session. Browser
+  /// autofill does not read ARIA, so credential save and autofill keep working
+  /// through these elements.
+  ///
+  /// Without semantics, password manager extensions fill these elements, and
+  /// some of them skip elements hidden with `aria-hidden="true"`, so ARIA
+  /// hiding is skipped in that mode.
+  ///
+  /// See: https://github.com/flutter/flutter/issues/195174
+  void _hideSyntheticElementFromAssistiveTechnology(DomHTMLElement element) {
+    if (!associateFocusedElementByAttribute) {
+      return;
+    }
+    element.setAttribute('aria-hidden', 'true');
   }
 
   /// Makes the form dormant.
@@ -502,7 +541,8 @@ class EngineAutofillForm {
         // Do not create the focused element here since it is created already. Use the provided one.
         htmlElement = focusedElement;
       } else {
-        htmlElement = field.inputType.createDomElement();
+        // The -1 tab index value makes this element not reachable by keyboard.
+        htmlElement = field.inputType.createDomElement()..tabIndex = -1;
         field.autofillInfo.applyToDomElement(htmlElement);
 
         // Safari does not respect elements that are invisible (or
@@ -516,6 +556,7 @@ class EngineAutofillForm {
           shouldHideElement: !_isWebKit,
           shouldDisablePointerEvents: _isWebKit,
         );
+        _hideSyntheticElementFromAssistiveTechnology(htmlElement);
       }
 
       elements[field.autofillInfo.uniqueIdentifier] = htmlElement;
@@ -579,7 +620,7 @@ class EngineAutofillForm {
   /// On the other hand, overall for text editing there is already a lifecycle
   /// for subscriptions: All the subscriptions of the DOM elements are to the
   /// `subscriptions` property of [DefaultTextEditingStrategy].
-  /// [TextEditingStrategy] manages all subscription lifecyle. All
+  /// [TextEditingStrategy] manages all subscription lifecycle. All
   /// listeners with no exceptions are added during
   /// [TextEditingStrategy.addEventHandlers] method call and all
   /// listeners are removed during [TextEditingStrategy.disable] method call.
@@ -785,7 +826,7 @@ class TextEditingDeltaState {
   ///
   /// For a deletion, the length and the direction of the deletion (backward or forward)
   /// are calculated by comparing the new and last editing states.
-  /// If the deletion is backward, the length is susbtracted from the [deltaEnd]
+  /// If the deletion is backward, the length is subtracted from the [deltaEnd]
   /// that we set when beforeinput was fired to determine the [deltaStart].
   /// If the deletion is forward, [deltaStart] is set to the new editing state baseOffset
   /// and [deltaEnd] is set to [deltaStart] incremented by the length of the deletion.
@@ -1318,8 +1359,10 @@ class InputConfiguration {
   final bool enableInteractiveSelection;
 }
 
-typedef OnChangeCallback =
-    void Function(EditingState? editingState, TextEditingDeltaState? editingDeltaState);
+typedef OnChangeCallback = void Function(
+  EditingState? editingState,
+  TextEditingDeltaState? editingDeltaState,
+);
 typedef OnActionCallback = void Function(String? inputAction);
 
 /// Provides HTML DOM functionality for editable text.
@@ -1349,14 +1392,14 @@ abstract class TextEditingStrategy {
 
   /// Update the element's position.
   ///
-  /// The position will be updated everytime Flutter Framework sends
+  /// The position will be updated every time Flutter Framework sends
   /// 'TextInput.setEditableSizeAndTransform' message.
   void updateElementPlacement(EditableTextGeometry geometry);
 
   /// Set editing state of the element.
   ///
   /// This includes text and selection relelated states. The editing state will
-  /// be updated everytime Flutter Framework sends 'TextInput.setEditingState'
+  /// be updated every time Flutter Framework sends 'TextInput.setEditingState'
   /// message.
   void setEditingState(EditingState editingState);
 
@@ -1599,6 +1642,18 @@ abstract class DefaultTextEditingStrategy
   }
 
   void applyConfiguration(InputConfiguration config) {
+    // A `TextInput.updateConfig` message only describes the focused field, so
+    // the [EngineAutofillForm] decoded from it has no DOM form. While the
+    // editing element is part of a live form, keep that form. Otherwise
+    // [disable] would remove the element from the form instead of letting the
+    // form go dormant, and the next connection could not reuse it.
+    if (isEnabled && config.autofillGroup != null) {
+      final EngineAutofillForm? activeGroup = inputConfiguration.autofillGroup;
+      if (activeGroup?.formElement != null) {
+        config = config.copyWith(autofillGroup: activeGroup);
+      }
+    }
+
     inputConfiguration = config;
 
     if (config.readOnly) {
@@ -1611,9 +1666,7 @@ abstract class DefaultTextEditingStrategy
       activeDomElement.setAttribute('type', 'password');
     }
 
-    if (config.inputType.inputmodeAttribute == 'none') {
-      activeDomElement.setAttribute('inputmode', 'none');
-    }
+    config.inputType.configureInputMode(activeDomElement);
 
     final EngineInputAction action = EngineInputAction.fromName(config.inputAction);
     action.configureInputAction(activeDomElement);
@@ -1746,9 +1799,17 @@ abstract class DefaultTextEditingStrategy
 
   @override
   void setEditingState(EditingState? editingState) {
+    final String? previousText = lastEditingState?.text;
     lastEditingState = editingState;
     if (!isEnabled || !editingState!.isValid) {
       return;
+    }
+    // Writing different text into the element ends any composition in
+    // progress, and Chrome does so without a `compositionend` event. This
+    // happens when an input formatter rejects a dead key character. Forget the
+    // composition so its stale range is not reported back to the framework.
+    if (editingState.text != previousText) {
+      resetComposition();
     }
     lastEditingState!.applyToDomElement(domElement);
   }
@@ -1862,9 +1923,35 @@ abstract class DefaultTextEditingStrategy
         // When a browser tab is backgrounded, the input blur arrives before
         // visibilitychange. Wait briefly so tab switches can keep the text
         // connection alive, while ordinary window/iframe blurs still close it.
-        _pendingBlurConnectionCloseTimer = Timer(const Duration(milliseconds: 100), () {
+        _pendingBlurConnectionCloseTimer = Timer(kTransientBlurSettleDelay, () {
           _pendingBlurConnectionCloseTimer = null;
           if (_documentVisibilityState == 'hidden' || _documentHasFocus) {
+            return;
+          }
+          textEditing.sendTextConnectionClosedToFrameworkIfAny();
+        });
+        return;
+      }
+      // On iOS WebKit, a native caret or selection drag transiently blurs the
+      // hidden input mid-gesture with `relatedTarget == null` while the document
+      // still has focus, and WebKit refocuses the input a frame later. Closing
+      // the connection on that blink drops the keyboard; a plain <input> keeps
+      // it. Defer the close and skip it if the input has regained focus by the
+      // time the timer fires. A genuine blur, the Done button or tapping away,
+      // does not refocus, so it still closes. [ViewFocusBinding] defers the
+      // matching `focusout` the same way.
+      // https://github.com/flutter/flutter/issues/189744
+      if (isIosSafari) {
+        _pendingBlurConnectionCloseTimer?.cancel();
+        _pendingBlurConnectionCloseTimer = Timer(kTransientBlurSettleDelay, () {
+          _pendingBlurConnectionCloseTimer = null;
+          if (domDocument.activeElement == activeDomElement) {
+            // The input refocused: this was the transient mid-gesture blur.
+            return;
+          }
+          if (_documentVisibilityState == 'hidden') {
+            // The page was backgrounded (e.g. a tab switch) after the blur was
+            // scheduled; keep the connection alive, matching the branch above.
             return;
           }
           textEditing.sendTextConnectionClosedToFrameworkIfAny();
@@ -1999,9 +2086,6 @@ abstract class DefaultTextEditingStrategy
 ///
 /// [disable] is also different since the [_positionInputElementTimer]
 /// also needs to be cleaned.
-///
-/// inputmodeAttribute needs to be set for mobile devices. Due to this
-/// [initializeTextEditing] is different.
 class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   IOSTextEditingStrategy(super.owner);
 
@@ -2040,7 +2124,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     required OnActionCallback onAction,
   }) {
     super.initializeTextEditing(inputConfig, onChange: onChange, onAction: onAction);
-    inputConfig.inputType.configureInputMode(activeDomElement);
     if (hasAutofillGroup) {
       placeForm();
     }
@@ -2179,9 +2262,6 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
 
 /// Android behaviour for text editing.
 ///
-/// inputmodeAttribute needs to be set for mobile devices. Due to this
-/// [initializeTextEditing] is different.
-///
 /// Keyboard acts differently than other devices. [addEventHandlers] handles
 /// this case as an extra.
 class AndroidTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
@@ -2194,7 +2274,6 @@ class AndroidTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     required OnActionCallback onAction,
   }) {
     super.initializeTextEditing(inputConfig, onChange: onChange, onAction: onAction);
-    inputConfig.inputType.configureInputMode(activeDomElement);
     if (hasAutofillGroup) {
       placeForm();
     } else {
@@ -2252,7 +2331,7 @@ class AndroidTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
 /// Firefox behaviour for text editing.
 ///
 /// Selections are different in Firefox. [addEventHandlers] strategy is
-/// impelemented diefferently in Firefox.
+/// implemented differently in Firefox.
 class FirefoxTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   FirefoxTextEditingStrategy(super.owner);
 
@@ -2753,6 +2832,16 @@ class HybridTextEditing {
   ///
   /// Also used to define if a keyboard is needed.
   bool isEditing = false;
+
+  /// Whether [element] is the DOM element currently receiving text input.
+  ///
+  /// [ViewFocusBinding] uses this to recognize a `focusout` that originated
+  /// from the active text-editing element.
+  ///
+  /// Prefer this over matching on [textEditingClass]. That class is
+  /// not guaranteed to be applied by all strategies.
+  bool isActiveTextEditingElement(DomElement? element) =>
+      isEditing && element != null && element == strategy.domElement;
 
   InputConfiguration? configuration;
 

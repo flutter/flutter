@@ -29,15 +29,13 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTextInputDelegate.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTextInputPlugin.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterView.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewEngineDelegate.h"
 
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+TaskRunners.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 @interface FlutterEngine () <FlutterViewEngineDelegate>
-
-// Indicates whether this engine has **ever** been manually registered to a scene.
-@property(nonatomic, assign) BOOL manuallyRegisteredToScene;
 
 - (void)updateViewportMetrics:(flutter::ViewportMetrics)viewportMetrics;
 - (void)dispatchPointerDataPacket:(std::unique_ptr<flutter::PointerDataPacket>)packet;
@@ -59,9 +57,14 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)launchEngine:(nullable NSString*)entrypoint
           libraryURI:(nullable NSString*)libraryOrNil
       entrypointArgs:(nullable NSArray<NSString*>*)entrypointArgs;
+/**
+ * Creates the shell, adopting the calling thread as this engine's platform thread.
+ *
+ * Must be called on the main thread; see the `FlutterEngine` class documentation.
+ */
 - (BOOL)createShell:(nullable NSString*)entrypoint
          libraryURI:(nullable NSString*)libraryOrNil
-       initialRoute:(nullable NSString*)initialRoute;
+       initialRoute:(nullable NSString*)initialRoute NS_SWIFT_UI_ACTOR;
 - (void)attachView;
 - (void)notifyLowMemory;
 
@@ -74,11 +77,15 @@ NS_ASSUME_NONNULL_BEGIN
  *
  * This results in a faster creation time and a smaller memory footprint engine.
  * This should only be called on a FlutterEngine that is running.
+ *
+ * The spawned engine shares this engine's task runners, so this must be called on this engine's
+ * platform thread, which is always the main thread.
  */
 - (FlutterEngine*)spawnWithEntrypoint:(nullable NSString*)entrypoint
                            libraryURI:(nullable NSString*)libraryURI
                          initialRoute:(nullable NSString*)initialRoute
-                       entrypointArgs:(nullable NSArray<NSString*>*)entrypointArgs;
+                       entrypointArgs:(nullable NSArray<NSString*>*)entrypointArgs
+    NS_SWIFT_UI_ACTOR;
 
 /**
  * Dispatches the given key event data to the framework through the engine.
@@ -89,7 +96,6 @@ NS_ASSUME_NONNULL_BEGIN
             userData:(nullable void*)userData;
 
 @property(nonatomic, readonly) FlutterDartProject* project;
-
 /**
  * Returns the engine handle. Used in FlutterEngineTest.
  */
@@ -123,6 +129,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)sendDeepLinkToFramework:(NSURL*)url completionHandler:(void (^)(BOOL success))completion;
 
 - (void)onStatusBarTap;
+
+/**
+ * Sends display information for the screen that the view controller's view is on, if it differs
+ * from the display last sent to the framework.
+ *
+ * If the view isn't in a window, keeps the last display sent. If no display has been sent yet,
+ * sends `UIScreen.mainScreen` as a best-effort initial display.
+ */
+- (void)updateDisplays;
 @end
 
 @interface FlutterImplicitEngineBridgeImpl : NSObject <FlutterImplicitEngineBridge>

@@ -18,9 +18,9 @@ class _VersionInfo {
   /// This should contain a version number. For example:
   ///     "clang version 9.0.1-6+build1"
   _VersionInfo(this.description) {
-    final String? versionString = RegExp(
-      r'[0-9]+\.[0-9]+(?:\.[0-9]+)?',
-    ).firstMatch(description)?.group(0);
+    final String? versionString = RegExp(r'[0-9]+\.[0-9]+(?:\.[0-9]+)?')
+        .firstMatch(description)
+        ?.group(0);
     number = Version.parse(versionString);
   }
 
@@ -33,7 +33,7 @@ class _VersionInfo {
 
 /// Information about graphics drivers.
 class _DriverInformation {
-  _DriverInformation({required ProcessManager processManager}) : _processManager = processManager;
+  _DriverInformation({required this._processManager});
 
   final ProcessManager _processManager;
   var _sections = <List<String>>[];
@@ -118,10 +118,8 @@ class _DriverInformation {
 
 /// A validator that checks for Clang and Make build dependencies.
 class LinuxDoctorValidator extends DoctorValidator {
-  LinuxDoctorValidator({required ProcessManager processManager, required UserMessages userMessages})
-    : _processManager = processManager,
-      _userMessages = userMessages,
-      super('Linux toolchain - develop for Linux desktop');
+  LinuxDoctorValidator({required this._processManager, required this._userMessages})
+    : super('Linux toolchain - develop for Linux desktop');
 
   final ProcessManager _processManager;
   final UserMessages _userMessages;
@@ -173,6 +171,10 @@ class LinuxDoctorValidator extends DoctorValidator {
           messages.add(
             ValidationMessage.error(_userMessages.clangTooOld(requiredVersion.toString())),
           );
+        }
+        if (!await _libstdcxxIsPresent()) {
+          validationType = ValidationType.missing;
+          messages.add(ValidationMessage.error(_userMessages.libstdcxxMissing));
         }
       }
     }
@@ -355,6 +357,29 @@ class LinuxDoctorValidator extends DoctorValidator {
     }
     final String firstLine = (result.stdout as String).split('\n').first.trim();
     return _VersionInfo(firstLine);
+  }
+
+  /// Checks that clang++ can find libstdc++ to link against.
+  ///
+  /// clang++ picks the newest GCC installation it finds, which can be one whose
+  /// libstdc++ development package isn't installed. Builds then fail at link
+  /// time with "cannot find -lstdc++".
+  Future<bool> _libstdcxxIsPresent() async {
+    ProcessResult? result;
+    try {
+      result = await _processManager.run(<String>[kClangBinary, '-print-file-name=libstdc++.so']);
+    } on ArgumentError {
+      // ignore error.
+    } on ProcessException {
+      // ignore error.
+    }
+    // If the check itself can't run, don't report a problem we can't confirm.
+    if (result == null || result.exitCode != 0) {
+      return true;
+    }
+    // clang++ prints the full path when it finds the library, and only the
+    // bare file name when it doesn't.
+    return (result.stdout as String).trim().startsWith('/');
   }
 
   /// Checks that [library] is available via pkg-config.

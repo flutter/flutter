@@ -3,261 +3,158 @@
 // found in the LICENSE file.
 
 #import "shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
-#include "display_list/geometry/dl_geometry_types.h"
-#include "impeller/geometry/rounding_radii.h"
 
-#include "flutter/display_list/effects/image_filters/dl_blur_image_filter.h"
-#include "flutter/display_list/utils/dl_matrix_clip_tracker.h"
-#include "flutter/flow/surface_frame.h"
-#include "flutter/flow/view_slicer.h"
 #include "flutter/fml/logging.h"
-#include "flutter/fml/make_copyable.h"
-#include "flutter/fml/synchronization/count_down_latch.h"
+#include "flutter/fml/trace_event.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterOverlayView.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewFrame.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewMutator.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterView.h"
-#include "flutter/shell/platform/darwin/ios/framework/Source/overlay_layer_pool.h"
-#import "flutter/shell/platform/darwin/ios/ios_surface.h"
-
-using flutter::DlISize;
-using flutter::DlMatrix;
-using flutter::DlRect;
-using flutter::DlRoundRect;
-
-static constexpr NSUInteger kFlutterClippingMaskViewPoolCapacity = 5;
 
 static NSString* const kGestureBlockingPolicyEagerValue = @"eager";
 static NSString* const kGestureBlockingPolicyWaitUntilTouchesEndedValue = @"waitUntilTouchesEnded";
 static NSString* const kGestureBlockingPolicyDoNotBlockGesture = @"doNotBlockGesture";
 static NSString* const kGestureBlockingPolicyFallbackToPluginDefault = @"fallbackToPluginDefault";
 
-struct LayerData {
-  DlRect rect;
-  int64_t view_id;
-  int64_t overlay_id;
-  std::shared_ptr<flutter::OverlayLayer> layer;
-};
-using LayersMap = std::unordered_map<int64_t, LayerData>;
-
-/// Each of the following structs stores part of the platform view hierarchy according to its
-/// ID.
+/// The views that display an overlay's layer.
 ///
-/// This data must only be accessed on the platform thread.
-struct PlatformViewData {
-  NSObject<FlutterPlatformView>* view;
-  FlutterTouchInterceptingView* touch_interceptor;
-  UIView* root_view;
-};
+/// `view` hosts the layer as a sublayer, and is the size of the Flutter view. `clippingView` is the
+/// superview of `view`, and clips it to the overlay's rect. Resizing the clipping view instead of
+/// `view` keeps the size of the layer's surface unchanged between frames. Otherwise, an overlay
+/// whose size changes every frame, as in an animation, would reallocate its textures every frame.
+@interface FlutterOverlayViews : NSObject
 
-// Converts a DlMatrix to CATransform3D.
-static CATransform3D GetCATransform3DFromDlMatrix(const DlMatrix& matrix) {
-  CATransform3D transform = CATransform3DIdentity;
-  transform.m11 = matrix.m[0];
-  transform.m12 = matrix.m[1];
-  transform.m13 = matrix.m[2];
-  transform.m14 = matrix.m[3];
+@property(nonatomic, readonly) UIView* view;
+@property(nonatomic, readonly) UIView* clippingView;
 
-  transform.m21 = matrix.m[4];
-  transform.m22 = matrix.m[5];
-  transform.m23 = matrix.m[6];
-  transform.m24 = matrix.m[7];
+- (instancetype)init NS_UNAVAILABLE;
 
-  transform.m31 = matrix.m[8];
-  transform.m32 = matrix.m[9];
-  transform.m33 = matrix.m[10];
-  transform.m34 = matrix.m[11];
+- (instancetype)initWithLayer:(CALayer*)layer NS_DESIGNATED_INITIALIZER;
 
-  transform.m41 = matrix.m[12];
-  transform.m42 = matrix.m[13];
-  transform.m43 = matrix.m[14];
-  transform.m44 = matrix.m[15];
-  return transform;
+@end
+
+@implementation FlutterOverlayViews
+
+- (instancetype)initWithLayer:(CALayer*)layer {
+  if (self = [super init]) {
+    _view = [[UIView alloc] initWithFrame:CGRectZero];
+    _view.userInteractionEnabled = NO;
+    [_view.layer addSublayer:layer];
+
+    _clippingView = [[UIView alloc] initWithFrame:CGRectZero];
+    _clippingView.userInteractionEnabled = NO;
+    _clippingView.clipsToBounds = YES;
+    [_clippingView addSubview:_view];
+  }
+  return self;
 }
 
-// Reset the anchor of `layer` to match the transform operation from flow.
-//
-// The position of the `layer` should be unchanged after resetting the anchor.
-static void ResetAnchor(CALayer* layer) {
-  // Flow uses (0, 0) to apply transform matrix so we need to match that in Quartz.
-  layer.anchorPoint = CGPointZero;
-  layer.position = CGPointZero;
-}
-
-static CGRect GetCGRectFromDlRect(const DlRect& clipDlRect) {
-  return CGRectMake(clipDlRect.GetLeft(),   //
-                    clipDlRect.GetTop(),    //
-                    clipDlRect.GetWidth(),  //
-                    clipDlRect.GetHeight());
-}
+@end
 
 @interface FlutterPlatformViewsController ()
 
-// The pool of reusable view layers. The pool allows to recycle layer in each frame.
-@property(nonatomic, readonly) flutter::OverlayLayerPool* layerPool;
-
-// The platform view's |EmbedderViewSlice| keyed off the view id, which contains any subsequent
-// operation until the next platform view or the end of the last leaf node in the layer tree.
-//
-// The Slices are deleted by the PlatformViewsController.reset().
-@property(nonatomic, readonly)
-    std::unordered_map<int64_t, std::unique_ptr<flutter::EmbedderViewSlice>>& slices;
-
-@property(nonatomic, readonly) FlutterClippingMaskViewPool* maskViewPool;
+/// Applies the layers of platform views in each frame to their views.
+@property(nonatomic, readonly) FlutterPlatformViewMutator* mutator;
 
 @property(nonatomic, readonly)
-    std::unordered_map<std::string, NSObject<FlutterPlatformViewFactory>*>& factories;
+    NSMutableDictionary<NSString*, NSObject<FlutterPlatformViewFactory>*>* factories;
 
-// The FlutterPlatformViewGestureRecognizersBlockingPolicy for each type of platform view.
+// The FlutterPlatformViewGestureRecognizersBlockingPolicy for each type of platform view, boxed in
+// an NSNumber.
 @property(nonatomic, readonly)
-    std::unordered_map<std::string, FlutterPlatformViewGestureRecognizersBlockingPolicy>&
-        gestureRecognizersBlockingPoliciesByType;
-
-/// The size of the current onscreen surface in physical pixels.
-@property(nonatomic, assign) DlISize frameSize;
+    NSMutableDictionary<NSString*, NSNumber*>* gestureRecognizersBlockingPoliciesByType;
 
 /// The task runner for posting tasks to the platform thread.
 @property(nonatomic, readonly) FlutterFMLTaskRunner* platformTaskRunner;
 
+/// The platform views keyed by view ID.
+///
 /// This data must only be accessed on the platform thread.
-@property(nonatomic, readonly) std::unordered_map<int64_t, PlatformViewData>& platformViews;
-
-/// The composition parameters for each platform view.
-///
-/// This state is only modified on the raster thread.
 @property(nonatomic, readonly)
-    std::unordered_map<int64_t, flutter::EmbeddedViewParams>& currentCompositionParams;
+    NSMutableDictionary<NSNumber*, FlutterPlatformViewInfo*>* platformViews;
 
-/// Method channel `OnDispose` calls adds the views to be disposed to this set to be disposed on
-/// the next frame.
+/// The IDs of views to be disposed, as requested via the `dispose` method channel call.
 ///
-/// This state is modified on both the platform and raster thread.
-@property(nonatomic, readonly) std::unordered_set<int64_t>& viewsToDispose;
+/// These will be removed from the view hierarchy in `presentFrame:`, in the same `CATransaction`
+/// that presents the next frame, or deferred to a later frame while the view is still in the
+/// composition order.
+///
+/// This state must only be accessed on the platform thread.
+@property(nonatomic, readonly) NSMutableSet<NSNumber*>* viewsToDispose;
 
-/// view IDs in composition order.
+/// The views that display each overlay layer, keyed by the layer.
 ///
-/// This state is only modified on the raster thread.
-@property(nonatomic, readonly) std::vector<int64_t>& compositionOrder;
+/// `updateOverlay:viewId:overlayId:devicePixelRatio:` creates the views the first time a frame
+/// includes the layer, and `removeUnusedOverlayViews:withCompositionOrder:` removes them when a
+/// frame reports the layer as unused.
+///
+/// This state must only be accessed on the platform thread.
+@property(nonatomic, readonly) NSMapTable<CALayer*, FlutterOverlayViews*>* overlayViews;
 
-/// platform view IDs visited during layer tree composition.
+/// Sets the frames and accessibility identifiers of the views that display `overlay`, creating them
+/// if this is the first frame that includes `overlay.layer`.
 ///
-/// This state is only modified on the raster thread.
-@property(nonatomic, readonly) std::vector<int64_t>& visitedPlatformViews;
-
-/// Only composite platform views in this set.
+/// `viewId` is the ID of the platform view above which the overlay is painted, and `overlayId` is
+/// the index of the overlay within the overlays in the frame.
 ///
-/// This state is only modified on the raster thread.
-@property(nonatomic, readonly) std::unordered_set<int64_t>& viewsToRecomposite;
-
-/// Whether the previous frame had any platform views in active composition order.
+/// This method divides by `devicePixelRatio` to convert the overlay's rect from physical pixels to
+/// points.
 ///
-/// This state is tracked so that the first frame after removing the last platform view
-/// runs through the platform view rendering code path, giving us a chance to remove the
-/// platform view from the UIView hierarchy.
-///
-/// Only accessed from the raster thread.
-@property(nonatomic, assign) BOOL hadPlatformViews;
-
-/// Whether blurred backdrop filters can be applied.
-///
-/// Defaults to YES, but becomes NO if blurred backdrop filters cannot be applied.
-@property(nonatomic, assign) BOOL canApplyBlurBackdrop;
-
-/// Populate any missing overlay layers.
-///
-/// This requires posting a task to the platform thread and blocking on its completion.
-- (void)createMissingOverlays:(size_t)requiredOverlayLayers
-               withIosContext:(const std::shared_ptr<flutter::IOSContext>&)iosContext;
-
-/// Update the buffers and mutate the platform views in CATransaction on the platform thread.
-- (void)performSubmit:(const LayersMap&)platformViewLayers
-    currentCompositionParams:
-        (std::unordered_map<int64_t, flutter::EmbeddedViewParams>&)currentCompositionParams
-          viewsToRecomposite:(const std::unordered_set<int64_t>&)viewsToRecomposite
-            compositionOrder:(const std::vector<int64_t>&)compositionOrder
-                unusedLayers:
-                    (const std::vector<std::shared_ptr<flutter::OverlayLayer>>&)unusedLayers
-               surfaceFrames:
-                   (const std::vector<std::unique_ptr<flutter::SurfaceFrame>>&)surfaceFrames;
+/// Must run on the platform thread.
+- (void)updateOverlay:(FlutterPlatformViewOverlay*)overlay
+               viewId:(int64_t)viewId
+            overlayId:(int64_t)overlayId
+     devicePixelRatio:(CGFloat)devicePixelRatio;
 
 - (void)onCreate:(FlutterMethodCall*)call result:(FlutterResult)result;
 - (void)onDispose:(FlutterMethodCall*)call result:(FlutterResult)result;
 - (void)onAcceptGesture:(FlutterMethodCall*)call result:(FlutterResult)result;
 - (void)onRejectGesture:(FlutterMethodCall*)call result:(FlutterResult)result;
 
-- (void)clipViewSetMaskView:(UIView*)clipView;
-
-// Applies the mutators in the mutatorsStack to the UIView chain that was constructed by
-// `ReconstructClipViewsChain`
-//
-// Clips are applied to the `embeddedView`'s super view(|ChildClippingView|) using a
-// |FlutterClippingMaskView|. Transforms are applied to `embeddedView`
-//
-// The `boundingRect` is the final bounding rect of the PlatformView
-// (EmbeddedViewParams::finalBoundingRect). If a clip mutator's rect contains the final bounding
-// rect of the PlatformView, the clip mutator is not applied for performance optimization.
-//
-// This method is only called when the `embeddedView` needs to be re-composited at the current
-// frame. See: `compositeView:withParams:` for details.
-- (void)applyMutators:(const flutter::MutatorsStack&)mutatorsStack
-         embeddedView:(UIView*)embeddedView
-         boundingRect:(const DlRect&)boundingRect;
-
 // Appends the overlay views and platform view and sets their z index based on the composition
 // order.
-- (void)bringLayersIntoView:(const LayersMap&)layerMap
-       withCompositionOrder:(const std::vector<int64_t>&)compositionOrder;
+- (void)bringOverlaysIntoView:(NSDictionary<NSNumber*, FlutterPlatformViewOverlay*>*)overlays
+         withCompositionOrder:(NSArray<NSNumber*>*)compositionOrder;
 
-- (std::shared_ptr<flutter::OverlayLayer>)nextLayerInPool;
-
-/// Runs on the platform thread.
-- (void)createLayerWithIosContext:(const std::shared_ptr<flutter::IOSContext>&)iosContext
-                      pixelFormat:(MTLPixelFormat)pixelFormat;
-
-/// Removes overlay views and platform views that aren't needed in the current frame.
+/// Removes the views of `unusedOverlayLayers`, and platform views that aren't needed in the current
+/// frame.
 /// Must run on the platform thread.
-- (void)removeUnusedLayers:(const std::vector<std::shared_ptr<flutter::OverlayLayer>>&)unusedLayers
-      withCompositionOrder:(const std::vector<int64_t>&)compositionOrder;
+- (void)removeUnusedOverlayViews:(NSArray<CALayer*>*)unusedOverlayLayers
+            withCompositionOrder:(NSArray<NSNumber*>*)compositionOrder;
 
-/// Computes and returns all views to be disposed on the platform thread, removes them from
-/// self.platformViews, self.viewsToRecomposite, and self.currentCompositionParams. Any views that
-/// still require compositing are not returned, but instead added to `viewsToDelayDispose` for
-/// disposal on the next call.
-- (std::vector<UIView*>)computeViewsToDispose;
-
-/// Resets the state of the frame.
-- (void)resetFrameState;
+/// Returns the views to be disposed (as requested via the `dispose` method channel call) and
+/// removes them from `self.platformViews`. Any views still in `compositionOrder` are not returned,
+/// but are instead kept in `viewsToDispose` for disposal on a later call.
+///
+/// Must run on the platform thread.
+- (NSArray<UIView*>*)computeViewsToDisposeWithCompositionOrder:
+    (NSArray<NSNumber*>*)compositionOrder;
 @end
 
 @implementation FlutterPlatformViewsController {
-  // TODO(cbracken): Replace with Obj-C types and use @property declarations to automatically
-  // synthesize the ivars.
-  //
-  // These ivars are required because we're transitioning the previous C++ implementation to Obj-C.
-  // We require ivars to declare the concrete types and then wrap with @property declarations that
-  // return a reference to the ivar, allowing for use like `self.layerPool` and
-  // `self.slices[viewId] = x`.
-  std::unique_ptr<flutter::OverlayLayerPool> _layerPool;
-  std::unordered_map<int64_t, std::unique_ptr<flutter::EmbedderViewSlice>> _slices;
-  std::unordered_map<std::string, NSObject<FlutterPlatformViewFactory>*> _factories;
-  std::unordered_map<std::string, FlutterPlatformViewGestureRecognizersBlockingPolicy>
-      _gestureRecognizersBlockingPoliciesByType;
+  // TODO(cbracken): Use @property declarations to automatically synthesize the ivars.
+  NSMutableDictionary<NSString*, NSObject<FlutterPlatformViewFactory>*>* _factories;
+  NSMutableDictionary<NSString*, NSNumber*>* _gestureRecognizersBlockingPoliciesByType;
   FlutterFMLTaskRunner* _platformTaskRunner;
-  std::unordered_map<int64_t, PlatformViewData> _platformViews;
-  std::unordered_map<int64_t, flutter::EmbeddedViewParams> _currentCompositionParams;
-  std::unordered_set<int64_t> _viewsToDispose;
-  std::vector<int64_t> _compositionOrder;
-  std::vector<int64_t> _visitedPlatformViews;
-  std::unordered_set<int64_t> _viewsToRecomposite;
-  std::vector<int64_t> _previousCompositionOrder;
+  NSMutableDictionary<NSNumber*, FlutterPlatformViewInfo*>* _platformViews;
+  NSMutableSet<NSNumber*>* _viewsToDispose;
+  NSMutableArray<NSNumber*>* _previousCompositionOrder;
+  NSMapTable<CALayer*, FlutterOverlayViews*>* _overlayViews;
+  __weak UIView* _flutterView;
+  // The layer of `flutterView`, which may be read on any thread. See `flutterViewPixelFormat`.
+  __weak CALayer* _flutterViewLayer;
 }
 
 - (id)init {
   if (self = [super init]) {
-    _layerPool = std::make_unique<flutter::OverlayLayerPool>();
-    _maskViewPool =
-        [[FlutterClippingMaskViewPool alloc] initWithCapacity:kFlutterClippingMaskViewPoolCapacity];
-    _hadPlatformViews = NO;
-    _canApplyBlurBackdrop = YES;
+    _factories = [[NSMutableDictionary alloc] init];
+    _gestureRecognizersBlockingPoliciesByType = [[NSMutableDictionary alloc] init];
+    _platformViews = [[NSMutableDictionary alloc] init];
+    _viewsToDispose = [[NSMutableSet alloc] init];
+    _previousCompositionOrder = [[NSMutableArray alloc] init];
+    _overlayViews = [NSMapTable strongToStrongObjectsMapTable];
+    _mutator = [[FlutterPlatformViewMutator alloc] init];
   }
   return self;
 }
@@ -288,17 +185,24 @@ static CGRect GetCGRectFromDlRect(const DlRect& clipDlRect) {
   NSDictionary<NSString*, id>* args = [call arguments];
 
   int64_t viewId = [args[@"id"] longLongValue];
+  // A missing argument arrives as nil and an explicit Dart null as NSNull, neither of which can be
+  // converted to a view type.
   NSString* viewTypeString = args[@"viewType"];
-  std::string viewType(viewTypeString.UTF8String);
-
-  if (self.platformViews.count(viewId) != 0) {
+  if (![viewTypeString isKindOfClass:[NSString class]]) {
+    result([FlutterError
+        errorWithCode:@"unknown_view"
+              message:@"'viewType' argument must be a string to create a platform view."
+              details:nil]);
+    return;
+  }
+  if (self.platformViews[@(viewId)] != nil) {
     result([FlutterError errorWithCode:@"recreating_view"
                                message:@"trying to create an already created view"
                                details:[NSString stringWithFormat:@"view id: '%lld'", viewId]]);
     return;
   }
 
-  NSObject<FlutterPlatformViewFactory>* factory = self.factories[viewType];
+  NSObject<FlutterPlatformViewFactory>* factory = self.factories[viewTypeString];
   if (factory == nil) {
     result([FlutterError
         errorWithCode:@"unregistered_view_type"
@@ -318,9 +222,17 @@ static CGRect GetCGRectFromDlRect(const DlRect& clipDlRect) {
   id params = nil;
   if ([factory respondsToSelector:@selector(createArgsCodec)]) {
     NSObject<FlutterMessageCodec>* codec = [factory createArgsCodec];
-    if (codec != nil && args[@"params"] != nil) {
-      FlutterStandardTypedData* paramsData = args[@"params"];
-      params = [codec decode:paramsData.data];
+    id paramsArgument = args[@"params"];
+    if (codec != nil && paramsArgument != nil) {
+      // The framework sends the creation params encoded by the factory's codec, as typed data.
+      if (![paramsArgument isKindOfClass:[FlutterStandardTypedData class]]) {
+        result([FlutterError
+            errorWithCode:@"invalid_creation_params"
+                  message:@"'params' argument must be typed data to create a platform view."
+                  details:[NSString stringWithFormat:@"view id: '%lld'", viewId]]);
+        return;
+      }
+      params = [codec decode:((FlutterStandardTypedData*)paramsArgument).data];
     }
   }
 
@@ -328,6 +240,28 @@ static CGRect GetCGRectFromDlRect(const DlRect& clipDlRect) {
                                                           viewIdentifier:viewId
                                                                arguments:params];
   UIView* platformView = [embeddedView view];
+
+  // Even though `createWithFrame:viewIdentifier:arguments:` and `view` are declared nonnull, some
+  // plugins return nil from them. Report an error.
+  if (platformView == nil) {
+    NSString* message;
+    if (embeddedView == nil) {
+      message = [NSString stringWithFormat:@"The FlutterPlatformViewFactory for view type '%@' "
+                                           @"returned nil from "
+                                           @"createWithFrame:viewIdentifier:arguments:.",
+                                           viewTypeString];
+    } else {
+      message = [NSString stringWithFormat:@"The FlutterPlatformView created for view type '%@' "
+                                           @"returned nil from view.",
+                                           viewTypeString];
+    }
+    [FlutterLogger logError:message];
+    result([FlutterError errorWithCode:@"invalid_platform_view"
+                               message:message
+                               details:[NSString stringWithFormat:@"view id: '%lld'", viewId]]);
+    return;
+  }
+
   // Set a unique view identifier, so the platform view can be identified in unit tests.
   platformView.accessibilityIdentifier = [NSString stringWithFormat:@"platform_view[%lld]", viewId];
 
@@ -343,7 +277,8 @@ static CGRect GetCGRectFromDlRect(const DlRect& clipDlRect) {
         FlutterPlatformViewGestureRecognizersBlockingPolicyWaitUntilTouchesEnded;
   } else if ([gestureBlockingPolicyValue
                  isEqualToString:kGestureBlockingPolicyFallbackToPluginDefault]) {
-    gestureBlockingPolicy = self.gestureRecognizersBlockingPoliciesByType[viewType];
+    gestureBlockingPolicy = static_cast<FlutterPlatformViewGestureRecognizersBlockingPolicy>(
+        self.gestureRecognizersBlockingPoliciesByType[viewTypeString].integerValue);
   } else {
     result([FlutterError
         errorWithCode:@"unknown_gesture_blocking_policy"
@@ -360,11 +295,9 @@ static CGRect GetCGRectFromDlRect(const DlRect& clipDlRect) {
   ChildClippingView* clippingView = [[ChildClippingView alloc] initWithFrame:CGRectZero];
   [clippingView addSubview:touchInterceptor];
 
-  self.platformViews.emplace(viewId, PlatformViewData{
-                                         .view = embeddedView,                   //
-                                         .touch_interceptor = touchInterceptor,  //
-                                         .root_view = clippingView               //
-                                     });
+  self.platformViews[@(viewId)] = [[FlutterPlatformViewInfo alloc] initWithView:embeddedView
+                                                               touchInterceptor:touchInterceptor
+                                                                       rootView:clippingView];
 
   result(nil);
 }
@@ -373,14 +306,14 @@ static CGRect GetCGRectFromDlRect(const DlRect& clipDlRect) {
   NSNumber* arg = [call arguments];
   int64_t viewId = [arg longLongValue];
 
-  if (self.platformViews.count(viewId) == 0) {
+  if (self.platformViews[@(viewId)] == nil) {
     result([FlutterError errorWithCode:@"unknown_view"
                                message:@"trying to dispose an unknown"
                                details:[NSString stringWithFormat:@"view id: '%lld'", viewId]]);
     return;
   }
   // We wait for next submitFrame to dispose views.
-  self.viewsToDispose.insert(viewId);
+  [self.viewsToDispose addObject:@(viewId)];
   result(nil);
 }
 
@@ -388,14 +321,14 @@ static CGRect GetCGRectFromDlRect(const DlRect& clipDlRect) {
   NSDictionary<NSString*, id>* args = [call arguments];
   int64_t viewId = [args[@"id"] longLongValue];
 
-  if (self.platformViews.count(viewId) == 0) {
+  if (self.platformViews[@(viewId)] == nil) {
     result([FlutterError errorWithCode:@"unknown_view"
                                message:@"trying to set gesture state for an unknown view"
                                details:[NSString stringWithFormat:@"view id: '%lld'", viewId]]);
     return;
   }
 
-  FlutterTouchInterceptingView* view = self.platformViews[viewId].touch_interceptor;
+  FlutterTouchInterceptingView* view = self.platformViews[@(viewId)].touchInterceptor;
   [view releaseGesture];
 
   result(nil);
@@ -405,14 +338,14 @@ static CGRect GetCGRectFromDlRect(const DlRect& clipDlRect) {
   NSDictionary<NSString*, id>* args = [call arguments];
   int64_t viewId = [args[@"id"] longLongValue];
 
-  if (self.platformViews.count(viewId) == 0) {
+  if (self.platformViews[@(viewId)] == nil) {
     result([FlutterError errorWithCode:@"unknown_view"
                                message:@"trying to set gesture state for an unknown view"
                                details:[NSString stringWithFormat:@"view id: '%lld'", viewId]]);
     return;
   }
 
-  FlutterTouchInterceptingView* view = self.platformViews[viewId].touch_interceptor;
+  FlutterTouchInterceptingView* view = self.platformViews[@(viewId)].touchInterceptor;
   [view blockGesture];
 
   result(nil);
@@ -422,50 +355,38 @@ static CGRect GetCGRectFromDlRect(const DlRect& clipDlRect) {
                               withId:(NSString*)factoryId
     gestureRecognizersBlockingPolicy:
         (FlutterPlatformViewGestureRecognizersBlockingPolicy)gestureRecognizerBlockingPolicy {
-  std::string idString([factoryId UTF8String]);
-  FML_CHECK(self.factories.count(idString) == 0);
-  self.factories[idString] = factory;
-  self.gestureRecognizersBlockingPoliciesByType[idString] = gestureRecognizerBlockingPolicy;
+  FML_CHECK(self.factories[factoryId] == nil);
+  self.factories[factoryId] = factory;
+  self.gestureRecognizersBlockingPoliciesByType[factoryId] = @(gestureRecognizerBlockingPolicy);
 }
 
-- (void)beginFrameWithSize:(DlISize)frameSize {
-  [self resetFrameState];
-  self.frameSize = frameSize;
+- (UIView*)flutterView {
+  FML_DCHECK([[NSThread currentThread] isMainThread]);
+  return _flutterView;
 }
 
-- (void)cancelFrame {
-  [self resetFrameState];
-}
-
-- (void)pushFilterToVisitedPlatformViews:(const std::shared_ptr<flutter::DlImageFilter>&)filter
-                                withRect:(const flutter::DlRect&)filterRect {
-  for (int64_t id : self.visitedPlatformViews) {
-    flutter::EmbeddedViewParams params = self.currentCompositionParams[id];
-    params.PushImageFilter(filter, filterRect);
-    self.currentCompositionParams[id] = params;
-  }
-}
-
-- (void)prerollCompositeEmbeddedView:(int64_t)viewId
-                          withParams:(std::unique_ptr<flutter::EmbeddedViewParams>)params {
-  DlRect viewBounds = DlRect::MakeSize(self.frameSize);
-  std::unique_ptr<flutter::EmbedderViewSlice> view;
-  view = std::make_unique<flutter::DisplayListEmbedderViewSlice>(viewBounds);
-  self.slices.insert_or_assign(viewId, std::move(view));
-
-  self.compositionOrder.push_back(viewId);
-
-  if (self.currentCompositionParams.count(viewId) == 1 &&
-      self.currentCompositionParams[viewId] == *params.get()) {
-    // Do nothing if the params didn't change.
+- (void)setFlutterView:(UIView*)flutterView {
+  FML_DCHECK([[NSThread currentThread] isMainThread]);
+  if (_flutterView == flutterView) {
     return;
   }
-  self.currentCompositionParams[viewId] = flutter::EmbeddedViewParams(*params.get());
-  self.viewsToRecomposite.insert(viewId);
+  _flutterView = flutterView;
+  _flutterViewLayer = flutterView.layer;
+
+  // Clear the platform views' last composited layers so that they are recomposited in the next
+  // frame that includes them.
+  // Otherwise views would keep clips computed against the previous Flutter view.
+  for (FlutterPlatformViewInfo* info in self.platformViews.objectEnumerator) {
+    info.lastCompositedLayer = nil;
+  }
 }
 
-- (size_t)embeddedViewCount {
-  return self.compositionOrder.size();
+- (MTLPixelFormat)flutterViewPixelFormat {
+  CALayer* layer = _flutterViewLayer;
+  if ([layer isKindOfClass:[CAMetalLayer class]]) {
+    return ((CAMetalLayer*)layer).pixelFormat;
+  }
+  return MTLPixelFormatBGRA8Unorm;
 }
 
 - (UIView*)platformViewForId:(int64_t)viewId {
@@ -473,498 +394,179 @@ static CGRect GetCGRectFromDlRect(const DlRect& clipDlRect) {
 }
 
 - (FlutterTouchInterceptingView*)flutterTouchInterceptingViewForId:(int64_t)viewId {
-  if (self.platformViews.empty()) {
-    return nil;
-  }
-  return self.platformViews[viewId].touch_interceptor;
+  return self.platformViews[@(viewId)].touchInterceptor;
 }
 
 - (long)firstResponderPlatformViewId {
-  for (auto const& [id, platformViewData] : self.platformViews) {
-    UIView* rootView = platformViewData.root_view;
+  for (NSNumber* viewId in self.platformViews) {
+    UIView* rootView = self.platformViews[viewId].rootView;
     if (rootView.flt_hasFirstResponderInViewHierarchySubtree) {
-      return id;
+      return viewId.longValue;
     }
   }
   return -1;
 }
 
-- (void)clipViewSetMaskView:(UIView*)clipView {
-  FML_DCHECK([[NSThread currentThread] isMainThread]);
-  if (clipView.maskView) {
+- (void)compositeLayer:(FlutterPlatformViewLayer*)layer devicePixelRatio:(CGFloat)devicePixelRatio {
+  // The platform view may have been discarded by `reset` while this frame was in flight.
+  FlutterPlatformViewInfo* platformView = self.platformViews[@(layer.viewId)];
+  if (platformView == nil) {
     return;
   }
-  CGRect frame =
-      CGRectMake(-clipView.frame.origin.x, -clipView.frame.origin.y,
-                 CGRectGetWidth(self.flutterView.bounds), CGRectGetHeight(self.flutterView.bounds));
-  clipView.maskView = [self.maskViewPool getMaskViewWithFrame:frame];
-}
-
-- (void)applyMutators:(const flutter::MutatorsStack&)mutatorsStack
-         embeddedView:(UIView*)embeddedView
-         boundingRect:(const DlRect&)boundingRect {
-  if (self.flutterView == nil) {
-    return;
-  }
-
-  ResetAnchor(embeddedView.layer);
-  ChildClippingView* clipView = (ChildClippingView*)embeddedView.superview;
-
-  DlMatrix transformMatrix;
-  NSMutableArray* blurFilters = [[NSMutableArray alloc] init];
-  NSMutableArray<PendingRRectClip*>* pendingClipRRects = [[NSMutableArray alloc] init];
-
-  FML_DCHECK(!clipView.maskView ||
-             [clipView.maskView isKindOfClass:[FlutterClippingMaskView class]]);
-  if (clipView.maskView) {
-    [self.maskViewPool insertViewToPoolIfNeeded:(FlutterClippingMaskView*)(clipView.maskView)];
-    clipView.maskView = nil;
-  }
-  CGFloat screenScale = [UIScreen mainScreen].scale;
-  auto iter = mutatorsStack.Begin();
-  while (iter != mutatorsStack.End()) {
-    switch ((*iter)->GetType()) {
-      case flutter::MutatorType::kTransform: {
-        transformMatrix = transformMatrix * (*iter)->GetMatrix();
-        break;
-      }
-      case flutter::MutatorType::kClipRect: {
-        if (flutter::DisplayListMatrixClipState::TransformedRectCoversBounds(
-                (*iter)->GetRect(), transformMatrix, boundingRect)) {
-          break;
-        }
-        [self clipViewSetMaskView:clipView];
-        [(FlutterClippingMaskView*)clipView.maskView clipRect:(*iter)->GetRect()
-                                                       matrix:transformMatrix];
-        break;
-      }
-      case flutter::MutatorType::kClipRRect: {
-        if (flutter::DisplayListMatrixClipState::TransformedRRectCoversBounds(
-                (*iter)->GetRRect(), transformMatrix, boundingRect)) {
-          break;
-        }
-        [self clipViewSetMaskView:clipView];
-        [(FlutterClippingMaskView*)clipView.maskView clipRRect:(*iter)->GetRRect()
-                                                        matrix:transformMatrix];
-        break;
-      }
-      case flutter::MutatorType::kClipRSE: {
-        if (flutter::DisplayListMatrixClipState::TransformedRoundSuperellipseCoversBounds(
-                (*iter)->GetRSE(), transformMatrix, boundingRect)) {
-          break;
-        }
-        [self clipViewSetMaskView:clipView];
-        [(FlutterClippingMaskView*)clipView.maskView clipRRect:(*iter)->GetRSEApproximation()
-                                                        matrix:transformMatrix];
-        break;
-      }
-      case flutter::MutatorType::kClipPath: {
-        // TODO(cyanglaz): Find a way to pre-determine if path contains the PlatformView boudning
-        // rect. See `ClipRRectContainsPlatformViewBoundingRect`.
-        // https://github.com/flutter/flutter/issues/118650
-        [self clipViewSetMaskView:clipView];
-        [(FlutterClippingMaskView*)clipView.maskView clipPath:(*iter)->GetPath()
-                                                       matrix:transformMatrix];
-        break;
-      }
-      case flutter::MutatorType::kOpacity:
-        embeddedView.alpha = (*iter)->GetAlphaFloat() * embeddedView.alpha;
-        break;
-      case flutter::MutatorType::kBackdropFilter: {
-        // Only support DlBlurImageFilter for BackdropFilter.
-        if (!self.canApplyBlurBackdrop || !(*iter)->GetFilterMutation().GetFilter().asBlur()) {
-          break;
-        }
-        CGRect filterRect = GetCGRectFromDlRect((*iter)->GetFilterMutation().GetFilterRect());
-        // `filterRect` is in global coordinates. We need to convert to local space.
-        filterRect = CGRectApplyAffineTransform(
-            filterRect, CGAffineTransformMakeScale(1 / screenScale, 1 / screenScale));
-        // `filterRect` reprents the rect that should be filtered inside the `_flutterView`.
-        // The `PlatformViewFilter` needs the frame inside the `clipView` that needs to be
-        // filtered.
-        if (CGRectIsNull(CGRectIntersection(filterRect, clipView.frame))) {
-          break;
-        }
-        CGRect intersection = CGRectIntersection(filterRect, clipView.frame);
-        CGRect frameInClipView = [self.flutterView convertRect:intersection toView:clipView];
-        // sigma_x is arbitrarily chosen as the radius value because Quartz sets
-        // sigma_x and sigma_y equal to each other. DlBlurImageFilter's Tile Mode
-        // is not supported in Quartz's gaussianBlur CAFilter, so it is not used
-        // to blur the PlatformView.
-        CGFloat blurRadius = (*iter)->GetFilterMutation().GetFilter().asBlur()->sigma_x();
-        UIVisualEffectView* visualEffectView = [[UIVisualEffectView alloc]
-            initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleLight]];
-
-        // TODO(https://github.com/flutter/flutter/issues/179126)
-        CGFloat cornerRadius = 0.0;
-        BOOL isRoundedSuperellipse = NO;
-        // If there's multiple clips, this uses the innermost to decide if its
-        // rse or not. The assumption being the innermost will be the tightest
-        if ([pendingClipRRects count] > 0) {
-          cornerRadius = pendingClipRRects.lastObject.topLeftRadius;
-          isRoundedSuperellipse = pendingClipRRects.lastObject.isRoundedSuperellipse;
-          [pendingClipRRects removeAllObjects];
-        }
-        visualEffectView.layer.cornerRadius = cornerRadius;
-        visualEffectView.layer.cornerCurve =
-            isRoundedSuperellipse ? kCACornerCurveContinuous : kCACornerCurveCircular;
-        visualEffectView.clipsToBounds = YES;
-
-        PlatformViewFilter* filter = [[PlatformViewFilter alloc] initWithFrame:frameInClipView
-                                                                    blurRadius:blurRadius
-                                                                  cornerRadius:cornerRadius
-                                                         isRoundedSuperellipse:isRoundedSuperellipse
-                                                              visualEffectView:visualEffectView];
-        if (!filter) {
-          self.canApplyBlurBackdrop = NO;
-        } else {
-          [blurFilters addObject:filter];
-        }
-        break;
-      }
-      case flutter::MutatorType::kBackdropClipRect: {
-        // The frame already handles cropping into the rect so this can
-        // no-op
-        break;
-      }
-      case flutter::MutatorType::kBackdropClipRRect: {
-        PendingRRectClip* clip = [[PendingRRectClip alloc] init];
-        DlRoundRect rrect = (*iter)->GetBackdropClipRRect().rrect;
-
-        clip.rect = boundingRect;
-        impeller::RoundingRadii radii = rrect.GetRadii();
-        clip.topLeftRadius = radii.top_left.width;
-        clip.topRightRadius = radii.top_right.width;
-        clip.bottomLeftRadius = radii.bottom_left.width;
-        clip.bottomRightRadius = radii.bottom_right.width;
-        [pendingClipRRects addObject:clip];
-        break;
-      }
-      case flutter::MutatorType::kBackdropClipRSuperellipse: {
-        PendingRRectClip* clip = [[PendingRRectClip alloc] init];
-        flutter::DlRoundSuperellipse rse = (*iter)->GetBackdropClipRSuperellipse().rse;
-
-        clip.rect = boundingRect;
-        impeller::RoundingRadii radii = rse.GetRadii();
-        clip.topLeftRadius = radii.top_left.width;
-        clip.topRightRadius = radii.top_right.width;
-        clip.bottomLeftRadius = radii.bottom_left.width;
-        clip.bottomRightRadius = radii.bottom_right.width;
-        clip.isRoundedSuperellipse = YES;
-        [pendingClipRRects addObject:clip];
-        break;
-      }
-      case flutter::MutatorType::kBackdropClipPath: {
-        // TODO(https://github.com/flutter/flutter/issues/179127)
-        break;
-      }
-    }
-    ++iter;
-  }
-
-  if (self.canApplyBlurBackdrop) {
-    [clipView applyBlurBackdropFilters:blurFilters];
-  }
-
-  // The UIKit frame is set based on the logical resolution (points) instead of physical.
-  // (https://developer.apple.com/library/archive/documentation/DeviceInformation/Reference/iOSDeviceCompatibility/Displays/Displays.html).
-  // However, flow is based on the physical resolution. For example, 1000 pixels in flow equals
-  // 500 points in UIKit for devices that has screenScale of 2. We need to scale the transformMatrix
-  // down to the logical resoltion before applying it to the layer of PlatformView.
-  flutter::DlScalar pointScale = 1.0 / screenScale;
-  transformMatrix = DlMatrix::MakeScale({pointScale, pointScale, 1}) * transformMatrix;
-
-  // Reverse the offset of the clipView.
-  // The clipView's frame includes the final translate of the final transform matrix.
-  // Thus, this translate needs to be reversed so the platform view can layout at the correct
-  // offset.
-  //
-  // Note that the transforms are not applied to the clipping paths because clipping paths happen on
-  // the mask view, whose origin is always (0,0) to the _flutterView.
-  impeller::Vector3 origin = impeller::Vector3(clipView.frame.origin.x, clipView.frame.origin.y);
-  transformMatrix = DlMatrix::MakeTranslation(-origin) * transformMatrix;
-
-  embeddedView.layer.transform = GetCATransform3DFromDlMatrix(transformMatrix);
-}
-
-- (void)compositeView:(int64_t)viewId withParams:(const flutter::EmbeddedViewParams&)params {
-  // TODO(https://github.com/flutter/flutter/issues/109700)
-  CGRect frame = CGRectMake(0, 0, params.sizePoints().width, params.sizePoints().height);
-  FlutterTouchInterceptingView* touchInterceptor = self.platformViews[viewId].touch_interceptor;
-  touchInterceptor.layer.transform = CATransform3DIdentity;
-  touchInterceptor.frame = frame;
-  touchInterceptor.alpha = 1;
-
-  const flutter::MutatorsStack& mutatorStack = params.mutatorsStack();
-  UIView* clippingView = self.platformViews[viewId].root_view;
-  // The frame of the clipping view should be the final bounding rect.
-  // Because the translate matrix in the Mutator Stack also includes the offset,
-  // when we apply the transforms matrix in |applyMutators:embeddedView:boundingRect|, we need
-  // to remember to do a reverse translate.
-  const DlRect& rect = params.finalBoundingRect();
-  CGFloat screenScale = [UIScreen mainScreen].scale;
-  clippingView.frame = CGRectMake(rect.GetX() / screenScale, rect.GetY() / screenScale,
-                                  rect.GetWidth() / screenScale, rect.GetHeight() / screenScale);
-  [self applyMutators:mutatorStack embeddedView:touchInterceptor boundingRect:rect];
-}
-
-- (flutter::DlCanvas*)compositeEmbeddedViewWithId:(int64_t)viewId {
-  FML_DCHECK(self.slices.find(viewId) != self.slices.end());
-  return self.slices[viewId]->canvas();
+  [self.mutator applyLayer:layer
+            toPlatformView:platformView
+               flutterView:self.flutterView
+          devicePixelRatio:devicePixelRatio];
 }
 
 - (void)reset {
-  // Reset will only be called from the raster thread or a merged raster/platform thread.
-  // _platformViews must only be modified on the platform thread, and any operations that
-  // read or modify platform views should occur there.
-  std::vector<int64_t> compositionOrder = self.compositionOrder;
+  // `platformViews` must only be modified on the platform thread.
   [self.taskRunner runNowOrPostTask:^{
-    for (int64_t viewId : compositionOrder) {
-      [self.platformViews[viewId].root_view removeFromSuperview];
+    for (FlutterPlatformViewInfo* info in self.platformViews.objectEnumerator) {
+      [info.rootView removeFromSuperview];
     }
-    self.platformViews.clear();
-    _previousCompositionOrder.clear();
-  }];
+    [self.platformViews removeAllObjects];
+    [_previousCompositionOrder removeAllObjects];
 
-  self.compositionOrder.clear();
-  self.slices.clear();
-  self.currentCompositionParams.clear();
-  self.viewsToRecomposite.clear();
-  self.layerPool->RecycleLayers();
-  self.visitedPlatformViews.clear();
+    // Discard any pending disposals, since their views were removed above.
+    // If we don't do this, `presentFrame:` would incorrectly dispose a view created with the same
+    // ID after the hot restart.
+    [self.viewsToDispose removeAllObjects];
+  }];
 }
 
-- (BOOL)submitFrame:(std::unique_ptr<flutter::SurfaceFrame>)background_frame
-     withIosContext:(const std::shared_ptr<flutter::IOSContext>&)iosContext {
-  TRACE_EVENT0("flutter", "PlatformViewsController::SubmitFrame");
-
-  // No platform views to render.
-  if (self.flutterView == nil || (self.compositionOrder.empty() && !self.hadPlatformViews)) {
-    // No platform views to render but the FlutterView may need to be resized.
-    __weak FlutterPlatformViewsController* weakSelf = self;
-    if (self.flutterView != nil) {
-      // Pass frameSize by value since self.frameSize is mutated both here (on the platform
-      // thread) and in beginFrameWithSize: (on the raster thread).
-      const flutter::DlISize frameSize = self.frameSize;
-      [self.taskRunner runNowOrPostTask:^{
-        FlutterPlatformViewsController* strongSelf = weakSelf;
-        if (!strongSelf) {
-          return;
-        }
-        [strongSelf performResize:frameSize];
-      }];
-    }
-
-    self.hadPlatformViews = NO;
-    return background_frame->Submit();
-  }
-  self.hadPlatformViews = !self.compositionOrder.empty();
-
-  bool didEncode = true;
-  LayersMap platformViewLayers;
-  std::vector<std::unique_ptr<flutter::SurfaceFrame>> surfaceFrames;
-  surfaceFrames.reserve(self.compositionOrder.size());
-  std::unordered_map<int64_t, DlRect> viewRects;
-
-  for (int64_t viewId : self.compositionOrder) {
-    viewRects[viewId] = self.currentCompositionParams[viewId].finalBoundingRect();
-  }
-
-  std::unordered_map<int64_t, DlRect> overlayLayers =
-      SliceViews(background_frame->Canvas(), self.compositionOrder, self.slices, viewRects);
-
-  size_t requiredOverlayLayers = 0;
-  for (int64_t viewId : self.compositionOrder) {
-    std::unordered_map<int64_t, DlRect>::const_iterator overlay = overlayLayers.find(viewId);
-    if (overlay == overlayLayers.end()) {
-      continue;
-    }
-    requiredOverlayLayers++;
-  }
-
-  // If there are not sufficient overlay layers, we must construct them on the platform
-  // thread, at least until we've refactored iOS surface creation to use IOSurfaces
-  // instead of CALayers.
-  [self createMissingOverlays:requiredOverlayLayers withIosContext:iosContext];
-
-  int64_t overlayId = 0;
-  for (int64_t viewId : self.compositionOrder) {
-    std::unordered_map<int64_t, DlRect>::const_iterator overlay = overlayLayers.find(viewId);
-    if (overlay == overlayLayers.end()) {
-      continue;
-    }
-    std::shared_ptr<flutter::OverlayLayer> layer = self.nextLayerInPool;
-    if (!layer) {
-      continue;
-    }
-
-    std::unique_ptr<flutter::SurfaceFrame> frame = layer->surface->AcquireFrame(self.frameSize);
-    // If frame is null, AcquireFrame already printed out an error message.
-    if (!frame) {
-      continue;
-    }
-    flutter::DlCanvas* overlayCanvas = frame->Canvas();
-    int restoreCount = overlayCanvas->GetSaveCount();
-    overlayCanvas->Save();
-    overlayCanvas->ClipRect(overlay->second);
-    overlayCanvas->Clear(flutter::DlColor::kTransparent());
-    self.slices[viewId]->render_into(overlayCanvas);
-    overlayCanvas->RestoreToCount(restoreCount);
-
-    // This flutter view is never the last in a frame, since we always submit the
-    // underlay view last.
-    frame->set_submit_info({.frame_boundary = false, .present_with_transaction = true});
-    layer->did_submit_last_frame = frame->Encode();
-
-    didEncode &= layer->did_submit_last_frame;
-    platformViewLayers[viewId] = LayerData{
-        .rect = overlay->second,  //
-        .view_id = viewId,        //
-        .overlay_id = overlayId,  //
-        .layer = layer            //
-    };
-    surfaceFrames.push_back(std::move(frame));
-    overlayId++;
-  }
-
-  auto previousSubmitInfo = background_frame->submit_info();
-  background_frame->set_submit_info({
-      .frame_damage = previousSubmitInfo.frame_damage,
-      .buffer_damage = previousSubmitInfo.buffer_damage,
-      .present_with_transaction = true,
-  });
-  background_frame->Encode();
-  surfaceFrames.push_back(std::move(background_frame));
-
-  // Mark all layers as available, so they can be used in the next frame.
-  std::vector<std::shared_ptr<flutter::OverlayLayer>> unusedLayers =
-      self.layerPool->RemoveUnusedLayers();
-  self.layerPool->RecycleLayers();
-  auto task = fml::MakeCopyable([self,                                                      //
-                                 platformViewLayers = std::move(platformViewLayers),        //
-                                 currentCompositionParams = self.currentCompositionParams,  //
-                                 viewsToRecomposite = self.viewsToRecomposite,              //
-                                 compositionOrder = self.compositionOrder,                  //
-                                 unusedLayers = std::move(unusedLayers),                    //
-                                 surfaceFrames = std::move(surfaceFrames)]() mutable {
-    [self performSubmit:platformViewLayers
-        currentCompositionParams:currentCompositionParams
-              viewsToRecomposite:viewsToRecomposite
-                compositionOrder:compositionOrder
-                    unusedLayers:unusedLayers
-                   surfaceFrames:surfaceFrames];
-  });
-
-  [self.taskRunner runNowOrPostTask:^{
-    task();
-  }];
-  return didEncode;
-}
-
-- (void)createMissingOverlays:(size_t)requiredOverlayLayers
-               withIosContext:(const std::shared_ptr<flutter::IOSContext>&)iosContext {
-  TRACE_EVENT0("flutter", "PlatformViewsController::CreateMissingLayers");
-
-  if (requiredOverlayLayers <= self.layerPool->size()) {
-    return;
-  }
-  auto missingLayerCount = requiredOverlayLayers - self.layerPool->size();
-
-  // If the raster thread isn't merged, create layers on the platform thread and block until
-  // complete. The self-capture here is fine since this is effectively synchronous (we block on the
-  // latch right below).
-  auto latch = std::make_shared<fml::CountDownLatch>(1u);
-  [self.taskRunner runNowOrPostTask:^{
-    for (auto i = 0u; i < missingLayerCount; i++) {
-      [self createLayerWithIosContext:iosContext
-                          pixelFormat:((FlutterView*)self.flutterView).pixelFormat];
-    }
-    latch->CountDown();
-  }];
-  if (![[NSThread currentThread] isMainThread]) {
-    latch->Wait();
-  }
-}
-
-- (void)performResize:(const flutter::DlISize&)frameSize {
+- (void)performResize:(CGSize)frameSize {
   TRACE_EVENT0("flutter", "PlatformViewsController::PerformResize");
   FML_DCHECK([[NSThread currentThread] isMainThread]);
 
   if (self.flutterView != nil) {
-    [(FlutterView*)self.flutterView
-        setIntrinsicContentSize:CGSizeMake(frameSize.width, frameSize.height)];
+    [(FlutterView*)self.flutterView setIntrinsicContentSize:frameSize];
   }
 }
 
-- (void)performSubmit:(const LayersMap&)platformViewLayers
-    currentCompositionParams:
-        (std::unordered_map<int64_t, flutter::EmbeddedViewParams>&)currentCompositionParams
-          viewsToRecomposite:(const std::unordered_set<int64_t>&)viewsToRecomposite
-            compositionOrder:(const std::vector<int64_t>&)compositionOrder
-                unusedLayers:
-                    (const std::vector<std::shared_ptr<flutter::OverlayLayer>>&)unusedLayers
-               surfaceFrames:
-                   (const std::vector<std::unique_ptr<flutter::SurfaceFrame>>&)surfaceFrames {
+- (void)presentFrame:(FlutterPlatformViewFrame*)frame {
   TRACE_EVENT0("flutter", "PlatformViewsController::PerformSubmit");
   FML_DCHECK([[NSThread currentThread] isMainThread]);
+
+  NSMutableArray<NSNumber*>* compositionOrder =
+      [NSMutableArray arrayWithCapacity:frame.layers.count];
+  for (FlutterPlatformViewLayer* layer in frame.layers) {
+    [compositionOrder addObject:@(layer.viewId)];
+  }
 
   [CATransaction begin];
 
   // Configure Flutter overlay views.
-  for (const auto& [viewId, layerData] : platformViewLayers) {
-    layerData.layer->UpdateViewState(self.flutterView,     //
-                                     layerData.rect,       //
-                                     layerData.view_id,    //
-                                     layerData.overlay_id  //
-    );
+  int64_t overlayId = 0;
+  for (FlutterPlatformViewLayer* layer in frame.layers) {
+    FlutterPlatformViewOverlay* overlay = frame.overlays[@(layer.viewId)];
+    if (overlay == nil) {
+      continue;
+    }
+    [self updateOverlay:overlay
+                  viewId:layer.viewId
+               overlayId:overlayId
+        devicePixelRatio:frame.devicePixelRatio];
+    overlayId++;
   }
 
   // Dispose unused Flutter Views.
-  for (auto& view : [self computeViewsToDispose]) {
+  for (UIView* view in [self computeViewsToDisposeWithCompositionOrder:compositionOrder]) {
     [view removeFromSuperview];
   }
 
   // Composite Platform Views.
-  for (int64_t viewId : viewsToRecomposite) {
-    [self compositeView:viewId withParams:currentCompositionParams[viewId]];
+  for (FlutterPlatformViewLayer* layer in frame.layers) {
+    FlutterPlatformViewInfo* info = self.platformViews[@(layer.viewId)];
+    // Recomposite only the views whose layers changed since they were last composited.
+    if ([info.lastCompositedLayer isEqual:layer]) {
+      continue;
+    }
+    [self compositeLayer:layer devicePixelRatio:frame.devicePixelRatio];
+    info.lastCompositedLayer = layer;
   }
 
   // Present callbacks.
-  for (const auto& frame : surfaceFrames) {
-    frame->Submit();
-  }
+  frame.present();
 
   // If a layer was allocated in the previous frame, but it's not used in the current frame,
   // then it can be removed from the scene.
-  [self removeUnusedLayers:unusedLayers withCompositionOrder:compositionOrder];
+  [self removeUnusedOverlayViews:frame.unusedOverlayLayers withCompositionOrder:compositionOrder];
 
   // Organize the layers by their z indexes.
-  [self bringLayersIntoView:platformViewLayers withCompositionOrder:compositionOrder];
+  [self bringOverlaysIntoView:frame.overlays withCompositionOrder:compositionOrder];
 
   [CATransaction commit];
 }
 
-- (void)bringLayersIntoView:(const LayersMap&)layerMap
-       withCompositionOrder:(const std::vector<int64_t>&)compositionOrder {
+- (void)updateOverlay:(FlutterPlatformViewOverlay*)overlay
+               viewId:(int64_t)viewId
+            overlayId:(int64_t)overlayId
+     devicePixelRatio:(CGFloat)devicePixelRatio {
+  FlutterOverlayViews* views = [self.overlayViews objectForKey:overlay.layer];
+  if (views == nil) {
+    views = [[FlutterOverlayViews alloc] initWithLayer:overlay.layer];
+    [self.overlayViews setObject:views forKey:overlay.layer];
+  }
+
+  // Set the size of the clipping view, which clips the overlay view to `overlay.rect`.
+  CGRect rect = overlay.rect;
+  views.clippingView.frame =
+      CGRectMake(rect.origin.x / devicePixelRatio, rect.origin.y / devicePixelRatio,
+                 rect.size.width / devicePixelRatio, rect.size.height / devicePixelRatio);
+
+  // Set a unique view identifier.
+  // This allows the clipping view to be identified in XCUITests.
+  views.clippingView.accessibilityIdentifier =
+      [NSString stringWithFormat:@"platform_view[%lld].overlay[%lld]", viewId, overlayId];
+
+  // Make the overlay view the size of the Flutter view, and line it up with the Flutter view.
+  UIView* flutterView = self.flutterView;
+  views.view.frame = [flutterView convertRect:flutterView.bounds toView:views.clippingView];
+
+  // Set a unique view identifier.
+  // This allows the overlay view to be identified in XCUITests.
+  views.view.accessibilityIdentifier =
+      [NSString stringWithFormat:@"platform_view[%lld].overlay_view[%lld]", viewId, overlayId];
+
+  // Make the overlay layer fill the overlay view, at the frame's scale. `IOSExternalViewEmbedder`
+  // reuses overlay layers across frames, so the device pixel ratio may have changed since the layer
+  // was created.
+  //
+  // The layer isn't the backing layer of a view, so Core Animation animates changes to it unless
+  // actions are disabled.
+  CALayer* layer = overlay.layer;
+  CGRect bounds = views.view.bounds;
+  if (!CGRectEqualToRect(layer.frame, bounds) || layer.contentsScale != devicePixelRatio) {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    layer.frame = bounds;
+    layer.contentsScale = devicePixelRatio;
+    layer.rasterizationScale = devicePixelRatio;
+    [CATransaction commit];
+  }
+}
+
+- (void)bringOverlaysIntoView:(NSDictionary<NSNumber*, FlutterPlatformViewOverlay*>*)overlays
+         withCompositionOrder:(NSArray<NSNumber*>*)compositionOrder {
   UIView* flutterView = self.flutterView;
   if (flutterView == nil) {
     return;
   }
 
-  _previousCompositionOrder.clear();
+  [_previousCompositionOrder setArray:compositionOrder];
   NSMutableArray* desiredPlatformSubviews = [NSMutableArray array];
-  for (int64_t platformViewId : compositionOrder) {
-    _previousCompositionOrder.push_back(platformViewId);
-    UIView* platformViewRoot = self.platformViews[platformViewId].root_view;
+  for (NSNumber* platformViewId in compositionOrder) {
+    UIView* platformViewRoot = self.platformViews[platformViewId].rootView;
     if (platformViewRoot != nil) {
       [desiredPlatformSubviews addObject:platformViewRoot];
     }
 
-    auto maybeLayerData = layerMap.find(platformViewId);
-    if (maybeLayerData != layerMap.end()) {
-      auto view = maybeLayerData->second.layer->overlay_view_wrapper;
-      if (view != nil) {
-        [desiredPlatformSubviews addObject:view];
+    FlutterPlatformViewOverlay* overlay = overlays[platformViewId];
+    if (overlay != nil) {
+      UIView* overlayClippingView = [self.overlayViews objectForKey:overlay.layer].clippingView;
+      if (overlayClippingView != nil) {
+        [desiredPlatformSubviews addObject:overlayClippingView];
       }
     }
   }
@@ -979,7 +581,7 @@ static CGRect GetCGRectFromDlRect(const DlRect& clipDlRect) {
   // Manipulate view hierarchy only if needed, to address a performance issue where
   // this method is called even when view hierarchy stays the same.
   // See: https://github.com/flutter/flutter/issues/121833
-  // TODO(hellohuanlin): investigate if it is possible to skip unnecessary bringLayersIntoView.
+  // TODO(hellohuanlin): investigate if it is possible to skip unnecessary bringOverlaysIntoView.
   if (![desiredPlatformSubviews isEqualToArray:existingPlatformSubviews]) {
     for (UIView* subview in desiredPlatformSubviews) {
       // `addSubview` will automatically reorder subview if it is already added.
@@ -988,154 +590,52 @@ static CGRect GetCGRectFromDlRect(const DlRect& clipDlRect) {
   }
 }
 
-- (std::shared_ptr<flutter::OverlayLayer>)nextLayerInPool {
-  return self.layerPool->GetNextLayer();
-}
-
-- (void)createLayerWithIosContext:(const std::shared_ptr<flutter::IOSContext>&)iosContext
-                      pixelFormat:(MTLPixelFormat)pixelFormat {
-  self.layerPool->CreateLayer(iosContext, pixelFormat);
-}
-
-- (void)removeUnusedLayers:(const std::vector<std::shared_ptr<flutter::OverlayLayer>>&)unusedLayers
-      withCompositionOrder:(const std::vector<int64_t>&)compositionOrder {
-  for (const std::shared_ptr<flutter::OverlayLayer>& layer : unusedLayers) {
-    [layer->overlay_view_wrapper removeFromSuperview];
+- (void)removeUnusedOverlayViews:(NSArray<CALayer*>*)unusedOverlayLayers
+            withCompositionOrder:(NSArray<NSNumber*>*)compositionOrder {
+  for (CALayer* layer in unusedOverlayLayers) {
+    [[self.overlayViews objectForKey:layer].clippingView removeFromSuperview];
+    [layer removeFromSuperlayer];
+    [self.overlayViews removeObjectForKey:layer];
   }
 
-  std::unordered_set<int64_t> compositionOrderSet;
-  for (int64_t viewId : compositionOrder) {
-    compositionOrderSet.insert(viewId);
-  }
   // Remove unused platform views.
-  for (int64_t viewId : _previousCompositionOrder) {
-    if (compositionOrderSet.find(viewId) == compositionOrderSet.end()) {
-      UIView* platformViewRoot = self.platformViews[viewId].root_view;
-      [platformViewRoot removeFromSuperview];
+  for (NSNumber* viewId in _previousCompositionOrder) {
+    if (![compositionOrder containsObject:viewId]) {
+      FlutterPlatformViewInfo* info = self.platformViews[viewId];
+      [info.rootView removeFromSuperview];
+      // Clear the layer so that the view is composited in the next frame that includes it.
+      info.lastCompositedLayer = nil;
     }
   }
 }
 
-- (std::vector<UIView*>)computeViewsToDispose {
-  std::vector<UIView*> views;
-  if (self.viewsToDispose.empty()) {
-    return views;
+- (NSArray<UIView*>*)computeViewsToDisposeWithCompositionOrder:
+    (NSArray<NSNumber*>*)compositionOrder {
+  if (self.viewsToDispose.count == 0) {
+    return @[];
   }
 
-  std::unordered_set<int64_t> viewsToComposite(self.compositionOrder.begin(),
-                                               self.compositionOrder.end());
-  std::unordered_set<int64_t> viewsToDelayDispose;
-  for (int64_t viewId : self.viewsToDispose) {
-    if (viewsToComposite.count(viewId)) {
-      viewsToDelayDispose.insert(viewId);
+  NSMutableArray<UIView*>* views = [NSMutableArray array];
+  NSMutableSet<NSNumber*>* viewsToDelayDispose = [NSMutableSet set];
+  for (NSNumber* viewId in self.viewsToDispose) {
+    if ([compositionOrder containsObject:viewId]) {
+      [viewsToDelayDispose addObject:viewId];
       continue;
     }
-    UIView* rootView = self.platformViews[viewId].root_view;
-    views.push_back(rootView);
-    self.currentCompositionParams.erase(viewId);
-    self.viewsToRecomposite.erase(viewId);
-    self.platformViews.erase(viewId);
+    UIView* rootView = self.platformViews[viewId].rootView;
+    if (rootView != nil) {
+      [views addObject:rootView];
+    }
+    [self.platformViews removeObjectForKey:viewId];
   }
-  self.viewsToDispose = std::move(viewsToDelayDispose);
+  [self.viewsToDispose setSet:viewsToDelayDispose];
   return views;
-}
-
-- (void)resetFrameState {
-  self.slices.clear();
-  self.compositionOrder.clear();
-  self.visitedPlatformViews.clear();
-}
-
-- (void)pushVisitedPlatformViewId:(int64_t)viewId {
-  self.visitedPlatformViews.push_back(viewId);
-}
-
-- (void)pushClipRectToVisitedPlatformViews:(const flutter::DlRect&)clipRect {
-  for (int64_t id : self.visitedPlatformViews) {
-    flutter::EmbeddedViewParams params = self.currentCompositionParams[id];
-    params.PushPlatformViewClipRect(clipRect);
-    self.currentCompositionParams[id] = params;
-  }
-}
-
-- (void)pushClipRRectToVisitedPlatformViews:(const flutter::DlRoundRect&)clipRRect {
-  for (int64_t id : self.visitedPlatformViews) {
-    flutter::EmbeddedViewParams params = self.currentCompositionParams[id];
-    params.PushPlatformViewClipRRect(clipRRect);
-    self.currentCompositionParams[id] = params;
-  }
-}
-
-- (void)pushClipRSuperellipseToVisitedPlatformViews:(const flutter::DlRoundSuperellipse&)clipRse {
-  for (int64_t id : self.visitedPlatformViews) {
-    flutter::EmbeddedViewParams params = self.currentCompositionParams[id];
-    params.PushPlatformViewClipRSuperellipse(clipRse);
-    self.currentCompositionParams[id] = params;
-  }
-}
-
-- (void)pushClipPathToVisitedPlatformViews:(const flutter::DlPath&)clipPath {
-  for (int64_t id : self.visitedPlatformViews) {
-    flutter::EmbeddedViewParams params = self.currentCompositionParams[id];
-    params.PushPlatformViewClipPath(clipPath);
-    self.currentCompositionParams[id] = params;
-  }
-}
-
-- (const flutter::EmbeddedViewParams&)compositionParamsForView:(int64_t)viewId {
-  return self.currentCompositionParams.find(viewId)->second;
 }
 
 #pragma mark - Properties
 
-- (flutter::OverlayLayerPool*)layerPool {
-  return _layerPool.get();
-}
-
-- (std::unordered_map<int64_t, std::unique_ptr<flutter::EmbedderViewSlice>>&)slices {
-  return _slices;
-}
-
-- (std::unordered_map<std::string, NSObject<FlutterPlatformViewFactory>*>&)factories {
-  return _factories;
-}
-
-- (std::unordered_map<std::string, FlutterPlatformViewGestureRecognizersBlockingPolicy>&)
-    gestureRecognizersBlockingPoliciesByType {
-  return _gestureRecognizersBlockingPoliciesByType;
-}
-
-- (std::unordered_map<int64_t, PlatformViewData>&)platformViews {
-  return _platformViews;
-}
-
-- (std::unordered_map<int64_t, flutter::EmbeddedViewParams>&)currentCompositionParams {
-  return _currentCompositionParams;
-}
-
-- (std::unordered_set<int64_t>&)viewsToDispose {
-  return _viewsToDispose;
-}
-
-- (std::vector<int64_t>&)compositionOrder {
-  return _compositionOrder;
-}
-
-- (std::vector<int64_t>&)visitedPlatformViews {
-  return _visitedPlatformViews;
-}
-
-- (std::unordered_set<int64_t>&)viewsToRecomposite {
-  return _viewsToRecomposite;
-}
-
 - (NSArray<NSNumber*>*)previousCompositionOrder {
-  // TODO(cbracken): Migrate to Obj-C types. https://github.com/flutter/flutter/issues/185139
-  NSMutableArray* array = [NSMutableArray arrayWithCapacity:_previousCompositionOrder.size()];
-  for (int64_t viewId : _previousCompositionOrder) {
-    [array addObject:@(viewId)];
-  }
-  return array;
+  return [_previousCompositionOrder copy];
 }
 
 @end

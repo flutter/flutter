@@ -9,49 +9,26 @@ import 'package:ui/ui.dart' as ui;
 /// A [Rasterizer] that uses a single GL context in an OffscreenCanvas to do
 /// all the rendering. It transfers bitmaps created in the OffscreenCanvas to
 /// one or many on-screen <canvas> elements to actually display the scene.
-class OffscreenCanvasRasterizer extends Rasterizer {
+class OffscreenCanvasRasterizer extends SurfaceRasterizer<OffscreenCanvasViewRasterizer> {
   OffscreenCanvasRasterizer(
     OffscreenSurface Function(OffscreenCanvasProvider) offscreenSurfaceCreateFn,
-  ) : _surfaceProvider = OffscreenSurfaceProvider(
+  ) : surfaceProvider = OffscreenSurfaceProvider(
         OffscreenCanvasProvider(),
         offscreenSurfaceCreateFn,
       );
 
-  final OffscreenSurfaceProvider _surfaceProvider;
-
   @override
+  @protected
   @visibleForTesting
-  SurfaceProvider get surfaceProvider => _surfaceProvider;
+  final OffscreenSurfaceProvider surfaceProvider;
 
   /// This is an SkSurface backed by an OffScreenCanvas. This single Surface is
   /// used to render to many RenderCanvases to produce the rendered scene.
-  late final OffscreenSurface offscreenSurface = _surfaceProvider.createSurface();
+  late final OffscreenSurface offscreenSurface = surfaceProvider.createSurface();
 
   @override
-  OffscreenCanvasViewRasterizer createViewRasterizer(EngineFlutterView view) {
-    return _viewRasterizers.putIfAbsent(view, () => OffscreenCanvasViewRasterizer(view, this));
-  }
-
-  final Map<EngineFlutterView, OffscreenCanvasViewRasterizer> _viewRasterizers =
-      <EngineFlutterView, OffscreenCanvasViewRasterizer>{};
-
-  @override
-  void setResourceCacheMaxBytes(int bytes) {
-    _surfaceProvider.setSkiaResourceCacheMaxBytes(bytes);
-  }
-
-  @override
-  void dispose() {
-    _surfaceProvider.dispose();
-    for (final OffscreenCanvasViewRasterizer viewRasterizer in _viewRasterizers.values) {
-      viewRasterizer.dispose();
-    }
-  }
-
-  @override
-  Surface createPictureToImageSurface() {
-    return _surfaceProvider.createSurface();
-  }
+  OffscreenCanvasViewRasterizer buildViewRasterizer(EngineFlutterView view) =>
+      OffscreenCanvasViewRasterizer(view, this);
 }
 
 class OffscreenCanvasViewRasterizer extends ViewRasterizer {
@@ -64,10 +41,11 @@ class OffscreenCanvasViewRasterizer extends ViewRasterizer {
     createCanvas: () => RenderCanvas(),
   );
 
+  // Nothing to prepare. The shared offscreen surface is resized as part of
+  // each `rasterize` call. Resizing it here, as a separate step, would let
+  // another view resize it again before this view renders.
   @override
-  Future<void> prepareToDraw() async {
-    await rasterizer.offscreenSurface.setSize(currentFrameSize);
-  }
+  Future<void> prepareToDraw() => Future<void>.value();
 
   @override
   Future<void> rasterize(
@@ -78,22 +56,27 @@ class OffscreenCanvasViewRasterizer extends ViewRasterizer {
     if (displayCanvases.length != pictures.length) {
       throw ArgumentError('Called rasterize() with a different number of canvases and pictures.');
     }
-    recorder?.recordRasterStart();
+    if (pictures.isEmpty) {
+      recorder?.recordRasterFinish();
+      return;
+    }
     if (browserSupportsCreateImageBitmap) {
       final List<DomImageBitmap> bitmaps = await rasterizer.offscreenSurface
-          .rasterizeToImageBitmaps(pictures);
-      for (var i = 0; i < displayCanvases.length; i++) {
+          .rasterizeToImageBitmaps(currentFrameSize, pictures);
+      for (var i = 0; i < bitmaps.length; i++) {
         (displayCanvases[i] as RenderCanvas).render(bitmaps[i]);
       }
     } else {
-      for (var i = 0; i < displayCanvases.length; i++) {
-        await rasterizer.offscreenSurface.rasterizeToCanvas(pictures[i]);
-        (displayCanvases[i] as RenderCanvas).renderWithNoBitmapSupport(
-          rasterizer.offscreenSurface.canvasImageSource,
+      await rasterizer.offscreenSurface.rasterizeToCanvasSource(currentFrameSize, pictures, (
+        int index,
+        DomCanvasImageSource source,
+      ) {
+        (displayCanvases[index] as RenderCanvas).renderWithNoBitmapSupport(
+          source,
           currentFrameSize.height,
           currentFrameSize,
         );
-      }
+      });
     }
     recorder?.recordRasterFinish();
   }

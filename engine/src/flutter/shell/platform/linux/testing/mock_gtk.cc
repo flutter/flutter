@@ -39,6 +39,10 @@ MockGtk::MockGtk() {
       .WillByDefault(::testing::Return(100));
   ON_CALL(*this, gdk_window_get_height(::testing::_))
       .WillByDefault(::testing::Return(100));
+  ON_CALL(*this, gtk_widget_get_scale_factor(::testing::_))
+      .WillByDefault(::testing::Return(1));
+  ON_CALL(*this, gtk_widget_get_toplevel(::testing::_))
+      .WillByDefault(::testing::ReturnArg<0>());
 }
 
 MockGtk::~MockGtk() {
@@ -252,12 +256,34 @@ void gtk_widget_get_allocation(GtkWidget* widget, GtkAllocation* allocation) {
 
 GdkDisplay* gtk_widget_get_display(GtkWidget* widget) {
   check_thread();
-  return nullptr;
+  if (mock == nullptr) {
+    return nullptr;
+  }
+  return mock->gtk_widget_get_display(widget);
+}
+
+struct wl_display* gdk_wayland_display_get_wl_display(GdkDisplay* display) {
+  check_thread();
+  if (mock == nullptr) {
+    return nullptr;
+  }
+  return mock->gdk_wayland_display_get_wl_display(display);
+}
+
+struct wl_surface* gdk_wayland_window_get_wl_surface(GdkWindow* window) {
+  check_thread();
+  if (mock == nullptr) {
+    return nullptr;
+  }
+  return mock->gdk_wayland_window_get_wl_surface(window);
 }
 
 gint gtk_widget_get_scale_factor(GtkWidget* widget) {
   check_thread();
-  return 1;
+  if (mock == nullptr) {
+    return 1;
+  }
+  return mock->gtk_widget_get_scale_factor(widget);
 }
 
 void gtk_widget_realize(GtkWidget* widget) {
@@ -303,12 +329,18 @@ gboolean gtk_widget_translate_coordinates(GtkWidget* src_widget,
 
 GtkWidget* gtk_widget_get_toplevel(GtkWidget* widget) {
   check_thread();
-  return widget;
+  if (mock == nullptr) {
+    return widget;
+  }
+  return mock->gtk_widget_get_toplevel(widget);
 }
 
 GdkWindow* gtk_widget_get_window(GtkWidget* widget) {
   check_thread();
-  return nullptr;
+  if (mock == nullptr) {
+    return nullptr;
+  }
+  return mock->gtk_widget_get_window(widget);
 }
 
 void gtk_im_context_set_client_window(GtkIMContext* context,
