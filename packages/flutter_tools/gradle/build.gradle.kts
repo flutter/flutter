@@ -65,14 +65,16 @@ dependencies {
     // All kotlinx implementation dependencies must work with the oldest kotlin supported versions.
     // Defined in packages/flutter_tools/gradle/src/main/kotlin/DependencyVersionChecker.kt
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    // Compile and test against AGP's public API artifact (`gradle-api`) rather than the
+    // full `gradle` artifact so references to AGP internal or legacy classes fail at compile time.
     // When bumping the default agpVersion above, also update:
     //  * AGP version constants in packages/flutter_tools/lib/src/android/gradle_utils.dart
     //  * ndkVersion constant in packages/flutter_tools/lib/src/android/gradle_utils.dart
     //  * ndkVersion in FlutterExtension in packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt
-    compileOnly("com.android.tools.build:gradle:$agpVersion")
+    compileOnly("com.android.tools.build:gradle-api:$agpVersion")
 
     testImplementation(kotlin("test"))
-    testImplementation("com.android.tools.build:gradle:$agpVersion")
+    testImplementation("com.android.tools.build:gradle-api:$agpVersion")
     // MockK bundles Byte Buddy for inline mocking. Byte Buddy must support the
     // JDK that runs the tests (Java 25 requires Byte Buddy >= 1.17.5).
     testImplementation("io.mockk:mockk:1.14.11")

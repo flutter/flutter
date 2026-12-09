@@ -6,45 +6,78 @@ package com.flutter.gradle.validation
 
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Guards the AGP public-API migration (https://github.com/flutter/flutter/issues/180137):
- * production sources must use the public AGP DSL surface rather than AGP internals
- * (`com.android.build.gradle.internal.*`), ensuring the Flutter Gradle Plugin is ready
- * to compile against the public `gradle-api` artifact where internal packages are absent.
- * Test sources may still reference internal types until the compile-time dependency swap.
+ * Defense-in-depth guard for the AGP public-API boundary
+ * (https://github.com/flutter/flutter/issues/180137).
+ *
+ * `build.gradle.kts` compiles and tests against AGP's public `com.android.tools.build:gradle-api`
+ * artifact, which enforces at compile time that Kotlin/Java sources cannot reference AGP internal
+ * classes. This test additionally scans `src/main` and `src/test` so that reflection strings,
+ * Groovy/Gradle scripts, or an accidental revert to the full `gradle` artifact cannot reintroduce
+ * references to AGP internals (`com.android.build.gradle.internal.*` or
+ * `com.android.builder.internal.*`).
  */
 class InternalAgpApiImportTest {
+    private val internalApiPattern =
+        Regex("""\bcom\.android\.build\.gradle\.internal\b|\bcom\.android\.builder\.internal\b""")
+
+    private fun findSourceDir(relativePath: String): File {
+        val workingDir = File(".")
+        val dir =
+            listOf(
+                File(relativePath),
+                File("packages/flutter_tools/gradle/$relativePath")
+            ).firstOrNull { it.isDirectory }
+        return assertNotNull(
+            dir,
+            "Expected to find $relativePath relative to test working directory (${workingDir.absolutePath})."
+        )
+    }
+
+    private fun findOffendingLines(
+        sourceDir: File,
+        excludeFileNames: Set<String> = emptySet()
+    ): List<String> =
+        sourceDir
+            .walkTopDown()
+            .filter {
+                it.isFile &&
+                    it.extension in setOf("kt", "java", "groovy", "gradle") &&
+                    it.name !in excludeFileNames
+            }.flatMap { file ->
+                file.readLines().mapIndexedNotNull { index, line ->
+                    if (internalApiPattern.containsMatchIn(line)) {
+                        "${file.path}:${index + 1}: ${line.trim()}"
+                    } else {
+                        null
+                    }
+                }
+            }.toList()
+
     @Test
     fun `main sources do not import AGP internals`() {
-        val workingDir = File(".")
-        val mainSources =
-            listOf(
-                File("src/main"),
-                File("packages/flutter_tools/gradle/src/main")
-            ).firstOrNull { it.isDirectory }
-        assertTrue(
-            mainSources != null,
-            "Expected to find src/main relative to test working directory (${workingDir.absolutePath})."
-        )
-        val internalApiPattern = Regex("""\bcom\.android\.build\.gradle\.internal\b|\bcom\.android\.builder\.internal\b""")
-        val offendingLines =
-            mainSources
-                .walkTopDown()
-                .filter { it.isFile && it.extension in setOf("kt", "java", "groovy", "gradle") }
-                .flatMap { file ->
-                    file.readLines().mapIndexedNotNull { index, line ->
-                        if (internalApiPattern.containsMatchIn(line)) {
-                            "${file.path}:${index + 1}: ${line.trim()}"
-                        } else {
-                            null
-                        }
-                    }
-                }.toList()
+        val offendingLines = findOffendingLines(findSourceDir("src/main"))
         assertTrue(
             offendingLines.isEmpty(),
             "AGP internal APIs must not be used in production sources. Use the public " +
+                "com.android.build.api surface.\n" +
+                offendingLines.joinToString("\n")
+        )
+    }
+
+    @Test
+    fun `test sources do not import AGP internals`() {
+        val offendingLines =
+            findOffendingLines(
+                findSourceDir("src/test"),
+                excludeFileNames = setOf("InternalAgpApiImportTest.kt")
+            )
+        assertTrue(
+            offendingLines.isEmpty(),
+            "AGP internal APIs must not be used in test sources. Use the public " +
                 "com.android.build.api surface.\n" +
                 offendingLines.joinToString("\n")
         )
