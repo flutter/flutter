@@ -33,9 +33,7 @@ class FileNotFoundException implements IOException {
 
 /// Various convenience file system methods.
 class FileSystemUtils {
-  FileSystemUtils({required FileSystem fileSystem, required Platform platform})
-    : _fileSystem = fileSystem,
-      _platform = platform;
+  FileSystemUtils({required this._fileSystem, required this._platform});
 
   final FileSystem _fileSystem;
 
@@ -278,14 +276,27 @@ class LocalFileSystem extends local_fs.LocalFileSystem {
   Directory get superSystemTempDirectory => super.systemTempDirectory;
 }
 
+// POSIX fcntl(F_SETLK) lock-contention errno values.
+const _kLinuxEagain = 11;
+const _kPosixEacces = 13;
+const _kMacOSEagain = 35;
+
+// Win32 LockFileEx lock-contention error codes.
+const _kWindowsSharingViolation = 32;
+const _kWindowsLockViolation = 33;
+
 extension FileSystemLocking on FileSystem {
   /// Runs [scope] while holding an exclusive file lock on the file at [lockPath].
   ///
   /// The lock is released after [scope] completes, even if it throws.
   ///
-  /// If the lock cannot be acquired immediately, it will retry every 50ms.
+  /// If the lock cannot be acquired immediately because another process holds
+  /// it, it will retry every 50ms. If locking fails for a reason other than
+  /// contention (for example, on network filesystems such as SMB that do not
+  /// support advisory file locking), [scope] runs without holding a lock.
   Future<T> runLocked<T>({
     required String lockPath,
+    required Platform platform,
     required FutureOr<T> Function() scope,
     Logger? logger,
     String? traceMessage,
@@ -311,8 +322,30 @@ extension FileSystemLocking on FileSystem {
         if (openedFile != null) {
           try {
             openedFile.closeSync();
-          } on FileSystemException catch (_) {}
+          } on FileSystemException {
+            // Best-effort cleanup before retrying or proceeding without lock.
+          }
           openedFile = null;
+        }
+        if (lockFailed) {
+          final int? errorCode = e.osError?.errorCode;
+          // Only proceed without the lock for errors known not to be contention. When
+          // the OS error code is missing or the platform is unrecognized, keep retrying
+          // as before.
+          final bool shouldRetry = switch (errorCode) {
+            null || OSError.noErrorCode => true,
+            _ when platform.isMacOS => errorCode == _kPosixEacces || errorCode == _kMacOSEagain,
+            _ when platform.isLinux => errorCode == _kLinuxEagain || errorCode == _kPosixEacces,
+            _ when platform.isWindows =>
+              errorCode == _kWindowsSharingViolation || errorCode == _kWindowsLockViolation,
+            _ => true,
+          };
+          if (!shouldRetry) {
+            logger?.printTrace(
+              'Unable to acquire lock for ${lockFile.path} ($e); proceeding without lock.',
+            );
+            break;
+          }
         }
         if (!printed) {
           final details = lockFailed ? '' : ' (Error: $e)';

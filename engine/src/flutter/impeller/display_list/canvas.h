@@ -46,6 +46,9 @@ struct BackdropData {
   // multiple backdrops that share an identical filter.
   std::optional<Snapshot> shared_filter_snapshot;
   std::shared_ptr<flutter::DlImageFilter> last_backdrop;
+  // The union of the coverage bounding boxes for all backdrop filters
+  // that share this backdrop_id.
+  Rect coverage_union;
 };
 
 struct CanvasStackEntry {
@@ -144,6 +147,10 @@ class Canvas {
   void SetBackdropData(std::unordered_map<int64_t, BackdropData> backdrop_data,
                        size_t backdrop_count);
 
+  const std::unordered_map<int64_t, BackdropData>& GetBackdropData() const {
+    return backdrop_data_;
+  }
+
   /// @brief Return the culling bounds of the current render target, or nullopt
   ///        if there is no coverage.
   std::optional<Rect> GetLocalCoverageLimit() const;
@@ -239,6 +246,18 @@ class Canvas {
                      Point position,
                      const Paint& paint);
 
+  /// @brief Get the path that DrawTextFrame renders `text_frame` with instead
+  ///        of the glyph atlas.
+  ///
+  /// Text that is too large under `transform` is rendered as a path when one
+  /// is available. Such text doesn't need to be added to the glyph atlas.
+  ///
+  /// @return The path, or `std::nullopt` if `text_frame` is rendered with the
+  ///         glyph atlas.
+  static std::optional<flutter::DlPath> GetTextFramePath(
+      const TextFrame& text_frame,
+      const Matrix& transform);
+
   void DrawVertices(const std::shared_ptr<VerticesGeometry>& vertices,
                     BlendMode blend_mode,
                     const Paint& paint);
@@ -280,8 +299,8 @@ class Canvas {
 
   /// Returns true if the paint is compatible with SDF rendering.
   ///
-  /// Visible for testing.
-  static bool IsCompatibleWithSDFRendering(const Paint& paint);
+  static bool IsCompatibleWithSDFRendering(const Paint& paint,
+                                           const Matrix& transform = Matrix());
 
  private:
   class BlurShape {

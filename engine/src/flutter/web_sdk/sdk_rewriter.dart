@@ -109,8 +109,11 @@ final List<Replacer> stripMetaPatterns = <Replacer>[
 const Set<String> rootLibraryNames = <String>{'ui_web', 'engine', 'skwasm_stub', 'skwasm_impl'};
 
 final Map<Pattern, String> extraImportsMap = <Pattern, String>{
+  // `dart.library.ffi` is enabled in `dart2wasm_platform.dill` and `felt`
+  // (unlike user `dart2wasm` apps), while CFE conditional imports do not yet
+  // support `dart.tool.dart2wasm`.
   RegExp('skwasm_(stub|impl)'):
-      "import 'dart:_skwasm_impl' if (dart.library.html) 'dart:_skwasm_stub';",
+      "import 'dart:_skwasm_stub' if (dart.library.ffi) 'dart:_skwasm_impl';",
   'ui_web': "import 'dart:ui_web' as ui_web;",
   'engine': "import 'dart:_engine';",
   'web_test_fonts': "import 'dart:_web_test_fonts';",
@@ -146,9 +149,8 @@ void main(List<String> arguments) {
   }
 
   final inputFiles = <String>[];
-  final List<FileSystemEntity> entries = Directory(
-    inputDirectoryPath,
-  ).listSync(recursive: true, followLinks: false);
+  final List<FileSystemEntity> entries = Directory(inputDirectoryPath)
+      .listSync(recursive: true, followLinks: false);
   for (final File inputFile in entries.whereType<File>()) {
     if (excludePattern != null && inputFile.path.startsWith(excludePattern)) {
       continue;

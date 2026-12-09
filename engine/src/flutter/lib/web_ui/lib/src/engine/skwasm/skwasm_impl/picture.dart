@@ -6,67 +6,13 @@ import 'package:ui/src/engine.dart';
 import 'package:ui/src/engine/skwasm/skwasm_impl.dart';
 import 'package:ui/ui.dart' as ui;
 
-class SkwasmPicture implements LayerPicture, StackTraceDebugger {
-  SkwasmPicture.fromHandle(PictureHandle handle) : _isClone = false {
-    box = CountedRef<SkwasmPicture, PictureHandle>(
-      handle,
-      this,
-      'Picture',
-      onDispose: (PictureHandle h) => pictureDispose(h),
-    );
-    _init();
-    ui.Picture.onCreate?.call(this);
-  }
+/// The Skwasm [BackendPicture], wrapping a native picture handle.
+class SkwasmPicture implements BackendPicture {
+  /// Wraps [handle], which this picture owns.
+  SkwasmPicture(this.handle);
 
-  SkwasmPicture.cloneOf(this.box) : _isClone = true {
-    box.ref(this);
-    _init();
-  }
-
-  final bool _isClone;
-
-  void _init() {
-    assert(() {
-      _debugStackTrace = StackTrace.current;
-      return true;
-    }());
-  }
-
-  @override
-  StackTrace get debugStackTrace => _debugStackTrace;
-  late StackTrace _debugStackTrace;
-
-  late final CountedRef<SkwasmPicture, PictureHandle> box;
-
-  PictureHandle get handle => box.nativeObject;
-
-  @override
-  Future<ui.Image> toImage(int width, int height) async => toImageSync(width, height);
-
-  @override
-  int get approximateBytesUsed => pictureApproximateBytesUsed(handle);
-
-  @override
-  void dispose() {
-    if (_disposed) {
-      return;
-    }
-    if (!_isClone) {
-      ui.Picture.onDispose?.call(this);
-    }
-    _disposed = true;
-    box.unref(this);
-  }
-
-  @override
-  ui.Image toImageSync(
-    int width,
-    int height, {
-    ui.TargetPixelFormat targetFormat = ui.TargetPixelFormat.dontCare,
-  }) {
-    final ImageHandle handleImg = imageCreateFromPicture(handle, width, height);
-    return EngineImage(SkwasmImage(handleImg), width, height);
-  }
+  /// The underlying native picture.
+  final PictureHandle handle;
 
   @override
   ui.Rect get cullRect {
@@ -78,52 +24,44 @@ class SkwasmPicture implements LayerPicture, StackTraceDebugger {
   }
 
   @override
-  LayerPicture clone() => SkwasmPicture.cloneOf(box);
+  int get approximateBytesUsed => pictureApproximateBytesUsed(handle);
 
   @override
-  String toString() {
-    return 'SkwasmPicture(${handle.address})';
+  bool get toImageSyncIsDeferred => true;
+
+  @override
+  BackendImage toImageSync(int width, int height, ui.TargetPixelFormat targetFormat) {
+    return SkwasmImage(imageCreateFromPicture(handle, width, height));
   }
 
   @override
-  bool get isDisposed => _disposed;
+  void dispose() => pictureDispose(handle);
+}
 
+/// The Skwasm [BackendPictureRecorder], wrapping a native picture recorder
+/// handle.
+class SkwasmPictureRecorder implements BackendPictureRecorder {
+  final PictureRecorderHandle _handle = pictureRecorderCreate();
   bool _disposed = false;
 
   @override
-  bool get debugDisposed {
-    bool? result;
-    assert(() {
-      result = _disposed;
-      return true;
-    }());
+  BackendCanvas beginRecording(ui.Rect cullRect) {
+    return SkwasmCanvas(
+      withStackScope(
+        (StackScope s) => pictureRecorderBeginRecording(_handle, s.convertRectToNative(cullRect)),
+      ),
+    );
+  }
 
-    if (result != null) {
-      return result!;
+  @override
+  BackendPicture endRecording() => SkwasmPicture(pictureRecorderEndRecording(_handle));
+
+  @override
+  void dispose() {
+    if (_disposed) {
+      return;
     }
-
-    throw StateError('Picture.debugDisposed is only available when asserts are enabled.');
+    _disposed = true;
+    pictureRecorderDispose(_handle);
   }
-}
-
-class SkwasmPictureRecorder extends SkwasmObjectWrapper<RawPictureRecorder>
-    implements LayerPictureRecorder {
-  SkwasmPictureRecorder()
-    : super(
-        pictureRecorderCreate(),
-        (PictureRecorderHandle h) => pictureRecorderDispose(h),
-        'PictureRecorder',
-      );
-
-  @override
-  SkwasmPicture endRecording() {
-    isRecording = false;
-
-    final picture = SkwasmPicture.fromHandle(pictureRecorderEndRecording(handle));
-    dispose();
-    return picture;
-  }
-
-  @override
-  bool isRecording = true;
 }

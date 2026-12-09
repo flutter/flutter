@@ -5,11 +5,32 @@
 #ifndef FLUTTER_IMPELLER_RENDERER_CAPABILITIES_H_
 #define FLUTTER_IMPELLER_RENDERER_CAPABILITIES_H_
 
+#include <array>
+#include <cstdint>
 #include <memory>
 
 #include "impeller/core/formats.h"
+#include "impeller/core/shader_types.h"
 
 namespace impeller {
+
+/// The limits a device places on compute workgroups and dispatches.
+struct ComputeLimits {
+  /// The maximum number of invocations (threads) in one workgroup, across
+  /// all three dimensions.
+  ///
+  /// A compute pipeline may support fewer invocations than this, for example
+  /// on Metal when the shader uses many registers. Pipeline creation fails if
+  /// the workgroup size exceeds the pipeline's limit.
+  uint32_t max_workgroup_invocations = 0u;
+  /// The maximum size of one workgroup along each dimension.
+  std::array<uint32_t, 3> max_workgroup_size = {0u, 0u, 0u};
+  /// The maximum number of workgroups in one dispatch along each dimension.
+  std::array<uint32_t, 3> max_workgroup_count = {0u, 0u, 0u};
+  /// The maximum total size in bytes of the shared (threadgroup) memory a
+  /// workgroup can declare.
+  size_t max_shared_memory_size = 0u;
+};
 
 class Capabilities {
  public:
@@ -100,6 +121,12 @@ class Capabilities {
   ///        bounded to the levels the texture declares.
   virtual bool SupportsManuallyMippedTextures() const = 0;
 
+  /// @brief Whether 2D array textures (`TextureType::kTexture2DArray`) can be
+  ///        allocated and sampled. True everywhere except OpenGL ES 2.0
+  ///        contexts without an array-texture extension, where callers must
+  ///        fall back to a texture atlas.
+  virtual bool SupportsTextureArrays() const = 0;
+
   /// @brief  Returns a supported `PixelFormat` for textures that store
   ///         4-channel colors (red/green/blue/alpha).
   virtual PixelFormat GetDefaultColorFormat() const = 0;
@@ -141,11 +168,24 @@ class Capabilities {
   virtual bool SupportsTextureCompression(
       CompressedTextureFamily family) const = 0;
 
+  /// @brief Whether the sample-only 16-bit float color formats (`kR16Float`
+  ///        and `kR16G16Float`) can be uploaded, sampled and linearly
+  ///        filtered. They are unavailable on OpenGL ES 2.0, so callers must
+  ///        check this before allocating. `kR16G16B16A16Float` is not covered;
+  ///        it is supported everywhere and usable as a render target.
+  virtual bool SupportsFloat16Formats() const = 0;
+
   /// @brief Whether a non-zero mip level of a texture can be attached as a
   ///        render target. Rendering into a cube map face or array layer is
   ///        always supported. Metal and Vulkan support this; the GLES backend
   ///        does not yet, so it returns false there.
   virtual bool SupportsFramebufferRenderMipmap() const = 0;
+
+  /// @brief Whether the given vertex attribute format can be read by a
+  ///        pipeline on this device. Only the GLES backend constrains the set,
+  ///        since it targets an OpenGL ES 2.0 floor; callers that use anything
+  ///        beyond 32-bit floats must check this before building a pipeline.
+  virtual bool SupportsVertexFormat(VertexAttributeFormat format) const = 0;
 
   /// @brief The maximum anisotropy clamp supported by device samplers.
   ///
@@ -159,6 +199,11 @@ class Capabilities {
 
   /// @brief The minimum alignment of storage buffer value offsets in bytes.
   virtual size_t GetMinimumStorageBufferAlignment() const;
+
+  /// @brief The limits the device places on compute workgroups and
+  ///        dispatches. Every limit is zero if the backend does not support
+  ///        compute.
+  virtual ComputeLimits GetComputeLimits() const = 0;
 
   /// @brief Whether the host buffer should use separate device buffers
   /// for indexes from other data.
@@ -208,6 +253,8 @@ class CapabilitiesBuilder {
       CompressedTextureFamily family,
       bool value);
 
+  CapabilitiesBuilder& SetSupportsFloat16Formats(bool value);
+
   CapabilitiesBuilder& SetDefaultGlyphAtlasFormat(PixelFormat value);
 
   CapabilitiesBuilder& SetSupportsTriangleFan(bool value);
@@ -219,6 +266,8 @@ class CapabilitiesBuilder {
   CapabilitiesBuilder& SetMinimumUniformAlignment(size_t value);
 
   CapabilitiesBuilder& SetNeedsPartitionedHostBuffer(bool value);
+
+  CapabilitiesBuilder& SetComputeLimits(const ComputeLimits& value);
 
   std::unique_ptr<Capabilities> Build();
 
@@ -239,6 +288,7 @@ class CapabilitiesBuilder {
   bool supports_texture_compression_etc2_ = false;
   bool supports_texture_compression_astc_ = false;
   bool supports_texture_compression_astc_hdr_ = false;
+  bool supports_float16_formats_ = false;
   std::optional<PixelFormat> default_color_format_ = std::nullopt;
   std::optional<PixelFormat> default_stencil_format_ = std::nullopt;
   std::optional<PixelFormat> default_depth_stencil_format_ = std::nullopt;
@@ -247,6 +297,7 @@ class CapabilitiesBuilder {
       std::nullopt;
   uint32_t max_sampler_anisotropy_ = 1;
   size_t minimum_uniform_alignment_ = 256;
+  ComputeLimits compute_limits_;
 
   CapabilitiesBuilder(const CapabilitiesBuilder&) = delete;
 

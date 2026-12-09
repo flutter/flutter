@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #import "GoldenPlatformViewTests.h"
+#import "XCUIApplication+Scenarios.h"
 
 #include <sys/sysctl.h>
 #import "GoldenTestManager.h"
@@ -30,8 +31,8 @@ static const NSInteger kSecondsToWaitForPlatformView = 30;
   [super setUp];
   self.continueAfterFailure = NO;
 
-  self.application = [[XCUIApplication alloc] init];
-  self.application.launchArguments = @[ self.manager.launchArg ];
+  self.application =
+      [XCUIApplication scenariosApplicationWithLaunchArguments:@[ self.manager.launchArg ]];
   [self.application launch];
 }
 
