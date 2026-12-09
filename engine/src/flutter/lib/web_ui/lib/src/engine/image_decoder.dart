@@ -562,12 +562,11 @@ Future<({ImageType? imageType, DomReadableStream stream})> sniffImageStream(
       }
     }
   } catch (e) {
-    reader.releaseLock();
-    try {
-      await dataStream.cancel();
-    } catch (_) {
-      // Ignore cancellation errors on an already-errored stream.
-    }
+    // Cancel both tee branches without awaiting: `stream` may itself be a tee
+    // branch (e.g. from `handleProgressAndGetStream`), whose cancel promise
+    // cannot settle until the caller cancels its sibling branch.
+    unawaited(reader.cancel().catchError((Object _) {}));
+    unawaited(dataStream.cancel().catchError((Object _) {}));
     rethrow;
   }
 
