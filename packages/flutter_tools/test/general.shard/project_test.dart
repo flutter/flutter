@@ -1360,7 +1360,7 @@ android {
         testWithMocks(
           'from build settings and plist, by substitution of braced variables',
           () async {
-            final FlutterProject project = await someProject();
+            final FlutterProject project = await someProject(toolContext: toolContext);
             project.ios.xcodeProject.createSync();
             project.ios.defaultHostInfoPlist.createSync(recursive: true);
             const buildContext = XcodeProjectBuildContext(scheme: 'Runner');
@@ -1925,6 +1925,95 @@ android {
         final FlutterProject project = FlutterProject.fromDirectory(tempDir, logger: logger);
 
         expect(project.android.localPropertiesFile.path, expected.path);
+      });
+      test('Project.android.computeManifestHcppSetting parses application metadata', () {
+        final FileSystem fs = getFileSystemForPlatform();
+        final Directory tempDir = fs.systemTempDirectory.createTempSync('flutter_project_test');
+        final Directory androidDir = tempDir.childDirectory('android')..createSync(recursive: true);
+        androidDir.childFile('build.gradle').createSync();
+        final FlutterProject project = FlutterProject.fromDirectory(tempDir, logger: logger);
+
+        // No manifest file yet.
+        expect(project.android.computeManifestHcppSetting(), isNull);
+
+        final File manifestFile =
+            androidDir
+                .childDirectory('app')
+                .childDirectory('src')
+                .childDirectory('main')
+                .childFile('AndroidManifest.xml')
+              ..createSync(recursive: true);
+
+        // Manifest without EnableHcpp metadata.
+        manifestFile.writeAsStringSync('<manifest><application /></manifest>');
+        expect(project.android.computeManifestHcppSetting(), isNull);
+
+        // Metadata nested under <activity> is ignored (Gradle/engine only read <application>).
+        manifestFile.writeAsStringSync('''
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <activity android:name=".MainActivity">
+      <meta-data
+          android:name="io.flutter.embedding.android.EnableHcpp"
+          android:value="false" />
+    </activity>
+  </application>
+</manifest>
+''');
+        expect(project.android.computeManifestHcppSetting(), isNull);
+        expect(project.android.computeHcppEnabled(ifAbsent: true), isTrue);
+
+        // Explicit true (case-insensitive).
+        manifestFile.writeAsStringSync('''
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <meta-data
+        android:name="io.flutter.embedding.android.EnableHcpp"
+        android:value="TRUE" />
+  </application>
+</manifest>
+''');
+        expect(project.android.computeManifestHcppSetting(), ManifestBoolSetting.enabled);
+        expect(project.android.computeHcppEnabled(), isTrue);
+
+        // Explicit false.
+        manifestFile.writeAsStringSync('''
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <meta-data
+        android:name="io.flutter.embedding.android.EnableHcpp"
+        android:value="false" />
+  </application>
+</manifest>
+''');
+        expect(project.android.computeManifestHcppSetting(), ManifestBoolSetting.disabled);
+        expect(project.android.computeHcppEnabled(ifAbsent: true), isFalse);
+
+        // Manifest placeholder and resource references report unknown rather than absent.
+        for (final value in const <String>[r'${enableHcpp}', '@bool/enable_hcpp']) {
+          manifestFile.writeAsStringSync('''
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <meta-data
+        android:name="io.flutter.embedding.android.EnableHcpp"
+        android:value="$value" />
+  </application>
+</manifest>
+''');
+          expect(project.android.computeManifestHcppSetting(), ManifestBoolSetting.unknown);
+          expect(project.android.computeHcppEnabled(ifAbsent: true), isTrue);
+          expect(project.android.computeHcppEnabled(), isFalse);
+        }
+
+        // Missing android:value still reports unknown because the node is present.
+        manifestFile.writeAsStringSync('''
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <meta-data android:name="io.flutter.embedding.android.EnableHcpp" />
+  </application>
+</manifest>
+''');
+        expect(project.android.computeManifestHcppSetting(), ManifestBoolSetting.unknown);
       });
     });
 

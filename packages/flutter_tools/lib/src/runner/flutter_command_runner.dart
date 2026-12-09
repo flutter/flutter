@@ -442,11 +442,24 @@ class FlutterCommandRunner extends CommandRunner<void> {
               .command ??
           current;
     }
+    var rebuiltAnyParser = false;
     while (current != null) {
       if (current case final FlutterCommand flutterCommand) {
+        final ArgParser previousParser = flutterCommand.argParser;
         await flutterCommand.initializeDynamicOptions();
+        if (!identical(previousParser, flutterCommand.argParser)) {
+          rebuiltAnyParser = true;
+        }
       }
       current = current.parent;
+    }
+    if (rebuiltAnyParser) {
+      // `initializeDynamicOptions()` rebuilds `command.argParser` via `ExtensionArgParserMixin`,
+      // so `_argParser` must re-register command parsers before `super.run(args)` parses CLI flags.
+      final OutputPreferences outputPreferences = toolContext.outputPreferences;
+      _updateArgParser(
+        wrapColumn: outputPreferences.wrapText ? outputPreferences.wrapColumn : null,
+      );
     }
   }
 
@@ -536,7 +549,9 @@ class FlutterCommandRunner extends CommandRunner<void> {
     }
 
     // Running the "upgrade" command is already checking, don't check twice.
-    if (topLevelResults.command?.name == 'upgrade') {
+    // The "daemon" command is a non-interactive JSON-RPC server and should not
+    // run git version checks unless explicitly requested.
+    if (topLevelResults.command?.name case 'upgrade' || 'daemon') {
       return false;
     }
 
@@ -609,10 +624,14 @@ class FlutterCommandRunner extends CommandRunner<void> {
     }
 
     // If we're not writing to a terminal with a defined width, then don't wrap
-    // anything, unless the user explicitly said to.
+    // anything, unless the user explicitly said to. AI coding agents often run
+    // the tool in a pseudo-terminal, but read its output as a whole, so wrapping
+    // only splits lines such as error messages; don't wrap for them either.
     final bool useWrapping = topLevelResults.wasParsed(FlutterGlobalOptions.kWrapFlag)
         ? topLevelResults[FlutterGlobalOptions.kWrapFlag] as bool
-        : stdio.terminalColumns != null && topLevelResults[FlutterGlobalOptions.kWrapFlag] as bool;
+        : stdio.terminalColumns != null &&
+              AiAgent.detectAgentName(platform.environment) == null &&
+              topLevelResults[FlutterGlobalOptions.kWrapFlag] as bool;
     final showColor = topLevelResults[FlutterGlobalOptions.kColorFlag] as bool?;
     outputPreferences.configure(
       showColor: showColor,

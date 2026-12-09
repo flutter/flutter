@@ -1421,35 +1421,35 @@ Information about project "Runner":
       'SUFFIX': 'suffix',
     };
 
-    testWithoutContext('substitutes variables in parentheses', () {
+    test('substitutes variables in parentheses', () {
       expect(
         substituteXcodeVariables(r'$(PRODUCT_BUNDLE_IDENTIFIER).$(SUFFIX)', buildSettings),
         'io.flutter.someProject.suffix',
       );
     });
 
-    testWithoutContext('substitutes variables in braces', () {
+    test('substitutes variables in braces', () {
       expect(
         substituteXcodeVariables(r'${PRODUCT_BUNDLE_IDENTIFIER}.${SUFFIX}', buildSettings),
         'io.flutter.someProject.suffix',
       );
     });
 
-    testWithoutContext('substitutes a mix of parentheses and braces', () {
+    test('substitutes a mix of parentheses and braces', () {
       expect(
         substituteXcodeVariables(r'${PRODUCT_BUNDLE_IDENTIFIER}.$(SUFFIX)', buildSettings),
         'io.flutter.someProject.suffix',
       );
     });
 
-    testWithoutContext('leaves unknown variables unchanged', () {
+    test('leaves unknown variables unchanged', () {
       expect(
         substituteXcodeVariables(r'$(UNKNOWN).${UNKNOWN}.$(SUFFIX)', buildSettings),
         r'$(UNKNOWN).${UNKNOWN}.suffix',
       );
     });
 
-    testWithoutContext('returns the string unchanged when there are no variables', () {
+    test('returns the string unchanged when there are no variables', () {
       expect(
         substituteXcodeVariables('io.flutter.someProject', buildSettings),
         'io.flutter.someProject',

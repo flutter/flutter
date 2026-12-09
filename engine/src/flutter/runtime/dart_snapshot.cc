@@ -255,10 +255,11 @@ fml::RefPtr<DartSnapshot> DartSnapshot::VMServiceIsolateSnapshotFromSettings(
 #endif
   }
 
-  std::shared_ptr<const fml::Mapping> snapshot_data = SearchMapping(
-      nullptr, "", library_paths, DartSnapshot::kIsolateDataSymbol, false);
+  std::shared_ptr<const fml::Mapping> snapshot_data =
+      SearchMapping(settings.vmservice_snapshot_data, "", library_paths,
+                    DartSnapshot::kIsolateDataSymbol, false);
   std::shared_ptr<const fml::Mapping> snapshot_instructions =
-      SearchMapping(nullptr, "", library_paths,
+      SearchMapping(settings.vmservice_snapshot_instr, "", library_paths,
                     DartSnapshot::kIsolateInstructionsSymbol, true);
   return IsolateSnapshotFromMappings(snapshot_data, snapshot_instructions);
 #endif  // DART_SNAPSHOT_STATIC_LINK
