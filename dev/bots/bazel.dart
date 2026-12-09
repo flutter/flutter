@@ -620,7 +620,8 @@ class BazelShard {
   /// The per-case results of [labels] to LUCI ResultDB, as `flutter test`'s
   /// and `dart test`'s go ([reportTestResultsToResultDb]): each test target
   /// wrote package:test's JSON reporter to its undeclared outputs
-  /// (build_defs/dart/dart_test.bzl, flutter_test.bzl:
+  /// (build_defs/dart/dart_test.bzl, flutter_test.bzl, and a
+  /// flutter_tool_test whose `flutter test` names the file:
   /// `test.outputs/test_results.json` under bazel-testlogs), whatever its
   /// outcome and whether it ran or was cached. A no-op off LUCI.
   Future<void> _reportToResultDb(String bazelisk, Set<String> labels) async {
@@ -735,7 +736,7 @@ BazelTestResults bazelTestResults(String testlogs, Set<String> labels, {String? 
           for (final LuciTestResult result in convertToLuciTestResultsFormat(
             parsed,
             workingDirectory: bazelSuiteWorkingDirectory(label, parsed, root: root),
-            rootDirectory: root,
+            rootDirectory: bazelSuiteRootDirectory(parsed, root: root),
           ))
             LuciTestResult(
               testId: result.testId,
@@ -850,6 +851,24 @@ String? bazelSuiteWorkingDirectory(String label, TestFileReporterResults parsed,
     return root;
   }
   return root;
+}
+
+/// The directory [parsed]'s absolute suite paths lie under, which comes off
+/// them for the module's name: the root of the test's runfiles tree
+/// (`<test>.runfiles/_main`, whose layout is the repository's) when the test
+/// ran the tool in a project there -- a flutter_tool_test's `flutter test`
+/// names its suites by absolute path, the sandbox's -- so that a result has
+/// the repository path `flutter test` in the checkout gives it; else the
+/// repository root [root] ([flutterRoot]).
+String bazelSuiteRootDirectory(TestFileReporterResults parsed, {String? root}) {
+  const runfilesRoot = '.runfiles/_main';
+  for (final TestSpecs suite in parsed.allTestSpecs.values) {
+    final int index = suite.path.indexOf('$runfilesRoot/');
+    if (index != -1 && path.isAbsolute(suite.path)) {
+      return suite.path.substring(0, index + runfilesRoot.length);
+    }
+  }
+  return root ?? flutterRoot;
 }
 
 /// `flutter precache` of the artifact sets the tool's tests want from

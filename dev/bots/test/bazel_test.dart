@@ -426,6 +426,37 @@ void main() {
       }
     });
 
+    test('bazelSuiteRootDirectory is the runfiles root of a suite path under one', () {
+      final Directory root = Directory.systemTemp.createTempSync('bazel_test.');
+      try {
+        // A flutter_tool_test: `flutter test` names its suite by absolute
+        // path, in the runfiles tree of the sandbox.
+        const runfiles =
+            '/sandbox/7/execroot/_main/bazel-out/k8-fastbuild/bin/packages/flutter_tools/'
+            'project_link_hook.launcher.sh.runfiles/_main';
+        expect(
+          bazelSuiteRootDirectory(
+            resultsOf(root, '$runfiles/dev/integration_tests/link_hook/test/link_hook_test.dart'),
+            root: root.path,
+          ),
+          runfiles,
+        );
+        expect(
+          bazelSuiteRootDirectory(resultsOf(root, 'test/x_test.dart'), root: root.path),
+          root.path,
+        );
+        expect(
+          bazelSuiteRootDirectory(
+            resultsOf(root, '/absolute/elsewhere_test.dart'),
+            root: root.path,
+          ),
+          root.path,
+        );
+      } finally {
+        root.deleteSync(recursive: true);
+      }
+    }, testOn: 'posix');
+
     test("bazelTestResults reads each target's file, names the module by the file", () {
       final Directory root = Directory.systemTemp.createTempSync('bazel_test.');
       try {
@@ -446,6 +477,16 @@ void main() {
             path.join(testlogs, 'packages', 'flutter', 'test', 'widgets', 'y_test', 'test.outputs'),
           )..createSync(recursive: true),
           'packages/flutter/test/widgets/y_test.dart',
+        );
+        // A flutter_tool_test's file (the suite by its absolute path in the
+        // test's runfiles tree).
+        resultsOf(
+          Directory(
+            path.join(testlogs, 'packages', 'flutter_tools', 'project_link_hook', 'test.outputs'),
+          )..createSync(recursive: true),
+          '/sandbox/7/execroot/_main/bazel-out/k8-fastbuild/bin/packages/flutter_tools/'
+          'project_link_hook.launcher.sh.runfiles/_main/'
+          'dev/integration_tests/link_hook/test/link_hook_test.dart',
         );
         // A sharded target: a file per shard, each its own ordinal.
         for (final shard in <int>[1, 2]) {
@@ -470,14 +511,16 @@ void main() {
           '//packages/flutter/test/widgets:y_test',
           '//packages/flutter/test/widgets:w_test',
           '//packages/flutter/test/widgets:z_test',
+          '//packages/flutter_tools:project_link_hook',
         }, root: root.path);
-        expect(results.files, 4);
+        expect(results.files, 5);
         expect(results.missing, 1);
         expect(results.results.map((LuciTestResult result) => result.testId.moduleName), <String>[
           'dev/bots/test/x_test.dart',
           'packages/flutter/test/widgets/w_test.dart',
           'packages/flutter/test/widgets/w_test.dart',
           'packages/flutter/test/widgets/y_test.dart',
+          'dev/integration_tests/link_hook/test/link_hook_test.dart',
         ]);
         expect(results.results.map((LuciTestResult result) => result.status), everyElement('PASS'));
         expect(results.results.map((LuciTestResult result) => result.resultId), <String>[
@@ -485,6 +528,7 @@ void main() {
           '1-0',
           '2-0',
           '3-0',
+          '4-0',
         ]);
       } finally {
         root.deleteSync(recursive: true);

@@ -18,6 +18,7 @@ load(
 )
 load("//build_defs/android:build_tools.bzl", "android_build_tools")
 load("//build_defs/dart:dart_test.bzl", "dart_package_tests", "dart_vm_kernel")
+load("//build_defs/dart:flutter_tool_test.bzl", "flutter_tool_test")
 load("//build_defs/dart:pub.bzl", "PUB_WORKSPACE_PACKAGES", "pub_cache", "pub_package_config")
 load("//build_defs/desktop:build_tools.bzl", "linux_build_tools")
 load("//build_defs/repositories:flutter_sdk_cache.bzl", "IOS_USB_ARTIFACTS", "ios_usb_repository")
@@ -853,6 +854,68 @@ dart_package_tests(
     tools = [":linux_build_tools"],
     # pub touches the workspace's lock when it resolves a member.
     writable = ["pubspec.lock"],
+)
+
+# The project shard: the three projects dev/bots' tool_integration_tests
+# shard runs `flutter test` in after the integration shard's files, in its
+# first subshard (test.dart's _runIntegrationToolTests) -- the tool running
+# a project's build hooks before its tests. link_hook's and
+# hook_user_defines' hooks compile C (package:native_toolchain_c, with the
+# build's clang as the desktop shard's native-asset files have it);
+# data_asset_app's bundles a data asset, the experiment on through the
+# variable dev/bots sets. Each is the tool run in the project's own
+# directory from the desktop shard's facsimile (flutter_tool_test), with
+# the arguments dev/bots' runFlutterTest gives `flutter test` but the
+# ordering seed (each project has one test), and package:test's JSON
+# reporter left where dart_test's launcher leaves it.
+# link_hook and data_asset_app are members of the pub workspace, resolved
+# from the facsimile's pub cache; hook_user_defines is outside it on
+# purpose (its pubspec says why) and pins package:test at a version the
+# workspace's lock does not hold: pub resolves the project by itself and
+# fetches what the cache lacks (eight packages on 12-09: that package:test
+# and what it settles on with it) while the test runs, from the network
+# these tests have like the tool's others that resolve a project of their
+# own.
+# A Linux host's, as the desktop shard is; elsewhere dev/bots runs the
+# three as it did.
+_PROJECT_TEST = "flutter test --reporter=expanded --fatal-warnings --file-reporter=json:$TEST_UNDECLARED_OUTPUTS_DIR/test_results.json"
+
+_PROJECT_TESTS = {
+    "data_asset_app": "FLUTTER_DART_DATA_ASSETS=true " + _PROJECT_TEST,
+    "hook_user_defines": _PROJECT_TEST,
+    "link_hook": _PROJECT_TEST,
+}
+
+[
+    flutter_tool_test(
+        name = "project_" + project,
+        size = "large",
+        cache = _TOOL_CACHE,
+        cache_files = _TOOL_CACHE_FILES,
+        commands = [command],
+        data = _SDK_PACKAGES + _TOOL_DATA + _DESKTOP_PROJECTS,
+        project = "dev/integration_tests/" + project,
+        pub_cache = ":workspace_pub_cache",
+        runtime_package_config = ":desktop_shard_runtime_package_config",
+        sdk_files = _TOOL_SDK_FILES,
+        sdk_trees = {"@pub_workspace//:pubspecs": ""},
+        # Off the remote workers, like the desktop shard: the network, and
+        # the tool, a compile and flutter_tester at once.
+        tags = [
+            "cpu:4",
+            "no-remote-exec",
+        ],
+        target_compatible_with = ["@platforms//os:linux"],
+        tools = [":linux_build_tools"],
+        # pub touches the workspace's lock when it resolves a member.
+        writable = ["pubspec.lock"],
+    )
+    for project, command in _PROJECT_TESTS.items()
+]
+
+test_suite(
+    name = "project_shard",
+    tests = [":project_" + project for project in _PROJECT_TESTS],
 )
 
 # The apple shard: the integration shard's files that build for macOS and
