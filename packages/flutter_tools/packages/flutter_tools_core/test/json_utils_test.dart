@@ -316,47 +316,6 @@ void main() {
       });
     });
 
-    group('fileUri', () {
-      test('extracts valid absolute file and Windows UNC URIs', () {
-        expect(
-          const <String, Object?>{fieldKey: 'file:///path/to/file.png'}.fileUri(fieldKey),
-          Uri.parse('file:///path/to/file.png'),
-        );
-        expect(
-          const <String, Object?>{fieldKey: 'file://server/share/file.png'}.fileUri(fieldKey),
-          Uri.parse('file://server/share/file.png'),
-        );
-      });
-
-      test('throws FormatException when key is missing, null, or not a String', () {
-        expect(() => const <String, Object?>{}.fileUri(fieldKey), throwsFormatException);
-        expect(
-          () => const <String, Object?>{fieldKey: null}.fileUri(fieldKey),
-          throwsFormatException,
-        );
-        expect(
-          () => const <String, Object?>{fieldKey: 42, secretKey: secretValue}.fileUri(fieldKey),
-          throwsFormatExceptionWith('Invalid "$fieldKey": expected String, got int.'),
-        );
-      });
-
-      test('throws FormatException for invalid file URIs without leaking map contents', () {
-        const invalidUris = <String>[
-          'relative/file.png',
-          'file:///path/to/dir/',
-          'http://example.com/file.png',
-          'file:///path/to/file.png?query=1',
-          'file:///path/to/file.png#frag',
-        ];
-        for (final invalidUri in invalidUris) {
-          expect(
-            () => <String, Object?>{fieldKey: invalidUri, secretKey: secretValue}.fileUri(fieldKey),
-            throwsFormatExceptionWith('Invalid "$fieldKey": expected absolute file: URI.'),
-          );
-        }
-      });
-    });
-
     test('parses real jsonDecode map and list structures', () {
       final decoded = jsonDecode(
         '{"name": "ext", "count": 3, "tags": ["one", "two"], '

@@ -49,7 +49,7 @@ dependencies:
   native_stack_traces: 0.6.1
   shelf: 1.4.3
   vm_snapshot_analysis: 0.7.6
-  uuid: 4.6.0
+  uuid: 4.7.0
   web_socket_channel: 3.0.3
   stream_channel: 2.1.4
   shelf_web_socket: 3.0.0
@@ -138,4 +138,4 @@ dartdoc:
   # Exclude this package from the hosted API docs.
   nodoc: true
 
-# PUBSPEC CHECKSUM: jhq001
+# PUBSPEC CHECKSUM: hfekv9
