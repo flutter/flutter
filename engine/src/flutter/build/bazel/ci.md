@@ -106,7 +106,8 @@ Steps 2 and 4 are scripts of this repository; step 3 runs whatever
   force=True)` clobbers it and downloads a fresh checkout from CAS), and
   an output root left under the checkout made the next build's clobber
   take an hour (the first presubmit runs). A developer's state goes under
-  the checkout's `.bazel_ci/` (ignored by git), with a disk cache capped at
+  the checkout's `.bazel_ci/` (ignored by git and, through `.bazelignore`,
+  by Bazel's own `//...`), with a disk cache capped at
   40 GB, because a developer runs a builder file's builds one after another
   in one checkout and the flags that tell them apart (asan, unoptimized,
   dart_debug) reach the exec configuration, whose output directory does

@@ -2,8 +2,10 @@
 #
 # Directories Bazel must not treat as part of this workspace: the trees that
 # gclient syncs or its hooks populate (several ship their own BUILD files), the
-# GN output directories and tool caches. Ignoring a directory ignores its
-# subtree, so nested entries are omitted.
+# GN output directories, tool caches and Bazel's own home in a developer's
+# checkout. Ignoring a directory ignores its subtree, so nested entries are
+# omitted.
+.bazel_ci
 .cipd
 bin/cache
 engine/src/build/linux/debian_bullseye_amd64-sysroot

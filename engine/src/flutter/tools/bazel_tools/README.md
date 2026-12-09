@@ -20,7 +20,7 @@ Generates the files Bazel derives from `DEPS`:
 | Output (relative to the repository root)      | Contents                                                                                    |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `build_defs/repositories/deps.lock.bzl` | `VARS`, `GIT_DEPS`, `CIPD_DEPS`, `GCLIENT_GN_ARGS[_FILE]`: the pins from `DEPS` as Starlark; `CIPD_SHA256`: the sha256 of every CIPD package at its pin |
-| `.bazelignore`                                 | every directory gclient syncs or its hooks populate, plus GN outputs and tool caches        |
+| `.bazelignore`                                 | every directory gclient syncs or its hooks populate, plus GN outputs, tool caches and a developer's `.bazel_ci/` |
 
 Run it from anywhere inside the checkout after editing `DEPS`:
 
