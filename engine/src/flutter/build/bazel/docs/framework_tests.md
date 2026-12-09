@@ -158,6 +158,38 @@ time at `--local_test_jobs=2` under the prebuilt engine (per-test sum
 1,161 s; record_use_caching_test the longest at 188 s), on a host with no
 cmake, clang or GTK of its own.
 
+The project shard (`//packages/flutter_tools:project_shard`, three tests) is
+the tool run in a project rather than one of the tool's test files:
+`flutter test` in `dev/integration_tests/hook_user_defines`, `link_hook` and
+`data_asset_app`, which dev/bots' tool_integration_tests shard runs after
+its files, in its first subshard. What they test is the tool itself -- it
+runs each project's build hooks before the project's test: two compile C
+through package:native_toolchain_c, one bundles a data asset -- so each is
+a `flutter_tool_test` (`build_defs/dart/flutter_tool_test.bzl`): the
+desktop shard's facsimile, the project's directory in it as the working
+directory, and commands run there in order -- here one, `flutter test
+--reporter=expanded --fatal-warnings`, the arguments dev/bots'
+`runFlutterTest` gives but the ordering seed (each project has one test),
+with `FLUTTER_DART_DATA_ASSETS=true` for data_asset_app as there and
+package:test's JSON reporter sent to Bazel's undeclared outputs. The test
+passes when every command exits with 0. The rule and `dart_test` lay the
+facsimile with
+the same code (`dart_test.bzl`'s `SDK_FACSIMILE_ATTRS`,
+`sdk_facsimile_environment` and `sdk_facsimile_runfiles`: one set-up, two
+commands). The project runs where it lies, at its repository path, as in
+the checkout: a member of the pub workspace resolves against the
+facsimile's root, and what the tool writes beside the sources
+(`.dart_tool/`, `build/`, a lock) stays in the sandbox's tree.
+hook_user_defines is outside the workspace on purpose and pins package:test
+at a version the workspace's lock does not hold, so pub resolves it by
+itself and fetches what the facsimile's cache lacks from pub.dev while the
+test runs (these tests have the network, like the tool's others that
+resolve a project of their own). A Linux host's, like the desktop shard.
+Measured: the three pass in 39 s of wall time at `--local_test_jobs=2`
+under the prebuilt engine (18 s, 8 s and 19 s each), and each fails when
+what it checks is made wrong (the C function's result, the user-define in
+the pubspec, the asset's content).
+
 The Android shard (`//packages/flutter_tools:android_shard`, 25 files; the
 root's `//:android_tool_tests`) builds apps, plugins and modules for
 Android through the tool -- `flutter create`, `flutter build
@@ -226,6 +258,7 @@ bazel test //packages/flutter_tools:general_shard   # dart_test: the tool's unit
 bazel test //packages/flutter_tools:commands_shard_hermetic //packages/flutter_tools:commands_shard_permeable
 bazel test //packages/flutter_tools:integration_shard //packages/flutter_tools:web_shard   # the tool as a process
 bazel test //packages/flutter_tools:desktop_shard   # flutter build linux, flutter run -d linux: CMake, GTK and an X display from the build
+bazel test //packages/flutter_tools:project_shard   # flutter test in the three projects with build hooks: the tool run in a project
 bazel test //:android_tool_tests                    # flutter build apk: the engine's Android artifacts, the SDK and the JDK from the build; Gradle from the network
 bazel test //:apple_tool_tests                      # a Mac host: flutter build macos|ios through Xcode, CocoaPods and Swift Package Manager against the facsimile's universal frameworks -- the cases that sign nothing
 bazel test //:apple_signed_tool_tests               # the files that sign for an iOS device, on a Mac with a development certificate (manual)
@@ -489,12 +522,14 @@ tests run as they are: the test harness checks (test.dart testing itself),
 private tests, integration_test's Gradle unit test and the tracing app
 builds (the slow subshard is mostly these), android_semantics_testing and
 examples/image_list (no BUILD file), packages/flutter/test/dart (a
-browser's test), the bindings_test_failure check, the tool's native-asset
-example apps, and of the integration shard the Apple files and, on a Mac,
-the Android files. On a Linux host the integration shard's files that
-build for Android are covered with `//packages/flutter_tools:android_shard`
-(Gradle's downloads come from the network, as above); test.dart does not
-route that shard on a Mac, where it has not been run this way, nor the
+browser's test), the bindings_test_failure check, and of the integration
+shard the Apple files and, on a Mac, the Android files and the three
+projects with build hooks. On a Linux host the integration shard's files
+that build for Android are covered with
+`//packages/flutter_tools:android_shard` (Gradle's downloads come from the
+network, as above), and its first subshard runs the three projects as
+`//packages/flutter_tools:project_shard` in the same Bazel run; test.dart
+routes neither on a Mac, where they have not been run this way, nor the
 apple shard. What differs
 from `flutter test` by design: the gallery and the libraries run once, with
 creation locations (the Bazel tree builds the no-tracking variant for
@@ -502,12 +537,16 @@ test/widgets only); `REDUCED_TEST_SET` is ignored
 (Bazel runs every test of a target; a note says so); `--local-engine` is
 refused (the config is the prebuilt engine). The per-case results reach
 LUCI's ResultDB as `flutter test`'s and `dart test`'s do: every `dart_test`
-and `flutter_test` target writes package:test's JSON reporter -- the
+and `flutter_test` target, and a `flutter_tool_test` that runs `flutter
+test`, writes package:test's JSON reporter -- the
 `--file-reporter=json:` stream -- to its undeclared outputs
 (`bazel-testlogs/<package>/<name>/test.outputs/test_results.json`; the
-dart_test launcher passes the flag, the flutter_test bootstrap adds a
+dart_test launcher passes the flag, a flutter_tool_test's command names
+the file itself; the flutter_test bootstrap adds a
 `JsonReporter` beside the direct one and names the suite by the test's
-repository path), and after the run test.dart reads the files of the
+repository path; `flutter test` names its suites by absolute path, the
+runfiles tree's, whose root test.dart takes off: `bazelSuiteRootDirectory`),
+and after the run test.dart reads the files of the
 targets it ran -- cached or not, passed or not -- and posts them through
 the same `ResultDbRecorder` (`BazelShard`'s `_reportToResultDb`;
 `bazelTestResults`), a no-op off LUCI.

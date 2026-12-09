@@ -199,7 +199,7 @@ void main() {
       test('tool_integration_tests $subshard app tests', () async {
         final ProcessResult result = await runScript(
           <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': subshard},
-          <String>['--dry-run'],
+          <String>['--dry-run', '--no-bazel'],
         );
         expectExitCode(result, 0);
         expect(result.stdout, runsApps ? contains('link_hook') : isNot(contains('link_hook')));
@@ -304,6 +304,50 @@ void main() {
       expect(result.stdout, contains('  precache\n  --macos\n  --web\n'));
       expect(result.stdout, isNot(contains('--android')));
     }, testOn: 'mac-os');
+
+    test(
+      'tool_integration_tests under Bazel runs the three projects in its first subshard',
+      () async {
+        ProcessResult result = await runScript(
+          <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '1_9'},
+          <String>['--dry-run', '--bazel'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, contains('//packages/flutter_tools:project_shard'));
+        expect(result.stdout, isNot(contains(path.join('dev', 'integration_tests', 'link_hook'))));
+
+        result = await runScript(
+          <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '2_9'},
+          <String>['--dry-run', '--bazel'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, isNot(contains('//packages/flutter_tools:project_shard')));
+        expect(result.stdout, isNot(contains(path.join('dev', 'integration_tests', 'link_hook'))));
+
+        result = await runScript(
+          <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '1_9'},
+          <String>['--dry-run', '--no-bazel'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, isNot(contains('bazelisk')));
+        expect(result.stdout, contains(path.join('dev', 'integration_tests', 'link_hook')));
+      },
+      testOn: 'linux',
+    );
+
+    test(
+      'tool_integration_tests under Bazel runs the three projects through the tool on a Mac',
+      () async {
+        final ProcessResult result = await runScript(
+          <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '1_10'},
+          <String>['--dry-run', '--bazel'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, isNot(contains('//packages/flutter_tools:project_shard')));
+        expect(result.stdout, contains(path.join('dev', 'integration_tests', 'link_hook')));
+      },
+      testOn: 'mac-os',
+    );
 
     test('snippets under Bazel runs the snippets suite, and through the tools without', () async {
       ProcessResult result = await runScript(

@@ -222,6 +222,13 @@ const List<String> _bazelIntegrationShards = <String>[
 /// (packages/flutter_tools/BUILD.bazel's android_shard, which says what of
 /// Gradle's comes from the network while a test runs).
 const String _bazelAndroidShard = '//packages/flutter_tools:android_shard';
+
+/// `flutter test` in the three projects with build hooks that the tool's
+/// integration shard ends with, each as the tool run in the project from the
+/// tests' SDK facsimile, on a Linux host (packages/flutter_tools/BUILD.bazel's
+/// project_shard).
+const String _bazelProjectShard = '//packages/flutter_tools:project_shard';
+
 const String _bazelWebShard = '//packages/flutter_tools:web_shard';
 
 /// What the tool's tests read from the host besides the SDK facsimile
@@ -377,7 +384,17 @@ Future<void> _runIntegrationToolTests() async {
       whole: false,
       orElse: (List<String> testPaths) => runTests(testPaths, allowNoTests: true),
     );
+    // The three projects below, in the same Bazel run where they have
+    // targets: on a Linux host, in the subshard that runs them.
+    final bool projects =
+        Platform.isLinux && (Platform.environment[kSubshardKey]?.startsWith('1_') ?? true);
+    if (projects) {
+      shard.addSuites(<String>[_bazelProjectShard]);
+    }
     await shard.run();
+    if (projects) {
+      return;
+    }
   } else {
     await runTests(testPaths);
   }
