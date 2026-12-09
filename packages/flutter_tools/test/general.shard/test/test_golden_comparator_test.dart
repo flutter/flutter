@@ -268,6 +268,27 @@ void main() {
     await comparator.close();
     expect(testCompiler.disposed, true);
   });
+
+  test('tolerates pre-deleted temp directory during concurrent shutdown', () async {
+    final testCompiler = _FakeTestCompiler();
+    final comparator = TestGoldenComparator(
+      compilerFactory: () => testCompiler,
+      flutterTesterBinPath: 'flutter_tester',
+      toolContext: FakeToolContext(
+        fs: fileSystem,
+        logger: logger,
+        processManager: FakeProcessManager.empty(),
+      ),
+    );
+
+    // Simulate LocalFileSystem.dispose() deleting systemTempDirectory concurrently.
+    for (final FileSystemEntity entity in fileSystem.systemTempDirectory.listSync()) {
+      entity.deleteSync(recursive: true);
+    }
+
+    await comparator.close();
+    expect(testCompiler.disposed, isTrue);
+  });
 }
 
 String _encodeStdout({required bool success, String? message}) {

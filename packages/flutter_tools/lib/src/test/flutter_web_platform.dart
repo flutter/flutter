@@ -238,6 +238,13 @@ class FlutterWebPlatform extends PlatformPlugin {
         'FLUTTER_ROOT': _toolContext.cache.flutterRoot,
       },
     );
+    if (_runtime != Runtime.chrome) {
+      _logger.printStatus(
+        'Note: Skia Gold does not currently maintain baselines for ${_runtime.name}; '
+        'matchesGoldenFile() calls without baselines will log "No expectations" and '
+        'pass without pixel comparison.',
+      );
+    }
   }
 
   final WebMemoryFS webMemoryFS;
@@ -248,6 +255,10 @@ class FlutterWebPlatform extends PlatformPlugin {
   final File _testHostDartJs;
   final ToolContext _toolContext;
   final WebTestBrowserLauncher _browserLauncher;
+
+  @visibleForTesting
+  WebTestBrowserLauncher get browserLauncher => _browserLauncher;
+
   final Runtime _runtime;
   final bool _headless;
   final List<String> _webBrowserFlags;
@@ -271,6 +282,7 @@ class FlutterWebPlatform extends PlatformPlugin {
 
   final Future<BrowserManager> Function(Runtime)? _browserManagerFactory;
   BrowserManager? _browserManager;
+  (ToolExit, StackTrace)? _browserLaunchFailure;
   late final TestGoldenComparator _testGoldenComparator;
 
   static Future<shelf.Server> defaultServerFactory() async {
@@ -281,9 +293,8 @@ class FlutterWebPlatform extends PlatformPlugin {
     String root, {
     required BuildInfo buildInfo,
     required Directory buildDirectory,
-    WebTestBrowserLauncher? browserLauncher,
-    ChromiumLauncher? chromiumLauncher,
-    Runtime runtime = Runtime.chrome,
+    required WebTestBrowserLauncher browserLauncher,
+    required Runtime runtime,
     bool headless = true,
     List<String> webBrowserFlags = const <String>[],
     required bool crossOriginIsolation,
@@ -301,10 +312,6 @@ class FlutterWebPlatform extends PlatformPlugin {
     bool updateGoldens = false,
     @visibleForTesting Future<BrowserManager> Function(Runtime)? browserManagerFactory,
   }) async {
-    final WebTestBrowserLauncher? resolvedLauncher = browserLauncher ?? chromiumLauncher;
-    if (resolvedLauncher == null) {
-      throw ArgumentError('Either browserLauncher or chromiumLauncher must be provided.');
-    }
     final shelf.Server server = await serverFactory();
     final FileSystem fs = toolContext.fs;
     if (testPackageUri == null) {
@@ -328,7 +335,7 @@ class FlutterWebPlatform extends PlatformPlugin {
       testDartJs: testDartJs,
       testHostDartJs: testHostDartJs,
       buildDirectory: buildDirectory,
-      browserLauncher: resolvedLauncher,
+      browserLauncher: browserLauncher,
       runtime: runtime,
       headless: headless,
       webBrowserFlags: webBrowserFlags,
@@ -756,8 +763,7 @@ window.\$dartLoader.loader.nextAttempt();
       ''',
         headers: <String, String>{
           'Content-Type': 'text/html',
-          if (crossOriginIsolation || webRenderer == WebRendererMode.skwasm)
-            ..._crossOriginIsolationHeaders,
+          if (crossOriginIsolation) ..._crossOriginIsolationHeaders,
         },
       );
     }
@@ -804,12 +810,19 @@ window.\$dartLoader.loader.nextAttempt();
         throw StateError('Load called on a closed FlutterWebPlatform');
       }
 
+      if (_browserLaunchFailure case (final ToolExit error, final StackTrace stackTrace)) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+
       final Runtime browser = platform.runtime;
       try {
         _browserManager ??= await (_browserManagerFactory ?? _launchBrowser)(browser);
       } on Error {
         releaseSuiteLock();
         await _suiteLock.close();
+        rethrow;
+      } on ToolExit catch (error, stackTrace) {
+        _browserLaunchFailure = (error, stackTrace);
         rethrow;
       }
 
@@ -873,6 +886,7 @@ window.\$dartLoader.loader.nextAttempt();
         final Future<RunnerSuite> loadFuture = _browserManager!.load(
           relativePath,
           suiteUrl,
+          platform,
           suiteConfig,
           message,
           onDone: () {
@@ -1159,9 +1173,35 @@ class BrowserManager {
   final _closeMemoizer = AsyncMemoizer<void>();
 
   /// Maximum time to wait for a launched browser to open its WebSocket back to
-  /// the test host before terminating the browser and exiting.
+  /// the test host before terminating the browser and throwing a [ToolExit].
   @visibleForTesting
   static const kBrowserConnectTimeout = Duration(seconds: 60);
+
+  static Future<WipConnection?> _connectChromiumWip(Chromium browser, Logger logger) async {
+    try {
+      final ChromeTab? tab = await browser.chromeConnection.getTab(
+        (ChromeTab tab) => tab.url.contains('index.html'),
+        retryFor: const Duration(seconds: 5),
+      );
+      if (tab == null) {
+        return null;
+      }
+      final WipConnection connection = await tab.connect();
+      await connection.runtime.enable();
+      connection.runtime.onConsoleAPICalled.listen((ConsoleAPIEvent event) {
+        logger.printStatus(
+          '[BROWSER CONSOLE] [${event.type}]: '
+          '${event.args.map((RemoteObject a) => a.value ?? a.description).join(" ")}',
+        );
+      });
+      connection.runtime.onExceptionThrown.listen((ExceptionThrownEvent event) {
+        logger.printStatus('[BROWSER EXCEPTION]: ${event.exceptionDetails}');
+      });
+      return connection;
+    } on Object {
+      return null;
+    }
+  }
 
   /// Starts the browser identified by [runtime] and has it connect to [url].
   ///
@@ -1197,7 +1237,9 @@ class BrowserManager {
       headless: headless,
       webBrowserFlags: webBrowserFlags,
     );
-    final Future<WipConnection?>? wipConnectionFuture = browser.wipConnection;
+    final Future<WipConnection?>? wipConnectionFuture = browser is Chromium
+        ? _connectChromiumWip(browser, logger)
+        : null;
     final completer = Completer<BrowserManager>();
     var timedOut = false;
 
@@ -1208,12 +1250,19 @@ class BrowserManager {
           return;
         }
         timedOut = true;
-        await browser.close();
-        if (!completer.isCompleted) {
-          completer.completeWithToolExit(
-            'Timed out waiting for ${runtime.name} to connect to the test host '
-            'after ${connectTimeout.inSeconds} seconds.',
+        try {
+          await browser.close();
+        } on Object catch (error, stackTrace) {
+          logger.printTrace(
+            'Failed to close ${runtime.name} after connect timeout: $error\n$stackTrace',
           );
+        } finally {
+          if (!completer.isCompleted) {
+            completer.completeWithToolExit(
+              'Timed out waiting for ${runtime.name} to connect to the test host '
+              'after ${connectTimeout.inSeconds} seconds.',
+            );
+          }
         }
       });
     }
@@ -1241,7 +1290,8 @@ class BrowserManager {
       future.then(
         (WebSocketChannel webSocket) async {
           connectTimer?.cancel();
-          if (completer.isCompleted) {
+          if (timedOut || completer.isCompleted) {
+            unawaited(webSocket.sink.close());
             return;
           }
           // The test page can open its WebSocket before the CDP connection is
@@ -1252,7 +1302,8 @@ class BrowserManager {
                   onTimeout: () => null,
                 )
               : null;
-          if (completer.isCompleted) {
+          if (timedOut || completer.isCompleted) {
+            unawaited(webSocket.sink.close());
             return;
           }
           completer.complete(
@@ -1292,6 +1343,7 @@ class BrowserManager {
   Future<RunnerSuite> load(
     String path,
     Uri url,
+    SuitePlatform platform,
     SuiteConfiguration suiteConfig,
     Object message, {
     required void Function() onDone,
@@ -1359,7 +1411,7 @@ class BrowserManager {
       }
       controller = deserializeSuite(
         path,
-        SuitePlatform(_runtime),
+        platform,
         suiteConfig,
         environment,
         suiteChannel,
@@ -1453,7 +1505,19 @@ class BrowserManager {
 
     final List<String> pendingAssetRequests = _networkTracker?.getStalledRequests() ?? <String>[];
 
-    if (isCdpResponsive) {
+    if (wipConnection == null) {
+      if (isWsAlive) {
+        report.writeln('  Diagnosis: [Iframe Execution Stalled (CDP Unavailable)]');
+        report.writeln(
+          '    ${_browser.name} host WebSocket is active, but CDP is unavailable to distinguish stalled asset fetches from stalled JS execution.',
+        );
+      } else {
+        report.writeln('  Diagnosis: [Browser Process Unresponsive / Crash (CDP Unavailable)]');
+        report.writeln(
+          '    ${_browser.name} host WebSocket is inactive and CDP is unavailable; the browser process or main thread may be unresponsive or frozen.',
+        );
+      }
+    } else if (isCdpResponsive) {
       if (pendingAssetRequests.isNotEmpty) {
         report.writeln('  Diagnosis: [Iframe WASM/Asset Fetch Stalled]');
         report.writeln(

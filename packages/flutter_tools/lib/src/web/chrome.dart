@@ -106,8 +106,6 @@ bool _isDbusError(String line) {
       line.contains('org.freedesktop.DBus');
 }
 
-typedef BrowserFinder = String Function(Platform, FileSystem, ProcessManager);
-
 /// Find the chrome executable on the current platform.
 ///
 /// On linux, returns the first of [kLinuxExecutable] and
@@ -704,35 +702,6 @@ class Chromium implements WebTestBrowser {
 
   @override
   Uri? get remoteDebuggerUrl => chromeConnection.url;
-
-  @override
-  late final Future<WipConnection?> wipConnection = _connectWip();
-
-  Future<WipConnection?> _connectWip() async {
-    try {
-      final ChromeTab? tab = await chromeConnection.getTab(
-        (ChromeTab tab) => tab.url.contains('index.html'),
-        retryFor: const Duration(seconds: 5),
-      );
-      if (tab == null) {
-        return null;
-      }
-      final WipConnection connection = await tab.connect();
-      await connection.runtime.enable();
-      connection.runtime.onConsoleAPICalled.listen((ConsoleAPIEvent event) {
-        _logger.printStatus(
-          '[BROWSER CONSOLE] [${event.type}]: '
-          '${event.args.map((RemoteObject a) => a.value ?? a.description).join(" ")}',
-        );
-      });
-      connection.runtime.onExceptionThrown.listen((ExceptionThrownEvent event) {
-        _logger.printStatus('[BROWSER EXCEPTION]: ${event.exceptionDetails}');
-      });
-      return connection;
-    } on Object {
-      return null;
-    }
-  }
 
   /// Gets the first Chrome tab in order to verify that the connection to
   /// the Chrome debug protocol is working properly.

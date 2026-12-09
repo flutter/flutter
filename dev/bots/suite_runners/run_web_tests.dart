@@ -39,21 +39,15 @@ class WebTestsSuite {
   /// example:
   ///
   ///  * Test code cannot be compiled because it uses Dart VM-specific
-  ///    functionality. In this case `skip` doesn't help because the code cannot
-  ///    reach the point where it can even run the skipping logic. Note that
-  ///    `@TestOn('!chrome')` doesn't help either: `flutter test --platform=chrome`
-  ///    compiles all test files into a single entrypoint before the test
-  ///    runner gets a chance to evaluate the annotation.
+  ///    functionality. Prefer annotating such files with `@TestOn('!browser')`,
+  ///    which `flutter test --platform=chrome|firefox` excludes before compiling
+  ///    the shared web entrypoint (leaving `package:test` to report them as
+  ///    skipped).
   ///  * Migrations. It is OK to put tests here that need to be temporarily
   ///    disabled in certain modes because of some migration or initial bringup.
   //
   // TODO(yjbanov): we're getting rid of this as part of https://github.com/flutter/flutter/projects/60
   static const List<String> kWebTestFileKnownFailures = <String>[
-    // These tests are not compilable on the web due to dependencies on
-    // VM-specific functionality.
-    'test/services/message_codecs_vm_test.dart',
-    'test/examples/sector_layout_test.dart',
-
     // This test has a few failing cases on the web that need `skip`s, but the
     // file is under the Material code freeze and can't be modified here.
     // TODO(mdebbar): https://github.com/flutter/flutter/issues/188444

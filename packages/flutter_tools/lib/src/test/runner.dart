@@ -4,6 +4,7 @@
 
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
+import 'package:shelf/shelf.dart' as shelf;
 import 'package:test_core/src/runner/parse_metadata.dart'; // ignore: implementation_imports
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -152,12 +153,18 @@ interface class FlutterTestRunner {
     required this._templateRenderer,
     required this._toolContext,
     this._applicationPackageFactory,
+    @visibleForTesting this._webTestCompiler,
+    @visibleForTesting this._webServerFactory = FlutterWebPlatform.defaultServerFactory,
+    @visibleForTesting this._testPackageUri,
   });
 
   final Analytics _analytics;
   final ApplicationPackageFactory? _applicationPackageFactory;
   final TemplateRenderer _templateRenderer;
   final ToolContext _toolContext;
+  final WebTestCompiler? _webTestCompiler;
+  final Future<shelf.Server> Function() _webServerFactory;
+  final Uri? _testPackageUri;
 
   /// Runs tests using package:test and the Flutter engine.
   Future<int> runTests(
@@ -197,10 +204,13 @@ interface class FlutterTestRunner {
         platform: platform,
         useWasm: useWasm,
       );
-      final compilableTestFiles = <String>[
-        for (final Uri uri in testFiles)
-          if (matchesWebSuitePlatform(fs.file(uri.toFilePath()), suitePlatform)) uri.toFilePath(),
-      ];
+      final compilableTestFiles = <String>[];
+      for (final uri in testFiles) {
+        final String filePath = uri.replace(query: '').toFilePath(windows: platform.isWindows);
+        if (matchesWebSuitePlatform(fs.file(filePath), suitePlatform)) {
+          compilableTestFiles.add(filePath);
+        }
+      }
       // Unsupported for general Flutter developers.
       // This is only used by the Flutter Framework tests.
       // See: https://github.com/flutter/flutter/pull/65984.
@@ -211,17 +221,22 @@ interface class FlutterTestRunner {
         ErrorHandlingFileSystem.deleteIfExists(tempBuildDir, recursive: true);
       });
       try {
-        final WebMemoryFS result =
-            await WebTestCompiler(analytics: _analytics, toolContext: _toolContext).initialize(
-              projectDirectory: flutterProject!.directory,
-              testOutputDir: tempBuildDir.absolute.uri.toFilePath(),
-              testFiles: compilableTestFiles,
-              buildInfo: debuggingOptions.buildInfo,
-              webRenderer: debuggingOptions.webConfig.renderer,
-              useWasm: useWasm,
-            );
+        final WebTestCompiler compiler =
+            _webTestCompiler ?? WebTestCompiler(analytics: _analytics, toolContext: _toolContext);
+        final WebMemoryFS result = await compiler.initialize(
+          projectDirectory: flutterProject!.directory,
+          testOutputDir: tempBuildDir.absolute.uri.toFilePath(windows: platform.isWindows),
+          testFiles: compilableTestFiles,
+          buildInfo: debuggingOptions.buildInfo,
+          webRenderer: debuggingOptions.webConfig.renderer,
+          useWasm: useWasm,
+        );
         testArgs
           ..add('--platform=${runtime.identifier}')
+          ..addAll(<String>[
+            if (useWasm && runtime.supportedCompilers.contains(Compiler.dart2wasm))
+              '--compiler=dart2wasm',
+          ])
           ..add('--')
           ..addAll(testFiles.map((Uri uri) => uri.toString()));
         final WebTestBrowserLauncher browserLauncher = switch (runtime) {
@@ -258,6 +273,8 @@ interface class FlutterTestRunner {
             webMemoryFS: result,
             webRenderer: debuggingOptions.webConfig.renderer,
             pauseAfterLoad: debuggingOptions.startPaused,
+            serverFactory: _webServerFactory,
+            testPackageUri: _testPackageUri,
             testTimeRecorder: spec.testTimeRecorder,
             updateGoldens: spec.updateGoldens,
           );

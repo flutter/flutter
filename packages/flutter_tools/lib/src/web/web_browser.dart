@@ -2,9 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:async';
+import 'package:process/process.dart';
 
-import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart' hide StackTrace;
+import '../base/file_system.dart';
+import '../base/platform.dart';
+
+/// Resolves the browser executable path for the current host [Platform].
+typedef BrowserFinder = String Function(Platform, FileSystem, ProcessManager);
 
 /// An active web browser instance launched to execute `flutter test` web suites.
 abstract interface class WebTestBrowser {
@@ -19,9 +23,6 @@ abstract interface class WebTestBrowser {
 
   /// URL of the remote debugger endpoint, if supported by this browser.
   Uri? get remoteDebuggerUrl;
-
-  /// Optional Chrome DevTools Protocol connection for console forwarding and hang diagnostics.
-  Future<WipConnection?>? get wipConnection;
 
   /// Terminates the browser and cleans up any temporary profile resources.
   Future<void> close();
