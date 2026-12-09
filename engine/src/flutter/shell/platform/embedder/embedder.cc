@@ -110,7 +110,7 @@ extern const intptr_t kPlatformStrongDillSize;
 #include "impeller/renderer/backend/vulkan/context_vk.h"            // nogncheck
 #include "impeller/renderer/backend/vulkan/formats_vk.h"            // nogncheck
 #include "impeller/renderer/backend/vulkan/swapchain/surface_vk.h"  // nogncheck
-#include "impeller/renderer/backend/vulkan/swapchain/swapchain_transients_vk.h"  // nogncheck
+#include "impeller/renderer/backend/vulkan/swapchain/transients_cache_vk.h"  // nogncheck
 #include "impeller/renderer/backend/vulkan/texture_wrapper_vk.h"  // nogncheck
 #include "impeller/renderer/context.h"                            // nogncheck
 #include "impeller/renderer/render_target.h"                      // nogncheck
@@ -1312,13 +1312,19 @@ MakeRenderTargetFromBackingStoreImpeller(
     return nullptr;
   }
 
-  // TODO(https://github.com/flutter/flutter/issues/194239): Cache swapchain
-  // transients in ContextVK instead of allocating per backing store.
-  auto transients = std::make_shared<impeller::SwapchainTransientsVK>(
-      aiks_context->GetContext(), desc, /*enable_msaa=*/true);
-
   // TODO(https://github.com/flutter/flutter/issues/194238): Extract an
   // offscreen render-target helper with configurable presentation layouts.
+  // The MSAA and depth-stencil attachments come from the context's cache,
+  // shared with every other render target of this size and format: an
+  // embedder that hands out a new backing store each frame would otherwise
+  // allocate a full set of them every frame.
+  auto transients = vk_context.GetSwapchainTransients(
+      desc, impeller::TransientsMSAA::kEnabled);
+  if (!transients) {
+    FML_LOG(ERROR) << "Could not get transient attachments for the embedder "
+                      "supplied Vulkan image.";
+    return nullptr;
+  }
   auto surface = impeller::SurfaceVK::WrapSwapchainImage(
       transients, texture_source, []() -> bool { return true; });
   if (!surface) {

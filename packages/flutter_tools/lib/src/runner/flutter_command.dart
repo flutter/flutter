@@ -564,6 +564,44 @@ abstract class FlutterCommand extends Command<void> {
   /// the manifest wins over it. [explicitEnableHcpp] in turn wins over both.
   bool get enableHcpp => explicitEnableHcpp ?? runner?.featureFlags.isHcppEnabled ?? false;
 
+  /// Returns an [Event.flutterBuildInfo] event capturing the winning explicit
+  /// HCPP intent in precedence order (`--[no-]enable-hcpp` >
+  /// `AndroidManifest.xml` > `enable-hcpp` feature config), or `hcpp-default`
+  /// when none was explicitly set.
+  @protected
+  Event hcppIntentBuildInfoEvent(AndroidProject androidProject) {
+    if (explicitEnableHcpp case final bool value?) {
+      return Event.flutterBuildInfo(
+        label: value ? 'hcpp-enabled' : 'hcpp-disabled',
+        buildType: 'android',
+        command: name,
+        settings: 'flag',
+      );
+    }
+    if (androidProject.computeManifestHcppSetting() case final ManifestBoolSetting setting?) {
+      final String label = switch (setting) {
+        ManifestBoolSetting.enabled => 'hcpp-enabled',
+        ManifestBoolSetting.disabled => 'hcpp-disabled',
+        ManifestBoolSetting.unknown => 'hcpp-unknown',
+      };
+      return Event.flutterBuildInfo(
+        label: label,
+        buildType: 'android',
+        command: name,
+        settings: 'manifest',
+      );
+    }
+    if (runner?.featureFlags.explicitSetting(hcpp) case final bool value?) {
+      return Event.flutterBuildInfo(
+        label: value ? 'hcpp-enabled' : 'hcpp-disabled',
+        buildType: 'android',
+        command: name,
+        settings: 'config',
+      );
+    }
+    return Event.flutterBuildInfo(label: 'hcpp-default', buildType: 'android', command: name);
+  }
+
   /// Returns a [FlutterProject] view of the current directory or a ToolExit error,
   /// if `pubspec.yaml` or `example/pubspec.yaml` is invalid.
   FlutterProject get project => _projectFactory.fromDirectory(_fs.currentDirectory);
