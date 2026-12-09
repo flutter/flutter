@@ -59,6 +59,7 @@ executable("flutter_shell_native_unittests") {
     "image_lru_unittests.cc",
     "platform_view_android_jni_impl_unittests.cc",
     "platform_view_android_unittests.cc",
+    "surface_texture_blit_sync_vk_unittests.cc",
     "surface_texture_external_texture_vk_impeller_unittests.cc",
   ]
   if (!slimpeller) {
@@ -70,6 +71,7 @@ executable("flutter_shell_native_unittests") {
     ":flutter_shell_native_fixtures",
     ":flutter_shell_native_src",
     "//flutter/fml",
+    "//flutter/impeller/renderer/backend/vulkan:mock_vulkan",
     "//flutter/impeller/renderer/testing:mocks",
     "//flutter/shell/platform/android/jni:jni_mock",
     "//flutter/shell/platform/android/jni:mock_jni_env",
@@ -144,6 +146,8 @@ source_set("flutter_shell_native_src") {
     "platform_view_android.h",
     "platform_view_android_jni_impl.cc",
     "platform_view_android_jni_impl.h",
+    "surface_texture_blit_sync_vk.cc",
+    "surface_texture_blit_sync_vk.h",
     "surface_texture_external_texture.cc",
     "surface_texture_external_texture.h",
     "surface_texture_external_texture_gl_impeller.cc",
