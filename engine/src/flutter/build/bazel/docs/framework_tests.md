@@ -519,7 +519,8 @@ without the set in `bin/cache` each would fetch it for itself).
 
 Bazel's state goes where `bazel_ci.py` keeps it for this checkout, so that
 the two share a server and its caches: `.bazel_ci/` in the checkout for a
-developer (git ignores it), the task's temporary directory on a bot
+developer (git ignores it, and `.bazelignore` keeps `//...` out of it), the
+task's temporary directory on a bot
 (`--max_idle_secs=300` there, and `--sandbox_base=/dev/shm` when the bot has
 16 GB of it, as bazel_ci does), `BAZEL_CI_HOME` overriding both. The root
 `.bazelrc`'s disk cache under `~/.cache` applies for a developer as for any

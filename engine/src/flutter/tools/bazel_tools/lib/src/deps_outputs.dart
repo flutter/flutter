@@ -14,12 +14,17 @@ const String generatedFileLicenseHeader = '''
 ''';
 
 /// Directories that are not declared in `DEPS` but are created by gclient
-/// hooks or by the GN build, relative to the repository root.
+/// hooks, by the GN build or by Bazel's own runs, relative to the repository
+/// root.
 ///
 /// Bazel must ignore them for the same reasons it ignores the synced trees:
 /// they are large, change outside of Bazel's knowledge and may contain
 /// `BUILD` files that are not meant for this workspace.
 const List<String> defaultIgnoredDirectories = <String>[
+  // Bazel's own home in a developer's checkout (dev/bots' and bazel_ci.py's
+  // off a bot): the output root, with every external repository's BUILD
+  // files under it.
+  '.bazel_ci',
   // gclient's CIPD cache.
   '.cipd',
   // The framework tool's cache (Dart SDK, engine artifacts, ...).
@@ -166,8 +171,9 @@ String generateBazelignore(
     ..writeln('#')
     ..writeln('# Directories Bazel must not treat as part of this workspace: the trees that')
     ..writeln('# gclient syncs or its hooks populate (several ship their own BUILD files), the')
-    ..writeln('# GN output directories and tool caches. Ignoring a directory ignores its')
-    ..writeln('# subtree, so nested entries are omitted.');
+    ..writeln("# GN output directories, tool caches and Bazel's own home in a developer's")
+    ..writeln('# checkout. Ignoring a directory ignores its subtree, so nested entries are')
+    ..writeln('# omitted.');
   pruned.forEach(out.writeln);
   return out.toString();
 }
