@@ -177,9 +177,6 @@ class CanvasKitRenderer extends Renderer {
   BackendPictureRecorder createPictureRecorder() => CkPictureRecorder();
 
   @override
-  ui.SceneBuilder createSceneBuilder() => LayerSceneBuilder();
-
-  @override
   BackendImageFilter createBlurImageFilter({
     required double sigmaX,
     required double sigmaY,
