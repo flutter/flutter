@@ -30,6 +30,15 @@ class TextAttribute {
 
   /// Style merged onto the text in [range], keeping unset properties.
   ///
+  /// Styles are merged with [TextStyle.merge]. Where attributes overlap, a
+  /// later one wins for a property that both set, with the exception that
+  /// [TextStyle.merge] has: a [TextStyle.foreground] wins over a
+  /// [TextStyle.color], and a [TextStyle.background] over a
+  /// [TextStyle.backgroundColor], whichever comes later.
+  ///
+  /// Against the style that the text already has, a [TextStyle.color] does
+  /// not show on text whose style has a [TextStyle.foreground].
+  ///
   /// If null, no style is applied.
   final TextStyle? style;
 
@@ -37,7 +46,8 @@ class TextAttribute {
   ///
   /// [range] offsets are in `span.toPlainText(includeSemanticsLabels: false)`,
   /// and the result has the same plain text. Overlapping attributes merge in
-  /// list order (later wins).
+  /// list order with [TextStyle.merge]: later wins, except that a `Paint`
+  /// wins over a `Color` (see [style]).
   ///
   /// Tree structure and style inheritance are preserved: a touched [TextSpan]
   /// becomes a textless parent whose children are its text pieces followed by

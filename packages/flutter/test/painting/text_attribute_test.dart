@@ -128,6 +128,42 @@ void main() {
     ]);
   });
 
+  test('a Paint wins over a Color, whichever comes later, as in TextStyle.merge', () {
+    final background = Paint()..color = const Color(0xFF00FF00);
+    final foreground = Paint()..color = const Color(0xFF0000FF);
+    const span = TextSpan(text: 'hello');
+
+    // The earlier attribute has the paints, the later one the colors.
+    InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[
+      _style(0, 5, TextStyle(background: background, foreground: foreground)),
+      _style(0, 5, const TextStyle(backgroundColor: Color(0xFFFFFF00), color: Color(0xFFFF0000))),
+    ]);
+    TextStyle style = _leaves(result).single.$2!;
+    expect(style.background, same(background));
+    expect(style.backgroundColor, isNull);
+    expect(style.foreground, same(foreground));
+    expect(style.color, isNull);
+
+    // The other way around: here the later one wins as usual.
+    result = TextAttribute.applyAll(span, <TextAttribute>[
+      _style(0, 5, const TextStyle(backgroundColor: Color(0xFFFFFF00), color: Color(0xFFFF0000))),
+      _style(0, 5, TextStyle(background: background, foreground: foreground)),
+    ]);
+    style = _leaves(result).single.$2!;
+    expect(style.background, same(background));
+    expect(style.backgroundColor, isNull);
+    expect(style.foreground, same(foreground));
+    expect(style.color, isNull);
+
+    // Two paints follow the rule: the later one wins.
+    final laterBackground = Paint()..color = const Color(0xFF00FFFF);
+    result = TextAttribute.applyAll(span, <TextAttribute>[
+      _style(0, 5, TextStyle(background: background)),
+      _style(0, 5, TextStyle(background: laterBackground)),
+    ]);
+    expect(_leaves(result).single.$2!.background, same(laterBackground));
+  });
+
   test('the order of the list decides, not the order of the ranges', () {
     const span = TextSpan(text: '0123456789');
     const green = TextStyle(color: Color(0xFF00FF00));
