@@ -160,7 +160,7 @@ Future<void> initializeEngineServices({
   }
 
   assetManager ??= _assetManager ?? ui_web.AssetManager(assetBase: configuration.assetBase);
-  _setAssetManager(assetManager);
+  setAssetManager(assetManager);
 
   Future<void> initializeRendererCallback() async => renderer.initialize();
   await Future.wait<void>(<Future<void>>[
@@ -208,17 +208,18 @@ Future<void> initializeEngineUi() async {
 ui_web.AssetManager get engineAssetManager => _assetManager!;
 ui_web.AssetManager? _assetManager;
 
-void _setAssetManager(ui_web.AssetManager assetManager) {
-  if (assetManager == _assetManager) {
+/// Sets the [ui_web.AssetManager] used by the Flutter Engine.
+///
+/// If [assetManager] is omitted, a default [ui_web.AssetManager] is used.
+void setAssetManager([ui_web.AssetManager? assetManager]) {
+  if (_assetManager == null) {
+    _assetManager = assetManager ?? ui_web.AssetManager();
     return;
   }
-
+  if (assetManager == null || assetManager == _assetManager) {
+    return;
+  }
   _assetManager = assetManager;
-}
-
-/// Sets the [ui_web.AssetManager] used by the Flutter Engine.
-void setAssetManager(ui_web.AssetManager assetManager) {
-  _setAssetManager(assetManager);
 }
 
 final RegExp _hashedExtensionSuffixPattern = RegExp(

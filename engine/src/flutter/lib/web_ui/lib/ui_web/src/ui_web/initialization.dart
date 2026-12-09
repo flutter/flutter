@@ -8,6 +8,7 @@ import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
 
 import 'asset_manager.dart';
+import 'flutter_views_proxy.dart';
 
 /// Bootstraps the Flutter Web engine and app.
 ///
@@ -61,9 +62,9 @@ Future<void> bootstrapEngine({ui.VoidCallback? registerPlugins, ui.VoidCallback?
 /// This may be used by external plugins or tools to initialize the [assetManager]
 /// during early plugin registration prior to full engine initialization.
 ///
-/// If [manager] is omitted, a default [AssetManager] is created and registered.
+/// If [manager] is omitted, a default [AssetManager] is used.
 void initializeAssetManager([AssetManager? manager]) {
-  setAssetManager(manager ?? AssetManager());
+  setAssetManager(manager);
 }
 
 /// Bootstraps the non-UI services of the Flutter Web engine.
