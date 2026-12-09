@@ -417,15 +417,22 @@ class FileTransfer {
           }
         }
       }
+    } on Object {
+      await iterator.cancel();
+      rethrow;
     } finally {
       await fileView.close();
     }
 
-    await file.writeAsBytes(buffer.takeBytes(), flush: true);
+    try {
+      await file.writeAsBytes(buffer.takeBytes(), flush: true);
 
-    // Drain the stream iterator if needed.
-    while (iteratorMoveNextReturnValue) {
-      iteratorMoveNextReturnValue = await iterator.moveNext();
+      // Drain the stream iterator if needed.
+      while (iteratorMoveNextReturnValue) {
+        iteratorMoveNextReturnValue = await iterator.moveNext();
+      }
+    } finally {
+      await iterator.cancel();
     }
 
     return true;

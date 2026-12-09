@@ -865,13 +865,17 @@ void main() {
         testMode: true,
       );
 
-      final Response response = await server.handleRequest(
-        Request('GET', Uri.parse('http://localhost:8080/empty.txt')),
-      );
-      expect(response.statusCode, HttpStatus.ok);
-      expect(response.headers[HttpHeaders.contentLengthHeader], '0');
-      expect(response.headers[HttpHeaders.contentTypeHeader], 'text/plain');
-      expect(await response.readAsString(), '');
+      try {
+        final Response response = await server.handleRequest(
+          Request('GET', Uri.parse('http://localhost:8080/empty.txt')),
+        );
+        expect(response.statusCode, HttpStatus.ok);
+        expect(response.headers[HttpHeaders.contentLengthHeader], '0');
+        expect(response.headers[HttpHeaders.contentTypeHeader], 'text/plain');
+        expect(await response.readAsString(), '');
+      } finally {
+        await server.dispose();
+      }
     });
 
     group('on Windows', () {
