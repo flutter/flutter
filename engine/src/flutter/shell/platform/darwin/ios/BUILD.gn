@@ -62,6 +62,16 @@ source_set("InternalFlutterSwift") {
     "//flutter/shell/platform/darwin/ios/framework",  # For module.modulemap
   ]
   bridge_header = "InternalFlutterSwift-Bridging-Header.h"
+
+  # When Swift APIs use types from the framework's public headers, the generated
+  # header imports the `Flutter` module.
+  #
+  # The engine's Obj-C code is compiled without modules, so we import the
+  # umbrella header instead.
+  swiftflags = [
+    "--objc-module-header",
+    "Flutter=flutter/shell/platform/darwin/ios/framework/Headers/Flutter.h",
+  ]
   sources = [
     "framework/Source/AccessibilityFeatures.swift",
     "framework/Source/ConnectionCollection.swift",
@@ -121,6 +131,8 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterPlatformViewFrame.m",
     "framework/Source/FlutterPlatformViewLayer.h",
     "framework/Source/FlutterPlatformViewLayer.m",
+    "framework/Source/FlutterPlatformViewMutator.h",
+    "framework/Source/FlutterPlatformViewMutator.mm",
     "framework/Source/FlutterPlatformViews.mm",
     "framework/Source/FlutterPlatformViewsController.h",
     "framework/Source/FlutterPlatformViewsController.mm",
@@ -152,6 +164,7 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterView.mm",
     "framework/Source/FlutterViewController.mm",
     "framework/Source/FlutterViewController_Internal.h",
+    "framework/Source/FlutterViewEngineDelegate.h",
     "framework/Source/FlutterViewResponder.h",
     "framework/Source/KeyCodeMap.g.mm",
     "framework/Source/KeyCodeMap_Internal.h",
@@ -264,6 +277,7 @@ if (enable_ios_unittests) {
       "framework/Source/DisplayLinkManagerTests.swift",
       "framework/Source/FakeUIPressProxy.swift",
       "framework/Source/LaunchEngineTests.swift",
+      "framework/Source/PlatformViewMutatorTests.swift",
       "framework/Source/SplashScreenManagerTests.swift",
       "framework/Source/TaskRunnerTests.swift",
       "framework/Source/VSyncClientTests.swift",
@@ -399,7 +413,15 @@ shared_library("create_flutter_framework_dylib") {
 
   output_name = "Flutter"
 
-  ldflags = [ "-Wl,-install_name,@rpath/Flutter.framework/Flutter" ]
+  inputs = [ "//flutter/shell/platform/darwin/common/unexported_symbols.sym" ]
+
+  ldflags = [
+    "-Wl,-install_name,@rpath/Flutter.framework/Flutter",
+    "-Xlinker",
+    "-unexported_symbols_list",
+    "-Xlinker",
+    rebase_path(inputs[0], root_build_dir),
+  ]
 
   public = _flutter_framework_headers
 
@@ -527,6 +549,42 @@ shared_library("copy_and_verify_framework_module") {
   configs += [ "//build/config/ios:ios_application_extension" ]
 }
 
+if (flutter_runtime_mode == "profile") {
+  _vmservice_framework_dir = "$root_out_dir/VMService.framework"
+
+  copy("copy_vmservice_dylib") {
+    visibility = [ ":*" ]
+    sources = [ "$root_out_dir/libvmservice_snapshot.dylib" ]
+    outputs = [ "$_vmservice_framework_dir/VMService" ]
+    deps = [ "//flutter/shell/vmservice:vmservice_snapshot" ]
+  }
+
+  action("copy_vmservice_framework_info_plist") {
+    script = "//flutter/build/copy_info_plist.py"
+    visibility = [ ":*" ]
+    sources = [ "framework/VMServiceInfo.plist" ]
+    outputs = [ "$_vmservice_framework_dir/Info.plist" ]
+    args = [
+      "--source",
+      rebase_path(sources[0]),
+      "--destination",
+      rebase_path(outputs[0]),
+      "--minversion",
+      ios_deployment_target,
+      "--buildmode",
+      flutter_runtime_mode,
+    ]
+  }
+
+  group("vmservice_framework") {
+    visibility = [ ":*" ]
+    deps = [
+      ":copy_vmservice_dylib",
+      ":copy_vmservice_framework_info_plist",
+    ]
+  }
+}
+
 group("universal_flutter_framework") {
   visibility = [ ":*" ]
   deps = [
@@ -542,6 +600,14 @@ group("universal_flutter_framework") {
 
   if (is_asan) {
     deps += [ ":copy_asan_runtime_dylib" ]
+  }
+
+  # In debug mode, the VM service runs from Kernel (vmservice_snapshot.dill)
+  # packaged in the application bundle's flutter_assets/. Only profile mode
+  # requires the precompiled AOT dynamic library, which is packaged into
+  # VMService.framework.
+  if (flutter_runtime_mode == "profile") {
+    deps += [ ":vmservice_framework" ]
   }
 }
 

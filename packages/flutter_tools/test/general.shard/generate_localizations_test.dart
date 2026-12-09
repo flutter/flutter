@@ -3388,6 +3388,24 @@ import 'output-localization-file_en.dart' deferred as output-localization-file_e
       );
     });
 
+    test('supports language codes added to the IANA subtag registry since 2020', () {
+      const arbFileEn = '''
+{
+  "@@locale": "en",
+  "title": "Hello"
+}''';
+      const arbFileTok = '''
+{
+  "@@locale": "tok",
+  "title": "toki"
+}''';
+
+      setupLocalizations(<String, String>{'en': arbFileEn, 'tok': arbFileTok});
+      final String generated = getGeneratedFileContent(locale: 'tok');
+      expect(generated, contains('/// The translations for Toki Pona (`tok`).'));
+      expect(generated, contains("String get title => 'toki';"));
+    });
+
     test('handle number with multiple locale', () {
       setupLocalizations(<String, String>{
         'en': '''
