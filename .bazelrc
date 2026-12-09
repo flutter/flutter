@@ -169,11 +169,16 @@ test:ci --test_output=errors --keep_going --test_summary=short
 # network, drive a browser or a display, or run a tool of the host -- the
 # workers have no network and nothing of the host; every one of the tool's
 # shards), and the engine's suites (run_tests.py keeps them on the machine:
-# a display, a GPU, a device). Linux hosts only: the workers are Linux x64
-# and so must the execution platform be; bazel_ci.py and test.dart add the
-# config on a Linux bot. Measured from a workstation: fml_unittests' 676
-# actions in 93 s (critical path 60), then all hits from a fresh output
-# base.
+# a display, a GPU, a device). A dart_test that stays on the machine
+# compiles there too, the tag being the target's and the compile one of
+# its actions: the tool's shards compile their tests' kernels where they
+# run them. A framework test's kernel is a target of its own
+# (flutter_test_kernel), compiled on the workers whatever the test's tags;
+# a test that stays on the machine downloads it. Linux hosts only: the
+# workers are Linux x64 and so must the execution platform be; bazel_ci.py
+# and test.dart add the config on a Linux bot. Measured from a
+# workstation: fml_unittests' 676 actions in 93 s (critical path 60), then
+# all hits from a fresh output base.
 build:rbe --remote_executor=grpcs://remotebuildexecution.googleapis.com
 build:rbe --remote_instance_name=projects/flutter-rbe-prod/instances/default
 build:rbe --google_default_credentials
