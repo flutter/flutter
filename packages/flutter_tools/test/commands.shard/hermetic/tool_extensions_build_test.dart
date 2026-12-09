@@ -454,17 +454,21 @@ final class _CapturingAssembleTarget extends AssembleTarget {
 }
 
 final class _CapturingBuildService extends BuildService {
-  _CapturingBuildService(this._capturePort, {this.assembleTargetName = 'capturing-assemble'});
+  _CapturingBuildService(
+    this._capturePort, {
+    this.assembleTargetNames = const <String>['capturing-assemble', 'capturing-assemble-2'],
+  });
 
   final SendPort _capturePort;
-  final String assembleTargetName;
+  final List<String> assembleTargetNames;
 
   @override
   List<BuildTarget> get buildTargets => <BuildTarget>[_CapturingBuildTarget(_capturePort)];
 
   @override
   List<AssembleTarget> get assembleTargets => <AssembleTarget>[
-    _CapturingAssembleTarget(_capturePort, targetName: assembleTargetName),
+    for (final String targetName in assembleTargetNames)
+      _CapturingAssembleTarget(_capturePort, targetName: targetName),
   ];
 }
 
@@ -485,7 +489,10 @@ ExtensionEntryPoint _createSecondaryCapturingExtensionEntryPoint(SendPort captur
       sendPort,
       <ToolExtensionService>[
         _SecondaryConfigService(),
-        _CapturingBuildService(capturePort, assembleTargetName: 'secondary-capturing-assemble'),
+        _CapturingBuildService(
+          capturePort,
+          assembleTargetNames: const <String>['secondary-capturing-assemble'],
+        ),
       ],
       extensionName: 'secondary_extension',
       supportedPlatforms: const <String>{'linux'},
@@ -1442,6 +1449,12 @@ void main() {
         expect(capturedContexts[2].targetDeviceId, 'custom-device-1');
         expect(capturedContexts[2].trackWidgetCreation, isTrue);
         expect(capturedContexts[2].treeShakeIcons, isFalse);
+
+        // Profile mode tracks widget creation (matching KernelSnapshot) and tree-shakes icons.
+        await commandRunner.run(<String>['capturing-build', '--no-pub', '--profile']);
+        expect(capturedContexts, hasLength(4));
+        expect(capturedContexts[3].trackWidgetCreation, isTrue);
+        expect(capturedContexts[3].treeShakeIcons, isTrue);
       },
     );
 
@@ -1476,7 +1489,10 @@ void main() {
 
       final recordedBuildDirs = <String>[];
       final pendingTargetBuilds = <Future<void>>[];
-      Future<void> runAssemble(List<String> targetNames) async {
+      Future<void> runAssemble(
+        List<String> targetNames, {
+        List<String> extraArgs = const <String>[],
+      }) async {
         final command = AssembleCommand(
           androidContext: FakeAndroidContext(),
           buildSystem: TestBuildSystem.all(BuildResult(success: true), (
@@ -1513,6 +1529,7 @@ void main() {
           'BuildMode=debug',
           '-d',
           'CustomKey=CustomVal',
+          ...extraArgs,
           ...targetNames,
         ]);
         await Future.wait(pendingTargetBuilds);
@@ -1534,6 +1551,12 @@ void main() {
         equals(const <String, String>{'CustomKey': 'CustomVal'}),
       );
 
+      // Multiple assemble targets from the same extension hash to the same buildDir
+      // because kExtensionConfigDefines is keyed by extension name.
+      await runAssemble(<String>['capturing-assemble', 'capturing-assemble-2']);
+      expect(recordedBuildDirs, hasLength(3));
+      expect(recordedBuildDirs[2], equals(recordedBuildDirs[1]));
+
       // Multi-extension assemble run: CompositeTarget wraps both ExtensionTargets,
       // and each extension receives only its own ConfigurationExtension keys.
       capturedAssembleContexts.clear();
@@ -1545,6 +1568,18 @@ void main() {
           const <String, Object?>{'enable-custom-embedder': true, 'custom-embedder-sdk': '/sdk/v2'},
           const <String, Object?>{'secondary-embedder-sdk': '/secondary/v1'},
         ]),
+      );
+
+      // User-supplied -dExtensionConfigDefines=... is rejected as reserved.
+      await expectLater(
+        () => runAssemble(
+          <String>['capturing-assemble'],
+          extraArgs: const <String>[
+            '-d',
+            'ExtensionConfigDefines={"capturing_extension":{"custom-embedder-sdk":"/spoofed"}}',
+          ],
+        ),
+        throwsToolExit(message: '"ExtensionConfigDefines" is reserved by the Flutter tool'),
       );
 
       // Assemble RPC preserves the hashed Environment configuration (or empty map
@@ -1635,7 +1670,7 @@ void main() {
     });
 
     test(
-      'ExtensionBuildManager does not permanently cache transient config schema RPC failures',
+      'ExtensionBuildManager fails on transient config schema RPC errors without caching them',
       () async {
         final (
           ExtensionManager manager,
@@ -1645,7 +1680,16 @@ void main() {
         );
         addTearDown(manager.dispose);
 
-        expect(await buildManager.getAssembleTargetConfiguration('flaky-config-assemble'), isEmpty);
+        await expectLater(
+          () => buildManager.getAssembleTargetConfiguration('flaky-config-assemble'),
+          throwsA(
+            isA<ToolExtensionException>().having(
+              (ToolExtensionException e) => e.message,
+              'message',
+              contains('Failed to fetch config options'),
+            ),
+          ),
+        );
         expect(
           await buildManager.getAssembleTargetConfiguration('flaky-config-assemble'),
           equals(const <String, Object?>{'flaky-sdk': '/opt/flaky'}),

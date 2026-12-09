@@ -972,9 +972,10 @@ class ExtensionBackedDevice extends Device {
     String? route,
     String? userIdentifier,
   }) async {
-    // TODO(bkonyi): Forward additional BuildInfo and DebuggingOptions fields
-    // (e.g. dartDefines, flavor), https://github.com/flutter/flutter/issues/190753.
-    final BuildMode buildMode = debuggingOptions.buildInfo.mode;
+    // TODO(bkonyi): Forward additional DebuggingOptions fields,
+    // https://github.com/flutter/flutter/issues/190753.
+    final BuildInfo buildInfo = debuggingOptions.buildInfo;
+    final BuildMode buildMode = buildInfo.mode;
 
     if (prebuiltApplication) {
       logger.printError(
@@ -1028,18 +1029,16 @@ class ExtensionBackedDevice extends Device {
     final ExtensionBuildResult result;
     try {
       result = await _buildManager.build(
-        context: ExtensionBuildContext(
-          buildMode: buildMode,
+        context: createExtensionBuildContext(
+          buildInfo: buildInfo,
+          fileSystem: _fileSystem,
           flutterRoot: _fileSystem.directory(flutterRootPath).uri,
           mainPath: targetMainPath,
-          outputDir: outputDir.uri,
-          projectRoot: projectDir.uri,
+          outputDir: outputDir,
+          projectDir: projectDir,
           resolvedArtifacts: resolvedArtifacts,
           targetDeviceId: id,
           targetPlatform: _targetDevice.targetPlatform ?? target.targetPlatform,
-          trackWidgetCreation:
-              buildMode == BuildMode.debug && debuggingOptions.buildInfo.trackWidgetCreation,
-          treeShakeIcons: debuggingOptions.buildInfo.treeShakeIcons,
         ),
         targetName: buildTargetName,
       );

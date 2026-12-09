@@ -314,7 +314,17 @@ class AssembleCommand extends FlutterCommand {
         'Check your build command and try again.',
       );
     }
-    return _parseDefines(<String>[...getValue(_define), ...decodedDefines]);
+    final Map<String, String> defines = _parseDefines(<String>[
+      ...getValue(_define),
+      ...decodedDefines,
+    ]);
+    if (defines.containsKey(kExtensionConfigDefines)) {
+      throwToolExit(
+        '"$kExtensionConfigDefines" is reserved by the Flutter tool and cannot be set via '
+        '--define.',
+      );
+    }
+    return defines;
   }
 
   /// The environmental configuration for a build invocation.
@@ -428,13 +438,20 @@ class AssembleCommand extends FlutterCommand {
         _collectExtensionTargets(target, visited, extensionTargets);
       }
       if (extensionTargets.isNotEmpty) {
-        final targetConfigs = <String, Map<String, Object?>>{};
+        final extensionConfigs = <String, Map<String, Object?>>{};
+        final resolvedExtensions = <String>{};
         for (final extTarget in extensionTargets) {
+          final String extensionName = extensionBuildManager.extensionNameForAssembleTarget(
+            extTarget.name,
+          );
+          if (!resolvedExtensions.add(extensionName)) {
+            continue;
+          }
           try {
             final Map<String, Object?> config = await extensionBuildManager
                 .getAssembleTargetConfiguration(extTarget.name);
             if (config.isNotEmpty) {
-              targetConfigs[extTarget.name] = config;
+              extensionConfigs[extensionName] = config;
             }
           } on ToolExtensionException catch (e) {
             throwToolExit(
@@ -444,8 +461,10 @@ class AssembleCommand extends FlutterCommand {
             );
           }
         }
-        if (targetConfigs.isNotEmpty) {
-          extensionDefines[kExtensionConfigDefines] = encodeExtensionConfigDefines(targetConfigs);
+        if (extensionConfigs.isNotEmpty) {
+          extensionDefines[kExtensionConfigDefines] = encodeExtensionConfigDefines(
+            extensionConfigs,
+          );
         }
       }
     }

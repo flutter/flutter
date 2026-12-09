@@ -25,19 +25,26 @@ import '../../../src/fakes.dart';
 final class FakeExtensionManager extends Fake implements ExtensionManager {}
 
 final class FakeExtensionBuildManager extends ExtensionBuildManager {
-  FakeExtensionBuildManager({this.assembleError, this.onAssemble})
-    : super(
-        extensionManager: FakeExtensionManager(),
-        featureFlags: TestFeatureFlags(),
-        logger: BufferLogger.test(),
-      );
+  FakeExtensionBuildManager({
+    this.assembleError,
+    this.extensionName = 'custom_extension',
+    this.onAssemble,
+  }) : super(
+         extensionManager: FakeExtensionManager(),
+         featureFlags: TestFeatureFlags(),
+         logger: BufferLogger.test(),
+       );
 
   final ToolExtensionException? assembleError;
+  final String extensionName;
   final void Function(Uri buildDir)? onAssemble;
 
   int assembleCount = 0;
   ExtensionAssembleContext? invokedContext;
   String? invokedTargetName;
+
+  @override
+  String extensionNameForAssembleTarget(String targetName) => extensionName;
 
   @override
   Future<void> assemble({
@@ -974,7 +981,7 @@ void main() {
         kTrackWidgetCreation: 'false',
         kIconTreeShakerFlag: 'true',
         kExtensionConfigDefines: encodeExtensionConfigDefines(const <String, Map<String, Object?>>{
-          'custom-target': <String, Object?>{'sdk-dir': '/opt/custom', 'enable-feature': true},
+          'custom_extension': <String, Object?>{'sdk-dir': '/opt/custom', 'enable-feature': true},
         }),
         'CustomUserDefine': 'user-val',
       },
@@ -1022,8 +1029,8 @@ void main() {
         kSplitDebugInfo: 'rel_symbols',
         kCodeSizeDirectory: 'rel_code_size',
         kExtensionConfigDefines: encodeExtensionConfigDefines(const <String, Map<String, Object?>>{
-          'custom-target': <String, Object?>{'enable-target': false, 'target-key': 'target-val'},
-          'other-target': <String, Object?>{'other-key': 'other-val'},
+          'custom_extension': <String, Object?>{'enable-target': false, 'target-key': 'target-val'},
+          'other_extension': <String, Object?>{'other-key': 'other-val'},
         }),
       },
       inputs: <String, String>{},
@@ -1041,11 +1048,30 @@ void main() {
     expect(relativeContext.splitDebugInfo, Uri.parse('file:///workspace/app/rel_symbols/'));
     expect(relativeContext.codeSizeDirectory, Uri.parse('file:///workspace/app/rel_code_size/'));
     expect(relativeContext.trackWidgetCreation, isFalse);
-    expect(relativeContext.treeShakeIcons, isTrue);
+    // Absent kIconTreeShakerFlag defaults to false, matching IconTreeShaker.enabled.
+    expect(relativeContext.treeShakeIcons, isFalse);
     expect(
       relativeContext.configuration,
       equals(const <String, Object?>{'enable-target': false, 'target-key': 'target-val'}),
     );
+
+    final profileEnvironment = Environment.test(
+      relativeProjectDir,
+      defines: <String, String>{kBuildMode: BuildMode.profile.cliName, kIconTreeShakerFlag: 'true'},
+      inputs: <String, String>{},
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+    );
+
+    await target.build(profileEnvironment);
+
+    final ExtensionAssembleContext profileContext = buildManager.invokedContext!;
+    // Profile mode tracks widget creation unless kTrackWidgetCreation is 'false' (matching KernelSnapshot).
+    expect(profileContext.trackWidgetCreation, isTrue);
+    expect(profileContext.treeShakeIcons, isTrue);
 
     final debugEnvironment = Environment.test(
       relativeProjectDir,
@@ -1080,8 +1106,8 @@ void main() {
       resolveOptionalDirectoryUri(null, baseDir: relativeBase, fileSystem: fileSystem),
       isNull,
     );
-    expect(decodeExtensionConfigDefines(null, targetName: 'target'), isEmpty);
-    expect(decodeExtensionConfigDefines('not-json', targetName: 'target'), isEmpty);
+    expect(decodeExtensionConfigDefines(null, extensionName: 'custom_extension'), isEmpty);
+    expect(decodeExtensionConfigDefines('not-json', extensionName: 'custom_extension'), isEmpty);
     expect(
       parseExtensionDartDefines(const <String>['', '=ignored', 'KEY=val=ue', 'BARE']),
       equals(const <String, String>{'KEY': 'val=ue', 'BARE': ''}),

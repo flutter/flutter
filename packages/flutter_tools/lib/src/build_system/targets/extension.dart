@@ -72,29 +72,77 @@ Uri? resolveOptionalDirectoryUri(
   return fileSystem.directory(fileSystem.path.normalize(resolved.absolute.path)).uri;
 }
 
-/// Encodes per-target extension configurations deterministically (sorted by
-/// target name and configuration key) into a JSON string suitable for
+/// Builds an [ExtensionBuildContext] from [buildInfo] for `flutter build` and
+/// `flutter run` (`ExtensionBackedDevice.startApp`).
+ExtensionBuildContext createExtensionBuildContext({
+  required BuildInfo buildInfo,
+  required FileSystem fileSystem,
+  required Uri flutterRoot,
+  required String mainPath,
+  required Directory outputDir,
+  required Directory projectDir,
+  required Map<String, String> resolvedArtifacts,
+  String? defaultBuildName,
+  String? defaultBuildNumber,
+  String? targetDeviceId,
+  String? targetPlatform,
+}) => ExtensionBuildContext(
+  buildMode: buildInfo.mode,
+  buildName: buildInfo.buildName ?? defaultBuildName,
+  buildNumber: buildInfo.buildNumber ?? defaultBuildNumber,
+  codeSizeDirectory: resolveOptionalDirectoryUri(
+    buildInfo.codeSizeDirectory,
+    baseDir: projectDir,
+    fileSystem: fileSystem,
+  ),
+  dartDefines: parseExtensionDartDefines(buildInfo.dartDefines),
+  dartObfuscation: buildInfo.dartObfuscation,
+  extraFrontEndOptions: buildInfo.extraFrontEndOptions,
+  extraGenSnapshotOptions: buildInfo.extraGenSnapshotOptions,
+  flavor: buildInfo.flavor,
+  flutterRoot: flutterRoot,
+  mainPath: mainPath,
+  outputDir: outputDir.uri,
+  projectRoot: projectDir.uri,
+  resolvedArtifacts: resolvedArtifacts,
+  splitDebugInfo: resolveOptionalDirectoryUri(
+    buildInfo.splitDebugInfoPath,
+    baseDir: projectDir,
+    fileSystem: fileSystem,
+  ),
+  targetDeviceId: targetDeviceId,
+  targetPlatform: targetPlatform,
+  trackWidgetCreation: buildInfo.mode != BuildMode.release && buildInfo.trackWidgetCreation,
+  treeShakeIcons: buildInfo.treeShakeIcons,
+);
+
+/// Encodes per-extension configurations deterministically (sorted by extension
+/// name and configuration key) into a JSON string suitable for
 /// [Environment.defines].
-String encodeExtensionConfigDefines(Map<String, Map<String, Object?>> targetConfigurations) {
+String encodeExtensionConfigDefines(Map<String, Map<String, Object?>> extensionConfigurations) {
   return json.encode(
     SplayTreeMap<String, Object?>.of(<String, Object?>{
-      for (final MapEntry(:String key, :Map<String, Object?> value) in targetConfigurations.entries)
+      for (final MapEntry(:String key, :Map<String, Object?> value)
+          in extensionConfigurations.entries)
         key: SplayTreeMap<String, Object?>.of(value),
     }),
   );
 }
 
-/// Decodes [targetName]'s configuration map from a per-target
+/// Decodes [extensionName]'s configuration map from a per-extension
 /// [kExtensionConfigDefines] JSON string.
-Map<String, Object?> decodeExtensionConfigDefines(String? encoded, {required String targetName}) {
+Map<String, Object?> decodeExtensionConfigDefines(
+  String? encoded, {
+  required String extensionName,
+}) {
   if (encoded == null || encoded.isEmpty) {
     return const <String, Object?>{};
   }
   try {
     if (json.decode(encoded) case final Map<String, Object?> map) {
-      if (map[targetName] case final Map<String, Object?> targetMap) {
+      if (map[extensionName] case final Map<String, Object?> extensionMap) {
         return <String, Object?>{
-          for (final MapEntry(:String key, :Object? value) in targetMap.entries)
+          for (final MapEntry(:String key, :Object? value) in extensionMap.entries)
             if (value is bool || value is String) key: value,
         };
       }
@@ -260,7 +308,7 @@ class ExtensionTarget extends Target {
           ),
           configuration: decodeExtensionConfigDefines(
             defines[kExtensionConfigDefines],
-            targetName: assembleTarget.name,
+            extensionName: _buildManager.extensionNameForAssembleTarget(assembleTarget.name),
           ),
           dartDefines: parseExtensionDartDefines(decodeDartDefines(defines, kDartDefines)),
           dartObfuscation: defines[kDartObfuscation] == 'true',
@@ -282,12 +330,9 @@ class ExtensionTarget extends Target {
             fileSystem: fileSystem,
           ),
           targetPlatform: assembleTarget.targetPlatform,
-          trackWidgetCreation: mode == BuildMode.debug && defines[kTrackWidgetCreation] != 'false',
-          treeShakeIcons:
-              mode != BuildMode.debug &&
-              (defines[kIconTreeShakerFlag] != null
-                  ? defines[kIconTreeShakerFlag] == 'true'
-                  : mode.isPrecompiled),
+          trackWidgetCreation:
+              mode != BuildMode.release && defines[kTrackWidgetCreation] != 'false',
+          treeShakeIcons: mode != BuildMode.debug && defines[kIconTreeShakerFlag] == 'true',
         ),
         targetName: assembleTarget.name,
       );

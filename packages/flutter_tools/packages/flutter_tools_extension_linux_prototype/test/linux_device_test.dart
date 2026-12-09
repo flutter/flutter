@@ -310,6 +310,17 @@ void main() {
         }),
         isFalse,
       );
+      expect(
+        await launchAppHandler(<String, Object?>{
+          DeviceService.debuggingOptionsParam: <String, Object?>{
+            'buildMode': 'debug',
+            'debuggingEnabled': true,
+          },
+          DeviceService.deviceIdParam: 'unknown_device',
+          DeviceService.executableUriParam: 'file:///nonexistent/MyApp.app/',
+        }),
+        isFalse,
+      );
       await expectLater(
         launchAppHandler(<String, Object?>{}),
         _throwsInvalidParams(
@@ -326,7 +337,7 @@ void main() {
           DeviceService.executableUriParam: 'relative/path/app',
         }),
         _throwsInvalidParams(
-          'Invalid "${DeviceService.executableUriParam}" parameter for ${DeviceService.launchAppMethod}',
+          'Invalid "${DeviceService.executableUriParam}": must be a non-root absolute "file:" URI.',
         ),
       );
       await expectLater(

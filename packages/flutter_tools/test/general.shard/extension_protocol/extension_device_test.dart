@@ -44,6 +44,7 @@ final class _StreamingTestDeviceService extends DeviceService {
     this.disconnectPrimaryAfterPolls,
     this.exitAfterEmitting = false,
     this.failGetDevicesOnPoll,
+    this.launchAppSucceeds = false,
     this.linesByDevice = const <String, List<String>>{},
     this.throwOnStart = false,
   });
@@ -52,6 +53,7 @@ final class _StreamingTestDeviceService extends DeviceService {
   final int? disconnectPrimaryAfterPolls;
   final bool exitAfterEmitting;
   final int? failGetDevicesOnPoll;
+  final bool launchAppSucceeds;
   final Map<String, List<String>> linesByDevice;
   final bool throwOnStart;
   int _getDevicesCallCount = 0;
@@ -91,7 +93,17 @@ final class _StreamingTestDeviceService extends DeviceService {
     required ExtensionDebuggingOptions debuggingOptions,
     required String deviceId,
     required Uri executableUri,
-  }) async => false;
+  }) async {
+    if (launchAppSucceeds) {
+      eventSendPort.send(<String, Object?>{
+        _eventTypeKey: 'launchApp',
+        DeviceService.deviceIdParam: deviceId,
+        DeviceService.executableUriParam: executableUri.toString(),
+      });
+      return true;
+    }
+    return false;
+  }
 
   @override
   Future<Uri?> getVmServiceUri({required String deviceId}) async => null;
@@ -325,6 +337,7 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
     required super.extensionManager,
     required super.featureFlags,
     required super.logger,
+    this.resultToReturn = const ExtensionBuildResult(),
     List<ExtensionBuildTarget>? targets,
   }) : _targets =
            targets ??
@@ -337,6 +350,7 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
              ),
            ];
 
+  final ExtensionBuildResult resultToReturn;
   final List<ExtensionBuildTarget> _targets;
   ExtensionBuildContext? lastBuildContext;
   String? lastTargetName;
@@ -351,13 +365,14 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
   }) async {
     lastBuildContext = context;
     lastTargetName = targetName;
-    return const ExtensionBuildResult();
+    return resultToReturn;
   }
 }
 
 _FakeExtensionBuildManager _createBuildManager({
   required Logger logger,
   ExtensionManager? extensionManager,
+  ExtensionBuildResult resultToReturn = const ExtensionBuildResult(),
   List<ExtensionBuildTarget>? targets,
 }) {
   final ExtensionManager manager =
@@ -374,6 +389,7 @@ _FakeExtensionBuildManager _createBuildManager({
     extensionManager: manager,
     featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
     logger: logger,
+    resultToReturn: resultToReturn,
     targets: targets,
   );
 }
@@ -1015,6 +1031,49 @@ void main() {
       expect(buildManager.lastBuildContext?.trackWidgetCreation, isFalse);
       expect(buildManager.lastBuildContext?.treeShakeIcons, isFalse);
 
+      // Forwards BuildInfo fields and preserves trackWidgetCreation in profile mode.
+      await device.startApp(
+        null,
+        debuggingOptions: DebuggingOptions.disabled(
+          const BuildInfo(
+            BuildMode.profile,
+            'staging',
+            buildName: '2.0.0',
+            buildNumber: '42',
+            dartDefines: <String>['API=https://example.com'],
+            dartObfuscation: true,
+            extraFrontEndOptions: <String>['--fe-flag'],
+            extraGenSnapshotOptions: <String>['--gs-flag'],
+            packageConfigPath: '.dart_tool/package_config.json',
+            splitDebugInfoPath: 'symbols',
+            trackWidgetCreation: true,
+            treeShakeIcons: true,
+          ),
+        ),
+      );
+      expect(buildManager.lastBuildContext?.flavor, 'staging');
+      expect(buildManager.lastBuildContext?.buildName, '2.0.0');
+      expect(buildManager.lastBuildContext?.buildNumber, '42');
+      expect(
+        buildManager.lastBuildContext?.dartDefines,
+        equals(const <String, String>{'API': 'https://example.com'}),
+      );
+      expect(buildManager.lastBuildContext?.dartObfuscation, isTrue);
+      expect(
+        buildManager.lastBuildContext?.splitDebugInfo,
+        Uri.parse('file:///workspace/app/symbols/'),
+      );
+      expect(
+        buildManager.lastBuildContext?.extraFrontEndOptions,
+        equals(const <String>['--fe-flag']),
+      );
+      expect(
+        buildManager.lastBuildContext?.extraGenSnapshotOptions,
+        equals(const <String>['--gs-flag']),
+      );
+      expect(buildManager.lastBuildContext?.trackWidgetCreation, isTrue);
+      expect(buildManager.lastBuildContext?.treeShakeIcons, isTrue);
+
       // Masks trackWidgetCreation in release mode and honors explicit treeShakeIcons.
       await device.startApp(
         null,
@@ -1030,6 +1089,57 @@ void main() {
       );
       expect(buildManager.lastBuildContext?.trackWidgetCreation, isFalse);
       expect(buildManager.lastBuildContext?.treeShakeIcons, isFalse);
+    });
+
+    test('ExtensionBackedDevice.startApp launches a bundle directory executableUri', () async {
+      final eventPort = ReceivePort();
+      addTearDown(eventPort.close);
+      final Stream<Map<String, Object?>> events = eventPort
+          .cast<Map<String, Object?>>()
+          .asBroadcastStream();
+      final SendPort eventSendPort = eventPort.sendPort;
+
+      void entryPoint(SendPort sendPort) {
+        unawaited(
+          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
+            _StreamingTestDeviceService(eventSendPort: eventSendPort, launchAppSucceeds: true),
+          ]),
+        );
+      }
+
+      final ExtensionConnection conn = await ExtensionConnection.spawn(entryPoint, logger: logger);
+      addTearDown(conn.dispose);
+
+      final Uri bundleUri = Uri.parse('file:///out/MyApp.app/');
+      final device = ExtensionBackedDevice(
+        buildManager: _createBuildManager(
+          logger: logger,
+          resultToReturn: ExtensionBuildResult(executableUri: bundleUri),
+        ),
+        connection: conn,
+        deviceService: ExtensionDeviceClient(conn, logger: logger),
+        fileSystem: MemoryFileSystem.test(),
+        logger: logger,
+        targetDevice: const TargetDevice(
+          buildTarget: 'custom-linux-build',
+          category: Category.desktop,
+          id: 'bundle_device_id',
+          name: 'Bundle Device',
+        ),
+      );
+      addTearDown(device.dispose);
+
+      final Future<Map<String, Object?>> launchEventFuture = events.firstWhere(
+        (Map<String, Object?> event) => event[_eventTypeKey] == 'launchApp',
+      );
+      final LaunchResult result = await device.startApp(
+        null,
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+      );
+      expect(result.started, isTrue);
+      final Map<String, Object?> launchEvent = await launchEventFuture;
+      expect(launchEvent[DeviceService.deviceIdParam], 'bundle_device_id');
+      expect(launchEvent[DeviceService.executableUriParam], bundleUri.toString());
     });
 
     test('ExtensionDeviceClient.launchApp and stopApp log error and return false on ToolExtensionException', () async {

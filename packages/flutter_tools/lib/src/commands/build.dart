@@ -325,29 +325,18 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
 
     try {
       await _buildManager.build(
-        context: ExtensionBuildContext(
-          buildMode: buildInfo.mode,
-          buildName: buildInfo.buildName ?? manifest.buildName,
-          buildNumber: buildInfo.buildNumber ?? manifest.buildNumber,
-          dartDefines: parseExtensionDartDefines(buildInfo.dartDefines),
-          dartObfuscation: buildInfo.dartObfuscation,
-          extraFrontEndOptions: buildInfo.extraFrontEndOptions,
-          extraGenSnapshotOptions: buildInfo.extraGenSnapshotOptions,
-          flavor: buildInfo.flavor,
+        context: createExtensionBuildContext(
+          buildInfo: buildInfo,
+          defaultBuildName: manifest.buildName,
+          defaultBuildNumber: manifest.buildNumber,
+          fileSystem: fs,
           flutterRoot: fs.directory(cache.flutterRoot).uri,
           mainPath: fs.file(targetFile).absolute.path,
-          outputDir: outputDir.uri,
-          projectRoot: projectDir.uri,
+          outputDir: outputDir,
+          projectDir: projectDir,
           resolvedArtifacts: resolvedArtifacts,
-          splitDebugInfo: resolveOptionalDirectoryUri(
-            buildInfo.splitDebugInfoPath,
-            baseDir: projectDir,
-            fileSystem: fs,
-          ),
           targetDeviceId: targetDeviceId,
           targetPlatform: target.targetPlatform,
-          trackWidgetCreation: buildInfo.mode == BuildMode.debug && buildInfo.trackWidgetCreation,
-          treeShakeIcons: buildInfo.treeShakeIcons,
         ),
         targetName: target.name,
       );
