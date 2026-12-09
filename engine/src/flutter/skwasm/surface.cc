@@ -116,10 +116,15 @@ void Skwasm::Surface::ReleaseContext() {
     render_context_.reset();
   }
   if (gl_context_) {
+    // Read this before destroying the context: GL.deleteContext clears
+    // Emscripten's current context handle, but leaves GLctx and Module.ctx
+    // referencing the deleted context, which keeps it from being collected.
     const bool was_current =
         emscripten_webgl_get_current_context() == gl_context_;
     skwasm_destroyContext(gl_context_);
     if (was_current) {
+      // Skwasm::makeCurrent ignores a zero handle, so call Emscripten
+      // directly to clear those references.
       emscripten_webgl_make_context_current(0);
     }
     gl_context_ = 0;

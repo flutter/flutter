@@ -390,7 +390,7 @@ mergeInto(LibraryManager.library, {
       const glCtx = contextObj ? contextObj.GLctx : null;
       // Lose the context explicitly so the browser releases it now instead of
       // waiting for garbage collection. Resize the canvas to 0x0 first: in
-      // testing on WebKit, losing the context alone did not release the
+      // testing on Linux WebKit, losing the context alone did not release the
       // drawing buffer's memory.
       if (canvas) {
         canvas.width = 0;
