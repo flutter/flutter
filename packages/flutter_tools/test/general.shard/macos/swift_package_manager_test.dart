@@ -10,6 +10,7 @@ import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/logger.dart' show BufferLogger;
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
@@ -890,6 +891,7 @@ let package = Package(
                 config: FakeConfig(),
                 fs: trackingFs,
                 logger: logger,
+                platform: FakePlatform(operatingSystem: 'macos'),
                 processUtils: ProcessUtils(processManager: processManager, logger: logger),
               ),
             );
@@ -940,6 +942,34 @@ let package = Package(
             expect(trackingFs.unlockCount, 1); // Still closed
             expect(trackingFs.lockAttempts, 1); // 1 attempt that threw
           });
+
+          test(
+            'proceeds without lock when filesystem does not support locking (e.g. SMB ENOTSUP)',
+            () async {
+              project.xcodeProjectInfoFile.createSync(recursive: true);
+              project.xcodeProjectInfoFile.writeAsStringSync('FlutterGeneratedPluginSwiftPackage');
+
+              trackingFs.throwErrorOnLock = true;
+              trackingFs.throwErrorOnLockTimes = 100;
+              addTearDown(() => trackingFs.throwErrorOnLockTimes = 0);
+              trackingFs.lockException = const FileSystemException(
+                'lock failed',
+                '.swift_pm.lock',
+                io.OSError('Operation not supported', 45),
+              );
+
+              await spm
+                  .generatePluginsSwiftPackage(<Plugin>[], platform, project)
+                  .timeout(const Duration(seconds: 1));
+
+              expect(trackingFs.lockCount, 0);
+              expect(trackingFs.unlockCount, 1);
+              expect(trackingFs.lockAttempts, 1);
+              expect(logger.warningText, isEmpty);
+              expect(logger.traceText, contains('proceeding without lock'));
+              expect(project.flutterPluginSwiftPackageManifest, exists);
+            },
+          );
 
           test(
             'non-destructive symlink update: preserves active, creates new, deletes obsolete',
@@ -1189,6 +1219,7 @@ class LockTrackingFileSystem extends ForwardingFileSystem {
   bool throwErrorOnLock = false;
   int throwErrorOnLockTimes = 0;
   bool throwUnimplementedOnLock = false;
+  FileSystemException? lockException;
 
   final Map<String, int> linkDeleteCount = <String, int>{};
   final Map<String, int> linkCreateCount = <String, int>{};
@@ -1291,7 +1322,7 @@ class _LockTrackingRandomAccessFile extends Fake implements RandomAccessFile {
     if (_fileSystem.throwErrorOnLock) {
       if (_fileSystem.throwErrorOnLockTimes > 0) {
         _fileSystem.throwErrorOnLockTimes--;
-        throw const FileSystemException('Lock failed');
+        throw _fileSystem.lockException ?? const FileSystemException('Lock failed');
       }
     }
     _fileSystem.lockCount++;

@@ -16,6 +16,7 @@
 #include "flutter/fml/closure.h"
 #include "flutter/fml/synchronization/count_down_latch.h"
 #include "flutter/fml/synchronization/waitable_event.h"
+#include "flutter/fml/task_runner.h"
 #include "flutter/shell/platform/embedder/tests/embedder_config_builder.h"
 #include "flutter/shell/platform/embedder/tests/embedder_test.h"
 #include "flutter/shell/platform/embedder/tests/embedder_test_backingstore_producer.h"
@@ -36,6 +37,11 @@
 #include "third_party/skia/include/gpu/ganesh/SkSurfaceGanesh.h"
 #include "third_party/skia/include/gpu/ganesh/vk/GrVkBackendSurface.h"
 #include "third_party/skia/include/gpu/ganesh/vk/GrVkTypes.h"
+
+#if IMPELLER_SUPPORTS_RENDERING
+#include "impeller/renderer/backend/vulkan/context_vk.h"  // nogncheck
+#include "impeller/renderer/backend/vulkan/swapchain/transients_cache_vk.h"  // nogncheck
+#endif  // IMPELLER_SUPPORTS_RENDERING
 
 // CREATE_FFI_LAMBDA is leaky by design
 // NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
@@ -454,6 +460,100 @@ TEST_F(EmbedderTest, ImpellerVulkanBackingStoreAvoidCacheDestructionCallback) {
 
   EXPECT_GE(tracker.created_count.load(), 2);
   EXPECT_EQ(tracker.destroyed_count.load(), tracker.created_count.load());
+}
+
+/// Verifies that render targets made from embedder-supplied Vulkan images take
+/// their MSAA and depth-stencil attachments from the context's cache: a new
+/// backing store each frame reuses the set for its size rather than bringing
+/// a new one.
+TEST_F(EmbedderTest, ImpellerVulkanBackingStoresShareCachedTransients) {
+  auto& context = GetEmbedderContext<EmbedderTestContextVulkan>();
+  EmbedderConfigBuilder builder(context);
+
+  builder.AddCommandLineArgument("--enable-impeller");
+  builder.SetDartEntrypoint("render_impeller_test");
+  builder.SetSurface(DlISize(800, 600));
+  builder.SetCompositor(/*avoid_backing_store_cache=*/true);
+  builder.SetRenderTargetType(
+      EmbedderTestBackingStoreProducer::RenderTargetType::kVulkanImage);
+
+  static VulkanDestructionTracker tracker;
+  tracker.Reset();
+
+  builder.GetCompositor().create_backing_store_callback =
+      [](const FlutterBackingStoreConfig* config,
+         FlutterBackingStore* backing_store_out, void* user_data) -> bool {
+    auto* compositor = reinterpret_cast<EmbedderTestCompositor*>(user_data);
+    if (!compositor->CreateBackingStore(config, backing_store_out)) {
+      return false;
+    }
+    tracker.WrapBackingStore(backing_store_out);
+    return true;
+  };
+
+  fml::AutoResetWaitableEvent latch;
+  context.GetCompositor().SetPresentCallback(
+      [&](FlutterViewId view_id, const FlutterLayer** layers,
+          size_t layers_count) { latch.Signal(); },
+      /*one_shot=*/false);
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+
+  flutter::Shell& shell = ToEmbedderEngine(engine.get())->GetShell();
+  auto impeller_context = shell.GetPlatformView()->GetImpellerContext();
+  ASSERT_NE(impeller_context, nullptr);
+  const auto& context_vk = impeller::ContextVK::Cast(*impeller_context);
+  const auto* cache = context_vk.GetTransientsCacheForTesting();
+  ASSERT_NE(cache, nullptr);
+
+  auto render_at = [&](int width, int height) {
+    FlutterWindowMetricsEvent event = {};
+    event.struct_size = sizeof(event);
+    event.width = width;
+    event.height = height;
+    event.pixel_ratio = 1.0;
+    ASSERT_EQ(FlutterEngineSendWindowMetricsEvent(engine.get(), &event),
+              kSuccess);
+    ASSERT_FALSE(latch.WaitWithTimeout(fml::TimeDelta::FromSeconds(30)))
+        << "frame at " << width << "x" << height
+        << " did not reach the compositor";
+  };
+
+  // The set cached for an 800x600 backing store. Asked for on the raster
+  // thread, where the cache is used.
+  auto cached_800x600 = [&]() {
+    std::shared_ptr<impeller::SwapchainTransientsVK> transients;
+    fml::AutoResetWaitableEvent done;
+    fml::TaskRunner::RunNowOrPostTask(
+        shell.GetTaskRunners().GetRasterTaskRunner(), [&]() {
+          impeller::TextureDescriptor desc;
+          desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+          desc.size = impeller::ISize(800, 600);
+          transients = context_vk.GetSwapchainTransients(
+              desc, impeller::TransientsMSAA::kEnabled);
+          done.Signal();
+        });
+    done.Wait();
+    return transients;
+  };
+
+  render_at(800, 600);
+  // The frame put its set in the cache; this only looks it up.
+  EXPECT_EQ(cache->GetEntryCountForTesting(), 1u);
+  std::weak_ptr<impeller::SwapchainTransientsVK> first = cached_800x600();
+  EXPECT_EQ(cache->GetEntryCountForTesting(), 1u);
+
+  render_at(400, 300);
+  EXPECT_EQ(cache->GetEntryCountForTesting(), 2u);
+
+  // A new backing store of the first size gets the first set back.
+  render_at(800, 600);
+  EXPECT_EQ(cache->GetEntryCountForTesting(), 2u);
+  EXPECT_FALSE(first.expired());
+  EXPECT_EQ(cached_800x600(), first.lock());
+
+  EXPECT_GE(tracker.created_count.load(), 3);
 }
 
 /// Renders `frames` frames of `render_impeller_test` into Vulkan backing

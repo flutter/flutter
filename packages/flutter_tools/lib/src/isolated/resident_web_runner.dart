@@ -24,6 +24,7 @@ import '../base/utils.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
+import '../compile.dart';
 import '../context/tool_context.dart';
 import '../dart/language_version.dart';
 import '../dart/package_map.dart';
@@ -93,8 +94,6 @@ const kExitMessage =
     'Failed to establish connection with the application '
     'instance in Chrome.\nThis can happen if the websocket connection used by the '
     'web tooling is unable to correctly establish a connection, for example due to a firewall.';
-
-const kNoClientConnectedMessage = 'Recompile complete. No client connected.';
 
 class ResidentWebRunner extends ResidentRunner {
   ResidentWebRunner(
@@ -267,8 +266,10 @@ class ResidentWebRunner extends ResidentRunner {
         final WebDevServerConfig serverConfig =
             webConfig.devServerConfig ?? const WebDevServerConfig();
         validatePort(serverConfig.port);
-        final ExpressionCompiler? expressionCompiler = webConfig.enableExpressionEvaluation
-            ? WebExpressionCompiler(flutterDevice!.generator!, fileSystem: fileSystem)
+        final ResidentCompiler? generator = flutterDevice!.generator;
+        final ExpressionCompiler? expressionCompiler =
+            webConfig.enableExpressionEvaluation && generator != null
+            ? WebExpressionCompiler(generator, fileSystem: fileSystem)
             : null;
 
         flutterDevice!.developmentShaderCompiler.configureCompiler(TargetPlatform.web_javascript);

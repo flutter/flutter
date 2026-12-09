@@ -106,9 +106,10 @@ extern const intptr_t kPlatformStrongDillSize;
 #include "third_party/skia/include/gpu/ganesh/vk/GrVkTypes.h"
 #ifdef IMPELLER_SUPPORTS_RENDERING
 #include "flutter/shell/platform/embedder/embedder_render_target_impeller.h"  // nogncheck
-#include "impeller/core/texture.h"                                // nogncheck
-#include "impeller/renderer/backend/vulkan/context_vk.h"          // nogncheck
-#include "impeller/renderer/backend/vulkan/formats_vk.h"          // nogncheck
+#include "impeller/core/texture.h"                        // nogncheck
+#include "impeller/renderer/backend/vulkan/context_vk.h"  // nogncheck
+#include "impeller/renderer/backend/vulkan/formats_vk.h"  // nogncheck
+#include "impeller/renderer/backend/vulkan/swapchain/transients_cache_vk.h"  // nogncheck
 #include "impeller/renderer/backend/vulkan/texture_wrapper_vk.h"  // nogncheck
 #include "impeller/renderer/backend/vulkan/wrapped_render_target_vk.h"  // nogncheck
 #include "impeller/renderer/context.h"        // nogncheck
@@ -1358,8 +1359,15 @@ MakeRenderTargetFromBackingStoreImpeller(
   // shared with every other render target of this size and format: an
   // embedder that hands out a new backing store each frame would otherwise
   // allocate a full set of them every frame.
+  auto transients = vk_context.GetSwapchainTransients(
+      desc, impeller::TransientsMSAA::kEnabled);
+  if (!transients) {
+    FML_LOG(ERROR) << "Could not get transient attachments for the embedder "
+                      "supplied Vulkan image.";
+    return nullptr;
+  }
   auto render_target =
-      impeller::WrapRenderTargetVK(vk_context, texture_source, "BackingStore");
+      impeller::WrapRenderTargetVK(transients, texture_source, "BackingStore");
   if (!render_target.has_value()) {
     FML_LOG(ERROR) << "Could not make a render target from the embedder "
                       "supplied Vulkan image.";

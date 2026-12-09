@@ -6,6 +6,7 @@
 
 #include "flutter/testing/testing.h"  // IWYU pragma: keep
 #include "gtest/gtest.h"
+#include "impeller/renderer/backend/vulkan/swapchain/transients_cache_vk.h"
 #include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"
 #include "impeller/renderer/backend/vulkan/texture_vk.h"
 #include "impeller/renderer/backend/vulkan/texture_wrapper_vk.h"
@@ -39,8 +40,8 @@ bool Called(const std::vector<std::string>& functions, const char* name) {
 
 TEST(WrappedRenderTargetVKTest, ResolvesMSAAIntoTheImage) {
   auto const context = MockVulkanContextBuilder().Build();
-  auto transients =
-      context->GetSwapchainTransients(ImageDescriptor(), /*enable_msaa=*/true);
+  auto transients = context->GetSwapchainTransients(ImageDescriptor(),
+                                                    TransientsMSAA::kEnabled);
   auto image = WrapImage(*context);
   ASSERT_TRUE(image);
 
@@ -60,8 +61,8 @@ TEST(WrappedRenderTargetVKTest, ResolvesMSAAIntoTheImage) {
 
 TEST(WrappedRenderTargetVKTest, RendersStraightIntoTheImageWithoutMSAA) {
   auto const context = MockVulkanContextBuilder().Build();
-  auto transients =
-      context->GetSwapchainTransients(ImageDescriptor(), /*enable_msaa=*/false);
+  auto transients = context->GetSwapchainTransients(ImageDescriptor(),
+                                                    TransientsMSAA::kDisabled);
   auto image = WrapImage(*context);
 
   auto target = WrapRenderTargetVK(transients, image, "Test");
@@ -73,27 +74,10 @@ TEST(WrappedRenderTargetVKTest, RendersStraightIntoTheImageWithoutMSAA) {
   EXPECT_EQ(color0.store_action, StoreAction::kStore);
 }
 
-TEST(WrappedRenderTargetVKTest, TakesTransientsFromTheContext) {
-  auto const context = MockVulkanContextBuilder().Build();
-  auto transients =
-      context->GetSwapchainTransients(ImageDescriptor(), /*enable_msaa=*/true);
-  auto image = WrapImage(*context);
-  ASSERT_TRUE(image);
-
-  auto target = WrapRenderTargetVK(*context, image, "Test");
-  ASSERT_TRUE(target.has_value());
-  EXPECT_EQ(target->GetColorAttachment(0).texture,
-            transients->GetMSAATexture());
-
-  EXPECT_FALSE(WrapRenderTargetVK(*context, nullptr, "Test").has_value());
-  context->Shutdown();
-  EXPECT_FALSE(WrapRenderTargetVK(*context, image, "Test").has_value());
-}
-
 TEST(WrappedRenderTargetVKTest, RefusesMissingInputs) {
   auto const context = MockVulkanContextBuilder().Build();
-  auto transients =
-      context->GetSwapchainTransients(ImageDescriptor(), /*enable_msaa=*/true);
+  auto transients = context->GetSwapchainTransients(ImageDescriptor(),
+                                                    TransientsMSAA::kEnabled);
   auto image = WrapImage(*context);
 
   EXPECT_FALSE(WrapRenderTargetVK(nullptr, image, "Test").has_value());

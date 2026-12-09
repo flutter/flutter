@@ -10,25 +10,6 @@
 namespace impeller {
 
 std::unique_ptr<SurfaceVK> SurfaceVK::WrapSwapchainImage(
-    const ContextVK& context,
-    const std::shared_ptr<TextureSourceVK>& swapchain_image,
-    SwapCallback swap_callback,
-    bool enable_msaa) {
-  if (!swap_callback) {
-    return nullptr;
-  }
-  auto render_target =
-      WrapRenderTargetVK(context, swapchain_image, "Onscreen", enable_msaa);
-  if (!render_target.has_value()) {
-    return nullptr;
-  }
-
-  // The constructor is private. So make_unique may not be used.
-  return std::unique_ptr<SurfaceVK>(
-      new SurfaceVK(render_target.value(), std::move(swap_callback)));
-}
-
-std::unique_ptr<SurfaceVK> SurfaceVK::WrapSwapchainImage(
     const std::shared_ptr<SwapchainTransientsVK>& transients,
     const std::shared_ptr<TextureSourceVK>& swapchain_image,
     SwapCallback swap_callback) {

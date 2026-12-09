@@ -6,7 +6,6 @@
 
 #include <string>
 
-#include "flutter/fml/logging.h"
 #include "impeller/renderer/backend/vulkan/barrier_vk.h"
 #include "impeller/renderer/backend/vulkan/command_buffer_vk.h"
 #include "impeller/renderer/backend/vulkan/texture_vk.h"
@@ -64,24 +63,6 @@ std::optional<RenderTarget> WrapRenderTargetVK(
       /*depth_stencil_texture=*/transients->GetDepthStencilTexture()  //
   );
   return render_target;
-}
-
-std::optional<RenderTarget> WrapRenderTargetVK(
-    const ContextVK& context,
-    const std::shared_ptr<TextureSourceVK>& image,
-    std::string_view label,
-    bool enable_msaa) {
-  if (!image) {
-    return std::nullopt;
-  }
-  auto transients = context.GetSwapchainTransients(
-      image->GetTextureDescriptor(), enable_msaa);
-  if (!transients) {
-    FML_LOG(ERROR) << "Could not get transient attachments for the wrapped "
-                      "image.";
-    return std::nullopt;
-  }
-  return WrapRenderTargetVK(transients, image, label);
 }
 
 bool TransitionWrappedImageVK(const Context& context,

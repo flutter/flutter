@@ -668,11 +668,11 @@ void ContextVK::Shutdown() {
 
 std::shared_ptr<SwapchainTransientsVK> ContextVK::GetSwapchainTransients(
     const TextureDescriptor& desc,
-    bool enable_msaa) const {
+    TransientsMSAA msaa) const {
   if (!transients_cache_) {
     return nullptr;
   }
-  return transients_cache_->GetTransients(desc, enable_msaa);
+  return transients_cache_->GetTransients(desc, msaa);
 }
 
 void ContextVK::ClearCachedTransients() {
