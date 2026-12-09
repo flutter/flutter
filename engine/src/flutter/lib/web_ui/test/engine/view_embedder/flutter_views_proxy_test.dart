@@ -115,22 +115,42 @@ Future<void> doTests() async {
         addTearDown(() => debugOverrideJsConfiguration(null));
 
         final DomElement host = createDomElement('div');
-        final int viewId = views.addView(
-          FlutterViewOptions(
-            hostElement: host,
-            viewConstraints: const FlutterViewConstraints(
-              minWidth: 100.0,
-              maxWidth: 500.0,
-              minHeight: 100.0,
-              maxHeight: 500.0,
-            ),
+        final initialData = <String, Object?>{'key': 'value'};
+        final options = FlutterViewOptions(
+          hostElement: host,
+          viewConstraints: const FlutterViewConstraints(
+            minWidth: 100.0,
+            maxWidth: 500.0,
+            minHeight: 100.0,
+            maxHeight: 500.0,
           ),
+          initialData: initialData,
         );
-        expect(viewManager[viewId], isNotNull);
+        final int viewId = views.addView(options);
+        final EngineFlutterView? registeredView = viewManager[viewId];
+        expect(registeredView, isNotNull);
         expect(views.getHostElement(viewId), host);
+        expect(views.getInitialData(viewId), initialData);
+        expect(
+          registeredView!.physicalConstraints,
+          const ViewConstraints(
+                minWidth: 100.0,
+                maxWidth: 500.0,
+                minHeight: 100.0,
+                maxHeight: 500.0,
+              ) *
+              registeredView.devicePixelRatio,
+        );
 
-        views.removeView(viewId);
+        expect(views.removeView(viewId), options);
         expect(viewManager[viewId], isNull);
+      });
+
+      test('removeView is a no-op for an unknown viewId', () {
+        debugOverrideJsConfiguration(JsFlutterConfiguration(multiViewEnabled: true));
+        addTearDown(() => debugOverrideJsConfiguration(null));
+
+        expect(views.removeView(999999), isNull);
       });
 
       test('asserts when multiView is not enabled', () {
