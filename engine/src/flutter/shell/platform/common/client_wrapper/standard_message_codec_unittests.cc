@@ -235,7 +235,7 @@ TEST(StandardMessageCodec, CanEncodeAndDecodeEmptyTypedLists) {
     std::vector<uint8_t> expected;
   };
   // Typed list data is aligned to the element size, also when the list is
-  // empty. Encode has no error path, so there is no negative case.
+  // empty.
   const Case cases[] = {
       {"positive: non-empty Int32List",
        EncodableValue(EncodableList{EncodableValue(true),
@@ -287,6 +287,49 @@ TEST(StandardMessageCodec, CanEncodeAndDecodeEmptyTypedLists) {
   for (const Case& c : cases) {
     SCOPED_TRACE(c.description);
     CheckEncodeDecode(c.value, c.expected);
+  }
+}
+
+TEST(StandardMessageCodec, DecodeEmptyTypedListAlignment) {
+  struct Case {
+    std::string description;
+    std::vector<uint8_t> encoded;
+    EncodableValue value;
+    // Whether |encoded| decodes to |value|.
+    bool expected;
+  };
+  const EncodableValue list(EncodableList{EncodableValue(true),
+                                          EncodableValue(std::vector<double>{}),
+                                          EncodableValue("abc")});
+  const Case cases[] = {
+      {"positive: padded",
+       {0x0c, 0x03, 0x01, 0x0b, 0x00, 0x00, 0x00, 0x00, 0x07, 0x03, 'a', 'b',
+        'c'},
+       list,
+       true},
+      {"negative: not padded",
+       {0x0c, 0x03, 0x01, 0x0b, 0x00, 0x07, 0x03, 'a', 'b', 'c'},
+       list,
+       false},
+      {"boundary: no padding needed",
+       {0x0c, 0x06, 0x01, 0x01, 0x01, 0x01, 0x0e, 0x00, 0x07, 0x03, 'a', 'b',
+        'c'},
+       EncodableValue(EncodableList{EncodableValue(true), EncodableValue(true),
+                                    EncodableValue(true), EncodableValue(true),
+                                    EncodableValue(std::vector<float>{}),
+                                    EncodableValue("abc")}),
+       true},
+      {"corner: not padded, but the last value",
+       {0x0c, 0x02, 0x01, 0x0b, 0x00},
+       EncodableValue(EncodableList{EncodableValue(true),
+                                    EncodableValue(std::vector<double>{})}),
+       true},
+  };
+  for (const Case& c : cases) {
+    SCOPED_TRACE(c.description);
+    auto decoded = StandardMessageCodec::GetInstance().DecodeMessage(c.encoded);
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ(*decoded == c.value, c.expected);
   }
 }
 
