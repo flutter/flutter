@@ -7,6 +7,7 @@
 
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "flutter/shell/platform/linux_next/platform_messenger.h"
@@ -14,9 +15,16 @@
 namespace flutter {
 namespace testing {
 
-// A messenger that tests can send messages from the framework with.
+// A messenger that records the messages sent to the framework, and that
+// tests can send messages from the framework with.
 class FakePlatformMessenger : public PlatformMessenger {
  public:
+  // |PlatformMessenger|
+  void SendMessage(const std::string& channel,
+                   const std::vector<uint8_t>& message) override {
+    sent_messages.emplace_back(channel, message);
+  }
+
   // |PlatformMessenger|
   void SetMessageHandler(const std::string& channel,
                          MessageHandler handler) override {
@@ -41,6 +49,7 @@ class FakePlatformMessenger : public PlatformMessenger {
   }
 
   std::map<std::string, MessageHandler> handlers;
+  std::vector<std::pair<std::string, std::vector<uint8_t>>> sent_messages;
 };
 
 }  // namespace testing

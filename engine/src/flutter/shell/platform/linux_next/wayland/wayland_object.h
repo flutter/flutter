@@ -84,6 +84,17 @@ struct WaylandDeleter<wl_pointer> {
   }
 };
 template <>
+struct WaylandDeleter<wl_keyboard> {
+  void operator()(wl_keyboard* keyboard) const {
+    if (wl_keyboard_get_version(keyboard) >=
+        WL_KEYBOARD_RELEASE_SINCE_VERSION) {
+      wl_keyboard_release(keyboard);
+    } else {
+      wl_keyboard_destroy(keyboard);
+    }
+  }
+};
+template <>
 struct WaylandDeleter<wl_surface> : WaylandDestroyFunction<wl_surface_destroy> {
 };
 template <>
@@ -146,6 +157,7 @@ using WlBuffer = WaylandObject<wl_buffer>;
 using WlOutput = WaylandObject<wl_output>;
 using WlSeat = WaylandObject<wl_seat>;
 using WlPointer = WaylandObject<wl_pointer>;
+using WlKeyboard = WaylandObject<wl_keyboard>;
 using WlSurface = WaylandObject<wl_surface>;
 using XdgWmBase = WaylandObject<xdg_wm_base>;
 using XdgSurface = WaylandObject<xdg_surface>;

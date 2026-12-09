@@ -49,6 +49,8 @@ FlutterLinuxEngine::FlutterLinuxEngine(FlutterLinuxApplication* application,
 
   mouse_cursor_plugin_ = std::make_unique<MouseCursorPlugin>(
       this, [this](uint32_t shape) { OnCursorChanged(shape); });
+  keyboard_manager_ = std::make_unique<KeyboardManager>(
+      this, [this](const FlutterKeyEvent& event) { SendKeyEvent(event); });
 }
 
 FlutterLinuxEngine::~FlutterLinuxEngine() {
@@ -284,6 +286,26 @@ void FlutterLinuxEngine::PostFlutterTask(FlutterTask task,
         }
       },
       target_time);
+}
+
+void FlutterLinuxEngine::SendKeyEvent(const FlutterKeyEvent& event) {
+  if (engine_ == nullptr) {
+    return;
+  }
+  embedder_api_.SendKeyEvent(engine_, &event, nullptr, nullptr);
+}
+
+void FlutterLinuxEngine::SendMessage(const std::string& channel,
+                                     const std::vector<uint8_t>& message) {
+  if (engine_ == nullptr) {
+    return;
+  }
+  FlutterPlatformMessage platform_message = {};
+  platform_message.struct_size = sizeof(FlutterPlatformMessage);
+  platform_message.channel = channel.c_str();
+  platform_message.message = message.data();
+  platform_message.message_size = message.size();
+  embedder_api_.SendPlatformMessage(engine_, &platform_message);
 }
 
 void FlutterLinuxEngine::SetMessageHandler(const std::string& channel,

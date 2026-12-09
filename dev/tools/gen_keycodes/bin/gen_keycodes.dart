@@ -12,6 +12,7 @@ import 'package:gen_keycodes/gtk_code_gen.dart';
 import 'package:gen_keycodes/ios_code_gen.dart';
 import 'package:gen_keycodes/keyboard_keys_code_gen.dart';
 import 'package:gen_keycodes/keyboard_maps_code_gen.dart';
+import 'package:gen_keycodes/linux_code_gen.dart';
 import 'package:gen_keycodes/logical_key_data.dart';
 import 'package:gen_keycodes/macos_code_gen.dart';
 import 'package:gen_keycodes/physical_key_data.dart';
@@ -295,6 +296,7 @@ Future<void> main(List<String> rawArguments) async {
       readDataFile('gtk_lock_bit_mapping.json'),
       layoutGoals,
     ),
+    'linux_next': LinuxCodeGenerator(physicalData, logicalData),
     'web': WebCodeGenerator(
       physicalData,
       logicalData,

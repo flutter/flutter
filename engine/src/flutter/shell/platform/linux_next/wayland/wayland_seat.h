@@ -7,10 +7,12 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 
 #include "flutter/fml/macros.h"
 #include "flutter/shell/platform/linux_next/input_handler.h"
 #include "flutter/shell/platform/linux_next/wayland/wayland_object.h"
+#include "flutter/shell/platform/linux_next/xkb.h"
 
 namespace flutter {
 
@@ -29,6 +31,11 @@ class WaylandSeat {
   // surface is destroyed.
   void SetInputHandler(wl_surface* surface, InputHandler* handler);
 
+  // Sends keyboard events to |handler| while |surface| has keyboard focus,
+  // or stops sending them if |handler| is nullptr. The handler must be
+  // removed before it or the surface is destroyed.
+  void SetKeyboardHandler(wl_surface* surface, KeyboardHandler* handler);
+
   // The surface the pointer is over, or nullptr.
   wl_surface* pointer_focus() const { return pointer_focus_; }
 
@@ -40,6 +47,9 @@ class WaylandSeat {
  private:
   // Returns the handler for |surface|, or nullptr if it has none.
   InputHandler* HandlerFor(wl_surface* surface) const;
+
+  // Returns the keyboard handler for |surface|, or nullptr if it has none.
+  KeyboardHandler* KeyboardHandlerFor(wl_surface* surface) const;
 
   // Records |time| as the time of the scroll in the current frame.
   void AddScroll(uint32_t time);
@@ -90,15 +100,50 @@ class WaylandSeat {
                                   uint32_t axis,
                                   int32_t discrete);
 
+  static void KeyboardKeymap(void* data,
+                             wl_keyboard* keyboard,
+                             uint32_t format,
+                             int32_t fd,
+                             uint32_t size);
+  static void KeyboardEnter(void* data,
+                            wl_keyboard* keyboard,
+                            uint32_t serial,
+                            wl_surface* surface,
+                            wl_array* keys);
+  static void KeyboardLeave(void* data,
+                            wl_keyboard* keyboard,
+                            uint32_t serial,
+                            wl_surface* surface);
+  static void KeyboardKeyEvent(void* data,
+                               wl_keyboard* keyboard,
+                               uint32_t serial,
+                               uint32_t time,
+                               uint32_t key,
+                               uint32_t state);
+  static void KeyboardModifiers(void* data,
+                                wl_keyboard* keyboard,
+                                uint32_t serial,
+                                uint32_t mods_depressed,
+                                uint32_t mods_latched,
+                                uint32_t mods_locked,
+                                uint32_t group);
+  static void KeyboardRepeatInfo(void* data,
+                                 wl_keyboard* keyboard,
+                                 int32_t rate,
+                                 int32_t delay);
+
   static const wl_seat_listener kSeatListener;
   static const wl_pointer_listener kPointerListener;
+  static const wl_keyboard_listener kKeyboardListener;
 
   WaylandDisplay* display_;
   WlSeat seat_;
   WlPointer pointer_;
   WpCursorShapeDeviceV1 cursor_shape_device_;
+  WlKeyboard keyboard_;
 
   std::map<wl_surface*, InputHandler*> handlers_;
+  std::map<wl_surface*, KeyboardHandler*> keyboard_handlers_;
 
   // The surface the pointer is over, or nullptr, and the serial of the
   // event where it entered, which is needed to set the cursor.
@@ -109,6 +154,13 @@ class WaylandSeat {
   bool has_scroll_ = false;
   PointerScroll scroll_;
   uint64_t scroll_time_ = 0;
+
+  // The surface with keyboard focus, or nullptr.
+  wl_surface* keyboard_focus_ = nullptr;
+
+  // The keymap from the compositor, or nullptr if it hasn't sent one or it
+  // couldn't be used.
+  std::unique_ptr<XkbKeyboard> xkb_keyboard_;
 
   FML_DISALLOW_COPY_AND_ASSIGN(WaylandSeat);
 };

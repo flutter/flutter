@@ -71,6 +71,12 @@ source_set("flutter_linux_sources") {
     "gpu_device.cc",
     "gpu_device.h",
     "input_handler.h",
+    "key_event_converter.cc",
+    "key_event_converter.h",
+    "key_mapping.g.cc",
+    "key_mapping.h",
+    "keyboard_manager.cc",
+    "keyboard_manager.h",
     "mouse_cursor_plugin.cc",
     "mouse_cursor_plugin.h",
     "platform_messenger.h",
@@ -92,6 +98,8 @@ source_set("flutter_linux_sources") {
     "wayland/wayland_window.cc",
     "wayland/wayland_window.h",
     "window.h",
+    "xkb.cc",
+    "xkb.h",
   ]
 
   configs += [
@@ -100,6 +108,7 @@ source_set("flutter_linux_sources") {
     "//flutter/shell/platform/linux_next/config:gbm",
     "//flutter/shell/platform/linux_next/config:glesv2",
     "//flutter/shell/platform/linux_next/config:libdrm",
+    "//flutter/shell/platform/linux_next/config:xkbcommon",
   ]
 
   public_configs = [
@@ -117,6 +126,7 @@ source_set("flutter_linux_sources") {
 
   deps = [
     "//flutter/fml",
+    "//flutter/shell/platform/common:common_cpp_json",
     "//flutter/shell/platform/common:common_cpp_switches",
     "//flutter/shell/platform/common/client_wrapper:standard_codec",
     "//flutter/shell/platform/embedder:embedder_headers",
@@ -164,9 +174,12 @@ executable("flutter_linux_next_unittests") {
     "event_loop_unittests.cc",
     "flutter_linux_application_unittests.cc",
     "flutter_linux_engine_unittests.cc",
+    "key_event_converter_unittests.cc",
+    "keyboard_manager_unittests.cc",
     "mouse_cursor_plugin_unittests.cc",
     "pointer_event_converter_unittests.cc",
     "testing/fake_platform_messenger.h",
+    "testing/test_keymap.h",
     "wayland/wayland_seat_unittests.cc",
     "wayland/wayland_window_unittests.cc",
   ]
@@ -177,6 +190,7 @@ executable("flutter_linux_next_unittests") {
     ":fake_wayland_compositor",
     ":flutter_linux_next_fixtures",
     ":flutter_linux_sources",
+    "//flutter/shell/platform/common:common_cpp_json",
     "//flutter/shell/platform/common/client_wrapper:standard_codec",
     "//flutter/shell/platform/embedder:embedder_as_internal_library",
     "//flutter/shell/platform/embedder:embedder_test_utils",

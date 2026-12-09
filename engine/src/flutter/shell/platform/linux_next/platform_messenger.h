@@ -13,7 +13,7 @@
 
 namespace flutter {
 
-// Receives messages from the framework on platform channels. Used on the
+// Sends and receives messages on platform channels. Used on the
 // platform thread.
 class PlatformMessenger {
  public:
@@ -28,6 +28,10 @@ class PlatformMessenger {
       void(const uint8_t* data, size_t size, ResponseCallback respond)>;
 
   virtual ~PlatformMessenger() = default;
+
+  // Sends |message| to the framework on |channel|.
+  virtual void SendMessage(const std::string& channel,
+                           const std::vector<uint8_t>& message) = 0;
 
   // Sets the handler for messages on |channel|, or removes it if |handler|
   // is empty.

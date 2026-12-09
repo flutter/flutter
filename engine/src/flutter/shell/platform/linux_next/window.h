@@ -61,6 +61,11 @@ class Window {
   // destroyed.
   virtual void SetInputHandler(InputHandler* handler) = 0;
 
+  // Sends keyboard events to |handler| while the window has keyboard focus,
+  // or stops sending them if |handler| is nullptr. The handler must be
+  // removed before it is destroyed.
+  virtual void SetKeyboardHandler(KeyboardHandler* handler) = 0;
+
   // Sets the cursor shown while the pointer is over the window. |shape| is
   // a wp_cursor_shape_device_v1 shape, or kHiddenCursorShape. Does nothing
   // if the pointer is not over the window, so the cursor must be set again

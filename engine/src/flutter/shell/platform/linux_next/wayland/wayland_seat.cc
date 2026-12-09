@@ -4,8 +4,14 @@
 
 #include "flutter/shell/platform/linux_next/wayland/wayland_seat.h"
 
-#include <ctime>
+#include <sys/mman.h>
+#include <unistd.h>
 
+#include <ctime>
+#include <string_view>
+#include <vector>
+
+#include "flutter/shell/platform/linux_next/key_event_converter.h"
 #include "flutter/shell/platform/linux_next/wayland/wayland_display.h"
 
 namespace flutter {
@@ -50,6 +56,15 @@ const wl_pointer_listener WaylandSeat::kPointerListener = {
     .axis_discrete = PointerAxisDiscrete,
 };
 
+const wl_keyboard_listener WaylandSeat::kKeyboardListener = {
+    .keymap = KeyboardKeymap,
+    .enter = KeyboardEnter,
+    .leave = KeyboardLeave,
+    .key = KeyboardKeyEvent,
+    .modifiers = KeyboardModifiers,
+    .repeat_info = KeyboardRepeatInfo,
+};
+
 WaylandSeat::WaylandSeat(WaylandDisplay* display, WlSeat seat)
     : display_(display), seat_(std::move(seat)) {
   wl_seat_add_listener(seat_.get(), &kSeatListener, this);
@@ -66,6 +81,18 @@ void WaylandSeat::SetInputHandler(wl_surface* surface, InputHandler* handler) {
   if (pointer_focus_ == surface) {
     pointer_focus_ = nullptr;
     has_scroll_ = false;
+  }
+}
+
+void WaylandSeat::SetKeyboardHandler(wl_surface* surface,
+                                     KeyboardHandler* handler) {
+  if (handler != nullptr) {
+    keyboard_handlers_[surface] = handler;
+    return;
+  }
+  keyboard_handlers_.erase(surface);
+  if (keyboard_focus_ == surface) {
+    keyboard_focus_ = nullptr;
   }
 }
 
@@ -92,6 +119,11 @@ void WaylandSeat::SetCursor(uint32_t shape) {
 InputHandler* WaylandSeat::HandlerFor(wl_surface* surface) const {
   auto it = handlers_.find(surface);
   return it != handlers_.end() ? it->second : nullptr;
+}
+
+KeyboardHandler* WaylandSeat::KeyboardHandlerFor(wl_surface* surface) const {
+  auto it = keyboard_handlers_.find(surface);
+  return it != keyboard_handlers_.end() ? it->second : nullptr;
 }
 
 void WaylandSeat::AddScroll(uint32_t time) {
@@ -129,6 +161,20 @@ void WaylandSeat::SeatCapabilities(void* data,
     self->has_scroll_ = false;
     if (handler != nullptr) {
       handler->OnPointerLeave(MonotonicMillis() * 1000);
+    }
+  }
+
+  bool has_keyboard = (capabilities & WL_SEAT_CAPABILITY_KEYBOARD) != 0;
+  if (has_keyboard && !self->keyboard_) {
+    self->keyboard_.reset(wl_seat_get_keyboard(seat));
+    wl_keyboard_add_listener(self->keyboard_.get(), &kKeyboardListener, self);
+  } else if (!has_keyboard && self->keyboard_) {
+    KeyboardHandler* handler = self->KeyboardHandlerFor(self->keyboard_focus_);
+    self->keyboard_.reset();
+    self->keyboard_focus_ = nullptr;
+    self->xkb_keyboard_.reset();
+    if (handler != nullptr) {
+      handler->OnKeyboardLeave(MonotonicMillis() * 1000);
     }
   }
 }
@@ -245,5 +291,100 @@ void WaylandSeat::PointerAxisDiscrete(void* data,
                                       wl_pointer* pointer,
                                       uint32_t axis,
                                       int32_t discrete) {}
+
+void WaylandSeat::KeyboardKeymap(void* data,
+                                 wl_keyboard* keyboard,
+                                 uint32_t format,
+                                 int32_t fd,
+                                 uint32_t size) {
+  auto* self = static_cast<WaylandSeat*>(data);
+  self->xkb_keyboard_.reset();
+  if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1) {
+    close(fd);
+    return;
+  }
+
+  // The keymap must be mapped privately, as it may be shared with other
+  // clients.
+  void* keymap = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+  close(fd);
+  if (keymap == MAP_FAILED) {
+    return;
+  }
+  self->xkb_keyboard_ = XkbKeyboard::Create(
+      std::string_view(static_cast<const char*>(keymap), size));
+  munmap(keymap, size);
+}
+
+void WaylandSeat::KeyboardEnter(void* data,
+                                wl_keyboard* keyboard,
+                                uint32_t serial,
+                                wl_surface* surface,
+                                wl_array* keys) {
+  auto* self = static_cast<WaylandSeat*>(data);
+  self->keyboard_focus_ = surface;
+  KeyboardHandler* handler = self->KeyboardHandlerFor(surface);
+  if (handler == nullptr || self->xkb_keyboard_ == nullptr) {
+    return;
+  }
+
+  std::vector<KeyboardKey> pressed_keys;
+  const auto* codes = static_cast<const uint32_t*>(keys->data);
+  for (size_t i = 0; i < keys->size / sizeof(uint32_t); i++) {
+    pressed_keys.push_back(ResolveKey(*self->xkb_keyboard_, codes[i] + 8));
+  }
+  handler->OnKeyboardEnter(MonotonicMillis() * 1000, pressed_keys);
+}
+
+void WaylandSeat::KeyboardLeave(void* data,
+                                wl_keyboard* keyboard,
+                                uint32_t serial,
+                                wl_surface* surface) {
+  auto* self = static_cast<WaylandSeat*>(data);
+  KeyboardHandler* handler = self->KeyboardHandlerFor(self->keyboard_focus_);
+  self->keyboard_focus_ = nullptr;
+  if (handler != nullptr) {
+    handler->OnKeyboardLeave(MonotonicMillis() * 1000);
+  }
+}
+
+void WaylandSeat::KeyboardKeyEvent(void* data,
+                                   wl_keyboard* keyboard,
+                                   uint32_t serial,
+                                   uint32_t time,
+                                   uint32_t key,
+                                   uint32_t state) {
+  auto* self = static_cast<WaylandSeat*>(data);
+  KeyboardHandler* handler = self->KeyboardHandlerFor(self->keyboard_focus_);
+  if (handler == nullptr || self->xkb_keyboard_ == nullptr) {
+    return;
+  }
+
+  // Wayland sends Linux input event codes, which are 8 less than XKB
+  // keycodes.
+  handler->OnKey(EventTime(time), ResolveKey(*self->xkb_keyboard_, key + 8),
+                 state == WL_KEYBOARD_KEY_STATE_PRESSED ? KeyAction::kDown
+                                                        : KeyAction::kUp,
+                 self->xkb_keyboard_->GetModifiers());
+}
+
+void WaylandSeat::KeyboardModifiers(void* data,
+                                    wl_keyboard* keyboard,
+                                    uint32_t serial,
+                                    uint32_t mods_depressed,
+                                    uint32_t mods_latched,
+                                    uint32_t mods_locked,
+                                    uint32_t group) {
+  auto* self = static_cast<WaylandSeat*>(data);
+  if (self->xkb_keyboard_ != nullptr) {
+    self->xkb_keyboard_->UpdateState(mods_depressed, mods_latched, mods_locked,
+                                     group);
+  }
+}
+
+void WaylandSeat::KeyboardRepeatInfo(void* data,
+                                     wl_keyboard* keyboard,
+                                     int32_t rate,
+                                     int32_t delay) {}
 
 }  // namespace flutter

@@ -19,6 +19,7 @@ std::unique_ptr<FlutterLinuxView> FlutterLinuxView::Create(
     return nullptr;
   }
   view->window_->SetInputHandler(&view->pointer_converter_);
+  view->window_->SetKeyboardHandler(engine->keyboard_manager());
   return view;
 }
 

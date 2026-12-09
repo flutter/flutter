@@ -59,6 +59,7 @@ WaylandWindow::WaylandWindow(WaylandDisplay* display, Delegate* delegate)
 WaylandWindow::~WaylandWindow() {
   display_->RemoveOutputObserver(this);
   SetInputHandler(nullptr);
+  SetKeyboardHandler(nullptr);
 }
 
 bool WaylandWindow::Initialize(const Params& params) {
@@ -147,6 +148,12 @@ void WaylandWindow::SetTitle(const std::string& title) {
 void WaylandWindow::SetInputHandler(InputHandler* handler) {
   if (surface_ && display_->seat() != nullptr) {
     display_->seat()->SetInputHandler(surface_.get(), handler);
+  }
+}
+
+void WaylandWindow::SetKeyboardHandler(KeyboardHandler* handler) {
+  if (surface_ && display_->seat() != nullptr) {
+    display_->seat()->SetKeyboardHandler(surface_.get(), handler);
   }
 }
 

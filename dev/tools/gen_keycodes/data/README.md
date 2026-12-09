@@ -61,6 +61,12 @@
 | [`gtk_modifier_bit_mapping.json`](gtk_modifier_bit_mapping.json) | Maps a name for GTK's modifier bit macro to Flutter's physical name (element #0), logical name (element #1), and the logical name for the paired key (element #2). This is used to generate checked keys where GTK should keep the pressed state synchronized.|
 | [`gtk_numpad_shift.json`](gtk_numpad_shift.json) | Maps the name of a `keyval` macro of a numpad key to that of the corresponding key with NumLock on. GTK uses different `keyval` for numpad keys with and without NumLock on, but Flutter's logical key model treats them as the same key.|
 
+### Linux (next embedder)
+
+| File name | Explanation |
+| ---- | ---- |
+| [`linux_key_mapping_cc.tmpl`](linux_key_mapping_cc.tmpl) | The template for `linux_next/key_mapping.g.cc`. The `gtk_*` logical name and numpad mappings above are also used, as GTK keyvals are XKB keysyms. |
+
 ### Linux (GLFW)
 
 | File name | Explanation |

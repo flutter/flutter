@@ -16,6 +16,7 @@
 #include "flutter/shell/platform/linux_next/compositor.h"
 #include "flutter/shell/platform/linux_next/egl_manager.h"
 #include "flutter/shell/platform/linux_next/flutter_linux_application.h"
+#include "flutter/shell/platform/linux_next/keyboard_manager.h"
 #include "flutter/shell/platform/linux_next/mouse_cursor_plugin.h"
 #include "flutter/shell/platform/linux_next/platform_messenger.h"
 #include "flutter/shell/platform/linux_next/public/flutter_linux_result.h"
@@ -84,12 +85,22 @@ class FlutterLinuxEngine : public PlatformMessenger {
   // Sends pointer events to the engine.
   void SendPointerEvents(const FlutterPointerEvent* events, size_t count);
 
+  // Sends a key event to the engine.
+  void SendKeyEvent(const FlutterKeyEvent& event);
+
+  // Handles keyboard input for the engine's views.
+  KeyboardManager* keyboard_manager() const { return keyboard_manager_.get(); }
+
   // Called when the user requests |view| be closed.
   void OnViewCloseRequested(FlutterLinuxView* view);
 
   // The cursor to show over the engine's views, a wp_cursor_shape_device_v1
   // shape or kHiddenCursorShape.
   uint32_t cursor() const { return mouse_cursor_plugin_->cursor(); }
+
+  // |PlatformMessenger|
+  void SendMessage(const std::string& channel,
+                   const std::vector<uint8_t>& message) override;
 
   // |PlatformMessenger|
   void SetMessageHandler(const std::string& channel,
@@ -138,6 +149,7 @@ class FlutterLinuxEngine : public PlatformMessenger {
   std::map<std::string, MessageHandler> message_handlers_;
 
   std::unique_ptr<MouseCursorPlugin> mouse_cursor_plugin_;
+  std::unique_ptr<KeyboardManager> keyboard_manager_;
 
   // Tasks scheduled on the event loop hold a weak reference to this, so they
   // don't run after the engine is destroyed.

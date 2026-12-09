@@ -5,6 +5,8 @@
 #include "flutter/shell/platform/linux_next/wayland/wayland_seat.h"
 
 #include <linux/input-event-codes.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include <ctime>
 #include <memory>
@@ -12,8 +14,10 @@
 #include <string>
 #include <vector>
 
+#include "flutter/fml/unique_fd.h"
 #include "flutter/shell/platform/linux_next/event_loop.h"
 #include "flutter/shell/platform/linux_next/testing/fake_wayland_compositor.h"
+#include "flutter/shell/platform/linux_next/testing/test_keymap.h"
 #include "flutter/shell/platform/linux_next/wayland/wayland_display.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -81,6 +85,42 @@ class TestInputHandler : public InputHandler {
   std::vector<std::ostringstream> events_;
 };
 
+// Records the keyboard events received, formatted as strings.
+class TestKeyboardHandler : public KeyboardHandler {
+ public:
+  void OnKeyboardEnter(uint64_t time,
+                       const std::vector<KeyboardKey>& keys) override {
+    std::ostringstream event;
+    event << "enter(";
+    for (size_t i = 0; i < keys.size(); i++) {
+      event << (i > 0 ? ", " : "") << keys[i].keycode;
+    }
+    event << ")";
+    events.push_back(event.str());
+  }
+
+  void OnKeyboardLeave(uint64_t time) override { events.push_back("leave"); }
+
+  void OnKey(uint64_t time,
+             const KeyboardKey& key,
+             KeyAction action,
+             uint32_t modifiers) override {
+    std::ostringstream event;
+    event << "key(" << key.keycode << ", 0x" << std::hex << key.keysym
+          << std::dec << ", " << (action == KeyAction::kDown ? "down" : "up")
+          << ", " << modifiers << ")";
+    events.push_back(event.str());
+  }
+
+  std::vector<std::string> TakeEvents() {
+    std::vector<std::string> result = std::move(events);
+    events.clear();
+    return result;
+  }
+
+  std::vector<std::string> events;
+};
+
 class WaylandSeatTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -145,6 +185,76 @@ class WaylandSeatTest : public ::testing::Test {
 };
 
 }  // namespace
+
+// A seat with a keyboard as well as a pointer.
+class WaylandSeatKeyboardTest : public WaylandSeatTest {
+ protected:
+  void SetUp() override {
+    WaylandSeatTest::SetUp();
+    window_->SetKeyboardHandler(&keyboard_handler_);
+    compositor_.SendEvent(compositor_.GetObject("wl_seat"), "capabilities",
+                          {UintArgument(WL_SEAT_CAPABILITY_POINTER |
+                                        WL_SEAT_CAPABILITY_KEYBOARD)});
+    Roundtrip();
+    keyboard_ = compositor_.GetObject("wl_keyboard");
+    ASSERT_NE(keyboard_, nullptr);
+    SendKeymap(kTestKeymap);
+  }
+
+  void TearDown() override {
+    if (window_) {
+      window_->SetKeyboardHandler(nullptr);
+    }
+    WaylandSeatTest::TearDown();
+  }
+
+  void SendKeymap(const std::string& keymap) {
+    fml::UniqueFD fd(memfd_create("keymap", MFD_CLOEXEC));
+    ASSERT_TRUE(fd.is_valid());
+    ASSERT_EQ(write(fd.get(), keymap.c_str(), keymap.size() + 1),
+              static_cast<ssize_t>(keymap.size() + 1));
+    compositor_.SendEvent(
+        keyboard_, "keymap",
+        {UintArgument(WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1), FdArgument(fd.get()),
+         UintArgument(keymap.size() + 1)});
+    Roundtrip();
+  }
+
+  // Sends keyboard focus, with |keycodes| pressed.
+  void SendEnter(const std::vector<uint32_t>& keycodes) {
+    wl_array keys;
+    wl_array_init(&keys);
+    for (uint32_t keycode : keycodes) {
+      // Wayland sends Linux input event codes.
+      *static_cast<uint32_t*>(wl_array_add(&keys, sizeof(uint32_t))) =
+          keycode - 8;
+    }
+    compositor_.SendEvent(keyboard_, "enter",
+                          {UintArgument(compositor_.NextSerial()),
+                           ObjectArgument(surface_), ArrayArgument(&keys)});
+    Roundtrip();
+    wl_array_release(&keys);
+  }
+
+  void SendKey(uint32_t keycode, bool pressed) {
+    compositor_.SendEvent(
+        keyboard_, "key",
+        {UintArgument(compositor_.NextSerial()),
+         UintArgument(MonotonicMillis()), UintArgument(keycode - 8),
+         UintArgument(pressed ? WL_KEYBOARD_KEY_STATE_PRESSED
+                              : WL_KEYBOARD_KEY_STATE_RELEASED)});
+  }
+
+  void SendModifiers(uint32_t depressed) {
+    compositor_.SendEvent(
+        keyboard_, "modifiers",
+        {UintArgument(compositor_.NextSerial()), UintArgument(depressed),
+         UintArgument(0), UintArgument(0), UintArgument(0)});
+  }
+
+  TestKeyboardHandler keyboard_handler_;
+  wl_resource* keyboard_ = nullptr;
+};
 
 TEST_F(WaylandSeatTest, PointerEvents) {
   SendEnter(10, 20);
@@ -268,6 +378,56 @@ TEST_F(WaylandSeatTest, RemovingSeat) {
 
   EXPECT_EQ(display_->seat(), nullptr);
   EXPECT_THAT(compositor_.GetObjects("wl_seat"), IsEmpty());
+}
+
+TEST_F(WaylandSeatKeyboardTest, KeyboardEvents) {
+  SendEnter({kTestKeycodeShiftLeft});
+  SendModifiers(1);
+  SendKey(kTestKeycodeA, true);
+  SendKey(kTestKeycodeA, false);
+  SendKey(kTestKeycodeShiftLeft, false);
+  SendModifiers(0);
+  SendKey(kTestKeycodeA, true);
+  compositor_.SendEvent(
+      keyboard_, "leave",
+      {UintArgument(compositor_.NextSerial()), ObjectArgument(surface_)});
+  Roundtrip();
+
+  // The modifiers are the state before each key event.
+  EXPECT_THAT(
+      keyboard_handler_.TakeEvents(),
+      ElementsAre("enter(50)", "key(38, 0x41, down, 1)", "key(38, 0x41, up, 1)",
+                  "key(50, 0xffe1, up, 1)", "key(38, 0x61, down, 0)", "leave"));
+}
+
+TEST_F(WaylandSeatKeyboardTest, EventsWithoutKeymap) {
+  SendKeymap("invalid");
+  SendEnter({});
+  SendKey(kTestKeycodeA, true);
+  Roundtrip();
+
+  EXPECT_THAT(keyboard_handler_.TakeEvents(), IsEmpty());
+}
+
+TEST_F(WaylandSeatKeyboardTest, RemovingHandlerClearsFocus) {
+  SendEnter({});
+  window_->SetKeyboardHandler(nullptr);
+  window_->SetKeyboardHandler(&keyboard_handler_);
+  SendKey(kTestKeycodeA, true);
+  Roundtrip();
+
+  EXPECT_THAT(keyboard_handler_.TakeEvents(), ElementsAre("enter()"));
+}
+
+TEST_F(WaylandSeatKeyboardTest, RemovingKeyboardCapabilityLeaves) {
+  SendEnter({});
+  compositor_.SendEvent(compositor_.GetObject("wl_seat"), "capabilities",
+                        {UintArgument(WL_SEAT_CAPABILITY_POINTER)});
+  Roundtrip();
+
+  EXPECT_THAT(keyboard_handler_.TakeEvents(), ElementsAre("enter()", "leave"));
+  EXPECT_THAT(compositor_.GetRequests("wl_keyboard"), ElementsAre("release()"));
+  EXPECT_THAT(compositor_.GetObjects("wl_keyboard"), IsEmpty());
 }
 
 }  // namespace flutter::testing
