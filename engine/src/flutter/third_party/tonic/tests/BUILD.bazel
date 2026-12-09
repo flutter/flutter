@@ -5,13 +5,20 @@
 # Generated from //flutter/third_party/tonic/tests/BUILD.gn by gn_to_bazel; do not edit.
 
 load("//build_defs/cc:copts.bzl", "FLUTTER_COPTS", "FLUTTER_LOCAL_DEFINES")
-load("//build_defs/testing:testing.bzl", "flutter_cc_test", "flutter_test_fixtures")
+load("//build_defs/testing:testing.bzl", "flutter_cc_test", "flutter_test_fixtures", "flutter_vm_service_files")
 
 package(default_visibility = ["//visibility:public"])
 
 flutter_test_fixtures(
     name = "tonic_fixtures",
     dart_main = "fixtures/tonic_test.dart",
+)
+
+# The VM service isolate's kernel (debug) or AOT snapshot (profile), next
+# to the executables below that start it (GN: the root group lays
+# //flutter/shell/vmservice's files in the build directory).
+flutter_vm_service_files(
+    name = "vm_service_files",
 )
 
 flutter_cc_test(
@@ -34,6 +41,7 @@ flutter_cc_test(
     cxxopts = [
         "-Wno-inconsistent-missing-override",  # from //flutter/testing
     ],
+    data = [":vm_service_files"],
     local_defines = FLUTTER_LOCAL_DEFINES,
     deps = [
         ":tonic_fixtures",

@@ -452,8 +452,9 @@ const Set<String> gpuBackendTests = <String>{
 const String gpuBackendsTargetName = 'gpu_test_backends';
 
 /// The executables that start the Dart VM's service isolate, by GN label:
-/// the one suite with a test of it (runtime_unittests,
-/// DartIsolateTest.CanCreateServiceIsolate) and flutter_tester, which serves
+/// the suites with tests of it (runtime_unittests,
+/// DartIsolateTest.CanCreateServiceIsolate; tonic_unittests,
+/// DartMessageHandlerTest) and flutter_tester, which serves
 /// the VM service unless told not to (the Dart tests of
 /// testing/dart/vm_service; `flutter test` and `flutter run -d
 /// flutter-tester`). The engine looks for the isolate's kernel
@@ -469,6 +470,7 @@ const Set<String> vmServiceBinaries = <String>{
   '//flutter/runtime:runtime_unittests',
   '//flutter/shell/testing:flutter_tester',
   '//flutter/shell/testing:flutter_tester_opengles',
+  '//flutter/third_party/tonic/tests:tonic_unittests',
 };
 
 /// The name of the flutter_vm_service_files target the converter declares

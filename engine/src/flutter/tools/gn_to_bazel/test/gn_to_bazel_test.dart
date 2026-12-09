@@ -6830,6 +6830,83 @@ executable("flutter_tester") {
       );
     });
 
+    test('a source that turns the VM service on belongs to an executable of vmServiceBinaries', () {
+      // The engine looks for the service isolate's kernel next to the running
+      // executable. GN lays it there for every test at once (the root group
+      // and //flutter:unittests); here only the executables of
+      // vmServiceBinaries get it. A source that sets enable_vm_service is
+      // how a suite comes to need it, so every such source of the converted
+      // packages' directories is named here with its executable, and one
+      // more fails this test until its executable is in the list.
+      const starters = <String, String>{
+        'runtime/dart_isolate_unittests.cc': '//flutter/runtime:runtime_unittests',
+        'runtime/dart_lifecycle_unittests.cc': '//flutter/runtime:runtime_unittests',
+        'third_party/tonic/tests/dart_message_handler_unittest.cc':
+            '//flutter/third_party/tonic/tests:tonic_unittests',
+      };
+      // Fuchsia's runner turns it on for the components it runs: no host's executable.
+      const elsewhere = <String>{'shell/platform/fuchsia/flutter/component_v2.cc'};
+      final String engine = p.normalize(p.join(Directory.current.path, '..', '..'));
+      final turnsOn = RegExp(r'enable_vm_service\s*=\s*true');
+      final found = <String>{};
+      final visited = <String>{};
+      void scan(Directory directory) {
+        if (!visited.add(directory.path)) {
+          return;
+        }
+        for (final FileSystemEntity entity in directory.listSync(followLinks: false)) {
+          final String name = p.basename(entity.path);
+          if (entity is Directory) {
+            // The dependencies' checkouts, the prebuilt tools and a build's
+            // output are not the engine's sources; a package of the
+            // repository's own under third_party is scanned as a package.
+            if (!const <String>{'third_party', 'prebuilts', 'buildtools', 'out'}.contains(name) &&
+                !name.startsWith('.')) {
+              scan(entity);
+            }
+          } else if (entity is File &&
+              (name.endsWith('.cc') || name.endsWith('.mm')) &&
+              entity.readAsStringSync(encoding: latin1).contains(turnsOn)) {
+            found.add(p.relative(entity.path, from: engine));
+          }
+        }
+      }
+
+      for (final ConvertedFile file in convertedFiles) {
+        if (!file.gnPackage.startsWith('//flutter')) {
+          continue;
+        }
+        final directory = Directory(
+          p.normalize(p.join(engine, '..', file.gnPackage.substring('//'.length))),
+        );
+        if (directory.existsSync()) {
+          scan(directory);
+        }
+      }
+      expect(
+        found.difference(elsewhere),
+        starters.keys.toSet(),
+        reason:
+            'a source that sets enable_vm_service starts the service isolate: name it here with '
+            'its executable, and the executable in vmServiceBinaries (bazel_mapping.dart)',
+      );
+      expect(vmServiceBinaries, containsAll(starters.values.toSet()));
+      // Each is a source of the executable it is named with.
+      for (final MapEntry<String, String> starter in starters.entries) {
+        final String label = starter.value;
+        final String package = label.substring('//flutter/'.length, label.indexOf(':'));
+        final String gn = File(p.join(engine, package, 'BUILD.gn')).readAsStringSync();
+        final int start = gn.indexOf('executable("${label.substring(label.indexOf(':') + 1)}")');
+        expect(start, isNonNegative, reason: label);
+        final int end = gn.indexOf('\n}', start);
+        expect(
+          gn.substring(start, end),
+          contains('"${p.relative(starter.key, from: package)}"'),
+          reason: '${starter.key} in $label',
+        );
+      }
+    });
+
     test('a suite run_tests.py puts through gtest-parallel becomes a flutter_cc_test', () async {
       // ui_unittests (gtestParallelSuites, with testRuns' runnerArgs): the
       // macro that runs the binary through the runner, with run_tests.py's
