@@ -1339,7 +1339,7 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
     this._macOSWorkflow,
     this._mdnsVmServiceDiscovery,
     this._pub,
-    this._templatePathProvider,
+    this._templateLocator,
     this._templateRenderer,
     this._toolContext,
     this._webContext,
@@ -1371,7 +1371,7 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   final MacOSWorkflow? _macOSWorkflow;
   final MDnsVmServiceDiscovery? _mdnsVmServiceDiscovery;
   final Pub? _pub;
-  final TemplatePathProvider? _templatePathProvider;
+  final TemplateLocator? _templateLocator;
   final TemplateRenderer? _templateRenderer;
   final ToolContext? _toolContext;
   final WebContext? _webContext;
@@ -1488,8 +1488,8 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   late final Pub pub = _pub ?? const ThrowingPub();
 
   @override
-  late final TemplatePathProvider templatePathProvider =
-      _templatePathProvider ?? TemplatePathProvider(flutterRoot: _cache.flutterRoot);
+  late final TemplateLocator templateLocator =
+      _templateLocator ?? TemplateLocator(flutterRoot: _cache.flutterRoot);
 
   @override
   TemplateRenderer get templateRenderer => _templateRenderer ?? _FakeTemplateRenderer();

@@ -72,7 +72,7 @@ abstract interface class FlutterCommandRunnerContext
         ShutdownHooksProvider,
         StdioProvider,
         SystemClockProvider,
-        TemplatePathProviderProvider,
+        TemplateLocatorProvider,
         TemplateRendererProvider,
         ToolContextProvider,
         UserMessagesProvider {}
@@ -118,7 +118,7 @@ class FlutterCommandRunner extends CommandRunner<void> {
     required this.featureFlags,
     required this.plistParser,
     required this.pub,
-    required this.templatePathProvider,
+    required this.templateLocator,
     required this.templateRenderer,
     required this.toolContext,
     this._verboseHelp = false,
@@ -412,8 +412,8 @@ class FlutterCommandRunner extends CommandRunner<void> {
   /// The [Pub] instance.
   final Pub pub;
 
-  /// The [TemplatePathProvider] instance.
-  final TemplatePathProvider templatePathProvider;
+  /// The [TemplateLocator] instance.
+  final TemplateLocator templateLocator;
 
   /// The [TemplateRenderer] instance.
   final TemplateRenderer templateRenderer;

@@ -384,7 +384,7 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     super.signals,
     super.stdio,
     super.systemClock,
-    this._templatePathProvider,
+    this._templateLocator,
     this._templateRenderer,
     super.toolContext,
     super.userMessages,
@@ -415,7 +415,7 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     super.signals,
     super.stdio,
     super.systemClock,
-    TemplatePathProvider? templatePathProvider,
+    TemplateLocator? templateLocator,
     TemplateRenderer? templateRenderer,
     super.toolContext,
     super.userMessages,
@@ -428,12 +428,9 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
            plistParser ??
            _fromProvider<PlistParserProvider, PlistParser>(other, (p) => p.plistParser),
        _pub = pub ?? _fromProvider<PubProvider, Pub>(other, (p) => p.pub),
-       _templatePathProvider =
-           templatePathProvider ??
-           _fromProvider<TemplatePathProviderProvider, TemplatePathProvider>(
-             other,
-             (p) => p.templatePathProvider,
-           ),
+       _templateLocator =
+           templateLocator ??
+           _fromProvider<TemplateLocatorProvider, TemplateLocator>(other, (p) => p.templateLocator),
        _templateRenderer =
            templateRenderer ??
            _fromProvider<TemplateRendererProvider, TemplateRenderer>(
@@ -446,7 +443,7 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
   final GradleUtils? _gradleUtils;
   final PlistParser? _plistParser;
   final Pub? _pub;
-  final TemplatePathProvider? _templatePathProvider;
+  final TemplateLocator? _templateLocator;
   final TemplateRenderer? _templateRenderer;
 
   @override
@@ -462,8 +459,8 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
   late final Pub pub = _pub ?? const ThrowingPub();
 
   @override
-  late final TemplatePathProvider templatePathProvider =
-      _templatePathProvider ?? TemplatePathProvider(flutterRoot: cache.flutterRoot);
+  late final TemplateLocator templateLocator =
+      _templateLocator ?? TemplateLocator(flutterRoot: cache.flutterRoot);
 
   @override
   late final TemplateRenderer templateRenderer =
@@ -570,7 +567,7 @@ class TestPubAndTargetDevicesCommandContext extends TestPubAndToolingCommandCont
     super.signals,
     super.stdio,
     super.systemClock,
-    super.templatePathProvider,
+    super.templateLocator,
     super.templateRenderer,
     super.toolContext,
     super.userMessages,
@@ -603,7 +600,7 @@ class TestPubAndTargetDevicesCommandContext extends TestPubAndToolingCommandCont
     super.signals,
     super.stdio,
     super.systemClock,
-    super.templatePathProvider,
+    super.templateLocator,
     super.templateRenderer,
     super.toolContext,
     super.userMessages,
@@ -663,7 +660,7 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
     super.signals,
     super.stdio,
     super.systemClock,
-    this._templatePathProvider,
+    this._templateLocator,
     this._templateRenderer,
     super.toolContext,
     super.userMessages,
@@ -704,7 +701,7 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
     super.signals,
     super.stdio,
     super.systemClock,
-    TemplatePathProvider? templatePathProvider,
+    TemplateLocator? templateLocator,
     TemplateRenderer? templateRenderer,
     super.toolContext,
     super.userMessages,
@@ -756,12 +753,9 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
        _shutdownHooks =
            shutdownHooks ??
            _fromProvider<ShutdownHooksProvider, ShutdownHooks>(other, (p) => p.shutdownHooks),
-       _templatePathProvider =
-           templatePathProvider ??
-           _fromProvider<TemplatePathProviderProvider, TemplatePathProvider>(
-             other,
-             (p) => p.templatePathProvider,
-           ),
+       _templateLocator =
+           templateLocator ??
+           _fromProvider<TemplateLocatorProvider, TemplateLocator>(other, (p) => p.templateLocator),
        _templateRenderer =
            templateRenderer ??
            _fromProvider<TemplateRendererProvider, TemplateRenderer>(
@@ -784,7 +778,7 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
   final ProcessManager? _processManager;
   final Pub? _pub;
   final ShutdownHooks? _shutdownHooks;
-  final TemplatePathProvider? _templatePathProvider;
+  final TemplateLocator? _templateLocator;
   final TemplateRenderer? _templateRenderer;
 
   @override
@@ -793,7 +787,7 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
       FlutterApplicationPackageFactory(
         androidSdkBuilder: () => androidContext.androidSdk,
         plistParserBuilder: () => plistParser,
-        templatePathProvider: templatePathProvider,
+        templateLocator: templateLocator,
         toolContext: toolContext,
       );
 
@@ -849,8 +843,8 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
   late final ShutdownHooks shutdownHooks = _shutdownHooks ?? ShutdownHooks();
 
   @override
-  late final TemplatePathProvider templatePathProvider =
-      _templatePathProvider ?? TemplatePathProvider(flutterRoot: cache.flutterRoot);
+  late final TemplateLocator templateLocator =
+      _templateLocator ?? TemplateLocator(flutterRoot: cache.flutterRoot);
 
   @override
   late final TemplateRenderer templateRenderer =

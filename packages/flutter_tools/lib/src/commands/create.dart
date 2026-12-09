@@ -49,7 +49,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
     required this.appleContext,
     required this.featureFlags,
     required this.pub,
-    required this.templatePathProvider,
+    required this.templateLocator,
     required this.templateRenderer,
     required super.toolContext,
     this.net,
@@ -180,7 +180,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
   final Pub pub;
 
   @override
-  final TemplatePathProvider templatePathProvider;
+  final TemplateLocator templateLocator;
 
   @override
   final TemplateRenderer templateRenderer;
@@ -630,7 +630,7 @@ class CreateCommand extends FlutterCommand with CreateBase {
         linuxPlatform: includeLinux,
         macOSPlatform: includeMacos || includeDarwin,
         plistParser: appleContext.plistParser,
-        templatePathProvider: templatePathProvider,
+        templateLocator: templateLocator,
         templateRenderer: templateRenderer,
         windowsPlatform: includeWindows,
         webPlatform: includeWeb,
