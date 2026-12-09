@@ -266,9 +266,11 @@ Future<void> testMain() async {
       <int>[0xFF, 0xFF, 0x00, 0xFF], // yellow
     ].expand((List<int> pixel) => pixel).toList();
 
-    Future<List<int>> decode(int? rowBytes) async {
+    // With `trimLastRow`, the buffer ends right after the last pixel, without
+    // the last row's padding. Native Skia accepts this.
+    Future<List<int>> decode(int? rowBytes, {bool trimLastRow = false}) async {
       final int stride = rowBytes ?? width * 4;
-      final pixels = Uint8List(stride * height);
+      final pixels = Uint8List(trimLastRow ? stride * (height - 1) + width * 4 : stride * height);
       for (var y = 0; y < height; y++) {
         pixels.setRange(y * stride, y * stride + width * 4, rgba, y * width * 4);
       }
@@ -299,8 +301,12 @@ Future<void> testMain() async {
       expect(await decode(width * 4), rgba);
     });
 
-    test('skips row padding', () async {
-      expect(await decode(width * 4 + 8), rgba);
+    test('skips row padding that is not a multiple of 4', () async {
+      expect(await decode(width * 4 + 3), rgba);
+    });
+
+    test('does not read past the last row', () async {
+      expect(await decode(width * 4 + 3, trimLastRow: true), rgba);
     });
   });
 

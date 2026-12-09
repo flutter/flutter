@@ -862,19 +862,13 @@ Future<Codec> createBmp(Uint8List pixels, int width, int height, int rowBytes, P
   bmpData.setUint32(0x42, 0xFF000000, Endian.little);
 
   var destinationByte = headerSize;
-  final source = ByteData.sublistView(pixels);
+  final Uint8List bmpBytes = bmpData.buffer.asUint8List();
+  final int rowLength = width * 4;
   // BMP is scanlined from bottom to top. Rearrange here.
   for (int rowCount = height - 1; rowCount >= 0; rowCount -= 1) {
-    int sourceByte = rowCount * rowBytes;
-    for (var colCount = 0; colCount < width; colCount += 1) {
-      bmpData.setUint32(
-        destinationByte,
-        source.getUint32(sourceByte, Endian.little),
-        Endian.little,
-      );
-      destinationByte += 4;
-      sourceByte += 4;
-    }
+    final int sourceByte = rowCount * rowBytes;
+    bmpBytes.setRange(destinationByte, destinationByte + rowLength, pixels, sourceByte);
+    destinationByte += rowLength;
   }
 
   return instantiateImageCodec(bmpData.buffer.asUint8List());
