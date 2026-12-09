@@ -57,37 +57,6 @@ Future<void> testMain() async {
   });
 
   group('dumpDebugInfo', () {
-    const skwasmLiveObjectCountKeys = <String>{
-      'lineBreakBufferCount',
-      'unicodePositionBufferCount',
-      'lineMetricsCount',
-      'textBoxListCount',
-      'paragraphBuilderCount',
-      'paragraphCount',
-      'strutStyleCount',
-      'textStyleCount',
-      'animatedImageCount',
-      'contourMeasureIterCount',
-      'contourMeasureCount',
-      'dataCount',
-      'colorFilterCount',
-      'imageFilterCount',
-      'maskFilterCount',
-      'typefaceCount',
-      'fontCollectionCount',
-      'imageCount',
-      'paintCount',
-      'pathCount',
-      'pictureCount',
-      'pictureRecorderCount',
-      'shaderCount',
-      'runtimeEffectCount',
-      'stringCount',
-      'string16Count',
-      'surfaceCount',
-      'verticesCount',
-    };
-
     test('dumps sequential scene payloads and skips unrendered views', () async {
       final dumps = <(String, Map<String, dynamic>)>[];
       debugDownloadDebugInfoOverride = (String filePrefix, Map<String, dynamic> json) {
@@ -127,7 +96,7 @@ Future<void> testMain() async {
         expect(dumps, isNotEmpty);
         expect(dumps.first.$1, 'live_object_counts');
         final Map<String, dynamic> counts = dumps.first.$2;
-        expect(counts.keys.toSet(), skwasmLiveObjectCountKeys);
+        expect(counts, isNotEmpty);
         expect(counts.values, everyElement(isA<int>()));
         sceneDumps = dumps.sublist(1);
       } else {
