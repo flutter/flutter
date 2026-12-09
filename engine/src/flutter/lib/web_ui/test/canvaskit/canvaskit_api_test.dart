@@ -377,6 +377,16 @@ half4 main(vec2 fragCoord) {
     final SkRuntimeEffect? invalidEffect = MakeRuntimeEffect(kInvalidSkSlProgram);
     expect(invalidEffect, isNull);
 
+    // Invalid SkSL reports the compiler error through onError.
+    final errors = <String>[];
+    final SkRuntimeEffect? undefinedSymbolEffect = MakeRuntimeEffect(
+      'half4 main(vec2 fragCoord) { return undefinedColor; }',
+      onError: errors.add,
+    );
+    expect(undefinedSymbolEffect, isNull);
+    expect(errors, hasLength(1));
+    expect(errors.single, contains('undefinedColor'));
+
     final JSFloat32Array emptyUniforms = Float32List(0).toJS;
     final SkShader? shader = effect!.makeShader(emptyUniforms);
     expect(shader, isNotNull);
@@ -406,6 +416,10 @@ return u_color;
         .makeShader(uniformData.toJS);
 
     expect(shaderWithUniform, isNotNull);
+
+    expect(effect.isDeleted(), isFalse);
+    effect.delete();
+    expect(effect.isDeleted(), isTrue);
   });
 }
 
