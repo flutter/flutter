@@ -444,8 +444,9 @@ and a flat copy fails `codesign`).
 run (the flutter_drone recipe sets `SHARD` and `SUBSHARD` and runs it, and
 sets nothing else). On a Linux or macOS host the framework_tests shard
 (widgets, libraries, impeller, slow, misc), the tool_tests shard's general
-subshard, tool_tests_commands, web_tool_tests and tool_integration_tests
-run their tests under Bazel on the prebuilt engine (`dev/bots/bazel.dart`;
+subshard, tool_tests_commands, web_tool_tests, tool_integration_tests and
+snippets (dev/snippets' tests) run their tests under Bazel on the prebuilt
+engine (`dev/bots/bazel.dart`;
 `useBazel` in `utils.dart`) -- by default, so the existing `.ci.yaml` targets
 run their shards under Bazel with no `.ci.yaml` change. `--no-bazel` runs a shard through `flutter test`
 and `dart test` as before; Windows does so always (no bazelisk release is
