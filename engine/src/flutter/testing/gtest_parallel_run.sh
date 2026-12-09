@@ -19,6 +19,22 @@
 # logs go to the undeclared outputs, and its timing cache to the test's
 # temporary directory.
 #
+# The runner's own options follow its path. One of them may be another
+# --repeat, which replaces the one added here, the last being the one that
+# counts: run_tests.py gives the Vulkan synchronization validation run of
+# impeller_unittests no repeat.
+#
+# $FLUTTER_GTEST_ALLOWED_FAILURE_OUTPUT, when set, is run_tests.py's
+# allowed_failure_output for the suite, a string a line: a run that fails
+# with one of them in its output passes all the same, as its command does
+# there (a Mac's impeller_unittests and two messages of the Metal compiler,
+# flutter/flutter#123733).
+#
+# On a Mac the directory of the GPU test backends goes on DYLD_LIBRARY_PATH
+# here as well as in testing/xvfb_run.sh, which says why it is needed: this
+# script is run by /bin/bash, a protected binary, from whose environment
+# dyld takes every DYLD_* variable the display wrapper has set.
+#
 # Usage: gtest_parallel_run.sh <python3> <gtest-parallel> [options...] <binary> -- [arguments...]
 #   options:   gtest-parallel's own (run_tests.py's --timeout=90 for ui_unittests)
 #   arguments: the binary's (flow_unittests' --golden-dir, after run_tests.py's --)
@@ -61,5 +77,29 @@ fi
 cache="${TEST_TMPDIR:-${TMPDIR:-/tmp}}/gtest_parallel_run.cache"
 mkdir -p "$cache"
 export XDG_CACHE_HOME="$cache"
+if [[ "$(uname -s)" == Darwin && -n "${FLUTTER_TEST_LIBRARY_PATH:-}" ]]; then
+  export DYLD_LIBRARY_PATH="$PWD/$FLUTTER_TEST_LIBRARY_PATH${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+fi
 
-exec "$python" -B "$runner" "${options[@]}" "$@"
+if [[ -z "${FLUTTER_GTEST_ALLOWED_FAILURE_OUTPUT:-}" ]]; then
+  exec "$python" -B "$runner" "${options[@]}" "$@"
+fi
+
+# run_tests.py's allowed_failure_output: its run_cmd lets a command that
+# failed pass when the command's output, both streams, holds one of the
+# strings.
+log="${TEST_TMPDIR:-${TMPDIR:-/tmp}}/gtest_parallel_run.log"
+set +e
+"$python" -B "$runner" "${options[@]}" "$@" 2>&1 | tee "$log"
+status=${PIPESTATUS[0]}
+set -e
+if [[ "$status" -ne 0 ]]; then
+  while IFS= read -r allowed; do
+    if [[ -n "$allowed" ]] && grep -q -F -e "$allowed" "$log"; then
+      echo "gtest_parallel_run.sh: the run failed (exit code $status) with \"$allowed\" in its output:"
+      echo "allowed, as testing/run_tests.py allows it (allowed_failure_output)."
+      exit 0
+    fi
+  done <<< "$FLUTTER_GTEST_ALLOWED_FAILURE_OUTPUT"
+fi
+exit "$status"
