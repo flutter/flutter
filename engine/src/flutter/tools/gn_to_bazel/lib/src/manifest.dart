@@ -1778,6 +1778,12 @@ exports_files([
 # headers directory as a header search path.
 exports_files(["framework/Source/FlutterChannelsTest.m"])
 
+# The symbols the frameworks' dylibs keep out of their dynamic symbol tables
+# (the Swift ones: the frameworks have no Swift API). The iOS and the macOS
+# shell's shared_library() each name the file as a linker input (`inputs`,
+# and `-unexported_symbols_list` in ldflags) from their own packages.
+exports_files(["unexported_symbols.sym"])
+
 filegroup(
     name = "framework_headers",
     srcs = glob(["framework/Headers/*.h"]),

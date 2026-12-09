@@ -9389,6 +9389,61 @@ shared_library("x") {
     );
 
     test(
+      'a linker input of another package: `inputs`, and a path that is an ldflags entry of its own',
+      () async {
+        // The iOS and the macOS frameworks' dylibs and the list of symbols
+        // they do not export, a file of darwin/common: `inputs` names it, and
+        // ldflags hands it to the linker as an entry of its own.
+        const layout = OutputLayout.main(
+          packages: <String>{'engine/src/flutter/common', 'engine/src/flutter/example'},
+        );
+        final GnSourceTree tree = sourceTree(<String, String>{
+          'flutter/common/unexported.sym': '',
+          'flutter/example/BUILD.gn': r'''
+shared_library("x") {
+  sources = [ "a.cc" ]
+  inputs = [ "//flutter/common/unexported.sym" ]
+  ldflags = [
+    "-Wl,-install_name,@rpath/X.framework/X",
+    "-Xlinker",
+    "-unexported_symbols_list",
+    "-Xlinker",
+    rebase_path(inputs[0], root_build_dir),
+  ]
+}
+''',
+        });
+        final String output = emitBuildFile(
+          evaluateIn(tree, '//flutter/example/BUILD.gn'),
+          gnPackage: '//flutter/example',
+          layout: layout,
+          tree: tree,
+        );
+        // Once, though `inputs` and the flag both name the file. The label is
+        // the other package's, which has to export the file (its appendix in
+        // the manifest).
+        expect(
+          output,
+          contains(
+            '    additional_linker_inputs = ["//engine/src/flutter/common:unexported.sym"],\n',
+          ),
+        );
+        expect(
+          output,
+          contains(r'''
+    linkopts = [
+        "-Wl,-install_name,@rpath/X.framework/X",
+        "-Xlinker",
+        "-unexported_symbols_list",
+        "-Xlinker",
+        "$(execpath //engine/src/flutter/common:unexported.sym)",
+    ],
+'''),
+        );
+      },
+    );
+
+    test(
       "a config's locals carry nothing; a define names a generated file by its run-time path",
       () async {
         // The embedder's embedder_jit_snapshot_setup: four paths computed in
