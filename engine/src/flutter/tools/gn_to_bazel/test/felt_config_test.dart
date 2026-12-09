@@ -55,6 +55,56 @@ test-suites:
     enable-ci: false
 ''';
 
+  // felt's copy step, as far as its test fonts go (dev/steps/copy_artifacts_step.dart).
+  const copyStep = r'''
+class CopyArtifactsStep implements PipelineStep {
+  Future<void> copyTestFonts() async {
+    const testFonts = <String, String>{
+      'Ahem': 'ahem.ttf',
+      'Roboto': 'Roboto-VariableFont_wdth,wght.ttf',
+      'Noto Naskh Arabic UI': 'NotoNaskhArabic-Regular.ttf',
+    };
+
+    final String fontsPath = pathlib.join(
+      environment.flutterDirectory.path,
+      'txt',
+      'third_party',
+      'fonts',
+    );
+
+    final fontManifest = <dynamic>[];
+    for (final MapEntry<String, String> fontEntry in testFonts.entries) {
+      final String family = fontEntry.key;
+      final String fontFile = fontEntry.value;
+
+      fontManifest.add(<String, dynamic>{
+        'family': family,
+        'fonts': <dynamic>[
+          <String, String>{
+            'asset': 'fonts/$fontFile',
+            // The variable weight range, for the browser's FontFace.
+            if (family == 'Roboto') 'weight': '100 900',
+          },
+        ],
+      });
+
+      final sourceTtf = io.File(pathlib.join(fontsPath, fontFile));
+      final destinationTtf = io.File(
+        pathlib.join(environment.webTestsArtifactsDir.path, 'assets', 'fonts', fontFile),
+      );
+      await destinationTtf.create(recursive: true);
+      await sourceTtf.copy(destinationTtf.path);
+    }
+
+    final fontManifestFile = io.File(
+      pathlib.join(environment.webTestsArtifactsDir.path, 'assets', 'FontManifest.json'),
+    );
+    await fontManifestFile.create(recursive: true);
+    await fontManifestFile.writeAsString(const JsonEncoder.withIndent('  ').convert(fontManifest));
+  }
+}
+''';
+
   group('FeltConfig', () {
     test('reads the five tables and the references among them', () {
       final config = FeltConfig.parse(yaml);
@@ -198,6 +248,138 @@ test-suites:
       for (final FeltTestSuite suite in config.testSuites.values) {
         expect(config.testBundles, contains(suite.testBundle));
         expect(config.runConfigs, contains(suite.runConfig));
+      }
+    });
+  });
+
+  group('FeltTestFont', () {
+    const families = <String>['Ahem', 'Roboto', 'Noto Naskh Arabic UI'];
+    const files = <String>[
+      'ahem.ttf',
+      'Roboto-VariableFont_wdth,wght.ttf',
+      'NotoNaskhArabic-Regular.ttf',
+    ];
+
+    test(
+      "reads the copy step's fonts in its table's order, and what the manifest says of each",
+      () {
+        final List<FeltTestFont> fonts = FeltTestFont.parseCopyStep(copyStep);
+        expect(fonts.map((FeltTestFont font) => font.family), families);
+        expect(fonts.map((FeltTestFont font) => font.file), files);
+        expect(fonts[0].descriptors, isEmpty);
+        expect(fonts[1].descriptors, <String, String>{'weight': '100 900'});
+        expect(fonts[2].descriptors, isEmpty);
+      },
+    );
+
+    test('type annotations and trailing commas may come and go', () {
+      final String plain = copyStep
+          .replaceFirst('const testFonts = <String, String>{', 'const testFonts = {')
+          .replaceFirst('final String fontsPath', 'final fontsPath')
+          .replaceFirst("'fonts',\n    );", "'fonts'\n    );")
+          .replaceFirst('final fontManifest = <dynamic>[];', 'final fontManifest = [];')
+          .replaceFirst('final MapEntry<String, String> fontEntry', 'final fontEntry')
+          .replaceFirst('final String family', 'final family')
+          .replaceFirst('final String fontFile', 'final fontFile')
+          .replaceFirst('fontManifest.add(<String, dynamic>{', 'fontManifest.add({')
+          .replaceFirst("'fonts': <dynamic>[", "'fonts': [")
+          .replaceFirst("<String, String>{\n            'asset'", "{\n            'asset'")
+          .replaceFirst("'weight': '100 900',", "'weight': '100 900'");
+      expect(RegExp('<String, (String|dynamic)>|<dynamic>').allMatches(plain), isEmpty);
+      final List<FeltTestFont> fonts = FeltTestFont.parseCopyStep(plain);
+      expect(fonts.map((FeltTestFont font) => font.family), families);
+      expect(fonts.map((FeltTestFont font) => font.file), files);
+      expect(fonts[1].descriptors, <String, String>{'weight': '100 900'});
+    });
+
+    test('a method written another way is refused, and the message says what was not found', () {
+      void refused(String from, String to, String message) {
+        final String source = copyStep.replaceFirst(from, to);
+        expect(source, isNot(copyStep), reason: from);
+        expect(
+          () => FeltTestFont.parseCopyStep(source),
+          throwsA(
+            isA<FormatException>().having((FormatException e) => e.message, 'message', message),
+          ),
+          reason: from,
+        );
+      }
+
+      refused('copyTestFonts()', 'copyFonts()', 'there is no method copyTestFonts');
+      refused(
+        "'Ahem': 'ahem.ttf',",
+        "'Ahem': ahem,",
+        'copyTestFonts has no table of families and files (testFonts)',
+      );
+      refused(
+        "'third_party',",
+        "'fonts_of_another_place',",
+        'copyTestFonts no longer takes the fonts from txt/third_party/fonts',
+      );
+      refused(
+        "'assets', 'fonts', fontFile",
+        "'assets', 'test_fonts', fontFile",
+        "copyTestFonts no longer copies a font to the artifacts' assets/fonts under its own name",
+      );
+      refused(
+        "withIndent('  ')",
+        "withIndent('    ')",
+        "copyTestFonts no longer writes the manifest to the artifacts' assets/FontManifest.json, "
+            'indented by two spaces',
+      );
+      refused(
+        "'family': family,",
+        "'family': family.toLowerCase(),",
+        'copyTestFonts no longer writes one FontManifest.json entry a font the way the converter '
+            'reads it',
+      );
+      refused(
+        'await fontManifestFile.create',
+        'fontManifest.shuffle();\n    await fontManifestFile.create',
+        'copyTestFonts touches fontManifest elsewhere than where it is made, filled and written',
+      );
+      refused(
+        "family == 'Roboto'",
+        "family == 'Robot'",
+        'copyTestFonts describes a family its table does not have: Robot',
+      );
+    });
+
+    test('the fonts go into the Starlark dict in their own order, each with its descriptors', () {
+      final String starlark = FeltConfig.parse(
+        yaml,
+        testFonts: FeltTestFont.parseCopyStep(copyStep),
+      ).toStarlark();
+      expect(
+        starlark,
+        contains(
+          '    "test_fonts": [\n'
+          '        {"family": "Ahem", "file": "ahem.ttf"},\n'
+          '        {"descriptors": {"weight": "100 900"}, "family": "Roboto", '
+          '"file": "Roboto-VariableFont_wdth,wght.ttf"},\n'
+          '        {"family": "Noto Naskh Arabic UI", "file": "NotoNaskhArabic-Regular.ttf"},\n'
+          '    ],\n'
+          '    "test_sets": {\n',
+        ),
+      );
+      // No font, an empty list, as buildifier writes one.
+      expect(FeltConfig.parse(yaml).toStarlark(), contains('    "test_fonts": [],\n'));
+    });
+
+    test("reads the engine's own copy step, whose fonts are in txt/third_party/fonts", () {
+      final String engine = p.normalize(p.join(Directory.current.path, '..', '..'));
+      final file = File(
+        p.join(engine, 'lib', 'web_ui', 'dev', 'steps', 'copy_artifacts_step.dart'),
+      );
+      expect(file.existsSync(), isTrue, reason: file.path);
+      final List<FeltTestFont> fonts = FeltTestFont.parseCopyStep(file.readAsStringSync());
+      expect(fonts, isNotEmpty);
+      for (final font in fonts) {
+        expect(
+          File(p.join(engine, 'txt', 'third_party', 'fonts', font.file)).existsSync(),
+          isTrue,
+          reason: font.file,
+        );
       }
     });
   });

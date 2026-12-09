@@ -39,7 +39,7 @@ its build directory. `web_ui_test_artifacts` lays felt's
 `out/web_tests/artifacts` as one directory, the same for every test
 (CanvasKit, skwasm and flutter.js straight from
 `flutter_web_sdk_archive_release`'s entries -- the web SDK's layout is
-felt's -- the five fonts with a `FontManifest.json`, `@google_fonts_for_unit_tests`
+felt's -- felt's test fonts with their `FontManifest.json`, `@google_fonts_for_unit_tests`
 as the fallback fonts, `@skia//:resources_images_tree` less the invalid
 files, the host page with `web_ui_host_page`'s dart2js of `host.dart`:
 107 MB in 1,011 files, copied once); `web_ui_test` puts it and the
@@ -82,8 +82,16 @@ configurations, test sets with their directories, bundles with their set
 and compile configurations, run configurations with their browser, suites
 with their bundle, run configuration and artifact dependencies), the names
 and the references among them; a run configuration's flags and variant
-stay felt's, read from the YAML by suite name at run time. `--check`
-compares the two files as it compares the generated BUILD files. One macro
+stay felt's, read from the YAML by suite name at run time. A sixth table is
+not the YAML's: the test fonts, which felt's copy step names in its own
+source (`dev/steps/copy_artifacts_step.dart`'s `copyTestFonts`: a family and
+a file each, and the `FontManifest.json` entry it writes for them). The
+converter reads that method as text, and strictly -- where the fonts come
+from, where they and the manifest go, the shape of an entry -- so a font
+felt adds or replaces is a rerun of the converter, and a method written
+another way stops it with what it did not find, before the build's manifest
+can differ from felt's. `--check` compares the generated file with both
+sources as it compares the generated BUILD files. One macro
 call, `web_ui_tests(name = "tests", config = FELT_CONFIG, browsers =
 {...})`, declares everything above: the suites whose run configuration
 names one of the browsers given (Chrome's and Firefox's: Chrome for

@@ -286,16 +286,6 @@ web_ui_host_page = rule(
 # (dev/steps/copy_artifacts_step.dart, out/web_tests/artifacts), as one
 # directory.
 
-# felt's test fonts (copy_artifacts_step.dart's copyTestFonts): family to
-# file of txt/third_party/fonts, in the FontManifest.json's order.
-_FONTS = [
-    ("Ahem", "ahem.ttf"),
-    ("Roboto", "Roboto-Regular.ttf"),
-    ("RobotoVariable", "RobotoSlab-VariableFont_wght.ttf"),
-    ("Noto Naskh Arabic UI", "NotoNaskhArabic-Regular.ttf"),
-    ("Noto Color Emoji", "NotoColorEmoji.ttf"),
-]
-
 def _repository_relative(file):
     """A file's path under its own repository (another repository's short_path begins with ../<repository>/)."""
     path = file.short_path
@@ -312,15 +302,10 @@ def _web_ui_test_artifacts_impl(ctx):
         # canvaskit/skwasm*, canvaskit/wimp*, flutter_js/).
         if path.startswith("canvaskit/") or path.startswith("flutter_js/"):
             entries[path] = file
-    fonts = {f.basename: f for f in ctx.files.fonts}
-    manifest = []
-    for family, name in _FONTS:
-        if name not in fonts:
-            fail("%s: fonts lacks %s" % (ctx.label, name))
-        entries["assets/fonts/" + name] = fonts[name]
-        manifest.append({"family": family, "fonts": [{"asset": "fonts/" + name}]})
+    for file in ctx.files.fonts:
+        entries["assets/fonts/" + file.basename] = file
     manifest_file = ctx.actions.declare_file(ctx.label.name + ".FontManifest.json")
-    ctx.actions.write(manifest_file, json.encode_indent(manifest, indent = "  "))
+    ctx.actions.write(manifest_file, ctx.attr.font_manifest)
     entries["assets/FontManifest.json"] = manifest_file
     for file in ctx.files.fallback_fonts:
         entries["assets/fallback_fonts/" + _repository_relative(file)] = file
@@ -374,7 +359,8 @@ web_ui_test_artifacts = rule(
     doc = "felt's out/web_tests/artifacts as its copy step lays it, in one directory: what every test of lib/web_ui loads.",
     attrs = {
         "web_sdk": attr.label(providers = [ZipBundleInfo], mandatory = True, doc = "The web SDK's archive (flutter-web-sdk.zip's bundle): CanvasKit, skwasm and flutter.js come from it."),
-        "fonts": attr.label_list(allow_files = True, mandatory = True, doc = "The test fonts of txt/third_party/fonts (_FONTS)."),
+        "fonts": attr.label_list(allow_files = True, mandatory = True, doc = "The test fonts (felt's copyTestFonts), laid as assets/fonts by name."),
+        "font_manifest": attr.string(mandatory = True, doc = "The text of assets/FontManifest.json: the fonts' families and files, as felt's copy step writes them."),
         "fallback_fonts": attr.label_list(allow_files = True, doc = "The fallback fonts (@google_fonts_for_unit_tests), laid as assets/fallback_fonts."),
         "test_images": attr.label_list(allow_files = True, doc = "Skia's resources/images, laid as test_images."),
         "host_files": attr.label_list(allow_files = True, doc = "The host page: index.html, host.css, favicon.ico and host.dart.js, laid as host/."),
@@ -552,7 +538,7 @@ def web_ui_tests(
         runtime_package_config,
         package_files,
         web_sdk,
-        fonts,
+        font_directory,
         fallback_fonts = [],
         test_images = [],
         host_files = [],
@@ -589,7 +575,8 @@ def web_ui_tests(
       runtime_package_config: felt's package configuration in the runfiles layout.
       package_files: the package's files felt and the runner read at run time.
       web_sdk: the web SDK's archive bundle.
-      fonts: the test fonts.
+      font_directory: the label of the directory of the test fonts (`//engine/src/flutter/txt:third_party/fonts`):
+        a font of `config`'s `test_fonts`, the table of felt's copy step, is `<font_directory>/<its file>`.
       fallback_fonts: the fallback fonts.
       test_images: Skia's test images.
       host_files: the host page's files.
@@ -634,10 +621,19 @@ def web_ui_tests(
             test_set = config["test_sets"][spec["test_set"]],
             tests = test_sets[spec["test_set"]],
         )
+
+    # felt's test fonts, and the FontManifest.json its copy step writes of
+    # them: an entry a font, the family and the file's place among the
+    # assets, with what the step says of the file besides.
+    font_manifest = [
+        {"family": font["family"], "fonts": [{"asset": "fonts/" + font["file"]} | font.get("descriptors", {})]}
+        for font in config["test_fonts"]
+    ]
     web_ui_test_artifacts(
         name = name + "_artifacts",
         fallback_fonts = fallback_fonts,
-        fonts = fonts,
+        font_manifest = json.encode_indent(font_manifest, indent = "  "),
+        fonts = ["%s/%s" % (font_directory, font["file"]) for font in config["test_fonts"]],
         host_files = host_files,
         tags = bundle_tags,
         test_images = test_images,

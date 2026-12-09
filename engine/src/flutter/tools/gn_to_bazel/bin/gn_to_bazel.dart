@@ -406,15 +406,28 @@ Future<int> _builderOutputs(
 }
 
 /// Writes (or, with [check], compares) lib/web_ui/felt_config.bzl from
-/// lib/web_ui/test/felt_config.yaml; returns the number of failures.
+/// lib/web_ui/test/felt_config.yaml and the test fonts of felt's copy step
+/// (dev/steps/copy_artifacts_step.dart); returns the number of failures.
 Future<int> _feltOutputs(String root, {required String? buildifier, required bool check}) async {
   final String webUiDir = p.join(root, 'flutter/lib/web_ui');
   final yaml = File(p.join(webUiDir, 'test/felt_config.yaml'));
+  final copyStep = File(p.join(webUiDir, 'dev/steps/copy_artifacts_step.dart'));
   final bzl = File(p.join(webUiDir, 'felt_config.bzl'));
   final String relative = p.relative(bzl.path, from: root);
+  final List<FeltTestFont> testFonts;
+  try {
+    testFonts = FeltTestFont.parseCopyStep(copyStep.readAsStringSync());
+  } on FormatException catch (e) {
+    stderr.writeln(
+      'error: ${p.relative(copyStep.path, from: root)}: ${e.message} '
+      "(build_defs/web/web_ui_tests.bzl's web_ui_test_artifacts lays the same fonts and "
+      "manifest; tools/gn_to_bazel's lib/src/felt_config.dart reads the method)",
+    );
+    return 1;
+  }
   String content;
   try {
-    content = FeltConfig.parse(yaml.readAsStringSync()).toStarlark();
+    content = FeltConfig.parse(yaml.readAsStringSync(), testFonts: testFonts).toStarlark();
   } on FormatException catch (e) {
     stderr.writeln('error: ${p.relative(yaml.path, from: root)}: ${e.message}');
     return 1;
@@ -425,15 +438,18 @@ Future<int> _feltOutputs(String root, {required String? buildifier, required boo
   if (check) {
     if (!bzl.existsSync() || bzl.readAsStringSync() != content) {
       stderr.writeln(
-        '$relative is out of date with respect to flutter/lib/web_ui/test/felt_config.yaml; '
-        'rerun tools/gn_to_bazel',
+        '$relative is out of date with respect to flutter/lib/web_ui/test/felt_config.yaml or '
+        'flutter/lib/web_ui/dev/steps/copy_artifacts_step.dart; rerun tools/gn_to_bazel',
       );
       return 1;
     }
     return 0;
   }
   bzl.writeAsStringSync(content);
-  stdout.writeln('flutter/lib/web_ui/test/felt_config.yaml -> $relative');
+  stdout.writeln(
+    'flutter/lib/web_ui/test/felt_config.yaml, '
+    'flutter/lib/web_ui/dev/steps/copy_artifacts_step.dart -> $relative',
+  );
   return 0;
 }
 

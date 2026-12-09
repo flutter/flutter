@@ -77,7 +77,13 @@ configuration (`lib/src/felt_config.dart`, which parses it as felt's own
 writes `lib/web_ui/felt_config.bzl`: `FELT_CONFIG`, the five tables as one
 Starlark dict, from which `lib/web_ui/BUILD.bazel`'s one `web_ui_tests` call
 (build_defs/web/web_ui_tests.bzl) declares the bundles, the tests per file
-and suite, and the suites; `--check` covers it too.
+and suite, and the suites; `--check` covers it too. A sixth table,
+`test_fonts`, is the fonts of felt's copy step with what its
+`FontManifest.json` says of each, read from the text of
+`lib/web_ui/dev/steps/copy_artifacts_step.dart`'s `copyTestFonts`
+(`FeltTestFont.parseCopyStep`): strictly, so that a method written another
+way is an error that says what was not found, not a table that differs
+from felt's.
 
 By default the converter assumes the Linux x64 *host* and leaves the
 *target* open (`generationAssumptions` in `bazel_mapping.dart`): the host
