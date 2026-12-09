@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-// The emsdk spike's module (phased_plan metric 0.6): an embind module with
+// The emsdk spike's module: an embind module with
 // one function of each kind the web engine exports -- an embind binding
 // and a plain C export -- compiled and linked by the Emscripten toolchain
 // (build/bazel/toolchains/emscripten) and run by spike_test under the

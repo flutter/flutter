@@ -20,7 +20,7 @@ A framework bundle laid file by file is made a bundle again afterwards
 reaches a build through a glob that followed its directory links, so its
 files come three times over -- under Versions/A, Versions/Current and the
 top level -- and a codesign of the copy finds the bundle's format
-ambiguous (the apple shard under --config=prebuilt_engine, a Mac's T78).
+ambiguous (the apple shard under --config=prebuilt_engine).
 """
 
 import argparse

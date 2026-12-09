@@ -671,8 +671,8 @@ def web_ui_tests(
     # The suites a wildcard build runs on this host. A test_suite runs what
     # it lists, `manual` or not, so a browser whose suites are manual here
     # (browser_tags: Firefox on a Mac) is left to its own `<browser>_tests`,
-    # run by name; listed here, the wildcard would run them after all (the
-    # Mac's T56: 377 Firefox suites run and killed at launch). The suites
+    # run by name; listed here, the wildcard would run them after all (on a
+    # Mac that was every Firefox test, run and killed at launch). The suites
     # felt keeps off CI are left out the same way.
     native.test_suite(
         name = name,

@@ -1003,8 +1003,8 @@ done < <(sed -n 's|^// FlutterTesterOptions=||p' "$runfiles/{source}")
 cd "$runfiles/engine/src"
 # An array that may be empty is expanded as `${{a[@]+"${{a[@]}}"}}`: under
 # `set -u`, a Mac's /bin/bash (3.2) counts an empty array's expansion an
-# unbound variable, where 4.4 and later do not (the Mac's T17: every Dart
-# test failed on it).
+# unbound variable, where 4.4 and later do not (every Dart test failed
+# on a Mac for it).
 command=("$runfiles/{tester}" "$@" ${{options[@]+"${{options[@]}}"}} \\
   --use-test-fonts \\
   "--icu-data-file-path=$runfiles/{icu_data}" \\

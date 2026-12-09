@@ -1,7 +1,7 @@
 # The Fuchsia toolchain: the rules_fuchsia spike (metric 0.7)
 
 This directory holds the engine's end of the Fuchsia Bazel SDK, at the stage
-of the Phase 0 spike: the rules (`@rules_fuchsia`) wired to the IDK and the
+of a spike: the rules (`@rules_fuchsia`) wired to the IDK and the
 clang the checkout already has, a Python toolchain for the rules' tools, and
 a test package built with them. Nothing here is part of the Linux host build.
 
@@ -98,7 +98,7 @@ since 2026-10-20 (the user's call: the engine's pin moves ahead of Skia's
 8.2.1, which only matters once Skia is consumed as a module, and then the
 consumer's Bazel runs), so the spike builds with the pinned version.
 
-## What the Fuchsia phase will have to decide
+## What a Fuchsia build will have to decide
 
 - Whose toolchain configuration: the rules' `cc_toolchain` compiles with
   the SDK's defaults (`-g3 -gdwarf-5 -gz=zstd -ftrivial-auto-var-init=pattern

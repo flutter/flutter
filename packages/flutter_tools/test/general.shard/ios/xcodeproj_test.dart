@@ -2009,7 +2009,7 @@ PODS:
       // A Bazel build directory holds local_engine.json (the layout the
       // tool reads) under bazel-out, not under an out/<name>: the Xcode
       // build phases get its path alone, which xcode_backend.dart hands
-      // back as --local-engine, and no FLUTTER_ENGINE (the Mac's T30).
+      // back as --local-engine, and no FLUTTER_ENGINE.
       const target =
           '/checkout/engine/src/out/bazel-out/ios_sim_arm64_debug-dbg/bin/engine/src/flutter';
       const host =

@@ -4,7 +4,7 @@
 
 # gen_keycodes' sources and its tests under Bazel: each test compiled by
 # the frontend server for the VM and run by package:test's precompiled
-# runner (build_defs/dart/dart_test.bzl; research/15).
+# runner (build_defs/dart/dart_test.bzl).
 #
 #   bazel test //dev/tools/gen_keycodes:tests
 

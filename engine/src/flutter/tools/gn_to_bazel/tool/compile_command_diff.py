@@ -7,7 +7,7 @@
 The oracle (gn_desc_diff.dart) checks that the converter *reads* GN the way
 GN does; this checks what comes out the other end: for every source file
 both systems compile, the flags of the two compiler invocations. It is how
-the parity classes in the Phase 0 reports were measured.
+the two builds' compile flags were set side by side.
 
     cd engine/src
     gn gen out/host_debug_unopt --export-compile-commands

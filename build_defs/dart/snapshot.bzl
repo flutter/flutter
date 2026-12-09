@@ -20,9 +20,10 @@ The tools come from the wrapped Dart SDK build (../dart_wrap), in the
 target configuration: GN builds gen_snapshot in the host toolchain, which
 for a host build is the default toolchain, and the snapshot it writes must
 match the VM it is linked with (debug or release, asserts or not), so the
-tool and the library share a configuration here too. Cross builds, where
-GN's gen_snapshot is a host binary targeting another architecture, are a
-later phase.
+tool and the library share a configuration here too. In a cross build GN's
+gen_snapshot is a host binary targeting the other architecture, and the
+wrap's is the same: the host toolchain's of the target's own wrapped build
+(`gen_snapshot_host`).
 """
 
 load("//build_defs/gn:build_directory.bzl", "BuildDirectoryInfo")

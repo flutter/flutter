@@ -43,7 +43,7 @@ from the tests' SDK facsimile. The tool then wants:
   time, and the Gradle wrapper fetches its distribution; nothing of that is
   in the checkout, and a pinned mirror of it would be a gigabyte the Java
   tests' Maven lock (build_defs/java) is not. So these tests keep network
-  access (`network = True`, no `block-network`), by decision (10-26): they
+  access (`network = True`, no `block-network`), by design: they
   are the one part of the test suite that reaches the network for its
   build inputs, and their timing and reliability depend on it.
 

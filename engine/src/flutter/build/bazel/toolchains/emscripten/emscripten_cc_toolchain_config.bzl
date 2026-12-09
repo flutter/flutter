@@ -394,7 +394,7 @@ def _impl(ctx):
     # The drivers run the host's Python and the host's SDK binaries (node,
     # the SDK's clang): on a Linux host those run on the Linux workers too;
     # a Mac's are Mach-O, which a worker cannot execute (em++.sh: "cannot
-    # execute binary file: Exec format error", the Mac's T80 under
+    # execute binary file: Exec format error" under
     # --config=rbe_mac, whose CppCompile strategy names the workers first),
     # so there every action of the toolchain stays on the machine.
     local_only = [] if ctx.attr.host_tools_run_remotely else ["no-remote-exec"]

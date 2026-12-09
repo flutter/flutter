@@ -223,7 +223,7 @@ def _binary_entries(target, ctx):
     for binary in target[DefaultInfo].files.to_list():
         # GN's mac toolchain (build/toolchain/mac, iOS's too) links into the
         # build root as is and strips nothing: the frameworks' packaging
-        # strips and writes dSYMs (the Apple products' phase, research/20 M4).
+        # strips and writes dSYMs.
         if apple:
             entries.append((binary, binary.basename))
             continue

@@ -24,7 +24,7 @@ compiled by the Bazel-built impellerc as flutter_tools compiles it for
 flutter_tester (`--sksl --runtime-stage-vulkan --iplr`, the shader_lib
 include; shader_compiler.dart). Fonts (flutter_tester runs tests with
 --disable-asset-fonts) and NOTICES.Z (the packages' licenses, which
-LicenseRegistry reads) are not built; see research/15.
+LicenseRegistry reads) are not built.
 """
 
 FlutterTestAssetsInfo = provider(

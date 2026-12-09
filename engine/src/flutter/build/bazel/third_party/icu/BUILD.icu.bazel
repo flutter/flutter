@@ -259,8 +259,8 @@ filegroup(
     srcs = [
         "BUILD.gn",
         # The data files GN copies by target OS: the host's (common/), the
-        # engine's trimmed one (flutter/), Android's, iOS's (the Mac's T26:
-        # the Dart wrap's iOS build names it).
+        # engine's trimmed one (flutter/), Android's, iOS's (the Dart
+        # wrap's iOS build names it).
         "android/icudtl.dat",
         "common/icudtl.dat",
         "config.gni",

@@ -16,7 +16,7 @@ filegroup(
 
 # The package's tests: each compiled by the frontend server for the VM and
 # run by package:test's precompiled runner
-# (build_defs/dart/dart_test.bzl; research/15).
+# (build_defs/dart/dart_test.bzl).
 #
 #   bazel test //packages/fuchsia_remote_debug_protocol:tests
 dart_package_tests(

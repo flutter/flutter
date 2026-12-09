@@ -108,8 +108,8 @@ filegroup(name = "empty")
 # prebuilts/emsdk, which gclient's hook fills for this machine, or the
 # fetched tree, which the same installer fills for it; @cpython3 and
 # the esbuild beside it are the host's too), so its execution platform is
-# the host's -- a Linux x64 or an Apple-silicon Mac alike (the Mac's T41:
-# the web SDK in the tool tests' facsimile could not build there with the
+# the host's -- a Linux x64 or an Apple-silicon Mac alike (the web
+# SDK in the tool tests' facsimile could not build on a Mac with the
 # Linux x64 constraints spelled out).
 toolchain(
     name = "wasm32_emscripten_toolchain",

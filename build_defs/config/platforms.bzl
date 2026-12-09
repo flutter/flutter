@@ -13,7 +13,7 @@ and the engine's runtime mode is a Starlark flag
 (//engine/src/flutter/common:runtime_mode), which enters the name only
 through a transition's hash -- so --config=android_profile_arm64 and
 --config=android_release_arm64 wrote the same bazel-out/android_arm64-opt/
-and rebuilt each other's work (NEED_DECISION Q27).
+and rebuilt each other's work.
 
 The fix is Bazel's platform flags: `runtime_mode_platforms(name = "android_arm64",
 ...)` declares the platform and four children, `android_arm64_debug`,

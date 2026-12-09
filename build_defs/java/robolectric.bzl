@@ -6,8 +6,8 @@
 
 GN has no counterpart: `testing/run_tests.py --type java` runs Gradle in
 shell/platform/android/test_runner (AGP, the test dependencies from Maven at
-run time) over the build's flutter.jar. Here the same tests are Bazel's
-(D12, option b): `java_classes` compiles sources with `@openjdk`'s javac
+run time) over the build's flutter.jar. Here the same tests are Bazel's:
+`java_classes` compiles sources with `@openjdk`'s javac
 against `android.jar`, the embedding's jar and the pinned Maven jars
 (@maven_android_tests; maven.bzl) into one jar, and `robolectric_test` runs
 one test class with `@openjdk`'s java -- JUnit's console runner,

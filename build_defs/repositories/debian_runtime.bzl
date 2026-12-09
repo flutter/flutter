@@ -253,7 +253,7 @@ debian_runtime_sysroot = repository_rule(
 
 def _debian_runtime_extension_impl(mctx):
     # The archiver that unpacks the .debs runs on the host: the host's own
-    # clang's llvm-ar (a Mac's T41 met the Linux binary here).
+    # clang's llvm-ar (a Mac met the Linux binary here).
     host = host_platform_values(mctx.os.name, mctx.os.arch)
     debian_runtime_sysroot(
         name = "sysroot_linux_x64_runtime",

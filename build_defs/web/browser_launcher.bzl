@@ -216,8 +216,8 @@ def _browser_launcher_impl(ctx):
     # beside the script instead (<script>.runfiles/_main). The browser is
     # exec'd by its real path: a Mac's Chrome reaches its helpers and
     # frameworks through the app bundle, and the seatbelt sandbox refuses
-    # them when the bundle is entered through runfiles' symbolic links (the
-    # Mac's T42); on Linux the real directory holds the same files the
+    # them when the bundle is entered through runfiles' symbolic links;
+    # on Linux the real directory holds the same files the
     # symlinks do.
     ctx.actions.write(script, """#!/bin/bash
 # {label}: {browser}, its system libraries from {libraries}.

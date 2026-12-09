@@ -489,7 +489,7 @@ filegroup(
 
 # What the flutter tool reads from a developer's build, where Bazel built
 # it: `local_engine` writes local_engine.json beside the files
-# (build_defs/dist/local_engine.bzl; NEED_DECISION D15), a map from each
+# (build_defs/dist/local_engine.bzl), a map from each
 # GN path the tool reads to Bazel's file, and `--local-engine` /
 # `--local-engine-host` take the directory holding it -- the Gradle plugin
 # and the desktop CMake re-entry included. For a Linux host build:

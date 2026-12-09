@@ -47,7 +47,7 @@ def _expand(ctx, attribute, flags, single_token = False):
     subject to Make-variable substitution and Bourne shell tokenization; the
     converter escapes GN's strings for that reading (a define of a quoted
     string is `X=\\"...\\"`), so this rule must read them the same way or
-    the compiler sees the backslashes (T15: embedder_metal_unittests.mm's
+    the compiler sees the backslashes (embedder_metal_unittests.mm's
     TEST_ISOLATE_SNAPSHOT_DATA). A define must be one token, as cc_library
     insists.
     """

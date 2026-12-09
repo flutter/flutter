@@ -1559,7 +1559,7 @@ final class _Emitter {
   /// the `<name>_import` library a compiled target links the dylib through
   /// (flutter_shared_library), since a cc_import carries no headers or
   /// include directories of its own (ios_test_flutter includes OCMock's
-  /// headers through ocmock_src's all-dependent config: the Mac's T28).
+  /// headers through ocmock_src's all-dependent config).
   /// Private deps stay out, as GN keeps their headers from dependents'
   /// checks; the rule's own `deps`, which carry them, link the library.
   /// The ldflags of its public configs stay out too: GN gives those to the
@@ -6706,7 +6706,7 @@ final class _Emitter {
         // compiler flags inlined and, listed publicly, handed on. The
         // tables come first: a toolchain config (//build/config/...) has
         // its mapping there, and its file is not one the converter reads
-        // (the Mac's T19: build/config/compiler's is_posix).
+        // (build/config/compiler's is_posix).
         final bool mapped =
             configEffects.containsKey(config) || configEffects.containsKey(_gnLabel(config));
         final GnTarget? remote = local == null && !mapped ? _remoteConfig(config) : null;

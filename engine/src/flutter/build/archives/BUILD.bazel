@@ -1621,8 +1621,8 @@ filegroup(
 # gen_snapshots' below -- <host>-profile and <host>-release the other
 # modes' (gen_snapshot and the embedding, built under that mode's
 # configuration: in_configuration), common/ the patched SDK's debug and
-# product archives. The directories exist for the Linux and Mac hosts (the
-# Mac's T43); elsewhere they are incompatible rather than failing the
+# product archives. The directories exist for the Linux and Mac hosts;
+# elsewhere they are incompatible rather than failing the
 # package's analysis.
 bundle_directory(
     name = "host_engine_directory",
@@ -2022,7 +2022,7 @@ bundle_directory(
 # configurations, through in_configuration.
 # The Linux host's for now: the JDK overlay (@openjdk) lays out a Linux
 # JDK, not a Mac's bundle (Contents/Home), so the jars' actions do not
-# analyze on a Mac (the Mac's T14).
+# analyze on a Mac.
 android_engine_artifacts(
     name = "android_engine",
     target_compatible_with = ["@platforms//os:linux"],

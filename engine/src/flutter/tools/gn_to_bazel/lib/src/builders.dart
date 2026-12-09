@@ -173,7 +173,7 @@ const Map<String, String> androidPlatforms = <String, String>{
 };
 
 /// The macOS platforms by tools/gn's `--mac-cpu` (build/bazel/toolchains:
-/// the macOS toolchains, research/20): a Mac's `--mac` builds and its host
+/// the macOS toolchains): a Mac's `--mac` builds and its host
 /// builds alike, since tools/gn's target CPU for a Mac host build is
 /// `--mac-cpu` (x64 unless given), not the Mac's own.
 const Map<String, String> macosPlatforms = <String, String>{
@@ -184,8 +184,8 @@ const Map<String, String> macosPlatforms = <String, String>{
 /// tools/gn's `--mac-cpu` default.
 const String defaultMacCpu = 'x64';
 
-/// The iOS platforms (build/bazel/toolchains: the iOS toolchains,
-/// research/21): a device's, and the simulator's by tools/gn's
+/// The iOS platforms (build/bazel/toolchains: the iOS toolchains):
+/// a device's, and the simulator's by tools/gn's
 /// `--simulator-cpu` (x64 unless given).
 const String iosDevicePlatform = '//engine/src/flutter/build/bazel/toolchains:ios_arm64';
 const Map<String, String> iosSimulatorPlatforms = <String, String>{
@@ -308,7 +308,7 @@ const Map<String, GnFlag> gnFlags = <String, GnFlag>{
   '--fuchsia-cpu': GnFlag(GnFlagEffect.otherPlatform, takesValue: true),
   // iOS: --ios is target_os ios (a device, arm64), --simulator the
   // simulator (--simulator-cpu its CPU, x64 unless given): the iOS
-  // platforms (research/21).
+  // platforms.
   '--ios': GnFlag(GnFlagEffect.target),
   '--simulator': GnFlag(GnFlagEffect.target),
   '--simulator-cpu': GnFlag(GnFlagEffect.target, takesValue: true),

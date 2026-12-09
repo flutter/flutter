@@ -6368,8 +6368,8 @@ exports_files([
 # The embedding's Java tests (test/; run_tests.py --type java runs them
 # through Gradle in test_runner/): compiled against this build's flutter.jar,
 # android.jar and the pinned Maven test dependencies, and run one class per
-# target under Robolectric on the engine's JDK (build_defs/java/robolectric.bzl;
-# NEED_DECISION D12). Under an Android configuration, as flutter.jar is --
+# target under Robolectric on the engine's JDK (build_defs/java/robolectric.bzl).
+# Under an Android configuration, as flutter.jar is --
 # and incompatible with any other outright, so that a wildcard build on a
 # host of another OS analyzes nothing of theirs (the Maven test
 # dependencies are a 1.9 GB fetch).

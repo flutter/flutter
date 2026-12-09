@@ -258,8 +258,8 @@ _LINUX_C_FLAGS = [
 # The toolchains pass this list as cxx_include_markers; the rule turns each
 # file's directory into -I, in order. 10-30: the configuration directory had
 # come last, which was no matter while it held __config_site alone, and left
-# std::format in the Apple binaries once the ban headers arrived (the Mac's
-# T66: check_forbidden_native_symbols).
+# std::format in the Apple binaries once the ban headers arrived
+# (check_forbidden_native_symbols found it).
 CXX_INCLUDE_MARKERS = [
     "@libcxxabi//:include/cxxabi.h",
     "//engine/src/flutter/build/secondary/flutter/third_party/libcxx:config/__config_site",
@@ -458,7 +458,7 @@ _LINUX_LINK_LIBS = ["-ldl"]
 # its dependencies unresolved by design (see above), must be excused from
 # ld64's default: without this the `.so` Bazel derives from every
 # cc_library fails to link on a Mac, and with it `bazel build //...` and
-# the Mac's T9 builds of the Metal backend and Impeller went through.
+# a Mac's builds of the Metal backend and Impeller went through.
 _MAC_NODEPS_DYNAMIC_LIBRARY_LINK_FLAGS = ["-Wl,-undefined,dynamic_lookup"]
 
 # macOS's executables: //build/config/mac:mac_executable_flags, and the
@@ -846,7 +846,7 @@ def _impl(ctx):
         # preprocessor_defines feature (a legacy one it appends when a
         # toolchain defines none) names the C and C++ actions alone, so an
         # .mm compiled embedder.h without FLUTTER_API_SYMBOL_PREFIX and
-        # FLUTTER_FRAMEWORK (the Mac's T14). The C and C++ actions keep the
+        # FLUTTER_FRAMEWORK. The C and C++ actions keep the
         # legacy feature, so their command lines stay as they are everywhere.
         feature(
             name = "objc_preprocessor_defines",

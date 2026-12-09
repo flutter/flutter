@@ -24,7 +24,8 @@ shape for GN's shared_library) and `apk_<name>` (the script, with the SDK's
 build tools from @android_tools and java for apksigner from @openjdk on its
 PATH -- the script's own JDK path is relative to a layout this checkout
 does not have), placed at the build root as GN places it. Running the APK
-is the Android test phase's (an emulator); nothing here is a test.
+takes an emulator; on CI the emulator builder only builds it (run_tests.py
+--type android runs the suites' plain executables). Nothing here is a test.
 """
 
 load("//build_defs/cc:shared_library.bzl", "flutter_shared_library")

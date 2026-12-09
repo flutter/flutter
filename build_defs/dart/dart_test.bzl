@@ -62,7 +62,7 @@ _CLONE_FLAG = "-c" if HOST_OS == "mac" else "--reflink=auto"
 # both have it); a link to a directory output of the build with that link
 # alone followed (-H) and the directory's own links kept -- a framework
 # bundle's Versions/Current -> A, which codesign wants as links ("bundle
-# format is ambiguous" over their copies: the Mac's T50). A file's real copy
+# format is ambiguous" over their copies). A file's real copy
 # is made first, the link removed, the copy made (BSD cp has no
 # --remove-destination).
 _WRITABLE_FUNCTION = """writable_path() {
@@ -385,8 +385,8 @@ trap 'kill "$display_pid" 2>/dev/null' EXIT
     # ~/Library/Preferences/com.apple.security.plist: under a home of the
     # test's own it sees the System keychain alone, never the login keychain
     # with the developer's identity, so `flutter create` writes no
-    # DEVELOPMENT_TEAM and a device build has nothing to sign with (the Mac
-    # tester's T86/T87: flutter_build_with_compilation_error_test's ios case
+    # DEVELOPMENT_TEAM and a device build has nothing to sign with
+    # (flutter_build_with_compilation_error_test's ios case
     # passes from the checkout and failed in the facsimile -- the tool, finding
     # no team, printed its development-team hint in place of Xcode's output).
     # The developer's search list, copied into the test's home, for the tests

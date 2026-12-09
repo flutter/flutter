@@ -94,7 +94,7 @@ _FIREFOX_MAC_URL = "https://ftp.mozilla.org/pub/firefox/releases/%s/mac/en-US/Fi
 # update checks); in the Linux repository already, so that it finds it
 # written and writes nothing into the repository. Not in the Mac's app
 # bundle: a file added to a sealed bundle breaks its signature, and macOS
-# kills the browser at launch (the Mac's T54A); there felt resolves the
+# kills the browser at launch; there felt resolves the
 # launcher script, which has the file beside it (browser_launcher's
 # `policies`), and the bundle stays as Mozilla signed it.
 _FIREFOX_POLICIES = """{

@@ -59,7 +59,7 @@ def _build_link(source):
 def _copy(source, destination):
   """Copies a file, or makes a link of the build's again; a directory with its contents."""
   # The parent first: a bundle's top-level link (FlutterMacOS.framework/
-  # FlutterMacOS) sorts before the files under Versions/ (the Mac's T47).
+  # FlutterMacOS) sorts before the files under Versions/.
   os.makedirs(os.path.dirname(destination), exist_ok=True)
   link = _build_link(source)
   if link is not None:
@@ -77,7 +77,7 @@ def _copy(source, destination):
   # build: 0644 for a header or a plist, 0755 for the binary, as GN's build
   # directory has them and as xcodebuild copies them into the xcframework.
   # Writable either way, which the recipe needs: it strips the fat binary in
-  # place (strip -x -S: "not writable" otherwise; the Mac's T47).
+  # place (strip -x -S: "not writable" otherwise).
   os.chmod(destination, modes.shipped_mode(source))
 
 
@@ -123,8 +123,8 @@ def _relink_frameworks(root):
 def main(argv):
   # The action's environment has no PATH (run_python's is the interpreter's
   # two variables), and dsymutil finds the lipo it joins a universal dSYM
-  # with by PATH alone ("error: lipo: No such file or directory", the Mac's
-  # T47): the system's, where Xcode's shims are.
+  # with by PATH alone ("error: lipo: No such file or directory"): the
+  # system's, where Xcode's shims are.
   if '/usr/bin' not in os.environ.get('PATH', '').split(':'):
     os.environ['PATH'] = '/usr/bin:/bin:' + os.environ.get('PATH', '')
   args = _expanded(argv[1:])

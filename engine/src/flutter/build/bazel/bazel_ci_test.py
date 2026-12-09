@@ -766,7 +766,7 @@ class RootBazelrcTest(unittest.TestCase):
     # Bazel's disk cache collector takes every file under --disk_cache for
     # an entry and deletes the oldest once the cache is over its size: a
     # repository cache in there loses its downloads, the repo contents
-    # cache every file of its repositories (the Mac's T141, 11-25).
+    # cache every file of its repositories (seen on a Mac).
     # build/bazel/ -> build/ -> flutter/ -> engine/src -> engine/ -> the checkout.
     root = os.path.abspath(__file__)
     for _ in range(6):

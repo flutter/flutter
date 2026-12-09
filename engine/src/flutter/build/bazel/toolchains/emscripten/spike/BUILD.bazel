@@ -2,7 +2,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-# The emsdk spike (phased_plan.md, Phase 0 metric 0.6): one embind module
+# The emsdk spike: one embind module
 # and one Skia translation unit compiled and linked by the Emscripten
 # toolchain with the flags of GN's wasm toolchain, the module run in
 # headless Chrome. Manual: a build of it brings the Emscripten SDK (a synced

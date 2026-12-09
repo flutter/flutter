@@ -110,8 +110,8 @@ The toolchain's header trees -- the sysroot's `usr/include`, libc++'s
 are declared as *directory* inputs rather than file by file. Every compile
 action lists the toolchain's files, and the default `linux-sandbox` stages
 each input as a symlink per action: as ~11,000 files they were 70 % of a
-compile's inputs and most of the sandbox's cost (a cold build of the Phase 0
-exit test took 943 s sandboxed against 551 s unsandboxed); as three
+compile's inputs and most of the sandbox's cost (a cold build of
+`display_list_unittests` took 943 s sandboxed against 551 s unsandboxed); as three
 directories they are three symlinks. Two things make this sound: the root
 `.bazelrc` starts the server with `-DBAZEL_TRACK_SOURCE_DIRECTORIES=1`, so
 Bazel tracks the directories' contents (without it, every action warns and
@@ -360,7 +360,7 @@ optimization level is the toolchain's `wasm_optimize` feature: `-O3`
 under `opt`, `-Oz` where a variant's platform turns on
 `wasm_prioritize_size` (GN passes one or the other).
 
-`toolchains/emscripten/spike/` is Phase 0's metric 0.6: an embind module
+`toolchains/emscripten/spike/` holds the toolchain's first use: an embind module
 (`spike_module`) and one Skia translation unit (`skia_unit`,
 `src/core/SkPath.cpp` with the wasm_release's defines), both `manual`
 since the SDK is optional in the checkout, and `spike_test`, which

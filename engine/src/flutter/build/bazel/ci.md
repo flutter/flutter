@@ -2,10 +2,7 @@
 
 How a LUCI builder builds and tests the engine with Bazel through the
 unchanged `engine_v2` recipe, what that costs, and what a recipe change would
-buy. Everything here lives in this repository. (Bare numbers like "since 510"
-or "at 531" are commits of the migration branch's own sequence, "Qnn" entries
-of its decision log, both kept outside the tree as the work's record; they
-date a statement and can be read past.)
+buy. Everything here lives in this repository.
 
 ## What the recipe does, and where this repository gets a word in
 
@@ -127,8 +124,8 @@ Steps 2 and 4 are scripts of this repository; step 3 runs whatever
   five minutes, and a bot's exits after five idle minutes or with its task;
   and a build the infrastructure takes off RBE, an official one above all,
   would still read what earlier builds on its bot left there. Through the
-  presubmits of 11-21 a bot's disk cache was the home directory's (found at
-  492, below, and left as a bonus of the pool). What it gave in the
+  presubmits of 11-21 a bot's disk cache was the home directory's (see
+  below; left as a bonus of the pool). What it gave in the
   presubmit of 11-21: of 40 Linux installs one found anything in it; of 41
   Mac installs 28 did, a median of 2,218 actions beside 3,046 from the
   remote cache -- the objects an earlier build had downloaded for the Mac's
@@ -225,12 +222,12 @@ the test for real, and so does the command from `engine/src`.
   as Bazel suites), `linux_host_desktop_engine`, `linux_arm_host_engine`,
   `linux_arm_host_desktop_engine`, `linux_android_aot_engine` (and `_ddm`,
   `_size_exp`), `linux_android_debug_engine` (and `_ddm`), `linux_web_engine`
-  (`ci/wasm_release`), `linux_android_emulator_tests` (543: the build's APK
+  (`ci/wasm_release`), `linux_android_emulator_tests` (the build's APK
   through the install, and `run_tests.py --type android` as the suite of
   three `flutter_android_device_test`s, each pushed to the emulator the
   recipe's `android_virtual_device` context boots before the step and run
   there whole, as `run_android_tests` did -- `docs/toolchains.md`, "Android"),
-  `linux_clang_tidy` (545: each of its two builds lints itself -- the
+  `linux_clang_tidy` (each of its two builds lints itself -- the
   install of everything, then `ci/clang_tidy.sh --variant <build>
   --lint-all` as the build's own test step on a 32-core drone, which makes
   the compile database from the build's action graph
@@ -240,24 +237,24 @@ the test for real, and so does the command from `engine/src`.
   cannot work here, the database naming the builder's own execution root,
   so the four host shards' work runs on one drone and the Android build lints
   every file of its own database rather than its share of the host's
-  intersection -- more files, one drone fewer; NEED_DECISION Q44. On the
-  bots at 546: the host drone 16:39 (the install 0:55 from the remote cache,
+  intersection -- more files, one drone fewer. On the
+  bots: the host drone 16:39 (the install 0:55 from the remote cache,
   the lint step 12:14 -- the database in 1:34, clang-tidy the rest on 32
   cores), the Android drone 8:48 (the lint step 3:54), the builder 17:53
   against GN's 15–22; the database is GN's default target's closure in the
-  build's own configuration, 546), `mac_clang_tidy`
-  (547, the same shape for the macOS host and iOS simulator variants; the
+  build's own configuration), `mac_clang_tidy`
+  (the same shape for the macOS host and iOS simulator variants; the
   Apple toolchains' remote-compile wrapper in the commands resolves to the
-  Mac's clang, where clang-tidy is; 548 lints the drones' arm64 rather than
+  Mac's clang, where clang-tidy is; it lints the drones' arm64 rather than
   tools/gn's x64 default -- on a 16-core Mac the host variant's lint is 9:07
   over 1,077 files and the simulator's 2:17 over 491 -- which turned up one
-  arm64-only analyzer report in a vendored header, off for its directory
-  since 550, NEED_DECISION Q45. On the bots at 551 the host drone took 31
+  arm64-only analyzer report in a vendored header, off for its directory.
+  On the bots the host drone took 31
   min, its lint 23 of them on the Mac bot's cores, against GN's 25–28 for
-  the whole builder with four tester drones; 555 builds the host variant on
+  the whole builder with four tester drones; the host variant is now built on
   two drones that each lint one half of the same database --
   `--shard-id`, `--shard-variants` naming the drone's own -- the second's
-  install from the remote cache: on the bots at 555 each host drone 22:11
+  install from the remote cache: on the bots each host drone 22:11
   (the build 3:38, its half of the lint 12:33), the builder 23:27; the
   Linux builder 15:56 the same run), and
   `linux_unopt`'s builds but one. A try build's
@@ -281,23 +278,23 @@ the test for real, and so does the command from `engine/src`.
   Datastore); another toolchain configuration under them is a baseline
   change for the perf owners to want, and a first run on Bazel would be a
   real upload with no presubmit before it (a dry run needs a bringup
-  builder or `led`), so it waits for that conversation (NEED_DECISION Q46)
+  builder or `led`), so it waits for that conversation
   (`linux_clangd` and `mac_clangd`
-  build with Bazel since 548: the install lays font_subset, and a
+  build with Bazel: the install lays font_subset, and a
   `compile_commands.py --build-targets=//engine/src/flutter/assets:assets_fixtures`
   step writes the database and the one generated source `clangd_check`
-  reads; on the bots the Linux builder 6:21–6:40 and the Mac 7:26–7:57 at
-  554–555; `linux_license`
-  builds with Bazel since 536: its `--enable-minimal-linux`, which only
+  reads; on the bots the Linux builder 6:21–6:40 and the Mac 7:26–7:57;
+  `linux_license`
+  builds with Bazel: its `--enable-minimal-linux`, which only
   spares GN's pkg-config on a bot without the desktop's packages, asks for
   what the sysroot-based build has already, and its test runner runs as
   `run_tests.py --type binaries` as the Mac licenses builder's does);
-  Windows. The Mac engine builders build this way since 509
+  Windows. The Mac engine builders build this way
   (`mac_host_engine`, `mac_android_aot_engine`, `mac_ios_engine` and
   `_ddm`), and so do the eight standalone Mac test builders that replaced
   `mac_unopt.json` (#195868, #196027: `ci/builders/standalone/mac_*.json`,
   one build a file, which the converter reads as builder files of one
-  build -- `withStandaloneBuilds` -- since 524).
+  build -- `withStandaloneBuilds`).
   `tools/gn --bazel` knows the host: the Mac builders switched as the Linux
   ones did, in place.
 - Steps left out of a Bazel build: the malioc diff (GN's Mali offline
@@ -357,7 +354,7 @@ the test for real, and so does the command from `engine/src`.
   cores, before their compiles went to the workers, next) and the engine's
   tests (a display, a GPU, a device: run_tests.py's `TEST_OPTIONS`,
   `--strategy=TestRunner=sandboxed,local`). The wrapped builds run on the
-  bot, but their compiles do not, since 510: the action runs reclient's
+  bot, but their compiles do not: the action runs reclient's
   proxy around ninja as the recipe ran it around a GN build (`gn_build.py`'s
   Reproxy: `bootstrap --re_proxy=reproxy --cfg=reclient-linux.cfg`, a socket
   of its own under the sandbox's /tmp, logs and the dependency cache under
@@ -375,7 +372,7 @@ the test for real, and so does the command from `engine/src`.
   `~/.cache/flutter_engine_bazel/wrap_rbe_env.json` before every Bazel
   command on a bot, and gn_build.py gives it to the proxy, read at run
   time rather than as an input (the port would otherwise re-key the wrap
-  every task) -- the first presubmit with 510 had every wrap fail with
+  every task) -- the first presubmit with it had every wrap fail with
   "insufficient authentication scopes": reclient's Application Default
   Credentials had found the VM's own metadata server. A developer's
   sandbox has `--action_env=GOOGLE_APPLICATION_CREDENTIALS=<the gcloud ADC
@@ -390,8 +387,8 @@ the test for real, and so does the command from `engine/src`.
   execute), the action 2:20 with its tree, digests and the local Dart
   snapshot steps. The framework shards' tests are
   another matter: the headless ones -- the framework's under
-  `flutter_tester`, the pure-Dart packages' -- run on the workers too
-  (505), and the bot downloads their logs and results rather than their
+  `flutter_tester`, the pure-Dart packages' -- run on the workers too,
+  and the bot downloads their logs and results rather than their
   kernels (50 MB each, 40 GB a shard); what stays on the bot there is
   tagged `no-remote-exec` by `dart_test.bzl` and `flutter_test.bzl` (a
   test that may reach the network, drives a browser or a display, runs a
@@ -411,39 +408,39 @@ the test for real, and so does the command from `engine/src`.
   Measured from a workstation before the bots (11-03): `fml_unittests`'
   676 actions in 93 s on the workers (critical path 60 s), then 38 s from
   a fresh output base, every action a hit. The first runs on the bots (PR
-  #195825 at 495 and 497): `ci/host_debug` 4:11–4:42 for its build step,
+  #195825): `ci/host_debug` 4:11–4:42 for its build step,
   `ci/host_release` 1:38–2:05, the Android builds 4:16–8:08,
   `ci/linux_debug_arm64` 6:33–7:12, `ci/wasm_release` 9:16 -- with the
   caveat that the try pool mixes 8-core and 32-core bots and every RBE run
   landed on a 32-core one. Against the same 32-core bots building locally
-  (492: 4:23–8:07, wasm 12:02 at 480) RBE is roughly a wash for these
+  (4:23–8:07, wasm 12:02) RBE is roughly a wash for these
   builds: with the compiles hits or remote, the critical path is the two
   wrapped GN builds (the Dart runtime and the GL stack, `ninja -j32` for
   84–155 s each, local) and the install. On the 8-core bots the gain is
-  about half (500: `ci/android_release` 22:38 → 10:12, of which the Dart
+  about half (`ci/android_release` 22:38 → 10:12, of which the Dart
   runtime's wrap is 442 s); the shards, all on
   8-core bots, are the like-for-like measurement (23–35% off the
   kernel-compile-heavy ones). The workers are 2-vCPU Debian 11 machines,
   clock in UTC. Three findings, all the worker's environment: the desktop
   builds' impellerc linked the sysroot's libfontconfig (the fontconfig
-  flag reaching the exec configuration; 496 builds the tool without it),
+  flag reaching the exec configuration; the tool is built without it now),
   emcc's Closure compiler was npm's `.bin` symlink, which a worker gets as
-  a copy (497 names the script's own path), and an archive zipped on a
+  a copy (the toolchain names the script's own path now), and an archive zipped on a
   worker carries UTC in its zone-less DOS timestamps, seven hours ahead of
   the Pacific bots that unzip it -- pub took sky_engine's pubspec for newer
-  than every lockfile (500 zips on the bot). A bot's home directory, it
+  than every lockfile (such archives are zipped on the bot now). A bot's home directory, it
   turned out,
   survives its tasks, so the root `.bazelrc`'s disk cache under `~/.cache`
-  had already been warming repeat builds on the same bot (492's
+  had already been warming repeat builds on the same bot (one presubmit's
   `host_debug_unopt_impeller_tests` found 6,113 of its actions there, 3
   minutes) -- an accident of the pool, not something to rely on; the
   remote cache is shared by every bot and every build. The wrapped GN
   builds, which only that disk cache can serve, never were hits in it
-  until 503: zlib's input tree carried the checkout's `.git`, which every
+  at first: zlib's input tree carried the checkout's `.git`, which every
   sync rewrites, so their action keys changed from task to task
-  (gn_build.py printed its input trees' digests with its timing line, 501,
+  (gn_build.py printed its input trees' digests with its timing line,
   which is how three drones of one presubmit showed the one directory
-  that differed; 511 took the diagnostic out again, its cause found and its
+  that differed; the diagnostic is out again, its cause found and its
   cost 38 s a wrap). Since a bot's disk cache is its task's ("Bazel's
   state", above) neither holds any more: a wrap runs in every build that
   needs one, about a minute of ninja on an 8-core bot now that its compiles
@@ -472,7 +469,7 @@ the test for real, and so does the command from `engine/src`.
   on a 32-core bot when the default timeout cut it; its sandboxes were on
   the bot's disk then, and the build takes 12 minutes since they are not:
   above). Disk: an output root of a test build is tens of gigabytes.
-- A Mac bot's compiles on the same workers (519, 520; Q40 option B). The
+- A Mac bot's compiles on the same workers. The
   Mac engine builders on Bazel compiled on the bots themselves
   (mac_host_engine 44–67 minutes against GN+reclient's 34; mac_ios_engine
   31–36 against 23), where GN's reclient build had long sent a Mac's
@@ -523,7 +520,7 @@ the test for real, and so does the command from `engine/src`.
   against master's GN+reclient postsubmits of the same day):
   mac_host_engine 13–15 minutes (GN 30–48; 44 with local compiles),
   mac_ios_engine 12–17 (GN 31–74), mac_android_aot_engine 13–14 (GN
-  22–31); the standalone Mac test builders, on Bazel since 524:
+  22–31); the standalone Mac test builders:
   mac_host_debug_arm64_tests 15–16 (GN 20–35), host_debug_unopt_arm64 24–25
   (GN 38–40), the iOS simulator unopt builders 18–22, the licenses builder
   7–8. The test targets whose copts name the Xcode's platform directories
@@ -535,16 +532,16 @@ the test for real, and so does the command from `engine/src`.
   swiftflags still name the Xcode stay on the Mac (`no-remote-exec`, from
   the converter): a worker has no Xcode.
 - The Linux test drones (`linux_unopt`, eight builds, each with its tests
-  on the bot): 25:54 at 531 against GN's 16–17, the difference the Android
+  on the bot): 25:54 at first against GN's 16–17, the difference the Android
   embedding's Robolectric suite -- 87 JVMs, one per class, on an 8-core bot:
   one at a time at first (each declared 12 GB to the scheduler against the
   bot's 20 GB budget; 23 minutes for a suite Gradle's eight forks finish in
-  four), six abreast since 530 (3 GB declared, measured 3.0 GB peak;
+  four), then six abreast (3 GB declared, measured 3.0 GB peak;
   11–13.5 minutes), and with the C1 compiler alone and the serial
-  collector since 533 (a class-loading-bound JVM that lives seconds; 2.5×
+  collector (a class-loading-bound JVM that lives seconds; 2.5×
   faster at six abreast on eight cores in a measurement here, and on the
-  bots the step went from 1,398 s to 342–454 s: `linux_unopt` 17:31–17:58
-  at 534 and 536, GN's 16–17). The other drones are at GN's times:
+  bots the step went from 1,398 s to 342–454 s: `linux_unopt` 17:31–17:58,
+  GN's 16–17). The other drones are at GN's times:
   `ci/host_debug_unopt` builds in 3:15 (GN 2:20) and runs its host tests
   in 4:43 (GN 5:30); the standalone `linux_license` builder's Bazel steps
   take 84 s (a build of remote cache hits, the runner's tests, the license
@@ -552,8 +549,8 @@ the test for real, and so does the command from `engine/src`.
 - Presubmit: the switched builders run on every PR as they did under GN,
   which is the point. A new `.ci.yaml` target cannot do that: cocoon admits
   it only as `bringup: true`, which runs in postsubmit on the staging pool
-  until the usual promotion. **The presubmits at 531 (`2f1e2923442`,
-  11-05) and 536 (`c070fe38b22`, 11-06) were 338/338 green: the Linux and
+  until the usual promotion. **The pull request's presubmits of
+  11-05 and 11-06 were 338/338 green: the Linux and
   Mac engine builders, the standalone Mac test builders and the Linux
   licenses builder, the Linux test drones and every framework and tool
   shard on Bazel through the unchanged recipes.**
@@ -595,7 +592,7 @@ simpler, faster and better reported:
    downloads the Android embedding's test
    dependencies -- 99 Maven files, 2.2 GB, the Robolectric
    android-all jars most of it -- about 40 s of the step on a bot (and the
-   reason 531 fetches Maven Central through Google's mirror: repo1.maven.org
+   reason the Maven files come through Google's mirror of Maven Central: repo1.maven.org
    rate-limits the bots' shared addresses). The disk cache and the repo
    contents cache, which nothing bounds in a home directory, are the
    task's and off ("Bazel's state", above): in a named cache a Mac would
@@ -610,10 +607,10 @@ simpler, faster and better reported:
    the Mac builders' remaining local actions (links, lipo, dsymutil,
    codesign, the Swift modules) on a
    Mac pool of the instance -- their compiles already run on the Linux
-   workers (519). The Robolectric tests stay on the bot by measurement: the
+   workers. The Robolectric tests stay on the bot by measurement: the
    instance's 2-vCPU workers run a class 7–10× slower than a bot's eight
    cores and each would materialize the 2.3 GB of android-all jars and
-   JDK; six abreast on the bot with C1 and the serial collector (533) is
+   JDK; six abreast on the bot with C1 and the serial collector is
    the better shape.
 5. **Archives from `bazel-bin`, no install.** The install exists to lay out
    GN's directory for the recipe's `archives` paths and generators. A recipe
@@ -636,7 +633,7 @@ simpler, faster and better reported:
    directory name stops mattering and `configs.bazelrc` shrinks to the
    configurations proper.
 8. **The Mac and Windows hosts.** A Mac bot runs the same sequence since its
-   builder files took `--bazel` (509); with the recipe driving Bazel, the Xcode
+   builder files took `--bazel`; with the recipe driving Bazel, the Xcode
    selection (`osx_sdk`) and the code-signing step work on files Bazel
    names. Windows has no Bazel build yet; the recipe change is not the gate
    there.

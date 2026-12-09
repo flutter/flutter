@@ -3,14 +3,13 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-# Runs the spike module in headless Chrome (phased_plan metric 0.6: "module
-# loads and runs in headless Chrome"): serves the module's directory over
+# Runs the spike module in headless Chrome: serves the module's directory over
 # HTTP -- an ES-module loader fetches its .wasm, which file: URLs do not
 # allow -- opens spike.html, and reads the results the page writes into
 # the document from Chrome's DOM dump. Chrome is the one named by CHROME
 # in the environment (--test_env=CHROME=...), or the host's
-# google-chrome; a hermetic browser is the web phase's (felt's CIPD
-# Chrome).
+# google-chrome; the web engine's own tests bring a hermetic one
+# (build_defs/repositories/browsers.bzl).
 #
 # Usage: spike_test.sh <python3> <spike.html, in the directory of the module>
 set -eu

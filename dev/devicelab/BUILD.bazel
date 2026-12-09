@@ -6,7 +6,7 @@
 # own tests under Bazel: each test compiled by the frontend server for the
 # VM and run by package:test's precompiled runner from this directory, as
 # `dart test` runs them (dev/bots' runDartTest;
-# build_defs/dart/dart_test.bzl; research/15).
+# build_defs/dart/dart_test.bzl).
 #
 #   bazel test //dev/devicelab:tests
 

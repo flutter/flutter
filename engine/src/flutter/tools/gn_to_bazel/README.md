@@ -433,7 +433,7 @@ builders, and `et lint --backend bazel` for a developer. GN writes the file on r
 (`--export-compile-commands`, which `tools/gn` passes for the clang-tidy
 builder) and `tools/clang_tidy` and clangd read it; the checkout's
 `clang-tidy -p <dir>` runs over the Bazel file as over GN's. 4,350 entries
-for the host debug build's own configuration (545), against GN's 9,426 with
+for the host debug build's own configuration, against GN's 9,426 with
 every toolchain, the Dart runtime and the GPU test backends that Bazel
 compiles inside their wrapped GN builds.
 

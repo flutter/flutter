@@ -234,7 +234,7 @@ def ios_clang_toolchain(name, exec_cpu, target_cpu, environment, clang, cxx_head
     iPhoneSimulator SDK, with iOS's flags (cc_toolchain_config.bzl, os =
     "ios"). Every target of it is compatible with iOS alone (the target
     platform's OS, which the toolchain's own files are configured for --
-    not the Mac's, which is the execution platform's: the Mac's T24), and
+    not the Mac's, which is the execution platform's), and
     the toolchain executes on a Mac alone.
 
     Args:
