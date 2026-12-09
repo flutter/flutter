@@ -197,6 +197,131 @@ Future<void> testMain() async {
     },
   );
 
+  test(
+    'instantiateImageCodecFromUrl with chunkCallback cleans up cleanly on stream error',
+    () async {
+      mockHttpFetchResponseFactory = (String url) async {
+        final source = JSObject();
+        source['pull'] = ((JSObject controller) {
+          controller.callMethod('error'.toJS, 'network failure'.toJS);
+        }).toJS;
+        return _TestStreamingMockResponse(
+          url: url,
+          contentType: 'image/png',
+          contentLength: 100,
+          stream: _TestReadableStream(source),
+          byteBuffer: Uint8List(0).buffer,
+        );
+      };
+      addTearDown(() => mockHttpFetchResponseFactory = null);
+
+      await expectLater(
+        renderer.instantiateImageCodecFromUrl(
+          Uri.parse('https://example.test/failing.png'),
+          chunkCallback: (int loaded, int total) {},
+        ),
+        throwsA(isA<ImageCodecException>()),
+      );
+      // Allow any unhandled async cancellation rejections to surface in the
+      // test zone before the test completes.
+      await Future<void>.delayed(Duration.zero);
+    },
+    skip: !browserSupportsImageDecoder,
+  );
+
+  test(
+    'instantiateImageCodecFromUrl with chunkCallback cancels underlying stream on sniff error',
+    () async {
+      var underlyingCanceled = false;
+      var pulled = false;
+      mockHttpFetchResponseFactory = (String url) async {
+        final source = JSObject();
+        source['pull'] = ((JSObject controller) {
+          if (!pulled) {
+            pulled = true;
+            controller.callMethod('enqueue'.toJS, JSObject());
+          }
+        }).toJS;
+        source['cancel'] = (() {
+          underlyingCanceled = true;
+        }).toJS;
+        return _TestStreamingMockResponse(
+          url: url,
+          contentType: 'image/png',
+          contentLength: 100,
+          stream: _TestReadableStream(source),
+          byteBuffer: Uint8List(0).buffer,
+        );
+      };
+      addTearDown(() => mockHttpFetchResponseFactory = null);
+
+      await expectLater(
+        renderer.instantiateImageCodecFromUrl(
+          Uri.parse('https://example.test/non-bytes.png'),
+          chunkCallback: (int loaded, int total) {},
+        ),
+        throwsA(isA<ImageCodecException>()),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(underlyingCanceled, isTrue);
+    },
+    skip: !browserSupportsImageDecoder,
+  );
+
+  test('instantiateImageCodecFromUrl falls back to HTTP Content-Type when sniff returns null', () async {
+    var detectorCalled = false;
+    debugImageTypeDetector = (Uint8List bytes) {
+      detectorCalled = true;
+      expect(bytes.length, lessThanOrEqualTo(19));
+      return null;
+    };
+    addTearDown(() => debugImageTypeDetector = null);
+
+    const dataUrl =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    final ui.Codec codec = await renderer.instantiateImageCodecFromUrl(Uri.parse(dataUrl));
+    addTearDown(codec.dispose);
+    expect(detectorCalled, isTrue);
+    expect(codec.frameCount, 1);
+
+    final ui.FrameInfo frame = await codec.getNextFrame();
+    addTearDown(frame.image.dispose);
+    expect(frame.image.width, 1);
+    expect(frame.image.height, 1);
+  }, skip: !browserSupportsImageDecoder);
+
+  test('instantiateImageCodecFromUrl cancels stream when ImageDecoder rejects MIME type', () async {
+    var underlyingCanceled = false;
+    var pulled = false;
+    mockHttpFetchResponseFactory = (String url) async {
+      final source = JSObject();
+      source['pull'] = ((JSObject controller) {
+        if (!pulled) {
+          pulled = true;
+          controller.callMethod('enqueue'.toJS, Uint8List(32).toJS);
+        }
+      }).toJS;
+      source['cancel'] = (() {
+        underlyingCanceled = true;
+      }).toJS;
+      return _TestStreamingMockResponse(
+        url: url,
+        contentType: 'image/x-icon',
+        contentLength: 32,
+        stream: _TestReadableStream(source),
+        byteBuffer: Uint8List(32).buffer,
+      );
+    };
+    addTearDown(() => mockHttpFetchResponseFactory = null);
+
+    await expectLater(
+      renderer.instantiateImageCodecFromUrl(Uri.parse('https://example.test/unsupported.ico')),
+      throwsA(isA<ImageCodecException>()),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(underlyingCanceled, isTrue);
+  }, skip: !browserSupportsImageDecoder);
+
   group('sniffImageStream', () {
     test('detects image type across 1-byte chunks and preserves full stream', () async {
       final HttpFetchResponse response = await httpFetch('/test_images/dog.avif');
@@ -272,6 +397,37 @@ Future<void> testMain() async {
 
       await expectLater(sniffImageStream(failingStream), throwsA(anything));
     });
+
+    test('cancels sniff branch so cancelling returned stream cancels underlying source', () async {
+      var underlyingCanceled = false;
+      final source = JSObject();
+      source['pull'] = ((JSObject controller) {
+        controller.callMethod('enqueue'.toJS, Uint8List(32).toJS);
+      }).toJS;
+      source['cancel'] = (() {
+        underlyingCanceled = true;
+      }).toJS;
+
+      final ({String? mimeType, DomReadableStream stream}) result = await sniffImageStream(
+        _TestReadableStream(source),
+      );
+      await result.stream.cancel();
+      expect(underlyingCanceled, isTrue);
+    });
+
+    test('cancels both branches without deadlocking on non-stream error', () async {
+      var underlyingCanceled = false;
+      final source = JSObject();
+      source['pull'] = ((JSObject controller) {
+        controller.callMethod('enqueue'.toJS, JSObject());
+      }).toJS;
+      source['cancel'] = (() {
+        underlyingCanceled = true;
+      }).toJS;
+
+      await expectLater(sniffImageStream(_TestReadableStream(source)), throwsA(anything));
+      expect(underlyingCanceled, isTrue);
+    });
   });
 
   test('BrowserImageDecoder closes native decoder if disposed during initialization', () async {
@@ -326,7 +482,7 @@ Future<void> testMain() async {
 
   test('ImageDecoder-based codec decodes still AVIF images loaded from a URL', () async {
     // The test server serves .avif files as image/avif, so the response body
-    // is streamed directly to ImageDecoder instead of being sniffed.
+    // is streamed to ImageDecoder instead of being fully buffered.
     final ui.Codec codec = await renderer.instantiateImageCodecFromUrl(
       Uri(path: '/test_images/dog.avif'),
     );
