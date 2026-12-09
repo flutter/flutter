@@ -496,10 +496,7 @@ flutter:
         'my_shader.frag',
       );
       final outputSpirvPath = '$outputShaderPath.spirv';
-      final String shaderLibPath = fileSystem.path.join(
-        fileSystem.file(impellerc).parent.absolute.path,
-        'shader_lib',
-      );
+      final String shaderLibPath = artifacts.getHostArtifact(HostArtifact.shaderLib).path;
 
       final processManager = FakeProcessManager.list(<FakeCommand>[
         FakeCommand(
