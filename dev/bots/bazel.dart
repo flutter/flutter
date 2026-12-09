@@ -857,11 +857,19 @@ String? bazelSuiteWorkingDirectory(String label, TestFileReporterResults parsed,
 /// release engines and the web SDK (flutter_bin_cache.bzl's optional sets)
 /// -- which the tests' builds through the tool read from their facsimile of
 /// the cache, the tool having no network inside the sandbox to fetch them.
-Future<void> precacheForBazelToolTests() async {
+/// With [android], Android's too (the gen_snapshots of each CPU and AOT
+/// mode), for the tests that build for Android: those have the network, and
+/// without the set in bin/cache each of them would fetch it for itself.
+Future<void> precacheForBazelToolTests({bool android = false}) async {
   final String desktop = switch (Platform.operatingSystem) {
     'macos' => '--macos',
     'windows' => '--windows',
     _ => '--linux',
   };
-  await runCommand(flutter, <String>['precache', desktop, '--web'], workingDirectory: flutterRoot);
+  await runCommand(flutter, <String>[
+    'precache',
+    desktop,
+    '--web',
+    if (android) '--android',
+  ], workingDirectory: flutterRoot);
 }

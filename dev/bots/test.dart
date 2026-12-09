@@ -216,6 +216,12 @@ const List<String> _bazelIntegrationShards = <String>[
   '//packages/flutter_tools:integration_shard',
   '//packages/flutter_tools:desktop_shard',
 ];
+
+/// The integration shard's files that build an app, a plugin or a module for
+/// Android through the tool and Gradle, on a Linux host
+/// (packages/flutter_tools/BUILD.bazel's android_shard, which says what of
+/// Gradle's comes from the network while a test runs).
+const String _bazelAndroidShard = '//packages/flutter_tools:android_shard';
 const String _bazelWebShard = '//packages/flutter_tools:web_shard';
 
 /// What the tool's tests read from the host besides the SDK facsimile
@@ -358,12 +364,14 @@ Future<void> _runIntegrationToolTests() async {
 
   if (useBazel) {
     // The tests build through the tool from the cache's facsimile: the
-    // desktop's and the web's engine artifacts must be in bin/cache.
-    await precacheForBazelToolTests();
+    // desktop's and the web's engine artifacts must be in bin/cache, and
+    // Android's where the files that build for Android run under Bazel.
+    final bool android = Platform.isLinux;
+    await precacheForBazelToolTests(android: android);
     final shard = BazelShard();
     shard.passEnvironment(_bazelToolEnvironment);
     shard.cover(
-      _bazelIntegrationShards,
+      <String>[..._bazelIntegrationShards, if (android) _bazelAndroidShard],
       root: _toolsPath,
       files: testPaths,
       whole: false,
