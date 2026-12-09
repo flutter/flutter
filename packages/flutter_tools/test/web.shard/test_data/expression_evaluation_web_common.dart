@@ -244,7 +244,7 @@ Future<void> evaluateWebLibraryBooleanFromEnvironmentInLibrary(FlutterTestDriver
   final LibraryRef library = await getRootLibrary(flutter);
   final ObjRef res = await flutter.evaluate(
     library.id!,
-    'const bool.fromEnvironment("dart.library.html")',
+    'const bool.fromEnvironment("dart.library.js_interop")',
   );
   expectInstance(res, InstanceKind.kBool, true.toString());
 }
