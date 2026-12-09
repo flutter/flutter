@@ -55,6 +55,7 @@ class TargetDevice {
     this.isSupported = true,
     this.sdkNameAndVersion,
     this.supportsInstall = false,
+    this.supportsScreenshot = false,
     this.targetPlatform,
   });
 
@@ -71,6 +72,7 @@ class TargetDevice {
       isSupported: json.optionalField<bool>(isSupportedKey, defaultValue: true),
       sdkNameAndVersion: json.nullableField<String>(sdkNameAndVersionKey),
       supportsInstall: json.optionalField<bool>(supportsInstallKey, defaultValue: false),
+      supportsScreenshot: json.optionalField<bool>(supportsScreenshotKey, defaultValue: false),
       targetPlatform: json.nullableField<String>(targetPlatformKey),
     );
   }
@@ -98,6 +100,9 @@ class TargetDevice {
 
   /// Map key for [supportsInstall].
   static const String supportsInstallKey = 'supportsInstall';
+
+  /// Map key for [supportsScreenshot].
+  static const String supportsScreenshotKey = 'supportsScreenshot';
 
   /// Map key for [targetPlatform].
   static const String targetPlatformKey = 'targetPlatform';
@@ -150,6 +155,9 @@ class TargetDevice {
   /// `DeviceService.isAppInstalled`.
   final bool supportsInstall;
 
+  /// Whether the device supports capturing screenshots via `device.takeScreenshot`.
+  final bool supportsScreenshot;
+
   /// Target platform identifier string (e.g. `'linux-x64'`, `'linux-arm64'`, `'android-arm64'`).
   final String? targetPlatform;
 
@@ -163,6 +171,7 @@ class TargetDevice {
     isSupportedKey: isSupported,
     sdkNameAndVersionKey: ?sdkNameAndVersion,
     supportsInstallKey: supportsInstall,
+    supportsScreenshotKey: supportsScreenshot,
     targetPlatformKey: ?targetPlatform,
   };
 
@@ -172,7 +181,7 @@ class TargetDevice {
       'targetPlatform: $targetPlatform, sdkNameAndVersion: $sdkNameAndVersion, '
       'ephemeral: $ephemeral, isSupported: $isSupported, '
       'buildTarget: $buildTarget, '
-      'supportsInstall: $supportsInstall)';
+      'supportsInstall: $supportsInstall, supportsScreenshot: $supportsScreenshot)';
 
   @override
   bool operator ==(Object other) {
@@ -186,6 +195,7 @@ class TargetDevice {
             other.isSupported == isSupported &&
             other.sdkNameAndVersion == sdkNameAndVersion &&
             other.supportsInstall == supportsInstall &&
+            other.supportsScreenshot == supportsScreenshot &&
             other.targetPlatform == targetPlatform);
   }
 
@@ -199,6 +209,7 @@ class TargetDevice {
     isSupported,
     sdkNameAndVersion,
     supportsInstall,
+    supportsScreenshot,
     targetPlatform,
   );
 }
