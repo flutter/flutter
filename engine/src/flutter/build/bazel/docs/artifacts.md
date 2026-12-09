@@ -232,7 +232,7 @@ gallery's); they fail in the android shard,
 whose facsimile has neither the iOS engine nor the writable scripts.
 The host's TMPDIR reaches these tests as Bazel passes it
 (`/var/folders/...`, which the tool's tests expect); only the widget_preview
-watchers of the hermetic shard get it resolved (`resolved_tmpdir`).
+tests of the hermetic shard get it resolved (`resolved_tmpdir`).
 
 ## The build directory: `install`
 
