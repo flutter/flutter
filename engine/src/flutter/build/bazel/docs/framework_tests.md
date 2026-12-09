@@ -554,7 +554,9 @@ bot downloads their logs and results alone (`--remote_download_toplevel`,
 the default, leaves a test's runfiles where they are); `build:rbe` also
 lays no runfiles symlink forest for them (`--nobuild_runfile_links`; one
 is laid when a local test needs it). A test stays on the bot by tag:
-`flutter_tests`' `network = True` suites, and `dart_tests`' `network`,
+`flutter_tests`' `network = True` suites and its Impeller runs (on a Linux
+host `flutter_tester` renders them through the machine's Vulkan driver,
+which a worker does not have), and `dart_tests`' `network`,
 `browser`, `browser_driver`, `browser_files`, `display`, `tools`,
 `unsandboxed` and `host` (a per-file list: dev/tools' engine-version tests
 run `git` and its update_dart_sdk_test `curl` and `unzip`, which a worker's
