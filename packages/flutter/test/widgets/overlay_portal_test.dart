@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:ui' show SemanticsHitTestBehavior;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/src/foundation/constants.dart';
 import 'package:flutter/widgets.dart';
@@ -3519,6 +3521,118 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('overlay child'), findsNothing);
       }
+    });
+
+    // Regression test for https://github.com/flutter/flutter/issues/197880.
+    testWidgets('overlay child wrapper has transparent semantics hitTestBehavior', (
+      WidgetTester tester,
+    ) async {
+      final semantics = SemanticsTester(tester);
+
+      List<SemanticsNode> collectTraversalChildren() {
+        final result = <SemanticsNode>[];
+        void visit(SemanticsNode node) {
+          if (node.traversalChildIdentifier != null) {
+            result.add(node);
+          }
+          node.visitChildren((SemanticsNode child) {
+            visit(child);
+            return true;
+          });
+        }
+
+        visit(tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!);
+        return result;
+      }
+
+      // 1. Plain OverlayPortal with an empty overlay child.
+      final plainController = OverlayPortalController()..show();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Overlay.wrap(
+            child: OverlayPortal(
+              key: UniqueKey(),
+              controller: plainController,
+              overlayChildBuilder: (BuildContext context) => const SizedBox.shrink(),
+              child: const Text('anchor'),
+            ),
+          ),
+        ),
+      );
+
+      final SemanticsNode plainWrapper = collectTraversalChildren().single;
+      expect(plainWrapper.getSemanticsData().hitTestBehavior, SemanticsHitTestBehavior.transparent);
+
+      // 2. OverlayPortal.overlayChildLayoutBuilder with an empty overlay child.
+      final layoutController = OverlayPortalController()..show();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Overlay.wrap(
+            child: OverlayPortal.overlayChildLayoutBuilder(
+              key: UniqueKey(),
+              controller: layoutController,
+              overlayChildBuilder: (BuildContext context, OverlayChildLayoutInfo info) =>
+                  const SizedBox.shrink(),
+              child: const Text('anchor'),
+            ),
+          ),
+        ),
+      );
+
+      final SemanticsNode layoutWrapper = collectTraversalChildren().single;
+      expect(
+        layoutWrapper.getSemanticsData().hitTestBehavior,
+        SemanticsHitTestBehavior.transparent,
+      );
+
+      // 3. Non-empty overlay children keep their own hitTestBehavior while the
+      //    full-overlay wrapper stays transparent.
+      final contentController = OverlayPortalController()..show();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Overlay.wrap(
+            child: OverlayPortal(
+              key: UniqueKey(),
+              controller: contentController,
+              overlayChildBuilder: (BuildContext context) => Positioned(
+                left: 10,
+                top: 10,
+                child: Column(
+                  children: <Widget>[
+                    const Text('tooltip'),
+                    Semantics(
+                      hitTestBehavior: SemanticsHitTestBehavior.opaque,
+                      child: const Text('opaque'),
+                    ),
+                  ],
+                ),
+              ),
+              child: const Text('anchor'),
+            ),
+          ),
+        ),
+      );
+
+      final SemanticsNode contentWrapper = collectTraversalChildren().single;
+      expect(
+        contentWrapper.getSemanticsData().hitTestBehavior,
+        SemanticsHitTestBehavior.transparent,
+      );
+      expect(
+        semantics.nodesWith(label: 'tooltip').single.getSemanticsData().hitTestBehavior,
+        SemanticsHitTestBehavior.defer,
+      );
+      final SemanticsNode opaqueChild = semantics.nodesWith(label: 'opaque').single;
+      expect(opaqueChild.parent, isNot(contentWrapper));
+      expect(
+        opaqueChild.parent!.getSemanticsData().hitTestBehavior,
+        SemanticsHitTestBehavior.opaque,
+      );
+
+      semantics.dispose();
     });
   });
 
