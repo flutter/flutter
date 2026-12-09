@@ -128,22 +128,20 @@ def _web_ui_test_bundle_impl(ctx):
     # Which of `srcs` the compile did not read -- test files import other
     # test files, so every file of test/ is an input, but a change to one
     # should recompile only what imports it. dart2js lists the files it read
-    # in <out>.deps (file: URLs under the execroot), dart2wasm in its depfile
-    # (make syntax); the inputs not among them go to Bazel's unused-inputs
-    # list, and the lists themselves, which name the sandbox's directory,
-    # do not stay in the output.
+    # in <out>.deps, dart2wasm in its depfile, each by the paths of where the
+    # action ran; unused_inputs.sh finds the inputs among them wherever that
+    # was, the rest go to Bazel's unused-inputs list, and the lists
+    # themselves, which name that directory, do not stay in the output.
     candidates = ctx.actions.declare_file(ctx.label.name + ".candidates")
     ctx.actions.write(candidates, "\n".join([f.path for f in ctx.files.srcs]) + "\n")
     unused = ctx.actions.declare_file(ctx.label.name + ".unused")
-    script.append(
-        ("cat %s | tr ' ' '\\n' | sed -e 's#^file://##' -e 's#.*/execroot/_main/##' -e 's#:$##' " +
-         "| grep -v -e '^\\\\\\\\$' -e '^$' -e '^/' | LC_ALL=C sort -u > '%s.used'") % (
-            " ".join(["'%s'" % f for f in deps_files]),
-            unused.path,
-        ),
-    )
-    script.append("LC_ALL=C sort -u '%s' | LC_ALL=C comm -23 - '%s.used' > '%s'" % (candidates.path, unused.path, unused.path))
-    script.append("rm -f '%s.used' %s" % (unused.path, " ".join(["'%s'" % f for f in deps_files])))
+    script.append("/bin/bash '%s' '%s' '%s' %s" % (
+        ctx.file._unused_inputs.path,
+        candidates.path,
+        unused.path,
+        " ".join(["'%s'" % f for f in deps_files]),
+    ))
+    script.append("rm -f %s" % " ".join(["'%s'" % f for f in deps_files]))
 
     # A script file rather than run_shell: only `run` takes an unused-inputs list.
     compile = ctx.actions.declare_file(ctx.label.name + ".compile.sh")
@@ -151,7 +149,7 @@ def _web_ui_test_bundle_impl(ctx):
     ctx.actions.run(
         executable = compile,
         inputs = depset(
-            [test, package_config, candidates] + ctx.files.srcs,
+            [test, package_config, candidates, ctx.file._unused_inputs] + ctx.files.srcs,
             transitive = [sdk, ctx.attr.package_config[PubPackageConfigInfo].sources],
         ),
         outputs = [out, unused],
@@ -199,6 +197,7 @@ web_ui_test_bundle = rule(
             doc = "The package configuration of the compile (pub_package_config over lib/web_ui's own lock).",
         ),
         "_sdk": attr.label(default = HOST_DART_SDK + "//:dart"),
+        "_unused_inputs": attr.label(default = "//build_defs/web:unused_inputs.sh", allow_single_file = True),
     },
 )
 

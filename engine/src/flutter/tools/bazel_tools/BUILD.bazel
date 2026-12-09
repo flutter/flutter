@@ -33,6 +33,7 @@ dart_package_test(
         "//build_defs/repositories:deps.lock.bzl",
         "//build_defs/repositories:fetched_archive.bzl",
         "//build_defs/web:felt_test_run.sh",
+        "//build_defs/web:unused_inputs.sh",
         "//engine/src/build/linux/sysroot_scripts:install-sysroot.py",
         "//engine/src/flutter/testing:gtest_parallel_run.sh",
     ],
