@@ -199,6 +199,13 @@ runFlutterSpecificBuildHooks({
     visualStudio: visualStudio,
   );
 
+  if (targets.every((AssetBuildTarget target) => target.extensions.isEmpty)) {
+    logger.printTrace(
+      'No supported asset types for ${targetPlatform.getName()}. Skipping build hooks.',
+    );
+    return (results: const <String, Map<String, Object?>>{}, buildResult: DartHooksResult.empty());
+  }
+
   final String targetString = targets
       .map((AssetBuildTarget target) => target.targetString)
       .join(', ');
