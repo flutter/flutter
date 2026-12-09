@@ -34,16 +34,27 @@ but the compilers say what they read (dart2js's `.deps`, dart2wasm's
 list, so a test edit recompiles what imports it and no more. The run is
 felt itself: `dart_vm_kernel` compiles `dev/felt.dart` and puts the kernel at
 `dev/felt.dill`, where felt's path derivation (engine/src is five
-directories above its script) makes the runfiles' `engine/src/out/web_tests`
-its build directory; `web_ui_test` lays the bundle and the artifacts there
+directories above its script) makes `engine/src/out/web_tests` beside it
+its build directory. `web_ui_test_artifacts` lays felt's
+`out/web_tests/artifacts` as one directory, the same for every test
 (CanvasKit, skwasm and flutter.js straight from
 `flutter_web_sdk_archive_release`'s entries -- the web SDK's layout is
 felt's -- the five fonts with a `FontManifest.json`, `@google_fonts_for_unit_tests`
 as the fallback fonts, `@skia//:resources_images_tree` less the invalid
-files, the host page with `web_ui_host_page`'s dart2js of `host.dart`), puts
-felt's package configuration at the package's `.dart_tool` for its server,
-and runs `felt test --run --suite=<suite>` on the pinned `@chrome`
-(`CHROME_NO_SANDBOX=true` inside Bazel's sandbox) with cwd `lib/web_ui`.
+files, the host page with `web_ui_host_page`'s dart2js of `host.dart`:
+107 MB in 1,011 files, copied once); `web_ui_test` puts it and the
+bundle there in the runfiles, felt's package configuration at the package's
+`.dart_tool` for its server, and runs `felt test --run --suite=<suite>` on
+the pinned `@chrome` (`CHROME_NO_SANDBOX=true` inside Bazel's sandbox) with
+cwd `lib/web_ui` -- not in the runfiles themselves. felt's server serves a
+file only when the file really lies in the directory served, and a runfiles
+tree is links into other trees; so `build_defs/web/felt_test_run.sh` starts
+felt from a tree it makes under the test's temporary directory: directories
+of links to the runfiles' entries, in which the bundle and the artifacts are
+links to their real directories (each is one directory of the build) and
+the package's `lib/` and `test/` are copies (7.5 MB: dom_http_fetch_test
+fetches a file of `lib/`, other tests their fixtures), with a `.dart_tool`
+of its own, so that what felt writes there stays out of the runfiles.
 One test target per file and suite, `<suite>/<file>`, a `test_suite` per
 felt suite, `:chrome_tests` over the sixteen Chrome suites -- the CanvasKit
 `chromium` and `full` variants, skwasm's cross-origin-isolated and

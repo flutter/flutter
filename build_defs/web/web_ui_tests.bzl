@@ -17,15 +17,19 @@ over a pub package configuration: no platform dill, no engine build.
 web_ui_test_bundle compiles one test file for one compile configuration, as
 one action, into a directory shaped as the bundle's: the file's output
 beside a results.json of that one file, which felt's run step reads as it
-reads the whole bundle's. web_ui_test runs that file through felt's own run
-step -- felt compiled for the VM and placed where felt.dart lives, so that
-its path derivation holds: the bundle and the artifacts felt's copy step
-would make (CanvasKit, skwasm and flutter.js from the web SDK's archive,
-the fonts, Skia's test images, the host page) lie at engine/src/out/web_tests
-in the runfiles, and the browser is the pinned @chrome or @firefox
-(browsers.bzl) through a browser_launcher (browser_launcher.bzl: its system
-libraries from the build's sysroot) --
+reads the whole bundle's. web_ui_test_artifacts lays what felt's copy step
+would make (`out/web_tests/artifacts`: CanvasKit, skwasm and flutter.js from
+the web SDK's archive, the fonts, Skia's test images, the host page) as one
+directory, the same for every test. web_ui_test runs a file through felt's
+own run step -- felt compiled for the VM and placed where felt.dart lives, so
+that its path derivation holds, with the bundle and the artifacts at
+engine/src/out/web_tests in the runfiles, and the browser the pinned @chrome
+or @firefox (browsers.bzl) through a browser_launcher (browser_launcher.bzl:
+its system libraries from the build's sysroot) --
 `felt test --run --suite=<suite>` with the file as the bundle's one result.
+felt's server serves a file only when the file really lies in the directory
+served, and a runfiles tree is made of links, so felt_test_run.sh starts felt
+from a tree of the test's own in which those directories are real.
 No network: felt's Skia Gold client finds Gold unreachable and the goldens
 compare nothing, as for a developer offline; CI's Gold runs stay felt's.
 """
@@ -278,12 +282,9 @@ web_ui_host_page = rule(
 )
 
 # ---------------------------------------------------------------------------
-# The test: felt's own run step on one compiled file, from the runfiles.
-
-# Where felt looks for the compiled bundles and the artifacts: engine/src/out
-# -- five directories above dev/felt.dart (dev/environment.dart), which is
-# where the kernel lies in the runfiles, so the same path there.
-_WEB_TESTS = "engine/src/out/web_tests"
+# The artifacts: what felt's copy step lays for the tests to load
+# (dev/steps/copy_artifacts_step.dart, out/web_tests/artifacts), as one
+# directory.
 
 # felt's test fonts (copy_artifacts_step.dart's copyTestFonts): family to
 # file of txt/third_party/fonts, in the FontManifest.json's order.
@@ -302,32 +303,27 @@ def _repository_relative(file):
         return path.split("/", 2)[2]
     return path
 
-def _web_ui_test_impl(ctx):
-    bundle = ctx.attr.bundle[WebUiTestBundleInfo]
-    package = ctx.label.package
-
-    # The runfiles tree as felt expects the checkout: the bundle and the
-    # artifacts under engine/src/out/web_tests, as its compile and copy steps
-    # leave them.
-    symlinks = {"%s/test_bundles/%s" % (_WEB_TESTS, bundle.bundle): bundle.directory}
+def _web_ui_test_artifacts_impl(ctx):
+    # Path in the directory to file.
+    entries = {}
     for file, path in ctx.attr.web_sdk[ZipBundleInfo].entries:
         # CanvasKit's variants and skwasm, flutter.js: the web SDK's own
         # layout is the artifacts' (canvaskit/{,chromium/,webparagraph/},
         # canvaskit/skwasm*, canvaskit/wimp*, flutter_js/).
         if path.startswith("canvaskit/") or path.startswith("flutter_js/"):
-            symlinks["%s/artifacts/%s" % (_WEB_TESTS, path)] = file
+            entries[path] = file
     fonts = {f.basename: f for f in ctx.files.fonts}
     manifest = []
     for family, name in _FONTS:
         if name not in fonts:
             fail("%s: fonts lacks %s" % (ctx.label, name))
-        symlinks["%s/artifacts/assets/fonts/%s" % (_WEB_TESTS, name)] = fonts[name]
+        entries["assets/fonts/" + name] = fonts[name]
         manifest.append({"family": family, "fonts": [{"asset": "fonts/" + name}]})
     manifest_file = ctx.actions.declare_file(ctx.label.name + ".FontManifest.json")
     ctx.actions.write(manifest_file, json.encode_indent(manifest, indent = "  "))
-    symlinks[_WEB_TESTS + "/artifacts/assets/FontManifest.json"] = manifest_file
+    entries["assets/FontManifest.json"] = manifest_file
     for file in ctx.files.fallback_fonts:
-        symlinks["%s/artifacts/assets/fallback_fonts/%s" % (_WEB_TESTS, _repository_relative(file))] = file
+        entries["assets/fallback_fonts/" + _repository_relative(file)] = file
     images = "resources/images/"
     for file in ctx.files.test_images:
         path = _repository_relative(file)
@@ -338,15 +334,79 @@ def _web_ui_test_impl(ctx):
         # felt leaves them.
         if "invalid" in file.basename or "missing_eof" in file.basename:
             continue
-        symlinks["%s/artifacts/test_images/%s" % (_WEB_TESTS, path[len(images):])] = file
+        entries["test_images/" + path[len(images):]] = file
     for file in ctx.files.host_files:
-        symlinks["%s/artifacts/host/%s" % (_WEB_TESTS, file.basename)] = file
+        entries["host/" + file.basename] = file
 
-    # felt's package configuration at the package's .dart_tool, where its
-    # server resolves /packages/ URLs from (the runfiles layout, written for
-    # that location).
+    # Copies: felt's server serves a file only when the file itself, not a
+    # link to it, lies in the directory served.
+    out = ctx.actions.declare_directory(ctx.label.name)
+    listing = ctx.actions.args()
+    listing.set_param_file_format("multiline")
+    listing.use_param_file("%s", use_always = True)
+    for path, file in entries.items():
+        listing.add(file)
+        listing.add(path)
+    ctx.actions.run_shell(
+        command = """set -euo pipefail
+last=
+while IFS= read -r file && IFS= read -r path; do
+  directory="$1/${path%/*}"
+  if [ "$directory" != "$last" ]; then
+    mkdir -p "$directory"
+    last="$directory"
+  fi
+  cp -L "$file" "$1/$path"
+done < "$2"
+""",
+        arguments = [out.path, listing],
+        inputs = entries.values(),
+        outputs = [out],
+        mnemonic = "WebUiTestArtifacts",
+        progress_message = "Laying the web tests' artifacts %{label}",
+        # Copies of files at hand: nothing for a remote worker or cache.
+        execution_requirements = {"no-remote": "1"},
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+web_ui_test_artifacts = rule(
+    implementation = _web_ui_test_artifacts_impl,
+    doc = "felt's out/web_tests/artifacts as its copy step lays it, in one directory: what every test of lib/web_ui loads.",
+    attrs = {
+        "web_sdk": attr.label(providers = [ZipBundleInfo], mandatory = True, doc = "The web SDK's archive (flutter-web-sdk.zip's bundle): CanvasKit, skwasm and flutter.js come from it."),
+        "fonts": attr.label_list(allow_files = True, mandatory = True, doc = "The test fonts of txt/third_party/fonts (_FONTS)."),
+        "fallback_fonts": attr.label_list(allow_files = True, doc = "The fallback fonts (@google_fonts_for_unit_tests), laid as assets/fallback_fonts."),
+        "test_images": attr.label_list(allow_files = True, doc = "Skia's resources/images, laid as test_images."),
+        "host_files": attr.label_list(allow_files = True, doc = "The host page: index.html, host.css, favicon.ico and host.dart.js, laid as host/."),
+    },
+)
+
+# ---------------------------------------------------------------------------
+# The test: felt's own run step on one compiled file.
+
+# Where felt looks for the compiled bundles and the artifacts: engine/src/out
+# -- five directories above dev/felt.dart (dev/environment.dart), which is
+# where the kernel lies in the runfiles, so the same path there.
+_WEB_TESTS = "engine/src/out/web_tests"
+
+def _web_ui_test_impl(ctx):
+    bundle = ctx.attr.bundle[WebUiTestBundleInfo]
+    package = ctx.label.package
+    if ctx.file.felt.short_path != package + "/dev/felt.dill":
+        fail("%s: felt is %s, not the package's dev/felt.dill" % (ctx.label, ctx.file.felt.short_path))
+
+    # The runfiles as felt expects the checkout: the bundle and the artifacts
+    # under engine/src/out/web_tests, where its compile and copy steps leave
+    # them, and its package configuration at the package's .dart_tool, where
+    # its server resolves /packages/ URLs from (the runfiles layout, written
+    # for that location). felt_test_run.sh makes of them the tree felt runs
+    # from.
     config_path = package + "/.dart_tool/package_config.json"
-    symlinks[config_path] = ctx.file.runtime_package_config
+    symlinks = {
+        "%s/test_bundles/%s" % (_WEB_TESTS, bundle.bundle): bundle.directory,
+        _WEB_TESTS + "/artifacts": ctx.file.artifacts,
+        config_path: ctx.file.runtime_package_config,
+    }
 
     # The programs felt starts by name (Xvfb for Firefox): their directories
     # first on PATH.
@@ -358,28 +418,26 @@ def _web_ui_test_impl(ctx):
 
     launcher = ctx.actions.declare_file(ctx.label.name + ".launcher.sh")
     ctx.actions.write(launcher, """#!/bin/bash
-# {label}: felt's run step on one compiled test, from the runfiles tree.
+# {label}: felt's run step on one compiled test (felt_test_run.sh).
 set -euo pipefail
 root="$PWD"
 export {variable}="$root/{browser}"
-{env}{path}export HOME="${{TEST_TMPDIR:-$(mktemp -d)}}/home"
-mkdir -p "$HOME"
-cd "$root/{package}"
-exec "$root/{dart}" --packages="$root/{config}" "{felt}" test --run --suite="{suite}" "$@"
+{env}{path}exec "$root/{run}" "$root/{dart}" "{package}" "{web_tests}" "{bundle}" "{suite}" "$@"
 """.format(
         label = ctx.label,
         variable = ctx.attr.browser_variable,
         browser = ctx.file.browser.short_path,
         env = "".join(["export %s=\"%s\"\n" % (name, value) for name, value in ctx.attr.env.items()]),
         path = "".join(["export PATH=\"$root/%s:$PATH\"\n" % directory for directory in tool_directories]),
-        package = package,
+        run = ctx.file._run.short_path,
         dart = ctx.file._dart.short_path,
-        config = config_path,
-        felt = ctx.file.felt.short_path[len(package) + 1:],
+        package = package,
+        web_tests = _WEB_TESTS,
+        bundle = bundle.bundle,
         suite = ctx.attr.suite,
     ), is_executable = True)
     runfiles = ctx.runfiles(
-        files = [ctx.file.felt, ctx.file.runtime_package_config, ctx.file.browser] + ctx.files.srcs + ctx.files.browser_files + ctx.files.tools,
+        files = [ctx.file._run, ctx.file.felt, ctx.file.runtime_package_config, ctx.file.browser] + ctx.files.srcs + ctx.files.browser_files + ctx.files.tools,
         symlinks = symlinks,
         transitive_files = depset(transitive = [
             ctx.attr._sdk[DefaultInfo].files,
@@ -397,7 +455,7 @@ exec "$root/{dart}" --packages="$root/{config}" "{felt}" test --run --suite="{su
 web_ui_test = rule(
     implementation = _web_ui_test_impl,
     test = True,
-    doc = "One of lib/web_ui's test files run by felt's own run step (`felt test --run --suite=<suite>`) on the pinned Chrome, from the runfiles.",
+    doc = "One of lib/web_ui's test files run by felt's own run step (`felt test --run --suite=<suite>`) on the pinned browser, from a tree made of the runfiles (felt_test_run.sh).",
     attrs = {
         "bundle": attr.label(providers = [WebUiTestBundleInfo], mandatory = True, doc = "The file compiled for the suite's bundle (web_ui_test_bundle)."),
         "suite": attr.string(mandatory = True, doc = "felt's suite name (felt_config.yaml's test-suites)."),
@@ -409,11 +467,7 @@ web_ui_test = rule(
             mandatory = True,
             doc = "felt's package configuration in the runfiles layout, written for <package>/.dart_tool/package_config.json.",
         ),
-        "web_sdk": attr.label(providers = [ZipBundleInfo], mandatory = True, doc = "The web SDK's archive (flutter-web-sdk.zip's bundle): CanvasKit, skwasm and flutter.js come from it."),
-        "fonts": attr.label_list(allow_files = True, mandatory = True, doc = "The test fonts of txt/third_party/fonts (_FONTS)."),
-        "fallback_fonts": attr.label_list(allow_files = True, doc = "The fallback fonts (@google_fonts_for_unit_tests), laid as assets/fallback_fonts."),
-        "test_images": attr.label_list(allow_files = True, doc = "Skia's resources/images, laid as test_images."),
-        "host_files": attr.label_list(allow_files = True, doc = "The host page: index.html, host.css, favicon.ico and host.dart.js, laid as host/."),
+        "artifacts": attr.label(allow_single_file = True, mandatory = True, doc = "felt's artifacts, one directory (web_ui_test_artifacts)."),
         "browser": attr.label(
             allow_single_file = True,
             mandatory = True,
@@ -435,6 +489,7 @@ web_ui_test = rule(
             doc = "Programs felt starts by name, their directories put first on PATH: a display_launcher's Xvfb " +
                   "(browser_launcher.bzl) for Firefox, which felt gives a display of its own.",
         ),
+        "_run": attr.label(default = "//build_defs/web:felt_test_run.sh", allow_single_file = True),
         "_sdk": attr.label(default = HOST_DART_SDK + "//:dart"),
         "_dart": attr.label(default = HOST_DART_SDK + "//:bin/dart", allow_single_file = True),
     },
@@ -510,7 +565,8 @@ def web_ui_tests(
 
     One call declares, for the suites of `config` whose run configuration
     names a browser in `browsers`: the compiled bundles they run
-    (`bundles/<bundle>/<file>` per test file, web_ui_test_bundles), one
+    (`bundles/<bundle>/<file>` per test file, web_ui_test_bundles), the
+    artifacts every test loads (`<name>_artifacts`, web_ui_test_artifacts), one
     web_ui_test per file and suite (`<suite>/<file>`, web_ui_test_suite), a
     test_suite per suite (`<suite>`), one per browser (`<browser>_tests`) and
     one over all of them (`name`). The test sets' files are globbed from
@@ -540,7 +596,7 @@ def web_ui_tests(
       exclude: suite name to the test files left out of it (web_ui_test_suite's `exclude`).
       network: the test files that reach the web (web_ui_test_suite's `network`).
       tags: each test's tags.
-      bundle_tags: the bundle targets' tags (`manual`: built by the tests that run them).
+      bundle_tags: the bundle targets' tags, and the artifacts' (`manual`: built by the tests that run them).
       browser_tags: further tags for one browser's tests and suites, by felt's name of the
         browser (`manual` for a browser's suites a wildcard build leaves out on this host; the
         browser's suites then stay out of `name` too).
@@ -578,6 +634,15 @@ def web_ui_tests(
             test_set = config["test_sets"][spec["test_set"]],
             tests = test_sets[spec["test_set"]],
         )
+    web_ui_test_artifacts(
+        name = name + "_artifacts",
+        fallback_fonts = fallback_fonts,
+        fonts = fonts,
+        host_files = host_files,
+        tags = bundle_tags,
+        test_images = test_images,
+        web_sdk = web_sdk,
+    )
     for browser, suites in suites_by_browser.items():
         for suite in suites:
             spec = config["test_suites"][suite]
@@ -585,25 +650,21 @@ def web_ui_tests(
             web_ui_test_suite(
                 name = suite,
                 srcs = package_files,
+                artifacts = ":%s_artifacts" % name,
                 browser = browsers[browser]["browser"],
                 browser_files = browsers[browser]["files"],
                 browser_variable = browsers[browser]["variable"],
                 bundle = spec["test_bundle"],
                 env = browsers[browser]["env"],
                 exclude = exclude.get(suite, []),
-                fallback_fonts = fallback_fonts,
                 felt = felt,
-                fonts = fonts,
-                host_files = host_files,
                 network = network,
                 runtime_package_config = runtime_package_config,
                 suite = suite,
                 tags = tags + browser_tags.get(browser, []) + ([] if _enabled(suite) else ["manual"]),
-                test_images = test_images,
                 test_set = config["test_sets"][test_set],
                 tests = test_sets[test_set],
                 tools = browsers[browser].get("tools", []),
-                web_sdk = web_sdk,
             )
         native.test_suite(
             name = browser + "_tests",
