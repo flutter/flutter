@@ -35,8 +35,7 @@ final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
     : super(
         extensionManager: ExtensionManager(
           featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-          hostPlatform: HostPlatform.linux_x64,
-          logger: BufferLogger.test(),
+          toolContext: FakeToolContext(),
         ),
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
         logger: BufferLogger.test(),
@@ -108,10 +107,9 @@ ExtensionAssembleContext _testAssembleContext({
   final TestFeatureFlags resolvedFlags =
       featureFlags ?? TestFeatureFlags(isToolExtensionsEnabled: true);
   final manager = ExtensionManager(
-    hostPlatform: HostPlatform.linux_x64,
-    logger: resolvedLogger,
     entryPoints: entryPoints,
     featureFlags: resolvedFlags,
+    toolContext: FakeToolContext(config: config, logger: resolvedLogger),
   );
   final buildManager = ExtensionBuildManager(
     config: config,
@@ -376,7 +374,7 @@ final class _TestConfigService extends ConfigurationExtension {
     FeatureFlag(
       help: 'Enable custom embedder support.',
       enabledByDefault: true,
-      environmentVariable: 'CUSTOM_EMBEDDER_ENABLED',
+      environmentOverride: 'CUSTOM_EMBEDDER_ENABLED',
       name: 'enable-custom-embedder',
     ),
   ];
