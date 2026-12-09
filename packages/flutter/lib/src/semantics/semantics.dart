@@ -7575,7 +7575,7 @@ class _DebugSemanticsUpdateValidator {
   final SemanticsOwner owner;
 
   /// The nodes the engine currently knows about, keyed by id.
-  Map<int, _DebugSemanticsNodeUpdate> _nodes = <int, _DebugSemanticsNodeUpdate>{};
+  final Map<int, _DebugSemanticsNodeUpdate> _nodes = <int, _DebugSemanticsNodeUpdate>{};
 
   /// The parent of each non-root node in [_nodes], by traversal order.
   Map<int, int> _traversalParents = <int, int>{};
@@ -7612,8 +7612,8 @@ class _DebugSemanticsUpdateValidator {
       updatesById[update.id] = update;
     }
 
-    final merged = <int, _DebugSemanticsNodeUpdate>{..._nodes, ...updatesById};
-    if (!merged.containsKey(_rootId)) {
+    _nodes.addAll(updatesById);
+    if (!_nodes.containsKey(_rootId)) {
       _report(
         'The root node (id $_rootId) was not included in this update and was '
         'not sent in an earlier update.',
@@ -7623,12 +7623,12 @@ class _DebugSemanticsUpdateValidator {
     }
 
     final Map<int, int> traversalParents = _walk(
-      merged,
+      _nodes,
       (_DebugSemanticsNodeUpdate node) => node.childrenInTraversalOrder,
       'childrenInTraversalOrder',
     );
     final Map<int, int> hitTestParents = _walk(
-      merged,
+      _nodes,
       (_DebugSemanticsNodeUpdate node) => node.childrenInHitTestOrder,
       'childrenInHitTestOrder',
     );
@@ -7673,13 +7673,10 @@ class _DebugSemanticsUpdateValidator {
     // Embedders drop nodes that are no longer reachable from the root, so the
     // mirror does too. It is updated even when there are problems, so that a
     // single bad update does not cause errors in every later update.
-    _nodes = <int, _DebugSemanticsNodeUpdate>{
-      for (final MapEntry<int, _DebugSemanticsNodeUpdate> entry in merged.entries)
-        if (entry.key == _rootId ||
-            traversalParents.containsKey(entry.key) ||
-            hitTestParents.containsKey(entry.key))
-          entry.key: entry.value,
-    };
+    _nodes.removeWhere(
+      (int id, _DebugSemanticsNodeUpdate _) =>
+          id != _rootId && !traversalParents.containsKey(id) && !hitTestParents.containsKey(id),
+    );
     _traversalParents = traversalParents;
 
     return _problems.isEmpty ? null : _buildError();
