@@ -4255,7 +4255,11 @@ class SemanticsNode with DiagnosticableTreeMixin {
     return Int32List.fromList(children.reversed.map<int>((SemanticsNode node) => node.id).toList());
   }
 
-  void _addToUpdate(SemanticsUpdateBuilder builder, Set<int> customSemanticsActionIdsUpdate) {
+  void _addToUpdate(
+    SemanticsUpdateBuilder builder,
+    Set<int> customSemanticsActionIdsUpdate, {
+    List<_DebugSemanticsNodeUpdate>? debugNodeUpdates,
+  }) {
     assert(_dirty);
     final SemanticsData data = getSemanticsData();
     assert(() {
@@ -4366,6 +4370,14 @@ class SemanticsNode with DiagnosticableTreeMixin {
       locale: data.locale,
       minValue: data.minValue ?? '',
       maxValue: data.maxValue ?? '',
+    );
+    debugNodeUpdates?.add(
+      _DebugSemanticsNodeUpdate(
+        id: id,
+        childrenInTraversalOrder: childrenInTraversalOrder,
+        childrenInHitTestOrder: childrenInHitTestOrder,
+        traversalParent: traversalParentId,
+      ),
     );
     _dirty = false;
   }
@@ -5082,6 +5094,10 @@ class SemanticsOwner extends ChangeNotifier {
   final Map<Object, SemanticsNode> _traversalParentNodes = <Object, SemanticsNode>{};
   final Map<Object, Set<SemanticsNode>> _traversalChildNodes = <Object, Set<SemanticsNode>>{};
 
+  /// Mirrors, in debug mode, the semantics tree that the engine has received
+  /// so far, and checks each new update against it.
+  _DebugSemanticsUpdateValidator? _debugUpdateValidator;
+
   /// The root node of the semantics tree, if any.
   ///
   /// If the semantics tree is empty, returns null.
@@ -5288,6 +5304,11 @@ class SemanticsOwner extends ChangeNotifier {
 
     visitedNodes.sort((SemanticsNode a, SemanticsNode b) => a.depth - b.depth);
     final SemanticsUpdateBuilder builder = SemanticsBinding.instance.createSemanticsUpdateBuilder();
+    List<_DebugSemanticsNodeUpdate>? debugNodeUpdates;
+    assert(() {
+      debugNodeUpdates = <_DebugSemanticsNodeUpdate>[];
+      return true;
+    }());
 
     for (final node in visitedNodes) {
       // TODO(QuncCccccc): Add an assert that each non-root node has a
@@ -5315,11 +5336,20 @@ class SemanticsOwner extends ChangeNotifier {
             _traversalParentNodes.remove(node.traversalParentIdentifier);
           }
         } else {
-          node._addToUpdate(builder, customSemanticsActionIds);
+          node._addToUpdate(builder, customSemanticsActionIds, debugNodeUpdates: debugNodeUpdates);
         }
       }
     }
     _dirtyNodes.clear();
+    assert(() {
+      final FlutterError? error = (_debugUpdateValidator ??= _DebugSemanticsUpdateValidator(
+        this,
+      )).validate(debugNodeUpdates!);
+      if (error != null) {
+        throw error;
+      }
+      return true;
+    }());
     for (final actionId in customSemanticsActionIds) {
       final CustomSemanticsAction action = CustomSemanticsAction.getAction(actionId)!;
       builder.updateCustomAction(
@@ -7500,4 +7530,229 @@ int _toBitMask(SemanticsFlags flags) {
     bitmask |= 1 << 30;
   }
   return bitmask;
+}
+
+/// The parts of a single node update that describe the shape of the semantics
+/// tree, recorded in debug mode so the update can be validated before it is
+/// sent to the engine.
+class _DebugSemanticsNodeUpdate {
+  const _DebugSemanticsNodeUpdate({
+    required this.id,
+    required this.childrenInTraversalOrder,
+    required this.childrenInHitTestOrder,
+    required this.traversalParent,
+  });
+
+  final int id;
+  final Int32List childrenInTraversalOrder;
+  final Int32List childrenInHitTestOrder;
+  final int traversalParent;
+}
+
+/// Validates, in debug mode, that the semantics updates a [SemanticsOwner]
+/// sends to the engine are well-formed.
+///
+/// Embedders apply semantics updates incrementally: an update only contains
+/// the nodes that changed, and the embedder merges it into the tree it built
+/// from earlier updates. If an update describes a malformed tree, embedders
+/// end up out of sync with the framework, which can crash or freeze
+/// assistive technologies in ways that are hard to debug.
+///
+/// To catch these bugs early, this class mirrors the tree the engine has
+/// received so far and checks that each update, once merged into it:
+///
+///  * contains the root node (id 0) in the first update,
+///  * only references children that are in the update or were sent before,
+///  * forms a tree in both [SemanticsNode] child orders: no node is listed
+///    twice, has two parents, or is part of a cycle,
+///  * leaves no node that was sent in the update unreachable from the root
+///    (an orphan),
+///  * includes every node that moved to a new parent, and
+///  * only references traversal parents that are in the tree.
+class _DebugSemanticsUpdateValidator {
+  _DebugSemanticsUpdateValidator(this.owner);
+
+  final SemanticsOwner owner;
+
+  /// The nodes the engine currently knows about, keyed by id.
+  Map<int, _DebugSemanticsNodeUpdate> _nodes = <int, _DebugSemanticsNodeUpdate>{};
+
+  /// The parent of each non-root node in [_nodes], by traversal order.
+  Map<int, int> _traversalParents = <int, int>{};
+
+  static const int _rootId = 0;
+
+  /// Problems found while validating the current update.
+  final List<DiagnosticsNode> _problems = <DiagnosticsNode>[];
+
+  /// Ids of the nodes involved in [_problems], used to describe them.
+  final Set<int> _offendingIds = <int>{};
+
+  void _report(String message, Iterable<int> ids) {
+    _problems.add(ErrorDescription(message));
+    _offendingIds.addAll(ids);
+  }
+
+  /// Merges `updates` into the mirrored tree and returns an error describing
+  /// every problem found, or null if the update is well-formed.
+  FlutterError? validate(List<_DebugSemanticsNodeUpdate> updates) {
+    if (updates.isEmpty) {
+      return null;
+    }
+    _problems.clear();
+    _offendingIds.clear();
+
+    final updatesById = <int, _DebugSemanticsNodeUpdate>{};
+    for (final update in updates) {
+      if (updatesById.containsKey(update.id)) {
+        _report('Node ${update.id} was included more than once in the same update.', <int>[
+          update.id,
+        ]);
+      }
+      updatesById[update.id] = update;
+    }
+
+    final merged = <int, _DebugSemanticsNodeUpdate>{..._nodes, ...updatesById};
+    if (!merged.containsKey(_rootId)) {
+      _report(
+        'The root node (id $_rootId) was not included in this update and was '
+        'not sent in an earlier update.',
+        const <int>[],
+      );
+      return _buildError();
+    }
+
+    final Map<int, int> traversalParents = _walk(
+      merged,
+      (_DebugSemanticsNodeUpdate node) => node.childrenInTraversalOrder,
+      'childrenInTraversalOrder',
+    );
+    final Map<int, int> hitTestParents = _walk(
+      merged,
+      (_DebugSemanticsNodeUpdate node) => node.childrenInHitTestOrder,
+      'childrenInHitTestOrder',
+    );
+
+    for (final int id in updatesById.keys) {
+      if (id == _rootId) {
+        continue;
+      }
+      if (!traversalParents.containsKey(id)) {
+        _reportOrphan(id, 'childrenInTraversalOrder');
+      }
+      if (!hitTestParents.containsKey(id)) {
+        _reportOrphan(id, 'childrenInHitTestOrder');
+      }
+    }
+
+    for (final MapEntry<int, int>(key: int id, value: int oldParent) in _traversalParents.entries) {
+      final int? newParent = traversalParents[id];
+      if (newParent != null && newParent != oldParent && !updatesById.containsKey(id)) {
+        _report(
+          'Node $id moved from parent $oldParent to parent $newParent, but '
+          'node $id was not included in the update. Embedders require a node '
+          'that changes parents to be part of the same update.',
+          <int>[id, oldParent, newParent],
+        );
+      }
+    }
+
+    for (final _DebugSemanticsNodeUpdate update in updatesById.values) {
+      final int traversalParent = update.traversalParent;
+      if (traversalParent != -1 &&
+          traversalParent != _rootId &&
+          !traversalParents.containsKey(traversalParent)) {
+        _report(
+          'Node ${update.id} has traversal parent $traversalParent, which is '
+          'not part of the semantics tree.',
+          <int>[update.id],
+        );
+      }
+    }
+
+    // Embedders drop nodes that are no longer reachable from the root, so the
+    // mirror does too. It is updated even when there are problems, so that a
+    // single bad update does not cause errors in every later update.
+    _nodes = <int, _DebugSemanticsNodeUpdate>{
+      for (final MapEntry<int, _DebugSemanticsNodeUpdate> entry in merged.entries)
+        if (entry.key == _rootId ||
+            traversalParents.containsKey(entry.key) ||
+            hitTestParents.containsKey(entry.key))
+          entry.key: entry.value,
+    };
+    _traversalParents = traversalParents;
+
+    return _problems.isEmpty ? null : _buildError();
+  }
+
+  /// Walks the tree from the root using `childrenOf`, reporting problems and
+  /// returning the parent of each reachable non-root node.
+  Map<int, int> _walk(
+    Map<int, _DebugSemanticsNodeUpdate> nodes,
+    Int32List Function(_DebugSemanticsNodeUpdate node) childrenOf,
+    String listName,
+  ) {
+    final parents = <int, int>{};
+    final visited = <int>{_rootId};
+    final stack = <int>[_rootId];
+    while (stack.isNotEmpty) {
+      final int id = stack.removeLast();
+      for (final int childId in childrenOf(nodes[id]!)) {
+        if (!nodes.containsKey(childId)) {
+          _report(
+            'Node $id lists node $childId in its $listName, but node '
+            '$childId was neither included in this update nor sent in an '
+            'earlier update.',
+            <int>[id],
+          );
+          continue;
+        }
+        if (!visited.add(childId)) {
+          final previousParent = childId == _rootId
+              ? 'it is the root node'
+              : 'it was already listed by node ${parents[childId]}';
+          _report(
+            'Node $id lists node $childId in its $listName, but $previousParent. '
+            'A node must appear exactly once in the tree, so this indicates '
+            'a duplicate child, a node with two parents, or a cycle.',
+            <int>[id, childId, ?parents[childId]],
+          );
+          continue;
+        }
+        parents[childId] = id;
+        stack.add(childId);
+      }
+    }
+    return parents;
+  }
+
+  void _reportOrphan(int id, String listName) {
+    _report(
+      'Node $id was included in the update but is not reachable from the root '
+      'through $listName. Embedders cannot attach such an orphan node to '
+      'their accessibility tree.',
+      <int>[id],
+    );
+  }
+
+  FlutterError _buildError() {
+    return FlutterError.fromParts(<DiagnosticsNode>[
+      ErrorSummary('The framework is about to send a malformed semantics update to the engine.'),
+      ..._problems,
+      for (final int id in _offendingIds.take(5))
+        if (owner.getSemanticsNode(id) case final SemanticsNode node?)
+          node.toDiagnosticsNode(
+            name: 'Semantics node $id',
+            style: DiagnosticsTreeStyle.errorProperty,
+          ),
+      ErrorHint(
+        'Malformed semantics updates cause platform embedders to get out of '
+        'sync with the framework, which can break assistive technologies '
+        'such as screen readers. This is likely a bug in the framework or in '
+        'a RenderObject.assembleSemanticsNode or describeSemanticsConfiguration '
+        'implementation. Consider filing a bug on GitHub:\n'
+        '  https://github.com/flutter/flutter/issues/new?template=02_bug.yml',
+      ),
+    ]);
+  }
 }
