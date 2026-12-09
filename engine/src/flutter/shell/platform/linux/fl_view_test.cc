@@ -75,7 +75,7 @@ TEST_F(FlViewTest, PresentLayersAfterDestroy) {
   fl_gtk_widget_destroy(GTK_WIDGET(view));
 
   // Present a frame on a destroyed widget.
-  fl_renderable_present_layers(FL_RENDERABLE(view), nullptr, 0);
+  fl_renderable_present_layers(FL_RENDERABLE(view), nullptr, 0, nullptr);
 
   g_object_unref(view);
 }
@@ -93,7 +93,7 @@ TEST_F(FlViewTest, FirstFrameSignal) {
 
   EXPECT_FALSE(first_frame_emitted);
 
-  fl_renderable_present_layers(FL_RENDERABLE(view), nullptr, 0);
+  fl_renderable_present_layers(FL_RENDERABLE(view), nullptr, 0, nullptr);
 
   // Signal is emitted in idle, clear the main loop.
   while (g_main_context_iteration(g_main_context_default(), FALSE)) {

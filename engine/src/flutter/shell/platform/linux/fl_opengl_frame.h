@@ -41,15 +41,32 @@ FlOpenGLFrame* fl_opengl_frame_new();
  * @compositor: the #FlCompositorOpenGL to composite with.
  * @layers: layers to composite.
  * @layers_count: number of layers.
+ * @painted_region: (allow-none): the part of the layers painted for this frame,
+ * or %NULL if they were painted whole.
  *
  * Composites @layers into the frame, (re)creating the underlying framebuffer to
- * match the frame size and copying the result into CPU memory. Must be called
+ * match the frame size and copying the result into CPU memory. With a
+ * @painted_region, only that part is composited and copied. Must be called
  * with an OpenGL context current.
  */
 void fl_opengl_frame_composite(FlOpenGLFrame* frame,
                                FlCompositorOpenGL* compositor,
                                const FlutterLayer** layers,
-                               size_t layers_count);
+                               size_t layers_count,
+                               const FlutterRect* painted_region);
+
+/**
+ * fl_opengl_frame_is_complete:
+ * @frame: an #FlOpenGLFrame.
+ *
+ * Checks whether the frame holds the whole of the last frame composited, so
+ * that the next one can be composited with a painted region. It does not
+ * after a painted region was composited into a frame that was empty or had
+ * just been resized.
+ *
+ * Returns: %TRUE if the frame is complete.
+ */
+gboolean fl_opengl_frame_is_complete(FlOpenGLFrame* frame);
 
 /**
  * fl_opengl_frame_get_size:

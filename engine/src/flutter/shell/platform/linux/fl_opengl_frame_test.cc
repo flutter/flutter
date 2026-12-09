@@ -60,7 +60,7 @@ TEST_F(FlOpenGLFrameTest, CompositeRGBA) {
   EXPECT_CALL(epoxy, glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0,
                                   GL_RGBA, GL_UNSIGNED_BYTE, nullptr));
 
-  fl_opengl_frame_composite(frame, compositor, layers, 1);
+  fl_opengl_frame_composite(frame, compositor, layers, 1, nullptr);
 
   size_t frame_width = 0;
   size_t frame_height = 0;
@@ -90,7 +90,7 @@ TEST_F(FlOpenGLFrameTest, CompositeBGRA) {
   EXPECT_CALL(epoxy, glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, width, height,
                                   0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, nullptr));
 
-  fl_opengl_frame_composite(frame, compositor, layers, 1);
+  fl_opengl_frame_composite(frame, compositor, layers, 1, nullptr);
 
   size_t frame_width = 0;
   size_t frame_height = 0;
@@ -117,7 +117,7 @@ TEST_F(FlOpenGLFrameTest, ZeroSizeClearsFrame) {
                         .size = {width, height}};
   const FlutterLayer* layers[1] = {&layer};
 
-  fl_opengl_frame_composite(frame, compositor, layers, 1);
+  fl_opengl_frame_composite(frame, compositor, layers, 1, nullptr);
 
   size_t frame_width = 0;
   size_t frame_height = 0;
@@ -130,7 +130,7 @@ TEST_F(FlOpenGLFrameTest, ZeroSizeClearsFrame) {
                              .offset = {0, 0},
                              .size = {0, 0}};
   const FlutterLayer* zero_layers[1] = {&zero_layer};
-  fl_opengl_frame_composite(frame, compositor, zero_layers, 1);
+  fl_opengl_frame_composite(frame, compositor, zero_layers, 1, nullptr);
 
   fl_opengl_frame_get_size(frame, &frame_width, &frame_height);
   EXPECT_EQ(frame_width, 0u);
@@ -157,11 +157,11 @@ TEST_F(FlOpenGLFrameTest, NoLayersClearsFrame) {
                         .size = {width, height}};
   const FlutterLayer* layers[1] = {&layer};
 
-  fl_opengl_frame_composite(frame, compositor, layers, 1);
+  fl_opengl_frame_composite(frame, compositor, layers, 1, nullptr);
 
   EXPECT_CALL(epoxy, glClear(GL_COLOR_BUFFER_BIT));
 
-  fl_opengl_frame_composite(frame, compositor, nullptr, 0);
+  fl_opengl_frame_composite(frame, compositor, nullptr, 0, nullptr);
 
   // The frame is kept at the same size so it still matches the window and is
   // drawn, showing the view background rather than the previous frame.
@@ -179,7 +179,7 @@ TEST_F(FlOpenGLFrameTest, NoLayersWithoutFrame) {
 
   EXPECT_CALL(epoxy, glClear).Times(0);
 
-  fl_opengl_frame_composite(frame, compositor, nullptr, 0);
+  fl_opengl_frame_composite(frame, compositor, nullptr, 0, nullptr);
 
   size_t frame_width = 123;
   size_t frame_height = 456;
@@ -211,7 +211,7 @@ TEST_F(FlOpenGLFrameTest, CompositeReadsBackPixels) {
   EXPECT_CALL(epoxy, glReadPixels(0, 0, width, height, GL_RGBA,
                                   GL_UNSIGNED_BYTE, ::testing::NotNull()));
 
-  fl_opengl_frame_composite(frame, compositor, layers, 1);
+  fl_opengl_frame_composite(frame, compositor, layers, 1, nullptr);
 }
 
 // Checks a frame does not pay for a second synchronization - glReadPixels()
@@ -236,7 +236,7 @@ TEST_F(FlOpenGLFrameTest, CompositeNotSynchronizedTwice) {
 
   EXPECT_CALL(epoxy, glFinish()).Times(0);
 
-  fl_opengl_frame_composite(frame, compositor, layers, 1);
+  fl_opengl_frame_composite(frame, compositor, layers, 1, nullptr);
 }
 
 TEST_F(FlOpenGLFrameTest, DrawWithoutFrame) {
@@ -272,7 +272,7 @@ TEST_F(FlOpenGLFrameTest, DrawUploadsPixels) {
                         .size = {width, height}};
   const FlutterLayer* layers[1] = {&layer};
 
-  fl_opengl_frame_composite(frame, compositor, layers, 1);
+  fl_opengl_frame_composite(frame, compositor, layers, 1, nullptr);
 
   cairo_surface_t* surface =
       cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
@@ -291,4 +291,68 @@ TEST_F(FlOpenGLFrameTest, DrawUploadsPixels) {
 
   cairo_destroy(cr);
   cairo_surface_destroy(surface);
+}
+
+// A painted region is composited and copied into a frame that holds the
+// previous one, leaving the rest of it.
+TEST_F(FlOpenGLFrameTest, CompositePaintedRegion) {
+  constexpr size_t width = 100;
+  constexpr size_t height = 100;
+
+  g_autoptr(FlOpenGLFrame) frame = fl_opengl_frame_new();
+  g_autoptr(FlFramebuffer) framebuffer =
+      fl_framebuffer_new(GL_RGBA, width, height, FALSE);
+  FlutterBackingStore backing_store = {
+      .type = kFlutterBackingStoreTypeOpenGL,
+      .open_gl = {
+          .type = kFlutterOpenGLTargetTypeFramebuffer,
+          .framebuffer = {.target = GL_RGBA8, .user_data = framebuffer}}};
+  FlutterLayer layer = {.type = kFlutterLayerContentTypeBackingStore,
+                        .backing_store = &backing_store,
+                        .offset = {0, 0},
+                        .size = {width, height}};
+  const FlutterLayer* layers[1] = {&layer};
+  FlutterRect painted_region = {
+      .left = 10, .top = 20, .right = 30, .bottom = 50};
+
+  EXPECT_FALSE(fl_opengl_frame_is_complete(frame));
+
+  // A new frame does not hold a previous one around the painted region.
+  fl_opengl_frame_composite(frame, compositor, layers, 1, &painted_region);
+  EXPECT_FALSE(fl_opengl_frame_is_complete(frame));
+
+  fl_opengl_frame_composite(frame, compositor, layers, 1, nullptr);
+  EXPECT_TRUE(fl_opengl_frame_is_complete(frame));
+
+  // Only the rows painted are copied, counted from the bottom.
+  EXPECT_CALL(epoxy, glReadPixels(0, 50, width, 30, GL_RGBA, GL_UNSIGNED_BYTE,
+                                  ::testing::_));
+  fl_opengl_frame_composite(frame, compositor, layers, 1, &painted_region);
+  EXPECT_TRUE(fl_opengl_frame_is_complete(frame));
+}
+
+// A resized frame no longer holds the previous one.
+TEST_F(FlOpenGLFrameTest, CompositePaintedRegionAfterResize) {
+  g_autoptr(FlOpenGLFrame) frame = fl_opengl_frame_new();
+  g_autoptr(FlFramebuffer) framebuffer =
+      fl_framebuffer_new(GL_RGBA, 200, 200, FALSE);
+  FlutterBackingStore backing_store = {
+      .type = kFlutterBackingStoreTypeOpenGL,
+      .open_gl = {
+          .type = kFlutterOpenGLTargetTypeFramebuffer,
+          .framebuffer = {.target = GL_RGBA8, .user_data = framebuffer}}};
+  FlutterLayer layer = {.type = kFlutterLayerContentTypeBackingStore,
+                        .backing_store = &backing_store,
+                        .offset = {0, 0},
+                        .size = {100, 100}};
+  const FlutterLayer* layers[1] = {&layer};
+  FlutterRect painted_region = {
+      .left = 10, .top = 20, .right = 30, .bottom = 50};
+
+  fl_opengl_frame_composite(frame, compositor, layers, 1, nullptr);
+  EXPECT_TRUE(fl_opengl_frame_is_complete(frame));
+
+  layer.size = {200, 200};
+  fl_opengl_frame_composite(frame, compositor, layers, 1, &painted_region);
+  EXPECT_FALSE(fl_opengl_frame_is_complete(frame));
 }

@@ -17,6 +17,15 @@ G_DECLARE_FINAL_TYPE(FlMockRenderable,
 
 FlMockRenderable* fl_mock_renderable_new();
 
+// Sets what fl_renderable_has_previous_frame() returns, FALSE by default.
+void fl_mock_renderable_set_has_previous_frame(FlMockRenderable* renderable,
+                                               gboolean has_previous_frame);
+
+// Gets the painted region of the last frame presented, or nullptr if there was
+// none or it was painted whole.
+const FlutterRect* fl_mock_renderable_get_painted_region(
+    FlMockRenderable* renderable);
+
 G_END_DECLS
 
 #endif  // FLUTTER_SHELL_PLATFORM_LINUX_TESTING_MOCK_RENDERABLE_H_

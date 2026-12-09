@@ -58,7 +58,7 @@ TEST_F(FlCompositorOpenGLTest, CompositeNoLayers) {
 
   EXPECT_CALL(epoxy, glClear(GL_COLOR_BUFFER_BIT));
 
-  fl_compositor_opengl_composite_layers(compositor, nullptr, 0);
+  fl_compositor_opengl_composite_layers(compositor, nullptr, 0, nullptr);
 }
 
 TEST_F(FlCompositorOpenGLTest, Composite) {
@@ -80,7 +80,7 @@ TEST_F(FlCompositorOpenGLTest, Composite) {
   // Composite the layers from a thread, as is done on the raster thread.
   std::thread([&]() {
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fl_framebuffer_get_id(target));
-    fl_compositor_opengl_composite_layers(compositor, layers, 1);
+    fl_compositor_opengl_composite_layers(compositor, layers, 1, nullptr);
   }).join();
 }
 
@@ -118,7 +118,7 @@ TEST_F(FlCompositorOpenGLTest, RestoresGLState) {
   // Composite the layers.
   std::thread([&]() {
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fl_framebuffer_get_id(target));
-    fl_compositor_opengl_composite_layers(compositor, layers, 1);
+    fl_compositor_opengl_composite_layers(compositor, layers, 1, nullptr);
   }).join();
 
   GLuint texture_2d_binding;
@@ -159,7 +159,7 @@ TEST_F(FlCompositorOpenGLTest, BlitFramebuffer) {
 
   std::thread([&]() {
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fl_framebuffer_get_id(target));
-    fl_compositor_opengl_composite_layers(compositor, layers, 1);
+    fl_compositor_opengl_composite_layers(compositor, layers, 1, nullptr);
   }).join();
 }
 
@@ -196,7 +196,7 @@ TEST_F(FlCompositorOpenGLTest, BlitFramebufferOffset) {
 
   std::thread([&]() {
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fl_framebuffer_get_id(target));
-    fl_compositor_opengl_composite_layers(compositor, layers, 1);
+    fl_compositor_opengl_composite_layers(compositor, layers, 1, nullptr);
   }).join();
 }
 
@@ -235,7 +235,7 @@ TEST_F(FlCompositorOpenGLTest, BlitFramebufferExtension) {
 
   std::thread([&]() {
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fl_framebuffer_get_id(target));
-    fl_compositor_opengl_composite_layers(compositor, layers, 1);
+    fl_compositor_opengl_composite_layers(compositor, layers, 1, nullptr);
   }).join();
 }
 
@@ -269,7 +269,7 @@ TEST_F(FlCompositorOpenGLTest, NoBlitFramebuffer) {
 
   std::thread([&]() {
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fl_framebuffer_get_id(target));
-    fl_compositor_opengl_composite_layers(compositor, layers, 1);
+    fl_compositor_opengl_composite_layers(compositor, layers, 1, nullptr);
   }).join();
 }
 
@@ -304,7 +304,7 @@ TEST_F(FlCompositorOpenGLTest, BlitFramebufferNvidia) {
 
   std::thread([&]() {
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fl_framebuffer_get_id(target));
-    fl_compositor_opengl_composite_layers(compositor, layers, 1);
+    fl_compositor_opengl_composite_layers(compositor, layers, 1, nullptr);
   }).join();
 }
 
@@ -397,4 +397,109 @@ TEST_F(FlCompositorOpenGLTest, FrameFormatIgnoresTextureFormatExtension) {
                         .backing_store = &backing_store};
   const FlutterLayer* layers[1] = {&layer};
   EXPECT_EQ(fl_compositor_opengl_get_frame_format(layers, 1), GL_RGBA);
+}
+
+// With a painted region, only that part of the target is replaced: the scissor
+// test limits the clear and the composite to it.
+TEST_F(FlCompositorOpenGLTest, CompositePaintedRegion) {
+  constexpr size_t width = 100;
+  constexpr size_t height = 100;
+  compositor = fl_compositor_opengl_new(opengl_manager);
+  g_autoptr(FlFramebuffer) target =
+      fl_framebuffer_new(GL_RGBA, width, height, FALSE);
+  g_autoptr(FlFramebuffer) framebuffer =
+      fl_framebuffer_new(GL_RGB, width, height, FALSE);
+  FlutterBackingStore backing_store = {
+      .type = kFlutterBackingStoreTypeOpenGL,
+      .open_gl = {.framebuffer = {.user_data = framebuffer}}};
+  FlutterLayer layer = {.type = kFlutterLayerContentTypeBackingStore,
+                        .backing_store = &backing_store,
+                        .offset = {0, 0},
+                        .size = {width, height}};
+  const FlutterLayer* layers[1] = {&layer};
+  FlutterRect painted_region = {
+      .left = 10, .top = 20, .right = 30, .bottom = 50};
+
+  // Restoring the scissor box sets it again.
+  EXPECT_CALL(epoxy,
+              glScissor(::testing::_, ::testing::_, ::testing::_, ::testing::_))
+      .Times(::testing::AnyNumber());
+  // OpenGL's origin is at the bottom-left.
+  EXPECT_CALL(epoxy, glScissor(10, 50, 20, 30));
+  EXPECT_CALL(epoxy, glClear(GL_COLOR_BUFFER_BIT)).WillOnce([]() {
+    EXPECT_EQ(glIsEnabled(GL_SCISSOR_TEST), GL_TRUE);
+  });
+  glDisable(GL_SCISSOR_TEST);
+
+  std::thread([&]() {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fl_framebuffer_get_id(target));
+    fl_compositor_opengl_composite_layers(compositor, layers, 1,
+                                          &painted_region);
+  }).join();
+
+  // The scissor test is restored.
+  EXPECT_EQ(glIsEnabled(GL_SCISSOR_TEST), GL_FALSE);
+}
+
+// Without a painted region, the whole target is replaced.
+TEST_F(FlCompositorOpenGLTest, CompositeWithoutPaintedRegion) {
+  constexpr size_t width = 100;
+  constexpr size_t height = 100;
+  compositor = fl_compositor_opengl_new(opengl_manager);
+  g_autoptr(FlFramebuffer) target =
+      fl_framebuffer_new(GL_RGBA, width, height, FALSE);
+  g_autoptr(FlFramebuffer) framebuffer =
+      fl_framebuffer_new(GL_RGB, width, height, FALSE);
+  FlutterBackingStore backing_store = {
+      .type = kFlutterBackingStoreTypeOpenGL,
+      .open_gl = {.framebuffer = {.user_data = framebuffer}}};
+  FlutterLayer layer = {.type = kFlutterLayerContentTypeBackingStore,
+                        .backing_store = &backing_store,
+                        .offset = {0, 0},
+                        .size = {width, height}};
+  const FlutterLayer* layers[1] = {&layer};
+
+  EXPECT_CALL(epoxy, glClear(GL_COLOR_BUFFER_BIT)).WillOnce([]() {
+    EXPECT_EQ(glIsEnabled(GL_SCISSOR_TEST), GL_FALSE);
+  });
+  glEnable(GL_SCISSOR_TEST);
+
+  std::thread([&]() {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fl_framebuffer_get_id(target));
+    fl_compositor_opengl_composite_layers(compositor, layers, 1, nullptr);
+  }).join();
+}
+
+TEST_F(FlCompositorOpenGLTest, GetPaintedRect) {
+  FlutterLayer layer = {.type = kFlutterLayerContentTypeBackingStore,
+                        .offset = {0, 0},
+                        .size = {100, 80}};
+  const FlutterLayer* layers[1] = {&layer};
+  GdkRectangle rect;
+
+  FlutterRect painted_region = {
+      .left = 10, .top = 20, .right = 30, .bottom = 50};
+  EXPECT_TRUE(
+      fl_compositor_opengl_get_painted_rect(layers, 1, &painted_region, &rect));
+  EXPECT_EQ(rect.x, 10);
+  EXPECT_EQ(rect.y, 30);
+  EXPECT_EQ(rect.width, 20);
+  EXPECT_EQ(rect.height, 30);
+
+  // Clipped to the frame.
+  FlutterRect outside_region = {
+      .left = -10, .top = 70, .right = 200, .bottom = 90};
+  EXPECT_TRUE(
+      fl_compositor_opengl_get_painted_rect(layers, 1, &outside_region, &rect));
+  EXPECT_EQ(rect.x, 0);
+  EXPECT_EQ(rect.y, 0);
+  EXPECT_EQ(rect.width, 100);
+  EXPECT_EQ(rect.height, 10);
+
+  EXPECT_FALSE(
+      fl_compositor_opengl_get_painted_rect(layers, 1, nullptr, &rect));
+
+  // A frame without layers is cleared whole.
+  EXPECT_FALSE(fl_compositor_opengl_get_painted_rect(nullptr, 0,
+                                                     &painted_region, &rect));
 }

@@ -17,6 +17,9 @@ struct _FlOpenGLFrame {
 
   // Copy of the current frame in CPU memory.
   uint8_t* pixels;
+
+  // TRUE if the framebuffer holds the whole of the last frame composited.
+  gboolean complete;
 };
 
 G_DEFINE_TYPE(FlOpenGLFrame, fl_opengl_frame, G_TYPE_OBJECT)
@@ -52,7 +55,8 @@ FlOpenGLFrame* fl_opengl_frame_new() {
 void fl_opengl_frame_composite(FlOpenGLFrame* self,
                                FlCompositorOpenGL* compositor,
                                const FlutterLayer** layers,
-                               size_t layers_count) {
+                               size_t layers_count,
+                               const FlutterRect* painted_region) {
   g_return_if_fail(FL_IS_OPENGL_FRAME(self));
 
   size_t width, height;
@@ -79,6 +83,7 @@ void fl_opengl_frame_composite(FlOpenGLFrame* self,
     // the "no frame" size of 0x0).
     g_clear_object(&self->framebuffer);
     g_clear_pointer(&self->pixels, g_free);
+    self->complete = FALSE;
     return;
   }
 
@@ -94,7 +99,16 @@ void fl_opengl_frame_composite(FlOpenGLFrame* self,
 
     // Make a buffer to copy the frame pixels into.
     self->pixels = g_renew(uint8_t, self->pixels, width * height * 4);
+    self->complete = FALSE;
   }
+
+  // Only the painted part of the layers holds this frame, so compositing just
+  // that part completes the frame only if the rest already held the previous
+  // one.
+  GdkRectangle painted_rect;
+  gboolean partial = fl_compositor_opengl_get_painted_rect(
+      layers, layers_count, painted_region, &painted_rect);
+  self->complete = !partial || self->complete;
 
   // Bind the target framebuffer so the compositor draws into it, then read the
   // frame back into CPU memory.
@@ -103,7 +117,8 @@ void fl_opengl_frame_composite(FlOpenGLFrame* self,
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER,
                     fl_framebuffer_get_id(self->framebuffer));
 
-  fl_compositor_opengl_composite_layers(compositor, layers, layers_count);
+  fl_compositor_opengl_composite_layers(compositor, layers, layers_count,
+                                        painted_region);
 
   // GTK draws this frame on the main thread using a different OpenGL context
   // to the one it was rendered with. No explicit synchronization is needed
@@ -113,10 +128,21 @@ void fl_opengl_frame_composite(FlOpenGLFrame* self,
   glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &saved_read_framebuffer_binding);
   glBindFramebuffer(GL_READ_FRAMEBUFFER,
                     fl_framebuffer_get_id(self->framebuffer));
-  glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, self->pixels);
+  if (partial) {
+    // Read the rows painted, whole so that they are contiguous in memory.
+    glReadPixels(0, painted_rect.y, width, painted_rect.height, GL_RGBA,
+                 GL_UNSIGNED_BYTE, self->pixels + painted_rect.y * width * 4);
+  } else {
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, self->pixels);
+  }
   glBindFramebuffer(GL_READ_FRAMEBUFFER, saved_read_framebuffer_binding);
 
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, saved_draw_framebuffer_binding);
+}
+
+gboolean fl_opengl_frame_is_complete(FlOpenGLFrame* self) {
+  g_return_val_if_fail(FL_IS_OPENGL_FRAME(self), FALSE);
+  return self->complete;
 }
 
 void fl_opengl_frame_get_size(FlOpenGLFrame* self,

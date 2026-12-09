@@ -30,6 +30,18 @@ TEST_F(FlViewRendererOpenGLTest, New) {
   EXPECT_TRUE(GTK_IS_WIDGET(renderer));
 }
 
+// Frames presented before the widget is realized are dropped, so it holds no
+// previous frame.
+TEST_F(FlViewRendererOpenGLTest, NoPreviousFrameBeforeRealize) {
+  g_autoptr(FlViewRendererOpenGL) renderer =
+      fl_view_renderer_opengl_new(engine, FALSE);
+  g_object_ref_sink(renderer);
+
+  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), nullptr, 0,
+                                  nullptr);
+  EXPECT_FALSE(fl_view_renderer_has_previous_frame(FL_VIEW_RENDERER(renderer)));
+}
+
 TEST_F(FlViewRendererOpenGLTest, PresentLayersAfterDestroy) {
   // Create a renderer and destroy it.
   FlViewRendererOpenGL* renderer = fl_view_renderer_opengl_new(engine, FALSE);
@@ -37,7 +49,8 @@ TEST_F(FlViewRendererOpenGLTest, PresentLayersAfterDestroy) {
   fl_gtk_widget_destroy(GTK_WIDGET(renderer));
 
   // Present a frame on a destroyed widget.
-  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), nullptr, 0);
+  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), nullptr, 0,
+                                  nullptr);
 
   g_object_unref(renderer);
 }

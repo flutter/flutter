@@ -6,6 +6,7 @@
 #include "flutter/shell/platform/linux/testing/linux_test.h"
 #include "gtest/gtest.h"
 
+#include "flutter/common/constants.h"
 #include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_framebuffer.h"
@@ -1223,3 +1224,85 @@ TEST_F(FlEngineTest, ChildObjects) {
 }
 
 // NOLINTEND(clang-analyzer-core.StackAddressEscape)
+
+namespace {
+
+// Starts the engine and returns the compositor it was given.
+FlutterCompositor start_with_compositor(FlEngine* engine) {
+  FlutterCompositor compositor = {};
+  fl_engine_get_embedder_api(engine)->Initialize = MOCK_ENGINE_PROC(
+      Initialize,
+      ([&compositor](size_t version, const FlutterRendererConfig* config,
+                     const FlutterProjectArgs* args, void* user_data,
+                     FLUTTER_API_SYMBOL(FlutterEngine)* engine_out) {
+        if (args->compositor != nullptr) {
+          compositor = *args->compositor;
+        }
+        return kSuccess;
+      }));
+  fl_engine_get_embedder_api(engine)->RunInitialized =
+      MOCK_ENGINE_PROC(RunInitialized, ([](auto engine) { return kSuccess; }));
+
+  g_autoptr(GError) error = nullptr;
+  EXPECT_TRUE(fl_engine_start(engine, &error));
+  EXPECT_EQ(error, nullptr);
+  return compositor;
+}
+
+}  // namespace
+
+// The OpenGL renderers keep the previous frame, so a view that still holds it
+// is repainted partially, and presented with the region painted.
+TEST_F(FlEngineTest, CompositorPartialRepaint) {
+  ::testing::NiceMock<flutter::testing::MockEpoxy> epoxy;
+  FlutterCompositor compositor = start_with_compositor(engine);
+  ASSERT_NE(compositor.populate_view_existing_damage_callback, nullptr);
+
+  g_autoptr(FlMockRenderable) renderable = fl_mock_renderable_new();
+  fl_engine_set_implicit_view(engine, FL_RENDERABLE(renderable));
+
+  FlutterDamage existing_damage = {.struct_size = sizeof(FlutterDamage)};
+  FlutterViewExistingDamageInfo damage_info = {
+      .struct_size = sizeof(FlutterViewExistingDamageInfo),
+      .view_id = flutter::kFlutterImplicitViewId,
+      .existing_damage = &existing_damage,
+      .user_data = compositor.user_data,
+  };
+  EXPECT_FALSE(compositor.populate_view_existing_damage_callback(&damage_info));
+  fl_mock_renderable_set_has_previous_frame(renderable, TRUE);
+  EXPECT_TRUE(compositor.populate_view_existing_damage_callback(&damage_info));
+  EXPECT_EQ(existing_damage.num_rects, 0u);
+
+  damage_info.view_id = 99;
+  EXPECT_FALSE(compositor.populate_view_existing_damage_callback(&damage_info));
+
+  FlutterRect painted_region = {
+      .left = 10, .top = 20, .right = 30, .bottom = 50};
+  FlutterPresentViewInfo present_info = {
+      .struct_size = sizeof(FlutterPresentViewInfo),
+      .view_id = flutter::kFlutterImplicitViewId,
+      .layers = nullptr,
+      .layers_count = 0,
+      .user_data = compositor.user_data,
+      .painted_region = &painted_region,
+  };
+  EXPECT_TRUE(compositor.present_view_callback(&present_info));
+  const FlutterRect* presented_region =
+      fl_mock_renderable_get_painted_region(renderable);
+  ASSERT_NE(presented_region, nullptr);
+  EXPECT_EQ(presented_region->left, 10);
+  EXPECT_EQ(presented_region->top, 20);
+  EXPECT_EQ(presented_region->right, 30);
+  EXPECT_EQ(presented_region->bottom, 50);
+}
+
+// The software renderer repaints every frame whole.
+TEST_F(FlEngineTest, SoftwareCompositorRepaintsWhole) {
+  g_setenv("FLUTTER_LINUX_RENDERER", "software", TRUE);
+  g_autoptr(FlEngine) software_engine = fl_engine_new(project);
+  g_unsetenv("FLUTTER_LINUX_RENDERER");
+
+  FlutterCompositor compositor = start_with_compositor(software_engine);
+  EXPECT_NE(compositor.present_view_callback, nullptr);
+  EXPECT_EQ(compositor.populate_view_existing_damage_callback, nullptr);
+}

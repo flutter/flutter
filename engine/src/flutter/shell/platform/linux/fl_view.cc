@@ -257,7 +257,8 @@ static void on_pre_engine_restart_cb(FlView* self) {
 // Implements FlRenderable::present_layers
 static void fl_view_present_layers(FlRenderable* renderable,
                                    const FlutterLayer** layers,
-                                   size_t layers_count) {
+                                   size_t layers_count,
+                                   const FlutterRect* painted_region) {
   FlView* self = FL_VIEW(renderable);
 
   // If widget was destroyed then dispose will have been called and the
@@ -266,7 +267,19 @@ static void fl_view_present_layers(FlRenderable* renderable,
     return;
   }
 
-  fl_view_renderer_present_layers(self->renderer, layers, layers_count);
+  fl_view_renderer_present_layers(self->renderer, layers, layers_count,
+                                  painted_region);
+}
+
+// Implements FlRenderable::has_previous_frame
+static gboolean fl_view_has_previous_frame(FlRenderable* renderable) {
+  FlView* self = FL_VIEW(renderable);
+
+  if (self->renderer == nullptr) {
+    return FALSE;
+  }
+
+  return fl_view_renderer_has_previous_frame(self->renderer);
 }
 
 // Implements FlPluginRegistry::get_registrar_for_plugin.
@@ -282,6 +295,7 @@ static FlPluginRegistrar* fl_view_get_registrar_for_plugin(
 
 static void fl_renderable_iface_init(FlRenderableInterface* iface) {
   iface->present_layers = fl_view_present_layers;
+  iface->has_previous_frame = fl_view_has_previous_frame;
 }
 
 static void fl_view_plugin_registry_iface_init(

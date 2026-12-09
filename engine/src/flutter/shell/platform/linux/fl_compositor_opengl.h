@@ -67,14 +67,37 @@ gboolean fl_compositor_opengl_can_fence(FlCompositorOpenGL* compositor);
  * @compositor: an #FlCompositorOpenGL.
  * @layers: layers to be composited.
  * @layers_count: number of layers.
+ * @painted_region: (allow-none): the part of the layers painted for this frame,
+ * or %NULL if they were painted whole.
  *
  * Composite @layers into the OpenGL framebuffer bound to the current OpenGL
  * context. The caller is responsible for binding the target framebuffer before
- * calling this function.
+ * calling this function. With a @painted_region, only that part of the target
+ * is replaced, and the rest keeps the previous frame.
  */
 void fl_compositor_opengl_composite_layers(FlCompositorOpenGL* compositor,
                                            const FlutterLayer** layers,
-                                           size_t layers_count);
+                                           size_t layers_count,
+                                           const FlutterRect* painted_region);
+
+/**
+ * fl_compositor_opengl_get_painted_rect:
+ * @layers: layers of the frame.
+ * @layers_count: number of layers.
+ * @painted_region: (allow-none): the part of the layers painted for the frame.
+ * @rect: (out): location for the part of the frame to replace, in OpenGL
+ * window coordinates (origin at the bottom-left).
+ *
+ * Gets the part of the frame that @painted_region replaces, clipped to the
+ * frame. A frame without layers is cleared whole.
+ *
+ * Returns: %TRUE if only @rect is replaced, %FALSE if the whole frame is.
+ */
+gboolean fl_compositor_opengl_get_painted_rect(
+    const FlutterLayer** layers,
+    size_t layers_count,
+    const FlutterRect* painted_region,
+    GdkRectangle* rect);
 
 /**
  * fl_compositor_opengl_get_frame_format:

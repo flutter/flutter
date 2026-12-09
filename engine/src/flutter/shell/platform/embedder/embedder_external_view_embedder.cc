@@ -23,10 +23,12 @@ static const auto kRootViewIdentifier = EmbedderExternalView::ViewIdentifier{};
 EmbedderExternalViewEmbedder::EmbedderExternalViewEmbedder(
     bool avoid_backing_store_cache,
     const CreateRenderTargetCallback& create_render_target_callback,
-    const PresentCallback& present_callback)
+    const PresentCallback& present_callback,
+    ExistingDamageCallback existing_damage_callback)
     : avoid_backing_store_cache_(avoid_backing_store_cache),
       create_render_target_callback_(create_render_target_callback),
-      present_callback_(present_callback) {
+      present_callback_(present_callback),
+      existing_damage_callback_(std::move(existing_damage_callback)) {
   FML_DCHECK(create_render_target_callback_);
   FML_DCHECK(present_callback_);
 }
@@ -35,6 +37,17 @@ EmbedderExternalViewEmbedder::~EmbedderExternalViewEmbedder() = default;
 
 void EmbedderExternalViewEmbedder::CollectView(int64_t view_id) {
   render_target_caches_.erase(view_id);
+}
+
+std::optional<DlIRect> EmbedderExternalViewEmbedder::GetExistingDamage(
+    int64_t view_id) {
+  // Damage is computed in the layer tree's coordinates, which are the render
+  // target's only without a root surface transformation.
+  if (!existing_damage_callback_ ||
+      !pending_surface_transformation_.IsIdentity()) {
+    return std::nullopt;
+  }
+  return existing_damage_callback_(view_id);
 }
 
 void EmbedderExternalViewEmbedder::SetSurfaceTransformationCallback(
@@ -624,7 +637,18 @@ void EmbedderExternalViewEmbedder::SubmitFlutterView(
 
     builder.PushLayers(presented_layers);
 
-    presented_layers.InvokePresentCallback(flutter_view_id, present_callback_);
+    // What the rasterizer painted. Outside it the render targets hold nothing
+    // of this frame: the embedder keeps the previous one there (see
+    // `GetExistingDamage`).
+    const std::optional<DlIRect> painted =
+        existing_damage_callback_ ? frame->submit_info().buffer_damage
+                                  : std::nullopt;
+    presented_layers.InvokePresentCallback(
+        flutter_view_id,
+        [this, &painted](FlutterViewId view_id,
+                         const std::vector<const FlutterLayer*>& layers) {
+          return present_callback_(view_id, layers, painted);
+        });
   }
 
   // See why this is necessary in the comment where this collection in
