@@ -553,8 +553,7 @@ TEST_F(FlTextInputHandlerTest, PreeditCursorIsUtf16) {
     EditingState expected;
   };
   // U+1F600 is one character and two UTF-16 code units. GTK gives the
-  // cursor in characters. There is no invalid input, so there is no negative
-  // case.
+  // cursor in characters.
   const Case cases[] = {
       {"positive: ASCII",
        "",
@@ -626,6 +625,16 @@ TEST_F(FlTextInputHandlerTest, PreeditCursorIsUtf16) {
         .selection_extent = 2,
         .composing_base = 0,
         .composing_extent = 4}},
+      {"negative: cursor before start of preedit",
+       "x",
+       1,
+       "ab",
+       -1,
+       {.text = "xab",
+        .selection_base = 1,
+        .selection_extent = 1,
+        .composing_base = 1,
+        .composing_extent = 3}},
       {"corner: cursor after end of preedit",
        "",
        0,
