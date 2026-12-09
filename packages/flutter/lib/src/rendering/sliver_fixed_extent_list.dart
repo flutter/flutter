@@ -490,6 +490,16 @@ abstract class RenderSliverFixedExtentBoxAdaptor extends RenderSliverMultiBoxAda
         trailingScrollOffset: trailingScrollOffset,
       ),
     );
+    if (itemExtentBuilder == null && estimatedMaxScrollOffset.isFinite) {
+      // Every child has the same extent, so the scroll extent is a whole number
+      // of items. The estimate is extrapolated from large offsets far into a
+      // long list and can drift off that by more than precisionErrorTolerance.
+      final double itemExtent = this.itemExtent!;
+      if (itemExtent > 0.0) {
+        estimatedMaxScrollOffset =
+            itemExtent * (estimatedMaxScrollOffset / itemExtent).roundToDouble();
+      }
+    }
 
     final double paintExtent = calculatePaintOffset(
       constraints,
