@@ -280,6 +280,7 @@ if (enable_ios_unittests) {
       "framework/Source/DisplayLinkManagerTests.swift",
       "framework/Source/FakeUIPressProxy.swift",
       "framework/Source/LaunchEngineTests.swift",
+      "framework/Source/PlatformViewMutatorTests.swift",
       "framework/Source/SplashScreenManagerTests.swift",
       "framework/Source/TaskRunnerTests.swift",
       "framework/Source/VSyncClientTests.swift",
