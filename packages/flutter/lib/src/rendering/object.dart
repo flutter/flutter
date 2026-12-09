@@ -3595,7 +3595,7 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
   /// with the same `context` and `offset`.
   ///
   /// This method runs regardless of whether any debug painting flags are
-  /// enabled, including the "Show debug paint" toggle in DevTools (which sets
+  /// enabled, including the "Show Guidelines" toggle in DevTools (which sets
   /// [debugPaintSizeEnabled]). Implementations that should only draw when a
   /// particular flag is enabled should check that flag themselves.
   ///
