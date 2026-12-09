@@ -7,6 +7,7 @@
 #include <wayland-client.h>
 #include <wayland-egl.h>
 
+#include <cstdarg>
 #include <vector>
 
 using namespace flutter::testing;
@@ -19,6 +20,7 @@ struct MockProxy {
   uint32_t version;
   void (**listener)(void);
   void* listener_data;
+  uint32_t id;
 };
 
 // The fake wl_egl_window; libwayland-egl is replaced in the same way as
@@ -48,9 +50,11 @@ MockWayland::~MockWayland() {
 
 static MockProxy* proxy_new(const struct wl_interface* interface,
                             uint32_t version) {
+  static uint32_t next_id = 1;
   MockProxy* proxy = new MockProxy();
   proxy->interface = interface;
   proxy->version = version;
+  proxy->id = next_id++;
   return proxy;
 }
 
@@ -117,6 +121,15 @@ void wl_proxy_marshal(struct wl_proxy* proxy, uint32_t opcode, ...) {
   MockProxy* mock_proxy = reinterpret_cast<MockProxy*>(proxy);
   if (mock != nullptr) {
     mock->Request(proxy_interface_name(mock_proxy), opcode);
+
+    if (mock_proxy->interface == &wl_surface_interface &&
+        opcode == WL_SURFACE_SET_BUFFER_SCALE) {
+      va_list args;
+      va_start(args, opcode);
+      int32_t scale = static_cast<int32_t>(va_arg(args, int));
+      va_end(args);
+      mock->SurfaceSetBufferScale(scale);
+    }
   }
 }
 
@@ -155,6 +168,15 @@ struct wl_proxy* wl_proxy_marshal_flags(struct wl_proxy* proxy,
     new_proxy = marshal_constructor(proxy, opcode, interface, version);
   } else if (mock != nullptr) {
     mock->Request(proxy_interface_name(mock_proxy), opcode);
+
+    if (mock_proxy->interface == &wl_surface_interface &&
+        opcode == WL_SURFACE_SET_BUFFER_SCALE) {
+      va_list args;
+      va_start(args, flags);
+      int32_t scale = static_cast<int32_t>(va_arg(args, int));
+      va_end(args);
+      mock->SurfaceSetBufferScale(scale);
+    }
   }
 
   if ((flags & WL_MARSHAL_FLAG_DESTROY) != 0) {
@@ -190,6 +212,10 @@ int wl_proxy_add_listener(struct wl_proxy* proxy,
 
 uint32_t wl_proxy_get_version(struct wl_proxy* proxy) {
   return reinterpret_cast<MockProxy*>(proxy)->version;
+}
+
+uint32_t wl_proxy_get_id(struct wl_proxy* proxy) {
+  return reinterpret_cast<MockProxy*>(proxy)->id;
 }
 
 int wl_display_roundtrip(struct wl_display* display) {

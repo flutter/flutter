@@ -4,8 +4,10 @@
 
 import 'dart:isolate';
 
+import 'package:file/memory.dart';
+import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/commands/config.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/experimental/config.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
@@ -56,9 +58,12 @@ final class _FailingConfigurationExtension extends ConfigurationExtension {
 }
 
 class _FakeExtensionConnection extends Fake implements ExtensionConnection {
-  _FakeExtensionConnection({this.response});
+  _FakeExtensionConnection({this.response, this.extensionName = 'fake_ext'});
 
   final Object? response;
+
+  @override
+  final String extensionName;
 
   @override
   Future<Object?> sendRequest(
@@ -93,17 +98,61 @@ void _domainErrorConfigEntryPoint(SendPort sendPort) {
   ], extensionName: 'custom_config_ext');
 }
 
+final class _HostConfigQueryExtension extends ConfigurationExtension {
+  @override
+  String get title => 'Host Query Extension';
+
+  @override
+  Future<List<FeatureFlag>> getFeatureFlags() async {
+    return const <FeatureFlag>[
+      FeatureFlag(
+        name: 'enable-host-query',
+        help: 'Enable host query feature.',
+        environmentOverride: 'FLUTTER_HOST_QUERY_FLAG',
+      ),
+    ];
+  }
+
+  @override
+  Future<List<ConfigOption>> getConfigurations() async {
+    return const <ConfigOption>[
+      ConfigOption(
+        name: 'host-query-sdk',
+        help: 'SDK path.',
+        aliases: <String>['legacy-host-query-sdk'],
+        environmentOverride: 'FLUTTER_HOST_QUERY_SDK',
+      ),
+      ConfigOption(name: 'host-query-unset', help: 'Unset option.'),
+    ];
+  }
+
+  @override
+  Future<Map<String, ExtensionRpcHandler>> initialize() async {
+    final Map<String, ExtensionRpcHandler> handlers = await super.initialize();
+    return <String, ExtensionRpcHandler>{
+      ...handlers,
+      'readResolvedConfig': (Map<String, Object?> _) => getConfigurationValues(),
+    };
+  }
+}
+
+void _hostConfigQueryEntryPoint(SendPort sendPort) {
+  ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
+    _HostConfigQueryExtension(),
+  ], extensionName: 'host_query_ext');
+}
+
 void main() {
   group('ExtensionConfiguration Host Integration', () {
-    testWithoutContext(
+    test(
       'ExtensionConfiguration fetches feature flags and config options from single extension',
       () async {
         final logger = BufferLogger.test();
         final manager = ExtensionManager(
           featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
         );
+        addTearDown(manager.dispose);
         await manager.initialize(entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint]);
 
         final config = ExtensionConfiguration(
@@ -111,94 +160,48 @@ void main() {
           logger: logger,
         );
 
-        final List<FeatureFlag> flags = await config.fetchFeatureFlags();
-        expect(flags, hasLength(1));
-        expect(flags.first.name, 'enable-linux-custom-prototype');
-        expect(flags.first.enabledByDefault, isTrue);
-
-        final List<ConfigOption> options = await config.fetchConfigurations();
-        expect(options, hasLength(1));
-        expect(options.first.name, 'linux-gtk-version');
-        expect(options.first.value, '3');
-
         final List<ExtensionSettingsGroup> groups = await config.fetchExtensionSettings();
         expect(groups, hasLength(1));
         expect(groups.first.title, 'Linux Custom Extension Prototype');
-        expect(groups.first.featureFlags.first.name, 'enable-linux-custom-prototype');
-        expect(groups.first.configOptions.first.name, 'linux-gtk-version');
-
-        await manager.dispose();
+        expect(groups.first.extensionName, 'flutter_tools_extension_linux_prototype');
+        expect(
+          groups.first.displayTitle,
+          'Linux Custom Extension Prototype (package:flutter_tools_extension_linux_prototype)',
+        );
+        expect(groups.first.featureFlags.single.name, 'enable-linux-custom-prototype');
+        expect(groups.first.featureFlags.single.enabledByDefault, isTrue);
+        expect(groups.first.configOptions.single.name, 'linux-gtk-version');
+        expect(groups.first.configOptions.single.value, '3');
       },
     );
 
-    testWithoutContext('ExtensionConfiguration aggregates feature flags and config options across multiple extensions', () async {
-      final logger = BufferLogger.test();
-      final manager = ExtensionManager(
-        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
-      );
-      await manager.initialize(entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint]);
+    test(
+      'ExtensionConfiguration aggregates and sorts settings lexicographically across extensions',
+      () async {
+        final logger = BufferLogger.test();
+        final manager = ExtensionManager(
+          featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+          toolContext: FakeToolContext(logger: logger),
+        );
+        addTearDown(manager.dispose);
+        await manager.initialize(entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint]);
 
-      final config = ExtensionConfiguration(
-        extensions: <ConfigurationExtension>[
-          ...manager.configurationExtensions,
-          _SecondaryConfigurationExtension(),
-        ],
-        logger: logger,
-      );
+        final config = ExtensionConfiguration(
+          extensions: <ConfigurationExtension>[
+            _SecondaryConfigurationExtension(),
+            ...manager.configurationExtensions,
+          ],
+          logger: logger,
+        );
 
-      final List<FeatureFlag> flags = await config.fetchFeatureFlags();
-      expect(flags, hasLength(2));
-      expect(flags.map((e) => e.name), <String>[
-        'enable-linux-custom-prototype',
-        'enable-secondary-feature',
-      ]);
+        final List<ExtensionSettingsGroup> groups = await config.fetchExtensionSettings();
+        expect(groups, hasLength(2));
+        expect(groups[0].title, 'Secondary Configuration Extension');
+        expect(groups[1].title, 'Linux Custom Extension Prototype');
+      },
+    );
 
-      final List<ConfigOption> options = await config.fetchConfigurations();
-      expect(options, hasLength(2));
-      expect(options.map((e) => e.name), <String>['linux-gtk-version', 'secondary-config-key']);
-
-      final List<ExtensionSettingsGroup> groups = await config.fetchExtensionSettings();
-      expect(groups, hasLength(2));
-      expect(groups[0].title, 'Linux Custom Extension Prototype');
-      expect(groups[1].title, 'Secondary Configuration Extension');
-
-      await manager.dispose();
-    });
-
-    testWithoutContext('ConfigCommand settingsText incorporates extension flags and options grouped by extension title', () async {
-      final logger = BufferLogger.test();
-      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
-      final manager = ExtensionManager(
-        featureFlags: featureFlags,
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
-      );
-      await manager.initialize(
-        entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint, _secondaryExtensionEntryPoint],
-      );
-
-      final command = ConfigCommand(
-        androidContext: FakeAndroidContext(),
-        toolContext: FakeToolContext(logger: logger),
-        featureFlags: featureFlags,
-        extensionManager: manager,
-      );
-
-      final String settingsOutput = await command.settingsText;
-      expect(settingsOutput, contains('Extension Settings:'));
-      expect(settingsOutput, contains('  Linux Custom Extension Prototype:'));
-      expect(settingsOutput, contains('    enable-linux-custom-prototype: true'));
-      expect(settingsOutput, contains('    linux-gtk-version: 3'));
-      expect(settingsOutput, contains('  Secondary Configuration Extension:'));
-      expect(settingsOutput, contains('    enable-secondary-feature: false'));
-      expect(settingsOutput, contains('    secondary-config-key: custom-value'));
-
-      await manager.dispose();
-    });
-
-    testWithoutContext('ExtensionConfiguration handles failing extensions gracefully without failing other extensions', () async {
+    test('ExtensionConfiguration handles failing extensions gracefully without failing other extensions', () async {
       final logger = BufferLogger.test();
       final config = ExtensionConfiguration(
         extensions: <ConfigurationExtension>[
@@ -208,48 +211,39 @@ void main() {
         logger: logger,
       );
 
-      final List<FeatureFlag> flags = await config.fetchFeatureFlags();
-      expect(flags, hasLength(1));
-      expect(flags.first.name, 'enable-secondary-feature');
-
-      final List<ConfigOption> options = await config.fetchConfigurations();
-      expect(options, hasLength(1));
-      expect(options.first.name, 'secondary-config-key');
-
       final List<ExtensionSettingsGroup> groups = await config.fetchExtensionSettings();
       expect(groups, hasLength(1));
       expect(groups.first.title, 'Secondary Configuration Extension');
     });
 
-    testWithoutContext(
-      'ConfigurationExtensionClient handles null and invalid responses gracefully',
-      () async {
-        final logger = BufferLogger.test();
-        final clientWithNull = ConfigurationExtensionClient(
-          _FakeExtensionConnection(),
-          logger: logger,
-        );
+    test('ConfigurationExtensionClient warns on invalid and malformed RPC payloads', () async {
+      final logger = BufferLogger.test();
+      final invalidTypeClient = ConfigurationExtensionClient(
+        _FakeExtensionConnection(response: 'not-a-list', extensionName: 'bad_ext'),
+        logger: logger,
+      );
+      expect(await invalidTypeClient.getFeatureFlags(), isEmpty);
+      expect(logger.warningText, contains('Extension "bad_ext" returned an invalid'));
 
-        expect(await clientWithNull.fetchTitle(), 'Tool Extension Configuration');
-        expect(await clientWithNull.getFeatureFlags(), isEmpty);
-        expect(await clientWithNull.getConfigurations(), isEmpty);
+      logger.clear();
+      final malformedElementClient = ConfigurationExtensionClient(
+        _FakeExtensionConnection(
+          response: const <Object?>[
+            <String, Object?>{'help': 'missing name'},
+          ],
+          extensionName: 'malformed_ext',
+        ),
+        logger: logger,
+      );
+      expect(await malformedElementClient.getConfigurations(), isEmpty);
+      expect(logger.warningText, contains('Extension "malformed_ext" returned malformed'));
+    });
 
-        final clientWithInvalid = ConfigurationExtensionClient(
-          _FakeExtensionConnection(response: 'not-a-list'),
-          logger: logger,
-        );
-
-        expect(await clientWithInvalid.getFeatureFlags(), isEmpty);
-        expect(await clientWithInvalid.getConfigurations(), isEmpty);
-      },
-    );
-
-    testWithoutContext('ExtensionConfiguration logs warning with extension name and skips extension on ToolExtensionException', () async {
+    test('ExtensionConfiguration logs warning with extension name and skips extension on ToolExtensionException', () async {
       final logger = BufferLogger.test();
       final manager = ExtensionManager(
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
       );
       addTearDown(manager.dispose);
       await manager.initialize(
@@ -264,24 +258,6 @@ void main() {
         logger: logger,
       );
 
-      final List<FeatureFlag> flags = await config.fetchFeatureFlags();
-      expect(flags.map((FeatureFlag f) => f.name), const <String>['enable-secondary-feature']);
-      expect(
-        logger.warningText,
-        contains('Extension "custom_config_ext": Config failed with actionable user error.'),
-      );
-
-      logger.clear();
-      final List<ConfigOption> options = await config.fetchConfigurations();
-      expect(options.map((ConfigOption o) => o.name), const <String>['secondary-config-key']);
-      expect(
-        logger.warningText,
-        contains(
-          'Extension "custom_config_ext": Config options failed with actionable user error.',
-        ),
-      );
-
-      logger.clear();
       final List<ExtensionSettingsGroup> groups = await config.fetchExtensionSettings();
       expect(groups, hasLength(1));
       expect(groups.single.title, 'Secondary Configuration Extension');
@@ -289,6 +265,166 @@ void main() {
         logger.warningText,
         contains('Extension "custom_config_ext": Config failed with actionable user error.'),
       );
+    });
+
+    test('lookupSettingValue, setSettingValue, removeSettingValue, and inactiveSavedExtensionSettings manage nested extensions map', () {
+      final fs = MemoryFileSystem.test();
+      final config = Config.test(directory: fs.directory('/'));
+
+      config.setValue('legacy-sdk', '/legacy/sdk');
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          config,
+          'sdk-path',
+          extensionName: 'ext_a',
+          aliases: const <String>['legacy-sdk'],
+        ),
+        '/legacy/sdk',
+      );
+
+      ExtensionConfiguration.setSettingValue(
+        config,
+        'sdk-path',
+        '/new/sdk',
+        extensionName: 'ext_a',
+        aliases: const <String>['legacy-sdk'],
+      );
+      expect(config.containsKey('legacy-sdk'), isFalse);
+      expect(
+        ExtensionConfiguration.lookupSettingValue(config, 'sdk-path', extensionName: 'ext_a'),
+        '/new/sdk',
+      );
+
+      ExtensionConfiguration.setSettingValue(config, 'b-key', '2', extensionName: 'ext_b');
+      ExtensionConfiguration.setSettingValue(config, 'a-key', '1', extensionName: 'ext_b');
+
+      // Reserved `'extensions'` and empty aliases must never leak or wipe other
+      // extensions' persisted settings.
+      const reservedAliases = <String>['', ExtensionConfiguration.extensionsSettingsKey];
+      expect(
+        ExtensionConfiguration.lookupSettingValue(
+          config,
+          'unset-key',
+          extensionName: 'ext_a',
+          aliases: reservedAliases,
+        ),
+        isNull,
+      );
+      ExtensionConfiguration.setSettingValue(
+        config,
+        'other-key',
+        'val',
+        extensionName: 'ext_a',
+        aliases: reservedAliases,
+      );
+      expect(
+        ExtensionConfiguration.lookupSettingValue(config, 'a-key', extensionName: 'ext_b'),
+        '1',
+      );
+      ExtensionConfiguration.removeSettingValue(
+        config,
+        'other-key',
+        extensionName: 'ext_a',
+        aliases: reservedAliases,
+      );
+      expect(
+        ExtensionConfiguration.lookupSettingValue(config, 'a-key', extensionName: 'ext_b'),
+        '1',
+      );
+
+      // Removing a key that is not stored under `ext_a` skips rewriting disk.
+      fs.file('/.flutter_test').deleteSync();
+      ExtensionConfiguration.removeSettingValue(config, 'missing-key', extensionName: 'ext_a');
+      expect(fs.file('/.flutter_test').existsSync(), isFalse);
+
+      final Map<String, Map<String, Object?>> inactive =
+          ExtensionConfiguration.inactiveSavedExtensionSettings(
+            config,
+            activeExtensionNames: const <String>{'ext_a'},
+          );
+      expect(inactive.keys.toList(), const <String>['ext_b']);
+      expect(inactive['ext_b']!.keys.toList(), const <String>['a-key', 'b-key']);
+
+      ExtensionConfiguration.removeSettingValue(config, 'sdk-path', extensionName: 'ext_a');
+      ExtensionConfiguration.removeSettingValue(config, 'a-key', extensionName: 'ext_b');
+      ExtensionConfiguration.removeSettingValue(config, 'b-key', extensionName: 'ext_b');
+      expect(config.containsKey(ExtensionConfiguration.extensionsSettingsKey), isFalse);
+    });
+
+    test('resolveFeatureFlagValue and resolveConfigOptionValue honor environmentOverride, persisted settings, aliases, and defaults', () {
+      final fs = MemoryFileSystem.test();
+      final config = Config.test(directory: fs.directory('/'));
+      const flag = FeatureFlag(
+        name: 'enable-custom',
+        help: 'Enable custom.',
+        environmentOverride: 'FLUTTER_ENABLE_CUSTOM',
+      );
+      const option = ConfigOption(
+        name: 'custom-sdk',
+        help: 'SDK path.',
+        aliases: <String>['legacy-sdk'],
+        environmentOverride: 'FLUTTER_CUSTOM_SDK',
+        value: '/default/sdk',
+      );
+      bool resolveFlag([Map<String, String> env = const <String, String>{}]) =>
+          ExtensionConfiguration.resolveFeatureFlagValue(
+            config,
+            flag,
+            environment: env,
+            extensionName: 'ext_a',
+          );
+      String? resolveOpt([Map<String, String> env = const <String, String>{}]) =>
+          ExtensionConfiguration.resolveConfigOptionValue(
+            config,
+            option,
+            environment: env,
+            extensionName: 'ext_a',
+          );
+
+      expect(resolveFlag(), isFalse);
+      expect(resolveOpt(), '/default/sdk');
+
+      config.setValue('legacy-sdk', '/legacy/sdk');
+      ExtensionConfiguration.setSettingValue(config, 'enable-custom', true, extensionName: 'ext_a');
+      expect(resolveFlag(), isTrue);
+      expect(resolveOpt(), '/legacy/sdk');
+
+      expect(resolveFlag(const <String, String>{'FLUTTER_ENABLE_CUSTOM': 'false'}), isFalse);
+      expect(resolveOpt(const <String, String>{'FLUTTER_CUSTOM_SDK': '/env/sdk'}), '/env/sdk');
+    });
+
+    test('ToolExtensionService.getConfigurationValues queries host-resolved extension settings over RPC', () async {
+      final fs = MemoryFileSystem.test();
+      final hostConfig = Config.test(directory: fs.directory('/'));
+      hostConfig.setValue('legacy-host-query-sdk', '/legacy/sdk');
+      ExtensionConfiguration.setSettingValue(
+        hostConfig,
+        'enable-host-query',
+        true,
+        extensionName: 'host_query_ext',
+      );
+      final logger = BufferLogger.test();
+      final manager = ExtensionManager(
+        entryPoints: const <ExtensionEntryPoint>[_hostConfigQueryEntryPoint],
+        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        toolContext: FakeToolContext(
+          config: hostConfig,
+          logger: logger,
+          platform: FakePlatform(
+            environment: const <String, String>{'FLUTTER_HOST_QUERY_SDK': '/env/sdk'},
+          ),
+        ),
+      );
+      addTearDown(manager.dispose);
+      await manager.ensureInitialized();
+
+      final Object? resolved = await manager.connections.single.sendRequest(
+        'config.readResolvedConfig',
+      );
+      expect(resolved, const <String, Object?>{
+        'enable-host-query': true,
+        'host-query-sdk': '/env/sdk',
+      });
     });
   });
 }

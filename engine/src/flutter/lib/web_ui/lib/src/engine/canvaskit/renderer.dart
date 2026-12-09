@@ -8,7 +8,6 @@ import 'dart:typed_data';
 
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
-import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 bool get isWebParagraphEnabled =>
     !FlutterConfiguration.flutterWebUseSkwasm &&
@@ -53,8 +52,12 @@ class CanvasKitRenderer extends Renderer {
 
   @override
   void debugResetRasterizer() {
+    // Release the WebGL contexts held by the previous rasterizer.
+    _pictureToImageSurface.dispose();
+    rasterizer.dispose();
     rasterizer = _createRasterizer();
     _pictureToImageSurface = rasterizer.createPictureToImageSurface() as CkSurface;
+    debugClear();
   }
 
   @override
@@ -95,12 +98,6 @@ class CanvasKitRenderer extends Renderer {
     colors: colors,
     indices: indices,
   );
-
-  @override
-  ui.Canvas createCanvas(ui.PictureRecorder recorder, [ui.Rect? cullRect]) {
-    final ui.Rect rect = EngineCanvas.resolveCullRect(recorder, cullRect);
-    return (recorder as CkPictureRecorder).beginRecording(rect);
-  }
 
   @override
   BackendGradient createGradientLinear(
@@ -177,7 +174,7 @@ class CanvasKitRenderer extends Renderer {
   }
 
   @override
-  ui.PictureRecorder createPictureRecorder() => CkPictureRecorder();
+  BackendPictureRecorder createPictureRecorder() => CkPictureRecorder();
 
   @override
   ui.SceneBuilder createSceneBuilder() => LayerSceneBuilder();
@@ -255,9 +252,9 @@ class CanvasKitRenderer extends Renderer {
   /// - **Hardware-Accelerated WebGL Path (`!isSoftware`):** To avoid blocking the main
   ///    thread and prevent massive GPU memory spikes, we use "lazy" texture uploads:
   ///    - **ImageBitmap Source:** We call `MakeLazyImageFromImageBitmap`. The second argument
-  ///      (`true`) transfers ownership of the bitmap to CanvasKit, allowing CanvasKit to
-  ///      automatically close and release the browser-allocated bitmap once it has been
-  ///      successfully uploaded to a GPU texture.
+  ///      (`true`) indicates that the bitmap pixels use premultiplied alpha. CanvasKit retains
+  ///      the bitmap for lazy GPU texture generation across WebGL contexts; closing the bitmap
+  ///      is managed by [EngineImage] and [PictureImageTracker] once all references are released.
   ///    - **Other Texture Sources:** We call `MakeLazyImageFromTextureSourceWithInfo` to register
   ///      the texture source (e.g. canvas or video frame) with WebGL.
   ///    In both cases, the actual upload of the texture to the GPU is deferred until the
@@ -355,22 +352,8 @@ class CanvasKitRenderer extends Renderer {
       CanvasKitPainter(paragraph);
 
   @override
-  void clearFragmentProgramCache() {
-    _programs.clear();
-  }
-
-  static final Map<String, Future<ui.FragmentProgram>> _programs =
-      <String, Future<ui.FragmentProgram>>{};
-
-  @override
-  Future<ui.FragmentProgram> createFragmentProgram(String assetKey) {
-    if (_programs.containsKey(assetKey)) {
-      return _programs[assetKey]!;
-    }
-    return _programs[assetKey] = ui_web.assetManager.load(assetKey).then((ByteData data) {
-      return CkFragmentProgram.fromBytes(assetKey, data.buffer.asUint8List());
-    });
-  }
+  BackendFragmentProgram createFragmentProgramFromSource(String source) =>
+      CkFragmentProgram.fromSource(source);
 
   @override
   void dumpDebugInfo() {

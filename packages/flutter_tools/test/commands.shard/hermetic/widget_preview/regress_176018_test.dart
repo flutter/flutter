@@ -41,7 +41,7 @@ void main() {
       root.deleteSync(recursive: true);
     });
 
-    testWithoutContext('creates dependency_overrides for previewed project dependencies', () async {
+    test('creates dependency_overrides for previewed project dependencies', () async {
       const kPackageProjectName = 'abcd';
       const kExampleProjectName = 'example';
       final workspace = WidgetPreviewWorkspace(workspaceRoot: root);
@@ -93,7 +93,7 @@ dependencies:
 
       // Populate .dart_tool/widget_preview_scaffold/pubspec.yaml with the dependencies on the
       // local projects.
-      await pubspecBuilder.populatePreviewPubspec(rootProject: rootProject);
+      await pubspecBuilder.populatePreviewPubspec();
       final yaml = loadYaml(
         rootProject.widgetPreviewScaffoldProject.pubspecFile.readAsStringSync(),
       ) as YamlMap;
