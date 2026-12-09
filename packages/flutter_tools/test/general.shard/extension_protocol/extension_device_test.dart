@@ -9,7 +9,6 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
 import 'package:flutter_tools/src/application_package.dart';
-import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -34,12 +33,9 @@ import '../../src/fakes.dart';
 
 const _primaryDeviceId = 'custom_device_1';
 const _secondaryDeviceId = 'custom_device_2';
-const _emptyErrorDeviceId = 'empty_error_device';
-const _unhandledErrorDeviceId = 'unhandled_error_device';
 const _testAppId = 'com.example.app';
 const _startEventType = 'start';
 const _stopEventType = 'stop';
-const _screenshotEventType = 'screenshot';
 const _eventTypeKey = 'type';
 
 final class _StreamingTestDeviceService extends DeviceService {
@@ -74,7 +70,6 @@ final class _StreamingTestDeviceService extends DeviceService {
           category: Category.desktop,
           id: _primaryDeviceId,
           name: 'Primary Extension Device',
-          supportsScreenshot: true,
         ),
       const TargetDevice(
         buildTarget: 'custom-linux-build',
@@ -130,15 +125,6 @@ final class _StreamingTestDeviceService extends DeviceService {
     eventSendPort.send(<String, Object?>{
       _eventTypeKey: _stopEventType,
       DeviceService.deviceIdParam: deviceId,
-    });
-  }
-
-  @override
-  Future<void> takeScreenshot({required String deviceId, required Uri outputFileUri}) async {
-    eventSendPort.send(<String, Object?>{
-      _eventTypeKey: _screenshotEventType,
-      DeviceService.deviceIdParam: deviceId,
-      DeviceService.outputFileUriParam: outputFileUri.toString(),
     });
   }
 }
@@ -1037,162 +1023,6 @@ void main() {
       expect(await discovery.getDiagnostics(), const <String>[
         'Extension "custom_device_ext": Device discovery failed: daemon not running.',
       ]);
-    });
-
-    group('takeScreenshot', () {
-      ExtensionBackedDevice createDevice(
-        ExtensionConnection conn, {
-        required FileSystem fs,
-        String id = _primaryDeviceId,
-        TargetDevice? targetDevice,
-      }) {
-        final device = ExtensionBackedDevice(
-          buildManager: _createBuildManager(logger: logger),
-          connection: conn,
-          deviceService: ExtensionDeviceClient(conn, logger: logger),
-          fileSystem: fs,
-          logger: logger,
-          targetDevice:
-              targetDevice ??
-              TargetDevice(
-                category: Category.desktop,
-                id: id,
-                name: 'Primary Extension Device',
-                supportsScreenshot: true,
-              ),
-        );
-        addTearDown(device.dispose);
-        return device;
-      }
-
-      test('forwards deviceId and absolute outputFileUri via RPC, gates unsupported devices, and validates RPC params', () async {
-        final eventPort = ReceivePort();
-        addTearDown(eventPort.close);
-        final Stream<Map<String, Object?>> events = eventPort
-            .cast<Map<String, Object?>>()
-            .asBroadcastStream();
-
-        final ExtensionConnection conn = await ExtensionConnection.spawn(
-          _deviceEntryPoint(_StreamingTestDeviceService(eventSendPort: eventPort.sendPort)),
-          logger: logger,
-        );
-        addTearDown(conn.dispose);
-
-        final List<TargetDevice> targetDevices = await ExtensionDeviceClient(
-          conn,
-          logger: logger,
-        ).getDevices();
-        final fs = MemoryFileSystem.test();
-        final ExtensionBackedDevice primary = createDevice(
-          conn,
-          fs: fs,
-          targetDevice: targetDevices.firstWhere((TargetDevice d) => d.id == _primaryDeviceId),
-        );
-        final ExtensionBackedDevice secondary = createDevice(
-          conn,
-          fs: fs,
-          targetDevice: targetDevices.firstWhere((TargetDevice d) => d.id == _secondaryDeviceId),
-        );
-
-        expect(primary.supportsScreenshot, isTrue);
-        expect(secondary.supportsScreenshot, isFalse);
-
-        await expectLater(
-          () => secondary.takeScreenshot(fs.file('/tmp/out.png')),
-          throwsToolExit(message: 'Screenshot not supported for Secondary Extension Device.'),
-        );
-
-        final Future<Map<String, Object?>> eventFuture = events.firstWhere(
-          (Map<String, Object?> event) => event[_eventTypeKey] == _screenshotEventType,
-        );
-        final File outputFile = fs.file('relative/capture.png');
-        await primary.takeScreenshot(outputFile);
-
-        final Map<String, Object?> event = await eventFuture;
-        expect(event[DeviceService.deviceIdParam], equals(_primaryDeviceId));
-        expect(event[DeviceService.outputFileUriParam], equals(outputFile.absolute.uri.toString()));
-
-        const invalidParamMaps = <Map<String, Object?>>[
-          <String, Object?>{},
-          <String, Object?>{
-            DeviceService.deviceIdParam: '',
-            DeviceService.outputFileUriParam: 'file:///tmp/out.png',
-          },
-          <String, Object?>{DeviceService.deviceIdParam: _primaryDeviceId},
-          <String, Object?>{
-            DeviceService.deviceIdParam: _primaryDeviceId,
-            DeviceService.outputFileUriParam: 'file:///tmp/dir/',
-          },
-        ];
-        for (final params in invalidParamMaps) {
-          await expectLater(
-            conn.sendRequest(DeviceService.takeScreenshotMethod, params: params),
-            throwsA(_isInvalidParamsRpcException()),
-          );
-        }
-      });
-
-      test(
-        'formats domain, empty-message, unhandled, and unsupported errors as ToolExit',
-        () async {
-          final ExtensionConnection domainConn = await ExtensionConnection.spawn(
-            _deviceEntryPoint(_DomainErrorDeviceService(), extensionName: 'custom_device_ext'),
-            logger: logger,
-          );
-          addTearDown(domainConn.dispose);
-
-          final fs = MemoryFileSystem.test();
-          for (final (String deviceId, String expectedMessage) in const <(String, String)>[
-            (
-              _primaryDeviceId,
-              'Failed to take screenshot on "$_primaryDeviceId" ("custom_device_ext"): '
-                  'Screenshot failed: display unavailable.',
-            ),
-            (
-              _emptyErrorDeviceId,
-              'Failed to take screenshot on "$_emptyErrorDeviceId" ("custom_device_ext").',
-            ),
-            (
-              _unhandledErrorDeviceId,
-              'Failed to take screenshot on "$_unhandledErrorDeviceId" ("custom_device_ext"): '
-                  'Bad state: display crashed',
-            ),
-          ]) {
-            final ExtensionBackedDevice device = createDevice(domainConn, fs: fs, id: deviceId);
-            await expectLater(
-              () => device.takeScreenshot(fs.file('/tmp/out.png')),
-              throwsA(
-                isA<ToolExit>().having(
-                  (ToolExit e) => e.message,
-                  'message',
-                  equals(expectedMessage),
-                ),
-              ),
-            );
-          }
-
-          final ExtensionConnection defaultConn = await ExtensionConnection.spawn(
-            _deviceEntryPoint(_TestEmulatorDeviceService(), extensionName: 'default_device_ext'),
-            logger: logger,
-          );
-          addTearDown(defaultConn.dispose);
-
-          final ExtensionBackedDevice defaultDevice = createDevice(defaultConn, fs: fs);
-          await expectLater(
-            () => defaultDevice.takeScreenshot(fs.file('/tmp/out.png')),
-            throwsA(
-              isA<ToolExit>().having(
-                (ToolExit e) => e.message,
-                'message',
-                equals(
-                  'Failed to take screenshot on "$_primaryDeviceId" ("default_device_ext"): '
-                  'Screenshots are not supported on $_primaryDeviceId.',
-                ),
-              ),
-            ),
-          );
-        },
-      );
     });
   });
 
@@ -2350,18 +2180,6 @@ final class _DomainErrorDeviceService extends DeviceService {
 
   @override
   Future<void> stopLogStream({required String deviceId}) async {}
-
-  @override
-  Future<void> takeScreenshot({required String deviceId, required Uri outputFileUri}) async {
-    switch (deviceId) {
-      case _emptyErrorDeviceId:
-        throw const ToolExtensionException('   ');
-      case _unhandledErrorDeviceId:
-        throw StateError('display crashed');
-      default:
-        throw const ToolExtensionException('Screenshot failed: display unavailable.');
-    }
-  }
 }
 
 final class _FakeApplicationPackage extends Fake implements ApplicationPackage {
