@@ -207,17 +207,19 @@ bool AHBSwapchainImplVK::Present(
       ContextVK::Cast(*context).GetGPUTracer()->MarkFrameEnd();
     }
   });
+  fml::ScopedCleanupClosure reset_final_cmd_buffer(
+      [&sync = frame_data_[frame_index_]]() {
+        sync->final_cmd_buffer.reset();
+      });
 
   auto control = surface_control_.lock();
   if (!control || !control->IsValid()) {
     VALIDATION_LOG << "Surface control died before swapchain image could be "
                       "presented.";
-    frame_data_[frame_index_]->final_cmd_buffer.reset();
     return false;
   }
 
   if (!texture) {
-    frame_data_[frame_index_]->final_cmd_buffer.reset();
     return false;
   }
 
@@ -227,6 +229,7 @@ bool AHBSwapchainImplVK::Present(
     VALIDATION_LOG << "Could not submit completion signal.";
     return false;
   }
+  reset_final_cmd_buffer.Release();
 
   android::SurfaceTransaction transaction =
       (cb_) ? cb_() : impeller::android::SurfaceTransaction();
@@ -260,13 +263,11 @@ AHBSwapchainImplVK::SubmitSignalForPresentReady(
   auto& sync = frame_data_[frame_index_];
   auto context = transients_->GetContext().lock();
   if (!context) {
-    sync->final_cmd_buffer.reset();
     return nullptr;
   }
 
   auto present_ready = std::make_shared<ExternalSemaphoreVK>(context);
   if (!present_ready || !present_ready->IsValid()) {
-    sync->final_cmd_buffer.reset();
     return nullptr;
   }
 
@@ -277,7 +278,6 @@ AHBSwapchainImplVK::SubmitSignalForPresentReady(
   CommandBufferVK& command_buffer_vk = CommandBufferVK::Cast(*command_buffer);
   const auto command_encoder_vk = command_buffer_vk.GetCommandBuffer();
   if (!command_buffer_vk.EndCommandBuffer()) {
-    sync->final_cmd_buffer.reset();
     return nullptr;
   }
   sync->present_ready = present_ready;
@@ -298,7 +298,6 @@ AHBSwapchainImplVK::SubmitSignalForPresentReady(
   auto result =
       context_vk.GetGraphicsQueue()->Submit(submit_info, *sync->acquire);
   if (result != vk::Result::eSuccess) {
-    sync->final_cmd_buffer.reset();
     return nullptr;
   }
   sync->acquire_fence_pending = true;
