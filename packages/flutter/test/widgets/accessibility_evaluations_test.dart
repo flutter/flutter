@@ -17,6 +17,11 @@ void main() {
     expect(result.violations, isEmpty);
   });
 
+  test('AccessibilityViolation.toString includes reason', () {
+    final violation = AccessibilityViolation(SemanticsNode(), 'missing label');
+    expect(violation.toString(), 'AccessibilityViolation(missing label)');
+  });
+
   group('MinimumTapTargetEvaluation', () {
     const evaluation = MinimumTapTargetEvaluation(size: Size(48.0, 48.0));
 

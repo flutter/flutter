@@ -76,6 +76,10 @@ typedef SemanticsNodeSkipPredicate = bool Function(SemanticsNode node);
 /// Signature for a predicate that determines whether `paintBounds` is
 /// considered off-screen in `window`.
 ///
+/// The `paintBounds` are the text's paint bounds inflated by 4 pixels in the
+/// text's coordinate space, then mapped to the logical coordinates of
+/// `window`.
+///
 /// Used by [MinimumTextContrastEvaluation.isNodeOffScreen].
 typedef NodeOffScreenPredicate = bool Function(Rect paintBounds, ui.FlutterView window);
 
@@ -95,6 +99,9 @@ class AccessibilityViolation {
 
   /// The reason for the violation.
   final String reason;
+
+  @override
+  String toString() => '${objectRuntimeType(this, 'AccessibilityViolation')}($reason)';
 }
 
 /// The result of evaluating a widget tree by an [AccessibilityEvaluation].
