@@ -42,7 +42,7 @@ class FlutterViewManagerProxy {
     return _viewManager.getOptions(viewId)?.initialData;
   }
 
-  /// Adds a view to the application, embedding it into the host element specified in options.
+  /// Adds a view to the application, embedding it into the host element specified in [options].
   ///
   /// This registers an embedded view within the DOM element provided in
   /// [FlutterViewOptions.hostElement]. The newly created view will participate in
@@ -63,10 +63,12 @@ class FlutterViewManagerProxy {
   /// Unregisters the view from the engine's view manager, removes its DOM nodes,
   /// and disposes of its associated rendering surface.
   ///
+  /// Returns the [FlutterViewOptions] that the view was created with.
+  ///
   /// If no view exists with [viewId], this call is a no-op.
-  void removeView(int viewId) {
+  FlutterViewOptions? removeView(int viewId) {
     assert(configuration.multiViewEnabled, 'Cannot removeView when multiView is not enabled');
-    _viewManager.disposeAndUnregisterView(viewId);
+    return _viewManager.disposeAndUnregisterView(viewId);
   }
 }
 

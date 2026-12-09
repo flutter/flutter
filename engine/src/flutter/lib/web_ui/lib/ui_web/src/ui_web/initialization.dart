@@ -106,7 +106,7 @@ Future<void> bootstrapEngineServices({
 /// Must only be used when manually initializing the engine from Dart, and
 /// must be called after [bootstrapEngineServices].
 ///
-/// Once this future completes, the engine is ready to accept views created via
+/// Once this future completes, the engine is ready to accept [views] created via
 /// [FlutterViewManagerProxy.addView] and render widget trees.
 Future<void> bootstrapEngineUi() async {
   await initializeEngineUi();

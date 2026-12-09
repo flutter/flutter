@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
+
 import 'configuration.dart';
 import 'js_interop/js_app.dart';
 import 'js_interop/js_loader.dart';
@@ -68,17 +70,8 @@ class AppBootstrap {
 
   FlutterViewManager get viewManager => EnginePlatformDispatcher.instance.viewManager;
 
-  /// Represents the App that was just started, and its JS API.
+  /// Represents the App that wasz just started, and its JS API.
   FlutterApp _prepareFlutterApp() {
-    return FlutterApp(
-      addView: (JsFlutterViewOptions options) {
-        assert(configuration.multiViewEnabled, 'Cannot addView when multiView is not enabled');
-        return viewManager.createAndRegisterView(options).viewId;
-      },
-      removeView: (int viewId) {
-        assert(configuration.multiViewEnabled, 'Cannot removeView when multiView is not enabled');
-        return viewManager.disposeAndUnregisterView(viewId);
-      },
-    );
+    return FlutterApp(addView: ui_web.views.addView, removeView: ui_web.views.removeView);
   }
 }
