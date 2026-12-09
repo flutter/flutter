@@ -802,10 +802,14 @@ def flutter_tests(name, tests, size = "medium", tags = [], network = False, flak
 
     # A test that may reach the network stays off the remote workers
     # (build:rbe), which have none; the rest run there, flutter_tester being
-    # headless and its fontconfig its own (the launcher's fonts.conf).
+    # headless and its fontconfig its own (the launcher's fonts.conf). The
+    # Impeller runs stay on the machine too: on a Linux host flutter_tester
+    # renders them through the machine's Vulkan driver, and a worker has
+    # none ("Could not find a WSI extension").
     test_tags = list(tags) + (["no-remote-exec"] if network else ["block-network"])
-    variants = [("", {})] + ([("_impeller", {"impeller": True})] if impeller else [])
-    targets = {variant_suffix: [] for variant_suffix, _ in variants}
+    impeller_tags = [] if network else ["no-remote-exec"]
+    variants = [("", {}, [])] + ([("_impeller", {"impeller": True}, impeller_tags)] if impeller else [])
+    targets = {variant_suffix: [] for variant_suffix, _, _ in variants}
     compile_attrs = {key: value for key, value in kwargs.items() if key in _KERNEL_ATTRS}
     run_attrs = {key: value for key, value in kwargs.items() if key not in _KERNEL_ATTRS}
     for test in tests:
@@ -836,17 +840,17 @@ def flutter_tests(name, tests, size = "medium", tags = [], network = False, flak
                     visibility = ["//visibility:private"],
                 )
             gold = {"gold_expectations": ":" + library_expectations}
-        for variant_suffix, variant in variants:
+        for variant_suffix, variant, variant_tags in variants:
             flutter_test(
                 name = test_name + variant_suffix,
                 kernel = ":" + test_name + "_kernel",
                 size = "large" if test in large else size,
-                tags = test_tags,
+                tags = test_tags + variant_tags,
                 flaky = test in flaky,
                 timeout = "short" if test in flaky else None,
                 shard_count = shards.get(test),
                 **(run_attrs | variant | gold)
             )
             targets[variant_suffix].append(":" + test_name + variant_suffix)
-    for variant_suffix, _ in variants:
+    for variant_suffix, _, _ in variants:
         native.test_suite(name = name + variant_suffix, tests = targets[variant_suffix], tags = tags)
