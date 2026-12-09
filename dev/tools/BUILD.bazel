@@ -42,12 +42,15 @@ dart_package_tests(
         "//engine:README.md",
         "//packages/flutter:README.md",
     ],
-    # The engine-version script tests make that checkout a repository with
-    # the machine's git (`git init`, commits): on the machine, where there
-    # is one.
+    # On the machine, for its tools: the engine-version script tests make
+    # that checkout a repository with the machine's git (`git init`,
+    # commits), and update_dart_sdk_test runs bin/internal/update_dart_sdk.sh,
+    # which fetches with curl and unpacks with unzip (from a server the test
+    # starts on the loopback interface).
     host = [
         "test/content_aware_hash_test.dart",
         "test/last_engine_commit_test.dart",
+        "test/update_dart_sdk_test.dart",
         "test/update_engine_version_test.dart",
     ],
     package = "dev_tools",

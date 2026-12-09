@@ -396,8 +396,9 @@ the test for real, and so does the command from `engine/src`.
   tagged `no-remote-exec` by `dart_test.bzl` and `flutter_test.bzl` (a
   test that may reach the network, drives a browser or a display, runs a
   tool of the host -- every shard of the tool's -- or is named in a suite's
-  `host` list: dev/tools' engine-version tests run `git`, devicelab's
-  runner_test starts thirty VMs). Execution
+  `host` list: dev/tools' engine-version tests run `git` and its
+  update_dart_sdk_test `curl` and `unzip`, devicelab's runner_test starts
+  thirty VMs). Execution
   rather than a cache alone because of the instance's IAM: a client -- the
   bots' service account included -- reads the action cache but only a
   worker writes it (`remotebuildexecution.actions.update`), so a build with
