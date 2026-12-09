@@ -20,7 +20,7 @@ import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
+import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_build_system.dart';
@@ -323,6 +323,60 @@ void main() {
       contains('Other files, including everything under "canvaskit/", are not content-hashed'),
     );
     expect(logger.statusText, contains('deployment/web#web-content-hashing'));
+  });
+
+  test('Warns about web/assets/ when --web-content-hash is used', () async {
+    final TestWebBuildCommand buildCommand = createBuildCommand();
+    final CommandRunner<void> runner = createTestCommandRunner(buildCommand);
+    setupFileSystemForEndToEndTest(fileSystem);
+    fileSystem
+        .file(fileSystem.path.join('web', 'assets', 'splash.png'))
+        .createSync(recursive: true);
+    await runner.run(<String>['build', 'web', '--no-pub', '--web-content-hash']);
+
+    expect(logger.warningText, contains('"web/assets/"'));
+    expect(logger.warningText, contains('splash.png'));
+    expect(logger.warningText, contains('without a content hash'));
+  });
+
+  test('Does not warn about web/assets/ without --web-content-hash', () async {
+    final TestWebBuildCommand buildCommand = createBuildCommand();
+    final CommandRunner<void> runner = createTestCommandRunner(buildCommand);
+    setupFileSystemForEndToEndTest(fileSystem);
+    fileSystem
+        .file(fileSystem.path.join('web', 'assets', 'splash.png'))
+        .createSync(recursive: true);
+    await runner.run(<String>['build', 'web', '--no-pub']);
+
+    expect(logger.warningText, isNot(contains('"web/assets/"')));
+  });
+
+  test('Does not warn when web/assets/ has no files', () async {
+    final TestWebBuildCommand buildCommand = createBuildCommand();
+    final CommandRunner<void> runner = createTestCommandRunner(buildCommand);
+    setupFileSystemForEndToEndTest(fileSystem);
+    fileSystem.directory(fileSystem.path.join('web', 'assets')).createSync(recursive: true);
+    await runner.run(<String>['build', 'web', '--no-pub', '--web-content-hash']);
+
+    expect(logger.warningText, isNot(contains('"web/assets/"')));
+  });
+
+  test('Does not warn about web/assets/ when build fails', () async {
+    final TestWebBuildCommand buildCommand = createBuildCommand(
+      buildSystem: TestBuildSystem.all(BuildResult(success: false)),
+    );
+    final CommandRunner<void> runner = createTestCommandRunner(buildCommand);
+    setupFileSystemForEndToEndTest(fileSystem);
+    fileSystem
+        .file(fileSystem.path.join('web', 'assets', 'splash.png'))
+        .createSync(recursive: true);
+
+    await expectLater(
+      runner.run(<String>['build', 'web', '--no-pub', '--web-content-hash']),
+      throwsToolExit(message: 'Failed to compile application for the Web.'),
+    );
+
+    expect(logger.warningText, isNot(contains('"web/assets/"')));
   });
 
   test('Builds successfully without --web-define', () async {
@@ -1205,7 +1259,4 @@ class TestWebBuildCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async => FlutterCommandResult.fail();
-
-  @override
-  bool get shouldRunPub => false;
 }

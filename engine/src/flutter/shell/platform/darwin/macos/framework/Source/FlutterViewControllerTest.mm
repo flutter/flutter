@@ -1145,7 +1145,7 @@ static void SwizzledNoop(id self, SEL _cmd) {}
 // See: https://developer.apple.com/documentation/appkit/nsresponder/1524634-mousedown
 //
 // TODO(cbracken): https://github.com/flutter/flutter/issues/154063
-// Remove this test when we drop support for macOS 12 (Monterey).
+// Remove this test once the minimum supported macOS version is 13.3.1 or later.
 - (bool)testMouseDownUpEventsSentToNextResponder:(id)engineMock {
   if (@available(macOS 13.3.1, *)) {
     // This workaround is disabled for macOS 13.3.1 onwards, since the underlying AppKit bug is

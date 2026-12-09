@@ -33,7 +33,6 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../integration.shard/test_utils.dart';
 import '../../src/common.dart';
-import '../../src/context.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -44,6 +43,8 @@ const _flutterRoot = '/path/to/flutter';
 const String _engineVersion = '1234567890abcdef1234567890abcdef12345678';
 const String _iosSdkRoot =
     '/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.2.sdk';
+const String _macosSdkRoot =
+    '/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.2.sdk';
 const _flutterCachePath = '/path/to/flutter/bin/cache';
 const _engineArtifactPath = '$_flutterCachePath/artifacts/engine/ios/Flutter.xcframework';
 
@@ -284,7 +285,7 @@ void main() {
       });
     });
 
-    testUsingContext('createSourcesSymlink', () async {
+    test('createSourcesSymlink', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final processManager = FakeProcessManager.list([]);
@@ -301,7 +302,7 @@ void main() {
       expect(generatedSourcesLink.targetSync(), './Debug');
     });
 
-    testUsingContext('generateLLDBInitFile', () async {
+    test('generateLLDBInitFile', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final processManager = FakeProcessManager.list([]);
@@ -714,6 +715,7 @@ let package = Package(
                   'TargetFile': 'lib/main.dart',
                   'TargetPlatform': 'darwin',
                   'DarwinArchs': 'x86_64 arm64',
+                  'SdkRoot': _macosSdkRoot,
                   'BuildMode': 'debug',
                   'DartObfuscation': 'false',
                   'TrackWidgetCreation': 'true',
@@ -813,6 +815,7 @@ let package = Package(
                   'TargetFile': 'lib/main.dart',
                   'TargetPlatform': 'darwin',
                   'DarwinArchs': 'x86_64 arm64',
+                  'SdkRoot': _macosSdkRoot,
                   'BuildMode': 'release',
                   'DartObfuscation': 'false',
                   'TrackWidgetCreation': 'false',
@@ -930,6 +933,7 @@ let package = Package(
                   'TargetFile': 'lib/main.dart',
                   'TargetPlatform': 'darwin',
                   'DarwinArchs': 'x86_64 arm64',
+                  'SdkRoot': _macosSdkRoot,
                   'BuildMode': 'release',
                   'DartObfuscation': 'false',
                   'TrackWidgetCreation': 'false',
@@ -1824,7 +1828,7 @@ let package = Package(
         expect(processManager, hasNoRemainingExpectations);
       });
 
-      testUsingContext('processPods forwards injected cocoaPods', () async {
+      test('processPods forwards injected cocoaPods', () async {
         final fs = MemoryFileSystem.test();
         final logger = BufferLogger.test();
         final processManager = FakeProcessManager.empty();
@@ -2855,7 +2859,7 @@ public func RegisterGeneratedPlugins(registry: FlutterPluginRegistry) {
   });
 
   group('FlutterNativeIntegrationSwiftPackage', () {
-    testUsingContext(
+    test(
       'generateSwiftPackage without tests',
       () async {
         final FileSystem fs = MemoryFileSystem.test();
@@ -3097,7 +3101,7 @@ let package = Package(
       skip: !platform.isMacOS,
     );
 
-    testUsingContext(
+    test(
       'generateSwiftPackage with tests',
       () async {
         final FileSystem fs = MemoryFileSystem.test();
@@ -3440,8 +3444,8 @@ class FakeXcode extends Fake implements Xcode {
   Version get currentVersion => Version(15, 0, 0);
 
   @override
-  Future<String> sdkLocation(EnvironmentType environmentType) async {
-    return _iosSdkRoot;
+  Future<String> sdkLocation(XcodeSdk sdk) async {
+    return sdk == XcodeSdk.MacOSX ? _macosSdkRoot : _iosSdkRoot;
   }
 
   @override
