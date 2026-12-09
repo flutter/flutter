@@ -279,7 +279,6 @@ gn_copy(
         "@dart//:sdk/lib/_internal/vm/bin/namespace_patch.dart",
         "@dart//:sdk/lib/_internal/vm/bin/platform_patch.dart",
         "@dart//:sdk/lib/_internal/vm/bin/process_patch.dart",
-        "@dart//:sdk/lib/_internal/vm/bin/resident_compiler_utils.dart",
         "@dart//:sdk/lib/_internal/vm/bin/secure_socket_patch.dart",
         "@dart//:sdk/lib/_internal/vm/bin/socket_patch.dart",
         "@dart//:sdk/lib/_internal/vm/bin/stdio_patch.dart",
@@ -536,10 +535,6 @@ dart_pkg(
         "pubspec.yaml",
     ],
     package = "sky_engine",
-    sdk_ext = [
-        "@dart//:sdk/lib/_internal/vm/bin/vmservice_io.dart",
-        "@dart//:sdk/lib/_internal/vm/bin/vmservice_server.dart",
-    ],
     deps = [
         ":_embedder_yaml",
         ":copy_dart_sdk",

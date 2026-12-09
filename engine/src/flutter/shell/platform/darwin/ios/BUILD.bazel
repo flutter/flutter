@@ -84,7 +84,15 @@ flutter_swift_library(
         "framework/Headers",
         "framework",  # For module.modulemap
     ],
-    swiftflags = select({
+    # When Swift APIs use types from the framework's public headers, the generated
+    # header imports the `Flutter` module.
+    #
+    # The engine's Obj-C code is compiled without modules, so we import the
+    # umbrella header instead.
+    swiftflags = [
+        "--objc-module-header",
+        "Flutter=flutter/shell/platform/darwin/ios/framework/Headers/Flutter.h",
+    ] + select({
         ":when_is_ios_and_enable_ios_unittests": [
             "-enable-testing",  # is_ios && enable_ios_unittests || (is_mac && enable_unittests)
         ],
@@ -126,6 +134,7 @@ flutter_objc_library(
         "framework/Source/FlutterPlatformPlugin.mm",
         "framework/Source/FlutterPlatformViewFrame.m",
         "framework/Source/FlutterPlatformViewLayer.m",
+        "framework/Source/FlutterPlatformViewMutator.mm",
         "framework/Source/FlutterPlatformViews.mm",
         "framework/Source/FlutterPlatformViewsController.mm",
         "framework/Source/FlutterPluginAppLifeCycleDelegate.mm",
@@ -193,6 +202,7 @@ flutter_objc_library(
         "framework/Source/FlutterPlatformPlugin.h",
         "framework/Source/FlutterPlatformViewFrame.h",
         "framework/Source/FlutterPlatformViewLayer.h",
+        "framework/Source/FlutterPlatformViewMutator.h",
         "framework/Source/FlutterPlatformViewsController.h",
         "framework/Source/FlutterPlatformViews_Internal.h",
         "framework/Source/FlutterPluginAppLifeCycleDelegate_internal.h",
@@ -318,6 +328,7 @@ cc_library(
         "framework/Source/FlutterPlatformPlugin.h",
         "framework/Source/FlutterPlatformViewFrame.h",
         "framework/Source/FlutterPlatformViewLayer.h",
+        "framework/Source/FlutterPlatformViewMutator.h",
         "framework/Source/FlutterPlatformViewsController.h",
         "framework/Source/FlutterPlatformViews_Internal.h",
         "framework/Source/FlutterPluginAppLifeCycleDelegate_internal.h",
@@ -980,11 +991,18 @@ flutter_shared_library(
         "framework/Headers/FlutterSceneLifeCycle.h",
         "framework/Headers/FlutterViewController.h",
     ],
+    additional_linker_inputs = ["//engine/src/flutter/shell/platform/darwin/common:unexported_symbols.sym"],
     copts = FLUTTER_COPTS + [
         "-fapplication-extension",  # from //build/config/ios:ios_application_extension
     ],
     interface_deps = ["//engine/src/flutter:config"],
-    linkopts = ["-Wl,-install_name,@rpath/Flutter.framework/Flutter"],
+    linkopts = [
+        "-Wl,-install_name,@rpath/Flutter.framework/Flutter",
+        "-Xlinker",
+        "-unexported_symbols_list",
+        "-Xlinker",
+        "$(execpath //engine/src/flutter/shell/platform/darwin/common:unexported_symbols.sym)",
+    ],
     local_defines = FLUTTER_LOCAL_DEFINES,
     output_name = "Flutter",
     target_compatible_with = select({

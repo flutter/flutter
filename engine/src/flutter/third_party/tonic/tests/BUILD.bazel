@@ -18,6 +18,7 @@ flutter_cc_test(
     name = "tonic_unittests",
     size = "small",
     srcs = [
+        "dart_message_handler_unittest.cc",
         "dart_persistent_handle_unittest.cc",
         "dart_state_unittest.cc",
         "dart_weak_persistent_handle_unittest.cc",
