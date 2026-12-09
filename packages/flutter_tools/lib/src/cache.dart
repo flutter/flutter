@@ -1102,13 +1102,11 @@ abstract class EngineCachedArtifact extends CachedArtifact {
       final Directory dir = fileSystem.directory(fileSystem.path.join(location.path, cacheDir));
 
       final String friendlyName = urlPath.replaceAll('/artifacts.zip', '').replaceAll('.zip', '');
-      final Uri archiveUrl = Uri.parse(url + urlPath);
       await artifactUpdater.downloadZipArchive(
         friendlyName,
-        archiveUrl,
+        Uri.parse(url + urlPath),
         dir,
-        onExtracted: (File archive) =>
-            onBinaryArchiveExtracted(url: archiveUrl, archive: archive, location: dir),
+        onExtracted: onBinaryArchiveExtracted,
       );
 
       _makeFilesExecutable(dir, operatingSystemUtils);
@@ -1166,6 +1164,13 @@ abstract class EngineCachedArtifact extends CachedArtifact {
     }
   }
 }
+
+/// Callback invoked after [ArtifactUpdater] extracts a downloaded archive.
+typedef ArchiveExtractedCallback = Future<void> Function({
+  required Uri url,
+  required File archive,
+  required Directory location,
+});
 
 /// An API for downloading and un-archiving artifacts, such as engine binaries or
 /// additional source code.
@@ -1264,13 +1269,13 @@ class ArtifactUpdater {
 
   /// Download a zip archive from the given [url] and unzip it to [location].
   ///
-  /// If provided, [onExtracted] is called with the downloaded zip archive after it has been
-  /// successfully extracted.
+  /// If provided, [onExtracted] is called with the download [url], the downloaded zip archive,
+  /// and the extraction [location] after it has been successfully extracted.
   Future<void> downloadZipArchive(
     String artifactName,
     Uri url,
     Directory location, {
-    Future<void> Function(File archive)? onExtracted,
+    ArchiveExtractedCallback? onExtracted,
   }) {
     return _downloadArchive(
       artifactName,
@@ -1307,14 +1312,14 @@ class ArtifactUpdater {
 
   /// Download an archive from the given [url] and unzip it to [location].
   ///
-  /// If provided, [onExtracted] is called with the downloaded archive after it has been
-  /// successfully extracted.
+  /// If provided, [onExtracted] is called with the download [url], the downloaded archive, and
+  /// the extraction [location] after it has been successfully extracted.
   Future<void> _downloadArchive(
     String artifactName,
     Uri url,
     Directory location,
     void Function(File, Directory) extractor, {
-    Future<void> Function(File archive)? onExtracted,
+    ArchiveExtractedCallback? onExtracted,
   }) async {
     final String downloadPath = flattenNameSubdirs(url, _fileSystem);
     final File tempFile = _createDownloadFile(downloadPath);
@@ -1403,7 +1408,7 @@ class ArtifactUpdater {
       }
       _removeDenylistedFiles(location);
       if (onExtracted != null) {
-        await onExtracted(tempFile);
+        await onExtracted(url: url, archive: tempFile, location: location);
       }
       return;
     }

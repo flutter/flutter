@@ -1311,16 +1311,12 @@ void main() {
       processManager: processManager,
       logger: BufferLogger.test(),
     );
-    final artifactUpdater = FakeArtifactUpdater()
+    final artifactUpdater = FakeArtifactUpdater(downloadedArchive: archive)
       ..onDownloadZipArchive = (String message, Uri url, Directory location) {
         location.createSync(recursive: true);
       };
 
     await artifacts.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
-    for (final Future<void> Function(File)? onExtracted
-        in artifactUpdater.onExtractedCallbacks.values) {
-      await onExtracted!(archive);
-    }
 
     expect(processManager, hasNoRemainingExpectations);
     expect(
@@ -1363,17 +1359,14 @@ void main() {
       processManager: processManager,
       logger: BufferLogger.test(),
     );
-    final artifactUpdater = FakeArtifactUpdater()
-      ..onDownloadZipArchive = (String message, Uri url, Directory location) {
-        location.createSync(recursive: true);
-      };
+    final artifactUpdater =
+        FakeArtifactUpdater(downloadedArchive: fileSystem.file('downloaded.zip'))
+          ..onDownloadZipArchive = (String message, Uri url, Directory location) {
+            location.createSync(recursive: true);
+          };
 
     await artifacts.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
-    expect(artifactUpdater.onExtractedCallbacks, hasLength(3));
-    for (final Future<void> Function(File)? onExtracted
-        in artifactUpdater.onExtractedCallbacks.values) {
-      await onExtracted!(fileSystem.file('downloaded.zip'));
-    }
+    expect(artifactUpdater.extractedUrls, hasLength(3));
 
     expect(processManager, hasNoRemainingExpectations);
     expect(artifactDir.childFile('ios/artifacts.zip.checksum.json'), isNot(exists));
@@ -1388,16 +1381,21 @@ void main() {
       );
       final cache = FakeSecondaryCache()..artifactDirectory = artifactDir;
       artifactDir.childFile('LICENSE').createSync();
-      final File staleChecksum = artifactDir.childFile('ios/artifacts.zip.checksum.json')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('stale_checksum');
+      const artifactDirs = <String>['ios', 'ios-profile', 'ios-release'];
+      final staleChecksums = <File>[
+        for (final String dir in artifactDirs)
+          artifactDir.childFile('$dir/artifacts.zip.checksum.json')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('stale_checksum'),
+      ];
       final File archive = fileSystem.file('downloaded.zip')..createSync();
       final processManager = FakeProcessManager.list(<FakeCommand>[
-        FakeCommand(
-          command: <String>['xcrun', 'swift', 'package', 'compute-checksum', archive.path],
-          exitCode: 1,
-          stderr: 'xcrun: error',
-        ),
+        for (final String _ in artifactDirs)
+          FakeCommand(
+            command: <String>['xcrun', 'swift', 'package', 'compute-checksum', archive.path],
+            exitCode: 1,
+            stderr: 'xcrun: error',
+          ),
       ]);
       final logger = BufferLogger.test();
       final artifacts = IOSEngineArtifacts(
@@ -1406,18 +1404,17 @@ void main() {
         processManager: processManager,
         logger: logger,
       );
-      final artifactUpdater = FakeArtifactUpdater()
+      final artifactUpdater = FakeArtifactUpdater(downloadedArchive: archive)
         ..onDownloadZipArchive = (String message, Uri url, Directory location) {
           location.createSync(recursive: true);
         };
 
       await artifacts.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
-      await artifactUpdater.onExtractedCallbacks[Uri.parse(
-        'https://storage.googleapis.com/flutter_infra_release/flutter/abc123/ios/artifacts.zip',
-      )]!(archive);
 
       expect(processManager, hasNoRemainingExpectations);
-      expect(staleChecksum, isNot(exists));
+      for (final File staleChecksum in staleChecksums) {
+        expect(staleChecksum, isNot(exists));
+      }
       expect(logger.traceText, contains('xcrun: error'));
     },
   );
@@ -1442,16 +1439,12 @@ void main() {
       processManager: processManager,
       logger: BufferLogger.test(),
     );
-    final artifactUpdater = FakeArtifactUpdater()
+    final artifactUpdater = FakeArtifactUpdater(downloadedArchive: archive)
       ..onDownloadZipArchive = (String message, Uri url, Directory location) {
         location.createSync(recursive: true);
       };
 
     await artifacts.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
-    for (final Future<void> Function(File)? onExtracted
-        in artifactUpdater.onExtractedCallbacks.values) {
-      await onExtracted!(archive);
-    }
 
     expect(processManager, hasNoRemainingExpectations);
     expect(
@@ -2347,12 +2340,17 @@ class FakeAndroidSdk extends Fake implements AndroidSdk {
 }
 
 class FakeArtifactUpdater extends Fake implements ArtifactUpdater {
+  FakeArtifactUpdater({this.downloadedArchive});
+
+  /// When non-null, passed to the `onExtracted` callback in [downloadZipArchive].
+  final File? downloadedArchive;
+
   void Function(String, Uri, Directory)? onDownloadZipArchive;
   void Function(String, Uri, Directory)? onDownloadZipTarball;
   void Function(String, Uri, Directory)? onDownloadFile;
 
-  /// The `onExtracted` callbacks passed to [downloadZipArchive], keyed by download URL.
-  final onExtractedCallbacks = <Uri, Future<void> Function(File archive)?>{};
+  /// The download URLs for which `onExtracted` was invoked in [downloadZipArchive].
+  final extractedUrls = <Uri>[];
 
   @override
   Future<void> downloadZippedTarball(String artifactName, Uri url, Directory location) async {
@@ -2364,10 +2362,13 @@ class FakeArtifactUpdater extends Fake implements ArtifactUpdater {
     String artifactName,
     Uri url,
     Directory location, {
-    Future<void> Function(File archive)? onExtracted,
+    ArchiveExtractedCallback? onExtracted,
   }) async {
-    onExtractedCallbacks[url] = onExtracted;
     onDownloadZipArchive?.call(artifactName, url, location);
+    if (onExtracted != null && downloadedArchive != null) {
+      extractedUrls.add(url);
+      await onExtracted(url: url, archive: downloadedArchive!, location: location);
+    }
   }
 
   @override

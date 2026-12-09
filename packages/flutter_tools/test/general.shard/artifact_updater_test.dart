@@ -65,18 +65,27 @@ void main() {
         allowedBaseUrls: <String>['http://test.zip'],
       );
 
+      final Uri archiveUrl = Uri.parse('http://test.zip');
+      final Directory outputDir = fileSystem.currentDirectory.childDirectory('out');
+      Uri? extractedUrl;
       String? archiveContents;
+      Directory? extractedLocation;
       var wasExtracted = false;
       await artifactUpdater.downloadZipArchive(
         'test message',
-        Uri.parse('http://test.zip'),
-        fileSystem.currentDirectory.childDirectory('out'),
-        onExtracted: (File archive) async {
-          archiveContents = archive.readAsStringSync();
-          wasExtracted = fileSystem.file('out/test').existsSync();
-        },
+        archiveUrl,
+        outputDir,
+        onExtracted:
+            ({required Uri url, required File archive, required Directory location}) async {
+              extractedUrl = url;
+              archiveContents = archive.readAsStringSync();
+              extractedLocation = location;
+              wasExtracted = fileSystem.file('out/test').existsSync();
+            },
       );
+      expect(extractedUrl, archiveUrl);
       expect(archiveContents, 'archive contents');
+      expect(extractedLocation?.path, outputDir.path);
       expect(wasExtracted, isTrue);
     },
   );

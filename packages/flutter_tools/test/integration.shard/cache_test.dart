@@ -206,7 +206,7 @@ class FakeArtifactUpdater extends Fake implements ArtifactUpdater {
     String message,
     Uri url,
     Directory location, {
-    Future<void> Function(File archive)? onExtracted,
+    ArchiveExtractedCallback? onExtracted,
   }) async {
     onDownloadZipArchive?.call(message, url, location);
   }
