@@ -236,13 +236,10 @@ web_ui_tests(
     },
     fallback_fonts = ["@google_fonts_for_unit_tests//:fonts"],
     felt = ":dev/felt",
-    fonts = ["//engine/src/flutter/txt:third_party/fonts/" + font for font in [
-        "ahem.ttf",
-        "Roboto-Regular.ttf",
-        "RobotoSlab-VariableFont_wght.ttf",
-        "NotoNaskhArabic-Regular.ttf",
-        "NotoColorEmoji.ttf",
-    ]],
+    # The test fonts' directory; which of its fonts the tests load, and what
+    # their FontManifest.json says of them, is felt's copy step's to say
+    # (FELT_CONFIG's test_fonts).
+    font_directory = "//engine/src/flutter/txt:third_party/fonts",
     host_files = [
         ":host_page",
         "//engine/src/flutter/web_sdk:web_engine_tester_host_files",
