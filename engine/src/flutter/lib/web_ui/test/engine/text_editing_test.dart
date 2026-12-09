@@ -3791,6 +3791,7 @@ Future<void> testMain() async {
       strategy.enable(autofillGroupConfig(), onChange: (_, _) {}, onAction: (_) {});
 
       expect(strategy.focusedBeforeEnabled, isTrue);
+      strategy.disable();
     });
 
     test('$GloballyPositionedTextEditingStrategy does not throw', () {
