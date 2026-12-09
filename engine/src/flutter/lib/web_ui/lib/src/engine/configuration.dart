@@ -123,42 +123,7 @@ extension FlutterConfiguration on ui_web.WebEngineConfiguration {
     }());
 
     _usedLegacyConfigStyle = true;
-    return fromJS(config);
-  }
-
-  static ui_web.WebEngineConfiguration fromJS(JsFlutterConfiguration config) {
-    return ui_web.WebEngineConfiguration(
-      assetBase: config.assetBase,
-      canvasKitBaseUrl: config.canvasKitBaseUrl,
-      canvasKitVariant: switch (config.canvasKitVariant) {
-        String variant => ui_web.CanvasKitVariant.values.byName(variant),
-        null => null,
-      },
-      canvasKitForceCpuOnly: config.canvasKitForceCpuOnly,
-      canvasKitForceMultiSurfaceRasterizer: config.canvasKitForceMultiSurfaceRasterizer,
-      canvasKitMaximumSurfaces: switch (config.canvasKitMaximumSurfaces?.toInt()) {
-        int maximumSurfaces when maximumSurfaces < 1 => 1,
-        int maximumSurfaces => maximumSurfaces,
-        null => null,
-      },
-      preferWebParagraph: config.preferWebParagraph ?? false,
-      debugShowSemanticsNodes: config.debugShowSemanticsNodes,
-      hostElement: config.hostElement,
-      multiViewEnabled: config.multiViewEnabled ?? false,
-      nonce: config.nonce,
-      requestedRendererType: config.renderer ?? _requestedRendererType,
-      fontFallbackBaseUrl: config.fontFallbackBaseUrl,
-      debugSkipFontRetryDelay: config.debugSkipFontRetryDelay ?? false,
-      forceSingleThreadedSkwasm: config.forceSingleThreadedSkwasm ?? false,
-      wasmAllowList: switch (config.wasmAllowList.dartify()) {
-        Map<Object?, Object?> map => <String, bool>{
-          for (final MapEntry<Object?, Object?> entry in map.entries)
-            if (entry.key is String && entry.value is bool)
-              entry.key! as String: entry.value! as bool,
-        },
-        _ => null,
-      },
-    );
+    return config.toDart();
   }
 
   static bool _usedLegacyConfigStyle = false;
@@ -262,6 +227,42 @@ extension type JsFlutterConfiguration._(JSObject _) implements JSObject {
   external bool? get debugSkipFontRetryDelay;
   external bool? get forceSingleThreadedSkwasm;
   external JSObject? get wasmAllowList;
+
+  /// Converts this JS configuration object to a Dart [ui_web.WebEngineConfiguration].
+  ui_web.WebEngineConfiguration toDart() {
+    return ui_web.WebEngineConfiguration(
+      assetBase: assetBase,
+      canvasKitBaseUrl: canvasKitBaseUrl,
+      canvasKitVariant: switch (canvasKitVariant) {
+        String variant => ui_web.CanvasKitVariant.values.byName(variant),
+        null => null,
+      },
+      canvasKitForceCpuOnly: canvasKitForceCpuOnly,
+      canvasKitForceMultiSurfaceRasterizer: canvasKitForceMultiSurfaceRasterizer,
+      canvasKitMaximumSurfaces: switch (canvasKitMaximumSurfaces?.toInt()) {
+        int maximumSurfaces when maximumSurfaces < 1 => 1,
+        int maximumSurfaces => maximumSurfaces,
+        null => null,
+      },
+      preferWebParagraph: preferWebParagraph ?? false,
+      debugShowSemanticsNodes: debugShowSemanticsNodes,
+      hostElement: hostElement,
+      multiViewEnabled: multiViewEnabled ?? false,
+      nonce: nonce,
+      requestedRendererType: renderer ?? _requestedRendererType,
+      fontFallbackBaseUrl: fontFallbackBaseUrl,
+      debugSkipFontRetryDelay: debugSkipFontRetryDelay ?? false,
+      forceSingleThreadedSkwasm: forceSingleThreadedSkwasm ?? false,
+      wasmAllowList: switch (wasmAllowList.dartify()) {
+        Map<Object?, Object?> map => <String, bool>{
+          for (final MapEntry<Object?, Object?> entry in map.entries)
+            if (entry.key is String && entry.value is bool)
+              entry.key! as String: entry.value! as bool,
+        },
+        _ => null,
+      },
+    );
+  }
 }
 
 /// A JavaScript entrypoint that allows developer to set rendering backend

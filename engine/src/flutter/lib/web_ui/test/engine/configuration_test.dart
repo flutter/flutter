@@ -31,54 +31,50 @@ void testMain() {
     });
   });
 
-  group('FlutterConfiguration.fromJS', () {
+  group('JsFlutterConfiguration.toDart', () {
     test('can receive non-existing properties without crashing', () {
       expect(() {
-        FlutterConfiguration.fromJS(
-          <String, Object?>{'nonexistentProperty': 32.0}.jsify()! as JsFlutterConfiguration,
-        );
+        (<String, Object?>{'nonexistentProperty': 32.0}.jsify()! as JsFlutterConfiguration)
+            .toDart();
       }, returnsNormally);
     });
 
     group('canvasKitVariant', () {
       test('value undefined - defaults to "auto"', () {
-        final WebEngineConfiguration config = FlutterConfiguration.fromJS(
-          // With an empty map, the canvasKitVariant is undefined in JS.
-          <String, Object?>{}.jsify()! as JsFlutterConfiguration,
-        );
+        final WebEngineConfiguration config =
+            // With an empty map, the canvasKitVariant is undefined in JS.
+            (<String, Object?>{}.jsify()! as JsFlutterConfiguration).toDart();
 
         expect(config.canvasKitVariant, CanvasKitVariant.auto);
       });
 
       test('value - converts to CanvasKitVariant enum (or throw)', () {
         expect(
-          () => FlutterConfiguration.fromJS(
-            <String, Object?>{'canvasKitVariant': 'foo'}.jsify()! as JsFlutterConfiguration,
-          ),
+          () => (<String, Object?>{'canvasKitVariant': 'foo'}.jsify()! as JsFlutterConfiguration)
+              .toDart(),
           throwsArgumentError,
         );
 
-        final WebEngineConfiguration autoConfig = FlutterConfiguration.fromJS(
-          <String, Object?>{'canvasKitVariant': 'auto'}.jsify()! as JsFlutterConfiguration,
-        );
+        final WebEngineConfiguration autoConfig =
+            (<String, Object?>{'canvasKitVariant': 'auto'}.jsify()! as JsFlutterConfiguration)
+                .toDart();
         expect(autoConfig.canvasKitVariant, CanvasKitVariant.auto);
 
-        final WebEngineConfiguration fullConfig = FlutterConfiguration.fromJS(
-          <String, Object?>{'canvasKitVariant': 'full'}.jsify()! as JsFlutterConfiguration,
-        );
+        final WebEngineConfiguration fullConfig =
+            (<String, Object?>{'canvasKitVariant': 'full'}.jsify()! as JsFlutterConfiguration)
+                .toDart();
         expect(fullConfig.canvasKitVariant, CanvasKitVariant.full);
 
-        final WebEngineConfiguration chromiumConfig = FlutterConfiguration.fromJS(
-          <String, Object?>{'canvasKitVariant': 'chromium'}.jsify()! as JsFlutterConfiguration,
-        );
+        final WebEngineConfiguration chromiumConfig =
+            (<String, Object?>{'canvasKitVariant': 'chromium'}.jsify()! as JsFlutterConfiguration)
+                .toDart();
         expect(chromiumConfig.canvasKitVariant, CanvasKitVariant.chromium);
       });
     });
 
     test('multiViewEnabled', () {
-      final WebEngineConfiguration config = FlutterConfiguration.fromJS(
-        <String, Object?>{'multiViewEnabled': true}.jsify()! as JsFlutterConfiguration,
-      );
+      final WebEngineConfiguration config =
+          (<String, Object?>{'multiViewEnabled': true}.jsify()! as JsFlutterConfiguration).toDart();
       expect(config.multiViewEnabled, isTrue);
     });
   });

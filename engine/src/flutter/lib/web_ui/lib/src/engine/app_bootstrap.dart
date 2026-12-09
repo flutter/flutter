@@ -52,9 +52,7 @@ class AppBootstrap {
       // Calls [_initEngine], and returns a JS Promise that resolves to an
       // app runner object.
       initializeEngine: ([JsFlutterConfiguration? configuration]) async {
-        await _initializeEngine(
-          configuration != null ? FlutterConfiguration.fromJS(configuration) : null,
-        );
+        await _initializeEngine(configuration?.toDart());
         return _prepareAppRunner();
       },
     );
