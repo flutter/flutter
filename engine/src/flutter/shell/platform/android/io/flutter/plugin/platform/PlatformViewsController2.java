@@ -607,11 +607,16 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
     parentView.setVisibility(View.VISIBLE);
     parentView.bringToFront();
 
-    final FrameLayout.LayoutParams layoutParams =
-        new FrameLayout.LayoutParams(viewWidth, viewHeight, Gravity.LEFT | Gravity.TOP);
     final View view = platformViews.get(viewId).getView();
     if (view != null) {
-      view.setLayoutParams(layoutParams);
+      final int gravity = Gravity.LEFT | Gravity.TOP;
+      final ViewGroup.LayoutParams existing = view.getLayoutParams();
+      if (!(existing instanceof FrameLayout.LayoutParams)
+          || existing.width != viewWidth
+          || existing.height != viewHeight
+          || ((FrameLayout.LayoutParams) existing).gravity != gravity) {
+        view.setLayoutParams(new FrameLayout.LayoutParams(viewWidth, viewHeight, gravity));
+      }
       view.bringToFront();
       if (view instanceof SurfaceView) {
         maybeApplyClipToSurfaceView((SurfaceView) view, x, y, width, height, mutatorsStack, viewId);
