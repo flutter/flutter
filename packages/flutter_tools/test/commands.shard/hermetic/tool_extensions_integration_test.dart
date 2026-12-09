@@ -42,8 +42,7 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags();
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -56,13 +55,12 @@ void main() {
     test('ConfigCommand does not output Extension Settings when feature flag disabled', () async {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags();
+      final toolContext = FakeToolContext(logger: logger);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: toolContext,
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final toolContext = FakeToolContext(logger: logger);
       final configCommand = ConfigCommand(
         androidContext: FakeAndroidContext(),
         toolContext: toolContext,
@@ -87,8 +85,7 @@ void main() {
         final logger = BufferLogger.test();
         final featureFlags = TestFeatureFlags();
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
@@ -134,8 +131,7 @@ void main() {
         final logger = BufferLogger.test();
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
@@ -149,13 +145,12 @@ void main() {
     test('ConfigCommand outputs Extension Settings when feature flag enabled', () async {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+      final toolContext = FakeToolContext(logger: logger);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: toolContext,
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final toolContext = FakeToolContext(logger: logger);
       final configCommand = ConfigCommand(
         androidContext: FakeAndroidContext(),
         toolContext: toolContext,
@@ -178,8 +173,7 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -257,13 +251,12 @@ void main() {
         ),
         platform: platform,
       );
+      final toolContext = FakeToolContext(logger: logger);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: toolContext,
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final toolContext = FakeToolContext(logger: logger);
       final configCommand = ConfigCommand(
         androidContext: FakeAndroidContext(),
         toolContext: toolContext,
@@ -297,13 +290,12 @@ void main() {
         ),
         platform: platform,
       );
+      final toolContext = FakeToolContext(logger: logger);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: toolContext,
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
-      final toolContext = FakeToolContext(logger: logger);
       final buildManager = ExtensionBuildManager(
         extensionManager: manager,
         featureFlags: featureFlags,
@@ -369,10 +361,9 @@ dev_dependencies:
 
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
           extensionFinder: ProjectExtensionFinder(fileSystem: fs, logger: logger),
           featureFlags: featureFlags,
+          toolContext: FakeToolContext(logger: logger),
         );
         final templateManager = ExtensionTemplateManager(
           extensionManager: manager,

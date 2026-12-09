@@ -166,10 +166,16 @@ class _FakeExtensionConnection extends Fake implements ExtensionConnection {
   final String extensionName;
 
   final requestedMethods = <String>[];
+  final registeredRequestHandlers = <String, ExtensionRpcHandler>{};
   bool _disposed = false;
 
   @override
   bool get isDisposed => _disposed;
+
+  @override
+  void registerRequestHandler(String method, ExtensionRpcHandler handler) {
+    registeredRequestHandlers[method] = handler;
+  }
 
   @override
   Future<Object?> sendRequest(
@@ -253,9 +259,8 @@ void main() {
     test('ExtensionManager loads extension compatible with hostPlatform', () async {
       final logger = BufferLogger.test();
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        toolContext: FakeToolContext(logger: logger),
       );
       await manager.initialize(entryPoints: <ExtensionEntryPoint>[_dummyExtensionEntryPoint]);
 
@@ -267,9 +272,11 @@ void main() {
     test('ExtensionManager filters out extension incompatible with hostPlatform', () async {
       final logger = BufferLogger.test();
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.darwin_arm64,
-        logger: logger,
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        toolContext: FakeToolContext(
+          logger: logger,
+          os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
+        ),
       );
       await manager.initialize(entryPoints: <ExtensionEntryPoint>[_linuxOnlyExtensionEntryPoint]);
 
@@ -302,11 +309,10 @@ void main() {
       Set<String> failingExtensions = const <String>{},
     }) {
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
         extensionFinder: ProjectExtensionFinder(fileSystem: fs, logger: logger),
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
         kernelCompiler: compiler,
+        toolContext: FakeToolContext(logger: logger),
         uriSpawner: _fakeSpawner(
           capabilitiesByName,
           spawnedExtensions: spawnedExtensions,
@@ -518,6 +524,12 @@ void main() {
       await manager.ensureInitialized(requiredServices: const <String>{'build'});
       final _FakeExtensionConnection conn = spawnedConnections['multi_ext']!;
       expect(conn.requestedMethods, isEmpty);
+      expect(
+        conn.registeredRequestHandlers.containsKey(
+          ToolExtensionService.getConfigurationValuesMethod,
+        ),
+        isTrue,
+      );
       expect(manager.diagnosticsExtensions, isEmpty);
       expect(manager.configurationExtensions, isEmpty);
 
@@ -710,11 +722,10 @@ dev_dependencies:
 
       final compiler = _FakeExtensionKernelCompiler();
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
         extensionFinder: ProjectExtensionFinder(fileSystem: fs, logger: logger),
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
         kernelCompiler: compiler,
+        toolContext: FakeToolContext(logger: logger),
         uriSpawner:
             (
               Uri entrypointUri, {
@@ -759,9 +770,8 @@ dev_dependencies:
       var spawned = false;
 
       final disabledManager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
         featureFlags: TestFeatureFlags(),
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[
           (SendPort sendPort) {
             spawned = true;
@@ -781,9 +791,8 @@ dev_dependencies:
       () async {
         final logger = BufferLogger.test();
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
           featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+          toolContext: FakeToolContext(logger: logger),
         );
         await manager.ensureInitialized();
         expect(() => manager.disable(), throwsA(isA<AssertionError>()));
@@ -838,25 +847,31 @@ dev_dependencies:
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       expect(
         ExtensionManager(
-          hostPlatform: HostPlatform.darwin_arm64,
-          logger: logger,
           featureFlags: featureFlags,
+          toolContext: FakeToolContext(
+            logger: logger,
+            os: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
+          ),
         ).hostPlatformName,
         'macos',
       );
       expect(
         ExtensionManager(
-          hostPlatform: HostPlatform('darwin', .riscv64),
-          logger: logger,
           featureFlags: featureFlags,
+          toolContext: FakeToolContext(
+            logger: logger,
+            os: FakeOperatingSystemUtils(hostPlatform: HostPlatform('darwin', .riscv64)),
+          ),
         ).hostPlatformName,
         'macos',
       );
       expect(
         ExtensionManager(
-          hostPlatform: HostPlatform('freebsd', .x64),
-          logger: logger,
           featureFlags: featureFlags,
+          toolContext: FakeToolContext(
+            logger: logger,
+            os: FakeOperatingSystemUtils(hostPlatform: HostPlatform('freebsd', .x64)),
+          ),
         ).hostPlatformName,
         'freebsd',
       );
@@ -880,9 +895,8 @@ dev_dependencies:
       });
 
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[
           (SendPort sendPort) {
             unawaited(
@@ -954,9 +968,8 @@ dev_dependencies:
       }
 
       final preDisposedManager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[countingEntryPoint],
       );
 
@@ -969,9 +982,8 @@ dev_dependencies:
       expect(preDisposedManager.deviceExtensions, isEmpty);
 
       final initializedManager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[countingEntryPoint],
       );
 
@@ -1024,9 +1036,8 @@ dev_dependencies:
       });
 
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[
           (SendPort sendPort) {
             unawaited(
@@ -1094,9 +1105,8 @@ dev_dependencies:
       final SendPort firstShutdownStartedSendPort = firstShutdownStartedPort.sendPort;
 
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        toolContext: FakeToolContext(logger: logger),
       );
 
       final Future<void> initFuture = manager.initialize(

@@ -7,9 +7,12 @@ import 'dart:async';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
 
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
+import '../base/platform.dart';
+import '../context/tool_context.dart';
 import '../features.dart';
 import 'config.dart';
 import 'diagnostics.dart';
@@ -28,29 +31,30 @@ typedef ExtensionUriSpawner = Future<ExtensionConnection> Function(
 
 /// Manages active tool extension isolate connections and exposes capability proxies.
 class ExtensionManager {
-  /// Creates an [ExtensionManager] targeting the active [hostPlatform].
+  /// Creates an [ExtensionManager] backed by [_toolContext].
   ExtensionManager({
     required this._featureFlags,
-    required this.hostPlatform,
-    required Logger logger,
+    required this._toolContext,
     ExtensionDiscovery? discovery,
     @visibleForTesting this._entryPoints = const <ExtensionEntryPoint>[],
     this._extensionFinder,
     this._kernelCompiler,
     @visibleForTesting ExtensionUriSpawner? uriSpawner,
-  }) : _logger = logger,
-       _discovery = discovery ?? ExtensionDiscovery(logger: logger),
+  }) : _discovery = discovery ?? ExtensionDiscovery(logger: _toolContext.logger),
        _uriSpawner = uriSpawner ?? ExtensionConnection.spawnUri;
 
-  /// The active [HostPlatform].
-  final HostPlatform hostPlatform;
-  final Logger _logger;
+  final ToolContext _toolContext;
   final ExtensionDiscovery _discovery;
   final List<ExtensionEntryPoint> _entryPoints;
   final FeatureFlags _featureFlags;
   final ProjectExtensionFinder? _extensionFinder;
   final ExtensionKernelCompiler? _kernelCompiler;
   final ExtensionUriSpawner _uriSpawner;
+
+  /// The active [HostPlatform].
+  HostPlatform get hostPlatform => _toolContext.os.hostPlatform;
+
+  Logger get _logger => _toolContext.logger;
 
   /// Monotonically increasing generation counter incremented whenever the set of
   /// registered extension connections changes.
@@ -346,6 +350,7 @@ class ExtensionManager {
   void _registerConnection(ExtensionConnection connection) {
     _discovery.registerConnection(connection);
     _connectionGeneration++;
+    _registerHostRpcHandlers(connection);
     if (connection.capabilities.services.contains(DeviceService.serviceNamespace)) {
       _deviceExtensions.add(ExtensionDeviceClient(connection, logger: _logger));
     }
@@ -393,6 +398,27 @@ class ExtensionManager {
         _configurationExtensions.add(client);
       }
     }
+  }
+
+  void _registerHostRpcHandlers(ExtensionConnection connection) {
+    final ConfigurationExtensionClient? configClient =
+        connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)
+        ? ConfigurationExtensionClient(connection, logger: _logger)
+        : null;
+    connection.registerRequestHandler(ToolExtensionService.getConfigurationValuesMethod, (
+      Map<String, Object?> _,
+    ) async {
+      if (configClient == null) {
+        return const <String, Object?>{};
+      }
+      final ToolContext(:Config config, :Platform platform) = _toolContext;
+      return ExtensionConfiguration.resolveConfigurationValues(
+        config: config,
+        environment: platform.environment,
+        extension: configClient,
+        extensionName: connection.extensionName,
+      );
+    });
   }
 
   /// Active [DiagnosticsExtension] proxies for extensions supporting `'diagnostics'`.

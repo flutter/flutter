@@ -734,9 +734,8 @@ class ToolDependencies {
     final extensionManager = ExtensionManager(
       extensionFinder: projectExtensionFinder,
       featureFlags: finalFeatureFlags,
-      hostPlatform: finalOS.hostPlatform,
       kernelCompiler: extensionKernelCompiler,
-      logger: finalLogger,
+      toolContext: finalToolContext,
     );
     finalShutdownHooks.addShutdownHook(extensionManager.dispose);
 
