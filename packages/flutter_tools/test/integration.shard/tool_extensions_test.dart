@@ -138,13 +138,17 @@ environment:
 ''');
 
       final File envOutFile = projectDir.childFile('prebuilt_env.txt');
+      final File envTmpFile = projectDir.childFile('prebuilt_env.txt.tmp');
       final File prebuiltScript = projectDir.childFile('prebuilt_app.sh')
         ..writeAsStringSync('''
 #!/bin/sh
-echo "ARGS=\$*" > "${envOutFile.path}"
-echo "SWITCHES=\$FLUTTER_ENGINE_SWITCHES" >> "${envOutFile.path}"
-echo "SWITCH_1=\$FLUTTER_ENGINE_SWITCH_1" >> "${envOutFile.path}"
-echo "SWITCH_2=\$FLUTTER_ENGINE_SWITCH_2" >> "${envOutFile.path}"
+trap '' TERM
+{
+  echo "ARGS=\$*"
+  echo "SWITCHES=\$FLUTTER_ENGINE_SWITCHES"
+  echo "SWITCH_1=\$FLUTTER_ENGINE_SWITCH_1"
+  echo "SWITCH_2=\$FLUTTER_ENGINE_SWITCH_2"
+} > "${envTmpFile.path}" && mv "${envTmpFile.path}" "${envOutFile.path}"
 exit 0
 ''');
       await processManager.run(<String>['chmod', '+x', prebuiltScript.path]);
@@ -171,6 +175,10 @@ exit 0
         0,
         reason: 'stdout: ${runResult.stdout}\nstderr: ${runResult.stderr}',
       );
+      final stopwatch = Stopwatch()..start();
+      while (!envOutFile.existsSync() && stopwatch.elapsed < const Duration(seconds: 10)) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
       expect(
         envOutFile.existsSync(),
         isTrue,

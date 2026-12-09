@@ -260,9 +260,7 @@ final class _FakeTestDeviceService extends DeviceService {
   @override
   Future<void> stopApp({required String deviceId, String? appId}) async {
     eventSendPort?.send(<String, Object?>{'event': 'stopApp', 'deviceId': deviceId});
-    if (!_runningDevices.remove(deviceId)) {
-      throw const ToolExtensionException('Application is not running.');
-    }
+    _runningDevices.remove(deviceId);
   }
 }
 
@@ -320,15 +318,20 @@ final class _CustomLogStreamingDeviceService extends DeviceService {
   }
 }
 
-void _fakeAppLaunchExtensionEntryPoint(SendPort sendPort) {
-  unawaited(
-    ToolExtensionEntryPoint.run(
-      sendPort,
-      <ToolExtensionService>[_FakeTestBuildService(), _FakeTestDeviceService()],
-      extensionName: 'fake_test_ext',
-      supportedPlatforms: const <String>{'linux'},
-    ),
-  );
+ExtensionEntryPoint _createFakeAppLaunchEntryPoint({SendPort? eventSendPort}) {
+  return (SendPort sendPort) {
+    unawaited(
+      ToolExtensionEntryPoint.run(
+        sendPort,
+        <ToolExtensionService>[
+          _FakeTestBuildService(eventSendPort: eventSendPort),
+          _FakeTestDeviceService(eventSendPort: eventSendPort),
+        ],
+        extensionName: 'fake_test_ext',
+        supportedPlatforms: const <String>{'linux'},
+      ),
+    );
+  };
 }
 
 ExtensionEntryPoint _createInstallTestEntryPoint(SendPort eventSendPort) {
@@ -622,8 +625,9 @@ flutter:
     );
 
     group('ExtensionBackedDevice startApp and stopApp', () {
-      Future<(ExtensionManager, BufferLogger, MemoryFileSystem, List<Device>)>
-      setUpTestDevices() async {
+      Future<(ExtensionManager, BufferLogger, MemoryFileSystem, List<Device>)> setUpTestDevices({
+        SendPort? eventSendPort,
+      }) async {
         final logger = BufferLogger.test();
         final fileSystem = MemoryFileSystem.test();
         fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: test_app\n');
@@ -631,7 +635,9 @@ flutter:
         final manager = ExtensionManager(
           hostPlatform: HostPlatform.linux_x64,
           logger: logger,
-          entryPoints: <ExtensionEntryPoint>[_fakeAppLaunchExtensionEntryPoint],
+          entryPoints: <ExtensionEntryPoint>[
+            _createFakeAppLaunchEntryPoint(eventSendPort: eventSendPort),
+          ],
           featureFlags: featureFlags,
         );
         addTearDown(manager.dispose);
@@ -685,7 +691,8 @@ flutter:
         expect(
           logger.errorText,
           contains(
-            'Application bundle for "test_app" was not found at /tmp/prebuilt_bundle/missing',
+            'The path passed to "--use-application-binary" does not exist: '
+            '/tmp/prebuilt_bundle/missing.',
           ),
         );
 
@@ -759,7 +766,17 @@ flutter:
       test(
         'fails without stopping app when debugging is enabled and getVmServiceUri returns null',
         () async {
-          final (_, BufferLogger logger, _, List<Device> devices) = await setUpTestDevices();
+          final recordedEvents = <Map<String, Object?>>[];
+          final eventPort = ReceivePort();
+          addTearDown(eventPort.close);
+          eventPort.listen((Object? message) {
+            if (message case final Map<String, Object?> map) {
+              recordedEvents.add(map);
+            }
+          });
+          final (_, BufferLogger logger, _, List<Device> devices) = await setUpTestDevices(
+            eventSendPort: eventPort.sendPort,
+          );
           final Device missingVmServiceDevice = devices.firstWhere(
             (Device d) => d.id == 'missing_vm_service_device',
           );
@@ -769,18 +786,17 @@ flutter:
             appPackage,
             debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
           );
+          await pumpEventQueue();
           expect(result.started, isFalse);
           expect(logger.errorText, contains('Error waiting for a debug connection.'));
+          expect(
+            recordedEvents.where((Map<String, Object?> e) => e['event'] == 'stopApp'),
+            isEmpty,
+          );
           logger.clear();
           expect(await missingVmServiceDevice.stopApp(appPackage), isTrue);
-          expect(await missingVmServiceDevice.stopApp(appPackage), isFalse);
-          expect(
-            logger.errorText,
-            contains(
-              'Failed to stop application on Missing VM Service Device ("fake_test_ext"): '
-              'Application is not running.',
-            ),
-          );
+          expect(await missingVmServiceDevice.stopApp(appPackage), isTrue);
+          expect(logger.errorText, isEmpty);
         },
       );
     });

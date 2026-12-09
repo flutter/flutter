@@ -881,6 +881,13 @@ class ExtensionBackedDevice extends Device {
         (_fileSystem.isFileSync(bundlePath) || _fileSystem.isDirectorySync(bundlePath))) {
       return bundleUri;
     }
+    if (app is PrebuiltApplicationPackage) {
+      logger.printError(
+        'The path passed to "--use-application-binary" does not exist'
+        '${bundlePath != null ? ': $bundlePath.' : '.'}',
+      );
+      return null;
+    }
     final String? buildTarget = _targetDevice.buildTarget;
     final buildHint = buildTarget != null
         ? 'Run "flutter build $buildTarget" first, or pass "--use-application-binary".'
@@ -952,6 +959,9 @@ class ExtensionBackedDevice extends Device {
     String? route,
     String? userIdentifier,
   }) async {
+    // Only skip the extension build for a prebuilt package: callers such as
+    // FlutterDriverService set [prebuiltApplication] on launch retries, but
+    // non-prebuilt packages are not guaranteed to have a known bundle URI.
     final isPrebuilt = package is PrebuiltExtensionBackedApplicationPackage;
     final Uri? executableUri = isPrebuilt
         ? installBundleUri(package)
@@ -1003,6 +1013,8 @@ class ExtensionBackedDevice extends Device {
     return LaunchResult.succeeded();
   }
 
+  // TODO(bkonyi): Forward additional BuildInfo fields (e.g. dartDefines,
+  // flavor), https://github.com/flutter/flutter/issues/190753.
   Future<Uri?> _buildApplicationExecutableUri({
     required BuildMode buildMode,
     required String? mainPath,

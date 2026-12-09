@@ -539,25 +539,28 @@ exec sleep 30
         Uri.parse('http://[::1]:51234/'),
       );
 
-      // Missing executable inside directory bundle does not produce a double slash.
-      await expectLater(
-        service.launchApp(
-          appId: 'missing_app',
-          debuggingOptions: const ExtensionDebuggingOptions(
-            buildMode: .debug,
-            debuggingEnabled: true,
+      // Missing executable inside directory bundle does not produce a double slash
+      // and treats URI metacharacters in appId as literal path characters.
+      for (final missingAppId in const <String>['missing_app', 'missing#app?1', 'ns:missing']) {
+        await expectLater(
+          service.launchApp(
+            appId: missingAppId,
+            debuggingOptions: const ExtensionDebuggingOptions(
+              buildMode: .debug,
+              debuggingEnabled: true,
+            ),
+            deviceId: LinuxDeviceService.customLinuxDeviceId,
+            executableUri: bundleDir.absolute.uri,
           ),
-          deviceId: LinuxDeviceService.customLinuxDeviceId,
-          executableUri: bundleDir.absolute.uri,
-        ),
-        throwsA(
-          isA<ToolExtensionException>().having(
-            (ToolExtensionException e) => e.message,
-            'message',
-            'Application executable does not exist: ${bundleDir.path}/missing_app',
+          throwsA(
+            isA<ToolExtensionException>().having(
+              (ToolExtensionException e) => e.message,
+              'message',
+              'Application executable does not exist: ${bundleDir.path}/$missingAppId',
+            ),
           ),
-        ),
-      );
+        );
+      }
 
       // Stopping an already-exited process cleans up state without throwing and allows relaunch.
       final shortLivedScript = File('${tempDir.path}/quick_exit.sh')

@@ -131,7 +131,7 @@ final class LinuxDeviceService extends DeviceService {
     }
     final String artifactPath = executableUri.toFilePath();
     final executable = FileSystemEntity.isDirectorySync(artifactPath)
-        ? File.fromUri(Directory(artifactPath).uri.resolve(appId))
+        ? File.fromUri(Directory(artifactPath).uri.resolveUri(Uri(pathSegments: <String>[appId])))
         : File(artifactPath);
     if (!executable.existsSync()) {
       throw ToolExtensionException('Application executable does not exist: ${executable.path}');

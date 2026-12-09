@@ -265,8 +265,9 @@ abstract base class DeviceService extends ToolExtensionService {
   ///
   /// When [appId] is non-null, stops that specific application; when [appId] is
   /// `null`, stops the active or most recently launched Flutter application on
-  /// [deviceId]. Throws [ToolExtensionException] if stopping the application
-  /// fails.
+  /// [deviceId]. Returns normally when no matching application is running on
+  /// [deviceId], and throws [ToolExtensionException] only if stopping a running
+  /// application fails.
   Future<void> stopApp({required String deviceId, String? appId});
 
   /// Starts streaming log output for the device identified by [deviceId].
