@@ -172,13 +172,27 @@ extension ExtensionJsonParsing on Map<String, Object?> {
   /// Extracts a trailing-slash-terminated absolute `file:` directory [Uri] from
   /// this JSON map, throwing a [FormatException] if the key is missing, not a
   /// [String], or not a valid directory URI.
-  Uri directoryUri(String key) {
+  Uri directoryUri(String key) => _parseDirectoryUri(requiredField<String>(key), key);
+
+  /// Extracts an optional trailing-slash-terminated absolute `file:` directory
+  /// [Uri] from this JSON map, returning `null` if the key is missing or
+  /// `null`, or throwing a [FormatException] if a non-null value is not a
+  /// [String] or not a valid directory URI.
+  Uri? nullableDirectoryUri(String key) {
+    final String? rawUri = nullableField<String>(key);
+    return rawUri == null ? null : _parseDirectoryUri(rawUri, key);
+  }
+
+  /// Extracts an absolute `file:` file [Uri] (without a trailing slash) from
+  /// this JSON map, throwing a [FormatException] if the key is missing, not a
+  /// [String], or not a valid file URI.
+  Uri fileUri(String key) {
     final String rawUri = requiredField<String>(key);
     final Uri? uri = Uri.tryParse(rawUri);
-    if (uri != null && uri.isValidDirectoryUri) {
+    if (uri != null && uri.isValidFileUri) {
       return uri;
     }
-    throw FormatException('Invalid "$key": expected trailing-slash-terminated absolute file: URI.');
+    throw FormatException('Invalid "$key": expected absolute file: URI without trailing slash.');
   }
 
   /// Extracts a required non-root absolute `file:` artifact [Uri] (file or
@@ -194,6 +208,14 @@ extension ExtensionJsonParsing on Map<String, Object?> {
     final String? rawUri = nullableField<String>(key);
     return rawUri == null ? null : _parseArtifactUri(rawUri, key);
   }
+}
+
+Uri _parseDirectoryUri(String rawUri, String key) {
+  final Uri? uri = Uri.tryParse(rawUri);
+  if (uri != null && uri.isValidDirectoryUri) {
+    return uri;
+  }
+  throw FormatException('Invalid "$key": expected trailing-slash-terminated absolute file: URI.');
 }
 
 Uri _parseArtifactUri(String rawUri, String key) {

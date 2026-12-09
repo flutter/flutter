@@ -1124,6 +1124,23 @@ const kXcodeBuildScriptValuePrepare = 'prepare';
 /// Expects value of "true".
 const kBuildSwiftPackage = 'BuildSwiftPackage';
 
+/// Compile-time Dart environment define (`-DFLUTTER_CUSTOM_PLATFORM=<platform>`)
+/// used by `dart_plugin_registrant.dart` to select Dart plugin implementations
+/// for a custom extension target platform.
+const kFlutterCustomPlatformDartDefine = 'FLUTTER_CUSTOM_PLATFORM';
+
+/// Optional platform key under `flutter.plugin.platforms.<key>` used to resolve
+/// Dart plugins on an extension target.
+const kExtensionPluginPlatformKey = 'ExtensionPluginPlatformKey';
+
+/// Optional explicit `ExtensionBuildTarget.name` used to resolve extension
+/// plugin defines in `flutter assemble`.
+const kExtensionBuildTarget = 'ExtensionBuildTarget';
+
+/// Base64-encoded UTF-8 JSON list of `ExtensionNativeAssetsConfig` maps for
+/// Dart build and link hooks (base64 avoids `-d` comma-splitting).
+const kExtensionNativeAssetsConfigs = 'ExtensionNativeAssetsConfigs';
+
 final Converter<String, String> _defineEncoder = utf8.encoder.fuse(base64.encoder);
 final Converter<String, String> _defineDecoder = base64.decoder.fuse(utf8.decoder);
 
