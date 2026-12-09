@@ -120,15 +120,11 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
       return;
     }
     final SemanticsNode node = inputFocusedSemanticsNode;
-    // RenderEditable.describeSemanticsConfiguration reports an obscured field's value as its
-    // obscuring character repeated, so the IME's text would never match it.
-    if (node == null
-        || !node.hasFlag(Flag.IS_TEXT_FIELD)
-        || !node.hasFlag(Flag.IS_FOCUSED)
-        || node.hasFlag(Flag.IS_OBSCURED)) {
+    if (node == null || !node.hasFlag(Flag.IS_TEXT_FIELD) || !node.hasFlag(Flag.IS_FOCUSED)) {
       return;
     }
     final String currentValue = node.value != null ? node.value : "";
+    final boolean obscured = node.hasFlag(Flag.IS_OBSCURED);
     final int finalizingTypes =
         AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME
             | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME;
@@ -140,9 +136,16 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
     // So send the event now. It is not queued, so no second event is sent if a later semantics
     // update for this field arrives.
     //
+    // For an obscured field, the semantics value only reflects the text's length, so any change
+    // that keeps the length, such as selecting a same-length candidate, produces no semantics
+    // update
+    // either. A platform EditText for a password field still sends a text change event for it.
+    //
     // Only do this if no earlier IME change is still waiting for its semantics update. Otherwise
     // node.value may be out of date and an update is still coming, so queue this change instead.
-    if ((types & finalizingTypes) != 0 && imeTextChanges.isEmpty() && text.equals(currentValue)) {
+    if ((obscured || (types & finalizingTypes) != 0)
+        && imeTextChanges.isEmpty()
+        && imeTextMatchesSemanticsValue(text, currentValue, obscured)) {
       // Match updateSemantics, which does not report text changes to the input-focused node while
       // a different node has accessibility focus.
       if (accessibilityFocusedSemanticsNode == null
@@ -160,6 +163,27 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
       imeTextChanges.poll();
     }
     imeTextChanges.add(new ImeTextChange(text, types));
+  }
+
+  /**
+   * Whether the IME's {@code text} is what the framework reports as a text field's {@code
+   * semanticsValue}.
+   *
+   * <p>{@code RenderEditable.describeSemanticsConfiguration} reports an obscured field's value as
+   * its obscuring character repeated once per UTF-16 code unit of the text, so only the length can
+   * be compared for obscured fields.
+   */
+  private static boolean imeTextMatchesSemanticsValue(
+      @NonNull String text, @NonNull String semanticsValue, boolean obscured) {
+    if (!obscured) {
+      return text.equals(semanticsValue);
+    }
+    if (semanticsValue.isEmpty()) {
+      return text.isEmpty();
+    }
+    // The obscuring character may itself be more than one UTF-16 code unit, such as an emoji.
+    final int obscuringCharacterLength = Character.charCount(semanticsValue.codePointAt(0));
+    return (long) text.length() * obscuringCharacterLength == semanticsValue.length();
   }
 
   /**
@@ -1843,7 +1867,8 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
               || (accessibilityFocusedSemanticsNode.id == inputFocusedSemanticsNode.id))) {
         String oldValue = object.previousValue != null ? object.previousValue : "";
         String newValue = object.value != null ? object.value : "";
-        AccessibilityEvent event = createTextChangedEvent(object.id, oldValue, newValue);
+        AccessibilityEvent event =
+            createTextChangedEvent(object.id, oldValue, newValue, object.hasFlag(Flag.IS_OBSCURED));
         if (event != null) {
           sendAccessibilityEvent(event);
         }
@@ -1863,7 +1888,8 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
     }
   }
 
-  private AccessibilityEvent createTextChangedEvent(int id, String oldValue, String newValue) {
+  private AccessibilityEvent createTextChangedEvent(
+      int id, String oldValue, String newValue, boolean obscured) {
     AccessibilityEvent e = obtainAccessibilityEvent(id, AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED);
     e.setBeforeText(oldValue);
     e.getText().add(newValue);
@@ -1878,7 +1904,7 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
       int index = 0;
       for (ImeTextChange change : imeTextChanges) {
         index++;
-        if (change.text.equals(newValue)) {
+        if (imeTextMatchesSemanticsValue(change.text, newValue, obscured)) {
           elementsToPoll = index;
         }
       }

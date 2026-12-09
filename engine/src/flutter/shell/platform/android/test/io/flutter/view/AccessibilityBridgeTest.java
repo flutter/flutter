@@ -3502,15 +3502,56 @@ public class AccessibilityBridgeTest {
   }
 
   @Test
-  public void addImeTextChange_ignoresObscuredFieldsOnAPI37() {
+  public void updateSemantics_attachesTypesForObscuredFieldsByLengthOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+    harness.field.addFlag(AccessibilityBridge.Flag.IS_OBSCURED);
+    harness.sendUpdate();
+
+    // The framework reports an obscured field's value as one obscuring character per character.
+    harness.bridge.addImeTextChange("abc", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.clearSentEvents();
+    harness.setFieldValue("•••");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, event.getTextChangeTypes());
+  }
+
+  @Test
+  public void addImeTextChange_sendsEventImmediatelyForSameLengthChangeInObscuredFieldOnAPI37() {
     ImeTestHarness harness = new ImeTestHarness("••");
     harness.field.addFlag(AccessibilityBridge.Flag.IS_OBSCURED);
     harness.sendUpdate();
     harness.clearSentEvents();
 
-    harness.bridge.addImeTextChange("••", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    // Selecting a same-length candidate changes the text but not the obscured semantics value.
+    harness.bridge.addImeTextChange(
+        "漢字",
+        AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+            | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME);
 
-    verify(harness.parent, never()).requestSendAccessibilityEvent(any(), any());
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals("••", event.getBeforeText());
+    assertEquals("••", event.getText().get(0).toString());
+    assertEquals(
+        AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+            | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+        event.getTextChangeTypes());
+  }
+
+  @Test
+  public void addImeTextChange_matchesObscuredFieldsWithMultiCodeUnitObscuringCharacterOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("🔒🔒");
+    harness.field.addFlag(AccessibilityBridge.Flag.IS_OBSCURED);
+    harness.sendUpdate();
+    harness.clearSentEvents();
+
+    harness.bridge.addImeTextChange("ab", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, event.getTextChangeTypes());
   }
 
   @Test
