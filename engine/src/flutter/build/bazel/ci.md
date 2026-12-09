@@ -398,7 +398,12 @@ the test for real, and so does the command from `engine/src`.
   tool of the host -- every shard of the tool's -- or is named in a suite's
   `host` list: dev/tools' engine-version tests run `git` and its
   update_dart_sdk_test `curl` and `unzip`, devicelab's runner_test starts
-  thirty VMs). Execution
+  thirty VMs). A `dart_test` that stays on the bot compiles there too --
+  the tag is the target's, the compile one of its actions -- so the tool's
+  shards compile their tests' kernels where they run them; a framework
+  test's kernel is a target of its own (`flutter_test_kernel`), compiled
+  on the workers whatever the test's tags, and a test that stays on the
+  bot downloads it. Execution
   rather than a cache alone because of the instance's IAM: a client -- the
   bots' service account included -- reads the action cache but only a
   worker writes it (`remotebuildexecution.actions.update`), so a build with

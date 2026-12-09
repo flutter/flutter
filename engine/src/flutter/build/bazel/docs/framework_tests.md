@@ -561,7 +561,12 @@ which a worker does not have), and `dart_tests`' `network`,
 `unsandboxed` and `host` (a per-file list: dev/tools' engine-version tests
 run `git` and its update_dart_sdk_test `curl` and `unzip`, which a worker's
 image lacks; devicelab's runner_test starts thirty VMs against a minute),
-which is every shard of the tool's and five pure-Dart files.
+which is every shard of the tool's and five pure-Dart files. A `dart_test`
+that stays on the bot compiles there too (the tag is the target's, the
+compile one of its actions), so the tool's shards compile their tests'
+kernels where they run them; a framework test's kernel is a target of its
+own, compiled on the workers whatever the test's tags, and a test that
+stays on the bot downloads it.
 The workers are
 2-vCPU Debian 11 machines whose clock is UTC, which is why archives are
 zipped on the bot (build_defs/dist/zip_bundle.bzl). `test.dart --no-bazel-rbe` keeps a shard's
