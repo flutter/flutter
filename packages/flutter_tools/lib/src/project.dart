@@ -33,6 +33,7 @@ import 'cmake_project.dart';
 import 'context/tool_context.dart';
 import 'convert.dart';
 import 'dart/package_map.dart';
+import 'experimental/extension_build_manager.dart';
 import 'features.dart';
 import 'flutter_manifest.dart';
 import 'flutter_plugins.dart';
@@ -603,8 +604,8 @@ class FlutterProject {
   ExtensionFlutterProject toExtensionProject() {
     return ExtensionFlutterProject(
       appName: manifest.appName,
-      buildDirectory: buildDirectory.uri,
-      directory: directory.uri,
+      buildDirectory: buildDirectory.absolute.uri,
+      directory: directory.absolute.uri,
       appVersion: manifest.appVersion,
       dependencies: <String>{...manifest.dependencies},
       isEmpty: manifest.isEmpty,
@@ -699,6 +700,7 @@ class FlutterProject {
     required TemplateRenderer templateRenderer,
     required bool releaseMode,
     DeprecationBehavior deprecationBehavior = DeprecationBehavior.none,
+    ExtensionBuildManager? extensionBuildManager,
     PubspecCache? pubspecCache,
     PackageGraph? packageGraph,
     PackageConfig? packageConfig,
@@ -708,6 +710,7 @@ class FlutterProject {
       analytics: analytics,
       androidPlatform: android.existsSync(),
       cocoaPods: cocoaPods,
+      extensionBuildManager: extensionBuildManager,
       featureFlags: featureFlags,
       gradleUtils: gradleUtils,
       iosPlatform: ios.existsSync(),
@@ -751,6 +754,7 @@ class FlutterProject {
     bool windowsPlatform = false,
     bool webPlatform = false,
     DeprecationBehavior deprecationBehavior = DeprecationBehavior.none,
+    ExtensionBuildManager? extensionBuildManager,
     PubspecCache? pubspecCache,
     PackageGraph? packageGraph,
     PackageConfig? packageConfig,
@@ -766,8 +770,13 @@ class FlutterProject {
     ]);
     await migration.run();
 
-    // When no platforms are enabled, nothing reads the plugin list or the
-    // injected per-platform files.
+    if (isPlugin) {
+      return;
+    }
+
+    // When no built-in platforms are enabled, nothing reads the built-in plugin
+    // list or injected per-platform files, though tool extensions may still
+    // inject plugins for custom platform runner directories.
     final bool anyPlatformEnabled =
         androidPlatform ||
         iosPlatform ||
@@ -775,68 +784,75 @@ class FlutterProject {
         macOSPlatform ||
         windowsPlatform ||
         webPlatform;
-    if (isPlugin || !anyPlatformEnabled) {
-      return;
+    if (anyPlatformEnabled) {
+      await refreshPluginsList(
+        this,
+        cocoaPods: cocoaPods,
+        featureFlags: featureFlags,
+        toolContext: toolContext,
+        iosPlatform: iosPlatform,
+        macOSPlatform: macOSPlatform,
+        pubspecCache: pubspecCache,
+        packageGraph: packageGraph,
+        packageConfig: packageConfig,
+      );
+      if (androidPlatform) {
+        await android.ensureReadyForPlatformSpecificTooling(
+          toolContext: toolContext,
+          gradleUtils: gradleUtils,
+          templatePathProvider: templatePathProvider,
+          templateRenderer: templateRenderer,
+          deprecationBehavior: deprecationBehavior,
+        );
+      }
+      if (iosPlatform) {
+        await ios.ensureReadyForPlatformSpecificTooling(
+          plistParser: plistParser,
+          templatePathProvider: templatePathProvider,
+          templateRenderer: templateRenderer,
+          toolContext: toolContext,
+        );
+      }
+      if (linuxPlatform) {
+        await linux.ensureReadyForPlatformSpecificTooling();
+      }
+      if (macOSPlatform) {
+        await macos.ensureReadyForPlatformSpecificTooling(toolContext: toolContext);
+      }
+      if (windowsPlatform) {
+        await windows.ensureReadyForPlatformSpecificTooling();
+      }
+      if (webPlatform) {
+        await web.ensureReadyForPlatformSpecificTooling(
+          logger: logger,
+          templateRenderer: templateRenderer,
+        );
+      }
+      await injectPlugins(
+        this,
+        analytics: analytics,
+        androidPlatform: androidPlatform,
+        cocoaPods: cocoaPods,
+        featureFlags: featureFlags,
+        iosPlatform: iosPlatform,
+        linuxPlatform: linuxPlatform,
+        macOSPlatform: macOSPlatform,
+        releaseMode: releaseMode,
+        templateRenderer: templateRenderer,
+        toolContext: toolContext,
+        windowsPlatform: windowsPlatform,
+        pubspecCache: pubspecCache,
+        packageGraph: packageGraph,
+        packageConfig: packageConfig,
+      );
     }
-    await refreshPluginsList(
+
+    await extensionBuildManager?.injectPlugins(
       this,
-      cocoaPods: cocoaPods,
-      featureFlags: featureFlags,
-      toolContext: toolContext,
-      iosPlatform: iosPlatform,
-      macOSPlatform: macOSPlatform,
-      pubspecCache: pubspecCache,
-      packageGraph: packageGraph,
       packageConfig: packageConfig,
-    );
-    if (androidPlatform) {
-      await android.ensureReadyForPlatformSpecificTooling(
-        toolContext: toolContext,
-        gradleUtils: gradleUtils,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
-        deprecationBehavior: deprecationBehavior,
-      );
-    }
-    if (iosPlatform) {
-      await ios.ensureReadyForPlatformSpecificTooling(
-        plistParser: plistParser,
-        templatePathProvider: templatePathProvider,
-        templateRenderer: templateRenderer,
-        toolContext: toolContext,
-      );
-    }
-    if (linuxPlatform) {
-      await linux.ensureReadyForPlatformSpecificTooling();
-    }
-    if (macOSPlatform) {
-      await macos.ensureReadyForPlatformSpecificTooling(toolContext: toolContext);
-    }
-    if (windowsPlatform) {
-      await windows.ensureReadyForPlatformSpecificTooling();
-    }
-    if (webPlatform) {
-      await web.ensureReadyForPlatformSpecificTooling(
-        logger: logger,
-        templateRenderer: templateRenderer,
-      );
-    }
-    await injectPlugins(
-      this,
-      analytics: analytics,
-      androidPlatform: androidPlatform,
-      cocoaPods: cocoaPods,
-      featureFlags: featureFlags,
-      iosPlatform: iosPlatform,
-      linuxPlatform: linuxPlatform,
-      macOSPlatform: macOSPlatform,
+      packageGraph: packageGraph,
+      pubspecCache: pubspecCache,
       releaseMode: releaseMode,
-      templateRenderer: templateRenderer,
-      toolContext: toolContext,
-      windowsPlatform: windowsPlatform,
-      pubspecCache: pubspecCache,
-      packageGraph: packageGraph,
-      packageConfig: packageConfig,
     );
   }
 
