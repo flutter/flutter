@@ -82,7 +82,6 @@ class GNTestCase(unittest.TestCase):
     )
     self.assertFalse(os.path.exists(os.path.join(gn.SRC_ROOT, 'out', 'ci', 'no_such_build')))
 
-  @unittest.skipIf(sys.platform.startswith('win'), 'LTO GN args are not set on Windows')
   def test_thin_lto(self):
     release = ['--runtime-mode', 'release']
     self.assertFalse(self._gn_args(release)['use_thin_lto'])
