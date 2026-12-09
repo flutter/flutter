@@ -58,7 +58,6 @@ workspace:
   - dev/snippets
   - dev/tools
   - dev/tools/android_driver_extensions
-  - dev/tools/gen_defaults
   - dev/tools/gen_keycodes
   - dev/tools/vitool
   - dev/tracing_tests
