@@ -6206,11 +6206,16 @@ flutter_display_test(
       expect(output, isNot(contains('cc_test')));
     });
 
-    test("a sharded suite gets shard_count; run_tests.py's Linux run has no arguments", () async {
-      // impeller_unittests (testShardCounts): the whole suite as Linux CI runs
-      // it, split into shards the display test's wrapper hands to gtest; a
-      // Mac's arguments under the host's setting (macArgs).
-      final GnFileEvaluation evaluation = await evaluate('''
+    test(
+      "a sharded suite under the runner: a Mac's filter and allowance are the runner's",
+      () async {
+        // impeller_unittests (gtestParallelSuites, testShardCounts,
+        // displayTests): the display macro told to put the binary through the
+        // runner, in shards the runner splits; a Mac's gtest filter as the
+        // runner's option and run_tests.py's allowed_failure_output, both under
+        // the host's setting (macRunnerArgs, macAllowedFailureOutput). A Linux
+        // run has neither, and the binary no arguments on either host.
+        final GnFileEvaluation evaluation = await evaluate('''
 executable("impeller_unittests") {
   testonly = true
   deps = [
@@ -6219,18 +6224,26 @@ executable("impeller_unittests") {
   ]
 }
 ''');
-      final String output = emitBuildFile(evaluation, gnPackage: '//flutter/impeller');
-      expect(
-        output,
-        contains('''
+        final String output = emitBuildFile(evaluation, gnPackage: '//flutter/impeller');
+        expect(
+          output,
+          contains('''
 flutter_display_test(
     name = "impeller_unittests",
     size = "large",
-    args = select({
-        "//engine/src/flutter/build/bazel:host_os_is_mac": ["--gtest_filter=-*OpenGLES:*OpenGLESSDF:*Vulkan*"],
+    allowed_failure_output = select({
+        "//engine/src/flutter/build/bazel:host_os_is_mac": [
+            "[MTLCompiler createVertexStageAndLinkPipelineWithFragment:",
+            "[MTLCompiler pipelineStateWithVariant:",
+        ],
         "//conditions:default": [],
     }),
     data = [":gpu_test_backends"],
+    gtest_parallel = True,
+    runner_args = select({
+        "//engine/src/flutter/build/bazel:host_os_is_mac": ["--gtest_filter=-*OpenGLES:*OpenGLESSDF:*Vulkan*"],
+        "//conditions:default": [],
+    }),
     shard_count = 16,
     deps = [
         "//engine/src/flutter/impeller/base:base_unittests",
@@ -6238,8 +6251,93 @@ flutter_display_test(
     ],
 )
 '''),
-      );
-      expect(output, isNot(contains('host_os_is_linux')));
+        );
+        expect(output, isNot(contains('host_os_is_linux')));
+        expect(output, isNot(contains('    args = ')));
+      },
+    );
+
+    test(
+      "a Mac's suites of run_tests.py's list go through the runner; the Swift one does not",
+      () async {
+        // availability_version_check_unittests (gtestParallelSuites: the
+        // script's list on a Mac) becomes a flutter_cc_test like a Linux
+        // suite. framework_common_swift_unittests is of that list too and
+        // stays a cc_test: a Swift Testing binary, in which gtest-parallel
+        // finds no test to list and would run none.
+        final GnFileEvaluation evaluation = await evaluate('''
+executable("availability_version_check_unittests") {
+  testonly = true
+  sources = [ "availability_version_check_unittests.cc" ]
+  deps = [ "//flutter/testing" ]
+}
+
+executable("framework_common_swift_unittests") {
+  testonly = true
+  sources = [ "swift_main.cc" ]
+  deps = [ "//flutter/testing" ]
+}
+''');
+        final String output = emitBuildFile(
+          evaluation,
+          gnPackage: '//flutter/shell/platform/darwin/common',
+        );
+        expect(
+          output,
+          contains('flutter_cc_test(\n    name = "availability_version_check_unittests",'),
+        );
+        expect(output, contains('\ncc_test(\n    name = "framework_common_swift_unittests",'));
+        expect(
+          gtestParallelSuites,
+          containsAll(<String>[
+            '//flutter/impeller:impeller_unittests',
+            '//flutter/third_party/accessibility:accessibility_unittests',
+            '//flutter/shell/platform/darwin/common:availability_version_check_unittests',
+            '//flutter/shell/platform/darwin/common:framework_common_unittests',
+            '//flutter/third_party/spring_animation:spring_animation_unittests',
+          ]),
+        );
+        expect(
+          gtestParallelSuites,
+          isNot(
+            contains('//flutter/shell/platform/darwin/common:framework_common_swift_unittests'),
+          ),
+        );
+        expect(gtestParallelSuites, isNot(contains('//flutter/impeller:impeller_dart_unittests')));
+      },
+    );
+
+    test("a Mac's filter and allowance for impeller_unittests are run_tests.py's own", () {
+      // The script is the source of both. When it changes the filter it
+      // gives the runner for a Mac's impeller_unittests, or the strings of
+      // its allowed_failure_output, or allows a second suite's failures,
+      // testRuns has to follow: this fails until it does.
+      final String script = File(
+        p.join(Directory.current.path, '..', '..', 'testing', 'run_tests.py'),
+      ).readAsStringSync();
+      List<String> strings(String list) => RegExp(
+        r"^\s*'([^']*)',?\s*$",
+        multiLine: true,
+      ).allMatches(list).map((RegExpMatch m) => m.group(1)!).toList();
+      final TestRun run = testRuns['//flutter/impeller:impeller_unittests']!;
+      final RegExpMatch? flags = RegExp(
+        r'mac_impeller_unittests_flags = repeat_flags \+ \[\n(.*?)\n\s*\]',
+        dotAll: true,
+      ).firstMatch(script);
+      expect(flags, isNotNull, reason: 'run_tests.py: no mac_impeller_unittests_flags');
+      expect(strings(flags!.group(1)!), run.macRunnerArgs);
+      final List<RegExpMatch> allowed = RegExp(
+        r'allowed_failure_output=\[\n(.*?)\n\s*\]',
+        dotAll: true,
+      ).allMatches(script).toList();
+      expect(allowed, hasLength(1), reason: 'run_tests.py allows the failures of one command');
+      expect(strings(allowed.single.group(1)!), run.macAllowedFailureOutput);
+      // That command is the Mac's impeller_unittests, through the runner.
+      final int call = script.lastIndexOf('run_engine_executable(', allowed.single.start);
+      final String arguments = script.substring(call, allowed.single.start);
+      expect(arguments, contains("'impeller_unittests',"));
+      expect(arguments, contains('mac_impeller_unittests_flags,'));
+      expect(arguments, contains('gtest=True,'));
     });
 
     test(r"wasm_lib becomes a wasm_module; a rebase_path() among its ldflags is the file's $(execpath)", () {
@@ -11512,8 +11610,8 @@ test_suite(
     });
 
     test('the engine type names executables run_tests.py runs', () {
-      // One-directional: every name of the tables is one the script runs
-      // (the script's platform branches keep the other direction manual).
+      // One direction: every name of the tables is one the script runs.
+      // The next test has the other.
       final String script = File(
         p.join(Directory.current.path, '..', '..', 'testing', 'run_tests.py'),
       ).readAsStringSync();
@@ -11529,6 +11627,48 @@ test_suite(
       expect(runTestsEngineSuitesMac, isNot(contains('flutter_linux_unittests')));
       expect(runTestsEngineSuitesMac, isNot(contains('txt_unittests')));
     });
+
+    test(
+      "every suite of run_tests.py's run_cc_tests is in the tables, and goes through the runner",
+      () {
+        // The other direction: a suite the script gains (gpu_unittests,
+        // flutter/flutter#197187) fails here until the tables have it, where
+        // before nothing said that it ran under GN and not under Bazel.
+        final String script = File(
+          p.join(Directory.current.path, '..', '..', 'testing', 'run_tests.py'),
+        ).readAsStringSync();
+        final Set<String> made = RegExp(r"make_test\(\s*'(\w+)'")
+            .allMatches(script)
+            .map((RegExpMatch m) => m.group(1)!)
+            .toSet();
+        expect(made, hasLength(greaterThan(30)));
+        // Suites of the script's Windows branch alone, which has no Bazel build.
+        const windowsOnly = <String>{
+          'client_wrapper_windows_unittests',
+          'flutter_windows_unittests',
+        };
+        expect(made, containsAll(windowsOnly));
+        expect(
+          made.difference(<String>{
+            ...runTestsEngineSuites,
+            ...runTestsEngineSuitesMac,
+            ...windowsOnly,
+          }),
+          isEmpty,
+          reason: 'run_tests.py makes tests of suites neither table names',
+        );
+        // The script puts every one of them through gtest-parallel
+        // (make_test's default flags are repeat_flags), and so do the Bazel
+        // tests, but for the Swift Testing binary, in which the runner finds
+        // no test to run ([gtestParallelSuites]).
+        final Set<String> throughTheRunner = gtestParallelSuites
+            .map((String label) => label.split(':').last)
+            .toSet();
+        expect(made.difference(windowsOnly).difference(throughTheRunner), <String>{
+          'framework_common_swift_unittests',
+        });
+      },
+    );
 
     test(
       "run_tests.py's Vulkan synchronization validation list is read into impeller's appendix",
@@ -11580,9 +11720,17 @@ OTHER = [
             'Play/TypographerTest.GlyphAtlasTextureWillGrowTilMaxTextureSize/Vulkan",',
           ),
         );
-        expect(appendix, contains('"--enable_vulkan_sync_validation",'));
-        // The script's `--` is gtest-parallel's; given to the binary, it
-        // would end the options before the switch.
+        // Through the runner, as the script runs them: the list is the
+        // runner's filter, --repeat=1 takes back the wrapper's repeat (the
+        // script passes none here), and the binary's switch follows `--`.
+        expect(appendix, contains('    args = ["--enable_vulkan_sync_validation"],\n'));
+        expect(appendix, contains('    gtest_parallel = True,\n'));
+        expect(
+          appendix,
+          contains('    runner_args = [\n        "--repeat=1",\n        "--gtest_filter='),
+        );
+        // That `--` is the launcher's (testing.bzl): among the binary's own
+        // arguments it would end the options before the switch.
         expect(appendix, isNot(contains('"--",')));
         expect(appendix, contains('test = ":impeller_unittests",'));
         // The checkout's own script has the list, and the type names the variant.

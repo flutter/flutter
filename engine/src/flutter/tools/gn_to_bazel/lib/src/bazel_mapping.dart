@@ -88,9 +88,10 @@ const Map<String, String> testSizes = <String, String>{
   // 77 s alone (195 tests: the embedder on the software, GL and Vulkan
   // surfaces, each a Dart VM).
   'embedder_unittests': 'medium',
-  // 4,795 tests (3,120 run, the Metal variants skipped), the playgrounds
-  // rendering through SwiftShader with validation on: 3,266 s serial on the
-  // host, sharded (testShardCounts).
+  // 5,196 tests in a release build (3,372 run on Linux, the Metal variants
+  // skipped), the playgrounds rendering through SwiftShader with validation
+  // on, each test a process of its own and run twice (gtestParallelSuites):
+  // sharded (testShardCounts).
   'impeller_unittests': 'large',
   // The golden suite's 2,967 renders on a Mac, in eight shards (testShardCounts).
   'impeller_golden_tests': 'large',
@@ -107,14 +108,19 @@ const Map<String, String> testSizes = <String, String>{
 /// Test targets (by GN name) split into shards (`shard_count`), with the
 /// count. testing/run_tests.py runs every suite through gtest-parallel, one
 /// process per core; a shard is Bazel's form of that parallelism -- of the
-/// parallelism alone: a shard's tests share a process and run once, where
-/// the runner gives each test a process and runs it twice (the suites of
-/// [gtestParallelSuites] go through the runner itself) -- and the in-tree
-/// googletest shards by test index when the wrapper of a
-/// flutter_display_test hands it Bazel's shard variables (testing/xvfb_run.sh).
-/// Plain cc_test suites have no wrapper and cannot be listed here.
+/// parallelism alone. A suite of [gtestParallelSuites] goes through the
+/// runner itself, which gives each test a process and runs it twice, and
+/// its shards are the runner's (testing/gtest_parallel_run.sh hands it
+/// Bazel's shard variables); a display test run whole is split by the
+/// in-tree googletest, by test index, a shard's tests sharing a process
+/// (testing/xvfb_run.sh hands it the variables under its own names). Plain
+/// cc_test suites have no wrapper and cannot be listed here.
 const Map<String, int> testShardCounts = <String, int>{
-  // 3,266 s serial; sixteen shards of ~3.5 min on a 24-core host.
+  // Some 10,400 test processes on a Linux host, a second of CPU each on
+  // upstream's bots (five and a half minutes there with a worker per core):
+  // sixteen shards of eight workers, half a minute each in a release build
+  // and under a minute in an unoptimized one when the machine has the
+  // cores.
   'impeller_unittests': 16,
   // 2,967 goldens over five backends on a Mac, some 10 a second (the Mac's
   // T53D: 630 in 60 s): eight shards of a minute or so.
@@ -133,6 +139,8 @@ final class TestRun {
     this.env = const <String, String>{},
     this.runnerArgs = const <String>[],
     this.macArgs,
+    this.macRunnerArgs,
+    this.macAllowedFailureOutput = const <String>[],
     this.flaky = false,
   });
 
@@ -157,6 +165,19 @@ final class TestRun {
   /// ahead of `--`: ui_unittests' `--timeout=90`), for a suite of
   /// [gtestParallelSuites].
   final List<String> runnerArgs;
+
+  /// The runner's options on a macOS host where they differ from
+  /// [runnerArgs] (a Linux host's), as [macArgs] are to [args]: the gtest
+  /// filter run_tests.py gives the runner for a Mac's impeller_unittests.
+  /// The runner lists the suite's tests with it; given to the binary
+  /// instead, every one of the runner's processes would run them all.
+  final List<String>? macRunnerArgs;
+
+  /// run_tests.py's `allowed_failure_output` for the suite on a macOS host:
+  /// a run that fails with one of these strings in its output passes
+  /// (the wrapper reads them, testing/gtest_parallel_run.sh). For a suite
+  /// of [gtestParallelSuites].
+  final List<String> macAllowedFailureOutput;
 }
 
 /// The suites testing/run_tests.py runs through gtest-parallel (its
@@ -164,21 +185,16 @@ final class TestRun {
 /// (testing.bzl) -- or, in [displayTests], a flutter_display_test with
 /// `gtest_parallel` -- which puts the binary through the same runner with
 /// the same flags: a process per test, every test twice (`--repeat=2`), a
-/// worker per core. Not here, though the script puts them through the
-/// runner too: impeller_unittests (`--type impeller` on Linux:
-/// host_debug_unopt_impeller_tests and, since flutter/flutter#196282,
-/// host_profile_test and host_release_test; run_cc_tests on a Mac), and
-/// four of the five suites its list has on a Mac alone
-/// (accessibility_unittests, availability_version_check_unittests,
-/// framework_common_unittests, spring_animation_unittests). The Bazel
-/// tests of these run the binaries whole and once, which is not yet what
-/// the script does: impeller_unittests' entry in [testRuns] says what that
-/// leaves out. Two suites are rightly not here. impeller_dart_unittests
-/// the script runs whole itself, in one process. The fifth of the Mac's
-/// suites, framework_common_swift_unittests, is a Swift Testing binary:
-/// the runner asks it for googletest's list of tests, gets none and runs
-/// nothing ("[0/0]" on upstream's bot), where the binary run whole runs
-/// its tests. GN labels, `//dir:name`.
+/// worker per core. impeller_unittests is of their number though it is not
+/// in that list on Linux: the script puts it through the runner under its
+/// `impeller` type there (host_debug_unopt_impeller_tests and, since
+/// flutter/flutter#196282, host_profile_test and host_release_test) and in
+/// run_cc_tests on a Mac. Two suites the script runs are rightly not here.
+/// impeller_dart_unittests it runs whole itself, in one process (a Mac's
+/// run_cc_tests). framework_common_swift_unittests, of a Mac's list, is a
+/// Swift Testing binary: the runner asks it for googletest's list of
+/// tests, gets none and runs nothing ("[0/0]" on upstream's bot), where
+/// the binary run whole runs its tests. GN labels, `//dir:name`.
 const Set<String> gtestParallelSuites = <String>{
   '//flutter/assets:assets_unittests',
   '//flutter/shell/platform/glfw/client_wrapper:client_wrapper_glfw_unittests',
@@ -200,6 +216,8 @@ const Set<String> gtestParallelSuites = <String>{
   '//flutter/testing:testing_unittests',
   '//flutter/third_party/tonic/tests:tonic_unittests',
   '//flutter/lib/ui:ui_unittests',
+  // `--type impeller` on Linux, run_cc_tests on a Mac.
+  '//flutter/impeller:impeller_unittests',
   // Every host but Windows.
   '//flutter/shell/platform/android/external_view_embedder:android_external_view_embedder_unittests',
   '//flutter/shell/platform/android/jni:jni_unittests',
@@ -210,6 +228,12 @@ const Set<String> gtestParallelSuites = <String>{
   '//flutter/shell/platform/glfw:flutter_glfw_unittests',
   '//flutter/shell/platform/linux:flutter_linux_unittests',
   '//flutter/txt:txt_unittests',
+  // A Mac (accessibility_unittests on Windows too): the script's
+  // Objective-C suites, but for the Swift one (above).
+  '//flutter/third_party/accessibility:accessibility_unittests',
+  '//flutter/shell/platform/darwin/common:availability_version_check_unittests',
+  '//flutter/shell/platform/darwin/common:framework_common_unittests',
+  '//flutter/third_party/spring_animation:spring_animation_unittests',
 };
 
 /// Suites run with arguments, by GN label (`//dir:name`).
@@ -245,16 +269,20 @@ const Map<String, TestRun> testRuns = <String, TestRun>{
   // which a Linux host's run already covers), under the Metal validation
   // environment (flutter_display_test sets it on a Mac). On both hosts the
   // script puts the suite through gtest-parallel with --repeat=2
-  // (flutter/engine#52004): a process per test, every test twice. The
-  // Bazel test does not yet. It runs the binary whole, in sixteen shards
-  // ([testShardCounts]): every test once, a shard's tests in one process.
-  // So a test that fails only the second time round, or passes only beside
-  // the tests of its shard, shows in the script's run and not in this one.
-  // The second, interactive run of the ColorWheel test under
-  // --enable_playground is not a Bazel test yet either.
+  // (flutter/engine#52004), and so does the Bazel test
+  // ([gtestParallelSuites]). The Mac's filter is the runner's, which lists
+  // the tests with it. A Mac's run may also fail and pass: the script lets
+  // the command's failure go when its output has one of two messages of the
+  // Metal compiler (flutter/flutter#123733, #114872), and the wrapper does
+  // the same. The second, interactive run of the ColorWheel test under
+  // --enable_playground is not a Bazel test yet.
   '//flutter/impeller:impeller_unittests': TestRun(
     args: <String>[],
-    macArgs: <String>['--gtest_filter=-*OpenGLES:*OpenGLESSDF:*Vulkan*'],
+    macRunnerArgs: <String>['--gtest_filter=-*OpenGLES:*OpenGLESSDF:*Vulkan*'],
+    macAllowedFailureOutput: <String>[
+      '[MTLCompiler createVertexStageAndLinkPipelineWithFragment:',
+      '[MTLCompiler pipelineStateWithVariant:',
+    ],
     data: <String>[],
   ),
   // The embedder suite's JIT snapshot tests read the core snapshot's four

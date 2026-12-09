@@ -6,8 +6,9 @@
 ///
 /// `run_tests.py --type impeller-vulkan-sync-validation` runs a hand-picked
 /// subset of impeller_unittests (its `VULKAN_SYNC_VALIDATION_TESTS`) with
-/// the Vulkan validation layers' synchronization validation on. The Bazel
-/// test of the same run is a variant of the suite in impeller's BUILD.bazel
+/// the Vulkan validation layers' synchronization validation on, through
+/// gtest-parallel: a process a test, once each. The Bazel test of the same
+/// run is a variant of the suite in impeller's BUILD.bazel
 /// (flutter_display_test_variant), whose gtest filter the converter reads
 /// from the script when it generates the file -- so the list lives in one
 /// place, and `gn_to_bazel --check` reports a BUILD file behind it.
@@ -59,14 +60,15 @@ List<String> vulkanSyncValidationTests(String source) =>
 /// Impeller's appendix: the suite's Vulkan synchronization validation run,
 /// `run_tests.py --type impeller-vulkan-sync-validation` as a Bazel test
 /// (run_impeller_vulkan_sync_validation_tests: impeller_unittests under the
-/// display and the validation environment, the hand-picked tests, the
-/// binary's `--enable_vulkan_sync_validation` switch).
+/// display and the validation environment, the hand-picked tests as the
+/// runner's filter, the binary's `--enable_vulkan_sync_validation` switch
+/// after the runner's `--`). The script passes the runner no repeat here,
+/// so the variant takes back the one the wrapper adds (`--repeat=1`).
 ///
-/// The script's flags are `--gtest_filter=...`, `--`,
-/// `--enable_vulkan_sync_validation`: they are gtest-parallel's, which takes
-/// the filter for itself and passes the binary what follows the `--`. The
-/// Bazel test runs the binary itself, so its arguments are the filter and
-/// the switch and no `--`: the engine's command line (fml::CommandLine)
+/// The `--` of the script's flags is gtest-parallel's, which passes the
+/// binary what follows it; here the launcher writes it, between the binary
+/// and the test's `args` (testing.bzl). It must never be among the
+/// binary's own arguments: the engine's command line (fml::CommandLine)
 /// ends its options at one, and a switch behind it is a positional
 /// argument nobody reads -- the tests would run, and pass, without the
 /// validation the run is for.
@@ -80,18 +82,20 @@ String impellerAppendix(GnSourceTree tree) {
     ..writeln("# of its VULKAN_SYNC_VALIDATION_TESTS (the converter reads the script's list;")
     ..writeln('# tools/gn_to_bazel/lib/src/run_tests_lists.dart) with the Vulkan validation')
     ..writeln("# layers' synchronization validation on, under the display and the validation")
-    ..writeln('# environment, as the suite above runs. The script gives its flags to')
-    ..writeln('# gtest-parallel, with a `--` ahead of the switch for the binary; the binary')
-    ..writeln('# is run as it is here and gets the switch without one, since its own')
-    ..writeln('# command line ends its options at a `--`.')
+    ..writeln('# environment, as the suite above runs -- through gtest-parallel as the script')
+    ..writeln('# runs them, a process a test, and once each: the script gives the runner no')
+    ..writeln("# repeat here, so --repeat=1 takes back the wrapper's. The switch is the")
+    ..writeln("# binary's: the launcher puts it after the runner's `--`, as the script does.")
     ..writeln('flutter_display_test_variant(')
     ..writeln('    name = "impeller_vulkan_sync_validation_unittests",')
     ..writeln('    size = "large",')
-    ..writeln('    args = [')
-    ..writeln('        "--gtest_filter=${tests.join(':')}",')
-    ..writeln('        "--enable_vulkan_sync_validation",')
-    ..writeln('    ],')
+    ..writeln('    args = ["--enable_vulkan_sync_validation"],')
     ..writeln('    data = [":gpu_test_backends"],')
+    ..writeln('    gtest_parallel = True,')
+    ..writeln('    runner_args = [')
+    ..writeln('        "--repeat=1",')
+    ..writeln('        "--gtest_filter=${tests.join(':')}",')
+    ..writeln('    ],')
     ..writeln('    target_compatible_with = select({')
     ..writeln('        "//engine/src/flutter/testing:unittests_enabled": [],')
     ..writeln('        "//conditions:default": ["@platforms//:incompatible"],')
