@@ -3128,14 +3128,19 @@ Future<void> testMain() async {
     /// Drives one text input connection of a login form (username and password
     /// in one autofill group) in the order the framework uses: `setClient`,
     /// geometry, the field's current value, `show`, then geometry again.
-    void connectLoginField(
+    ///
+    /// `afterShow` runs right after `show` returns, before any microtask.
+    /// Completes after pending microtasks have run, so a dormant autofill has
+    /// been reported.
+    Future<void> connectLoginField(
       int clientId, {
       required String focusedField,
       String usernameText = '',
       String passwordText = '',
       bool enableDeltaModel = false,
-    }) {
-      final setClient = MethodCall('TextInput.setClient', <dynamic>[
+      void Function()? afterShow,
+    }) async {
+      final setClient = MethodCall('TextInput.setClient', <Object?>[
         clientId,
         createLoginFormConfig(
           focusedField: focusedField,
@@ -3154,7 +3159,7 @@ Future<void> testMain() async {
       sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
 
       final text = focusedField == 'username' ? usernameText : passwordText;
-      final setEditingState = MethodCall('TextInput.setEditingState', <String, dynamic>{
+      final setEditingState = MethodCall('TextInput.setEditingState', <String, Object?>{
         'text': text,
         'selectionBase': text.length,
         'selectionExtent': text.length,
@@ -3165,8 +3170,10 @@ Future<void> testMain() async {
 
       const show = MethodCall('TextInput.show');
       sendFrameworkMessage(codec.encodeMethodCall(show));
+      afterShow?.call();
 
       sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
+      await Future<void>.delayed(Duration.zero);
     }
 
     /// The framework closes the connection after the engine reports that it
@@ -3184,8 +3191,8 @@ Future<void> testMain() async {
             (PlatformMessage message) => message.methodName == 'TextInputClient.updateEditingState',
           )
           .map((PlatformMessage message) {
-            final args = message.methodArguments as List<dynamic>;
-            final state = args[1] as Map<dynamic, dynamic>;
+            final args = message.methodArguments as List<Object?>;
+            final state = args[1]! as Map<Object?, Object?>;
             return <Object?>[
               args[0],
               state['text'],
@@ -3204,7 +3211,7 @@ Future<void> testMain() async {
     }
 
     test('multiTextField Autofill keeps a dormant autofill of the refocused field', () async {
-      connectLoginField(123, focusedField: 'username');
+      await connectLoginField(123, focusedField: 'username');
       final usernameElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
       final passwordElement =
           textEditing!.strategy.inputConfiguration.autofillGroup!.elements['password']!
@@ -3220,17 +3227,17 @@ Future<void> testMain() async {
       // The user focuses the username field again. The framework has not seen
       // the autofilled values yet.
       spy.messages.clear();
-      connectLoginField(124, focusedField: 'username');
+      await connectLoginField(124, focusedField: 'username');
 
       final activeElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
       expect(activeElement.value, 'user@example.com');
       expect(sentEditingStates().last, <Object?>[124, 'user@example.com', 16, 16]);
       expect(
         sentAutofillMessages().map((PlatformMessage message) => message.methodArguments),
-        anyElement(<dynamic>[
+        anyElement(<Object?>[
           0,
-          <String, dynamic>{
-            'password': <String, dynamic>{
+          <String, Object?>{
+            'password': <String, Object?>{
               'text': 'secret',
               'selectionBase': 6,
               'selectionExtent': 6,
@@ -3243,9 +3250,103 @@ Future<void> testMain() async {
     });
 
     test(
+      'multiTextField Autofill reports a dormant autofill after TextInput.show returns',
+      () async {
+        await connectLoginField(123, focusedField: 'username');
+        final usernameElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+
+        closeConnection();
+        usernameElement.value = 'user@example.com';
+
+        // Right after `show` returns, the framework records the value it sent
+        // ('') as the engine's value. A report sent before that is overwritten.
+        spy.messages.clear();
+        List<Object?>? textsWhenShowReturned;
+        await connectLoginField(
+          124,
+          focusedField: 'username',
+          afterShow: () {
+            textsWhenShowReturned = sentEditingStates()
+                .map((List<Object?> state) => state[1])
+                .toList();
+          },
+        );
+        expect(textsWhenShowReturned, isNot(contains('user@example.com')));
+        expect(sentEditingStates().last, <Object?>[124, 'user@example.com', 16, 16]);
+
+        // The app sets the field back to its old value. The framework knows
+        // that the engine holds the autofilled text, so it sends the change.
+        const setEditingState = MethodCall('TextInput.setEditingState', <String, Object?>{
+          'text': '',
+          'selectionBase': 0,
+          'selectionExtent': 0,
+          'composingBase': -1,
+          'composingExtent': -1,
+        });
+        sendFrameworkMessage(codec.encodeMethodCall(setEditingState));
+
+        final activeElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+        expect(activeElement.value, '');
+      },
+    );
+
+    test('multiTextField Autofill keeps a dormant autofill when the form wakes after show Safari Desktop', () async {
+      editingStrategy = SafariDesktopTextEditingStrategy(textEditing!);
+      textEditing!.debugTextEditingStrategyOverride = editingStrategy;
+
+      await connectLoginField(123, focusedField: 'username');
+      final usernameElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+      final passwordElement =
+          textEditing!.strategy.inputConfiguration.autofillGroup!.elements['password']!
+              as DomHTMLInputElement;
+
+      closeConnection();
+
+      usernameElement.value = 'user@example.com';
+      passwordElement.value = 'secret';
+
+      // No geometry arrives before `show`. Safari Desktop places the element,
+      // and so wakes the form, on the first geometry update, after `enable()`
+      // has finished.
+      spy.messages.clear();
+      final setClient = MethodCall('TextInput.setClient', <Object?>[
+        124,
+        createLoginFormConfig(focusedField: 'username'),
+      ]);
+      sendFrameworkMessage(codec.encodeMethodCall(setClient));
+      const setEditingState = MethodCall('TextInput.setEditingState', <String, Object?>{
+        'text': '',
+        'selectionBase': 0,
+        'selectionExtent': 0,
+        'composingBase': -1,
+        'composingExtent': -1,
+      });
+      sendFrameworkMessage(codec.encodeMethodCall(setEditingState));
+      const show = MethodCall('TextInput.show');
+      sendFrameworkMessage(codec.encodeMethodCall(show));
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        sentEditingStates().map((List<Object?> state) => state[1]),
+        isNot(contains('user@example.com')),
+      );
+
+      final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
+        150,
+        50,
+        Matrix4.translationValues(10.0, 20.0, 30.0).storage.toList(),
+      );
+      sendFrameworkMessage(codec.encodeMethodCall(setSizeAndTransform));
+      await Future<void>.delayed(Duration.zero);
+
+      final activeElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+      expect(activeElement.value, 'user@example.com');
+      expect(sentEditingStates().last, <Object?>[124, 'user@example.com', 16, 16]);
+    });
+
+    test(
       'multiTextField Autofill keeps a dormant autofill of another field focused on wake',
       () async {
-        connectLoginField(123, focusedField: 'username');
+        await connectLoginField(123, focusedField: 'username');
         final usernameElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
         final passwordElement =
             textEditing!.strategy.inputConfiguration.autofillGroup!.elements['password']!
@@ -3258,17 +3359,17 @@ Future<void> testMain() async {
 
         // The user focuses the password field this time.
         spy.messages.clear();
-        connectLoginField(124, focusedField: 'password');
+        await connectLoginField(124, focusedField: 'password');
 
         final activeElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
         expect(activeElement.value, 'secret');
         expect(sentEditingStates().last, <Object?>[124, 'secret', 6, 6]);
         expect(
           sentAutofillMessages().map((PlatformMessage message) => message.methodArguments),
-          anyElement(<dynamic>[
+          anyElement(<Object?>[
             0,
-            <String, dynamic>{
-              'username': <String, dynamic>{
+            <String, Object?>{
+              'username': <String, Object?>{
                 'text': 'user@example.com',
                 'selectionBase': 16,
                 'selectionExtent': 16,
@@ -3286,11 +3387,11 @@ Future<void> testMain() async {
       () async {
         // Focus the password field first, so the form records the username's
         // framework value while the username is not focused.
-        connectLoginField(123, focusedField: 'password');
+        await connectLoginField(123, focusedField: 'password');
         closeConnection();
 
         // The user focuses the username field and types.
-        connectLoginField(124, focusedField: 'username');
+        await connectLoginField(124, focusedField: 'username');
         final usernameElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
         usernameElement.value = 'abc';
         usernameElement.dispatchEvent(createDomEvent('Event', 'input'));
@@ -3302,7 +3403,7 @@ Future<void> testMain() async {
 
         // The user focuses the username field again. The framework holds 'abc'.
         spy.messages.clear();
-        connectLoginField(125, focusedField: 'username', usernameText: 'abc');
+        await connectLoginField(125, focusedField: 'username', usernameText: 'abc');
 
         final activeElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
         expect(activeElement.value, 'user@example.com');
@@ -3311,7 +3412,7 @@ Future<void> testMain() async {
     );
 
     test('multiTextField Autofill keeps a dormant autofill of the focused field after a geometry update', () async {
-      connectLoginField(123, focusedField: 'username');
+      await connectLoginField(123, focusedField: 'username');
       final usernameElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
       final passwordElement =
           textEditing!.strategy.inputConfiguration.autofillGroup!.elements['password']!
@@ -3323,7 +3424,7 @@ Future<void> testMain() async {
       passwordElement.value = 'secret';
 
       spy.messages.clear();
-      connectLoginField(124, focusedField: 'username');
+      await connectLoginField(124, focusedField: 'username');
 
       // One more geometry update, for example after a layout change.
       final MethodCall setSizeAndTransform = configureSetSizeAndTransformMethodCall(
@@ -3341,7 +3442,7 @@ Future<void> testMain() async {
       'multiTextField Autofill reports a dormant autofill of the focused field as a delta',
       () async {
         // The framework holds a non-empty value, so the delta must replace it.
-        connectLoginField(
+        await connectLoginField(
           123,
           focusedField: 'username',
           usernameText: 'abc',
@@ -3358,7 +3459,7 @@ Future<void> testMain() async {
         passwordElement.value = 'secret';
 
         spy.messages.clear();
-        connectLoginField(
+        await connectLoginField(
           124,
           focusedField: 'username',
           usernameText: 'abc',
@@ -3370,11 +3471,11 @@ Future<void> testMain() async {
               message.methodName == 'TextInputClient.updateEditingStateWithDeltas',
         );
         expect(deltaMessages, isNotEmpty);
-        expect(deltaMessages.last.methodArguments, <dynamic>[
+        expect(deltaMessages.last.methodArguments, <Object?>[
           124,
-          <String, dynamic>{
-            'deltas': <Map<String, dynamic>>[
-              <String, dynamic>{
+          <String, Object?>{
+            'deltas': <Map<String, Object?>>[
+              <String, Object?>{
                 'oldText': 'abc',
                 'deltaText': 'user@example.com',
                 'deltaStart': 0,
@@ -3391,7 +3492,7 @@ Future<void> testMain() async {
     );
 
     test('multiTextField Autofill lets a framework change win over a dormant value of the focused field', () async {
-      connectLoginField(123, focusedField: 'username');
+      await connectLoginField(123, focusedField: 'username');
       final usernameElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
       usernameElement.value = 'abc';
       usernameElement.dispatchEvent(createDomEvent('Event', 'input'));
@@ -3402,7 +3503,7 @@ Future<void> testMain() async {
       // The app clears the field while the form is dormant. Nothing is
       // autofilled, so the old element still holds 'abc'.
       spy.messages.clear();
-      connectLoginField(124, focusedField: 'username');
+      await connectLoginField(124, focusedField: 'username');
 
       final activeElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
       expect(activeElement.value, '');
@@ -3415,11 +3516,11 @@ Future<void> testMain() async {
     test(
       'multiTextField Autofill sends no update on wake when the dormant form was not autofilled',
       () async {
-        connectLoginField(123, focusedField: 'username');
+        await connectLoginField(123, focusedField: 'username');
         closeConnection();
 
         spy.messages.clear();
-        connectLoginField(124, focusedField: 'username');
+        await connectLoginField(124, focusedField: 'username');
 
         expect(sentAutofillMessages(), isEmpty);
         expect(sentEditingStates().map((List<Object?> state) => state[1]), everyElement(''));
@@ -3427,7 +3528,7 @@ Future<void> testMain() async {
     );
 
     test('multiTextField Autofill keeps a second dormant autofill with another account', () async {
-      connectLoginField(123, focusedField: 'username');
+      await connectLoginField(123, focusedField: 'username');
       final firstUsername = textEditing!.strategy.domElement! as DomHTMLInputElement;
       final firstPassword =
           textEditing!.strategy.inputConfiguration.autofillGroup!.elements['password']!
@@ -3437,7 +3538,7 @@ Future<void> testMain() async {
       // The first autofill reaches the framework when the username is focused.
       firstUsername.value = 'alice';
       firstPassword.value = 'pw-alice';
-      connectLoginField(124, focusedField: 'username');
+      await connectLoginField(124, focusedField: 'username');
       final secondUsername = textEditing!.strategy.domElement! as DomHTMLInputElement;
       final secondPassword =
           textEditing!.strategy.inputConfiguration.autofillGroup!.elements['password']!
@@ -3449,7 +3550,7 @@ Future<void> testMain() async {
       secondPassword.value = 'pw-bob';
 
       spy.messages.clear();
-      connectLoginField(
+      await connectLoginField(
         125,
         focusedField: 'password',
         usernameText: 'alice',
@@ -3463,10 +3564,10 @@ Future<void> testMain() async {
       expect(sentEditingStates().last, <Object?>[125, 'pw-bob', 6, 6]);
       expect(
         sentAutofillMessages().map((PlatformMessage message) => message.methodArguments),
-        anyElement(<dynamic>[
+        anyElement(<Object?>[
           0,
-          <String, dynamic>{
-            'username': <String, dynamic>{
+          <String, Object?>{
+            'username': <String, Object?>{
               'text': 'bob',
               'selectionBase': 3,
               'selectionExtent': 3,
@@ -5324,16 +5425,16 @@ Map<String, dynamic> createAutofillInfo(String? hint, String uniqueId, {String? 
 ///
 /// Unlike [createFlutterConfig], every field carries the given framework value
 /// instead of 'Test'.
-Map<String, dynamic> createLoginFormConfig({
+Map<String, Object?> createLoginFormConfig({
   required String focusedField,
   String usernameText = '',
   String passwordText = '',
   bool enableDeltaModel = false,
 }) {
-  Map<String, dynamic> loginAutofillInfo(String uniqueId, String text) => <String, dynamic>{
+  Map<String, Object?> loginAutofillInfo(String uniqueId, String text) => <String, Object?>{
     'uniqueIdentifier': uniqueId,
     'hints': <String>[uniqueId],
-    'editingValue': <String, dynamic>{
+    'editingValue': <String, Object?>{
       'text': text,
       'selectionBase': text.length,
       'selectionExtent': text.length,
@@ -5344,12 +5445,12 @@ Map<String, dynamic> createLoginFormConfig({
     },
   };
 
-  final autofillInfos = <String, Map<String, dynamic>>{
+  final autofillInfos = <String, Map<String, Object?>>{
     'username': loginAutofillInfo('username', usernameText),
     'password': loginAutofillInfo('password', passwordText),
   };
-  return <String, dynamic>{
-    'inputType': <String, dynamic>{'name': 'TextInputType.text'},
+  return <String, Object?>{
+    'inputType': <String, Object?>{'name': 'TextInputType.text'},
     'readOnly': false,
     'obscureText': focusedField == 'password',
     'autocorrect': true,
@@ -5357,7 +5458,7 @@ Map<String, dynamic> createLoginFormConfig({
     'textCapitalization': 'TextCapitalization.none',
     'autofill': autofillInfos[focusedField],
     'fields': <Map<String, Object?>>[
-      for (final Map<String, dynamic> autofillInfo in autofillInfos.values)
+      for (final Map<String, Object?> autofillInfo in autofillInfos.values)
         <String, Object?>{
           'inputType': <String, Object?>{
             'name': 'TextInputType.text',

@@ -1032,7 +1032,7 @@ void testMain() {
     });
 
     // See https://github.com/flutter/flutter/issues/196974
-    test('keeps a dormant autofill of the refocused field', () {
+    test('keeps a dormant autofill of the refocused field', () async {
       final (form: EngineAutofillForm form, textField: SemanticTextField textField) =
           activateGroup();
 
@@ -1068,6 +1068,8 @@ void testMain() {
         onAction: (_) {},
       );
       createTextFieldSemantics(value: '', isFocused: true);
+      // The dormant autofill is reported in a microtask.
+      await Future<void>.delayed(Duration.zero);
 
       expect((textField.editableElement as DomHTMLInputElement).value, 'user@example.com');
       expect(changes.last?.text, 'user@example.com');
