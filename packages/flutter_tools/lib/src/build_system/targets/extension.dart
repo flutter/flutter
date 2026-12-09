@@ -138,17 +138,10 @@ Map<String, Object?> decodeExtensionConfigDefines(
   if (encoded == null || encoded.isEmpty) {
     return const <String, Object?>{};
   }
-  try {
-    if (json.decode(encoded) case final Map<String, Object?> map) {
-      if (map[extensionName] case final Map<String, Object?> extensionMap) {
-        return <String, Object?>{
-          for (final MapEntry(:String key, :Object? value) in extensionMap.entries)
-            if (value is bool || value is String) key: value,
-        };
-      }
+  if (json.decode(encoded) case final Map<String, Object?> map) {
+    if (map[extensionName] case final Map<String, Object?> extensionMap) {
+      return extensionMap;
     }
-  } on FormatException {
-    // Ignore malformed JSON defines.
   }
   return const <String, Object?>{};
 }

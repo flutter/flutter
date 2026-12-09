@@ -24,7 +24,6 @@ import '../cache.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
 import '../emulator.dart';
-import '../flutter_manifest.dart';
 import '../project.dart';
 import '../vmservice.dart';
 import 'extension_build_manager.dart';
@@ -1046,18 +1045,19 @@ class ExtensionBackedDevice extends Device {
         : const <String, String>{};
 
     final String flutterRootPath = _cache?.flutterRoot ?? projectDir.path;
-    final File pubspecFile = projectDir.childFile('pubspec.yaml');
-    final FlutterManifest? manifest = pubspecFile.existsSync()
-        ? FlutterManifest.createFromPath(pubspecFile.path, fileSystem: _fileSystem, logger: logger)
-        : null;
+    final FlutterProject project = FlutterProject.current(
+      _fileSystem,
+      config: _config,
+      logger: logger,
+    );
 
     final ExtensionBuildResult result;
     try {
       result = await _buildManager.build(
         context: createExtensionBuildContext(
           buildInfo: buildInfo,
-          defaultBuildName: manifest?.buildName,
-          defaultBuildNumber: manifest?.buildNumber,
+          defaultBuildName: project.manifest.buildName,
+          defaultBuildNumber: project.manifest.buildNumber,
           fileSystem: _fileSystem,
           flutterRoot: _fileSystem.directory(flutterRootPath).uri,
           mainPath: targetMainPath,
