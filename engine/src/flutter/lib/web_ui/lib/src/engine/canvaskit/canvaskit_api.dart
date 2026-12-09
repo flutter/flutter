@@ -19,6 +19,7 @@ import 'dart:typed_data';
 import 'package:meta/meta.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
+import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 /// Entrypoint into the CanvasKit API.
 late CanvasKit canvasKit;
@@ -2403,18 +2404,18 @@ const String _kWebParagraphCanvasKitJsFileName = 'webparagraph/canvaskit.js';
 String get _canvasKitBaseUrl => configuration.canvasKitBaseUrl;
 
 @visibleForTesting
-List<String> getCanvasKitJsFileNames(CanvasKitVariant variant) {
+List<String> getCanvasKitJsFileNames(ui_web.CanvasKitVariant variant) {
   if (isWebParagraphEnabled) {
     return <String>[_kWebParagraphCanvasKitJsFileName];
   }
   return [
     ...switch (variant) {
-      CanvasKitVariant.auto => <String>[
+      ui_web.CanvasKitVariant.auto => <String>[
         if (_enableCanvasKitChromiumInAutoMode) _kChromiumCanvasKitJsFileName,
         _kFullCanvasKitJsFileName,
       ],
-      CanvasKitVariant.full => <String>[_kFullCanvasKitJsFileName],
-      CanvasKitVariant.chromium => <String>[_kChromiumCanvasKitJsFileName],
+      ui_web.CanvasKitVariant.full => <String>[_kFullCanvasKitJsFileName],
+      ui_web.CanvasKitVariant.chromium => <String>[_kChromiumCanvasKitJsFileName],
     },
   ];
 }

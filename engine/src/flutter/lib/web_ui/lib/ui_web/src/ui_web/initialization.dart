@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:js_interop';
-
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui.dart' as ui;
 
@@ -33,8 +31,8 @@ import 'flutter_views_proxy.dart';
 Future<void> bootstrapEngine({ui.VoidCallback? registerPlugins, ui.VoidCallback? runApp}) async {
   // Create the object that knows how to bootstrap an app from JS and Dart.
   final bootstrap = AppBootstrap(
-    initializeEngine: ([JsFlutterConfiguration? configuration]) async {
-      await initializeEngineServices(jsConfiguration: configuration);
+    initializeEngine: ([WebEngineConfiguration? configuration]) async {
+      await initializeEngineServices(engineConfiguration: configuration);
     },
     runApp: () async {
       if (registerPlugins != null) {
@@ -69,7 +67,7 @@ void initializeAssetManager([AssetManager? manager]) {
 
 /// Bootstraps the non-UI services of the Flutter Web engine.
 ///
-/// This applies the [jsConfiguration], sets up the [assetManager], initializes the
+/// This applies the [configuration], sets up the [assetManager], initializes the
 /// renderer (CanvasKit or Skwasm), and downloads the fonts from the font manifest.
 /// It doesn't add any Flutter UI to the page.
 ///
@@ -82,21 +80,13 @@ void initializeAssetManager([AssetManager? manager]) {
 /// [bootstrapEngineUi] before any Flutter views can be rendered.
 ///
 /// The [assetManager] can be explicitly supplied. If omitted, the one set by
-/// [initializeAssetManager] is used, and `assetBase` from [jsConfiguration] is
+/// [initializeAssetManager] is used, and `assetBase` from [configuration] is
 /// ignored. If none was set, a new [AssetManager] is created with that `assetBase`.
-///
-/// The [jsConfiguration] object corresponds to the JavaScript configuration passed to
-/// the Flutter loader. It must only contain valid configuration properties
-/// documented at https://docs.flutter.dev/platform-integration/web/initialization#customize-the-flutter-loader,
-/// such as `multiViewEnabled`, `renderer`, or `assetBase`.
 Future<void> bootstrapEngineServices({
   AssetManager? assetManager,
-  JSObject? jsConfiguration,
+  WebEngineConfiguration? configuration,
 }) async {
-  await initializeEngineServices(
-    assetManager: assetManager,
-    jsConfiguration: jsConfiguration as JsFlutterConfiguration?,
-  );
+  await initializeEngineServices(assetManager: assetManager, engineConfiguration: configuration);
 }
 
 /// Bootstraps the UI services of the Flutter Web engine.

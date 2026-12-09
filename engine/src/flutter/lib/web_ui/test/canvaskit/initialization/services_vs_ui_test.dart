@@ -14,7 +14,7 @@ void main() {
 
 void testMain() {
   test('services are initialized separately from UI', () async {
-    final JsFlutterConfiguration? config = await bootstrapAndExtractConfig();
+    final WebEngineConfiguration? config = await bootstrapAndExtractConfig();
 
     expect(findGlassPane(), isNull);
     expect(RawKeyboard.instance, isNull);
@@ -22,7 +22,7 @@ void testMain() {
     expect(EnginePlatformDispatcher.instance.implicitView, isNull);
 
     // After initializing services the UI should remain intact.
-    await initializeEngineServices(jsConfiguration: config);
+    await initializeEngineServices(engineConfiguration: config);
     expect(windowFlutterCanvasKit, isNotNull);
 
     expect(findGlassPane(), isNull);
@@ -43,15 +43,15 @@ DomElement? findGlassPane() {
   return domDocument.querySelector('flt-glass-pane');
 }
 
-Future<JsFlutterConfiguration?> bootstrapAndExtractConfig() {
+Future<WebEngineConfiguration?> bootstrapAndExtractConfig() {
   // Since this test is explicitly checking each part of the bootstrapping process,
   // we can't use the standard bootstrapper here. However, we do need the flutter
   // configuration object that is passed into flutter.js to actually initialize the
   // engine with, so here we do a little no-op bootstrap that just retrieves the
   // configuration that is passed into the `initializeEngine` callback.
-  final configCompleter = Completer<JsFlutterConfiguration?>();
+  final configCompleter = Completer<WebEngineConfiguration?>();
   final bootstrap = AppBootstrap(
-    initializeEngine: ([JsFlutterConfiguration? config]) async => configCompleter.complete(config),
+    initializeEngine: ([WebEngineConfiguration? config]) async => configCompleter.complete(config),
     runApp: () async {},
   );
   flutter!.loader!.didCreateEngineInitializer(bootstrap.prepareEngineInitializer());

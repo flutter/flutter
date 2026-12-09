@@ -15,11 +15,11 @@ void main() {
 void testMain() {
   group('initializeEngineServices', () {
     test('stores user configuration', () async {
-      final config = JsFlutterConfiguration(canvasKitBaseUrl: '/canvaskit/', nonce: 'some_nonce');
+      const config = WebEngineConfiguration(canvasKitBaseUrl: '/canvaskit/', nonce: 'some_nonce');
 
       assert(domWindow['flutterConfiguration'] == null);
 
-      await initializeEngineServices(jsConfiguration: config);
+      await initializeEngineServices(engineConfiguration: config);
 
       expect(configuration.nonce, 'some_nonce');
     });

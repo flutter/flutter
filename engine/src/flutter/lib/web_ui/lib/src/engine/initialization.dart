@@ -122,7 +122,7 @@ void debugResetEngineInitializationState() {
 ///    puts UI elements on the page.
 Future<void> initializeEngineServices({
   ui_web.AssetManager? assetManager,
-  JsFlutterConfiguration? jsConfiguration,
+  ui_web.WebEngineConfiguration? engineConfiguration,
 }) async {
   if (_initializationState != DebugEngineInitializationState.uninitialized) {
     assert(() {
@@ -136,8 +136,8 @@ Future<void> initializeEngineServices({
   }
   _initializationState = DebugEngineInitializationState.initializingServices;
 
-  // Store `jsConfiguration` so user settings are available to the engine.
-  configuration.setUserConfiguration(jsConfiguration);
+  // Store `configuration` so user settings are available to the engine.
+  FlutterConfiguration.setUserConfiguration(engineConfiguration);
 
   // Called by the Web runtime just before hot restarting the app.
   //
@@ -200,7 +200,7 @@ Future<void> initializeEngineUi() async {
   ensureMetaTag('generator', 'Flutter');
 
   if (!configuration.multiViewEnabled) {
-    ensureImplicitViewInitialized(hostElement: configuration.hostElement);
+    ensureImplicitViewInitialized(hostElement: configuration.hostDomElement);
   }
   _initializationState = DebugEngineInitializationState.initialized;
 }

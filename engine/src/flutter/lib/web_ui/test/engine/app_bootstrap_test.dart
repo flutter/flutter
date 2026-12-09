@@ -24,9 +24,7 @@ void testMain() {
     runCalled = 0;
   });
 
-  Future<void> mockInit([JsFlutterConfiguration? configuration]) async {
-    debugOverrideJsConfiguration(configuration);
-    addTearDown(() => debugOverrideJsConfiguration(null));
+  Future<void> mockInit([WebEngineConfiguration? configuration]) async {
     initCalled = callOrder++;
     await Future<void>.delayed(const Duration(milliseconds: 1));
   }

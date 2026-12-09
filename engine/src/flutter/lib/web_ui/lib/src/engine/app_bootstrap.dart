@@ -12,7 +12,7 @@ import 'platform_dispatcher.dart';
 import 'view_embedder/flutter_view_manager.dart';
 
 /// The type of a function that initializes an engine (in Dart).
-typedef InitEngineFn = Future<void> Function([JsFlutterConfiguration? params]);
+typedef InitEngineFn = Future<void> Function([ui_web.WebEngineConfiguration? config]);
 
 /// The signature of the `runApp` function passed to [AppBootstrap].
 typedef AppBootstrapRunAppFn = Future<void> Function();
@@ -52,7 +52,9 @@ class AppBootstrap {
       // Calls [_initEngine], and returns a JS Promise that resolves to an
       // app runner object.
       initializeEngine: ([JsFlutterConfiguration? configuration]) async {
-        await _initializeEngine(configuration);
+        await _initializeEngine(
+          configuration != null ? FlutterConfiguration.fromJS(configuration) : null,
+        );
         return _prepareAppRunner();
       },
     );

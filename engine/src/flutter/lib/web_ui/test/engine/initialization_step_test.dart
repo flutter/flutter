@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:js_interop';
-import 'dart:js_interop_unsafe';
-
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart' as engine;
@@ -34,8 +31,8 @@ void testMain() {
 
       expect(ui_web.assetManager, customManager);
 
-      final engineConfiguration = JSObject()..setProperty('multiViewEnabled'.toJS, true.toJS);
-      await ui_web.bootstrapEngineServices(jsConfiguration: engineConfiguration);
+      const engineConfiguration = ui_web.WebEngineConfiguration(multiViewEnabled: true);
+      await ui_web.bootstrapEngineServices(configuration: engineConfiguration);
 
       expect(engine.initializationState, engine.DebugEngineInitializationState.initializedServices);
       expect(engine.configuration.multiViewEnabled, isTrue);
