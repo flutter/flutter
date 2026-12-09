@@ -33,7 +33,6 @@ abstract base class DeviceService extends ToolExtensionService {
   static const String _stopAppRpcMethod = 'stopApp';
   static const String _startLogStreamRpcMethod = 'startLogStream';
   static const String _stopLogStreamRpcMethod = 'stopLogStream';
-  static const String _takeScreenshotRpcMethod = 'takeScreenshot';
 
   /// RPC method identifier to query contributed target devices.
   static const String getDevicesMethod = '$serviceNamespace.$_getDevicesRpcMethod';
@@ -83,9 +82,6 @@ abstract base class DeviceService extends ToolExtensionService {
   /// RPC method identifier to stop streaming log output for a target device.
   static const String stopLogStreamMethod = '$serviceNamespace.$_stopLogStreamRpcMethod';
 
-  /// RPC method identifier to capture a screenshot from a target device.
-  static const String takeScreenshotMethod = '$serviceNamespace.$_takeScreenshotRpcMethod';
-
   /// JSON-RPC 2.0 notification method emitted by the extension for each device
   /// log line.
   static const String logEntryNotificationMethod = '$serviceNamespace.logEntry';
@@ -120,9 +116,6 @@ abstract base class DeviceService extends ToolExtensionService {
 
   /// RPC parameter key for debugging options.
   static const String debuggingOptionsParam = 'debuggingOptions';
-
-  /// RPC parameter key for the screenshot output file URI.
-  static const String outputFileUriParam = 'outputFileUri';
 
   /// RPC response key for the VM service URI.
   static const String vmServiceUriKey = 'vmServiceUri';
@@ -280,16 +273,6 @@ abstract base class DeviceService extends ToolExtensionService {
   /// Invoked by the host tool when the device log reader is disposed.
   Future<void> stopLogStream({required String deviceId}) async {}
 
-  /// Captures a screenshot of the device identified by [deviceId] and writes
-  /// the image file to [outputFileUri].
-  ///
-  /// [outputFileUri] is guaranteed to be an absolute `file:` URI pointing to
-  /// the output path requested by the host tool. Extensions that set
-  /// [TargetDevice.supportsScreenshot] to `true` must override this method.
-  Future<void> takeScreenshot({required String deviceId, required Uri outputFileUri}) async {
-    throw UnsupportedError('Screenshots are not supported on $deviceId.');
-  }
-
   /// Sends a [logEntryNotificationMethod] JSON-RPC notification containing a
   /// single log [line] (excluding any trailing newline) from [deviceId] to the
   /// host tool.
@@ -319,7 +302,6 @@ abstract base class DeviceService extends ToolExtensionService {
       _stopAppRpcMethod: _stopAppRpc,
       _startLogStreamRpcMethod: _startLogStreamRpc,
       _stopLogStreamRpcMethod: _stopLogStreamRpc,
-      _takeScreenshotRpcMethod: _takeScreenshotRpc,
     };
   }
 
@@ -494,18 +476,6 @@ abstract base class DeviceService extends ToolExtensionService {
 
   Future<Object?> _stopLogStreamRpc(Map<String, Object?> params) async {
     await stopLogStream(deviceId: _parseNonEmptyString(params, deviceIdParam));
-    return null;
-  }
-
-  Future<Object?> _takeScreenshotRpc(Map<String, Object?> params) async {
-    final String deviceId = _parseNonEmptyString(params, deviceIdParam);
-    final Uri outputFileUri;
-    try {
-      outputFileUri = params.fileUri(outputFileUriParam);
-    } on FormatException catch (e) {
-      throw RpcException.invalidParams(e.message);
-    }
-    await takeScreenshot(deviceId: deviceId, outputFileUri: outputFileUri);
     return null;
   }
 }

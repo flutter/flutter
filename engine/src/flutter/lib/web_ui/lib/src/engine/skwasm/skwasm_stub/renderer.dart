@@ -154,11 +154,6 @@ class SkwasmRenderer extends Renderer {
   }
 
   @override
-  ui.SceneBuilder createSceneBuilder() {
-    throw UnimplementedError('Skwasm not implemented on this platform.');
-  }
-
-  @override
   BackendVertices createVertices(
     ui.VertexMode mode,
     Float32List positions, {
@@ -203,13 +198,8 @@ class SkwasmRenderer extends Renderer {
   String get rendererTag => throw UnimplementedError('Skwasm not implemented on this platform.');
 
   @override
-  void clearFragmentProgramCache() =>
+  BackendFragmentProgram createFragmentProgramFromSource(String source) =>
       throw UnimplementedError('Skwasm not implemented on this platform.');
-
-  @override
-  Future<ui.FragmentProgram> createFragmentProgram(String assetKey) {
-    throw UnimplementedError('Skwasm not implemented on this platform.');
-  }
 
   @override
   void dumpDebugInfo() {
