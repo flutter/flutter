@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 
+#include "flutter/fml/trace_event.h"
 #include "impeller/base/validation.h"
 #include "impeller/core/buffer_view.h"
 #include "impeller/core/device_buffer.h"
@@ -142,13 +143,14 @@ SharedHandleVK<vk::RenderPass> RenderPassVK::CreateVKRenderPass(
 
   context.SetDebugName(pass.get(), debug_label_.c_str());
 
-  return MakeSharedVK(std::move(pass));
+  return MakeSharedVK(std::move(pass), context.GetDeviceHolder());
 }
 
 RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
                            const RenderTarget& target,
                            std::shared_ptr<CommandBufferVK> command_buffer)
     : RenderPass(context, target), command_buffer_(std::move(command_buffer)) {
+  TRACE_EVENT0("impeller", "RenderPassVK::RenderPassVK");
   const ColorAttachment& color0 = render_target_.GetColorAttachment(0);
   color_image_vk_ = color0.texture;
   resolve_image_vk_ = color0.resolve_texture;
@@ -349,7 +351,7 @@ SharedHandleVK<vk::Framebuffer> RenderPassVK::CreateVKFramebuffer(
     return {};
   }
 
-  return MakeSharedVK(std::move(framebuffer));
+  return MakeSharedVK(std::move(framebuffer), context.GetDeviceHolder());
 }
 
 // |RenderPass|

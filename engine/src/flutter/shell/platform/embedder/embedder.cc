@@ -110,7 +110,7 @@ extern const intptr_t kPlatformStrongDillSize;
 #include "impeller/renderer/backend/vulkan/context_vk.h"            // nogncheck
 #include "impeller/renderer/backend/vulkan/formats_vk.h"            // nogncheck
 #include "impeller/renderer/backend/vulkan/swapchain/surface_vk.h"  // nogncheck
-#include "impeller/renderer/backend/vulkan/swapchain/swapchain_transients_vk.h"  // nogncheck
+#include "impeller/renderer/backend/vulkan/swapchain/transients_cache_vk.h"  // nogncheck
 #include "impeller/renderer/backend/vulkan/texture_wrapper_vk.h"  // nogncheck
 #include "impeller/renderer/context.h"                            // nogncheck
 #include "impeller/renderer/render_target.h"                      // nogncheck
@@ -1312,13 +1312,19 @@ MakeRenderTargetFromBackingStoreImpeller(
     return nullptr;
   }
 
-  // TODO(https://github.com/flutter/flutter/issues/194239): Cache swapchain
-  // transients in ContextVK instead of allocating per backing store.
-  auto transients = std::make_shared<impeller::SwapchainTransientsVK>(
-      aiks_context->GetContext(), desc, /*enable_msaa=*/true);
-
   // TODO(https://github.com/flutter/flutter/issues/194238): Extract an
   // offscreen render-target helper with configurable presentation layouts.
+  // The MSAA and depth-stencil attachments come from the context's cache,
+  // shared with every other render target of this size and format: an
+  // embedder that hands out a new backing store each frame would otherwise
+  // allocate a full set of them every frame.
+  auto transients = vk_context.GetSwapchainTransients(
+      desc, impeller::TransientsMSAA::kEnabled);
+  if (!transients) {
+    FML_LOG(ERROR) << "Could not get transient attachments for the embedder "
+                      "supplied Vulkan image.";
+    return nullptr;
+  }
   auto surface = impeller::SurfaceVK::WrapSwapchainImage(
       transients, texture_source, []() -> bool { return true; });
   if (!surface) {
@@ -1815,7 +1821,6 @@ using UniqueLoadedElf = std::unique_ptr<Dart_LoadedElf, LoadedElfDeleter>;
 
 struct _FlutterEngineAOTData {
   UniqueLoadedElf loaded_elf = nullptr;
-  fml::RefPtr<fml::NativeLibrary> native_library = nullptr;
   const uint8_t* vm_snapshot_data = nullptr;
   const uint8_t* vm_snapshot_instrs = nullptr;
   const uint8_t* vm_isolate_data = nullptr;
@@ -1870,45 +1875,6 @@ FlutterEngineResult FlutterEngineCreateAOTData(
 
       *data_out = aot_data.release();
       return kSuccess;
-    }
-    case kFlutterEngineAOTDataSourceTypeDllPath: {
-// TODO(team-windows): Support PE/COFF AOT snapshots for Windows Arm64.
-// See: https://github.com/flutter/flutter/issues/190897
-#if FML_OS_WIN && FML_ARCH_CPU_X86_64
-      if (!source->dll_path || !fml::IsFile(source->dll_path)) {
-        return LOG_EMBEDDER_ERROR(kInvalidArguments,
-                                  "Invalid DLL path specified.");
-      }
-
-      auto native_library = fml::NativeLibrary::Create(source->dll_path);
-      if (!native_library) {
-        return LOG_EMBEDDER_ERROR(kInvalidArguments,
-                                  "Could not load DLL path specified.");
-      }
-
-      auto aot_data = std::make_unique<_FlutterEngineAOTData>();
-      aot_data->native_library = std::move(native_library);
-      aot_data->vm_snapshot_data =
-          aot_data->native_library->ResolveSymbol("_kDartSnapshotData");
-      aot_data->vm_snapshot_instrs =
-          aot_data->native_library->ResolveSymbol("_kDartSnapshotText");
-      aot_data->vm_isolate_data = aot_data->vm_snapshot_data;
-      aot_data->vm_isolate_instrs = aot_data->vm_snapshot_instrs;
-
-      if (aot_data->vm_snapshot_data == nullptr ||
-          aot_data->vm_snapshot_instrs == nullptr) {
-        return LOG_EMBEDDER_ERROR(
-            kInvalidArguments,
-            "Could not resolve required AOT snapshot symbols from DLL.");
-      }
-
-      *data_out = aot_data.release();
-      return kSuccess;
-#else   // FML_OS_WIN && FML_ARCH_CPU_X86_64
-      return LOG_EMBEDDER_ERROR(
-          kInvalidArguments,
-          "DLL AOT data sources are only supported on Windows x64.");
-#endif  // FML_OS_WIN && FML_ARCH_CPU_X86_64
     }
   }
 
