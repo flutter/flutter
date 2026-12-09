@@ -83,7 +83,12 @@ and suite, and the suites; `--check` covers it too. A sixth table,
 `lib/web_ui/dev/steps/copy_artifacts_step.dart`'s `copyTestFonts`
 (`FeltTestFont.parseCopyStep`): strictly, so that a method written another
 way is an error that says what was not found, not a table that differs
-from felt's.
+from felt's. A suite felt makes a Skia Gold client for carries the client's
+keys, `gold_keys` (`FeltConfig.goldKeys`) -- with a screenshot's name they
+are its trace in Flutter Gold, by which the build fetches the baselines
+(build_defs/repositories/gold.bzl) -- and
+`lib/web_ui/dev/steps/run_suite_step.dart`'s `_createSkiaClient`, which
+makes them, is read the same strict way (`FeltConfig.checkGoldKeys`).
 
 By default the converter assumes the Linux x64 *host* and leaves the
 *target* open (`generationAssumptions` in `bazel_mapping.dart`): the host

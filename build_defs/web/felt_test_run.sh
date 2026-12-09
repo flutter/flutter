@@ -24,6 +24,17 @@
 # package configuration linked into it: felt writes its results beside it,
 # and they stay out of the runfiles.
 #
+# The screenshots: with WEB_UI_GOLD_BASELINES -- the directory of the
+# suite's baselines from Flutter Gold, as the build fetched them
+# (build_defs/repositories/gold.bzl's web_ui_gold_baselines: `baselines/` in
+# the layout of felt's own cache, and `names.txt`) -- felt runs with
+# --offline over that cache, and compares each screenshot with its baseline
+# itself, as it does on a developer's machine, without the network. The
+# images of a comparison that fails (felt's actual.png, expected.png and
+# diff.png) go to the test's outputs. Without the variable felt looks for
+# Gold, does not reach it from a test without the network, and compares
+# nothing.
+#
 # Usage, from the runfiles' main directory, where Bazel starts a test:
 #   felt_test_run.sh <dart> <package> <web tests> <bundle> <suite> [felt's arguments...]
 #     dart:      the Dart VM, by absolute path
@@ -109,4 +120,54 @@ link_entries "$runfiles" "$main"
 link_entries "$(dirname "$runfiles")" "$tree"
 
 cd "$main/$package"
-exec "$dart" --packages="$main/$package/.dart_tool/package_config.json" dev/felt.dill test --run --suite="$suite" "$@"
+felt=("$dart" --packages="$main/$package/.dart_tool/package_config.json" dev/felt.dill test --run --suite="$suite")
+gold="${WEB_UI_GOLD_BASELINES:-}"
+if [[ -z "$gold" ]]; then
+  exec "${felt[@]}" "$@"
+fi
+
+# felt's cache (dev/environment.dart's webUiGoldensCacheDirectory): the
+# baselines are the build's, by a link; the failures felt writes beside
+# them are the tree's own. A fetch that did not reach Gold left no
+# baselines, and felt then finds none.
+cache="$main/$package/.dart_tool/web_goldens_cache"
+mkdir -p "$cache"
+case "$gold" in
+  /*) ;;
+  *) gold="$runfiles/$gold" ;;
+esac
+if [[ -d "$gold/baselines" ]]; then
+  ln -s "$gold/baselines" "$cache/baselines"
+fi
+log="$temporary/felt.log"
+status=0
+"${felt[@]}" --offline "$@" 2>&1 | tee "$log" || status=$?
+
+if [[ -d "$cache/failures" && -n "${TEST_UNDECLARED_OUTPUTS_DIR:-}" ]]; then
+  mkdir -p "$TEST_UNDECLARED_OUTPUTS_DIR/goldens"
+  cp -R "$cache/failures/." "$TEST_UNDECLARED_OUTPUTS_DIR/goldens/"
+  echo "felt_test_run.sh: the images of the comparisons that failed are in the test's outputs, under goldens/ (their paths above are this run's temporary ones)" >&2
+fi
+
+# A screenshot felt found no baseline for, of a name Gold has one for under
+# the suite's keys: felt looked for another trace than the build fetched, so
+# the keys the build repeats (felt_config.bzl's gold_keys, from
+# tools/gn_to_bazel) or the trace's name (gold.bzl's web_ui_gold.py) are no
+# longer felt's. That is an error whatever the tests said: the comparison was
+# not made.
+missed=()
+if [[ -f "$gold/names.txt" ]]; then
+  marker='[OFFLINE] No local baseline found for '
+  while IFS= read -r line; do
+    file="${line##*"$marker"}"
+    name="engine.${file%.png}"
+    if grep -qxF -- "$name" "$gold/names.txt"; then
+      missed+=("$name")
+    fi
+  done < <(grep -F -- "$marker" "$log" || true)
+fi
+if [[ ${#missed[@]} -gt 0 ]]; then
+  echo "felt_test_run.sh: felt found no baseline for ${missed[*]}, though Flutter Gold has one under this suite's keys: the trace felt looks a screenshot up by is no longer the one the build fetches by (lib/web_ui/dev/steps/run_suite_step.dart's _createSkiaClient and testing/skia_gold_client's getTraceID, against felt_config.bzl's gold_keys and build_defs/repositories/web_ui_gold.py)" >&2
+  exit 1
+fi
+exit "$status"

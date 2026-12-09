@@ -8,7 +8,8 @@
 # generated BUILD.bazel (from its BUILD.gn), the hand-written lists that
 # repeat a GN file's, ci/builders/BUILD.bazel, ci/builders/configs.bazelrc
 # and build/bazel/builds.json (from the builder files), and
-# lib/web_ui/felt_config.bzl (from lib/web_ui/test/felt_config.yaml). A
+# lib/web_ui/felt_config.bzl (from lib/web_ui/test/felt_config.yaml and
+# what the converter reads of felt's copy and run steps). A
 # change to a BUILD.gn or a builder file is complete when
 # `dart bin/gn_to_bazel.dart` has been rerun in flutter/tools/gn_to_bazel
 # (tools/gn_to_bazel/README.md); this step fails until it has. It runs on
