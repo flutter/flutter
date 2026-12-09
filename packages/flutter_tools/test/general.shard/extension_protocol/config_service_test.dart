@@ -58,8 +58,9 @@ final class _FailingConfigurationExtension extends ConfigurationExtension {
 }
 
 class _FakeExtensionConnection extends Fake implements ExtensionConnection {
-  _FakeExtensionConnection({this.response, this.extensionName = 'fake_ext'});
+  _FakeExtensionConnection({this.error, this.response, this.extensionName = 'fake_ext'});
 
+  final Error? error;
   final Object? response;
 
   @override
@@ -70,7 +71,12 @@ class _FakeExtensionConnection extends Fake implements ExtensionConnection {
     String method, {
     Object? params,
     Duration? timeout = const Duration(seconds: 5),
-  }) async => response;
+  }) async {
+    if (error != null) {
+      throw error!;
+    }
+    return response;
+  }
 }
 
 void _secondaryExtensionEntryPoint(SendPort sendPort) {
@@ -237,6 +243,59 @@ void main() {
       );
       expect(await malformedElementClient.getConfigurations(), isEmpty);
       expect(logger.warningText, contains('Extension "malformed_ext" returned malformed'));
+
+      final strictInvalidClient = ConfigurationExtensionClient(
+        _FakeExtensionConnection(response: 'not-a-list', extensionName: 'bad_ext'),
+        logger: logger,
+        throwOnError: true,
+      );
+      await expectLater(
+        strictInvalidClient.getFeatureFlags,
+        throwsA(
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            contains('Extension "bad_ext" returned an invalid'),
+          ),
+        ),
+      );
+
+      final strictMalformedClient = ConfigurationExtensionClient(
+        _FakeExtensionConnection(
+          response: const <Object?>[
+            <String, Object?>{'help': 'missing name'},
+          ],
+          extensionName: 'malformed_ext',
+        ),
+        logger: logger,
+        throwOnError: true,
+      );
+      await expectLater(
+        strictMalformedClient.getConfigurations,
+        throwsA(
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            contains('Extension "malformed_ext" returned malformed'),
+          ),
+        ),
+      );
+
+      final strictErrorClient = ConfigurationExtensionClient(
+        _FakeExtensionConnection(error: StateError('RPC crash'), extensionName: 'crashing_ext'),
+        logger: logger,
+        throwOnError: true,
+      );
+      await expectLater(
+        strictErrorClient.getConfigurations,
+        throwsA(
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            contains('Failed to fetch config option(s) from extension "crashing_ext"'),
+          ),
+        ),
+      );
     });
 
     test('ExtensionConfiguration logs warning with extension name and skips extension on ToolExtensionException', () async {

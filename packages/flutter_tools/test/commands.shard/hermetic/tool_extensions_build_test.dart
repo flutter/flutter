@@ -16,6 +16,7 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/assemble.dart';
 import 'package:flutter_tools/src/commands/build.dart';
 import 'package:flutter_tools/src/commands/build_bundle.dart';
+import 'package:flutter_tools/src/experimental/config.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
@@ -102,6 +103,7 @@ ExtensionAssembleContext _testAssembleContext({
   Config? config,
   TestFeatureFlags? featureFlags,
   BufferLogger? logger,
+  Platform? platform,
 }) {
   final BufferLogger resolvedLogger = logger ?? BufferLogger.test();
   final TestFeatureFlags resolvedFlags =
@@ -109,13 +111,14 @@ ExtensionAssembleContext _testAssembleContext({
   final manager = ExtensionManager(
     entryPoints: entryPoints,
     featureFlags: resolvedFlags,
-    toolContext: FakeToolContext(config: config, logger: resolvedLogger),
+    toolContext: FakeToolContext(config: config, logger: resolvedLogger, platform: platform),
   );
   final buildManager = ExtensionBuildManager(
     config: config,
     extensionManager: manager,
     featureFlags: resolvedFlags,
     logger: resolvedLogger,
+    platform: platform,
   );
   return (manager, buildManager);
 }
@@ -382,6 +385,7 @@ final class _TestConfigService extends ConfigurationExtension {
   @override
   Future<List<ConfigOption>> getConfigurations() async => const <ConfigOption>[
     ConfigOption(
+      aliases: <String>['legacy-custom-embedder-sdk'],
       help: 'Path to custom embedder SDK.',
       name: 'custom-embedder-sdk',
       value: '/default/sdk',
@@ -1343,10 +1347,16 @@ void main() {
         });
 
         final logger = BufferLogger.test();
-        final config = Config.test()
-          ..setValue('enable-custom-embedder', false)
-          ..setValue('custom-embedder-sdk', '/opt/custom-sdk')
-          ..setValue('unset-embedder-profile', true);
+        final config = Config.test()..setValue('legacy-custom-embedder-sdk', '/opt/legacy-sdk');
+        ExtensionConfiguration.setSettingValue(
+          config,
+          'enable-custom-embedder',
+          true,
+          extensionName: 'capturing_extension',
+        );
+        final platform = FakePlatform(
+          environment: const <String, String>{'CUSTOM_EMBEDDER_ENABLED': 'false'},
+        );
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final (
           ExtensionManager manager,
@@ -1358,6 +1368,7 @@ void main() {
           ],
           featureFlags: featureFlags,
           logger: logger,
+          platform: platform,
         );
         addTearDown(manager.dispose);
         final toolContext = FakeToolContext(
@@ -1418,14 +1429,23 @@ void main() {
         expect(captured.treeShakeIcons, isFalse);
         expect(captured.trackWidgetCreation, isFalse);
         expect(captured.targetDeviceId, isNull);
-        // FeatureFlag resolves persisted bool false; ConfigOption resolves persisted
-        // String and omits unset or non-String keys.
+        // FeatureFlag honors environmentOverride over namespaced config;
+        // ConfigOption falls back to legacy top-level alias and omits unset keys.
         expect(
           captured.configuration,
           equals(const <String, Object?>{
             'enable-custom-embedder': false,
-            'custom-embedder-sdk': '/opt/custom-sdk',
+            'custom-embedder-sdk': '/opt/legacy-sdk',
           }),
+        );
+
+        // Namespaced extension setting overrides legacy alias.
+        ExtensionConfiguration.setSettingValue(
+          config,
+          'custom-embedder-sdk',
+          '/opt/custom-sdk',
+          extensionName: 'capturing_extension',
+          aliases: const <String>['legacy-custom-embedder-sdk'],
         );
 
         // Omitting --build-name/--build-number falls back to pubspec.yaml manifest.
@@ -1435,6 +1455,7 @@ void main() {
         expect(capturedContexts[1].buildNumber, '88');
         expect(capturedContexts[1].trackWidgetCreation, isFalse);
         expect(capturedContexts[1].treeShakeIcons, isTrue);
+        expect(capturedContexts[1].configuration['custom-embedder-sdk'], '/opt/custom-sdk');
 
         await commandRunner.run(<String>[
           '-d',
@@ -1467,9 +1488,19 @@ void main() {
       });
 
       final logger = BufferLogger.test();
-      final config = Config.test()
-        ..setValue('custom-embedder-sdk', '/sdk/v1')
-        ..setValue('secondary-embedder-sdk', '/secondary/v1');
+      final config = Config.test();
+      ExtensionConfiguration.setSettingValue(
+        config,
+        'custom-embedder-sdk',
+        '/sdk/v1',
+        extensionName: 'capturing_extension',
+      );
+      ExtensionConfiguration.setSettingValue(
+        config,
+        'secondary-embedder-sdk',
+        '/secondary/v1',
+        extensionName: 'secondary_extension',
+      );
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final (
         ExtensionManager manager,
@@ -1536,7 +1567,12 @@ void main() {
       }
 
       await runAssemble(<String>['capturing-assemble']);
-      config.setValue('custom-embedder-sdk', '/sdk/v2');
+      ExtensionConfiguration.setSettingValue(
+        config,
+        'custom-embedder-sdk',
+        '/sdk/v2',
+        extensionName: 'capturing_extension',
+      );
       await runAssemble(<String>['capturing-assemble']);
 
       expect(recordedBuildDirs, hasLength(2));
@@ -1583,7 +1619,12 @@ void main() {
       // Assemble RPC preserves the hashed Environment configuration (or empty map
       // when omitted) instead of overwriting it with a live unhashed Config lookup,
       // whereas BuildTarget.build still resolves live ConfigurationExtension values.
-      config.setValue('custom-embedder-sdk', '/live-unhashed-sdk');
+      ExtensionConfiguration.setSettingValue(
+        config,
+        'custom-embedder-sdk',
+        '/live-unhashed-sdk',
+        extensionName: 'capturing_extension',
+      );
       capturedAssembleContexts.clear();
       await buildManager.assemble(
         context: _testAssembleContext(
@@ -1684,7 +1725,7 @@ void main() {
             isA<ToolExtensionException>().having(
               (ToolExtensionException e) => e.message,
               'message',
-              contains('Failed to fetch config options'),
+              contains('Failed to fetch config option(s)'),
             ),
           ),
         );

@@ -11,7 +11,9 @@ import 'package:meta/meta.dart';
 
 import '../base/config.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
 import '../features.dart';
+import 'config.dart';
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
 
@@ -40,12 +42,14 @@ base class ExtensionBuildManager {
     required this._featureFlags,
     required this._logger,
     this._config,
+    this._platform,
   });
 
   final Config? _config;
   final ExtensionManager _extensionManager;
   final FeatureFlags _featureFlags;
   final Logger _logger;
+  final Platform? _platform;
 
   List<ExtensionBuildTarget>? _cachedBuildTargets;
   List<ExtensionAssembleTarget>? _cachedAssembleTargets;
@@ -191,79 +195,18 @@ base class ExtensionBuildManager {
     return _resolveExtensionConfiguration(connection);
   }
 
-  // TODO(bkonyi): Replace with ExtensionConfiguration.resolveConfigurationValues
-  // once https://github.com/flutter/flutter/pull/197249 lands.
-  Future<List<T>> _fetchConfigurationList<T>(
-    ExtensionConnection connection,
-    String method,
-    String entityName,
-    T Function(Map<String, Object?>) fromJson,
-  ) async {
-    try {
-      final Object? rawResult = await connection.sendRequest(method);
-      if (rawResult is! List<Object?>) {
-        throw ToolExtensionException(
-          'Invalid $entityName response from extension "${connection.extensionName}": '
-          'expected List, got ${rawResult.runtimeType}.',
-        );
-      }
-      return <T>[
-        for (final Object? element in rawResult)
-          if (element case final Map<String, Object?> map)
-            fromJson(map)
-          else
-            throw ToolExtensionException(
-              'Invalid $entityName entry from extension "${connection.extensionName}": '
-              'expected Map, got ${element.runtimeType}.',
-            ),
-      ];
-    } on ToolExtensionException {
-      rethrow;
-    } on Object catch (e) {
-      throw ToolExtensionException(
-        'Failed to fetch $entityName from extension "${connection.extensionName}": $e',
-      );
-    }
-  }
-
   Future<Map<String, Object?>> _resolveExtensionConfiguration(
     ExtensionConnection connection,
   ) async {
     if (!connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
       return const <String, Object?>{};
     }
-    final List<FeatureFlag> featureFlags = await _fetchConfigurationList<FeatureFlag>(
-      connection,
-      ConfigurationExtension.getFeatureFlagsMethod,
-      'feature flags',
-      FeatureFlag.fromJson,
+    return ExtensionConfiguration.resolveConfigurationValues(
+      config: _config,
+      environment: _platform?.environment ?? const <String, String>{},
+      extension: ConfigurationExtensionClient(connection, logger: _logger, throwOnError: true),
+      extensionName: connection.extensionName,
     );
-    final List<ConfigOption> configOptions = await _fetchConfigurationList<ConfigOption>(
-      connection,
-      ConfigurationExtension.getConfigurationsMethod,
-      'config options',
-      ConfigOption.fromJson,
-    );
-    final snapshot = <String, Object?>{};
-    for (final FeatureFlag(:String name, :bool enabledByDefault) in featureFlags) {
-      if (name.isEmpty) {
-        continue;
-      }
-      final Object? persisted = _config?.getValue(name);
-      snapshot[name] = persisted is bool ? persisted : enabledByDefault;
-    }
-    for (final ConfigOption(:String name, :String? value) in configOptions) {
-      if (name.isEmpty) {
-        continue;
-      }
-      final Object? persisted = _config?.getValue(name);
-      if (persisted is String) {
-        snapshot[name] = persisted;
-      } else if (value != null) {
-        snapshot[name] = value;
-      }
-    }
-    return snapshot;
   }
 
   /// Triggers a custom `flutter build` target for [targetName] by routing to the
