@@ -8,6 +8,11 @@ and what GN shape it stands in for -- is in the reference documents under
 directory: the toolchain configurations
 (`engine/src/flutter/build/bazel/toolchains/`), `packages/flutter/test/framework_tests.bzl`.
 
+No file here is an executable file. A rule gives a script to its interpreter --
+`/bin/bash`, the hermetic `@cpython3` -- rather than running it as a program:
+the repository's analyze shard (`dev/bots/analyze.dart`, `kExecutableAllowlist`)
+allows no executable file outside `engine/` but those its list names.
+
 | Directory | File | Role |
 | --- | --- | --- |
 | `cc/` | `copts.bzl` | What GN adds per target rather than per toolchain, for `BUILD` files to spell out: `FLUTTER_COPTS` / `FLUTTER_LOCAL_DEFINES` for first-party code (`chromium_code`, `//flutter:config`; the defines select by platform -- none on wasm, where GN's `chromium_code` is empty, `_FORTIFY_SOURCE=2` besides the C99 macros on Android, macOS and iOS) and `FLUTTER_THIRD_PARTY_COPTS` for overlays (`no_chromium_code`). |

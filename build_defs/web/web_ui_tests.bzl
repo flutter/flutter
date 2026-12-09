@@ -402,13 +402,15 @@ def _web_ui_test_impl(ctx):
         if directory not in tool_directories:
             tool_directories.append(directory)
 
+    # felt_test_run.sh is given to bash, not run as a program: no file of
+    # build_defs/ is an executable file (build_defs/README.md).
     launcher = ctx.actions.declare_file(ctx.label.name + ".launcher.sh")
     ctx.actions.write(launcher, """#!/bin/bash
 # {label}: felt's run step on one compiled test (felt_test_run.sh).
 set -euo pipefail
 root="$PWD"
 export {variable}="$root/{browser}"
-{env}{path}exec "$root/{run}" "$root/{dart}" "{package}" "{web_tests}" "{bundle}" "{suite}" "$@"
+{env}{path}exec /bin/bash "$root/{run}" "$root/{dart}" "{package}" "{web_tests}" "{bundle}" "{suite}" "$@"
 """.format(
         label = ctx.label,
         variable = ctx.attr.browser_variable,
