@@ -779,11 +779,9 @@ class ToolDependencies {
         );
 
     final extensionBuildManager = ExtensionBuildManager(
-      config: finalConfig,
       extensionManager: extensionManager,
       featureFlags: finalFeatureFlags,
       logger: finalLogger,
-      platform: finalPlatform,
     );
 
     final extensionCleanManager = ExtensionCleanManager(

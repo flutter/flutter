@@ -114,11 +114,9 @@ ExtensionAssembleContext _testAssembleContext({
     toolContext: FakeToolContext(config: config, logger: resolvedLogger, platform: platform),
   );
   final buildManager = ExtensionBuildManager(
-    config: config,
     extensionManager: manager,
     featureFlags: resolvedFlags,
     logger: resolvedLogger,
-    platform: platform,
   );
   return (manager, buildManager);
 }
@@ -1701,9 +1699,7 @@ void main() {
           assembleCommand,
         ).run(<String>['assemble', '-o', '/out', '-d', 'BuildMode=debug', 'config-error-assemble']),
         throwsToolExit(
-          message:
-              'Failed to resolve configuration for assemble target "config-error-assemble": '
-              'Config backend unavailable.',
+          message: 'Failed to resolve extension configuration: Config backend unavailable.',
         ),
       );
     });
@@ -1720,7 +1716,7 @@ void main() {
         addTearDown(manager.dispose);
 
         await expectLater(
-          () => buildManager.getAssembleTargetConfiguration('flaky-config-assemble'),
+          () => buildManager.getAssembleConfigurations(const <String>['flaky-config-assemble']),
           throwsA(
             isA<ToolExtensionException>().having(
               (ToolExtensionException e) => e.message,
@@ -1730,8 +1726,10 @@ void main() {
           ),
         );
         expect(
-          await buildManager.getAssembleTargetConfiguration('flaky-config-assemble'),
-          equals(const <String, Object?>{'flaky-sdk': '/opt/flaky'}),
+          await buildManager.getAssembleConfigurations(const <String>['flaky-config-assemble']),
+          equals(const <String, Map<String, Object?>>{
+            'flaky_config_ext': <String, Object?>{'flaky-sdk': '/opt/flaky'},
+          }),
         );
       },
     );

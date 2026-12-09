@@ -9,11 +9,8 @@ import 'package:flutter_tools_core/json.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:meta/meta.dart';
 
-import '../base/config.dart';
 import '../base/logger.dart';
-import '../base/platform.dart';
 import '../features.dart';
-import 'config.dart';
 import 'extension_discovery.dart';
 import 'extension_manager.dart';
 
@@ -41,15 +38,11 @@ base class ExtensionBuildManager {
     required this._extensionManager,
     required this._featureFlags,
     required this._logger,
-    this._config,
-    this._platform,
   });
 
-  final Config? _config;
   final ExtensionManager _extensionManager;
   final FeatureFlags _featureFlags;
   final Logger _logger;
-  final Platform? _platform;
 
   List<ExtensionBuildTarget>? _cachedBuildTargets;
   List<ExtensionAssembleTarget>? _cachedAssembleTargets;
@@ -184,40 +177,60 @@ base class ExtensionBuildManager {
     return targets;
   }
 
-  /// Returns the snapshot of extension-owned `flutter config` values for the
-  /// extension that owns assemble target [targetName].
-  Future<Map<String, Object?>> getAssembleTargetConfiguration(String targetName) async {
-    await getAssembleTargets();
-    final ExtensionConnection? connection = _assembleTargetToConnection[targetName];
-    if (connection == null) {
-      return const <String, Object?>{};
-    }
-    return _resolveExtensionConfiguration(connection);
-  }
-
-  Future<Map<String, Object?>> _resolveExtensionConfiguration(
-    ExtensionConnection connection,
+  /// Resolves extension-owned `flutter config` values for all extensions owning
+  /// [targetNames] or their transitive extension target dependencies, keyed by
+  /// extension name.
+  Future<Map<String, Map<String, Object?>>> getAssembleConfigurations(
+    Iterable<String> targetNames,
   ) async {
-    if (!connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)) {
-      return const <String, Object?>{};
+    final List<ExtensionAssembleTarget> targets = await getAssembleTargets();
+    final targetsByName = <String, ExtensionAssembleTarget>{
+      for (final target in targets) target.name: target,
+    };
+    final visitedTargets = <String>{};
+    final connectionsByName = <String, ExtensionConnection>{};
+    void visit(String targetName) {
+      if (!visitedTargets.add(targetName)) {
+        return;
+      }
+      final ExtensionAssembleTarget? target = targetsByName[targetName];
+      if (target == null) {
+        return;
+      }
+      if (_assembleTargetToConnection[targetName] case final connection?) {
+        connectionsByName[connection.extensionName] = connection;
+      }
+      target.dependencies.forEach(visit);
     }
-    return ExtensionConfiguration.resolveConfigurationValues(
-      config: _config,
-      environment: _platform?.environment ?? const <String, String>{},
-      extension: ConfigurationExtensionClient(connection, logger: _logger, throwOnError: true),
-      extensionName: connection.extensionName,
-    );
+
+    targetNames.forEach(visit);
+    final configs = <String, Map<String, Object?>>{};
+    for (final MapEntry(key: String extensionName, value: ExtensionConnection connection)
+        in connectionsByName.entries) {
+      final Map<String, Object?> config = await _extensionManager.resolveConfigurationValues(
+        connection,
+      );
+      if (config.isNotEmpty) {
+        configs[extensionName] = config;
+      }
+    }
+    return configs;
   }
 
   /// Triggers a custom `flutter build` target for [targetName] by routing to the
   /// owning extension, throwing a [ToolExtensionException] if the build fails.
   ///
   /// The owning extension's live `flutter config` snapshot is resolved by this
-  /// manager and populated on the outgoing RPC payload.
+  /// manager and populated on the outgoing RPC payload; callers must leave
+  /// [ExtensionBuildContext.configuration] empty.
   Future<ExtensionBuildResult> build({
     required ExtensionBuildContext context,
     required String targetName,
   }) async {
+    assert(
+      context.configuration.isEmpty,
+      'ExtensionBuildManager.build populates configuration from the owning extension.',
+    );
     final ExtensionConnection connection = await _resolveTargetConnection(
       codeSizeDirectory: context.codeSizeDirectory,
       connectionMap: _buildTargetToConnection,
@@ -229,9 +242,8 @@ base class ExtensionBuildManager {
       targetKind: 'build',
       targetName: targetName,
     );
-    final Map<String, Object?> resolvedConfiguration = await _resolveExtensionConfiguration(
-      connection,
-    );
+    final Map<String, Object?> resolvedConfiguration = await _extensionManager
+        .resolveConfigurationValues(connection);
     final Map<String, Object?> contextParams = context.toMap();
     if (resolvedConfiguration.isNotEmpty) {
       contextParams[ExtensionBuildContext.configurationKey] = resolvedConfiguration;
@@ -351,6 +363,8 @@ base class ExtensionBuildManager {
       return await connection.sendRequest(
         rpcMethod,
         params: <String, Object?>{BuildService.targetNameParam: targetName, ...contextParams},
+        // TODO(bkonyi): Support heartbeat / liveness monitoring for long-running
+        // RPCs, https://github.com/flutter/flutter/issues/193955.
         timeout: null,
       );
     } on ToolExtensionException {

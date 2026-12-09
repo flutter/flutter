@@ -22,7 +22,6 @@ import '../context/apple_context.dart';
 import '../context/tool_context.dart';
 import '../experimental/extension_build_manager.dart';
 import '../features.dart';
-import '../flutter_manifest.dart';
 import '../macos/xcode.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart' show FlutterGlobalOptions;
@@ -304,7 +303,6 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
     final ToolContext(:Artifacts artifacts, :Cache cache, :Config config, :FileSystem fs) =
         toolContext;
     final Directory projectDir = fs.currentDirectory;
-    final FlutterManifest manifest = project.manifest;
     final BuildInfo buildInfo = await getBuildInfo();
     final Directory outputDir = resolveExtensionOutputDir(
       buildMode: buildInfo.mode,
@@ -327,8 +325,8 @@ class ExtensionBuildSubCommand extends BuildSubCommand {
       await _buildManager.build(
         context: createExtensionBuildContext(
           buildInfo: buildInfo,
-          defaultBuildName: manifest.buildName,
-          defaultBuildNumber: manifest.buildNumber,
+          defaultBuildName: project.manifest.buildName,
+          defaultBuildNumber: project.manifest.buildNumber,
           fileSystem: fs,
           flutterRoot: fs.directory(cache.flutterRoot).uri,
           mainPath: fs.file(targetFile).absolute.path,

@@ -724,7 +724,7 @@ void main() {
           },
           const <String, Object?>{'trackWidgetCreation': null},
           const <String, Object?>{'treeShakeIcons': null},
-          const <String, Object?>{'dartObfuscation': null},
+          const <String, Object?>{'dartObfuscation': 'not-a-bool'},
         ];
         for (final override in invalidOverrides) {
           expect(
@@ -733,6 +733,10 @@ void main() {
             reason: 'Expected FormatException for override: $override',
           );
         }
+        final parsedWithoutObfuscation = ExtensionBuildContext.fromJson(
+          <String, Object?>{...validBaseMap}..remove('dartObfuscation'),
+        );
+        expect(parsedWithoutObfuscation.dartObfuscation, isFalse);
       },
     );
 

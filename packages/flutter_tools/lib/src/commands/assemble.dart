@@ -411,59 +411,29 @@ class AssembleCommand extends FlutterCommand {
     return results;
   }
 
-  static void _collectExtensionTargets(
-    Target root,
-    Set<String> visited,
-    List<ExtensionTarget> out,
-  ) {
-    if (root is! ExtensionTarget || !visited.add(root.name)) {
-      return;
-    }
-    out.add(root);
-    for (final Target dep in root.dependencies) {
-      _collectExtensionTargets(dep, visited, out);
-    }
-  }
-
   @override
   Future<FlutterCommandResult> runCommand() async {
     final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
     final List<Target> targets = await createTargets();
     final extensionDefines = <String, String>{};
-    final ExtensionBuildManager? extensionBuildManager = _extensionBuildManager;
-    if (extensionBuildManager != null) {
-      final visited = <String>{};
-      final extensionTargets = <ExtensionTarget>[];
-      for (final target in targets) {
-        _collectExtensionTargets(target, visited, extensionTargets);
-      }
-      if (extensionTargets.isNotEmpty) {
-        final extensionConfigs = <String, Map<String, Object?>>{};
-        final resolvedExtensions = <String>{};
-        for (final extTarget in extensionTargets) {
-          final String extensionName = extensionBuildManager.extensionNameForAssembleTarget(
-            extTarget.name,
-          );
-          if (!resolvedExtensions.add(extensionName)) {
-            continue;
-          }
-          try {
-            final Map<String, Object?> config = await extensionBuildManager
-                .getAssembleTargetConfiguration(extTarget.name);
-            if (config.isNotEmpty) {
-              extensionConfigs[extensionName] = config;
-            }
-          } on ToolExtensionException catch (e) {
-            throwToolExit(
-              e.message.isNotEmpty
-                  ? 'Failed to resolve configuration for assemble target "${extTarget.name}": ${e.message}'
-                  : 'Failed to resolve configuration for assemble target "${extTarget.name}".',
+    if (_extensionBuildManager case final extensionBuildManager?) {
+      final Iterable<String> extensionTargetNames = targets.whereType<ExtensionTarget>().map(
+        (ExtensionTarget target) => target.name,
+      );
+      if (extensionTargetNames.isNotEmpty) {
+        try {
+          final Map<String, Map<String, Object?>> extensionConfigs = await extensionBuildManager
+              .getAssembleConfigurations(extensionTargetNames);
+          if (extensionConfigs.isNotEmpty) {
+            extensionDefines[kExtensionConfigDefines] = encodeExtensionConfigDefines(
+              extensionConfigs,
             );
           }
-        }
-        if (extensionConfigs.isNotEmpty) {
-          extensionDefines[kExtensionConfigDefines] = encodeExtensionConfigDefines(
-            extensionConfigs,
+        } on ToolExtensionException catch (e) {
+          throwToolExit(
+            e.message.isNotEmpty
+                ? 'Failed to resolve extension configuration: ${e.message}'
+                : 'Failed to resolve extension configuration.',
           );
         }
       }

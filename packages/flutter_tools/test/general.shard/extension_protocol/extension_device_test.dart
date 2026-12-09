@@ -990,6 +990,10 @@ void main() {
 
       final fs = MemoryFileSystem.test();
       fs.currentDirectory = fs.directory('/workspace/app')..createSync(recursive: true);
+      fs.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('''
+name: test_app
+version: 1.2.3+7
+''');
       final _FakeExtensionBuildManager buildManager = _createBuildManager(logger: logger);
       final device = ExtensionBackedDevice(
         buildManager: buildManager,
@@ -1010,6 +1014,8 @@ void main() {
       expect(buildManager.lastTargetName, 'custom-linux-build');
       expect(buildManager.lastBuildContext?.targetDeviceId, 'test_device_id');
       expect(buildManager.lastBuildContext?.mainPath, '/workspace/app/lib/main.dart');
+      expect(buildManager.lastBuildContext?.buildName, '1.2.3');
+      expect(buildManager.lastBuildContext?.buildNumber, '7');
       expect(buildManager.lastBuildContext?.trackWidgetCreation, isTrue);
       expect(buildManager.lastBuildContext?.treeShakeIcons, isFalse);
 

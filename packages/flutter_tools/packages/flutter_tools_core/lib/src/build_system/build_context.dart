@@ -52,7 +52,7 @@ class ExtensionBuildContext {
     codeSizeDirectory: json.nullableDirectoryUri(codeSizeDirectoryKey),
     configuration: _parseOptionalConfigurationMap(json, configurationKey),
     dartDefines: _parseOptionalStringMap(json, dartDefinesKey),
-    dartObfuscation: json.requiredField<bool>(dartObfuscationKey),
+    dartObfuscation: json.optionalField<bool>(dartObfuscationKey, defaultValue: false),
     extraFrontEndOptions: json.stringIterable(extraFrontEndOptionsKey).toList(),
     extraGenSnapshotOptions: json.stringIterable(extraGenSnapshotOptionsKey).toList(),
     flavor: json.nullableField<String>(flavorKey),
@@ -316,7 +316,10 @@ class ExtensionAssembleContext {
     codeSizeDirectory: json.nullableDirectoryUri(ExtensionBuildContext.codeSizeDirectoryKey),
     configuration: _parseOptionalConfigurationMap(json, ExtensionBuildContext.configurationKey),
     dartDefines: _parseOptionalStringMap(json, ExtensionBuildContext.dartDefinesKey),
-    dartObfuscation: json.requiredField<bool>(ExtensionBuildContext.dartObfuscationKey),
+    dartObfuscation: json.optionalField<bool>(
+      ExtensionBuildContext.dartObfuscationKey,
+      defaultValue: false,
+    ),
     extraDefines: _parseOptionalStringMap(json, extraDefinesKey),
     extraFrontEndOptions: json
         .stringIterable(ExtensionBuildContext.extraFrontEndOptionsKey)

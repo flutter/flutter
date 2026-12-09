@@ -86,14 +86,11 @@ class ExtensionConfiguration {
   /// `"extensions"[extensionName]` in [config], falling back to legacy
   /// top-level [aliases].
   static Object? lookupSettingValue(
-    Config? config,
+    Config config,
     String key, {
     required String extensionName,
     List<String> aliases = const <String>[],
   }) {
-    if (config == null) {
-      return null;
-    }
     if (config.getValue(extensionsSettingsKey) case final Map<String, Object?> extensionsMap) {
       if (extensionsMap[extensionName] case final Map<String, Object?> pkgMap) {
         if (pkgMap[key] case final Object value) {
@@ -165,7 +162,7 @@ class ExtensionConfiguration {
   /// Resolves the value of [flag] (`environmentOverride` > persisted
   /// `"extensions"` setting > [FeatureFlag.enabledByDefault]).
   static bool resolveFeatureFlagValue(
-    Config? config,
+    Config config,
     FeatureFlag flag, {
     required Map<String, String> environment,
     required String extensionName,
@@ -190,7 +187,7 @@ class ExtensionConfiguration {
   /// `"extensions"` setting / legacy [ConfigOption.aliases] >
   /// [ConfigOption.value]).
   static String? resolveConfigOptionValue(
-    Config? config,
+    Config config,
     ConfigOption option, {
     required Map<String, String> environment,
     required String extensionName,
@@ -248,7 +245,7 @@ class ExtensionConfiguration {
   /// (`environmentOverride` > `"extensions"` settings > default value; `bool`
   /// for feature flags, `String` for options, omitting unset keys).
   static Future<Map<String, Object?>> resolveConfigurationValues({
-    required Config? config,
+    required Config config,
     required Map<String, String> environment,
     required ConfigurationExtension extension,
     required String extensionName,
@@ -319,14 +316,12 @@ final class ConfigurationExtensionClient extends ConfigurationExtension {
     this.connection, {
     required this._logger,
     this._defaultTitle = 'Tool Extension Configuration',
-    this._throwOnError = false,
   });
 
   /// The active extension isolate connection.
   final ExtensionConnection connection;
   final String _defaultTitle;
   final Logger _logger;
-  final bool _throwOnError;
   String? _titleCache;
 
   @override
@@ -372,31 +367,22 @@ final class ConfigurationExtensionClient extends ConfigurationExtension {
         );
         return results;
       }
-      final message =
-          'Extension "${connection.extensionName}" returned an invalid $entityName response for "$method": '
-          'expected List, got ${rawResult.runtimeType}.';
-      if (_throwOnError) {
-        throw ToolExtensionException(message);
-      }
-      _logger.printWarning(message);
+      throw ToolExtensionException(
+        'Extension "${connection.extensionName}" returned an invalid $entityName response for '
+        '"$method": expected List, got ${rawResult.runtimeType}.',
+      );
     } on ToolExtensionException {
       rethrow;
     } on FormatException catch (err) {
-      final message =
-          'Extension "${connection.extensionName}" returned malformed $entityName for "$method": ${err.message}';
-      if (_throwOnError) {
-        throw ToolExtensionException(message);
-      }
-      _logger.printWarning(message);
-    } on Object catch (err, stack) {
-      if (_throwOnError) {
-        throw ToolExtensionException(
-          'Failed to fetch $entityName from extension "${connection.extensionName}": $err',
-        );
-      }
-      _logger.printTrace('ConfigurationExtensionClient failed to get $entityName: $err\n$stack');
+      throw ToolExtensionException(
+        'Extension "${connection.extensionName}" returned malformed $entityName for "$method": '
+        '${err.message}',
+      );
+    } on Object catch (err) {
+      throw ToolExtensionException(
+        'Failed to fetch $entityName from extension "${connection.extensionName}": $err',
+      );
     }
-    return <T>[];
   }
 
   @override
