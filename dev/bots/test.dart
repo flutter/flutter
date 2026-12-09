@@ -455,6 +455,9 @@ Future<void> _runToolTests() async {
   });
 }
 
+/// dev/snippets' tests under Bazel (dev/snippets/BUILD.bazel).
+const String _bazelSnippetsTests = '//dev/snippets:tests';
+
 Future<void> _runSnippetsTests() async {
   final String snippetsPath = path.join(flutterRoot, 'dev', 'snippets');
   final List<String> allTests = Directory(path.join(snippetsPath, 'test'))
@@ -463,13 +466,32 @@ Future<void> _runSnippetsTests() async {
       .map<String>((FileSystemEntity entry) => path.relative(entry.path, from: _toolsPath))
       .where((String testPath) => path.basename(testPath).endsWith('_test.dart'))
       .toList();
+  final List<String> testPaths = selectIndexOfTotalSubshard<String>(allTests);
 
-  await runDartTest(
-    snippetsPath,
-    forceSingleCore: true,
-    testPaths: selectIndexOfTotalSubshard<String>(allTests),
-    collectMetrics: true,
-  );
+  Future<void> runTests(List<String> testPaths, {bool allowNoTests = false}) {
+    return runDartTest(
+      snippetsPath,
+      forceSingleCore: true,
+      testPaths: testPaths,
+      collectMetrics: true,
+      allowNoTests: allowNoTests,
+    );
+  }
+
+  if (useBazel) {
+    final shard = BazelShard();
+    shard.cover(
+      <String>[_bazelSnippetsTests],
+      // The paths above are relative to the tool's directory.
+      root: _toolsPath,
+      files: testPaths,
+      whole: testPaths.length == allTests.length,
+      orElse: (List<String> testPaths) => runTests(testPaths, allowNoTests: true),
+    );
+    await shard.run();
+    return;
+  }
+  await runTests(testPaths);
 }
 
 Future<void> runForbiddenFromReleaseTests() async {
