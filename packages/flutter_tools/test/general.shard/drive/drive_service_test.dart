@@ -383,6 +383,29 @@ void main() {
     await driverService.stop();
   });
 
+  test('Detaching disposes the log reader and leaves the application running', () async {
+    final fakeVmServiceHost = FakeVmServiceHost(requests: <FakeVmServiceRequest>[]);
+    final DriverService driverService = setUpDriverService(
+      processManager: FakeProcessManager.empty(),
+      vmService: fakeVmServiceHost.vmService,
+    );
+    final logReader = FakeDeviceLogReader();
+    final device = FakeDevice(LaunchResult.failed(), logReader: logReader);
+
+    await driverService.reuseApplication(
+      Uri.parse('http://127.0.0.1:63426/1UasC_ihpXY=/'),
+      device,
+      DebuggingOptions.enabled(BuildInfo.debug),
+    );
+    await driverService.detach();
+
+    expect(logReader.isDisposed, true);
+    expect(device.didStopApp, false);
+    expect(device.didUninstallApp, false);
+    expect(device.didDispose, false);
+    expect(fakeVmServiceHost.hasRemainingExpectations, false);
+  });
+
   test('Can connect to existing application using ws URI', () async {
     final fakeVmServiceHost = FakeVmServiceHost(
       requests: <FakeVmServiceRequest>[
@@ -716,6 +739,7 @@ class FakeDartDevelopmentService extends Fake
 class FakeDeviceLogReader implements DeviceLogReader {
   final StreamController<String> _logLinesController = StreamController<String>.broadcast();
   bool isListened = false;
+  bool isDisposed = false;
 
   @override
   String get name => 'fake_log_reader';
@@ -728,6 +752,7 @@ class FakeDeviceLogReader implements DeviceLogReader {
 
   @override
   Future<void> dispose() async {
+    isDisposed = true;
     await _logLinesController.close();
   }
 
