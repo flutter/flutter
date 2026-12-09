@@ -173,10 +173,15 @@ class PlatformViewManager {
     });
   }
 
-  /// Removes a PlatformView by its `viewId` from the manager, and from the DOM.
+  /// Removes a PlatformView by its `viewId` from the manager, and from the DOM
+  /// once the frames that are being rendered are on screen.
   ///
-  /// Once a view has been cleared, calls to [knowsViewId] will fail, as if it had
-  /// never been rendered before.
+  /// If [Renderer.hasPendingRenders] is true, the content stays in the DOM
+  /// until [Renderer.waitForPendingRenders] completes. Otherwise it's removed
+  /// right away.
+  ///
+  /// Once a view has been cleared, calls to [knowsViewId] will fail right away,
+  /// as if it had never been rendered before.
   void clearPlatformView(int viewId) {
     // Remove from our cache, and then from the DOM...
     final DomElement? content = _contents.remove(viewId);
@@ -252,7 +257,12 @@ class PlatformViewManager {
 
   /// Clears the state. Used in tests.
   void debugClear() {
-    _contents.keys.toList().forEach(clearPlatformView);
+    // Remove the content right away instead of going through
+    // [clearPlatformView], which waits for pending renders, so nothing is left
+    // in the DOM when a test tears down while a frame is being rendered.
+    for (final DomElement content in _contents.values) {
+      content.remove();
+    }
     _factories.clear();
     _contents.clear();
     _invisibleViews.clear();

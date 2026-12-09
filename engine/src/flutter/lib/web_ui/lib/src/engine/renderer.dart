@@ -442,8 +442,9 @@ abstract class Renderer {
   Future<void> _waitForQueuedScenes(RenderQueue queue) async {
     final hasNext = queue.next != null;
     await _waitForScene(queue.current!);
-    // The scene that was queued next may have been replaced by a newer one,
-    // which has now taken its place as the current scene.
+    // `_kickRenderLoop` moves `next` into `current` synchronously after
+    // completing `current`, so if a scene was queued, it's `current` now
+    // (or the newer scene that replaced it).
     if (hasNext && queue.current != null) {
       await _waitForScene(queue.current!);
     }
