@@ -386,6 +386,8 @@ void main() {
       WidgetTester tester,
     ) async {
       final dispatcher = _RecordingDispatcher();
+      final HitTestDispatcher? previousDispatcher = binding.deviceEventDispatcher;
+      addTearDown(() => binding.deviceEventDispatcher = previousDispatcher);
       binding.deviceEventDispatcher = dispatcher;
       await tester.pumpWidget(buildTarget());
 
@@ -413,6 +415,8 @@ void main() {
       WidgetTester tester,
     ) async {
       final dispatcher = _RecordingDispatcher();
+      final HitTestDispatcher? previousDispatcher = binding.deviceEventDispatcher;
+      addTearDown(() => binding.deviceEventDispatcher = previousDispatcher);
       binding.deviceEventDispatcher = dispatcher;
       await tester.pumpWidget(buildTarget());
 
@@ -433,6 +437,65 @@ void main() {
       await gesture.up();
       expect(tapCount, 1);
       expect(dispatcher.events, hasLength(2));
+    });
+
+    testWidgets('routes the cancel of a test pan/zoom pointer to the framework', (
+      WidgetTester tester,
+    ) async {
+      final dispatcher = _RecordingDispatcher();
+      final HitTestDispatcher? previousDispatcher = binding.deviceEventDispatcher;
+      addTearDown(() => binding.deviceEventDispatcher = previousDispatcher);
+      binding.deviceEventDispatcher = dispatcher;
+      var cancelCount = 0;
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Listener(
+            onPointerCancel: (PointerCancelEvent event) => cancelCount++,
+            child: const Text('Target'),
+          ),
+        ),
+      );
+
+      const pointer = 25;
+      final TestGesture gesture = await tester.createGesture(
+        pointer: pointer,
+        kind: PointerDeviceKind.trackpad,
+      );
+      await gesture.panZoomStart(tester.getCenter(find.text('Target')));
+
+      binding.cancelPointer(pointer);
+      await tester.pump();
+
+      // The synthetic cancel reaches the widget instead of the device dispatcher.
+      expect(cancelCount, 1);
+      expect(dispatcher.events, isEmpty);
+    });
+
+    testWidgets('dropped device events do not stop tracking a test pointer', (
+      WidgetTester tester,
+    ) async {
+      final HitTestDispatcher? previousDispatcher = binding.deviceEventDispatcher;
+      addTearDown(() => binding.deviceEventDispatcher = previousDispatcher);
+      binding.deviceEventDispatcher = null;
+      await tester.pumpWidget(buildTarget());
+
+      const pointer = 26;
+      final Offset position = tester.getCenter(find.text('Target'));
+      final TestGesture gesture = await tester.startGesture(position, pointer: pointer);
+
+      // Without a device event dispatcher, this device event is dropped before
+      // it reaches the framework.
+      binding.handlePointerEvent(PointerUpEvent(pointer: pointer, position: position));
+
+      binding.cancelPointer(pointer);
+      await tester.pump();
+
+      expect(tapCancelCount, 1);
+      expect(tapCount, 0);
+
+      await gesture.up();
+      await tester.tap(find.text('Target'));
+      expect(tapCount, 1);
     });
   });
 

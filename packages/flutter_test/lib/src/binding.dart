@@ -1638,8 +1638,9 @@ abstract class TestWidgetsFlutterBinding extends BindingBase
   /// undesired.
   ///
   /// In a [LiveTestWidgetsFlutterBinding], a [PointerCancelEvent] synthesized
-  /// by [cancelPointer] for a pointer started by the [WidgetController] is
-  /// handled as a [TestBindingEventSource.test] event. See
+  /// by [cancelPointer] for a pointer started with
+  /// [TestBindingEventSource.test] is also handled as a
+  /// [TestBindingEventSource.test] event. See
   /// [LiveTestWidgetsFlutterBinding.handlePointerEvent].
   TestBindingEventSource get pointerEventSource => _pointerEventSource;
   TestBindingEventSource _pointerEventSource = TestBindingEventSource.device;
@@ -3166,9 +3167,10 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
   /// forwarded to [deviceEventDispatcher], unless
   /// [shouldPropagateDevicePointerEvents] is true.
   ///
-  /// A [PointerCancelEvent] synthesized by [cancelPointer] for a pointer started
-  /// by a [TestGesture] is handled as a [TestBindingEventSource.test] event, so
-  /// that the recognizers tracking that pointer are reset.
+  /// A [PointerCancelEvent] synthesized by [cancelPointer] for a pointer
+  /// started with [TestBindingEventSource.test] is handled as a
+  /// [TestBindingEventSource.test] event, so that the recognizers tracking
+  /// that pointer are reset.
   @override
   void handlePointerEvent(PointerEvent event) {
     if (_testZone != null) {
@@ -3195,6 +3197,29 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
   }
 
   void _handlePointerEvent(PointerEvent event) {
+    var isPendingTestPointerCancel = false;
+    if (event is PointerCancelEvent) {
+      isPendingTestPointerCancel = _pendingTestPointerCancels.remove(event.pointer);
+    }
+
+    final isDeviceEvent = pointerEventSource == TestBindingEventSource.device;
+    if (isPendingTestPointerCancel && isDeviceEvent) {
+      _testSourcedPointers.remove(event.pointer);
+      // GestureBinding.cancelPointer delivers its PointerCancelEvent in a
+      // microtask, after the withPointerEventSource scope of the test event
+      // that started the pointer has ended, so pointerEventSource has reverted
+      // to device. Route it as a test event so that the recognizers tracking
+      // this pointer are reset.
+      withPointerEventSource(TestBindingEventSource.test, () => _routePointerEvent(event));
+      return;
+    }
+
+    // Device events that are dropped never reach GestureBinding, so they must
+    // not change which pointers are tracked as test pointers.
+    if (isDeviceEvent && !shouldPropagateDevicePointerEvents && deviceEventDispatcher == null) {
+      return;
+    }
+
     if (event is PointerDownEvent || event is PointerPanZoomStartEvent) {
       // A new down event starts a new pointer lifecycle, which also covers a
       // recycled pointer ID.
@@ -3204,28 +3229,14 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
       } else {
         _testSourcedPointers.remove(event.pointer);
       }
-    }
-
-    var isPendingTestPointerCancel = false;
-    if (event is PointerCancelEvent) {
-      isPendingTestPointerCancel = _pendingTestPointerCancels.remove(event.pointer);
-    }
-
-    // GestureBinding only forgets the hit test of a pointer on these events.
-    if (event is PointerUpEvent || event is PointerCancelEvent || event is PointerPanZoomEndEvent) {
+    } else if (event is PointerUpEvent ||
+        event is PointerCancelEvent ||
+        event is PointerPanZoomEndEvent) {
+      // GestureBinding only forgets the hit test of a pointer on these events.
       _testSourcedPointers.remove(event.pointer);
     }
 
-    if (isPendingTestPointerCancel && pointerEventSource == TestBindingEventSource.device) {
-      // GestureBinding.cancelPointer delivers its PointerCancelEvent in a
-      // microtask, after the withPointerEventSource scope of the test event
-      // that started the pointer has ended, so pointerEventSource has reverted
-      // to device. Route it as a test event so that the recognizers tracking
-      // this pointer are reset.
-      withPointerEventSource(TestBindingEventSource.test, () => _routePointerEvent(event));
-    } else {
-      _routePointerEvent(event);
-    }
+    _routePointerEvent(event);
   }
 
   void _routePointerEvent(PointerEvent event) {
