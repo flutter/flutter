@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:ui/src/engine.dart';
+import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 /// Encapsulates view objects, and their optional metadata indexed by `viewId`.
 class FlutterViewManager {
@@ -14,8 +15,8 @@ class FlutterViewManager {
   // A map of EngineFlutterViews indexed by their viewId.
   final Map<int, EngineFlutterView> _viewData = <int, EngineFlutterView>{};
 
-  // A map of (optional) JsFlutterViewOptions, indexed by their viewId.
-  final Map<int, JsFlutterViewOptions> _jsViewOptions = <int, JsFlutterViewOptions>{};
+  // A map of (optional) FlutterViewOptions, indexed by their viewId.
+  final Map<int, ui_web.FlutterViewOptions> _viewOptions = <int, ui_web.FlutterViewOptions>{};
 
   // The controller of the [onViewCreated] stream.
   final StreamController<int> _onViewCreatedController = StreamController<int>.broadcast(
@@ -41,59 +42,59 @@ class FlutterViewManager {
     return _viewData[viewId];
   }
 
-  EngineFlutterView createAndRegisterView(JsFlutterViewOptions jsViewOptions) {
+  EngineFlutterView createAndRegisterView(ui_web.FlutterViewOptions viewOptions) {
     final view = EngineFlutterView(
       _dispatcher,
-      jsViewOptions.hostDomElement,
-      viewConstraints: jsViewOptions.viewConstraints,
+      viewOptions.hostDomElement,
+      viewConstraints: viewOptions.viewConstraints,
     );
-    registerView(view, jsViewOptions: jsViewOptions);
+    registerView(view, viewOptions: viewOptions);
     return view;
   }
 
-  /// Stores a [view] and its (optional) [jsViewOptions], indexed by `viewId`.
+  /// Stores a [view] and its (optional) [viewOptions], indexed by `viewId`.
   ///
   /// Returns the registered [view].
-  EngineFlutterView registerView(EngineFlutterView view, {JsFlutterViewOptions? jsViewOptions}) {
+  EngineFlutterView registerView(EngineFlutterView view, {ui_web.FlutterViewOptions? viewOptions}) {
     final int viewId = view.viewId;
     assert(!_viewData.containsKey(viewId)); // Adding the same view twice?
 
-    // Store the view, and the jsViewOptions, if any...
+    // Store the view, and the viewOptions, if any...
     _viewData[viewId] = view;
-    if (jsViewOptions != null) {
-      _jsViewOptions[viewId] = jsViewOptions;
+    if (viewOptions != null) {
+      _viewOptions[viewId] = viewOptions;
     }
     _onViewCreatedController.add(viewId);
 
     return view;
   }
 
-  JsFlutterViewOptions? disposeAndUnregisterView(int viewId) {
+  ui_web.FlutterViewOptions? disposeAndUnregisterView(int viewId) {
     final EngineFlutterView? view = _viewData[viewId];
     if (view == null) {
       return null;
     }
-    final JsFlutterViewOptions? options = unregisterView(viewId);
+    final ui_web.FlutterViewOptions? options = unregisterView(viewId);
     view.dispose();
     return options;
   }
 
   /// Un-registers [viewId].
   ///
-  /// Returns its [JsFlutterViewOptions] (if any).
-  JsFlutterViewOptions? unregisterView(int viewId) {
+  /// Returns its [ui_web.FlutterViewOptions] (if any).
+  ui_web.FlutterViewOptions? unregisterView(int viewId) {
     _viewData.remove(viewId);
-    final JsFlutterViewOptions? jsViewOptions = _jsViewOptions.remove(viewId);
+    final ui_web.FlutterViewOptions? viewOptions = _viewOptions.remove(viewId);
     _onViewDisposedController.add(viewId);
-    return jsViewOptions;
+    return viewOptions;
   }
 
-  /// Returns the [JsFlutterViewOptions] associated to `viewId` (if any).
+  /// Returns the [ui_web.FlutterViewOptions] associated to `viewId` (if any).
   ///
   /// This is useful for plugins and apps that need this information, and can
   /// be exposed through a method in ui_web.
-  JsFlutterViewOptions? getOptions(int viewId) {
-    return _jsViewOptions[viewId];
+  ui_web.FlutterViewOptions? getOptions(int viewId) {
+    return _viewOptions[viewId];
   }
 
   /// Returns the DOM element in which the Flutter view associated to [viewId] is embedded.

@@ -27,8 +27,8 @@ Future<void> doTests() async {
     late int viewId;
     late DomElement hostElement;
 
-    int registerViewWithOptions(JsFlutterViewOptions options) {
-      viewManager.registerView(view, jsViewOptions: options);
+    int registerViewWithOptions(FlutterViewOptions options) {
+      viewManager.registerView(view, viewOptions: options);
       return viewId;
     }
 
@@ -49,7 +49,7 @@ Future<void> doTests() async {
       });
 
       test('can retrieve hostElement for a known view', () {
-        final int viewId = registerViewWithOptions(JsFlutterViewOptions(hostElement: hostElement));
+        final int viewId = registerViewWithOptions(FlutterViewOptions(hostElement: hostElement));
 
         final JSAny? element = views.getHostElement(viewId);
 
@@ -84,13 +84,13 @@ Future<void> doTests() async {
 
     group('getInitialData', () {
       test('null when viewId is unknown', () {
-        final JSAny? element = views.getInitialData(33930);
+        final Object? element = views.getInitialData(33930);
         expect(element, isNull);
       });
 
       test('can retrieve initialData for a known view', () {
         final int viewId = registerViewWithOptions(
-          JsFlutterViewOptions(
+          FlutterViewOptions(
             hostElement: hostElement,
             initialData: InitialData(
               someInt: 42,
@@ -118,7 +118,7 @@ Future<void> doTests() async {
         final int viewId = views.addView(
           FlutterViewOptions(
             hostElement: host,
-            viewConstraints: FlutterViewConstraints(
+            viewConstraints: const FlutterViewConstraints(
               minWidth: 100.0,
               maxWidth: 500.0,
               minHeight: 100.0,

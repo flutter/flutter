@@ -15,7 +15,6 @@ import 'browser_detection.dart';
 import 'display.dart';
 import 'dom.dart';
 import 'initialization.dart';
-import 'js_interop/js_app.dart';
 import 'mouse/context_menu.dart';
 import 'mouse/cursor.dart';
 import 'navigation/history.dart';
@@ -52,7 +51,7 @@ class EngineFlutterView implements ui.FlutterView {
   factory EngineFlutterView(
     EnginePlatformDispatcher platformDispatcher,
     DomElement hostElement, {
-    JsViewConstraints? viewConstraints,
+    ui_web.FlutterViewConstraints? viewConstraints,
   }) = _EngineFlutterViewImpl;
 
   EngineFlutterView._(
@@ -62,8 +61,8 @@ class EngineFlutterView implements ui.FlutterView {
     // multi-view mode, the host element is required for each view (as reflected
     // by the public `EngineFlutterView` constructor).
     DomElement? hostElement, {
-    JsViewConstraints? viewConstraints,
-  }) : _jsViewConstraints = viewConstraints,
+    ui_web.FlutterViewConstraints? viewConstraints,
+  }) : _viewConstraints = viewConstraints,
        embeddingStrategy = EmbeddingStrategy.create(hostElement: hostElement),
        dimensionsProvider = DimensionsProvider.create(hostElement: hostElement) {
     // The embeddingStrategy will take care of cleaning up the rootElement on
@@ -181,10 +180,10 @@ class EngineFlutterView implements ui.FlutterView {
   ViewConstraints get physicalConstraints {
     final double dpr = devicePixelRatio;
     final ui.Size currentLogicalSize = physicalSize / dpr;
-    return ViewConstraints.fromJs(_jsViewConstraints, currentLogicalSize) * dpr;
+    return ViewConstraints.fromFlutterViewConstraints(_viewConstraints, currentLogicalSize) * dpr;
   }
 
-  final JsViewConstraints? _jsViewConstraints;
+  final ui_web.FlutterViewConstraints? _viewConstraints;
 
   late final EngineSemanticsOwner semantics = EngineSemanticsOwner(viewId, dom.semanticsHost);
 
@@ -829,15 +828,18 @@ class ViewConstraints implements ui.ViewConstraints {
       minHeight = size.height,
       maxHeight = size.height;
 
-  /// Converts JsViewConstraints into ViewConstraints.
+  /// Converts [ui_web.FlutterViewConstraints] into [ViewConstraints].
   ///
-  /// Since JsViewConstraints are expressed by the user, in logical pixels, this
-  /// conversion uses logical pixels for the current size as well.
+  /// Since [ui_web.FlutterViewConstraints] are expressed by the user in logical
+  /// pixels, this conversion uses logical pixels for the current size as well.
   ///
   /// The resulting ViewConstraints object will be multiplied by devicePixelRatio
   /// later to compute the physicalViewConstraints, which is what the framework
   /// uses.
-  factory ViewConstraints.fromJs(JsViewConstraints? constraints, ui.Size currentLogicalSize) {
+  factory ViewConstraints.fromFlutterViewConstraints(
+    ui_web.FlutterViewConstraints? constraints,
+    ui.Size currentLogicalSize,
+  ) {
     if (constraints == null) {
       return ViewConstraints.tight(currentLogicalSize);
     }

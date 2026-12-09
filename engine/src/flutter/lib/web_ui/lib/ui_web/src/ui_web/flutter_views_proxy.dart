@@ -31,14 +31,18 @@ class FlutterViewManagerProxy {
     return _viewManager.getHostElement(viewId) as JSAny?;
   }
 
-  /// Returns the `initialData` configuration value passed from JS when `viewId` was added.
+  /// Returns the `initialData` configuration value passed when `viewId` was added.
   ///
-  /// Developers can access the initial data from Dart in two ways:
-  ///  * Defining their own `staticInterop` class that describes what you're
+  /// When the view is added from Dart via [addView], this returns the
+  /// [FlutterViewOptions.initialData] object as-is.
+  ///
+  /// When the view is added from JS, this returns a `JSAny?` value, which
+  /// developers can access from Dart in two ways:
+  ///  * Defining their own JS-interop extension type that describes what you're
   ///    passing to your views, to retain type safety on Dart (preferred).
   ///  * Calling [NullableUndefineableJSAnyExtension.dartify] and accessing the
   ///    returned object as if it were a [Map] (not recommended).
-  JSAny? getInitialData(int viewId) {
+  Object? getInitialData(int viewId) {
     return _viewManager.getOptions(viewId)?.initialData;
   }
 
@@ -76,10 +80,7 @@ class FlutterViewManagerProxy {
 ///
 /// Describes the configuration of a view embedded into a web page, including its
 /// DOM container element, layout constraints, and optional initial data payload.
-///
-/// This is a JS-interop extension type that describes the same JavaScript options
-/// object passed to `app.addView(...)` from JavaScript.
-extension type FlutterViewOptions._(JSObject _) implements JSObject {
+class FlutterViewOptions {
   /// Creates options for a new Flutter view.
   ///
   /// The [hostElement] parameter is required and specifies the DOM container element
@@ -89,56 +90,34 @@ extension type FlutterViewOptions._(JSObject _) implements JSObject {
   ///
   /// [initialData] is an optional custom object passed to the view, which can later be retrieved
   /// via [FlutterViewManagerProxy.getInitialData].
-  factory FlutterViewOptions({
-    required JSObject hostElement,
-    FlutterViewConstraints? viewConstraints,
-    Object? initialData,
-  }) => FlutterViewOptions._js(
-    hostElement: hostElement,
-    viewConstraints: viewConstraints,
-    initialData: initialData?.toJSAnyDeep,
-  );
-
-  external factory FlutterViewOptions._js({
-    required JSObject hostElement,
-    FlutterViewConstraints? viewConstraints,
-    JSAny? initialData,
-  });
+  const FlutterViewOptions({required this.hostElement, this.viewConstraints, this.initialData});
 
   /// The DOM element into which the Flutter view will be embedded.
-  external JSObject get hostElement;
+  final JSObject hostElement;
 
   /// The constraints for the Flutter view.
-  external FlutterViewConstraints? get viewConstraints;
+  final FlutterViewConstraints? viewConstraints;
 
   /// Optional initial data to pass to the Flutter view.
-  external JSAny? get initialData;
+  final Object? initialData;
 }
 
 /// Constraints for the size of an embedded Flutter view.
 ///
 /// All dimension attributes are expressed in *logical* pixels.
-///
-/// This is a JS-interop extension type wrapping the underlying JavaScript constraints object,
-/// maintaining compatibility with the engine's JavaScript `ViewConstraints` API.
-extension type FlutterViewConstraints._(JSObject _) implements JSObject {
+class FlutterViewConstraints {
   /// Creates constraints for a Flutter view in logical pixels.
-  external factory FlutterViewConstraints({
-    double? minWidth,
-    double? maxWidth,
-    double? minHeight,
-    double? maxHeight,
-  });
+  const FlutterViewConstraints({this.minWidth, this.maxWidth, this.minHeight, this.maxHeight});
 
   /// The minimum width of the Flutter view, in logical pixels.
-  external double? get minWidth;
+  final double? minWidth;
 
   /// The maximum width of the Flutter view, in logical pixels.
-  external double? get maxWidth;
+  final double? maxWidth;
 
   /// The minimum height of the Flutter view, in logical pixels.
-  external double? get minHeight;
+  final double? minHeight;
 
   /// The maximum height of the Flutter view, in logical pixels.
-  external double? get maxHeight;
+  final double? maxHeight;
 }
