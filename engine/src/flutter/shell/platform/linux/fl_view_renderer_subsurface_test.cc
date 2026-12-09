@@ -368,4 +368,169 @@ TEST_F(FlViewRendererSubsurfaceScalingTest, ScaleChangeDuplicateIsIgnored) {
 
   present_frame(width, height, scale_x2);
 }
+
+TEST_F(FlViewRendererSubsurfaceTest, ParentShowHideUpdatesParentSurface) {
+  ::testing::NiceMock<flutter::testing::MockEpoxy> epoxy;
+  ::testing::NiceMock<flutter::testing::MockWayland> wayland;
+
+  // Pretend the widget is on Wayland, using the mock Wayland display.
+  GdkDisplay* display =
+      GDK_DISPLAY(g_object_new(gdk_wayland_display_get_type(), nullptr));
+  GdkWindow* window =
+      GDK_WINDOW(g_object_new(gdk_wayland_window_get_type(), nullptr));
+  struct wl_surface* initial_parent_surface =
+      flutter::testing::fl_mock_wayland_get_surface();
+  struct wl_surface* replacement_parent_surface =
+      flutter::testing::fl_mock_wayland_get_surface();
+  GtkWidget* toplevel = gtk_offscreen_window_new();
+  ON_CALL(gtk, gtk_widget_get_display(::testing::_))
+      .WillByDefault(::testing::Return(display));
+  ON_CALL(gtk, gdk_wayland_display_get_wl_display(display))
+      .WillByDefault(
+          ::testing::Return(flutter::testing::fl_mock_wayland_get_display()));
+  ON_CALL(gtk, gtk_widget_get_toplevel(::testing::_))
+      .WillByDefault(::testing::Return(toplevel));
+  ON_CALL(gtk, gtk_widget_get_window(::testing::_))
+      .WillByDefault(::testing::Return(window));
+  ON_CALL(gtk, gdk_wayland_window_get_wl_surface(window))
+      .WillByDefault(::testing::Return(initial_parent_surface));
+
+  FlViewRendererSubsurface* renderer =
+      fl_view_renderer_subsurface_new(engine, FALSE);
+  constexpr size_t width = 100;
+  constexpr size_t height = 100;
+  gtk_widget_set_size_request(GTK_WIDGET(renderer), width, height);
+  gtk_container_add(GTK_CONTAINER(toplevel), GTK_WIDGET(renderer));
+  gtk_widget_show_all(toplevel);
+
+  g_autoptr(FlFramebuffer) framebuffer =
+      fl_framebuffer_new(GL_RGB, width, height, FALSE);
+  FlutterBackingStore backing_store = {
+      .type = kFlutterBackingStoreTypeOpenGL,
+      .open_gl = {.framebuffer = {.user_data = framebuffer}}};
+  FlutterLayer layer = {.type = kFlutterLayerContentTypeBackingStore,
+                        .backing_store = &backing_store,
+                        .offset = {0, 0},
+                        .size = {width, height}};
+  const FlutterLayer* layers[1] = {&layer};
+
+  // The initial surface accepts a frame.
+  EXPECT_CALL(epoxy, eglSwapBuffers()).Times(1);
+  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1);
+  EXPECT_TRUE(::testing::Mock::VerifyAndClearExpectations(&epoxy));
+
+  // Simulate hiding and showing the toplevel. GTK destroys the old wl_surface,
+  // and the replacement does not exist yet when the child is mapped.
+  ON_CALL(gtk, gdk_wayland_window_get_wl_surface(window))
+      .WillByDefault(::testing::Return(nullptr));
+  gtk_widget_unmap(GTK_WIDGET(renderer));
+  gtk_widget_map(GTK_WIDGET(renderer));
+
+  // Old surface has been cleared, so frames will not be presented.
+  EXPECT_CALL(epoxy, eglSwapBuffers()).Times(0);
+  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1);
+  EXPECT_TRUE(::testing::Mock::VerifyAndClearExpectations(&epoxy));
+
+  // GTK has created and mapped a new toplevel surface.
+  ON_CALL(gtk, gdk_wayland_window_get_wl_surface(window))
+      .WillByDefault(::testing::Return(replacement_parent_surface));
+  GdkEvent* map_event = gdk_event_new(GDK_MAP);
+  gboolean handled = FALSE;
+  g_signal_emit_by_name(toplevel, "map-event", map_event, &handled);
+  gdk_event_free(map_event);
+  EXPECT_FALSE(handled);
+
+  // Subsurface was recreated, so the presentation must take place.
+  EXPECT_CALL(epoxy, eglSwapBuffers()).Times(1);
+  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1);
+  EXPECT_TRUE(::testing::Mock::VerifyAndClearExpectations(&epoxy));
+
+  // Process the notifications of the presented frames.
+  while (g_main_context_iteration(nullptr, FALSE)) {
+  }
+
+  fl_gtk_widget_destroy(toplevel);
+  flutter::testing::fl_mock_wayland_free_surface(initial_parent_surface);
+  flutter::testing::fl_mock_wayland_free_surface(replacement_parent_surface);
+}
+
+TEST_F(FlViewRendererSubsurfaceTest,
+       HierarchyChangeImmediatelyUpdatesParentSurface) {
+  ::testing::NiceMock<flutter::testing::MockEpoxy> epoxy;
+  ::testing::NiceMock<flutter::testing::MockWayland> wayland;
+
+  // Pretend the widget is on Wayland, using the mock Wayland display.
+  GdkDisplay* display =
+      GDK_DISPLAY(g_object_new(gdk_wayland_display_get_type(), nullptr));
+  GdkWindow* window =
+      GDK_WINDOW(g_object_new(gdk_wayland_window_get_type(), nullptr));
+  struct wl_surface* initial_parent_surface =
+      flutter::testing::fl_mock_wayland_get_surface();
+  struct wl_surface* replacement_parent_surface =
+      flutter::testing::fl_mock_wayland_get_surface();
+  GtkWidget* initial_toplevel = gtk_offscreen_window_new();
+  GtkWidget* replacement_toplevel = gtk_offscreen_window_new();
+  ON_CALL(gtk, gtk_widget_get_display(::testing::_))
+      .WillByDefault(::testing::Return(display));
+  ON_CALL(gtk, gdk_wayland_display_get_wl_display(display))
+      .WillByDefault(
+          ::testing::Return(flutter::testing::fl_mock_wayland_get_display()));
+  ON_CALL(gtk, gtk_widget_get_window(::testing::_))
+      .WillByDefault(::testing::Return(window));
+
+  GtkWidget* current_toplevel = initial_toplevel;
+  struct wl_surface* current_parent_surface = initial_parent_surface;
+
+  ON_CALL(gtk, gtk_widget_get_toplevel(::testing::_))
+      .WillByDefault([&](GtkWidget*) { return current_toplevel; });
+  ON_CALL(gtk, gdk_wayland_window_get_wl_surface(window))
+      .WillByDefault([&](GdkWindow*) { return current_parent_surface; });
+
+  FlViewRendererSubsurface* renderer =
+      fl_view_renderer_subsurface_new(engine, FALSE);
+  constexpr size_t width = 100;
+  constexpr size_t height = 100;
+  gtk_container_add(GTK_CONTAINER(initial_toplevel), GTK_WIDGET(renderer));
+  gtk_widget_show_all(initial_toplevel);
+
+  g_autoptr(FlFramebuffer) framebuffer =
+      fl_framebuffer_new(GL_RGB, width, height, FALSE);
+  FlutterBackingStore backing_store = {
+      .type = kFlutterBackingStoreTypeOpenGL,
+      .open_gl = {.framebuffer = {.user_data = framebuffer}}};
+  FlutterLayer layer = {.type = kFlutterLayerContentTypeBackingStore,
+                        .backing_store = &backing_store,
+                        .offset = {0, 0},
+                        .size = {width, height}};
+  const FlutterLayer* layers[1] = {&layer};
+
+  // The initial surface accepts a frame.
+  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1);
+
+  current_toplevel = replacement_toplevel;
+  current_parent_surface = replacement_parent_surface;
+  g_signal_emit_by_name(renderer, "hierarchy-changed", initial_toplevel);
+
+  // Presenting after the hierarchy change must replace the EGL window bound to
+  // the previous subsurface.
+  EXPECT_CALL(wayland, EGLWindowDestroy()).Times(1);
+  EXPECT_CALL(wayland, EGLWindowCreate(width, height)).Times(1);
+  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), layers, 1);
+  EXPECT_TRUE(::testing::Mock::VerifyAndClearExpectations(&wayland));
+
+  // Restore the synthetic hierarchy before GTK performs real cleanup.
+  current_toplevel = initial_toplevel;
+  current_parent_surface = initial_parent_surface;
+  g_signal_emit_by_name(renderer, "hierarchy-changed", replacement_toplevel);
+
+  // Process the notifications of the presented frames.
+  while (g_main_context_iteration(nullptr, FALSE)) {
+  }
+
+  fl_gtk_widget_destroy(initial_toplevel);
+  fl_gtk_widget_destroy(replacement_toplevel);
+  flutter::testing::fl_mock_wayland_free_surface(initial_parent_surface);
+  flutter::testing::fl_mock_wayland_free_surface(replacement_parent_surface);
+}
+
 // NOLINTEND(clang-analyzer-core.StackAddressEscape)
