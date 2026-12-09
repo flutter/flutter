@@ -25,10 +25,13 @@ constexpr uint32_t kMinCompositorVersion = 4;
 // The highest versions of each interface the listeners handle. These must be
 // explicit, as binding a newer version would cause the compositor to send
 // events the listeners don't handle.
-constexpr uint32_t kMaxCompositorVersion = 4;
+constexpr uint32_t kMaxCompositorVersion = 6;
 constexpr uint32_t kMaxWmBaseVersion = 1;
 constexpr uint32_t kMaxShmVersion = 1;
 constexpr uint32_t kMaxDmabufVersion = 4;
+constexpr uint32_t kMaxViewporterVersion = 1;
+constexpr uint32_t kMaxFractionalScaleManagerVersion = 1;
+constexpr uint32_t kMaxOutputVersion = 3;
 
 // Minimum version of zwp_linux_dmabuf_v1 used, for modifier support.
 constexpr uint32_t kMinDmabufVersion = 3;
@@ -252,12 +255,67 @@ void WaylandDisplay::RegistryGlobal(void* data,
                                                 &zwp_linux_dmabuf_v1_interface,
                                                 version, kMaxDmabufVersion);
     }
+  } else if (strcmp(interface, wl_output_interface.name) == 0) {
+    self->AddOutput(name, version);
+  } else if (strcmp(interface, wp_viewporter_interface.name) == 0) {
+    self->viewporter_ =
+        Bind<wp_viewporter>(registry, name, &wp_viewporter_interface, version,
+                            kMaxViewporterVersion);
+  } else if (strcmp(interface, wp_fractional_scale_manager_v1_interface.name) ==
+             0) {
+    self->fractional_scale_manager_ = Bind<wp_fractional_scale_manager_v1>(
+        registry, name, &wp_fractional_scale_manager_v1_interface, version,
+        kMaxFractionalScaleManagerVersion);
   }
 }
 
 void WaylandDisplay::RegistryGlobalRemove(void* data,
                                           wl_registry* registry,
-                                          uint32_t name) {}
+                                          uint32_t name) {
+  auto* self = static_cast<WaylandDisplay*>(data);
+  if (self->outputs_.erase(name) > 0) {
+    self->NotifyOutputsChanged();
+  }
+}
+
+void WaylandDisplay::AddOutput(uint32_t name, uint32_t version) {
+  WlOutput output = Bind<wl_output>(registry_.get(), name, &wl_output_interface,
+                                    version, kMaxOutputVersion);
+  outputs_[name] = std::make_unique<WaylandOutput>(
+      name, std::move(output), [this]() { NotifyOutputsChanged(); });
+}
+
+void WaylandDisplay::NotifyOutputsChanged() {
+  // Observers may remove themselves in response.
+  std::vector<OutputObserver*> observers = output_observers_;
+  for (OutputObserver* observer : observers) {
+    observer->OnOutputsChanged();
+  }
+}
+
+WaylandOutput* WaylandDisplay::FindOutput(const wl_output* output) const {
+  for (const auto& [id, o] : outputs_) {
+    if (o->output() == output) {
+      return o.get();
+    }
+  }
+  return nullptr;
+}
+
+WaylandOutput* WaylandDisplay::GetOutput(uint32_t id) const {
+  auto it = outputs_.find(id);
+  return it != outputs_.end() ? it->second.get() : nullptr;
+}
+
+void WaylandDisplay::AddOutputObserver(OutputObserver* observer) {
+  output_observers_.push_back(observer);
+}
+
+void WaylandDisplay::RemoveOutputObserver(OutputObserver* observer) {
+  output_observers_.erase(
+      std::remove(output_observers_.begin(), output_observers_.end(), observer),
+      output_observers_.end());
+}
 
 void WaylandDisplay::WmBasePing(void* data,
                                 xdg_wm_base* wm_base,

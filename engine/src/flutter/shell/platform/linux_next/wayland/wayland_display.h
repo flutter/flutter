@@ -18,6 +18,7 @@
 #include "flutter/shell/platform/linux_next/event_loop.h"
 #include "flutter/shell/platform/linux_next/public/flutter_linux_result.h"
 #include "flutter/shell/platform/linux_next/wayland/wayland_object.h"
+#include "flutter/shell/platform/linux_next/wayland/wayland_output.h"
 #include "flutter/shell/platform/linux_next/window.h"
 
 namespace flutter {
@@ -28,6 +29,14 @@ namespace flutter {
 // outlive this object.
 class WaylandDisplay : public EventLoop::Source {
  public:
+  // Notified when outputs are added, removed or change.
+  class OutputObserver {
+   public:
+    virtual ~OutputObserver() = default;
+
+    virtual void OnOutputsChanged() = 0;
+  };
+
   // Connects to the compositor. Returns nullptr if there is no compositor or
   // it doesn't support the required protocols. Sets |result| to the result.
   static std::unique_ptr<WaylandDisplay> Create(EventLoop* event_loop,
@@ -44,12 +53,31 @@ class WaylandDisplay : public EventLoop::Source {
   // sharing buffers as dmabufs.
   zwp_linux_dmabuf_v1* dmabuf() const { return dmabuf_.get(); }
 
+  // The interfaces for scaling surfaces, or nullptr if the compositor doesn't
+  // support them.
+  wp_viewporter* viewporter() const { return viewporter_.get(); }
+  wp_fractional_scale_manager_v1* fractional_scale_manager() const {
+    return fractional_scale_manager_.get();
+  }
+
   // The device the compositor prefers buffers to be allocated on, if known.
   std::optional<dev_t> main_device() const { return main_device_; }
 
   // Returns the modifiers the compositor supports for dmabufs of |format|, a
   // DRM fourcc. Empty if the format isn't supported.
   std::vector<uint64_t> GetModifiers(uint32_t format) const;
+
+  // Returns the output for |output|, or nullptr if it has been removed.
+  WaylandOutput* FindOutput(const wl_output* output) const;
+
+  // Returns the output with registry name |id|, or nullptr if it has been
+  // removed.
+  WaylandOutput* GetOutput(uint32_t id) const;
+
+  // Adds or removes an observer of the outputs. Observers must be removed
+  // before they are destroyed.
+  void AddOutputObserver(OutputObserver* observer);
+  void RemoveOutputObserver(OutputObserver* observer);
 
   // Creates a top-level window. |delegate| must outlive the window.
   std::unique_ptr<Window> CreateWindow(Window::Delegate* delegate,
@@ -76,6 +104,11 @@ class WaylandDisplay : public EventLoop::Source {
 
   // Stops processing events after a protocol or connection error.
   void HandleError();
+
+  // Binds the output global |name|.
+  void AddOutput(uint32_t name, uint32_t version);
+
+  void NotifyOutputsChanged();
 
   static void RegistryGlobal(void* data,
                              wl_registry* registry,
@@ -140,6 +173,12 @@ class WaylandDisplay : public EventLoop::Source {
   WlShm shm_;
   XdgWmBase wm_base_;
   ZwpLinuxDmabufV1 dmabuf_;
+  WpViewporter viewporter_;
+  WpFractionalScaleManagerV1 fractional_scale_manager_;
+
+  // The outputs, by registry name.
+  std::map<uint32_t, std::unique_ptr<WaylandOutput>> outputs_;
+  std::vector<OutputObserver*> output_observers_;
 
   std::optional<dev_t> main_device_;
 

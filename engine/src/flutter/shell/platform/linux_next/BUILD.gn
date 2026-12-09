@@ -79,6 +79,8 @@ source_set("flutter_linux_sources") {
     "wayland/wayland_display.cc",
     "wayland/wayland_display.h",
     "wayland/wayland_object.h",
+    "wayland/wayland_output.cc",
+    "wayland/wayland_output.h",
     "wayland/wayland_window.cc",
     "wayland/wayland_window.h",
     "window.h",

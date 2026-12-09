@@ -14,7 +14,9 @@ hidden visibility so they don't clash with those exported by libwayland.
 | Files | Source |
 | --- | --- |
 | `wayland-*` | [`protocol/wayland.xml`](https://gitlab.freedesktop.org/wayland/wayland/-/blob/1.24.0/protocol/wayland.xml) from wayland 1.24.0 |
+| `fractional-scale-v1-*` | [`staging/fractional-scale/fractional-scale-v1.xml`](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/1.48/staging/fractional-scale/fractional-scale-v1.xml) from wayland-protocols 1.48 |
 | `linux-dmabuf-v1-*` | [`stable/linux-dmabuf/linux-dmabuf-v1.xml`](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/1.48/stable/linux-dmabuf/linux-dmabuf-v1.xml) from wayland-protocols 1.48 |
+| `viewporter-*` | [`stable/viewporter/viewporter.xml`](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/1.48/stable/viewporter/viewporter.xml) from wayland-protocols 1.48 |
 | `xdg-shell-*` | [`stable/xdg-shell/xdg-shell.xml`](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/1.48/stable/xdg-shell/xdg-shell.xml) from wayland-protocols 1.48 |
 
 To add or update a protocol, build `wayland-scanner` from the

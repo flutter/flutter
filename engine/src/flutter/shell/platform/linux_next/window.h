@@ -5,6 +5,7 @@
 #ifndef FLUTTER_SHELL_PLATFORM_LINUX_NEXT_WINDOW_H_
 #define FLUTTER_SHELL_PLATFORM_LINUX_NEXT_WINDOW_H_
 
+#include <cmath>
 #include <string>
 
 namespace flutter {
@@ -48,8 +49,8 @@ class Window {
   virtual double scale() const = 0;
 
   // The size of the content in physical pixels.
-  int physical_width() const { return width() * scale(); }
-  int physical_height() const { return height() * scale(); }
+  int physical_width() const { return std::lround(width() * scale()); }
+  int physical_height() const { return std::lround(height() * scale()); }
 
   virtual void SetTitle(const std::string& title) = 0;
 

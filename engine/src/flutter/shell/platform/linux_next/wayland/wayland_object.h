@@ -10,8 +10,10 @@
 #include "flutter/shell/platform/linux_next/third_party/wayland_protocols/wayland-client-protocol.h"
 #include "flutter/shell/platform/linux_next/third_party/wayland_protocols/xdg-shell-client-protocol.h"
 
-// Uses the core protocol, so is included after it.
+// Use the core protocol, so are included after it.
+#include "flutter/shell/platform/linux_next/third_party/wayland_protocols/fractional-scale-v1-client-protocol.h"
 #include "flutter/shell/platform/linux_next/third_party/wayland_protocols/linux-dmabuf-v1-client-protocol.h"
+#include "flutter/shell/platform/linux_next/third_party/wayland_protocols/viewporter-client-protocol.h"
 
 namespace flutter {
 
@@ -47,6 +49,18 @@ struct WaylandDeleter<wl_shm_pool>
 template <>
 struct WaylandDeleter<wl_buffer> : WaylandDestroyFunction<wl_buffer_destroy> {};
 template <>
+struct WaylandDeleter<wl_output> {
+  void operator()(wl_output* output) const {
+    // Releasing tells the compositor the object is no longer used, but is
+    // only supported from version 3.
+    if (wl_output_get_version(output) >= WL_OUTPUT_RELEASE_SINCE_VERSION) {
+      wl_output_release(output);
+    } else {
+      wl_output_destroy(output);
+    }
+  }
+};
+template <>
 struct WaylandDeleter<wl_surface> : WaylandDestroyFunction<wl_surface_destroy> {
 };
 template <>
@@ -67,6 +81,18 @@ struct WaylandDeleter<zwp_linux_dmabuf_feedback_v1>
 template <>
 struct WaylandDeleter<zwp_linux_buffer_params_v1>
     : WaylandDestroyFunction<zwp_linux_buffer_params_v1_destroy> {};
+template <>
+struct WaylandDeleter<wp_viewporter>
+    : WaylandDestroyFunction<wp_viewporter_destroy> {};
+template <>
+struct WaylandDeleter<wp_viewport>
+    : WaylandDestroyFunction<wp_viewport_destroy> {};
+template <>
+struct WaylandDeleter<wp_fractional_scale_manager_v1>
+    : WaylandDestroyFunction<wp_fractional_scale_manager_v1_destroy> {};
+template <>
+struct WaylandDeleter<wp_fractional_scale_v1>
+    : WaylandDestroyFunction<wp_fractional_scale_v1_destroy> {};
 
 // An owned Wayland object, destroyed when this goes out of scope.
 //
@@ -88,6 +114,7 @@ using WlCompositor = WaylandObject<wl_compositor>;
 using WlShm = WaylandObject<wl_shm>;
 using WlShmPool = WaylandObject<wl_shm_pool>;
 using WlBuffer = WaylandObject<wl_buffer>;
+using WlOutput = WaylandObject<wl_output>;
 using WlSurface = WaylandObject<wl_surface>;
 using XdgWmBase = WaylandObject<xdg_wm_base>;
 using XdgSurface = WaylandObject<xdg_surface>;
@@ -95,6 +122,11 @@ using XdgToplevel = WaylandObject<xdg_toplevel>;
 using ZwpLinuxDmabufV1 = WaylandObject<zwp_linux_dmabuf_v1>;
 using ZwpLinuxDmabufFeedbackV1 = WaylandObject<zwp_linux_dmabuf_feedback_v1>;
 using ZwpLinuxBufferParamsV1 = WaylandObject<zwp_linux_buffer_params_v1>;
+using WpViewporter = WaylandObject<wp_viewporter>;
+using WpViewport = WaylandObject<wp_viewport>;
+using WpFractionalScaleManagerV1 =
+    WaylandObject<wp_fractional_scale_manager_v1>;
+using WpFractionalScaleV1 = WaylandObject<wp_fractional_scale_v1>;
 
 }  // namespace flutter
 

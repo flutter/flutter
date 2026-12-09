@@ -10,6 +10,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "flutter/fml/macros.h"
 #include "flutter/shell/platform/linux_next/wayland/wayland_display.h"
@@ -22,7 +23,7 @@ namespace flutter {
 //
 // Must be used on the thread that dispatches |display|'s events, except for
 // Present, which is called on the raster thread.
-class WaylandWindow : public Window {
+class WaylandWindow : public Window, public WaylandDisplay::OutputObserver {
  public:
   // Creates a window. This blocks until the compositor has configured the
   // window, without dispatching events for other windows. |display| and
@@ -36,15 +37,33 @@ class WaylandWindow : public Window {
   // |Window|
   int width() const override { return width_; }
   int height() const override { return height_; }
-  double scale() const override { return 1.0; }
+  double scale() const override { return scale_; }
   void SetTitle(const std::string& title) override;
   void Present(RenderBuffer* buffer) override;
+
+  // |WaylandDisplay::OutputObserver|
+  void OnOutputsChanged() override;
 
  private:
   WaylandWindow(WaylandDisplay* display, Delegate* delegate);
 
   bool Initialize(const Params& params);
 
+  // Changes the scale, and reconfigures the window if it has changed.
+  void SetScale(double scale);
+
+  // Updates the scale from the integer scales the compositor provides, if it
+  // doesn't support fractional scaling.
+  void UpdateIntegerScale();
+
+  static void SurfaceEnter(void* data, wl_surface* surface, wl_output* output);
+  static void SurfaceLeave(void* data, wl_surface* surface, wl_output* output);
+  static void SurfacePreferredBufferScale(void* data,
+                                          wl_surface* surface,
+                                          int32_t factor);
+  static void SurfacePreferredBufferTransform(void* data,
+                                              wl_surface* surface,
+                                              uint32_t transform);
   static void XdgSurfaceConfigure(void* data,
                                   xdg_surface* xdg_surface,
                                   uint32_t serial);
@@ -54,14 +73,25 @@ class WaylandWindow : public Window {
                                    int32_t height,
                                    wl_array* states);
   static void XdgToplevelClose(void* data, xdg_toplevel* xdg_toplevel);
+  static void FractionalScalePreferredScale(
+      void* data,
+      wp_fractional_scale_v1* fractional_scale,
+      uint32_t scale);
 
+  static const wl_surface_listener kSurfaceListener;
   static const xdg_surface_listener kXdgSurfaceListener;
   static const xdg_toplevel_listener kXdgToplevelListener;
+  static const wp_fractional_scale_v1_listener kFractionalScaleListener;
 
   WaylandDisplay* display_;
   Delegate* delegate_;
   // Declared in order of creation, so they're destroyed in reverse.
   WlSurface surface_;
+  // Only present if the compositor supports viewports, which are required
+  // to show buffers at scales other than 1.
+  WpViewport viewport_;
+  // Only present if the compositor supports fractional scaling.
+  WpFractionalScaleV1 fractional_scale_;
   XdgSurface xdg_surface_;
   XdgToplevel xdg_toplevel_;
 
@@ -72,6 +102,14 @@ class WaylandWindow : public Window {
   // Read on the raster thread to size frames.
   std::atomic<int> width_ = 0;
   std::atomic<int> height_ = 0;
+  std::atomic<double> scale_ = 1.0;
+
+  // The registry names of the outputs the surface is shown on.
+  std::vector<uint32_t> entered_outputs_;
+
+  // The scale from wl_surface.preferred_buffer_scale, or zero if the
+  // compositor hasn't sent it.
+  int32_t preferred_buffer_scale_ = 0;
 
   // The size from the last toplevel configure event, applied when the
   // surface configure event completes the sequence.
