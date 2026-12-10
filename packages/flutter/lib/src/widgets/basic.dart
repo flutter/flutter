@@ -31,6 +31,7 @@ import 'framework.dart';
 import 'indexed_stack.dart';
 import 'localizations.dart';
 import 'media_query.dart';
+import 'text_plugin.dart';
 import 'view.dart';
 import 'widget_span.dart';
 
@@ -6588,6 +6589,7 @@ class RichText extends MultiChildRenderObjectWidget {
     this.hyphens = ui.Hyphens.manual,
     this.selectionRegistrar,
     this.selectionColor,
+    this.textPlugins,
   }) : assert(maxLines == null || maxLines > 0),
        assert(selectionRegistrar == null || selectionColor != null),
        assert(
@@ -6702,6 +6704,19 @@ class RichText extends MultiChildRenderObjectWidget {
   /// widgets.
   final Color? selectionColor;
 
+  /// The [TextPlugin]s that are given this text, in the order in which their
+  /// attributes are applied.
+  ///
+  /// If null, this text is given the plugins of the enclosing
+  /// [TextPluginScope]s. A list, also an empty one, is used in place of
+  /// those: pass an empty list for a text that no plugin should see or
+  /// change.
+  final List<TextPlugin>? textPlugins;
+
+  List<TextPlugin>? _effectiveTextPlugins(BuildContext context) {
+    return textPlugins ?? TextPluginScope.maybeOf(context);
+  }
+
   double _getDevicePixelRatio(BuildContext context) =>
       MediaQuery.maybeDevicePixelRatioOf(context) ?? View.maybeOf(context)?.devicePixelRatio ?? 1.0;
 
@@ -6734,6 +6749,7 @@ class RichText extends MultiChildRenderObjectWidget {
       registrar: selectionRegistrar,
       selectionColor: selectionColor,
       devicePixelRatio: _getDevicePixelRatio(context),
+      textPlugins: _effectiveTextPlugins(context),
     );
   }
 
@@ -6755,7 +6771,8 @@ class RichText extends MultiChildRenderObjectWidget {
       ..locale = _effectiveLocale(context)
       ..registrar = selectionRegistrar
       ..selectionColor = selectionColor
-      ..devicePixelRatio = _getDevicePixelRatio(context);
+      ..devicePixelRatio = _getDevicePixelRatio(context)
+      ..textPlugins = _effectiveTextPlugins(context);
   }
 
   @override
@@ -6797,6 +6814,7 @@ class RichText extends MultiChildRenderObjectWidget {
       ),
     );
     properties.add(EnumProperty<Hyphens>('hyphens', hyphens, defaultValue: Hyphens.manual));
+    properties.add(IterableProperty<TextPlugin>('textPlugins', textPlugins, defaultValue: null));
   }
 }
 
