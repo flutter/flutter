@@ -46,12 +46,38 @@ from the tests' SDK facsimile. The tool then wants:
   access (`network = True`, no `block-network`), by design: they
   are the one part of the test suite that reaches the network for its
   build inputs, and their timing and reliability depend on it.
+- A Gradle home (`GRADLE_USER_HOME`). By default each test's own, under
+  its home directory and empty when the test starts: the first build of
+  every test fetches Gradle's distribution and the libraries, unpacks and
+  generates what Gradle keeps of itself, and compiles the build scripts
+  again. With `--//build_defs/android:gradle_home=<directory>` the tests
+  share that directory instead, as the builds of a machine share
+  `~/.gradle` -- Gradle locks its caches between processes -- and only the
+  first build to need a thing pays for it. The directory is outside the
+  sandboxes, so the command line makes it writable there as well:
+
+      bazel test --//build_defs/android:gradle_home=/a/directory \
+          --sandbox_writable_path=/a/directory ...
+
+  (dev/bots does, under its Bazel home: BazelShard.shareGradleHome). The
+  directory's name is in the tests' launchers, so a result of theirs is
+  cached for a directory of that name -- which a bot's tasks all have, the
+  task's temporary directory being at one path on every bot. Two things
+  stay each test's own in a shared home. Its daemons: a test's processes
+  end with it, and a client must not be handed the daemon of another
+  test's sandbox, so the registry of daemons is under the test's home
+  (`org.gradle.daemon.registry.base`, through `JAVA_OPTS`, which gradlew
+  passes to the client). And `user.home` in the daemon (the comments
+  below): a shared `gradle.properties` cannot name a home per test, so an
+  init script of the shared home sets the property from each build's
+  `HOME`.
 
     android_engine_artifacts(name = "android_engine")   # in //engine/src/flutter/build/archives
     android_build_tools(name = "android_build_tools", maven = "//engine/src/flutter/build/archives:android_engine_maven")
     dart_package_tests(..., tools = [":android_build_tools"], network = True)
 """
 
+load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("@engine_version//:version.bzl", "ENGINE_VERSION")
 load("//build_defs/config:configuration.bzl", "in_configuration")
 load("//build_defs/dart:dart_test.bzl", "ToolEnvironmentInfo")
@@ -205,6 +231,32 @@ def _android_build_tools_impl(ctx):
         # embedding of the facsimile's engine.stamp and engine.realm from the
         # storage, as a developer's build does; the shard has the network.
         values["FLUTTER_STORAGE_BASE_URL"] = "file://$root/" + maven.short_path
+
+    # The Gradle home: the test's own, or the one the tests share (the
+    # file's docstring).
+    gradle_home = ctx.attr._gradle_home[BuildSettingInfo].value
+    if gradle_home and not gradle_home.startswith("/"):
+        fail("//build_defs/android:gradle_home names a directory by its absolute path, not \"%s\"" % gradle_home)
+    if gradle_home:
+        gradle_setup = [
+            # In a shared Gradle home gradle.properties is every test's, so
+            # an init script sets `user.home` from the build's own HOME (a
+            # daemon takes each build's environment from its client) -- the
+            # same line whoever writes it, written beside and moved into
+            # place -- and the daemons register under the test's home, not
+            # the shared one. (The option is quoted inside the value:
+            # gradlew splits it as a shell does, and a home's path may hold
+            # a space.)
+            "mkdir -p \"$GRADLE_USER_HOME/init.d\"",
+            "export JAVA_OPTS=\"\\\"-Dorg.gradle.daemon.registry.base=$HOME/gradle-daemon\\\"${JAVA_OPTS:+ $JAVA_OPTS}\"",
+            "gradle_init_script=\"$(mktemp \"$GRADLE_USER_HOME/init.d/user_home.XXXXXX\")\"",
+            "printf '%s\\n' \"if (System.getenv('HOME')) { System.setProperty('user.home', System.getenv('HOME')) }\" > \"$gradle_init_script\"",
+            "mv -f \"$gradle_init_script\" \"$GRADLE_USER_HOME/init.d/user_home.gradle\"",
+        ]
+    else:
+        gradle_setup = [
+            "mkdir -p \"$GRADLE_USER_HOME\" && printf 'systemProp.user.home=%s\\n' \"$HOME\" > \"$GRADLE_USER_HOME/gradle.properties\"",
+        ]
     return [
         DefaultInfo(
             runfiles = ctx.runfiles(files = [ctx.file.sdk] + ([maven] if maven != None else []) + ctx.files.java_home),
@@ -229,19 +281,22 @@ def _android_build_tools_impl(ctx):
                 # under it: the invoking user's real home, read-only in the
                 # sandbox -- the wrapper dies at once on its lock file --
                 # and shared between tests outside it. Both read these
-                # variables first; under the test's own home, as the rest.
-                "GRADLE_USER_HOME": "$HOME/.gradle",
+                # variables first; under the test's own home, as the rest --
+                # or, for Gradle's, the home the tests share.
+                "GRADLE_USER_HOME": gradle_home or "$HOME/.gradle",
                 "ANDROID_USER_HOME": "$HOME/.android",
             },
             setup = [
                 # ... and what reads `user.home` itself inside the Gradle
-                # daemon -- the Kotlin daemon's run files
-                # (~/.local/share/kotlin/daemon), the Android tools' analytics
-                # on some paths -- gets the test's home too, through a
+                # daemon -- the Kotlin daemon's run files (~/.kotlin/daemon
+                # with the Kotlin the app templates name on 2026-12-09), the
+                # Android tools' analytics on some paths -- gets the test's
+                # home too, through a
                 # property of the Gradle home that every build of the test
                 # applies to the daemon's JVM (gradle.properties'
-                # `systemProp.` entries).
-                "mkdir -p \"$GRADLE_USER_HOME\" && printf 'systemProp.user.home=%s\\n' \"$HOME\" > \"$GRADLE_USER_HOME/gradle.properties\"",
+                # `systemProp.` entries), or through an init script where
+                # the Gradle home is shared (gradle_setup, above).
+            ] + gradle_setup + [
                 # The SDK's writable view (see the file's docstring): what a
                 # build installs lands beside the symlinks.
                 "android_sdk_source=\"$root/" + ctx.file.sdk.short_path + "\"",
@@ -263,7 +318,8 @@ android_build_tools = rule(
     implementation = _android_build_tools_impl,
     doc = "The environment of a test that runs `flutter build apk`: ANDROID_HOME (and ANDROID_SDK_ROOT) at a writable " +
           "view of the checkout's SDK, JAVA_HOME at the engine's JDK, FLUTTER_STORAGE_BASE_URL at the build's embedding (a file: URL) when " +
-          "there is one, GRADLE_USER_HOME and ANDROID_USER_HOME under the test's home; for dart_test's `tools`.",
+          "there is one, GRADLE_USER_HOME and ANDROID_USER_HOME under the test's home (GRADLE_USER_HOME at the " +
+          "directory //build_defs/android:gradle_home names, when the tests share one); for dart_test's `tools`.",
     attrs = {
         "sdk": attr.label(
             default = "@android_tools//:android_sdk",
@@ -280,5 +336,6 @@ android_build_tools = rule(
             doc = "The engine's Maven repository (engine_maven_repository), one directory holding download.flutter.io/; " +
                   "none for the prebuilt engine, whose embedding the Gradle plugin fetches from the storage.",
         ),
+        "_gradle_home": attr.label(default = "//build_defs/android:gradle_home"),
     },
 )

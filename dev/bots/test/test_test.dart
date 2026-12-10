@@ -386,6 +386,40 @@ void main() {
       expect(result.stdout, contains('  build\n'));
     }, testOn: 'linux');
 
+    test('the shards that build for Android share one Gradle home under Bazel', () async {
+      const home = '/a/bazel/home';
+      final String gradleHome = path.join(home, 'gradle');
+      for (final shard in <Map<String, String>>[
+        <String, String>{'SHARD': 'build_tests', 'SUBSHARD': '1_5'},
+        <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '2_9'},
+      ]) {
+        final ProcessResult result = await runScript(
+          <String, String>{...shard, 'BAZEL_CI_HOME': home},
+          <String>['--dry-run', '--bazel'],
+        );
+        expectExitCode(result, 0);
+        // The tests' launchers name the directory; the sandboxes let them
+        // write there.
+        expect(
+          result.stdout,
+          contains(
+            '  --//build_defs/android:gradle_home=$gradleHome\n'
+            '  --sandbox_writable_path=$gradleHome\n',
+          ),
+          reason: '$shard',
+        );
+      }
+      // A shard that builds nothing for Android keeps each test's own.
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'tool_tests', 'SUBSHARD': 'general', 'BAZEL_CI_HOME': home},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+      expect(result.stdout, isNot(contains('gradle_home')));
+      expect(result.stdout, isNot(contains('--sandbox_writable_path')));
+    }, testOn: 'linux');
+
     test('the build shard has a test for every build of build_tests on Linux', () async {
       // What test.dart asks Bazel for, every subshard's together (the whole
       // shard as one subshard, named: a bot's own SUBSHARD is not this

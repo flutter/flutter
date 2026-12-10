@@ -413,6 +413,9 @@ Future<void> _runIntegrationToolTests() async {
     await precacheForBazelToolTests(android: android);
     final shard = BazelShard();
     shard.passEnvironment(_bazelToolEnvironment);
+    if (android) {
+      shard.shareGradleHome();
+    }
     shard.cover(
       <String>[..._bazelIntegrationShards, if (android) _bazelAndroidShard],
       root: _toolsPath,
@@ -692,6 +695,7 @@ Future<void> _runBuildTests() async {
     await precacheForBazelToolTests(android: true);
     final shard = BazelShard();
     shard.passEnvironment(_bazelToolEnvironment);
+    shard.shareGradleHome();
     for (final (ShardRunner run, List<String> targets) in selectIndexOfTotalSubshard(tests)) {
       shard.coverStep(_bazelBuildShard, targets, orElse: run);
     }
