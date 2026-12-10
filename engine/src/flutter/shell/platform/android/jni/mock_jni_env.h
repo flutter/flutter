@@ -7,6 +7,8 @@
 
 #include <jni.h>
 
+#include "flutter/fml/platform/android/jni_util.h"
+
 namespace flutter {
 
 class MockJavaVM : public JavaVM {
@@ -22,6 +24,17 @@ class MockJavaVM : public JavaVM {
   }
 
   void SetJNIEnv(JNIEnv* env) { env_ = env; }
+
+  // Returns the process-wide MockJavaVM registered with fml::jni::InitJavaVM so
+  // multiple test suites in the same test binary can safely share a single JVM.
+  static MockJavaVM& SharedInstance() {
+    static MockJavaVM* instance = [] {
+      auto* vm = new MockJavaVM();
+      fml::jni::InitJavaVM(vm);
+      return vm;
+    }();
+    return *instance;
+  }
 
  private:
   static jint DoDestroyJavaVM(JavaVM* vm) { return JNI_OK; }
@@ -55,6 +68,8 @@ class MockableJNIEnv : public JNIEnv {
     jni_.CallIntMethodV = WrapCallIntMethodV;
     jni_.CallObjectMethod = WrapCallObjectMethod;
     jni_.CallObjectMethodV = WrapCallObjectMethodV;
+    jni_.CallStaticObjectMethod = WrapCallStaticObjectMethod;
+    jni_.CallStaticObjectMethodV = WrapCallStaticObjectMethodV;
     jni_.CallVoidMethod = WrapCallVoidMethod;
     jni_.CallVoidMethodV = WrapCallVoidMethodV;
     jni_.DeleteGlobalRef = WrapDeleteGlobalRef;
@@ -71,6 +86,7 @@ class MockableJNIEnv : public JNIEnv {
     jni_.GetStaticFieldID = WrapGetStaticFieldID;
     jni_.GetStaticMethodID = WrapGetStaticMethodID;
     jni_.GetStaticObjectField = WrapGetStaticObjectField;
+    jni_.NewDirectByteBuffer = WrapNewDirectByteBuffer;
     jni_.NewFloatArray = WrapNewFloatArray;
     jni_.NewGlobalRef = WrapNewGlobalRef;
     jni_.NewLocalRef = WrapNewLocalRef;
@@ -94,6 +110,7 @@ class MockableJNIEnv : public JNIEnv {
 
   virtual jint CallIntMethodV(jobject, jmethodID, va_list) = 0;
   virtual jobject CallObjectMethodV(jobject, jmethodID, va_list) = 0;
+  virtual jobject CallStaticObjectMethodV(jclass, jmethodID, va_list) = 0;
   virtual void CallVoidMethodV(jobject, jmethodID, va_list) = 0;
   virtual void DeleteGlobalRef(jobject) = 0;
   virtual void DeleteLocalRef(jobject) = 0;
@@ -109,6 +126,7 @@ class MockableJNIEnv : public JNIEnv {
   virtual jfieldID GetStaticFieldID(jclass, const char*, const char*) = 0;
   virtual jmethodID GetStaticMethodID(jclass, const char*, const char*) = 0;
   virtual jobject GetStaticObjectField(jclass, jfieldID) = 0;
+  virtual jobject NewDirectByteBuffer(void*, jlong) = 0;
   virtual jfloatArray NewFloatArray(jsize) = 0;
   virtual jobject NewGlobalRef(jobject) = 0;
   virtual jobject NewLocalRef(jobject) = 0;
@@ -165,6 +183,23 @@ class MockableJNIEnv : public JNIEnv {
                                        va_list args) {
     return static_cast<MockableJNIEnv*>(env)->CallObjectMethodV(obj, methodID,
                                                                 args);
+  }
+  static jobject WrapCallStaticObjectMethod(JNIEnv* env,
+                                            jclass clazz,
+                                            jmethodID methodID,
+                                            ...) {
+    va_list args;
+    va_start(args, methodID);
+    jobject result = WrapCallStaticObjectMethodV(env, clazz, methodID, args);
+    va_end(args);
+    return result;
+  }
+  static jobject WrapCallStaticObjectMethodV(JNIEnv* env,
+                                             jclass clazz,
+                                             jmethodID methodID,
+                                             va_list args) {
+    return static_cast<MockableJNIEnv*>(env)->CallStaticObjectMethodV(
+        clazz, methodID, args);
   }
   static void WrapCallVoidMethod(JNIEnv* env,
                                  jobject obj,
@@ -239,6 +274,12 @@ class MockableJNIEnv : public JNIEnv {
                                           jfieldID fieldID) {
     return static_cast<MockableJNIEnv*>(env)->GetStaticObjectField(clazz,
                                                                    fieldID);
+  }
+  static jobject WrapNewDirectByteBuffer(JNIEnv* env,
+                                         void* address,
+                                         jlong capacity) {
+    return static_cast<MockableJNIEnv*>(env)->NewDirectByteBuffer(address,
+                                                                  capacity);
   }
   static jfloatArray WrapNewFloatArray(JNIEnv* env, jsize len) {
     return static_cast<MockableJNIEnv*>(env)->NewFloatArray(len);
@@ -345,6 +386,10 @@ class MockJNIEnv : public MockableJNIEnv {
               CallObjectMethodV,
               (jobject, jmethodID, va_list),
               (override));
+  MOCK_METHOD(jobject,
+              CallStaticObjectMethodV,
+              (jclass, jmethodID, va_list),
+              (override));
   MOCK_METHOD(void, CallVoidMethodV, (jobject, jmethodID, va_list), (override));
   MOCK_METHOD(void, DeleteGlobalRef, (jobject), (override));
   MOCK_METHOD(void, DeleteLocalRef, (jobject), (override));
@@ -372,6 +417,7 @@ class MockJNIEnv : public MockableJNIEnv {
               (jclass, const char*, const char*),
               (override));
   MOCK_METHOD(jobject, GetStaticObjectField, (jclass, jfieldID), (override));
+  MOCK_METHOD(jobject, NewDirectByteBuffer, (void*, jlong), (override));
   MOCK_METHOD(jfloatArray, NewFloatArray, (jsize), (override));
   MOCK_METHOD(jobject, NewGlobalRef, (jobject), (override));
   MOCK_METHOD(jobject, NewLocalRef, (jobject), (override));

@@ -14,6 +14,7 @@
 #include "flutter/fml/platform/android/jni_util.h"
 #include "flutter/fml/platform/android/jni_weak_ref.h"
 #include "flutter/fml/platform/android/scoped_java_ref.h"
+#include "flutter/shell/platform/android/android_mutators_mapper.h"
 #include "flutter/shell/platform/android/android_shell_holder.h"
 #include "flutter/shell/platform/android/jni/jni_mock.h"
 #include "flutter/shell/platform/android/jni/mock_jni_env.h"
@@ -37,21 +38,13 @@ class PlatformViewAndroidJNIImplTest : public ::testing::Test {
   }
 
  private:
-  friend class MockJNIEnvProvider;
-  static MockJavaVM jvm_;
   static void SetUpJVM();
 };
 
-MockJavaVM PlatformViewAndroidJNIImplTest::jvm_;
-
 class MockJNIEnvProvider {
  public:
-  MockJNIEnvProvider() {
-    PlatformViewAndroidJNIImplTest::jvm_.SetJNIEnv(&env_);
-  }
-  ~MockJNIEnvProvider() {
-    PlatformViewAndroidJNIImplTest::jvm_.SetJNIEnv(nullptr);
-  }
+  MockJNIEnvProvider() { MockJavaVM::SharedInstance().SetJNIEnv(&env_); }
+  ~MockJNIEnvProvider() { MockJavaVM::SharedInstance().SetJNIEnv(nullptr); }
   MockJNIEnv& env() { return env_; }
 
  private:
@@ -59,14 +52,13 @@ class MockJNIEnvProvider {
 };
 
 void PlatformViewAndroidJNIImplTest::SetUpJVM() {
-  fml::jni::InitJavaVM(&jvm_);
-
   MockJNIEnvProvider env_provider;
   MockJNIEnv& mock_env = env_provider.env();
 
   const jclass kPlaceholderClass = reinterpret_cast<jclass>(100);
   const jfieldID kPlaceholderFieldID = reinterpret_cast<jfieldID>(200);
   const jmethodID kPlaceholderMethodID = reinterpret_cast<jmethodID>(300);
+  const jobject kPlaceholderObject = reinterpret_cast<jobject>(400);
 
   EXPECT_CALL(mock_env, GetObjectRefType(_))
       .WillRepeatedly(Return(JNILocalRefType));
@@ -81,6 +73,8 @@ void PlatformViewAndroidJNIImplTest::SetUpJVM() {
       .WillRepeatedly(Return(kPlaceholderMethodID));
   EXPECT_CALL(mock_env, GetStaticFieldID(_, _, _))
       .WillRepeatedly(Return(kPlaceholderFieldID));
+  EXPECT_CALL(mock_env, GetStaticObjectField(_, _))
+      .WillRepeatedly(Return(kPlaceholderObject));
   EXPECT_CALL(mock_env, GetStaticMethodID(_, _, _))
       .WillRepeatedly(Return(kPlaceholderMethodID));
   EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
@@ -291,6 +285,8 @@ TEST_F(PlatformViewAndroidJNIImplTest, SetViewportMetricsEmptyArrays) {
       .WillRepeatedly(Return(kPlaceholderMethodID));
   EXPECT_CALL(mock_env, GetStaticFieldID(_, _, _))
       .WillRepeatedly(Return(kPlaceholderFieldID));
+  EXPECT_CALL(mock_env, GetStaticObjectField(_, _))
+      .WillRepeatedly(Return(reinterpret_cast<jobject>(400)));
   EXPECT_CALL(mock_env, GetStaticMethodID(_, _, _))
       .WillRepeatedly(Return(kPlaceholderMethodID));
   EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
@@ -459,20 +455,23 @@ TEST_F(PlatformViewAndroidJNIImplTest,
   const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
 
   EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
-  EXPECT_CALL(mock_env, NewObjectV(_, _, _))
+  EXPECT_CALL(mock_env, NewDirectByteBuffer(_, _))
+      .WillOnce([&](void* address, jlong capacity) -> jobject {
+        EXPECT_NE(address, nullptr);
+        EXPECT_GT(capacity, 0);
+        return tracker.AllocateNew<jobject>();
+      });
+  EXPECT_CALL(mock_env, CallStaticObjectMethodV(_, _, _))
       .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
         return tracker.AllocateNew<jobject>();
       });
-  EXPECT_CALL(mock_env, NewFloatArray(_))
-      .WillRepeatedly([&](jsize) -> jfloatArray {
-        return tracker.AllocateNew<jfloatArray>();
-      });
-  EXPECT_CALL(mock_env, SetFloatArrayRegion(_, _, _, _))
-      .WillRepeatedly(Return());
 
   int void_calls = 0;
   EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
-      .WillRepeatedly([&](jobject, jmethodID, va_list) { ++void_calls; });
+      .WillRepeatedly([&](jobject obj, jmethodID, va_list) {
+        EXPECT_EQ(obj, kFlutterJniObj);
+        ++void_calls;
+      });
 
   fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env, kFlutterJniObj);
   PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
@@ -488,10 +487,158 @@ TEST_F(PlatformViewAndroidJNIImplTest,
   android_jni.FlutterViewOnDisplayPlatformView(1, 0, 0, 100, 100, 100, 100,
                                                stack);
 
-  // 4 mutator pushes + 1 final onDisplayPlatformView call.
-  EXPECT_EQ(void_calls, 5);
+  // Only the single onDisplayPlatformView call; all mutators are batched in
+  // one ByteBuffer passed to FlutterMutatorsStack.fromByteBuffer().
+  EXPECT_EQ(void_calls, 1);
   EXPECT_EQ(tracker.frames.size(), 1u);
   EXPECT_EQ(tracker.ActiveCount(), 0u);
+}
+
+TEST_F(PlatformViewAndroidJNIImplTest,
+       FlutterViewOnDisplayPlatformViewForwardsOpacityAndClipPath) {
+  MockJNIEnvProvider env_provider;
+  MockJNIEnv& mock_env = env_provider.env();
+  LocalRefTracker tracker;
+  tracker.InstallDefaults(mock_env);
+
+  const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
+  jobject direct_buffer_obj = nullptr;
+  jobject mutators_stack_obj = nullptr;
+  std::vector<uint8_t> captured_bytes;
+
+  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
+  EXPECT_CALL(mock_env, NewDirectByteBuffer(_, _))
+      .WillOnce([&](void* address, jlong capacity) -> jobject {
+        EXPECT_NE(address, nullptr);
+        EXPECT_GT(capacity, 0);
+        const auto* ptr = static_cast<const uint8_t*>(address);
+        captured_bytes.assign(ptr, ptr + capacity);
+        direct_buffer_obj = tracker.AllocateNew<jobject>();
+        return direct_buffer_obj;
+      });
+  EXPECT_CALL(mock_env, CallStaticObjectMethodV(_, _, _))
+      .WillOnce([&](jclass, jmethodID, va_list args) -> jobject {
+        EXPECT_EQ(va_arg(args, jobject), direct_buffer_obj);
+        mutators_stack_obj = tracker.AllocateNew<jobject>();
+        return mutators_stack_obj;
+      });
+
+  int display_calls = 0;
+  EXPECT_CALL(mock_env, CallVoidMethodV(kFlutterJniObj, _, _))
+      .WillOnce([&](jobject, jmethodID, va_list) { ++display_calls; });
+
+  fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env, kFlutterJniObj);
+  PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
+
+  DlPathBuilder path_builder;
+  path_builder.SetFillType(DlPathFillType::kOdd)
+      .MoveTo({0.0f, 0.0f})
+      .LineTo({10.0f, 5.0f})
+      .QuadraticCurveTo({15.0f, 0.0f}, {20.0f, 10.0f})
+      .ConicCurveTo({25.0f, 15.0f}, {30.0f, 10.0f}, 0.707f)
+      .CubicCurveTo({35.0f, 0.0f}, {40.0f, 20.0f}, {50.0f, 10.0f})
+      .Close();
+
+  MutatorsStack stack;
+  stack.PushTransform(DlMatrix::MakeTranslation({2.0f, 3.0f}));
+  stack.PushClipRect(DlRect::MakeLTRB(0.0f, 0.0f, 40.0f, 40.0f));
+  stack.PushClipRRect(
+      DlRoundRect::MakeRectRadius(DlRect::MakeLTRB(0, 0, 20, 20), 4.0f));
+  stack.PushClipRSE(DlRoundSuperellipse::MakeRectRadius(
+      DlRect::MakeLTRB(0, 0, 20, 20), 4.0f));
+  stack.PushOpacity(180);
+  stack.PushClipPath(path_builder.TakePath());
+
+  android_jni.FlutterViewOnDisplayPlatformView(3, 0, 0, 100, 100, 100, 100,
+                                               stack);
+
+  EXPECT_EQ(display_calls, 1);
+  // Verify the encoded ByteBuffer matches encoding with opacity and clipPath.
+  const std::vector<uint8_t> expected_with_conics =
+      AndroidMutatorsMapper::EncodeMutatorsStack(stack, /*allow_conics=*/true);
+  const std::vector<uint8_t> expected_without_conics =
+      AndroidMutatorsMapper::EncodeMutatorsStack(stack, /*allow_conics=*/false);
+  EXPECT_TRUE(captured_bytes == expected_with_conics ||
+              captured_bytes == expected_without_conics);
+  EXPECT_EQ(tracker.frames.size(), 1u);
+  EXPECT_EQ(tracker.ActiveCount(), 0u);
+}
+
+TEST_F(PlatformViewAndroidJNIImplTest,
+       DisplayPlatformViewAbortsCleanlyOnMapperException) {
+  MockJNIEnvProvider env_provider;
+  MockJNIEnv& mock_env = env_provider.env();
+  LocalRefTracker tracker;
+  tracker.InstallDefaults(mock_env);
+
+  const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
+  const jmethodID kStubMethodId = reinterpret_cast<jmethodID>(0x2002);
+
+  fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env, kFlutterJniObj);
+  PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
+
+  DlPathBuilder path_builder;
+  path_builder.SetFillType(DlPathFillType::kOdd)
+      .MoveTo({0.0f, 0.0f})
+      .LineTo({10.0f, 5.0f})
+      .Close();
+  MutatorsStack stack;
+  stack.PushClipPath(path_builder.TakePath());
+
+  for (int variant = 0; variant < 2; ++variant) {
+    bool pending_exception = false;
+
+    EXPECT_CALL(mock_env, FindClass(_))
+        .WillRepeatedly([&](const char*) -> jclass {
+          return tracker.AllocateNew<jclass>();
+        });
+    EXPECT_CALL(mock_env, GetMethodID(_, _, _))
+        .WillRepeatedly(Return(kStubMethodId));
+    EXPECT_CALL(mock_env, NewObjectV(_, _, _))
+        .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
+          return tracker.AllocateNew<jobject>();
+        });
+    EXPECT_CALL(mock_env, NewDirectByteBuffer(_, _))
+        .WillOnce([&](void*, jlong) -> jobject {
+          return tracker.AllocateNew<jobject>();
+        });
+    EXPECT_CALL(mock_env, CallStaticObjectMethodV(_, _, _))
+        .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
+          // Simulate FlutterMutatorsStack.fromByteBuffer throwing an exception.
+          pending_exception = true;
+          return nullptr;
+        });
+    EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly([&]() -> jboolean {
+      return pending_exception ? JNI_TRUE : JNI_FALSE;
+    });
+    EXPECT_CALL(mock_env, ExceptionOccurred()).WillOnce([&]() -> jthrowable {
+      return tracker.AllocateNew<jthrowable>();
+    });
+    EXPECT_CALL(mock_env, ExceptionClear()).WillOnce([&]() {
+      pending_exception = false;
+    });
+    EXPECT_CALL(mock_env, CallObjectMethodV(_, _, _))
+        .WillRepeatedly(Return(nullptr));
+    // Must not invoke onDisplayPlatformView / onDisplayPlatformView2 after
+    // mapper failure.
+    EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
+        .WillRepeatedly([&](jobject obj, jmethodID, va_list) {
+          EXPECT_NE(obj, kFlutterJniObj);
+        });
+
+    if (variant == 0) {
+      android_jni.FlutterViewOnDisplayPlatformView(1, 0, 0, 100, 100, 100, 100,
+                                                   stack);
+    } else {
+      android_jni.onDisplayPlatformView2(1, 0, 0, 100, 100, 100, 100, stack);
+    }
+
+    EXPECT_FALSE(pending_exception);
+    EXPECT_EQ(tracker.frames.size(), 1u);
+    EXPECT_EQ(tracker.ActiveCount(), 0u);
+    ::testing::Mock::VerifyAndClearExpectations(&mock_env);
+    tracker.InstallDefaults(mock_env);
+  }
 }
 
 TEST_F(PlatformViewAndroidJNIImplTest,
@@ -504,23 +651,15 @@ TEST_F(PlatformViewAndroidJNIImplTest,
   const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
 
   EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
-  // 1st NewObjectV: FlutterMutatorsStack; 2nd NewObjectV: android.graphics.Path
-  EXPECT_CALL(mock_env, NewObjectV(_, _, _))
-      .Times(2)
-      .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
+  EXPECT_CALL(mock_env, NewDirectByteBuffer(_, _))
+      .WillOnce([&](void*, jlong) -> jobject {
         return tracker.AllocateNew<jobject>();
       });
-  EXPECT_CALL(mock_env, GetStaticObjectField(_, _))
-      .WillOnce([&](jclass, jfieldID) -> jobject {
+  EXPECT_CALL(mock_env, CallStaticObjectMethodV(_, _, _))
+      .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
         return tracker.AllocateNew<jobject>();
       });
-  EXPECT_CALL(mock_env, NewFloatArray(_))
-      .WillRepeatedly([&](jsize) -> jfloatArray {
-        return tracker.AllocateNew<jfloatArray>();
-      });
-  EXPECT_CALL(mock_env, SetFloatArrayRegion(_, _, _, _))
-      .WillRepeatedly(Return());
-  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _)).WillRepeatedly(Return());
+  EXPECT_CALL(mock_env, CallVoidMethodV(kFlutterJniObj, _, _)).Times(1);
 
   fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env, kFlutterJniObj);
   PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
