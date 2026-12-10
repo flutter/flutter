@@ -3794,6 +3794,24 @@ public class AccessibilityBridgeTest {
   }
 
   @Test
+  public void updateSemantics_keepsImeTextChangesQueuedAfterAMatchOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+
+    // Updates that match earlier changes are not missed by the changes queued after them.
+    harness.addImeTextChange("a", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.addImeTextChange("ab", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION);
+    harness.addImeTextChange("abc", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.setFieldValue("a");
+    harness.setFieldValue("ab");
+    harness.clearSentEvents();
+    harness.setFieldValue("abc");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, event.getTextChangeTypes());
+  }
+
+  @Test
   public void updateSemantics_dropsImeTextChangesThatMissTwoUpdatesOnAPI37() {
     ImeTestHarness harness = new ImeTestHarness("");
 

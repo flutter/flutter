@@ -130,8 +130,8 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
   // keystrokes that are batched into a single frame.
   private static final int MAX_IME_TEXT_CHANGES = 20;
 
-  // How many semantics updates of the input-focused text field a queued IME change can miss before
-  // it is dropped. See takeImeTextChangeTypes.
+  // How many semantics updates of the input-focused text field that match no queued IME change a
+  // queued change can miss before it is dropped. See takeImeTextChangeTypes.
   private static final int MAX_IME_TEXT_CHANGE_MISSED_UPDATES = 2;
 
   private static final Role[] ROLE_VALUES = Role.values();
@@ -1794,12 +1794,13 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
    * batch edit. This combines the types of every queued change up to and including the last one
    * that matches {@code newValue}.
    *
-   * <p>Changes after the last match are kept, since their update may still be coming. A change
-   * reaches the framework before its next frame, so its update is either the next update of the
-   * field, or the one after that if the change was queued just as the update for an earlier change
+   * <p>Changes after the last match are newer than the matched one, so they are kept since their
+   * update may still be coming. If an update matches no queued change, every queued change missed
+   * it. A change reaches the framework before its next frame, so its update is either the next
+   * update of the field, or the one after that if the change was queued just as an earlier update
    * arrived. A change that has missed {@link #MAX_IME_TEXT_CHANGE_MISSED_UPDATES} updates will
-   * never be matched, so it is dropped to keep it from blocking {@link #addImeTextChange} from
-   * sending events right away.
+   * never be matched (for example, the framework rewrote the text), so it is dropped to keep it
+   * from blocking {@link #addImeTextChange} from sending events right away.
    *
    * <p>A change that is never reported but is followed by one that is, such as one the IME undid
    * within the same frame, is still combined into the later change's event. It can't be told apart
@@ -1818,11 +1819,13 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
     for (int i = 0; i < matchCount; i++) {
       types |= imeTextChanges.poll().types;
     }
-    for (Iterator<ImeTextChange> it = imeTextChanges.iterator(); it.hasNext(); ) {
-      ImeTextChange change = it.next();
-      change.missedUpdates++;
-      if (change.missedUpdates >= MAX_IME_TEXT_CHANGE_MISSED_UPDATES) {
-        it.remove();
+    if (matchCount == 0) {
+      for (Iterator<ImeTextChange> it = imeTextChanges.iterator(); it.hasNext(); ) {
+        ImeTextChange change = it.next();
+        change.missedUpdates++;
+        if (change.missedUpdates >= MAX_IME_TEXT_CHANGE_MISSED_UPDATES) {
+          it.remove();
+        }
       }
     }
     return types;
@@ -3151,7 +3154,7 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
     final String text;
     // A bit mask of AccessibilityEvent.TEXT_CHANGE_TYPE_* values.
     final int types;
-    // The number of semantics updates of the input-focused text field that did not match this
+    // The number of semantics updates of the input-focused text field that matched no queued
     // change.
     int missedUpdates = 0;
 
