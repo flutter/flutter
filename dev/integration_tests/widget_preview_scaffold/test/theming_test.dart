@@ -3,6 +3,8 @@
 // found in the LICENSE file.
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as legacy_material show Theme;
 import 'package:flutter/widget_previews.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -170,8 +172,14 @@ void main() {
 
     expectTheme(
       context: key.currentContext!,
-      materialTheme: ThemeData(),
-      cupertinoTheme: CupertinoThemeData(),
+      materialTheme: ThemeData.light(),
+      cupertinoTheme: MaterialBasedCupertinoThemeData(
+        materialTheme: ThemeData.light(),
+      ),
+    );
+    expect(
+      legacy_material.Theme.of(key.currentContext!).brightness,
+      Brightness.light,
     );
 
     // Check that both Material and Cupertino dark themes are available to the previewed widget.
@@ -180,10 +188,46 @@ void main() {
 
     expectTheme(
       context: key.currentContext!,
-      materialTheme: ThemeData(),
-      cupertinoTheme: CupertinoThemeData(),
+      materialTheme: ThemeData.dark(),
+      cupertinoTheme: MaterialBasedCupertinoThemeData(
+        materialTheme: ThemeData.dark(),
+      ),
+    );
+    expect(
+      legacy_material.Theme.of(key.currentContext!).brightness,
+      Brightness.dark,
     );
   });
+
+  testWidgets(
+    'Default preview theme does not inherit dark MaterialApp CupertinoTheme from scaffold',
+    (tester) async {
+      final key = GlobalKey();
+      await pumpTestScaffold(
+        tester,
+        disableSelectedFileFilter: true,
+        previews: () => <WidgetPreview>[
+          makeTestPreview(
+            functionName: 'lightPreview',
+            previewData: const Preview(brightness: Brightness.light),
+            previewFunction: () => Text('Light', key: key),
+          ),
+        ],
+      );
+
+      expectTheme(
+        context: key.currentContext!,
+        materialTheme: ThemeData.light(),
+        cupertinoTheme: MaterialBasedCupertinoThemeData(
+          materialTheme: ThemeData.light(),
+        ),
+      );
+      expect(
+        legacy_material.Theme.of(key.currentContext!).brightness,
+        Brightness.light,
+      );
+    },
+  );
 
   testWidgets('$BrightnessToggleButton correctly toggles preview brightness', (
     tester,

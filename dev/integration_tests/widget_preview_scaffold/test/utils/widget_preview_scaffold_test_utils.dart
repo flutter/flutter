@@ -2,13 +2,65 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter/widget_previews.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:widget_preview_scaffold/src/dtd/dtd_services.dart';
 import 'package:widget_preview_scaffold/src/dtd/editor_service.dart';
+import 'package:widget_preview_scaffold/src/utils.dart';
 import 'package:widget_preview_scaffold/src/widget_preview.dart';
 import 'package:widget_preview_scaffold/src/widget_preview_rendering.dart';
 import 'package:widget_preview_scaffold/src/widget_preview_scaffold_controller.dart';
+
+WidgetPreview makeTestPreview({
+  required String functionName,
+  required Object? Function() previewFunction,
+  int column = 1,
+  String? fileStem,
+  String? libraryUri,
+  int line = 10,
+  String packageName = 'my_app',
+  Preview previewData = const Preview(),
+  String? scriptUri,
+}) {
+  final String stem = fileStem ?? functionName;
+  return buildWidgetPreview(
+    column: column,
+    functionName: functionName,
+    libraryUri: libraryUri ?? 'package:$packageName/$stem.dart',
+    line: line,
+    packageName: packageName,
+    previewFunction: previewFunction,
+    scriptUri: scriptUri ?? 'file:///project/lib/$stem.dart',
+    transformedPreview: previewData.transform(),
+  );
+}
+
+Future<WidgetPreviewScaffoldController> pumpTestScaffold(
+  WidgetTester tester, {
+  required PreviewsCallback previews,
+  bool disableSelectedFileFilter = false,
+  Size? viewSize,
+}) async {
+  if (viewSize != null) {
+    tester.view.physicalSize = viewSize;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+  }
+  final controller = WidgetPreviewScaffoldController(
+    dtdServicesOverride: FakeWidgetPreviewScaffoldDtdServices(),
+    previews: previews,
+  );
+  addTearDown(controller.dispose);
+  if (disableSelectedFileFilter &&
+      controller.filterBySelectedFileListenable.value) {
+    await controller.toggleFilterBySelectedFile();
+  }
+  await controller.initialize();
+  await tester.pumpWidget(TestWidgetPreviewScaffold(controller: controller));
+  await tester.pump();
+  return controller;
+}
 
 class WidgetPreviewerWidgetScaffolding extends StatelessWidget {
   WidgetPreviewerWidgetScaffolding({
@@ -57,7 +109,6 @@ class WidgetPreviewerWidgetScaffolding extends StatelessWidget {
 }
 
 class FakeWidgetPreviewScaffoldDtdServices extends Fake
-    with DtdEditorService
     implements WidgetPreviewScaffoldDtdServices {
   FakeWidgetPreviewScaffoldDtdServices({this.isWindows = false});
 
@@ -65,11 +116,16 @@ class FakeWidgetPreviewScaffoldDtdServices extends Fake
   final preferences = <String, Object?>{};
 
   @override
+  PreviewListResponse Function({String? fileUri})? onGetPreviews;
+
+  @override
   Future<void> connect({Uri? dtdUri}) async {}
 
   @override
   Future<void> dispose() async {
-    super.dispose();
+    selectedSourceFile.dispose();
+    editorServiceAvailable.dispose();
+    editorTheme.dispose();
   }
 
   bool hotRestartInvoked = false;
@@ -98,6 +154,12 @@ class FakeWidgetPreviewScaffoldDtdServices extends Fake
   /// Whether or not the Editor service is available.
   @override
   final ValueNotifier<bool> editorServiceAvailable = ValueNotifier<bool>(true);
+
+  /// The current theming set in the IDE.
+  @override
+  final ValueNotifier<EditorTheme?> editorTheme = ValueNotifier<EditorTheme?>(
+    null,
+  );
 
   /// Tells the editor to navigate to a given code [location].
   ///

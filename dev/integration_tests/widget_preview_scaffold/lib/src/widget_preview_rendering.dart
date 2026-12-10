@@ -2,10 +2,17 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:convert'
+    show base64Decode, base64Encode, jsonDecode, jsonEncode, utf8;
 import 'dart:math' as math;
 
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+// Required to provide a default brightness-matched Theme for previewed widgets
+// that still import package:flutter/material.dart.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as legacy_material show Theme, ThemeData;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widget_previews.dart';
@@ -181,10 +188,16 @@ class NoPreviewsDetectedWidget extends StatelessWidget {
 
 /// A wrapper that serves as the root entry for a single preview in the widget inspector.
 class PreviewWidget extends StatelessWidget {
-  const PreviewWidget({super.key, required this.preview, required this.child});
+  const PreviewWidget({
+    super.key,
+    required this.preview,
+    required this.child,
+    this.onDiagnostic,
+  });
 
   final WidgetPreview preview;
   final Widget child;
+  final ValueChanged<PreviewDiagnostic>? onDiagnostic;
 
   @override
   StatelessElement createElement() => PreviewWidgetElement(this);
@@ -213,9 +226,43 @@ class PreviewWidget extends StatelessWidget {
 }
 
 /// A custom [StatelessElement] with the sole purpose of simplifying identifying
-/// selections of @Preview annotations in the widget inspector.
+/// selections of @Preview annotations in the widget inspector and scoping
+/// per-preview build diagnostics.
 class PreviewWidgetElement extends StatelessElement {
-  PreviewWidgetElement(super.widget);
+  PreviewWidgetElement(PreviewWidget super.widget);
+
+  /// The [PreviewWidgetElement] currently executing [mount], [update], or
+  /// [performRebuild] on the call stack, if any.
+  static PreviewWidgetElement? activeBuildingElement;
+
+  void reportDiagnostic(PreviewDiagnostic diagnostic) {
+    (widget as PreviewWidget).onDiagnostic?.call(diagnostic);
+  }
+
+  void _runScoped(VoidCallback action) {
+    final PreviewWidgetElement? previous = activeBuildingElement;
+    activeBuildingElement = this;
+    try {
+      action();
+    } finally {
+      activeBuildingElement = previous;
+    }
+  }
+
+  @override
+  void mount(Element? parent, Object? newSlot) {
+    _runScoped(() => super.mount(parent, newSlot));
+  }
+
+  @override
+  void update(PreviewWidget newWidget) {
+    _runScoped(() => super.update(newWidget));
+  }
+
+  @override
+  void performRebuild() {
+    _runScoped(super.performRebuild);
+  }
 }
 
 class WidgetPreviewGroupWidget extends StatefulWidget {
@@ -399,8 +446,70 @@ class WidgetPreviewWidgetState extends State<WidgetPreviewWidget> {
   final key = GlobalKey();
 
   ({Object error, StackTrace stackTrace})? _layoutError;
+  bool _previewBuilderThrew = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.registerDiagnosticPruner(
+      widget.preview,
+      _pruneStaleSubtreeDiagnostics,
+    );
+  }
+
+  @override
+  void dispose() {
+    widget.controller.unregisterDiagnosticPruner(
+      widget.preview,
+      _pruneStaleSubtreeDiagnostics,
+    );
+    super.dispose();
+  }
+
+  void _recordDiagnostic(PreviewDiagnostic diagnostic) {
+    widget.controller.recordDiagnostic(widget.preview, diagnostic);
+  }
+
+  void _pruneStaleSubtreeDiagnostics() {
+    if (!mounted) {
+      return;
+    }
+    final RenderObject? rootRenderObject = key.currentContext
+        ?.findRenderObject();
+    if (!_previewBuilderThrew &&
+        (rootRenderObject == null ||
+            !_anyRenderObject(
+              rootRenderObject,
+              (RenderObject node) => node is RenderErrorBox,
+            ))) {
+      widget.controller.clearDiagnostics(
+        widget.preview,
+        where: (PreviewDiagnostic d) => d.phase == .build,
+      );
+    }
+    if (rootRenderObject != null &&
+        !_anyRenderObject(
+          rootRenderObject,
+          (RenderObject node) =>
+              node is DebugOverflowIndicatorMixin &&
+              node.toStringShort().endsWith(_kOverflowingSuffix),
+        )) {
+      widget.controller.clearDiagnostics(
+        widget.preview,
+        where: (PreviewDiagnostic d) => d.kind == .overflow,
+      );
+    }
+  }
 
   void _handleLayoutError(Object error, StackTrace stackTrace) {
+    final PreviewDiagnosticKind kind =
+        error is UnconstrainedWidgetPreviewException ||
+            _isUnconstrainedError(error)
+        ? .unconstrained
+        : .exception;
+    _recordDiagnostic(
+      PreviewDiagnostic(kind: kind, phase: .layout, summary: error.toString()),
+    );
     if (_layoutError != null) {
       return;
     }
@@ -414,8 +523,24 @@ class WidgetPreviewWidgetState extends State<WidgetPreviewWidget> {
     });
   }
 
+  void _handleLayoutSuccess() {
+    widget.controller.clearDiagnostics(
+      widget.preview,
+      where: (PreviewDiagnostic d) => d.phase == .layout,
+    );
+  }
+
+  void _handlePaintStart() {
+    widget.controller.clearDiagnostics(
+      widget.preview,
+      where: (PreviewDiagnostic d) => d.phase == .paint && d.kind != .overflow,
+    );
+  }
+
   void _clearLayoutError() {
     _layoutError = null;
+    _previewBuilderThrew = false;
+    widget.controller.clearDiagnostics(widget.preview);
   }
 
   /// Returns the last size of the previewed widget.
@@ -431,6 +556,17 @@ class WidgetPreviewWidgetState extends State<WidgetPreviewWidget> {
   @override
   void didUpdateWidget(WidgetPreviewWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller) ||
+        oldWidget.preview != widget.preview) {
+      oldWidget.controller.unregisterDiagnosticPruner(
+        oldWidget.preview,
+        _pruneStaleSubtreeDiagnostics,
+      );
+      widget.controller.registerDiagnosticPruner(
+        widget.preview,
+        _pruneStaleSubtreeDiagnostics,
+      );
+    }
     if (oldWidget.preview != widget.preview) {
       _clearLayoutError();
     }
@@ -490,6 +626,22 @@ class WidgetPreviewWidgetState extends State<WidgetPreviewWidget> {
       preview = ValueListenableBuilder<bool>(
         valueListenable: softRestartListenable,
         builder: (context, performRestart, _) {
+          if (performRestart) {
+            _previewBuilderThrew = false;
+            widget.controller.clearDiagnostics(widget.preview);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              // Trigger a rebuild on the next frame to re-insert previewWidget.
+              softRestartListenable.value = false;
+            }, debugLabel: 'Soft Restart');
+            return SizedBox.fromSize(size: lastChildSize);
+          }
+          if (_previewBuilderThrew) {
+            _previewBuilderThrew = false;
+            widget.controller.clearDiagnostics(
+              widget.preview,
+              where: (PreviewDiagnostic d) => d.phase == .build,
+            );
+          }
           try {
             final previewWidget = Container(
               key: key,
@@ -498,23 +650,25 @@ class WidgetPreviewWidgetState extends State<WidgetPreviewWidget> {
                 child: EnableWidgetInspectorScope(
                   child: PreviewWidget(
                     preview: widget.preview,
+                    onDiagnostic: _recordDiagnostic,
                     child: widget.preview.previewBuilder(),
                   ),
                 ),
               ),
             );
-            if (performRestart) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                // Trigger a rebuild on the next frame to re-insert previewWidget.
-                softRestartListenable.value = false;
-              }, debugLabel: 'Soft Restart');
-              return SizedBox.fromSize(size: lastChildSize);
-            }
             return previewWidget;
           } on Object catch (error, stackTrace) {
             // Catch any unhandled exceptions and display an error widget instead of taking
             // down the entire preview environment.
+            _previewBuilderThrew = true;
             errorThrownDuringTreeConstruction = true;
+            _recordDiagnostic(
+              PreviewDiagnostic(
+                kind: .exception,
+                phase: .build,
+                summary: error.toString(),
+              ),
+            );
             return WidgetPreviewErrorWidget(
               controller: widget.controller,
               error: error,
@@ -525,8 +679,6 @@ class WidgetPreviewWidgetState extends State<WidgetPreviewWidget> {
         },
       );
 
-      final Size? size = widget.preview.size;
-
       // Add support for selecting only previewed widgets via the widget
       // inspector.
       preview = ValueListenableBuilder(
@@ -534,10 +686,7 @@ class WidgetPreviewWidgetState extends State<WidgetPreviewWidget> {
             WidgetsBinding.instance.debugShowWidgetInspectorOverrideNotifier,
         builder: (context, enableWidgetInspector, child) {
           // Don't allow inspecting the error widget.
-          if (child is WidgetPreviewErrorWidget) {
-            return child;
-          }
-          if (enableWidgetInspector) {
+          if (child is! WidgetPreviewErrorWidget && enableWidgetInspector) {
             return WidgetInspector(
               // TODO(bkonyi): wire up inspector controls for individual previews or
               // the entire preview environment. This currently requires users to
@@ -554,11 +703,14 @@ class WidgetPreviewWidgetState extends State<WidgetPreviewWidget> {
           return child!;
         },
         child: SizedBox(
-          width: size?.width == double.infinity ? null : size?.width,
-          height: size?.height == double.infinity ? null : size?.height,
+          width: widget.preview.finiteWidth,
+          height: widget.preview.finiteHeight,
           child: _WidgetPreviewWrapper(
             previewerConstraints: maxSizeConstraints,
             onLayoutError: _handleLayoutError,
+            onLayoutSuccess: _handleLayoutSuccess,
+            onPaintDiagnostic: _recordDiagnostic,
+            onPaintStart: _handlePaintStart,
             child: preview,
           ),
         ),
@@ -707,11 +859,26 @@ class WidgetPreviewTheming extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final themeData = theme;
-    if (themeData == null) {
-      return child;
-    }
-    return themeData.apply(context, child);
+    final Brightness brightness = MediaQuery.platformBrightnessOf(context);
+    final PreviewThemeData? themeData = theme;
+    final materialTheme = ThemeData(brightness: brightness);
+    return legacy_material.Theme(
+      data: legacy_material.ThemeData(brightness: brightness),
+      child: Theme(
+        data: materialTheme,
+        child: CupertinoTheme(
+          data: MaterialBasedCupertinoThemeData(materialTheme: materialTheme),
+          // Use a Builder so PreviewThemeData.apply sees the base themes rather
+          // than the scaffold's IDE theme.
+          child: themeData == null
+              ? child
+              : Builder(
+                  builder: (BuildContext context) =>
+                      themeData.apply(context, child),
+                ),
+        ),
+      ),
+    );
   }
 }
 
@@ -735,13 +902,27 @@ class WidgetPreviewMediaQueryOverride extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final WidgetPreview(
+      :double? finiteWidth,
+      :double? finiteHeight,
+      :double? finiteTextScaleFactor,
+    ) = preview;
     return ValueListenableBuilder<Brightness>(
       valueListenable: brightnessListenable,
-      builder: (context, brightness, _) {
+      builder: (BuildContext context, Brightness brightness, _) {
+        final MediaQueryData base = MediaQuery.of(context);
         return MediaQuery(
-          data: _buildMediaQueryOverride(
-            context: context,
-            brightness: brightness,
+          data: base.copyWith(
+            platformBrightness: brightness,
+            size: finiteWidth != null || finiteHeight != null
+                ? Size(
+                    finiteWidth ?? base.size.width,
+                    finiteHeight ?? base.size.height,
+                  )
+                : null,
+            textScaler: finiteTextScaleFactor != null
+                ? TextScaler.linear(finiteTextScaleFactor)
+                : null,
           ),
           // Use mediaQueryPreview instead of preview to avoid capturing preview
           // and creating an infinite loop.
@@ -749,32 +930,6 @@ class WidgetPreviewMediaQueryOverride extends StatelessWidget {
         );
       },
     );
-  }
-
-  MediaQueryData _buildMediaQueryOverride({
-    required BuildContext context,
-    required Brightness brightness,
-  }) {
-    var mediaQueryData = MediaQuery.of(
-      context,
-    ).copyWith(platformBrightness: brightness);
-
-    if (preview.textScaleFactor != null) {
-      mediaQueryData = mediaQueryData.copyWith(
-        textScaler: TextScaler.linear(preview.textScaleFactor!),
-      );
-    }
-
-    var size = Size(
-      preview.size?.width ?? mediaQueryData.size.width,
-      preview.size?.height ?? mediaQueryData.size.height,
-    );
-
-    if (preview.size != null) {
-      mediaQueryData = mediaQueryData.copyWith(size: size);
-    }
-
-    return mediaQueryData;
   }
 }
 
@@ -1040,6 +1195,9 @@ class _WidgetPreviewWrapper extends SingleChildRenderObjectWidget {
     required this.previewerConstraints,
     super.child,
     this.onLayoutError,
+    this.onLayoutSuccess,
+    this.onPaintDiagnostic,
+    this.onPaintStart,
   });
 
   /// The size of the previewer render surface.
@@ -1048,10 +1206,22 @@ class _WidgetPreviewWrapper extends SingleChildRenderObjectWidget {
   /// Callback invoked when an exception is thrown during child layout.
   final void Function(Object error, StackTrace stackTrace)? onLayoutError;
 
+  /// Callback invoked when child layout completes cleanly.
+  final VoidCallback? onLayoutSuccess;
+
+  /// Callback invoked when an overflow or exception is reported during paint.
+  final ValueChanged<PreviewDiagnostic>? onPaintDiagnostic;
+
+  /// Callback invoked before painting the child subtree.
+  final VoidCallback? onPaintStart;
+
   @override
   RenderObject createRenderObject(BuildContext context) {
     return _WidgetPreviewWrapperBox(
       onLayoutError: onLayoutError,
+      onLayoutSuccess: onLayoutSuccess,
+      onPaintDiagnostic: onPaintDiagnostic,
+      onPaintStart: onPaintStart,
       previewerConstraints: previewerConstraints,
       child: null,
     );
@@ -1064,6 +1234,9 @@ class _WidgetPreviewWrapper extends SingleChildRenderObjectWidget {
   ) {
     renderObject
       ..onLayoutError = onLayoutError
+      ..onLayoutSuccess = onLayoutSuccess
+      ..onPaintDiagnostic = onPaintDiagnostic
+      ..onPaintStart = onPaintStart
       ..setPreviewerConstraints(previewerConstraints);
   }
 }
@@ -1074,6 +1247,9 @@ class _WidgetPreviewWrapperBox extends RenderShiftedBox {
     required RenderBox? child,
     required this._previewerConstraints,
     this.onLayoutError,
+    this.onLayoutSuccess,
+    this.onPaintDiagnostic,
+    this.onPaintStart,
   }) : super(child);
 
   /// Whether a [_WidgetPreviewWrapperBox] is actively executing [performLayout].
@@ -1081,6 +1257,9 @@ class _WidgetPreviewWrapperBox extends RenderShiftedBox {
   /// Used by [_WidgetPreviewScaffoldState._handleFlutterError] to scope layout
   /// error interception to preview subtrees.
   static bool isPerformingPreviewLayout = false;
+
+  /// The [_WidgetPreviewWrapperBox] actively executing [paint], if any.
+  static _WidgetPreviewWrapperBox? activePaintingBox;
 
   /// The first error and stack trace reported to [FlutterError.onError] during
   /// the active [performLayout] pass.
@@ -1091,6 +1270,9 @@ class _WidgetPreviewWrapperBox extends RenderShiftedBox {
   static (Object, StackTrace)? reportedPreviewLayoutError;
 
   void Function(Object error, StackTrace stackTrace)? onLayoutError;
+  VoidCallback? onLayoutSuccess;
+  ValueChanged<PreviewDiagnostic>? onPaintDiagnostic;
+  VoidCallback? onPaintStart;
 
   BoxConstraints _constraintOverride = const BoxConstraints();
   BoxConstraints _previewerConstraints;
@@ -1155,6 +1337,7 @@ class _WidgetPreviewWrapperBox extends RenderShiftedBox {
         onLayoutError?.call(error, stackTrace);
       } else {
         size = constraints.constrain(child.size);
+        onLayoutSuccess?.call();
       }
     } catch (error, stackTrace) {
       _hasLayoutError = true;
@@ -1184,8 +1367,16 @@ class _WidgetPreviewWrapperBox extends RenderShiftedBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (_hasValidChild) {
+    if (!_hasValidChild) {
+      return;
+    }
+    onPaintStart?.call();
+    final _WidgetPreviewWrapperBox? previousPaintingBox = activePaintingBox;
+    activePaintingBox = this;
+    try {
       super.paint(context, offset);
+    } finally {
+      activePaintingBox = previousPaintingBox;
     }
   }
 
@@ -1209,22 +1400,60 @@ class PreviewAssetBundle extends PlatformAssetBundle {
   final String packageName;
 
   // Assets shipped via package dependencies have paths that start with
-  // 'packages'.
-  static const String _kPackagesPrefix = 'packages';
+  // 'packages/'.
+  static const _kAssetManifestBin = 'AssetManifest.bin';
+  static const _kAssetManifestBinJson = 'AssetManifest.bin.json';
+  static const _kFontManifestJson = 'FontManifest.json';
+  static const _kPackagesPrefix = 'packages/';
+
+  late final String _packageAssetPrefix = '$_kPackagesPrefix$packageName/';
+
+  ByteData _aliasManifestBytes(ByteData bytes) {
+    final Object? decoded = const StandardMessageCodec().decodeMessage(bytes);
+    if (decoded is! Map<Object?, Object?>) {
+      return bytes;
+    }
+    final aliased = Map<Object?, Object?>.of(decoded);
+    for (final MapEntry(:Object? key, :Object? value) in decoded.entries) {
+      if (key is String && key.startsWith(_packageAssetPrefix)) {
+        aliased.putIfAbsent(
+          key.substring(_packageAssetPrefix.length),
+          () => value,
+        );
+      }
+    }
+    return const StandardMessageCodec().encodeMessage(aliased)!;
+  }
 
   // TODO(bkonyi): when loading an invalid asset path that doesn't start with
-  // 'packages', this throws a FlutterError referencing the modified key
+  // 'packages/', this throws a FlutterError referencing the modified key
   // instead of the original. We should catch the error and rethrow one with
   // the original key in the error message.
   @override
-  Future<ByteData> load(String key) {
+  Future<ByteData> load(String key) async {
+    if (key == _kAssetManifestBin) {
+      return _aliasManifestBytes(await super.load(key));
+    }
+    if (key == _kAssetManifestBinJson) {
+      final ByteData bytes = await super.load(key);
+      final Object? encoded = jsonDecode(
+        utf8.decode(Uint8List.sublistView(bytes)),
+      );
+      if (encoded is! String) {
+        return bytes;
+      }
+      final ByteData aliasedBin = _aliasManifestBytes(
+        ByteData.sublistView(base64Decode(encoded)),
+      );
+      final String aliasedJson = jsonEncode(
+        base64Encode(Uint8List.sublistView(aliasedBin)),
+      );
+      return ByteData.sublistView(Uint8List.fromList(utf8.encode(aliasedJson)));
+    }
     // These assets are always present or are shipped via a package and aren't
     // actually located in the parent project, meaning their paths did not need
     // to be modified.
-    if (key == 'AssetManifest.bin' ||
-        key == 'AssetManifest.bin.json' ||
-        key == 'FontManifest.json' ||
-        key.startsWith(_kPackagesPrefix)) {
+    if (key == _kFontManifestJson || key.startsWith(_kPackagesPrefix)) {
       return super.load(key);
     }
     // Other assets are from the parent project. Map their keys to package
@@ -1243,7 +1472,7 @@ class PreviewAssetBundle extends PlatformAssetBundle {
     );
   }
 
-  String _toPackagePath(String key) => '$_kPackagesPrefix/$packageName/$key';
+  String _toPackagePath(String key) => '$_packageAssetPrefix$key';
 }
 
 /// Main entrypoint for the widget previewer.
@@ -1322,6 +1551,7 @@ class _WidgetPreviewScaffoldState extends State<WidgetPreviewScaffold> {
   }
 
   void _handleFlutterError(FlutterErrorDetails details) {
+    FlutterErrorDetails forwardedDetails = details;
     if (_WidgetPreviewWrapperBox.isPerformingPreviewLayout) {
       if (_WidgetPreviewWrapperBox.reportedPreviewLayoutError != null) {
         return;
@@ -1332,16 +1562,63 @@ class _WidgetPreviewScaffoldState extends State<WidgetPreviewScaffold> {
           const UnconstrainedWidgetPreviewException(),
           stackTrace,
         );
-        final customDetails = _createUnconstrainedPreviewErrorDetails(details);
-        (_originalOnError ?? FlutterError.presentError)(customDetails);
-        return;
+        forwardedDetails = _createUnconstrainedPreviewErrorDetails(details);
+      } else {
+        _WidgetPreviewWrapperBox.reportedPreviewLayoutError = (
+          details.exception,
+          stackTrace,
+        );
       }
-      _WidgetPreviewWrapperBox.reportedPreviewLayoutError = (
-        details.exception,
-        stackTrace,
-      );
+    } else {
+      final String message = details.exceptionAsString();
+      final String summary = details.summary.toDescription();
+      final String resolvedSummary = summary.isNotEmpty ? summary : message;
+      final List<PreviewDiagnostic> overflows =
+          PreviewDiagnostic.parseOverflows(message, summary: resolvedSummary);
+      if (_WidgetPreviewWrapperBox.activePaintingBox
+          case final _WidgetPreviewWrapperBox paintingBox) {
+        if (overflows.isNotEmpty) {
+          for (final PreviewDiagnostic overflow in overflows) {
+            paintingBox.onPaintDiagnostic?.call(overflow);
+          }
+        } else {
+          paintingBox.onPaintDiagnostic?.call(
+            PreviewDiagnostic(
+              kind: .exception,
+              phase: .paint,
+              summary: resolvedSummary,
+            ),
+          );
+        }
+      } else if (overflows.isNotEmpty) {
+        final PreviewWidgetElement? element = _findEnclosingPreviewElement(
+          details,
+        );
+        if (element != null) {
+          for (final PreviewDiagnostic overflow in overflows) {
+            element.reportDiagnostic(overflow);
+          }
+        }
+      } else {
+        final String? contextDescription = details.context?.toDescription();
+        final bool isBuildError =
+            contextDescription != null &&
+            contextDescription.startsWith(_kBuildingContextPrefix);
+        final PreviewWidgetElement? buildingElement =
+            PreviewWidgetElement.activeBuildingElement ??
+            (isBuildError ? _findEnclosingPreviewElement(details) : null);
+        if (buildingElement != null && buildingElement.mounted) {
+          buildingElement.reportDiagnostic(
+            PreviewDiagnostic(
+              kind: .exception,
+              phase: .build,
+              summary: resolvedSummary,
+            ),
+          );
+        }
+      }
     }
-    (_originalOnError ?? FlutterError.presentError)(details);
+    (_originalOnError ?? FlutterError.presentError)(forwardedDetails);
   }
 
   @override
@@ -1524,4 +1801,52 @@ class WidgetPreviews extends StatelessWidget {
       },
     );
   }
+}
+
+const _kOverflowingSuffix = ' OVERFLOWING';
+const _kBuildingContextPrefix = 'building ';
+
+bool _anyRenderObject(RenderObject root, bool Function(RenderObject) test) {
+  if (test(root)) {
+    return true;
+  }
+  var found = false;
+  root.visitChildren((RenderObject child) {
+    if (!found && _anyRenderObject(child, test)) {
+      found = true;
+    }
+  });
+  return found;
+}
+
+PreviewWidgetElement? _findEnclosingPreviewElement(
+  FlutterErrorDetails details,
+) {
+  final InformationCollector? collector = details.informationCollector;
+  if (collector == null) {
+    return null;
+  }
+  for (final DiagnosticsNode node in collector()) {
+    if (node case DiagnosticsDebugCreator(value: final DebugCreator creator)) {
+      final Element creatorElement = creator.element;
+      if (!creatorElement.mounted) {
+        continue;
+      }
+      if (creatorElement is PreviewWidgetElement) {
+        return creatorElement;
+      }
+      PreviewWidgetElement? ancestor;
+      creatorElement.visitAncestorElements((Element element) {
+        if (element is PreviewWidgetElement) {
+          ancestor = element;
+          return false;
+        }
+        return true;
+      });
+      if (ancestor != null && ancestor!.mounted) {
+        return ancestor;
+      }
+    }
+  }
+  return null;
 }

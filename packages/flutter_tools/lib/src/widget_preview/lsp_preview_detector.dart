@@ -45,7 +45,7 @@ class LspPreviewDetector {
   final FlutterProject project;
   final Directory projectRoot;
   final void Function(FlutterWidgetPreviews) onChangeDetected;
-  final void Function(String path) onPubspecChangeDetected;
+  final FutureOr<void> Function(String path) onPubspecChangeDetected;
   final void Function(String path)? onNonDartFileChangeDetected;
   final WatcherBuilder watcherBuilder;
   final WidgetPreviewDtdServices dtd;
@@ -183,10 +183,37 @@ class LspPreviewDetector {
     }
   }
 
+  /// Waits for any in-progress analysis to complete and retrieves the current
+  /// workspace widget previews under [mutex].
+  ///
+  /// Returns `null` if this detector has been disposed or the tool is shutting
+  /// down.
+  Future<FlutterWidgetPreviews?> syncPreviews() {
+    return mutex.runGuarded(() async {
+      if (_disposed || shutdownHooks.isShuttingDown) {
+        return null;
+      }
+      try {
+        await waitForAnalysis();
+        if (_disposed || shutdownHooks.isShuttingDown) {
+          return null;
+        }
+        return await dtd.getFlutterWidgetPreviews();
+      } on Object catch (e) {
+        // package:dtd throws StateError if the JSON-RPC peer closes during shutdown.
+        if (!(_disposed || shutdownHooks.isShuttingDown) || (e is! Exception && e is! StateError)) {
+          rethrow;
+        }
+        logger.printTrace('Failed to sync widget previews during shutdown: $e');
+        return null;
+      }
+    });
+  }
+
   Future<void> _fileAddedOrUpdated({required String filePath}) async {
     if (filePath.isPubspec) {
       if (project.isPubspecForProject(filePath)) {
-        onPubspecChangeDetected(filePath);
+        await onPubspecChangeDetected(filePath);
       }
       return;
     }
