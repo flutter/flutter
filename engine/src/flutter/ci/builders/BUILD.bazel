@@ -1781,14 +1781,14 @@ install(
     }),
 )
 
-# ci/ios_debug_unopt_sim_arm64_embedder_api's tests: run_tests.py --type objc.
-# ci/ios_debug_unopt_sim_arm64_embedder_api's steps that run a script of the checkout, as Bazel tests: //engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests.
+# ci/ios_debug_unopt_sim_arm64_embedder_api's tests with the iOS embedder API: run_tests.py --type objc --enable-embedder-api.
+# ci/ios_debug_unopt_sim_arm64_embedder_api's steps that run a script of the checkout, as Bazel tests: //engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests_embedder_api.
 test_suite(
     name = "ios_debug_unopt_sim_arm64_embedder_api_tests",
     tags = ["manual"],
     tests = [
-        "//engine/src/flutter/testing/ios:ios_unit_tests",
-        "//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests",
+        "//engine/src/flutter/testing/ios:ios_unit_tests_embedder_api",
+        "//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests_embedder_api",
     ],
 )
 

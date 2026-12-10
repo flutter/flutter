@@ -438,6 +438,31 @@ const Map<String, String> checkoutScriptTests = <String, String>{
       '//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests',
 };
 
+/// The parameter of a test step that asks for the iOS embedder API. With
+/// it `testing/run_tests.py --type objc` and
+/// `testing/ios_scenario_app/run_ios_tests.sh` run another scheme of their
+/// Xcode project (IosUnitTestsWithEmbedderAPI, ScenariosWithEmbedderAPI),
+/// which passes the flag on to the test host app. Each has a Bazel test of
+/// that scheme beside the one without ([runTestsEmbedderApiTypeSuites],
+/// [checkoutScriptEmbedderApiTests]); a step with the flag that neither
+/// names has no Bazel test ([BuilderBuild.embedderApiTests]).
+const String embedderApiFlag = '--enable-embedder-api';
+
+/// run_tests.py's types under [embedderApiFlag], each as the Bazel suites
+/// that run it so: `objc` is the XCTest run over the scheme
+/// IosUnitTestsWithEmbedderAPI. A type that is not here has no run with
+/// the flag.
+const Map<String, List<String>> runTestsEmbedderApiTypeSuites = <String, List<String>>{
+  'objc': <String>['//engine/src/flutter/testing/ios:ios_unit_tests_embedder_api'],
+};
+
+/// [checkoutScriptTests] under [embedderApiFlag]: the scenario app's tests
+/// over the scheme ScenariosWithEmbedderAPI.
+const Map<String, String> checkoutScriptEmbedderApiTests = <String, String>{
+  'flutter/testing/ios_scenario_app/run_ios_tests.sh':
+      '//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests_embedder_api',
+};
+
 /// The executables run_tests.py's `engine` type runs on Linux
 /// (run_cc_tests: the common list, the non-Windows additions, the Linux
 /// ones), by the executable's name, which is the GN target's; each is the
@@ -540,8 +565,10 @@ final class BuilderBuild {
     required this.unsupported,
     required this.otherPlatform,
     required this.testTypes,
+    required this.embedderApiTypes,
     required this.binaryTests,
     required this.scriptTests,
+    required this.embedderApiTests,
     required this.otherTests,
   }) : configName = bareName(name);
 
@@ -785,13 +812,44 @@ final class BuilderBuild {
     // The tests: run_tests.py's types, the test executables a step runs
     // from the build directory, and every other step by name.
     final testTypes = <String>[];
+    final embedderApiTypes = <String>[];
     final binaryTests = <String>[];
     final scriptTests = <String>[];
+    final embedderApiTests = <String>[];
     final otherTests = <String>[];
     final String? outPrefix = buildDirectory == null ? null : 'out/$buildDirectory/';
     for (final BuildTest test in build.tests) {
       if (outPrefix != null && test.script.startsWith(outPrefix)) {
         binaryTests.add(test.script.substring(outPrefix.length));
+        continue;
+      }
+      // A step that asks for the iOS embedder API is not the step without
+      // the flag (embedderApiFlag): it is the script's test of the other
+      // scheme, or run_tests.py's types run so, where there is one; where
+      // there is none it is named apart, so that no test without the flag
+      // stands for it.
+      if (test.parameters.contains(embedderApiFlag)) {
+        final String? scriptTest = checkoutScriptEmbedderApiTests[test.script];
+        final int type = test.parameters.indexOf('--type');
+        final List<String> types =
+            test.script.endsWith('testing/run_tests.py') &&
+                type >= 0 &&
+                type + 1 < test.parameters.length
+            ? test.parameters[type + 1].split(',')
+            : const <String>[];
+        if (scriptTest != null) {
+          if (!scriptTests.contains(scriptTest)) {
+            scriptTests.add(scriptTest);
+          }
+        } else if (types.isNotEmpty && types.every(runTestsEmbedderApiTypeSuites.containsKey)) {
+          for (final t in types) {
+            if (!embedderApiTypes.contains(t)) {
+              embedderApiTypes.add(t);
+            }
+          }
+        } else {
+          embedderApiTests.add(test.name);
+        }
         continue;
       }
       final String? scriptTest = checkoutScriptTests[test.script];
@@ -831,8 +889,10 @@ final class BuilderBuild {
       unsupported: unsupported,
       otherPlatform: otherPlatform,
       testTypes: testTypes,
+      embedderApiTypes: embedderApiTypes,
       binaryTests: binaryTests,
       scriptTests: scriptTests,
+      embedderApiTests: embedderApiTests,
       otherTests: otherTests,
     );
   }
@@ -879,6 +939,10 @@ final class BuilderBuild {
   /// The types its run_tests.py steps run (`dart`, `engine`, ...).
   final List<String> testTypes;
 
+  /// The types its run_tests.py steps run with the iOS embedder API
+  /// ([embedderApiFlag]): `objc`, [runTestsEmbedderApiTypeSuites]' suites.
+  final List<String> embedderApiTypes;
+
   /// The test executables its steps run directly from the build directory
   /// (`out/<dir>/licenses_cpp_testrunner`), by name: each a Bazel test.
   final List<String> binaryTests;
@@ -886,6 +950,13 @@ final class BuilderBuild {
   /// The Bazel tests of its steps that run a script of the checkout
   /// ([checkoutScriptTests]), by label.
   final List<String> scriptTests;
+
+  /// Its steps that ask for the iOS embedder API ([embedderApiFlag]) where
+  /// no Bazel test runs with it -- a script, or a run_tests.py type, that
+  /// has no test of that kind -- by name: they are in no suite, the
+  /// generated files name them among what is not run, and a build with one
+  /// cannot carry `--bazel` ([bazelBuildErrors]).
+  final List<String> embedderApiTests;
 
   /// Its other test steps, by name (scripts a Bazel test does not stand for).
   final List<String> otherTests;
@@ -922,7 +993,8 @@ final class BuilderBuild {
   /// ninja targets and their test steps.
   String get _identity =>
       '${bazelFlags.join(' ')} | ${ninjaTargets.join(' ')} | ${testTypes.join(',')} '
-      '${binaryTests.join(',')} ${scriptTests.join(',')} ${otherTests.join(';')}';
+      '${embedderApiTypes.join(',')} ${binaryTests.join(',')} ${scriptTests.join(',')} '
+      '${embedderApiTests.join(';')} ${otherTests.join(';')}';
 
   /// Whether this is a CI build under Bazel (`--bazel` among its flags)
   /// that names no ninja target -- GN's default target, everything (the
@@ -944,8 +1016,10 @@ final class BuilderBuild {
   bool get _isEverythingWithoutTests =>
       ninjaTargets.isEmpty &&
       testTypes.isEmpty &&
+      embedderApiTypes.isEmpty &&
       binaryTests.isEmpty &&
       scriptTests.isEmpty &&
+      embedderApiTests.isEmpty &&
       otherTests.isEmpty;
 
   /// Whether [other], a build of the same name on the other host, is this
@@ -1164,8 +1238,11 @@ List<String> bazelVariantErrors(Map<String, BuilderConfig> configs, List<Builder
 /// step's path as it is, with nothing of the Bazel build in between (the
 /// Mac licenses drone, 11-04: "licenses_cpp_testrunner not found"); the
 /// step is `testing/run_tests.py --variant <dir> --type binaries`, which
-/// runs the same executable as its Bazel test. Returns the errors, one line
-/// each.
+/// runs the same executable as its Bazel test. Nor may a step of it ask for
+/// the iOS embedder API ([embedderApiFlag]) where no Bazel test runs with
+/// it ([BuilderBuild.embedderApiTests]): run_tests.py refuses the flag
+/// under Bazel for a type the build does not run so. Returns the errors,
+/// one line each.
 List<String> bazelBuildErrors(List<BuilderBuild> builds) {
   final errors = <String>[];
   for (final build in builds) {
@@ -1189,6 +1266,13 @@ List<String> bazelBuildErrors(List<BuilderBuild> builds) {
         '${build.binaryTests.join(', ')} from the build directory, which the install does not '
         'lay (`bazel test` runs the tests): run the step as `flutter/testing/run_tests.py '
         '--variant ${build.buildDirectory ?? build.name} --type binaries`',
+      );
+    }
+    if (build.embedderApiTests.isNotEmpty) {
+      errors.add(
+        "${build.file}'s ${build.name} carries --bazel but its steps "
+        '${build.embedderApiTests.join(', ')} ask for the iOS embedder API '
+        '($embedderApiFlag) where no Bazel test runs with it',
       );
     }
   }
@@ -1380,6 +1464,8 @@ void _everythingInstallInto(StringBuffer out, BuilderBuild build) {
 /// The Bazel suites of a build's tests, by what the builder file runs: each
 /// run_tests.py type (`engine` resolved to the converted tests of
 /// [runTestsEngineSuites] or the Mac's; the others [runTestsTypeSuites]),
+/// the types run with the iOS embedder API (`embedderApiTypes`,
+/// [runTestsEmbedderApiTypeSuites]),
 /// the test executables a step runs from the build directory (`binaries`;
 /// under `run_tests.py --type binaries`, the test executables among the
 /// build's ninja targets), and the steps that run a script of the checkout
@@ -1387,6 +1473,7 @@ void _everythingInstallInto(StringBuffer out, BuilderBuild build) {
 /// test yet.
 ({
   Map<String, List<String>> types,
+  Map<String, List<String>> embedderApiTypes,
   List<String> binaries,
   List<String> scripts,
   List<String> missing,
@@ -1451,7 +1538,21 @@ _testSuites(
     }
     types[type] = labels;
   }
-  return (types: types, binaries: binaries, scripts: build.scriptTests, missing: missing);
+  // The types run with the iOS embedder API, and the steps that ask for it
+  // where no Bazel test runs with it.
+  final embedderApiTypes = <String, List<String>>{
+    for (final String type in build.embedderApiTypes) type: runTestsEmbedderApiTypeSuites[type]!,
+  };
+  for (final String name in build.embedderApiTests) {
+    missing.add('$name ($embedderApiFlag)');
+  }
+  return (
+    types: types,
+    embedderApiTypes: embedderApiTypes,
+    binaries: binaries,
+    scripts: build.scriptTests,
+    missing: missing,
+  );
 }
 
 /// The generated BUILD file: an `install` per build over the Bazel
@@ -1666,6 +1767,7 @@ String buildersJson(
     );
     final (
       types: Map<String, List<String>> types,
+      embedderApiTypes: Map<String, List<String>> embedderApiTypes,
       binaries: List<String> binaries,
       scripts: List<String> scripts,
       missing: List<String> missingTests,
@@ -1680,6 +1782,7 @@ String buildersJson(
         (build.isEverythingInstalled || (build.ninjaTargets.isNotEmpty && resolved.isNotEmpty));
     final bool hasSuite =
         types.values.any((List<String> l) => l.isNotEmpty) ||
+        embedderApiTypes.isNotEmpty ||
         binaries.isNotEmpty ||
         scripts.isNotEmpty;
     hosts[build.host.name]!.add(<String, Object?>{
@@ -1696,6 +1799,8 @@ String buildersJson(
       'tests': <String, Object?>{
         'suite': hasSuite ? '//engine/src/flutter/ci/builders:${build.configName}_tests' : null,
         'types': types,
+        // The types run with --enable-embedder-api, for a build that has any.
+        if (embedderApiTypes.isNotEmpty) 'embedder_api_types': embedderApiTypes,
         'binaries': binaries,
         'scripts': scripts,
         'missing': missingTests,
@@ -1718,13 +1823,16 @@ void _testSuiteInto(
   Map<String, String?> packageConditions = const <String, String?>{},
 }) {
   if (build.testTypes.isEmpty &&
+      build.embedderApiTypes.isEmpty &&
       build.binaryTests.isEmpty &&
       build.scriptTests.isEmpty &&
+      build.embedderApiTests.isEmpty &&
       build.otherTests.isEmpty) {
     return;
   }
   final (
     types: Map<String, List<String>> types,
+    embedderApiTypes: Map<String, List<String>> embedderApiTypes,
     binaries: List<String> binaries,
     scripts: List<String> scripts,
     missing: List<String> missing,
@@ -1738,6 +1846,7 @@ void _testSuiteInto(
     ...scripts,
     ...binaries,
     for (final List<String> t in types.values) ...t,
+    for (final List<String> t in embedderApiTypes.values) ...t,
   ]) {
     final String written = buildifierLabel(label);
     if (!suites.contains(written)) {
@@ -1747,6 +1856,12 @@ void _testSuiteInto(
   out.writeln();
   if (build.testTypes.isNotEmpty) {
     out.writeln("# ${build.name}'s tests: run_tests.py --type ${build.testTypes.join(',')}.");
+  }
+  if (build.embedderApiTypes.isNotEmpty) {
+    out.writeln(
+      "# ${build.name}'s tests with the iOS embedder API: run_tests.py --type "
+      '${build.embedderApiTypes.join(',')} $embedderApiFlag.',
+    );
   }
   if (build.binaryTests.isNotEmpty) {
     out.writeln(
