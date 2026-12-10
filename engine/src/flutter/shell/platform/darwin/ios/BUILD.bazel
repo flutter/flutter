@@ -169,6 +169,7 @@ flutter_objc_library(
         "platform_message_handler_ios.mm",
         "platform_view_ios.mm",
         "platform_view_layer_conversion.mm",
+        "pointer_event_conversion.mm",
         "rendering_api_selection.mm",
     ],
     hdrs = [
@@ -194,6 +195,7 @@ flutter_objc_library(
         "framework/Source/FlutterEmbedderKeyResponder.h",
         "framework/Source/FlutterEngine+TaskRunners.h",
         "framework/Source/FlutterEngine_Internal.h",
+        "framework/Source/FlutterIOSPointerEvent.h",
         "framework/Source/FlutterIndirectScribbleDelegate.h",
         "framework/Source/FlutterKeyPrimaryResponder.h",
         "framework/Source/FlutterKeySecondaryResponder.h",
@@ -242,6 +244,7 @@ flutter_objc_library(
         "platform_message_handler_ios.h",
         "platform_view_ios.h",
         "platform_view_layer_conversion.h",
+        "pointer_event_conversion.h",
         "rendering_api_selection.h",
     ],
     copts = FLUTTER_COPTS + [
@@ -320,6 +323,7 @@ cc_library(
         "framework/Source/FlutterEmbedderKeyResponder.h",
         "framework/Source/FlutterEngine+TaskRunners.h",
         "framework/Source/FlutterEngine_Internal.h",
+        "framework/Source/FlutterIOSPointerEvent.h",
         "framework/Source/FlutterIndirectScribbleDelegate.h",
         "framework/Source/FlutterKeyPrimaryResponder.h",
         "framework/Source/FlutterKeySecondaryResponder.h",
@@ -368,6 +372,7 @@ cc_library(
         "platform_message_handler_ios.h",
         "platform_view_ios.h",
         "platform_view_layer_conversion.h",
+        "pointer_event_conversion.h",
         "rendering_api_selection.h",
     ],
     copts = FLUTTER_COPTS + [
@@ -561,6 +566,7 @@ flutter_swift_library(
         "framework/Source/DisplayLinkManagerTests.swift",
         "framework/Source/FakeUIPressProxy.swift",
         "framework/Source/LaunchEngineTests.swift",
+        "framework/Source/PlatformViewMutatorTests.swift",
         "framework/Source/SplashScreenManagerTests.swift",
         "framework/Source/TaskRunnerTests.swift",
         "framework/Source/VSyncClientTests.swift",
@@ -706,6 +712,7 @@ flutter_objc_library(
         "platform_message_handler_ios_test.mm",
         "platform_view_ios_test.mm",
         "platform_view_layer_conversion_test.mm",
+        "pointer_event_conversion_test.mm",
     ],
     hdrs = [
         "framework/Source/FlutterEngine+Test.h",
