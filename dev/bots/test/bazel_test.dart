@@ -67,6 +67,44 @@ void main() {
     });
   });
 
+  group('bazelCoversStep', () {
+    // What build_tests asks of the build shard for two of its projects, and
+    // what the shard has: no Linux build of platform_channel.
+    const helloWorld = <String>[
+      '//packages/flutter_tools:build_examples_hello_world_apk',
+      '//packages/flutter_tools:build_examples_hello_world_linux',
+    ];
+    const platformChannel = <String>[
+      '//packages/flutter_tools:build_examples_platform_channel_apk',
+      '//packages/flutter_tools:build_examples_platform_channel_linux',
+    ];
+    const available = <String>{
+      '//packages/flutter_tools:build_examples_hello_world_apk',
+      '//packages/flutter_tools:build_examples_hello_world_linux',
+      '//packages/flutter_tools:build_examples_platform_channel_apk',
+    };
+
+    test('a step runs under Bazel when the suite has every test of it', () {
+      expect(bazelCoversStep(helloWorld, available), isTrue);
+      expect(bazelCoversStep(<String>[helloWorld.first], available), isTrue);
+    });
+
+    test('a step runs as without --bazel, whole, when the suite lacks one of its tests', () {
+      expect(bazelCoversStep(platformChannel, available), isFalse);
+      expect(bazelCoversStep(<String>[platformChannel.last], available), isFalse);
+      expect(bazelCoversStep(helloWorld, const <String>{}), isFalse);
+    });
+
+    test('a step with no test runs as without --bazel', () {
+      expect(bazelCoversStep(const <String>[], available), isFalse);
+      expect(bazelCoversStep(const <String>[], null), isFalse);
+    });
+
+    test('a dry run, which queries nothing, takes the suite to have every test', () {
+      expect(bazelCoversStep(platformChannel, null), isTrue);
+    });
+  });
+
   group('testFilesUnder', () {
     late Directory root;
 
