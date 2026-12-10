@@ -110,4 +110,25 @@ TEST_F(FlViewRendererOpenGLTest, DestroyWhileWaitingForFrame) {
   g_object_unref(renderer);
 }
 
+TEST_F(FlViewRendererOpenGLTest, PresentLayersAfterDestroyRealized) {
+  ::testing::NiceMock<flutter::testing::MockEpoxy> epoxy;
+  ON_CALL(gtk, gdk_window_create_gl_context(::testing::_, ::testing::_))
+      .WillByDefault([](GdkWindow* window, GError** error) {
+        return create_gl_context();
+      });
+
+  FlViewRendererOpenGL* renderer = fl_view_renderer_opengl_new(engine, FALSE);
+  GtkWidget* toplevel = gtk_offscreen_window_new();
+  gtk_container_add(GTK_CONTAINER(toplevel), GTK_WIDGET(renderer));
+  gtk_widget_show_all(toplevel);
+
+  // The raster thread keeps a reference while presenting, so the renderer can
+  // be presented to after it is destroyed.
+  g_object_ref(renderer);
+  fl_gtk_widget_destroy(toplevel);
+  fl_view_renderer_present_layers(FL_VIEW_RENDERER(renderer), nullptr, 0);
+
+  g_object_unref(renderer);
+}
+
 // NOLINTEND(clang-analyzer-core.StackAddressEscape)
