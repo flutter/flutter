@@ -184,6 +184,25 @@ void main() {
     expect(device.supportsRuntimeMode(BuildMode.jitRelease), false);
   });
 
+  test('WebServerDevice.startApp sends an unlaunched app.webLaunchUrl event', () async {
+    final logger = BufferLogger.test();
+    final device = WebServerDevice(logger: logger);
+    await device.startApp(
+      null,
+      debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      platformArgs: const <String, Object?>{'uri': 'http://localhost:8765/app/'},
+    );
+    expect(
+      logger.eventText,
+      contains(
+        json.encode(<String, Object>{
+          'name': 'app.webLaunchUrl',
+          'args': <String, Object>{'url': 'http://localhost:8765/app/', 'launched': false},
+        }),
+      ),
+    );
+  });
+
   test('ChromiumDevice accepts null package', () async {
     final fs = MemoryFileSystem.test();
     final platform = FakePlatform();
