@@ -43,7 +43,8 @@ static Rect ToRect(const SkRect& rect) {
 }
 
 std::shared_ptr<TextFrame> MakeTextFrameFromTextBlobSkia(
-    const sk_sp<SkTextBlob>& blob) {
+    const sk_sp<SkTextBlob>& blob,
+    bool snap_glyphs_to_pixels) {
   bool has_color = false;
   std::vector<TextRun> runs;
   for (SkTextBlobRunIterator run(blob.get()); !run.done(); run.next()) {
@@ -57,7 +58,10 @@ std::shared_ptr<TextFrame> MakeTextFrameFromTextBlobSkia(
     }
 
     AxisAlignment alignment = AxisAlignment::kNone;
-    if (run.font().isSubpixel() && run.font().isBaselineSnap() && !has_color) {
+    // An unsnapped quad already carries the full fractional position. Use an
+    // unshifted atlas glyph so that its subpixel offset is applied only once.
+    if (snap_glyphs_to_pixels && run.font().isSubpixel() &&
+        run.font().isBaselineSnap() && !has_color) {
       alignment = AxisAlignment::kX;
     }
 
@@ -97,7 +101,8 @@ std::shared_ptr<TextFrame> MakeTextFrameFromTextBlobSkia(
         SkPath transformed = path.makeTransform(
             SkMatrix::Translate(blob->bounds().left(), blob->bounds().top()));
         return flutter::DlPath(transformed);
-      });
+      },
+      snap_glyphs_to_pixels);
 }
 
 }  // namespace impeller

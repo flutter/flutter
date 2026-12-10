@@ -16,11 +16,13 @@ TextFrame::TextFrame() = default;
 TextFrame::TextFrame(std::vector<TextRun>& runs,
                      Rect bounds,
                      bool has_color,
-                     const PathCreator& path_creator)
+                     const PathCreator& path_creator,
+                     bool snap_glyphs_to_pixels)
     : runs_(std::move(runs)),
       bounds_(bounds),
       has_color_(has_color),
-      path_creator_(path_creator) {}
+      path_creator_(path_creator),
+      snap_glyphs_to_pixels_(snap_glyphs_to_pixels) {}
 
 TextFrame::~TextFrame() = default;
 

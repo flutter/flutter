@@ -82,8 +82,9 @@ TextFrameFingerprint ComputeTextFrameFingerprint(const TextFrame& text_frame) {
   const std::vector<TextRun>& runs = text_frame.GetRuns();
   fp.run_count = runs.size();
 
-  size_t hash = absl::HashOf(text_frame.HasColor(),
-                             text_frame.GetEnableGammaCorrection());
+  size_t hash =
+      absl::HashOf(text_frame.HasColor(), text_frame.ShouldSnapGlyphsToPixels(),
+                   text_frame.GetEnableGammaCorrection());
 
   for (const TextRun& run : runs) {
     hash = absl::HashOf(hash, run.GetFont().GetHash());

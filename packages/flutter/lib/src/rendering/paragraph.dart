@@ -354,6 +354,7 @@ class RenderParagraph extends RenderBox
     TextWidthBasis textWidthBasis = TextWidthBasis.parent,
     ui.TextHeightBehavior? textHeightBehavior,
     ui.Hyphens hyphens = ui.Hyphens.manual,
+    bool snapGlyphsToPixels = true,
     List<RenderBox>? children,
     this._selectionColor,
     SelectionRegistrar? registrar,
@@ -379,6 +380,7 @@ class RenderParagraph extends RenderBox
          textWidthBasis: textWidthBasis,
          textHeightBehavior: textHeightBehavior,
          hyphens: hyphens,
+         snapGlyphsToPixels: snapGlyphsToPixels,
        ) {
     addAll(children);
     this.registrar = registrar;
@@ -760,6 +762,16 @@ class RenderParagraph extends RenderBox
     _textPainter.textHeightBehavior = value;
     _overflowShader = null;
     markNeedsLayout();
+  }
+
+  /// {@macro flutter.painting.textPainter.snapGlyphsToPixels}
+  bool get snapGlyphsToPixels => _textPainter.snapGlyphsToPixels;
+  set snapGlyphsToPixels(bool value) {
+    if (_textPainter.snapGlyphsToPixels == value) {
+      return;
+    }
+    _textPainter.snapGlyphsToPixels = value;
+    markNeedsPaint();
   }
 
   /// {@macro flutter.painting.textPainter.hyphens}

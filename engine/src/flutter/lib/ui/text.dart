@@ -3511,7 +3511,13 @@ base class _NativeParagraph extends NativeFieldWrapperClass1 implements Paragrap
 abstract class ParagraphBuilder {
   /// Creates a new [ParagraphBuilder] object, which is used to create a
   /// [Paragraph].
-  factory ParagraphBuilder(ParagraphStyle style) = _NativeParagraphBuilder;
+  ///
+  /// By default, Impeller snaps axis-aligned glyphs to physical pixels to keep
+  /// text sharp. Set `snapGlyphsToPixels` to false to allow fractional glyph
+  /// positions during translation or scale animations. This can soften the text.
+  /// This option affects painting only and is ignored by other renderers.
+  factory ParagraphBuilder(ParagraphStyle style, {bool snapGlyphsToPixels}) =
+      _NativeParagraphBuilder;
 
   /// The number of placeholders currently in the paragraph.
   int get placeholderCount;
@@ -3602,7 +3608,7 @@ abstract class ParagraphBuilder {
 }
 
 base class _NativeParagraphBuilder extends NativeFieldWrapperClass1 implements ParagraphBuilder {
-  _NativeParagraphBuilder(ParagraphStyle style)
+  _NativeParagraphBuilder(ParagraphStyle style, {this._snapGlyphsToPixels = true})
     : _defaultLeadingDistribution = style._leadingDistribution {
     List<String>? strutFontFamilies;
     final StrutStyle? strutStyle = style._strutStyle;
@@ -3658,6 +3664,7 @@ base class _NativeParagraphBuilder extends NativeFieldWrapperClass1 implements P
   final List<double> _placeholderScales = <double>[];
 
   final TextLeadingDistribution _defaultLeadingDistribution;
+  final bool _snapGlyphsToPixels;
 
   @override
   void pushStyle(TextStyle style) {
@@ -3822,12 +3829,12 @@ base class _NativeParagraphBuilder extends NativeFieldWrapperClass1 implements P
   @override
   Paragraph build() {
     final paragraph = _NativeParagraph._();
-    _build(paragraph);
+    _build(paragraph, _snapGlyphsToPixels);
     return paragraph;
   }
 
-  @Native<Void Function(Pointer<Void>, Handle)>(symbol: 'ParagraphBuilder::build')
-  external void _build(_NativeParagraph outParagraph);
+  @Native<Void Function(Pointer<Void>, Handle, Bool)>(symbol: 'ParagraphBuilder::build')
+  external void _build(_NativeParagraph outParagraph, bool snapGlyphsToPixels);
 
   @override
   String toString() => 'ParagraphBuilder';
