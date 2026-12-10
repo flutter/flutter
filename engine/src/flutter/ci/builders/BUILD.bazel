@@ -1765,6 +1765,33 @@ test_suite(
     ],
 )
 
+# mac_ios_debug_unopt_sim_arm64_embedder_api.json: ci/ios_debug_unopt_sim_arm64_embedder_api
+#   bazel run --config=ios_debug_unopt_sim_arm64_embedder_api :ios_debug_unopt_sim_arm64_embedder_api
+install(
+    name = "ios_debug_unopt_sim_arm64_embedder_api",
+    testonly = True,
+    contents = [
+        "//engine/src/flutter/shell/platform/darwin/ios:ios_test_flutter",
+        "//engine/src/flutter/testing/ios_scenario_app:ios_scenario_app",
+    ],
+    directory = "ci/ios_debug_unopt_sim_arm64_embedder_api",
+    target_compatible_with = select({
+        "//engine/src/flutter/build/bazel:host_os_is_mac": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+# ci/ios_debug_unopt_sim_arm64_embedder_api's tests: run_tests.py --type objc.
+# ci/ios_debug_unopt_sim_arm64_embedder_api's steps that run a script of the checkout, as Bazel tests: //engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests.
+test_suite(
+    name = "ios_debug_unopt_sim_arm64_embedder_api_tests",
+    tags = ["manual"],
+    tests = [
+        "//engine/src/flutter/testing/ios:ios_unit_tests",
+        "//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests",
+    ],
+)
+
 # mac_ios_debug_unopt_sim_arm64_extension_safe.json: ci/ios_debug_unopt_sim_arm64_extension_safe
 #   bazel run --config=ios_debug_unopt_sim_arm64_extension_safe :ios_debug_unopt_sim_arm64_extension_safe
 install(

@@ -65,6 +65,7 @@ cc_library(
         "test/pipeline_compile_queue_vulkan_unittests.cc",
         "test/sampler_library_vk_unittests.cc",
         "test/swapchain_unittests.cc",
+        "test/transients_cache_vk_unittests.cc",
         "texture_vk_unittests.cc",
     ],
     copts = [
@@ -140,6 +141,7 @@ cc_library(
         "swapchain/surface_vk.cc",
         "swapchain/swapchain_transients_vk.cc",
         "swapchain/swapchain_vk.cc",
+        "swapchain/transients_cache_vk.cc",
         "texture_source_vk.cc",
         "texture_vk.cc",
         "texture_wrapper_vk.cc",
@@ -200,6 +202,7 @@ cc_library(
         "swapchain/surface_vk.h",
         "swapchain/swapchain_transients_vk.h",
         "swapchain/swapchain_vk.h",
+        "swapchain/transients_cache_vk.h",
         "texture_source_vk.h",
         "texture_vk.h",
         "texture_wrapper_vk.h",

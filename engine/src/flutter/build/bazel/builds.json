@@ -3400,6 +3400,47 @@
         }
       },
       {
+        "file": "mac_ios_debug_unopt_sim_arm64_embedder_api.json",
+        "name": "ci/ios_debug_unopt_sim_arm64_embedder_api",
+        "gn": [
+          "--ios",
+          "--runtime-mode",
+          "debug",
+          "--simulator",
+          "--unoptimized",
+          "--no-lto",
+          "--simulator-cpu",
+          "arm64",
+          "--rbe",
+          "--xcode-symlinks",
+          "--target-dir",
+          "ci/ios_debug_unopt_sim_arm64_embedder_api"
+        ],
+        "build_directory": "ci/ios_debug_unopt_sim_arm64_embedder_api",
+        "config": "ios_debug_unopt_sim_arm64_embedder_api",
+        "unsupported": [],
+        "install": "//engine/src/flutter/ci/builders:ios_debug_unopt_sim_arm64_embedder_api",
+        "ninja_targets": [
+          "flutter/testing/ios_scenario_app",
+          "flutter/shell/platform/darwin/ios:ios_test_flutter"
+        ],
+        "ninja_targets_not_built": [],
+        "ninja_targets_tested": [],
+        "tests": {
+          "suite": "//engine/src/flutter/ci/builders:ios_debug_unopt_sim_arm64_embedder_api_tests",
+          "types": {
+            "objc": [
+              "//engine/src/flutter/testing/ios:ios_unit_tests"
+            ]
+          },
+          "binaries": [],
+          "scripts": [
+            "//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests"
+          ],
+          "missing": []
+        }
+      },
+      {
         "file": "mac_ios_debug_unopt_sim_arm64_extension_safe.json",
         "name": "ci/ios_debug_unopt_sim_arm64_extension_safe",
         "gn": [
