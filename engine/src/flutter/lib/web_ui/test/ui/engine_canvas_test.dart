@@ -144,6 +144,10 @@ Future<void> testMain() async {
       'drawImage': () => canvas.drawImage(image, const ui.Offset(double.nan, 0), shaderPaint),
       'drawImageRect': () =>
           canvas.drawImageRect(image, const ui.Rect.fromLTRB(0, 0, 4, 4), nanRect, shaderPaint),
+      'drawImageNine (NaN center)': () =>
+          canvas.drawImageNine(image, nanRect, const ui.Rect.fromLTRB(0, 0, 4, 4), shaderPaint),
+      'drawImageNine (NaN dst)': () =>
+          canvas.drawImageNine(image, const ui.Rect.fromLTRB(1, 1, 3, 3), nanRect, shaderPaint),
       'drawAtlas': () => canvas.drawAtlas(
         image,
         <ui.RSTransform>[ui.RSTransform(1, 0, 0, 0)],
@@ -595,6 +599,14 @@ Future<void> testMain() async {
     final cases = <({ui.Rect input, List<int> expected})>[
       (input: const ui.Rect.fromLTRB(1.4, 1.5, 2.5, 3.6), expected: const <int>[1, 2, 3, 4]),
       (input: const ui.Rect.fromLTRB(-1.5, -0.5, -0.4, -1.4), expected: const <int>[-2, -1, 0, -1]),
+      (input: ui.Rect.zero, expected: const <int>[0, 0, 0, 0]),
+      (input: const ui.Rect.fromLTRB(-0.0, -0.0, -0.0, -0.0), expected: const <int>[0, 0, 0, 0]),
+      (input: const ui.Rect.fromLTRB(3.6, 3.6, 4.4, 4.4), expected: const <int>[4, 4, 4, 4]),
+      (input: const ui.Rect.fromLTRB(6.4, 5.6, 1.6, 2.4), expected: const <int>[6, 6, 2, 2]),
+      (
+        input: const ui.Rect.fromLTRB(-2147483648.0, -2147483647.4, 2147483646.4, 2147483647.0),
+        expected: const <int>[-2147483648, -2147483647, 2147483646, 2147483647],
+      ),
       (
         input: const ui.Rect.fromLTRB(-2147483648.6, -2147483647.5, 2147483646.5, 2147483647.6),
         expected: const <int>[-2147483648, -2147483648, 2147483647, 2147483647],
@@ -608,17 +620,147 @@ Future<void> testMain() async {
     try {
       for (final (:ui.Rect input, :List<int> expected) in cases) {
         canvas.drawImageNine(image, input, dst, paint);
-        expect(backend.lastCenter, isA<Int32List>());
-        expect(backend.lastCenter, orderedEquals(expected), reason: '$input');
+        expect(backend.recordedCenters.last, isA<Int32List>());
+        expect(backend.recordedCenters.last, orderedEquals(expected), reason: '$input');
+      }
+      // Every previously forwarded buffer retains its own values (no shared scratch aliasing).
+      expect(backend.recordedCenters, hasLength(cases.length));
+      for (var i = 0; i < cases.length; i++) {
+        expect(
+          backend.recordedCenters[i],
+          orderedEquals(cases[i].expected),
+          reason: 'call $i (${cases[i].input}) was overwritten by a later call',
+        );
       }
     } finally {
       image.dispose();
     }
   });
+
+  test('drawImageNine ignores calls after endRecording and rejects disposed images', () async {
+    const green = ui.Color(0xFF00FF00);
+    const bounds = ui.Rect.fromLTRB(0, 0, 8, 8);
+    final ui.Image image = await _createImageWithSource();
+    final ImageSource source = (image as EngineImage).imageSource!;
+    final shader = ui.ImageShader(image, ui.TileMode.clamp, ui.TileMode.clamp, _identity);
+    final shaderPaint = ui.Paint()..shader = shader;
+
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder, bounds);
+    canvas.drawRect(bounds, ui.Paint()..color = green);
+    final ui.Picture picture = recorder.endRecording();
+
+    // Post-endRecording drawImageNine hits _InvalidatedBackendCanvas and retains nothing.
+    canvas.drawImageNine(image, const ui.Rect.fromLTRB(0.6, 0.6, 3.4, 3.4), bounds, shaderPaint);
+    shader.dispose();
+    image.dispose();
+    expect(source.debugIsClosed, isTrue);
+
+    final ui.Image rendered = await picture.toImage(8, 8);
+    final ByteData bytes = (await rendered.toByteData())!;
+    expect(bytes.getUint32(0), 0x00FF00FF);
+    rendered.dispose();
+    picture.dispose();
+
+    // Disposed image asserts before reaching the backend or retaining paint shaders.
+    final ui.Image liveShaderImage = await _createImageWithSource();
+    final ImageSource liveShaderSource = (liveShaderImage as EngineImage).imageSource!;
+    final liveShader = ui.ImageShader(
+      liveShaderImage,
+      ui.TileMode.clamp,
+      ui.TileMode.clamp,
+      _identity,
+    );
+    final backend = _RecordingDrawImageNineCanvas();
+    final tracker = PictureImageTracker();
+    final engineCanvas = EngineCanvas(backend, tracker: tracker);
+    expect(
+      () => engineCanvas.drawImageNine(
+        image,
+        const ui.Rect.fromLTRB(1.6, 1.6, 6.4, 6.4),
+        bounds,
+        ui.Paint()..shader = liveShader,
+      ),
+      throwsA(isA<AssertionError>()),
+    );
+    expect(backend.recordedCenters, isEmpty);
+    expect(tracker.isEmpty, isTrue);
+    liveShader.dispose();
+    liveShaderImage.dispose();
+    expect(liveShaderSource.debugIsClosed, isTrue);
+  });
+
+  test('drawImageNine preserves distinct fractional centers across calls and handles degenerate centers', () async {
+    const red = ui.Color(0xFFFF0000);
+    const green = ui.Color(0xFF00FF00);
+    const blue = ui.Color(0xFF0000FF);
+    const yellow = ui.Color(0xFFFFFF00);
+
+    const greenRgba = 0x00FF00FF;
+    const blueRgba = 0x0000FFFF;
+
+    final ui.Picture sourcePicture = drawPicture((ui.Canvas canvas) {
+      final paint = ui.Paint()..isAntiAlias = false;
+      canvas.drawRect(const ui.Rect.fromLTRB(0, 0, 8, 8), paint..color = red);
+      canvas.drawRect(const ui.Rect.fromLTRB(1, 1, 7, 7), paint..color = green);
+      canvas.drawRect(const ui.Rect.fromLTRB(2, 2, 6, 6), paint..color = blue);
+      canvas.drawRect(const ui.Rect.fromLTRB(3, 3, 5, 5), paint..color = yellow);
+    });
+    final ui.Image sourceImage = await sourcePicture.toImage(8, 8);
+    sourcePicture.dispose();
+
+    final ui.Picture picture = drawPicture((ui.Canvas canvas) {
+      final paint = ui.Paint()
+        ..filterQuality = ui.FilterQuality.none
+        ..isAntiAlias = false;
+      // Rounds to (2, 2, 6, 6): x=13 in [0..16) is inside the stretched blue ring.
+      canvas.drawImageNine(
+        sourceImage,
+        const ui.Rect.fromLTRB(1.6, 1.6, 6.4, 6.4),
+        const ui.Rect.fromLTRB(0, 0, 16, 16),
+        paint,
+      );
+      // Rounds to (2, 2, 7, 7): x=13 in [16..32) (global x=29) is inside the fixed green border.
+      canvas.drawImageNine(
+        sourceImage,
+        const ui.Rect.fromLTRB(1.5, 1.5, 6.5, 6.5),
+        const ui.Rect.fromLTRB(16, 0, 32, 16),
+        paint,
+      );
+      // Degenerate fractional centers (collapses to empty, zero, inverted) must not crash.
+      canvas.drawImageNine(
+        sourceImage,
+        const ui.Rect.fromLTRB(3.6, 3.6, 4.4, 4.4),
+        const ui.Rect.fromLTRB(32, 0, 48, 16),
+        paint,
+      );
+      canvas.drawImageNine(sourceImage, ui.Rect.zero, const ui.Rect.fromLTRB(32, 0, 48, 16), paint);
+      canvas.drawImageNine(
+        sourceImage,
+        const ui.Rect.fromLTRB(6.4, 5.6, 1.6, 2.4),
+        const ui.Rect.fromLTRB(32, 0, 48, 16),
+        paint,
+      );
+    });
+    try {
+      final ui.Image rendered = await picture.toImage(48, 16);
+      final ByteData bytes = (await rendered.toByteData())!;
+      rendered.dispose();
+
+      int pixelAt(int x, int y) => bytes.getUint32((y * 48 + x) * 4);
+      expect(pixelAt(2, 8), blueRgba);
+      expect(pixelAt(13, 8), blueRgba);
+      expect(pixelAt(18, 8), blueRgba);
+      expect(pixelAt(29, 8), greenRgba);
+    } finally {
+      picture.dispose();
+      sourceImage.dispose();
+    }
+  });
 }
 
 class _RecordingDrawImageNineCanvas implements BackendCanvas {
-  Int32List? lastCenter;
+  final List<Int32List> recordedCenters = <Int32List>[];
 
   @override
   void drawImageNine(
@@ -628,7 +770,7 @@ class _RecordingDrawImageNineCanvas implements BackendCanvas {
     BackendPaint paint,
     ui.FilterQuality filterQuality,
   ) {
-    lastCenter = center;
+    recordedCenters.add(center);
   }
 
   @override
