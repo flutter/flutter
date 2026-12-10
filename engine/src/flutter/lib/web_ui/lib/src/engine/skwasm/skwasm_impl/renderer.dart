@@ -268,16 +268,8 @@ class SkwasmRenderer extends Renderer {
         };
         downloadDebugInfo('live_object_counts', countsJson);
       });
-
-      var i = 0;
-      for (final ViewRasterizer viewRasterizer in rasterizers.values) {
-        final Map<String, dynamic>? debugJson = viewRasterizer.dumpDebugInfo();
-        if (debugJson != null) {
-          downloadDebugInfo('flutter-scene$i', debugJson);
-          i++;
-        }
-      }
     }
+    super.dumpDebugInfo();
   }
 
   @override
