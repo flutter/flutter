@@ -604,6 +604,7 @@ class TestFeatureFlags implements FeatureFlags {
     this.isLLDBDebuggingEnabled = false,
     this.isUISceneMigrationEnabled = false,
     this.isRiscv64SupportEnabled = false,
+    this.isWindowsCrossBuildEnabled = false,
     this.isMacOSArm64OnlyEnabled = false,
     bool? isHcppEnabled,
     this.explicitHcppEnabled,
@@ -665,6 +666,9 @@ class TestFeatureFlags implements FeatureFlags {
   final bool isRiscv64SupportEnabled;
 
   @override
+  final bool isWindowsCrossBuildEnabled;
+
+  @override
   final bool isMacOSArm64OnlyEnabled;
 
   @override
@@ -702,6 +706,7 @@ class TestFeatureFlags implements FeatureFlags {
       lldbDebugging => isLLDBDebuggingEnabled,
       uiSceneMigration => isUISceneMigrationEnabled,
       riscv64 => isRiscv64SupportEnabled,
+      windowsCrossBuild => isWindowsCrossBuildEnabled,
       macOSArm64Only => isMacOSArm64OnlyEnabled,
       recordUse => isRecordUseEnabled,
       hcpp => isHcppEnabled,
@@ -730,6 +735,7 @@ class TestFeatureFlags implements FeatureFlags {
     lldbDebugging,
     uiSceneMigration,
     riscv64,
+    windowsCrossBuild,
     macOSArm64Only,
     hcpp,
     toolExtensionsFeature,

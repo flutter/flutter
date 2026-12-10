@@ -128,12 +128,12 @@ void main() {
         '-S',
         fileSystem.path.absolute(fileSystem.path.dirname(buildFilePath)),
         '-B',
-        r'C:\build\windows\x64',
+        'C:\\build\\windows\\${targetPlatform.cpuArch.name}',
         '-G',
         generator,
         '-A',
         getCmakeWindowsArch(targetPlatform),
-        '-DFLUTTER_TARGET_PLATFORM=windows-x64',
+        '-DFLUTTER_TARGET_PLATFORM=${targetPlatform.getName()}',
       ],
       onRun: onRun,
     );
@@ -145,12 +145,13 @@ void main() {
     bool verbose = false,
     void Function(List<String> command)? onRun,
     String stdout = '',
+    TargetPlatform targetPlatform = TargetPlatform.windows_x64,
   }) {
     return FakeCommand(
       command: <String>[
         _cmakePath,
         '--build',
-        r'C:\build\windows\x64',
+        'C:\\build\\windows\\${targetPlatform.cpuArch.name}',
         '--config',
         buildMode,
         ...<String>['--target', 'INSTALL'],
@@ -585,6 +586,76 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
     final BuildWindowsCommand command = createCommand(visualStudio: fakeVisualStudio);
     await createTestCommandRunner(command).run(const <String>['windows', '--release', '--no-pub']);
     expect(logger.statusText, contains(r'✓ Built build\windows\x64\runner\Release'));
+  });
+
+  test('Windows build defaults to the host architecture on Arm64 hosts', () async {
+    setUpMockProjectFilesForBuild();
+
+    processManager = FakeProcessManager.list(<FakeCommand>[
+      cmakeGenerationCommand(targetPlatform: TargetPlatform.windows_arm64),
+      buildCommand('Release', targetPlatform: TargetPlatform.windows_arm64),
+    ]);
+
+    final BuildWindowsCommand command = createCommand(
+      osUtils: FakeOperatingSystemUtils(hostPlatform: HostPlatform.windows_arm64),
+    );
+    await createTestCommandRunner(command).run(const <String>['windows', '--release', '--no-pub']);
+
+    expect(await command.requiredArtifacts, <DevelopmentArtifact>{DevelopmentArtifact.windows});
+    expect(logger.statusText, contains(r'✓ Built build\windows\arm64\runner\Release'));
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('Windows build can target windows-x64 on Arm64 hosts', () async {
+    setUpMockProjectFilesForBuild();
+
+    processManager = FakeProcessManager.list(<FakeCommand>[
+      cmakeGenerationCommand(),
+      buildCommand('Release'),
+    ]);
+
+    final BuildWindowsCommand command = createCommand(
+      osUtils: FakeOperatingSystemUtils(hostPlatform: HostPlatform.windows_arm64),
+      featureFlags: TestFeatureFlags(isWindowsEnabled: true, isWindowsCrossBuildEnabled: true),
+    );
+    await createTestCommandRunner(command)
+        .run(const <String>['windows', '--release', '--no-pub', '--target-platform=windows-x64']);
+
+    expect(await command.requiredArtifacts, <DevelopmentArtifact>{DevelopmentArtifact.windows});
+    expect(logger.statusText, contains(r'✓ Built build\windows\x64\runner\Release'));
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
+  test('Windows build cannot target windows-x64 on Arm64 hosts without the feature', () async {
+    setUpMockProjectFilesForBuild();
+
+    final BuildWindowsCommand command = createCommand(
+      osUtils: FakeOperatingSystemUtils(hostPlatform: HostPlatform.windows_arm64),
+    );
+
+    await expectLater(
+      createTestCommandRunner(command)
+          .run(const <String>['windows', '--release', '--no-pub', '--target-platform=windows-x64']),
+      throwsToolExit(
+        message:
+            'Building for Windows x64 on Windows Arm64 hosts is currently an experimental feature.',
+      ),
+    );
+  });
+
+  test('Windows build cannot target windows-arm64 on x64 hosts', () async {
+    setUpMockProjectFilesForBuild();
+
+    final BuildWindowsCommand command = createCommand(
+      osUtils: FakeOperatingSystemUtils(hostPlatform: HostPlatform.windows_x64),
+    );
+
+    await expectLater(
+      createTestCommandRunner(
+        command,
+      ).run(const <String>['windows', '--release', '--no-pub', '--target-platform=windows-arm64']),
+      throwsToolExit(message: '"cross-building" only supported on Windows Arm64 hosts.'),
+    );
   });
 
   test('Windows build passes correct generator', () async {

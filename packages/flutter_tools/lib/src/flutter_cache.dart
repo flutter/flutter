@@ -327,7 +327,15 @@ class WindowsEngineArtifacts extends EngineCachedArtifact {
   List<List<String>> getBinaryDirs() {
     if (_platform.isWindows || ignorePlatformFiltering) {
       final String arch = cache.getHostPlatformArchName();
-      return _getWindowsDesktopBinaryDirs(arch);
+      return <List<String>>[
+        ..._getWindowsDesktopBinaryDirs(arch),
+        if (_platform.isWindows && arch == 'arm64') ...<List<String>>[
+          // FlutterSdk only downloads the artifacts.zip (with icudtl.dat) of
+          // the host architecture.
+          <String>['windows-x64', 'windows-x64/artifacts.zip'],
+          ..._getWindowsDesktopBinaryDirs('x64'),
+        ],
+      ];
     }
     return const <List<String>>[];
   }

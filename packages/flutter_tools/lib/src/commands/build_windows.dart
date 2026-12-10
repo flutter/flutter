@@ -28,8 +28,26 @@ class BuildWindowsCommand extends BuildSubCommand {
     required this._featureFlags,
     required this._visualStudio,
   }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {
+    final OperatingSystemUtils os = toolContext.os;
+    final TargetPlatform defaultTargetPlatform = switch (os.hostPlatform) {
+      HostPlatform.windows_arm64 => TargetPlatform.windows_arm64,
+      _ => TargetPlatform.windows_x64,
+    };
+    _targetPlatformOption = DefaultedEnumOptionDescriptor<TargetPlatform>(
+      name: 'target-platform',
+      defaultsTo: defaultTargetPlatform,
+      values: const <TargetPlatform>[TargetPlatform.windows_arm64, TargetPlatform.windows_x64],
+      nameMapper: (TargetPlatform platform) => platform.getName(),
+      valueParser: TargetPlatform.fromName,
+      help: 'The target platform for which the app is compiled.',
+    );
     registerOptionBundles(const <OptionBundle>[DesktopBuildOptionsBundle()]);
+    argParser.addDescriptors(<OptionDescriptor<Object?>>[
+      _targetPlatformOption,
+    ], verboseHelp: verboseHelp);
   }
+
+  late final DefaultedEnumOptionDescriptor<TargetPlatform> _targetPlatformOption;
 
   final BuildSystem buildSystem;
   final FeatureFlags _featureFlags;
@@ -65,6 +83,9 @@ class BuildWindowsCommand extends BuildSubCommand {
     ) = toolContext;
 
     final BuildInfo buildInfo = await getBuildInfo();
+    final TargetPlatform targetPlatform = getValue(_targetPlatformOption);
+    final needCrossBuild = os.hostPlatform.cpuArch != targetPlatform.cpuArch;
+
     if (!_featureFlags.isWindowsEnabled) {
       throwToolExit(
         '"build windows" is not currently supported. To enable, run "flutter config --enable-windows-desktop".',
@@ -74,10 +95,16 @@ class BuildWindowsCommand extends BuildSubCommand {
       throwToolExit('"build windows" only supported on Windows hosts.');
     }
 
-    final defaultTargetPlatform = (os.hostPlatform == HostPlatform.windows_arm64)
-        ? 'windows-arm64'
-        : 'windows-x64';
-    final targetPlatform = TargetPlatform.fromName(defaultTargetPlatform);
+    // Cross-building is only supported on Arm64 hosts
+    if (os.hostPlatform != HostPlatform.windows_arm64 && needCrossBuild) {
+      throwToolExit('"cross-building" only supported on Windows Arm64 hosts.');
+    }
+    if (needCrossBuild && !_featureFlags.isWindowsCrossBuildEnabled) {
+      throwToolExit(
+        'Building for Windows x64 on Windows Arm64 hosts is currently an experimental feature. '
+        'To enable, run "flutter config --enable-windows-cross-build".',
+      );
+    }
 
     await buildWindows(
       project.windows,

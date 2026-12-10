@@ -74,6 +74,9 @@ mixin FlutterFeatureFlagsIsEnabled implements FeatureFlags {
   bool get isRiscv64SupportEnabled => isEnabled(riscv64);
 
   @override
+  bool get isWindowsCrossBuildEnabled => isEnabled(windowsCrossBuild);
+
+  @override
   bool get isMacOSArm64OnlyEnabled => isEnabled(macOSArm64Only);
 
   @override
