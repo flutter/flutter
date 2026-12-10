@@ -8,8 +8,10 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../android/gradle_utils.dart';
 import '../application_package.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart' as io;
 import '../base/io.dart';
@@ -17,6 +19,7 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/signals.dart';
+import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/user_messages.dart';
@@ -32,10 +35,14 @@ import '../device.dart';
 import '../doctor.dart';
 import '../features.dart';
 import '../flutter_plugins.dart';
+import '../ios/plist_parser.dart';
+import '../macos/cocoapods.dart';
 import '../package_graph.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import '../reporting/unified_analytics.dart';
+import '../template.dart';
 import '../version.dart';
 import '../web/web_options.dart';
 import 'flutter_command_runner.dart';
@@ -177,6 +184,48 @@ abstract final class FlutterCommandCategory {
   static const project = 'Project';
   static const tools = 'Tools & Devices';
 }
+
+/// The base set of services required by every [FlutterCommand].
+abstract interface class FlutterCommandContext
+    implements
+        AnalyticsProvider,
+        CacheProvider,
+        ConfigProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        FlutterProjectFactoryProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        OutputPreferencesProvider,
+        PlatformProvider,
+        PreRunValidatorProvider,
+        ProcessInfoProvider,
+        SignalsProvider,
+        StdioProvider,
+        SystemClockProvider,
+        ToolContextProvider,
+        UserMessagesProvider {}
+
+/// Services required by commands using [PubAndToolingCommandMixin].
+abstract interface class PubAndToolingCommandContext
+    implements
+        CocoaPodsProvider,
+        FlutterCommandContext,
+        GradleUtilsProvider,
+        PlistParserProvider,
+        PubProvider,
+        TemplateLocatorProvider,
+        TemplateRendererProvider {}
+
+/// Services required by commands using [DeviceBasedDevelopmentArtifacts].
+abstract interface class DeviceBasedDevelopmentArtifactsContext
+    implements DeviceManagerProvider, FlutterCommandContext {}
+
+/// Services required by commands using [TargetDevicesCommandMixin].
+abstract interface class TargetDevicesCommandContext
+    implements DeviceBasedDevelopmentArtifactsContext, DoctorProvider {}
 
 abstract class FlutterCommand extends Command<void> {
   FlutterCommand({
@@ -1429,7 +1478,7 @@ mixin PubAndToolingCommandMixin on FlutterCommand {
       pubspecCache: pubspecCache,
       packageGraph: packageGraph,
       packageConfig: packageConfig,
-      templatePathProvider: commandRunner.templatePathProvider,
+      templateLocator: commandRunner.templateLocator,
       templateRenderer: commandRunner.templateRenderer,
     );
   }

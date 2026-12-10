@@ -75,7 +75,7 @@ Future<String> createProject(
     appleContext: FakeAppleContext(),
     featureFlags: resolvedFeatureFlags,
     pub: resolvedPub,
-    templatePathProvider: TemplatePathProvider(flutterRoot: resolvedToolContext.cache.flutterRoot),
+    templateLocator: TemplateLocator(flutterRoot: resolvedToolContext.cache.flutterRoot),
     templateRenderer: const MustacheTemplateRenderer(),
     toolContext: resolvedToolContext,
   );
@@ -92,6 +92,7 @@ Future<String> createProject(
 
 class TestFlutterCommandRunner extends FlutterCommandRunner {
   factory TestFlutterCommandRunner({
+    FlutterCommandRunnerContext? context,
     Analytics? analytics,
     AndroidContext? androidContext,
     ApplicationPackageFactory? applicationPackageFactory,
@@ -104,37 +105,45 @@ class TestFlutterCommandRunner extends FlutterCommandRunner {
     GradleUtils? gradleUtils,
     PlistParser? plistParser,
     Pub? pub,
-    TemplatePathProvider? templatePathProvider,
+    TemplateLocator? templateLocator,
     TemplateRenderer? templateRenderer,
     ToolContext? toolContext,
     bool verboseHelp = false,
   }) {
-    final ToolContext resolvedToolContext = toolContext ?? FakeToolContext();
-    final PlistParser resolvedPlistParser = plistParser ?? FakePlistParser();
-    final TemplatePathProvider resolvedTemplatePathProvider =
-        templatePathProvider ??
-        TemplatePathProvider(flutterRoot: resolvedToolContext.cache.flutterRoot);
+    final ToolContext resolvedToolContext =
+        toolContext ?? context?.toolContext ?? FakeToolContext();
+    final PlistParser resolvedPlistParser =
+        plistParser ?? context?.plistParser ?? FakePlistParser();
+    final TemplateLocator resolvedTemplateLocator =
+        templateLocator ??
+        context?.templateLocator ??
+        TemplateLocator(flutterRoot: resolvedToolContext.cache.flutterRoot);
     return TestFlutterCommandRunner._(
-      analytics: analytics ?? const NoOpAnalytics(),
-      androidContext: androidContext ?? FakeAndroidContext(gradleUtils: gradleUtils),
+      analytics: analytics ?? context?.analytics ?? const NoOpAnalytics(),
+      androidContext:
+          androidContext ??
+          context?.androidContext ??
+          FakeAndroidContext(gradleUtils: gradleUtils ?? context?.gradleUtils),
       applicationPackageFactory:
           applicationPackageFactory ??
+          context?.applicationPackageFactory ??
           FlutterApplicationPackageFactory(
             androidSdkBuilder: () => null,
             plistParserBuilder: () => resolvedPlistParser,
-            templatePathProvider: resolvedTemplatePathProvider,
+            templateLocator: resolvedTemplateLocator,
             toolContext: resolvedToolContext,
           ),
-      cocoaPods: cocoaPods ?? FakeCocoaPods(),
-      deviceManager: deviceManager ?? FakeDeviceManager(),
-      devtoolsLauncher: devtoolsLauncher ?? FakeDevtoolsLauncher(),
-      doctor: doctor ?? FakeDoctor(),
-      extensionManager: extensionManager ?? FakeExtensionManager(),
-      featureFlags: featureFlags ?? TestFeatureFlags(),
+      cocoaPods: cocoaPods ?? context?.cocoaPods ?? FakeCocoaPods(),
+      deviceManager: deviceManager ?? context?.deviceManager ?? FakeDeviceManager(),
+      devtoolsLauncher: devtoolsLauncher ?? context?.devtoolsLauncher ?? FakeDevtoolsLauncher(),
+      doctor: doctor ?? context?.doctor ?? FakeDoctor(),
+      extensionManager: extensionManager ?? context?.extensionManager ?? FakeExtensionManager(),
+      featureFlags: featureFlags ?? context?.featureFlags ?? TestFeatureFlags(),
       plistParser: resolvedPlistParser,
-      pub: pub ?? const ThrowingPub(),
-      templatePathProvider: resolvedTemplatePathProvider,
-      templateRenderer: templateRenderer ?? const MustacheTemplateRenderer(),
+      pub: pub ?? context?.pub ?? const ThrowingPub(),
+      templateLocator: resolvedTemplateLocator,
+      templateRenderer:
+          templateRenderer ?? context?.templateRenderer ?? const MustacheTemplateRenderer(),
       toolContext: resolvedToolContext,
       verboseHelp: verboseHelp,
     );
@@ -152,7 +161,7 @@ class TestFlutterCommandRunner extends FlutterCommandRunner {
     required super.featureFlags,
     required super.plistParser,
     required super.pub,
-    required super.templatePathProvider,
+    required super.templateLocator,
     required super.templateRenderer,
     required super.toolContext,
     super.verboseHelp,

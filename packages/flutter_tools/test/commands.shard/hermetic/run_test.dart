@@ -2439,7 +2439,7 @@ class CapturingAppDomain extends AppDomain {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: toolContext,
         ),
         assetBundleFactory: _FakeAssetBundleFactory(),

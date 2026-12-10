@@ -435,7 +435,7 @@ void main() {
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         extensionBuildManager: buildManager,
         featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         templateRenderer: FakeTemplateRenderer(),
         toolContext: FakeToolContext(fs: MemoryFileSystem.test(), logger: logger),
       );
@@ -793,7 +793,7 @@ void main() {
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           extensionBuildManager: buildManager,
           featureFlags: featureFlags,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           templateRenderer: FakeTemplateRenderer(),
           toolContext: FakeToolContext(
             artifacts: Artifacts.test(fileSystem: fs),
@@ -1060,7 +1060,7 @@ void main() {
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         extensionBuildManager: buildManager,
         featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         templateRenderer: FakeTemplateRenderer(),
         toolContext: FakeToolContext(
           artifacts: Artifacts.test(fileSystem: fs),
@@ -1186,7 +1186,7 @@ void main() {
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         extensionBuildManager: buildManager,
         featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         templateRenderer: FakeTemplateRenderer(),
         toolContext: FakeToolContext(
           artifacts: Artifacts.test(fileSystem: fs),
