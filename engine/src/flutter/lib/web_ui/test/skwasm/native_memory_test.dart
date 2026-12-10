@@ -353,8 +353,8 @@ void testMain() {
           style: const _ThrowingParagraphStyle(throwOnGetTextStyle: true),
         ),
         (
-          label: 'EngineTextStyle getter throws',
-          style: _ThrowingParagraphStyle(textStyle: _ThrowingTextStyle()),
+          label: 'Color.toARGB32 throws',
+          style: _ThrowingParagraphStyle(textStyle: EngineTextStyle(color: const _ThrowingColor())),
         ),
         (
           label: 'FontVariation.axis throws in effectiveFontVariations after native paint and string properties',
@@ -375,7 +375,7 @@ void testMain() {
       final ({int textStyles, int paints, int strings}) baseline = _liveStyleResourceCounts();
 
       for (final failingStyle in <EngineTextStyle>[
-        _ThrowingTextStyle(),
+        EngineTextStyle(color: const _ThrowingColor()),
         _createLateThrowingTextStyle(),
       ]) {
         expect(() => builder.pushStyle(failingStyle), throwsStateError);
@@ -410,12 +410,11 @@ class _ThrowingParagraphStyle extends EngineParagraphStyle {
   }
 }
 
-class _ThrowingTextStyle implements EngineTextStyle {
-  @override
-  ui.Color? get color => throw StateError('color failed');
+class _ThrowingColor extends ui.Color {
+  const _ThrowingColor() : super(0);
 
   @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  int toARGB32() => throw StateError('color failed');
 }
 
 EngineTextStyle _createLateThrowingTextStyle() => EngineTextStyle(

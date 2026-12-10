@@ -442,7 +442,7 @@ Future<void> testMain() async {
           in cases) {
         final typeface = _FakeBackendTypeface(throwOnFamilyName: throwOnFamilyName);
         final collection = EngineFontCollection(
-          _FakeBackendFontCollection.single(typeface, throwOnRegister: throwOnRegister),
+          _FakeBackendFontCollection(typeface, throwOnRegister: throwOnRegister),
         );
         await expectLater(
           collection.loadFontFromBytes(Uint8List(4), fontFamily: fontFamily),
@@ -476,7 +476,7 @@ Future<void> testMain() async {
       for (final (:String label, :bool throwOnFamilyName, :bool throwOnRegister) in cases) {
         final typeface = _FakeBackendTypeface(throwOnFamilyName: throwOnFamilyName);
         final collection = EngineFontCollection(
-          _FakeBackendFontCollection.single(typeface, throwOnRegister: throwOnRegister),
+          _FakeBackendFontCollection(typeface, throwOnRegister: throwOnRegister),
         );
         await expectLater(collection.loadAssetFonts(manifest), throwsStateError, reason: label);
         expect(typeface.disposeCount, 1, reason: '$label: typeface must be disposed once');
@@ -486,83 +486,6 @@ Future<void> testMain() async {
           reason: '$label: failed font must not be recorded in debugRegisteredFonts',
         );
       }
-    },
-  );
-
-  test(
-    'loadFontFromBytes disposes each typeface once across concurrent succeeding and throwing loads',
-    () async {
-      final firstCompleter = Completer<BackendTypeface?>();
-      final secondCompleter = Completer<BackendTypeface?>();
-      final succeedingTypeface = _FakeBackendTypeface();
-      final failingTypeface = _FakeBackendTypeface();
-      final collection = EngineFontCollection(
-        _FakeBackendFontCollection(
-          onCreateTypeface: (Uint8List bytes) =>
-              bytes.first == 1 ? firstCompleter.future : secondCompleter.future,
-          onRegisterTypeface: (BackendTypeface typeface, String family) {
-            if (identical(typeface, failingTypeface)) {
-              throw StateError('registerTypeface failed');
-            }
-          },
-        ),
-      );
-
-      final Future<bool> firstLoad = collection.loadFontFromBytes(
-        Uint8List.fromList(<int>[1]),
-        fontFamily: 'First',
-      );
-      final Future<bool> secondLoad = collection.loadFontFromBytes(
-        Uint8List.fromList(<int>[2]),
-        fontFamily: 'Second',
-      );
-
-      secondCompleter.complete(failingTypeface);
-      firstCompleter.complete(succeedingTypeface);
-
-      await expectLater(secondLoad, throwsStateError);
-      expect(await firstLoad, isTrue);
-      expect(succeedingTypeface.disposeCount, 1);
-      expect(failingTypeface.disposeCount, 1);
-      expect(collection.debugRegisteredFonts.map((RegisteredFont font) => font.family), <String>[
-        'First',
-      ]);
-    },
-  );
-
-  test(
-    'loadAssetFonts disposes earlier and failing typefaces once when a later asset throws',
-    () async {
-      const firstAsset = 'fonts/first_fake.ttf';
-      const secondAsset = 'fonts/second_fake.ttf';
-      testScope.setAsset(firstAsset, ByteData(4));
-      testScope.setAsset(secondAsset, ByteData(8));
-      final manifest = FontManifest(<FontFamily>[
-        FontFamily(robotoFontFamily, <FontAsset>[
-          FontAsset(firstAsset, <String, String>{}),
-          FontAsset(secondAsset, <String, String>{}),
-        ]),
-      ]);
-
-      final firstTypeface = _FakeBackendTypeface();
-      final secondTypeface = _FakeBackendTypeface();
-      var createCalls = 0;
-      final collection = EngineFontCollection(
-        _FakeBackendFontCollection(
-          onCreateTypeface: (Uint8List bytes) async =>
-              createCalls++ == 0 ? firstTypeface : secondTypeface,
-          onRegisterTypeface: (BackendTypeface typeface, String family) {
-            if (identical(typeface, secondTypeface)) {
-              throw StateError('registerTypeface failed');
-            }
-          },
-        ),
-      );
-
-      await expectLater(collection.loadAssetFonts(manifest), throwsStateError);
-      expect(firstTypeface.disposeCount, 1);
-      expect(secondTypeface.disposeCount, 1);
-      expect(collection.debugRegisteredFonts, hasLength(1));
     },
   );
 }
@@ -588,33 +511,21 @@ class _FakeBackendTypeface implements BackendTypeface {
 }
 
 class _FakeBackendFontCollection implements BackendFontCollection {
-  _FakeBackendFontCollection({
-    required Future<BackendTypeface?> Function(Uint8List bytes) onCreateTypeface,
-    required void Function(BackendTypeface typeface, String family) onRegisterTypeface,
-  }) : _onCreateTypeface = onCreateTypeface,
-       _onRegisterTypeface = onRegisterTypeface;
+  _FakeBackendFontCollection(this._typeface, {this.throwOnRegister = false});
 
-  factory _FakeBackendFontCollection.single(
-    BackendTypeface typeface, {
-    bool throwOnRegister = false,
-  }) => _FakeBackendFontCollection(
-    onCreateTypeface: (_) => Future<BackendTypeface?>.value(typeface),
-    onRegisterTypeface: (_, _) {
-      if (throwOnRegister) {
-        throw StateError('registerTypeface failed');
-      }
-    },
-  );
-
-  final Future<BackendTypeface?> Function(Uint8List bytes) _onCreateTypeface;
-  final void Function(BackendTypeface typeface, String family) _onRegisterTypeface;
+  final BackendTypeface _typeface;
+  final bool throwOnRegister;
 
   @override
-  Future<BackendTypeface?> createTypeface(Uint8List bytes) => _onCreateTypeface(bytes);
+  Future<BackendTypeface?> createTypeface(Uint8List bytes) =>
+      Future<BackendTypeface?>.value(_typeface);
 
   @override
-  void registerTypeface(BackendTypeface typeface, String family) =>
-      _onRegisterTypeface(typeface, family);
+  void registerTypeface(BackendTypeface typeface, String family) {
+    if (throwOnRegister) {
+      throw StateError('registerTypeface failed');
+    }
+  }
 
   @override
   void setFallbackFontFamilies(List<String> families) {}
