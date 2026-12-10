@@ -609,6 +609,135 @@ void main() async {
     expect(gpu.PixelFormat.astc8x8HDR.compressionFamily, gpu.TextureCompressionFamily.astcHdr);
   });
 
+  test('16-bit per channel formats are sample-only with the expected sizes', () async {
+    expect(gpu.PixelFormat.r16Float.bytesPerBlock, 2);
+    expect(gpu.PixelFormat.r16UNormInt.bytesPerBlock, 2);
+    expect(gpu.PixelFormat.r16SNormInt.bytesPerBlock, 2);
+    expect(gpu.PixelFormat.r16g16Float.bytesPerBlock, 4);
+    expect(gpu.PixelFormat.r16g16UNormInt.bytesPerBlock, 4);
+    expect(gpu.PixelFormat.r16g16SNormInt.bytesPerBlock, 4);
+    expect(gpu.PixelFormat.r16g16b16a16UNormInt.bytesPerBlock, 8);
+
+    for (final format in <gpu.PixelFormat>[
+      gpu.PixelFormat.r16Float,
+      gpu.PixelFormat.r16g16Float,
+      gpu.PixelFormat.r16UNormInt,
+      gpu.PixelFormat.r16SNormInt,
+      gpu.PixelFormat.r16g16UNormInt,
+      gpu.PixelFormat.r16g16SNormInt,
+      gpu.PixelFormat.r16g16b16a16UNormInt,
+    ]) {
+      expect(format.isSampleOnly, true, reason: '$format');
+      expect(format.isCompressed, false, reason: '$format');
+      expect(format.blockWidth, 1, reason: '$format');
+      if (gpu.gpuContext.supports16BitTextureLinearFiltering(format)) {
+        expect(gpu.gpuContext.supportsTextureFormat(format), true, reason: '$format');
+      }
+      expect(gpu.gpuContext.supportsTextureFormat(format, renderTarget: true), false);
+      expect(gpu.gpuContext.supportsTextureFormat(format, shaderWrite: true), false);
+    }
+
+    // The four channel half-float format stays usable as a render target.
+    expect(gpu.PixelFormat.r16g16b16a16Float.isSampleOnly, false);
+    expect(gpu.PixelFormat.bc1RGBAUNormInt.isSampleOnly, true);
+    expect(gpu.PixelFormat.r8g8b8a8UNormInt.isSampleOnly, false);
+    expect(
+      gpu.gpuContext.supports16BitTextureLinearFiltering(gpu.PixelFormat.r8g8b8a8UNormInt),
+      false,
+    );
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('GpuContext.createTexture rejects a 16-bit format as render target', () async {
+    try {
+      gpu.gpuContext.createTexture(
+        gpu.StorageMode.hostVisible,
+        4,
+        4,
+        format: gpu.PixelFormat.r16UNormInt,
+      );
+      fail('Exception not thrown for a 16-bit render target.');
+    } catch (e) {
+      expect(e.toString(), contains('sample-only'));
+    }
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('Texture.overwrite uploads tightly packed 16-bit data', () async {
+    if (!gpu.gpuContext.supportsTextureFormat(gpu.PixelFormat.r16UNormInt)) {
+      markTestSkipped('16-bit normalized formats are not supported on this device.');
+      return;
+    }
+    // An odd width checks that rows are tightly packed (6 bytes per row).
+    final gpu.Texture texture = gpu.gpuContext.createTexture(
+      gpu.StorageMode.hostVisible,
+      3,
+      3,
+      format: gpu.PixelFormat.r16UNormInt,
+      enableRenderTargetUsage: false,
+    );
+    expect(texture.getBaseMipLevelSizeInBytes(), 3 * 3 * 2);
+    texture.overwrite(Uint16List(3 * 3).buffer.asByteData());
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('samples and linearly filters 16-bit textures when supported', () async {
+    // The left texel is ~0.5 and the right texel is 1.0 in both formats.
+    final cases = <(gpu.PixelFormat, int, int)>[
+      (gpu.PixelFormat.r16UNormInt, 0x8000, 0xFFFF),
+      (gpu.PixelFormat.r16Float, 0x3800, 0x3C00),
+    ];
+    final gpu.RenderPipeline pipeline = await createTextureRenderPipeline();
+    for (final (format, left, right) in cases) {
+      if (!gpu.gpuContext.supportsTextureFormat(format)) {
+        continue;
+      }
+      final gpu.Texture texture = gpu.gpuContext.createTexture(
+        gpu.StorageMode.hostVisible,
+        2,
+        1,
+        format: format,
+        enableRenderTargetUsage: false,
+      );
+      texture.overwrite(Uint16List.fromList(<int>[left, right]).buffer.asByteData());
+
+      final gpu.HostBuffer transients = gpu.gpuContext.createHostBuffer();
+      // u = 0.375 is a quarter of the way from the first texel center to
+      // the second. Use that coordinate across the whole quad.
+      final gpu.BufferView vertices = transients.emplace(
+        float32(<double>[
+          -1, -1, 0, 0.375, 0.5, 1, 1, 1, 1, //
+          1, -1, 0, 0.375, 0.5, 1, 1, 1, 1, //
+          1, 1, 0, 0.375, 0.5, 1, 1, 1, 1, //
+          -1, -1, 0, 0.375, 0.5, 1, 1, 1, 1, //
+          1, 1, 0, 0.375, 0.5, 1, 1, 1, 1, //
+          -1, 1, 0, 0.375, 0.5, 1, 1, 1, 1, //
+        ]),
+      );
+      final gpu.BufferView uniform = transients.emplace(mvpUBO(Matrix4.identity()));
+      for (final filter in gpu.MinMagFilter.values) {
+        final bool linear = filter == gpu.MinMagFilter.linear;
+        if (linear && !gpu.gpuContext.supports16BitTextureLinearFiltering(format)) {
+          continue;
+        }
+        final RenderPassState state = createSimpleRenderPass();
+        state.renderPass.bindPipeline(pipeline);
+        state.renderPass.bindVertexBuffer(vertices);
+        state.renderPass.bindUniform(pipeline.vertexShader.getUniformSlot('VertInfo'), uniform);
+        state.renderPass.bindTexture(
+          pipeline.fragmentShader.getUniformSlot('tex'),
+          texture,
+          sampler: gpu.SamplerOptions(minFilter: filter, magFilter: filter),
+        );
+        state.renderPass.draw(6);
+        await submitAndWait(state.commandBuffer);
+
+        // Nearest picks the left texel (~0.5). Linear blends to ~0.625.
+        final ByteData pixels = await readTextureBytes(state.renderTexture);
+        final int red = math.max(pixels.getUint8(0), pixels.getUint8(2));
+        final int expectedRed = linear ? 159 : 128;
+        expect((red - expectedRed).abs(), lessThanOrEqualTo(1), reason: '$format with $filter');
+      }
+    }
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
   test('GpuContext.supportsTextureCompression returns a bool per family', () async {
     // The exact answer depends on the device, but each query must return.
     expect(gpu.gpuContext.supportsTextureCompression(gpu.TextureCompressionFamily.bc), isA<bool>());

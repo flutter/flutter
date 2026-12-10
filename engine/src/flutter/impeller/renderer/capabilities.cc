@@ -141,6 +141,16 @@ class StandardCapabilities final : public Capabilities {
   }
 
   // |Capabilities|
+  bool SupportsNorm16Sampling() const override {
+    return supports_norm16_sampling_;
+  }
+
+  // |Capabilities|
+  bool SupportsNorm16LinearFiltering(PixelFormat format) const override {
+    return IsNorm16(format) && SupportsNorm16Sampling();
+  }
+
+  // |Capabilities|
   uint32_t GetMaxSamplerAnisotropy() const override {
     return max_sampler_anisotropy_;
   }
@@ -183,6 +193,7 @@ class StandardCapabilities final : public Capabilities {
                        bool supports_texture_compression_astc,
                        bool supports_texture_compression_astc_hdr,
                        bool supports_float16_formats,
+                       bool supports_norm16_sampling,
                        const ComputeLimits& compute_limits)
       : supports_offscreen_msaa_(supports_offscreen_msaa),
         supports_ssbo_(supports_ssbo),
@@ -211,6 +222,7 @@ class StandardCapabilities final : public Capabilities {
         supports_texture_compression_astc_hdr_(
             supports_texture_compression_astc_hdr),
         supports_float16_formats_(supports_float16_formats),
+        supports_norm16_sampling_(supports_norm16_sampling),
         compute_limits_(compute_limits) {}
 
   friend class CapabilitiesBuilder;
@@ -239,6 +251,7 @@ class StandardCapabilities final : public Capabilities {
   bool supports_texture_compression_astc_ = false;
   bool supports_texture_compression_astc_hdr_ = false;
   bool supports_float16_formats_ = false;
+  bool supports_norm16_sampling_ = false;
   ComputeLimits compute_limits_;
 
   StandardCapabilities(const StandardCapabilities&) = delete;
@@ -368,6 +381,12 @@ CapabilitiesBuilder& CapabilitiesBuilder::SetSupportsFloat16Formats(
   return *this;
 }
 
+CapabilitiesBuilder& CapabilitiesBuilder::SetSupportsNorm16Sampling(
+    bool value) {
+  supports_norm16_sampling_ = value;
+  return *this;
+}
+
 CapabilitiesBuilder& CapabilitiesBuilder::SetMaxSamplerAnisotropy(
     uint32_t value) {
   max_sampler_anisotropy_ = value;
@@ -419,6 +438,7 @@ std::unique_ptr<Capabilities> CapabilitiesBuilder::Build() {
       supports_texture_compression_astc_,                                  //
       supports_texture_compression_astc_hdr_,                              //
       supports_float16_formats_,                                           //
+      supports_norm16_sampling_,                                           //
       compute_limits_                                                      //
       ));
 }
