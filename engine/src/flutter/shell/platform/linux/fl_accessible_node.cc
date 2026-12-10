@@ -343,7 +343,7 @@ static void fl_accessible_node_get_extents(AtkComponent* component,
   *x = 0;
   *y = 0;
   g_autoptr(AtkObject) parent = ATK_OBJECT(g_weak_ref_get(&priv->parent));
-  if (parent != nullptr) {
+  if (coord_type != ATK_XY_PARENT && parent != nullptr) {
     atk_component_get_extents(ATK_COMPONENT(parent), x, y, nullptr, nullptr,
                               coord_type);
   }
@@ -794,13 +794,23 @@ void fl_accessible_node_set_children(FlAccessibleNode* self,
     }
   }
 
-  // Add new nodes.
+  // Add new nodes and move existing nodes so the order matches.
   for (guint i = 0; i < children->len; i++) {
     AtkObject* object = ATK_OBJECT(g_ptr_array_index(children, i));
-    if (!has_child(priv->children, object)) {
-      g_ptr_array_add(priv->children, g_object_ref(object));
-      g_signal_emit_by_name(self, "children-changed::add", i, object, nullptr);
+    if (i < priv->children->len &&
+        g_ptr_array_index(priv->children, i) == object) {
+      continue;
     }
+
+    g_object_ref(object);
+    guint old_index;
+    if (g_ptr_array_find(priv->children, object, &old_index)) {
+      g_signal_emit_by_name(self, "children-changed::remove", old_index, object,
+                            nullptr);
+      g_ptr_array_remove_index(priv->children, old_index);
+    }
+    g_ptr_array_insert(priv->children, i, object);
+    g_signal_emit_by_name(self, "children-changed::add", i, object, nullptr);
   }
 }
 

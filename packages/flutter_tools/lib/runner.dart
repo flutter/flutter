@@ -44,6 +44,14 @@ import 'src/runner/flutter_command_runner.dart';
 import 'src/template.dart';
 import 'src/version.dart';
 
+/// Dependencies required by [run].
+abstract interface class RunToolContext
+    implements
+        CrashReporterProvider,
+        DoctorProvider,
+        FlutterCommandRunnerContext,
+        TerminalProvider {}
+
 /// Runs the Flutter tool with support for the specified list of [commands].
 Future<int> run(
   List<String> args,
