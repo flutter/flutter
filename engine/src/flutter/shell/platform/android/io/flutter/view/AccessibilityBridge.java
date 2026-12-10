@@ -78,7 +78,6 @@ import java.util.regex.Pattern;
  * IDs".
  */
 public class AccessibilityBridge extends AccessibilityNodeProvider {
-
   private static final String TAG = "AccessibilityBridge";
 
   // Constants from higher API levels.
@@ -1799,9 +1798,12 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
    * reaches the framework before its next frame, so its update is either the next update of the
    * field, or the one after that if the change was queued just as the update for an earlier change
    * arrived. A change that has missed {@link #MAX_IME_TEXT_CHANGE_MISSED_UPDATES} updates will
-   * never be matched (for example, the framework rewrote the text), so it is dropped. Otherwise its
-   * types could be attached to an unrelated change later, and it would keep {@link
-   * #addImeTextChange} from sending events right away.
+   * never be matched, so it is dropped to keep it from blocking {@link #addImeTextChange} from
+   * sending events right away.
+   *
+   * <p>A change that is never reported but is followed by one that is, such as one the IME undid
+   * within the same frame, is still combined into the later change's event. It can't be told apart
+   * from a change that was folded into the same frame as the later one.
    */
   private int takeImeTextChangeTypes(@NonNull String newValue, boolean obscured) {
     int matchCount = 0;
