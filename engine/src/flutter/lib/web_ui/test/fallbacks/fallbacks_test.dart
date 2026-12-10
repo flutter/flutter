@@ -37,6 +37,11 @@ external set _flutterSupportsDart2Wasm(JSAny? value);
 @JS('WebAssembly.validate')
 external JSFunction get _wasmValidate;
 
+extension _FallbackJsConfig on JsFlutterConfiguration {
+  external bool? get forceSingleThreadedSkwasm;
+  external JSObject? get wasmAllowList;
+}
+
 @JS('WebAssembly.validate')
 external set _wasmValidate(JSFunction value);
 
@@ -49,7 +54,9 @@ Future<void> testMain() async {
       ui_web.BrowserEngine.firefox => 'gecko',
       ui_web.BrowserEngine.webkit => 'webkit',
     };
-    final wasmDisabled = configuration.wasmAllowList?[jsBrowserEngine] == false;
+    final JsFlutterConfiguration? jsConfig = configuration.jsConfiguration;
+    final wasmAllowList = jsConfig?.wasmAllowList.dartify() as Map<Object?, Object?>?;
+    final wasmDisabled = wasmAllowList?[jsBrowserEngine] == false;
     if (wasmDisabled) {
       expect(isWasm, isFalse);
       expect(isCanvasKit, isTrue);
@@ -57,7 +64,7 @@ Future<void> testMain() async {
       expect(isWasm, isTrue);
       expect(isSkwasm, isTrue);
       final bool shouldBeMultiThreaded =
-          crossOriginIsolated && !configuration.forceSingleThreadedSkwasm;
+          crossOriginIsolated && !(jsConfig?.forceSingleThreadedSkwasm ?? false);
       expect(isMultiThreaded, shouldBeMultiThreaded);
     }
   });

@@ -553,7 +553,7 @@ void testMain() {
 
   test('createFragmentProgram does not cache synchronous assetManager.load throws', () async {
     const assetKey = 'sync_throwing_shader';
-    debugOnlyAssetManager = _SyncThrowingAssetManager();
+    setAssetManager(_SyncThrowingAssetManager());
     try {
       await expectLater(
         renderer.createFragmentProgram(assetKey),
@@ -566,7 +566,7 @@ void testMain() {
         ),
       );
     } finally {
-      debugOnlyAssetManager = fakeAssetManager;
+      setAssetManager(fakeAssetManager);
     }
 
     assetScope.setAsset(assetKey, stringAsUtf8Data(kJsonArrayIPLR));
@@ -581,11 +581,11 @@ void testMain() {
 
     final Future<ui.FragmentProgram> failedLoad;
     final Future<ui.FragmentProgram> retryLoad;
-    debugOnlyAssetManager = _SyncThrowingAssetManager();
+    setAssetManager(_SyncThrowingAssetManager());
     try {
       failedLoad = renderer.createFragmentProgram(assetKey);
     } finally {
-      debugOnlyAssetManager = fakeAssetManager;
+      setAssetManager(fakeAssetManager);
     }
     // Calling again in the same synchronous turn must not reuse the failed load.
     retryLoad = renderer.createFragmentProgram(assetKey);
@@ -610,11 +610,11 @@ void testMain() {
 
     // Synchronous throw from assetManager.load.
     final Object syncError = await captureUncaughtError(() {
-      debugOnlyAssetManager = _SyncThrowingAssetManager();
+      setAssetManager(_SyncThrowingAssetManager());
       try {
         unawaited(renderer.createFragmentProgram('unawaited_sync_throw'));
       } finally {
-        debugOnlyAssetManager = fakeAssetManager;
+        setAssetManager(fakeAssetManager);
       }
     });
     expect(syncError, isA<StateError>());

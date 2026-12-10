@@ -5,6 +5,8 @@ import 'dart:js_interop';
 
 import 'package:ui/src/engine.dart';
 
+import 'configuration.dart';
+
 /// Exposes web-only functionality for this app's `FlutterView`s objects.
 final FlutterViewManagerProxy views = FlutterViewManagerProxy(
   viewManager: EnginePlatformDispatcher.instance.viewManager,
@@ -33,20 +35,19 @@ class FlutterViewManagerProxy {
 
   /// Returns the `initialData` configuration value passed when `viewId` was added.
   ///
-  /// When the view is added from Dart via [addView], this returns the
-  /// [FlutterViewOptions.initialData] object as-is.
-  ///
-  /// When the view is added from JS, this returns a `JSAny?` value, which
-  /// developers can access from Dart in two ways:
+  /// Developers can access the initial data from Dart in two ways:
   ///  * Defining their own JS-interop extension type that describes what you're
   ///    passing to your views, to retain type safety on Dart (preferred).
-  ///  * Calling [NullableUndefineableJSAnyExtension.dartify] and accessing the
+  ///  * Calling [JSAnyUtilityExtension.dartify] and accessing the
   ///    returned object as if it were a [Map] (not recommended).
-  Object? getInitialData(int viewId) {
+  JSAny? getInitialData(int viewId) {
     return _viewManager.getOptions(viewId)?.initialData;
   }
 
   /// Adds a view to the application, embedding it into the host element specified in [options].
+  ///
+  /// [WebEngineConfiguration.multiViewEnabled] must be `true`; otherwise this
+  /// throws an [AssertionError] in debug mode.
   ///
   /// This registers an embedded view within the DOM element provided in
   /// [FlutterViewOptions.hostElement]. The newly created view will participate in
@@ -64,12 +65,14 @@ class FlutterViewManagerProxy {
 
   /// Removes and disposes the view with the given [viewId].
   ///
+  /// [WebEngineConfiguration.multiViewEnabled] must be `true`; otherwise this
+  /// throws an [AssertionError] in debug mode.
+  ///
   /// Unregisters the view from the engine's view manager, removes its DOM nodes,
   /// and disposes of its associated rendering surface.
   ///
-  /// Returns the [FlutterViewOptions] that the view was created with.
-  ///
-  /// If no view exists with [viewId], this call is a no-op.
+  /// Returns the [FlutterViewOptions] that the view was created with, or `null`
+  /// if no view exists with [viewId] (in which case this call is a no-op).
   FlutterViewOptions? removeView(int viewId) {
     assert(configuration.multiViewEnabled, 'Cannot removeView when multiView is not enabled');
     return _viewManager.disposeAndUnregisterView(viewId);
@@ -80,7 +83,7 @@ class FlutterViewManagerProxy {
 ///
 /// Describes the configuration of a view embedded into a web page, including its
 /// DOM container element, layout constraints, and optional initial data payload.
-class FlutterViewOptions {
+final class FlutterViewOptions {
   /// Creates options for a new Flutter view.
   ///
   /// The [hostElement] parameter is required and specifies the DOM container element
@@ -88,8 +91,8 @@ class FlutterViewOptions {
   ///
   /// [viewConstraints] optionally specifies layout constraints for the view in logical pixels.
   ///
-  /// [initialData] is an optional custom object passed to the view, which can later be retrieved
-  /// via [FlutterViewManagerProxy.getInitialData].
+  /// [initialData] is an optional custom JS value passed to the view, which can
+  /// later be retrieved via [FlutterViewManagerProxy.getInitialData].
   const FlutterViewOptions({required this.hostElement, this.viewConstraints, this.initialData});
 
   /// The DOM element into which the Flutter view will be embedded.
@@ -99,13 +102,13 @@ class FlutterViewOptions {
   final FlutterViewConstraints? viewConstraints;
 
   /// Optional initial data to pass to the Flutter view.
-  final Object? initialData;
+  final JSAny? initialData;
 }
 
 /// Constraints for the size of an embedded Flutter view.
 ///
 /// All dimension attributes are expressed in *logical* pixels.
-class FlutterViewConstraints {
+final class FlutterViewConstraints {
   /// Creates constraints for a Flutter view in logical pixels.
   const FlutterViewConstraints({this.minWidth, this.maxWidth, this.minHeight, this.maxHeight});
 

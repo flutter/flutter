@@ -39,7 +39,7 @@ extension type JsFlutterViewOptions._(JSObject _) implements JSObject {
       viewConstraints: options.viewConstraints != null
           ? JsViewConstraints.fromDart(options.viewConstraints!)
           : null,
-      initialData: options.initialData as JSAny?,
+      initialData: options.initialData,
     );
   }
 }

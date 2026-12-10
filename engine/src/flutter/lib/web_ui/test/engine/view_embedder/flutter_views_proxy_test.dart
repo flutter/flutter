@@ -115,7 +115,7 @@ Future<void> doTests() async {
         addTearDown(() => debugOverrideJsConfiguration(null));
 
         final DomElement host = createDomElement('div');
-        final initialData = <String, Object?>{'key': 'value'};
+        final JSAny initialData = <String, Object?>{'key': 'value'}.jsify()!;
         final options = FlutterViewOptions(
           hostElement: host,
           viewConstraints: const FlutterViewConstraints(

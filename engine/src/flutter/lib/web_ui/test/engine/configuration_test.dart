@@ -10,7 +10,7 @@ import 'dart:js_interop';
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
-import 'package:ui/ui_web/src/ui_web.dart' show CanvasKitVariant;
+import 'package:ui/ui_web/src/ui_web.dart' show CanvasKitVariant, WebEngineConfiguration;
 
 import '../common/matchers.dart';
 
@@ -19,6 +19,8 @@ void main() {
 }
 
 void testMain() {
+  tearDown(debugResetConfiguration);
+
   group('Default configuration values', () {
     const defaultConfig = WebEngineConfiguration();
 
@@ -91,9 +93,11 @@ void testMain() {
     });
 
     test('throws assertion error if already initialized from JS', () async {
-      FlutterConfiguration.legacy(
-        <String, Object?>{'canvasKitBaseUrl': '/some_other_url/'}.jsify()!
-            as JsFlutterConfiguration,
+      FlutterConfiguration.setUserConfiguration(
+        FlutterConfiguration.legacy(
+          <String, Object?>{'canvasKitBaseUrl': '/some_other_url/'}.jsify()!
+              as JsFlutterConfiguration,
+        ),
       );
 
       expect(() {

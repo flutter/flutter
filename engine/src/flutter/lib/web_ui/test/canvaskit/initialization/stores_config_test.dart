@@ -7,6 +7,7 @@ import 'dart:js_interop_unsafe';
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
+import 'package:ui/ui_web/src/ui_web.dart' show WebEngineConfiguration;
 
 void main() {
   internalBootstrapBrowserTest(() => testMain);

@@ -1,5 +1,11 @@
-import 'dart:js_interop';
+// Copyright 2013 The Flutter Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
 
+import 'dart:js_interop';
+import 'dart:math' as math;
+
+/// The variant of CanvasKit to use.
 enum CanvasKitVariant {
   /// The appropriate variant is chosen based on the browser.
   ///
@@ -17,8 +23,8 @@ enum CanvasKitVariant {
 }
 
 /// Supplies Web Engine configuration properties.
-class WebEngineConfiguration {
-  /// Constructs an uninitialized configuration object.
+final class WebEngineConfiguration {
+  /// Creates a [WebEngineConfiguration].
   const WebEngineConfiguration({
     this.assetBase,
     this._canvasKitBaseUrl,
@@ -31,12 +37,8 @@ class WebEngineConfiguration {
     this.hostElement,
     this.multiViewEnabled = false,
     this.nonce,
-    this.requestedRendererType,
     this._fontFallbackBaseUrl,
-    this.debugSkipFontRetryDelay = false,
-    this.forceSingleThreadedSkwasm = false,
-    this.wasmAllowList,
-  }) : assert(_canvasKitMaximumSurfaces == null || _canvasKitMaximumSurfaces >= 1);
+  });
 
   /// The absolute base URL of the location of the `assets` directory of the app.
   ///
@@ -83,7 +85,6 @@ class WebEngineConfiguration {
   /// ```bash
   /// flutter run \
   ///   -d chrome \
-  ///   --web-renderer=canvaskit \
   ///   --dart-define=FLUTTER_WEB_CANVASKIT_URL=https://example.com/custom-canvaskit-build/
   /// ```
   String get canvasKitBaseUrl => _canvasKitBaseUrl ?? _defaultCanvasKitBaseUrl;
@@ -118,6 +119,8 @@ class WebEngineConfiguration {
     'FLUTTER_WEB_CANVASKIT_FORCE_CPU_ONLY',
   );
 
+  /// Forces CanvasKit to use multiple surfaces instead of a single overlay
+  /// canvas.
   bool get canvasKitForceMultiSurfaceRasterizer =>
       _canvasKitForceMultiSurfaceRasterizer ?? _defaultCanvasKitForceMultiSurfaceRasterizer;
   final bool? _canvasKitForceMultiSurfaceRasterizer;
@@ -128,7 +131,7 @@ class WebEngineConfiguration {
   /// The maximum number of canvases to use when rendering in CanvasKit.
   ///
   /// Limits the amount of overlays that can be created.
-  int get canvasKitMaximumSurfaces => _canvasKitMaximumSurfaces ?? 8;
+  int get canvasKitMaximumSurfaces => math.max(1, _canvasKitMaximumSurfaces ?? 8);
   final int? _canvasKitMaximumSurfaces;
 
   /// Enables the new WebParagraph implementation built on top of Chrome's Text Clusters
@@ -165,24 +168,13 @@ class WebEngineConfiguration {
   /// Multi-view mode allows apps to:
   ///
   ///  * Start without a `hostElement`.
-  ///  * Add/remove views (`hostElements`) from JS while the application is running.
-  ///  * ...
-  ///  * PROFIT?
+  ///  * Add/remove views (`hostElements`) from JS or Dart while the application is running.
   final bool multiViewEnabled;
 
   /// Returns a `nonce` to allowlist the inline styles that Flutter web needs.
   ///
   /// See: https://developer.mozilla.org/en-US/docs/Web/HTML/Global_attributes/nonce
   final String? nonce;
-
-  /// Returns the [requestedRendererType] to be used with the current Flutter
-  /// application, normally 'canvaskit' or 'auto'.
-  ///
-  /// This value may come from the JS configuration, but also a specific JS value:
-  /// `window.flutterWebRenderer`.
-  ///
-  /// This is used by the Renderer class to decide how to initialize the engine.
-  final String? requestedRendererType;
 
   /// Returns the base URL to load fallback fonts from. Fallback fonts are
   /// downloaded automatically when there is no font bundled with the app that
@@ -191,15 +183,4 @@ class WebEngineConfiguration {
   /// Defaults to 'https://fonts.gstatic.com/s/'.
   String get fontFallbackBaseUrl => _fontFallbackBaseUrl ?? 'https://fonts.gstatic.com/s/';
   final String? _fontFallbackBaseUrl;
-
-  /// If set to true, the engine will skip the 1 second delay between font
-  /// download retries.
-  ///
-  /// This is used for testing.
-  final bool debugSkipFontRetryDelay;
-
-  final bool forceSingleThreadedSkwasm;
-
-  /// Overrides which browser engines are allowed to run WebAssembly builds.
-  final Map<String, bool>? wasmAllowList;
 }

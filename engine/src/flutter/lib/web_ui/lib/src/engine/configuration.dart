@@ -51,8 +51,6 @@ import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 import 'dom.dart';
 
-export 'package:ui/ui_web/src/ui_web.dart' show WebEngineConfiguration;
-
 /// The Web Engine configuration for the current application.
 ui_web.WebEngineConfiguration get configuration {
   if (_debugConfiguration != null) {
@@ -65,20 +63,13 @@ ui_web.WebEngineConfiguration? _configuration;
 
 ui_web.WebEngineConfiguration? _debugConfiguration;
 
-/// Overrides the initial test configuration with new values coming from `newConfig`.
+/// Overrides the active configuration with new values coming from `newConfig`.
 ///
-/// The initial test configuration (AKA `_jsConfiguration`) is set in the
-/// `test_platform.dart` file. See: `window.flutterConfiguration` in `_testBootstrapHandler`.
+/// Subsequent calls to this method layer `newConfig` on top of the active
+/// [configuration].
 ///
-/// The result of calling this method each time is:
-///
-///     [configuration] = _jsConfiguration + newConfig
-///
-/// Subsequent calls to this method don't *add* more to an already overridden
-/// configuration; this method always starts from an original `_jsConfiguration`,
-/// and adds `newConfig` to it.
-///
-/// If `newConfig` is null, [configuration] resets to the initial `_jsConfiguration`.
+/// If `newConfig` is null, [configuration] resets to the underlying
+/// configuration (without debug overrides).
 ///
 /// This must be called before the engine is initialized. Calling it after the
 /// engine is initialized will result in some of the properties not taking
@@ -86,31 +77,30 @@ ui_web.WebEngineConfiguration? _debugConfiguration;
 @visibleForTesting
 void debugOverrideJsConfiguration(JsFlutterConfiguration? newConfig) {
   if (newConfig != null) {
-    final newJsConfig = objectConstructor.assign(
-      <String, Object>{}.jsify(),
-      _jsConfiguration.jsify(),
-      newConfig.jsify(),
-    ) as JsFlutterConfiguration;
-
-    _debugConfiguration = FlutterConfiguration.legacy(newJsConfig);
+    _debugConfiguration = configuration._withJsOverrides(newConfig);
   } else {
     _debugConfiguration = null;
   }
 }
 
+/// Resets the engine configuration state for testing.
+@visibleForTesting
+void debugResetConfiguration() {
+  _configuration = null;
+  _debugConfiguration = null;
+}
+
 extension FlutterConfiguration on ui_web.WebEngineConfiguration {
   static ui_web.WebEngineConfiguration legacy(JsFlutterConfiguration? config) {
-    if (config == null) {
-      return const ui_web.WebEngineConfiguration();
-    }
-
     // Warn the user of the deprecated behavior.
     assert(() {
-      domWindow.console.warn(
-        'window.flutterConfiguration is now deprecated.\n'
-        'Use engineInitializer.initializeEngine(config) instead.\n'
-        'See: https://docs.flutter.dev/development/platform-integration/web/initialization',
-      );
+      if (config != null) {
+        domWindow.console.warn(
+          'window.flutterConfiguration is now deprecated.\n'
+          'Use engineInitializer.initializeEngine(config) instead.\n'
+          'See: https://docs.flutter.dev/development/platform-integration/web/initialization',
+        );
+      }
 
       if (_requestedRendererType != null) {
         domWindow.console.warn(
@@ -122,11 +112,12 @@ extension FlutterConfiguration on ui_web.WebEngineConfiguration {
       return true;
     }());
 
-    _usedLegacyConfigStyle = true;
+    if (config == null) {
+      return const ui_web.WebEngineConfiguration();
+    }
+
     return config.toDart();
   }
-
-  static bool _usedLegacyConfigStyle = false;
 
   // Static constant parameters.
   //
@@ -162,15 +153,9 @@ extension FlutterConfiguration on ui_web.WebEngineConfiguration {
     }
 
     assert(
-      !_usedLegacyConfigStyle,
+      _configuration?.jsConfiguration == null && _jsConfiguration == null,
       'Use engineInitializer.initializeEngine(config) only. '
       'Using the (deprecated) window.flutterConfiguration and initializeEngine '
-      'configuration simultaneously is not supported.',
-    );
-    assert(
-      _requestedRendererType == null || userConfig.requestedRendererType == null,
-      'Use engineInitializer.initializeEngine(config) only. '
-      'Using the (deprecated) window.flutterWebRenderer and initializeEngine '
       'configuration simultaneously is not supported.',
     );
 
@@ -181,10 +166,48 @@ extension FlutterConfiguration on ui_web.WebEngineConfiguration {
   /// appear in `dart:ui_web`.
   DomElement? get hostDomElement {
     assert(
-      hostElement.isA<DomElement>(),
+      hostElement == null || hostElement.isA<DomElement>(),
       '`hostElement` in WebEngineConfiguration must be a DOM Element.',
     );
     return hostElement as DomElement?;
+  }
+
+  static final Expando<JsFlutterConfiguration> _jsConfigExpando = Expando<JsFlutterConfiguration>(
+    '_jsConfig',
+  );
+
+  /// The original [JsFlutterConfiguration] from which this configuration was
+  /// created via [JsFlutterConfiguration.toDart], if any.
+  @visibleForTesting
+  JsFlutterConfiguration? get jsConfiguration => _jsConfigExpando[this];
+
+  ui_web.WebEngineConfiguration _withJsOverrides(JsFlutterConfiguration overrides) {
+    final result = ui_web.WebEngineConfiguration(
+      assetBase: overrides.assetBase ?? assetBase,
+      canvasKitBaseUrl: overrides.canvasKitBaseUrl ?? canvasKitBaseUrl,
+      canvasKitVariant: switch (overrides.canvasKitVariant) {
+        String variant => ui_web.CanvasKitVariant.values.byName(variant),
+        null => canvasKitVariant,
+      },
+      canvasKitForceCpuOnly: overrides.canvasKitForceCpuOnly ?? canvasKitForceCpuOnly,
+      canvasKitForceMultiSurfaceRasterizer:
+          overrides.canvasKitForceMultiSurfaceRasterizer ?? canvasKitForceMultiSurfaceRasterizer,
+      canvasKitMaximumSurfaces: switch (overrides.canvasKitMaximumSurfaces?.toInt()) {
+        int maximumSurfaces when maximumSurfaces < 1 => 1,
+        int maximumSurfaces => maximumSurfaces,
+        null => canvasKitMaximumSurfaces,
+      },
+      preferWebParagraph: overrides.preferWebParagraph ?? preferWebParagraph,
+      debugShowSemanticsNodes: overrides.debugShowSemanticsNodes ?? debugShowSemanticsNodes,
+      hostElement: overrides.hostElement ?? hostElement,
+      multiViewEnabled: overrides.multiViewEnabled ?? multiViewEnabled,
+      nonce: overrides.nonce ?? nonce,
+      fontFallbackBaseUrl: overrides.fontFallbackBaseUrl ?? fontFallbackBaseUrl,
+    );
+    if (jsConfiguration case final JsFlutterConfiguration originalJsConfig) {
+      _jsConfigExpando[result] = originalJsConfig;
+    }
+    return result;
   }
 }
 
@@ -206,9 +229,6 @@ extension type JsFlutterConfiguration._(JSObject _) implements JSObject {
     String? nonce,
     String? renderer,
     String? fontFallbackBaseUrl,
-    bool? debugSkipFontRetryDelay,
-    bool? forceSingleThreadedSkwasm,
-    JSObject? wasmAllowList,
   });
 
   external String? get assetBase;
@@ -224,13 +244,10 @@ extension type JsFlutterConfiguration._(JSObject _) implements JSObject {
   external String? get nonce;
   external String? get renderer;
   external String? get fontFallbackBaseUrl;
-  external bool? get debugSkipFontRetryDelay;
-  external bool? get forceSingleThreadedSkwasm;
-  external JSObject? get wasmAllowList;
 
   /// Converts this JS configuration object to a Dart [ui_web.WebEngineConfiguration].
   ui_web.WebEngineConfiguration toDart() {
-    return ui_web.WebEngineConfiguration(
+    final result = ui_web.WebEngineConfiguration(
       assetBase: assetBase,
       canvasKitBaseUrl: canvasKitBaseUrl,
       canvasKitVariant: switch (canvasKitVariant) {
@@ -249,19 +266,10 @@ extension type JsFlutterConfiguration._(JSObject _) implements JSObject {
       hostElement: hostElement,
       multiViewEnabled: multiViewEnabled ?? false,
       nonce: nonce,
-      requestedRendererType: renderer ?? _requestedRendererType,
       fontFallbackBaseUrl: fontFallbackBaseUrl,
-      debugSkipFontRetryDelay: debugSkipFontRetryDelay ?? false,
-      forceSingleThreadedSkwasm: forceSingleThreadedSkwasm ?? false,
-      wasmAllowList: switch (wasmAllowList.dartify()) {
-        Map<Object?, Object?> map => <String, bool>{
-          for (final MapEntry<Object?, Object?> entry in map.entries)
-            if (entry.key is String && entry.value is bool)
-              entry.key! as String: entry.value! as bool,
-        },
-        _ => null,
-      },
     );
+    FlutterConfiguration._jsConfigExpando[result] = this;
+    return result;
   }
 }
 

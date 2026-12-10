@@ -70,7 +70,7 @@ class AppBootstrap {
 
   FlutterViewManager get viewManager => EnginePlatformDispatcher.instance.viewManager;
 
-  /// Represents the App that wasz just started, and its JS API.
+  /// Represents the App that was just started, and its JS API.
   FlutterApp _prepareFlutterApp() {
     return FlutterApp(addView: ui_web.views.addView, removeView: ui_web.views.removeView);
   }
