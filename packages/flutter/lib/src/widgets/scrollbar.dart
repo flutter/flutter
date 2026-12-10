@@ -396,8 +396,6 @@ class ScrollbarPainter extends ChangeNotifier implements CustomPainter {
 
   Rect? _trackRect;
   EdgeInsets? _resolvedPadding;
-  double? _bottomPaddingOverride;
-  double get _effectiveBottomPadding => _bottomPaddingOverride ?? _resolvedPadding!.bottom;
   // The full painted length of the track
   double get _trackExtent => _lastMetrics!.viewportDimension - _totalTrackMainAxisOffsets;
   // The full length of the track that the thumb can travel
@@ -405,7 +403,7 @@ class ScrollbarPainter extends ChangeNotifier implements CustomPainter {
   // Track Offsets
   // The track is offset by only padding.
   double get _totalTrackMainAxisOffsets =>
-      _isVertical ? _resolvedPadding!.top + _effectiveBottomPadding : _resolvedPadding!.horizontal;
+      _isVertical ? _resolvedPadding!.vertical : _resolvedPadding!.horizontal;
 
   double get _leadingTrackMainAxisOffset => switch (_resolvedOrientation) {
     ScrollbarOrientation.left || ScrollbarOrientation.right => _resolvedPadding!.top,
@@ -601,7 +599,7 @@ class ScrollbarPainter extends ChangeNotifier implements CustomPainter {
         thumbSize = Size(_thumbExtent, thickness);
         trackSize = Size(_trackExtent, thickness + 2 * crossAxisMargin);
         x = _thumbOffset;
-        y = size.height - thickness - crossAxisMargin - _effectiveBottomPadding;
+        y = size.height - thickness - crossAxisMargin - _resolvedPadding!.bottom;
         trackOffset = Offset(_leadingTrackMainAxisOffset, y - crossAxisMargin);
         borderStart = trackOffset;
         borderEnd = Offset(trackOffset.dx + _trackExtent, trackOffset.dy);
@@ -2445,17 +2443,10 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
                       break;
                   }
                 },
-                child: _ScrollbarMediaQueryPaddingResolver(
-                  painter: scrollbarPainter,
-                  mediaQueryBottomPadding: widget.padding == null
-                      ? MediaQuery.paddingOf(context).bottom
-                      : null,
-                  mediaQuerySize: widget.padding == null ? MediaQuery.sizeOf(context) : null,
-                  child: CustomPaint(
-                    key: _scrollbarPainterKey,
-                    foregroundPainter: scrollbarPainter,
-                    child: RepaintBoundary(child: widget.child),
-                  ),
+                child: CustomPaint(
+                  key: _scrollbarPainterKey,
+                  foregroundPainter: scrollbarPainter,
+                  child: RepaintBoundary(child: widget.child),
                 ),
               ),
             ),
@@ -2540,93 +2531,5 @@ class _HorizontalThumbDragGestureRecognizer extends HorizontalDragGestureRecogni
   @override
   bool isPointerAllowed(PointerEvent event) {
     return _isThumbEvent(_customPaintKey, event) && super.isPointerAllowed(event);
-  }
-}
-
-class _ScrollbarMediaQueryPaddingResolver extends SingleChildRenderObjectWidget {
-  const _ScrollbarMediaQueryPaddingResolver({
-    required this.painter,
-    required this.mediaQueryBottomPadding,
-    required this.mediaQuerySize,
-    required super.child,
-  });
-
-  final ScrollbarPainter painter;
-  final double? mediaQueryBottomPadding;
-  final Size? mediaQuerySize;
-
-  @override
-  _RenderScrollbarMediaQueryPaddingResolver createRenderObject(BuildContext context) {
-    return _RenderScrollbarMediaQueryPaddingResolver(
-      painter: painter,
-      mediaQueryBottomPadding: mediaQueryBottomPadding,
-      mediaQuerySize: mediaQuerySize,
-    );
-  }
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderScrollbarMediaQueryPaddingResolver renderObject,
-  ) {
-    renderObject
-      ..painter = painter
-      ..mediaQueryBottomPadding = mediaQueryBottomPadding
-      ..mediaQuerySize = mediaQuerySize;
-  }
-}
-
-class _RenderScrollbarMediaQueryPaddingResolver extends RenderProxyBox {
-  _RenderScrollbarMediaQueryPaddingResolver({
-    required ScrollbarPainter painter,
-    required double? mediaQueryBottomPadding,
-    required Size? mediaQuerySize,
-  }) : _painter = painter,
-       _mediaQueryBottomPadding = mediaQueryBottomPadding,
-       _mediaQuerySize = mediaQuerySize;
-
-  ScrollbarPainter _painter;
-  set painter(ScrollbarPainter value) {
-    if (_painter == value) {
-      return;
-    }
-    _painter = value;
-    markNeedsPaint();
-  }
-
-  double? _mediaQueryBottomPadding;
-  set mediaQueryBottomPadding(double? value) {
-    if (_mediaQueryBottomPadding == value) {
-      return;
-    }
-    _mediaQueryBottomPadding = value;
-    markNeedsPaint();
-  }
-
-  Size? _mediaQuerySize;
-  set mediaQuerySize(Size? value) {
-    if (_mediaQuerySize == value) {
-      return;
-    }
-    _mediaQuerySize = value;
-    markNeedsPaint();
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    if (_mediaQueryBottomPadding != null && _mediaQuerySize != null) {
-      // Only apply MediaQuery bottom padding to the extent that this scrollbar
-      // actually overlaps the bottom system UI / safe-area region.
-      final double globalBottom = localToGlobal(Offset(0.0, size.height)).dy;
-      final double safeBottomThreshold = _mediaQuerySize!.height - _mediaQueryBottomPadding!;
-      _painter._bottomPaddingOverride = clampDouble(
-        globalBottom - safeBottomThreshold,
-        0.0,
-        _mediaQueryBottomPadding!,
-      );
-    } else {
-      _painter._bottomPaddingOverride = null;
-    }
-    super.paint(context, offset);
   }
 }
