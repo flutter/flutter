@@ -50,13 +50,9 @@ void main() {
       expect(widgetPreviewWidgetFinder, findsNothing);
 
       currentPreviews.add(
-        WidgetPreview(
-          scriptUri: '',
-          line: -1,
-          column: -1,
+        WidgetPreview.test(
           builder: () => const Text('Foo'),
           previewData: Preview(),
-          packageName: '',
         ),
       );
 
