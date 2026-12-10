@@ -2,9 +2,20 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:cupertino_ui/cupertino_ui.dart';
+// Required to provide fallback Material/Cupertino localization delegates for
+// previewed widgets that still import legacy Material or Cupertino libraries.
+// ignore: deprecated_member_use
+import 'package:flutter/cupertino.dart'
+    as legacy_cupertino
+    show DefaultCupertinoLocalizations;
 import 'package:flutter/foundation.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart'
+    as legacy_material
+    show DefaultMaterialLocalizations;
 import 'package:flutter/widget_previews.dart';
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 
 // Keep these serialization keys and shapes in sync with PreviewEntry and
 // PreviewListResponse in
@@ -16,6 +27,7 @@ const _kFunctionNameKey = 'functionName';
 const _kGroupKey = 'group';
 const _kHasErrorKey = 'hasError';
 const _kHeightKey = 'height';
+const _kHorizontalAxis = 'horizontal';
 const _kIdKey = 'id';
 const _kLibraryUriKey = 'libraryUri';
 const _kLineKey = 'line';
@@ -26,7 +38,19 @@ const _kPreviewsKey = 'previews';
 const _kScriptUriKey = 'scriptUri';
 const _kTextScaleFactorKey = 'textScaleFactor';
 const _kTypeKey = 'type';
+const _kVerticalAxis = 'vertical';
 const _kWidthKey = 'width';
+
+const _kDefaultPreviewLocalizations = PreviewLocalizationsData(
+  locale: Locale('en', 'US'),
+  localizationsDelegates: <LocalizationsDelegate<Object?>>[
+    DefaultMaterialLocalizations.delegate,
+    DefaultCupertinoLocalizations.delegate,
+    DefaultWidgetsLocalizations.delegate,
+    legacy_material.DefaultMaterialLocalizations.delegate,
+    legacy_cupertino.DefaultCupertinoLocalizations.delegate,
+  ],
+);
 
 /// A group of [WidgetPreview] instances sharing the same group name.
 class WidgetPreviewGroup {
@@ -150,11 +174,25 @@ class WidgetPreview {
   /// will attempt to set its own constraints in the relevant dimension.
   Size? get size => previewData.size;
 
+  /// Finite width constraint from [size], or `null` if unspecified or
+  /// non-finite.
+  double? get finiteWidth => _finiteOrNull(size?.width);
+
+  /// Finite height constraint from [size], or `null` if unspecified or
+  /// non-finite.
+  double? get finiteHeight => _finiteOrNull(size?.height);
+
   /// Applies font scaling to text within the [Widget] returned by [builder].
   ///
   /// If not provided, the default text scaling factor provided by [MediaQuery]
   /// will be used.
   double? get textScaleFactor => previewData.textScaleFactor;
+
+  /// Finite [textScaleFactor], or `null` if unspecified or non-finite.
+  double? get finiteTextScaleFactor => _finiteOrNull(textScaleFactor);
+
+  static double? _finiteOrNull(double? value) =>
+      value != null && value.isFinite ? value : null;
 
   /// Material and Cupertino theming data to be applied to the previewed [Widget].
   ///
@@ -169,10 +207,11 @@ class WidgetPreview {
   /// A callback to return a localization configuration to be applied to the
   /// previewed [Widget].
   ///
-  /// Note: this must be a reference to a static, public function defined as
-  /// either a top-level function or static member in a class.
-  PreviewLocalizationsData? get localizations =>
-      previewData.localizations?.call();
+  /// Falls back to an `en_US` default localization configuration rather than
+  /// inheriting the host `WidgetsApp` locale when [previewData.localizations]
+  /// is `null`.
+  PreviewLocalizationsData get localizations =>
+      previewData.localizations?.call() ?? _kDefaultPreviewLocalizations;
 
   final Preview previewData;
 
@@ -192,6 +231,132 @@ class WidgetPreview {
         ),
       );
   }
+}
+
+/// Lifecycle phase in which a [PreviewDiagnostic] was captured.
+enum PreviewDiagnosticPhase {
+  /// Static analysis or incremental compilation error.
+  compile,
+
+  /// Exception thrown during widget build.
+  build,
+
+  /// Exception or layout audit warning during render-object layout.
+  layout,
+
+  /// Overflow or exception raised during painting.
+  paint,
+}
+
+/// Classification of a [PreviewDiagnostic].
+enum PreviewDiagnosticKind {
+  /// Analyzer or compiler error preventing preview rendering.
+  compileError,
+
+  /// Unhandled Dart or Flutter framework exception.
+  exception,
+
+  /// Preview widget attempted to expand infinitely under unbounded constraints.
+  unconstrained,
+
+  /// `RenderFlex` or render-box paint overflow.
+  overflow,
+}
+
+/// Structured diagnostic captured while compiling, building, laying out, or
+/// painting a widget preview.
+@immutable
+class PreviewDiagnostic {
+  const PreviewDiagnostic({
+    required this.kind,
+    required this.phase,
+    required this.summary,
+    this.overflowAxis,
+    this.overflowPixels,
+    this.overflowSide,
+    this.targetType,
+  });
+
+  static final _kOverflowHeaderPattern = RegExp(
+    r'([A-Za-z0-9_]+) overflowed by ',
+    caseSensitive: false,
+  );
+  static final _kOverflowSidePattern = RegExp(
+    r'([0-9.]+(?:e[+-]?[0-9]+)?) pixels on the (right|left|bottom|top|start|end)',
+    caseSensitive: false,
+  );
+
+  /// Classification of the diagnostic.
+  final PreviewDiagnosticKind kind;
+
+  /// Overflow axis (`horizontal` or `vertical`) when [kind] is `.overflow`.
+  final String? overflowAxis;
+
+  /// Number of overflowing logical pixels when [kind] is `.overflow`.
+  final double? overflowPixels;
+
+  /// Overflowing edge (e.g. `right` or `bottom`) when [kind] is `.overflow`.
+  final String? overflowSide;
+
+  /// Lifecycle phase in which the diagnostic occurred.
+  final PreviewDiagnosticPhase phase;
+
+  /// Concise human-readable description of the diagnostic.
+  final String summary;
+
+  /// Runtime type name of the offending render object, if known.
+  final String? targetType;
+
+  /// Extracts structured [PreviewDiagnostic]s from a `RenderFlex` (or other
+  /// `DebugOverflowIndicatorMixin`) overflow error message, or returns an empty
+  /// list if [message] is not an overflow report.
+  static List<PreviewDiagnostic> parseOverflows(
+    String message, {
+    String? summary,
+  }) {
+    final Match? headerMatch = _kOverflowHeaderPattern.firstMatch(message);
+    if (headerMatch == null) {
+      return const <PreviewDiagnostic>[];
+    }
+    final String targetType = headerMatch.group(1)!;
+    final String resolvedSummary = summary ?? message;
+    final overflows = <PreviewDiagnostic>[];
+    for (final RegExpMatch match in _kOverflowSidePattern.allMatches(message)) {
+      final String side = match.group(2)!.toLowerCase();
+      overflows.add(
+        PreviewDiagnostic(
+          kind: .overflow,
+          overflowAxis: switch (side) {
+            'top' || 'bottom' => _kVerticalAxis,
+            _ => _kHorizontalAxis,
+          },
+          overflowPixels: double.tryParse(match.group(1)!),
+          overflowSide: side,
+          phase: .paint,
+          summary: resolvedSummary,
+          targetType: targetType,
+        ),
+      );
+    }
+    return overflows;
+  }
+
+  Object get _equalityKey => (
+    kind,
+    overflowAxis,
+    overflowPixels,
+    overflowSide,
+    phase,
+    summary,
+    targetType,
+  );
+
+  @override
+  int get hashCode => _equalityKey.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PreviewDiagnostic && _equalityKey == other._equalityKey;
 }
 
 /// Metadata and error summary for a single discovered widget preview instance.

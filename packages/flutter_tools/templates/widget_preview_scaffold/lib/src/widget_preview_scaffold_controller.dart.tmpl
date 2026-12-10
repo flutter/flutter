@@ -47,6 +47,8 @@ class WidgetPreviewScaffoldController {
   /// Cleanup internal controller state.
   Future<void> dispose() async {
     await dtdServices.dispose();
+    _diagnosticsByPreview.clear();
+    _liveDiagnosticPruners.clear();
 
     _layoutType.dispose();
     _filterBySelectedFile.dispose();
@@ -59,6 +61,7 @@ class WidgetPreviewScaffoldController {
   /// Update state after the project has been reassembled due to a hot reload.
   void onHotReload() {
     _refreshPreviewsSnapshot();
+    _diagnosticsByPreview.clear();
     _updateFilteredPreviewSet();
   }
 
@@ -74,10 +77,70 @@ class WidgetPreviewScaffoldController {
 
   path.Context get context => dtdServices.isWindows ? path.windows : path.posix;
 
-  static double? _finiteOrNull(double? value) =>
-      value != null && value.isFinite ? value : null;
+  final _diagnosticsByPreview =
+      Map<WidgetPreview, Set<PreviewDiagnostic>>.identity();
+  final _liveDiagnosticPruners = Map<WidgetPreview, VoidCallback>.identity();
 
-  /// Builds a [PreviewListResponse] across unfiltered previews, optionally
+  /// Registers a callback invoked on-demand by [diagnosticsFor] to prune stale
+  /// build/paint diagnostics when a mounted preview subtree has recovered.
+  void registerDiagnosticPruner(
+    WidgetPreview preview,
+    VoidCallback pruneStaleDiagnostics,
+  ) {
+    _liveDiagnosticPruners[preview] = pruneStaleDiagnostics;
+  }
+
+  /// Unregisters the diagnostic pruner for [preview] if it matches [pruner].
+  void unregisterDiagnosticPruner(WidgetPreview preview, VoidCallback pruner) {
+    if (_liveDiagnosticPruners[preview] == pruner) {
+      _liveDiagnosticPruners.remove(preview);
+    }
+  }
+
+  /// Records a runtime [diagnostic] for [preview], deduplicating identical
+  /// entries.
+  void recordDiagnostic(WidgetPreview preview, PreviewDiagnostic diagnostic) {
+    _diagnosticsByPreview
+        .putIfAbsent(preview, () => <PreviewDiagnostic>{})
+        .add(diagnostic);
+  }
+
+  /// Clears runtime diagnostics for [preview], or only those matching [where]
+  /// if provided.
+  void clearDiagnostics(
+    WidgetPreview preview, {
+    bool Function(PreviewDiagnostic)? where,
+  }) {
+    if (where == null) {
+      _diagnosticsByPreview.remove(preview);
+      return;
+    }
+    final Set<PreviewDiagnostic>? diagnostics = _diagnosticsByPreview[preview];
+    if (diagnostics == null) {
+      return;
+    }
+    diagnostics.removeWhere(where);
+    if (diagnostics.isEmpty) {
+      _diagnosticsByPreview.remove(preview);
+    }
+  }
+
+  /// Returns all active compile and runtime [PreviewDiagnostic]s for [preview].
+  List<PreviewDiagnostic> diagnosticsFor(WidgetPreview preview) {
+    _liveDiagnosticPruners[preview]?.call();
+    final Set<PreviewDiagnostic>? diagnostics = _diagnosticsByPreview[preview];
+    return <PreviewDiagnostic>[
+      if (preview.hasError)
+        PreviewDiagnostic(
+          kind: .compileError,
+          phase: .compile,
+          summary: preview.errorMessage ?? '${preview.libraryUri} has errors!',
+        ),
+      ...?diagnostics,
+    ];
+  }
+
+  /// Builds a [PreviewListResponse] across unfiltered [previews], optionally
   /// filtered by [fileUri] (`scriptUri` or `libraryUri`), ignoring UI-only
   /// selected-file and search filters.
   PreviewListResponse getPreviews({String? fileUri}) {
@@ -94,15 +157,25 @@ class WidgetPreviewScaffoldController {
           )) {
         continue;
       }
+      final List<PreviewDiagnostic> diagnostics = diagnosticsFor(preview);
+      final bool hasError = diagnostics.isNotEmpty;
+      final String? errorMessage = preview.hasError
+          ? preview.errorMessage
+          : (diagnostics.isNotEmpty
+                ? diagnostics
+                      .map((PreviewDiagnostic d) => d.summary)
+                      .toSet()
+                      .join('\n')
+                : null);
       entries.add(
         PreviewEntry(
           brightness: preview.brightness?.name,
           column: preview.column,
-          errorMessage: preview.errorMessage,
+          errorMessage: errorMessage,
           functionName: preview.functionName,
           group: preview.previewData.group,
-          hasError: preview.hasError,
-          height: _finiteOrNull(preview.size?.height),
+          hasError: hasError,
+          height: preview.finiteHeight,
           id: preview.id,
           libraryUri: preview.libraryUri,
           line: preview.line,
@@ -110,8 +183,8 @@ class WidgetPreviewScaffoldController {
           name: preview.name,
           packageName: preview.packageName,
           scriptUri: preview.scriptUri,
-          textScaleFactor: _finiteOrNull(preview.textScaleFactor),
-          width: _finiteOrNull(preview.size?.width),
+          textScaleFactor: preview.finiteTextScaleFactor,
+          width: preview.finiteWidth,
         ),
       );
     }
