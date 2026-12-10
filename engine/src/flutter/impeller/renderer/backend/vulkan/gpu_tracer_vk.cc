@@ -73,34 +73,128 @@ bool GPUTracerVK::IsEnabled() const {
   return enabled_;
 }
 
+GPUTracerVK::FrameScope::FrameScope(std::weak_ptr<GPUTracerVK> tracer)
+    : tracer_(std::move(tracer)), active_(true) {}
+
+GPUTracerVK::FrameScope::~FrameScope() {
+  End();
+}
+
+GPUTracerVK::FrameScope::FrameScope(FrameScope&& other) noexcept
+    : tracer_(std::move(other.tracer_)), active_(other.active_) {
+  other.active_ = false;
+}
+
+GPUTracerVK::FrameScope& GPUTracerVK::FrameScope::operator=(
+    FrameScope&& other) noexcept {
+  if (this != &other) {
+    End();
+    tracer_ = std::move(other.tracer_);
+    active_ = other.active_;
+    other.active_ = false;
+  }
+  return *this;
+}
+
+void GPUTracerVK::FrameScope::End() {
+  if (!active_) {
+    return;
+  }
+  active_ = false;
+  auto tracer = tracer_.lock();
+  tracer_.reset();
+  if (tracer) {
+    tracer->MarkFrameEnd();
+  }
+}
+
+GPUTracerVK::FrameScope GPUTracerVK::StartFrame() {
+  if (!enabled_) {
+    return FrameScope();
+  }
+  MarkFrameStart();
+  return FrameScope(weak_from_this());
+}
+
 void GPUTracerVK::MarkFrameStart() {
   if (!enabled_) {
     return;
   }
-  FML_DCHECK(!in_frame_);
-  in_frame_ = true;
-  raster_thread_id_ = std::this_thread::get_id();
+  const auto caller_thread = std::this_thread::get_id();
+  Lock lock(trace_state_mutex_);
+  FML_DCHECK(active_frames_ == 0u ||
+             raster_thread_id_.load(std::memory_order_relaxed) ==
+                 caller_thread);
+  raster_thread_id_.store(caller_thread, std::memory_order_relaxed);
+  active_frames_ += 1;
 }
 
 void GPUTracerVK::MarkFrameEnd() {
-  in_frame_ = false;
-
   if (!enabled_) {
     return;
   }
 
-  Lock lock(trace_state_mutex_);
-  current_state_ = (current_state_ + 1) % kTraceStatesSize;
+  size_t closed_frame_index = 0;
+  size_t query_count = 0;
+  size_t dropped_queries = 0;
+  vk::QueryPool pool;
+  bool should_readback = false;
+  bool should_log_overflow = false;
+  {
+    Lock lock(trace_state_mutex_);
+    FML_DCHECK(active_frames_ > 0u);
+    if (active_frames_ == 0u) {
+      return;
+    }
+    active_frames_ -= 1;
+    if (active_frames_ > 0u) {
+      return;
+    }
 
-  auto& state = trace_states_[current_state_];
-  // If there are still pending buffers on the trace state we're switching to,
-  // that means that a cmd buffer we were relying on to signal this likely
-  // never finished. This shouldn't happen unless there is a bug in the
-  // encoder logic. We set it to zero anyway to prevent a validation error
-  // from becoming a memory leak.
-  FML_DCHECK(state.pending_buffers == 0u);
-  state.pending_buffers = 0;
-  state.current_index = 0;
+    closed_frame_index = current_state_;
+    GPUTraceState& closed_state = trace_states_[closed_frame_index];
+    if (closed_state.current_index == 0u &&
+        closed_state.pending_buffers == 0u) {
+      // Empty or unsubmitted frame: leave the slot unused and do not advance
+      // the ring so repeated empty frames cannot wrap onto an in-flight slot.
+      closed_state.dropped_queries = 0;
+      return;
+    }
+
+    closed_state.frame_ended = true;
+    dropped_queries = closed_state.dropped_queries;
+    if (dropped_queries > 0u && overflow_warnings_ < 5u) {
+      overflow_warnings_ += 1;
+      should_log_overflow = true;
+    }
+    if (closed_state.pending_buffers == 0u && closed_state.current_index > 0u) {
+      should_readback = true;
+      query_count = closed_state.current_index;
+      pool = closed_state.query_pool.get();
+    }
+
+    current_state_ = (current_state_ + 1) % kTraceStatesSize;
+    GPUTraceState& next_state = trace_states_[current_state_];
+    // If there are still pending buffers on the trace state we're switching to,
+    // that means that a cmd buffer we were relying on to signal this likely
+    // never finished. This shouldn't happen unless there is a bug in the
+    // encoder logic. We set it to zero anyway to prevent a validation error
+    // from becoming a memory leak.
+    FML_DCHECK(next_state.pending_buffers == 0u);
+    next_state.pending_buffers = 0;
+    next_state.current_index = 0;
+    next_state.dropped_queries = 0;
+    next_state.frame_ended = false;
+  }
+
+  if (should_log_overflow) {
+    FML_LOG(WARNING) << "GPUTracerVK query pool overflow: dropped "
+                     << dropped_queries << " timestamp queries in frame.";
+  }
+
+  if (should_readback) {
+    ReadbackQueryPool(closed_frame_index, pool, query_count);
+  }
 }
 
 std::unique_ptr<GPUProbe> GPUTracerVK::CreateGPUProbe() {
@@ -109,11 +203,14 @@ std::unique_ptr<GPUProbe> GPUTracerVK::CreateGPUProbe() {
 
 void GPUTracerVK::RecordCmdBufferStart(const vk::CommandBuffer& buffer,
                                        GPUProbe& probe) {
-  if (!enabled_ || std::this_thread::get_id() != raster_thread_id_ ||
-      !in_frame_) {
+  if (!enabled_ || std::this_thread::get_id() !=
+                       raster_thread_id_.load(std::memory_order_relaxed)) {
     return;
   }
   Lock lock(trace_state_mutex_);
+  if (active_frames_ == 0u) {
+    return;
+  }
   auto& state = trace_states_[current_state_];
 
   // Reset previously completed queries.
@@ -129,6 +226,7 @@ void GPUTracerVK::RecordCmdBufferStart(const vk::CommandBuffer& buffer,
   // unbounded amount of work per frame. If we encounter this, stop recording
   // cmds.
   if (state.current_index >= kPoolSize) {
+    state.dropped_queries += 1;
     return;
   }
 
@@ -142,7 +240,9 @@ void GPUTracerVK::RecordCmdBufferStart(const vk::CommandBuffer& buffer,
 
 void GPUTracerVK::RecordCmdBufferEnd(const vk::CommandBuffer& buffer,
                                      GPUProbe& probe) {
-  if (!enabled_ || std::this_thread::get_id() != raster_thread_id_ ||
+  if (!enabled_ ||
+      std::this_thread::get_id() !=
+          raster_thread_id_.load(std::memory_order_relaxed) ||
       !probe.index_.has_value()) {
     return;
   }
@@ -150,6 +250,7 @@ void GPUTracerVK::RecordCmdBufferEnd(const vk::CommandBuffer& buffer,
   GPUTraceState& state = trace_states_[probe.index_.value()];
 
   if (state.current_index >= kPoolSize) {
+    state.dropped_queries += 1;
     return;
   }
 
@@ -198,55 +299,66 @@ void GPUTracerVK::OnFenceComplete(size_t frame_index) {
 
   size_t pending = 0;
   size_t query_count = 0;
+  bool frame_ended = false;
   vk::QueryPool pool;
   {
     Lock lock(trace_state_mutex_);
     GPUTraceState& state = trace_states_[frame_index];
 
     FML_DCHECK(state.pending_buffers > 0);
+    if (state.pending_buffers == 0u) {
+      return;
+    }
     state.pending_buffers -= 1;
     pending = state.pending_buffers;
     query_count = state.current_index;
+    frame_ended = state.frame_ended;
     pool = state.query_pool.get();
   }
 
-  if (pending == 0) {
-    std::vector<uint64_t> bits(query_count);
-    std::shared_ptr<ContextVK> context = context_.lock();
-    if (!context) {
-      return;
-    }
-
-    auto result = context->GetDevice().getQueryPoolResults(
-        pool, 0, query_count, query_count * sizeof(uint64_t), bits.data(),
-        sizeof(uint64_t), vk::QueryResultFlagBits::e64);
-    // This may return VK_NOT_READY if the query couldn't be completed, or if
-    // there are queries still pending. From local testing, this happens
-    // occassionally on very expensive frames. Its unclear if we can do anything
-    // about this, because by design this should only signal after all cmd
-    // buffers have signaled. Adding VK_QUERY_RESULT_WAIT_BIT to the flags
-    // passed to getQueryPoolResults seems like it would fix this, but actually
-    // seems to result in more stuck query errors. Better to just drop them and
-    // move on.
-    if (result == vk::Result::eSuccess) {
-      uint64_t smallest_timestamp = std::numeric_limits<uint64_t>::max();
-      uint64_t largest_timestamp = 0;
-      for (auto i = 0u; i < bits.size(); i++) {
-        smallest_timestamp = std::min(smallest_timestamp, bits[i]);
-        largest_timestamp = std::max(largest_timestamp, bits[i]);
-      }
-      auto gpu_ms =
-          (((largest_timestamp - smallest_timestamp) * timestamp_period_) /
-           1000000);
-      FML_TRACE_COUNTER("flutter", "GPUTracer",
-                        reinterpret_cast<int64_t>(this),  // Trace Counter ID
-                        "FrameTimeMS", gpu_ms);
-    }
-
-    // Record this query to be reset the next time a command is recorded.
-    Lock lock(trace_state_mutex_);
-    states_to_reset_.push_back(frame_index);
+  if (pending == 0 && frame_ended && query_count > 0) {
+    ReadbackQueryPool(frame_index, pool, query_count);
   }
+}
+
+void GPUTracerVK::ReadbackQueryPool(size_t frame_index,
+                                    vk::QueryPool pool,
+                                    size_t query_count) {
+  std::vector<uint64_t> bits(query_count);
+  std::shared_ptr<ContextVK> context = context_.lock();
+  if (!context) {
+    return;
+  }
+
+  auto result = context->GetDevice().getQueryPoolResults(
+      pool, 0, query_count, query_count * sizeof(uint64_t), bits.data(),
+      sizeof(uint64_t), vk::QueryResultFlagBits::e64);
+  // This may return VK_NOT_READY if the query couldn't be completed, or if
+  // there are queries still pending. From local testing, this happens
+  // occassionally on very expensive frames. Its unclear if we can do anything
+  // about this, because by design this should only signal after all cmd
+  // buffers have signaled. Adding VK_QUERY_RESULT_WAIT_BIT to the flags
+  // passed to getQueryPoolResults seems like it would fix this, but actually
+  // seems to result in more stuck query errors. Better to just drop them and
+  // move on.
+  if (result == vk::Result::eSuccess) {
+    uint64_t smallest_timestamp = std::numeric_limits<uint64_t>::max();
+    uint64_t largest_timestamp = 0;
+    for (auto i = 0u; i < bits.size(); i++) {
+      smallest_timestamp = std::min(smallest_timestamp, bits[i]);
+      largest_timestamp = std::max(largest_timestamp, bits[i]);
+    }
+    auto gpu_ms =
+        (((largest_timestamp - smallest_timestamp) * timestamp_period_) /
+         1000000);
+    FML_TRACE_COUNTER("flutter", "GPUTracer",
+                      reinterpret_cast<int64_t>(this),  // Trace Counter ID
+                      "FrameTimeMS", gpu_ms);
+  }
+
+  // Record this query to be reset the next time a command is recorded.
+  Lock lock(trace_state_mutex_);
+  states_to_reset_.push_back(frame_index);
 }
 
 GPUProbe::GPUProbe(const std::weak_ptr<GPUTracerVK>& tracer)
