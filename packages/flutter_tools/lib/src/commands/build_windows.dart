@@ -36,10 +36,7 @@ class BuildWindowsCommand extends BuildSubCommand {
     _targetPlatformOption = DefaultedEnumOptionDescriptor<TargetPlatform>(
       name: 'target-platform',
       defaultsTo: defaultTargetPlatform,
-      values: const <TargetPlatform>[
-        TargetPlatform.windows_arm64,
-        TargetPlatform.windows_x64,
-      ],
+      values: const <TargetPlatform>[TargetPlatform.windows_arm64, TargetPlatform.windows_x64],
       nameMapper: (TargetPlatform platform) => platform.getName(),
       valueParser: TargetPlatform.fromName,
       help: 'The target platform for which the app is compiled.',
@@ -67,9 +64,6 @@ class BuildWindowsCommand extends BuildSubCommand {
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => <DevelopmentArtifact>{
     DevelopmentArtifact.windows,
-    // The engine artifacts for the other architecture are only downloaded
-    // when they are needed.
-    if (_needCrossBuild) DevelopmentArtifact.desktopCrossArch,
   };
 
   @override
@@ -78,13 +72,6 @@ class BuildWindowsCommand extends BuildSubCommand {
   final VisualStudio _visualStudio;
 
   bool get configOnly => getValue(DesktopBuildOptionsBundle.configOnly);
-
-  /// Whether the target architecture differs from the host architecture.
-  ///
-  /// Unlike `build linux`, this is also needed by [requiredArtifacts], which
-  /// downloads the engine artifacts for the other architecture.
-  bool get _needCrossBuild =>
-      toolContext.os.hostPlatform.cpuArch != getValue(_targetPlatformOption).cpuArch;
 
   @override
   Future<FlutterCommandResult> runCommand() async {
@@ -97,7 +84,7 @@ class BuildWindowsCommand extends BuildSubCommand {
 
     final BuildInfo buildInfo = await getBuildInfo();
     final TargetPlatform targetPlatform = getValue(_targetPlatformOption);
-    final bool needCrossBuild = _needCrossBuild;
+    final needCrossBuild = os.hostPlatform.cpuArch != targetPlatform.cpuArch;
 
     if (!_featureFlags.isWindowsEnabled) {
       throwToolExit(

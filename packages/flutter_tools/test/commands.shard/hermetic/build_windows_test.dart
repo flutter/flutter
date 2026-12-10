@@ -621,10 +621,7 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
     await createTestCommandRunner(command)
         .run(const <String>['windows', '--release', '--no-pub', '--target-platform=windows-x64']);
 
-    expect(await command.requiredArtifacts, <DevelopmentArtifact>{
-      DevelopmentArtifact.windows,
-      DevelopmentArtifact.desktopCrossArch,
-    });
+    expect(await command.requiredArtifacts, <DevelopmentArtifact>{DevelopmentArtifact.windows});
     expect(logger.statusText, contains(r'✓ Built build\windows\x64\runner\Release'));
     expect(processManager, hasNoRemainingExpectations);
   });

@@ -87,19 +87,6 @@ class DevelopmentArtifact {
   /// Artifacts required for desktop Windows.
   static const windows = DevelopmentArtifact._('windows', feature: flutterWindowsDesktopFeature);
 
-  /// Artifacts required to build desktop apps for an architecture other than
-  /// the host's.
-  ///
-  /// See `getDesktopCrossBuildTargets` in `build_info.dart` for the supported
-  /// combinations.
-  ///
-  /// These are downloaded on demand by the build commands, or by
-  /// `flutter precache --all-platforms`. There is no precache flag for them.
-  ///
-  /// Each host OS has its own feature flag for cross-building (like
-  /// `windowsCrossBuild`), so this artifact has no single [feature].
-  static const desktopCrossArch = DevelopmentArtifact._('desktop_cross_arch');
-
   /// Artifacts required for desktop Linux.
   static const linux = DevelopmentArtifact._('linux', feature: flutterLinuxDesktopFeature);
 
@@ -131,7 +118,6 @@ class DevelopmentArtifact {
     macOS,
     windows,
     linux,
-    desktopCrossArch,
     fuchsia,
     universal,
     flutterRunner,

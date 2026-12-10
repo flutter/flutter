@@ -833,6 +833,9 @@ List<CpuArch> getCpuArchsFromEnv(Map<String, String> defines) {
 /// Returns the desktop target platforms, other than its own, that
 /// [hostPlatform] can build for with the prebuilt engine artifacts.
 ///
+/// The desktop engine artifacts of these targets are downloaded together with
+/// the host's (see `WindowsEngineArtifacts`).
+///
 /// A cross-build runs the target's engine tools, like gen_snapshot, on the
 /// host. Windows on Arm runs the x64 tools through its built-in x64
 /// emulation. Other hosts would need gen_snapshot binaries built for the host

@@ -113,23 +113,6 @@ class PrecacheCommand extends FlutterCommand {
   bool get shouldUpdateCache => false;
 
   /// Some flags are umbrella names that expand to include multiple artifacts.
-  /// Artifacts without a precache flag, because most users never need them.
-  ///
-  /// They are only precached with `--all-platforms`. Commands that need them,
-  /// like `flutter build windows --target-platform`, download them on demand.
-  static const _onDemandArtifacts = <DevelopmentArtifact>{DevelopmentArtifact.desktopCrossArch};
-
-  /// Whether the feature flag for cross-building on this host's OS is enabled.
-  ///
-  /// This gates [DevelopmentArtifact.desktopCrossArch], which only contains
-  /// targets of the host's OS.
-  bool get _isHostCrossBuildEnabled {
-    if (_platform.isWindows) {
-      return _featureFlags.isWindowsCrossBuildEnabled;
-    }
-    return false;
-  }
-
   static const _expandedArtifacts = <String, List<String>>{
     'android': <String>['android_gen_snapshot', 'android_maven', 'android_internal_build'],
   };
@@ -151,9 +134,6 @@ class PrecacheCommand extends FlutterCommand {
     final selections = <String>{};
     bool explicitlySelected(String name) => boolArg(name) && argResults!.wasParsed(name);
     for (final DevelopmentArtifact artifact in DevelopmentArtifact.values) {
-      if (_onDemandArtifacts.contains(artifact)) {
-        continue;
-      }
       final String? umbrellaName = umbrellaForArtifact[artifact.name];
       if (explicitlySelected(artifact.name) ||
           (umbrellaName != null && explicitlySelected(umbrellaName))) {
@@ -219,13 +199,6 @@ class PrecacheCommand extends FlutterCommand {
     final requiredArtifacts = <DevelopmentArtifact>{};
     for (final DevelopmentArtifact artifact in DevelopmentArtifact.values) {
       if (artifact.feature != null && !_featureFlags.isEnabled(artifact.feature!)) {
-        continue;
-      }
-
-      if (_onDemandArtifacts.contains(artifact)) {
-        if (includeAllPlatforms && _isHostCrossBuildEnabled) {
-          requiredArtifacts.add(artifact);
-        }
         continue;
       }
 
