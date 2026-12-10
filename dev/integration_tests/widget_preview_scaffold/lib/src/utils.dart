@@ -10,30 +10,40 @@ import 'widget_preview.dart';
 Iterable<WidgetPreview> buildMultiWidgetPreview({
   required String packageName,
   required String scriptUri,
+  required String libraryUri,
+  required String functionName,
   required int line,
   required int column,
   required MultiPreview preview,
   required Object? Function() previewFunction,
 }) {
-  return preview.transform().map(
-    (p) => buildWidgetPreview(
-      packageName: packageName,
-      scriptUri: scriptUri,
-      line: line,
-      column: column,
-      transformedPreview: p,
-      previewFunction: previewFunction,
-    ),
-  );
+  return <WidgetPreview>[
+    for (final (int index, Preview transformedPreview)
+        in preview.transform().indexed)
+      buildWidgetPreview(
+        packageName: packageName,
+        scriptUri: scriptUri,
+        libraryUri: libraryUri,
+        functionName: functionName,
+        multiPreviewIndex: index,
+        line: line,
+        column: column,
+        transformedPreview: transformedPreview,
+        previewFunction: previewFunction,
+      ),
+  ];
 }
 
 WidgetPreview buildWidgetPreview({
   required String packageName,
   required String scriptUri,
+  required String libraryUri,
+  required String functionName,
   required int line,
   required int column,
   required Preview transformedPreview,
   required Object? Function() previewFunction,
+  int? multiPreviewIndex,
 }) {
   Widget Function() previewBuilder;
   if (previewFunction is WidgetBuilder Function()) {
@@ -46,6 +56,9 @@ WidgetPreview buildWidgetPreview({
   return WidgetPreview(
     builder: previewBuilder,
     scriptUri: scriptUri,
+    libraryUri: libraryUri,
+    functionName: functionName,
+    multiPreviewIndex: multiPreviewIndex,
     line: line,
     column: column,
     previewData: transformedPreview,
@@ -56,23 +69,27 @@ WidgetPreview buildWidgetPreview({
 WidgetPreview buildWidgetPreviewError({
   required String packageName,
   required String scriptUri,
+  required String libraryUri,
+  required String functionName,
   required int line,
   required int column,
-  required String packageUri,
-  required String functionName,
   required bool dependencyHasErrors,
 }) {
-  var errorMessage = '$packageUri has errors!';
+  var errorMessage = '$libraryUri has errors!';
   if (dependencyHasErrors) {
     errorMessage = 'Dependency of $errorMessage';
   }
   return WidgetPreview(
     builder: () => Text('$functionName: $errorMessage'),
     scriptUri: scriptUri,
+    libraryUri: libraryUri,
+    functionName: functionName,
     line: line,
     column: column,
     previewData: const Preview(group: 'Invalid Previews'),
     packageName: packageName,
+    hasError: true,
+    errorMessage: errorMessage,
   );
 }
 

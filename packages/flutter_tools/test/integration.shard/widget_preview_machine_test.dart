@@ -7,9 +7,12 @@ import 'dart:convert';
 
 import 'package:file/file.dart';
 import 'package:flutter_tools/src/base/io.dart';
+import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/commands/widget_preview.dart';
+import 'package:flutter_tools/src/web/chrome.dart';
 import 'package:http/http.dart';
-import 'package:process/process.dart';
+import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart' hide StackTrace;
 
 import '../src/common.dart';
 import 'test_data/basic_project.dart';
@@ -45,7 +48,6 @@ void main() {
   late Directory tempDir;
   Process? process;
   final project = BasicProject();
-  const ProcessManager processManager = LocalProcessManager();
 
   setUp(() async {
     tempDir = createResolvedTempDirectorySync('widget_preview_test.');
@@ -127,5 +129,247 @@ void main() {
     test('launches web server', () async {
       await runWidgetPreviewMachineMode(expectedEvents: launchEvents, useWebServer: true);
     });
+  });
+
+  group('flutter widget-preview list and snapshot --machine', () {
+    test('lists and captures snapshot end-to-end with headless Chrome', () async {
+      tempDir.childDirectory('lib').childFile('preview.dart').writeAsStringSync('''
+import 'package:flutter/widgets.dart';
+import 'package:flutter/widget_previews.dart';
+
+@Preview(name: 'MachineTestPreview')
+Widget machineTestPreview() => const Text('Hello');
+''');
+
+      final ProcessResult listResult = await processManager.run(<String>[
+        flutterBin,
+        '--suppress-analytics',
+        '--no-version-check',
+        ...getLocalEngineArguments(),
+        'widget-preview',
+        'list',
+        '--machine',
+      ], workingDirectory: tempDir.path);
+      expect(
+        listResult.exitCode,
+        0,
+        reason: 'STDOUT: ${listResult.stdout}\nSTDERR: ${listResult.stderr}',
+      );
+      final Object? listDecoded = jsonDecode(listResult.stdout as String);
+      expect(
+        listDecoded,
+        isA<Map<String, Object?>>().having(
+          (Map<String, Object?> m) => m['previews'],
+          'previews',
+          contains(
+            isA<Map<String, Object?>>().having(
+              (Map<String, Object?> p) => p['functionName'],
+              'functionName',
+              'machineTestPreview',
+            ),
+          ),
+        ),
+      );
+
+      final ProcessResult snapshotResult = await processManager.run(<String>[
+        flutterBin,
+        '--suppress-analytics',
+        '--no-version-check',
+        ...getLocalEngineArguments(),
+        'widget-preview',
+        'snapshot',
+        '--no-daemon',
+        '--machine',
+        'MachineTestPreview',
+      ], workingDirectory: tempDir.path);
+      expect(
+        snapshotResult.exitCode,
+        0,
+        reason: 'STDOUT: ${snapshotResult.stdout}\nSTDERR: ${snapshotResult.stderr}',
+      );
+      final Object? snapshotDecoded = jsonDecode(snapshotResult.stdout as String);
+      expect(
+        snapshotDecoded,
+        isA<Map<String, Object?>>()
+            .having((Map<String, Object?> m) => m['hasErrors'], 'hasErrors', isFalse)
+            .having((Map<String, Object?> m) => m['imageBase64'], 'imageBase64', isNotEmpty),
+      );
+    });
+
+    test(
+      '/live toolbar updates URL fragment and file edit hot-reloads in-place in Chrome',
+      () async {
+        final File previewFile = tempDir.childDirectory('lib').childFile('preview.dart');
+        previewFile.writeAsStringSync('''
+import 'package:flutter/widgets.dart';
+import 'package:flutter/widget_previews.dart';
+
+@Preview(name: 'LiveReloadPreview')
+Widget liveReloadPreview() => const Text('BeforeLiveReload');
+''');
+
+        Uri? startedUri;
+        await runWidgetPreviewMachineMode(
+          expectedEvents: <ExpectedEvent>[
+            launchEvents.first,
+            (
+              event: 'widget_preview.started',
+              validator: (Map<String, Object?> params) async {
+                if (params case {'url': final String rawUrl}) {
+                  startedUri = Uri.parse(rawUrl);
+                  return true;
+                }
+                return false;
+              },
+            ),
+          ],
+        );
+        final Uri baseUri = startedUri!;
+
+        Future<void> waitFor(Future<bool> Function() predicate) async {
+          while (!await predicate()) {
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+          }
+        }
+
+        // Wait until the headless scaffold finishes connecting to DTD.
+        await waitFor(() async {
+          final Response statusRes = await get(baseUri.resolve('__api/status'));
+          if (statusRes.statusCode == HttpStatus.ok) {
+            if (jsonDecode(statusRes.body) case {'scaffoldConnected': true}) {
+              return true;
+            }
+          }
+          return false;
+        });
+
+        // Launch a second headless Chrome tab on /live using ChromiumLauncher
+        // to verify live toolbar interaction and in-place hot reload end-to-end.
+        final chromeLogger = BufferLogger.test();
+        final chromeLauncher = ChromiumLauncher(
+          browserFinder: findChromeExecutable,
+          fileSystem: fileSystem,
+          logger: chromeLogger,
+          operatingSystemUtils: OperatingSystemUtils(
+            fileSystem: fileSystem,
+            logger: chromeLogger,
+            platform: platform,
+            processManager: processManager,
+          ),
+          platform: platform,
+          processManager: processManager,
+        );
+        final Chromium chrome = await chromeLauncher.launch(
+          baseUri.resolve('live').toString(),
+          headless: true,
+        );
+        WipConnection? wip;
+        addTearDown(() async {
+          await wip?.close();
+          await chrome.close();
+        });
+
+        final ChromeTab? tab = await chrome.chromeConnection.getTab(
+          (ChromeTab t) => t.url.contains('/live'),
+        );
+        expect(tab, isNotNull, reason: 'No /live tab appeared in headless Chrome.');
+        wip = await tab!.connect();
+        await wip.runtime.enable();
+        wip.runtime.onConsoleAPICalled.listen((ConsoleAPIEvent event) {
+          final String text = event.args
+              .map((RemoteObject a) => '${a.value ?? a.description}')
+              .join(' ');
+          printOnFailure('CHROME CONSOLE [${event.type}]: $text');
+        });
+        wip.runtime.onExceptionThrown.listen((ExceptionThrownEvent event) {
+          final String text = event.exceptionDetails.text;
+          final String? desc = event.exceptionDetails.exception?.description;
+          printOnFailure('CHROME EXCEPTION: $text ${desc ?? ''}');
+        });
+
+        Future<Object?> evalJs(String expression) async {
+          final RemoteObject result = await wip!.runtime.evaluate(expression);
+          return result.value;
+        }
+
+        // Wait for Flutter Web + DDC embedder to finish loading on /live.
+        await waitFor(() async {
+          return (await evalJs(
+                'typeof window.dartDevEmbedder?.hotReload === "function" && '
+                'typeof window.__wpLiveRevision === "number" && '
+                'document.querySelector("flutter-view") !== null',
+              )) ==
+              true;
+        });
+
+        // Enable Flutter Web semantics and wait for the /live toolbar's 375px
+        // preset button and initial preview text to render.
+        const findPresetButtonJs =
+            r'''Array.from(document.querySelectorAll('flt-semantics[role="button"]'))'''
+            ".find(b => (b.textContent || b.getAttribute('aria-label') || '').trim() === '375px')";
+        await waitFor(() async {
+          await evalJs('document.querySelector("flt-semantics-placeholder")?.click()');
+          return (await evalJs('''
+Boolean($findPresetButtonJs) &&
+Array.from(document.querySelectorAll('flt-semantics')).some(
+  el => (el.textContent || el.getAttribute('aria-label') || '').includes('BeforeLiveReload'),
+)''')) ==
+              true;
+        });
+
+        final initialGen = (await evalJs('window.dartDevEmbedder.hotReloadGeneration'))! as int;
+        await evalJs('window.__wpInPlaceCheck = "alive"');
+
+        // Click the 375px toolbar preset and verify replaceEmbedUrl updates
+        // window.location.hash in-place without reloading the page.
+        final Object? clickedPreset = await evalJs('''
+(() => {
+  const button = $findPresetButtonJs;
+  if (!button) {
+    return false;
+  }
+  button.click();
+  return true;
+})()''');
+        expect(clickedPreset, isTrue, reason: 'Failed to click 375px preset in /live toolbar.');
+
+        await waitFor(() async {
+          final Object? hash = await evalJs('window.location.hash');
+          return hash is String && hash.contains('width=375');
+        });
+
+        // Edit the preview widget and verify the file watcher hot-reloads /live
+        // in-place while preserving both the page instance and #width=375.
+        writeFile(previewFile.path, '''
+import 'package:flutter/widgets.dart';
+import 'package:flutter/widget_previews.dart';
+
+@Preview(name: 'LiveReloadPreview')
+Widget liveReloadPreview() => const Text('AfterLiveReload');
+''', writeFutureModifiedDate: true);
+
+        await waitFor(() async {
+          final Object? gen = await evalJs('window.dartDevEmbedder.hotReloadGeneration');
+          if (gen is! int || gen <= initialGen) {
+            return false;
+          }
+          return (await evalJs(r'''
+Array.from(document.querySelectorAll('flt-semantics')).some(
+  el => (el.textContent || el.getAttribute('aria-label') || '').includes('AfterLiveReload'),
+)''')) ==
+              true;
+        });
+        expect(
+          await evalJs('window.__wpInPlaceCheck'),
+          'alive',
+          reason: '/live performed a full page reload instead of an in-place hot reload.',
+        );
+        expect(
+          await evalJs('window.location.hash'),
+          contains('width=375'),
+          reason: 'In-place hot reload lost toolbar URL fragment state.',
+        );
+      },
+    );
   });
 }

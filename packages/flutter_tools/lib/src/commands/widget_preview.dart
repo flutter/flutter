@@ -4,8 +4,8 @@
 
 import 'dart:async';
 
-import 'package:args/args.dart';
 import 'package:collection/collection.dart';
+import 'package:dtd/dtd.dart';
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:process/process.dart';
@@ -14,38 +14,54 @@ import '../application_package.dart';
 import '../artifacts.dart';
 import '../asset.dart';
 import '../base/common.dart';
+import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
-import '../base/logger.dart';
 import '../base/process.dart';
-import '../base/terminal.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
 import '../cache.dart';
-import '../convert.dart';
 import '../dart/analysis.dart';
 import '../dart/pub.dart';
+import '../devfs.dart';
 import '../device.dart';
 import '../features.dart';
 import '../hook_runner.dart';
+import '../isolated/devfs_web.dart';
 import '../isolated/resident_web_runner.dart';
+import '../isolated/widget_preview_live_server.dart';
 import '../migrations/widget_preview_gitignore_migration.dart';
 import '../project.dart';
 import '../resident_runner.dart';
 import '../runner/flutter_command.dart';
 import '../template.dart';
+import '../web/chrome.dart' show kChromeEnvironment;
 import '../web/web_debug_config.dart';
 import '../web/web_device.dart';
+import '../web/web_options.dart';
 import '../widget_preview/analytics.dart';
 import '../widget_preview/dtd_services.dart';
 import '../widget_preview/dtd_types.dart';
 import '../widget_preview/lsp_preview_detector.dart';
 import '../widget_preview/preview_code_generator.dart';
+import '../widget_preview/preview_daemon.dart';
+import '../widget_preview/preview_git_exclude.dart';
+import '../widget_preview/preview_machine_logger.dart';
 import '../widget_preview/preview_manifest.dart';
 import '../widget_preview/preview_pubspec_builder.dart';
+import '../widget_preview/preview_session_client.dart';
 import '../widget_preview/utils.dart';
 import 'create_base.dart';
+import 'widget_preview_cli_commands.dart';
+
+export '../widget_preview/preview_machine_logger.dart' show WidgetPreviewMachineAwareLogger;
+export 'widget_preview_cli_commands.dart'
+    show
+        WidgetPreviewListCommand,
+        WidgetPreviewSnapshotCommand,
+        WidgetPreviewStopCommand,
+        WidgetPreviewSubCommandBase;
 
 typedef ResidentRunnerFactory = ResidentRunner Function(
   FlutterDevice device, {
@@ -53,6 +69,7 @@ typedef ResidentRunnerFactory = ResidentRunner Function(
   required FlutterProject flutterProject,
   required String projectRootPath,
   required String target,
+  WidgetPreviewLiveConfig? widgetPreviewLiveConfig,
 });
 
 class WidgetPreviewCommand extends FlutterCommand {
@@ -66,8 +83,10 @@ class WidgetPreviewCommand extends FlutterCommand {
     required super.toolContext,
     @visibleForTesting Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     ApplicationPackageFactory? applicationPackages,
+    @visibleForTesting Future<DartToolingDaemon> Function(Uri dtdWsUri)? dtdConnectorOverride,
     @visibleForTesting WidgetPreviewDtdServices? dtdServicesOverride,
     FlutterHookRunner? flutterHookRunner,
+    @visibleForTesting LspPreviewDetector? lspPreviewDetectorOverride,
     @visibleForTesting ResidentRunnerFactory? residentRunnerFactoryOverride,
     bool verboseHelp = false,
   }) : super(applicationPackages: applicationPackages) {
@@ -82,13 +101,18 @@ class WidgetPreviewCommand extends FlutterCommand {
         toolContext: toolContext,
         analysisServerFactoryOverride: analysisServerFactoryOverride,
         applicationPackages: applicationPackages,
+        dtdConnectorOverride: dtdConnectorOverride,
         dtdServicesOverride: dtdServicesOverride,
         flutterHookRunner: flutterHookRunner,
+        lspPreviewDetectorOverride: lspPreviewDetectorOverride,
         residentRunnerFactoryOverride: residentRunnerFactoryOverride,
         verbose: verboseHelp,
       ),
     );
     addSubcommand(WidgetPreviewCleanCommand(toolContext: toolContext));
+    addSubcommand(WidgetPreviewListCommand(toolContext: toolContext, verbose: verboseHelp));
+    addSubcommand(WidgetPreviewSnapshotCommand(toolContext: toolContext, verbose: verboseHelp));
+    addSubcommand(WidgetPreviewStopCommand(toolContext: toolContext, verbose: verboseHelp));
   }
 
   @override
@@ -96,7 +120,7 @@ class WidgetPreviewCommand extends FlutterCommand {
 
   @override
   String get name => kWidgetPreview;
-  static const kWidgetPreview = 'widget-preview';
+  static const String kWidgetPreview = WidgetPreviewOptions.kCommandName;
 
   @override
   String get category => FlutterCommandCategory.tools;
@@ -105,51 +129,11 @@ class WidgetPreviewCommand extends FlutterCommand {
   Future<FlutterCommandResult> runCommand() async => FlutterCommandResult.fail();
 }
 
-abstract base class WidgetPreviewSubCommandBase extends FlutterCommand {
-  WidgetPreviewSubCommandBase({required super.toolContext, super.applicationPackages});
-
-  FileSystem get fs => toolContext.fs;
-  Logger get logger => toolContext.logger;
-  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
-
-  FlutterProject getRootProject() {
-    final ArgResults results = argResults!;
-    final Directory projectDir;
-    if (results.rest case <String>[final String directory]) {
-      projectDir = fs.directory(directory);
-      if (!projectDir.existsSync()) {
-        throwToolExit('Could not find ${projectDir.path}.');
-      }
-    } else if (results.rest.length > 1) {
-      throwToolExit('Only one directory should be provided.');
-    } else {
-      projectDir = fs.currentDirectory;
-    }
-    final FlutterProject project = validateFlutterProjectForPreview(
-      resolveDirectoryLinks(projectDir),
-    );
-    final FlutterProject? workspaceRoot = project.workspaceRoot;
-    if (workspaceRoot != null) {
-      logger.printTrace('Found workspace root at ${workspaceRoot.directory.path}');
-      return workspaceRoot;
-    }
-    return project;
-  }
-
-  FlutterProject validateFlutterProjectForPreview(Directory directory) {
-    logger.printTrace('Verifying that ${directory.path} is a Flutter project.');
-    final FlutterProject flutterProject = projectFactory.fromDirectory(directory);
-    if (!flutterProject.pubspecFile.existsSync()) {
-      throwToolExit('${flutterProject.directory.path} is not a valid Flutter project.');
-    }
-    return flutterProject;
-  }
-}
-
 /// The type of reload operation queued to run once [WidgetPreviewStartCommand._reloadMutex]
 /// is available.
 enum _PendingReload {
-  /// Perform a hot reload (`restart(fullRestart: false)`).
+  /// Perform a hot reload, falling back to a hot restart if the reload is
+  /// rejected due to unsupported changes.
   hotReload,
 
   /// Perform a full hot restart (`restart(fullRestart: true)`).
@@ -167,22 +151,29 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
     required super.toolContext,
     @visibleForTesting Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     super.applicationPackages,
+    @visibleForTesting this._dtdConnectorOverride,
     @visibleForTesting WidgetPreviewDtdServices? dtdServicesOverride,
     this._flutterHookRunner,
+    @visibleForTesting LspPreviewDetector? lspPreviewDetectorOverride,
     @visibleForTesting this._residentRunnerFactoryOverride,
     this.verbose = false,
   }) {
     if (dtdServicesOverride != null) {
       _dtdService = dtdServicesOverride;
     }
+    if (lspPreviewDetectorOverride != null) {
+      _lspPreviewDetector = lspPreviewDetectorOverride;
+    }
     _analysisServerFactoryOverride = analysisServerFactoryOverride;
     addPubOptions();
-    argParser.addDescriptors(const <OptionDescriptor<Object?>>[
-      CommonOptions.machine,
-      DebuggingOptionDescriptors.enableDevTools,
-      DebuggingOptionDescriptors.devToolsServerAddress,
-    ], verboseHelp: verbose);
     argParser
+      ..addDescriptor(CommonOptions.machine, hide: false)
+      ..addDescriptors(const <OptionDescriptor<Object?>>[
+        DebuggingOptionDescriptors.enableDevTools,
+        DebuggingOptionDescriptors.devToolsServerAddress,
+        WidgetPreviewOptions.buildHooksOption,
+        WebOptions.webBrowserFlags,
+      ], verboseHelp: verbose)
       ..addFlag(
         kWebServer,
         help:
@@ -192,7 +183,6 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
       ..addOption(
         kDtdUrl,
         help: 'The address of an existing Dart Tooling Daemon instance to be used by the Flutter CLI.',
-        hide: !verbose,
       )
       ..addFlag(
         kLaunchPreviewer,
@@ -201,7 +191,12 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
         // Should only be used for testing.
         hide: !verbose,
       )
-      ..addFlag(kHeadless, help: 'Launches Chrome in headless mode for testing.', hide: !verbose)
+      ..addFlag(kHeadless, help: 'Launches Chrome in headless mode.')
+      ..addOption(
+        kIdleTimeout,
+        help: 'Shut down automatically after this many seconds of inactivity.',
+        hide: !verbose,
+      )
       ..addOption(
         kWidgetPreviewScaffoldOutputDir,
         help:
@@ -213,14 +208,26 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
         kDisableDtdServiceUuid,
         help: 'Disables the addition of a UUID to the widget preview DTD service and stream.',
         hide: !verbose,
+      )
+      ..addMultiOption(
+        kWebAllowOrigin,
+        help:
+            'Additional HTTP/HTTPS origins allowed for proxied fetch, WebSocket, and iframe '
+            'frame-ancestors requests to the widget preview live server (classic <script> '
+            'loads omit Origin and require Host to match loopback, the configured hostname, '
+            'or an allowed origin).',
+        hide: !verbose,
       );
   }
 
-  static const kDtdUrl = 'dtd-url';
+  static const String kStart = WidgetPreviewOptions.kStart;
+  static const String kDtdUrl = WidgetPreviewOptions.kDtdUrl;
   static const kWidgetPreviewScaffoldName = 'widget_preview_scaffold';
   static const kLaunchPreviewer = 'launch-previewer';
-  static const kHeadless = 'headless';
+  static const String kHeadless = WidgetPreviewOptions.kHeadless;
+  static const String kIdleTimeout = WidgetPreviewOptions.kIdleTimeout;
   static const kWebServer = 'web-server';
+  static const kWebAllowOrigin = 'web-allow-origin';
   static const kWidgetPreviewScaffoldOutputDir = 'scaffold-output-dir';
   static const kDisableDtdServiceUuid = 'disable-dtd-service-uuid';
 
@@ -228,6 +235,15 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
   static const kBrowserNotFoundErrorMessage =
       'Failed to locate browser. Make sure you are using an up-to-date Chrome or Edge. '
       'Otherwise, consider running with --$kWebServer instead.';
+
+  @visibleForTesting
+  static const kHeadlessBrowserNotFoundErrorMessage =
+      'Failed to locate a headless browser (Google Chrome or Chromium). '
+      'Install Google Chrome or Chromium, or set the $kChromeEnvironment environment variable '
+      'to the browser binary path.';
+
+  @visibleForTesting
+  static const kHotReloadRejectedMessage = 'Performing hot restart instead...';
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => const <DevelopmentArtifact>{
@@ -239,7 +255,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
   String get description => 'Starts the widget preview environment.';
 
   @override
-  String get name => 'start';
+  String get name => kStart;
 
   final bool verbose;
 
@@ -278,7 +294,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
     verbose: verbose,
   );
 
-  late final _lspPreviewDetector = LspPreviewDetector(
+  late LspPreviewDetector _lspPreviewDetector = LspPreviewDetector(
     dtd: _dtdService,
     onChangeDetected: onChangeDetected,
     onPubspecChangeDetected: _onPubspecChangeDetected,
@@ -291,6 +307,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
   );
 
   late final Future<AnalysisServer> Function()? _analysisServerFactoryOverride;
+  final Future<DartToolingDaemon> Function(Uri dtdWsUri)? _dtdConnectorOverride;
   final ResidentRunnerFactory? _residentRunnerFactoryOverride;
 
   late final PreviewCodeGenerator _previewCodeGenerator;
@@ -301,6 +318,8 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
     cache: cache,
   );
 
+  late final String _resolvedProjectRootPath = resolveDirectoryLinks(rootProject.directory).path;
+
   late var _dtdService = WidgetPreviewDtdServices(
     previewAnalytics: previewAnalytics,
     fs: fs,
@@ -308,9 +327,21 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
     shutdownHooks: shutdownHooks,
     onHotRestartPreviewerRequest: onHotRestartRequest,
     dtdLauncher: DtdLauncher(logger: logger, artifacts: artifacts, processManager: processManager),
+    dtdConnector: _dtdConnectorOverride,
     project: rootProject.widgetPreviewScaffoldProject,
     addUuidToServiceName: !boolArg(kDisableDtdServiceUuid),
+    lspPreviewsProvider: () => _lastGeneratedPreviews,
+    onActivity: _resetIdleTimer,
+    onShutdownRequest: _requestGracefulExit,
+    onSyncPreviews: syncPreviews,
+    projectRootPath: _resolvedProjectRootPath,
+    webPreviewUriProvider: () => _webPreviewUri,
   );
+
+  /// The HTTP URI where the web preview scaffold is currently served.
+  Uri? _webPreviewUri;
+
+  FlutterWidgetPreviews? _lastGeneratedPreviews;
 
   /// The currently running instance of the widget preview scaffold.
   ResidentRunner? _widgetPreviewApp;
@@ -333,21 +364,130 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
   /// [_PendingReload.hotRestart] if a full restart is requested) without
   /// queueing duplicate tasks on [_reloadMutex].
   _PendingReload? _pendingReload;
+  Duration? _idleTimeout;
+  Timer? _idleTimer;
+  var _sessionWritten = false;
+  var _shutdownRequested = false;
+  Future<void>? _exitAppFuture;
+
+  Duration? _parseIdleTimeout() {
+    final String? raw = stringArg(kIdleTimeout);
+    if (raw == null) {
+      return null;
+    }
+    final int? seconds = int.tryParse(raw);
+    if (seconds == null || seconds <= 0) {
+      throwToolExit(
+        'Invalid value for "--$kIdleTimeout": "$raw". Must be a positive integer number of seconds.',
+      );
+    }
+    return Duration(seconds: seconds);
+  }
+
+  void _resetIdleTimer() {
+    final Duration? timeout = _idleTimeout;
+    _idleTimer?.cancel();
+    if (timeout == null ||
+        _shutdownRequested ||
+        shutdownHooks.isShuttingDown ||
+        _widgetPreviewApp == null) {
+      _idleTimer = null;
+      return;
+    }
+    _idleTimer = Timer(timeout, _requestGracefulExit);
+  }
+
+  Future<void> _exitPreviewApp() {
+    _idleTimer?.cancel();
+    _idleTimer = null;
+    final ResidentRunner? app = _widgetPreviewApp;
+    if (app == null) {
+      return _exitAppFuture ?? Future<void>.value();
+    }
+    return _exitAppFuture ??= app.exitApp();
+  }
+
+  void _requestGracefulExit() {
+    if (_shutdownRequested) {
+      return;
+    }
+    _shutdownRequested = true;
+    unawaited(_exitPreviewApp());
+  }
+
+  void _deleteOwnSessionFile(Directory scaffoldDir) {
+    deleteWidgetPreviewSessionFileIfOwned(
+      scaffoldDir.childFile(WidgetPreviewSessionInfo.kFileName),
+      pid,
+    );
+  }
+
+  @override
+  Future<FlutterCommandResult> verifyThenRunCommand(String? commandPath) async {
+    _sessionWritten = false;
+    try {
+      return await super.verifyThenRunCommand(commandPath);
+    } on Object catch (error) {
+      _writeDaemonErrorIfNeeded(error);
+      rethrow;
+    }
+  }
+
+  void _writeDaemonErrorIfNeeded(Object error) {
+    if (_sessionWritten || argResults == null) {
+      return;
+    }
+    if (stringArg(kWidgetPreviewScaffoldOutputDir) != null || stringArg(kIdleTimeout) == null) {
+      return;
+    }
+    final Directory scaffoldDir;
+    try {
+      scaffoldDir = rootProject.widgetPreviewScaffold;
+    } on ToolExit {
+      return;
+    }
+    if (scaffoldDir.existsSync()) {
+      final String message = error is ToolExit ? error.message ?? '$error' : '$error';
+      writeWidgetPreviewDaemonErrorFile(scaffoldDir, message);
+    }
+  }
+
   @override
   Future<FlutterCommandResult> runCommand() async {
     assert(toolContext.logger is WidgetPreviewMachineAwareLogger);
+    _idleTimeout = _parseIdleTimeout();
+    _sessionWritten = false;
+    _shutdownRequested = false;
+    _exitAppFuture = null;
 
     // Start the timer tracking how long it takes to launch the preview environment.
     previewAnalytics.initializeLaunchStopwatch();
     logger.sendInitializingEvent();
 
-    await WidgetPreviewGitignoreMigration(rootProject, logger).migrate();
+    if (boolArg(kHeadless)) {
+      ensureWidgetPreviewGitExclude(projectDirectory: rootProject.directory, logger: logger);
+    } else {
+      await WidgetPreviewGitignoreMigration(rootProject, logger).migrate();
+    }
 
     final String? customPreviewScaffoldOutput = stringArg(kWidgetPreviewScaffoldOutputDir);
     final Directory widgetPreviewScaffold = customPreviewScaffoldOutput != null
         ? fs.directory(customPreviewScaffoldOutput)
         : rootProject.widgetPreviewScaffold;
+    if (customPreviewScaffoldOutput == null && _idleTimeout != null) {
+      ErrorHandlingFileSystem.deleteIfExists(widgetPreviewScaffold.childFile(kDaemonErrorFileName));
+    }
 
+    return _startPreviewer(
+      customPreviewScaffoldOutput: customPreviewScaffoldOutput,
+      widgetPreviewScaffold: widgetPreviewScaffold,
+    );
+  }
+
+  Future<FlutterCommandResult> _startPreviewer({
+    required String? customPreviewScaffoldOutput,
+    required Directory widgetPreviewScaffold,
+  }) async {
     // Check to see if a preview scaffold has already been generated. If not,
     // generate one.
     final bool generateScaffoldProject =
@@ -414,11 +554,14 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
     }
 
     shutdownHooks.addShutdownHook(() async {
-      // Clear the runner reference before exiting so any queued or late reload
-      // callbacks become no-ops during shutdown.
-      final ResidentRunner? app = _widgetPreviewApp;
+      _shutdownRequested = true;
+      _deleteOwnSessionFile(widgetPreviewScaffold);
+      // Clear the runner reference before awaiting exit so any queued or late
+      // reload callbacks become no-ops during shutdown.
+      final Future<void> exitFuture = _exitPreviewApp();
       _widgetPreviewApp = null;
-      await app?.exitApp();
+      _webPreviewUri = null;
+      await exitFuture;
       await _lspPreviewDetector.dispose();
     });
 
@@ -435,8 +578,9 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
       _previewCodeGenerator.populateDtdConnectionInfo(
         dtdUri: _dtdService.dtdUri!,
         widgetPreviewServiceName: _dtdService.widgetPreviewService,
+        widgetPreviewScaffoldServiceName: _dtdService.widgetPreviewScaffoldService,
         widgetPreviewScaffoldStreamName: _dtdService.widgetPreviewScaffoldStream,
-        projectRootPath: rootProject.directory.absolute.path,
+        projectRootPath: _resolvedProjectRootPath,
       );
 
       originalPreviews = await _dtdService.getFlutterWidgetPreviews();
@@ -451,6 +595,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
         'Ensure that the analysis server is running and reachable. Details: $e',
       );
     }
+    _lastGeneratedPreviews = originalPreviews;
     _previewCodeGenerator.populatePreviewsInGeneratedPreviewScaffold(originalPreviews);
 
     final int result = await runPreviewEnvironment(
@@ -478,33 +623,207 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
     }
   }
 
+  static const _kDefaultCompileErrorMessage = 'Failed to reload widget preview.';
+
+  WebDevFS? get _webDevFS {
+    final ResidentRunner? app = _widgetPreviewApp;
+    if (app == null) {
+      return null;
+    }
+    for (final FlutterDevice device in app.flutterDevices) {
+      if (device.devFS case final WebDevFS webDevFS) {
+        return webDevFS;
+      }
+    }
+    return null;
+  }
+
+  Future<OperationResult?> _performFullRestart() async {
+    final ResidentRunner? app = _widgetPreviewApp;
+    if (app == null || shutdownHooks.isShuttingDown) {
+      return null;
+    }
+    final bool wasConnected = _dtdService.scaffoldConnected;
+    _dtdService.markScaffoldDisconnected();
+    OperationResult? result;
+    try {
+      result = await app.restart(fullRestart: true);
+      if (result.isOk) {
+        _webDevFS?.webAssetServer.liveServer?.recordReloadCommitted(fullRestart: true);
+      }
+      return result;
+    } finally {
+      if (wasConnected && (result == null || !result.isOk) && !_isPreviewerInactive) {
+        _dtdService.markScaffoldConnected();
+      }
+    }
+  }
+
+  Future<({OperationResult? result, bool fullRestart, bool didChange})> _runGuardedReload({
+    required bool allowEmptyPending,
+    bool didUpdateGeneratedPreviews = false,
+  }) {
+    return _reloadMutex.runGuarded(() async {
+      final _PendingReload? pending = _pendingReload;
+      _pendingReload = null;
+      if ((!allowEmptyPending && pending == null) || _isPreviewerInactive) {
+        return (result: null, fullRestart: false, didChange: false);
+      }
+      if (pending == .hotRestart) {
+        final OperationResult? restartResult = await _performFullRestart();
+        return (
+          result: restartResult,
+          fullRestart: restartResult != null,
+          didChange: restartResult != null && restartResult.isOk,
+        );
+      }
+      final ResidentRunner app = _widgetPreviewApp!;
+      final WebDevFS? webDevFS = _webDevFS;
+      final int? revisionBefore = webDevFS?.webAssetServer.webMemoryFS.revision;
+      final bool assetChanged =
+          app is ResidentWebRunner &&
+          app.assetBundle.needsBuild(manifestPath: app.flutterProject.pubspecFile.path);
+      final OperationResult result = await app.restart();
+      if (result case OperationResult(
+        isOk: false,
+        updateFSReport: UpdateFSReport(hotReloadRejected: true),
+      )) {
+        logger.printStatus(kHotReloadRejectedMessage);
+        final OperationResult? restartResult = await _performFullRestart();
+        return (
+          result: restartResult,
+          fullRestart: restartResult != null,
+          didChange: restartResult != null && restartResult.isOk,
+        );
+      }
+      final int? revisionAfter = webDevFS?.webAssetServer.webMemoryFS.revision;
+      if (result.isOk) {
+        if (assetChanged && revisionBefore != null && revisionAfter == revisionBefore) {
+          webDevFS?.webAssetServer.webMemoryFS.incrementRevision();
+        }
+        webDevFS?.webAssetServer.liveServer?.recordReloadCommitted(fullRestart: false);
+      }
+      final bool didChange =
+          result.isOk &&
+          (didUpdateGeneratedPreviews ||
+              revisionBefore == null ||
+              revisionAfter != revisionBefore ||
+              assetChanged);
+      return (result: result, fullRestart: false, didChange: didChange);
+    });
+  }
+
+  Completer<void>? _pendingReloadCompleter;
   Future<void> _triggerReload(_PendingReload requested) async {
+    _resetIdleTimer();
     // Record the requested reload type. If a task is already queued waiting for
-    // [_reloadMutex], coalesce this request into the pending one (upgrading a
+    // [_reloadMutex], merge this request into the pending one (upgrading a
     // queued hot reload to a full hot restart if needed, and never downgrading
-    // a queued hot restart) and return immediately rather than queueing
+    // a queued hot restart) and await its completion rather than queueing
     // duplicate reload tasks on the mutex.
     final _PendingReload? queued = _pendingReload;
     _pendingReload = queued == .hotRestart ? .hotRestart : requested;
     if (queued != null) {
+      await _pendingReloadCompleter?.future;
       return;
     }
-    await _reloadMutex.runGuarded(() async {
-      // Consume the coalesced request now that we hold [_reloadMutex]. Any new
-      // requests that arrive while `ResidentRunner.restart` is in flight will
-      // see `_pendingReload == null` and queue a single follow-up task on the
-      // mutex.
-      final _PendingReload? pending = _pendingReload;
-      _pendingReload = null;
-      if (pending == null || shutdownHooks.isShuttingDown) {
-        return;
+    final reloadCompleter = Completer<void>();
+    _pendingReloadCompleter = reloadCompleter;
+    try {
+      final (:OperationResult? result, :bool fullRestart, :bool didChange) =
+          await _runGuardedReload(allowEmptyPending: false);
+      if (result != null && result.isOk && didChange && !_isPreviewerInactive) {
+        await _dtdService.postPreviewReloaded(fullRestart: fullRestart);
+      }
+    } on Object catch (e, st) {
+      logger.printTrace('Error during widget preview reload: $e\n$st');
+    } finally {
+      if (identical(_pendingReloadCompleter, reloadCompleter)) {
+        _pendingReloadCompleter = null;
+      }
+      reloadCompleter.complete();
+    }
+  }
+
+  static SyncPreviewsResponse _noOpSyncResponse({
+    int errorPreviewCount = 0,
+    bool fullRestart = false,
+  }) => SyncPreviewsResponse(
+    compileSuccess: true,
+    errorPreviewCount: errorPreviewCount,
+    fullRestart: fullRestart,
+    reloaded: false,
+  );
+
+  bool get _isPreviewerInactive => shutdownHooks.isShuttingDown || _widgetPreviewApp == null;
+
+  /// Synchronizes workspace preview declarations from LSP, triggers an
+  /// incremental reload (or fallback hot restart), and waits for the scaffold
+  /// to connect if a full restart occurred or the scaffold is not yet live.
+  @visibleForTesting
+  Future<SyncPreviewsResponse> syncPreviews({
+    Duration timeout = const Duration(milliseconds: WidgetPreviewDtdServices.kDefaultSyncTimeoutMs),
+  }) async {
+    if (_isPreviewerInactive) {
+      return _noOpSyncResponse();
+    }
+
+    final FlutterWidgetPreviews? latestPreviews = await _lspPreviewDetector.syncPreviews();
+    if (latestPreviews == null || _isPreviewerInactive) {
+      return _noOpSyncResponse();
+    }
+    final int errorPreviewCount = latestPreviews.previews
+        .where(
+          (FlutterWidgetPreviewDetails p) =>
+              p.packageName != null && (p.hasError || p.dependencyHasErrors),
+        )
+        .length;
+    var didUpdateGeneratedPreviews = false;
+    if (latestPreviews != _lastGeneratedPreviews) {
+      didUpdateGeneratedPreviews = true;
+      _lastGeneratedPreviews = latestPreviews;
+      _previewCodeGenerator.populatePreviewsInGeneratedPreviewScaffold(latestPreviews);
+    }
+
+    final (:OperationResult? result, :bool fullRestart, :bool didChange) = await _runGuardedReload(
+      allowEmptyPending: true,
+      didUpdateGeneratedPreviews: didUpdateGeneratedPreviews,
+    );
+
+    if (result == null) {
+      return _noOpSyncResponse(errorPreviewCount: errorPreviewCount, fullRestart: fullRestart);
+    }
+
+    final bool compileSuccess = result.isOk;
+    final String? compileError = compileSuccess
+        ? null
+        : (result.message.isNotEmpty ? result.message : _kDefaultCompileErrorMessage);
+
+    if (compileSuccess && (fullRestart || !_dtdService.scaffoldConnected)) {
+      if (_isPreviewerInactive) {
+        return _noOpSyncResponse(errorPreviewCount: errorPreviewCount, fullRestart: fullRestart);
       }
       try {
-        await _widgetPreviewApp?.restart(fullRestart: pending == .hotRestart);
-      } on Object catch (e, st) {
-        logger.printTrace('Error during widget preview reload: $e\n$st');
+        await _dtdService.waitForScaffoldConnected(timeout: timeout);
+      } on TimeoutException {
+        return _noOpSyncResponse(errorPreviewCount: errorPreviewCount, fullRestart: fullRestart);
       }
-    });
+    }
+
+    if (compileSuccess && didChange) {
+      if (_isPreviewerInactive) {
+        return _noOpSyncResponse(errorPreviewCount: errorPreviewCount, fullRestart: fullRestart);
+      }
+      await _dtdService.postPreviewReloaded(fullRestart: fullRestart);
+    }
+
+    return SyncPreviewsResponse(
+      compileError: compileError,
+      compileSuccess: compileSuccess,
+      errorPreviewCount: errorPreviewCount,
+      fullRestart: fullRestart,
+      reloaded: compileSuccess && didChange,
+    );
   }
 
   void onHotRestartRequest() {
@@ -519,6 +838,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
   }
 
   void onChangeDetected(FlutterWidgetPreviews update) {
+    _lastGeneratedPreviews = update;
     _previewCodeGenerator.populatePreviewsInGeneratedPreviewScaffold(update);
     logger.printStatus('Triggering reload based on update to script: ${update.scriptUris}');
     unawaited(_triggerReload(.hotReload));
@@ -559,6 +879,9 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
       // triggered while the preview scaffold is launching and establishing its
       // debug connection are gated until the previewer is ready.
       await _reloadMutex.runGuarded(() async {
+        if (_shutdownRequested) {
+          return;
+        }
         final FeatureFlags featureFlags = runner!.featureFlags;
         // In the rare case that Flutter Web is disabled, the device manager will not return any web
         // devices which will cause us to crash.
@@ -595,7 +918,11 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
           );
 
           if (devices.isEmpty) {
-            throwToolExit(kBrowserNotFoundErrorMessage);
+            throwToolExit(
+              boolArg(kHeadless)
+                  ? kHeadlessBrowserNotFoundErrorMessage
+                  : kBrowserNotFoundErrorMessage,
+            );
           }
           if (devices.length > 1) {
             // Prefer Google Chrome as the target browser.
@@ -625,12 +952,17 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
               widgetPreviewScaffoldProject.packageConfig.uri,
             ),
             trackWidgetCreation: true,
+            buildNativeAssets: boolArg(WidgetPreviewOptions.kBuildHooks),
             // Don't try and download canvaskit from the CDN.
             useLocalCanvasKit: true,
             includeUnsupportedPlatformLibraryStubs: true,
           ),
           platformOptions: <PlatformDebuggingOptions>[
-            WebDebugConfig(enableExpressionEvaluation: true, runHeadless: boolArg(kHeadless)),
+            WebDebugConfig(
+              browserFlags: getValue(WebOptions.webBrowserFlags),
+              enableExpressionEvaluation: true,
+              runHeadless: boolArg(kHeadless),
+            ),
           ],
           devToolsServerAddress: devToolsServerAddress,
         );
@@ -646,9 +978,13 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
           toolContext: toolContext,
         );
 
-        if (boolArg(kLaunchPreviewer)) {
+        if (boolArg(kLaunchPreviewer) && !_shutdownRequested) {
           final appStarted = Completer<void>();
           final connectionInfo = Completer<DebugConnectionInfo>();
+          final liveConfig = WidgetPreviewLiveConfig(
+            dtdServices: _dtdService,
+            allowedOrigins: stringsArg(kWebAllowOrigin),
+          );
           _widgetPreviewApp = _residentRunnerFactoryOverride != null
               ? _residentRunnerFactoryOverride(
                   flutterDevice,
@@ -656,6 +992,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
                   debuggingOptions: debuggingOptions,
                   flutterProject: widgetPreviewScaffoldProject,
                   projectRootPath: widgetPreviewScaffoldProject.directory.absolute.path,
+                  widgetPreviewLiveConfig: liveConfig,
                 )
               : ResidentWebRunner(
                   flutterDevice,
@@ -679,6 +1016,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
                   // TODO(bkonyi): consider removing if we stop placing the scaffold in $TMP.
                   // See https://github.com/flutter/flutter/issues/179036
                   projectRootPath: widgetPreviewScaffoldProject.directory.absolute.path,
+                  widgetPreviewLiveConfig: liveConfig,
                 );
           unawaited(
             _widgetPreviewApp!.run(
@@ -687,48 +1025,117 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
             ),
           );
           await appStarted.future;
-          logger.sendStartedEvent(applicationUrl: flutterDevice.devFS!.baseUri!);
+          _webDevFS?.webAssetServer.liveServer?.recordReloadCommitted(fullRestart: false);
+          final Uri applicationUrl = flutterDevice.devFS!.baseUri!;
+          final Uri dtdUri = _dtdService.dtdUri!;
+          _webPreviewUri = applicationUrl;
+          logger.sendStartedEvent(
+            applicationUrl: applicationUrl,
+            dtdUri: dtdUri,
+            previewService: _dtdService.widgetPreviewService,
+            projectRoot: _resolvedProjectRootPath,
+            scaffoldService: _dtdService.widgetPreviewScaffoldService,
+          );
           final DebugConnectionInfo debugConnection = await connectionInfo.future;
           final Uri? devToolsUri = devToolsServerAddress ?? debugConnection.devToolsUri;
           if (devToolsUri == null) {
             throwToolExit('Could not determine DevTools server address for the widget inspector.');
           }
           _dtdService.setDevToolsServerAddress(
-            devToolsServerAddress: devToolsServerAddress ?? debugConnection.devToolsUri!,
+            devToolsServerAddress: devToolsUri,
             applicationUri: debugConnection.wsUri!,
           );
+          final bool isEphemeralHeadlessChild =
+              boolArg(kHeadless) && getValue(CommonOptions.machine) && _idleTimeout == null;
+          if (!_shutdownRequested) {
+            if (!isEphemeralHeadlessChild) {
+              writeWidgetPreviewSessionFile(
+                widgetPreviewScaffoldProject.directory.childFile(
+                  WidgetPreviewSessionInfo.kFileName,
+                ),
+                WidgetPreviewSessionInfo(
+                  dtdUri: dtdUri.toString(),
+                  pid: pid,
+                  previewService: _dtdService.widgetPreviewService,
+                  projectRoot: _resolvedProjectRootPath,
+                  scaffoldService: _dtdService.widgetPreviewScaffoldService,
+                  webPreviewUri: applicationUrl.toString(),
+                ),
+              );
+              _sessionWritten = true;
+            }
+            _resetIdleTimer();
+          }
         }
       });
     } on Exception catch (error) {
       // Clear the runner reference so any queued reload callbacks become no-ops,
       // then tear down a partially started previewer since the shutdown hook will
       // no longer see it.
-      final ResidentRunner? app = _widgetPreviewApp;
+      _shutdownRequested = true;
+      final Future<void> exitFuture = _exitPreviewApp();
       _widgetPreviewApp = null;
-      await app?.exitApp();
+      _webPreviewUri = null;
+      await exitFuture;
+      if (error is ToolExit) {
+        rethrow;
+      }
       throwToolExit(error.toString());
+    }
+
+    if (_shutdownRequested) {
+      await _exitPreviewApp();
+      _deleteOwnSessionFile(widgetPreviewScaffoldProject.directory);
+      _widgetPreviewApp = null;
+      _webPreviewUri = null;
+      _exitAppFuture = null;
+      return 0;
     }
 
     // WARNING: this log message is used by test/integration.shard/widget_preview_test_helpers.dart
     logger.printStatus('Done loading previews.');
 
     // Send an analytics event reporting how long it took for the widget previewer to start.
-    previewAnalytics.reportLaunchTiming();
+    final WidgetPreviewLaunchMode launchMode = boolArg(kHeadless)
+        ? .headless
+        : (boolArg(kWebServer) ? .webServer : .interactive);
+    previewAnalytics
+      ..reportLaunchTiming()
+      ..reportLaunchMode(launchMode);
 
     // If _widgetPreviewApp is null --no-launch-previewer was provided so return success.
     if (_widgetPreviewApp == null) {
       return 0;
     }
-    final int exitCode = await _widgetPreviewApp!.waitForAppToFinish();
-    // Clear the runner reference so any reload callbacks triggered after the
-    // previewer exits become no-ops.
-    _widgetPreviewApp = null;
+    final int exitCode;
+    try {
+      exitCode = await _widgetPreviewApp!.waitForAppToFinish();
+    } finally {
+      _idleTimer?.cancel();
+      _idleTimer = null;
+      _deleteOwnSessionFile(widgetPreviewScaffoldProject.directory);
+      final Future<void>? pendingExit = _exitAppFuture;
+      // Clear the runner reference so any reload callbacks triggered after the
+      // previewer exits become no-ops.
+      _widgetPreviewApp = null;
+      _webPreviewUri = null;
+      if (pendingExit != null) {
+        await pendingExit;
+      }
+      _exitAppFuture = null;
+    }
     return exitCode;
   }
 }
 
 final class WidgetPreviewCleanCommand extends WidgetPreviewSubCommandBase {
-  WidgetPreviewCleanCommand({required super.toolContext});
+  WidgetPreviewCleanCommand({
+    required super.toolContext,
+    @visibleForTesting this.sessionClientOverride,
+  });
+
+  @visibleForTesting
+  final WidgetPreviewSessionClient? sessionClientOverride;
 
   @override
   String get description => 'Cleans up widget preview state.';
@@ -738,8 +1145,13 @@ final class WidgetPreviewCleanCommand extends WidgetPreviewSubCommandBase {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final Directory widgetPreviewScaffold = getRootProject().widgetPreviewScaffold;
+    final FlutterProject rootProject = getRootProject();
+    final Directory widgetPreviewScaffold = rootProject.widgetPreviewScaffold;
     if (widgetPreviewScaffold.existsSync()) {
+      if (widgetPreviewScaffold.childFile(WidgetPreviewSessionInfo.kFileName).existsSync()) {
+        await (sessionClientOverride ?? WidgetPreviewSessionClient(toolContext: toolContext))
+            .stopSession(rootProject: rootProject);
+      }
       final String scaffoldPath = widgetPreviewScaffold.path;
       logger.printStatus('Deleting widget preview scaffold at $scaffoldPath.');
       widgetPreviewScaffold.deleteSync(recursive: true);
@@ -747,179 +1159,5 @@ final class WidgetPreviewCleanCommand extends WidgetPreviewSubCommandBase {
       logger.printStatus('Nothing to clean up.');
     }
     return FlutterCommandResult.success();
-  }
-}
-
-/// A custom logger for the widget-preview commands that disables non-event output to stdio when
-/// machine mode is enabled.
-final class WidgetPreviewMachineAwareLogger extends DelegatingLogger {
-  WidgetPreviewMachineAwareLogger(
-    super.delegate, {
-    required this.machine,
-    required this._stdio,
-    required this.verbose,
-  });
-
-  final bool machine;
-  final bool verbose;
-  final Stdio _stdio;
-
-  @override
-  void printError(
-    String message, {
-    StackTrace? stackTrace,
-    bool? emphasis,
-    TerminalColor? color,
-    int? indent,
-    int? hangingIndent,
-    bool? wrap,
-  }) {
-    if (machine) {
-      sendEvent('logMessage', <String, Object?>{
-        'level': 'error',
-        'message': message,
-        'stackTrace': ?stackTrace?.toString(),
-      });
-      return;
-    }
-    super.printError(
-      message,
-      stackTrace: stackTrace,
-      emphasis: emphasis,
-      color: color,
-      indent: indent,
-      hangingIndent: hangingIndent,
-      wrap: wrap,
-    );
-  }
-
-  @override
-  void printWarning(
-    String message, {
-    bool? emphasis,
-    TerminalColor? color,
-    int? indent,
-    int? hangingIndent,
-    bool? wrap,
-    bool fatal = true,
-  }) {
-    if (machine) {
-      sendEvent('logMessage', <String, Object?>{'level': 'warning', 'message': message});
-      return;
-    }
-    super.printWarning(
-      message,
-      emphasis: emphasis,
-      color: color,
-      indent: indent,
-      hangingIndent: hangingIndent,
-      wrap: wrap,
-      fatal: fatal,
-    );
-  }
-
-  @override
-  void printStatus(
-    String message, {
-    bool? emphasis,
-    TerminalColor? color,
-    bool? newline,
-    int? indent,
-    int? hangingIndent,
-    bool? wrap,
-  }) {
-    if (machine) {
-      sendEvent('logMessage', <String, Object?>{'level': 'status', 'message': message});
-      return;
-    }
-    super.printStatus(
-      message,
-      emphasis: emphasis,
-      color: color,
-      newline: newline,
-      indent: indent,
-      hangingIndent: hangingIndent,
-      wrap: wrap,
-    );
-  }
-
-  @override
-  void printBox(String message, {String? title}) {
-    if (machine) {
-      return;
-    }
-    super.printBox(message, title: title);
-  }
-
-  @override
-  void printTrace(String message) {
-    if (!verbose) {
-      return;
-    }
-    if (machine) {
-      sendEvent('logMessage', <String, Object?>{'level': 'trace', 'message': message});
-      return;
-    }
-    super.printTrace(message);
-  }
-
-  /// Notifies tooling that the widget previewer is initializing.
-  void sendInitializingEvent() {
-    sendEvent('initializing', {'pid': pid});
-  }
-
-  /// Notifies tooling that the widget previewer has started and is being
-  /// served at [applicationUrl].
-  void sendStartedEvent({required Uri applicationUrl}) {
-    sendEvent('started', {'url': applicationUrl.toString()});
-  }
-
-  @override
-  void sendEvent(String name, [Map<String, dynamic>? args]) {
-    if (!machine) {
-      return;
-    }
-    // Don't call super.printStatus as it will result in a prefix being printed when --verbose is
-    // provided.
-    _stdio.stdout.writeln(
-      json.encode([
-        {'event': 'widget_preview.$name', 'params': ?args},
-      ]),
-    );
-  }
-
-  @override
-  Status startProgress(
-    String message, {
-    String? progressId,
-    int progressIndicatorPadding = kDefaultStatusPadding,
-  }) {
-    if (machine) {
-      printStatus(message);
-      return SilentStatus(stopwatch: Stopwatch());
-    }
-    return super.startProgress(
-      message,
-      progressId: progressId,
-      progressIndicatorPadding: progressIndicatorPadding,
-    );
-  }
-
-  @override
-  Status startSpinner({
-    VoidCallback? onFinish,
-    Duration? timeout,
-    SlowWarningCallback? slowWarningCallback,
-    TerminalColor? warningColor,
-  }) {
-    if (machine) {
-      return SilentStatus(stopwatch: Stopwatch());
-    }
-    return super.startSpinner(
-      onFinish: onFinish,
-      timeout: timeout,
-      slowWarningCallback: slowWarningCallback,
-      warningColor: warningColor,
-    );
   }
 }
