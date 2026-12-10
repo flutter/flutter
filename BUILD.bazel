@@ -93,6 +93,18 @@ test_suite(
     ],
 )
 
+# dev/bots' build_tests shard on a Linux host: the example apps and the test
+# apps built through the tool for Android and the Linux desktop, three
+# programs compiled for the web, a release build checked for what belongs
+# to debug builds (packages/flutter_tools/BUILD.bazel's build shard). A
+# suite of its own: Gradle's downloads from the network for every Android
+# build, the checkout's SDK and the engine's JDK, as the Android tests
+# below.
+test_suite(
+    name = "build_tests",
+    tests = ["//packages/flutter_tools:build_shard"],
+)
+
 # flutter_tools' Android tests: `flutter build apk|appbundle|aar` through
 # the tool, with the engine's Android artifacts from the build -- the engine
 # for three CPUs in three modes, hours the first time -- the checkout's SDK

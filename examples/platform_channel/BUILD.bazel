@@ -5,6 +5,8 @@
 # The platform_channel example's sources, for the tests Bazel compiles and runs on
 # flutter_tester (build_defs/dart/flutter_test.bzl).
 
+load("//build_defs/dart:flutter_project.bzl", "flutter_project")
+
 package(default_visibility = ["//visibility:public"])
 
 filegroup(
@@ -14,3 +16,7 @@ filegroup(
 
 # The tests run from the package's directory (test/BUILD.bazel).
 exports_files(["pubspec.yaml"])
+
+# The project whole, which dev/bots' build_tests shard builds through the tool
+# (packages/flutter_tools/BUILD.bazel's build shard).
+flutter_project()
