@@ -127,6 +127,8 @@ List<_i1.WidgetPreview> previews() => [
   _i2.buildWidgetPreview(
     packageName: 'foo_project',
     scriptUri: 'file:///user/flutter_project/lib/foo.dart',
+    libraryUri: 'package:foo_project/foo.dart',
+    functionName: 'preview',
     line: 4,
     column: 1,
     previewFunction: () => _i3.preview(),
@@ -135,6 +137,8 @@ List<_i1.WidgetPreview> previews() => [
   ..._i2.buildMultiWidgetPreview(
     packageName: 'foo_project',
     scriptUri: 'file:///user/flutter_project/lib/src/custom_previews.dart',
+    libraryUri: 'package:foo_project/src/custom_previews.dart',
+    functionName: 'multiPreview',
     line: 10,
     column: 1,
     previewFunction: () => _i5.multiPreview(),
@@ -143,19 +147,19 @@ List<_i1.WidgetPreview> previews() => [
   _i2.buildWidgetPreviewError(
     packageName: 'foo_project',
     scriptUri: 'file:///user/flutter_project/lib/src/error.dart',
+    libraryUri: 'package:foo_project/src/error.dart',
+    functionName: 'errorPreview',
     line: 6,
     column: 1,
-    packageUri: 'package:foo_project/src/error.dart',
-    functionName: 'errorPreview',
     dependencyHasErrors: false,
   ),
   _i2.buildWidgetPreviewError(
     packageName: 'foo_project',
     scriptUri: 'file:///user/flutter_project/lib/src/transitive_error.dart',
+    libraryUri: 'package:foo_project/src/transitive_error.dart',
+    functionName: 'transitiveErrorPreview',
     line: 8,
     column: 1,
-    packageUri: 'package:foo_project/src/transitive_error.dart',
-    functionName: 'transitiveErrorPreview',
     dependencyHasErrors: true,
   ),
 ];
@@ -245,6 +249,8 @@ List<_i1.WidgetPreview> previews() => [
   _i2.buildWidgetPreview(
     packageName: 'foo_project',
     scriptUri: 'file:///user/flutter_project/lib/preview.dart',
+    libraryUri: 'package:foo_project/preview.dart',
+    functionName: 'validPreview',
     line: 4,
     column: 1,
     previewFunction: () => _i3.validPreview(),
@@ -268,6 +274,7 @@ List<_i1.WidgetPreview> previews() => [
         codeGenerator.populateDtdConnectionInfo(
           dtdUri: dtdUri,
           widgetPreviewServiceName: 'widget-preview-service',
+          widgetPreviewScaffoldServiceName: 'PreviewScaffold-service',
           widgetPreviewScaffoldStreamName: 'widget-preview-stream',
           projectRootPath: project.directory.absolute.path,
         );
@@ -278,6 +285,7 @@ List<_i1.WidgetPreview> previews() => [
 
 const String kWidgetPreviewDtdUri = '$dtdUri';
 const String kWidgetPreviewService = 'widget-preview-service';
+const String kWidgetPreviewScaffoldService = 'PreviewScaffold-service';
 const String kWidgetPreviewScaffoldStream = 'widget-preview-stream';
 const String kProjectRootPath = r'${project.directory.absolute.path}';
 ''');

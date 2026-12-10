@@ -32,6 +32,7 @@ import '../web/chrome.dart';
 import '../web/web_debug_config.dart';
 import '../web_template.dart';
 import 'web_asset_server.dart';
+import 'widget_preview_live_server.dart';
 
 const kLuciEnvName = 'LUCI_CONTEXT';
 
@@ -73,6 +74,7 @@ class WebDevFS implements DevFS {
     required this._toolContext,
     this.useDwdsWebSocketConnection = false,
     this.testMode = false,
+    this.widgetPreviewLiveConfig,
   }) {
     final ToolContext(
       :Artifacts artifacts,
@@ -106,6 +108,7 @@ class WebDevFS implements DevFS {
   final bool useDwdsWebSocketConnection;
   final WebDebugConfig webConfig;
   final ToolContext _toolContext;
+  final WidgetPreviewLiveConfig? widgetPreviewLiveConfig;
 
   late WebAssetServer webAssetServer;
 
@@ -201,6 +204,7 @@ class WebDevFS implements DevFS {
       webConfig: webConfig,
       useDwdsWebSocketConnection: useDwdsWebSocketConnection,
       toolContext: _toolContext,
+      widgetPreviewLiveConfig: widgetPreviewLiveConfig,
     );
     return baseUri;
   }

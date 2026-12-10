@@ -27,6 +27,7 @@ import '../project.dart';
 import 'analytics.dart';
 import 'dtd_types.dart';
 import 'persistent_preferences.dart';
+import 'utils.dart';
 
 typedef DtdService = (String, DTDServiceCallback);
 
@@ -37,27 +38,48 @@ class WidgetPreviewDtdServices {
     required this.dtdLauncher,
     required this.fs,
     required this.logger,
+    required this.lspPreviewsProvider,
     required this.onHotRestartPreviewerRequest,
+    required this.onSyncPreviews,
     required this.previewAnalytics,
     required this.project,
+    required this.projectRootPath,
     required this.shutdownHooks,
+    required this.webPreviewUriProvider,
     @visibleForTesting this._dtd,
-  }) {
-    shutdownHooks.addShutdownHook(() async {
-      await _dtd?.close();
+    Future<DartToolingDaemon> Function(Uri dtdWsUri)? dtdConnector,
+    this.onActivity,
+    this.onShutdownRequest,
+    this.registerServices = true,
+  }) : _connectToDtd = dtdConnector ?? DartToolingDaemon.connect {
+    shutdownHooks.addShutdownHook(dispose);
+  }
+
+  /// Closes the DTD connection and terminates any launched DTD process.
+  Future<void> dispose() async {
+    final DartToolingDaemon? dtd = _dtd;
+    _dtd = null;
+    _dtdUri = null;
+    try {
+      await dtd?.close();
+    } finally {
       await dtdLauncher.dispose();
-    });
+    }
   }
 
   /// The name of the widget preview service, without a UUID.
-  @visibleForTesting
   static const kWidgetPreviewServiceRoot = 'widget-preview';
 
   /// The actual name of the registered widget preview service.
   late final String widgetPreviewService = _withUuid(kWidgetPreviewServiceRoot);
 
+  /// The name of the widget preview scaffold service, without a UUID.
+  static const kWidgetPreviewScaffoldServiceRoot = 'PreviewScaffold';
+
+  /// The actual name of the registered widget preview scaffold service.
+  late final String widgetPreviewScaffoldService = _withUuid(kWidgetPreviewScaffoldServiceRoot);
+
   /// The name of the widget preview stream, without a UUID.
-  @visibleForTesting
   static const kWidgetPreviewScaffoldStreamRoot = 'WidgetPreviewScaffold';
 
   /// The actual name of the widget preview stream.
@@ -98,6 +120,8 @@ class WidgetPreviewDtdServices {
     kWorkspaceAnalysisCompleteMethod,
   };
 
+  /// RPC method invoked to gracefully shut down a running widget preview daemon.
+  static const kShutdown = 'shutdown';
   // WARNING: Keep these constants and services in sync with those defined in the widget preview
   // scaffold's dtd_services.dart.
   //
@@ -109,8 +133,32 @@ class WidgetPreviewDtdServices {
   static const kSetPreference = 'setPreference';
   static const kGetPreference = 'getPreference';
   static const kGetDevToolsUri = 'getDevToolsUri';
+  static const kGetServiceInfo = 'getServiceInfo';
+  static const kSyncPreviews = 'syncPreviews';
+  static const kListPreviews = 'listPreviews';
+  static const kGetPreviews = 'getPreviews';
+  static const kCapturePreview = 'capturePreview';
 
   static const kWidgetPreviewConnectedEvent = 'Connected';
+  static const kPreviewReloadedEvent = 'PreviewReloaded';
+  static const kFullRestart = 'fullRestart';
+  static const kFileUri = 'fileUri';
+
+  /// Error code for [RpcException] thrown when a requested preview ID or name
+  /// does not match any registered preview.
+  static const kPreviewNotFoundErrorCode = 101;
+
+  /// Error code for [RpcException] thrown when a shorthand preview name
+  /// matches more than one registered preview.
+  static const kAmbiguousPreviewNameErrorCode = 102;
+
+  /// Error code for [RpcException] thrown when preview capture is unavailable
+  /// (for example when the scaffold is not mounted or disposed).
+  static const kCaptureUnavailableErrorCode = 103;
+
+  /// Error code for [RpcException] thrown when waiting for a staged preview
+  /// frame to render times out.
+  static const kCaptureTimeoutErrorCode = 104;
 
   /// Error code for RpcException thrown when attempting to load a key from
   /// persistent preferences that doesn't have an entry.
@@ -118,15 +166,33 @@ class WidgetPreviewDtdServices {
 
   /// The list of DTD service methods registered by the tool.
   late final services = <DtdService>[
-    (kHotRestartPreviewer, _hotRestart),
-    (kIsWindows, _isWindows),
-    (kResolveUri, _resolveUri),
-    (kSetPreference, _setPreference),
-    (kGetPreference, _getPreference),
-    (kGetDevToolsUri, _getDevToolsUri),
+    _withActivity(kHotRestartPreviewer, _hotRestart),
+    _withActivity(kIsWindows, _isWindows),
+    _withActivity(kResolveUri, _resolveUri),
+    _withActivity(kSetPreference, _setPreference),
+    _withActivity(kGetPreference, _getPreference),
+    _withActivity(kGetDevToolsUri, _getDevToolsUri),
+    _withActivity(kGetServiceInfo, _getServiceInfo),
+    _withActivity(kSyncPreviews, _syncPreviews),
+    _withActivity(kListPreviews, _listPreviews),
+    (kShutdown, _shutdown),
   ];
 
   // END KEEP SYNCED
+
+  DtdService _withActivity(String method, DTDServiceCallback callback) => (
+    method,
+    (Parameters params) {
+      onActivity?.call();
+      return callback(params);
+    },
+  );
+
+  static const kSync = 'sync';
+  static const kTimeoutMs = 'timeoutMs';
+  static const kDefaultSyncTimeoutMs = 30_000;
+  static const _kDefaultPreviewGroup = 'Default';
+  static const _kInvalidPreviewsGroup = 'Invalid Previews';
 
   @visibleForTesting
   late final preferences = PersistentPreferences(fs: fs);
@@ -141,12 +207,87 @@ class WidgetPreviewDtdServices {
   /// scaffold.
   final VoidCallback onHotRestartPreviewerRequest;
 
+  /// Invoked when any widget preview DTD RPC method runs so idle timers reset.
+  final VoidCallback? onActivity;
+
+  /// Invoked when the [kShutdown] service method is invoked.
+  final VoidCallback? onShutdownRequest;
+
+  /// Invoked when the [kSyncPreviews] service method is invoked.
+  final Future<SyncPreviewsResponse> Function({required Duration timeout}) onSyncPreviews;
+
+  /// Provides the most recently discovered LSP workspace previews for fallback
+  /// when the scaffold is disconnected or failed compilation.
+  final FlutterWidgetPreviews? Function() lspPreviewsProvider;
+
+  /// Returns the URI of the running web preview application, if available.
+  final Uri? Function() webPreviewUriProvider;
+
+  /// Absolute path to the root directory of the previewed Flutter project.
+  final String projectRootPath;
+
   /// The widget_preview_scaffold project.
   final FlutterProject project;
+
+  /// Whether the widget preview scaffold has connected to DTD.
+  bool get scaffoldConnected => _scaffoldConnected;
+  bool _scaffoldConnected = false;
+  Completer<void>? _scaffoldConnectedCompleter;
+
+  /// Resets [scaffoldConnected] to `false` before a full restart so callers
+  /// awaiting [waitForScaffoldConnected] wait for the fresh connection event.
+  void markScaffoldDisconnected() {
+    _scaffoldConnected = false;
+  }
+
+  /// Marks [scaffoldConnected] as `true` and completes any pending
+  /// [waitForScaffoldConnected] futures.
+  void markScaffoldConnected() {
+    _scaffoldConnected = true;
+    if (_scaffoldConnectedCompleter case final Completer<void> completer
+        when !completer.isCompleted) {
+      completer.complete();
+    }
+    _scaffoldConnectedCompleter = null;
+  }
+
+  /// Posts [kPreviewReloadedEvent] on [widgetPreviewScaffoldStream] once a
+  /// reload or hot restart succeeds.
+  Future<void> postPreviewReloaded({required bool fullRestart}) async {
+    final DartToolingDaemon? dtd = _dtd;
+    if (dtd == null) {
+      return;
+    }
+    try {
+      await dtd.postEvent(widgetPreviewScaffoldStream, kPreviewReloadedEvent, <String, Object?>{
+        kFullRestart: fullRestart,
+      });
+    } on Object catch (e) {
+      // package:dtd throws StateError when the underlying JSON-RPC peer has already closed.
+      if (e is! RpcException && e is! StateError) {
+        rethrow;
+      }
+      logger.printTrace('Failed to post $kPreviewReloadedEvent event: $e');
+    }
+  }
+
+  /// Waits until the widget preview scaffold has posted
+  /// [kWidgetPreviewConnectedEvent] on [widgetPreviewScaffoldStream].
+  Future<void> waitForScaffoldConnected({required Duration timeout}) async {
+    if (_scaffoldConnected) {
+      return;
+    }
+    final Completer<void> completer = _scaffoldConnectedCompleter ??= Completer<void>();
+    await completer.future.timeout(timeout);
+  }
 
   PackageConfig? _packageConfig;
 
   DartToolingDaemon? _dtd;
+  final Future<DartToolingDaemon> Function(Uri dtdWsUri) _connectToDtd;
+
+  /// Whether [connect] registers the widget preview DTD services and stream subscriptions.
+  final bool registerServices;
 
   @visibleForTesting
   Future<Uri> get devToolsServerAddress => _devToolsServerAddress.future;
@@ -164,24 +305,33 @@ class WidgetPreviewDtdServices {
   /// DTD instance.
   Future<void> launchAndConnect({required AnalysisServer analysisServer}) async {
     final Uri dtdUri = await dtdLauncher.launch();
-    logger.printStatus('Connecting to DTD');
+    logger.printTrace('Connecting to DTD');
     await analysisServer.connectToDtd(dtdUri: dtdUri);
-    logger.printStatus('Connected to DTD');
+    logger.printTrace('Connected to DTD');
     // Connect to the new DTD instance.
     await connect(dtdWsUri: dtdUri);
   }
 
-  /// Connects to an existing DTD instance and registers any relevant services.
+  /// Connects to an existing DTD instance and registers any relevant services
+  /// unless service registration was disabled in the constructor.
   Future<void> connect({required Uri dtdWsUri}) async {
+    final DartToolingDaemon? previousDtd = _dtd;
+    _dtd = null;
+    _dtdUri = null;
+    await previousDtd?.close();
+    _dtd = await _connectToDtd(dtdWsUri);
     _dtdUri = dtdWsUri;
-    _dtd = await DartToolingDaemon.connect(dtdWsUri);
 
     _allLspServicesRegistered = false;
     final RegisteredServicesResponse registeredServices = await _dtd!.getRegisteredServices();
     _allLspServicesRegistered = _areRequiredLspServicesRegistered(registeredServices);
 
-    await _registerServices();
-    logger.printTrace('Connected to DTD and registered services.');
+    if (registerServices) {
+      await _registerServices();
+      logger.printTrace('Connected to DTD and registered services.');
+    } else {
+      logger.printTrace('Connected to DTD.');
+    }
   }
 
   Future<FlutterWidgetPreviews> getFlutterWidgetPreviews() async {
@@ -261,7 +411,7 @@ class WidgetPreviewDtdServices {
           lspInitializedCompleter.complete();
         }
       } else {
-        logger.printStatus('Waiting for analysis server to register Lsp service with DTD...');
+        logger.printTrace('Waiting for analysis server to register Lsp service with DTD...');
         await lspInitializedCompleter.future.timeout(const Duration(seconds: 30));
       }
     } on TimeoutException {
@@ -301,6 +451,7 @@ class WidgetPreviewDtdServices {
     final DartToolingDaemon dtd = _dtd!;
     dtd.onEvent(widgetPreviewScaffoldStream).listen((DTDEvent event) {
       if (event.kind == kWidgetPreviewConnectedEvent) {
+        markScaffoldConnected();
         previewAnalytics.reportPreviewerConnected();
       }
     });
@@ -350,6 +501,158 @@ class WidgetPreviewDtdServices {
 
   Future<Map<String, Object?>> _getDevToolsUri(Parameters _) async {
     return StringResponse((await _devToolsServerAddress.future).toString()).toJson();
+  }
+
+  Future<Map<String, Object?>> _shutdown(Parameters _) async {
+    onShutdownRequest?.call();
+    return const Success().toJson();
+  }
+
+  Future<Map<String, Object?>> _getServiceInfo(Parameters _) async {
+    final Uri? uri = webPreviewUriProvider();
+    return PreviewServiceInfo(
+      dtdUri: _dtdUri!.toString(),
+      previewService: widgetPreviewService,
+      projectRoot: projectRootPath,
+      scaffoldConnected: scaffoldConnected,
+      scaffoldService: widgetPreviewScaffoldService,
+      scaffoldStream: widgetPreviewScaffoldStream,
+      webPreviewUri: uri?.toString(),
+    ).toJson();
+  }
+
+  static Parameter? _optionalParam(Parameters params, String key) =>
+      params.value == null || params[key].valueOr(null) == null ? null : params[key];
+
+  static int _parseTimeoutMs(Parameters params) {
+    final int timeoutMs = _optionalParam(params, kTimeoutMs)?.asInt ?? kDefaultSyncTimeoutMs;
+    if (timeoutMs < 0) {
+      throw RpcException.invalidParams('$kTimeoutMs must be non-negative, got: $timeoutMs');
+    }
+    return timeoutMs;
+  }
+
+  Future<Map<String, Object?>> _syncPreviews(Parameters params) async {
+    final int timeoutMs = _parseTimeoutMs(params);
+    return (await onSyncPreviews(timeout: Duration(milliseconds: timeoutMs))).toJson();
+  }
+
+  Future<Map<String, Object?>> _listPreviews(Parameters params) async {
+    final String? fileUri = _optionalParam(params, kFileUri)?.asString;
+    final bool sync = _optionalParam(params, kSync)?.asBool ?? true;
+    final int timeoutMs = _parseTimeoutMs(params);
+    final SyncPreviewsResponse? syncResponse = sync
+        ? await onSyncPreviews(timeout: Duration(milliseconds: timeoutMs))
+        : null;
+
+    final bool canQueryScaffold =
+        (syncResponse == null || syncResponse.compileSuccess) && scaffoldConnected && _dtd != null;
+    if (canQueryScaffold) {
+      String? normalizedFileUri = (fileUri != null && fileUri.isNotEmpty) ? fileUri : null;
+      if (normalizedFileUri != null) {
+        final String? rawPath = _tryExtractFilePath(normalizedFileUri);
+        if (rawPath != null) {
+          normalizedFileUri = fs.path.toUri(resolveSymlinksAndCanonicalize(fs, rawPath)).toString();
+        }
+      }
+      try {
+        final DTDResponse response = await _dtd!.call(
+          widgetPreviewScaffoldService,
+          kGetPreviews,
+          params: <String, Object?>{kFileUri: ?normalizedFileUri},
+        );
+        return PreviewListResponse.fromDTDResponse(response).toJson();
+      } on RpcException catch (e) {
+        if (e.code != RpcErrorCodes.kMethodNotFound &&
+            e.code != RpcErrorCodes.kServiceDisappeared) {
+          rethrow;
+        }
+      }
+    }
+
+    final FlutterWidgetPreviews? lspPreviews = lspPreviewsProvider();
+    if (lspPreviews == null) {
+      return const PreviewListResponse(previews: <PreviewEntry>[]).toJson();
+    }
+    return PreviewListResponse(previews: buildFallbackPreviewEntries(lspPreviews, fileUri: fileUri))
+        .toJson();
+  }
+
+  /// Builds [PreviewEntry] metadata from LSP workspace preview declarations,
+  /// optionally filtered to [fileUri].
+  List<PreviewEntry> buildFallbackPreviewEntries(
+    FlutterWidgetPreviews lspPreviews, {
+    String? fileUri,
+  }) {
+    final List<FlutterWidgetPreviewDetails> sortedPreviews = lspPreviews.previews.toList()
+      ..sort(
+        (FlutterWidgetPreviewDetails a, FlutterWidgetPreviewDetails b) =>
+            a.scriptUri.toString().compareTo(b.scriptUri.toString()),
+      );
+    final entries = <PreviewEntry>[];
+    for (final details in sortedPreviews) {
+      final String? packageName = details.packageName;
+      if (packageName == null) {
+        continue;
+      }
+      final libraryUri = details.libraryUri.toString();
+      final scriptUri = details.scriptUri.toString();
+      if (fileUri != null &&
+          fileUri.isNotEmpty &&
+          !_matchesPreviewFileUri(fileUri: fileUri, libraryUri: libraryUri, scriptUri: scriptUri)) {
+        continue;
+      }
+      final bool hasError = details.hasError || details.dependencyHasErrors;
+      final String? errorMessage = hasError
+          ? (details.dependencyHasErrors
+                ? 'Dependency of $libraryUri has errors!'
+                : '$libraryUri has errors!')
+          : null;
+      entries.add(
+        PreviewEntry(
+          column: details.position.character,
+          errorMessage: errorMessage,
+          functionName: details.functionName,
+          group: hasError ? _kInvalidPreviewsGroup : _kDefaultPreviewGroup,
+          hasError: hasError,
+          id: '$libraryUri::${details.functionName}',
+          libraryUri: libraryUri,
+          line: details.position.line,
+          packageName: packageName,
+          scriptUri: scriptUri,
+        ),
+      );
+    }
+    return entries;
+  }
+
+  bool _matchesPreviewFileUri({
+    required String fileUri,
+    required String libraryUri,
+    required String scriptUri,
+  }) {
+    if (libraryUri == fileUri || scriptUri == fileUri) {
+      return true;
+    }
+    final String? scriptPath = _tryExtractFilePath(scriptUri);
+    final String? filterPath = _tryExtractFilePath(fileUri);
+    return scriptPath != null &&
+        filterPath != null &&
+        fs.path.equals(
+          resolveSymlinksAndCanonicalize(fs, scriptPath),
+          resolveSymlinksAndCanonicalize(fs, filterPath),
+        );
+  }
+
+  String? _tryExtractFilePath(String uriOrPath) {
+    final Uri? parsed = Uri.tryParse(uriOrPath);
+    if (parsed != null && parsed.isScheme('file')) {
+      return fs.path.fromUri(parsed);
+    }
+    if (!uriOrPath.startsWith('package:') && !uriOrPath.startsWith('dart:')) {
+      return uriOrPath;
+    }
+    return null;
   }
 }
 
