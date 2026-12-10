@@ -13,6 +13,10 @@ import 'placeholder_span.dart';
 import 'text_span.dart';
 import 'text_style.dart';
 
+// Examples can assume:
+// late TextStyle baseStyle;
+// late TextStyle yellowBackground;
+
 /// An attribute applied to a range of plain text via [applyAll].
 ///
 /// [range] uses offsets into `InlineSpan.toPlainText(includeSemanticsLabels: false)`,
