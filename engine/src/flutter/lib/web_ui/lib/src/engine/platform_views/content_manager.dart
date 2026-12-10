@@ -49,6 +49,11 @@ class PlatformViewManager {
   // The references to content tags, indexed by their framework-given ID.
   final Map<int, DomElement> _contents = <int, DomElement>{};
 
+  // Contents that have been cleared but are kept in the DOM until the frames
+  // being rendered when they were cleared are committed, indexed by their
+  // framework-given ID.
+  final Map<int, DomElement> _pendingRemoval = <int, DomElement>{};
+
   final Set<String> _invisibleViews = <String>{};
   final Map<int, String> _viewIdToType = <int, String>{};
 
@@ -67,6 +72,16 @@ class PlatformViewManager {
     return _contents.containsKey(viewId);
   }
 
+  /// Returns `true` if [viewId] has been cleared with [clearPlatformView], but
+  /// its content is kept in the DOM until the frames that were being rendered
+  /// at the time are committed.
+  ///
+  /// Frames that were already being rendered when the view was cleared can
+  /// still show it, so the renderer should keep it in place for them.
+  bool isPendingRemoval(int viewId) {
+    return _pendingRemoval.containsKey(viewId);
+  }
+
   /// Returns the cached contents of [viewId], to be injected into the DOM.
   ///
   /// This is only used by the active `Renderer` object when a platform view needs
@@ -78,7 +93,7 @@ class PlatformViewManager {
   ///
   /// App programmers should not access this directly, and instead use [getViewById].
   DomElement? getSlottedContent(int viewId) {
-    return _contents[viewId];
+    return _contents[viewId] ?? _pendingRemoval[viewId];
   }
 
   /// Returns the HTML element created by a registered factory for [viewId].
@@ -149,6 +164,10 @@ class PlatformViewManager {
     final String slotName = getPlatformViewSlotName(viewId);
     _viewIdToType[viewId] = viewType;
 
+    // If a view with this ID is still waiting to be removed, remove it now so
+    // it doesn't share a slot with the new content.
+    _pendingRemoval.remove(viewId)?.remove();
+
     return _contents.putIfAbsent(viewId, () {
       final DomElement wrapper = domDocument.createElement('flt-platform-view')
         ..id = getPlatformViewDomId(viewId)
@@ -174,11 +193,11 @@ class PlatformViewManager {
   }
 
   /// Removes a PlatformView by its `viewId` from the manager, and from the DOM
-  /// once the frames that are being rendered are on screen.
+  /// once the frames that are being rendered are committed to the DOM.
   ///
   /// If [Renderer.hasPendingRenders] is true, the content stays in the DOM
-  /// until [Renderer.waitForPendingRenders] completes. Otherwise it's removed
-  /// right away.
+  /// until [Renderer.waitForPendingRenders] completes, and [isPendingRemoval]
+  /// returns `true` until then. Otherwise it's removed right away.
   ///
   /// Once a view has been cleared, calls to [knowsViewId] will fail right away,
   /// as if it had never been rendered before.
@@ -192,9 +211,18 @@ class PlatformViewManager {
     // first frame without it. If that frame is still being rendered (for
     // example, on a worker thread with multi-threaded Skwasm), the previous
     // frame is still on screen, so removing the content now would leave a hole
-    // where it was. Remove it once the pending frames are on screen instead.
+    // where it was. Remove it once the pending frames are committed instead.
     if (renderer.hasPendingRenders) {
-      unawaited(renderer.waitForPendingRenders().then((_) => content.remove()));
+      _pendingRemoval[viewId] = content;
+      unawaited(
+        renderer.waitForPendingRenders().then((_) {
+          // The view may have been recreated or cleared by [debugClear] since.
+          if (_pendingRemoval[viewId] == content) {
+            _pendingRemoval.remove(viewId);
+            content.remove();
+          }
+        }),
+      );
     } else {
       content.remove();
     }
@@ -259,12 +287,14 @@ class PlatformViewManager {
   void debugClear() {
     // Remove the content right away instead of going through
     // [clearPlatformView], which waits for pending renders, so nothing is left
-    // in the DOM when a test tears down while a frame is being rendered.
-    for (final DomElement content in _contents.values) {
+    // in the DOM when a test tears down while a frame is being rendered. This
+    // includes views that were cleared but are still waiting to be removed.
+    for (final content in <DomElement>[..._contents.values, ..._pendingRemoval.values]) {
       content.remove();
     }
     _factories.clear();
     _contents.clear();
+    _pendingRemoval.clear();
     _invisibleViews.clear();
     _viewIdToType.clear();
   }
