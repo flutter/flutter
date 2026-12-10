@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:io' as io; // flutter_ignore: dart_io_import;
 
 import 'package:file/memory.dart';
@@ -17,7 +18,8 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
+import '../../src/fake_process_manager.dart';
+import '../../src/fakes.dart';
 
 final _FakeAnalytics fakeAnalytics = _FakeAnalytics();
 
@@ -787,15 +789,6 @@ void main() {
         )
         ..addError(
           file,
-          FileSystemOp.copy,
-          FileSystemException(
-            'Cannot copy file',
-            file.path,
-            const OSError('Cross-device link', exdev),
-          ),
-        )
-        ..addError(
-          file,
           FileSystemOp.write,
           FileSystemException(
             'Cannot write file',
@@ -813,7 +806,7 @@ void main() {
         throwsToolExit(message: expectedCrossDeviceMessage),
       );
       await expectLater(
-        () => file.copy('dir/copied'),
+        () => file.writeAsString(''),
         throwsToolExit(message: expectedCrossDeviceMessage),
       );
       expect(() => file.writeAsStringSync(''), throwsToolExit(message: expectedCrossDeviceMessage));
@@ -1804,19 +1797,17 @@ Please ensure that the SDK and/or project is installed in a location that has re
       const expectedMessage =
           'Flutter failed to run "foo --bar".\n'
           'The binary was built with the incorrect architecture to run on this machine.';
+      final Matcher throwsBadArchToolExit = throwsA(
+        isA<ToolExit>().having(
+          (ToolExit e) => e.message,
+          'message',
+          allOf(contains(expectedMessage), isNot(contains('Rosetta'))),
+        ),
+      );
 
-      expect(
-        () async => processManager.start(<String>['foo', '--bar']),
-        throwsToolExit(message: expectedMessage),
-      );
-      expect(
-        () async => processManager.run(<String>['foo', '--bar']),
-        throwsToolExit(message: expectedMessage),
-      );
-      expect(
-        () => processManager.runSync(<String>['foo', '--bar']),
-        throwsToolExit(message: expectedMessage),
-      );
+      expect(() async => processManager.start(<String>['foo', '--bar']), throwsBadArchToolExit);
+      expect(() async => processManager.run(<String>['foo', '--bar']), throwsBadArchToolExit);
+      expect(() => processManager.runSync(<String>['foo', '--bar']), throwsBadArchToolExit);
     });
 
     test('when up against resource limits (EAGAIN)', () async {
@@ -1952,6 +1943,148 @@ Please ensure that the SDK and/or project is installed in a location that has re
     });
   });
 
+  group('Copy', () {
+    const eaccess = 13;
+    late FileExceptionHandler exceptionHandler;
+    late ErrorHandlingFileSystem fileSystem;
+
+    setUp(() {
+      exceptionHandler = FileExceptionHandler();
+      fileSystem = ErrorHandlingFileSystem(
+        delegate: MemoryFileSystem.test(opHandle: exceptionHandler.opHandle),
+        platform: linuxPlatform,
+      );
+    });
+
+    test('copy handles error if open on source file fails', () async {
+      final File source = fileSystem.file('source');
+
+      exceptionHandler.addError(
+        source,
+        FileSystemOp.open,
+        FileSystemException('', source.path, const OSError('', eaccess)),
+      );
+
+      const expectedMessage =
+          'Flutter failed to copy source to dest due to source location error.\n'
+          'Please ensure that the SDK and/or project is installed in a location that has read/write permissions for the current user.\n'
+          'Try running:\n'
+          r'  sudo chown -R $(whoami) /source';
+      await expectLater(
+        () => fileSystem.file('source').copy('dest'),
+        throwsToolExit(message: expectedMessage),
+      );
+    });
+
+    test('copy handles error if create on destination file fails', () async {
+      final File source = fileSystem.file('source')..createSync();
+      final File dest = fileSystem.file('dest');
+
+      exceptionHandler
+        ..addError(
+          source,
+          FileSystemOp.copy,
+          FileSystemException('', dest.path, const OSError('', eaccess)),
+        )
+        ..addError(
+          dest,
+          FileSystemOp.create,
+          FileSystemException('', dest.path, const OSError('', eaccess)),
+        );
+
+      const expectedMessage =
+          'Flutter failed to create file at "dest".\n'
+          'Please ensure that the SDK and/or project is installed in a location that has read/write permissions for the current user.';
+      await expectLater(() => source.copy('dest'), throwsToolExit(message: expectedMessage));
+    });
+
+    // dart:io is able to clobber read-only files.
+    test('copy will copy even if the destination is not writable', () async {
+      fileSystem.file('source').createSync();
+      final File dest = fileSystem.file('dest');
+
+      exceptionHandler.addError(
+        dest,
+        FileSystemOp.open,
+        FileSystemException('', dest.path, const OSError('', eaccess)),
+      );
+
+      expect(dest, isNot(exists));
+      await fileSystem.file('source').copy('dest');
+      expect(dest, exists);
+    });
+
+    test('copy will copy if there are no exceptions', () async {
+      fileSystem.file('source').createSync();
+      final File dest = fileSystem.file('dest');
+
+      expect(dest, isNot(exists));
+      await fileSystem.file('source').copy('dest');
+      expect(dest, exists);
+    });
+
+    test('copy avoids source open and destination create on the happy path', () async {
+      final File source = fileSystem.file('source')..writeAsStringSync('contents');
+      final File dest = fileSystem.file('dest');
+
+      exceptionHandler
+        ..addError(
+          source,
+          FileSystemOp.open,
+          FileSystemException('', source.path, const OSError('', eaccess)),
+        )
+        ..addError(
+          dest,
+          FileSystemOp.create,
+          FileSystemException('', dest.path, const OSError('', eaccess)),
+        );
+
+      await source.copy(dest.path);
+      expect(dest, exists);
+      expect(dest.readAsStringSync(), 'contents');
+    });
+
+    test('copy creates missing parent directories when initial copy fails', () async {
+      final File source = fileSystem.file('source')..writeAsStringSync('contents');
+      final File dest = fileSystem.file('nested/dir/dest');
+
+      expect(dest, isNot(exists));
+      await source.copy(dest.path);
+      expect(dest, exists);
+      expect(dest.readAsStringSync(), 'contents');
+    });
+
+    test('copy can directly copy bytes if both files can be opened but copy fails', () async {
+      final expectedBytes = List<int>.generate(64 * 1024 + 3, (int i) => i.isEven ? 0 : 1);
+      final File source = fileSystem.file('source')..writeAsBytesSync(expectedBytes);
+      final File dest = fileSystem.file('dest');
+
+      exceptionHandler.addError(
+        source,
+        FileSystemOp.copy,
+        FileSystemException('', dest.path, const OSError('', eaccess)),
+      );
+
+      await source.copy('dest');
+      expect(dest.readAsBytesSync(), expectedBytes);
+    });
+
+    test('copy reports a full disk when the fallback byte copy fails', () async {
+      final memoryFileSystem = MemoryFileSystem.test();
+      memoryFileSystem.file('source').writeAsStringSync('contents');
+      final fileSystem = ErrorHandlingFileSystem(
+        delegate: _DiskFullFileSystem(memoryFileSystem),
+        platform: linuxPlatform,
+      );
+
+      await expectLater(
+        () => fileSystem.file('source').copy('dest'),
+        throwsToolExit(message: 'The target device is full.'),
+      );
+      expect(memoryFileSystem.file('dest'), isNot(exists));
+    });
+  });
+
   group('Async I/O wrapping', () {
     late FileExceptionHandler exceptionHandler;
     late ErrorHandlingFileSystem fileSystem;
@@ -2063,48 +2196,46 @@ Please ensure that the SDK and/or project is installed in a location that has re
       overrideWindowsRetryBackoffs = originalBackoffs;
     });
 
-    test('recovers from transient lock during retry loop (sync)', () {
-      attemptsLeft = 3; // Fails 3 times, succeeds on 4th (attempt index 3)
+    ErrorHandlingFileSystem createFileSystemWithTransientErrors({
+      required int errorCode,
+      required int failures,
+      required FileSystemOp targetOp,
+      required String targetPath,
+    }) {
+      attemptsLeft = failures;
       final memoryFileSystem = MemoryFileSystem.test(
         opHandle: (String path, FileSystemOp op) {
-          if (path == '/file' && op == FileSystemOp.write) {
-            if (attemptsLeft > 0) {
-              attemptsLeft--;
-              throw const FileSystemException(
-                '',
-                '/file',
-                OSError('', 32),
-              ); // ERROR_SHARING_VIOLATION
-            }
+          if (path == targetPath && op == targetOp && attemptsLeft > 0) {
+            attemptsLeft--;
+            throw FileSystemException('', targetPath, OSError('', errorCode));
           }
         },
       );
-      fileSystem = ErrorHandlingFileSystem(delegate: memoryFileSystem, platform: windowsPlatform);
+      return ErrorHandlingFileSystem(delegate: memoryFileSystem, platform: windowsPlatform);
+    }
+
+    test('recovers from transient lock during retry loop (sync)', () {
+      fileSystem = createFileSystemWithTransientErrors(
+        errorCode: kSystemCodeSharingViolation,
+        failures: 3,
+        targetOp: .write,
+        targetPath: '/file',
+      );
       final File file = fileSystem.file('/file');
 
       // This should succeed because we succeed after 3 attempts (within the 5 attempts max)
       file.writeAsStringSync('content');
       expect(attemptsLeft, 0);
-      expect(memoryFileSystem.file('/file').readAsStringSync(), 'content');
+      expect(file.readAsStringSync(), 'content');
     });
 
     test('fails after 5 transient locks and throws ToolExit (sync)', () {
-      attemptsLeft = 6; // Fails 6 times
-      final memoryFileSystem = MemoryFileSystem.test(
-        opHandle: (String path, FileSystemOp op) {
-          if (path == '/file' && op == FileSystemOp.write) {
-            if (attemptsLeft > 0) {
-              attemptsLeft--;
-              throw const FileSystemException(
-                '',
-                '/file',
-                OSError('', 32),
-              ); // ERROR_SHARING_VIOLATION
-            }
-          }
-        },
+      fileSystem = createFileSystemWithTransientErrors(
+        errorCode: kSystemCodeSharingViolation,
+        failures: 6,
+        targetOp: .write,
+        targetPath: '/file',
       );
-      fileSystem = ErrorHandlingFileSystem(delegate: memoryFileSystem, platform: windowsPlatform);
       final File file = fileSystem.file('/file');
 
       expect(
@@ -2114,28 +2245,87 @@ Please ensure that the SDK and/or project is installed in a location that has re
     });
 
     test('recovers from transient lock during retry loop (async)', () async {
-      attemptsLeft = 3; // Fails 3 times, succeeds on 4th (attempt index 3)
-      final memoryFileSystem = MemoryFileSystem.test(
-        opHandle: (String path, FileSystemOp op) {
-          if (path == '/file' && op == FileSystemOp.write) {
-            if (attemptsLeft > 0) {
-              attemptsLeft--;
-              throw const FileSystemException(
-                '',
-                '/file',
-                OSError('', 32),
-              ); // ERROR_SHARING_VIOLATION
-            }
-          }
-        },
+      fileSystem = createFileSystemWithTransientErrors(
+        errorCode: kSystemCodeSharingViolation,
+        failures: 3,
+        targetOp: .write,
+        targetPath: '/file',
       );
-      fileSystem = ErrorHandlingFileSystem(delegate: memoryFileSystem, platform: windowsPlatform);
       final File file = fileSystem.file('/file');
 
       // This should succeed because we succeed after 3 attempts (within the 5 attempts max)
       await file.writeAsString('content');
       expect(attemptsLeft, 0);
-      expect(memoryFileSystem.file('/file').readAsStringSync(), 'content');
+      expect(file.readAsStringSync(), 'content');
+    });
+
+    test('recovers from ERROR_DIR_NOT_EMPTY on directory deletion during retry loop (sync)', () {
+      fileSystem = createFileSystemWithTransientErrors(
+        errorCode: kSystemCodeDirNotEmpty,
+        failures: 3,
+        targetOp: .delete,
+        targetPath: '/dir',
+      );
+      final Directory directory = fileSystem.directory('/dir')..createSync();
+
+      directory.deleteSync(recursive: true);
+      expect(attemptsLeft, 0);
+      expect(directory, isNot(exists));
+    });
+
+    test('fails after 5 ERROR_DIR_NOT_EMPTY attempts and throws ToolExit (sync)', () {
+      fileSystem = createFileSystemWithTransientErrors(
+        errorCode: kSystemCodeDirNotEmpty,
+        failures: 6,
+        targetOp: .delete,
+        targetPath: '/dir',
+      );
+      final Directory directory = fileSystem.directory('/dir')..createSync();
+
+      expect(
+        () => directory.deleteSync(recursive: true),
+        throwsToolExit(message: 'The file is being used by another program'),
+      );
+      expect(attemptsLeft, 0);
+    });
+
+    test(
+      'recovers from ERROR_DIR_NOT_EMPTY on directory deletion during retry loop (async)',
+      () async {
+        fileSystem = createFileSystemWithTransientErrors(
+          errorCode: kSystemCodeDirNotEmpty,
+          failures: 3,
+          targetOp: .delete,
+          targetPath: '/dir',
+        );
+        final Directory directory = fileSystem.directory('/dir')..createSync();
+
+        await directory.delete(recursive: true);
+        expect(attemptsLeft, 0);
+        expect(directory, isNot(exists));
+      },
+    );
+
+    test('does not retry ERROR_DIR_NOT_EMPTY on non-recursive deletion', () {
+      fileSystem = createFileSystemWithTransientErrors(
+        errorCode: kSystemCodeDirNotEmpty,
+        failures: 6,
+        targetOp: .delete,
+        targetPath: '/dir',
+      );
+      final Directory directory = fileSystem.directory('/dir')..createSync();
+
+      expect(
+        () => directory.deleteSync(),
+        throwsA(
+          isA<FileSystemException>().having(
+            (FileSystemException e) => e.osError?.errorCode,
+            'errorCode',
+            kSystemCodeDirNotEmpty,
+          ),
+        ),
+      );
+      expect(attemptsLeft, 5); // Only executed once, no retries performed
     });
   });
 
@@ -2228,4 +2418,68 @@ class FakeFileSystem extends Fake implements FileSystem {
 
   @override
   set currentDirectory(dynamic path) {}
+}
+
+const _kEnospc = 28;
+
+/// Mirrors `dart:io`'s `_FileStreamConsumer`: a failed write closes the file,
+/// so a later `close()` fails with "File closed".
+class _DiskFullConsumer implements StreamConsumer<List<int>> {
+  var _closed = false;
+
+  @override
+  Future<void> addStream(Stream<List<int>> stream) async {
+    await for (final List<int> _ in stream) {
+      _closed = true;
+      throw const FileSystemException(
+        'writeFrom failed',
+        'dest',
+        OSError('No space left on device', _kEnospc),
+      );
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    if (_closed) {
+      throw const FileSystemException('File closed', 'dest');
+    }
+  }
+}
+
+class _DiskFullFileSystem extends ForwardingFileSystem {
+  _DiskFullFileSystem(super.delegate);
+
+  @override
+  File file(Object? path) => _DiskFullFile(this, delegate.file(path));
+}
+
+class _DiskFullFile extends ForwardingFileSystemEntity<File, io.File> with ForwardingFile {
+  _DiskFullFile(this.fileSystem, this.delegate);
+
+  @override
+  final _DiskFullFileSystem fileSystem;
+
+  @override
+  final io.File delegate;
+
+  @override
+  File wrapFile(io.File delegate) => _DiskFullFile(fileSystem, delegate);
+
+  @override
+  Directory wrapDirectory(io.Directory delegate) => fileSystem.directory(delegate.path);
+
+  @override
+  Link wrapLink(io.Link delegate) => fileSystem.link(delegate.path);
+
+  @override
+  Future<File> copy(String newPath) async => throw const FileSystemException(
+    'Cannot copy file',
+    'source',
+    OSError('No space left on device', _kEnospc),
+  );
+
+  @override
+  IOSink openWrite({FileMode mode = FileMode.write, Encoding encoding = utf8}) =>
+      IOSink(_DiskFullConsumer());
 }
