@@ -180,42 +180,10 @@ void testMain() {
       }
     });
 
-    test('registers zero UniqueRef.finalizer entries across iteration, reads, and collection', () {
-      final _AttachTrackingFinalizer finalizer = _spyOnUniqueRefFinalizer();
-
-      final path = ui.Path()
-        ..addRect(const ui.Rect.fromLTRB(0, 0, 10, 20))
-        ..addRect(const ui.Rect.fromLTRB(30, 0, 50, 20));
-      final List<ui.PathMetric> metrics = path.computeMetrics().toList();
-      expect(metrics, hasLength(2));
-      for (final metric in metrics) {
-        expect(metric.length, greaterThan(0));
-        expect(metric.isClosed, isTrue);
-        expect(metric.getTangentForOffset(5), isNotNull);
-        expect(metric.extractPath(0, 5).getBounds().width, 5);
-      }
-
-      EnginePlatformDispatcher.instance.frameArena.collect();
-      expect(
-        finalizer.attachedTargets,
-        isEmpty,
-        reason: 'CkContourMeasure must not register with UniqueRef.finalizer.',
-      );
-
-      // Re-materialize across frames and collect again.
-      expect(metrics[0].length, 60);
-      expect(metrics[1].length, 80);
-      EnginePlatformDispatcher.instance.frameArena.collect();
-      expect(
-        finalizer.attachedTargets,
-        isEmpty,
-        reason: 'Re-materialized CkContourMeasure must not register with UniqueRef.finalizer.',
-      );
-    });
-
     test(
-      'FrameArena.collect deletes every SkContourMeasure including after re-materialization',
+      'FrameArena.collect deletes every SkContourMeasure with zero UniqueRef.finalizer entries',
       () {
+        final _AttachTrackingFinalizer finalizer = _spyOnUniqueRefFinalizer();
         final List<SkDeletable> deletedMeasures = _spyOnContourMeasureDelete();
 
         final path = ui.Path()
@@ -225,6 +193,11 @@ void testMain() {
         expect(metrics, hasLength(2));
         expect(metrics[0].length, 60);
         expect(metrics[1].length, 80);
+        for (final metric in metrics) {
+          expect(metric.isClosed, isTrue);
+          expect(metric.getTangentForOffset(5), isNotNull);
+          expect(metric.extractPath(0, 5).getBounds().width, 5);
+        }
         expect(deletedMeasures, isEmpty);
 
         // End of frame 1: both initial SkContourMeasure handles are deleted.
@@ -233,6 +206,11 @@ void testMain() {
         for (final measure in deletedMeasures) {
           expect(measure.isDeleted(), isTrue);
         }
+        expect(
+          finalizer.attachedTargets,
+          isEmpty,
+          reason: 'CkContourMeasure must not register with UniqueRef.finalizer.',
+        );
 
         // Frame 2: reading retained PathMetrics re-materializes the contours.
         expect(metrics[0].length, 60);
@@ -241,6 +219,7 @@ void testMain() {
         expect(tangent, isNotNull);
         expect(tangent!.position, const ui.Offset(5, 0));
         expect(tangent.vector, const ui.Offset(1, 0));
+        expect(metrics[1].length, 80);
         expect(metrics[1].extractPath(0, 25).getBounds(), const ui.Rect.fromLTRB(30, 0, 50, 5));
         expect(deletedMeasures, hasLength(2));
 
@@ -250,6 +229,11 @@ void testMain() {
         for (final measure in deletedMeasures) {
           expect(measure.isDeleted(), isTrue);
         }
+        expect(
+          finalizer.attachedTargets,
+          isEmpty,
+          reason: 'Re-materialized CkContourMeasure must not register with UniqueRef.finalizer.',
+        );
 
         // Collecting again with no new accesses is a no-op.
         EnginePlatformDispatcher.instance.frameArena.collect();
