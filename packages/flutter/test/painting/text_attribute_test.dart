@@ -243,9 +243,39 @@ void main() {
       overflow: TextOverflow.ellipsis,
     );
     expect(style.compareTo(expected), RenderComparison.identical);
+    expect(style, expected);
     expect(style.fontFamily, 'packages/pkg/Family');
     expect(style.fontFamilyFallback, <String>['packages/pkg/Fallback']);
     expect(style.getTextStyle().toString(), expected.getTextStyle().toString());
+  });
+
+  test('dropping an earlier Paint keeps the package of the earlier style', () {
+    const red = Color(0xFFFF0000);
+    final earlier = TextStyle(
+      foreground: Paint(),
+      fontFamily: 'Family1',
+      fontFamilyFallback: const <String>['Fallback1'],
+      package: 'pkg1',
+    );
+    TextStyle merged(TextStyle later) {
+      final InlineSpan result = TextAttribute.applyAll(
+        const TextSpan(text: 'hello'),
+        <TextAttribute>[_style(0, 5, earlier), _style(0, 5, later)],
+      );
+      return _leaves(result).single.$2!;
+    }
+
+    // A later font family without a package is in the package of the earlier style.
+    TextStyle style = merged(const TextStyle(color: red, fontFamily: 'Other'));
+    expect(style.foreground, isNull);
+    expect(style.fontFamily, 'packages/pkg1/Other');
+    expect(style.fontFamilyFallback, <String>['packages/pkg1/Fallback1']);
+
+    // A later package replaces the earlier one, and is not added a second time.
+    style = merged(const TextStyle(color: red, fontFamily: 'Family2', package: 'pkg2'));
+    expect(style.foreground, isNull);
+    expect(style.fontFamily, 'packages/pkg2/Family2');
+    expect(style.fontFamilyFallback, <String>['packages/pkg2/Fallback1']);
   });
 
   test('the order of the list decides, not the order of the ranges', () {
@@ -256,13 +286,7 @@ void main() {
       _style(4, 6, green),
       _style(2, 8, _red),
     ]);
-    expect(_leaves(result), <(String, TextStyle?)>[
-      ('01', null),
-      ('23', _red),
-      ('45', _red),
-      ('67', _red),
-      ('89', null),
-    ]);
+    expect(_leaves(result), <(String, TextStyle?)>[('01', null), ('234567', _red), ('89', null)]);
     final InlineSpan swapped = TextAttribute.applyAll(span, <TextAttribute>[
       _style(2, 8, _red),
       _style(4, 6, green),
@@ -273,6 +297,69 @@ void main() {
       ('45', green),
       ('67', _red),
       ('89', null),
+    ]);
+  });
+
+  test('adjacent text with an equal merged style stays in one piece', () {
+    const span = TextSpan(text: '0123456789');
+    const green = TextStyle(color: Color(0xFF00FF00));
+    // Two ranges that touch and have the same style.
+    final InlineSpan adjacent = TextAttribute.applyAll(span, <TextAttribute>[
+      _style(2, 5, _red),
+      _style(5, 8, _red),
+    ]);
+    expect((adjacent as TextSpan).children, hasLength(3));
+    expect(_leaves(adjacent), <(String, TextStyle?)>[('01', null), ('234567', _red), ('89', null)]);
+
+    // An attribute that a later one fully shadows does not split the text, so
+    // moving it changes nothing.
+    final InlineSpan shadowed = TextAttribute.applyAll(span, <TextAttribute>[
+      _style(3, 5, green),
+      _style(2, 8, _red),
+    ]);
+    final InlineSpan shadowedMoved = TextAttribute.applyAll(span, <TextAttribute>[
+      _style(4, 6, green),
+      _style(2, 8, _red),
+    ]);
+    expect((shadowed as TextSpan).children, hasLength(3));
+    expect(shadowed, adjacent);
+    expect(shadowed.compareTo(shadowedMoved), RenderComparison.identical);
+
+    // Text without a style on both sides of a range that does nothing.
+    expect(
+      _leaves(
+        TextAttribute.applyAll(span, <TextAttribute>[
+          _style(0, 2, _red),
+          const TextAttribute(range: TextRange(start: 4, end: 6)),
+        ]),
+      ),
+      <(String, TextStyle?)>[('01', _red), ('23456789', null)],
+    );
+  });
+
+  test('spans after the last attribute are kept by identity', () {
+    const first = TextSpan(text: 'hello ');
+    const nested = TextSpan(
+      text: 'big ',
+      children: <InlineSpan>[
+        TextSpan(text: 'wide '),
+        WidgetSpan(child: SizedBox()),
+      ],
+    );
+    const last = TextSpan(text: 'world');
+    const span = TextSpan(children: <InlineSpan>[first, nested, last]);
+    final result = TextAttribute.applyAll(span, <TextAttribute>[_style(0, 5, _yellow)]) as TextSpan;
+    expect(result.toPlainText(), span.toPlainText());
+    expect(result.children, hasLength(3));
+    expect(result.children![1], same(nested));
+    expect(result.children![2], same(last));
+    expect(_leaves(result), <(String, TextStyle?)>[
+      ('hello', _yellow),
+      (' ', null),
+      ('big ', null),
+      ('wide ', null),
+      ('\uFFFC', null),
+      ('world', null),
     ]);
   });
 
@@ -411,20 +498,43 @@ void main() {
   });
 
   test('a parent whose text is not touched keeps its text and its properties', () {
-    const span = TextSpan(
+    final tap = TapGestureRecognizer();
+    addTearDown(tap.dispose);
+    void onEnter(PointerEnterEvent event) {}
+    void onExit(PointerExitEvent event) {}
+    const style = TextStyle(fontSize: 20);
+    // The recognizer (and the other properties of one unit) keep the text of
+    // the parent from being split, so only its child is touched.
+    final span = TextSpan(
       text: 'hello ',
+      style: style,
+      recognizer: tap,
+      mouseCursor: SystemMouseCursors.help,
+      onEnter: onEnter,
+      onExit: onExit,
       semanticsLabel: 'greeting',
-      locale: Locale('en'),
+      semanticsIdentifier: 'greeting-id',
+      locale: const Locale('en'),
       spellOut: true,
-      children: <TextSpan>[TextSpan(text: 'world')],
+      children: const <TextSpan>[TextSpan(text: 'world')],
     );
     final result =
-        TextAttribute.applyAll(span, <TextAttribute>[_style(6, 11, _yellow)]) as TextSpan;
+        TextAttribute.applyAll(span, <TextAttribute>[_style(3, 11, _yellow)]) as TextSpan;
+    expect(result, isNot(same(span)));
     expect(result.text, 'hello ');
+    expect(result.style, style);
+    expect(result.recognizer, same(tap));
+    expect(result.mouseCursor, SystemMouseCursors.help);
+    expect(result.onEnter, onEnter);
+    expect(result.onExit, onExit);
     expect(result.semanticsLabel, 'greeting');
+    expect(result.semanticsIdentifier, 'greeting-id');
     expect(result.locale, const Locale('en'));
     expect(result.spellOut, isTrue);
-    expect(_leaves(result), <(String, TextStyle?)>[('hello ', null), ('world', _yellow)]);
+    expect(_leaves(result), <(String, TextStyle?)>[
+      ('hello ', style),
+      ('world', style.merge(_yellow)),
+    ]);
   });
 
   test('a mouse cursor is copied to every piece', () {

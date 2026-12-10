@@ -52,7 +52,8 @@ class TextAttribute {
   ///
   /// Tree structure and style inheritance are preserved: a touched [TextSpan]
   /// becomes a textless parent whose children are its text pieces followed by
-  /// its original children. Untouched spans (with untouched descendants) are
+  /// its original children. Adjacent text whose merged style is equal stays in
+  /// one piece. Untouched spans (with untouched descendants) are
   /// kept by identity; if nothing is touched, [span] is returned unchanged.
   ///
   /// For example, applying `TextRange(start: 3, end: 5)` with
@@ -169,6 +170,7 @@ class _AttributeApplier {
     _byEnd = _byStart.toList();
     _byStart.sort((int a, int b) => _start(a).compareTo(_start(b)));
     _byEnd.sort((int a, int b) => _end(a).compareTo(_end(b)));
+    _maxEnd = _byEnd.isEmpty ? 0 : _end(_byEnd.last);
   }
 
   final List<TextAttribute> _attributes;
@@ -176,6 +178,9 @@ class _AttributeApplier {
   // Indices of active-eligible attributes, sorted by start and by end offset.
   final List<int> _byStart = <int>[];
   late final List<int> _byEnd;
+
+  // The largest end offset. Nothing at or after it can be touched.
+  late final int _maxEnd;
 
   bool get isEmpty => _byStart.isEmpty;
 
@@ -226,7 +231,7 @@ class _AttributeApplier {
     TextStyle? style;
     for (final index in indices) {
       final TextStyle next = _attributes[index].style!;
-      style = style == null ? next : _mergeLaterWins(style, next);
+      style = style == null ? next : style.mergeOverriding(next);
     }
     return style;
   }
@@ -260,6 +265,11 @@ class _AttributeApplier {
   }
 
   InlineSpan visit(InlineSpan span) {
+    if (_offset >= _maxEnd) {
+      // Every attribute has ended, so the rest of the tree is untouched.
+      // [_offset] is not needed (and not advanced) from here on.
+      return span;
+    }
     if (span is! TextSpan) {
       _offset += span is PlaceholderSpan
           ? 1
@@ -280,6 +290,11 @@ class _AttributeApplier {
     final List<InlineSpan>? children = span.children;
     if (children != null) {
       for (var i = 0; i < children.length; i += 1) {
+        if (_offset >= _maxEnd) {
+          // The remaining children are untouched.
+          newChildren?.addAll(children.skip(i));
+          break;
+        }
         final InlineSpan child = children[i];
         final InlineSpan result = visit(child);
         if (newChildren == null && !identical(result, child)) {
@@ -329,75 +344,44 @@ class _AttributeApplier {
     }
     final pieces = <InlineSpan>[];
     var attributed = false;
+    // The piece being built: [pieceStart, offset) with [pieceStyle].
     var pieceStart = start;
-    while (pieceStart < end) {
-      _moveTo(pieceStart);
-      final TextStyle? style = _style;
-      int pieceEnd = _nextChange(end);
-      if (_isInsideSurrogatePair(text, pieceEnd - start)) {
-        // Release-mode guard (debug asserts in applyAll): snap past the pair so
-        // neither this pieceEnd nor the next pieceStart splits a surrogate pair.
-        pieceEnd += 1;
-      }
-      attributed = attributed || style != null;
+    TextStyle? pieceStyle;
+    var offset = start;
+    void addPiece() {
       pieces.add(
         TextSpan(
-          text: text.substring(pieceStart - start, pieceEnd - start),
-          style: style,
+          text: text.substring(pieceStart - start, offset - start),
+          style: pieceStyle,
           mouseCursor: span.mouseCursor,
         ),
       );
-      pieceStart = pieceEnd;
     }
+
+    while (offset < end) {
+      _moveTo(offset);
+      final TextStyle? style = _style;
+      // Adjacent runs with an equal merged style (for example an attribute
+      // that is fully shadowed by a later one) stay in one piece, so the tree
+      // only changes where the effective style changes.
+      if (offset == start) {
+        pieceStyle = style;
+      } else if (style != pieceStyle) {
+        addPiece();
+        pieceStart = offset;
+        pieceStyle = style;
+      }
+      attributed = attributed || style != null;
+      offset = _nextChange(end);
+      if (_isInsideSurrogatePair(text, offset - start)) {
+        // Release-mode guard (debug asserts in applyAll): snap past the pair so
+        // neither the end of this run nor the start of the next one splits a
+        // surrogate pair.
+        offset += 1;
+      }
+    }
+    addPiece();
     // All touching attributes fell inside a single surrogate pair.
     return attributed ? pieces : null;
   }
-}
-
-// Merges [next] onto [base] so that [next] wins every property that it sets.
-//
-// [TextStyle.merge] alone does not do that for two pairs of properties. A
-// style has either a color or a Paint for its glyphs ([TextStyle.color] or
-// [TextStyle.foreground]), and for its background
-// ([TextStyle.backgroundColor] or [TextStyle.background]), and
-// [TextStyle.merge] keeps the Paint when either side has one. So a Paint of
-// [base] would win over a color of [next]. Here it is dropped first.
-TextStyle _mergeLaterWins(TextStyle base, TextStyle next) {
-  // A style cannot have both of a pair, so a [next] that has the color has no
-  // Paint of its own.
-  final bool dropForeground = base.foreground != null && next.color != null;
-  final bool dropBackground = base.background != null && next.backgroundColor != null;
-  if (!dropForeground && !dropBackground) {
-    return base.merge(next);
-  }
-  // [TextStyle.copyWith] cannot set a property to null, so the style is built
-  // again. This has to list every property of [TextStyle].
-  return TextStyle(
-    inherit: base.inherit,
-    color: base.color,
-    backgroundColor: base.backgroundColor,
-    fontSize: base.fontSize,
-    fontWeight: base.fontWeight,
-    fontStyle: base.fontStyle,
-    letterSpacing: base.letterSpacing,
-    wordSpacing: base.wordSpacing,
-    textBaseline: base.textBaseline,
-    height: base.height,
-    leadingDistribution: base.leadingDistribution,
-    locale: base.locale,
-    foreground: dropForeground ? null : base.foreground,
-    background: dropBackground ? null : base.background,
-    shadows: base.shadows,
-    fontFeatures: base.fontFeatures,
-    fontVariations: base.fontVariations,
-    decoration: base.decoration,
-    decorationColor: base.decorationColor,
-    decorationStyle: base.decorationStyle,
-    decorationThickness: base.decorationThickness,
-    debugLabel: base.debugLabel,
-    // These two getters already have the package in them.
-    fontFamily: base.fontFamily,
-    fontFamilyFallback: base.fontFamilyFallback,
-    overflow: base.overflow,
-  ).merge(next);
 }
