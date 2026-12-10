@@ -311,10 +311,6 @@ class MacOSEngineArtifacts extends EngineCachedArtifact {
 }
 
 /// Artifacts required for desktop Windows builds.
-///
-/// On Windows Arm64 hosts, this also includes the windows-x64 artifacts, so
-/// that they can build windows-x64 apps. The x64 tools, like gen_snapshot, run
-/// through the built-in x64 emulation of Windows on Arm.
 class WindowsEngineArtifacts extends EngineCachedArtifact {
   WindowsEngineArtifacts(Cache cache, {required this._platform})
     : super('windows-sdk', cache, DevelopmentArtifact.windows);

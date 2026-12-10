@@ -95,8 +95,7 @@ class BuildWindowsCommand extends BuildSubCommand {
       throwToolExit('"build windows" only supported on Windows hosts.');
     }
 
-    // Cross-building is only supported on Arm64 hosts, which run the x64
-    // engine tools through emulation.
+    // Cross-building is only supported on Arm64 hosts
     if (os.hostPlatform != HostPlatform.windows_arm64 && needCrossBuild) {
       throwToolExit('"cross-building" only supported on Windows Arm64 hosts.');
     }

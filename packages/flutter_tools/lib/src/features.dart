@@ -326,9 +326,7 @@ const riscv64 = Feature(
 );
 
 /// The [Feature] for building Windows desktop apps for an architecture other
-/// than the host's (windows-x64 on a Windows Arm64 host).
-///
-/// Only available on the master channel.
+/// than the host's.
 const windowsCrossBuild = Feature(
   name: 'building Windows desktop apps for another architecture',
   configSetting: 'enable-windows-cross-build',
