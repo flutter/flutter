@@ -404,9 +404,11 @@ TEST_F(PainterTest, CoalescesAdjacentSameBackgroundSpans) {
 
 // Regression test for https://github.com/flutter/flutter/issues/167466
 TEST_F(PainterTest, LayoutWithMaxHeightEllipsizesLastLineThatFits) {
-  // Each Ahem word is 56 wide and each line 14 high, so at a width of 100 the
-  // text wraps to one word per line: 5 lines, 70 high.
-  const std::u16string text = u"aaaa aaaa aaaa aaaa aaaa";
+  // Each Ahem character is 14 wide and each line 14 high, so at a width of 100
+  // the text wraps every 7 characters: 5 lines, 70 high. The text has no
+  // spaces so that the lines do not depend on word breaking, which needs ICU
+  // data that this test binary does not load.
+  const std::u16string text(35, u'a');
   auto build = [&](bool ellipsis) {
     auto p_style = txt::ParagraphStyle();
     if (ellipsis) {

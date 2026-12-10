@@ -1970,33 +1970,108 @@ void main() {
     expect(renderObject.describeApproximatePaintClip(child), isNull);
   });
 
-  testWidgets('Text with overflow ellipsis is ellipsized at the last line that fits its height', (
-    WidgetTester tester,
-  ) async {
-    // Regression test for https://github.com/flutter/flutter/issues/167466
-    for (final maxLines in <int?>[null, 100]) {
+  group('ellipsizeAtMaxHeight', () {
+    // Regression tests for https://github.com/flutter/flutter/issues/167466
+    // Each 3 character word is 30px wide in the 10px test font, so at a width
+    // of 50 the text wraps to one word per line. Two 10px lines fit in the
+    // 25px height.
+    const text = 'aaa bbb ccc ddd eee fff ggg';
+
+    Future<RenderParagraph> pumpText(
+      WidgetTester tester, {
+      int? maxLines,
+      bool? ellipsizeAtMaxHeight,
+      bool? defaultEllipsizeAtMaxHeight,
+    }) async {
+      Widget child = Text(
+        text,
+        style: const TextStyle(fontSize: 10.0),
+        overflow: TextOverflow.ellipsis,
+        maxLines: maxLines,
+        ellipsizeAtMaxHeight: ellipsizeAtMaxHeight,
+      );
+      if (defaultEllipsizeAtMaxHeight != null) {
+        child = DefaultTextStyle.merge(
+          ellipsizeAtMaxHeight: defaultEllipsizeAtMaxHeight,
+          child: child,
+        );
+      }
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: Center(
-            child: SizedBox(
-              width: 50.0,
-              height: 25.0,
-              child: Text(
-                'aaa bbb ccc ddd eee fff ggg',
-                style: const TextStyle(fontSize: 10.0),
-                overflow: TextOverflow.ellipsis,
-                maxLines: maxLines,
+          child: Center(child: SizedBox(width: 50.0, height: 25.0, child: child)),
+        ),
+      );
+      return tester.renderObject(find.byType(RichText));
+    }
+
+    testWidgets('is false by default and keeps a single ellipsized line', (
+      WidgetTester tester,
+    ) async {
+      final RenderParagraph paragraph = await pumpText(tester);
+      expect(paragraph.ellipsizeAtMaxHeight, isFalse);
+      expect(paragraph.textSize.height, 10.0);
+      expect(paragraph.didExceedMaxLines, isTrue);
+    });
+
+    testWidgets('ellipsizes the last line that fits the height', (WidgetTester tester) async {
+      for (final maxLines in <int?>[null, 100]) {
+        final RenderParagraph paragraph = await pumpText(
+          tester,
+          maxLines: maxLines,
+          ellipsizeAtMaxHeight: true,
+        );
+        // The second line ends with the ellipsis.
+        expect(paragraph.textSize.height, 20.0, reason: 'maxLines: $maxLines');
+        expect(paragraph.didExceedMaxLines, isTrue, reason: 'maxLines: $maxLines');
+      }
+    });
+
+    testWidgets('is inherited from DefaultTextStyle', (WidgetTester tester) async {
+      final RenderParagraph paragraph = await pumpText(tester, defaultEllipsizeAtMaxHeight: true);
+      expect(paragraph.ellipsizeAtMaxHeight, isTrue);
+      expect(paragraph.textSize.height, 20.0);
+    });
+
+    testWidgets('Text overrides DefaultTextStyle', (WidgetTester tester) async {
+      final RenderParagraph paragraph = await pumpText(
+        tester,
+        ellipsizeAtMaxHeight: false,
+        defaultEllipsizeAtMaxHeight: true,
+      );
+      expect(paragraph.ellipsizeAtMaxHeight, isFalse);
+      expect(paragraph.textSize.height, 10.0);
+    });
+
+    testWidgets('applies to selectable text', (WidgetTester tester) async {
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: SelectableRegion(
+            selectionControls: EmptyTextSelectionControls(),
+            focusNode: focusNode,
+            child: const Center(
+              child: SizedBox(
+                width: 50.0,
+                height: 25.0,
+                child: Text(
+                  text,
+                  style: TextStyle(fontSize: 10.0),
+                  overflow: TextOverflow.ellipsis,
+                  ellipsizeAtMaxHeight: true,
+                ),
               ),
             ),
           ),
         ),
       );
-      final RenderParagraph paragraph = tester.renderObject(find.byType(RichText));
-      // Two 10px lines fit in the 25px height; the second one ends with the ellipsis.
-      expect(paragraph.textSize.height, 20.0, reason: 'maxLines: $maxLines');
-      expect(paragraph.didExceedMaxLines, isTrue, reason: 'maxLines: $maxLines');
-    }
+      final RenderParagraph paragraph = tester.renderObject(
+        find.descendant(of: find.text(text), matching: find.byType(RichText)),
+      );
+      expect(paragraph.ellipsizeAtMaxHeight, isTrue);
+      expect(paragraph.textSize.height, 20.0);
+    });
   });
 }
 

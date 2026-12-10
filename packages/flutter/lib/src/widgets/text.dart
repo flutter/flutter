@@ -66,6 +66,7 @@ class DefaultTextStyle extends InheritedTheme {
     this.textAlign,
     this.softWrap = true,
     this.overflow = TextOverflow.clip,
+    this.ellipsizeAtMaxHeight = false,
     this.maxLines,
     this.textWidthBasis = TextWidthBasis.parent,
     this.textHeightBehavior,
@@ -84,6 +85,7 @@ class DefaultTextStyle extends InheritedTheme {
       softWrap = true,
       maxLines = null,
       overflow = TextOverflow.clip,
+      ellipsizeAtMaxHeight = false,
       textWidthBasis = TextWidthBasis.parent,
       textHeightBehavior = null,
       super(child: const _NullWidget());
@@ -114,6 +116,7 @@ class DefaultTextStyle extends InheritedTheme {
     TextAlign? textAlign,
     bool? softWrap,
     TextOverflow? overflow,
+    bool? ellipsizeAtMaxHeight,
     int? maxLines,
     TextWidthBasis? textWidthBasis,
     TextHeightBehavior? textHeightBehavior,
@@ -128,6 +131,7 @@ class DefaultTextStyle extends InheritedTheme {
           textAlign: textAlign ?? parent.textAlign,
           softWrap: softWrap ?? parent.softWrap,
           overflow: overflow ?? parent.overflow,
+          ellipsizeAtMaxHeight: ellipsizeAtMaxHeight ?? parent.ellipsizeAtMaxHeight,
           maxLines: maxLines ?? parent.maxLines,
           textWidthBasis: textWidthBasis ?? parent.textWidthBasis,
           textHeightBehavior: textHeightBehavior ?? parent.textHeightBehavior,
@@ -156,6 +160,12 @@ class DefaultTextStyle extends InheritedTheme {
   /// If [softWrap] is true or null, the glyph causing overflow, and those that follow,
   /// will not be rendered. Otherwise, it will be shown with the given overflow option.
   final TextOverflow overflow;
+
+  /// {@macro flutter.rendering.RenderParagraph.ellipsizeAtMaxHeight}
+  ///
+  /// This is the value used by [Text] widgets in this subtree that do not set
+  /// [Text.ellipsizeAtMaxHeight].
+  final bool ellipsizeAtMaxHeight;
 
   /// An optional maximum number of lines for the text to span, wrapping if necessary.
   /// If the text exceeds the given number of lines, it will be truncated according
@@ -197,6 +207,7 @@ class DefaultTextStyle extends InheritedTheme {
         textAlign != oldWidget.textAlign ||
         softWrap != oldWidget.softWrap ||
         overflow != oldWidget.overflow ||
+        ellipsizeAtMaxHeight != oldWidget.ellipsizeAtMaxHeight ||
         maxLines != oldWidget.maxLines ||
         textWidthBasis != oldWidget.textWidthBasis ||
         textHeightBehavior != oldWidget.textHeightBehavior;
@@ -209,6 +220,7 @@ class DefaultTextStyle extends InheritedTheme {
       textAlign: textAlign,
       softWrap: softWrap,
       overflow: overflow,
+      ellipsizeAtMaxHeight: ellipsizeAtMaxHeight,
       maxLines: maxLines,
       textWidthBasis: textWidthBasis,
       textHeightBehavior: textHeightBehavior,
@@ -231,6 +243,13 @@ class DefaultTextStyle extends InheritedTheme {
       ),
     );
     properties.add(EnumProperty<TextOverflow>('overflow', overflow, defaultValue: null));
+    properties.add(
+      FlagProperty(
+        'ellipsizeAtMaxHeight',
+        value: ellipsizeAtMaxHeight,
+        ifTrue: 'ellipsize at max height',
+      ),
+    );
     properties.add(IntProperty('maxLines', maxLines, defaultValue: null));
     properties.add(
       EnumProperty<TextWidthBasis>(
@@ -514,6 +533,7 @@ class Text extends StatelessWidget {
     this.locale,
     this.softWrap,
     this.overflow,
+    this.ellipsizeAtMaxHeight,
     @Deprecated(
       'Use textScaler instead. '
       'Use of textScaleFactor was deprecated in preparation for the upcoming nonlinear text scaling support. '
@@ -552,6 +572,7 @@ class Text extends StatelessWidget {
     this.locale,
     this.softWrap,
     this.overflow,
+    this.ellipsizeAtMaxHeight,
     @Deprecated(
       'Use textScaler instead. '
       'Use of textScaleFactor was deprecated in preparation for the upcoming nonlinear text scaling support. '
@@ -641,6 +662,12 @@ class Text extends StatelessWidget {
   /// If this is null [TextStyle.overflow] will be used, otherwise the value
   /// from the nearest [DefaultTextStyle] ancestor will be used.
   final TextOverflow? overflow;
+
+  /// {@macro flutter.rendering.RenderParagraph.ellipsizeAtMaxHeight}
+  ///
+  /// If this is null, the value from the nearest [DefaultTextStyle] ancestor
+  /// is used.
+  final bool? ellipsizeAtMaxHeight;
 
   /// Deprecated. Will be removed in a future version of Flutter. Use
   /// [textScaler] instead.
@@ -770,6 +797,7 @@ class Text extends StatelessWidget {
               locale, // RichText uses Localizations.localeOf to obtain a default if this is null
           softWrap: softWrap ?? defaultTextStyle.softWrap,
           overflow: overflow ?? effectiveTextStyle?.overflow ?? defaultTextStyle.overflow,
+          ellipsizeAtMaxHeight: ellipsizeAtMaxHeight ?? defaultTextStyle.ellipsizeAtMaxHeight,
           textScaler: textScaler,
           maxLines: maxLines ?? defaultTextStyle.maxLines,
           strutStyle: effectiveStrutStyle,
@@ -794,6 +822,7 @@ class Text extends StatelessWidget {
         locale: locale, // RichText uses Localizations.localeOf to obtain a default if this is null
         softWrap: softWrap ?? defaultTextStyle.softWrap,
         overflow: overflow ?? effectiveTextStyle?.overflow ?? defaultTextStyle.overflow,
+        ellipsizeAtMaxHeight: ellipsizeAtMaxHeight ?? defaultTextStyle.ellipsizeAtMaxHeight,
         textScaler: textScaler,
         maxLines: maxLines ?? defaultTextStyle.maxLines,
         strutStyle: effectiveStrutStyle,
@@ -844,6 +873,9 @@ class Text extends StatelessWidget {
       ),
     );
     properties.add(EnumProperty<TextOverflow>('overflow', overflow, defaultValue: null));
+    properties.add(
+      DiagnosticsProperty<bool>('ellipsizeAtMaxHeight', ellipsizeAtMaxHeight, defaultValue: null),
+    );
     properties.add(DoubleProperty('textScaleFactor', textScaleFactor, defaultValue: null));
     properties.add(IntProperty('maxLines', maxLines, defaultValue: null));
     properties.add(
@@ -873,6 +905,7 @@ class _SelectableTextContainer extends StatefulWidget {
     this.textDirection,
     required this.softWrap,
     required this.overflow,
+    required this.ellipsizeAtMaxHeight,
     required this.textScaler,
     this.maxLines,
     this.locale,
@@ -888,6 +921,7 @@ class _SelectableTextContainer extends StatefulWidget {
   final TextDirection? textDirection;
   final bool softWrap;
   final TextOverflow overflow;
+  final bool ellipsizeAtMaxHeight;
   final TextScaler textScaler;
   final int? maxLines;
   final Locale? locale;
@@ -930,6 +964,7 @@ class _SelectableTextContainerState extends State<_SelectableTextContainer> {
         locale: widget.locale,
         softWrap: widget.softWrap,
         overflow: widget.overflow,
+        ellipsizeAtMaxHeight: widget.ellipsizeAtMaxHeight,
         textScaler: widget.textScaler,
         maxLines: widget.maxLines,
         strutStyle: widget.strutStyle,
@@ -951,6 +986,7 @@ class _RichText extends StatelessWidget {
     this.textDirection,
     required this.softWrap,
     required this.overflow,
+    required this.ellipsizeAtMaxHeight,
     required this.textScaler,
     this.maxLines,
     this.locale,
@@ -967,6 +1003,7 @@ class _RichText extends StatelessWidget {
   final TextDirection? textDirection;
   final bool softWrap;
   final TextOverflow overflow;
+  final bool ellipsizeAtMaxHeight;
   final TextScaler textScaler;
   final int? maxLines;
   final Locale? locale;
@@ -986,6 +1023,7 @@ class _RichText extends StatelessWidget {
       locale: locale,
       softWrap: softWrap,
       overflow: overflow,
+      ellipsizeAtMaxHeight: ellipsizeAtMaxHeight,
       textScaler: textScaler,
       maxLines: maxLines,
       strutStyle: strutStyle,
