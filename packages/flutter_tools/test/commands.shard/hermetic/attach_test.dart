@@ -22,6 +22,7 @@ import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
+import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/attach.dart';
 import 'package:flutter_tools/src/compile.dart';
@@ -42,6 +43,7 @@ import 'package:flutter_tools/src/mdns_discovery.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
+import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:flutter_tools/src/web/web_device.dart';
 import 'package:multicast_dns/multicast_dns.dart';
 import 'package:test/fake.dart';
@@ -1685,7 +1687,31 @@ void main() {
 
     test('exits cleanly on web device without --debug-url instead of hanging', () async {
       testFileSystem.directory('web').createSync();
-      final webDevice = WebServerDevice(logger: logger);
+      final webDevice = WebServerDevice(
+        logger: logger,
+        webFlutterDeviceBuilder:
+            (
+              Device device, {
+              required BuildInfo buildInfo,
+              required DevelopmentShaderCompiler developmentShaderCompiler,
+              required FlutterProject flutterProject,
+              required ResidentCompiler? generator,
+              required TargetPlatform targetPlatform,
+              required ToolContext toolContext,
+              Map<String, Object?> platformArgs = const <String, Object?>{},
+              UrlTunneller? urlTunneller,
+              String? userIdentifier,
+              WebDebugConfig webConfig = const WebDebugConfig(),
+            }) => FlutterDevice(
+              device,
+              buildInfo: buildInfo,
+              developmentShaderCompiler: developmentShaderCompiler,
+              generator: generator,
+              targetPlatform: targetPlatform,
+              toolContext: toolContext,
+              userIdentifier: userIdentifier,
+            ),
+      );
       addTearDown(webDevice.dispose);
       final hotRunner = FakeHotRunner();
       final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;

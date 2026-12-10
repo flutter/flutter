@@ -542,8 +542,11 @@ WebServerDevice _createWebServerDevice({
           final created = FakeWebDriverFlutterDevice(
             device,
             buildInfo: buildInfo,
+            developmentShaderCompiler: developmentShaderCompiler,
             doResolveToError: doResolveToError,
             platformArgs: platformArgs,
+            targetPlatform: targetPlatform,
+            toolContext: toolContext,
             webConfig: webConfig,
           );
           onCreated?.call(created);
@@ -564,24 +567,24 @@ class FakeDriverDevFS extends Fake implements DevFS {
 
   @override
   Uri get baseUri => Uri.parse('http://localhost:8080/');
+
+  @override
+  Future<void> destroy() async {}
 }
 
-class FakeWebDriverFlutterDevice extends Fake implements FlutterDevice {
+class FakeWebDriverFlutterDevice extends FlutterDevice {
   FakeWebDriverFlutterDevice(
-    this.device, {
-    required this.buildInfo,
+    super.device, {
+    required super.buildInfo,
+    required super.developmentShaderCompiler,
     required this.doResolveToError,
     required this.platformArgs,
+    required super.targetPlatform,
+    required super.toolContext,
     required this.webConfig,
-  }) {
+  }) : super(generator: null) {
     devFS = FakeDriverDevFS();
   }
-
-  @override
-  final Device device;
-
-  @override
-  final BuildInfo buildInfo;
 
   final bool doResolveToError;
   final Map<String, Object?> platformArgs;
@@ -590,28 +593,7 @@ class FakeWebDriverFlutterDevice extends Fake implements FlutterDevice {
   DebuggingOptions? lastDebuggingOptions;
 
   @override
-  DevFS? devFS;
-
-  @override
-  ResidentCompiler? get generator => null;
-
-  @override
-  Future<Uri>? get vmServiceUri => null;
-
-  @override
-  FlutterVmService? get vmService => null;
-
-  @override
-  TargetPlatform get targetPlatform => TargetPlatform.web_javascript;
-
-  @override
-  bool get alwaysReloadSources => false;
-
-  @override
   bool get defersServiceProtocolConnection => true;
-
-  @override
-  bool supportsRestart({required bool hotMode}) => true;
 
   @override
   bool get supportsDebugRuntime => !webConfig.useWasm;
@@ -624,9 +606,6 @@ class FakeWebDriverFlutterDevice extends Fake implements FlutterDevice {
 
   @override
   bool usesHotRunner({required bool hotMode}) => buildInfo.isDebug && !webConfig.useWasm;
-
-  @override
-  Future<void> prepareHotLaunch({required HotRunner hotRunner}) async {}
 
   @override
   Future<UpdateFSReport> updateDevFS({
@@ -677,20 +656,15 @@ class FakeWebDriverFlutterDevice extends Fake implements FlutterDevice {
 
   @override
   Future<void> exitApps({Duration timeoutDelay = const Duration(seconds: 10)}) async {
-    if (!callLog.contains('exitApps')) {
-      callLog.add('exitApps');
-    }
+    callLog.add('exitApps');
+    await super.exitApps(timeoutDelay: timeoutDelay);
   }
 
   @override
   Future<void> dispose() async {
-    if (!callLog.contains('dispose')) {
-      callLog.add('dispose');
-    }
+    callLog.add('dispose');
+    await super.dispose();
   }
-
-  @override
-  Future<void> stopEchoingDeviceLog() async {}
 }
 
 WebDriverService setUpDriverService() {

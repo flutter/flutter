@@ -40,7 +40,6 @@ import 'package:flutter_tools/src/run_cold.dart';
 import 'package:flutter_tools/src/run_hot.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/template.dart';
-import 'package:flutter_tools/src/vmservice.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:flutter_tools/src/web/web_device.dart';
@@ -2177,33 +2176,6 @@ class FakeDevice extends Fake with DefaultCreateFlutterDevice implements Device 
   PlatformType get platformType => _platformType;
 
   late bool startAppSuccess;
-  DebuggingOptions? lastCreateFlutterDeviceDebuggingOptions;
-
-  @override
-  Future<FlutterDevice> createFlutterDevice({
-    required BuildInfo buildInfo,
-    required FlutterProject flutterProject,
-    required ToolContext toolContext,
-    DebuggingOptions? debuggingOptions,
-    Map<String, Object?> platformArgs = const <String, Object?>{},
-    ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
-    TargetModel? targetModelOverride,
-    UrlTunneller? urlTunneller,
-    String? userIdentifier,
-  }) {
-    lastCreateFlutterDeviceDebuggingOptions = debuggingOptions;
-    return super.createFlutterDevice(
-      buildInfo: buildInfo,
-      debuggingOptions: debuggingOptions,
-      flutterProject: flutterProject,
-      platformArgs: platformArgs,
-      residentCompilerFactory: residentCompilerFactory,
-      targetModelOverride: targetModelOverride,
-      toolContext: toolContext,
-      urlTunneller: urlTunneller,
-      userIdentifier: userIdentifier,
-    );
-  }
 
   @override
   DevFSWriter? createDevFSWriter(ApplicationPackage? app, String? userIdentifier) {
@@ -2517,6 +2489,9 @@ _FakeRunWebDevice _createRunWebDevice({
           final created = _FakeRunWebFlutterDevice(
             device,
             buildInfo: buildInfo,
+            developmentShaderCompiler: developmentShaderCompiler,
+            targetPlatform: targetPlatform,
+            toolContext: toolContext,
             webConfig: webConfig,
           );
           onCreated?.call(created);
@@ -2549,46 +2524,24 @@ class _FakeRunWebDevFS extends Fake implements DevFS {
   Future<void> destroy() async {}
 }
 
-class _FakeRunWebFlutterDevice extends Fake implements FlutterDevice {
+class _FakeRunWebFlutterDevice extends FlutterDevice {
   _FakeRunWebFlutterDevice(
-    this.device, {
-    required this.buildInfo,
+    super.device, {
+    required super.buildInfo,
+    required super.developmentShaderCompiler,
+    required super.targetPlatform,
+    required super.toolContext,
     this.webConfig = const WebDebugConfig(),
-  }) : devFS = _FakeRunWebDevFS();
-
-  @override
-  final Device device;
-
-  @override
-  final BuildInfo buildInfo;
+  }) : super(generator: null) {
+    devFS = _FakeRunWebDevFS();
+  }
 
   final WebDebugConfig webConfig;
 
   DebuggingOptions? lastOptions;
 
   @override
-  DevFS? devFS;
-
-  @override
-  ResidentCompiler? get generator => null;
-
-  @override
-  Future<Uri>? get vmServiceUri => null;
-
-  @override
-  FlutterVmService? get vmService => null;
-
-  @override
-  TargetPlatform get targetPlatform => TargetPlatform.web_javascript;
-
-  @override
-  bool get alwaysReloadSources => false;
-
-  @override
   bool get defersServiceProtocolConnection => true;
-
-  @override
-  bool supportsRestart({required bool hotMode}) => true;
 
   @override
   bool get supportsDebugRuntime => !webConfig.useWasm;
@@ -2601,9 +2554,6 @@ class _FakeRunWebFlutterDevice extends Fake implements FlutterDevice {
 
   @override
   bool usesHotRunner({required bool hotMode}) => buildInfo.isDebug && !webConfig.useWasm;
-
-  @override
-  Future<void> prepareHotLaunch({required HotRunner hotRunner}) async {}
 
   @override
   Future<UpdateFSReport> updateDevFS({
@@ -2627,28 +2577,9 @@ class _FakeRunWebFlutterDevice extends Fake implements FlutterDevice {
   }
 
   @override
-  void attachDeferredConnection({
-    required HotRunner hotRunner,
-    required void Function(DebugConnectionInfo) onConnected,
-    required void Function() onDisconnected,
-    ReloadSources? reloadSources,
-  }) {
-    onConnected(DebugConnectionInfo(wsUri: Uri.parse('ws://localhost:8080/ws')));
-  }
-
-  @override
   Future<int> runCold({required ColdRunner coldRunner, String? route}) async {
     lastOptions = coldRunner.debuggingOptions;
     await coldRunner.exitApp();
     return 0;
   }
-
-  @override
-  Future<void> exitApps({Duration timeoutDelay = const Duration(seconds: 10)}) async {}
-
-  @override
-  Future<void> dispose() async {}
-
-  @override
-  Future<void> stopEchoingDeviceLog() async {}
 }

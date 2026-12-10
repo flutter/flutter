@@ -58,6 +58,7 @@ class WebDriverService extends DriverService {
   final FlutterHookRunner? _flutterHookRunner;
 
   late ResidentRunner _residentRunner;
+  late Future<int?> _runFuture;
   Uri? _webUri;
 
   @visibleForTesting
@@ -134,14 +135,11 @@ class WebDriverService extends DriverService {
       );
     }
     final appStartedCompleter = Completer<void>.sync();
-    final Future<int?> runFuture = _residentRunner.run(
-      appStartedCompleter: appStartedCompleter,
-      route: route,
-    );
+    _runFuture = _residentRunner.run(appStartedCompleter: appStartedCompleter, route: route);
 
     var isAppStarted = false;
     await Future.any(<Future<Object?>>[
-      runFuture.then((int? result) {
+      _runFuture.then((int? result) {
         _runResult = result;
         return null;
       }),
@@ -270,7 +268,7 @@ class WebDriverService extends DriverService {
   Future<void> stop({String? userIdentifier}) async {
     final appDidFinishPrematurely = _runResult != null;
     await _residentRunner.exitApp();
-    await _residentRunner.cleanupAtFinish();
+    await _runFuture;
 
     if (appDidFinishPrematurely) {
       throwToolExit(
