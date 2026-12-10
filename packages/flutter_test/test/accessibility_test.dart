@@ -946,6 +946,154 @@ void main() {
     });
   });
 
+  group('Text spacing guideline', () {
+    const style = TextStyle(fontSize: 14.0, height: 1.0);
+
+    testWidgets('Passes for text that has room to grow', (WidgetTester tester) async {
+      await tester.pumpWidget(_boilerplate(const Text('Hello', style: style)));
+      final Evaluation result = await textSpacingGuideline.evaluate(tester);
+      expect(result.passed, true);
+      await expectLater(tester, meetsGuideline(textSpacingGuideline));
+    });
+
+    testWidgets('Fails for text in a box with a fixed height', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(const SizedBox(height: 20.0, child: Text('Hello', style: style))),
+      );
+      final Evaluation result = await textSpacingGuideline.evaluate(tester);
+      expect(result.passed, false);
+      expect('expected "Hello" to fit'.allMatches(result.reason!), hasLength(1));
+      await expectLater(tester, doesNotMeetGuideline(textSpacingGuideline));
+    });
+
+    testWidgets('Fails for ellipsized text that stops fitting vertically', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        _boilerplate(
+          const SizedBox(
+            width: 80.0,
+            height: 30.0,
+            child: Text(
+              'Hello world, hello world, hello world',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
+          ),
+        ),
+      );
+      final Evaluation result = await textSpacingGuideline.evaluate(tester);
+      expect(result.passed, false);
+    });
+
+    testWidgets('Skips ellipsized text that still fits', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(
+          const SizedBox(
+            width: 50.0,
+            height: 21.0,
+            child: Text(
+              'Hello world, hello world',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
+          ),
+        ),
+      );
+      final Evaluation result = await textSpacingGuideline.evaluate(tester);
+      expect(result.passed, true);
+    });
+
+    testWidgets('Skips text that was already clipped', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(const SizedBox(height: 10.0, child: Text('Hello', style: style))),
+      );
+      final Evaluation result = await textSpacingGuideline.evaluate(tester);
+      expect(result.passed, true);
+    });
+
+    testWidgets('Skips offstage text', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(
+          const Offstage(
+            child: SizedBox(height: 20.0, child: Text('Hello', style: style)),
+          ),
+        ),
+      );
+      final Evaluation result = await textSpacingGuideline.evaluate(tester);
+      expect(result.passed, true);
+    });
+
+    testWidgets('Skips kept-alive text that is scrolled away', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(
+          ListView(
+            children: <Widget>[
+              for (var i = 0; i < 300; i++) _KeepAliveText('Item $i', style: style),
+            ],
+          ),
+        ),
+      );
+      await tester.drag(find.byType(ListView), const Offset(0.0, -5000.0));
+      await tester.pump();
+      expect(find.text('Item 0', skipOffstage: false), findsOneWidget);
+      expect(find.text('Item 0'), findsNothing);
+      final Evaluation result = await textSpacingGuideline.evaluate(tester);
+      expect(result.passed, true);
+    });
+
+    testWidgets('Skips text that overflows visibly', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(
+          const SizedBox(
+            height: 20.0,
+            child: Text('Hello', overflow: TextOverflow.visible, style: style),
+          ),
+        ),
+      );
+      final Evaluation result = await textSpacingGuideline.evaluate(tester);
+      expect(result.passed, true);
+    });
+
+    testWidgets('Fails for text with a widget span', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(
+          const SizedBox(
+            height: 20.0,
+            child: Text.rich(
+              TextSpan(
+                text: 'Hello',
+                children: <InlineSpan>[WidgetSpan(child: SizedBox.square(dimension: 1.0))],
+              ),
+              style: style,
+            ),
+          ),
+        ),
+      );
+      final Evaluation result = await textSpacingGuideline.evaluate(tester);
+      expect(result.passed, false);
+    });
+
+    testWidgets('Restores the line height when no override was set', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _boilerplate(const SizedBox(height: 20.0, child: Text('Hello', style: style))),
+      );
+      await textSpacingGuideline.evaluate(tester);
+      expect(tester.platformDispatcher.lineHeightScaleFactorOverride, isNull);
+      expect(tester.renderObject<RenderParagraph>(find.text('Hello')).textSize.height, 14.0);
+    });
+
+    testWidgets('Restores a line height override that was set', (WidgetTester tester) async {
+      tester.platformDispatcher.lineHeightScaleFactorOverrideTestValue = 1.2;
+      addTearDown(tester.platformDispatcher.clearLineHeightScaleFactorOverrideTestValue);
+      await tester.pumpWidget(_boilerplate(const Text('Hello', style: style)));
+      await textSpacingGuideline.evaluate(tester);
+      expect(tester.platformDispatcher.lineHeightScaleFactorOverride, 1.2);
+    });
+  });
+
   testWidgets('regression test for material widget', (WidgetTester tester) async {
     final SemanticsHandle handle = tester.ensureSemantics();
     await tester.pumpWidget(
@@ -963,6 +1111,27 @@ void main() {
     await expectLater(tester, meetsGuideline(textContrastGuideline));
     handle.dispose();
   });
+}
+
+class _KeepAliveText extends StatefulWidget {
+  const _KeepAliveText(this.text, {required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  State<_KeepAliveText> createState() => _KeepAliveTextState();
+}
+
+class _KeepAliveTextState extends State<_KeepAliveText> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return Text(widget.text, style: widget.style);
+  }
 }
 
 Widget _boilerplate(Widget child, {bool? useMaterial3}) {

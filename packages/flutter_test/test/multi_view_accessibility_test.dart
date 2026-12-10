@@ -35,6 +35,23 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('Detects text that stops fitting in all views', (WidgetTester tester) async {
+    const style = TextStyle(fontSize: 14.0, height: 1.0);
+    await pumpViews(
+      tester: tester,
+      viewContents: <Widget>[
+        const SizedBox(height: 20.0, child: Text('One', style: style)),
+        const SizedBox(height: 20.0, child: Text('Two', style: style)),
+      ],
+    );
+    final Evaluation result = await textSpacingGuideline.evaluate(tester);
+    expect(result.passed, false);
+    final List<String> lines = const LineSplitter().convert(result.reason!);
+    expect(lines, hasLength(2));
+    expect(result.reason, contains('expected "One" to fit'));
+    expect(result.reason, contains('expected "Two" to fit'));
+  });
+
   testWidgets('Detects labeled tap targets in all views', (WidgetTester tester) async {
     final SemanticsHandle handle = tester.ensureSemantics();
     await pumpViews(
