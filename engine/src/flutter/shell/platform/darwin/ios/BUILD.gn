@@ -119,6 +119,7 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterEngineGroup.mm",
     "framework/Source/FlutterEngine_Internal.h",
     "framework/Source/FlutterHeadlessDartRunner.mm",
+    "framework/Source/FlutterIOSPointerEvent.h",
     "framework/Source/FlutterKeyPrimaryResponder.h",
     "framework/Source/FlutterKeySecondaryResponder.h",
     "framework/Source/FlutterKeyboardManager.h",
@@ -203,6 +204,8 @@ source_set("flutter_framework_source") {
     "platform_view_ios.mm",
     "platform_view_layer_conversion.h",
     "platform_view_layer_conversion.mm",
+    "pointer_event_conversion.h",
+    "pointer_event_conversion.mm",
     "rendering_api_selection.h",
     "rendering_api_selection.mm",
   ]
@@ -352,6 +355,7 @@ if (enable_ios_unittests) {
       "platform_message_handler_ios_test.mm",
       "platform_view_ios_test.mm",
       "platform_view_layer_conversion_test.mm",
+      "pointer_event_conversion_test.mm",
     ]
     deps = [
       ":InternalFlutterSwift",

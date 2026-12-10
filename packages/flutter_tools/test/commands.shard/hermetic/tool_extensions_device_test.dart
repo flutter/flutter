@@ -1096,11 +1096,11 @@ flutter:
           }
         });
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final toolContext = FakeToolContext(fs: localFs, logger: logger);
         final manager = ExtensionManager(
           entryPoints: <ExtensionEntryPoint>[_fakeAppLaunchExtensionEntryPoint],
           featureFlags: featureFlags,
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: toolContext,
         );
         addTearDown(manager.dispose);
 
@@ -1120,7 +1120,6 @@ flutter:
             ),
           ],
         );
-        final toolContext = FakeToolContext(fs: localFs, logger: logger);
         final runner = TestFlutterCommandRunner(
           deviceManager: deviceManager,
           featureFlags: featureFlags,
