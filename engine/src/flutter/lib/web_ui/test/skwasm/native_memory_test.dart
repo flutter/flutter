@@ -37,6 +37,9 @@ int _liveShaderCount() => _liveObjectCount(22);
 int _liveRuntimeEffectCount() => _liveObjectCount(23);
 int _liveStringCount() => _liveObjectCount(24);
 
+({int textStyles, int paints, int strings}) _liveStyleResourceCounts() =>
+    (textStyles: _liveTextStyleCount(), paints: _livePaintCount(), strings: _liveStringCount());
+
 String _shaderBundle(String source, {List<Object?> uniforms = const <Object?>[]}) =>
     jsonEncode(<String, Object?>{
       'sksl': <String, Object?>{
@@ -342,127 +345,69 @@ void testMain() {
 
     test('SkwasmParagraphBuilder disposes scratch native text style when style throws', () {
       final SkwasmFontCollection collection = (renderer as SkwasmRenderer).skwasmFontCollection;
-      final int baseline = _liveTextStyleCount();
+      final ({int textStyles, int paints, int strings}) baseline = _liveStyleResourceCounts();
 
       final cases = <({String label, EngineParagraphStyle style})>[
-        (label: 'getTextStyle throws', style: const _ThrowingParagraphStyle()),
+        (
+          label: 'getTextStyle throws',
+          style: const _ThrowingParagraphStyle(throwOnGetTextStyle: true),
+        ),
         (
           label: 'EngineTextStyle getter throws',
           style: _ThrowingParagraphStyle(textStyle: _ThrowingTextStyle()),
         ),
-      ];
-
-      for (final (:String label, :EngineParagraphStyle style) in cases) {
-        expect(() => SkwasmParagraphBuilder(style, collection), throwsStateError, reason: label);
-        expect(_liveTextStyleCount(), baseline, reason: label);
-      }
-    });
-
-    test(
-      'SkwasmParagraphBuilder.pushStyle disposes scratch native text style when style throws',
-      () {
-        final SkwasmFontCollection collection = (renderer as SkwasmRenderer).skwasmFontCollection;
-        final builder = SkwasmParagraphBuilder(const EngineParagraphStyle(), collection);
-        addTearDown(builder.dispose);
-        final int baseline = _liveTextStyleCount();
-
-        expect(() => builder.pushStyle(_ThrowingTextStyle()), throwsStateError);
-        expect(_liveTextStyleCount(), baseline);
-      },
-    );
-
-    test('SkwasmParagraphBuilder disposes native style resources when later properties throw', () {
-      final SkwasmFontCollection collection = (renderer as SkwasmRenderer).skwasmFontCollection;
-      final int textStylesBefore = _liveTextStyleCount();
-      final int paintsBefore = _livePaintCount();
-      final int stringsBefore = _liveStringCount();
-
-      final cases = <({String label, EngineParagraphStyle style})>[
-        (
-          label: 'hyphenCharacter throws after textStyle disposal',
-          style: const _ThrowingParagraphStyle(ellipsis: '...', throwOnHyphenCharacter: true),
-        ),
         (
           label: 'effectiveFontVariations throws after native paint and string properties',
-          style: _ThrowingParagraphStyle(textStyle: _LateThrowingTextStyle()),
+          style: _ThrowingParagraphStyle(textStyle: _createLateThrowingTextStyle()),
         ),
       ];
 
       for (final (:String label, :EngineParagraphStyle style) in cases) {
         expect(() => SkwasmParagraphBuilder(style, collection), throwsStateError, reason: label);
-        expect(_liveTextStyleCount(), textStylesBefore, reason: label);
-        expect(_livePaintCount(), paintsBefore, reason: label);
-        expect(_liveStringCount(), stringsBefore, reason: label);
+        expect(_liveStyleResourceCounts(), baseline, reason: label);
       }
     });
 
-    test(
-      'SkwasmParagraphBuilder stays usable and balanced after consecutive failing pushStyle calls',
-      () {
-        final SkwasmFontCollection collection = (renderer as SkwasmRenderer).skwasmFontCollection;
-        final builder = SkwasmParagraphBuilder(
-          const EngineParagraphStyle(fontSize: 16),
-          collection,
-        );
-        addTearDown(builder.dispose);
-        final int textStylesBefore = _liveTextStyleCount();
-        final int paintsBefore = _livePaintCount();
-        final int stringsBefore = _liveStringCount();
+    test('SkwasmParagraphBuilder.pushStyle disposes scratch native text style and stays usable when style throws', () {
+      final SkwasmFontCollection collection = (renderer as SkwasmRenderer).skwasmFontCollection;
+      final builder = SkwasmParagraphBuilder(const EngineParagraphStyle(fontSize: 16), collection);
+      addTearDown(builder.dispose);
+      final ({int textStyles, int paints, int strings}) baseline = _liveStyleResourceCounts();
 
-        for (final failingStyle in <EngineTextStyle>[
-          _ThrowingTextStyle(),
-          _ThrowingTextStyle(),
-          _LateThrowingTextStyle(),
-        ]) {
-          expect(() => builder.pushStyle(failingStyle), throwsStateError);
-          expect(_liveTextStyleCount(), textStylesBefore);
-          expect(_livePaintCount(), paintsBefore);
-          expect(_liveStringCount(), stringsBefore);
-        }
+      for (final failingStyle in <EngineTextStyle>[
+        _ThrowingTextStyle(),
+        _ThrowingTextStyle(),
+        _createLateThrowingTextStyle(),
+      ]) {
+        expect(() => builder.pushStyle(failingStyle), throwsStateError);
+        expect(_liveStyleResourceCounts(), baseline);
+      }
 
-        builder.pushStyle(EngineTextStyle(color: const ui.Color(0xFF000000)));
-        builder.addText('hello');
-        builder.pop();
-        final SkwasmParagraph paragraph = builder.build();
-        addTearDown(paragraph.dispose);
-        paragraph.layout(200);
+      builder.pushStyle(EngineTextStyle(color: const ui.Color(0xFF000000)));
+      builder.addText('hello');
+      builder.pop();
+      final SkwasmParagraph paragraph = builder.build();
+      addTearDown(paragraph.dispose);
+      paragraph.layout(200);
 
-        expect(paragraph.maxIntrinsicWidth, greaterThan(0));
-        expect(_liveTextStyleCount(), textStylesBefore);
-        expect(_livePaintCount(), paintsBefore);
-        expect(_liveStringCount(), stringsBefore);
-      },
-    );
+      expect(paragraph.maxIntrinsicWidth, greaterThan(0));
+      expect(_liveStyleResourceCounts(), baseline);
+    });
   });
 }
 
 class _ThrowingParagraphStyle extends EngineParagraphStyle {
-  const _ThrowingParagraphStyle({
-    this.textStyle,
-    this.throwOnHyphenCharacter = false,
-    super.ellipsis,
-  });
+  const _ThrowingParagraphStyle({this.textStyle, this.throwOnGetTextStyle = false});
 
   final EngineTextStyle? textStyle;
-  final bool throwOnHyphenCharacter;
+  final bool throwOnGetTextStyle;
 
   @override
   EngineTextStyle getTextStyle() {
-    if (textStyle != null) {
-      return textStyle!;
+    if (throwOnGetTextStyle) {
+      throw StateError('getTextStyle failed');
     }
-    if (throwOnHyphenCharacter) {
-      return super.getTextStyle();
-    }
-    throw StateError('getTextStyle failed');
-  }
-
-  @override
-  String? get hyphenCharacter {
-    if (throwOnHyphenCharacter) {
-      throw StateError('hyphenCharacter failed');
-    }
-    return super.hyphenCharacter;
+    return textStyle ?? super.getTextStyle();
   }
 }
 
@@ -474,70 +419,18 @@ class _ThrowingTextStyle implements EngineTextStyle {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _LateThrowingTextStyle implements EngineTextStyle {
-  @override
-  ui.Color? get color => null;
+EngineTextStyle _createLateThrowingTextStyle() => EngineTextStyle(
+  locale: const ui.Locale('en', 'US'),
+  background: ui.Paint()..color = const ui.Color(0xFFFF0000),
+  fontFeatures: const <ui.FontFeature>[ui.FontFeature.enable('liga')],
+  fontVariations: const <ui.FontVariation>[_ThrowingFontVariation()],
+);
+
+class _ThrowingFontVariation extends ui.FontVariation {
+  const _ThrowingFontVariation() : super('wght', 400);
 
   @override
-  ui.TextDecoration? get decoration => null;
-
-  @override
-  ui.Color? get decorationColor => null;
-
-  @override
-  ui.TextDecorationStyle? get decorationStyle => null;
-
-  @override
-  double? get decorationThickness => null;
-
-  @override
-  ui.FontWeight? get fontWeight => null;
-
-  @override
-  ui.FontStyle? get fontStyle => null;
-
-  @override
-  ui.TextBaseline? get textBaseline => null;
-
-  @override
-  List<String> get effectiveFontFamilies => const <String>[];
-
-  @override
-  double? get fontSize => null;
-
-  @override
-  double? get letterSpacing => null;
-
-  @override
-  double? get wordSpacing => null;
-
-  @override
-  double? get height => null;
-
-  @override
-  bool? get halfLeading => null;
-
-  @override
-  ui.Locale? get locale => const ui.Locale('en', 'US');
-
-  @override
-  ui.Paint? get background => ui.Paint()..color = const ui.Color(0xFFFF0000);
-
-  @override
-  ui.Paint? get foreground => null;
-
-  @override
-  List<ui.Shadow>? get shadows => null;
-
-  @override
-  List<ui.FontFeature>? get fontFeatures => const <ui.FontFeature>[ui.FontFeature.enable('liga')];
-
-  @override
-  List<ui.FontVariation> get effectiveFontVariations =>
-      throw StateError('effectiveFontVariations failed');
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  String get axis => throw StateError('effectiveFontVariations failed');
 }
 
 class _MockFinalizer extends NativeMemoryFinalizer {

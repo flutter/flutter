@@ -170,6 +170,8 @@ class EngineFontCollection implements FlutterFontCollection {
     }
   }
 
+  // Resolves `family ?? typeface.familyName` inside `try` so `typeface` is
+  // always disposed once even if reading `familyName` or registering throws.
   void _register(Uint8List bytes, String? family, BackendTypeface typeface) {
     try {
       final String resolvedFamily = family ?? typeface.familyName;

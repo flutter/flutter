@@ -442,7 +442,7 @@ Future<void> testMain() async {
           in cases) {
         final typeface = _FakeBackendTypeface(throwOnFamilyName: throwOnFamilyName);
         final collection = EngineFontCollection(
-          _FakeBackendFontCollection(typeface: typeface, throwOnRegister: throwOnRegister),
+          _FakeBackendFontCollection.single(typeface, throwOnRegister: throwOnRegister),
         );
         await expectLater(
           collection.loadFontFromBytes(Uint8List(4), fontFamily: fontFamily),
@@ -476,7 +476,7 @@ Future<void> testMain() async {
       for (final (:String label, :bool throwOnFamilyName, :bool throwOnRegister) in cases) {
         final typeface = _FakeBackendTypeface(throwOnFamilyName: throwOnFamilyName);
         final collection = EngineFontCollection(
-          _FakeBackendFontCollection(typeface: typeface, throwOnRegister: throwOnRegister),
+          _FakeBackendFontCollection.single(typeface, throwOnRegister: throwOnRegister),
         );
         await expectLater(collection.loadAssetFonts(manifest), throwsStateError, reason: label);
         expect(typeface.disposeCount, 1, reason: '$label: typeface must be disposed once');
@@ -589,35 +589,32 @@ class _FakeBackendTypeface implements BackendTypeface {
 
 class _FakeBackendFontCollection implements BackendFontCollection {
   _FakeBackendFontCollection({
-    this.typeface,
-    this.throwOnRegister = false,
-    this.onCreateTypeface,
-    this.onRegisterTypeface,
-  });
+    required Future<BackendTypeface?> Function(Uint8List bytes) onCreateTypeface,
+    required void Function(BackendTypeface typeface, String family) onRegisterTypeface,
+  }) : _onCreateTypeface = onCreateTypeface,
+       _onRegisterTypeface = onRegisterTypeface;
 
-  final _FakeBackendTypeface? typeface;
-  final bool throwOnRegister;
-  final Future<BackendTypeface?> Function(Uint8List bytes)? onCreateTypeface;
-  final void Function(BackendTypeface typeface, String family)? onRegisterTypeface;
+  factory _FakeBackendFontCollection.single(
+    BackendTypeface typeface, {
+    bool throwOnRegister = false,
+  }) => _FakeBackendFontCollection(
+    onCreateTypeface: (_) => Future<BackendTypeface?>.value(typeface),
+    onRegisterTypeface: (_, _) {
+      if (throwOnRegister) {
+        throw StateError('registerTypeface failed');
+      }
+    },
+  );
+
+  final Future<BackendTypeface?> Function(Uint8List bytes) _onCreateTypeface;
+  final void Function(BackendTypeface typeface, String family) _onRegisterTypeface;
 
   @override
-  Future<BackendTypeface?> createTypeface(Uint8List bytes) {
-    if (onCreateTypeface != null) {
-      return onCreateTypeface!(bytes);
-    }
-    return Future<BackendTypeface?>.value(typeface);
-  }
+  Future<BackendTypeface?> createTypeface(Uint8List bytes) => _onCreateTypeface(bytes);
 
   @override
-  void registerTypeface(BackendTypeface typeface, String family) {
-    if (onRegisterTypeface != null) {
-      onRegisterTypeface!(typeface, family);
-      return;
-    }
-    if (throwOnRegister) {
-      throw StateError('registerTypeface failed');
-    }
-  }
+  void registerTypeface(BackendTypeface typeface, String family) =>
+      _onRegisterTypeface(typeface, family);
 
   @override
   void setFallbackFontFamilies(List<String> families) {}
