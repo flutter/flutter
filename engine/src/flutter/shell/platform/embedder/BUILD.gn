@@ -625,7 +625,8 @@ group("flutter_engine") {
       deps += [ ":flutter_embedder_framework" ]
     }
 
-    # Fuchsia packages its own VM service snapshots; QNX does not support flutter_snapshot.
+    # Fuchsia packages its own VM service snapshots; QNX does not support
+    # flutter_snapshot.
     if (!is_fuchsia && !is_qnx) {
       if (flutter_runtime_mode == "debug") {
         deps += [ "//flutter/shell/vmservice:vmservice_snapshot_dill" ]
