@@ -457,8 +457,8 @@ bool StandardMethodCodec::DecodeAndProcessResponseEnvelopeInternal(
         return false;
       }
       std::string message_value;
-      if (const auto* s = std::get_if<std::string>(&message)) {
-        message_value = *s;
+      if (auto* s = std::get_if<std::string>(&message)) {
+        message_value = std::move(*s);
       } else if (!message.IsNull()) {
         std::cerr
             << "Invalid error envelope; message is not a string or null.\n";
