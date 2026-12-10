@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:test/bootstrap/browser.dart';
@@ -495,13 +496,24 @@ Future<void> testMain() async {
     Future<Uint8List> clipAndFill({
       ui.ClipOp clipOp = ui.ClipOp.intersect,
       bool doAntiAlias = true,
+      double? rotation,
     }) async {
       final ui.Picture picture = drawPicture((ui.Canvas canvas) {
-        canvas.clipRect(
-          const ui.Rect.fromLTRB(5.5, 5.5, 34.5, 34.5),
-          clipOp: clipOp,
-          doAntiAlias: doAntiAlias,
-        );
+        if (rotation != null) {
+          canvas.translate(20, 20);
+          canvas.rotate(rotation);
+          canvas.clipRect(
+            const ui.Rect.fromLTRB(-12, -12, 12, 12),
+            clipOp: clipOp,
+            doAntiAlias: doAntiAlias,
+          );
+        } else {
+          canvas.clipRect(
+            const ui.Rect.fromLTRB(5.5, 5.5, 34.5, 34.5),
+            clipOp: clipOp,
+            doAntiAlias: doAntiAlias,
+          );
+        }
         canvas.drawColor(const ui.Color(0xFFFF0000), ui.BlendMode.srcOver);
       });
       try {
@@ -553,6 +565,22 @@ Future<void> testMain() async {
     // Impeller always renders difference clips with MSAA, even when aliased.
     if (!isWimp) {
       expect(hasFractionalAlpha(differenceAliased), isFalse);
+    }
+
+    // Impeller always renders non-axis-aligned clips with MSAA.
+    if (!isWimp) {
+      final Uint8List rotatedAA = await clipAndFill(rotation: math.pi / 6);
+      expect(hasFractionalAlpha(rotatedAA), isTrue);
+      expect(alphaAt(rotatedAA, 20, 20), 255);
+      expect(alphaAt(rotatedAA, 0, 0), 0);
+
+      final Uint8List rotatedAliased = await clipAndFill(
+        rotation: math.pi / 6,
+        doAntiAlias: false,
+      );
+      expect(hasFractionalAlpha(rotatedAliased), isFalse);
+      expect(alphaAt(rotatedAliased, 20, 20), 255);
+      expect(alphaAt(rotatedAliased, 0, 0), 0);
     }
   });
 }
