@@ -144,7 +144,7 @@ void main() {
     expect(TableBorder.lerp(null, null, 0.5), null);
   });
 
-  test('TableBorder Object API', () {
+  test('TableBorder equality and hashCode', () {
     expect(const TableBorder(), isNot(1.0));
     expect(
       const TableBorder().hashCode,
@@ -152,7 +152,7 @@ void main() {
     );
   });
 
-  test('TableBorder Object API', () {
+  test('TableBorder toString', () {
     final none = BorderSide.none.toString();
     final zeroRadius = BorderRadius.zero.toString();
     expect(
