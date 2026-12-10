@@ -6218,9 +6218,16 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
       final bool isSemanticsHidden =
           configProvider.original.isHidden ||
           (!(parentData?.mergeIntoParent ?? false) && newGeometry.hidden);
-      final sizeChanged = currentGeometry.rect.size != newGeometry.rect.size;
+      // A node clipped by an ancestor (for example a boundary taller than a
+      // scrolling viewport) can keep its rect size while its rect, transform
+      // and clip rects move, and its children's geometry depends on those.
+      final bool geometryChanged =
+          currentGeometry.rect != newGeometry.rect ||
+          currentGeometry.transform != newGeometry.transform ||
+          currentGeometry.paintClipRect != newGeometry.paintClipRect ||
+          currentGeometry.semanticsClipRect != newGeometry.semanticsClipRect;
       final visibilityChanged = configProvider.effective.isHidden != isSemanticsHidden;
-      if (!sizeChanged && !visibilityChanged) {
+      if (!geometryChanged && !visibilityChanged) {
         return;
       }
     }
