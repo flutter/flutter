@@ -349,6 +349,106 @@ void main() {
       testOn: 'mac-os',
     );
 
+    test('build_tests under Bazel runs the builds as tests of the build shard', () async {
+      ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'build_tests'},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains('  precache\n  --linux\n  --web\n  --android\n'));
+      expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+      expect(result.stdout, contains('//packages/flutter_tools:build_examples_hello_world_apk\n'));
+      expect(
+        result.stdout,
+        contains('//packages/flutter_tools:build_examples_hello_world_linux\n'),
+      );
+      expect(
+        result.stdout,
+        contains('//packages/flutter_tools:build_dev_integration_tests_web_web_main\n'),
+      );
+      expect(result.stdout, contains('//packages/flutter_tools:build_forbidden_from_release\n'));
+      // No build through the checkout's tool; a project that builds for no
+      // platform of this host still says so.
+      expect(result.stdout, isNot(contains('  build\n')));
+      expect(
+        result.stdout,
+        contains('Example project platform_channel_swift has no android directory, skipping apk'),
+      );
+
+      result = await runScript(
+        <String, String>{'SHARD': 'build_tests', 'SUBSHARD': '1_5'},
+        <String>['--dry-run', '--no-bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, isNot(contains('bazelisk')));
+      expect(result.stdout, contains('  build\n'));
+    }, testOn: 'linux');
+
+    test('the build shard has a test for every build of build_tests on Linux', () async {
+      // What test.dart asks Bazel for, every subshard's together.
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'build_tests'},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      final asked = <String>{
+        for (final RegExpMatch match in RegExp(
+          r'^\s*//packages/flutter_tools:(build_\S+)$',
+          multiLine: true,
+        ).allMatches(result.stdout as String))
+          match.group(1)!,
+      };
+
+      // What packages/flutter_tools/BUILD.bazel declares: a test for each
+      // project of its two lists, for each program of its web compiles, and
+      // the release build's -- and the builds it says it has no test for,
+      // whose steps test.dart runs through the tool when Bazel has answered.
+      final String build = File(path.join('..', '..', 'packages', 'flutter_tools', 'BUILD.bazel'))
+          .readAsStringSync();
+      String block(String name, String open, String close) {
+        final RegExpMatch? match = RegExp(
+          '^$name = ${RegExp.escape(open)}\n(.*?)^${RegExp.escape(close)}\$',
+          multiLine: true,
+          dotAll: true,
+        ).firstMatch(build);
+        expect(match, isNotNull, reason: '$name is not in the BUILD file');
+        return match!.group(1)!;
+      }
+
+      Iterable<String> strings(String text) =>
+          RegExp('"([^"]+)"').allMatches(text).map((RegExpMatch match) => match.group(1)!);
+      String name(String project, String platform) =>
+          'build_${project.replaceAll('/', '_')}_$platform';
+
+      final declared = <String>{
+        for (final String project in strings(block('_BUILD_ANDROID', '[', ']')))
+          name(project, 'apk'),
+        for (final String project in strings(block('_BUILD_LINUX', '[', ']')))
+          name(project, 'linux'),
+        'build_forbidden_from_release',
+      };
+      final RegExpMatch? without = RegExp(
+        r'^_BUILD_WITHOUT = \[(.*)\]$',
+        multiLine: true,
+      ).firstMatch(build);
+      expect(without, isNotNull, reason: '_BUILD_WITHOUT is not in the BUILD file');
+      for (final String entry in strings(without!.group(1)!)) {
+        final List<String> parts = entry.split(':');
+        declared.add(name(parts.first, parts.last));
+      }
+      String? project;
+      for (final String line in block('_BUILD_WEB', '{', '}').split('\n')) {
+        final RegExpMatch? key = RegExp(r'^\s+"([^"]+)": \[(.*)$').firstMatch(line);
+        if (key != null) {
+          project = key.group(1);
+        }
+        for (final String program in strings(key == null ? line : key.group(2)!)) {
+          declared.add(name(project!, 'web_${path.basenameWithoutExtension(program)}'));
+        }
+      }
+      expect(declared, asked);
+    }, testOn: 'linux');
+
     test('snippets under Bazel runs the snippets suite, and through the tools without', () async {
       ProcessResult result = await runScript(
         <String, String>{'SHARD': 'snippets'},
