@@ -15,6 +15,7 @@ import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/net.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
@@ -24,6 +25,7 @@ import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/daemon.dart';
 import 'package:flutter_tools/src/commands/run.dart';
+import 'package:flutter_tools/src/compile.dart';
 import 'package:flutter_tools/src/context/apple_context.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/devfs.dart';
@@ -1222,6 +1224,32 @@ void main() {
         );
       });
 
+      test('passes debuggingOptions with useWasm to device.createFlutterDevice', () async {
+        final device = FakeDevice(
+          isLocalEmulator: true,
+          platformType: PlatformType.web,
+          targetPlatform: TargetPlatform.web_javascript,
+        );
+        testDeviceManager.devices = <Device>[device];
+        final command = RunCommand(
+          appleContext: FakeAppleContext(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          toolContext: toolContext,
+          webRunnerFactory: fakeWebRunnerFactory,
+        );
+        final CommandRunner<void> runner = TestFlutterCommandRunner(
+          deviceManager: testDeviceManager,
+          featureFlags: FakeFeatureFlags(),
+          toolContext: toolContext,
+        )..addCommand(command);
+        await runner.run(<String>['run', '--no-pub', '--no-hot', '--wasm']);
+
+        expect(device.lastCreateFlutterDeviceDebuggingOptions?.webConfig.useWasm, isTrue);
+      });
+
       test('throws a ToolExit when using the skwasm renderer without --wasm', () async {
         final command = RunCommand(
           appleContext: FakeAppleContext(),
@@ -2097,7 +2125,7 @@ class TestDeviceManager extends DeviceManager {
   }
 }
 
-class FakeDevice extends Fake implements Device {
+class FakeDevice extends Fake with DefaultCreateFlutterDevice implements Device {
   FakeDevice({
     this._isLocalEmulator = false,
     this._targetPlatform = TargetPlatform.ios,
@@ -2184,6 +2212,33 @@ class FakeDevice extends Fake implements Device {
   PlatformType get platformType => _platformType;
 
   late bool startAppSuccess;
+  DebuggingOptions? lastCreateFlutterDeviceDebuggingOptions;
+
+  @override
+  Future<FlutterDevice> createFlutterDevice({
+    required BuildInfo buildInfo,
+    required FlutterProject flutterProject,
+    required ToolContext toolContext,
+    DebuggingOptions? debuggingOptions,
+    Map<String, Object?> platformArgs = const <String, Object?>{},
+    ResidentCompilerFactory residentCompilerFactory = const ResidentCompilerFactory(),
+    TargetModel? targetModelOverride,
+    UrlTunneller? urlTunneller,
+    String? userIdentifier,
+  }) {
+    lastCreateFlutterDeviceDebuggingOptions = debuggingOptions;
+    return super.createFlutterDevice(
+      buildInfo: buildInfo,
+      debuggingOptions: debuggingOptions,
+      flutterProject: flutterProject,
+      platformArgs: platformArgs,
+      residentCompilerFactory: residentCompilerFactory,
+      targetModelOverride: targetModelOverride,
+      toolContext: toolContext,
+      urlTunneller: urlTunneller,
+      userIdentifier: userIdentifier,
+    );
+  }
 
   @override
   DevFSWriter? createDevFSWriter(ApplicationPackage? app, String? userIdentifier) {
@@ -2384,7 +2439,7 @@ class CapturingAppDomain extends AppDomain {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: toolContext,
         ),
         assetBundleFactory: _FakeAssetBundleFactory(),

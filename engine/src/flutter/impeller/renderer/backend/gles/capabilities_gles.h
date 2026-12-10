@@ -12,6 +12,7 @@
 #include "impeller/core/formats.h"
 #include "impeller/core/shader_types.h"
 #include "impeller/geometry/size.h"
+#include "impeller/renderer/backend/gles/formats_gles.h"
 #include "impeller/renderer/capabilities.h"
 
 namespace impeller {
@@ -119,6 +120,14 @@ class CapabilitiesGLES final
   // |Capabilities|
   bool SupportsTextureArrays() const override;
 
+  /// @brief Which vertex attribute formats beyond the OpenGL ES 2.0 floor this
+  ///        context can consume, used to translate a `VertexAttributeFormat`
+  ///        into its `glVertexAttribPointer` arguments.
+  const VertexFormatSupportGLES& GetVertexFormatSupport() const;
+
+  // |Capabilities|
+  bool SupportsVertexFormat(VertexAttributeFormat format) const override;
+
   // |Capabilities|
   size_t GetMaxInstancedVertexAttributes() const override;
 
@@ -172,6 +181,9 @@ class CapabilitiesGLES final
       CompressedTextureFamily family) const override;
 
   // |Capabilities|
+  bool SupportsFloat16Formats() const override;
+
+  // |Capabilities|
   PixelFormat GetDefaultColorFormat() const override;
 
   // |Capabilities|
@@ -215,10 +227,12 @@ class CapabilitiesGLES final
   bool supports_texture_compression_etc2_ = false;
   bool supports_texture_compression_astc_ = false;
   bool supports_texture_compression_astc_hdr_ = false;
+  bool supports_float16_formats_ = false;
   uint32_t max_sampler_anisotropy_ = 1;
   size_t max_instanced_vertex_attributes_ = 0;
   int32_t max_shader_compiler_threads_ = 0;
   PixelFormat default_glyph_atlas_format_ = PixelFormat::kUnknown;
+  VertexFormatSupportGLES vertex_format_support_;
 };
 
 }  // namespace impeller

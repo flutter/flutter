@@ -1891,6 +1891,8 @@ void Canvas::SaveLayer(const Paint& paint,
               subpass_coverage.GetLeftTop().y -
                   std::floor(subpass_coverage.GetLeftTop().y));
   }
+  const Rect adjusted_subpass_coverage =
+      subpass_coverage.Shift(-coverage_origin_adjustment);
   if (subpass_size.IsEmpty()) {
     return SkipUntilMatchingRestore(total_content_depth);
   }
@@ -1906,7 +1908,8 @@ void Canvas::SaveLayer(const Paint& paint,
   std::shared_ptr<FilterContents> backdrop_filter_contents;
   Point local_position = Point(0, 0);
   if (backdrop_filter) {
-    local_position = subpass_coverage.GetOrigin() - GetGlobalPassPosition();
+    local_position =
+        adjusted_subpass_coverage.GetOrigin() - GetGlobalPassPosition();
 
     std::shared_ptr<Texture> input_texture;
 
@@ -2021,8 +2024,8 @@ void Canvas::SaveLayer(const Paint& paint,
                                              subpass_size,              //
                                              Color::BlackTransparent()  //
                                              )));
-  save_layer_state_.push_back(SaveLayerState{
-      paint_copy, subpass_coverage.Shift(-coverage_origin_adjustment)});
+  save_layer_state_.push_back(
+      SaveLayerState{paint_copy, adjusted_subpass_coverage});
 
   CanvasStackEntry entry;
   entry.transform = transform_stack_.back().transform;
@@ -2094,6 +2097,8 @@ bool Canvas::Restore() {
 
     SaveLayerState save_layer_state = save_layer_state_.back();
     save_layer_state_.pop_back();
+    // Must be popped before FlipBackdrop, which replays the parent clips.
+    clip_coverage_stack_.PopSubpass();
     auto global_pass_position = GetGlobalPassPosition();
 
     std::shared_ptr<Contents> contents = CreateContentsForSubpassTarget(
@@ -2144,7 +2149,10 @@ bool Canvas::Restore() {
         // to the render target texture so far need to execute before it's bound
         // for blending (otherwise the blend pass will end up executing before
         // all the previous commands in the active pass).
-        auto input_texture = FlipBackdrop(GetGlobalPassPosition());
+        auto input_texture = FlipBackdrop(GetGlobalPassPosition(),  //
+                                          /*should_remove_texture=*/false,
+                                          /*should_use_onscreen=*/false,
+                                          /*post_depth_increment=*/true);
         if (!input_texture) {
           return false;
         }
@@ -2162,7 +2170,6 @@ bool Canvas::Restore() {
     }
 
     element_entity.Render(renderer_, *render_passes_.back().GetRenderPass());
-    clip_coverage_stack_.PopSubpass();
     transform_stack_.pop_back();
 
     // We don't need to restore clips if a saveLayer was performed, as the clip
@@ -2237,20 +2244,32 @@ bool Canvas::AttemptBlurredTextOptimization(
 // fidelity rendering. This is a somewhat arbitrary cutoff
 static constexpr Scalar kMaxTextScale = 250;
 
+std::optional<flutter::DlPath> Canvas::GetTextFramePath(
+    const TextFrame& text_frame,
+    const Matrix& transform) {
+  Scalar max_scale = transform.GetMaxBasisLengthXY();
+  if (max_scale * text_frame.GetRuns()[0].GetFont().GetMetrics().point_size <=
+      kMaxTextScale) {
+    return std::nullopt;
+  }
+  absl::StatusOr<flutter::DlPath> path = text_frame.GetPath();
+  if (!path.ok()) {
+    return std::nullopt;
+  }
+  return std::move(path).value();
+}
+
 void Canvas::DrawTextFrame(const std::shared_ptr<TextFrame>& text_frame,
                            Point position,
                            const Paint& paint) {
-  Scalar max_scale = GetCurrentTransform().GetMaxBasisLengthXY();
-  if (max_scale * text_frame->GetRuns()[0].GetFont().GetMetrics().point_size >
-      kMaxTextScale) {
-    absl::StatusOr<flutter::DlPath> path = text_frame->GetPath();
-    if (path.ok()) {
-      Save(1);
-      Concat(Matrix::MakeTranslation(position));
-      DrawPath(path.value(), paint);
-      Restore();
-      return;
-    }
+  std::optional<flutter::DlPath> path =
+      GetTextFramePath(*text_frame, GetCurrentTransform());
+  if (path.has_value()) {
+    Save(1);
+    Concat(Matrix::MakeTranslation(position));
+    DrawPath(path.value(), paint);
+    Restore();
+    return;
   }
 
   Entity entity;

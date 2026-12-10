@@ -5,7 +5,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
-import '_accessibility_evaluations.dart';
+import 'accessibility_evaluations.dart';
 import 'binding.dart';
 import 'service_extensions.dart';
 
@@ -32,7 +32,7 @@ abstract final class AccessibilityInspectorKeys {
   /// violated accessibility rule.
   static const String rule = 'rule';
 
-  /// Issue map key containing the human-readable [Violation.reason] describing
+  /// Issue map key containing the human-readable [AccessibilityViolation.reason] describing
   /// why the rule was violated.
   static const String description = 'description';
 }
@@ -178,19 +178,22 @@ class AccessibilityInspector {
 
     final issues = <Map<String, Object?>>[];
 
-    final evaluations = <AccessibilityEvaluation>[
-      MinimumTapTargetEvaluation(size: minSize),
-      const LabeledTapTargetEvaluation(),
-      const UnlabeledLeafNodeEvaluation(),
+    final evaluations = <(AccessibilityEvaluationType, AccessibilityEvaluation)>[
+      (AccessibilityEvaluationType.minimumTapTarget, MinimumTapTargetEvaluation(size: minSize)),
+      (AccessibilityEvaluationType.labeledTapTarget, const LabeledTapTargetEvaluation()),
+      (AccessibilityEvaluationType.unlabeledLeafNode, const UnlabeledLeafNodeEvaluation()),
     ];
 
-    for (final evaluation in evaluations) {
-      final EvaluationResult result = await evaluation.evaluate(WidgetsBinding.instance);
-      for (final Violation violation in result.violations) {
+    for (final (AccessibilityEvaluationType type, AccessibilityEvaluation evaluation)
+        in evaluations) {
+      final AccessibilityEvaluationResult result = await evaluation.evaluate(
+        WidgetsBinding.instance,
+      );
+      for (final AccessibilityViolation violation in result.violations) {
         if (violation.node.owner == semanticsOwner) {
           issues.add(<String, Object?>{
             AccessibilityInspectorKeys.nodeId: violation.node.id,
-            AccessibilityInspectorKeys.rule: evaluation.type.name,
+            AccessibilityInspectorKeys.rule: type.name,
             AccessibilityInspectorKeys.description: violation.reason,
           });
         }

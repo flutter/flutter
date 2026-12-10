@@ -2,12 +2,16 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/dds.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
+import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/tools/shader_compiler.dart';
@@ -70,8 +74,110 @@ void main() {
 
       expect(flutterDevice1.stopEchoingDeviceLogCount, 1);
       expect(flutterDevice2.stopEchoingDeviceLogCount, 1);
-      expect(device2.wasDisposed, true);
-      expect(device1.wasDisposed, true);
+      expect(flutterDevice1.wasDisposed, true);
+      expect(flutterDevice2.wasDisposed, true);
+    });
+  });
+
+  group('cold restart', () {
+    test('supportsRestart and reloadIsRestart delegate to FlutterDevice.supportsRestart', () {
+      final fs = MemoryFileSystem.test();
+      final toolContext = FakeToolContext(
+        cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
+        fs: fs,
+      );
+      final nativeDevice = FakeFlutterDevice(FakeDevice());
+      final coldRestartDevice = FakeFlutterDevice(FakeDevice())..canRestart = true;
+
+      final ColdRunner nativeRunner = createColdRunner(
+        <FlutterDevice>[nativeDevice],
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+        target: 'main.dart',
+        toolContext: toolContext,
+      );
+      expect(nativeRunner.supportsRestart, false);
+      expect(nativeRunner.reloadIsRestart, false);
+
+      final ColdRunner coldRestartRunner = createColdRunner(
+        <FlutterDevice>[coldRestartDevice],
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+        target: 'main.dart',
+        toolContext: toolContext,
+      );
+      expect(coldRestartRunner.supportsRestart, true);
+      expect(coldRestartRunner.reloadIsRestart, true);
+
+      final ColdRunner mixedRunner = createColdRunner(
+        <FlutterDevice>[nativeDevice, coldRestartDevice],
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+        target: 'main.dart',
+        toolContext: toolContext,
+      );
+      expect(mixedRunner.supportsRestart, false);
+    });
+
+    test('restart invokes performRestart and handles ToolExit, Exception, and null', () async {
+      final fs = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      final flutterDevice = FakeFlutterDevice(FakeDevice())..canRestart = true;
+      final ColdRunner runner = createColdRunner(
+        <FlutterDevice>[flutterDevice],
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+        stayResident: false,
+        target: 'main.dart',
+        toolContext: FakeToolContext(
+          cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
+          fs: fs,
+          logger: logger,
+        ),
+      );
+
+      final OperationResult okResult = await runner.restart(fullRestart: true);
+      expect(okResult.isOk, true);
+      expect(flutterDevice.performRestartCount, 1);
+      expect(logger.statusText, contains('Restarted application in'));
+
+      flutterDevice.onPerformRestart = () => throwToolExit('compile failed');
+      final OperationResult compileFailure = await runner.restart(fullRestart: true);
+      expect(compileFailure.code, 1);
+      expect(compileFailure.message, 'Failed to recompile application.');
+      expect(compileFailure.fatal, false);
+
+      flutterDevice.onPerformRestart = () => throw Exception('wip disconnected');
+      final OperationResult fatalFailure = await runner.restart(fullRestart: true);
+      expect(fatalFailure.code, 1);
+      expect(fatalFailure.message, contains('wip disconnected'));
+      expect(fatalFailure.fatal, true);
+
+      flutterDevice.onPerformRestart = () => false;
+      final OperationResult noClientsResult = await runner.restart(fullRestart: true);
+      expect(noClientsResult.isOk, true);
+      expect(noClientsResult.noClientsConnected, true);
+      expect(logger.statusText, contains(kNoClientConnectedMessage));
+
+      flutterDevice.onPerformRestart = () => null;
+      await expectLater(runner.restart(fullRestart: true), throwsA(isA<StateError>()));
+    });
+
+    test('run completes connectionInfoCompleter when defersServiceProtocolConnection without service protocol', () async {
+      final fs = MemoryFileSystem.test();
+      final flutterDevice = FakeFlutterDevice(FakeDevice())..defersServiceProtocolConnection = true;
+      final ColdRunner runner = createColdRunner(
+        <FlutterDevice>[flutterDevice],
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.release),
+        stayResident: false,
+        target: 'main.dart',
+        toolContext: FakeToolContext(
+          cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
+          fs: fs,
+        ),
+      );
+      final connectionInfoCompleter = Completer<DebugConnectionInfo>();
+
+      final int exitCode = await runner.run(connectionInfoCompleter: connectionInfoCompleter);
+
+      expect(exitCode, 0);
+      expect(connectionInfoCompleter.isCompleted, true);
     });
   });
 
@@ -157,11 +263,47 @@ class FakeFlutterDevice extends Fake implements FlutterDevice {
   @override
   final Device device;
 
+  @override
+  DevFS? devFS;
+
+  @override
+  bool defersServiceProtocolConnection = false;
+
+  bool canRestart = false;
+
+  @override
+  bool supportsRestart({required bool hotMode}) => canRestart;
+
+  @override
+  bool supportsDebugRuntime = true;
+
+  @override
+  bool supportsProfileServiceProtocol = true;
+
+  @override
+  bool usesSharedDartPluginRegistry = true;
+
   int stopEchoingDeviceLogCount = 0;
 
   @override
   Future<void> stopEchoingDeviceLog() async {
     stopEchoingDeviceLogCount += 1;
+  }
+
+  bool wasDisposed = false;
+
+  @override
+  Future<void> dispose() async {
+    wasDisposed = true;
+  }
+
+  int performRestartCount = 0;
+  bool? Function()? onPerformRestart;
+
+  @override
+  Future<bool?> performRestart({required ResidentRunner runner}) async {
+    performRestartCount += 1;
+    return onPerformRestart != null ? onPerformRestart!() : true;
   }
 
   @override

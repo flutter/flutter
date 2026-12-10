@@ -118,6 +118,10 @@ enum WidgetsServiceExtensions {
   /// Name of service extension that, when called, will perform accessibility
   /// evaluations on the widget tree and return the results.
   ///
+  /// This extension should only be called after semantics has been enabled
+  /// (for example, by calling [AccessibilityServiceExtensions.enableSemantics])
+  /// and a frame has been rendered since.
+  ///
   /// See also:
   ///
   /// * [WidgetsBinding.initServiceExtensions], where the service extension is

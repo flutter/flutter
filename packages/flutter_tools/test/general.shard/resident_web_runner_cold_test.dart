@@ -22,7 +22,8 @@ import 'package:flutter_tools/src/isolated/resident_web_runner.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/template.dart';
-import 'package:flutter_tools/src/vmservice.dart';
+import 'package:flutter_tools/src/web/web_debug_config.dart';
+import 'package:flutter_tools/src/web/web_device.dart';
 import 'package:test/fake.dart';
 
 import '../src/common.dart';
@@ -58,7 +59,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -89,6 +90,49 @@ name: my_app
     expect(debugConnectionInfo.wsUri, null);
   });
 
+  test('Can run with enableExpressionEvaluation enabled when generator is null', () async {
+    final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
+    final residentWebRunner = ResidentWebRunner(
+      mockFlutterDevice,
+      applicationPackageFactory: FlutterApplicationPackageFactory(
+        androidSdkBuilder: () => null,
+        plistParserBuilder: FakePlistParser.new,
+        templateLocator: const TemplateLocator(flutterRoot: ''),
+        toolContext: FakeToolContext(fs: fileSystem),
+      ),
+      assetBundleFactory: AssetBundleFactory.defaultInstance(
+        fileSystem: fileSystem,
+        flutterRoot: getFlutterRoot(),
+        logger: BufferLogger.test(),
+        platform: FakePlatform(),
+      ),
+      flutterProject: project,
+      debuggingOptions: DebuggingOptions.enabled(
+        BuildInfo.profile,
+        platformOptions: const <PlatformDebuggingOptions>[
+          WebDebugConfig(enableExpressionEvaluation: true),
+        ],
+      ),
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+      buildTargets: const BuildTargetsImpl(),
+      featureFlags: TestFeatureFlags(),
+      toolContext: FakeToolContext(
+        fs: fileSystem,
+        systemClock: SystemClock.fixed(DateTime(0, 0, 0)),
+      ),
+      analytics: getInitializedFakeAnalyticsInstance(
+        fs: fileSystem,
+        fakeFlutterVersion: FakeFlutterVersion(),
+      ),
+    );
+
+    final connectionInfoCompleter = Completer<DebugConnectionInfo>();
+    unawaited(residentWebRunner.run(connectionInfoCompleter: connectionInfoCompleter));
+    final DebugConnectionInfo debugConnectionInfo = await connectionInfoCompleter.future;
+
+    expect(debugConnectionInfo.wsUri, null);
+  });
+
   // Regression test for https://github.com/flutter/flutter/issues/60613
   test('ResidentWebRunner calls appFailedToStart if initial compilation fails', () async {
     final FlutterProject project = FlutterProject.fromDirectoryTest(fileSystem.currentDirectory);
@@ -97,7 +141,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -133,7 +177,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -168,7 +212,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -206,7 +250,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -287,11 +331,18 @@ class FakeWebDevice extends Fake implements Device {
   }
 }
 
-class FakeFlutterDevice extends Fake implements FlutterDevice {
-  FakeFlutterDevice(this.device);
+class FakeFlutterDevice extends WebCapabilityFlutterDevice {
+  FakeFlutterDevice(FakeWebDevice super.device)
+    : super(
+        buildInfo: BuildInfo.release,
+        developmentShaderCompiler: const FakeShaderCompiler(),
+        generator: null,
+        targetPlatform: TargetPlatform.web_javascript,
+        toolContext: FakeToolContext(),
+      );
 
   @override
-  final FakeWebDevice device;
+  FakeWebDevice get device => super.device! as FakeWebDevice;
 
   DevFS? _devFS;
 
@@ -300,12 +351,6 @@ class FakeFlutterDevice extends Fake implements FlutterDevice {
 
   @override
   set devFS(DevFS? value) {}
-
-  @override
-  FlutterVmService? vmService;
-
-  @override
-  final DevelopmentShaderCompiler developmentShaderCompiler = const FakeShaderCompiler();
 
   @override
   Future<void> handleHotRestart() async {}

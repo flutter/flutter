@@ -169,7 +169,7 @@ void main() {
         appleContext: FakeAppleContext(),
         featureFlags: featureFlags ?? TestFeatureFlags(isNativeAssetsEnabled: true),
         pub: pub ?? const ThrowingPub(),
-        templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
+        templateLocator: TemplateLocator(flutterRoot: cache.flutterRoot),
         templateRenderer: const MustacheTemplateRenderer(),
         toolContext: FakeToolContext(
           fs: fs,
