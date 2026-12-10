@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #include <algorithm>
+#include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <iterator>
@@ -568,6 +569,16 @@ Settings SettingsFromCommandLine(const fml::CommandLine& command_line,
       command_line.HasOption(FlagForSwitch(Switch::kImpellerUseSdFs));
   settings.impeller_use_sdf_instancing =
       command_line.HasOption(FlagForSwitch(Switch::kImpellerSdfInstancing));
+
+  // EXPERIMENT ONLY, DO NOT LAND. Lets a DeviceLab task A/B the SDF flags in a
+  // single job: on desktop, the flutter tool owns FLUTTER_ENGINE_SWITCHES, but
+  // the app inherits the tool's environment.
+  if (std::getenv("FLUTTER_EXPERIMENT_SDF") != nullptr) {
+    settings.impeller_use_sdfs = true;
+  }
+  if (std::getenv("FLUTTER_EXPERIMENT_SDF_INSTANCING") != nullptr) {
+    settings.impeller_use_sdf_instancing = true;
+  }
   settings.impeller_top_left_default_framebuffer_origin =
       command_line.HasOption(
           FlagForSwitch(Switch::kImpellerTopLeftDefaultFramebufferOrigin));
