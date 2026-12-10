@@ -124,7 +124,7 @@ dependencies:
   hooks: 2.2.0
   data_assets: 0.20.0
   record_use: 1.1.1
-  html: 0.15.7
+  html: 0.15.8
   http: 1.6.0
   http_multi_server: 3.2.3
   http_parser: 4.1.2
@@ -222,4 +222,4 @@ dependencies:
 dev_dependencies:
   ffigen: 23.0.0
 
-# PUBSPEC CHECKSUM: s6lh14
+# PUBSPEC CHECKSUM: toibdo
