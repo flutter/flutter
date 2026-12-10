@@ -128,7 +128,8 @@ test_suite(
 # (packages/flutter_tools/BUILD.bazel's apple_shard) --
 # with the macOS and iOS cases of two of the Android shard's files
 # (apple_cases_shard), which build hello_world and a created project with
-# Xcode the same way.
+# Xcode the same way -- but for the created project's ios case, which wants
+# a development team and is with the signed tests below.
 test_suite(
     name = "apple_tool_tests",
     tests = [
@@ -140,7 +141,9 @@ test_suite(
 # The Apple tests that sign for an iOS device (`flutter build ios` without
 # --no-codesign, an add-to-app project's device build): an Apple development
 # certificate in the keychain and a provisioning profile, which a CI Mac has
-# and a developer's may not. Run by name on such a Mac; manual otherwise.
+# and a developer's may not. With them the one case that signs nothing and
+# wants the certificate all the same, for the development team `flutter
+# create` takes from it. Run by name on such a Mac; manual otherwise.
 test_suite(
     name = "apple_signed_tool_tests",
     tags = ["manual"],
