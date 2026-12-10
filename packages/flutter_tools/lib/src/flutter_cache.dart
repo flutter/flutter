@@ -17,7 +17,6 @@ import 'base/logger.dart';
 import 'base/os.dart' show OperatingSystemUtils;
 import 'base/platform.dart';
 import 'base/process.dart';
-import 'build_info.dart';
 import 'cache.dart';
 import 'dart/package_map.dart';
 import 'dart/pub.dart';
@@ -313,9 +312,9 @@ class MacOSEngineArtifacts extends EngineCachedArtifact {
 
 /// Artifacts required for desktop Windows builds.
 ///
-/// Besides the host architecture, this includes the architectures that the
-/// host can cross-build for (see [getDesktopCrossBuildTargets]), so that
-/// Windows Arm64 hosts can build windows-x64 apps.
+/// On Windows Arm64 hosts, this also includes the windows-x64 artifacts, so
+/// that they can build windows-x64 apps. The x64 tools, like gen_snapshot, run
+/// through the built-in x64 emulation of Windows on Arm.
 class WindowsEngineArtifacts extends EngineCachedArtifact {
   WindowsEngineArtifacts(Cache cache, {required this._platform})
     : super('windows-sdk', cache, DevelopmentArtifact.windows);
@@ -334,16 +333,12 @@ class WindowsEngineArtifacts extends EngineCachedArtifact {
       final String arch = cache.getHostPlatformArchName();
       return <List<String>>[
         ..._getWindowsDesktopBinaryDirs(arch),
-        for (final TargetPlatform target in getDesktopCrossBuildTargets(cache.osUtils.hostPlatform))
-          if (target.os == TargetOperatingSystem.windows) ...<List<String>>[
-            // FlutterSdk only downloads the artifacts.zip (with icudtl.dat)
-            // of the host architecture.
-            <String>[
-              'windows-${target.cpuArch.name}',
-              'windows-${target.cpuArch.name}/artifacts.zip',
-            ],
-            ..._getWindowsDesktopBinaryDirs(target.cpuArch.name),
-          ],
+        if (_platform.isWindows && arch == 'arm64') ...<List<String>>[
+          // FlutterSdk only downloads the artifacts.zip (with icudtl.dat) of
+          // the host architecture.
+          <String>['windows-x64', 'windows-x64/artifacts.zip'],
+          ..._getWindowsDesktopBinaryDirs('x64'),
+        ],
       ];
     }
     return const <List<String>>[];

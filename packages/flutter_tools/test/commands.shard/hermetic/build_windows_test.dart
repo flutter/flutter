@@ -655,7 +655,7 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
       createTestCommandRunner(
         command,
       ).run(const <String>['windows', '--release', '--no-pub', '--target-platform=windows-arm64']),
-      throwsToolExit(message: 'Building for windows-arm64 is not supported on windows-x64 hosts.'),
+      throwsToolExit(message: '"cross-building" only supported on Windows Arm64 hosts.'),
     );
   });
 

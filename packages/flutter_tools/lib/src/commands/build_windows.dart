@@ -95,12 +95,10 @@ class BuildWindowsCommand extends BuildSubCommand {
       throwToolExit('"build windows" only supported on Windows hosts.');
     }
 
-    if (needCrossBuild && !getDesktopCrossBuildTargets(os.hostPlatform).contains(targetPlatform)) {
-      throwToolExit(
-        'Building for ${targetPlatform.getName()} is not supported on '
-        'windows-${os.hostPlatform.cpuArchName} hosts. '
-        'Only Windows Arm64 hosts can build for another architecture (windows-x64).',
-      );
+    // Cross-building is only supported on Arm64 hosts, which run the x64
+    // engine tools through emulation.
+    if (os.hostPlatform != HostPlatform.windows_arm64 && needCrossBuild) {
+      throwToolExit('"cross-building" only supported on Windows Arm64 hosts.');
     }
     if (needCrossBuild && !_featureFlags.isWindowsCrossBuildEnabled) {
       throwToolExit(

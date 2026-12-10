@@ -590,26 +590,6 @@ void main() {
     expect(CpuArch.riscv64.name, 'riscv64');
   });
 
-  test('getDesktopCrossBuildTargets only allows windows-x64 on Windows Arm64 hosts', () {
-    for (final hostPlatform in <HostPlatform>[
-      HostPlatform.darwin_x64,
-      HostPlatform.darwin_arm64,
-      HostPlatform.linux_x64,
-      HostPlatform.linux_arm64,
-      HostPlatform.linux_riscv64,
-      HostPlatform.windows_x64,
-      HostPlatform.windows_arm64,
-    ]) {
-      expect(
-        getDesktopCrossBuildTargets(hostPlatform),
-        hostPlatform == HostPlatform.windows_arm64
-            ? <TargetPlatform>[TargetPlatform.windows_x64]
-            : isEmpty,
-        reason: '$hostPlatform',
-      );
-    }
-  });
-
   group('getCurrentHostPlatform', () {
     test('returns darwin host platform on macOS', () {
       final platform = FakePlatform(operatingSystem: 'macos');
