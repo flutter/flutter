@@ -525,6 +525,8 @@ bool KHRSwapchainImplVK::Present(
     sync->acquire_fence_pending = true;
     cancel_pending.Release();
     TrackSwapchainSubmissionWithFenceWaiter(context, sync->pending_submission);
+    context.GetGPUTracer()->ReleaseCommandBufferOnFence(
+        context, *sync->final_cmd_buffer);
   }
 
   //----------------------------------------------------------------------------

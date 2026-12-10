@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:typed_data';
 
@@ -12,42 +13,115 @@ import 'package:ui/src/engine/skwasm/skwasm_impl.dart';
 import 'package:ui/ui.dart' as ui;
 
 import '../common/test_initialization.dart';
+import '../ui/utils.dart';
 
 void main() {
   internalBootstrapBrowserTest(() => testMain);
 }
 
-/// The number of native images currently alive.
+/// Reads the live native object count at [index] in `skwasmGetLiveObjectCounts`.
 ///
-/// The index matches `imageCount` in `SkwasmRenderer.dumpDebugInfo`.
-int _liveImageCount() => withStackScope((StackScope scope) {
+/// Indices match the order in `SkwasmRenderer.dumpDebugInfo`.
+int _liveObjectCount(int index) => withStackScope((StackScope scope) {
   final Pointer<Uint32> counts = scope.allocUint32Array(28);
   skwasmGetLiveObjectCounts(counts);
-  return counts[17];
+  return counts[index];
 });
 
-/// The number of native pictures currently alive.
-///
-/// The index matches `pictureCount` in `SkwasmRenderer.dumpDebugInfo`.
-int _livePictureCount() => withStackScope((StackScope scope) {
-  final Pointer<Uint32> counts = scope.allocUint32Array(28);
-  skwasmGetLiveObjectCounts(counts);
-  return counts[20];
-});
+int _liveImageCount() => _liveObjectCount(17);
+int _livePictureCount() => _liveObjectCount(20);
+int _livePictureRecorderCount() => _liveObjectCount(21);
+int _liveShaderCount() => _liveObjectCount(22);
+int _liveRuntimeEffectCount() => _liveObjectCount(23);
+int _liveStringCount() => _liveObjectCount(24);
 
-/// The number of native picture recorders currently alive.
-///
-/// The index matches `pictureRecorderCount` in `SkwasmRenderer.dumpDebugInfo`.
-int _livePictureRecorderCount() => withStackScope((StackScope scope) {
-  final Pointer<Uint32> counts = scope.allocUint32Array(28);
-  skwasmGetLiveObjectCounts(counts);
-  return counts[21];
-});
+String _shaderBundle(String source, {List<Object?> uniforms = const <Object?>[]}) =>
+    jsonEncode(<String, Object?>{
+      'sksl': <String, Object?>{
+        'entrypoint': 'main',
+        'shader': source,
+        'stage': 1,
+        'uniforms': uniforms,
+      },
+    });
 
 void testMain() {
   setUpUnitTests(setUpTestViewDimensions: false);
 
   group('Skwasm native memory', () {
+    test('EngineFragmentProgram.dispose releases its native runtime effect once', () {
+      final int runtimeEffectsBefore = _liveRuntimeEffectCount();
+      final program = EngineFragmentProgram.fromBytes(
+        'valid',
+        utf8.encode(_shaderBundle('half4 main(float2 fragCoord) { return half4(1.0); }')),
+      );
+      expect(_liveRuntimeEffectCount(), runtimeEffectsBefore + 1);
+
+      program.dispose();
+      expect(_liveRuntimeEffectCount(), runtimeEffectsBefore);
+
+      program.dispose();
+      expect(_liveRuntimeEffectCount(), runtimeEffectsBefore);
+    });
+
+    test('Rebuilding a FragmentShader after a uniform change releases the old native shader', () {
+      final program = EngineFragmentProgram.fromBytes(
+        'uniform',
+        utf8.encode(
+          _shaderBundle(
+            'uniform float u_value;\nhalf4 main(float2 fragCoord) { return half4(u_value); }',
+            uniforms: <Object?>[
+              <String, Object?>{
+                'array_elements': 0,
+                'bit_width': 32,
+                'columns': 1,
+                'location': 0,
+                'name': 'u_value',
+                'rows': 1,
+                'type': 10,
+              },
+            ],
+          ),
+        ),
+      );
+      final shader = program.fragmentShader() as EngineFragmentShader;
+      final int shadersBefore = _liveShaderCount();
+
+      for (var i = 0; i < 3; i++) {
+        shader.setFloat(0, i.toDouble());
+        expect(shader.backendShader.debugDisposed, isFalse);
+        expect(_liveShaderCount(), shadersBefore + 1, reason: 'after rebuild $i');
+      }
+
+      shader.dispose();
+      expect(_liveShaderCount(), shadersBefore);
+      program.dispose();
+    });
+
+    test(
+      'Invalid SkSL does not leak native runtime effects or strings',
+      () {
+        final int runtimeEffectsBefore = _liveRuntimeEffectCount();
+        final int stringsBefore = _liveStringCount();
+        expect(
+          () => EngineFragmentProgram.fromBytes(
+            'invalid',
+            utf8.encode(_shaderBundle('half4 main(float2 fragCoord) { return undefinedColor; }')),
+          ),
+          throwsA(
+            isA<Exception>().having(
+              (Exception e) => e.toString(),
+              'toString()',
+              contains('\nSkSL Error:\n'),
+            ),
+          ),
+        );
+        expect(_liveRuntimeEffectCount(), runtimeEffectsBefore);
+        expect(_liveStringCount(), stringsBefore);
+      },
+      skip: isWimp, // https://github.com/flutter/flutter/issues/175431
+    );
+
     test('SkwasmImage.clone share same handle and box', () {
       final pixels = Uint8List(4);
       final SkwasmImage backendImage = createSkwasmImageFromPixels(

@@ -5,7 +5,6 @@
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:completion/completion.dart';
-import 'package:file/file.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../android/gradle_utils.dart';
@@ -35,6 +34,7 @@ import '../experimental/extension_manager.dart';
 import '../features.dart';
 import '../ios/plist_parser.dart';
 import '../macos/cocoapods.dart';
+import '../reporting/analytics_provider.dart';
 import '../resident_runner.dart';
 import '../template.dart';
 import '../tester/flutter_tester.dart';
@@ -42,6 +42,40 @@ import '../version.dart';
 import '../web/web_device.dart';
 import 'flutter_command.dart';
 import 'local_engine.dart';
+
+/// Dependencies required by [FlutterCommandRunner].
+abstract interface class FlutterCommandRunnerContext
+    implements
+        AnalyticsProvider,
+        AndroidContextProvider,
+        ApplicationPackageFactoryProvider,
+        ArtifactsProvider,
+        BotDetectorProvider,
+        CacheProvider,
+        CocoaPodsProvider,
+        DeviceManagerProvider,
+        DevtoolsLauncherProvider,
+        DoctorProvider,
+        ExtensionManagerProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FlutterVersionProvider,
+        GradleUtilsProvider,
+        LocalEngineLocatorProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        OutputPreferencesProvider,
+        PlatformProvider,
+        PlistParserProvider,
+        ProcessManagerProvider,
+        PubProvider,
+        ShutdownHooksProvider,
+        StdioProvider,
+        SystemClockProvider,
+        TemplatePathProviderProvider,
+        TemplateRendererProvider,
+        ToolContextProvider,
+        UserMessagesProvider {}
 
 /// Common flutter command line options.
 abstract final class FlutterGlobalOptions {
@@ -442,11 +476,24 @@ class FlutterCommandRunner extends CommandRunner<void> {
               .command ??
           current;
     }
+    var rebuiltAnyParser = false;
     while (current != null) {
       if (current case final FlutterCommand flutterCommand) {
+        final ArgParser previousParser = flutterCommand.argParser;
         await flutterCommand.initializeDynamicOptions();
+        if (!identical(previousParser, flutterCommand.argParser)) {
+          rebuiltAnyParser = true;
+        }
       }
       current = current.parent;
+    }
+    if (rebuiltAnyParser) {
+      // `initializeDynamicOptions()` rebuilds `command.argParser` via `ExtensionArgParserMixin`,
+      // so `_argParser` must re-register command parsers before `super.run(args)` parses CLI flags.
+      final OutputPreferences outputPreferences = toolContext.outputPreferences;
+      _updateArgParser(
+        wrapColumn: outputPreferences.wrapText ? outputPreferences.wrapColumn : null,
+      );
     }
   }
 
