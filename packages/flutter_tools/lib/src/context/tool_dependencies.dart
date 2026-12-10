@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 
+import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -72,6 +73,7 @@ import '../native_assets.dart';
 import '../persistent_tool_state.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import '../reporting/crash_reporting.dart';
 import '../reporting/unified_analytics.dart';
 import '../resident_runner.dart';
@@ -81,6 +83,7 @@ import '../version.dart';
 import '../web/chrome.dart';
 import '../web/web_runner.dart';
 import '../web/workflow.dart';
+import '../windows/visual_studio.dart';
 import '../windows/windows_workflow.dart';
 import 'android_context.dart';
 import 'apple_context.dart';
@@ -103,121 +106,486 @@ import 'web_context.dart';
 /// only the contexts and services that command needs. Passing
 /// [ToolDependencies] itself into commands or services would expose the whole
 /// graph to every component and turn it into a service locator.
-class ToolDependencies {
+class ToolDependencies
+    implements
+        AnalyticsProvider,
+        AndroidBuilderProvider,
+        AndroidContextProvider,
+        AndroidSdkLocatorProvider,
+        AndroidStudioLocatorProvider,
+        AndroidWorkflowProvider,
+        AppleContextProvider,
+        ApplicationPackageFactoryProvider,
+        ArtifactsProvider,
+        AssetBundleFactoryProvider,
+        BotDetectorProvider,
+        BuildSystemProvider,
+        BuildTargetsProvider,
+        CacheProvider,
+        CocoaPodsProvider,
+        CocoaPodsValidatorProvider,
+        ConfigProvider,
+        CrashReporterProvider,
+        CustomDevicesConfigProvider,
+        DeviceManagerProvider,
+        DevtoolsLauncherProvider,
+        DoctorProvider,
+        EmulatorManagerProvider,
+        ExtensionBuildManagerProvider,
+        ExtensionCleanManagerProvider,
+        ExtensionManagerProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        FlutterHookRunnerProvider,
+        FlutterProjectFactoryProvider,
+        FlutterVersionProvider,
+        GitProvider,
+        GradleUtilsProvider,
+        IOSSimulatorUtilsProvider,
+        IOSWorkflowProvider,
+        JavaLocatorProvider,
+        LocalEngineLocatorProvider,
+        LoggerProvider,
+        MDnsVmServiceDiscoveryProvider,
+        MacOSWorkflowProvider,
+        NativeAssetsBuilderProvider,
+        OperatingSystemUtilsProvider,
+        OutputPreferencesProvider,
+        PersistentToolStateProvider,
+        PlatformProvider,
+        PlistParserProvider,
+        PreRunValidatorProvider,
+        ProcessInfoProvider,
+        ProcessManagerProvider,
+        ProcessUtilsProvider,
+        PubProvider,
+        ShutdownHooksProvider,
+        SignalsProvider,
+        StdioProvider,
+        SystemClockProvider,
+        TemplatePathProviderProvider,
+        TemplateRendererProvider,
+        TerminalProvider,
+        ToolContextProvider,
+        UserMessagesProvider,
+        VisualStudioProvider,
+        WebContextProvider,
+        WebRunnerFactoryProvider,
+        WindowsWorkflowProvider,
+        XCDeviceProvider,
+        XcodeProjectInterpreterProvider,
+        XcodeProvider {
   ToolDependencies({
     required this.analytics,
-    required this.androidBuilder,
+    required AndroidBuilder androidBuilder,
     required this.androidContext,
+    AndroidSdkLocator? androidSdkLocator,
+    AndroidStudioLocator? androidStudioLocator,
     required this.androidWorkflow,
     required this.appleContext,
-    required this.applicationPackageFactory,
+    required ApplicationPackageFactory applicationPackageFactory,
     required this.assetBundleFactory,
     required this.buildSystem,
     required this.buildTargets,
     required this.crashReporter,
-    required this.deviceManager,
+    required DeviceManager deviceManager,
     required this.devtoolsLauncher,
-    required this.doctor,
-    required this.emulatorManager,
+    required Doctor doctor,
+    required EmulatorManager emulatorManager,
     required this.extensionBuildManager,
     required this.extensionCleanManager,
     required this.extensionManager,
     required this.featureFlags,
+    JavaLocator? javaLocator,
     required this.macOSWorkflow,
     required this.mdnsVmServiceDiscovery,
-    required this.pub,
+    required Pub pub,
     required this.templatePathProvider,
     required this.templateRenderer,
     required this.toolContext,
     required this.webContext,
     required this.windowsWorkflow,
     this.flutterHookRunner,
+    this._visualStudioBuilder,
     this.webRunnerFactory,
+  }) : _androidBuilderBuilder = (() => androidBuilder),
+       androidSdkLocator = androidSdkLocator ?? AndroidSdkLocator(() => androidContext.androidSdk),
+       androidStudioLocator =
+           androidStudioLocator ?? AndroidStudioLocator(() => androidContext.androidStudio),
+       _applicationPackageFactoryBuilder = (() => applicationPackageFactory),
+       _cocoaPodsBuilder = (() => appleContext.cocoaPods),
+       _cocoapodsValidatorBuilder = (() => appleContext.cocoapodsValidator),
+       _deviceManagerBuilder = (() => deviceManager),
+       _doctorBuilder = (() => doctor),
+       _emulatorManagerBuilder = (() => emulatorManager),
+       _gradleUtilsBuilder = (() => androidContext.gradleUtils),
+       _iosSimulatorUtilsBuilder = (() => appleContext.iosSimulatorUtils),
+       _iosWorkflowBuilder = (() => appleContext.iosWorkflow),
+       javaLocator = javaLocator ?? JavaLocator(() => androidContext.java),
+       _plistParserBuilder = (() => appleContext.plistParser),
+       _pubBuilder = (() => pub),
+       _xcdeviceBuilder = (() => appleContext.xcdevice),
+       _xcodeBuilder = (() => appleContext.xcode),
+       _xcodeProjectInterpreterBuilder = (() => appleContext.xcodeProjectInterpreter);
+
+  ToolDependencies._({
+    required this.analytics,
+    required this._androidBuilderBuilder,
+    required this.androidContext,
+    required this.androidSdkLocator,
+    required this.androidStudioLocator,
+    required this.androidWorkflow,
+    required this.appleContext,
+    required this._applicationPackageFactoryBuilder,
+    required this.assetBundleFactory,
+    required this.buildSystem,
+    required this.buildTargets,
+    required this._cocoaPodsBuilder,
+    required this._cocoapodsValidatorBuilder,
+    required this.crashReporter,
+    required this._deviceManagerBuilder,
+    required this.devtoolsLauncher,
+    required this._doctorBuilder,
+    required this._emulatorManagerBuilder,
+    required this.extensionBuildManager,
+    required this.extensionCleanManager,
+    required this.extensionManager,
+    required this.featureFlags,
+    required this.flutterHookRunner,
+    required this._gradleUtilsBuilder,
+    required this._iosSimulatorUtilsBuilder,
+    required this._iosWorkflowBuilder,
+    required this.javaLocator,
+    required this.macOSWorkflow,
+    required this.mdnsVmServiceDiscovery,
+    required this._plistParserBuilder,
+    required this._pubBuilder,
+    required this.templatePathProvider,
+    required this.templateRenderer,
+    required this.toolContext,
+    required this._visualStudioBuilder,
+    required this.webContext,
+    required this.webRunnerFactory,
+    required this.windowsWorkflow,
+    required this._xcdeviceBuilder,
+    required this._xcodeBuilder,
+    required this._xcodeProjectInterpreterBuilder,
   });
 
+  /// Copies [other] without eagerly triggering any lazy service builders.
+  ///
+  /// Intended for thin composition-root subclasses (such as
+  /// [ExecutableToolDependencies] or embedder-specific overrides) that expose
+  /// narrow command/tool contexts or override a single service like [fs].
+  @protected
+  ToolDependencies.from(ToolDependencies other)
+    : analytics = other.analytics,
+      _androidBuilderBuilder = (() => other.androidBuilder),
+      androidContext = other.androidContext,
+      androidSdkLocator = other.androidSdkLocator,
+      androidStudioLocator = other.androidStudioLocator,
+      androidWorkflow = other.androidWorkflow,
+      appleContext = other.appleContext,
+      _applicationPackageFactoryBuilder = (() => other.applicationPackageFactory),
+      assetBundleFactory = other.assetBundleFactory,
+      buildSystem = other.buildSystem,
+      buildTargets = other.buildTargets,
+      _cocoaPodsBuilder = (() => other.cocoaPods),
+      _cocoapodsValidatorBuilder = (() => other.cocoapodsValidator),
+      crashReporter = other.crashReporter,
+      _deviceManagerBuilder = (() => other.deviceManager),
+      devtoolsLauncher = other.devtoolsLauncher,
+      _doctorBuilder = (() => other.doctor),
+      _emulatorManagerBuilder = (() => other.emulatorManager),
+      extensionBuildManager = other.extensionBuildManager,
+      extensionCleanManager = other.extensionCleanManager,
+      extensionManager = other.extensionManager,
+      featureFlags = other.featureFlags,
+      flutterHookRunner = other.flutterHookRunner,
+      _gradleUtilsBuilder = (() => other.gradleUtils),
+      _iosSimulatorUtilsBuilder = (() => other.iosSimulatorUtils),
+      _iosWorkflowBuilder = (() => other.iosWorkflow),
+      javaLocator = other.javaLocator,
+      macOSWorkflow = other.macOSWorkflow,
+      mdnsVmServiceDiscovery = other.mdnsVmServiceDiscovery,
+      _plistParserBuilder = (() => other.plistParser),
+      _pubBuilder = (() => other.pub),
+      templatePathProvider = other.templatePathProvider,
+      templateRenderer = other.templateRenderer,
+      toolContext = other.toolContext,
+      _visualStudioBuilder = (() => other.visualStudio),
+      webContext = other.webContext,
+      webRunnerFactory = other.webRunnerFactory,
+      windowsWorkflow = other.windowsWorkflow,
+      _xcdeviceBuilder = (() => other.xcdevice),
+      _xcodeBuilder = (() => other.xcode),
+      _xcodeProjectInterpreterBuilder = (() => other.xcodeProjectInterpreter);
+
+  final AndroidBuilder Function() _androidBuilderBuilder;
+  final ApplicationPackageFactory Function() _applicationPackageFactoryBuilder;
+  final CocoaPods Function() _cocoaPodsBuilder;
+  final CocoaPodsValidator Function() _cocoapodsValidatorBuilder;
+  final DeviceManager Function() _deviceManagerBuilder;
+  final Doctor Function() _doctorBuilder;
+  final EmulatorManager Function() _emulatorManagerBuilder;
+  final GradleUtils Function() _gradleUtilsBuilder;
+  final IOSSimulatorUtils Function() _iosSimulatorUtilsBuilder;
+  final IOSWorkflow Function() _iosWorkflowBuilder;
+  final PlistParser Function() _plistParserBuilder;
+  final Pub Function() _pubBuilder;
+  final VisualStudio Function()? _visualStudioBuilder;
+  final XCDevice Function() _xcdeviceBuilder;
+  final Xcode Function() _xcodeBuilder;
+  final XcodeProjectInterpreter Function() _xcodeProjectInterpreterBuilder;
+
   /// Telemetry and analytics reporter for command and feature usage.
+  @override
   final Analytics analytics;
 
   /// Builder for Android APK, AAR, and App Bundle artifacts.
-  final AndroidBuilder androidBuilder;
+  @override
+  late final AndroidBuilder androidBuilder = _androidBuilderBuilder();
 
   /// Sub-context containing Android-specific platform services.
+  @override
   final AndroidContext androidContext;
 
+  /// Locates and caches the local Android SDK installation.
+  @override
+  final AndroidSdkLocator androidSdkLocator;
+
+  /// Locates and caches local Android Studio installations.
+  @override
+  final AndroidStudioLocator androidStudioLocator;
+
   /// Evaluates host readiness and toolchain requirements for Android workflows.
+  @override
   final AndroidWorkflow androidWorkflow;
 
   /// Sub-context containing Apple platform services.
+  @override
   final AppleContext appleContext;
 
   /// Factory for creating target-platform [ApplicationPackage] instances.
-  final ApplicationPackageFactory applicationPackageFactory;
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory =
+      _applicationPackageFactoryBuilder();
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
 
   /// Factory for creating [AssetBundle] instances.
+  @override
   final AssetBundleFactory assetBundleFactory;
 
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
   /// High-performance compilation and build pipeline orchestrator.
+  @override
   final BuildSystem buildSystem;
 
   /// Factory interface for constructing compile and bundle build targets.
+  @override
   final BuildTargets buildTargets;
 
+  @override
+  Cache get cache => toolContext.cache;
+
+  /// Interacts with and executes CocoaPods dependency management commands.
+  @override
+  late final CocoaPods cocoaPods = _cocoaPodsBuilder();
+
+  /// Validates the host CocoaPods installation health and doctor status.
+  @override
+  late final CocoaPodsValidator cocoapodsValidator = _cocoapodsValidatorBuilder();
+
+  @override
+  Config get config => toolContext.config;
+
   /// Captures and submits unhandled tool crash reports and stack traces.
+  @override
   final CrashReporter crashReporter;
 
+  @override
+  CustomDevicesConfig get customDevicesConfig => toolContext.customDevicesConfig;
+
   /// Manager for discovering and filtering connected target devices.
-  final DeviceManager deviceManager;
+  @override
+  late final DeviceManager deviceManager = _deviceManagerBuilder();
 
   /// Launcher for the Dart DevTools debugger and analysis server.
+  @override
   final DevtoolsLauncher devtoolsLauncher;
 
   /// System health diagnostics and toolchain validator.
-  final Doctor doctor;
+  @override
+  late final Doctor doctor = _doctorBuilder();
 
   /// Manager for discovering, launching, and creating emulators.
-  final EmulatorManager emulatorManager;
+  @override
+  late final EmulatorManager emulatorManager = _emulatorManagerBuilder();
 
   /// Manager for querying custom build targets and executing builds via tool extensions.
+  @override
   final ExtensionBuildManager extensionBuildManager;
 
   /// Manager for delegating project-specific clean operations to tool extensions.
+  @override
   final ExtensionCleanManager extensionCleanManager;
 
   /// Manager for discovering and communicating with active tool extensions.
+  @override
   final ExtensionManager extensionManager;
 
   /// Feature flags that govern tool capabilities and rollouts.
+  @override
   final FeatureFlags featureFlags;
 
+  @override
+  late final FileSystemUtils fileSystemUtils = FileSystemUtils(fileSystem: fs, platform: platform);
+
   /// Runner for Dart build and link hooks when supported by the embedder.
+  @override
   final FlutterHookRunner? flutterHookRunner;
 
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  Git get git => toolContext.git;
+
+  /// Utility helpers for interacting with Gradle builds and resolving project configs.
+  @override
+  late final GradleUtils gradleUtils = _gradleUtilsBuilder();
+
+  /// Manages discovery, booting, and queries for iOS simulator devices.
+  @override
+  late final IOSSimulatorUtils iosSimulatorUtils = _iosSimulatorUtilsBuilder();
+
+  /// Evaluates host readiness and toolchain requirements for iOS workflows.
+  @override
+  late final IOSWorkflow iosWorkflow = _iosWorkflowBuilder();
+
+  /// Locates and caches the local Java JDK installation.
+  @override
+  final JavaLocator javaLocator;
+
+  @override
+  LocalEngineLocator get localEngineLocator => toolContext.localEngineLocator;
+
+  @override
+  Logger get logger => toolContext.logger;
+
   /// Evaluates host readiness and toolchain requirements for macOS workflows.
+  @override
   final MacOSWorkflow macOSWorkflow;
 
   /// mDNS discovery service for locating Dart VM Service instances on local networks.
+  @override
   final MDnsVmServiceDiscovery mdnsVmServiceDiscovery;
 
+  @override
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => toolContext.nativeAssetsBuilder;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  OutputPreferences get outputPreferences => toolContext.outputPreferences;
+
+  @override
+  PersistentToolState get persistentToolState => toolContext.persistentToolState;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  /// Parses Apple Property List (`.plist`) XML and binary format files.
+  @override
+  late final PlistParser plistParser = _plistParserBuilder();
+
+  @override
+  PreRunValidator get preRunValidator => toolContext.preRunValidator;
+
+  @override
+  ProcessInfo get processInfo => toolContext.processInfo;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+
   /// Interface for interacting with the `pub` package manager.
-  final Pub pub;
+  @override
+  late final Pub pub = _pubBuilder();
+
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  Signals get signals => toolContext.signals;
+
+  @override
+  Stdio get stdio => toolContext.stdio;
+
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
 
   /// Resolves filesystem paths for Flutter project templates and template images.
+  @override
   final TemplatePathProvider templatePathProvider;
 
   /// Renderer for mustache project and platform templates.
+  @override
   final TemplateRenderer templateRenderer;
 
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
   /// Core container holding host environment and SDK configuration dependencies.
+  @override
   final ToolContext toolContext;
 
+  @override
+  UserMessages get userMessages => toolContext.userMessages;
+
+  /// Lazily creates and caches the [VisualStudio] instance (unless explicitly
+  /// overridden via a builder).
+  @override
+  late final VisualStudio visualStudio =
+      _visualStudioBuilder?.call() ?? VisualStudio(toolContext: toolContext);
+
   /// Sub-context containing web platform services.
+  @override
   final WebContext webContext;
 
   /// Factory for creating web resident runners when supported by the embedder.
+  @override
   final WebRunnerFactory? webRunnerFactory;
 
   /// Evaluates host readiness and toolchain requirements for Windows workflows.
+  @override
   final WindowsWorkflow windowsWorkflow;
+
+  /// Discovers and interacts with physical iOS devices attached to the host.
+  @override
+  late final XCDevice xcdevice = _xcdeviceBuilder();
+
+  /// Inspects and validates the host Xcode installation and SDK version compliance.
+  @override
+  late final Xcode xcode = _xcodeBuilder();
+
+  /// Evaluates Xcode project settings, schemes, and target configurations.
+  @override
+  late final XcodeProjectInterpreter xcodeProjectInterpreter = _xcodeProjectInterpreterBuilder();
 
   /// Bootstraps the dependency graph and constructs all contexts.
   ///
@@ -287,6 +655,7 @@ class ToolDependencies {
     TemplatePathProvider? templatePathProvider,
     AnsiTerminal? terminal,
     UserMessages? userMessages,
+    VisualStudio? visualStudio,
     WebContext? webContext,
     WebFlutterDeviceBuilder? webFlutterDeviceBuilder,
     WebRunnerFactory? webRunnerFactory,
@@ -412,20 +781,11 @@ class ToolDependencies {
     // depends on FlutterProjectFactory. The project factory resolves feature
     // flags lazily to break this cycle.
     late final FeatureFlags finalFeatureFlags;
+    late final ToolDependencies toolDependencies;
 
     late final PlistParser finalPlistParser =
         plistParser ??
         PlistParser(fileSystem: finalFS, processManager: finalProcessManager, logger: finalLogger);
-
-    late final ToolContext finalToolContext;
-
-    late final XcodeProjectInterpreter finalXcodeProjectInterpreter =
-        xcodeProjectInterpreter ??
-        XcodeProjectInterpreter(analytics: finalAnalytics, toolContext: finalToolContext);
-
-    late final Xcode finalXcode =
-        xcode ??
-        Xcode(toolContext: finalToolContext, xcodeProjectInterpreter: finalXcodeProjectInterpreter);
 
     final FlutterProjectFactory finalProjectFactory =
         projectFactory ??
@@ -435,8 +795,8 @@ class ToolDependencies {
           fileSystem: finalFS,
           logger: finalLogger,
           plistParser: finalPlistParser,
-          xcodeBuilder: () => finalXcode,
-          xcodeProjectInterpreterBuilder: () => finalXcodeProjectInterpreter,
+          xcodeBuilder: () => toolDependencies.xcode,
+          xcodeProjectInterpreterBuilder: () => toolDependencies.xcodeProjectInterpreter,
         );
 
     final finalOS = OperatingSystemUtils(
@@ -447,7 +807,6 @@ class ToolDependencies {
     );
 
     late final Artifacts finalArtifacts;
-    late final Pub finalPub;
 
     final Cache finalCache =
         cache ??
@@ -459,7 +818,7 @@ class ToolDependencies {
           platform: finalPlatform,
           osUtils: finalOS,
           projectFactory: finalProjectFactory,
-          pub: () => finalPub,
+          pub: () => toolDependencies.pub,
           stdio: finalStdio,
         );
 
@@ -568,7 +927,7 @@ class ToolDependencies {
       ),
     };
 
-    finalToolContext = ToolContext(
+    final finalToolContext = ToolContext(
       artifacts: finalArtifacts,
       botDetector: finalBotDetector,
       cache: finalCache,
@@ -623,121 +982,28 @@ class ToolDependencies {
           platform: finalPlatform,
         );
 
-    finalPub = pub ?? Pub(featureFlags: finalFeatureFlags, toolContext: finalToolContext);
-
-    // 11. AppleContext Dependencies
-    late final CocoaPods finalCocoaPods =
-        cocoaPods ??
-        CocoaPods(
-          analytics: finalAnalytics,
-          toolContext: finalToolContext,
-          xcodeProjectInterpreter: finalXcodeProjectInterpreter,
-        );
-
-    late final CocoaPodsValidator finalCocoapodsValidator =
-        cocoapodsValidator ?? CocoaPodsValidator(finalCocoaPods, finalUserMessages);
-
-    late final XCDevice finalXCDevice =
-        xcdevice ??
-        XCDevice(
-          analytics: finalAnalytics,
-          cocoaPods: finalCocoaPods,
-          featureFlags: finalFeatureFlags,
-          iproxy: IProxy(
-            artifacts: finalArtifacts,
-            logger: finalLogger,
-            processManager: finalProcessManager,
-            dyLdLibEntry: finalCache.dyLdLibEntry,
-          ),
-          mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
-          plistParser: finalPlistParser,
-          templatePathProvider: finalTemplatePathProvider,
-          templateRenderer: templateRenderer,
-          toolContext: finalToolContext,
-          xcode: finalXcode,
-          xcodeProjectInterpreter: finalXcodeProjectInterpreter,
-        );
-
-    late final IOSWorkflow finalIOSWorkflow =
-        iosWorkflow ??
-        IOSWorkflow(featureFlags: finalFeatureFlags, xcode: finalXcode, platform: finalPlatform);
-
-    late final IOSSimulatorUtils finalIOSSimulatorUtils =
-        iosSimulatorUtils ??
-        IOSSimulatorUtils(
-          analytics: finalAnalytics,
-          cocoaPods: finalCocoaPods,
-          featureFlags: finalFeatureFlags,
-          mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
-          plistParser: finalPlistParser,
-          templateRenderer: templateRenderer,
-          toolContext: finalToolContext,
-          xcode: finalXcode,
-          xcodeProjectInterpreter: finalXcodeProjectInterpreter,
-        );
-
-    // 12. AndroidContext Dependencies
-    final AndroidSdk? Function() finalAndroidSdkBuilder = androidSdk != null
-        ? () => androidSdk
-        : () => AndroidSdk.locateAndroidSdk(toolContext: finalToolContext);
-
-    final AndroidStudio? Function() finalAndroidStudioBuilder = androidStudio != null
-        ? () => androidStudio
-        : () => AndroidStudio.latestValid(
-            plistParser: finalPlistParser,
-            toolContext: finalToolContext,
-          );
-
-    late final AndroidContext finalAndroidContext;
-
-    final Java? Function() finalJavaBuilder = java != null
-        ? () => java
-        : () => Java.find(
-            androidStudioBuilder: () => finalAndroidContext.androidStudio,
-            config: finalConfig,
-            fileSystem: finalFS,
-            logger: finalLogger,
-            platform: finalPlatform,
-            processManager: finalProcessManager,
-          );
-
-    final GradleUtils Function() finalGradleUtilsBuilder = gradleUtils != null
-        ? () => gradleUtils
-        : () => GradleUtils(
-            platform: finalPlatform,
-            logger: finalLogger,
-            cache: finalCache,
-            operatingSystemUtils: finalOS,
-          );
-
-    finalAndroidContext = AndroidContext(
-      androidSdkBuilder: finalAndroidSdkBuilder,
-      androidStudioBuilder: finalAndroidStudioBuilder,
-      gradleUtilsBuilder: finalGradleUtilsBuilder,
-      javaBuilder: finalJavaBuilder,
+    // 11. Platform Contexts and Workflows
+    final finalAndroidContext = AndroidContext(
+      androidSdkBuilder: () => toolDependencies.androidSdkLocator.androidSdk,
+      androidStudioBuilder: () => toolDependencies.androidStudioLocator.androidStudio,
+      gradleUtilsBuilder: () => toolDependencies.gradleUtils,
+      javaBuilder: () => toolDependencies.javaLocator.java,
     );
 
-    // 13. EmulatorManager and DeviceManager Dependencies
+    final finalAppleContext = AppleContext(
+      cocoaPodsBuilder: () => toolDependencies.cocoaPods,
+      cocoapodsValidatorBuilder: () => toolDependencies.cocoapodsValidator,
+      iosSimulatorUtilsBuilder: () => toolDependencies.iosSimulatorUtils,
+      iosWorkflowBuilder: () => toolDependencies.iosWorkflow,
+      plistParserBuilder: () => toolDependencies.plistParser,
+      xcdeviceBuilder: () => toolDependencies.xcdevice,
+      xcodeBuilder: () => toolDependencies.xcode,
+      xcodeProjectInterpreterBuilder: () => toolDependencies.xcodeProjectInterpreter,
+    );
+
     final finalAndroidWorkflow = AndroidWorkflow(
-      androidSdkBuilder: () => finalAndroidContext.androidSdk,
+      androidSdkBuilder: () => toolDependencies.androidSdkLocator.androidSdk,
       featureFlags: finalFeatureFlags,
-    );
-
-    final extensionManager = ExtensionManager(
-      entryPoints: extensionEntryPoints,
-      featureFlags: finalFeatureFlags,
-      toolContext: finalToolContext,
-    );
-    finalShutdownHooks.addShutdownHook(extensionManager.dispose);
-
-    final finalEmulatorManager = EmulatorManager(
-      androidWorkflow: finalAndroidWorkflow,
-      iosWorkflow: finalIOSWorkflow,
-      javaBuilder: () => finalAndroidContext.java,
-      toolContext: finalToolContext,
-      xcode: finalXcode,
-      androidSdkBuilder: () => finalAndroidContext.androidSdk,
-      extensionManager: extensionManager,
     );
 
     final finalMacOSWorkflow = MacOSWorkflow(
@@ -750,33 +1016,12 @@ class ToolDependencies {
       platform: finalPlatform,
     );
 
-    final appleContext = AppleContext(
-      cocoaPodsBuilder: () => finalCocoaPods,
-      cocoapodsValidatorBuilder: () => finalCocoapodsValidator,
-      iosSimulatorUtilsBuilder: () => finalIOSSimulatorUtils,
-      iosWorkflowBuilder: () => finalIOSWorkflow,
-      plistParserBuilder: () => finalPlistParser,
-      xcdeviceBuilder: () => finalXCDevice,
-      xcodeBuilder: () => finalXcode,
-      xcodeProjectInterpreterBuilder: () => finalXcodeProjectInterpreter,
+    final extensionManager = ExtensionManager(
+      entryPoints: extensionEntryPoints,
+      featureFlags: finalFeatureFlags,
+      toolContext: finalToolContext,
     );
-
-    final AndroidBuilder finalAndroidBuilder =
-        androidBuilder ??
-        AndroidGradleBuilder.fromContexts(
-          analytics: finalAnalytics,
-          androidContext: finalAndroidContext,
-          toolContext: finalToolContext,
-        );
-
-    final ApplicationPackageFactory finalApplicationPackageFactory =
-        applicationPackageFactory ??
-        FlutterApplicationPackageFactory(
-          androidSdkBuilder: () => finalAndroidContext.androidSdk,
-          plistParserBuilder: () => appleContext.plistParser,
-          templatePathProvider: finalTemplatePathProvider,
-          toolContext: finalToolContext,
-        );
+    finalShutdownHooks.addShutdownHook(extensionManager.dispose);
 
     final extensionBuildManager = ExtensionBuildManager(
       extensionManager: extensionManager,
@@ -806,81 +1051,191 @@ class ToolDependencies {
               WebWorkflow(featureFlags: finalFeatureFlags, platform: finalPlatform),
         );
 
-    final DeviceManager finalDeviceManager =
-        deviceManager ??
-        FlutterDeviceManager(
-          analytics: finalAnalytics,
-          androidBuilder: finalAndroidBuilder,
-          androidSdkBuilder: () => finalAndroidContext.androidSdk,
-          androidWorkflow: finalAndroidWorkflow,
-          appleContext: appleContext,
-          applicationPackageFactory: finalApplicationPackageFactory,
-          buildSystem: finalBuildSystem,
-          buildTargets: finalBuildTargets,
-          extensionBuildManager: extensionBuildManager,
-          extensionManager: extensionManager,
-          featureFlags: finalFeatureFlags,
-          macOSWorkflow: finalMacOSWorkflow,
-          mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
-          templateRenderer: templateRenderer,
-          toolContext: finalToolContext,
-          webContext: finalWebContext,
-          windowsWorkflow: finalWindowsWorkflow,
-        );
-
-    // 14. Doctor
-    final Doctor finalDoctor =
-        doctor ??
-        Doctor(
-          analytics: finalAnalytics,
-          cache: finalCache,
-          clock: finalSystemClock,
-          logger: finalLogger,
-          validatorsProviderBuilder: ({ExtensionManager? extensionManager}) =>
-              doctorValidatorsProvider ??
-              DoctorValidatorsProvider.create(
-                androidContext: finalAndroidContext,
-                androidWorkflow: finalAndroidWorkflow,
-                appleContext: appleContext,
-                deviceManager: finalDeviceManager,
-                extensionManager: extensionManager,
-                featureFlags: finalFeatureFlags,
-                httpClientFactory: httpClientFactory,
-                toolContext: finalToolContext,
-                webContext: finalWebContext,
-                windowsWorkflow: finalWindowsWorkflow,
-              ),
-        );
-
-    return ToolDependencies(
+    // 12. Assemble ToolDependencies with lazy service builders
+    toolDependencies = ToolDependencies._(
       analytics: finalAnalytics,
-      androidBuilder: finalAndroidBuilder,
+      androidBuilderBuilder: () =>
+          androidBuilder ??
+          AndroidGradleBuilder.fromContexts(
+            analytics: finalAnalytics,
+            androidContext: finalAndroidContext,
+            toolContext: finalToolContext,
+          ),
       androidContext: finalAndroidContext,
+      androidSdkLocator: androidSdk != null
+          ? AndroidSdkLocator.fixed(androidSdk)
+          : AndroidSdkLocator(() => AndroidSdk.locateAndroidSdk(toolContext: finalToolContext)),
+      androidStudioLocator: androidStudio != null
+          ? AndroidStudioLocator.fixed(androidStudio)
+          : AndroidStudioLocator(
+              () => AndroidStudio.latestValid(
+                plistParser: toolDependencies.plistParser,
+                toolContext: finalToolContext,
+              ),
+            ),
       androidWorkflow: finalAndroidWorkflow,
-      appleContext: appleContext,
-      applicationPackageFactory: finalApplicationPackageFactory,
+      appleContext: finalAppleContext,
+      applicationPackageFactoryBuilder: () =>
+          applicationPackageFactory ??
+          FlutterApplicationPackageFactory(
+            androidSdkBuilder: () => toolDependencies.androidSdkLocator.androidSdk,
+            plistParserBuilder: () => toolDependencies.plistParser,
+            templatePathProvider: finalTemplatePathProvider,
+            toolContext: finalToolContext,
+          ),
       assetBundleFactory: finalAssetBundleFactory,
       buildSystem: finalBuildSystem,
       buildTargets: finalBuildTargets,
+      cocoaPodsBuilder: () =>
+          cocoaPods ??
+          CocoaPods(
+            analytics: finalAnalytics,
+            toolContext: finalToolContext,
+            xcodeProjectInterpreter: toolDependencies.xcodeProjectInterpreter,
+          ),
+      cocoapodsValidatorBuilder: () =>
+          cocoapodsValidator ?? CocoaPodsValidator(toolDependencies.cocoaPods, finalUserMessages),
       crashReporter: finalCrashReporter,
-      deviceManager: finalDeviceManager,
+      deviceManagerBuilder: () =>
+          deviceManager ??
+          FlutterDeviceManager(
+            analytics: finalAnalytics,
+            androidBuilder: toolDependencies.androidBuilder,
+            androidSdkBuilder: () => toolDependencies.androidSdkLocator.androidSdk,
+            androidWorkflow: finalAndroidWorkflow,
+            appleContext: finalAppleContext,
+            applicationPackageFactory: toolDependencies.applicationPackageFactory,
+            buildSystem: finalBuildSystem,
+            buildTargets: finalBuildTargets,
+            extensionBuildManager: extensionBuildManager,
+            extensionManager: extensionManager,
+            featureFlags: finalFeatureFlags,
+            macOSWorkflow: finalMacOSWorkflow,
+            mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
+            templateRenderer: templateRenderer,
+            toolContext: finalToolContext,
+            webContext: finalWebContext,
+            windowsWorkflow: finalWindowsWorkflow,
+          ),
       devtoolsLauncher: finalDevtoolsLauncher,
-      doctor: finalDoctor,
-      emulatorManager: finalEmulatorManager,
+      doctorBuilder: () =>
+          doctor ??
+          Doctor(
+            analytics: finalAnalytics,
+            cache: finalCache,
+            clock: finalSystemClock,
+            logger: finalLogger,
+            validatorsProviderBuilder: ({ExtensionManager? extensionManager}) =>
+                doctorValidatorsProvider ??
+                DoctorValidatorsProvider.create(
+                  androidContext: finalAndroidContext,
+                  androidWorkflow: finalAndroidWorkflow,
+                  appleContext: finalAppleContext,
+                  deviceManager: toolDependencies.deviceManager,
+                  extensionManager: extensionManager,
+                  featureFlags: finalFeatureFlags,
+                  httpClientFactory: httpClientFactory,
+                  toolContext: finalToolContext,
+                  webContext: finalWebContext,
+                  windowsWorkflow: finalWindowsWorkflow,
+                ),
+          ),
+      emulatorManagerBuilder: () => EmulatorManager(
+        androidWorkflow: finalAndroidWorkflow,
+        iosWorkflow: toolDependencies.iosWorkflow,
+        javaBuilder: () => toolDependencies.javaLocator.java,
+        toolContext: finalToolContext,
+        xcode: toolDependencies.xcode,
+        androidSdkBuilder: () => toolDependencies.androidSdkLocator.androidSdk,
+        extensionManager: extensionManager,
+      ),
       extensionBuildManager: extensionBuildManager,
       extensionCleanManager: extensionCleanManager,
       extensionManager: extensionManager,
       featureFlags: finalFeatureFlags,
       flutterHookRunner: flutterHookRunner,
+      gradleUtilsBuilder: () =>
+          gradleUtils ??
+          GradleUtils(
+            platform: finalPlatform,
+            logger: finalLogger,
+            cache: finalCache,
+            operatingSystemUtils: finalOS,
+          ),
+      iosSimulatorUtilsBuilder: () =>
+          iosSimulatorUtils ??
+          IOSSimulatorUtils(
+            analytics: finalAnalytics,
+            cocoaPods: toolDependencies.cocoaPods,
+            featureFlags: finalFeatureFlags,
+            mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
+            plistParser: toolDependencies.plistParser,
+            templateRenderer: templateRenderer,
+            toolContext: finalToolContext,
+            xcode: toolDependencies.xcode,
+            xcodeProjectInterpreter: toolDependencies.xcodeProjectInterpreter,
+          ),
+      iosWorkflowBuilder: () =>
+          iosWorkflow ??
+          IOSWorkflow(
+            featureFlags: finalFeatureFlags,
+            xcode: toolDependencies.xcode,
+            platform: finalPlatform,
+          ),
+      javaLocator: java != null
+          ? JavaLocator.fixed(java)
+          : JavaLocator(
+              () => Java.find(
+                androidStudioBuilder: () => toolDependencies.androidStudioLocator.androidStudio,
+                config: finalConfig,
+                fileSystem: finalFS,
+                logger: finalLogger,
+                platform: finalPlatform,
+                processManager: finalProcessManager,
+              ),
+            ),
       macOSWorkflow: finalMacOSWorkflow,
       mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
-      pub: finalPub,
+      plistParserBuilder: () => finalPlistParser,
+      pubBuilder: () => pub ?? Pub(featureFlags: finalFeatureFlags, toolContext: finalToolContext),
       templatePathProvider: finalTemplatePathProvider,
       templateRenderer: templateRenderer,
       toolContext: finalToolContext,
+      visualStudioBuilder: visualStudio != null ? () => visualStudio : null,
       webContext: finalWebContext,
       webRunnerFactory: webRunnerFactory,
       windowsWorkflow: finalWindowsWorkflow,
+      xcdeviceBuilder: () =>
+          xcdevice ??
+          XCDevice(
+            analytics: finalAnalytics,
+            cocoaPods: toolDependencies.cocoaPods,
+            featureFlags: finalFeatureFlags,
+            iproxy: IProxy(
+              artifacts: finalArtifacts,
+              logger: finalLogger,
+              processManager: finalProcessManager,
+              dyLdLibEntry: finalCache.dyLdLibEntry,
+            ),
+            mdnsVmServiceDiscovery: finalMDnsVmServiceDiscovery,
+            plistParser: toolDependencies.plistParser,
+            templatePathProvider: finalTemplatePathProvider,
+            templateRenderer: templateRenderer,
+            toolContext: finalToolContext,
+            xcode: toolDependencies.xcode,
+            xcodeProjectInterpreter: toolDependencies.xcodeProjectInterpreter,
+          ),
+      xcodeBuilder: () =>
+          xcode ??
+          Xcode(
+            toolContext: finalToolContext,
+            xcodeProjectInterpreter: toolDependencies.xcodeProjectInterpreter,
+          ),
+      xcodeProjectInterpreterBuilder: () =>
+          xcodeProjectInterpreter ??
+          XcodeProjectInterpreter(analytics: finalAnalytics, toolContext: finalToolContext),
     );
+
+    return toolDependencies;
   }
 }
