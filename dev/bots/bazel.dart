@@ -315,6 +315,75 @@ Future<String?> findBazelisk() async {
   return _downloadBazelisk();
 }
 
+/// The pauses between the attempts at a download a shard cannot do without
+/// (bazelisk itself, and Bazel through it): three attempts in all.
+const List<Duration> kBazelDownloadPauses = <Duration>[Duration(seconds: 5), Duration(seconds: 20)];
+
+/// Runs [attempt] until it says true: once, and once more after each of
+/// [pauses]. Whether an attempt did. [onRetry] hears of each failure that
+/// another attempt follows, with how many have failed and the pause before
+/// the next; [sleep] is the wait, a test's to replace.
+Future<bool> retried(
+  Future<bool> Function() attempt, {
+  required List<Duration> pauses,
+  void Function(int failures, Duration pause)? onRetry,
+  Future<void> Function(Duration pause) sleep = Future<void>.delayed,
+}) async {
+  for (var failures = 0; ; failures += 1) {
+    if (await attempt()) {
+      return true;
+    }
+    if (failures >= pauses.length) {
+      return false;
+    }
+    onRetry?.call(failures + 1, pauses[failures]);
+    await sleep(pauses[failures]);
+  }
+}
+
+/// Has [bazelisk] fetch the Bazel that .bazelversion names, if it has not
+/// yet: `bazelisk --version`, which needs the binary and nothing else.
+/// bazelisk downloads Bazel at its first command, once, and a connection
+/// that is reset while the file comes fails that command -- on a bot, whose
+/// task starts with no Bazel, the whole shard (a presubmit's Linux
+/// build_tests_1_5 ended so, three minutes in: "could not download Bazel ...
+/// connection reset by peer"). So the download is asked for here, up to three
+/// times ([kBazelDownloadPauses]); the commands after it find the binary.
+/// False, an error reported, when none got it.
+Future<bool> ensureBazel(String bazelisk) async {
+  ProcessResult? last;
+  final bool got = await retried(
+    () async {
+      last = await Process.run(
+        bazelisk,
+        const <String>['--version'],
+        workingDirectory: flutterRoot,
+        environment: bazelEnvironment(),
+      );
+      return last!.exitCode == 0;
+    },
+    pauses: kBazelDownloadPauses,
+    onRetry: (int failures, Duration pause) {
+      printProgress(
+        '${yellow}bazelisk did not get Bazel (attempt $failures): '
+        '${_lastLine('${last!.stderr}')}; again in ${pause.inSeconds} s$reset',
+      );
+    },
+  );
+  if (!got) {
+    foundError(<String>[
+      '${red}bazelisk could not get Bazel in ${kBazelDownloadPauses.length + 1} attempts.$reset',
+      '${last?.stderr}'.trim(),
+    ]);
+  }
+  return got;
+}
+
+String _lastLine(String text) {
+  final List<String> lines = text.trim().split('\n');
+  return lines.isEmpty ? '' : lines.last.trim();
+}
+
 Future<String?> _downloadBazelisk() async {
   final abi = Abi.current();
   final String? digest = _bazeliskDigests[abi];
@@ -335,40 +404,67 @@ Future<String?> _downloadBazelisk() async {
   );
   printProgress('Downloading bazelisk $kBazeliskVersion from $url');
   final client = HttpClient();
+  Uint8List? bytes;
+  var problem = '';
   try {
-    final HttpClientRequest request = await client.getUrl(url);
-    final HttpClientResponse response = await request.close();
-    if (response.statusCode != HttpStatus.ok) {
-      foundError(<String>[
-        '${red}Downloading $url failed: HTTP ${response.statusCode}.$reset',
-        'Install bazelisk (https://github.com/bazelbuild/bazelisk#installation) or name one in BAZELISK.',
-      ]);
-      return null;
-    }
-    final builder = BytesBuilder(copy: false);
-    await response.forEach(builder.add);
-    final Uint8List bytes = builder.takeBytes();
-    final actual = sha256.convert(bytes).toString();
-    if (actual != digest) {
-      foundError(<String>[
-        '${red}The download of $url has SHA-256 $actual, not the pinned $digest.$reset',
-      ]);
-      return null;
-    }
-    file.parent.createSync(recursive: true);
-    final partial = File('${file.path}.part');
-    partial.writeAsBytesSync(bytes, flush: true);
-    if (!Platform.isWindows) {
-      final ProcessResult chmod = Process.runSync('chmod', <String>['+x', partial.path]);
-      if (chmod.exitCode != 0) {
-        foundError(<String>['${red}chmod +x ${partial.path} failed: ${chmod.stderr}$reset']);
-        return null;
-      }
-    }
-    partial.renameSync(file.path);
+    // A connection that fails while the file comes is tried again, as
+    // [ensureBazel] has bazelisk's own download tried again.
+    await retried(
+      () async {
+        try {
+          final HttpClientRequest request = await client.getUrl(url);
+          final HttpClientResponse response = await request.close();
+          if (response.statusCode != HttpStatus.ok) {
+            await response.drain<void>();
+            problem = 'HTTP ${response.statusCode}';
+            return false;
+          }
+          final builder = BytesBuilder(copy: false);
+          await response.forEach(builder.add);
+          bytes = builder.takeBytes();
+          return true;
+        } on IOException catch (error) {
+          problem = '$error';
+          return false;
+        }
+      },
+      pauses: kBazelDownloadPauses,
+      onRetry: (int failures, Duration pause) {
+        printProgress(
+          '${yellow}Downloading $url failed (attempt $failures): $problem; '
+          'again in ${pause.inSeconds} s$reset',
+        );
+      },
+    );
   } finally {
     client.close();
   }
+  final downloaded = bytes;
+  if (downloaded == null) {
+    foundError(<String>[
+      '${red}Downloading $url failed: $problem.$reset',
+      'Install bazelisk (https://github.com/bazelbuild/bazelisk#installation) or name one in BAZELISK.',
+    ]);
+    return null;
+  }
+  final actual = sha256.convert(downloaded).toString();
+  if (actual != digest) {
+    foundError(<String>[
+      '${red}The download of $url has SHA-256 $actual, not the pinned $digest.$reset',
+    ]);
+    return null;
+  }
+  file.parent.createSync(recursive: true);
+  final partial = File('${file.path}.part');
+  partial.writeAsBytesSync(downloaded, flush: true);
+  if (!Platform.isWindows) {
+    final ProcessResult chmod = Process.runSync('chmod', <String>['+x', partial.path]);
+    if (chmod.exitCode != 0) {
+      foundError(<String>['${red}chmod +x ${partial.path} failed: ${chmod.stderr}$reset']);
+      return null;
+    }
+  }
+  partial.renameSync(file.path);
   return file.path;
 }
 
@@ -559,6 +655,9 @@ class BazelShard {
     }
     final String? bazelisk = await findBazelisk();
     if (bazelisk == null) {
+      return;
+    }
+    if (!dryRun && !await ensureBazel(bazelisk)) {
       return;
     }
     final targets = <String>[..._suites];

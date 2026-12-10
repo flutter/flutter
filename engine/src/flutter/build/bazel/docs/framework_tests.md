@@ -667,8 +667,16 @@ is what `BAZELISK` names, else the one on `PATH`, else the engine checkout's
 `third_party/bazelisk` (DEPS' `download_bazelisk`), else a download of the
 release DEPS pins (1.30.0, the asset for the host's ABI, checked against its
 SHA-256) into that directory -- a flutter_drone bot has none of the first
-three. `dev/bots/test/bazel_test.dart` tests the name and path functions,
-`test_test.dart` the `_bazel` names and `--bazel` through `--dry-run`.
+three. Both downloads a bot's task starts with are tried up to three times,
+5 s and 20 s apart: bazelisk's own, and the Bazel of `.bazelversion`, which
+bazelisk fetches at its first command and which test.dart therefore asks
+for by itself before the shard's commands (`ensureBazel`: `bazelisk
+--version`; a reset connection to releases.bazel.build had ended one
+shard's task before any test ran). `bazel_ci.py` does the same before an
+engine build and before its tests (`ensure_bazel`).
+`dev/bots/test/bazel_test.dart` tests the name and path functions and the
+retries, `test_test.dart` the `_bazel` names and `--bazel` through
+`--dry-run`.
 
 With the default on, the existing `.ci.yaml` targets are the CI targets
 (a separate target per shard would have had to start as `bringup: true`,

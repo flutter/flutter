@@ -402,7 +402,17 @@ class BuildDirectoryTest(unittest.TestCase):
     self.assertIsNone(bazel_ci.read_build_directory(out_dir))
 
 
+def bazel_at_hand(test):
+  """For a test that mocks the step's command: bazelisk has its Bazel already."""
+  patcher = unittest.mock.patch.object(bazel_ci, 'ensure_bazel', return_value=True)
+  patcher.start()
+  test.addCleanup(patcher.stop)
+
+
 class TestSuitesTest(unittest.TestCase):
+
+  def setUp(self):
+    bazel_at_hand(self)
 
   def test_the_types_suites_in_order_without_repeats(self):
     description = {'file': 'f', 'name': 'n', 'tests': HOST_DEBUG_UNOPT['tests']}
@@ -512,6 +522,7 @@ class FailedTestLogsTest(unittest.TestCase):
     self.testlogs = os.path.join(self.root, 'execroot', '_main', 'bazel-out', 'k8-dbg', 'testlogs')
     self.logs_dir = os.path.join(self.root, 'flutter_logs_dir')
     self.events = os.path.join(self.root, 'events.json')
+    bazel_at_hand(self)
 
   def log(self, relative, text='log\n'):
     """A test log as Bazel leaves it: read-only."""
@@ -708,6 +719,68 @@ class FailedTestLogsTest(unittest.TestCase):
       run.return_value.returncode = 0
       self.assertEqual(bazel_ci.run_tests(self.description(), ['engine']), 0)
     self.assertFalse([word for word in run.call_args.args[0] if 'build_event' in word])
+
+
+class EnsureBazelTest(unittest.TestCase):
+  """bazelisk's download of Bazel, asked for before a step's command."""
+
+  DESCRIPTION = {
+      'bazelisk': '/tools/bazelisk',
+      'repo_root': '/checkout',
+      'environment': {'BAZELISK_HOME': '/task/bazel_ci/bazelisk'},
+  }
+
+  def ensure(self, statuses):
+    """ensure_bazel when `bazelisk --version` returns `statuses` in turn.
+
+    What it said, the mock of the command, and the pauses it took.
+    """
+    slept = []
+    results = [unittest.mock.Mock(returncode=status) for status in statuses]
+    with unittest.mock.patch.object(bazel_ci.subprocess, 'run', side_effect=results) as run, \
+        contextlib.redirect_stderr(io.StringIO()):
+      got = bazel_ci.ensure_bazel(self.DESCRIPTION, sleep=slept.append)
+    return got, run, slept
+
+  def test_one_command_when_bazelisk_has_or_gets_bazel(self):
+    got, run, slept = self.ensure([0])
+    self.assertTrue(got)
+    self.assertEqual(run.call_count, 1)
+    self.assertEqual(run.call_args.args[0], ['/tools/bazelisk', '--version'])
+    self.assertEqual(run.call_args.kwargs['cwd'], '/checkout')
+    self.assertEqual(run.call_args.kwargs['env']['BAZELISK_HOME'], '/task/bazel_ci/bazelisk')
+    self.assertEqual(slept, [])
+
+  def test_a_failed_download_is_asked_for_again_after_a_pause(self):
+    got, run, slept = self.ensure([1, 0])
+    self.assertTrue(got)
+    self.assertEqual(run.call_count, 2)
+    self.assertEqual(slept, [bazel_ci.BAZEL_DOWNLOAD_PAUSES[0]])
+
+  def test_three_attempts_and_no_more(self):
+    got, run, slept = self.ensure([1, 1, 1])
+    self.assertFalse(got)
+    self.assertEqual(run.call_count, 3)
+    self.assertEqual(slept, list(bazel_ci.BAZEL_DOWNLOAD_PAUSES))
+    self.assertEqual(len(bazel_ci.BAZEL_DOWNLOAD_PAUSES), 2)
+
+  def test_a_step_without_bazel_fails_and_runs_nothing(self):
+    description = {
+        'file': 'f',
+        'name': 'n',
+        'tests': HOST_DEBUG_UNOPT['tests'],
+        'bazelisk': '/tools/bazelisk',
+        'startup_options': [],
+        'build_options': [],
+        'config': 'ci_host_debug_unopt',
+        'repo_root': '/checkout',
+        'environment': {},
+    }
+    with unittest.mock.patch.object(bazel_ci, 'ensure_bazel', return_value=False), \
+        unittest.mock.patch.object(bazel_ci.subprocess, 'run') as run, \
+        contextlib.redirect_stderr(io.StringIO()):
+      self.assertEqual(bazel_ci.run_tests(description, ['engine']), 1)
+    run.assert_not_called()
 
 
 class RealTableTest(unittest.TestCase):

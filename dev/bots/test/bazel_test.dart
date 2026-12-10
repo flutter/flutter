@@ -105,6 +105,78 @@ void main() {
     });
   });
 
+  group('retried', () {
+    test('stops at the first attempt that succeeds, without a pause', () async {
+      var attempts = 0;
+      final slept = <Duration>[];
+      final bool got = await retried(
+        () async {
+          attempts += 1;
+          return true;
+        },
+        pauses: kBazelDownloadPauses,
+        sleep: (Duration pause) async => slept.add(pause),
+      );
+      expect(got, isTrue);
+      expect(attempts, 1);
+      expect(slept, isEmpty);
+    });
+
+    test(
+      'tries again after each pause, and tells of each failure another attempt follows',
+      () async {
+        var attempts = 0;
+        final slept = <Duration>[];
+        final heard = <String>[];
+        final bool got = await retried(
+          () async {
+            attempts += 1;
+            return attempts == 3;
+          },
+          pauses: const <Duration>[Duration(seconds: 1), Duration(seconds: 2)],
+          onRetry: (int failures, Duration pause) => heard.add('$failures:${pause.inSeconds}'),
+          sleep: (Duration pause) async => slept.add(pause),
+        );
+        expect(got, isTrue);
+        expect(attempts, 3);
+        expect(slept, const <Duration>[Duration(seconds: 1), Duration(seconds: 2)]);
+        expect(heard, <String>['1:1', '2:2']);
+      },
+    );
+
+    test('gives up after one attempt more than there are pauses', () async {
+      var attempts = 0;
+      final heard = <int>[];
+      final bool got = await retried(
+        () async {
+          attempts += 1;
+          return false;
+        },
+        pauses: const <Duration>[Duration(seconds: 1), Duration(seconds: 2)],
+        onRetry: (int failures, Duration pause) => heard.add(failures),
+        sleep: (Duration pause) async {},
+      );
+      expect(got, isFalse);
+      expect(attempts, 3);
+      // The last failure is not followed by an attempt, and is not told of.
+      expect(heard, <int>[1, 2]);
+    });
+
+    test('makes one attempt where there is no pause', () async {
+      var attempts = 0;
+      final bool got = await retried(() async {
+        attempts += 1;
+        return false;
+      }, pauses: const <Duration>[]);
+      expect(got, isFalse);
+      expect(attempts, 1);
+    });
+
+    test("a shard's downloads are tried three times", () {
+      expect(kBazelDownloadPauses, hasLength(2));
+    });
+  });
+
   group('testFilesUnder', () {
     late Directory root;
 
