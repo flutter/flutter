@@ -46,7 +46,7 @@ class BuildCommand extends FlutterCommand {
     required AppleContext appleContext,
     required BuildSystem buildSystem,
     required FeatureFlags featureFlags,
-    required TemplatePathProvider templatePathProvider,
+    required TemplateLocator templateLocator,
     required TemplateRenderer templateRenderer,
     required ToolContext toolContext,
     AndroidBuilder? androidBuilder,
@@ -90,7 +90,7 @@ class BuildCommand extends FlutterCommand {
         androidBuilder: resolvedAndroidBuilder,
         androidContext: androidContext,
         buildSystem: buildSystem,
-        templatePathProvider: templatePathProvider,
+        templateLocator: templateLocator,
         templateRenderer: templateRenderer,
         toolContext: toolContext,
         verboseHelp: verboseHelp,
@@ -132,7 +132,7 @@ class BuildCommand extends FlutterCommand {
         cocoaPods: appleContext.cocoaPods,
         codesign: codesign,
         featureFlags: featureFlags,
-        templatePathProvider: templatePathProvider,
+        templateLocator: templateLocator,
         templateRenderer: templateRenderer,
         toolContext: toolContext,
         verboseHelp: verboseHelp,
@@ -248,7 +248,7 @@ class BuildCommand extends FlutterCommand {
   AppleContext get appleContext => _appleContext;
 }
 
-abstract class BuildSubCommand extends FlutterCommand {
+abstract class BuildSubCommand extends FlutterCommand with PubAndToolingCommandMixin {
   BuildSubCommand({
     required this.logger,
     required super.verboseHelp,

@@ -171,7 +171,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: toolContext,
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -205,7 +205,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -240,7 +240,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -267,7 +267,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -291,7 +291,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -479,7 +479,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -510,7 +510,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -542,7 +542,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -582,7 +582,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -813,7 +813,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -1095,6 +1095,7 @@ name: my_app
   // Regression test for https://github.com/flutter/flutter/issues/167887.
   test('WASM builds report analysis without crashing', () async {
     final logger = BufferLogger.test();
+    flutterDevice.supportsDebugRuntime = false;
     final ResidentRunner residentWebRunner = setUpResidentRunner(
       flutterDevice,
       logger: logger,
@@ -1372,7 +1373,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -1414,7 +1415,7 @@ name: my_app
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -1458,7 +1459,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -1687,7 +1688,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -1734,7 +1735,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -1777,7 +1778,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -2022,7 +2023,7 @@ flutter:
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -2062,7 +2063,7 @@ flutter:
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -2101,12 +2102,13 @@ flutter:
     test('passes web-defines to the build in debug --wasm mode', () async {
       fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[]);
       setupMocks();
+      flutterDevice.supportsDebugRuntime = false;
       final residentWebRunner = ResidentWebRunner(
         flutterDevice,
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -2146,13 +2148,14 @@ flutter:
       capturedConfig = null;
       fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[]);
       setupMocks();
+      flutterDevice.supportsDebugRuntime = false;
 
       final residentWebRunner = ResidentWebRunner(
         flutterDevice,
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -2202,13 +2205,14 @@ flutter:
       capturedConfig = null;
       fakeVmServiceHost = FakeVmServiceHost(requests: <VmServiceExpectation>[]);
       setupMocks();
+      flutterDevice.supportsDebugRuntime = false;
 
       final residentWebRunner = ResidentWebRunner(
         flutterDevice,
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -2270,7 +2274,7 @@ flutter:
           applicationPackageFactory: FlutterApplicationPackageFactory(
             androidSdkBuilder: () => null,
             plistParserBuilder: test_fakes.FakePlistParser.new,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+            templateLocator: const TemplateLocator(flutterRoot: ''),
             toolContext: test_fakes.FakeToolContext(fs: fileSystem),
           ),
           flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -2422,7 +2426,7 @@ flutter:
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
         flutterProject: project,
@@ -2763,25 +2767,33 @@ class TestChromiumLauncher implements ChromiumLauncher {
   }
 }
 
-class FakeFlutterDevice extends Fake implements FlutterDevice {
+class FakeFlutterDevice extends WebCapabilityFlutterDevice {
+  FakeFlutterDevice()
+    : super(
+        null,
+        buildInfo: BuildInfo.debug,
+        developmentShaderCompiler: const FakeShaderCompiler(),
+        generator: null,
+        targetPlatform: TargetPlatform.web_javascript,
+        toolContext: test_fakes.FakeToolContext(),
+      );
+
   Uri? testUri;
   UpdateFSReport report = UpdateFSReport(success: true, invalidatedSourcesCount: 1);
   Exception? reportError;
 
   @override
-  TargetPlatform get targetPlatform => TargetPlatform.web_javascript;
+  bool supportsDebugRuntime = true;
+
+  ResidentCompiler? _generator;
 
   @override
-  ResidentCompiler? generator;
+  ResidentCompiler? get generator => _generator;
+
+  set generator(ResidentCompiler? value) => _generator = value;
 
   @override
   Future<Uri>? get vmServiceUri => testUri != null ? Future<Uri>.value(testUri!) : null;
-
-  @override
-  DevelopmentShaderCompiler get developmentShaderCompiler => const FakeShaderCompiler();
-
-  @override
-  FlutterVmService? vmService;
 
   DevFS? _devFS;
 
@@ -2791,8 +2803,12 @@ class FakeFlutterDevice extends Fake implements FlutterDevice {
   @override
   set devFS(DevFS? value) {}
 
+  Device? _device;
+
   @override
-  Device? device;
+  Device? get device => _device;
+
+  set device(Device? value) => _device = value;
 
   @override
   Future<void> stopEchoingDeviceLog() async {}

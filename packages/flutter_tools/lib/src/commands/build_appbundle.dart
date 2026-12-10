@@ -30,7 +30,7 @@ class BuildAppBundleCommand extends BuildSubCommand {
     required this._androidBuilder,
     required this._androidContext,
     required this._buildSystem,
-    required this._templatePathProvider,
+    required this._templateLocator,
     required this._templateRenderer,
     required super.toolContext,
     super.verboseHelp = false,
@@ -74,7 +74,7 @@ class BuildAppBundleCommand extends BuildSubCommand {
   final AndroidBuilder _androidBuilder;
   final AndroidContext _androidContext;
   final BuildSystem _buildSystem;
-  final TemplatePathProvider _templatePathProvider;
+  final TemplateLocator _templateLocator;
   final TemplateRenderer _templateRenderer;
 
   /// The [AndroidBuilder] used to build the app bundle.
@@ -168,7 +168,7 @@ class BuildAppBundleCommand extends BuildSubCommand {
         !getValue(CommonOptions.debugMode)) {
       final validator = DeferredComponentsPrebuildValidator(
         project.directory,
-        templatePathProvider: _templatePathProvider,
+        templateLocator: _templateLocator,
         templateRenderer: _templateRenderer,
         toolContext: toolContext,
         title: 'Deferred components prebuild validation',
@@ -211,6 +211,7 @@ class BuildAppBundleCommand extends BuildSubCommand {
     final bool impellerEnabled = project.android.computeImpellerEnabled();
     final buildLabel = impellerEnabled ? 'manifest-impeller-enabled' : 'manifest-impeller-disabled';
     analytics.send(Event.flutterBuildInfo(label: buildLabel, buildType: 'android'));
+    analytics.send(hcppIntentBuildInfoEvent(project.android));
     return FlutterCommandResult.success();
   }
 }

@@ -18,7 +18,6 @@ import '../base/utils.dart';
 import '../cache.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
-import '../experimental/templates.dart';
 import '../flutter_project_metadata.dart';
 import '../isolated/mustache_template.dart';
 import '../project.dart';
@@ -27,18 +26,6 @@ import '../template.dart';
 import '../version.dart';
 
 const _kAvailablePlatforms = <String>['ios', 'android', 'windows', 'linux', 'macos', 'web'];
-
-/// A list of all possible create platforms, even those that may not be enabled
-/// with the current config.
-const kAllCreatePlatforms = <String>[
-  'ios',
-  'android',
-  'windows',
-  'linux',
-  'macos',
-  'web',
-  'darwin',
-];
 
 const _kDefaultPlatformArgumentHelp =
     '(required) The platforms supported by this project. '
@@ -53,7 +40,7 @@ final _kPreReleaseCommitSuffix = RegExp(r'\.pre-\d+$');
 /// Common behavior for `flutter create` and `flutter widget-preview start` commands.
 mixin CreateBase on FlutterCommand {
   @protected
-  TemplatePathProvider get templatePathProvider;
+  TemplateLocator get templateLocator;
 
   @protected
   TemplateRenderer get templateRenderer => const MustacheTemplateRenderer();
@@ -173,17 +160,11 @@ mixin CreateBase on FlutterCommand {
   /// Throws assertion if [projectDir] does not exist or empty.
   /// Returns null if no project type can be determined.
   @protected
-  ParsedFlutterTemplateType? determineTemplateType({
-    required ExtensionTemplateManager? extensionTemplateManager,
-  }) {
+  ParsedFlutterTemplateType? determineTemplateType() {
     assert(projectDir.existsSync() && projectDir.listSync().isNotEmpty);
     final ToolContext(:FileSystem fs, :Logger logger) = toolContext;
     final File metadataFile = fs.file(fs.path.join(projectDir.absolute.path, '.metadata'));
-    final projectMetadata = FlutterProjectMetadata(
-      metadataFile,
-      logger,
-      extensionTemplateManager: extensionTemplateManager,
-    );
+    final projectMetadata = FlutterProjectMetadata(metadataFile, logger);
     final ParsedFlutterTemplateType? projectType = projectMetadata.projectType;
     if (projectType != null) {
       return projectType;
@@ -473,7 +454,7 @@ mixin CreateBase on FlutterCommand {
       templateName,
       fileSystem: fs,
       logger: logger,
-      templatePathProvider: templatePathProvider,
+      templateLocator: templateLocator,
       templateRenderer: templateRenderer,
       templateManifest: _templateManifest,
     );
@@ -504,7 +485,7 @@ mixin CreateBase on FlutterCommand {
       directory,
       fileSystem: fs,
       logger: logger,
-      templatePathProvider: templatePathProvider,
+      templateLocator: templateLocator,
       templateRenderer: templateRenderer,
       templateManifest: _templateManifest,
     );
@@ -601,11 +582,7 @@ mixin CreateBase on FlutterCommand {
       var migrateConfig = MigrateConfig();
       if (metadataFile.existsSync()) {
         try {
-          migrateConfig = FlutterProjectMetadata(
-            metadataFile,
-            logger,
-            extensionTemplateManager: null,
-          ).migrateConfig;
+          migrateConfig = FlutterProjectMetadata(metadataFile, logger).migrateConfig;
         } on Exception catch (error) {
           logger.printTrace('Failed to parse existing .metadata file: $error');
         }
@@ -617,7 +594,6 @@ mixin CreateBase on FlutterCommand {
         versionChannel: flutterVersion.getBranchName(), // may contain PII
         projectType: projectType,
         migrateConfig: migrateConfig,
-        extensionTemplateManager: null,
         logger: logger,
       );
       metadata.populate(
