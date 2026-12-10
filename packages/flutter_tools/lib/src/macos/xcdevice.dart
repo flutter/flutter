@@ -880,3 +880,8 @@ class XCDevice {
     return diagnostics;
   }
 }
+
+/// Provides access to [XCDevice].
+abstract interface class XCDeviceProvider {
+  XCDevice get xcdevice;
+}
