@@ -758,10 +758,10 @@ class _InvalidatedBackendCanvas implements BackendCanvas {
   ) {}
 }
 
-// Matches native `DlIRect::Round` (`saturated::Cast<float, int32_t>(round(...))`):
-// rounds half away from zero, maps NaN to 0, and saturates to signed 32-bit
-// int bounds without throwing `UnsupportedError` on non-finite values in
-// release builds where `rectIsValid` assertions are stripped.
+/// Matches native `DlIRect::Round` (`saturated::Cast<float, int32_t>(round(...))`):
+/// rounds half away from zero, maps NaN to 0, and saturates to signed 32-bit
+/// int bounds without throwing `UnsupportedError` on non-finite values in
+/// release builds where `rectIsValid` assertions are stripped.
 int _roundToInt32(double value) {
   if (value.isNaN) {
     return 0;
