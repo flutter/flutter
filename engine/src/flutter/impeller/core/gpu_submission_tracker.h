@@ -7,7 +7,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <utility>
 #include <vector>
 
 #include "impeller/base/thread.h"
@@ -72,8 +71,6 @@ class PendingGpuSubmission {
   bool IsPending() const;
 
   uint64_t GetId() const;
-
-  const std::shared_ptr<GpuSubmissionTracker>& GetTracker() const;
 
   /// Marks the recorded submission as completed if it is still pending.
   void Complete();

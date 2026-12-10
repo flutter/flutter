@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#include <chrono>
-#include <thread>
 #include <vector>
 
 #include "fml/synchronization/count_down_latch.h"
@@ -376,27 +374,27 @@ TEST(AndroidAHBSwapchainTest, AHBSwapchainTracksOnscreenSubmissions) {
   EXPECT_EQ(tracker->CompletedThrough(), 0u);
   EXPECT_TRUE(frame0->Present());
 
+  // Presenting without AddFinalCommandBuffer while FenceWaiterVK is still
+  // active must fail rather than reusing a stale final_cmd_buffer.
+  auto frame1 = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame1, nullptr);
+  EXPECT_FALSE(frame1->Present());
+
   // Terminate drains all pending FenceWaiterVK callbacks deterministically.
   context->GetFenceWaiter()->Terminate();
   EXPECT_EQ(tracker->CompletedThrough(), 1u);
 
   // After FenceWaiterVK terminates, Present() fails cleanly and completes the
   // pending submission immediately.
-  auto frame1 = ahb_swapchain->AcquireNextDrawable();
-  ASSERT_NE(frame1, nullptr);
-  auto cmd1 = context->CreateCommandBuffer();
-  ASSERT_NE(cmd1, nullptr);
-  ahb_swapchain->AddFinalCommandBuffer(cmd1);
-  EXPECT_EQ(tracker->LatestSubmission(), 2u);
-  EXPECT_EQ(tracker->CompletedThrough(), 1u);
-  EXPECT_FALSE(frame1->Present());
-  EXPECT_EQ(tracker->CompletedThrough(), 2u);
-
-  // Presenting without AddFinalCommandBuffer must not reuse a stale
-  // final_cmd_buffer.
   auto frame2 = ahb_swapchain->AcquireNextDrawable();
   ASSERT_NE(frame2, nullptr);
+  auto cmd2 = context->CreateCommandBuffer();
+  ASSERT_NE(cmd2, nullptr);
+  ahb_swapchain->AddFinalCommandBuffer(cmd2);
+  EXPECT_EQ(tracker->LatestSubmission(), 2u);
+  EXPECT_EQ(tracker->CompletedThrough(), 1u);
   EXPECT_FALSE(frame2->Present());
+  EXPECT_EQ(tracker->CompletedThrough(), 2u);
 
   // Destroying the swapchain before Present() completes any pending submission.
   auto frame3 = ahb_swapchain->AcquireNextDrawable();

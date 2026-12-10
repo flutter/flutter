@@ -493,7 +493,7 @@ bool KHRSwapchainImplVK::Present(
     submit_info.setSignalSemaphores(*present_semaphores_[index]);
     submit_info.setCommandBuffers(vk_final_cmd_buffer);
     auto completion_event = SubmitSwapchainCommandBuffer(
-        context, submit_info, sync->pending_submission);
+        context, submit_info, std::move(sync->pending_submission));
     if (!completion_event) {
       VALIDATION_LOG << "Could not submit swapchain command buffer.";
       return false;

@@ -68,11 +68,6 @@ uint64_t PendingGpuSubmission::GetId() const {
   return id_;
 }
 
-const std::shared_ptr<GpuSubmissionTracker>& PendingGpuSubmission::GetTracker()
-    const {
-  return tracker_;
-}
-
 void PendingGpuSubmission::Complete() {
   if (tracker_) {
     tracker_->RecordCompletion(id_);

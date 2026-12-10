@@ -283,7 +283,7 @@ AHBSwapchainImplVK::SubmitSignalForPresentReady(
 
   const auto& context_vk = ContextVK::Cast(*context);
   auto completion_event = SubmitSwapchainCommandBuffer(
-      context_vk, submit_info, sync->pending_submission);
+      context_vk, submit_info, std::move(sync->pending_submission));
   if (!completion_event) {
     return nullptr;
   }

@@ -93,35 +93,38 @@ SwapchainVK::~SwapchainVK() = default;
 std::shared_ptr<fml::ManualResetWaitableEvent> SubmitSwapchainCommandBuffer(
     const ContextVK& context,
     const vk::SubmitInfo& submit_info,
-    const PendingGpuSubmission& submission) {
+    PendingGpuSubmission submission) {
   auto fence_result = context.GetDevice().createFenceUnique({});
   if (fence_result.result != vk::Result::eSuccess) {
+    VALIDATION_LOG << "Could not create swapchain fence: "
+                   << vk::to_string(fence_result.result);
     return nullptr;
   }
-  auto completion_event = std::make_shared<fml::ManualResetWaitableEvent>();
+  struct SwapchainSubmissionState {
+    PendingGpuSubmission submission;
+    fml::ManualResetWaitableEvent event;
+  };
+  auto state = std::make_shared<SwapchainSubmissionState>();
+  state->submission = std::move(submission);
   auto submit_callback = [&context, &submit_info](vk::Fence fence) {
     auto status = context.GetGraphicsQueue()->Submit(submit_info, fence);
     if (status != vk::Result::eSuccess) {
+      VALIDATION_LOG << "Could not submit swapchain command buffer: "
+                     << vk::to_string(status);
       return absl::Status(absl::StatusCode::kCancelled,
                           "Failed to submit swapchain command buffer.");
     }
     return absl::OkStatus();
   };
-  const auto& tracker = submission.GetTracker();
-  uint64_t id = submission.GetId();
-  bool is_pending = submission.IsPending();
   auto status = context.GetFenceWaiter()->AddFence(
-      std::move(fence_result.value), submit_callback,
-      [tracker, id, is_pending, completion_event]() {
-        if (is_pending && tracker) {
-          tracker->RecordCompletion(id);
-        }
-        completion_event->Signal();
+      std::move(fence_result.value), submit_callback, [state]() {
+        state->submission.Complete();
+        state->event.Signal();
       });
   if (!status.ok()) {
     return nullptr;
   }
-  return completion_event;
+  return std::shared_ptr<fml::ManualResetWaitableEvent>(state, &state->event);
 }
 
 }  // namespace impeller

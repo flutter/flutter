@@ -83,7 +83,7 @@ class SwapchainVK {
 std::shared_ptr<fml::ManualResetWaitableEvent> SubmitSwapchainCommandBuffer(
     const ContextVK& context,
     const vk::SubmitInfo& submit_info,
-    const PendingGpuSubmission& submission);
+    PendingGpuSubmission submission);
 
 }  // namespace impeller
 

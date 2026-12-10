@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#include <chrono>
-#include <thread>
-
 #include "flutter/testing/testing.h"  // IWYU pragma: keep
 #include "fml/synchronization/count_down_latch.h"
 #include "gtest/gtest.h"
@@ -487,7 +484,7 @@ TEST(SwapchainTest, SurfaceContextSubmitOnscreenRetiresHostBuffer) {
   EXPECT_TRUE(frame0->Present());
   auto tracker = context->GetSubmissionTracker();
   context->GetFenceWaiter()->Terminate();
-  EXPECT_GE(tracker->CompletedThrough(), 1u);
+  EXPECT_EQ(tracker->CompletedThrough(), 1u);
   host_buffer->Reset();
   EXPECT_TRUE(original_slot0_weak.expired());
 }
@@ -523,16 +520,18 @@ TEST(SwapchainTest, PresentFailureCompletesSubmission) {
 TEST(SwapchainTest, PresentUsesAcquiredFrameSlot) {
   struct RecordedSubmit {
     VkCommandBuffer cmd_buffer = VK_NULL_HANDLE;
-    VkFence fence = VK_NULL_HANDLE;
+    VkSemaphore wait_semaphore = VK_NULL_HANDLE;
   };
   std::vector<RecordedSubmit> submits;
   auto const context =
       MockVulkanContextBuilder()
           .SetQueueSubmitCallback([&](VkQueue, uint32_t submit_count,
                                       const VkSubmitInfo* p_submits,
-                                      VkFence fence) -> VkResult {
-            if (submit_count > 0 && p_submits[0].commandBufferCount > 0) {
-              submits.push_back({p_submits[0].pCommandBuffers[0], fence});
+                                      VkFence) -> VkResult {
+            if (submit_count > 0 && p_submits[0].commandBufferCount > 0 &&
+                p_submits[0].waitSemaphoreCount > 0) {
+              submits.push_back({p_submits[0].pCommandBuffers[0],
+                                 p_submits[0].pWaitSemaphores[0]});
             }
             return VK_SUCCESS;
           })
@@ -565,7 +564,7 @@ TEST(SwapchainTest, PresentUsesAcquiredFrameSlot) {
   ASSERT_EQ(submits.size(), 2u);
   EXPECT_EQ(submits[0].cmd_buffer, vk_cmd0);
   EXPECT_EQ(submits[1].cmd_buffer, vk_cmd1);
-  EXPECT_NE(submits[0].fence, submits[1].fence);
+  EXPECT_NE(submits[0].wait_semaphore, submits[1].wait_semaphore);
 
   context->GetFenceWaiter()->Terminate();
   EXPECT_EQ(tracker->CompletedThrough(), 2u);
