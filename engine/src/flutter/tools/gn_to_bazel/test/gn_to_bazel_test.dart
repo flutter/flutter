@@ -7005,6 +7005,118 @@ executable("flutter_tester") {
       }
     });
 
+    test('a source that runs engines with the settings of a command line is accounted for', () {
+      // The other way to the service isolate: settings taken from a command
+      // line (shell/common/switches.cc's SettingsFromCommandLine) have the VM
+      // service on unless the line says --disable-vm-service, and the embedder
+      // API takes an engine's settings so. A suite whose tests run engines
+      // through a shell built on that API starts the isolate without a source
+      // that sets enable_vm_service -- the macOS shell's did, and in profile
+      // aborted for want of the isolate's AOT snapshot beside it. So every
+      // source that takes settings from a command line or runs an engine
+      // through the embedder API is named here, with the executable of
+      // vmServiceBinaries its engines run in, or with none and why; one more
+      // fails this test until it is named.
+      const launchers = <String, String?>{
+        // Examples, not tests.
+        'examples/glfw/FlutterEmbedderGLFW.cc': null,
+        'examples/glfw_drm/FlutterEmbedderGLFW.cc': null,
+        'examples/vulkan_glfw/src/main.cc': null,
+        // Tests of the parsing: no engine runs with what they parse.
+        'shell/common/shell_unittests.cc': null,
+        'shell/common/switches_unittests.cc': null,
+        // The definition.
+        'shell/common/switches.cc': null,
+        // Android's and iOS's shells run on a device or in a simulator's app,
+        // not in a host's executable.
+        'shell/platform/android/flutter_main.cc': null,
+        'shell/platform/darwin/ios/framework/Source/FlutterDartProject.mm': null,
+        'shell/platform/darwin/macos/framework/Source/FlutterEngine.mm':
+            '//flutter/shell/platform/darwin/macos:flutter_desktop_darwin_unittests',
+        // The API itself, and its suites' builder, which passes
+        // --disable-vm-service (checked below).
+        'shell/platform/embedder/embedder.cc': null,
+        'shell/platform/embedder/tests/embedder_config_builder.cc': null,
+        // flutter_glfw_unittests has one source, system_utils_test.cc, which
+        // runs no engine (checked below).
+        'shell/platform/glfw/flutter_glfw.cc': null,
+        // flutter_linux_unittests links a mock of the API, mock_engine.cc
+        // (checked below), not the engine.
+        'shell/platform/linux/fl_engine.cc': null,
+        'shell/platform/linux/testing/mock_engine.cc': null,
+        // Not converted: a Windows host builds with GN.
+        'shell/platform/windows/flutter_windows_engine.cc': null,
+        'shell/testing/tester_main.cc': '//flutter/shell/testing:flutter_tester',
+      };
+      final String engine = p.normalize(p.join(Directory.current.path, '..', '..'));
+      final launches = RegExp(
+        r'\bSettingsFromCommandLine\(|\bFlutterEngineRun\(|\bFlutterEngineInitialize\(|'
+        r'[eE]mbedder_?(api|API)_?\.(Initialize|Run)\(',
+      );
+      final found = <String>{};
+      void scan(Directory directory) {
+        for (final FileSystemEntity entity in directory.listSync(followLinks: false)) {
+          final String name = p.basename(entity.path);
+          if (entity is Directory) {
+            // As above: not the dependencies' checkouts, the prebuilt tools
+            // or a build's output.
+            if (!const <String>{'third_party', 'prebuilts', 'buildtools', 'out'}.contains(name) &&
+                !name.startsWith('.')) {
+              scan(entity);
+            }
+          } else if (entity is File &&
+              (name.endsWith('.cc') || name.endsWith('.mm')) &&
+              entity.readAsStringSync(encoding: latin1).contains(launches)) {
+            found.add(p.relative(entity.path, from: engine));
+          }
+        }
+      }
+
+      // //flutter is converted, so its whole directory is the scope.
+      expect(convertedFiles.map((ConvertedFile file) => file.gnPackage), contains('//flutter'));
+      scan(Directory(engine));
+      expect(
+        found,
+        launchers.keys.toSet(),
+        reason:
+            'a source that takes settings from a command line or runs an engine through the '
+            'embedder API may start the service isolate: name it here with its executable, and '
+            'the executable in vmServiceBinaries (bazel_mapping.dart), or with none and why',
+      );
+      expect(vmServiceBinaries, containsAll(launchers.values.nonNulls.toSet()));
+      // Each is a source of the package of the executable it is named with
+      // (flutter_tester is an instance of a template of its file).
+      for (final MapEntry<String, String?> launcher in launchers.entries) {
+        final String? label = launcher.value;
+        if (label == null) {
+          continue;
+        }
+        final String package = label.substring('//flutter/'.length, label.indexOf(':'));
+        final String gn = File(p.join(engine, package, 'BUILD.gn')).readAsStringSync();
+        expect(gn, contains('("${label.substring(label.indexOf(':') + 1)}") {'), reason: label);
+        expect(
+          gn,
+          contains('"${p.relative(launcher.key, from: package)}"'),
+          reason: '${launcher.key} in //flutter/$package',
+        );
+      }
+      // What the reasons above rest on.
+      String source(String file) => File(p.join(engine, file)).readAsStringSync();
+      expect(
+        source('shell/platform/embedder/tests/embedder_config_builder.cc'),
+        contains('AddCommandLineArgument("--disable-vm-service")'),
+      );
+      final String glfw = source('shell/platform/glfw/BUILD.gn');
+      final int glfwTests = glfw.indexOf('executable("flutter_glfw_unittests")');
+      expect(glfwTests, isNonNegative);
+      expect(
+        glfw.substring(glfwTests, glfw.indexOf('\n}', glfwTests)),
+        contains('sources = [ "system_utils_test.cc" ]'),
+      );
+      expect(source('shell/platform/glfw/system_utils_test.cc'), isNot(contains('FlutterDesktop')));
+      expect(source('shell/platform/linux/BUILD.gn'), contains('"testing/mock_engine.cc"'));
+    });
+
     test('a suite run_tests.py puts through gtest-parallel becomes a flutter_cc_test', () async {
       // ui_unittests (gtestParallelSuites, with testRuns' runnerArgs): the
       // macro that runs the binary through the runner, with run_tests.py's

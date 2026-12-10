@@ -91,10 +91,17 @@ more per Impeller backend without Flutter GPU. With the service on the
 tester gets `--vm-service-port=0` (any free port), and the engine loads the
 service isolate from `vmservice_snapshot.dill` next to the executable, where
 GN's build directory has it: both testers carry a copy in their package as
-runfiles (`flutter_vm_service_files`), and so does `runtime_unittests`, whose
-`DartIsolateTest` starts a service isolate -- in profile the kernel again (a
+runfiles (`flutter_vm_service_files`), and so do the suites that start a
+service isolate: `runtime_unittests` and `tonic_unittests`, which have tests
+of it, and the macOS shell's `flutter_desktop_darwin_unittests`, whose
+engines run through the embedder API, which turns the service on unless
+told not to -- in profile the kernel again (a
 host's testers are JIT VMs in that mode too) and, beside it, the AOT library
-a precompiled runtime opens. `testing/testing.bzl`
+a precompiled runtime opens. A precompiled runtime that finds no library
+there takes the snapshot the process itself exports for the isolate's, which
+in a suite that links the JIT core snapshot is one it aborts on; the
+converter's tests account for every source that can start the isolate
+(`vmServiceBinaries`). `testing/testing.bzl`
 reproduces this:
 
 1. `flutter_dart_tests` compiles each test to kernel with `dart_kernel`

@@ -17,7 +17,7 @@ load("//build_defs/dist:framework.bzl", "framework_module_check", "framework_sym
 load("//build_defs/dist:zip_bundle.bzl", "zip_bundle")
 load("//build_defs/gn:gn_action.bzl", "gn_action", "gn_copy", "gn_generated_file")
 load("//build_defs/testing:native_symbols.bzl", "check_forbidden_native_symbols")
-load("//build_defs/testing:testing.bzl", "flutter_test_fixtures")
+load("//build_defs/testing:testing.bzl", "flutter_test_fixtures", "flutter_vm_service_files")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -477,6 +477,17 @@ cc_test(
     ],
 )
 
+# The VM service isolate's kernel (debug) or AOT snapshot (profile), next
+# to the executables below that start it (GN: the root group lays
+# //flutter/shell/vmservice's files in the build directory).
+flutter_vm_service_files(
+    name = "vm_service_files",
+    target_compatible_with = select({
+        "@platforms//os:macos": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
 # The Objective-C(++) sources of flutter_desktop_darwin_unittests, which cc_library takes none of
 # (build_defs/cc/objc_library.bzl); flutter_desktop_darwin_unittests links them in on the Apple
 # platforms.
@@ -591,6 +602,7 @@ cc_test(
     cxxopts = [
         "-Wno-inconsistent-missing-override",  # from //flutter/testing
     ],
+    data = [":vm_service_files"],
     flaky = True,
     linkopts = ["-ObjC"],
     local_defines = FLUTTER_LOCAL_DEFINES,
