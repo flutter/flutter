@@ -68,6 +68,12 @@ import 'src/runner/flutter_command.dart';
 import 'src/runner/flutter_command_runner.dart';
 import 'src/web/web_debug_config.dart';
 
+/// Composition root wrapper exposing the tool and command contexts required by
+/// the `flutter` CLI entry point.
+class ExecutableToolDependencies extends ToolDependencies implements runner.RunToolContext {
+  ExecutableToolDependencies(super.other) : super.from();
+}
+
 /// Main entry point for commands.
 ///
 /// This function is intended to be used from the `flutter` command line tool.
@@ -130,47 +136,49 @@ Future<void> main(List<String> args) async {
         widgetPreviews: widgetPreviews,
       );
 
-  final ToolDependencies toolDependencies = await ToolDependencies.bootstrap(
-    buildTargets: const BuildTargetsImpl(),
-    enablePreRunValidator: true,
-    extensionEntryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
-    flutterHookRunner: FlutterHookRunnerNative(),
-    logger: logger,
-    nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
-    outputPreferences: outputPreferences,
-    platform: platform,
-    shutdownHooks: shutdownHooks,
-    stdio: stdio,
-    templateRenderer: const MustacheTemplateRenderer(),
-    terminal: terminal,
-    // Web devices are not supported in google3 because WebFlutterDevice depends on dwds.
-    webFlutterDeviceBuilder:
-        (
-          Device device, {
-          required BuildInfo buildInfo,
-          required DevelopmentShaderCompiler developmentShaderCompiler,
-          required FlutterProject flutterProject,
-          required ResidentCompiler? generator,
-          required TargetPlatform targetPlatform,
-          required ToolContext toolContext,
-          Map<String, Object?> platformArgs = const <String, Object?>{},
-          UrlTunneller? urlTunneller,
-          String? userIdentifier,
-          WebDebugConfig webConfig = const WebDebugConfig(),
-        }) => WebFlutterDevice(
-          device,
-          buildInfo: buildInfo,
-          developmentShaderCompiler: developmentShaderCompiler,
-          flutterProject: flutterProject,
-          generator: generator,
-          targetPlatform: targetPlatform,
-          templateRenderer: const MustacheTemplateRenderer(),
-          toolContext: toolContext,
-          platformArgs: platformArgs,
-          urlTunneller: urlTunneller,
-          userIdentifier: userIdentifier,
-          webConfig: webConfig,
-        ),
+  final ToolDependencies toolDependencies = ExecutableToolDependencies(
+    await ToolDependencies.bootstrap(
+      buildTargets: const BuildTargetsImpl(),
+      enablePreRunValidator: true,
+      extensionEntryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
+      flutterHookRunner: FlutterHookRunnerNative(),
+      logger: logger,
+      nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
+      outputPreferences: outputPreferences,
+      platform: platform,
+      shutdownHooks: shutdownHooks,
+      stdio: stdio,
+      templateRenderer: const MustacheTemplateRenderer(),
+      terminal: terminal,
+      // Web devices are not supported in google3 because WebFlutterDevice depends on dwds.
+      webFlutterDeviceBuilder:
+          (
+            Device device, {
+            required BuildInfo buildInfo,
+            required DevelopmentShaderCompiler developmentShaderCompiler,
+            required FlutterProject flutterProject,
+            required ResidentCompiler? generator,
+            required TargetPlatform targetPlatform,
+            required ToolContext toolContext,
+            Map<String, Object?> platformArgs = const <String, Object?>{},
+            UrlTunneller? urlTunneller,
+            String? userIdentifier,
+            WebDebugConfig webConfig = const WebDebugConfig(),
+          }) => WebFlutterDevice(
+            device,
+            buildInfo: buildInfo,
+            developmentShaderCompiler: developmentShaderCompiler,
+            flutterProject: flutterProject,
+            generator: generator,
+            targetPlatform: targetPlatform,
+            templateRenderer: const MustacheTemplateRenderer(),
+            toolContext: toolContext,
+            platformArgs: platformArgs,
+            urlTunneller: urlTunneller,
+            userIdentifier: userIdentifier,
+            webConfig: webConfig,
+          ),
+    ),
   );
 
   await runner.run(
