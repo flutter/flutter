@@ -96,6 +96,14 @@ String bazelHome() {
   return path.join(flutterRoot, '.bazel_ci');
 }
 
+/// The build setting that names the Gradle home the tests that build for
+/// Android share (build_defs/android/build_tools.bzl).
+const String kBazelGradleHomeFlag = '//build_defs/android:gradle_home';
+
+/// The Gradle home the tests of a shard share ([BazelShard.shareGradleHome]):
+/// `gradle/` under [bazelHome], beside Bazel's own state and as long-lived.
+String bazelGradleHome() => path.join(bazelHome(), 'gradle');
+
 /// Bazel's startup options: the output root under [bazelHome]; on a bot a
 /// server that exits five minutes after its last command (the recipe's
 /// process cleanup does not know it, and it would idle into the next task).
@@ -469,6 +477,7 @@ class BazelShard {
   final List<_CoveredFiles> _covered = <_CoveredFiles>[];
   final List<_CoveredStep> _steps = <_CoveredStep>[];
   final List<String> _environment = <String>[];
+  bool _sharedGradleHome = false;
 
   /// Environment variables of this process the tests see (`--test_env`,
   /// those that are set): what the step's tests read from the host under
@@ -477,6 +486,22 @@ class BazelShard {
   /// which Bazel's test environment does not carry otherwise.
   void passEnvironment(List<String> names) {
     _environment.addAll(names.where(Platform.environment.containsKey));
+  }
+
+  /// The shard's tests that build for Android share one Gradle home,
+  /// [bazelGradleHome] ([kBazelGradleHomeFlag]; the directory is outside the
+  /// tests' sandboxes, so `--sandbox_writable_path` names it too). Without
+  /// this each test has an empty Gradle home of its own, and its first build
+  /// fetches Gradle's distribution and the libraries and compiles the build
+  /// scripts again -- which the steps of a shard without --bazel pay once,
+  /// in the machine's `~/.gradle`. On a bot the directory goes with the
+  /// task, as [bazelHome] does. Its name is in those tests' launchers, and
+  /// so in what Bazel keys their results by: the same name in every task of
+  /// a bot (the task's temporary directory is at one path on all of them),
+  /// so a result can still be taken from another task's. The shard's other
+  /// tests are as they were.
+  void shareGradleHome() {
+    _sharedGradleHome = true;
   }
 
   /// Suites that run whole, having no `flutter test` or `dart test` step to
@@ -612,6 +637,11 @@ class BazelShard {
       return;
     }
     printProgress('${green}Running ${targets.length} Bazel targets$reset');
+    final String gradleHome = bazelGradleHome();
+    if (_sharedGradleHome && !dryRun) {
+      // A path Bazel is to make writable in the sandboxes must exist.
+      Directory(gradleHome).createSync(recursive: true);
+    }
     await runCommand(
       bazelisk,
       <String>[
@@ -619,6 +649,10 @@ class BazelShard {
         'test',
         ...bazelTestOptions(),
         for (final String name in _environment) '--test_env=$name',
+        if (_sharedGradleHome) ...<String>[
+          '--$kBazelGradleHomeFlag=$gradleHome',
+          '--sandbox_writable_path=$gradleHome',
+        ],
         '--',
         ...targets,
       ],
