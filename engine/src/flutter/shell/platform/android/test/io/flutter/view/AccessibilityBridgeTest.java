@@ -3541,6 +3541,25 @@ public class AccessibilityBridgeTest {
   }
 
   @Test
+  public void onTextOverwritten_dropsSameLengthImeTextChangesInObscuredFieldsOnAPI37() {
+    ImeTestHarness harness = new ImeTestHarness("");
+    harness.field.addFlag(AccessibilityBridge.Flag.IS_OBSCURED);
+    harness.sendUpdate();
+
+    // An IME change is pending when the user pastes a different password of the same length from
+    // the framework's text selection menu. The framework sets the pasted text on the engine, so
+    // TextInputPlugin calls onTextOverwritten, which compares the real text, not the length.
+    harness.bridge.addImeTextChange("abcd", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME);
+    harness.bridge.onTextOverwritten("wxyz");
+    harness.clearSentEvents();
+    harness.setFieldValue("••••");
+
+    AccessibilityEvent event = harness.lastTextChangedEvent();
+    assertNotNull(event);
+    assertEquals(0, event.getTextChangeTypes());
+  }
+
+  @Test
   public void addImeTextChange_matchesObscuredFieldsWithMultiCodeUnitObscuringCharacterOnAPI37() {
     ImeTestHarness harness = new ImeTestHarness("🔒🔒");
     harness.field.addFlag(AccessibilityBridge.Flag.IS_OBSCURED);
