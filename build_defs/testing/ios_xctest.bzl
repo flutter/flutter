@@ -45,6 +45,13 @@ is for the tests that write caches). The macro tags the test local (no
 sandbox, no remote execution) and exclusive: the script names its simulator
 fixedly and deletes a leaked one of the name before creating its own, and
 so does this; two runs at once would take each other's device.
+
+A simulator that cannot be created -- a runtime this Xcode does not have --
+fails the test at once, with the runtimes there are. The launcher's own
+status is never above 128: `simctl create` exits with 145 then, Bazel's test
+wrapper takes such a status for a signal's and sends itself that signal, and
+145 is 128 + SIGSTOP on a Mac, where the test then stood still until its
+timeout.
 """
 
 load("@bazel_skylib//lib:paths.bzl", "paths")
@@ -156,7 +163,16 @@ runtime="${{IOS_SIMULATOR_RUNTIME-{runtime}}}"
 {setup}# A simulator left by a run that was killed, then this run's; deleted at
 # exit, as the script deletes its own.
 xcrun simctl delete {simulator_name} >/dev/null 2>&1 || true
-simulator="$(xcrun simctl create {simulator_name} "$device_type" ${{runtime:+"$runtime"}})"
+# simctl's own status must not become the test's. It is 145 for a runtime
+# this Xcode lacks; Bazel's test wrapper takes a status above 128 for a
+# signal's and sends itself that signal; and 17 is SIGSTOP on a Mac: the
+# test would stand still until its timeout.
+if ! simulator="$(xcrun simctl create {simulator_name} "$device_type" ${{runtime:+"$runtime"}})"; then
+  echo "{label}: no simulator of $device_type${{runtime:+ on $runtime}}. The runtimes of this Xcode:" >&2
+  xcrun simctl list runtimes >&2 || true
+  echo "--test_env=IOS_SIMULATOR_RUNTIME=... and IOS_SIMULATOR_DEVICE_TYPE=... choose others." >&2
+  exit 1
+fi
 trap 'xcrun simctl delete "$simulator" >/dev/null 2>&1 || true' EXIT
 result="$TEST_TMPDIR/result"
 mkdir -p "$result"
@@ -165,8 +181,14 @@ status=0
 if [ "$status" != 0 ] && [ -d "$result/{result_bundle}.xcresult" ] && [ -n "${{TEST_UNDECLARED_OUTPUTS_DIR:-}}" ]; then
   (cd "$result/{result_bundle}.xcresult" && zip -qr "$TEST_UNDECLARED_OUTPUTS_DIR/{result_bundle}.xcresult.zip" .)
 fi
+# Nor xcodebuild's status, for the same reason.
+if [ "$status" -gt 128 ]; then
+  echo "{label}: xcodebuild exited with $status" >&2
+  status=1
+fi
 exit "$status"
 """.format(
+            label = "//%s:%s" % (ctx.label.package, ctx.label.name),
             device_type = ctx.attr.device_type,
             runtime = ctx.attr.runtime,
             setup = "".join([line + "\n" for line in ctx.attr.setup]),
