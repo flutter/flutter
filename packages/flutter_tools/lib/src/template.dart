@@ -471,3 +471,8 @@ String escapeYamlString(String value) {
   result.write('"');
   return result.toString();
 }
+
+/// Provides access to [TemplatePathProvider].
+abstract interface class TemplatePathProviderProvider {
+  TemplatePathProvider get templatePathProvider;
+}
