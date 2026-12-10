@@ -190,6 +190,58 @@ under the prebuilt engine (18 s, 8 s and 19 s each), and each fails when
 what it checks is made wrong (the C function's result, the user-define in
 the pubspec, the asset's content).
 
+The build shard (`//packages/flutter_tools:build_shard`, 30 tests; the
+root's `//:build_tests`) is dev/bots' build_tests shard on a Linux host:
+the example apps and the test apps built through the tool for Android (17
+projects) and for the Linux desktop (9), each in debug and in release;
+three programs compiled for the web; and a release build of hello_world
+whose snapshot dev/forbidden_from_release_tests' program searches for
+types that belong to debug builds. They launch nothing: a smoke test of
+the builds. Each is a `flutter_tool_test` with test.dart's own commands,
+one per project and platform -- an Android build in the Android shard's
+facsimile (the SDK and the JDK from the build; Gradle's distribution and
+libraries from the network into a Gradle home of the test's own), a Linux
+build in the desktop shard's (CMake, ninja, GTK and clang from the build),
+a web compile in the tool's own. A project is a `flutter_project`
+(`build_defs/dart/flutter_project.bzl`): its directory whole but what the
+tool and the builds write there. The gallery's builds are made twice, the
+second to find every target built: after an Android build
+`dev/bots/all_targets_cached.dart` reads the report the tool writes
+(`--performance-measurement-file`); a Linux build writes none (the tool's
+Linux backend does not pass the option on), so there nothing is read --
+test.dart's own check after a Linux build reads the report the Android
+builds left.
+
+Two things the build's toolchain shows that a bot's does not. The
+compiler of a Linux build is the engine's clang, newer than the `clang`
+the framework builders install: it rejects an unused variable in the
+gallery's Linux runner of 2020 under the project's `-Werror`, and the
+runner now chains `dispose` to its parent class as the app template's
+does. And examples/platform_channel's Linux runner wants UPower
+(`upower-glib`), which the build's sysroot does not hold: that build has
+no test (`_BUILD_WITHOUT`), and test.dart, which takes a step to Bazel
+only whole, builds that project through the checkout's tool for both
+platforms, as before.
+
+The release check finds classes: with a `DebugCreator` constructed in
+hello_world's `main` the test fails and names it, and the smoke command
+before it must find `Widget`. Of its three forbidden names the third,
+`package:flutter/src/foundation/print.dart::debugPrint`, is one the
+program cannot find -- it looks a name up among a library's classes, and
+a top-level variable hangs one level below, under the library's `::` --
+and a release snapshot holds `debugPrint` whether the app's `main` calls
+it or not. The test passes the three names as test.dart does.
+
+Measured on a 64-CPU workstation with the engine prebuilt, two tests at a
+time (2026-12-09): an Android test 3.5 to 5.5 minutes (the 17 between
+209 s and 326 s), a Linux test 32 s to 87 s (the gallery's four bundles
+the longest), a web compile 10 s to 27 s, the release check 166 s to
+176 s. Most of an Android test is not its builds: each has a Gradle home
+of its own, empty when it starts, and its first build fetches Gradle's
+distribution and the libraries into it -- of hello_world's 209 s the
+debug build's Gradle task is 158 s (610 downloads) and the release
+build's after it 41 s.
+
 The Android shard (`//packages/flutter_tools:android_shard`, 25 files; the
 root's `//:android_tool_tests`) builds apps, plugins and modules for
 Android through the tool -- `flutter create`, `flutter build
@@ -259,6 +311,7 @@ bazel test //packages/flutter_tools:commands_shard_hermetic //packages/flutter_t
 bazel test //packages/flutter_tools:integration_shard //packages/flutter_tools:web_shard   # the tool as a process
 bazel test //packages/flutter_tools:desktop_shard   # flutter build linux, flutter run -d linux: CMake, GTK and an X display from the build
 bazel test //packages/flutter_tools:project_shard   # flutter test in the three projects with build hooks: the tool run in a project
+bazel test //:build_tests                           # flutter build apk|linux|web over the example and test apps (dev/bots' build_tests): Gradle from the network
 bazel test //:android_tool_tests                    # flutter build apk: the engine's Android artifacts, the SDK and the JDK from the build; Gradle from the network
 bazel test //:apple_tool_tests                      # a Mac host: flutter build macos|ios through Xcode, CocoaPods and Swift Package Manager against the facsimile's universal frameworks -- the cases that sign nothing
 bazel test //:apple_signed_tool_tests               # the files that sign for an iOS device, on a Mac with a development certificate (manual)
@@ -521,7 +574,7 @@ tests run as they are: the test harness checks (test.dart testing itself),
 `flutter config` and examples_smoke_test, the `dart fix` goldens, the
 private tests, integration_test's Gradle unit test and the tracing app
 builds (the slow subshard is mostly these), android_semantics_testing and
-examples/image_list (no BUILD file), packages/flutter/test/dart (a
+examples/image_list (no test target), packages/flutter/test/dart (a
 browser's test), the bindings_test_failure check, and of the integration
 shard the Apple files and, on a Mac, the Android files and the three
 projects with build hooks. On a Linux host the integration shard's files

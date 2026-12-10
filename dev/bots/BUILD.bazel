@@ -14,6 +14,10 @@ load("//build_defs/dart:dart_test.bzl", "dart_package_tests")
 
 package(default_visibility = ["//visibility:public"])
 
+# The check of a build's performance report, a program the tool's build
+# tests run by itself (packages/flutter_tools/BUILD.bazel's build shard).
+exports_files(["all_targets_cached.dart"])
+
 # The package's files: the scripts at its root (the tests import them as
 # ../analyze.dart), the suite runners and prepare_package's parts.
 filegroup(

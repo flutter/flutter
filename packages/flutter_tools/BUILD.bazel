@@ -9,6 +9,7 @@
 #
 #   bazel test //packages/flutter_tools:general_shard
 
+load("@bazel_skylib//lib:paths.bzl", "paths")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load(
     "@host_platform//:host.bzl",
@@ -1093,6 +1094,13 @@ _ANDROID_TOOL_CACHE = select({
     "//conditions:default": _TOOL_CACHE_BASE,
 })
 
+# And its `cache_files`: the tool's, with the tree's Android artifacts where
+# the engine is the tree's.
+_ANDROID_TOOL_CACHE_FILES = select({
+    "//build_defs/engine:prebuilt": _TOOL_CACHE_FILES_COMMON | _PREBUILT_ENGINE_CACHE_FILES,
+    "//conditions:default": _TOOL_CACHE_FILES_BASE | _TREE_ENGINE_CACHE_FILES | _PUB_FILES | _ANDROID_CACHE_FILES,
+})
+
 # The Android shard: the integration shard's files that build an app, a
 # plugin or a module for Android through the tool (_INTEGRATION_ANDROID) --
 # `flutter create` and `flutter build apk|appbundle|aar` in every mode, the
@@ -1118,10 +1126,7 @@ dart_package_tests(
     size = "enormous",
     srcs = _HARNESS,
     cache = _ANDROID_TOOL_CACHE,
-    cache_files = select({
-        "//build_defs/engine:prebuilt": _TOOL_CACHE_FILES_COMMON | _PREBUILT_ENGINE_CACHE_FILES,
-        "//conditions:default": _TOOL_CACHE_FILES_BASE | _TREE_ENGINE_CACHE_FILES | _PUB_FILES | _ANDROID_CACHE_FILES,
-    }),
+    cache_files = _ANDROID_TOOL_CACHE_FILES,
     # Two files' macOS and iOS cases are the apple cases shard's.
     cases = _INTEGRATION_ANDROID_CASES,
     data = glob(["test/integration.shard/test_data/**"]) + _SDK_PACKAGES + _TOOL_DATA + _INTEGRATION_PROJECTS + [
@@ -1182,4 +1187,288 @@ dart_package_tests(
     tests = glob(["test/web.shard/**/*_test.dart"]),
     # pub touches the workspace's lock when it resolves a member.
     writable = ["pubspec.lock"],
+)
+
+# The build shard: dev/bots' build_tests shard on a Linux host
+# (test.dart's _runBuildTests) -- the example apps and the test apps built
+# through the tool for Android and for the Linux desktop, each in debug and
+# in release; three programs compiled for the web; and a release build's
+# snapshot searched for types that must not be in it. "It does not actually
+# launch the apps", as test.dart says: a smoke test of the builds.
+#
+# Each is the tool run in the project's directory (flutter_tool_test), with
+# test.dart's commands: an Android build in the Android shard's facsimile
+# (the SDK and the JDK from the build, Gradle's distribution and libraries
+# from the network into a Gradle home of the test's own -- see the Android
+# shard), a Linux build in the desktop shard's (CMake, ninja, GTK and clang
+# from the build), a web compile in the tool's own. One test per project
+# and platform, so that a project's Android and Linux builds are two tests
+# with two sets of tools.
+#
+# The projects, each with what it depends on by path beside it. Whether a
+# project builds for a platform is whether it has the platform's directory,
+# as test.dart decides it; dev/bots' test_test.dart holds the lists below
+# to the directories. A project one of whose builds has no test here
+# (_BUILD_WITHOUT) is built through the checkout's tool as before, both
+# platforms: test.dart takes a step to Bazel whole or not at all.
+_BUILD_PROJECTS = {
+    "dev/benchmarks/platform_views_layout": ["//dev/benchmarks/platform_views_layout:project"],
+    "dev/integration_tests/android_semantics_testing": ["//dev/integration_tests/android_semantics_testing:project"],
+    "dev/integration_tests/android_views": ["//dev/integration_tests/android_views:project"],
+    "dev/integration_tests/channels": ["//dev/integration_tests/channels:project"],
+    "dev/integration_tests/data_asset_app": [
+        "//dev/integration_tests/data_asset_app:project",
+        "//dev/integration_tests/data_asset_package:project",
+    ],
+    "dev/integration_tests/flutter_gallery": ["//dev/integration_tests/flutter_gallery:project"],
+    "dev/integration_tests/hybrid_android_views": ["//dev/integration_tests/hybrid_android_views:project"],
+    "dev/integration_tests/platform_interaction": ["//dev/integration_tests/platform_interaction:project"],
+    "dev/integration_tests/record_use_test_app": [
+        "//dev/integration_tests/record_use_test_app:project",
+        "//dev/integration_tests/record_use_test_package:project",
+    ],
+    "dev/integration_tests/spell_check": ["//dev/integration_tests/spell_check:project"],
+    "dev/integration_tests/ui": ["//dev/integration_tests/ui:project"],
+    "examples/flutter_view": ["//examples/flutter_view:project"],
+    "examples/hello_world": ["//examples/hello_world:project"],
+    "examples/image_list": ["//examples/image_list:project"],
+    "examples/layers": ["//examples/layers:project"],
+    "examples/multiple_windows": ["//examples/multiple_windows:project"],
+    "examples/platform_channel": ["//examples/platform_channel:project"],
+    "examples/platform_view": ["//examples/platform_view:project"],
+    "examples/texture": ["//examples/texture:project"],
+    "packages/integration_test/example": ["//packages/integration_test/example:project"],
+}
+
+_BUILD_ANDROID = [
+    "dev/benchmarks/platform_views_layout",
+    "dev/integration_tests/android_semantics_testing",
+    "dev/integration_tests/android_views",
+    "dev/integration_tests/channels",
+    "dev/integration_tests/flutter_gallery",
+    "dev/integration_tests/hybrid_android_views",
+    "dev/integration_tests/platform_interaction",
+    "dev/integration_tests/record_use_test_app",
+    "dev/integration_tests/spell_check",
+    "dev/integration_tests/ui",
+    "examples/flutter_view",
+    "examples/hello_world",
+    "examples/image_list",
+    "examples/layers",
+    "examples/platform_channel",
+    "examples/platform_view",
+    "packages/integration_test/example",
+]
+
+_BUILD_LINUX = [
+    "dev/integration_tests/data_asset_app",
+    "dev/integration_tests/flutter_gallery",
+    "dev/integration_tests/record_use_test_app",
+    "dev/integration_tests/ui",
+    "examples/hello_world",
+    "examples/layers",
+    "examples/multiple_windows",
+    "examples/platform_view",
+    "examples/texture",
+]
+
+# The builds without a test, `<project>:<platform>`: platform_channel's
+# Linux runner reads the battery through UPower (`pkg_check_modules(...
+# upower-glib)`), a library the build's sysroot does not hold -- the engine
+# does not use it -- and a bot's image does.
+_BUILD_WITHOUT = ["examples/platform_channel:linux"]
+
+[
+    fail("%s is among _BUILD_WITHOUT and has a test" % build)
+    for build in _BUILD_WITHOUT
+    if build.split(":")[0] in (_BUILD_LINUX if build.endswith(":linux") else _BUILD_ANDROID)
+]
+
+# The gallery's builds are each made twice, and the second must find every
+# target built (test.dart's verifyCaching): the tool writes a build's
+# report where --performance-measurement-file says, and dev/bots'
+# all_targets_cached.dart reads it. So for an Android build. A Linux build
+# writes no report -- the tool's Linux backend passes the option to no one
+# (bin/tool_backend.dart) -- and test.dart's check after one reads the
+# report the Android builds before it left in the directory: here the Linux
+# builds are made twice, as there, and nothing of theirs is read.
+_BUILD_CACHED = ["dev/integration_tests/flutter_gallery"]
+
+_BUILD_MODES = [
+    "--debug",
+    "--release",
+]
+
+_BUILD_COMMANDS = {
+    platform: [
+        "flutter build %s %s -v" % (platform, mode)
+        for mode in _BUILD_MODES
+    ]
+    for platform in [
+        "apk",
+        "linux",
+    ]
+}
+
+_BUILD_CACHED_COMMANDS = {
+    platform: [
+        command
+        for mode in _BUILD_MODES
+        for command in [
+            "flutter build %s --performance-measurement-file=perf.json %s -v" % (platform, mode),
+            "flutter build %s --performance-measurement-file=perf.json %s -v" % (platform, mode),
+        ] + (["dart \"$root/dev/bots/all_targets_cached.dart\" perf.json"] if platform == "apk" else [])
+    ]
+    for platform in [
+        "apk",
+        "linux",
+    ]
+}
+
+[
+    flutter_tool_test(
+        name = "build_" + project.replace("/", "_") + "_apk",
+        size = "enormous",
+        cache = _ANDROID_TOOL_CACHE,
+        cache_files = _ANDROID_TOOL_CACHE_FILES,
+        commands = (_BUILD_CACHED_COMMANDS if project in _BUILD_CACHED else _BUILD_COMMANDS)["apk"],
+        data = _SDK_PACKAGES + _TOOL_DATA + _BUILD_PROJECTS[project] + (["//dev/bots:all_targets_cached.dart"] if project in _BUILD_CACHED else []),
+        project = project,
+        pub_cache = ":workspace_pub_cache",
+        runtime_package_config = ":android_shard_runtime_package_config",
+        sdk_files = _TOOL_SDK_FILES,
+        sdk_trees = {"@pub_workspace//:pubspecs": ""},
+        # As the Android shard's tests: the tool, a Gradle daemon, a Kotlin
+        # daemon and the dex compiler at once; off the remote workers, for
+        # the network.
+        tags = [
+            "cpu:4",
+            "no-remote-exec",
+            "resources:memory:10240",
+        ],
+        target_compatible_with = ["@platforms//os:linux"],
+        tools = [":android_build_tools"],
+        # pub touches the workspace's lock when it resolves a member.
+        writable = ["pubspec.lock"],
+    )
+    for project in _BUILD_ANDROID
+]
+
+[
+    flutter_tool_test(
+        name = "build_" + project.replace("/", "_") + "_linux",
+        size = "large",
+        cache = _TOOL_CACHE,
+        cache_files = _TOOL_CACHE_FILES,
+        # test.dart enables the Linux desktop before each of the builds.
+        commands = ["flutter config --enable-linux-desktop"] + (_BUILD_CACHED_COMMANDS if project in _BUILD_CACHED else _BUILD_COMMANDS)["linux"],
+        data = _SDK_PACKAGES + _TOOL_DATA + _BUILD_PROJECTS[project],
+        project = project,
+        pub_cache = ":workspace_pub_cache",
+        runtime_package_config = ":desktop_shard_runtime_package_config",
+        sdk_files = _TOOL_SDK_FILES,
+        sdk_trees = {"@pub_workspace//:pubspecs": ""},
+        # The tool, CMake and ninja's compiles at once; off the remote
+        # workers, as every test that runs the tool.
+        tags = [
+            "cpu:4",
+            "no-remote-exec",
+        ],
+        target_compatible_with = ["@platforms//os:linux"],
+        tools = [":linux_build_tools"],
+        writable = ["pubspec.lock"],
+    )
+    for project in _BUILD_LINUX
+]
+
+# The web compiles: `flutter build web` of one program each (test.dart's
+# _flutterBuildDart2js) -- the web integration app, and two programs that
+# must compile for the web although they name dart:io and a background
+# isolate's messenger.
+_BUILD_WEB = {
+    "dev/integration_tests/web": ["lib/main.dart"],
+    "dev/integration_tests/web_compile_tests": [
+        "lib/background_isolate_binary_messenger.dart",
+        "lib/dart_io_import.dart",
+    ],
+}
+
+[
+    flutter_tool_test(
+        name = "build_" + project.replace("/", "_") + "_web_" + paths.split_extension(paths.basename(program))[0],
+        size = "large",
+        cache = _TOOL_CACHE,
+        cache_files = _TOOL_CACHE_FILES,
+        commands = ["FLUTTER_WEB=true flutter build web -v --target=" + program],
+        data = _SDK_PACKAGES + _TOOL_DATA + ["//" + project + ":project"],
+        project = project,
+        pub_cache = ":workspace_pub_cache",
+        runtime_package_config = ":web_shard_runtime_package_config",
+        sdk_files = _TOOL_SDK_FILES,
+        sdk_trees = {"@pub_workspace//:pubspecs": ""},
+        tags = [
+            "cpu:4",
+            "no-remote-exec",
+        ],
+        target_compatible_with = ["@platforms//os:linux"],
+        writable = ["pubspec.lock"],
+    )
+    for project, programs in _BUILD_WEB.items()
+    for program in programs
+]
+
+# The release build that must not hold what belongs to debug builds
+# (test.dart's runForbiddenFromReleaseTests): hello_world built for Android
+# in release with its snapshot's contents written out
+# (`--analyze-size --code-size-directory`), and dev/forbidden_from_release_tests'
+# program over that -- first for a type every app holds, which it must
+# find (exit 1), then for the types of the inspector, the debug creator and
+# debugPrint, which it must not.
+_FORBIDDEN = (
+    "dart \"$root/dev/forbidden_from_release_tests/bin/main.dart\" " +
+    "--snapshot \"$TEST_TMPDIR/code_size/snapshot.arm64-v8a.json\" " +
+    "--package-config \"$root/.dart_tool/package_config.json\""
+)
+
+flutter_tool_test(
+    name = "build_forbidden_from_release",
+    size = "enormous",
+    cache = _ANDROID_TOOL_CACHE,
+    cache_files = _ANDROID_TOOL_CACHE_FILES,
+    commands = [
+        "mkdir -p \"$TEST_TMPDIR/code_size\"",
+        "flutter build apk --target-platform android-arm64 --release --analyze-size --code-size-directory \"$TEST_TMPDIR/code_size\" -v",
+        "if " + _FORBIDDEN + " --forbidden-type package:flutter/src/widgets/framework.dart::Widget; " +
+        "then echo \"Widget was not found in the snapshot: the check finds nothing\" >&2; exit 1; fi",
+        _FORBIDDEN + " --forbidden-type package:flutter/src/widgets/widget_inspector.dart::WidgetInspectorService " +
+        "--forbidden-type package:flutter/src/widgets/framework.dart::DebugCreator " +
+        "--forbidden-type package:flutter/src/foundation/print.dart::debugPrint",
+    ],
+    data = _SDK_PACKAGES + _TOOL_DATA + [
+        "//dev/forbidden_from_release_tests:sources",
+        "//examples/hello_world:project",
+    ],
+    project = "examples/hello_world",
+    pub_cache = ":workspace_pub_cache",
+    runtime_package_config = ":android_shard_runtime_package_config",
+    sdk_files = _TOOL_SDK_FILES,
+    sdk_trees = {"@pub_workspace//:pubspecs": ""},
+    tags = [
+        "cpu:4",
+        "no-remote-exec",
+        "resources:memory:10240",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    tools = [":android_build_tools"],
+    writable = ["pubspec.lock"],
+)
+
+test_suite(
+    name = "build_shard",
+    tests = [":build_" + project.replace("/", "_") + "_apk" for project in _BUILD_ANDROID] +
+            [":build_" + project.replace("/", "_") + "_linux" for project in _BUILD_LINUX] + [
+        ":build_" + project.replace("/", "_") + "_web_" + paths.split_extension(paths.basename(program))[0]
+        for project, programs in _BUILD_WEB.items()
+        for program in programs
+    ] + [":build_forbidden_from_release"],
 )
