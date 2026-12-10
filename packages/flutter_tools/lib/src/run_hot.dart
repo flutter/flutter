@@ -1123,7 +1123,7 @@ class HotRunner extends ResidentRunner {
           ),
         );
       }
-      return OperationResult(1, 'DevFS synchronization failed');
+      return OperationResult(1, 'DevFS synchronization failed', updateFSReport: updatedDevFS);
     }
 
     final extraTimings = <OperationResultExtraTiming>[];

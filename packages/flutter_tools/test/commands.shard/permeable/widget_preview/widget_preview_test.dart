@@ -167,6 +167,7 @@ class FakeCustomBrowserDevice extends Fake
 class FakeResidentRunner extends Fake implements ResidentRunner {
   FakeResidentRunner({this.waitForAppToFinishCompleter});
 
+  OperationResult Function(bool fullRestart)? onRestart;
   final Completer<int>? waitForAppToFinishCompleter;
   int restartCount = 0;
   int concurrentRestarts = 0;
@@ -205,7 +206,7 @@ class FakeResidentRunner extends Fake implements ResidentRunner {
       await currentRestartCompleter!.future;
     }
     concurrentRestarts--;
-    return OperationResult.ok;
+    return onRestart?.call(fullRestart) ?? OperationResult.ok;
   }
 
   @override
@@ -965,13 +966,65 @@ List<_i1.WidgetPreview> previews() => [
       expect(fakeResidentRunner.maxConcurrentRestarts, 1);
       expect(fakeResidentRunner.fullRestartRequests, <bool>[false, false, false, false, true]);
 
-      // 4. Ignore reload requests after the previewer has finished.
+      // 4. A rejected hot reload falls back to a hot restart under the mutex,
+      // before any reload queued while the rejected reload was in flight.
+      const failedRecompileMessage = 'Failed to recompile application.';
+      var rejectNextHotReload = true;
+      fakeResidentRunner.onRestart = (bool fullRestart) {
+        if (!fullRestart && rejectNextHotReload) {
+          rejectNextHotReload = false;
+          return OperationResult(
+            1,
+            failedRecompileMessage,
+            updateFSReport: UpdateFSReport(hotReloadRejected: true),
+          );
+        }
+        return OperationResult.ok;
+      };
+      final rejectedReloadCompleter = Completer<OperationResult>();
+      fakeResidentRunner.currentRestartCompleter = rejectedReloadCompleter;
+
+      triggerChange();
+      await pumpEventQueue();
+      triggerChange();
+
+      fakeResidentRunner.currentRestartCompleter = null;
+      rejectedReloadCompleter.complete(OperationResult.ok);
+      await pumpEventQueue();
+
+      final BufferLogger bufferLogger = asLogger<BufferLogger>(logger);
+      expect(fakeResidentRunner.restartCount, 8);
+      expect(fakeResidentRunner.maxConcurrentRestarts, 1);
+      expect(fakeResidentRunner.fullRestartRequests.skip(5), <bool>[false, true, false]);
+      expect(
+        bufferLogger.statusText,
+        contains(WidgetPreviewStartCommand.kHotReloadRejectedMessage),
+      );
+
+      // 5. Do not fall back to hot restart when hot reload fails without
+      // rejection.
+      bufferLogger.clear();
+      fakeResidentRunner.onRestart = (_) =>
+          OperationResult(1, failedRecompileMessage, updateFSReport: UpdateFSReport());
+
+      triggerChange();
+      await pumpEventQueue();
+
+      expect(fakeResidentRunner.restartCount, 9);
+      expect(fakeResidentRunner.fullRestartRequests.last, isFalse);
+      expect(
+        bufferLogger.statusText,
+        isNot(contains(WidgetPreviewStartCommand.kHotReloadRejectedMessage)),
+      );
+      fakeResidentRunner.onRestart = null;
+
+      // 6. Ignore reload requests after the previewer has finished.
       fakeResidentRunner.waitForAppToFinishCompleter!.complete(0);
       await runFuture;
 
       triggerChange();
       await pumpEventQueue();
-      expect(fakeResidentRunner.restartCount, 5);
+      expect(fakeResidentRunner.restartCount, 9);
     });
   });
 }
