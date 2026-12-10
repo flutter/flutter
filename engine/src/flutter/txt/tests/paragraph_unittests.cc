@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <limits>
 #include <memory>
 #include "display_list/dl_color.h"
 #include "display_list/dl_paint.h"
@@ -18,6 +19,8 @@
 
 namespace flutter {
 namespace testing {
+
+constexpr double kNoMaxHeight = std::numeric_limits<double>::infinity();
 
 [[maybe_unused]]
 static const std::string kEmojiFontFile =
@@ -134,7 +137,7 @@ class PainterTestBase : public CanvasTestBase<T> {
 
     auto builder = DisplayListBuilder();
     auto paragraph = pb_skia.Build();
-    paragraph->Layout(10000);
+    paragraph->Layout(10000, kNoMaxHeight);
     paragraph->Paint(&builder, 0, 0);
 
     return builder.Build();
@@ -148,7 +151,7 @@ class PainterTestBase : public CanvasTestBase<T> {
 
     auto builder = DisplayListBuilder();
     auto paragraph = pb_skia.Build();
-    paragraph->Layout(10000);
+    paragraph->Layout(10000, kNoMaxHeight);
     paragraph->Paint(&builder, 0, 0);
 
     return builder.Build();
@@ -158,6 +161,11 @@ class PainterTestBase : public CanvasTestBase<T> {
       txt::TextDirection direction = txt::TextDirection::ltr) const {
     auto p_style = txt::ParagraphStyle();
     p_style.text_direction = direction;
+    return makeParagraphBuilder(p_style);
+  }
+
+  txt::ParagraphBuilderSkia makeParagraphBuilder(
+      const txt::ParagraphStyle& p_style) const {
     auto f_collection = makeFontCollection();
     return txt::ParagraphBuilderSkia(p_style, f_collection, impeller_);
   }
@@ -359,7 +367,7 @@ TEST_F(PainterTest, CoalescesAdjacentSameBackgroundSpans) {
 
     auto builder = DisplayListBuilder();
     auto paragraph = pb_skia.Build();
-    paragraph->Layout(10000);
+    paragraph->Layout(10000, kNoMaxHeight);
     paragraph->Paint(&builder, 0, 0);
 
     auto recorder = DlOpRecorder();
@@ -384,7 +392,7 @@ TEST_F(PainterTest, CoalescesAdjacentSameBackgroundSpans) {
 
   auto distinct_builder = DisplayListBuilder();
   auto distinct_paragraph = pb_distinct.Build();
-  distinct_paragraph->Layout(10000);
+  distinct_paragraph->Layout(10000, kNoMaxHeight);
   distinct_paragraph->Paint(&distinct_builder, 0, 0);
 
   auto distinct_recorder = DlOpRecorder();
@@ -392,6 +400,50 @@ TEST_F(PainterTest, CoalescesAdjacentSameBackgroundSpans) {
 
   EXPECT_EQ(distinct_recorder.rectCount(), 2);
   EXPECT_EQ(distinct_recorder.blobCount(), 1);
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/167466
+TEST_F(PainterTest, LayoutWithMaxHeightEllipsizesLastLineThatFits) {
+  // Each Ahem word is 56 wide and each line 14 high, so at a width of 100 the
+  // text wraps to one word per line: 5 lines, 70 high.
+  const std::u16string text = u"aaaa aaaa aaaa aaaa aaaa";
+  auto build = [&](bool ellipsis) {
+    auto p_style = txt::ParagraphStyle();
+    if (ellipsis) {
+      p_style.ellipsis = u"\u2026";
+    }
+    auto pb_skia = makeParagraphBuilder(p_style);
+    pb_skia.PushStyle(makeStyle());
+    pb_skia.AddText(text);
+    pb_skia.Pop();
+    return pb_skia.Build();
+  };
+
+  auto unlimited = build(false);
+  unlimited->Layout(100, kNoMaxHeight);
+  EXPECT_EQ(unlimited->GetLineMetrics().size(), 5u);
+  EXPECT_FALSE(unlimited->DidExceedMaxLines());
+
+  // Without a height limit, an ellipsis and no max lines keep one line.
+  auto one_line = build(true);
+  one_line->Layout(100, kNoMaxHeight);
+  EXPECT_EQ(one_line->GetLineMetrics().size(), 1u);
+  EXPECT_TRUE(one_line->DidExceedMaxLines());
+
+  // With a height limit, the lines that fit are kept and the last one is
+  // ellipsized.
+  auto two_lines = build(true);
+  two_lines->Layout(100, 35);
+  EXPECT_EQ(two_lines->GetLineMetrics().size(), 2u);
+  EXPECT_DOUBLE_EQ(two_lines->GetHeight(), 28);
+  EXPECT_TRUE(two_lines->DidExceedMaxLines());
+
+  // A new layout with another height lays the lines out again.
+  two_lines->Layout(100, kNoMaxHeight);
+  EXPECT_EQ(two_lines->GetLineMetrics().size(), 1u);
+  two_lines->Layout(100, 70);
+  EXPECT_EQ(two_lines->GetLineMetrics().size(), 5u);
+  EXPECT_FALSE(two_lines->DidExceedMaxLines());
 }
 
 }  // namespace testing

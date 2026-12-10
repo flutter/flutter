@@ -20,7 +20,9 @@ abstract class BackendParagraph {
   bool get didExceedMaxLines;
   int get numberOfLines;
 
-  void layout(double width);
+  /// Lays out the paragraph at [width], keeping only the lines that fit within
+  /// [maxHeight] (always at least one). See [ui.ParagraphConstraints.maxHeight].
+  void layout(double width, double maxHeight);
 
   List<int> getUnresolvedCodePoints();
 

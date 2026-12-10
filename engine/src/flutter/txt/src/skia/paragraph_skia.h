@@ -48,7 +48,7 @@ class ParagraphSkia : public Paragraph {
 
   bool DidExceedMaxLines() override;
 
-  void Layout(double width) override;
+  void Layout(double width, double max_height) override;
 
   bool Paint(flutter::DisplayListBuilder* builder, double x, double y) override;
 

@@ -913,10 +913,22 @@ class RenderParagraph extends RenderBox
     return softWrap || overflow == TextOverflow.ellipsis ? maxWidth : double.infinity;
   }
 
+  // With an ellipsis, the text is ellipsized at the last line that fits the
+  // height constraints (or at the last of maxLines, if that comes first).
+  // Other overflows keep laying out the lines that do not fit, so they can be
+  // clipped or faded, and text that does not soft wrap keeps one line.
+  double _adjustMaxHeight(double maxHeight) {
+    return softWrap && overflow == TextOverflow.ellipsis ? maxHeight : double.infinity;
+  }
+
   void _layoutTextWithConstraints(BoxConstraints constraints) {
     _textPainter
       ..setPlaceholderDimensions(_placeholderDimensions)
-      ..layout(minWidth: constraints.minWidth, maxWidth: _adjustMaxWidth(constraints.maxWidth));
+      ..layout(
+        minWidth: constraints.minWidth,
+        maxWidth: _adjustMaxWidth(constraints.maxWidth),
+        maxHeight: _adjustMaxHeight(constraints.maxHeight),
+      );
   }
 
   @override
@@ -934,6 +946,7 @@ class RenderParagraph extends RenderBox
               ..layout(
                 minWidth: constraints.minWidth,
                 maxWidth: _adjustMaxWidth(constraints.maxWidth),
+                maxHeight: _adjustMaxHeight(constraints.maxHeight),
               ))
             .size;
     return constraints.constrain(size);
@@ -964,7 +977,11 @@ class RenderParagraph extends RenderBox
           ChildLayoutHelper.getDryBaseline,
         ),
       )
-      ..layout(minWidth: constraints.minWidth, maxWidth: _adjustMaxWidth(constraints.maxWidth));
+      ..layout(
+        minWidth: constraints.minWidth,
+        maxWidth: _adjustMaxWidth(constraints.maxWidth),
+        maxHeight: _adjustMaxHeight(constraints.maxHeight),
+      );
     return _textIntrinsics.computeDistanceToActualBaseline(TextBaseline.alphabetic);
   }
 

@@ -58,8 +58,8 @@ bool Paragraph::didExceedMaxLines() {
   return m_paragraph_->DidExceedMaxLines();
 }
 
-void Paragraph::layout(double width) {
-  m_paragraph_->Layout(width);
+void Paragraph::layout(double width, double maxHeight) {
+  m_paragraph_->Layout(width, maxHeight);
 }
 
 void Paragraph::paint(Canvas* canvas, double x, double y) {

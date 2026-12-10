@@ -1969,6 +1969,35 @@ void main() {
     final RenderObject child = tester.renderObject(find.byKey(childKey));
     expect(renderObject.describeApproximatePaintClip(child), isNull);
   });
+
+  testWidgets('Text with overflow ellipsis is ellipsized at the last line that fits its height', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/167466
+    for (final maxLines in <int?>[null, 100]) {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox(
+              width: 50.0,
+              height: 25.0,
+              child: Text(
+                'aaa bbb ccc ddd eee fff ggg',
+                style: const TextStyle(fontSize: 10.0),
+                overflow: TextOverflow.ellipsis,
+                maxLines: maxLines,
+              ),
+            ),
+          ),
+        ),
+      );
+      final RenderParagraph paragraph = tester.renderObject(find.byType(RichText));
+      // Two 10px lines fit in the 25px height; the second one ends with the ellipsis.
+      expect(paragraph.textSize.height, 20.0, reason: 'maxLines: $maxLines');
+      expect(paragraph.didExceedMaxLines, isTrue, reason: 'maxLines: $maxLines');
+    }
+  });
 }
 
 Future<void> _pumpTextWidget({

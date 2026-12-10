@@ -2251,6 +2251,8 @@ extension type SkParagraph(JSObject _) implements JSObject {
 
   external SkTextRange getWordBoundary(double position);
   external void layout(double width);
+  @JS('layout')
+  external void layoutWithMaxHeight(double width, double maxHeight);
   external void delete();
 }
 
