@@ -5,6 +5,7 @@
 #ifndef FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_ALLOCATOR_VK_H_
 #define FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_ALLOCATOR_VK_H_
 
+#include "impeller/base/resource_tracker.h"
 #include "impeller/core/allocator.h"
 #include "impeller/renderer/backend/vulkan/context_vk.h"
 #include "impeller/renderer/backend/vulkan/device_buffer_vk.h"
@@ -43,8 +44,8 @@ class AllocatorVK final : public Allocator {
  private:
   friend class ContextVK;
 
-  std::shared_ptr<VmaResourceTracker> tracker_ =
-      std::make_shared<VmaResourceTracker>();
+  std::shared_ptr<ResourceTracker> tracker_ =
+      std::make_shared<ResourceTracker>();
   UniqueAllocatorVMA allocator_;
   UniquePoolVMA staging_buffer_pool_;
   std::weak_ptr<Context> context_;

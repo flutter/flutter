@@ -31,7 +31,7 @@ DeviceBufferVK::DeviceBufferVK(DeviceBufferDescriptor desc,
                                UniqueBufferVMA buffer,
                                VmaAllocationInfo info,
                                bool is_host_coherent,
-                               std::shared_ptr<VmaResourceTracker> tracker)
+                               std::shared_ptr<ResourceTracker> tracker)
     : DeviceBuffer(desc),
       context_(std::move(context)),
       tracker_(tracker),

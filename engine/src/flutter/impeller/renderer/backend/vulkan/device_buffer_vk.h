@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "impeller/base/backend_cast.h"
+#include "impeller/base/resource_tracker.h"
 #include "impeller/core/device_buffer.h"
 #include "impeller/renderer/backend/vulkan/resource_manager_vk.h"
 #include "impeller/renderer/backend/vulkan/vma.h"
@@ -22,7 +23,7 @@ class DeviceBufferVK final : public DeviceBuffer,
                  UniqueBufferVMA buffer,
                  VmaAllocationInfo info,
                  bool is_host_coherent,
-                 std::shared_ptr<VmaResourceTracker> tracker);
+                 std::shared_ptr<ResourceTracker> tracker);
 
   // |DeviceBuffer|
   ~DeviceBufferVK() override;
@@ -36,7 +37,7 @@ class DeviceBufferVK final : public DeviceBuffer,
   friend class AllocatorVK;
 
   struct BufferResource {
-    std::shared_ptr<VmaResourceTracker> tracker;
+    std::shared_ptr<ResourceTracker> tracker;
     UniqueBufferVMA buffer;
     VmaAllocationInfo info = {};
 
@@ -44,7 +45,7 @@ class DeviceBufferVK final : public DeviceBuffer,
 
     BufferResource(UniqueBufferVMA p_buffer,
                    VmaAllocationInfo p_info,
-                   std::shared_ptr<VmaResourceTracker> p_tracker)
+                   std::shared_ptr<ResourceTracker> p_tracker)
         : tracker(std::move(p_tracker)),
           buffer(std::move(p_buffer)),
           info(p_info) {}
@@ -66,7 +67,7 @@ class DeviceBufferVK final : public DeviceBuffer,
   };
 
   std::weak_ptr<Context> context_;
-  std::shared_ptr<VmaResourceTracker> tracker_;
+  std::shared_ptr<ResourceTracker> tracker_;
   UniqueResourceVKT<BufferResource> resource_;
   bool is_host_coherent_ = false;
 

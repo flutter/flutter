@@ -303,7 +303,7 @@ class AllocatedTextureSourceVK final : public TextureSourceVK {
                            VmaAllocator allocator,
                            vk::Device device,
                            bool supports_memoryless_textures,
-                           std::shared_ptr<VmaResourceTracker> tracker)
+                           std::shared_ptr<ResourceTracker> tracker)
       : TextureSourceVK(desc),
         tracker_(std::move(tracker)),
         resource_(context.GetResourceManager()) {
@@ -538,7 +538,7 @@ class AllocatedTextureSourceVK final : public TextureSourceVK {
 
  private:
   struct ImageResource {
-    std::shared_ptr<VmaResourceTracker> tracker;
+    std::shared_ptr<ResourceTracker> tracker;
     std::weak_ptr<FrameDataCache> frame_data_cache;
     UniqueImageVMA image;
     vk::UniqueImageView image_view;
@@ -555,7 +555,7 @@ class AllocatedTextureSourceVK final : public TextureSourceVK {
                   vk::UniqueImageView p_image_view,
                   vk::UniqueImageView p_base_mip_image_view,
                   std::vector<vk::UniqueImageView> p_rt_image_views,
-                  std::shared_ptr<VmaResourceTracker> p_tracker,
+                  std::shared_ptr<ResourceTracker> p_tracker,
                   std::weak_ptr<FrameDataCache> p_frame_data_cache)
         : tracker(std::move(p_tracker)),
           frame_data_cache(std::move(p_frame_data_cache)),
@@ -604,7 +604,7 @@ class AllocatedTextureSourceVK final : public TextureSourceVK {
     ImageResource& operator=(const ImageResource&) = delete;
   };
 
-  std::shared_ptr<VmaResourceTracker> tracker_;
+  std::shared_ptr<ResourceTracker> tracker_;
   UniqueResourceVKT<ImageResource> resource_;
   bool is_valid_ = false;
 
