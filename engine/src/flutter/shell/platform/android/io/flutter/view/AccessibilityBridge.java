@@ -79,131 +79,6 @@ import java.util.regex.Pattern;
  */
 public class AccessibilityBridge extends AccessibilityNodeProvider {
 
-  /** Represents a pending text change from the IME. */
-  private static class ImeTextChange {
-    final String text;
-    final int type;
-
-    ImeTextChange(String text, int type) {
-      this.text = text;
-      this.type = type;
-    }
-  }
-
-  /**
-   * IME text changes to the input-focused text field that the framework has not reported back in a
-   * semantics update yet, oldest first.
-   *
-   * <p>The IME edits the text on the platform side first; the framework then updates its {@code
-   * TextEditingValue} and, in a later frame, sends a semantics update with the new value. When that
-   * update arrives, {@link #createTextChangedEvent} matches its value against this queue to find
-   * the change types to report.
-   */
-  private final Queue<ImeTextChange> imeTextChanges = new ArrayDeque<>();
-
-  // Caps imeTextChanges as a safeguard against unbounded growth if entries never match a semantics
-  // update. Changes the framework rewrites are removed by onTextOverwritten. Large enough
-  // to hold several keystrokes that are batched into a single frame.
-  private static final int MAX_IME_TEXT_CHANGES = 20;
-
-  /**
-   * Records the type of a text change the IME just made to the input-focused text field.
-   *
-   * <p>The type is attached to the {@link AccessibilityEvent#TYPE_VIEW_TEXT_CHANGED} event this
-   * bridge sends when the framework's semantics update for {@code text} arrives.
-   *
-   * @param text the full text of the field after the change.
-   * @param types a bit mask of {@code AccessibilityEvent.TEXT_CHANGE_TYPE_*} values.
-   */
-  public void addImeTextChange(@NonNull String text, int types) {
-    if (Build.VERSION.SDK_INT < API_LEVELS.API_37) {
-      return;
-    }
-    final SemanticsNode node = inputFocusedSemanticsNode;
-    if (node == null || !node.hasFlag(Flag.IS_TEXT_FIELD) || !node.hasFlag(Flag.IS_FOCUSED)) {
-      return;
-    }
-    final String currentValue = node.value != null ? node.value : "";
-    final boolean obscured = node.hasFlag(Flag.IS_OBSCURED);
-    final int finalizingTypes =
-        AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME
-            | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME;
-    // If the IME commits or selects a suggestion without changing the text (e.g. committing the
-    // composing text 漢字 as 漢字), the framework's semantics do not change, so no semantics update
-    // and no text change event would follow. A platform EditText still sends a text change event
-    // with an identical before and after text in this case; see
-    // https://developer.android.com/reference/android/view/accessibility/AccessibilityEvent#TEXT_CHANGE_TYPE_COMMITTED_BY_IME.
-    // So send the event now. It is not queued, so no second event is sent if a later semantics
-    // update for this field arrives.
-    //
-    // For an obscured field, the semantics value only reflects the text's length, so any change
-    // that keeps the length, such as selecting a same-length candidate, produces no semantics
-    // update
-    // either. A platform EditText for a password field still sends a text change event for it.
-    //
-    // Only do this if no earlier IME change is still waiting for its semantics update. Otherwise
-    // node.value may be out of date and an update is still coming, so queue this change instead.
-    if ((obscured || (types & finalizingTypes) != 0)
-        && imeTextChanges.isEmpty()
-        && imeTextMatchesSemanticsValue(text, currentValue, obscured)) {
-      // Match updateSemantics, which does not report text changes to the input-focused node while
-      // a different node has accessibility focus.
-      if (accessibilityFocusedSemanticsNode == null
-          || accessibilityFocusedSemanticsNode.id == node.id) {
-        AccessibilityEvent event =
-            obtainAccessibilityEvent(node.id, AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED);
-        event.setBeforeText(currentValue);
-        event.getText().add(currentValue);
-        event.setTextChangeTypes(types);
-        sendAccessibilityEvent(event);
-      }
-      return;
-    }
-    if (imeTextChanges.size() >= MAX_IME_TEXT_CHANGES) {
-      imeTextChanges.poll();
-    }
-    imeTextChanges.add(new ImeTextChange(text, types));
-  }
-
-  /**
-   * Whether the IME's {@code text} is what the framework reports as a text field's {@code
-   * semanticsValue}.
-   *
-   * <p>{@code RenderEditable.describeSemanticsConfiguration} reports an obscured field's value as
-   * its obscuring character repeated once per UTF-16 code unit of the text, so only the length can
-   * be compared for obscured fields.
-   */
-  private static boolean imeTextMatchesSemanticsValue(
-      @NonNull String text, @NonNull String semanticsValue, boolean obscured) {
-    if (!obscured) {
-      return text.equals(semanticsValue);
-    }
-    if (semanticsValue.isEmpty()) {
-      return text.isEmpty();
-    }
-    // The obscuring character may itself be more than one UTF-16 code unit, such as an emoji.
-    final int obscuringCharacterLength = Character.charCount(semanticsValue.codePointAt(0));
-    return (long) text.length() * obscuringCharacterLength == semanticsValue.length();
-  }
-
-  /**
-   * Called when the input-focused text field's text is overwritten by something other than the IME:
-   * the framework (a text formatter, {@code maxLength}, or the app) or autofill.
-   *
-   * <p>The next semantics update will report {@code text}, so queued IME changes with different
-   * text can never match. Removing them keeps them from being attached to an unrelated change
-   * later, and from keeping {@link #addImeTextChange} from sending events right away.
-   *
-   * @param text the full text the field now has.
-   */
-  public void onTextOverwritten(@NonNull String text) {
-    for (Iterator<ImeTextChange> it = imeTextChanges.iterator(); it.hasNext(); ) {
-      if (!it.next().text.equals(text)) {
-        it.remove();
-      }
-    }
-  }
-
   private static final String TAG = "AccessibilityBridge";
 
   // Constants from higher API levels.
@@ -251,6 +126,14 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
 
   // Font weight adjustment for bold text. FontWeight.Bold - FontWeight.Normal = w700 - w400 = 300.
   private static final int BOLD_TEXT_WEIGHT_ADJUSTMENT = 300;
+
+  // Caps imeTextChanges as a safeguard against unbounded growth. Large enough to hold several
+  // keystrokes that are batched into a single frame.
+  private static final int MAX_IME_TEXT_CHANGES = 20;
+
+  // How many semantics updates of the input-focused text field a queued IME change can miss before
+  // it is dropped. See takeImeTextChangeTypes.
+  private static final int MAX_IME_TEXT_CHANGE_MISSED_UPDATES = 2;
 
   private static final Role[] ROLE_VALUES = Role.values();
 
@@ -382,6 +265,15 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
   // {@code inputFocusSemanticsNode} has been set, so that we can send a {@code TYPE_VIEW_FOCUSED}
   // event when it changes.
   @Nullable private SemanticsNode lastInputFocusedSemanticsNode;
+
+  // IME text changes to the input-focused text field that the framework has not reported back in a
+  // semantics update yet, oldest first.
+  //
+  // The IME edits the text on the platform side first. The framework then updates its
+  // TextEditingValue and, in a later frame, sends a semantics update with the new value. When that
+  // update arrives, takeImeTextChangeTypes matches its value against this queue to find the change
+  // types to report.
+  @NonNull private final Queue<ImeTextChange> imeTextChanges = new ArrayDeque<>();
 
   // The widget within Flutter that currently sits beneath a cursor, e.g,
   // beneath a stylus or mouse cursor.
@@ -1858,62 +1750,96 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
       if (inputFocusedSemanticsNode != null
           && inputFocusedSemanticsNode.id == object.id
           && object.hadFlag(Flag.IS_TEXT_FIELD)
-          && object.hasFlag(Flag.IS_TEXT_FIELD)
-          // If we have a TextField that has InputFocus, we should avoid announcing it if something
-          // else we track has a11y focus. This needs to still work when, e.g., IME has a11y focus
-          // or the "PASTE" popup is used though.
-          // See more discussion at https://github.com/flutter/flutter/issues/23180
-          && (accessibilityFocusedSemanticsNode == null
-              || (accessibilityFocusedSemanticsNode.id == inputFocusedSemanticsNode.id))) {
+          && object.hasFlag(Flag.IS_TEXT_FIELD)) {
         String oldValue = object.previousValue != null ? object.previousValue : "";
         String newValue = object.value != null ? object.value : "";
-        AccessibilityEvent event =
-            createTextChangedEvent(object.id, oldValue, newValue, object.hasFlag(Flag.IS_OBSCURED));
-        if (event != null) {
-          sendAccessibilityEvent(event);
-        }
+        // Match queued IME changes even if no event is sent below, so that they do not pile up
+        // while another node has accessibility focus.
+        final int imeTextChangeTypes =
+            takeImeTextChangeTypes(newValue, object.hasFlag(Flag.IS_OBSCURED));
 
-        if (object.previousTextSelectionBase != object.textSelectionBase
-            || object.previousTextSelectionExtent != object.textSelectionExtent) {
-          AccessibilityEvent selectionEvent =
-              obtainAccessibilityEvent(
-                  object.id, AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED);
-          selectionEvent.getText().add(newValue);
-          selectionEvent.setFromIndex(object.textSelectionBase);
-          selectionEvent.setToIndex(object.textSelectionExtent);
-          selectionEvent.setItemCount(newValue.length());
-          sendAccessibilityEvent(selectionEvent);
+        // If we have a TextField that has InputFocus, we should avoid announcing it if something
+        // else we track has a11y focus. This needs to still work when, e.g., IME has a11y focus
+        // or the "PASTE" popup is used though.
+        // See more discussion at https://github.com/flutter/flutter/issues/23180
+        if (accessibilityFocusedSemanticsNode == null
+            || (accessibilityFocusedSemanticsNode.id == inputFocusedSemanticsNode.id)) {
+          AccessibilityEvent event =
+              createTextChangedEvent(object.id, oldValue, newValue, imeTextChangeTypes);
+          if (event != null) {
+            sendAccessibilityEvent(event);
+          }
+
+          if (object.previousTextSelectionBase != object.textSelectionBase
+              || object.previousTextSelectionExtent != object.textSelectionExtent) {
+            AccessibilityEvent selectionEvent =
+                obtainAccessibilityEvent(
+                    object.id, AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED);
+            selectionEvent.getText().add(newValue);
+            selectionEvent.setFromIndex(object.textSelectionBase);
+            selectionEvent.setToIndex(object.textSelectionExtent);
+            selectionEvent.setItemCount(newValue.length());
+            sendAccessibilityEvent(selectionEvent);
+          }
         }
       }
     }
   }
 
+  /**
+   * Returns the types of the queued IME changes that led to {@code newValue}, the input-focused
+   * text field's value in a semantics update, and removes those changes from the queue.
+   *
+   * <p>The framework sends at most one semantics update per frame, so several IME changes can be
+   * folded into one update, such as an IME that commits text and starts a new composition in one
+   * batch edit. This combines the types of every queued change up to and including the last one
+   * that matches {@code newValue}.
+   *
+   * <p>Changes after the last match are kept, since their update may still be coming. A change
+   * reaches the framework before its next frame, so its update is either the next update of the
+   * field, or the one after that if the change was queued just as the update for an earlier change
+   * arrived. A change that has missed {@link #MAX_IME_TEXT_CHANGE_MISSED_UPDATES} updates will
+   * never be matched (for example, the framework rewrote the text), so it is dropped. Otherwise its
+   * types could be attached to an unrelated change later, and it would keep {@link
+   * #addImeTextChange} from sending events right away.
+   */
+  private int takeImeTextChangeTypes(@NonNull String newValue, boolean obscured) {
+    int matchCount = 0;
+    int index = 0;
+    for (ImeTextChange change : imeTextChanges) {
+      index++;
+      if (imeTextMatchesSemanticsValue(change.text, newValue, obscured)) {
+        matchCount = index;
+      }
+    }
+    int types = 0;
+    for (int i = 0; i < matchCount; i++) {
+      types |= imeTextChanges.poll().types;
+    }
+    for (Iterator<ImeTextChange> it = imeTextChanges.iterator(); it.hasNext(); ) {
+      ImeTextChange change = it.next();
+      change.missedUpdates++;
+      if (change.missedUpdates >= MAX_IME_TEXT_CHANGE_MISSED_UPDATES) {
+        it.remove();
+      }
+    }
+    return types;
+  }
+
+  /**
+   * Creates a {@link AccessibilityEvent#TYPE_VIEW_TEXT_CHANGED} event for a change from {@code
+   * oldValue} to {@code newValue}, or returns null if the text did not change.
+   *
+   * @param textChangeTypes a bit mask of {@code AccessibilityEvent.TEXT_CHANGE_TYPE_*} values, or 0
+   *     if the change has no known type.
+   */
   private AccessibilityEvent createTextChangedEvent(
-      int id, String oldValue, String newValue, boolean obscured) {
+      int id, String oldValue, String newValue, int textChangeTypes) {
     AccessibilityEvent e = obtainAccessibilityEvent(id, AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED);
     e.setBeforeText(oldValue);
     e.getText().add(newValue);
-
-    // Attach the types of the IME changes that led to this value. The framework sends at most one
-    // semantics update per frame, so several IME changes can be folded into one update (e.g. an
-    // IME that commits text and starts a new composition in one batch edit). Combine the types of
-    // every queued change up to and including the last one that matches the new value.
-    int changeTypes = 0;
-    if (Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
-      int elementsToPoll = 0;
-      int index = 0;
-      for (ImeTextChange change : imeTextChanges) {
-        index++;
-        if (imeTextMatchesSemanticsValue(change.text, newValue, obscured)) {
-          elementsToPoll = index;
-        }
-      }
-      for (int j = 0; j < elementsToPoll; j++) {
-        changeTypes |= imeTextChanges.poll().type;
-      }
-      if (changeTypes != 0) {
-        e.setTextChangeTypes(changeTypes);
-      }
+    if (textChangeTypes != 0 && Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
+      Api37Impl.setTextChangeTypes(e, textChangeTypes);
     }
 
     int i;
@@ -2131,6 +2057,103 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
   }
 
   /**
+   * Records a text change the IME just made to the input-focused text field.
+   *
+   * <p>Its types are attached to the {@link AccessibilityEvent#TYPE_VIEW_TEXT_CHANGED} event this
+   * bridge sends when the framework's semantics update for {@code text} arrives.
+   *
+   * @param text the full text of the field after the change.
+   * @param types a bit mask of {@code AccessibilityEvent.TEXT_CHANGE_TYPE_*} values, or 0 if the
+   *     change has no type.
+   * @param changeStart the index in {@code text} where the text the IME inserted starts.
+   * @param changeLength the length of the text the IME inserted.
+   */
+  public void addImeTextChange(@NonNull String text, int types, int changeStart, int changeLength) {
+    if (Build.VERSION.SDK_INT < API_LEVELS.API_37) {
+      return;
+    }
+    final SemanticsNode node = inputFocusedSemanticsNode;
+    if (node == null || !node.hasFlag(Flag.IS_TEXT_FIELD) || !node.hasFlag(Flag.IS_FOCUSED)) {
+      return;
+    }
+    final String currentValue = node.value != null ? node.value : "";
+    final boolean obscured = node.hasFlag(Flag.IS_OBSCURED);
+    // If the IME's text matches the field's semantics value, the framework's semantics do not
+    // change, so no semantics update and no text change event would follow. This happens when the
+    // IME commits or recomposes the composing text without changing it (for example, committing
+    // 漢字 as 漢字). It also happens in an obscured field, whose semantics value only reflects the
+    // text's length, for any change that keeps the length. A platform EditText still sends a text
+    // change event with an identical before and after text in these cases; see
+    // https://developer.android.com/reference/android/view/accessibility/AccessibilityEvent#TEXT_CHANGE_TYPE_COMMITTED_BY_IME.
+    // So send the event now.
+    //
+    // Only do this if no earlier IME change is still waiting for its semantics update. Otherwise
+    // node.value may be out of date and an update may still be coming, so queue this change.
+    if (imeTextChanges.isEmpty() && imeTextMatchesSemanticsValue(text, currentValue, obscured)) {
+      // Match updateSemantics, which does not report text changes to the input-focused node while
+      // a different node has accessibility focus.
+      if (types != 0
+          && (accessibilityFocusedSemanticsNode == null
+              || accessibilityFocusedSemanticsNode.id == node.id)) {
+        AccessibilityEvent event =
+            obtainAccessibilityEvent(node.id, AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED);
+        event.setBeforeText(currentValue);
+        event.getText().add(currentValue);
+        // The text's length did not change, so the IME replaced as many characters as it added.
+        event.setFromIndex(changeStart);
+        event.setRemovedCount(changeLength);
+        event.setAddedCount(changeLength);
+        Api37Impl.setTextChangeTypes(event, types);
+        sendAccessibilityEvent(event);
+      }
+      return;
+    }
+    if (imeTextChanges.size() >= MAX_IME_TEXT_CHANGES) {
+      imeTextChanges.poll();
+    }
+    imeTextChanges.add(new ImeTextChange(text, types));
+  }
+
+  /**
+   * Whether the IME's {@code text} is what the framework reports as a text field's {@code
+   * semanticsValue}.
+   *
+   * <p>{@code RenderEditable.describeSemanticsConfiguration} reports an obscured field's value as
+   * its obscuring character repeated once per UTF-16 code unit of the text, so only the length can
+   * be compared for obscured fields.
+   */
+  private static boolean imeTextMatchesSemanticsValue(
+      @NonNull String text, @NonNull String semanticsValue, boolean obscured) {
+    if (!obscured) {
+      return text.equals(semanticsValue);
+    }
+    if (semanticsValue.isEmpty()) {
+      return text.isEmpty();
+    }
+    // The obscuring character may itself be more than one UTF-16 code unit, such as an emoji.
+    final int obscuringCharacterLength = Character.charCount(semanticsValue.codePointAt(0));
+    return (long) text.length() * obscuringCharacterLength == semanticsValue.length();
+  }
+
+  /**
+   * Called when the input-focused text field's text is overwritten by something other than the IME:
+   * the framework (a text formatter, {@code maxLength}, or the app) or autofill.
+   *
+   * <p>The next semantics update will report {@code text}, so queued IME changes with different
+   * text can never match. Removing them keeps them from being attached to an unrelated change
+   * later, and from keeping {@link #addImeTextChange} from sending events right away.
+   *
+   * @param text the full text the field now has.
+   */
+  public void onTextOverwritten(@NonNull String text) {
+    for (Iterator<ImeTextChange> it = imeTextChanges.iterator(); it.hasNext(); ) {
+      if (!it.next().text.equals(text)) {
+        it.remove();
+      }
+    }
+  }
+
+  /**
    * Resets the {@code AccessibilityBridge}:
    *
    * <ul>
@@ -2149,6 +2172,7 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
     }
     accessibilityFocusedSemanticsNode = null;
     hoveredObject = null;
+    imeTextChanges.clear();
     sendWindowContentChangeEvent(0, AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE);
   }
 
@@ -3120,6 +3144,21 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
     return true;
   }
 
+  /** A text change the IME made that the framework has not reported in a semantics update yet. */
+  private static class ImeTextChange {
+    final String text;
+    // A bit mask of AccessibilityEvent.TEXT_CHANGE_TYPE_* values.
+    final int types;
+    // The number of semantics updates of the input-focused text field that did not match this
+    // change.
+    int missedUpdates = 0;
+
+    ImeTextChange(String text, int types) {
+      this.text = text;
+      this.types = types;
+    }
+  }
+
   /**
    * Isolates API-31 field references so that ART's class verifier does not attempt to resolve them
    * when loading {@link AccessibilityBridge} on older API levels. Without this separation, the
@@ -3173,6 +3212,18 @@ public class AccessibilityBridge extends AccessibilityNodeProvider {
       // 0.0 (standard), 0.5 (medium), 1.0 (high)
       // Any enhancement above standard is considered high contrast
       return uiModeManager.getContrast() > 0.0f;
+    }
+  }
+
+  /**
+   * Isolates API-37 references so that ART's class verifier does not attempt to resolve them when
+   * loading {@link AccessibilityBridge} on older API levels.
+   */
+  @RequiresApi(API_LEVELS.API_37)
+  private static class Api37Impl {
+    @DoNotInline
+    static void setTextChangeTypes(@NonNull AccessibilityEvent event, int types) {
+      event.setTextChangeTypes(types);
     }
   }
 }

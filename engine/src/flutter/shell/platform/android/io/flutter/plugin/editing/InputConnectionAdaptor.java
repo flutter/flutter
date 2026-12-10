@@ -30,6 +30,7 @@ import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputContentInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.view.inputmethod.TextAttribute;
+import androidx.annotation.DoNotInline;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
@@ -177,21 +178,26 @@ public class InputConnectionAdaptor extends BaseInputConnection
   }
 
   /**
-   * Whether the text in the composing region is a conversion suggestion the user picked from the
-   * IME's candidate list.
+   * Whether the IME reported that the user selected a conversion suggestion, which is reported as
+   * {@link AccessibilityEvent#TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME}.
    *
-   * <p>This is set when the composing text is set and read when that text is later committed.
+   * <p>Like a platform {@code EditText}, this is only set by a {@code commitText} or {@code
+   * setComposingText} call with a {@link TextAttribute}, and it is reset at the end of every {@code
+   * commitText}.
    */
-  private boolean mIsComposingTextSelectedSuggestion = false;
+  private boolean mIsConversionSuggestionSelected = false;
 
   /**
-   * Reports the type of an IME text change to the {@link AccessibilityBridge}, which attaches it to
-   * the resulting {@link AccessibilityEvent#TYPE_VIEW_TEXT_CHANGED} event via {@link
+   * Reports an IME text change to the {@link AccessibilityBridge}, which attaches its types to the
+   * resulting {@link AccessibilityEvent#TYPE_VIEW_TEXT_CHANGED} event via {@link
    * AccessibilityEvent#setTextChangeTypes(int)}.
    *
-   * @param changeTypes a bit mask of {@code AccessibilityEvent.TEXT_CHANGE_TYPE_*} values.
+   * @param changeTypes a bit mask of {@code AccessibilityEvent.TEXT_CHANGE_TYPE_*} values, or 0 if
+   *     the change has no type.
+   * @param changeStart the index where the text the IME inserted starts.
+   * @param changeLength the length of the text the IME inserted.
    */
-  private void recordImeTextChange(int changeTypes) {
+  private void recordImeTextChange(int changeTypes, int changeStart, int changeLength) {
     if (Build.VERSION.SDK_INT < API_LEVELS.API_37 || mFlutterView == null) {
       return;
     }
@@ -199,8 +205,42 @@ public class InputConnectionAdaptor extends BaseInputConnection
     // before doing any other work.
     AccessibilityNodeProvider provider = mFlutterView.getAccessibilityNodeProvider();
     if (provider instanceof AccessibilityBridge) {
-      ((AccessibilityBridge) provider).addImeTextChange(mEditable.toString(), changeTypes);
+      ((AccessibilityBridge) provider)
+          .addImeTextChange(mEditable.toString(), changeTypes, changeStart, changeLength);
     }
+  }
+
+  /**
+   * Updates {@link #mIsConversionSuggestionSelected} from the {@link TextAttribute} the IME passed,
+   * if any.
+   */
+  private void updateConversionSuggestionSelected(@Nullable TextAttribute textAttribute) {
+    if (Build.VERSION.SDK_INT >= API_LEVELS.API_37 && textAttribute != null) {
+      mIsConversionSuggestionSelected = Api37Impl.isTextSuggestionSelected(textAttribute);
+    }
+  }
+
+  /**
+   * Returns the start of the range {@code BaseInputConnection} replaces when the IME commits or
+   * composes text: the composing region if there is one, otherwise the selection.
+   */
+  private int getReplacedRangeStart() {
+    final int composingStart = mEditable.getComposingStart();
+    final int composingEnd = mEditable.getComposingEnd();
+    if (composingStart != -1 && composingEnd != -1) {
+      return Math.min(composingStart, composingEnd);
+    }
+    return Math.max(0, Math.min(mEditable.getSelectionStart(), mEditable.getSelectionEnd()));
+  }
+
+  /** Returns the end of the range described in {@link #getReplacedRangeStart()}. */
+  private int getReplacedRangeEnd() {
+    final int composingStart = mEditable.getComposingStart();
+    final int composingEnd = mEditable.getComposingEnd();
+    if (composingStart != -1 && composingEnd != -1) {
+      return Math.max(composingStart, composingEnd);
+    }
+    return Math.max(0, Math.max(mEditable.getSelectionStart(), mEditable.getSelectionEnd()));
   }
 
   @Override
@@ -223,11 +263,20 @@ public class InputConnectionAdaptor extends BaseInputConnection
    */
   private boolean commitTextInternal(
       CharSequence text, int newCursorPosition, @Nullable TextAttribute textAttribute) {
+    updateConversionSuggestionSelected(textAttribute);
+    final int replacedStart = getReplacedRangeStart();
+    // Like a platform EditText, don't report a commit that replaces nothing with nothing, since it
+    // does not change the text.
+    final boolean changesText = text.length() != 0 || getReplacedRangeEnd() != replacedStart;
     final boolean result = super.commitText(text, newCursorPosition);
-    if (Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
-      recordImeTextChange(getCommittedTextChangeTypes(textAttribute));
+    if (Build.VERSION.SDK_INT >= API_LEVELS.API_37 && changesText) {
+      int changeTypes = AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME;
+      if (mIsConversionSuggestionSelected) {
+        changeTypes |= AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME;
+      }
+      recordImeTextChange(changeTypes, replacedStart, text.length());
     }
-    mIsComposingTextSelectedSuggestion = false;
+    mIsConversionSuggestionSelected = false;
     return result;
   }
 
@@ -275,60 +324,34 @@ public class InputConnectionAdaptor extends BaseInputConnection
       CharSequence text, int newCursorPosition, @Nullable TextAttribute textAttribute) {
     boolean result;
     beginBatchEdit();
+    updateConversionSuggestionSelected(textAttribute);
+    final int replacedStart = getReplacedRangeStart();
+    final boolean changesText = text.length() != 0 || getReplacedRangeEnd() != replacedStart;
     if (text.length() == 0) {
       result = super.commitText(text, newCursorPosition);
     } else {
       result = super.setComposingText(text, newCursorPosition);
     }
-    final boolean isSelectedSuggestion = isTextSuggestionSelected(textAttribute);
-    if (Build.VERSION.SDK_INT >= API_LEVELS.API_37) {
-      int changeTypes;
-      if (text.length() == 0) {
-        changeTypes = getCommittedTextChangeTypes(textAttribute);
-      } else {
-        changeTypes = AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION;
-        if (isSelectedSuggestion) {
-          changeTypes |= AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME;
-        }
+    if (Build.VERSION.SDK_INT >= API_LEVELS.API_37 && changesText) {
+      // Empty text deletes the composing text. Like a platform EditText, that is not reported as a
+      // commit, even though it is implemented with commitText above. It is still recorded, with no
+      // type unless a suggestion is selected, so that it is matched to its semantics update.
+      int changeTypes = 0;
+      if (text.length() != 0) {
+        changeTypes |= AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION;
       }
-      recordImeTextChange(changeTypes);
+      if (mIsConversionSuggestionSelected) {
+        changeTypes |= AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME;
+      }
+      recordImeTextChange(changeTypes, replacedStart, text.length());
     }
-    mIsComposingTextSelectedSuggestion = text.length() != 0 && isSelectedSuggestion;
     endBatchEdit();
     return result;
-  }
-
-  /** Whether {@code textAttribute} says the IME's text is a conversion suggestion it selected. */
-  private static boolean isTextSuggestionSelected(@Nullable TextAttribute textAttribute) {
-    return Build.VERSION.SDK_INT >= API_LEVELS.API_37
-        && textAttribute != null
-        && textAttribute.isTextSuggestionSelected();
-  }
-
-  /**
-   * Returns the text change types for a commit.
-   *
-   * <p>A commit made with a {@link TextAttribute} reports that attribute's suggestion state. A
-   * commit without one reports the state of the composing text it commits; see {@link
-   * #mIsComposingTextSelectedSuggestion}.
-   */
-  @RequiresApi(API_LEVELS.API_37)
-  private int getCommittedTextChangeTypes(@Nullable TextAttribute textAttribute) {
-    final boolean isSelectedSuggestion =
-        textAttribute != null
-            ? isTextSuggestionSelected(textAttribute)
-            : mIsComposingTextSelectedSuggestion;
-    int types = AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME;
-    if (isSelectedSuggestion) {
-      types |= AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME;
-    }
-    return types;
   }
 
   @Override
   public boolean finishComposingText() {
     final boolean result = super.finishComposingText();
-    mIsComposingTextSelectedSuggestion = false;
     return result;
   }
 
@@ -703,4 +726,16 @@ public class InputConnectionAdaptor extends BaseInputConnection
     }
   }
   // -------- End: ListenableEditingState watcher implementation -------
+
+  /**
+   * Isolates API-37 references so that ART's class verifier does not attempt to resolve them when
+   * loading {@link InputConnectionAdaptor} on older API levels.
+   */
+  @RequiresApi(API_LEVELS.API_37)
+  private static class Api37Impl {
+    @DoNotInline
+    static boolean isTextSuggestionSelected(@NonNull TextAttribute textAttribute) {
+      return textAttribute.isTextSuggestionSelected();
+    }
+  }
 }
