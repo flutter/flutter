@@ -316,6 +316,43 @@ TEST(AndroidAHBSwapchainTest, IdleSwapchainReleasesFinalCmdBufferProbe) {
       impeller::testing::GetQueryPoolResultCounts(context->GetDevice()).size(),
       18u);
 }
+
+TEST(AndroidAHBSwapchainTest, UnsubmittedDrawableClosesFrameScope) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/true);
+
+  auto const context =
+      MockVulkanContextBuilder()
+          .SetDeviceExtensions(kAndroidDeviceExtensions)
+          .SetSettingsCallback([](ContextVK::Settings& settings) {
+            settings.enable_gpu_tracing = true;
+          })
+          .Build();
+  ASSERT_TRUE(context->GetGPUTracer()->IsEnabled());
+
+  auto surface_control = std::make_shared<FakeSurfaceControl>();
+  auto swapchain = AHBSwapchainImplVK::Create(
+      context, surface_control, {}, {100, 100}, /*enable_msaa=*/false);
+  ASSERT_NE(swapchain, nullptr);
+  ASSERT_TRUE(swapchain->IsValid());
+
+  // Acquire a drawable and drop it without calling Present().
+  {
+    auto dropped_drawable = swapchain->AcquireNextDrawable();
+    ASSERT_NE(dropped_drawable, nullptr);
+  }
+
+  // Subsequent frame must still trace cleanly as a single 2-timestamp frame.
+  auto drawable = swapchain->AcquireNextDrawable();
+  ASSERT_NE(drawable, nullptr);
+  auto cmd_buffer = context->CreateCommandBuffer();
+  ASSERT_NE(cmd_buffer, nullptr);
+  swapchain->AddFinalCommandBuffer(std::move(cmd_buffer));
+  ASSERT_TRUE(drawable->Present());
+
+  FlushFenceWaiter(context);
+  EXPECT_EQ(impeller::testing::GetQueryPoolResultCounts(context->GetDevice()),
+            std::vector<uint32_t>({2u}));
+}
 #endif  // IMPELLER_DEBUG
 
 // Renders an empty frame into the next drawable of the swapchain and presents
