@@ -628,8 +628,8 @@ std::shared_ptr<Texture> AllocatorVK::OnCreateTexture(
   if (!context) {
     return nullptr;
   }
-  auto lock = tracker_->LockShared();
-  if (tracker_->IsShutdown() || !allocator_.is_valid()) {
+  auto lock = LockIfValid();
+  if (!lock) {
     return nullptr;
   }
   auto source = std::make_shared<AllocatedTextureSourceVK>(
@@ -660,8 +660,8 @@ std::shared_ptr<DeviceBuffer> AllocatorVK::OnCreateBuffer(
   if (!context) {
     return nullptr;
   }
-  auto lock = tracker_->LockShared();
-  if (tracker_->IsShutdown() || !allocator_.is_valid()) {
+  auto lock = LockIfValid();
+  if (!lock) {
     return nullptr;
   }
   vk::BufferCreateInfo buffer_info;
@@ -718,13 +718,21 @@ std::shared_ptr<DeviceBuffer> AllocatorVK::OnCreateBuffer(
       tracker_);
 }
 
+std::shared_lock<std::shared_mutex> AllocatorVK::LockIfValid() const {
+  auto lock = tracker_->LockShared();
+  if (tracker_->IsShutdown() || !allocator_.is_valid()) {
+    return {};
+  }
+  return lock;
+}
+
 Bytes AllocatorVK::DebugGetHeapUsage() const {
   auto device_holder = device_holder_.lock();
   if (!device_holder || !device_holder->GetDevice()) {
     return Bytes{0};
   }
-  auto lock = tracker_->LockShared();
-  if (tracker_->IsShutdown() || !allocator_.is_valid()) {
+  auto lock = LockIfValid();
+  if (!lock) {
     return Bytes{0};
   }
   auto count = memory_properties_.memoryHeapCount;

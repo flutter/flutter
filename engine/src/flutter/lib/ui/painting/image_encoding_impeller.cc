@@ -48,6 +48,9 @@ sk_sp<SkImage> ConvertBufferToSkImage(
   SkImageInfo image_info = SkImageInfo::Make(dimensions, color_type,
                                              SkAlphaType::kPremul_SkAlphaType);
   if (copy_pixels) {
+    // On Vulkan, ~ContextVK() sweeps and unmaps live DeviceBufferVK allocations
+    // after joining FenceWaiterVK. Copy readback pixels into an owned SkBitmap
+    // before posting to the IO thread so encoding never reads unmapped memory.
     const uint8_t* contents = buffer->OnGetContents();
     if (!contents) {
       return nullptr;

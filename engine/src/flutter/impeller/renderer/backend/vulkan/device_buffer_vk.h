@@ -6,6 +6,7 @@
 #define FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_DEVICE_BUFFER_VK_H_
 
 #include <memory>
+#include <optional>
 
 #include "impeller/base/backend_cast.h"
 #include "impeller/base/resource_tracker.h"
@@ -70,6 +71,8 @@ class DeviceBufferVK final : public DeviceBuffer,
   std::shared_ptr<ResourceTracker> tracker_;
   UniqueResourceVKT<BufferResource> resource_;
   bool is_host_coherent_ = false;
+
+  std::optional<std::shared_lock<std::shared_mutex>> LockIfValid() const;
 
   // |DeviceBuffer|
   uint8_t* OnGetContents() const override;

@@ -61,6 +61,10 @@ class AllocatorVK final : public Allocator {
   /// underlying VmaPool and VmaAllocator while VkDevice is still valid.
   void Invalidate();
 
+  /// Acquire a shared lifecycle lock if the tracker has not shut down and the
+  /// VMA allocator is still valid. Returns an unlocked lock otherwise.
+  std::shared_lock<std::shared_mutex> LockIfValid() const;
+
   AllocatorVK(std::weak_ptr<Context> context,
               uint32_t vulkan_api_version,
               const vk::PhysicalDevice& physical_device,

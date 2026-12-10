@@ -55,12 +55,21 @@ uint8_t* DeviceBufferVK::OnGetContents() const {
   return static_cast<uint8_t*>(resource_->info.pMappedData);
 }
 
-bool DeviceBufferVK::OnCopyHostBuffer(const uint8_t* source,
-                                      Range source_range,
-                                      size_t offset) {
+std::optional<std::shared_lock<std::shared_mutex>> DeviceBufferVK::LockIfValid()
+    const {
   auto lock =
       tracker_ ? tracker_->LockShared() : std::shared_lock<std::shared_mutex>{};
   if ((tracker_ && tracker_->IsShutdown()) || !resource_->buffer.is_valid()) {
+    return std::nullopt;
+  }
+  return lock;
+}
+
+bool DeviceBufferVK::OnCopyHostBuffer(const uint8_t* source,
+                                      Range source_range,
+                                      size_t offset) {
+  auto lock = LockIfValid();
+  if (!lock) {
     return false;
   }
   uint8_t* dest = OnGetContents();
@@ -87,9 +96,8 @@ bool DeviceBufferVK::SetLabel(std::string_view label) {
     // The context could have died at this point.
     return false;
   }
-  auto lock =
-      tracker_ ? tracker_->LockShared() : std::shared_lock<std::shared_mutex>{};
-  if ((tracker_ && tracker_->IsShutdown()) || !resource_->buffer.is_valid()) {
+  auto lock = LockIfValid();
+  if (!lock) {
     return false;
   }
 
@@ -106,7 +114,11 @@ bool DeviceBufferVK::SetLabel(std::string_view label) {
 }
 
 void DeviceBufferVK::Flush(std::optional<Range> range) const {
-  if (is_host_coherent_ || !resource_->buffer.is_valid()) {
+  if (is_host_coherent_) {
+    return;
+  }
+  auto lock = LockIfValid();
+  if (!lock) {
     return;
   }
   auto flush_range = range.value_or(Range{0, GetDeviceBufferDescriptor().size});
@@ -121,9 +133,8 @@ bool DeviceBufferVK::IsHostCoherent() const {
 }
 
 void DeviceBufferVK::Invalidate(std::optional<Range> range) const {
-  auto lock =
-      tracker_ ? tracker_->LockShared() : std::shared_lock<std::shared_mutex>{};
-  if ((tracker_ && tracker_->IsShutdown()) || !resource_->buffer.is_valid()) {
+  auto lock = LockIfValid();
+  if (!lock) {
     return;
   }
   auto flush_range = range.value_or(Range{0, GetDeviceBufferDescriptor().size});
