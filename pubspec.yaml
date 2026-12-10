@@ -40,6 +40,7 @@ workspace:
   - dev/integration_tests/ios_platform_view_tests
   - dev/integration_tests/keyboard_hot_restart
   - dev/integration_tests/link_hook
+  - dev/integration_tests/linux_semantics_testing
   - dev/integration_tests/new_gallery
   - dev/integration_tests/platform_interaction
   - dev/integration_tests/record_use_test_app
