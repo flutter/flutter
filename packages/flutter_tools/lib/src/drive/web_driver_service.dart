@@ -44,6 +44,7 @@ class WebDriverService extends DriverService {
     required this._dartSdkPath,
     required this._featureFlags,
     required super.toolContext,
+    @visibleForTesting this._debugConnectionTimeout = const Duration(seconds: 30),
     this._flutterHookRunner,
     this._webRunnerFactory,
   });
@@ -54,6 +55,7 @@ class WebDriverService extends DriverService {
   final BuildSystem buildSystem;
   final BuildTargets buildTargets;
   final String _dartSdkPath;
+  final Duration _debugConnectionTimeout;
   final FeatureFlags _featureFlags;
   final FlutterHookRunner? _flutterHookRunner;
   final WebRunnerFactory? _webRunnerFactory;
@@ -259,11 +261,26 @@ class WebDriverService extends DriverService {
               : _webUri!;
           await webDriver.get(targetUri.toString());
         }
-        final DebugConnectionInfo? connectionInfo = await Future.any(<Future<DebugConnectionInfo?>>[
-          _connectionInfoCompleter.future,
-          _runComplete.then<DebugConnectionInfo?>((_) => null),
-        ]);
-        vmServiceUri = connectionInfo?.wsUri;
+        final Status status = logger.startProgress('Waiting for connection from debug service...');
+        try {
+          final DebugConnectionInfo connectionInfo = await Future.any(<Future<DebugConnectionInfo>>[
+            _connectionInfoCompleter.future,
+            _runComplete.then(
+              (_) => throwToolExit(
+                'Application exited before the test started. Check web driver logs '
+                'for possible application-side errors.',
+              ),
+            ),
+          ]).timeout(_debugConnectionTimeout);
+          vmServiceUri = connectionInfo.wsUri;
+        } on TimeoutException {
+          logger.printWarning(
+            'Timed out waiting for connection from web debug service. '
+            'Proceeding without VM_SERVICE_URL.',
+          );
+        } finally {
+          status.stop();
+        }
       }
 
       final environment = <String, String>{

@@ -527,23 +527,58 @@ void main() {
   );
 
   test(
-    'WebDriverService does not hang if runner exits before debug connection completes',
+    'WebDriverService throws ToolExit if runner exits before debug connection completes',
     () async {
-      await _runWebDrive(
-        expectPrematureExit: true,
+      final io.HttpServer driverServer = await _startFakeWebDriverServer(
         onNavigate: (String _) {
           unawaited(FakeResidentRunner.instance.exitApp());
         },
       );
+      addTearDown(() => driverServer.close(force: true));
+
+      final processManager = FakeProcessManager.empty();
+      final WebDriverService service = setUpDriverService(
+        platform: FakePlatform(),
+        processManager: processManager,
+        webRunnerFactory: FakeWebRunnerFactory(
+          supportsServiceProtocol: true,
+          uri: Uri.parse('http://localhost:12345'),
+        ),
+      );
+      await service.start(
+        BuildInfo.debug,
+        FakeDevice(),
+        DebuggingOptions.enabled(BuildInfo.debug, ipv6: true),
+      );
+      await expectLater(
+        service.startTest(
+          'test_driver/app_test.dart',
+          DriveTestSpecification(
+            packageConfig: PackageConfig.empty,
+            browserName: 'chrome',
+            headless: true,
+            driverPort: driverServer.port,
+          ),
+        ),
+        throwsToolExit(message: 'Application exited before the test started'),
+      );
+      expect(processManager, hasNoRemainingExpectations);
     },
   );
+
+  test('WebDriverService proceeds without VM_SERVICE_URL if debug connection times out', () async {
+    final logger = BufferLogger.test();
+    await _runWebDrive(debugConnectionTimeout: const Duration(milliseconds: 10), logger: logger);
+    expect(logger.statusText, contains('Waiting for connection from debug service...'));
+    expect(logger.warningText, contains('Timed out waiting for connection from web debug service'));
+  });
 }
 
 Future<List<String>> _runWebDrive({
   bool androidEmulator = false,
   String browserName = 'chrome',
-  bool expectPrematureExit = false,
-  void Function(String url)? onNavigate,
+  Duration debugConnectionTimeout = const Duration(seconds: 30),
+  Logger? logger,
   Map<String, String> platformEnvironment = const <String, String>{},
   bool supportsServiceProtocol = true,
   String? vmServiceUrl,
@@ -558,7 +593,6 @@ Future<List<String>> _runWebDrive({
           DebugConnectionInfo(wsUri: Uri.parse(vmServiceUrl)),
         );
       }
-      onNavigate?.call(url);
     },
   );
   addTearDown(() => driverServer.close(force: true));
@@ -587,6 +621,8 @@ Future<List<String>> _runWebDrive({
     ),
   ]);
   final WebDriverService service = setUpDriverService(
+    debugConnectionTimeout: debugConnectionTimeout,
+    logger: logger,
     platform: FakePlatform(environment: platformEnvironment),
     processManager: processManager,
     webRunnerFactory: FakeWebRunnerFactory(
@@ -610,14 +646,7 @@ Future<List<String>> _runWebDrive({
       driverPort: driverServer.port,
     ),
   );
-  if (expectPrematureExit) {
-    await expectLater(
-      service.stop,
-      throwsToolExit(message: 'Application exited before the test finished'),
-    );
-  } else {
-    await service.stop();
-  }
+  await service.stop();
 
   expect(exitCode, 0);
   expect(processManager, hasNoRemainingExpectations);
@@ -743,9 +772,7 @@ class FakeResidentRunner extends Fake implements ResidentRunner {
   @override
   Future<void> exitApp() async {
     callLog.add('exitApp');
-    if (!_exitCompleter.isCompleted) {
-      _exitCompleter.complete(0);
-    }
+    _exitCompleter.complete(0);
   }
 
   @override
@@ -755,15 +782,19 @@ class FakeResidentRunner extends Fake implements ResidentRunner {
 }
 
 WebDriverService setUpDriverService({
+  Duration debugConnectionTimeout = const Duration(seconds: 30),
+  Logger? logger,
   Platform? platform,
   ProcessManager? processManager,
   WebRunnerFactory? webRunnerFactory,
 }) {
   final ToolContext toolContext = FakeToolContext(
+    logger: logger,
     platform: platform,
     processManager: processManager,
   );
-  final ToolContext(:FileSystem fs, :Logger logger, platform: Platform toolPlatform) = toolContext;
+  final ToolContext(:FileSystem fs, logger: Logger toolLogger, platform: Platform toolPlatform) =
+      toolContext;
   return WebDriverService(
     analytics: const NoOpAnalytics(),
     applicationPackageFactory: FlutterApplicationPackageFactory(
@@ -775,12 +806,13 @@ WebDriverService setUpDriverService({
     assetBundleFactory: AssetBundleFactory.defaultInstance(
       fileSystem: fs,
       flutterRoot: getFlutterRoot(),
-      logger: logger,
+      logger: toolLogger,
       platform: toolPlatform,
     ),
     buildSystem: TestBuildSystem.all(BuildResult(success: true)),
     buildTargets: const BuildTargetsImpl(),
     dartSdkPath: 'dart',
+    debugConnectionTimeout: debugConnectionTimeout,
     featureFlags: TestFeatureFlags(isWebEnabled: true),
     toolContext: toolContext,
     webRunnerFactory: webRunnerFactory,
