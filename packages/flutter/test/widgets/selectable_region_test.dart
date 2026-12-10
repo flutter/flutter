@@ -1121,6 +1121,51 @@ void main() {
   }, variant: TargetPlatformVariant.all());
 
   group('SelectionArea integration', () {
+    testWidgets('a lazy list can move out of and back into a selection region', (
+      WidgetTester tester,
+    ) async {
+      final GlobalKey listKey = GlobalKey();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      SelectedContent? selection;
+
+      Widget buildApp({required bool selectionEnabled}) {
+        final list = ListView.builder(
+          key: listKey,
+          controller: controller,
+          itemExtent: 50,
+          itemCount: 80,
+          itemBuilder: (BuildContext context, int index) => Text('Item $index'),
+        );
+        return TestWidgetsApp(
+          home: selectionEnabled
+              ? _selectableRegion(
+                  onSelectionChanged: (SelectedContent? content) => selection = content,
+                  child: list,
+                )
+              : SelectionContainer.disabled(child: list),
+        );
+      }
+
+      await tester.pumpWidget(buildApp(selectionEnabled: true));
+      expect(find.text('Item 0'), findsOneWidget);
+
+      await tester.pumpWidget(buildApp(selectionEnabled: false));
+      expect(tester.takeException(), isNull);
+
+      controller.jumpTo(1500);
+      await tester.pumpAndSettle();
+      expect(find.text('Item 0'), findsNothing);
+      expect(find.text('Item 30'), findsOneWidget);
+
+      await tester.pumpWidget(buildApp(selectionEnabled: true));
+      await tester.pumpAndSettle();
+      tester.state<SelectableRegionState>(find.byType(SelectableRegion)).selectAll();
+      await tester.pump();
+      expect(selection?.plainText, contains('Item 30'));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('selection is not cleared when app loses focus on desktop', (
       WidgetTester tester,
     ) async {
