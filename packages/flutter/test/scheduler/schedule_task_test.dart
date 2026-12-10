@@ -6,6 +6,8 @@
 // a task declined by the scheduling strategy must not make the task queue spin
 // on the event loop, and must still run once the strategy allows it.
 
+import 'dart:async';
+
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -124,16 +126,96 @@ void main() {
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
-  testWidgets('While frames are disabled, a declined task is polled with a capped backoff', (
-    WidgetTester tester,
-  ) async {
-    useStrategy(tester, _CountingStrategy());
+  // Schedules [task] in a zone that counts the timers with a non-zero duration
+  // created by the task queue (the polling timers), since the default
+  // strategy cannot be wrapped to count its calls without becoming a custom
+  // strategy.
+  int Function() scheduleTaskCountingRetryTimers(WidgetTester tester, VoidCallback task) {
+    var retryTimers = 0;
+    runZoned<void>(
+      () => tester.binding.scheduleTask(task, Priority.idle),
+      zoneSpecification: ZoneSpecification(
+        createTimer:
+            (Zone self, ZoneDelegate parent, Zone zone, Duration duration, void Function() f) {
+              if (duration > Duration.zero) {
+                retryTimers += 1;
+              }
+              return parent.createTimer(zone, duration, f);
+            },
+      ),
+    );
+    return () => retryTimers;
+  }
+
+  void pauseApp(WidgetTester tester) {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
     expect(tester.binding.framesEnabled, isFalse);
+  }
 
+  testWidgets('While frames are disabled, the default strategy is not polled', (
+    WidgetTester tester,
+  ) async {
+    pauseApp(tester);
     // The frame callback stays registered: no frame comes to clear it.
     tester.binding.scheduleFrameCallback((Duration timeStamp) {});
+    var ran = false;
+    final int Function() retryTimers = scheduleTaskCountingRetryTimers(tester, () => ran = true);
+
+    await tester.pump(const Duration(seconds: 10));
+    expect(ran, isFalse);
+    expect(retryTimers(), 0);
+
+    // Once frames are enabled again, the task runs after the next frame.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(Duration.zero);
+    await tester.pump(Duration.zero);
+    expect(ran, isTrue);
+    expect(retryTimers(), 0);
+  });
+
+  testWidgets('While frames are disabled, cancelling the last frame callback lets the task run', (
+    WidgetTester tester,
+  ) async {
+    pauseApp(tester);
+    final int id = tester.binding.scheduleFrameCallback((Duration timeStamp) {});
+    var ran = false;
+    final int Function() retryTimers = scheduleTaskCountingRetryTimers(tester, () => ran = true);
+    await tester.pump(const Duration(seconds: 1));
+    expect(ran, isFalse);
+
+    tester.binding.cancelFrameCallbackWithId(id);
+    await tester.pump(Duration.zero);
+    expect(ran, isTrue);
+    expect(retryTimers(), 0);
+  });
+
+  testWidgets('While frames are disabled, a forced frame lets the task run', (
+    WidgetTester tester,
+  ) async {
+    pauseApp(tester);
+    tester.binding.scheduleFrameCallback((Duration timeStamp) {});
+    var ran = false;
+    final int Function() retryTimers = scheduleTaskCountingRetryTimers(tester, () => ran = true);
+    await tester.pump(const Duration(seconds: 1));
+    expect(ran, isFalse);
+
+    tester.binding.scheduleForcedFrame();
+    await tester.pump(); // The forced frame clears the frame callback.
+    await tester.pump(Duration.zero);
+    expect(ran, isTrue);
+    expect(retryTimers(), 0);
+  });
+
+  testWidgets('While frames are disabled, a custom strategy is polled with a capped backoff', (
+    WidgetTester tester,
+  ) async {
+    var allowed = false;
+    useStrategy(
+      tester,
+      _CountingStrategy(({required int priority, required SchedulerBinding scheduler}) => allowed),
+    );
+    pauseApp(tester);
     var ran = false;
     tester.binding.scheduleTask(() => ran = true, Priority.idle);
 
@@ -155,10 +237,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 16));
     expect(strategy.calls - beforeNewTask, 2);
 
-    // Once frames are enabled again, the queue waits for the next frame.
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump(Duration.zero);
-    await tester.pump(Duration.zero);
+    allowed = true;
+    await tester.pump(const Duration(milliseconds: 32));
     expect(ran, isTrue);
   });
 

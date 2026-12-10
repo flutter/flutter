@@ -570,9 +570,7 @@ mixin SchedulerBinding on BindingBase {
     }
     _isWaitingToRetryTasks = true;
     final int generation = ++_taskRetryGeneration;
-    if (hasScheduledFrame && framesEnabled) {
-      // The default strategy declines tasks while transient frame callbacks
-      // are registered, and the next frame clears them.
+    if (_shouldWaitForFrameToRetryTasks) {
       _isWaitingForFrameToRetryTasks = true;
       addPostFrameCallback(
         (Duration timeStamp) => _retryTasks(generation),
@@ -581,6 +579,23 @@ mixin SchedulerBinding on BindingBase {
     } else {
       _startTaskRetryTimer(generation);
     }
+  }
+
+  // Whether the task queue should wait for a frame, rather than poll, before
+  // consulting the [schedulingStrategy] again.
+  bool get _shouldWaitForFrameToRetryTasks {
+    if (framesEnabled) {
+      // The default strategy declines tasks while transient frame callbacks
+      // are registered, and the next frame clears them.
+      return hasScheduledFrame;
+    }
+    // While frames are disabled, the answer of the default strategy can only
+    // change when the transient frame callbacks are cleared: by a frame (a
+    // forced frame, or the one scheduled when frames are enabled again), or by
+    // [cancelFrameCallbackWithId], which resumes the queue itself. Polling it
+    // would only wake the app up in the background. A custom strategy may
+    // change its answer at any time, so it is polled.
+    return identical(schedulingStrategy, defaultSchedulingStrategy);
   }
 
   void _startTaskRetryTimer(int generation) {
@@ -736,6 +751,14 @@ mixin SchedulerBinding on BindingBase {
     assert(id > 0);
     _transientCallbacks.remove(id);
     _removedIds.add(id);
+    if (_isWaitingForFrameToRetryTasks && !framesEnabled && _transientCallbacks.isEmpty) {
+      // The task queue waits for a frame that may not come while frames are
+      // disabled, and the default strategy may now accept its first task.
+      _cancelTaskRetry();
+      if (_taskQueue.isNotEmpty && !locked) {
+        _ensureEventLoopCallback();
+      }
+    }
   }
 
   /// Asserts that there are no registered transient callbacks; if
@@ -985,10 +1008,11 @@ mixin SchedulerBinding on BindingBase {
     if (enabled) {
       scheduleFrame();
     }
-    if (_isWaitingToRetryTasks && _isWaitingForFrameToRetryTasks != enabled) {
+    if (_isWaitingToRetryTasks &&
+        _isWaitingForFrameToRetryTasks != _shouldWaitForFrameToRetryTasks) {
       // While frames are disabled, the frame the task queue waits for may not
-      // come, so it waits for a timer instead. Once they are enabled again, it
-      // waits for the frame that was just scheduled instead of the timer.
+      // come, so with a custom strategy it polls instead. Once frames are
+      // enabled again, it waits for the frame that was just scheduled.
       _cancelTaskRetry();
       _taskRetryDelay = _kMinTaskRetryDelay;
       _scheduleTaskRetry();
