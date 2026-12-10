@@ -179,7 +179,7 @@ std::unique_ptr<Surface> AHBSwapchainImplVK::AcquireNextDrawable() {
     return nullptr;
   }
 
-  ContextVK::Cast(*context).GetGPUTracer()->MarkFrameStart();
+  auto frame_scope = ContextVK::Cast(*context).GetGPUTracer()->StartFrame();
 
   auto surface = SurfaceVK::WrapSwapchainImage(
       transients_, pool_entry.texture,
@@ -190,7 +190,8 @@ std::unique_ptr<Surface> AHBSwapchainImplVK::AcquireNextDrawable() {
           return false;
         }
         return thiz->Present(texture);
-      });
+      },
+      std::move(frame_scope));
 
   if (!surface) {
     return nullptr;
@@ -201,12 +202,6 @@ std::unique_ptr<Surface> AHBSwapchainImplVK::AcquireNextDrawable() {
 
 bool AHBSwapchainImplVK::Present(
     const std::shared_ptr<AHBTextureSourceVK>& texture) {
-  fml::ScopedCleanupClosure mark_frame_end([&transients = transients_]() {
-    auto context = transients->GetContext().lock();
-    if (context) {
-      ContextVK::Cast(*context).GetGPUTracer()->MarkFrameEnd();
-    }
-  });
   fml::ScopedCleanupClosure reset_final_cmd_buffer(
       [&sync = frame_data_[frame_index_]]() {
         sync->final_cmd_buffer.reset();

@@ -5,6 +5,7 @@
 #ifndef FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_GPU_TRACER_VK_H_
 #define FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_GPU_TRACER_VK_H_
 
+#include <atomic>
 #include <memory>
 #include <thread>
 
@@ -33,10 +34,43 @@ class GPUTracerVK : public std::enable_shared_from_this<GPUTracerVK> {
   ///        GPU.
   std::unique_ptr<GPUProbe> CreateGPUProbe();
 
+  /// @brief Move-only RAII scope that balances [MarkFrameStart] and
+  ///        [MarkFrameEnd]. Calling [End] closes the scope early and is
+  ///        idempotent.
+  class FrameScope {
+   public:
+    FrameScope() = default;
+    ~FrameScope();
+
+    FrameScope(FrameScope&& other) noexcept;
+    FrameScope& operator=(FrameScope&& other) noexcept;
+
+    FrameScope(const FrameScope&) = delete;
+    FrameScope& operator=(const FrameScope&) = delete;
+
+    /// @brief Close this frame scope if still active.
+    void End();
+
+   private:
+    friend class GPUTracerVK;
+
+    explicit FrameScope(std::weak_ptr<GPUTracerVK> tracer);
+
+    std::weak_ptr<GPUTracerVK> tracer_;
+    bool active_ = false;
+  };
+
+  /// @brief Start a frame workload and return an RAII [FrameScope] that
+  ///        automatically calls [MarkFrameEnd] on [End] or destruction.
+  [[nodiscard]] FrameScope StartFrame();
+
   /// @brief Signal the start of a frame workload.
   ///
-  ///        Any cmd buffers that are created after this call and before
-  ///        [MarkFrameEnd] will be attributed to the current frame.
+  ///        Any cmd buffers that are created after this call and before the
+  ///        matching [MarkFrameEnd] will be attributed to the current frame.
+  ///        Nested calls (for example, an HCPP overlay surface acquired while
+  ///        the root surface is active) extend the active frame until the
+  ///        outermost scope ends.
   void MarkFrameStart();
 
   /// @brief Signal the end of a frame workload.
@@ -74,11 +108,19 @@ class GPUTracerVK : public std::enable_shared_from_this<GPUTracerVK> {
   ///        time.
   void RecordCmdBufferEnd(const vk::CommandBuffer& buffer, GPUProbe& probe);
 
+  /// @brief Read back completed timestamps for [frame_index], emit the
+  ///        GPUTracer counter event, and schedule the pool for reset.
+  void ReadbackQueryPool(size_t frame_index,
+                         vk::QueryPool pool,
+                         size_t query_count);
+
   std::weak_ptr<ContextVK> context_;
 
   struct GPUTraceState {
     size_t current_index = 0;
     size_t pending_buffers = 0;
+    size_t dropped_queries = 0;
+    bool frame_ended = false;
     vk::UniqueQueryPool query_pool;
   };
 
@@ -86,23 +128,20 @@ class GPUTracerVK : public std::enable_shared_from_this<GPUTracerVK> {
   GPUTraceState trace_states_[kTraceStatesSize] IPLR_GUARDED_BY(
       trace_state_mutex_);
   size_t current_state_ IPLR_GUARDED_BY(trace_state_mutex_) = 0u;
+  // Number of active frame scopes. When zero, command buffers are treated as
+  // non-frame workloads (such as image decoding) and skipped so idle gaps do
+  // not inflate GPU frame times. Nested surfaces (such as HCPP overlays) keep
+  // this > 0 until the outermost frame ends.
+  size_t active_frames_ IPLR_GUARDED_BY(trace_state_mutex_) = 0u;
+  size_t overflow_warnings_ IPLR_GUARDED_BY(trace_state_mutex_) = 0u;
   std::vector<size_t> IPLR_GUARDED_BY(trace_state_mutex_) states_to_reset_ = {};
 
   // The number of nanoseconds for each timestamp unit.
   float timestamp_period_ = 1;
 
-  // If in_frame_ is not true, then this cmd buffer was started as a part of
-  // some non-frame workload like image decoding. We should not record this as
-  // part of the frame workload, as the gap between this non-frame and a
-  // frameworkload may be substantial. For example, support the engine creates a
-  // cmd buffer to perform an image upload at timestamp 0 and then 30 ms later
-  // actually renders a frame. Without the in_frame_ guard, the GPU frame time
-  // would include this 30ms gap during which the engine was idle.
-  bool in_frame_ = false;
-
   // Track the raster thread id to avoid recording mipmap/image cmd buffers
   // that are not guaranteed to start/end according to frame boundaries.
-  std::thread::id raster_thread_id_;
+  std::atomic<std::thread::id> raster_thread_id_{};
   bool enabled_ = false;
 };
 

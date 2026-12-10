@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "impeller/renderer/backend/vulkan/context_vk.h"
+#include "impeller/renderer/backend/vulkan/gpu_tracer_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/swapchain_transients_vk.h"
 #include "impeller/renderer/backend/vulkan/texture_source_vk.h"
 #include "impeller/renderer/surface.h"
@@ -26,15 +27,19 @@ class SurfaceVK final : public Surface {
   static std::unique_ptr<SurfaceVK> WrapSwapchainImage(
       const std::shared_ptr<SwapchainTransientsVK>& transients,
       const std::shared_ptr<TextureSourceVK>& swapchain_image,
-      SwapCallback swap_callback);
+      SwapCallback swap_callback,
+      GPUTracerVK::FrameScope frame_scope = {});
 
   // |Surface|
   ~SurfaceVK() override;
 
  private:
   SwapCallback swap_callback_;
+  mutable GPUTracerVK::FrameScope frame_scope_;
 
-  SurfaceVK(const RenderTarget& target, SwapCallback swap_callback);
+  SurfaceVK(const RenderTarget& target,
+            SwapCallback swap_callback,
+            GPUTracerVK::FrameScope frame_scope);
 
   // |Surface|
   bool Present() const override;

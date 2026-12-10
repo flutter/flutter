@@ -284,6 +284,89 @@ TEST(AndroidAHBSwapchainTest, IdleSwapchainReleasesFinalCmdBufferProbe) {
       impeller::testing::GetQueryPoolResultCounts(context->GetDevice()).size(),
       18u);
 }
+
+TEST(AndroidAHBSwapchainTest, UnsubmittedDrawableClosesFrameScope) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/true);
+
+  auto const context =
+      MockVulkanContextBuilder()
+          .SetDeviceExtensions(kAndroidDeviceExtensions)
+          .SetSettingsCallback([](ContextVK::Settings& settings) {
+            settings.enable_gpu_tracing = true;
+          })
+          .Build();
+  ASSERT_TRUE(context->GetGPUTracer()->IsEnabled());
+
+  auto surface_control = std::make_shared<FakeSurfaceControl>();
+  auto swapchain = AHBSwapchainImplVK::Create(
+      context, surface_control, {}, {100, 100}, /*enable_msaa=*/false);
+  ASSERT_NE(swapchain, nullptr);
+  ASSERT_TRUE(swapchain->IsValid());
+
+  // Acquire a drawable and drop it without calling Present().
+  {
+    auto dropped_drawable = swapchain->AcquireNextDrawable();
+    ASSERT_NE(dropped_drawable, nullptr);
+  }
+
+  // Subsequent frame must still trace cleanly as a single 2-timestamp frame.
+  auto drawable = swapchain->AcquireNextDrawable();
+  ASSERT_NE(drawable, nullptr);
+  auto cmd_buffer = context->CreateCommandBuffer();
+  ASSERT_NE(cmd_buffer, nullptr);
+  swapchain->AddFinalCommandBuffer(std::move(cmd_buffer));
+  ASSERT_TRUE(drawable->Present());
+
+  FlushFenceWaiter(context);
+  EXPECT_EQ(impeller::testing::GetQueryPoolResultCounts(context->GetDevice()),
+            std::vector<uint32_t>({2u}));
+}
+
+TEST(AndroidAHBSwapchainTest, OverlappingSwapchainsMergeIntoSingleFrame) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/true);
+
+  auto const context =
+      MockVulkanContextBuilder()
+          .SetDeviceExtensions(kAndroidDeviceExtensions)
+          .SetSettingsCallback([](ContextVK::Settings& settings) {
+            settings.enable_gpu_tracing = true;
+          })
+          .Build();
+  ASSERT_TRUE(context->GetGPUTracer()->IsEnabled());
+
+  auto root_control = std::make_shared<FakeSurfaceControl>();
+  auto root_swapchain = AHBSwapchainImplVK::Create(
+      context, root_control, {}, {100, 100}, /*enable_msaa=*/false);
+  auto overlay_control = std::make_shared<FakeSurfaceControl>();
+  auto overlay_swapchain = AHBSwapchainImplVK::Create(
+      context, overlay_control, {}, {100, 100}, /*enable_msaa=*/false);
+  ASSERT_NE(root_swapchain, nullptr);
+  ASSERT_NE(overlay_swapchain, nullptr);
+
+  // Simulate HCPP: acquire root, acquire and present overlay, then encode and
+  // present root.
+  auto root_drawable = root_swapchain->AcquireNextDrawable();
+  ASSERT_NE(root_drawable, nullptr);
+
+  auto overlay_drawable = overlay_swapchain->AcquireNextDrawable();
+  ASSERT_NE(overlay_drawable, nullptr);
+  auto overlay_cmd = context->CreateCommandBuffer();
+  ASSERT_NE(overlay_cmd, nullptr);
+  overlay_swapchain->AddFinalCommandBuffer(std::move(overlay_cmd));
+  ASSERT_TRUE(overlay_drawable->Present());
+
+  EXPECT_TRUE(impeller::testing::GetQueryPoolResultCounts(context->GetDevice())
+                  .empty());
+
+  auto root_cmd = context->CreateCommandBuffer();
+  ASSERT_NE(root_cmd, nullptr);
+  root_swapchain->AddFinalCommandBuffer(std::move(root_cmd));
+  ASSERT_TRUE(root_drawable->Present());
+
+  FlushFenceWaiter(context);
+  EXPECT_EQ(impeller::testing::GetQueryPoolResultCounts(context->GetDevice()),
+            std::vector<uint32_t>({4u}));
+}
 #endif  // IMPELLER_DEBUG
 
 // Renders an empty frame into the next drawable of the swapchain and presents
