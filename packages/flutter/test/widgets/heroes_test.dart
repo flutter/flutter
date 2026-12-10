@@ -4019,6 +4019,7 @@ Future<void> main() async {
     await tester.pumpAndSettle();
   });
 
+  // Regression test for https://github.com/flutter/flutter/issues/196763.
   testWidgets(
     'Route is brought back onstage when the other route is removed before the hero transition starts',
     (WidgetTester tester) async {
@@ -4034,8 +4035,7 @@ Future<void> main() async {
       final above = MaterialPageRoute<void>(builder: (BuildContext context) => const Text('above'));
       navigatorKey.currentState!.push(above);
       navigatorKey.currentState!.removeRoute(above);
-      await tester.pump(const Duration(seconds: 2));
-      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
 
       expect(find.text('above'), findsNothing);
       expect(find.text('page'), findsOneWidget);
