@@ -688,6 +688,77 @@ name: my_app
       },
     );
 
+    for (final stayResident in <bool>[false, true]) {
+      test(
+        'deferred run calls exitApps once (${stayResident ? 'resident exit()' : 'stayResident: false'})',
+        () async {
+          final fs = MemoryFileSystem.test();
+          fs.file('lib/main.dart').createSync(recursive: true);
+          fs.file('pubspec.yaml').writeAsStringSync('name: test_app\n');
+          writePackageConfigFiles(directory: fs.currentDirectory, mainLibName: 'test_app');
+
+          final toolContext = FakeToolContext(
+            artifacts: Artifacts.test(),
+            cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
+            fs: fs,
+          );
+          final deferredDevice = _DeferredFlutterDevice(
+            FakeDevice(),
+            events: <String>[],
+            generator: _RecordingResidentCompiler(<String>[]),
+          );
+          final HotRunner runner = createHotRunner(
+            <FlutterDevice>[deferredDevice],
+            debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+            stayResident: stayResident,
+            target: 'lib/main.dart',
+            toolContext: toolContext,
+            buildSystem: _RecordingBuildSystem(<String>[]),
+          );
+
+          final appStartedCompleter = Completer<void>();
+          final Future<int> runFuture = runner.run(appStartedCompleter: appStartedCompleter);
+          await appStartedCompleter.future;
+          if (stayResident) {
+            await runner.exit();
+          }
+          expect(await runFuture, 0);
+          expect(deferredDevice.exitAppsCount, 1);
+        },
+      );
+    }
+
+    test('concurrent exitApp calls await the same in-flight exitApps', () async {
+      final fs = MemoryFileSystem.test();
+      final exitCompleter = Completer<void>();
+      final deferredDevice = _DeferredFlutterDevice(
+        FakeDevice(),
+        events: <String>[],
+        onExitApps: () => exitCompleter.future,
+      );
+      final HotRunner runner = createHotRunner(
+        <FlutterDevice>[deferredDevice],
+        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+        target: 'lib/main.dart',
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(),
+          cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
+          fs: fs,
+        ),
+      );
+
+      var secondCompleted = false;
+      final Future<void> first = runner.exitApp();
+      final Future<void> second = runner.exitApp().then((_) => secondCompleted = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(secondCompleted, false);
+
+      exitCompleter.complete();
+      await Future.wait<void>(<Future<void>>[first, second]);
+      expect(secondCompleted, true);
+      expect(deferredDevice.exitAppsCount, 1);
+    });
+
     test('throws ToolExit when multiple devices include a deferred device', () async {
       final fs = MemoryFileSystem.test();
       final toolContext = FakeToolContext(
@@ -759,11 +830,17 @@ class _DeferredVmService extends Fake implements FlutterVmService {
 }
 
 class _DeferredFlutterDevice extends FakeFlutterDevice {
-  _DeferredFlutterDevice(super.device, {required this.events, ResidentCompiler? generator}) {
+  _DeferredFlutterDevice(
+    super.device, {
+    required this.events,
+    ResidentCompiler? generator,
+    this.onExitApps,
+  }) {
     this.generator = generator;
   }
 
   final List<String> events;
+  final Future<void> Function()? onExitApps;
   UpdateFSReport nextUpdateReport = UpdateFSReport(success: true, invalidatedSourcesCount: 1);
   int exitAppsCount = 0;
   ReloadSources? capturedReloadSources;
@@ -773,6 +850,7 @@ class _DeferredFlutterDevice extends FakeFlutterDevice {
   @override
   Future<void> exitApps({Duration timeoutDelay = const Duration(seconds: 10)}) async {
     exitAppsCount += 1;
+    await onExitApps?.call();
   }
 
   @override

@@ -149,6 +149,12 @@ void main() {
       expect(fatalFailure.message, contains('wip disconnected'));
       expect(fatalFailure.fatal, true);
 
+      flutterDevice.onPerformRestart = () => false;
+      final OperationResult noClientsResult = await runner.restart(fullRestart: true);
+      expect(noClientsResult.isOk, true);
+      expect(noClientsResult.noClientsConnected, true);
+      expect(logger.statusText, contains(kNoClientConnectedMessage));
+
       flutterDevice.onPerformRestart = () => null;
       await expectLater(runner.restart(fullRestart: true), throwsA(isA<StateError>()));
     });

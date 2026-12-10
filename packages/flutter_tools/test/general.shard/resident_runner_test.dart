@@ -2384,6 +2384,7 @@ flutter:
       );
       expect(vmServiceHost.hasRemainingExpectations, false);
     });
+
     for (final (String description, void Function()? onDestroy, bool expectTrace)
         in <(String, void Function()?, bool)>[
           ('destroys devFS and disposes underlying device', null, false),

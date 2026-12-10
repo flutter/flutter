@@ -23,6 +23,7 @@ import 'package:flutter_tools/src/isolated/web_flutter_device.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/vmservice.dart';
+import 'package:flutter_tools/src/web/web_device.dart';
 import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
@@ -933,6 +934,17 @@ void main() {
         supportsRestart: false,
       );
       await terminalHandler.processTerminalInput('R');
+    });
+
+    test('R - hotRestart allowed when supportsRestart is true even if hotMode is false', () async {
+      final TerminalHandler terminalHandler = setUpTerminalHandler(<FakeVmServiceRequest>[]);
+      final runner = terminalHandler.residentRunner as FakeResidentRunner
+        ..hotMode = false
+        ..reloadIsRestart = false;
+
+      await terminalHandler.processTerminalInput('R');
+
+      expect(runner.calledRestart, true);
     });
 
     test('r - hotReload', () async {

@@ -58,7 +58,6 @@ class HotRunnerConfig {
 }
 
 const kHotReloadDefault = true;
-const kNoClientConnectedMessage = 'Recompile complete. No client connected.';
 
 class DeviceReloadReport {
   DeviceReloadReport(this.device, this.reports);
@@ -1275,10 +1274,10 @@ class HotRunner extends ResidentRunner {
 
   @override
   Future<void> cleanupAtFinish() async {
+    if (stopAppDuringCleanup && _anyDeferredDevice) {
+      await exitApp();
+    }
     for (final FlutterDevice? flutterDevice in flutterDevices) {
-      if (stopAppDuringCleanup && flutterDevice!.defersServiceProtocolConnection) {
-        await flutterDevice.exitApps();
-      }
       await flutterDevice!.dispose();
     }
     await stopEchoingDeviceLog();

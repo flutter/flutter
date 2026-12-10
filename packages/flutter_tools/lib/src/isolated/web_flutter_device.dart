@@ -107,8 +107,8 @@ class WebFlutterDevice extends FlutterDevice {
   final UrlTunneller? _urlTunneller;
   final WebDebugConfig _webConfig;
 
-  late Analytics _analytics;
-  late Uri _launchUrl;
+  late final Analytics _analytics;
+  late final Uri _launchUrl;
   WipConnection? _wipConnection;
   Future<ConnectionResult?>? _connectDebug;
   Directory? _generatedEntrypointDirectory;
@@ -116,7 +116,6 @@ class WebFlutterDevice extends FlutterDevice {
   StreamSubscription<vmservice.Event>? _resumeSub;
   final _registeredMethodsForService = <String, String>{};
   var _resetCompilerOnNextUpdate = false;
-  var _appStarted = false;
   var _disposed = false;
 
   FileSystem get _fs => _toolContext.fs;
@@ -137,19 +136,12 @@ class WebFlutterDevice extends FlutterDevice {
   @visibleForTesting
   bool get useDwdsWebSocketConnection => !_toolLaunchesChromium;
 
-  /// Web applications establish their DWDS VM Service connection only after the
-  /// browser loads the served app, unlike native devices that return a URI from
-  /// [Device.startApp].
   @override
   bool get defersServiceProtocolConnection => true;
 
-  /// Web hot reload always invokes DWDS `reloadSources` even when no Dart
-  /// source files changed so incremental updates and asset changes stay in
-  /// sync.
   @override
   bool get alwaysReloadSources => true;
 
-  /// Reports web incremental restarts under their dedicated timing metric name.
   @override
   String get hotRestartTimingVariableName => _kWebIncrementalRestartVariable;
 
@@ -160,24 +152,19 @@ class WebFlutterDevice extends FlutterDevice {
   bool supportsRestart({required bool hotMode}) =>
       !usesHotRunner(hotMode: hotMode) || super.supportsRestart(hotMode: hotMode);
 
-  /// The Flutter performance overlay is not supported on web targets.
   @override
   bool get supportsPerformanceOverlay => false;
 
-  /// Web targets capture screenshots via the DWDS `ext.dwds.screenshot` RPC
-  /// instead of a native device screenshot command.
   @override
   bool get supportsVmServiceScreenshot => true;
 
-  /// Captures a PNG screenshot through DWDS's `ext.dwds.screenshot` method.
   @override
   Future<Uint8List?> takeVmServiceScreenshot() async {
-    final vmservice.Response? response = await vmService!.callMethodWrapper(_kDwdsScreenshotMethod);
-    if (response == null) {
-      return null;
+    final vmservice.Response? response = await vmService?.callMethodWrapper(_kDwdsScreenshotMethod);
+    if (response?.json case {_kScreenshotDataKey: final String data}) {
+      return base64.decode(data);
     }
-    final data = response.json![_kScreenshotDataKey] as String;
-    return base64.decode(data);
+    return null;
   }
 
   /// Wasm web builds are ahead-of-time compiled and do not expose a Dart VM
@@ -185,13 +172,9 @@ class WebFlutterDevice extends FlutterDevice {
   @override
   bool get supportsDebugRuntime => !_webConfig.useWasm;
 
-  /// Profile web builds are compiled with dart2js/dart2wasm and do not expose
-  /// the VM Service protocol.
   @override
   bool get supportsProfileServiceProtocol => false;
 
-  /// Web uses its own generated `web_plugin_registrant.dart` rather than the
-  /// shared native `dart_plugin_registrant.dart`.
   @override
   bool get usesSharedDartPluginRegistry => false;
 
@@ -201,7 +184,8 @@ class WebFlutterDevice extends FlutterDevice {
   @override
   bool get supportsShaderReload => false;
 
-  /// DWDS does not implement `getIsolatePauseEvent`, so hot reload skips the
+  /// DWDS does not implement `getIsolatePauseEvent` yet
+  /// (https://github.com/dart-lang/webdev/issues/2894), so hot reload skips the
   /// pre-reassemble pause-event lookup.
   @override
   bool get supportsIsolatePauseEventLookup => false;
@@ -216,13 +200,9 @@ class WebFlutterDevice extends FlutterDevice {
   @override
   bool launchDevToolsInBrowser() => buildInfo.isDebug && !_webConfig.useWasm;
 
-  /// Matches the DDC front-end flags used by the resident compiler when looking
-  /// up the cached initial dill.
   @override
   List<String> extraFrontEndOptionsForCache(BuildInfo buildInfo) => ddcFrontEndOptions(buildInfo);
 
-  /// DWDS dispatches service extension RPCs directly on the connection without
-  /// requiring a Flutter view or isolate ID lookup.
   @override
   Future<void> invokeExtensionRpcOnFirstView(
     String method, {
@@ -231,14 +211,9 @@ class WebFlutterDevice extends FlutterDevice {
     await vmService!.callMethodWrapper(method, args: params);
   }
 
-  /// Web serves assets directly over HTTP via [WebDevFS] and does not need a
-  /// VM Service `setAssetDirectory` call.
   @override
   Future<void> confirmAssetDirectory(List<FlutterView> views) async {}
 
-  /// Resolves the web application package, starts [WebDevFS] (with an optional
-  /// [WebExpressionCompiler]), and marks the next DevFS update to reset the
-  /// compiler before [HotRunner] runs source generators and the initial build.
   @override
   Future<void> prepareHotLaunch({required HotRunner hotRunner}) async {
     _analytics = hotRunner.analytics;
@@ -259,8 +234,6 @@ class WebFlutterDevice extends FlutterDevice {
     _resetCompilerOnNextUpdate = true;
   }
 
-  /// Subscribes to DWDS connections, marks [WebDevFS] ready to serve requests,
-  /// and launches the target browser at the prepared launch URL.
   @override
   Future<int> runHot({required HotRunner hotRunner, String? route}) async {
     final webDevFS = devFS! as WebDevFS;
@@ -279,10 +252,6 @@ class WebFlutterDevice extends FlutterDevice {
     );
   }
 
-  /// Attaches to the asynchronous DWDS [ConnectionResult] once the browser
-  /// connects, wires [WebDeviceLogReader] and VM Service subscriptions in the
-  /// expected stream order, registers tool services, starts or gates
-  /// `runMain()`, and invokes [onConnected] / [onDisconnected].
   @override
   void attachDeferredConnection({
     required HotRunner hotRunner,
@@ -299,10 +268,10 @@ class WebFlutterDevice extends FlutterDevice {
     assert(_connectDebug != null);
     unawaited(
       _connectDebug!.then((ConnectionResult? connectionResult) async {
-        if (_disposed) {
+        if (_disposed || connectionResult == null) {
           return;
         }
-        final DebugConnection debugConnection = connectionResult!.debugConnection!;
+        final DebugConnection debugConnection = connectionResult.debugConnection!;
         unawaited(
           debugConnection.onDone.whenComplete(() {
             if (!_disposed) {
@@ -317,70 +286,72 @@ class WebFlutterDevice extends FlutterDevice {
           wsAddress: websocketUri,
           httpAddress: _httpUriFromWebsocketUri(websocketUri),
         );
-
-        if (debuggingOptions.startPaused && debuggingOptions.debuggingEnabled) {
-          try {
-            final vmservice.Response result = await service.service.setFlag(
-              _kPauseIsolatesOnStartFlag,
-              'true',
-            );
-            if (result is! vmservice.Success) {
-              logger.printError('setFlag failure: $result');
-            }
-          } on Exception catch (e) {
-            logger.printError(
-              'Failed to set $_kPauseIsolatesOnStartFlag=true, proceeding. '
-              'Error: $e',
-            );
-          }
-          if (_disposed) {
-            return;
-          }
-        }
-
         final Device targetDevice = device!;
+
         // Start echoing and bind the VM Service to WebDeviceLogReader before
         // subscribing to Service and Isolate streams to preserve the expected
         // streamListen order (Stdout, Stderr, Service, Isolate, Extension).
-        await startEchoingDeviceLog(debuggingOptions);
-        if (_disposed) {
-          await dispose();
-          return;
-        }
-        await (await targetDevice.getLogReader(app: package)).provideVmService(service);
-        if (_disposed) {
-          await dispose();
-          return;
-        }
+        final setupSteps = <Future<void> Function()>[
+          if (debuggingOptions.startPaused && debuggingOptions.debuggingEnabled)
+            () async {
+              try {
+                final vmservice.Response result = await service.service.setFlag(
+                  _kPauseIsolatesOnStartFlag,
+                  'true',
+                );
+                if (result is! vmservice.Success) {
+                  logger.printError('setFlag failure: $result');
+                }
+              } on Exception catch (e) {
+                logger.printError(
+                  'Failed to set $_kPauseIsolatesOnStartFlag=true, proceeding. '
+                  'Error: $e',
+                );
+              }
+            },
+          () => startEchoingDeviceLog(debuggingOptions),
+          () async {
+            final DeviceLogReader logReader = await targetDevice.getLogReader(app: package);
+            await logReader.provideVmService(service);
+          },
+          () async {
+            _serviceSub = service.service.onServiceEvent.listen(_onServiceEvent);
+          },
+          for (final streamId in <String>[
+            vmservice.EventStreams.kService,
+            vmservice.EventStreams.kIsolate,
+          ])
+            () async {
+              try {
+                await service.service.streamListen(streamId);
+              } on vmservice.RPCError {
+                // Safe to ignore if already subscribed.
+              }
+            },
+          () => setUpVmService(
+            reloadSources: reloadSources,
+            device: targetDevice,
+            flutterProject: _flutterProject,
+            flutterVersion: flutterVersion,
+            printStructuredErrorLogMethod: hotRunner.printStructuredErrorLog,
+            vmService: service.service,
+          ),
+        ];
 
-        _serviceSub = service.service.onServiceEvent.listen(_onServiceEvent);
-        for (final streamId in <String>[
-          vmservice.EventStreams.kService,
-          vmservice.EventStreams.kIsolate,
-        ]) {
-          try {
-            await service.service.streamListen(streamId);
-          } on vmservice.RPCError {
-            // It is safe to ignore this error because we expect an error to be
-            // thrown if we're already subscribed.
+        try {
+          for (final step in setupSteps) {
+            if (_disposed) {
+              return;
+            }
+            await step();
           }
           if (_disposed) {
-            await dispose();
             return;
           }
-        }
-
-        await setUpVmService(
-          reloadSources: reloadSources,
-          device: targetDevice,
-          flutterProject: _flutterProject,
-          flutterVersion: flutterVersion,
-          printStructuredErrorLogMethod: hotRunner.printStructuredErrorLog,
-          vmService: service.service,
-        );
-        if (_disposed) {
-          await dispose();
-          return;
+        } finally {
+          if (_disposed) {
+            await _cancelSubscriptions();
+          }
         }
 
         vmService = service;
@@ -392,8 +363,7 @@ class WebFlutterDevice extends FlutterDevice {
           connectionResult.appConnection!.runMain();
         } else {
           _resumeSub = service.service.onDebugEvent.listen((vmservice.Event event) {
-            if (event.kind == vmservice.EventKind.kResume ||
-                event.type == vmservice.EventKind.kResume) {
+            if (event.kind == vmservice.EventKind.kResume) {
               connectionResult.appConnection!.runMain();
               unawaited(_resumeSub?.cancel());
               _resumeSub = null;
@@ -413,8 +383,6 @@ class WebFlutterDevice extends FlutterDevice {
     );
   }
 
-  /// Translates web transport, Chrome DevTools, DWDS, timeout, and DDS
-  /// startup exceptions into user-facing [ToolExit] errors.
   @override
   Never handleConnectionException(Exception error, StackTrace stackTrace) {
     if (error is WebSocketException ||
@@ -441,20 +409,18 @@ class WebFlutterDevice extends FlutterDevice {
     Error.throwWithStackTrace(error, stackTrace);
   }
 
-  /// Generates the synthetic web bootstrap entrypoint and syncs compiled
-  /// output to [WebDevFS], resetting the compiler only on the initial build.
   @override
   Future<UpdateFSReport> updateDevFS({
-    required Uri mainUri,
-    String? target,
-    AssetBundle? bundle,
-    bool bundleFirstUpload = false,
-    bool bundleDirty = false,
-    bool fullRestart = false,
-    required String pathToReload,
     required String dillOutputPath,
     required List<Uri> invalidatedFiles,
+    required Uri mainUri,
     required PackageConfig packageConfig,
+    required String pathToReload,
+    AssetBundle? bundle,
+    bool bundleDirty = false,
+    bool bundleFirstUpload = false,
+    bool fullRestart = false,
+    String? target,
   }) async {
     final bool resetCompiler = _resetCompilerOnNextUpdate;
     _resetCompilerOnNextUpdate = false;
@@ -561,8 +527,6 @@ class WebFlutterDevice extends FlutterDevice {
     return <Future<vmservice.ReloadReport>>[Future<vmservice.ReloadReport>.value(reloadReport)];
   }
 
-  /// Starts [WebDevFS] without DWDS, compiles the web bundle with [WebBuilder],
-  /// marks the server ready, and launches the browser for cold web runs.
   @override
   Future<int> runCold({required ColdRunner coldRunner, String? route}) async {
     await _prepareLaunch(
@@ -593,35 +557,10 @@ class WebFlutterDevice extends FlutterDevice {
     }
   }
 
-  /// Stops the launched browser application at most once, avoiding duplicate
-  /// `stopApp` calls during runner cleanup.
-  @override
-  Future<void> exitApps({
-    @visibleForTesting Duration timeoutDelay = const Duration(seconds: 10),
-  }) async {
-    if (!_appStarted) {
-      return;
-    }
-    _appStarted = false;
-    // FlutterDevice.exitApps annotates timeoutDelay @visibleForTesting in
-    // resident_runner.dart and does not use it.
-    await super.exitApps();
-  }
-
-  /// Marks this device disposed, cancels log and VM Service subscriptions,
-  /// closes any Chrome DevTools tab connection, deletes the temporary
-  /// generated entrypoint directory, and delegates DevFS and [device] disposal
-  /// to [FlutterDevice.dispose].
   @override
   Future<void> dispose() async {
     _disposed = true;
-    await stopEchoingDeviceLog();
-    await _serviceSub?.cancel();
-    _serviceSub = null;
-    await _resumeSub?.cancel();
-    _resumeSub = null;
-    _registeredMethodsForService.clear();
-    await _wipConnection?.close();
+    final Future<void>? wipClose = _wipConnection?.close();
     _wipConnection = null;
     final Directory? entrypointDirectory = _generatedEntrypointDirectory;
     _generatedEntrypointDirectory = null;
@@ -632,7 +571,18 @@ class WebFlutterDevice extends FlutterDevice {
         _logger.printTrace('Failed to clean up temp directory: ${entrypointDirectory.path}');
       }
     }
-    await super.dispose();
+    await Future.wait(<Future<void>>[_cancelSubscriptions(), ?wipClose, super.dispose()]);
+  }
+
+  /// Cancels device log and VM Service subscriptions for both [dispose] and
+  /// mid-attach disposal bailouts in [attachDeferredConnection].
+  Future<void> _cancelSubscriptions() async {
+    final Future<void>? serviceCancel = _serviceSub?.cancel();
+    final Future<void>? resumeCancel = _resumeSub?.cancel();
+    _serviceSub = null;
+    _resumeSub = null;
+    _registeredMethodsForService.clear();
+    await Future.wait(<Future<void>>[stopEchoingDeviceLog(), ?serviceCancel, ?resumeCancel]);
   }
 
   void _onServiceEvent(vmservice.Event e) {
@@ -644,8 +594,6 @@ class WebFlutterDevice extends FlutterDevice {
     }
   }
 
-  /// Resolves the web [ApplicationPackage], warns when the project lacks a
-  /// `web/` directory, and logs the launch banner.
   Future<void> _prepareLaunch({
     required ApplicationPackageFactory applicationPackageFactory,
     required String target,
@@ -665,8 +613,6 @@ class WebFlutterDevice extends FlutterDevice {
     );
   }
 
-  /// Validates the configured port, creates [WebDevFS] if not already injected
-  /// by tests, starts the HTTP/HTTPS server, and returns the serving URL.
   Future<Uri> _createAndStartWebDevFS({
     required bool enableDwds,
     required ExpressionCompiler? expressionCompiler,
@@ -706,8 +652,6 @@ class WebFlutterDevice extends FlutterDevice {
     return url;
   }
 
-  /// Starts [device] at [url] and, when the tool launched Chromium, connects to
-  /// the active browser tab over the Chrome DevTools Protocol.
   Future<int> _startBrowserAndConnectTab({
     required DebuggingOptions debuggingOptions,
     required String? route,
@@ -726,7 +670,6 @@ class WebFlutterDevice extends FlutterDevice {
       _logger.printError('Error running application on ${targetDevice.displayName}.');
       return 1;
     }
-    _appStarted = true;
 
     final ChromiumLauncher? launcher = _chromiumLauncher;
     if (launcher != null && _toolLaunchesChromium) {
@@ -747,68 +690,59 @@ class WebFlutterDevice extends FlutterDevice {
     return 0;
   }
 
-  /// Generates the temporary web bootstrap entrypoint and plugin registrant
-  /// needed to initialize the Flutter web engine.
   // Keep this in sync with build_system/targets/web.dart.
-  Future<Uri> _generateEntrypoint(Uri mainUri, PackageConfig? packageConfig) async {
-    final ToolContext(:Cache cache, :FileSystem fs, :Logger logger) = _toolContext;
-    File? result = _generatedEntrypointDirectory?.childFile(_kWebEntrypointFileName);
-    if (_generatedEntrypointDirectory == null) {
-      _generatedEntrypointDirectory = fs.systemTempDirectory.createTempSync('flutter_tools.')
-        ..createSync();
-      result = _generatedEntrypointDirectory!.childFile(_kWebEntrypointFileName);
-
-      await injectBuildTimePluginFilesForWebPlatform(
-        _flutterProject,
-        destination: _generatedEntrypointDirectory!,
-        logger: logger,
-        templateRenderer: _templateRenderer,
-      );
-
-      Uri? importedEntrypoint = packageConfig!.toPackageUriForWorkspace(mainUri);
-      // Special handling for entrypoints that are not under lib, such as test scripts.
-      if (importedEntrypoint == null) {
-        final String parent = fs.file(mainUri).parent.path;
-        generator!
-          ..addFileSystemRoot(parent)
-          ..addFileSystemRoot(fs.directory('test').absolute.path);
-        importedEntrypoint = Uri(
-          scheme: _kOrgDartlangAppScheme,
-          host: '',
-          path: '/${mainUri.pathSegments.last}',
-        );
-      }
-      final LanguageVersion languageVersion = determineLanguageVersion(
-        fs.file(mainUri),
-        packageConfig[_flutterProject.manifest.appName],
-        cache.flutterRoot,
-      );
-
-      final String entrypoint = main_dart.generateMainDartFile(
-        importedEntrypoint.toString(),
-        languageVersion: languageVersion,
-        pluginRegistrantEntrypoint: _kWebPluginRegistrantFileName,
-      );
-
-      result.writeAsStringSync(entrypoint);
+  Future<Uri> _generateEntrypoint(Uri mainUri, PackageConfig packageConfig) async {
+    final Directory? existingDirectory = _generatedEntrypointDirectory;
+    if (existingDirectory != null) {
+      return existingDirectory.childFile(_kWebEntrypointFileName).absolute.uri;
     }
-    return result!.absolute.uri;
+    final ToolContext(:Cache cache, :FileSystem fs, :Logger logger) = _toolContext;
+    final Directory entrypointDirectory = fs.systemTempDirectory.createTempSync('flutter_tools.');
+    _generatedEntrypointDirectory = entrypointDirectory;
+    final File result = entrypointDirectory.childFile(_kWebEntrypointFileName);
+
+    await injectBuildTimePluginFilesForWebPlatform(
+      _flutterProject,
+      destination: entrypointDirectory,
+      logger: logger,
+      templateRenderer: _templateRenderer,
+    );
+
+    Uri? importedEntrypoint = packageConfig.toPackageUriForWorkspace(mainUri);
+    // Special handling for entrypoints that are not under lib, such as test scripts.
+    if (importedEntrypoint == null) {
+      final String parent = fs.file(mainUri).parent.path;
+      generator!
+        ..addFileSystemRoot(parent)
+        ..addFileSystemRoot(fs.directory('test').absolute.path);
+      importedEntrypoint = Uri(
+        scheme: _kOrgDartlangAppScheme,
+        host: '',
+        path: '/${mainUri.pathSegments.last}',
+      );
+    }
+    final LanguageVersion languageVersion = determineLanguageVersion(
+      fs.file(mainUri),
+      packageConfig[_flutterProject.manifest.appName],
+      cache.flutterRoot,
+    );
+
+    final String entrypoint = main_dart.generateMainDartFile(
+      importedEntrypoint.toString(),
+      languageVersion: languageVersion,
+      pluginRegistrantEntrypoint: _kWebPluginRegistrantFileName,
+    );
+
+    result.writeAsStringSync(entrypoint);
+    return result.absolute.uri;
   }
 
-  /// Compiles the project for cold web execution (profile, release, or Wasm)
-  /// using [_webConfig] as the sole configuration source.
   Future<void> _buildWeb(ResidentRunner runner) async {
-    final WebDebugConfig(
-      :bool nativeNullAssertions,
-      :WebRendererMode renderer,
-      :bool useWasm,
-      :Map<String, String> webDefines,
-    ) = _webConfig;
-    final WebCompilerConfig compilerConfig = useWasm
-        ? WasmCompilerConfig(renderer: renderer)
+    final WebCompilerConfig compilerConfig = _webConfig.useWasm
+        ? WasmCompilerConfig(renderer: _webConfig.renderer)
         : JsCompilerConfig.run(
-            nativeNullAssertions: nativeNullAssertions,
-            renderer: renderer,
+            nativeNullAssertions: _webConfig.nativeNullAssertions,
+            renderer: _webConfig.renderer,
             deprecatedJsInterop: buildInfo.deprecatedJsInterop,
           );
     final webBuilder = WebBuilder(
@@ -823,7 +757,7 @@ class WebFlutterDevice extends FlutterDevice {
       runner.target,
       buildInfo,
       compilerConfigs: <WebCompilerConfig>[compilerConfig],
-      webDefines: webDefines,
+      webDefines: _webConfig.webDefines,
     );
   }
 }
