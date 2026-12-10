@@ -8,9 +8,54 @@
 # DDC compilations), web_ui_tests.bzl (lib/web_ui's tests under felt) and
 # browser_launcher.bzl (the pinned browsers with the build's libraries).
 
+load("@bazel_skylib//lib:selects.bzl", "selects")
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
 load(":browser_launcher.bzl", "browser_libraries")
 
 package(default_visibility = ["//visibility:public"])
+
+# The web engine's screenshots are compared with Flutter Gold's baselines
+# (web_ui_tests.bzl) on a Linux host. The baselines are the pictures the
+# browsers of upstream's Linux bots drew, the only ones Gold has, and a
+# browser on another host does not draw every one of them alike: on a Mac
+# one fragment-shader picture of the Chrome suite's 69 files differs from
+# its baseline in a third of its pixels, by a few levels a channel. So on
+# another host the screenshots are compared with nothing, unless asked:
+#
+#   bazel test --//build_defs/web:screenshot_comparisons_on_any_host ...
+bool_flag(
+    name = "screenshot_comparisons_on_any_host",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "_golden_comparisons_on",
+    flag_values = {"//build_defs/dart:golden_comparisons": "True"},
+)
+
+config_setting(
+    name = "_comparisons_on_any_host",
+    flag_values = {":screenshot_comparisons_on_any_host": "True"},
+)
+
+selects.config_setting_group(
+    name = "_baselines_hold",
+    match_any = [
+        "@platforms//os:linux",
+        ":_comparisons_on_any_host",
+    ],
+)
+
+# The web engine's screenshots are compared: the comparisons are on
+# (//build_defs/dart:golden_comparisons, the default) and the host is one
+# the baselines hold for, or any host on request.
+selects.config_setting_group(
+    name = "screenshot_comparisons",
+    match_all = [
+        ":_golden_comparisons_on",
+        ":_baselines_hold",
+    ],
+)
 
 # web_ui_test's launcher (web_ui_tests.bzl): it starts felt from a tree it
 # makes of the test's runfiles, in which the directories felt's server
