@@ -482,20 +482,29 @@ const String gpuBackendsTargetName = 'gpu_test_backends';
 /// The executables that start the Dart VM's service isolate, by GN label:
 /// the suites with tests of it (runtime_unittests,
 /// DartIsolateTest.CanCreateServiceIsolate; tonic_unittests,
-/// DartMessageHandlerTest) and flutter_tester, which serves
+/// DartMessageHandlerTest), flutter_tester, which serves
 /// the VM service unless told not to (the Dart tests of
 /// testing/dart/vm_service; `flutter test` and `flutter run -d
-/// flutter-tester`). The engine looks for the isolate's kernel
+/// flutter-tester`), and the macOS shell's suite, whose tests run engines
+/// through the embedder API, which turns the service on unless the
+/// arguments say `--disable-vm-service` (shell/common/switches.cc). The
+/// engine looks for the isolate's kernel
 /// (vmservice_snapshot.dill, in the JIT modes) and its AOT snapshot
 /// (libvmservice_snapshot.so or .dylib, in profile) next to the running
 /// executable (runtime/dart_isolate.cc, runtime/dart_snapshot.cc), where
 /// GN's root group and //flutter:unittests lay them -- the build directory,
-/// next to every executable. As with [gpuBackendTests], the converter sees
+/// next to every executable. Without the kernel a JIT engine runs without
+/// the service. Without the library a precompiled one takes the snapshot
+/// the process itself exports for the isolate's (kDartSnapshotData,
+/// dart_snapshot.cc's SearchMapping) -- in the macOS shell's suite the JIT
+/// core snapshot, which the precompiled runtime aborts on. As with
+/// [gpuBackendTests], the converter sees
 /// one file at a time and no GN target says which executables read them, so
 /// the list is kept here: each of these gets a copy in its own package
 /// (flutter_vm_service_files in testing.bzl) as `data`.
 const Set<String> vmServiceBinaries = <String>{
   '//flutter/runtime:runtime_unittests',
+  '//flutter/shell/platform/darwin/macos:flutter_desktop_darwin_unittests',
   '//flutter/shell/testing:flutter_tester',
   '//flutter/shell/testing:flutter_tester_opengles',
   '//flutter/third_party/tonic/tests:tonic_unittests',

@@ -481,14 +481,18 @@ def flutter_vm_service_files(name, visibility = None, **kwargs):
     ResolveVMServiceKernel in the JIT modes, runtime/dart_snapshot.cc's
     SearchMapping for the AOT snapshot). Here an executable that starts the
     service isolate -- runtime_unittests, whose DartIsolateTest starts one,
-    and flutter_tester, which serves the VM service unless told not to --
-    lists this target as `data`: a copy of the mode's files in the
+    flutter_tester, which serves the VM service unless told not to, and the
+    macOS shell's suite, whose engines the embedder API runs with the
+    service on -- lists this target as `data`: a copy of the mode's files in the
     executable's package, which is where the binary sits in the runfiles
     tree, in bazel-bin and for `bazel run`. The debug mode's is the kernel.
     The profile mode's are the kernel and the library: a host's testers
     are JIT VMs in the profile mode too (they run the tests' kernels) and
     start the service isolate from the kernel, as in debug; the library is
-    what a precompiled runtime opens. The release modes get neither: the
+    what a precompiled runtime opens -- and one that finds none takes the
+    snapshot the process itself exports (SearchMapping's last resort), which
+    in a suite that links the JIT core snapshot is one it aborts on. The
+    release modes get neither: the
     service is compiled out of them, and the kernel GN lays there has no
     reader.
 
