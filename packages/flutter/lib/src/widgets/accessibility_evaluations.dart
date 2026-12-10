@@ -8,10 +8,10 @@
 /// @docImport 'service_extensions.dart';
 library;
 
-import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 
 import 'binding.dart';
@@ -20,20 +20,18 @@ import 'framework.dart';
 import 'text.dart';
 import 'title.dart';
 
-/// {@template flutter.widgets.accessibility_evaluations.internal}
-/// Do not use in production.
-///
-/// Flutter will make breaking changes to this API, even in patch versions.
-/// {@endtemplate}
-///
 /// Types of accessibility evaluations that can be performed on the semantics tree.
 ///
-/// The `.name` of each enum value is used:
+/// Each service extension only supports a subset of these values. The `.name`
+/// of supported enum values is used:
 /// * As the `type` parameter value in the
-///   [WidgetsServiceExtensions.accessibilityEvaluations] service extension.
+///   [WidgetsServiceExtensions.accessibilityEvaluations] service extension
+///   (which supports [minimumTapTarget], [labeledTapTarget], and
+///   [minimumTextContrast]).
 /// * As the `rule` field value in each issue map returned by the
-///   [AccessibilityServiceExtensions.getSemanticsTree] service extension.
-@internal
+///   [AccessibilityServiceExtensions.getIssuesAndSemanticsTree] service
+///   extension (which emits [minimumTapTarget], [labeledTapTarget], and
+///   [unlabeledLeafNode]).
 enum AccessibilityEvaluationType {
   /// Enforces that all tappable semantics nodes have a minimum size.
   ///
@@ -68,59 +66,137 @@ enum AccessibilityEvaluationType {
   title,
 }
 
-/// {@macro flutter.widgets.accessibility_evaluations.internal}
+/// Signature for a predicate that determines whether a [SemanticsNode] should
+/// be skipped during an [AccessibilityEvaluation].
 ///
+/// Used by [MinimumTapTargetEvaluation.shouldSkipNode] and
+/// [MinimumTextContrastEvaluation.shouldSkipNode].
+typedef SemanticsNodeSkipPredicate = bool Function(SemanticsNode node);
+
+/// Signature for a predicate that determines whether `paintBounds` is
+/// considered off-screen in `window`.
+///
+/// The `paintBounds` are the text's paint bounds inflated by 4 pixels in the
+/// text's coordinate space, then mapped to the logical coordinates of
+/// `window`.
+///
+/// Used by [MinimumTextContrastEvaluation.isNodeOffScreen].
+typedef NodeOffScreenPredicate = bool Function(Rect paintBounds, ui.FlutterView window);
+
+/// Signature for a callback that returns the required contrast ratio for text
+/// with the given `fontSize` and `bold` setting.
+///
+/// Used by [MinimumTextContrastEvaluation.targetContrastRatio].
+typedef TargetContrastRatioCallback = double Function(double? fontSize, {required bool bold});
+
 /// A violation of a semantics node.
-@internal
-class Violation {
+class AccessibilityViolation {
   /// Creates a violation.
-  const Violation(this.node, this.reason);
+  const AccessibilityViolation(this.node, this.reason);
 
   /// The semantics node that violates the policy.
   final SemanticsNode node;
 
   /// The reason for the violation.
   final String reason;
+
+  @override
+  String toString() => '${objectRuntimeType(this, 'AccessibilityViolation')}($reason)';
 }
 
-/// {@macro flutter.widgets.accessibility_evaluations.internal}
-///
-/// The result of evaluating a semantics node by an [AccessibilityEvaluation].
-@internal
-class EvaluationResult {
-  /// Creates a passing evaluation.
-  EvaluationResult(this.violations);
+/// The result of evaluating a widget tree by an [AccessibilityEvaluation].
+class AccessibilityEvaluationResult {
+  /// Creates an evaluation result with the given [violations].
+  const AccessibilityEvaluationResult(this.violations);
 
   /// A list of violations found. An empty list means the evaluation passed.
-  final List<Violation> violations;
+  final List<AccessibilityViolation> violations;
 }
 
-/// {@macro flutter.widgets.accessibility_evaluations.internal}
+// Evaluations inspect the semantics tree, so there is nothing to evaluate
+// while semantics is disabled or before a frame has built the tree.
+void _checkSemanticsEnabled(WidgetsBinding binding) {
+  if (!binding.semanticsEnabled) {
+    throw FlutterError.fromParts(<DiagnosticsNode>[
+      ErrorSummary('Accessibility evaluations require semantics to be enabled.'),
+      ErrorHint(
+        'Call SemanticsBinding.ensureSemantics, or WidgetTester.ensureSemantics in a '
+        'test, before evaluating.',
+      ),
+    ]);
+  }
+  for (final RenderView view in binding.renderViews) {
+    if (view.owner?.semanticsOwner?.rootSemanticsNode == null) {
+      throw FlutterError.fromParts(<DiagnosticsNode>[
+        ErrorSummary('Accessibility evaluations require a semantics tree.'),
+        ErrorHint(
+          'Semantics is enabled, but no frame has been rendered since. Render a frame, '
+          'for example with WidgetTester.pump in a test, before evaluating.',
+        ),
+      ]);
+    }
+  }
+}
+
+/// A class that evaluates a single accessibility rule against the current
+/// semantics tree.
 ///
-/// A class that evaluates a single accessibility rule.
-@internal
+/// Subclasses implement [evaluate] to inspect the [WidgetsBinding.renderViews]
+/// and return an [AccessibilityEvaluationResult] containing any [AccessibilityViolation]s found.
+///
+/// See also:
+///  * [MinimumTapTargetEvaluation], which checks that tappable nodes have a
+///    minimum size.
+///  * [LabeledTapTargetEvaluation], which enforces that all nodes with a tap or
+///    long press action also have a label.
+///  * [MinimumTextContrastEvaluation], which verifies that text meets WCAG
+///    contrast requirements.
+///  * [MinimumNonTextContrastEvaluation], which verifies that non-text controls
+///    meet WCAG contrast requirements.
+///  * [UnlabeledLeafNodeEvaluation], which enforces that leaf nodes have an
+///    accessible label, value, hint, or tooltip.
+///  * [TitleEvaluation], which enforces that the application has at least one
+///    [Title] widget.
 abstract class AccessibilityEvaluation {
   /// A const constructor allows subclasses to be const.
   const AccessibilityEvaluation();
 
-  /// The type of this accessibility evaluation.
-  AccessibilityEvaluationType get type;
-
-  /// Evaluate whether the current state of the `binding` conforms to the rule.
-  FutureOr<EvaluationResult> evaluate(WidgetsBinding binding);
+  /// Evaluates whether the current state of [binding] conforms to the rule.
+  ///
+  /// Semantics must be enabled, for example with
+  /// [SemanticsBinding.ensureSemantics], and a frame must have been rendered.
+  /// Built-in evaluations throw a [FlutterError] if semantics is not enabled or
+  /// if no frame has been rendered since enabling semantics.
+  ///
+  /// [MinimumTextContrastEvaluation] and [MinimumNonTextContrastEvaluation]
+  /// read the pixels of [RenderObject.debugLayer], which is only available in
+  /// debug mode, and throw a [FlutterError] outside debug mode. In a widget
+  /// test, call them inside `WidgetTester.runAsync`.
+  Future<AccessibilityEvaluationResult> evaluate(WidgetsBinding binding);
 }
 
-/// {@macro flutter.widgets.accessibility_evaluations.internal}
+/// {@template flutter.widgets.accessibility_evaluations.minimumTapTarget}
+/// Enforces that all tappable semantics nodes have a minimum size.
 ///
-/// An evaluation which enforces that all tappable semantics nodes have a minimum
-/// size.
-@internal
+/// Each platform defines its own guidelines for minimum tap areas.
+/// {@endtemplate}
 class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
-  /// Create a new [MinimumTapTargetEvaluation].
-  const MinimumTapTargetEvaluation({required this.size});
+  /// Creates a new [MinimumTapTargetEvaluation].
+  const MinimumTapTargetEvaluation({
+    required this.size,
+    this.shouldSkipNode = defaultShouldSkipNode,
+  });
 
+  /// {@template flutter.widgets.accessibility_evaluations.minimumTapTarget.size}
   /// The minimum allowed size of a tappable node.
+  /// {@endtemplate}
   final Size size;
+
+  /// A callback that determines whether a [SemanticsNode] should be skipped
+  /// during minimum tap target evaluation.
+  ///
+  /// Defaults to [defaultShouldSkipNode].
+  final SemanticsNodeSkipPredicate shouldSkipNode;
 
   /// The gap between targets to their parent scrollables to be considered valid
   /// tap targets.
@@ -130,23 +206,19 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
   static const double _kMinimumGapToBoundary = 0.001;
 
   @override
-  AccessibilityEvaluationType get type => AccessibilityEvaluationType.minimumTapTarget;
-
-  @override
-  FutureOr<EvaluationResult> evaluate(WidgetsBinding binding) {
-    final violations = <Violation>[];
+  Future<AccessibilityEvaluationResult> evaluate(WidgetsBinding binding) async {
+    _checkSemanticsEnabled(binding);
+    final violations = <AccessibilityViolation>[];
     for (final RenderView view in binding.renderViews) {
-      final SemanticsNode? root = view.owner?.semanticsOwner?.rootSemanticsNode;
-      if (root != null) {
-        violations.addAll(_traverse(view.flutterView, root));
-      }
+      final SemanticsNode root = view.owner!.semanticsOwner!.rootSemanticsNode!;
+      violations.addAll(_traverse(view.flutterView, root));
     }
 
-    return EvaluationResult(violations);
+    return AccessibilityEvaluationResult(violations);
   }
 
-  List<Violation> _traverse(ui.FlutterView view, SemanticsNode node) {
-    final violations = <Violation>[];
+  List<AccessibilityViolation> _traverse(ui.FlutterView view, SemanticsNode node) {
+    final violations = <AccessibilityViolation>[];
     node.visitChildren((SemanticsNode child) {
       violations.addAll(_traverse(view, child));
       return true;
@@ -184,10 +256,10 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
     if (candidateSize.width < size.width - precisionErrorTolerance ||
         candidateSize.height < size.height - precisionErrorTolerance) {
       violations.add(
-        Violation(
+        AccessibilityViolation(
           node,
           '$node: expected tap target size of at least $size, '
-          'but found $candidateSize\n',
+          'but found $candidateSize',
         ),
       );
     }
@@ -204,11 +276,14 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
     return true;
   }
 
-  /// Returns whether [SemanticsNode] should be skipped for minimum tap target
+  /// {@template flutter.widgets.accessibility_evaluations.minimumTapTarget.shouldSkipNode}
+  /// Returns whether [node] should be skipped for minimum tap target
   /// evaluation.
   ///
-  /// Skips nodes which are link, hidden, or do not have actions.
-  bool shouldSkipNode(SemanticsNode node) {
+  /// Skips nodes that are links, hidden, or do not have tap or long-press
+  /// actions.
+  /// {@endtemplate}
+  static bool defaultShouldSkipNode(SemanticsNode node) {
     final SemanticsData data = node.getSemanticsData();
     // Skip node if it has no actions, or is marked as hidden.
     if ((!data.hasAction(ui.SemanticsAction.longPress) &&
@@ -224,33 +299,28 @@ class MinimumTapTargetEvaluation extends AccessibilityEvaluation {
   }
 }
 
-/// {@macro flutter.widgets.accessibility_evaluations.internal}
-///
-/// An evaluation which enforces that all nodes with a tap or long press action
-/// also have a label.
-@internal
+/// {@template flutter.widgets.accessibility_evaluations.labeledTapTarget}
+/// Enforces that all nodes with a tap or long press action also have a label.
+/// {@endtemplate}
 class LabeledTapTargetEvaluation extends AccessibilityEvaluation {
+  /// Creates a new [LabeledTapTargetEvaluation].
   const LabeledTapTargetEvaluation();
 
   @override
-  AccessibilityEvaluationType get type => AccessibilityEvaluationType.labeledTapTarget;
-
-  @override
-  FutureOr<EvaluationResult> evaluate(WidgetsBinding binding) {
-    final violations = <Violation>[];
+  Future<AccessibilityEvaluationResult> evaluate(WidgetsBinding binding) async {
+    _checkSemanticsEnabled(binding);
+    final violations = <AccessibilityViolation>[];
 
     for (final RenderView view in binding.renderViews) {
-      final SemanticsNode? root = view.owner?.semanticsOwner?.rootSemanticsNode;
-      if (root != null) {
-        violations.addAll(_traverse(root));
-      }
+      final SemanticsNode root = view.owner!.semanticsOwner!.rootSemanticsNode!;
+      violations.addAll(_traverse(root));
     }
 
-    return EvaluationResult(violations);
+    return AccessibilityEvaluationResult(violations);
   }
 
-  List<Violation> _traverse(SemanticsNode node) {
-    final violations = <Violation>[];
+  List<AccessibilityViolation> _traverse(SemanticsNode node) {
+    final violations = <AccessibilityViolation>[];
     node.visitChildren((SemanticsNode child) {
       violations.addAll(_traverse(child));
       return true;
@@ -268,7 +338,7 @@ class LabeledTapTargetEvaluation extends AccessibilityEvaluation {
     }
     if ((data.label.isEmpty) && (data.tooltip.isEmpty)) {
       violations.add(
-        Violation(
+        AccessibilityViolation(
           node,
           '$node: expected tappable node to have semantic label, '
           'but none was found.',
@@ -285,50 +355,70 @@ abstract class _ContrastEvaluation extends AccessibilityEvaluation {
 
   static const double _kContrastTolerance = -0.01;
 
+  SemanticsNodeSkipPredicate get _shouldSkipNode;
+
   @override
-  Future<EvaluationResult> evaluate(WidgetsBinding binding) async {
-    final violations = <Violation>[];
+  Future<AccessibilityEvaluationResult> evaluate(WidgetsBinding binding) async {
+    if (!kDebugMode) {
+      throw FlutterError.fromParts(<DiagnosticsNode>[
+        ErrorSummary('Contrast accessibility evaluations are only supported in debug mode.'),
+        ErrorDescription(
+          'These evaluations inspect RenderObject.debugLayer, which is only '
+          'available when assertions are enabled.',
+        ),
+      ]);
+    }
+    _checkSemanticsEnabled(binding);
+    final violations = <AccessibilityViolation>[];
     for (final RenderView renderView in binding.renderViews) {
-      final layer = renderView.debugLayer! as OffsetLayer;
+      final ContainerLayer? layer = renderView.debugLayer;
+      if (layer is! OffsetLayer) {
+        continue;
+      }
       final SemanticsNode root = renderView.owner!.semanticsOwner!.rootSemanticsNode!;
 
       final double ratio = 1 / renderView.flutterView.devicePixelRatio;
       final ui.Image image = await layer.toImage(renderView.paintBounds, pixelRatio: ratio);
-      final ByteData byteData = (await image.toByteData())!;
-      violations.addAll(await _evaluateNode(root, image, byteData, renderView));
-      image.dispose();
+      try {
+        final ByteData byteData = (await image.toByteData())!;
+        violations.addAll(_evaluateNode(binding, root, image, byteData, renderView));
+      } finally {
+        image.dispose();
+      }
     }
 
-    return EvaluationResult(violations);
+    return AccessibilityEvaluationResult(violations);
   }
 
-  Future<List<Violation>> _evaluateNode(
+  List<AccessibilityViolation> _evaluateNode(
+    WidgetsBinding binding,
     SemanticsNode node,
     ui.Image image,
     ByteData byteData,
     RenderView renderView,
-  ) async {
-    final violations = <Violation>[];
+  ) {
+    final violations = <AccessibilityViolation>[];
 
     if (_shouldSkipNodeTraversal(node)) {
       return violations;
     }
 
-    final SemanticsData data = node.getSemanticsData();
     final children = <SemanticsNode>[];
     node.visitChildren((SemanticsNode child) {
       children.add(child);
       return true;
     });
     for (final child in children) {
-      violations.addAll(await _evaluateNode(child, image, byteData, renderView));
+      violations.addAll(_evaluateNode(binding, child, image, byteData, renderView));
     }
 
-    if (_shouldSkipNodeEvaluation(data)) {
+    if (_shouldSkipNode(node)) {
       return violations;
     }
 
-    return evaluateNodeContent(node, data, image, byteData, renderView);
+    // Preserve child violations when evaluating an ancestor node.
+    violations.addAll(_evaluateNodeContent(binding, node, image, byteData, renderView));
+    return violations;
   }
 
   bool _shouldSkipNodeTraversal(SemanticsNode node) {
@@ -339,112 +429,170 @@ abstract class _ContrastEvaluation extends AccessibilityEvaluation {
         isDisabled;
   }
 
-  bool _shouldSkipNodeEvaluation(SemanticsData data);
-
-  Future<List<Violation>> evaluateNodeContent(
+  List<AccessibilityViolation> _evaluateNodeContent(
+    WidgetsBinding binding,
     SemanticsNode node,
-    SemanticsData data,
     ui.Image image,
     ByteData byteData,
     RenderView renderView,
   );
+}
 
-  /// Returns if a rectangle of node is off the screen.
+/// {@template flutter.widgets.accessibility_evaluations.minimumTextContrast}
+/// Verifies that all nodes that contribute semantics via text meet minimum
+/// contrast levels.
+///
+/// This traverses the semantics tree looking for nodes with values or labels
+/// that correspond to a [Text] or [EditableText] widget. Given the background
+/// pixels for the area around each widget, it partitions the colors into
+/// "light" and "dark" and chooses the most frequently occurring color in each
+/// partition as a representative of the foreground and background colors. The
+/// contrast ratio is calculated from these colors according to the
+/// [WCAG](https://www.w3.org/TR/UNDERSTANDING-WCAG20/visual-audio-contrast-contrast.html#contrast-ratiodef).
+/// {@endtemplate}
+class MinimumTextContrastEvaluation extends _ContrastEvaluation {
+  /// Creates a new [MinimumTextContrastEvaluation].
   ///
-  /// Allows node to be off screen partially before culling the node.
-  bool _isNodeOffScreen(Rect paintBounds, ui.FlutterView window) {
+  /// [targetContrastRatio] defaults to [defaultTargetContrastRatio],
+  /// [shouldSkipNode] defaults to [defaultShouldSkipNode],
+  /// and [isNodeOffScreen] defaults to [defaultIsNodeOffScreen].
+  const MinimumTextContrastEvaluation({
+    this.targetContrastRatio = defaultTargetContrastRatio,
+    this.shouldSkipNode = defaultShouldSkipNode,
+    this.isNodeOffScreen = defaultIsNodeOffScreen,
+  });
+
+  /// A callback that returns the required contrast ratio for the given
+  /// `fontSize` and `bold` setting.
+  ///
+  /// Defaults to [defaultTargetContrastRatio].
+  final TargetContrastRatioCallback targetContrastRatio;
+
+  /// A callback that determines whether contrast evaluation should be skipped
+  /// for a [SemanticsNode] while still traversing its children.
+  ///
+  /// Defaults to [defaultShouldSkipNode].
+  final SemanticsNodeSkipPredicate shouldSkipNode;
+
+  /// A callback that determines whether a node's `paintBounds` is considered
+  /// off-screen in `window`.
+  ///
+  /// Defaults to [defaultIsNodeOffScreen].
+  final NodeOffScreenPredicate isNodeOffScreen;
+
+  @override
+  SemanticsNodeSkipPredicate get _shouldSkipNode => shouldSkipNode;
+
+  /// {@template flutter.widgets.accessibility_evaluations.minimumTextContrast.kLargeTextMinimumSize}
+  /// The minimum text size considered large for contrast checking.
+  ///
+  /// Defined by http://www.w3.org/TR/UNDERSTANDING-WCAG20/visual-audio-contrast-contrast.html
+  /// {@endtemplate}
+  static const int kLargeTextMinimumSize = 18;
+
+  /// {@template flutter.widgets.accessibility_evaluations.minimumTextContrast.kBoldTextMinimumSize}
+  /// The minimum text size for bold text to be considered large for contrast
+  /// checking.
+  ///
+  /// Defined by http://www.w3.org/TR/UNDERSTANDING-WCAG20/visual-audio-contrast-contrast.html
+  /// {@endtemplate}
+  static const int kBoldTextMinimumSize = 14;
+
+  /// {@template flutter.widgets.accessibility_evaluations.minimumTextContrast.kMinimumRatioNormalText}
+  /// The minimum contrast ratio for normal text.
+  ///
+  /// Defined by http://www.w3.org/TR/UNDERSTANDING-WCAG20/visual-audio-contrast-contrast.html
+  /// {@endtemplate}
+  static const double kMinimumRatioNormalText = 4.5;
+
+  /// {@template flutter.widgets.accessibility_evaluations.minimumTextContrast.kMinimumRatioLargeText}
+  /// The minimum contrast ratio for large text.
+  ///
+  /// Defined by http://www.w3.org/TR/UNDERSTANDING-WCAG20/visual-audio-contrast-contrast.html
+  /// {@endtemplate}
+  static const double kMinimumRatioLargeText = 3.0;
+
+  static const double _kDefaultFontSize = 12.0;
+
+  /// Returns whether text contrast evaluation should be skipped for [node].
+  ///
+  /// Skips routes which might have labels, and nodes without any text.
+  static bool defaultShouldSkipNode(SemanticsNode node) {
+    final SemanticsData data = node.getSemanticsData();
+    return data.flagsCollection.scopesRoute ||
+        (data.label.trim().isEmpty && data.value.trim().isEmpty);
+  }
+
+  /// {@template flutter.widgets.accessibility_evaluations.contrast.isNodeOffScreen}
+  /// Returns whether [paintBounds] is off the screen in [window].
+  ///
+  /// A node is off-screen, and its contrast is not checked, when [paintBounds]
+  /// extends more than 50 logical pixels past any edge of [window], even when
+  /// the rest of the node is visible. Nodes whose [paintBounds] is more than
+  /// 100 logical pixels taller or wider than [window] are therefore never
+  /// checked.
+  /// {@endtemplate}
+  static bool defaultIsNodeOffScreen(Rect paintBounds, ui.FlutterView window) {
     final Size windowLogicalSize = window.physicalSize / window.devicePixelRatio;
     return paintBounds.top < -50.0 ||
         paintBounds.left < -50.0 ||
         paintBounds.bottom > windowLogicalSize.height + 50.0 ||
         paintBounds.right > windowLogicalSize.width + 50.0;
   }
-}
 
-/// {@macro flutter.widgets.accessibility_evaluations.internal}
-///
-/// An evaluation which verifies that all nodes that contribute semantics via text
-/// meet minimum contrast levels.
-///
-/// The evaluations are defined by the Web Content Accessibility Guidelines,
-/// http://www.w3.org/TR/UNDERSTANDING-WCAG20/visual-audio-contrast-contrast.html.
-@internal
-class MinimumTextContrastEvaluation extends _ContrastEvaluation {
-  /// Create a new [MinimumTextContrastEvaluation].
-  const MinimumTextContrastEvaluation({
-    required this.minNormalTextContrastRatio,
-    required this.minLargeTextContrastRatio,
-  });
-
-  /// The minimum contrast ratio for normal text.
+  /// Whether text with the given [fontSize] and [bold] setting counts as large
+  /// text for contrast checking.
   ///
-  /// Normal text is text that is smaller than [kLargeTextMinimumSize] (18.0) or
-  /// smaller than [kBoldTextMinimumSize] (14.0) if bold.
-  final double minNormalTextContrastRatio;
+  /// Text is large when [fontSize] (defaulting to 12.0 when null) is at least
+  /// [kLargeTextMinimumSize], or when [bold] is true and [fontSize] is at least
+  /// [kBoldTextMinimumSize].
+  static bool isLargeText(double? fontSize, {required bool bold}) {
+    final double fontSizeOrDefault = fontSize ?? _kDefaultFontSize;
+    return (bold && fontSizeOrDefault >= kBoldTextMinimumSize) ||
+        fontSizeOrDefault >= kLargeTextMinimumSize;
+  }
 
-  /// The minimum contrast ratio for large text.
-  ///
-  /// Large text is text that is at least [kLargeTextMinimumSize] (18.0) or at
-  /// least [kBoldTextMinimumSize] (14.0) if bold.
-  final double minLargeTextContrastRatio;
-
-  /// The minimum text size considered large for contrast checking.
+  /// {@template flutter.widgets.accessibility_evaluations.minimumTextContrast.targetContrastRatio}
+  /// Returns the required contrast ratio for the [fontSize] and [bold] setting.
   ///
   /// Defined by http://www.w3.org/TR/UNDERSTANDING-WCAG20/visual-audio-contrast-contrast.html
-  static const int kLargeTextMinimumSize = 18;
-
-  /// The minimum text size for bold text to be considered large for contrast
-  /// checking.
-  ///
-  /// Defined by http://www.w3.org/TR/UNDERSTANDING-WCAG20/visual-audio-contrast-contrast.html
-  static const int kBoldTextMinimumSize = 14;
-
-  /// The minimum contrast ratio for normal text.
-  ///
-  /// Defined by http://www.w3.org/TR/UNDERSTANDING-WCAG20/visual-audio-contrast-contrast.html
-  static const double kMinimumRatioNormalText = 4.5;
-
-  /// The minimum contrast ratio for large text.
-  ///
-  /// Defined by http://www.w3.org/TR/UNDERSTANDING-WCAG20/visual-audio-contrast-contrast.html
-  static const double kMinimumRatioLargeText = 3.0;
-
-  static const double _kDefaultFontSize = 12.0;
+  /// {@endtemplate}
+  static double defaultTargetContrastRatio(double? fontSize, {required bool bold}) {
+    return isLargeText(fontSize, bold: bold) ? kMinimumRatioLargeText : kMinimumRatioNormalText;
+  }
 
   @override
-  AccessibilityEvaluationType get type => AccessibilityEvaluationType.minimumTextContrast;
-
-  @override
-  bool _shouldSkipNodeEvaluation(SemanticsData data) =>
-      data.flagsCollection.scopesRoute || (data.label.trim().isEmpty && data.value.trim().isEmpty);
-
-  @override
-  Future<List<Violation>> evaluateNodeContent(
+  List<AccessibilityViolation> _evaluateNodeContent(
+    WidgetsBinding binding,
     SemanticsNode node,
-    SemanticsData data,
     ui.Image image,
     ByteData byteData,
     RenderView renderView,
-  ) async {
-    final violations = <Violation>[];
+  ) {
+    final Element? rootElement = binding.rootElement;
+    if (rootElement == null) {
+      return <AccessibilityViolation>[];
+    }
+    final violations = <AccessibilityViolation>[];
+    final SemanticsData data = node.getSemanticsData();
     final String text = data.label.isEmpty ? data.value : data.label;
     final Iterable<Element> elements = _collectElementsByText(
-      WidgetsBinding.instance.rootElement!,
+      rootElement,
       text,
-    );
+    ).where((Element element) => _isHitTestable(binding, element, renderView));
     for (final element in elements) {
-      violations.addAll(await _evaluateElement(node, element, image, byteData, renderView));
+      violations.addAll(_evaluateElement(node, element, image, byteData, renderView));
     }
     return violations;
   }
 
-  Future<List<Violation>> _evaluateElement(
+  List<AccessibilityViolation> _evaluateElement(
     SemanticsNode node,
     Element element,
     ui.Image image,
     ByteData byteData,
     RenderView renderView,
-  ) async {
+  ) {
     // Look up inherited text properties to determine text size and weight.
     late bool isBold;
     double? fontSize;
@@ -483,7 +631,7 @@ class MinimumTextContrastEvaluation extends _ContrastEvaluation {
     if (intersection.width <= 0 || intersection.height <= 0) {
       // Skip this element since it doesn't correspond to the given semantic
       // node.
-      return <Violation>[];
+      return <AccessibilityViolation>[];
     }
 
     final Widget widget = element.widget;
@@ -502,8 +650,8 @@ class MinimumTextContrastEvaluation extends _ContrastEvaluation {
       throw StateError('Unexpected widget type: ${widget.runtimeType}');
     }
 
-    if (_isNodeOffScreen(paintBoundsWithOffset, renderView.flutterView)) {
-      return <Violation>[];
+    if (isNodeOffScreen(paintBoundsWithOffset, renderView.flutterView)) {
+      return <AccessibilityViolation>[];
     }
 
     final Map<Color, int> colorHistogram = _colorsWithinRect(
@@ -515,22 +663,22 @@ class MinimumTextContrastEvaluation extends _ContrastEvaluation {
 
     // Node was too far off screen.
     if (colorHistogram.isEmpty) {
-      return <Violation>[];
+      return <AccessibilityViolation>[];
     }
 
     final report = _ContrastReport(colorHistogram);
 
     final double contrastRatio = report.contrastRatio();
-    final double targetContrastRatio = _targetContrastRatio(fontSize, bold: isBold);
+    final double requiredContrastRatio = targetContrastRatio(fontSize, bold: isBold);
 
-    if (contrastRatio - targetContrastRatio >= _ContrastEvaluation._kContrastTolerance) {
-      return <Violation>[];
+    if (contrastRatio - requiredContrastRatio >= _ContrastEvaluation._kContrastTolerance) {
+      return <AccessibilityViolation>[];
     }
-    return <Violation>[
-      Violation(
+    return <AccessibilityViolation>[
+      AccessibilityViolation(
         node,
         '$node:\n'
-        'Expected contrast ratio of at least $targetContrastRatio '
+        'Expected contrast ratio of at least $requiredContrastRatio '
         'but found ${contrastRatio.toStringAsFixed(2)} '
         'for a font size of $fontSize.\n'
         'The computed colors were:\n'
@@ -540,30 +688,15 @@ class MinimumTextContrastEvaluation extends _ContrastEvaluation {
       ),
     ];
   }
-
-  /// Returns the required contrast ratio for the [fontSize] and [bold] setting.
-  ///
-  /// Defined by http://www.w3.org/TR/UNDERSTANDING-WCAG20/visual-audio-contrast-contrast.html
-  double _targetContrastRatio(double? fontSize, {required bool bold}) {
-    final double fontSizeOrDefault = fontSize ?? _kDefaultFontSize;
-    if ((bold && fontSizeOrDefault >= kBoldTextMinimumSize) ||
-        fontSizeOrDefault >= kLargeTextMinimumSize) {
-      return minLargeTextContrastRatio;
-    }
-    return minNormalTextContrastRatio;
-  }
 }
 
-/// {@macro flutter.widgets.accessibility_evaluations.internal}
-///
-/// An evaluation which verifies that all nodes that represent non-text controls
-/// meet minimum contrast levels of 3.0.
+/// Verifies that all nodes representing non-text controls meet minimum
+/// contrast levels of 3.0.
 ///
 /// The evaluations are defined by the Web Content Accessibility Guidelines,
 /// https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html
-@internal
 class MinimumNonTextContrastEvaluation extends _ContrastEvaluation {
-  /// Create a new [MinimumNonTextContrastEvaluation].
+  /// Creates a new [MinimumNonTextContrastEvaluation].
   const MinimumNonTextContrastEvaluation();
 
   /// The minimum contrast ratio for non-text controls.
@@ -572,10 +705,10 @@ class MinimumNonTextContrastEvaluation extends _ContrastEvaluation {
   static const double _kMinimumRatioNonText = 3.0;
 
   @override
-  AccessibilityEvaluationType get type => AccessibilityEvaluationType.minimumNonTextContrast;
+  SemanticsNodeSkipPredicate get _shouldSkipNode => _defaultShouldSkipNode;
 
-  @override
-  bool _shouldSkipNodeEvaluation(SemanticsData data) {
+  static bool _defaultShouldSkipNode(SemanticsNode node) {
+    final SemanticsData data = node.getSemanticsData();
     if (data.flagsCollection.scopesRoute) {
       return true;
     }
@@ -593,14 +726,14 @@ class MinimumNonTextContrastEvaluation extends _ContrastEvaluation {
   }
 
   @override
-  Future<List<Violation>> evaluateNodeContent(
+  List<AccessibilityViolation> _evaluateNodeContent(
+    WidgetsBinding binding,
     SemanticsNode node,
-    SemanticsData data,
     ui.Image image,
     ByteData byteData,
     RenderView renderView,
-  ) async {
-    final violations = <Violation>[];
+  ) {
+    final violations = <AccessibilityViolation>[];
     Rect nodeBounds = node.rect;
     SemanticsNode? current = node;
     while (current != null) {
@@ -621,7 +754,10 @@ class MinimumNonTextContrastEvaluation extends _ContrastEvaluation {
 
     final Rect inflatedBounds = logicalBounds.inflate(4.0);
 
-    if (_isNodeOffScreen(inflatedBounds, renderView.flutterView)) {
+    if (MinimumTextContrastEvaluation.defaultIsNodeOffScreen(
+      inflatedBounds,
+      renderView.flutterView,
+    )) {
       return violations;
     }
 
@@ -644,7 +780,7 @@ class MinimumNonTextContrastEvaluation extends _ContrastEvaluation {
     }
 
     violations.add(
-      Violation(
+      AccessibilityViolation(
         node,
         '$node:\n'
         'Expected non-text control contrast ratio of at least ${_kMinimumRatioNonText.toStringAsFixed(1)} '
@@ -753,13 +889,48 @@ Map<Color, int> _colorsWithinRect(ByteData data, Rect paintBounds, int width, in
 
 Iterable<Element> _collectElementsByText(Element root, String text) {
   final result = <Element>[];
-  root.visitChildren((Element child) {
-    if (child.widget is Text && (child.widget as Text).data == text) {
+  void visit(Element child) {
+    final Widget widget = child.widget;
+    if ((widget is Text && (widget.data ?? widget.textSpan?.toPlainText()) == text) ||
+        (widget is EditableText && widget.controller.text == text)) {
       result.add(child);
     }
-    result.addAll(_collectElementsByText(child, text));
-  });
+    child.visitChildren(visit);
+  }
+
+  root.visitChildren(visit);
   return result;
+}
+
+bool _isRenderObjectAncestorOfTarget(RenderObject renderObject, HitTestTarget target) {
+  if (target == renderObject) {
+    return true;
+  }
+  if (target is RenderObject) {
+    for (RenderObject? current = target.parent; current != null; current = current.parent) {
+      if (current == renderObject) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// Checks whether the center of [element] can be hit-tested in [renderView], so
+// obscured text (such as text behind a modal or backdrop) and elements in other
+// views are skipped.
+bool _isHitTestable(WidgetsBinding binding, Element element, RenderView renderView) {
+  final RenderObject? object = element.renderObject;
+  final RenderObject? root = object?.owner?.rootNode;
+  if (root != renderView || object is! RenderBox || !object.hasSize) {
+    return false;
+  }
+  final Offset absoluteOffset = object.localToGlobal(object.size.center(Offset.zero));
+  final hitResult = HitTestResult();
+  binding.hitTestInView(hitResult, absoluteOffset, renderView.flutterView.viewId);
+  return hitResult.path.any(
+    (HitTestEntry entry) => _isRenderObjectAncestorOfTarget(object, entry.target),
+  );
 }
 
 final int _scrollingActions =
@@ -821,31 +992,25 @@ bool _isImportantForAccessibility(SemanticsNode node) {
   return false;
 }
 
-/// {@macro flutter.widgets.accessibility_evaluations.internal}
-///
 /// An evaluation which enforces that all leaf semantics nodes have a label,
 /// value, hint, or tooltip.
-@internal
 class UnlabeledLeafNodeEvaluation extends AccessibilityEvaluation {
+  /// Creates a new [UnlabeledLeafNodeEvaluation].
   const UnlabeledLeafNodeEvaluation();
 
   @override
-  AccessibilityEvaluationType get type => AccessibilityEvaluationType.unlabeledLeafNode;
-
-  @override
-  FutureOr<EvaluationResult> evaluate(WidgetsBinding binding) {
-    final violations = <Violation>[];
+  Future<AccessibilityEvaluationResult> evaluate(WidgetsBinding binding) async {
+    _checkSemanticsEnabled(binding);
+    final violations = <AccessibilityViolation>[];
     for (final RenderView view in binding.renderViews) {
-      final SemanticsNode? root = view.owner?.semanticsOwner?.rootSemanticsNode;
-      if (root != null) {
-        violations.addAll(_traverse(root));
-      }
+      final SemanticsNode root = view.owner!.semanticsOwner!.rootSemanticsNode!;
+      violations.addAll(_traverse(root));
     }
-    return EvaluationResult(violations);
+    return AccessibilityEvaluationResult(violations);
   }
 
-  List<Violation> _traverse(SemanticsNode node) {
-    final violations = <Violation>[];
+  List<AccessibilityViolation> _traverse(SemanticsNode node) {
+    final violations = <AccessibilityViolation>[];
     var hasChildren = false;
     node.visitChildren((SemanticsNode child) {
       hasChildren = true;
@@ -872,7 +1037,7 @@ class UnlabeledLeafNodeEvaluation extends AccessibilityEvaluation {
         data.hint.trim().isEmpty &&
         data.tooltip.trim().isEmpty) {
       violations.add(
-        Violation(
+        AccessibilityViolation(
           node,
           '$node: expected leaf semantics node to have a label, value, hint, or tooltip, '
           'but none was found.',
@@ -884,31 +1049,30 @@ class UnlabeledLeafNodeEvaluation extends AccessibilityEvaluation {
   }
 }
 
-/// {@macro flutter.widgets.accessibility_evaluations.internal}
-///
 /// An evaluation which enforces that the application has at least one [Title]
 /// widget to set the web page title.
-@internal
 class TitleEvaluation extends AccessibilityEvaluation {
-  /// Create a new [TitleEvaluation].
+  /// Creates a new [TitleEvaluation].
   const TitleEvaluation();
 
   @override
-  AccessibilityEvaluationType get type => AccessibilityEvaluationType.title;
-
-  @override
-  FutureOr<EvaluationResult> evaluate(WidgetsBinding binding) {
-    final violations = <Violation>[];
+  Future<AccessibilityEvaluationResult> evaluate(WidgetsBinding binding) async {
+    _checkSemanticsEnabled(binding);
+    final violations = <AccessibilityViolation>[];
 
     if (binding.rootElement != null && !_hasTitleWidget(binding.rootElement!)) {
-      final SemanticsNode rootNode =
-          binding.renderViews.first.owner!.semanticsOwner!.rootSemanticsNode!;
-      violations.add(
-        Violation(rootNode, 'Expected to find at least one Title widget, but none was found.'),
-      );
+      final RenderView? view = binding.renderViews.firstOrNull;
+      if (view != null) {
+        violations.add(
+          AccessibilityViolation(
+            view.owner!.semanticsOwner!.rootSemanticsNode!,
+            'Expected to find at least one Title widget, but none was found.',
+          ),
+        );
+      }
     }
 
-    return EvaluationResult(violations);
+    return AccessibilityEvaluationResult(violations);
   }
 
   bool _hasTitleWidget(Element element) {

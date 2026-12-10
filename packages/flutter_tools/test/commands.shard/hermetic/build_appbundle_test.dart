@@ -96,7 +96,7 @@ flutter:
       androidBuilder: FakeAndroidBuilder(),
       androidContext: androidContext,
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+      templateLocator: const TemplateLocator(flutterRoot: ''),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: toolContext,
     );
@@ -110,7 +110,7 @@ flutter:
       androidBuilder: FakeAndroidBuilder(),
       androidContext: FakeAndroidContext(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+      templateLocator: const TemplateLocator(flutterRoot: ''),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: toolContext,
     );
@@ -143,7 +143,7 @@ flutter:
       androidBuilder: fakeBuilder,
       androidContext: androidContext,
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+      templateLocator: const TemplateLocator(flutterRoot: ''),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: toolContext,
     );
@@ -166,7 +166,7 @@ flutter:
       androidBuilder: FakeAndroidBuilder(),
       androidContext: androidContext,
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+      templateLocator: const TemplateLocator(flutterRoot: ''),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: toolContext,
     );
@@ -213,7 +213,7 @@ flutter:
       androidBuilder: fakeBuilder,
       androidContext: androidContext,
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+      templateLocator: const TemplateLocator(flutterRoot: ''),
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: toolContext,
     );
@@ -265,7 +265,7 @@ flutter:
         androidBuilder: androidBuilder ?? FakeAndroidBuilder(),
         androidContext: androidContext,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         templateRenderer: const MustacheTemplateRenderer(),
         toolContext: toolContext,
       );

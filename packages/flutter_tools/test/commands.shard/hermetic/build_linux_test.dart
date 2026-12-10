@@ -141,7 +141,7 @@ void main() {
       appleContext: FakeAppleContext(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       featureFlags: featureFlags ?? TestFeatureFlags(isLinuxEnabled: true),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: _kTestFlutterRoot),
+      templateLocator: const TemplateLocator(flutterRoot: _kTestFlutterRoot),
       templateRenderer: FakeTemplateRenderer(),
       toolContext: toolContext,
       verboseHelp: verboseHelp,

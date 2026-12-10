@@ -62,7 +62,7 @@ class WidgetPreviewCommand extends FlutterCommand {
     required BuildTargets buildTargets,
     required DeviceManager deviceManager,
     required Pub pub,
-    required TemplatePathProvider templatePathProvider,
+    required TemplateLocator templateLocator,
     required super.toolContext,
     @visibleForTesting Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     ApplicationPackageFactory? applicationPackages,
@@ -78,7 +78,7 @@ class WidgetPreviewCommand extends FlutterCommand {
         buildTargets: buildTargets,
         deviceManager: deviceManager,
         pub: pub,
-        templatePathProvider: templatePathProvider,
+        templateLocator: templateLocator,
         toolContext: toolContext,
         analysisServerFactoryOverride: analysisServerFactoryOverride,
         applicationPackages: applicationPackages,
@@ -163,7 +163,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
     required this._buildTargets,
     required this._deviceManager,
     required this._pub,
-    required this.templatePathProvider,
+    required this.templateLocator,
     required super.toolContext,
     @visibleForTesting Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     super.applicationPackages,
@@ -244,7 +244,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
   final bool verbose;
 
   @override
-  final TemplatePathProvider templatePathProvider;
+  final TemplateLocator templateLocator;
 
   final AssetBundleFactory _assetBundleFactory;
   final BuildSystem _buildSystem;

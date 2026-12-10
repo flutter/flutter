@@ -353,7 +353,7 @@ void main() {
       buildTargets: const BuildTargetsImpl(),
       deviceManager: deviceManager ?? fakeDeviceManager,
       pub: pub,
-      templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+      templateLocator: TemplateLocator(flutterRoot: flutterRoot),
       toolContext: toolContext,
       dtdServicesOverride: fakeDtdServices,
       analysisServerFactoryOverride:
@@ -375,7 +375,7 @@ void main() {
       deviceManager: fakeDeviceManager,
       featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
       pub: pub,
-      templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+      templateLocator: TemplateLocator(flutterRoot: flutterRoot),
       toolContext: toolContext,
     );
     runner.addCommand(
