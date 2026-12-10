@@ -320,17 +320,20 @@ bazel test //dev/bots:tests //dev/tools/gen_keycodes:tests
 
 Every tree counts what `flutter test` or `dart test` counts on the same
 engine: packages/flutter's test files, the
-API samples' 580, flutter_test's, flutter_localizations', flutter_goldens',
+API samples' 581, flutter_test's, flutter_localizations', flutter_goldens',
 flutter_driver's, integration_test's, the example apps', manual_tests',
 tracing_tests', stocks', vitool's, integration_ui's, the gallery's (16 files,
 153 + 2 skipped, its smoke test over every demo among them) and
 multiple_windows' (a package outside the pub workspace: its dependencies
-named as `roots`, since the lock's tables do not know them) -- 1,644 files
-and 22,676 cases, every `flutter test` tree of the framework_tests shard a
-Linux host runs -- plus the Impeller, no-tracking and release/profile runs,
+named as `roots`, since the lock's tables do not know them) -- every
+`flutter test` tree of the framework_tests shard a Linux host runs -- plus
+the Impeller, no-tracking and release/profile runs (together 1,659 test
+files in the 2,050 tests of `//:framework_tests`, by query on 2026-12-10;
+the cases were last summed in October, 22,676 over the 1,644 files of
+then),
 flutter_tools' general shard (278 files) and commands shard (the hermetic
-half, 68; the permeable half, 11) and its integration shard where a Linux host
-can run it (65 of 123 files), its desktop shard (14 more) and its Android
+half, 60; the permeable half, 10) and its integration shard where a Linux host
+can run it (65 of 122 files), its desktop shard (14 more) and its Android
 shard (25, with the network; one file is macOS's), its web shard
 (18 files, on the pinned Chrome) and, on a Mac host, its apple shard (the
 13 files that build for macOS or iOS through Xcode: 6 whole and 2 in part
