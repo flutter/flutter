@@ -244,7 +244,7 @@ void main() {
         androidBuilder: FakeAndroidBuilder(),
         androidContext: FakeAndroidContext(),
         buildSystem: FakeBuildSystem(),
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         templateRenderer: const MustacheTemplateRenderer(),
         toolContext: FakeToolContext(logger: BufferLogger.test()),
       );
@@ -689,7 +689,7 @@ Future<BuildAppBundleCommand> runBuildAppBundleCommand(
       logger: resolvedLogger,
       platform: localPlatform,
     ),
-    templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+    templateLocator: TemplateLocator(flutterRoot: flutterRoot),
     templateRenderer: const MustacheTemplateRenderer(),
     toolContext: toolContext,
   );

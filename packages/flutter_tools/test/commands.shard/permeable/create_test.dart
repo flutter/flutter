@@ -5018,7 +5018,7 @@ CommandRunner<void> _createCommandRunner(CreateCommand command, {Analytics? anal
     cocoaPods: command.appleContext.cocoaPods,
     featureFlags: command.featureFlags,
     pub: command.pub,
-    templatePathProvider: command.templatePathProvider,
+    templateLocator: command.templateLocator,
     templateRenderer: command.templateRenderer,
     toolContext: command.toolContext,
   )..addCommand(command);
@@ -5063,7 +5063,7 @@ CreateCommand createCreateCommand({
         ),
     featureFlags: resolvedFeatureFlags,
     pub: pub ?? Pub(featureFlags: resolvedFeatureFlags, toolContext: resolvedToolContext),
-    templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
+    templateLocator: TemplateLocator(flutterRoot: cache.flutterRoot),
     templateRenderer: templateRenderer ?? const MustacheTemplateRenderer(),
     toolContext: resolvedToolContext,
     net: net ?? Net(httpClientFactory: httpClientFactory, logger: logger, platform: platform),

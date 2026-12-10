@@ -67,7 +67,7 @@ void main() {
           appleContext: FakeAppleContext(),
           featureFlags: featureFlags,
           pub: const ThrowingPub(),
-          templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: TemplateLocator(flutterRoot: flutterRoot),
           templateRenderer: const MustacheTemplateRenderer(),
           toolContext: toolContext,
         );

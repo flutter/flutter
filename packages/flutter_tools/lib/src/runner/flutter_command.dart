@@ -8,8 +8,10 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config_types.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import '../android/gradle_utils.dart';
 import '../application_package.dart';
 import '../base/common.dart';
+import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart' as io;
 import '../base/io.dart';
@@ -17,6 +19,7 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/signals.dart';
+import '../base/template.dart';
 import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/user_messages.dart';
@@ -32,10 +35,14 @@ import '../device.dart';
 import '../doctor.dart';
 import '../features.dart';
 import '../flutter_plugins.dart';
+import '../ios/plist_parser.dart';
+import '../macos/cocoapods.dart';
 import '../package_graph.dart';
 import '../pre_run_validator.dart';
 import '../project.dart';
+import '../reporting/analytics_provider.dart';
 import '../reporting/unified_analytics.dart';
+import '../template.dart';
 import '../version.dart';
 import '../web/web_options.dart';
 import 'flutter_command_runner.dart';
@@ -178,6 +185,48 @@ abstract final class FlutterCommandCategory {
   static const tools = 'Tools & Devices';
 }
 
+/// The base set of services required by every [FlutterCommand].
+abstract interface class FlutterCommandContext
+    implements
+        AnalyticsProvider,
+        CacheProvider,
+        ConfigProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FileSystemUtilsProvider,
+        FlutterProjectFactoryProvider,
+        FlutterVersionProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        OutputPreferencesProvider,
+        PlatformProvider,
+        PreRunValidatorProvider,
+        ProcessInfoProvider,
+        SignalsProvider,
+        StdioProvider,
+        SystemClockProvider,
+        ToolContextProvider,
+        UserMessagesProvider {}
+
+/// Services required by commands using [PubAndToolingCommandMixin].
+abstract interface class PubAndToolingCommandContext
+    implements
+        CocoaPodsProvider,
+        FlutterCommandContext,
+        GradleUtilsProvider,
+        PlistParserProvider,
+        PubProvider,
+        TemplateLocatorProvider,
+        TemplateRendererProvider {}
+
+/// Services required by commands using [DeviceBasedDevelopmentArtifacts].
+abstract interface class DeviceBasedDevelopmentArtifactsContext
+    implements DeviceManagerProvider, FlutterCommandContext {}
+
+/// Services required by commands using [TargetDevicesCommandMixin].
+abstract interface class TargetDevicesCommandContext
+    implements DeviceBasedDevelopmentArtifactsContext, DoctorProvider {}
+
 abstract class FlutterCommand extends Command<void> {
   FlutterCommand({
     required this.toolContext,
@@ -291,11 +340,6 @@ abstract class FlutterCommand extends Command<void> {
   bool get deprecated => false;
 
   ProcessInfo get processInfo => toolContext.processInfo;
-
-  /// When the command runs and this is true, trigger an async process to
-  /// discover devices from discoverers that support wireless devices for an
-  /// extended amount of time and refresh the device cache with the results.
-  bool get refreshWirelessDevices => false;
 
   @override
   bool get hidden => deprecated;
@@ -495,13 +539,6 @@ abstract class FlutterCommand extends Command<void> {
     return null;
   }
 
-  late final _targetDevices = TargetDevices(
-    deviceManager: _deviceManager!,
-    doctor: _doctor!,
-    toolContext: toolContext,
-    deviceConnectionInterface: deviceConnectionInterface,
-  );
-
   /// Configures the default build mode and excluded build modes for this command.
   void configureBuildModes({
     bool defaultToRelease = true,
@@ -575,6 +612,44 @@ abstract class FlutterCommand extends Command<void> {
   /// not set `io.flutter.embedding.android.EnableHcpp` at all, so an entry in
   /// the manifest wins over it. [explicitEnableHcpp] in turn wins over both.
   bool get enableHcpp => explicitEnableHcpp ?? runner?.featureFlags.isHcppEnabled ?? false;
+
+  /// Returns an [Event.flutterBuildInfo] event capturing the winning explicit
+  /// HCPP intent in precedence order (`--[no-]enable-hcpp` >
+  /// `AndroidManifest.xml` > `enable-hcpp` feature config), or `hcpp-default`
+  /// when none was explicitly set.
+  @protected
+  Event hcppIntentBuildInfoEvent(AndroidProject androidProject) {
+    if (explicitEnableHcpp case final bool value?) {
+      return Event.flutterBuildInfo(
+        label: value ? 'hcpp-enabled' : 'hcpp-disabled',
+        buildType: 'android',
+        command: name,
+        settings: 'flag',
+      );
+    }
+    if (androidProject.computeManifestHcppSetting() case final ManifestBoolSetting setting?) {
+      final String label = switch (setting) {
+        ManifestBoolSetting.enabled => 'hcpp-enabled',
+        ManifestBoolSetting.disabled => 'hcpp-disabled',
+        ManifestBoolSetting.unknown => 'hcpp-unknown',
+      };
+      return Event.flutterBuildInfo(
+        label: label,
+        buildType: 'android',
+        command: name,
+        settings: 'manifest',
+      );
+    }
+    if (runner?.featureFlags.explicitSetting(hcpp) case final bool value?) {
+      return Event.flutterBuildInfo(
+        label: value ? 'hcpp-enabled' : 'hcpp-disabled',
+        buildType: 'android',
+        command: name,
+        settings: 'config',
+      );
+    }
+    return Event.flutterBuildInfo(label: 'hcpp-default', buildType: 'android', command: name);
+  }
 
   /// Returns a [FlutterProject] view of the current directory or a ToolExit error,
   /// if `pubspec.yaml` or `example/pubspec.yaml` is invalid.
@@ -1168,11 +1243,7 @@ abstract class FlutterCommand extends Command<void> {
       );
     }
 
-    if (refreshWirelessDevices) {
-      _targetDevices.startExtendedWirelessDeviceDiscovery(
-        deviceDiscoveryTimeout: deviceDiscoveryTimeout,
-      );
-    }
+    beforeVerify();
 
     final FlutterProject project;
     try {
@@ -1190,6 +1261,13 @@ abstract class FlutterCommand extends Command<void> {
 
     return runCommand();
   }
+
+  /// Synchronous hook called during [verifyThenRunCommand] after pre-run
+  /// validation and initial warnings, before updating the cache and running
+  /// [validateCommand].
+  @protected
+  @mustCallSuper
+  void beforeVerify() {}
 
   /// Hook called after the cache is updated and [validateCommand] succeeds,
   /// while the cache lock is still held.
@@ -1234,50 +1312,6 @@ abstract class FlutterCommand extends Command<void> {
   /// Optionally provide a [FlutterCommandResult] to send more details about the
   /// execution for analytics.
   Future<FlutterCommandResult> runCommand();
-
-  /// Find and return all target [Device]s based upon currently connected
-  /// devices and criteria entered by the user on the command line.
-  /// If no device can be found that meets specified criteria,
-  /// then print an error message and return null.
-  ///
-  /// If [canPrompt] is true, the tool will interactively prompt the user to
-  /// select a device when multiple devices are found and a terminal is
-  /// attached. If [canPrompt] is false, the interactive prompt is bypassed.
-  /// If not specified, [canPrompt] defaults to `!outputMachineFormat`.
-  Future<List<Device>?> findAllTargetDevices({
-    bool? canPrompt,
-    bool includeDevicesUnsupportedByProject = false,
-  }) async {
-    return _targetDevices.findAllTargetDevices(
-      canPrompt: canPrompt ?? !outputMachineFormat,
-      deviceDiscoveryTimeout: deviceDiscoveryTimeout,
-      includeDevicesUnsupportedByProject: includeDevicesUnsupportedByProject,
-    );
-  }
-
-  /// Find and return the target [Device] based upon currently connected
-  /// devices and criteria entered by the user on the command line.
-  /// If a device cannot be found that meets specified criteria,
-  /// then print an error message and return null.
-  ///
-  /// If [includeDevicesUnsupportedByProject] is true, the tool does not filter
-  /// the list by the current project support list.
-  Future<Device?> findTargetDevice({bool includeDevicesUnsupportedByProject = false}) async {
-    final List<Device>? deviceList = await findAllTargetDevices(
-      includeDevicesUnsupportedByProject: includeDevicesUnsupportedByProject,
-    );
-    if (deviceList == null) {
-      return null;
-    }
-    if (deviceList.length > 1) {
-      _logger.printStatus(_userMessages.flutterSpecifyDevice);
-      final List<Device> allDevices = await _deviceManager!.getAllDevices();
-      _logger.printStatus('');
-      await Device.printDevices(allDevices, _logger);
-      return null;
-    }
-    return deviceList.single;
-  }
 
   @protected
   @mustCallSuper
@@ -1444,9 +1478,78 @@ mixin PubAndToolingCommandMixin on FlutterCommand {
       pubspecCache: pubspecCache,
       packageGraph: packageGraph,
       packageConfig: packageConfig,
-      templatePathProvider: commandRunner.templatePathProvider,
+      templateLocator: commandRunner.templateLocator,
       templateRenderer: commandRunner.templateRenderer,
     );
+  }
+}
+
+/// A mixin for [FlutterCommand]s that discover target [Device]s.
+mixin TargetDevicesCommandMixin on FlutterCommand {
+  /// When the command runs and this is true, trigger an async process to
+  /// discover devices from discoverers that support wireless devices for an
+  /// extended amount of time and refresh the device cache with the results.
+  bool get refreshWirelessDevices => false;
+
+  late final _targetDevices = TargetDevices(
+    deviceManager: _deviceManager!,
+    doctor: _doctor!,
+    toolContext: toolContext,
+    deviceConnectionInterface: deviceConnectionInterface,
+  );
+
+  @override
+  void beforeVerify() {
+    super.beforeVerify();
+    if (refreshWirelessDevices) {
+      _targetDevices.startExtendedWirelessDeviceDiscovery(
+        deviceDiscoveryTimeout: deviceDiscoveryTimeout,
+      );
+    }
+  }
+
+  /// Find and return all target [Device]s based upon currently connected
+  /// devices and criteria entered by the user on the command line.
+  /// If no device can be found that meets specified criteria,
+  /// then print an error message and return null.
+  ///
+  /// If [canPrompt] is true, the tool will interactively prompt the user to
+  /// select a device when multiple devices are found and a terminal is
+  /// attached. If [canPrompt] is false, the interactive prompt is bypassed.
+  /// If not specified, [canPrompt] defaults to `!outputMachineFormat`.
+  Future<List<Device>?> findAllTargetDevices({
+    bool? canPrompt,
+    bool includeDevicesUnsupportedByProject = false,
+  }) async {
+    return _targetDevices.findAllTargetDevices(
+      canPrompt: canPrompt ?? !outputMachineFormat,
+      deviceDiscoveryTimeout: deviceDiscoveryTimeout,
+      includeDevicesUnsupportedByProject: includeDevicesUnsupportedByProject,
+    );
+  }
+
+  /// Find and return the target [Device] based upon currently connected
+  /// devices and criteria entered by the user on the command line.
+  /// If a device cannot be found that meets specified criteria,
+  /// then print an error message and return null.
+  ///
+  /// If [includeDevicesUnsupportedByProject] is true, the tool does not filter
+  /// the list by the current project support list.
+  Future<Device?> findTargetDevice({bool includeDevicesUnsupportedByProject = false}) async {
+    final List<Device>? deviceList = await findAllTargetDevices(
+      includeDevicesUnsupportedByProject: includeDevicesUnsupportedByProject,
+    );
+    if (deviceList == null) {
+      return null;
+    }
+    if (deviceList.length > 1) {
+      _logger.printStatus(_userMessages.flutterSpecifyDevice);
+      final List<Device> allDevices = await _deviceManager!.getAllDevices();
+      _logger.printStatus('');
+      await Device.printDevices(allDevices, _logger);
+      return null;
+    }
+    return deviceList.single;
   }
 }
 

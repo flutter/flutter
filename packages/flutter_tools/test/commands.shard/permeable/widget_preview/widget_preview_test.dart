@@ -167,6 +167,7 @@ class FakeCustomBrowserDevice extends Fake
 class FakeResidentRunner extends Fake implements ResidentRunner {
   FakeResidentRunner({this.waitForAppToFinishCompleter});
 
+  OperationResult Function(bool fullRestart)? onRestart;
   final Completer<int>? waitForAppToFinishCompleter;
   int restartCount = 0;
   int concurrentRestarts = 0;
@@ -205,7 +206,7 @@ class FakeResidentRunner extends Fake implements ResidentRunner {
       await currentRestartCompleter!.future;
     }
     concurrentRestarts--;
-    return OperationResult.ok;
+    return onRestart?.call(fullRestart) ?? OperationResult.ok;
   }
 
   @override
@@ -353,7 +354,7 @@ void main() {
       buildTargets: const BuildTargetsImpl(),
       deviceManager: deviceManager ?? fakeDeviceManager,
       pub: pub,
-      templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+      templateLocator: TemplateLocator(flutterRoot: flutterRoot),
       toolContext: toolContext,
       dtdServicesOverride: fakeDtdServices,
       analysisServerFactoryOverride:
@@ -375,7 +376,7 @@ void main() {
       deviceManager: fakeDeviceManager,
       featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
       pub: pub,
-      templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+      templateLocator: TemplateLocator(flutterRoot: flutterRoot),
       toolContext: toolContext,
     );
     runner.addCommand(
@@ -414,20 +415,12 @@ void main() {
     required Directory? rootProject,
     List<String>? arguments,
     FeatureFlags? featureFlags,
-    bool legacyDetection = false,
     Future<AnalysisServer> Function()? analysisServerFactoryOverride,
   }) async {
     // This might get changed during the test, so keep track of the original directory.
     final Directory current = fs.currentDirectory;
     await runWidgetPreviewCommand(
-      <String>[
-        'start',
-        if (legacyDetection) '--legacy-preview-detection',
-        ...?arguments,
-        '--no-launch-previewer',
-        '--verbose',
-        ?rootProject?.path,
-      ],
+      <String>['start', ...?arguments, '--no-launch-previewer', '--verbose', ?rootProject?.path],
       featureFlags: featureFlags,
       analysisServerFactoryOverride: analysisServerFactoryOverride,
     );
@@ -796,70 +789,6 @@ List<_i1.WidgetPreview> previews() => [
       );
     });
 
-    group('Legacy preview detection', () {
-      test(
-        'start finds existing previews and injects them into ${PreviewCodeGenerator.getGeneratedPreviewFilePath(fs)}',
-        () async {
-          final Directory rootProject = await createRootProject();
-          rootProject
-              .childDirectory('lib')
-              .childFile('foo.dart')
-              .writeAsStringSync(samplePreviewFile);
-
-          await startWidgetPreview(rootProject: rootProject, legacyDetection: true);
-
-          final File generatedFile = rootProject
-              .childDirectory('.widget_preview')
-              .childFile(PreviewCodeGenerator.getGeneratedPreviewFilePath(fs));
-
-          expect(generatedFile.readAsStringSync().stripScriptUris, expectedGeneratedFileContents);
-          expectSinglePreviewLaunchTimingEvent();
-        },
-      );
-
-      test(
-        'start finds existing previews in the CWD and injects them into ${PreviewCodeGenerator.getGeneratedPreviewFilePath(fs)}',
-        () async {
-          final Directory rootProject = await createRootProject();
-          rootProject
-              .childDirectory('lib')
-              .childFile('foo.dart')
-              .writeAsStringSync(samplePreviewFile);
-
-          // Try to execute using the CWD.
-          fs.currentDirectory = rootProject;
-          await startWidgetPreview(rootProject: null, legacyDetection: true);
-
-          final File generatedFile = rootProject
-              .childDirectory('.widget_preview')
-              .childFile(PreviewCodeGenerator.getGeneratedPreviewFilePath(fs));
-
-          expect(generatedFile.readAsStringSync().stripScriptUris, expectedGeneratedFileContents);
-          expectSinglePreviewLaunchTimingEvent();
-        },
-      );
-
-      test(
-        'start finds existing previews in the provided directory and injects them into ${PreviewCodeGenerator.getGeneratedPreviewFilePath(fs)}',
-        () async {
-          final Directory rootProject = await createRootProject();
-          rootProject
-              .childDirectory('lib')
-              .childFile('foo.dart')
-              .writeAsStringSync(samplePreviewFile);
-
-          await startWidgetPreview(rootProject: rootProject, legacyDetection: true);
-
-          final File generatedFile = rootProject
-              .childDirectory('.widget_preview')
-              .childFile(PreviewCodeGenerator.getGeneratedPreviewFilePath(fs));
-
-          expect(generatedFile.readAsStringSync().stripScriptUris, expectedGeneratedFileContents);
-          expectSinglePreviewLaunchTimingEvent();
-        },
-      );
-    });
-
     test('invokes pub in online and offline modes', () async {
       // Run pub online first in order to populate the pub cache.
       final Directory rootProject = await createRootProject();
@@ -1037,13 +966,65 @@ List<_i1.WidgetPreview> previews() => [
       expect(fakeResidentRunner.maxConcurrentRestarts, 1);
       expect(fakeResidentRunner.fullRestartRequests, <bool>[false, false, false, false, true]);
 
-      // 4. Ignore reload requests after the previewer has finished.
+      // 4. A rejected hot reload falls back to a hot restart under the mutex,
+      // before any reload queued while the rejected reload was in flight.
+      const failedRecompileMessage = 'Failed to recompile application.';
+      var rejectNextHotReload = true;
+      fakeResidentRunner.onRestart = (bool fullRestart) {
+        if (!fullRestart && rejectNextHotReload) {
+          rejectNextHotReload = false;
+          return OperationResult(
+            1,
+            failedRecompileMessage,
+            updateFSReport: UpdateFSReport(hotReloadRejected: true),
+          );
+        }
+        return OperationResult.ok;
+      };
+      final rejectedReloadCompleter = Completer<OperationResult>();
+      fakeResidentRunner.currentRestartCompleter = rejectedReloadCompleter;
+
+      triggerChange();
+      await pumpEventQueue();
+      triggerChange();
+
+      fakeResidentRunner.currentRestartCompleter = null;
+      rejectedReloadCompleter.complete(OperationResult.ok);
+      await pumpEventQueue();
+
+      final BufferLogger bufferLogger = asLogger<BufferLogger>(logger);
+      expect(fakeResidentRunner.restartCount, 8);
+      expect(fakeResidentRunner.maxConcurrentRestarts, 1);
+      expect(fakeResidentRunner.fullRestartRequests.skip(5), <bool>[false, true, false]);
+      expect(
+        bufferLogger.statusText,
+        contains(WidgetPreviewStartCommand.kHotReloadRejectedMessage),
+      );
+
+      // 5. Do not fall back to hot restart when hot reload fails without
+      // rejection.
+      bufferLogger.clear();
+      fakeResidentRunner.onRestart = (_) =>
+          OperationResult(1, failedRecompileMessage, updateFSReport: UpdateFSReport());
+
+      triggerChange();
+      await pumpEventQueue();
+
+      expect(fakeResidentRunner.restartCount, 9);
+      expect(fakeResidentRunner.fullRestartRequests.last, isFalse);
+      expect(
+        bufferLogger.statusText,
+        isNot(contains(WidgetPreviewStartCommand.kHotReloadRejectedMessage)),
+      );
+      fakeResidentRunner.onRestart = null;
+
+      // 6. Ignore reload requests after the previewer has finished.
       fakeResidentRunner.waitForAppToFinishCompleter!.complete(0);
       await runFuture;
 
       triggerChange();
       await pumpEventQueue();
-      expect(fakeResidentRunner.restartCount, 5);
+      expect(fakeResidentRunner.restartCount, 9);
     });
   });
 }
