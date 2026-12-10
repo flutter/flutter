@@ -6,6 +6,7 @@ import 'package:meta/meta.dart';
 
 import 'build.dart';
 import 'json_utils.dart';
+import 'project.dart';
 
 /// A description of the kind of workflow the device supports.
 enum Category {
@@ -52,6 +53,8 @@ class TargetDevice {
     this.ephemeral = true,
     this.isSupported = true,
     this.sdkNameAndVersion,
+    this.supportsInstall = false,
+    this.supportsScreenshot = false,
     this.targetPlatform,
   });
 
@@ -67,6 +70,8 @@ class TargetDevice {
       ephemeral: json.optionalField<bool>(ephemeralKey, defaultValue: true),
       isSupported: json.optionalField<bool>(isSupportedKey, defaultValue: true),
       sdkNameAndVersion: json.nullableField<String>(sdkNameAndVersionKey),
+      supportsInstall: json.optionalField<bool>(supportsInstallKey, defaultValue: false),
+      supportsScreenshot: json.optionalField<bool>(supportsScreenshotKey, defaultValue: false),
       targetPlatform: json.nullableField<String>(targetPlatformKey),
     );
   }
@@ -92,6 +97,12 @@ class TargetDevice {
   /// Map key for [sdkNameAndVersion].
   static const String sdkNameAndVersionKey = 'sdkNameAndVersion';
 
+  /// Map key for [supportsInstall].
+  static const String supportsInstallKey = 'supportsInstall';
+
+  /// Map key for [supportsScreenshot].
+  static const String supportsScreenshotKey = 'supportsScreenshot';
+
   /// Map key for [targetPlatform].
   static const String targetPlatformKey = 'targetPlatform';
 
@@ -116,7 +127,8 @@ class TargetDevice {
   final String name;
 
   /// The [ExtensionBuildTarget.name] of the extension build target used to
-  /// build an application for this device during `flutter run`.
+  /// build an application for this device (for example, during `flutter run`,
+  /// `flutter drive`, or `flutter test`).
   ///
   /// Must match [ExtensionBuildTarget.isValidName].
   final String? buildTarget;
@@ -137,6 +149,14 @@ class TargetDevice {
   /// Operating system SDK name and version string (e.g. `'Custom Linux 1.0.0'`).
   final String? sdkNameAndVersion;
 
+  /// Whether the device supports application installation management via
+  /// `DeviceService.installApp`, `DeviceService.uninstallApp`, and
+  /// `DeviceService.isAppInstalled`.
+  final bool supportsInstall;
+
+  /// Whether the device supports capturing screenshots via `device.takeScreenshot`.
+  final bool supportsScreenshot;
+
   /// Target platform identifier string (e.g. `'linux-x64'`, `'linux-arm64'`, `'android-arm64'`).
   final String? targetPlatform;
 
@@ -149,6 +169,8 @@ class TargetDevice {
     ephemeralKey: ephemeral,
     isSupportedKey: isSupported,
     sdkNameAndVersionKey: ?sdkNameAndVersion,
+    supportsInstallKey: supportsInstall,
+    supportsScreenshotKey: supportsScreenshot,
     targetPlatformKey: ?targetPlatform,
   };
 
@@ -157,7 +179,8 @@ class TargetDevice {
       'TargetDevice(id: $id, name: $name, category: $category, '
       'targetPlatform: $targetPlatform, sdkNameAndVersion: $sdkNameAndVersion, '
       'ephemeral: $ephemeral, isSupported: $isSupported, '
-      'buildTarget: $buildTarget)';
+      'buildTarget: $buildTarget, '
+      'supportsInstall: $supportsInstall, supportsScreenshot: $supportsScreenshot)';
 
   @override
   bool operator ==(Object other) {
@@ -170,6 +193,8 @@ class TargetDevice {
             other.ephemeral == ephemeral &&
             other.isSupported == isSupported &&
             other.sdkNameAndVersion == sdkNameAndVersion &&
+            other.supportsInstall == supportsInstall &&
+            other.supportsScreenshot == supportsScreenshot &&
             other.targetPlatform == targetPlatform);
   }
 
@@ -182,6 +207,8 @@ class TargetDevice {
     ephemeral,
     isSupported,
     sdkNameAndVersion,
+    supportsInstall,
+    supportsScreenshot,
     targetPlatform,
   );
 }
@@ -241,4 +268,286 @@ class ExtensionDebuggingOptions {
 
   @override
   int get hashCode => Object.hash(buildMode, debuggingEnabled);
+}
+
+/// Representation of a target emulator or simulator provided by a tool extension.
+@immutable
+final class TargetEmulator {
+  /// Creates a [TargetEmulator] definition.
+  const TargetEmulator({required this.id, required this.name, this.category, this.manufacturer})
+    : assert(id != '', 'id must not be empty.'),
+      assert(name != '', 'name must not be empty.');
+
+  /// Deserializes a [TargetEmulator] from a JSON-serializable map.
+  ///
+  /// Throws a [FormatException] if [id] or [name] is missing, not a [String],
+  /// or empty, or if [category] or [manufacturer] is invalid.
+  factory TargetEmulator.fromJson(Map<String, Object?> json) {
+    final String id = json.requiredField<String>(idKey);
+    if (id.isEmpty) {
+      throw const FormatException('Invalid "$idKey": must not be empty.');
+    }
+    final String name = json.requiredField<String>(nameKey);
+    if (name.isEmpty) {
+      throw const FormatException('Invalid "$nameKey": must not be empty.');
+    }
+    final String? rawCategory = json.nullableField<String>(categoryKey);
+    Category? category;
+    if (rawCategory != null) {
+      category = Category.fromString(rawCategory);
+      if (category == null) {
+        throw FormatException('Invalid "$categoryKey": unknown category "$rawCategory".');
+      }
+    }
+    final String? manufacturer = json.nullableField<String>(manufacturerKey);
+    return TargetEmulator(id: id, name: name, category: category, manufacturer: manufacturer);
+  }
+
+  /// Map key for [category].
+  static const String categoryKey = 'category';
+
+  /// Map key for [id].
+  static const String idKey = 'id';
+
+  /// Map key for [manufacturer].
+  static const String manufacturerKey = 'manufacturer';
+
+  /// Map key for [name].
+  static const String nameKey = 'name';
+
+  /// Deserializes a list of [TargetEmulator] objects from RPC response data.
+  ///
+  /// Throws a [FormatException] if [rpcResult] is not a list or contains
+  /// invalid entries.
+  static List<TargetEmulator> listFromJson(Object? rpcResult) {
+    if (rpcResult is! List<Object?>) {
+      throw FormatException(
+        'Invalid target emulator list: expected a List, got ${rpcResult.runtimeType}.',
+      );
+    }
+    return <TargetEmulator>[
+      for (final Object? item in rpcResult)
+        if (item is Map<String, Object?>)
+          TargetEmulator.fromJson(item)
+        else
+          throw FormatException(
+            'Invalid target emulator entry: expected a Map<String, Object?>, got ${item.runtimeType}.',
+          ),
+    ];
+  }
+
+  /// Optional device category (e.g. [Category.mobile], [Category.desktop], [Category.other]).
+  final Category? category;
+
+  /// Unique identifier of the emulator.
+  final String id;
+
+  /// Optional manufacturer or vendor name of the emulator.
+  final String? manufacturer;
+
+  /// Display name of the emulator.
+  final String name;
+
+  /// Serializes the target emulator to a JSON-serializable map.
+  Map<String, Object?> toMap() => <String, Object?>{
+    idKey: id,
+    nameKey: name,
+    categoryKey: ?category?.value,
+    manufacturerKey: ?manufacturer,
+  };
+
+  @override
+  String toString() =>
+      'TargetEmulator(id: $id, name: $name, category: $category, manufacturer: $manufacturer)';
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is TargetEmulator &&
+            other.id == id &&
+            other.name == name &&
+            other.category == category &&
+            other.manufacturer == manufacturer);
+  }
+
+  @override
+  int get hashCode => Object.hash(id, name, category, manufacturer);
+}
+
+/// Context passed to `DeviceService.resolveApplication` when resolving the
+/// platform application identity and expected bundle output path for a device.
+@immutable
+final class ExtensionApplicationResolutionContext {
+  ExtensionApplicationResolutionContext({
+    required this.buildMode,
+    required this.deviceId,
+    required this.project,
+    this.applicationBinaryUri,
+    this.flavor,
+  }) {
+    if (deviceId.isEmpty) {
+      throw const FormatException('Invalid "$deviceIdKey": must not be empty.');
+    }
+    if (applicationBinaryUri case final Uri uri when !uri.isValidArtifactUri) {
+      throw const FormatException(
+        'Invalid "$applicationBinaryUriKey": must be a non-root absolute "file:" URI.',
+      );
+    }
+    if (flavor case '') {
+      throw const FormatException('Invalid "$flavorKey": must not be empty.');
+    }
+  }
+
+  /// Deserializes an [ExtensionApplicationResolutionContext] from a
+  /// JSON-serializable map.
+  ///
+  /// Throws a [FormatException] if required fields are missing or invalid.
+  factory ExtensionApplicationResolutionContext.fromJson(Map<String, Object?> json) {
+    final String deviceId = json.requiredField<String>(deviceIdKey);
+    final BuildMode buildMode;
+    try {
+      buildMode = BuildMode.fromCliName(json.requiredField<String>(buildModeKey));
+    } on ArgumentError catch (e) {
+      throw FormatException('Invalid "$buildModeKey": ${e.message}');
+    }
+    final project = ExtensionFlutterProject.fromJson(
+      json.requiredField<Map<String, Object?>>(projectKey),
+    );
+    final Uri? applicationBinaryUri = json.nullableArtifactUri(applicationBinaryUriKey);
+    final String? flavor = json.nullableField<String>(flavorKey);
+    return ExtensionApplicationResolutionContext(
+      applicationBinaryUri: applicationBinaryUri,
+      buildMode: buildMode,
+      deviceId: deviceId,
+      flavor: flavor,
+      project: project,
+    );
+  }
+
+  /// Map key for [applicationBinaryUri].
+  static const String applicationBinaryUriKey = 'applicationBinaryUri';
+
+  /// Map key for [buildMode].
+  static const String buildModeKey = 'buildMode';
+
+  /// Map key for [deviceId].
+  static const String deviceIdKey = 'deviceId';
+
+  /// Map key for [flavor].
+  static const String flavorKey = 'flavor';
+
+  /// Map key for [project].
+  static const String projectKey = 'project';
+
+  /// User-supplied prebuilt application binary, archive, or bundle directory
+  /// URI passed via `--use-application-binary`, or `null` when resolving from
+  /// [project].
+  final Uri? applicationBinaryUri;
+
+  /// Target compilation mode (`debug`, `profile`, `release`, or `jitRelease`).
+  final BuildMode buildMode;
+
+  /// Target device identifier for which the application package is being
+  /// resolved.
+  final String deviceId;
+
+  /// Optional application flavor specified via `--flavor`.
+  final String? flavor;
+
+  /// The Flutter project being resolved.
+  final ExtensionFlutterProject project;
+
+  /// Serializes the application resolution context to a JSON-serializable map.
+  Map<String, Object?> toMap() => <String, Object?>{
+    applicationBinaryUriKey: ?applicationBinaryUri?.toString(),
+    buildModeKey: buildMode.cliName,
+    deviceIdKey: deviceId,
+    flavorKey: ?flavor,
+    projectKey: project.toMap(),
+  };
+
+  @override
+  String toString() =>
+      'ExtensionApplicationResolutionContext(deviceId: $deviceId, '
+      'buildMode: $buildMode, project: $project, '
+      'applicationBinaryUri: $applicationBinaryUri, flavor: $flavor)';
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is ExtensionApplicationResolutionContext &&
+            other.applicationBinaryUri == applicationBinaryUri &&
+            other.buildMode == buildMode &&
+            other.deviceId == deviceId &&
+            other.flavor == flavor &&
+            other.project == project);
+  }
+
+  @override
+  int get hashCode => Object.hash(applicationBinaryUri, buildMode, deviceId, flavor, project);
+}
+
+/// Resolved platform application identity and expected bundle location for a
+/// custom target device.
+@immutable
+final class ExtensionApplicationPackage {
+  ExtensionApplicationPackage({required this.appId, this.bundleUri}) {
+    if (appId.isEmpty) {
+      throw const FormatException('Invalid "$appIdKey": must not be empty.');
+    }
+    if (bundleUri case final Uri uri when !uri.isValidArtifactUri) {
+      throw const FormatException(
+        'Invalid "$bundleUriKey": must be a non-root absolute "file:" URI.',
+      );
+    }
+  }
+
+  /// Deserializes an [ExtensionApplicationPackage] from a JSON-serializable
+  /// map.
+  ///
+  /// Throws a [FormatException] if [appIdKey] is missing or empty, or if
+  /// [bundleUriKey] is not a valid non-root absolute `file:` URI.
+  factory ExtensionApplicationPackage.fromJson(Map<String, Object?> json) {
+    final String appId = json.requiredField<String>(appIdKey);
+    final Uri? bundleUri = json.nullableArtifactUri(bundleUriKey);
+    return ExtensionApplicationPackage(appId: appId, bundleUri: bundleUri);
+  }
+
+  /// Map key for [appId].
+  static const String appIdKey = 'appId';
+
+  /// Map key for [bundleUri].
+  static const String bundleUriKey = 'bundleUri';
+
+  /// Platform-specific application or bundle identifier (for example,
+  /// `'com.example.my_app'` from a platform manifest or prebuilt archive).
+  final String appId;
+
+  /// Expected application bundle or package URI for the requested
+  /// [ExtensionApplicationResolutionContext.buildMode] and
+  /// [ExtensionApplicationResolutionContext.flavor] (or
+  /// [ExtensionApplicationResolutionContext.applicationBinaryUri] when
+  /// supplied), or `null` only when the bundle location cannot be determined
+  /// without building.
+  final Uri? bundleUri;
+
+  /// Serializes the resolved application package to a JSON-serializable map.
+  Map<String, Object?> toMap() => <String, Object?>{
+    appIdKey: appId,
+    bundleUriKey: ?bundleUri?.toString(),
+  };
+
+  @override
+  String toString() => 'ExtensionApplicationPackage(appId: $appId, bundleUri: $bundleUri)';
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is ExtensionApplicationPackage &&
+            other.appId == appId &&
+            other.bundleUri == bundleUri);
+  }
+
+  @override
+  int get hashCode => Object.hash(appId, bundleUri);
 }
