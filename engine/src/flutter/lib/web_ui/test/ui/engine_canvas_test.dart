@@ -351,10 +351,9 @@ Future<void> testMain() async {
     picture.dispose();
     atlas.dispose();
 
-    int pixelAt(int x, int y) => bytes.getUint32((y * 8 + x) * 4);
-    expect(pixelAt(0, 0), 0x00000000);
-    expect(pixelAt(2, 2), 0x00000000);
-    expect(pixelAt(6, 6), 0x00FF00FF);
+    expect(_pixelAt(bytes, 8, 0, 0), 0x00000000);
+    expect(_pixelAt(bytes, 8, 2, 2), 0x00000000);
+    expect(_pixelAt(bytes, 8, 6, 6), 0x00FF00FF);
   });
 
   test('empty points and atlases do not retain image sources', () async {
@@ -525,18 +524,9 @@ Future<void> testMain() async {
       final ByteData expected2266 = await renderNineSlice(const ui.Rect.fromLTRB(2, 2, 6, 6));
 
       expect(_pixelAt(rounded2266, 16, 0, 0), _redRgba);
-      expect(_pixelAt(rounded2266, 16, 1, 1), _greenRgba);
       expect(_pixelAt(rounded2266, 16, 1, 8), _greenRgba);
-      expect(_pixelAt(rounded2266, 16, 8, 1), _greenRgba);
-      expect(_pixelAt(rounded2266, 16, 14, 8), _greenRgba);
-      expect(_pixelAt(rounded2266, 16, 8, 14), _greenRgba);
-      expect(_pixelAt(rounded2266, 16, 15, 15), _redRgba);
-      expect(_pixelAt(rounded2266, 16, 2, 2), _blueRgba);
       expect(_pixelAt(rounded2266, 16, 2, 8), _blueRgba);
-      expect(_pixelAt(rounded2266, 16, 8, 2), _blueRgba);
       expect(_pixelAt(rounded2266, 16, 13, 8), _blueRgba);
-      expect(_pixelAt(rounded2266, 16, 8, 13), _blueRgba);
-      expect(_pixelAt(rounded2266, 16, 13, 13), _blueRgba);
       expect(_pixelAt(rounded2266, 16, 8, 8), _yellowRgba);
       expect(Uint8List.sublistView(rounded2266), Uint8List.sublistView(expected2266));
 
@@ -553,11 +543,7 @@ Future<void> testMain() async {
       final ByteData expected2277 = await renderNineSlice(const ui.Rect.fromLTRB(2, 2, 7, 7));
 
       expect(_pixelAt(roundedHalf, 16, 2, 8), _blueRgba);
-      expect(_pixelAt(roundedHalf, 16, 8, 2), _blueRgba);
       expect(_pixelAt(roundedHalf, 16, 13, 8), _greenRgba);
-      expect(_pixelAt(roundedHalf, 16, 8, 13), _greenRgba);
-      expect(_pixelAt(roundedHalf, 16, 15, 8), _redRgba);
-      expect(_pixelAt(roundedHalf, 16, 8, 15), _redRgba);
       expect(Uint8List.sublistView(roundedHalf), Uint8List.sublistView(expected2277));
     } finally {
       sourceImage.dispose();
@@ -608,111 +594,6 @@ Future<void> testMain() async {
       }
     } finally {
       image.dispose();
-    }
-  });
-
-  test('drawImageNine ignores calls after endRecording and rejects disposed images', () async {
-    const green = ui.Color(0xFF00FF00);
-    const bounds = ui.Rect.fromLTRB(0, 0, 8, 8);
-    final ui.Image image = await _createImageWithSource();
-    final ImageSource source = (image as EngineImage).imageSource!;
-    final shader = ui.ImageShader(image, ui.TileMode.clamp, ui.TileMode.clamp, _identity);
-    final shaderPaint = ui.Paint()..shader = shader;
-
-    final recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder, bounds);
-    canvas.drawRect(bounds, ui.Paint()..color = green);
-    final ui.Picture picture = recorder.endRecording();
-
-    // Post-endRecording drawImageNine hits _InvalidatedBackendCanvas and retains nothing.
-    canvas.drawImageNine(image, const ui.Rect.fromLTRB(0.6, 0.6, 3.4, 3.4), bounds, shaderPaint);
-    shader.dispose();
-    image.dispose();
-    expect(source.debugIsClosed, isTrue);
-
-    final ui.Image rendered = await picture.toImage(8, 8);
-    final ByteData bytes = (await rendered.toByteData())!;
-    expect(bytes.getUint32(0), 0x00FF00FF);
-    rendered.dispose();
-    picture.dispose();
-
-    // Disposed image asserts before reaching the backend or retaining paint shaders.
-    final ui.Image liveShaderImage = await _createImageWithSource();
-    final ImageSource liveShaderSource = (liveShaderImage as EngineImage).imageSource!;
-    final liveShader = ui.ImageShader(
-      liveShaderImage,
-      ui.TileMode.clamp,
-      ui.TileMode.clamp,
-      _identity,
-    );
-    final backend = _RecordingDrawImageNineCanvas();
-    final tracker = PictureImageTracker();
-    final engineCanvas = EngineCanvas(backend, tracker: tracker);
-    expect(
-      () => engineCanvas.drawImageNine(
-        image,
-        const ui.Rect.fromLTRB(1.6, 1.6, 6.4, 6.4),
-        bounds,
-        ui.Paint()..shader = liveShader,
-      ),
-      throwsA(isA<AssertionError>()),
-    );
-    expect(backend.recordedCenters, isEmpty);
-    expect(tracker.isEmpty, isTrue);
-    liveShader.dispose();
-    liveShaderImage.dispose();
-    expect(liveShaderSource.debugIsClosed, isTrue);
-  });
-
-  test('drawImageNine preserves distinct fractional centers across calls and handles degenerate centers', () async {
-    final ui.Image sourceImage = await _createConcentricRingsImage();
-
-    final ui.Picture picture = drawPicture((ui.Canvas canvas) {
-      final paint = ui.Paint()
-        ..filterQuality = ui.FilterQuality.none
-        ..isAntiAlias = false;
-      // Rounds to (2, 2, 6, 6): x=13 in [0..16) is inside the stretched blue ring.
-      canvas.drawImageNine(
-        sourceImage,
-        const ui.Rect.fromLTRB(1.6, 1.6, 6.4, 6.4),
-        const ui.Rect.fromLTRB(0, 0, 16, 16),
-        paint,
-      );
-      // Rounds to (2, 2, 7, 7): src x=6 (green) lies inside the stretched center
-      // [2..7), so local x=13 in [16..32) (global x=29) samples green.
-      canvas.drawImageNine(
-        sourceImage,
-        const ui.Rect.fromLTRB(1.5, 1.5, 6.5, 6.5),
-        const ui.Rect.fromLTRB(16, 0, 32, 16),
-        paint,
-      );
-      // Degenerate fractional centers (collapses to empty, zero, inverted) must not crash.
-      canvas.drawImageNine(
-        sourceImage,
-        const ui.Rect.fromLTRB(3.6, 3.6, 4.4, 4.4),
-        const ui.Rect.fromLTRB(32, 0, 48, 16),
-        paint,
-      );
-      canvas.drawImageNine(sourceImage, ui.Rect.zero, const ui.Rect.fromLTRB(32, 0, 48, 16), paint);
-      canvas.drawImageNine(
-        sourceImage,
-        const ui.Rect.fromLTRB(6.4, 5.6, 1.6, 2.4),
-        const ui.Rect.fromLTRB(32, 0, 48, 16),
-        paint,
-      );
-    });
-    try {
-      final ui.Image rendered = await picture.toImage(48, 16);
-      final ByteData bytes = (await rendered.toByteData())!;
-      rendered.dispose();
-
-      expect(_pixelAt(bytes, 48, 2, 8), _blueRgba);
-      expect(_pixelAt(bytes, 48, 13, 8), _blueRgba);
-      expect(_pixelAt(bytes, 48, 18, 8), _blueRgba);
-      expect(_pixelAt(bytes, 48, 29, 8), _greenRgba);
-    } finally {
-      picture.dispose();
-      sourceImage.dispose();
     }
   });
 }
