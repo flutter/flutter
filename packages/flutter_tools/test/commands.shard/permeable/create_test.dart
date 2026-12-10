@@ -345,7 +345,7 @@ void main() {
     expect(pubspecContent, contains('iosEphemeral: false'));
     projectDir.deleteSync(recursive: true);
     projectDir.createSync(recursive: true);
-    pubspec.writeAsStringSync(pubspecContent.replaceAll('    iosEphemeral: false\n', ''));
+    pubspec.writeAsStringSync(_removeIosEphemeralLine(pubspecContent));
 
     await _createAndAnalyzeProject(
       projectDir,
@@ -2076,9 +2076,7 @@ void main() {
       'com.bar.foo',
     ], <String>[]);
     final File pubspec = projectDir.childFile('pubspec.yaml');
-    pubspec.writeAsStringSync(
-      pubspec.readAsStringSync().replaceAll('    iosEphemeral: false\n', ''),
-    );
+    pubspec.writeAsStringSync(_removeIosEphemeralLine(pubspec.readAsStringSync()));
     projectDir.childDirectory('ios').deleteSync(recursive: true);
     await _createProject(
       projectDir,
@@ -2109,7 +2107,7 @@ void main() {
     final File pubspec = projectDir.childFile('pubspec.yaml');
     final String originalPubspec = pubspec.readAsStringSync();
     // Simulate a legacy ephemeral module without iosEphemeral: false.
-    pubspec.writeAsStringSync(originalPubspec.replaceAll('    iosEphemeral: false\n', ''));
+    pubspec.writeAsStringSync(_removeIosEphemeralLine(originalPubspec));
     projectDir.childDirectory('ios').deleteSync(recursive: true);
     await _createProject(
       projectDir,
@@ -5090,6 +5088,12 @@ Future<void> _runFlutterTest(Directory workingDir, {String? target}) async {
   printOnFailure(exec.stdout.toString());
   printOnFailure(exec.stderr.toString());
   expect(exec.exitCode, 0);
+}
+
+String _removeIosEphemeralLine(String pubspecContent) {
+  final List<String> lines = LineSplitter.split(pubspecContent).toList();
+  expect(lines.remove('    iosEphemeral: false'), isTrue);
+  return '${lines.join('\n')}\n';
 }
 
 String _getStringValueFromPlist({required File plistFile, String? key}) {
