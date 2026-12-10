@@ -189,6 +189,8 @@ impeller_component("vulkan") {
     "//third_party/abseil-cpp/absl/container:linked_hash_map",
   ]
 
+  deps = [ "//third_party/abseil-cpp/absl/strings" ]
+
   if (is_android) {
     public_deps += [ "../../../toolkit/android" ]
   }

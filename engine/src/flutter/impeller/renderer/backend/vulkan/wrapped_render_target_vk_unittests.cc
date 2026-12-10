@@ -17,7 +17,7 @@ namespace testing {
 
 namespace {
 
-TextureDescriptor ImageDescriptor() {
+TextureDescriptor MakeImageDescriptor() {
   TextureDescriptor desc;
   desc.format = PixelFormat::kR8G8B8A8UNormInt;
   desc.size = {100, 100};
@@ -28,11 +28,11 @@ TextureDescriptor ImageDescriptor() {
 
 std::shared_ptr<TextureSourceVK> WrapImage(const ContextVK& context) {
   // The mock device accepts any handle.
-  return WrapTextureSourceVK(context, ImageDescriptor(),
+  return WrapTextureSourceVK(context, MakeImageDescriptor(),
                              vk::Image(reinterpret_cast<VkImage>(0x1234)));
 }
 
-bool Called(const std::vector<std::string>& functions, const char* name) {
+bool IsCalled(const std::vector<std::string>& functions, const char* name) {
   return std::find(functions.begin(), functions.end(), name) != functions.end();
 }
 
@@ -40,7 +40,7 @@ bool Called(const std::vector<std::string>& functions, const char* name) {
 
 TEST(WrappedRenderTargetVKTest, ResolvesMSAAIntoTheImage) {
   auto const context = MockVulkanContextBuilder().Build();
-  auto transients = context->GetSwapchainTransients(ImageDescriptor(),
+  auto transients = context->GetSwapchainTransients(MakeImageDescriptor(),
                                                     TransientsMSAA::kEnabled);
   auto image = WrapImage(*context);
   ASSERT_TRUE(image);
@@ -61,7 +61,7 @@ TEST(WrappedRenderTargetVKTest, ResolvesMSAAIntoTheImage) {
 
 TEST(WrappedRenderTargetVKTest, RendersStraightIntoTheImageWithoutMSAA) {
   auto const context = MockVulkanContextBuilder().Build();
-  auto transients = context->GetSwapchainTransients(ImageDescriptor(),
+  auto transients = context->GetSwapchainTransients(MakeImageDescriptor(),
                                                     TransientsMSAA::kDisabled);
   auto image = WrapImage(*context);
 
@@ -76,7 +76,7 @@ TEST(WrappedRenderTargetVKTest, RendersStraightIntoTheImageWithoutMSAA) {
 
 TEST(WrappedRenderTargetVKTest, RefusesMissingInputs) {
   auto const context = MockVulkanContextBuilder().Build();
-  auto transients = context->GetSwapchainTransients(ImageDescriptor(),
+  auto transients = context->GetSwapchainTransients(MakeImageDescriptor(),
                                                     TransientsMSAA::kEnabled);
   auto image = WrapImage(*context);
 
@@ -96,8 +96,8 @@ TEST(WrappedRenderTargetVKTest, TransitionSubmitsABarrierToTheLayout) {
             vk::ImageLayout::eColorAttachmentOptimal);
 
   auto const called = GetMockVulkanFunctions(context->GetDevice());
-  EXPECT_TRUE(Called(*called, "vkCmdPipelineBarrier"));
-  EXPECT_TRUE(Called(*called, "vkQueueSubmit"));
+  EXPECT_TRUE(IsCalled(*called, "vkCmdPipelineBarrier"));
+  EXPECT_TRUE(IsCalled(*called, "vkQueueSubmit"));
 }
 
 TEST(WrappedRenderTargetVKTest, TransitionToTheCurrentLayoutSubmitsNothing) {
@@ -110,8 +110,8 @@ TEST(WrappedRenderTargetVKTest, TransitionToTheCurrentLayoutSubmitsNothing) {
       TransitionWrappedImageVK(*context, texture, vk::ImageLayout::eGeneral));
 
   auto const called = GetMockVulkanFunctions(context->GetDevice());
-  EXPECT_FALSE(Called(*called, "vkCmdPipelineBarrier"));
-  EXPECT_FALSE(Called(*called, "vkQueueSubmit"));
+  EXPECT_FALSE(IsCalled(*called, "vkCmdPipelineBarrier"));
+  EXPECT_FALSE(IsCalled(*called, "vkQueueSubmit"));
 }
 
 }  // namespace testing

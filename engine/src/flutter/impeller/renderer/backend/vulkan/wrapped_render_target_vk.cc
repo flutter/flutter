@@ -4,12 +4,11 @@
 
 #include "impeller/renderer/backend/vulkan/wrapped_render_target_vk.h"
 
-#include <string>
-
 #include "impeller/renderer/backend/vulkan/barrier_vk.h"
 #include "impeller/renderer/backend/vulkan/command_buffer_vk.h"
 #include "impeller/renderer/backend/vulkan/texture_vk.h"
 #include "impeller/renderer/command_queue.h"
+#include "third_party/abseil-cpp/absl/strings/str_cat.h"
 
 namespace impeller {
 
@@ -31,7 +30,7 @@ std::optional<RenderTarget> WrapRenderTargetVK(
 
   std::shared_ptr<Texture> resolve_tex =
       std::make_shared<TextureVK>(context, image);
-  resolve_tex->SetLabel("Impeller" + std::string(label) + "Resolve");
+  resolve_tex->SetLabel(absl::StrCat("Impeller", label, "Resolve"));
 
   ColorAttachment color0;
   color0.clear_color = Color::DarkSlateGray();
