@@ -350,8 +350,10 @@ void main() {
     );
 
     test('build_tests under Bazel runs the builds as tests of the build shard', () async {
+      // The whole shard as one subshard, named: on a bot the shard that runs
+      // this test has a SUBSHARD of its own, which the script would inherit.
       ProcessResult result = await runScript(
-        <String, String>{'SHARD': 'build_tests'},
+        <String, String>{'SHARD': 'build_tests', 'SUBSHARD': '1_1'},
         <String>['--dry-run', '--bazel'],
       );
       expectExitCode(result, 0);
@@ -385,9 +387,11 @@ void main() {
     }, testOn: 'linux');
 
     test('the build shard has a test for every build of build_tests on Linux', () async {
-      // What test.dart asks Bazel for, every subshard's together.
+      // What test.dart asks Bazel for, every subshard's together (the whole
+      // shard as one subshard, named: a bot's own SUBSHARD is not this
+      // shard's).
       final ProcessResult result = await runScript(
-        <String, String>{'SHARD': 'build_tests'},
+        <String, String>{'SHARD': 'build_tests', 'SUBSHARD': '1_1'},
         <String>['--dry-run', '--bazel'],
       );
       expectExitCode(result, 0);
@@ -450,8 +454,10 @@ void main() {
     }, testOn: 'linux');
 
     test('snippets under Bazel runs the snippets suite, and through the tools without', () async {
+      // The whole shard as one subshard, named: on a bot the shard that runs
+      // this test has a SUBSHARD of its own, which the script would inherit.
       ProcessResult result = await runScript(
-        <String, String>{'SHARD': 'snippets'},
+        <String, String>{'SHARD': 'snippets', 'SUBSHARD': '1_1'},
         <String>['--dry-run', '--bazel'],
       );
       expectExitCode(result, 0);
@@ -460,7 +466,7 @@ void main() {
       expect(result.stdout, isNot(contains('|> bin/cache/dart-sdk/bin/dart')));
 
       result = await runScript(
-        <String, String>{'SHARD': 'snippets'},
+        <String, String>{'SHARD': 'snippets', 'SUBSHARD': '1_1'},
         <String>['--dry-run', '--no-bazel'],
       );
       expectExitCode(result, 0);
