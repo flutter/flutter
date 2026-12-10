@@ -1732,18 +1732,16 @@ absl::Status Canvas::SetupRenderPass() {
   if (!stencil_attachment.has_value() || !depth_attachment.has_value()) {
     // Setup a new root stencil with an optimal configuration if one wasn't
     // provided by the caller.
-    if (!render_target_.SetupDepthStencilAttachments(
-            *renderer_.GetContext(),
-            *renderer_.GetContext()->GetResourceAllocator(),
-            color0.texture->GetSize(),
-            renderer_.GetContext()
-                    ->GetCapabilities()
-                    ->SupportsOffscreenMSAA() &&
-                color0.texture->GetTextureDescriptor().sample_count >
-                    SampleCount::kCount1,
-            "ImpellerOnscreen", kDefaultStencilConfig)) {
-      return absl::ResourceExhaustedError(
-          "Failed to allocate root depth/stencil attachments.");
+    absl::Status status = render_target_.SetupDepthStencilAttachments(
+        *renderer_.GetContext(),
+        *renderer_.GetContext()->GetResourceAllocator(),
+        color0.texture->GetSize(),
+        renderer_.GetContext()->GetCapabilities()->SupportsOffscreenMSAA() &&
+            color0.texture->GetTextureDescriptor().sample_count >
+                SampleCount::kCount1,
+        "ImpellerOnscreen", kDefaultStencilConfig);
+    if (!status.ok()) {
+      return status;
     }
   }
 

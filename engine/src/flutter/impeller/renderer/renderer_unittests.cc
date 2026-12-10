@@ -1291,10 +1291,12 @@ TEST_P(RendererTest, StencilMask) {
       stencil_config.load_action = LoadAction::kLoad;
       stencil_config.store_action = StoreAction::kDontCare;
       stencil_config.storage_mode = StorageMode::kHostVisible;
-      if (!render_target.SetupDepthStencilAttachments(
-              *context, *context->GetResourceAllocator(),
-              render_target.GetRenderTargetSize(), true, "stencil",
-              stencil_config)) {
+      if (!render_target
+               .SetupDepthStencilAttachments(
+                   *context, *context->GetResourceAllocator(),
+                   render_target.GetRenderTargetSize(), true, "stencil",
+                   stencil_config)
+               .ok()) {
         return false;
       }
       // Fill the stencil buffer with an checkerboard pattern.
