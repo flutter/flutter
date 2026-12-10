@@ -75,26 +75,35 @@ filegroup(
 # the build directory, which the view copies. The simulator's runtime and
 # device type can be overridden through the environment
 # (--test_env=IOS_SIMULATOR_RUNTIME=..., IOS_SIMULATOR_DEVICE_TYPE=...) where
-# Xcode has other runtimes installed.
+# Xcode has other runtimes installed. With --enable-embedder-api the script
+# tests the scheme ScenariosWithEmbedderAPI, which passes the flag on to the
+# test runners: the second test.
 #
 #   bazel test --config=ios_debug_unopt_sim_arm64 //engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests
-ios_xctest(
-    name = "ios_scenario_tests",
-    actions = [
-        "clean",
-        "test",
-    ],
-    build_directory_project = "ios_scenario_app/Scenarios/Scenarios.xcodeproj",
-    device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation",
-    # The app's group reaches Flutter.xcframework through ios/BUILD.gn's.
-    engine = [":ios_scenario_app"],
-    result_bundle = "ios_scenario",
-    runtime = "com.apple.CoreSimulator.SimRuntime.iOS-27-2",
-    scheme = "Scenarios",
-    setup = ["defaults write com.apple.iphonesimulator RotateWindowWhenSignaledByGuest -int 1"],
-    simulator_name = "iPhone SE (3rd generation)",
-    target_compatible_with = select({
-        "//engine/src/flutter/build/bazel:ios_simulator_enabled": [],
-        "//conditions:default": ["@platforms//:incompatible"],
-    }),
-)
+#   bazel test --config=ios_debug_unopt_sim_arm64 //engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests_embedder_api
+[
+    ios_xctest(
+        name = name,
+        actions = [
+            "clean",
+            "test",
+        ],
+        build_directory_project = "ios_scenario_app/Scenarios/Scenarios.xcodeproj",
+        device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation",
+        # The app's group reaches Flutter.xcframework through ios/BUILD.gn's.
+        engine = [":ios_scenario_app"],
+        result_bundle = "ios_scenario",
+        runtime = "com.apple.CoreSimulator.SimRuntime.iOS-27-2",
+        scheme = scheme,
+        setup = ["defaults write com.apple.iphonesimulator RotateWindowWhenSignaledByGuest -int 1"],
+        simulator_name = "iPhone SE (3rd generation)",
+        target_compatible_with = select({
+            "//engine/src/flutter/build/bazel:ios_simulator_enabled": [],
+            "//conditions:default": ["@platforms//:incompatible"],
+        }),
+    )
+    for name, scheme in [
+        ("ios_scenario_tests", "Scenarios"),
+        ("ios_scenario_tests_embedder_api", "ScenariosWithEmbedderAPI"),
+    ]
+]

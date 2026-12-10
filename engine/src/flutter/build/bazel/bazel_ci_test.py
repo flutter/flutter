@@ -440,6 +440,45 @@ class TestSuitesTest(unittest.TestCase):
       bazel_ci.test_suites(description, ['engine', 'java'])
     self.assertIn('runs no java tests under Bazel (its types: dart, engine)', str(raised.exception))
 
+  def test_the_embedder_api_flag_names_the_types_run_with_it(self):
+    # The iOS simulator builder's twin: its objc step passes
+    # --enable-embedder-api, and the description has the type under that
+    # flag alone. With the flag the type is that test; without it the build
+    # runs no objc tests, and with it no other type -- the tests without the
+    # flag never stand for the tests with it, nor the other way round.
+    tests = {
+        'suite': '//engine/src/flutter/ci/builders:ios_debug_unopt_sim_arm64_embedder_api_tests',
+        'types': {},
+        'embedder_api_types': {
+            'objc': ['//engine/src/flutter/testing/ios:ios_unit_tests_embedder_api']
+        },
+        'binaries': ['//engine/src/flutter/tools/licenses_cpp:licenses_cpp_testrunner'],
+        'scripts': [],
+        'missing': [],
+    }
+    description = {'file': 'f', 'name': 'n', 'tests': tests}
+    self.assertEqual(
+        bazel_ci.test_suites(description, ['objc'], embedder_api=True),
+        ['//engine/src/flutter/testing/ios:ios_unit_tests_embedder_api']
+    )
+    with self.assertRaises(bazel_ci.BazelCiError) as raised:
+      bazel_ci.test_suites(description, ['objc'])
+    self.assertIn('runs no objc tests under Bazel (its types: none)', str(raised.exception))
+    with self.assertRaises(bazel_ci.BazelCiError) as raised:
+      bazel_ci.test_suites(description, ['objc', 'binaries'], embedder_api=True)
+    self.assertIn(
+        'runs no binaries tests under Bazel with --enable-embedder-api '
+        '(its types with --enable-embedder-api: objc)', str(raised.exception)
+    )
+    # A build whose steps never pass the flag has no type with it.
+    plain = {'file': 'f', 'name': 'n', 'tests': HOST_DEBUG_UNOPT['tests']}
+    with self.assertRaises(bazel_ci.BazelCiError) as raised:
+      bazel_ci.test_suites(plain, ['engine'], embedder_api=True)
+    self.assertIn(
+        'runs no engine tests under Bazel with --enable-embedder-api '
+        '(its types with --enable-embedder-api: none)', str(raised.exception)
+    )
+
   def test_the_wrap_rbe_env_file_carries_the_bots_metadata_server(self):
     # On a bot with LUCI's emulated metadata server: the three names and the
     # switch to GCE credentials; nothing off a bot, nothing without it.

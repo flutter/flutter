@@ -11857,6 +11857,157 @@ OTHER = [
       },
     );
 
+    test('--enable-embedder-api on a step: the test of the other scheme, or no suite', () {
+      // mac_ios_debug_unopt_sim_arm64.json's build and its twin whose two
+      // steps pass --enable-embedder-api (#198099): run_tests.py and
+      // run_ios_tests.sh run another scheme of the Xcode project for it,
+      // and each has a Bazel test of that scheme. A step with the flag whose
+      // types are not all run so (dart) is in no suite, and its build cannot
+      // carry --bazel.
+      String steps(String name, {required bool embedderApi, String types = 'objc'}) {
+        final unit = embedderApi ? ', "--enable-embedder-api"' : '';
+        final scenario = embedderApi ? '"--enable-embedder-api", ' : '';
+        return '{"name": "Tests for $name", "language": "python3", '
+            '"script": "flutter/testing/run_tests.py", "parameters": ["--variant", "ci/$name", '
+            '"--type", "$types", "--ios-variant", "ci/$name"$unit]}, '
+            '{"name": "Scenario App Integration Tests", '
+            '"script": "flutter/testing/ios_scenario_app/run_ios_tests.sh", '
+            '"parameters": [$scenario"ci/$name"]}';
+      }
+
+      const flags =
+          '--ios --runtime-mode debug --simulator --unoptimized --no-lto --simulator-cpu arm64';
+      const ninja = <String>[
+        'flutter/testing/ios_scenario_app',
+        'flutter/shell/platform/darwin/ios:ios_test_flutter',
+      ];
+      final Map<String, BuilderConfig> loaded = configs(<String, String>{
+        'mac_ios_engine.json':
+            '''
+{"builds": [
+  ${build('ci/ios_debug_unopt_sim_arm64', '$flags --target-dir ci/ios_debug_unopt_sim_arm64 --bazel', ninja, tests: steps('ios_debug_unopt_sim_arm64', embedderApi: false))},
+  ${build('ci/ios_debug_unopt_sim_arm64_embedder_api', '$flags --target-dir ci/ios_debug_unopt_sim_arm64_embedder_api --bazel', ninja, tests: steps('ios_debug_unopt_sim_arm64_embedder_api', embedderApi: true))},
+  ${build('ci/ios_debug_unopt_sim_arm64_dart', '$flags --target-dir ci/ios_debug_unopt_sim_arm64_dart --bazel', ninja, tests: steps('ios_debug_unopt_sim_arm64_dart', embedderApi: true, types: 'objc,dart'))}
+]}''',
+      });
+      final List<BuilderBuild> builds = builderBuilds(loaded);
+      final BuilderBuild plain = builds.singleWhere(
+        (BuilderBuild b) => b.name == 'ci/ios_debug_unopt_sim_arm64',
+      );
+      final BuilderBuild embedder = builds.singleWhere(
+        (BuilderBuild b) => b.name == 'ci/ios_debug_unopt_sim_arm64_embedder_api',
+      );
+      final BuilderBuild dart = builds.singleWhere(
+        (BuilderBuild b) => b.name == 'ci/ios_debug_unopt_sim_arm64_dart',
+      );
+      expect(plain.testTypes, <String>['objc']);
+      expect(plain.embedderApiTypes, isEmpty);
+      expect(plain.scriptTests, <String>[
+        '//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests',
+      ]);
+      expect(embedder.testTypes, isEmpty);
+      expect(embedder.embedderApiTypes, <String>['objc']);
+      expect(embedder.scriptTests, <String>[
+        '//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests_embedder_api',
+      ]);
+      expect(embedder.embedderApiTests, isEmpty);
+      // The flag is the steps', not the build's: the build is its twin's
+      // configuration under its own name.
+      expect(embedder.unsupported, isEmpty);
+      expect(embedder.bazelFlags, plain.bazelFlags);
+      // A step whose types are not all run with the flag is no type's.
+      expect(dart.testTypes, isEmpty);
+      expect(dart.embedderApiTypes, isEmpty);
+      expect(dart.embedderApiTests, <String>['Tests for ios_debug_unopt_sim_arm64_dart']);
+      const converted = <String, Set<String>>{
+        '//flutter/testing/ios_scenario_app': <String>{'ios_scenario_app'},
+        '//flutter/shell/platform/darwin/ios': <String>{'ios_test_flutter'},
+      };
+      final String buildFile = buildersBuildFile(builds, converted);
+      expect(
+        buildFile,
+        contains('''
+
+# ci/ios_debug_unopt_sim_arm64's tests: run_tests.py --type objc.
+# ci/ios_debug_unopt_sim_arm64's steps that run a script of the checkout, as Bazel tests: //engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests.
+test_suite(
+    name = "ios_debug_unopt_sim_arm64_tests",
+    tags = ["manual"],
+    tests = [
+        "//engine/src/flutter/testing/ios:ios_unit_tests",
+        "//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests",
+    ],
+)
+'''),
+      );
+      // The twin's suite: the two tests of the other schemes.
+      expect(
+        buildFile,
+        contains('''
+
+# ci/ios_debug_unopt_sim_arm64_embedder_api's tests with the iOS embedder API: run_tests.py --type objc --enable-embedder-api.
+# ci/ios_debug_unopt_sim_arm64_embedder_api's steps that run a script of the checkout, as Bazel tests: //engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests_embedder_api.
+test_suite(
+    name = "ios_debug_unopt_sim_arm64_embedder_api_tests",
+    tags = ["manual"],
+    tests = [
+        "//engine/src/flutter/testing/ios:ios_unit_tests_embedder_api",
+        "//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests_embedder_api",
+    ],
+)
+'''),
+      );
+      // The third build's run_tests.py step is named as not run; its
+      // scenario step has its test.
+      expect(
+        buildFile,
+        contains('''
+
+# Not run, no Bazel test yet: Tests for ios_debug_unopt_sim_arm64_dart (--enable-embedder-api).
+# ci/ios_debug_unopt_sim_arm64_dart's steps that run a script of the checkout, as Bazel tests: //engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests_embedder_api.
+test_suite(
+    name = "ios_debug_unopt_sim_arm64_dart_tests",
+    tags = ["manual"],
+    tests = ["//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests_embedder_api"],
+)
+'''),
+      );
+      final table = jsonDecode(buildersJson(builds, converted)) as Map<String, Object?>;
+      final mac = (table['builds']! as Map<String, Object?>)['mac']! as List<Object?>;
+      Map<String, Object?> testsOf(String name) {
+        final entry =
+            mac.singleWhere((Object? b) => (b! as Map<String, Object?>)['name'] == name)!
+                as Map<String, Object?>;
+        return entry['tests']! as Map<String, Object?>;
+      }
+
+      final Map<String, Object?> tests = testsOf('ci/ios_debug_unopt_sim_arm64_embedder_api');
+      expect(
+        tests['suite'],
+        '//engine/src/flutter/ci/builders:ios_debug_unopt_sim_arm64_embedder_api_tests',
+      );
+      expect(tests['types'], isEmpty);
+      expect(tests['embedder_api_types'], <String, Object?>{
+        'objc': <String>['//engine/src/flutter/testing/ios:ios_unit_tests_embedder_api'],
+      });
+      expect(tests['scripts'], <String>[
+        '//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests_embedder_api',
+      ]);
+      expect(tests['missing'], isEmpty);
+      // A build without such a step has no such key.
+      expect(testsOf('ci/ios_debug_unopt_sim_arm64').containsKey('embedder_api_types'), isFalse);
+      expect(testsOf('ci/ios_debug_unopt_sim_arm64_dart')['missing'], <String>[
+        'Tests for ios_debug_unopt_sim_arm64_dart (--enable-embedder-api)',
+      ]);
+      // With --bazel, a step with the flag that no Bazel test runs is an
+      // error of the builder files; the twin's two steps are none.
+      const withBazel =
+          "mac_ios_engine.json's ci/ios_debug_unopt_sim_arm64_dart carries --bazel but its steps "
+          'Tests for ios_debug_unopt_sim_arm64_dart ask for the iOS embedder API '
+          '(--enable-embedder-api) where no Bazel test runs with it';
+      expect(bazelBuildErrors(builds), <String>[withBazel]);
+    });
+
     test("the Mac's builds: a platform each, their names kept or prefixed", () {
       final Map<String, BuilderConfig> loaded = configs(<String, String>{
         'linux_host_engine.json':

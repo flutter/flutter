@@ -39,24 +39,36 @@ selects.config_setting_group(
 #   bazel test --config=ios_debug_unopt_sim_arm64 //engine/src/flutter/testing/ios:ios_unit_tests
 #   bazel test --config=ios_debug_unopt_sim_arm64 //engine/src/flutter/testing/ios:ios_unit_tests \
 #       --test_arg=-only-testing:IosUnitTestsTests/FlutterChannelsTest
-ios_xctest(
-    name = "ios_unit_tests",
-    srcs = glob(["IosUnitTests/**"]),
-    data = [
-        "//engine/src/flutter/shell/platform/darwin/common:framework/Source/FlutterChannelsTest.m",
-        "//engine/src/flutter/shell/platform/darwin/common:framework_headers",
-        "//engine/src/flutter/shell/platform/darwin/ios:flutter_task_queue_dispatch.h",
-    ],
-    engine = [
-        "//engine/src/flutter/shell/platform/darwin/ios:ios_test_flutter",
-        "//engine/src/flutter/shell/platform/darwin/ios:universal_flutter_framework",
-        "@ocmock//:ocmock_shared",
-    ],
-    project = "IosUnitTests/IosUnitTests.xcodeproj/project.pbxproj",
-    scheme = "IosUnitTests",
-    target_compatible_with = select({
-        ":simulator_unittests_enabled": [],
-        "//conditions:default": ["@platforms//:incompatible"],
-    }),
-    tree = {"@ocmock//:headers": "flutter/third_party/ocmock"},
-)
+#
+# With --enable-embedder-api the script tests the scheme
+# IosUnitTestsWithEmbedderAPI, which passes the flag on to the test host
+# app: the second test.
+#
+#   bazel test --config=ios_debug_unopt_sim_arm64 //engine/src/flutter/testing/ios:ios_unit_tests_embedder_api
+[
+    ios_xctest(
+        name = name,
+        srcs = glob(["IosUnitTests/**"]),
+        data = [
+            "//engine/src/flutter/shell/platform/darwin/common:framework/Source/FlutterChannelsTest.m",
+            "//engine/src/flutter/shell/platform/darwin/common:framework_headers",
+            "//engine/src/flutter/shell/platform/darwin/ios:flutter_task_queue_dispatch.h",
+        ],
+        engine = [
+            "//engine/src/flutter/shell/platform/darwin/ios:ios_test_flutter",
+            "//engine/src/flutter/shell/platform/darwin/ios:universal_flutter_framework",
+            "@ocmock//:ocmock_shared",
+        ],
+        project = "IosUnitTests/IosUnitTests.xcodeproj/project.pbxproj",
+        scheme = scheme,
+        target_compatible_with = select({
+            ":simulator_unittests_enabled": [],
+            "//conditions:default": ["@platforms//:incompatible"],
+        }),
+        tree = {"@ocmock//:headers": "flutter/third_party/ocmock"},
+    )
+    for name, scheme in [
+        ("ios_unit_tests", "IosUnitTests"),
+        ("ios_unit_tests_embedder_api", "IosUnitTestsWithEmbedderAPI"),
+    ]
+]

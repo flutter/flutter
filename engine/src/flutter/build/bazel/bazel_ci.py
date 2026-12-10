@@ -667,19 +667,30 @@ def read_build_directory(out_dir):
     return json.load(description)
 
 
-def test_suites(description, types):
+def test_suites(description, types, embedder_api=False):
   """The Bazel suites of run_tests.py's `types` for a build directory's description.
 
   `engine`, `dart`, ... are the build's run_tests.py types; `binaries` the
   test executables its steps run from the build directory. A type the
   build does not run, or has no Bazel test for, is an error: run_tests.py
   would have run something there.
+
+  With `embedder_api` (run_tests.py's --enable-embedder-api) the types are
+  those the build's steps run with that flag (`embedder_api_types`: the iOS
+  embedding's tests over the scheme that passes the flag on to the test
+  host app), and a type the build does not run so is the same error: the
+  tests without the flag are other tests.
   """
   tests = description['tests']
+  by_type = tests.get('embedder_api_types', {}) if embedder_api else tests['types']
+  how = ' with --enable-embedder-api' if embedder_api else ''
   suites = []
   unknown = []
   for test_type in types:
-    labels = tests['binaries'] if test_type == 'binaries' else tests['types'].get(test_type)
+    if test_type == 'binaries' and not embedder_api:
+      labels = tests['binaries']
+    else:
+      labels = by_type.get(test_type)
     if labels is None:
       unknown.append(test_type)
       continue
@@ -689,8 +700,8 @@ def test_suites(description, types):
   if unknown:
     raise BazelCiError(
         f"run_tests.py: {description['file']}'s {description['name']} runs no "
-        f"{', '.join(unknown)} tests under Bazel (its types: "
-        f"{', '.join(sorted(tests['types'])) or 'none'})"
+        f"{', '.join(unknown)} tests under Bazel{how} (its types{how}: "
+        f"{', '.join(sorted(by_type)) or 'none'})"
     )
   if tests['missing']:
     print(
@@ -804,8 +815,11 @@ def copy_failed_test_logs(events, logs_dir):
 TEST_OPTIONS = ['--strategy=TestRunner=sandboxed,local']
 
 
-def run_tests(description, types, logs_dir=None, extra_arguments=()):
+def run_tests(description, types, logs_dir=None, extra_arguments=(), embedder_api=False):
   """`bazelisk test --config=<name> <suites>` for run_tests.py's `types`; the exit status.
+
+  `embedder_api` is run_tests.py's --enable-embedder-api: the types' suites
+  with that flag (test_suites).
 
   With a `logs_dir` (the recipe's FLUTTER_LOGS_DIR, run_tests.py's
   --logs-dir) the command also writes its build events to a temporary file,
@@ -813,7 +827,7 @@ def run_tests(description, types, logs_dir=None, extra_arguments=()):
   directory (copy_failed_test_logs). The exit status is Bazel's whatever
   becomes of the copy: an error in it is printed, and decides nothing.
   """
-  suites = test_suites(description, types)
+  suites = test_suites(description, types, embedder_api=embedder_api)
   if not suites:
     print('run_tests.py: nothing to run under Bazel for ' + ', '.join(types), file=sys.stderr)
     return 0

@@ -295,7 +295,17 @@ the test for real, and so does the command from `engine/src`.
   `_ddm`), and so do the eight standalone Mac test builders that replaced
   `mac_unopt.json` (#195868, #196027: `ci/builders/standalone/mac_*.json`,
   one build a file, which the converter reads as builder files of one
-  build -- `withStandaloneBuilds`).
+  build -- `withStandaloneBuilds`), and the ninth of that kind, which
+  upstream added since: `mac_ios_debug_unopt_sim_arm64_embedder_api`
+  (#198099), the iOS simulator builder with `--enable-embedder-api` on its
+  two test steps. For that flag `run_tests.py --type objc` and
+  `run_ios_tests.sh` test another scheme of their Xcode project, and each
+  scheme has its Bazel test (`ios_unit_tests_embedder_api`,
+  `ios_scenario_tests_embedder_api`); `builds.json` lists the build's
+  `objc` type under the flag (`embedder_api_types`), `run_tests.py` under
+  Bazel takes the flag for a type the build has so and refuses it for any
+  other, and a step with the flag that no Bazel test runs fails the
+  converter's check on a `--bazel` build.
   `tools/gn --bazel` knows the host: the Mac builders switched as the Linux
   ones did, in place.
 - Steps left out of a Bazel build: the malioc diff (GN's Mali offline
