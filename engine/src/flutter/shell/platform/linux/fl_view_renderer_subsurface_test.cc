@@ -16,6 +16,7 @@
 #include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/fl_framebuffer.h"
+#include "flutter/shell/platform/linux/fl_task_runner.h"
 #include "flutter/shell/platform/linux/fl_view_renderer.h"
 #include "flutter/shell/platform/linux/testing/fl_test_gtk_logs.h"
 #include "flutter/shell/platform/linux/testing/linux_test.h"
@@ -328,6 +329,32 @@ class FlViewRendererSubsurfaceScalingTest
 
   int scheduled_frames = 0;
 };
+
+// Waiting for a frame runs engine tasks, which can destroy the window. GTK
+// crashes if that happens while it is allocating widgets, so resizing must not
+// wait.
+TEST_F(FlViewRendererSubsurfaceScalingTest, SizeAllocateDoesNotRunTasks) {
+  gtk_widget_set_size_request(GTK_WIDGET(renderer), 100, 100);
+  gtk_widget_show_all(toplevel);
+  present_frame(100, 100, 1);
+
+  bool task_run = false;
+  fl_engine_get_embedder_api(engine)->RunTask =
+      MOCK_ENGINE_PROC(RunTask, ([&task_run](auto engine, const auto* task) {
+                         task_run = true;
+                         return kSuccess;
+                       }));
+  fl_task_runner_post_flutter_task(fl_engine_get_task_runner(engine), {}, 0);
+
+  GtkAllocation allocation = {.x = 0, .y = 0, .width = 200, .height = 200};
+  g_signal_emit_by_name(renderer, "size-allocate", &allocation);
+  EXPECT_FALSE(task_run);
+
+  // Run the task now, as it references this test.
+  while (g_main_context_iteration(nullptr, FALSE)) {
+  }
+  EXPECT_TRUE(task_run);
+}
 
 TEST_F(FlViewRendererSubsurfaceScalingTest, ScaleChangeRecreatesEGL) {
   // Set scale of 2x by default.
