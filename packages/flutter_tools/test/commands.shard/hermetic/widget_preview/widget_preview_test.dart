@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:io' as io;
+import 'dart:typed_data';
 
 import 'package:dtd/dtd.dart';
 import 'package:fake_async/fake_async.dart';
@@ -29,10 +30,14 @@ import 'package:flutter_tools/src/dart/analysis.dart';
 import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
+import 'package:flutter_tools/src/isolated/devfs_web.dart';
+import 'package:flutter_tools/src/isolated/web_asset_server.dart';
+import 'package:flutter_tools/src/isolated/widget_preview_live_server.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/template.dart';
+import 'package:flutter_tools/src/web/memory_fs.dart';
 import 'package:flutter_tools/src/web/web_debug_config.dart';
 import 'package:flutter_tools/src/widget_preview/dtd_services.dart';
 import 'package:flutter_tools/src/widget_preview/dtd_types.dart';
@@ -112,11 +117,31 @@ class _FakeWidgetPreviewDtdServices extends Fake implements WidgetPreviewDtdServ
   @override
   String get widgetPreviewScaffoldStream => 'WidgetPreviewScaffold-uuid';
 
-  @override
-  bool get scaffoldConnected => true;
+  final postedReloadedEvents = <bool>[];
 
   @override
-  Future<void> postPreviewReloaded({required bool fullRestart}) async {}
+  bool get scaffoldConnected => _scaffoldConnected;
+  var _scaffoldConnected = true;
+
+  @override
+  void markScaffoldDisconnected() {
+    _scaffoldConnected = false;
+  }
+
+  @override
+  void markScaffoldConnected() {
+    _scaffoldConnected = true;
+  }
+
+  @override
+  Future<void> waitForScaffoldConnected({Duration? timeout}) async {
+    _scaffoldConnected = true;
+  }
+
+  @override
+  Future<void> postPreviewReloaded({required bool fullRestart}) async {
+    postedReloadedEvents.add(fullRestart);
+  }
 
   @override
   Future<void> connect({required Uri dtdWsUri}) async {}
@@ -225,6 +250,7 @@ void main() {
                     required FlutterProject flutterProject,
                     required String projectRootPath,
                     required String target,
+                    WidgetPreviewLiveConfig? widgetPreviewLiveConfig,
                   }) => residentRunnerOverride),
         toolContext: commandToolContext,
       );
@@ -262,16 +288,17 @@ void main() {
       expect(startUsage, contains('--${CommonOptions.machine.name}'));
       expect(startUsage, contains('--${WidgetPreviewStartCommand.kDtdUrl}'));
       expect(startUsage, isNot(contains('--${WidgetPreviewStartCommand.kIdleTimeout}')));
+      expect(startUsage, isNot(contains('--${WidgetPreviewStartCommand.kWebAllowOrigin}')));
 
       final WidgetPreviewCommand verboseCommand = _createWidgetPreviewCommand(
         toolContext: FakeToolContext(fs: MemoryFileSystem.test(), signals: FakeSignals()),
         verboseHelp: true,
       );
       createTestCommandRunner(verboseCommand);
-      expect(
-        verboseCommand.subcommands[WidgetPreviewStartCommand.kStart]!.usage,
-        contains('--${WidgetPreviewStartCommand.kIdleTimeout}'),
-      );
+      final String verboseStartUsage =
+          verboseCommand.subcommands[WidgetPreviewStartCommand.kStart]!.usage;
+      expect(verboseStartUsage, contains('--${WidgetPreviewStartCommand.kIdleTimeout}'));
+      expect(verboseStartUsage, contains('--${WidgetPreviewStartCommand.kWebAllowOrigin}'));
 
       final String listUsage = command.subcommands[WidgetPreviewListCommand.kList]!.usage;
       expect(listUsage, contains('--${CommonOptions.machine.name}'));
@@ -355,11 +382,13 @@ void main() {
       );
     });
 
-    test('WidgetPreviewStartCommand plumbs --no-build-hooks and --web-browser-flag into DebuggingOptions', () async {
+    test('WidgetPreviewStartCommand plumbs --no-build-hooks, --web-browser-flag, and --web-allow-origin', () async {
       final FileSystem fs = MemoryFileSystem.test();
+      final fakeDtdServices = _FakeWidgetPreviewDtdServices();
       DebuggingOptions? capturedOptions;
+      WidgetPreviewLiveConfig? capturedLiveConfig;
       final _StartCommandTestEnv env = setUpStartCommand(
-        dtdServices: _FakeWidgetPreviewDtdServices(),
+        dtdServices: fakeDtdServices,
         fs: fs,
         residentRunnerFactoryOverride:
             (
@@ -368,8 +397,10 @@ void main() {
               required FlutterProject flutterProject,
               required String projectRootPath,
               required String target,
+              WidgetPreviewLiveConfig? widgetPreviewLiveConfig,
             }) {
               capturedOptions = debuggingOptions;
+              capturedLiveConfig = widgetPreviewLiveConfig;
               throw StateError('captured');
             },
       );
@@ -382,6 +413,8 @@ void main() {
           '--no-build-hooks',
           '--web-browser-flag=--disable-gpu',
           '--web-browser-flag=--no-sandbox',
+          '--web-allow-origin=https://ide.example:8443',
+          '--web-allow-origin=http://localhost:3000',
         ]),
         throwsA(isA<StateError>()),
       );
@@ -392,6 +425,12 @@ void main() {
       expect(
         capturedOptions!.webConfig.browserFlags,
         equals(<String>['--disable-gpu', '--no-sandbox']),
+      );
+      expect(capturedLiveConfig, isNotNull);
+      expect(capturedLiveConfig!.dtdServices, same(fakeDtdServices));
+      expect(
+        capturedLiveConfig!.allowedOrigins,
+        equals(<String>['https://ide.example:8443', 'http://localhost:3000']),
       );
     });
 
@@ -757,6 +796,86 @@ void main() {
         expect(existingDaemonError.readAsStringSync(), 'Prior warm daemon error');
       },
     );
+
+    test('skips postPreviewReloaded on no-op syncPreviews and onChangeDetected when WebMemoryFS revision is unchanged', () async {
+      final FileSystem fs = MemoryFileSystem.test();
+      final webMemoryFS = WebMemoryFS()
+        ..writeFileBytes('packages/my_app/main.dart.lib.js', Uint8List.fromList(<int>[1, 2, 3]));
+      final fakeLiveServer = _FakeCommitLiveServer();
+      final fakeDevice = _FakeFlutterDevice(
+        devFS: _FakeWebDevFS(
+          baseUri: Uri.parse('http://localhost:1234'),
+          webAssetServer: _FakeWebAssetServer(liveServer: fakeLiveServer, webMemoryFS: webMemoryFS),
+        ),
+      );
+      var advanceRevisionOnRestart = false;
+      var rejectHotReload = false;
+      final fakeDtdServices = _FakeWidgetPreviewDtdServices();
+      final fakeRunner = _FakeLifecycleResidentRunner(
+        flutterDevices: <FlutterDevice>[fakeDevice],
+        onRestart: (bool fullRestart) {
+          if (!fullRestart && rejectHotReload) {
+            return OperationResult(
+              1,
+              'Hot reload rejected',
+              updateFSReport: UpdateFSReport(hotReloadRejected: true),
+            );
+          }
+          if (advanceRevisionOnRestart) {
+            webMemoryFS.incrementRevision();
+          }
+          return OperationResult.ok;
+        },
+      );
+      const emptyPreviews = FlutterWidgetPreviews(
+        namespaces: <String, String>{},
+        previews: <FlutterWidgetPreviewDetails>[],
+        scriptUris: <Uri>[],
+      );
+      final _StartCommandTestEnv env = setUpStartCommand(
+        dtdServices: fakeDtdServices,
+        flutterDeviceOverride: fakeDevice,
+        fs: fs,
+        lspPreviewDetectorOverride: _FakeLspPreviewDetector(
+          onSyncPreviews: () async => emptyPreviews,
+        ),
+        residentRunnerOverride: fakeRunner,
+      );
+
+      final Future<void> runFuture = env.runner.run(const <String>['widget-preview', 'start']);
+      await fakeRunner.started.future;
+      expect(fakeLiveServer.committedFullRestarts, <bool>[false]);
+
+      final SyncPreviewsResponse noopSync = await env.command.syncPreviews();
+      expect(noopSync.compileSuccess, isTrue);
+      expect(noopSync.reloaded, isFalse);
+      expect(fakeDtdServices.postedReloadedEvents, isEmpty);
+      expect(fakeLiveServer.committedFullRestarts, <bool>[false, false]);
+
+      env.command.onChangeDetected(emptyPreviews);
+      await pumpEventQueue();
+      expect(fakeDtdServices.postedReloadedEvents, isEmpty);
+      expect(fakeLiveServer.committedFullRestarts, <bool>[false, false, false]);
+
+      advanceRevisionOnRestart = true;
+      final SyncPreviewsResponse changedSync = await env.command.syncPreviews();
+      expect(changedSync.compileSuccess, isTrue);
+      expect(changedSync.reloaded, isTrue);
+      expect(changedSync.fullRestart, isFalse);
+      expect(fakeDtdServices.postedReloadedEvents, <bool>[false]);
+      expect(fakeLiveServer.committedFullRestarts, <bool>[false, false, false, false]);
+
+      rejectHotReload = true;
+      final SyncPreviewsResponse restartSync = await env.command.syncPreviews();
+      expect(restartSync.compileSuccess, isTrue);
+      expect(restartSync.reloaded, isTrue);
+      expect(restartSync.fullRestart, isTrue);
+      expect(fakeDtdServices.postedReloadedEvents, <bool>[false, true]);
+      expect(fakeLiveServer.committedFullRestarts, <bool>[false, false, false, false, true]);
+
+      await fakeRunner.exitApp();
+      await runFuture;
+    });
   });
 }
 
@@ -817,8 +936,9 @@ class _FailingUpdateCache extends _FakeCacheWithSdkVersion {
 }
 
 class _FakeLspPreviewDetector extends Fake implements LspPreviewDetector {
-  _FakeLspPreviewDetector({this.onWaitForAnalysis});
+  _FakeLspPreviewDetector({this.onSyncPreviews, this.onWaitForAnalysis});
 
+  final Future<FlutterWidgetPreviews?> Function()? onSyncPreviews;
   final Future<void> Function()? onWaitForAnalysis;
 
   @override
@@ -828,6 +948,9 @@ class _FakeLspPreviewDetector extends Fake implements LspPreviewDetector {
   Future<void> waitForAnalysis() async {
     await onWaitForAnalysis?.call();
   }
+
+  @override
+  Future<FlutterWidgetPreviews?> syncPreviews() async => onSyncPreviews?.call();
 
   @override
   Future<void> dispose() async {}
@@ -840,6 +963,35 @@ class _FakeFlutterDevice extends Fake implements FlutterDevice {
   DevFS? devFS;
 }
 
+class _FakeCommitLiveServer extends Fake implements WidgetPreviewLiveServer {
+  final committedFullRestarts = <bool>[];
+
+  @override
+  void recordReloadCommitted({required bool fullRestart}) {
+    committedFullRestarts.add(fullRestart);
+  }
+}
+
+class _FakeWebAssetServer extends Fake implements WebAssetServer {
+  _FakeWebAssetServer({required this.liveServer, required this.webMemoryFS});
+
+  @override
+  final WidgetPreviewLiveServer? liveServer;
+
+  @override
+  final WebMemoryFS webMemoryFS;
+}
+
+class _FakeWebDevFS extends Fake implements WebDevFS {
+  _FakeWebDevFS({required this.baseUri, required this.webAssetServer});
+
+  @override
+  final Uri baseUri;
+
+  @override
+  late WebAssetServer webAssetServer;
+}
+
 class _FakeDevFS extends Fake implements DevFS {
   _FakeDevFS({required this.baseUri});
 
@@ -848,10 +1000,18 @@ class _FakeDevFS extends Fake implements DevFS {
 }
 
 class _FakeLifecycleResidentRunner extends Fake implements ResidentRunner {
-  _FakeLifecycleResidentRunner({this.exitGate, this.onBeforeConnectionInfo});
+  _FakeLifecycleResidentRunner({
+    this.exitGate,
+    this.flutterDevices = const <FlutterDevice>[],
+    this.onBeforeConnectionInfo,
+    this.onRestart,
+  });
 
   final Completer<void>? exitGate;
+  @override
+  final List<FlutterDevice> flutterDevices;
   final Future<void> Function()? onBeforeConnectionInfo;
+  final OperationResult Function(bool fullRestart)? onRestart;
   final started = Completer<void>();
   final _finished = Completer<int>();
   int exitAppCount = 0;
@@ -882,7 +1042,7 @@ class _FakeLifecycleResidentRunner extends Fake implements ResidentRunner {
     bool? pause = false,
     String? reason,
     bool benchmarkMode = false,
-  }) async => OperationResult.ok;
+  }) async => onRestart?.call(fullRestart) ?? OperationResult.ok;
 
   @override
   Future<int> waitForAppToFinish() => _finished.future;

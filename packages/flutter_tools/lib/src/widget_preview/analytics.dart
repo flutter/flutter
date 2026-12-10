@@ -49,6 +49,9 @@ class WidgetPreviewAnalytics {
   /// The analytics event tracking `widget-preview snapshot` completions.
   static const kSnapshotCompleted = 'snapshot-completed';
 
+  /// The analytics event tracking `/live` and `?embed=1` HTML serves.
+  static const kLiveViewOpened = 'live-view-opened';
+
   /// Provided as the label to [kLaunchTime] events if the widget preview scaffold project was
   /// generated as part of the widget previewer starting up.
   static const kScaffoldGeneratedLabel = 'scaffold-generated';
@@ -118,6 +121,18 @@ class WidgetPreviewAnalytics {
         variableName: kSnapshotCompleted,
         elapsedMilliseconds: elapsedMilliseconds,
         label: hasErrors ? 'error' : 'ok',
+      ),
+    );
+  }
+
+  /// Send an analytics event reporting that `/live` or `?embed=1` was served.
+  void reportLiveViewOpened({required bool isEmbed}) {
+    analytics.send(
+      Event.timing(
+        workflow: kWorkflow,
+        variableName: kLiveViewOpened,
+        elapsedMilliseconds: 0,
+        label: isEmbed ? 'embed' : 'live',
       ),
     );
   }

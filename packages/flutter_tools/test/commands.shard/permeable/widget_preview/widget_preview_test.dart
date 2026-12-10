@@ -30,6 +30,7 @@ import 'package:flutter_tools/src/devfs.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
+import 'package:flutter_tools/src/isolated/widget_preview_live_server.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/template.dart';
@@ -205,6 +206,9 @@ class FakeResidentRunner extends Fake implements ResidentRunner {
   Completer<OperationResult>? currentRestartCompleter;
   Completer<void>? appStartedCompleter;
   Completer<DebugConnectionInfo>? connectionInfoCompleter;
+
+  @override
+  List<FlutterDevice> get flutterDevices => const <FlutterDevice>[];
 
   @override
   Future<int> run({
@@ -910,6 +914,7 @@ List<_i1.WidgetPreview> previews() => [
                 required FlutterProject flutterProject,
                 required String projectRootPath,
                 required String target,
+                WidgetPreviewLiveConfig? widgetPreviewLiveConfig,
               }) {
                 device.devFS = FakeDevFS();
                 return fakeResidentRunner;
@@ -1153,6 +1158,7 @@ List<_i1.WidgetPreview> previews() => [
                   required FlutterProject flutterProject,
                   required String projectRootPath,
                   required String target,
+                  WidgetPreviewLiveConfig? widgetPreviewLiveConfig,
                 }) {
                   device.devFS = FakeDevFS();
                   return fakeResidentRunner;

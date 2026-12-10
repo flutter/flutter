@@ -28,7 +28,9 @@ import '../devfs.dart';
 import '../device.dart';
 import '../features.dart';
 import '../hook_runner.dart';
+import '../isolated/devfs_web.dart';
 import '../isolated/resident_web_runner.dart';
+import '../isolated/widget_preview_live_server.dart';
 import '../migrations/widget_preview_gitignore_migration.dart';
 import '../project.dart';
 import '../resident_runner.dart';
@@ -67,6 +69,7 @@ typedef ResidentRunnerFactory = ResidentRunner Function(
   required FlutterProject flutterProject,
   required String projectRootPath,
   required String target,
+  WidgetPreviewLiveConfig? widgetPreviewLiveConfig,
 });
 
 class WidgetPreviewCommand extends FlutterCommand {
@@ -205,6 +208,15 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
         kDisableDtdServiceUuid,
         help: 'Disables the addition of a UUID to the widget preview DTD service and stream.',
         hide: !verbose,
+      )
+      ..addMultiOption(
+        kWebAllowOrigin,
+        help:
+            'Additional HTTP/HTTPS origins allowed for proxied fetch, WebSocket, and iframe '
+            'frame-ancestors requests to the widget preview live server (classic <script> '
+            'loads omit Origin and require Host to match loopback, the configured hostname, '
+            'or an allowed origin).',
+        hide: !verbose,
       );
   }
 
@@ -215,6 +227,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
   static const String kHeadless = WidgetPreviewOptions.kHeadless;
   static const String kIdleTimeout = WidgetPreviewOptions.kIdleTimeout;
   static const kWebServer = 'web-server';
+  static const kWebAllowOrigin = 'web-allow-origin';
   static const kWidgetPreviewScaffoldOutputDir = 'scaffold-output-dir';
   static const kDisableDtdServiceUuid = 'disable-dtd-service-uuid';
 
@@ -612,6 +625,19 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
 
   static const _kDefaultCompileErrorMessage = 'Failed to reload widget preview.';
 
+  WebDevFS? get _webDevFS {
+    final ResidentRunner? app = _widgetPreviewApp;
+    if (app == null) {
+      return null;
+    }
+    for (final FlutterDevice device in app.flutterDevices) {
+      if (device.devFS case final WebDevFS webDevFS) {
+        return webDevFS;
+      }
+    }
+    return null;
+  }
+
   Future<OperationResult?> _performFullRestart() async {
     final ResidentRunner? app = _widgetPreviewApp;
     if (app == null || shutdownHooks.isShuttingDown) {
@@ -622,6 +648,9 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
     OperationResult? result;
     try {
       result = await app.restart(fullRestart: true);
+      if (result.isOk) {
+        _webDevFS?.webAssetServer.liveServer?.recordReloadCommitted(fullRestart: true);
+      }
       return result;
     } finally {
       if (wasConnected && (result == null || !result.isOk) && !_isPreviewerInactive) {
@@ -630,29 +659,57 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
     }
   }
 
-  Future<({OperationResult? result, bool fullRestart})> _runGuardedReload({
+  Future<({OperationResult? result, bool fullRestart, bool didChange})> _runGuardedReload({
     required bool allowEmptyPending,
+    bool didUpdateGeneratedPreviews = false,
   }) {
     return _reloadMutex.runGuarded(() async {
       final _PendingReload? pending = _pendingReload;
       _pendingReload = null;
       if ((!allowEmptyPending && pending == null) || _isPreviewerInactive) {
-        return (result: null, fullRestart: false);
+        return (result: null, fullRestart: false, didChange: false);
       }
       if (pending == .hotRestart) {
         final OperationResult? restartResult = await _performFullRestart();
-        return (result: restartResult, fullRestart: restartResult != null);
+        return (
+          result: restartResult,
+          fullRestart: restartResult != null,
+          didChange: restartResult != null && restartResult.isOk,
+        );
       }
-      final OperationResult result = await _widgetPreviewApp!.restart();
+      final ResidentRunner app = _widgetPreviewApp!;
+      final WebDevFS? webDevFS = _webDevFS;
+      final int? revisionBefore = webDevFS?.webAssetServer.webMemoryFS.revision;
+      final bool assetChanged =
+          app is ResidentWebRunner &&
+          app.assetBundle.needsBuild(manifestPath: app.flutterProject.pubspecFile.path);
+      final OperationResult result = await app.restart();
       if (result case OperationResult(
         isOk: false,
         updateFSReport: UpdateFSReport(hotReloadRejected: true),
       )) {
         logger.printStatus(kHotReloadRejectedMessage);
         final OperationResult? restartResult = await _performFullRestart();
-        return (result: restartResult, fullRestart: restartResult != null);
+        return (
+          result: restartResult,
+          fullRestart: restartResult != null,
+          didChange: restartResult != null && restartResult.isOk,
+        );
       }
-      return (result: result, fullRestart: false);
+      final int? revisionAfter = webDevFS?.webAssetServer.webMemoryFS.revision;
+      if (result.isOk) {
+        if (assetChanged && revisionBefore != null && revisionAfter == revisionBefore) {
+          webDevFS?.webAssetServer.webMemoryFS.incrementRevision();
+        }
+        webDevFS?.webAssetServer.liveServer?.recordReloadCommitted(fullRestart: false);
+      }
+      final bool didChange =
+          result.isOk &&
+          (didUpdateGeneratedPreviews ||
+              revisionBefore == null ||
+              revisionAfter != revisionBefore ||
+              assetChanged);
+      return (result: result, fullRestart: false, didChange: didChange);
     });
   }
 
@@ -673,10 +730,9 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
     final reloadCompleter = Completer<void>();
     _pendingReloadCompleter = reloadCompleter;
     try {
-      final (:OperationResult? result, :bool fullRestart) = await _runGuardedReload(
-        allowEmptyPending: false,
-      );
-      if (result != null && result.isOk && !_isPreviewerInactive) {
+      final (:OperationResult? result, :bool fullRestart, :bool didChange) =
+          await _runGuardedReload(allowEmptyPending: false);
+      if (result != null && result.isOk && didChange && !_isPreviewerInactive) {
         await _dtdService.postPreviewReloaded(fullRestart: fullRestart);
       }
     } on Object catch (e, st) {
@@ -722,13 +778,16 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
               p.packageName != null && (p.hasError || p.dependencyHasErrors),
         )
         .length;
+    var didUpdateGeneratedPreviews = false;
     if (latestPreviews != _lastGeneratedPreviews) {
+      didUpdateGeneratedPreviews = true;
       _lastGeneratedPreviews = latestPreviews;
       _previewCodeGenerator.populatePreviewsInGeneratedPreviewScaffold(latestPreviews);
     }
 
-    final (:OperationResult? result, :bool fullRestart) = await _runGuardedReload(
+    final (:OperationResult? result, :bool fullRestart, :bool didChange) = await _runGuardedReload(
       allowEmptyPending: true,
+      didUpdateGeneratedPreviews: didUpdateGeneratedPreviews,
     );
 
     if (result == null) {
@@ -751,7 +810,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
       }
     }
 
-    if (compileSuccess) {
+    if (compileSuccess && didChange) {
       if (_isPreviewerInactive) {
         return _noOpSyncResponse(errorPreviewCount: errorPreviewCount, fullRestart: fullRestart);
       }
@@ -763,7 +822,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
       compileSuccess: compileSuccess,
       errorPreviewCount: errorPreviewCount,
       fullRestart: fullRestart,
-      reloaded: compileSuccess,
+      reloaded: compileSuccess && didChange,
     );
   }
 
@@ -922,6 +981,10 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
         if (boolArg(kLaunchPreviewer) && !_shutdownRequested) {
           final appStarted = Completer<void>();
           final connectionInfo = Completer<DebugConnectionInfo>();
+          final liveConfig = WidgetPreviewLiveConfig(
+            dtdServices: _dtdService,
+            allowedOrigins: stringsArg(kWebAllowOrigin),
+          );
           _widgetPreviewApp = _residentRunnerFactoryOverride != null
               ? _residentRunnerFactoryOverride(
                   flutterDevice,
@@ -929,6 +992,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
                   debuggingOptions: debuggingOptions,
                   flutterProject: widgetPreviewScaffoldProject,
                   projectRootPath: widgetPreviewScaffoldProject.directory.absolute.path,
+                  widgetPreviewLiveConfig: liveConfig,
                 )
               : ResidentWebRunner(
                   flutterDevice,
@@ -952,6 +1016,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
                   // TODO(bkonyi): consider removing if we stop placing the scaffold in $TMP.
                   // See https://github.com/flutter/flutter/issues/179036
                   projectRootPath: widgetPreviewScaffoldProject.directory.absolute.path,
+                  widgetPreviewLiveConfig: liveConfig,
                 );
           unawaited(
             _widgetPreviewApp!.run(
@@ -960,6 +1025,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
             ),
           );
           await appStarted.future;
+          _webDevFS?.webAssetServer.liveServer?.recordReloadCommitted(fullRestart: false);
           final Uri applicationUrl = flutterDevice.devFS!.baseUri!;
           final Uri dtdUri = _dtdService.dtdUri!;
           _webPreviewUri = applicationUrl;
