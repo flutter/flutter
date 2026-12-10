@@ -1404,7 +1404,7 @@ std::shared_ptr<Texture> DisplayListToTexture(
 }
 
 bool RenderToTarget(ContentContext& context,
-                    RenderTarget render_target,
+                    const RenderTarget& render_target,
                     const sk_sp<flutter::DisplayList>& display_list,
                     Rect cull_rect,
                     bool reset_host_buffer,

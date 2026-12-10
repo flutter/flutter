@@ -498,7 +498,7 @@ std::shared_ptr<Texture> DisplayListToTexture(
 /// If [is_onscreen] is true, then the onscreen command buffer will be
 /// submitted via Context::SubmitOnscreen.
 bool RenderToTarget(ContentContext& context,
-                    RenderTarget render_target,
+                    const RenderTarget& render_target,
                     const sk_sp<flutter::DisplayList>& display_list,
                     Rect cull_rect,
                     bool reset_host_buffer,
