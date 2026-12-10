@@ -456,15 +456,14 @@ bool StandardMethodCodec::DecodeAndProcessResponseEnvelopeInternal(
         std::cerr << "Invalid error envelope; code is not a string.\n";
         return false;
       }
-      const auto* message_string = std::get_if<std::string>(&message);
-      if (!message_string && !message.IsNull()) {
+      std::string message_value;
+      if (const auto* s = std::get_if<std::string>(&message)) {
+        message_value = *s;
+      } else if (!message.IsNull()) {
         std::cerr
             << "Invalid error envelope; message is not a string or null.\n";
         return false;
       }
-      const std::string empty_message;
-      const std::string& message_value =
-          message_string ? *message_string : empty_message;
       if (details.IsNull()) {
         result->Error(*code_string, message_value);
       } else {
