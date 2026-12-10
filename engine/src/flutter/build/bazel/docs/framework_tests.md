@@ -345,8 +345,8 @@ bazel test //packages/flutter_tools:desktop_shard   # flutter build linux, flutt
 bazel test //packages/flutter_tools:project_shard   # flutter test in the three projects with build hooks: the tool run in a project
 bazel test //:build_tests                           # flutter build apk|linux|web over the example and test apps (dev/bots' build_tests): Gradle from the network
 bazel test //:android_tool_tests                    # flutter build apk: the engine's Android artifacts, the SDK and the JDK from the build; Gradle from the network
-bazel test //:apple_tool_tests                      # a Mac host: flutter build macos|ios through Xcode, CocoaPods and Swift Package Manager against the facsimile's universal frameworks -- the cases that sign nothing
-bazel test //:apple_signed_tool_tests               # the files that sign for an iOS device, on a Mac with a development certificate (manual)
+bazel test //:apple_tool_tests                      # a Mac host: flutter build macos|ios through Xcode, CocoaPods and Swift Package Manager against the facsimile's universal frameworks -- the cases that want no signing identity
+bazel test //:apple_signed_tool_tests               # the files that sign for an iOS device and the one case that wants a development team, on a Mac with a development certificate (manual)
 bazel test //dev/bots:tests //dev/tools/gen_keycodes:tests
 ```
 

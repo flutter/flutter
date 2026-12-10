@@ -445,12 +445,13 @@ trap 'kill "$display_pid" 2>/dev/null' EXIT
     # ~/Library/Preferences/com.apple.security.plist: under a home of the
     # test's own it sees the System keychain alone, never the login keychain
     # with the developer's identity, so `flutter create` writes no
-    # DEVELOPMENT_TEAM and a device build has nothing to sign with
-    # (flutter_build_with_compilation_error_test's ios case
-    # passes from the checkout and failed in the facsimile -- the tool, finding
-    # no team, printed its development-team hint in place of Xcode's output).
+    # DEVELOPMENT_TEAM and a device build has nothing to sign with (and of a
+    # failed device build of a project without a team the tool prints its
+    # development-team hint in place of Xcode's output:
+    # flutter_build_with_compilation_error_test's ios case).
     # The developer's search list, copied into the test's home, for the tests
-    # that build with Xcode outside the sandbox; the keychains themselves stay
+    # that build with Xcode outside the sandbox -- they then see the keychains
+    # a shell of the developer's sees; the keychains themselves stay
     # where they are. Bazel's test environment carries no HOME, so the
     # developer's home is the account's (dscl's NFSHomeDirectory), and
     # `security` writes the list into an existing ~/Library/Preferences only.
