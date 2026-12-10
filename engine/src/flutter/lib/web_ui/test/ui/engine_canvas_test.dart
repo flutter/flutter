@@ -496,30 +496,7 @@ Future<void> testMain() async {
   });
 
   test('drawImageNine rounds fractional center coordinates to nearest integer', () async {
-    const red = ui.Color(0xFFFF0000);
-    const green = ui.Color(0xFF00FF00);
-    const blue = ui.Color(0xFF0000FF);
-    const yellow = ui.Color(0xFFFFFF00);
-
-    const redRgba = 0xFF0000FF;
-    const greenRgba = 0x00FF00FF;
-    const blueRgba = 0x0000FFFF;
-    const yellowRgba = 0xFFFF00FF;
-
-    // 8x8 source with distinct 1px concentric rings:
-    //   ring 0 (outer border): red
-    //   ring 1 (coords 1..6):  green
-    //   ring 2 (coords 2..5):  blue
-    //   core   (coords 3..4):  yellow
-    final ui.Picture sourcePicture = drawPicture((ui.Canvas canvas) {
-      final paint = ui.Paint()..isAntiAlias = false;
-      canvas.drawRect(const ui.Rect.fromLTRB(0, 0, 8, 8), paint..color = red);
-      canvas.drawRect(const ui.Rect.fromLTRB(1, 1, 7, 7), paint..color = green);
-      canvas.drawRect(const ui.Rect.fromLTRB(2, 2, 6, 6), paint..color = blue);
-      canvas.drawRect(const ui.Rect.fromLTRB(3, 3, 5, 5), paint..color = yellow);
-    });
-    final ui.Image sourceImage = await sourcePicture.toImage(8, 8);
-    sourcePicture.dispose();
+    final ui.Image sourceImage = await _createConcentricRingsImage();
 
     Future<ByteData> renderNineSlice(ui.Rect center) async {
       final ui.Picture picture = drawPicture((ui.Canvas canvas) {
@@ -539,8 +516,6 @@ Future<void> testMain() async {
       return bytes;
     }
 
-    int pixelAt(ByteData bytes, int x, int y) => bytes.getUint32((y * 16 + x) * 4);
-
     try {
       // (1.6, 1.6, 6.4, 6.4) rounds to (2, 2, 6, 6): 2px fixed border on all sides
       // (red + green) and the 4x4 inner region (blue ring + yellow core) stretched 3x.
@@ -549,20 +524,20 @@ Future<void> testMain() async {
       );
       final ByteData expected2266 = await renderNineSlice(const ui.Rect.fromLTRB(2, 2, 6, 6));
 
-      expect(pixelAt(rounded2266, 0, 0), redRgba);
-      expect(pixelAt(rounded2266, 1, 1), greenRgba);
-      expect(pixelAt(rounded2266, 1, 8), greenRgba);
-      expect(pixelAt(rounded2266, 8, 1), greenRgba);
-      expect(pixelAt(rounded2266, 14, 8), greenRgba);
-      expect(pixelAt(rounded2266, 8, 14), greenRgba);
-      expect(pixelAt(rounded2266, 15, 15), redRgba);
-      expect(pixelAt(rounded2266, 2, 2), blueRgba);
-      expect(pixelAt(rounded2266, 2, 8), blueRgba);
-      expect(pixelAt(rounded2266, 8, 2), blueRgba);
-      expect(pixelAt(rounded2266, 13, 8), blueRgba);
-      expect(pixelAt(rounded2266, 8, 13), blueRgba);
-      expect(pixelAt(rounded2266, 13, 13), blueRgba);
-      expect(pixelAt(rounded2266, 8, 8), yellowRgba);
+      expect(_pixelAt(rounded2266, 16, 0, 0), _redRgba);
+      expect(_pixelAt(rounded2266, 16, 1, 1), _greenRgba);
+      expect(_pixelAt(rounded2266, 16, 1, 8), _greenRgba);
+      expect(_pixelAt(rounded2266, 16, 8, 1), _greenRgba);
+      expect(_pixelAt(rounded2266, 16, 14, 8), _greenRgba);
+      expect(_pixelAt(rounded2266, 16, 8, 14), _greenRgba);
+      expect(_pixelAt(rounded2266, 16, 15, 15), _redRgba);
+      expect(_pixelAt(rounded2266, 16, 2, 2), _blueRgba);
+      expect(_pixelAt(rounded2266, 16, 2, 8), _blueRgba);
+      expect(_pixelAt(rounded2266, 16, 8, 2), _blueRgba);
+      expect(_pixelAt(rounded2266, 16, 13, 8), _blueRgba);
+      expect(_pixelAt(rounded2266, 16, 8, 13), _blueRgba);
+      expect(_pixelAt(rounded2266, 16, 13, 13), _blueRgba);
+      expect(_pixelAt(rounded2266, 16, 8, 8), _yellowRgba);
       expect(Uint8List.sublistView(rounded2266), Uint8List.sublistView(expected2266));
 
       // (2.4, 2.4, 5.6, 5.6) also rounds to (2, 2, 6, 6).
@@ -577,12 +552,12 @@ Future<void> testMain() async {
       );
       final ByteData expected2277 = await renderNineSlice(const ui.Rect.fromLTRB(2, 2, 7, 7));
 
-      expect(pixelAt(roundedHalf, 2, 8), blueRgba);
-      expect(pixelAt(roundedHalf, 8, 2), blueRgba);
-      expect(pixelAt(roundedHalf, 13, 8), greenRgba);
-      expect(pixelAt(roundedHalf, 8, 13), greenRgba);
-      expect(pixelAt(roundedHalf, 15, 8), redRgba);
-      expect(pixelAt(roundedHalf, 8, 15), redRgba);
+      expect(_pixelAt(roundedHalf, 16, 2, 8), _blueRgba);
+      expect(_pixelAt(roundedHalf, 16, 8, 2), _blueRgba);
+      expect(_pixelAt(roundedHalf, 16, 13, 8), _greenRgba);
+      expect(_pixelAt(roundedHalf, 16, 8, 13), _greenRgba);
+      expect(_pixelAt(roundedHalf, 16, 15, 8), _redRgba);
+      expect(_pixelAt(roundedHalf, 16, 8, 15), _redRgba);
       expect(Uint8List.sublistView(roundedHalf), Uint8List.sublistView(expected2277));
     } finally {
       sourceImage.dispose();
@@ -620,7 +595,6 @@ Future<void> testMain() async {
     try {
       for (final (:ui.Rect input, :List<int> expected) in cases) {
         canvas.drawImageNine(image, input, dst, paint);
-        expect(backend.recordedCenters.last, isA<Int32List>());
         expect(backend.recordedCenters.last, orderedEquals(expected), reason: '$input');
       }
       // Every previously forwarded buffer retains its own values (no shared scratch aliasing).
@@ -691,23 +665,7 @@ Future<void> testMain() async {
   });
 
   test('drawImageNine preserves distinct fractional centers across calls and handles degenerate centers', () async {
-    const red = ui.Color(0xFFFF0000);
-    const green = ui.Color(0xFF00FF00);
-    const blue = ui.Color(0xFF0000FF);
-    const yellow = ui.Color(0xFFFFFF00);
-
-    const greenRgba = 0x00FF00FF;
-    const blueRgba = 0x0000FFFF;
-
-    final ui.Picture sourcePicture = drawPicture((ui.Canvas canvas) {
-      final paint = ui.Paint()..isAntiAlias = false;
-      canvas.drawRect(const ui.Rect.fromLTRB(0, 0, 8, 8), paint..color = red);
-      canvas.drawRect(const ui.Rect.fromLTRB(1, 1, 7, 7), paint..color = green);
-      canvas.drawRect(const ui.Rect.fromLTRB(2, 2, 6, 6), paint..color = blue);
-      canvas.drawRect(const ui.Rect.fromLTRB(3, 3, 5, 5), paint..color = yellow);
-    });
-    final ui.Image sourceImage = await sourcePicture.toImage(8, 8);
-    sourcePicture.dispose();
+    final ui.Image sourceImage = await _createConcentricRingsImage();
 
     final ui.Picture picture = drawPicture((ui.Canvas canvas) {
       final paint = ui.Paint()
@@ -720,7 +678,8 @@ Future<void> testMain() async {
         const ui.Rect.fromLTRB(0, 0, 16, 16),
         paint,
       );
-      // Rounds to (2, 2, 7, 7): x=13 in [16..32) (global x=29) is inside the fixed green border.
+      // Rounds to (2, 2, 7, 7): src x=6 (green) lies inside the stretched center
+      // [2..7), so local x=13 in [16..32) (global x=29) samples green.
       canvas.drawImageNine(
         sourceImage,
         const ui.Rect.fromLTRB(1.5, 1.5, 6.5, 6.5),
@@ -747,16 +706,37 @@ Future<void> testMain() async {
       final ByteData bytes = (await rendered.toByteData())!;
       rendered.dispose();
 
-      int pixelAt(int x, int y) => bytes.getUint32((y * 48 + x) * 4);
-      expect(pixelAt(2, 8), blueRgba);
-      expect(pixelAt(13, 8), blueRgba);
-      expect(pixelAt(18, 8), blueRgba);
-      expect(pixelAt(29, 8), greenRgba);
+      expect(_pixelAt(bytes, 48, 2, 8), _blueRgba);
+      expect(_pixelAt(bytes, 48, 13, 8), _blueRgba);
+      expect(_pixelAt(bytes, 48, 18, 8), _blueRgba);
+      expect(_pixelAt(bytes, 48, 29, 8), _greenRgba);
     } finally {
       picture.dispose();
       sourceImage.dispose();
     }
   });
+}
+
+const int _redRgba = 0xFF0000FF;
+const int _greenRgba = 0x00FF00FF;
+const int _blueRgba = 0x0000FFFF;
+const int _yellowRgba = 0xFFFF00FF;
+
+int _pixelAt(ByteData bytes, int width, int x, int y) => bytes.getUint32((y * width + x) * 4);
+
+/// Creates an 8x8 image with distinct 1px concentric rings:
+/// ring 0 (outer border) red, ring 1 green, ring 2 blue, and 2x2 core yellow.
+Future<ui.Image> _createConcentricRingsImage() async {
+  final ui.Picture sourcePicture = drawPicture((ui.Canvas canvas) {
+    final paint = ui.Paint()..isAntiAlias = false;
+    canvas.drawRect(const ui.Rect.fromLTRB(0, 0, 8, 8), paint..color = const ui.Color(0xFFFF0000));
+    canvas.drawRect(const ui.Rect.fromLTRB(1, 1, 7, 7), paint..color = const ui.Color(0xFF00FF00));
+    canvas.drawRect(const ui.Rect.fromLTRB(2, 2, 6, 6), paint..color = const ui.Color(0xFF0000FF));
+    canvas.drawRect(const ui.Rect.fromLTRB(3, 3, 5, 5), paint..color = const ui.Color(0xFFFFFF00));
+  });
+  final ui.Image sourceImage = await sourcePicture.toImage(8, 8);
+  sourcePicture.dispose();
+  return sourceImage;
 }
 
 class _RecordingDrawImageNineCanvas implements BackendCanvas {

@@ -198,6 +198,7 @@ class StackScope {
     return pointer;
   }
 
+  /// Copies [values] into a native `Int32` array scoped to this [StackScope].
   Pointer<Int32> convertInt32ListToNative(Int32List values) {
     final Pointer<Int32> pointer = allocInt32Array(values.length);
     for (var i = 0; i < values.length; i++) {
