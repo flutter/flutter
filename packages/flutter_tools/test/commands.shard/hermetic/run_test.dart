@@ -541,7 +541,11 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          context: TestFlutterCommandContext(toolContext: toolContext),
+          context: TestFlutterCommandContext(
+            analytics: fakeAnalytics,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
         final mockDevice = FakeDevice(sdkNameAndVersion: 'iOS 13')..startAppSuccess = false;
 
@@ -595,7 +599,11 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          context: TestFlutterCommandContext(toolContext: toolContext),
+          context: TestFlutterCommandContext(
+            analytics: fakeAnalytics,
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
         final mockDevice = FakeDevice(sdkNameAndVersion: 'iOS 13')..startAppSuccess = false;
 
@@ -1053,7 +1061,10 @@ void main() {
         ];
         final command = TestRunCommandForUsageValues(
           devices: devices,
-          context: TestFlutterCommandContext(toolContext: toolContext),
+          context: TestFlutterCommandContext(
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
@@ -1098,7 +1109,10 @@ void main() {
         ];
         final command = TestRunCommandForUsageValues(
           devices: devices,
-          context: TestFlutterCommandContext(toolContext: toolContext),
+          context: TestFlutterCommandContext(
+            featureFlags: FakeFeatureFlags(),
+            toolContext: toolContext,
+          ),
         );
         final CommandRunner<void> runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,

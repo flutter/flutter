@@ -14,6 +14,7 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/upgrade.dart';
+import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/version.dart';
 
 import '../../src/common.dart';
@@ -48,9 +49,11 @@ void main() {
       processManager: processManager,
       systemClock: SystemClock.fixed(DateTime.utc(2026)),
     );
+    final featureFlags = TestFeatureFlags();
     final command = UpgradeCommand(
       context: TestUpgradeCommandContext(
-        featureFlags: TestFeatureFlags(),
+        featureFlags: featureFlags,
+        pub: Pub(featureFlags: featureFlags, toolContext: toolContext),
         toolContext: toolContext,
       ),
       verboseHelp: false,

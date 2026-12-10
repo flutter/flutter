@@ -694,7 +694,11 @@ Future<BuildAppBundleCommand> runBuildAppBundleCommand(
     ),
     templateLocator: TemplateLocator(flutterRoot: flutterRoot),
     templateRenderer: const MustacheTemplateRenderer(),
-    context: TestFlutterCommandContext(toolContext: toolContext),
+    context: TestFlutterCommandContext(
+      analytics: resolvedAnalytics,
+      featureFlags: featureFlags,
+      toolContext: toolContext,
+    ),
   );
   final CommandRunner<void> runner = createTestCommandRunner(
     command,

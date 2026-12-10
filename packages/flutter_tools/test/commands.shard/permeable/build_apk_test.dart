@@ -1143,7 +1143,11 @@ Future<BuildApkCommand> runBuildApkCommand(
         ),
     androidContext: androidContext,
     buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-    context: TestFlutterCommandContext(toolContext: toolContext),
+    context: TestFlutterCommandContext(
+      analytics: resolvedAnalytics,
+      featureFlags: featureFlags,
+      toolContext: toolContext,
+    ),
   );
   final CommandRunner<void> runner = createTestCommandRunner(
     command,

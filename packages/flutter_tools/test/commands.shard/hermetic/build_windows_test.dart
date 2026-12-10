@@ -107,10 +107,16 @@ void main() {
         config: FakeConfig(),
       ),
     );
+    final FeatureFlags resolvedFeatureFlags =
+        featureFlags ?? TestFeatureFlags(isWindowsEnabled: true);
     return BuildWindowsCommand(
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: featureFlags ?? TestFeatureFlags(isWindowsEnabled: true),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      featureFlags: resolvedFeatureFlags,
+      context: TestFlutterCommandContext(
+        analytics: fakeAnalytics,
+        featureFlags: resolvedFeatureFlags,
+        toolContext: toolContext,
+      ),
       verboseHelp: verboseHelp,
       visualStudio: visualStudio ?? FakeVisualStudio(),
     );

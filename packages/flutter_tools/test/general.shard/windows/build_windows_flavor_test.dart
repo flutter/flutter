@@ -188,7 +188,11 @@ void main() {
     final command = BuildWindowsCommand(
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: TestFlutterCommandContext(
+        analytics: fakeAnalytics,
+        featureFlags: TestFeatureFlags(isWindowsEnabled: true),
+        toolContext: toolContext,
+      ),
       verboseHelp: false,
       visualStudio: fakeVisualStudio,
     );
@@ -233,7 +237,11 @@ void main() {
     final command = BuildWindowsCommand(
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: TestFlutterCommandContext(
+        analytics: fakeAnalytics,
+        featureFlags: TestFeatureFlags(isWindowsEnabled: true),
+        toolContext: toolContext,
+      ),
       verboseHelp: false,
       visualStudio: fakeVisualStudio,
     );

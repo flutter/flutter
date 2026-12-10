@@ -1615,7 +1615,7 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   UserMessages get userMessages => toolContext.userMessages;
 
   @override
-  VisualStudio get visualStudio => VisualStudio(toolContext: toolContext);
+  late final VisualStudio visualStudio = VisualStudio(toolContext: toolContext);
 
   @override
   XCDevice get xcdevice => appleContext.xcdevice;

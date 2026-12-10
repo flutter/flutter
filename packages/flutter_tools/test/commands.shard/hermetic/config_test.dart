@@ -63,6 +63,7 @@ void main() {
   });
 
   ConfigCommand createConfigCommand({
+    Analytics? analytics,
     Config? config,
     Logger? logger,
     Platform? platform,
@@ -90,6 +91,7 @@ void main() {
     return ConfigCommand(
       verboseHelp: verboseHelp,
       context: TestConfigCommandContext(
+        analytics: analytics ?? fakeAnalytics,
         androidSdk: androidSdk,
         androidStudio: androidStudio,
         config:

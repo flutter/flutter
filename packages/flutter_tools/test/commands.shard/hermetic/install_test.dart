@@ -42,7 +42,7 @@ void main() {
 
     InstallCommand createInstallCommand(ApplicationPackageFactory applicationPackageFactory) =>
         InstallCommand(
-          context: _TestInstallCommandContext(
+          context: TestInstallCommandContext(
             applicationPackageFactory: applicationPackageFactory,
             deviceManager: deviceManager,
             fs: fileSystem,
@@ -202,19 +202,6 @@ void main() {
       expect(testLogger.errorText, contains('ADB failed'));
     });
   });
-}
-
-class _TestInstallCommandContext extends TestTargetDevicesCommandContext
-    implements InstallCommandContext {
-  _TestInstallCommandContext({
-    required this.applicationPackageFactory,
-    super.deviceManager,
-    super.fs,
-    super.logger,
-  });
-
-  @override
-  final ApplicationPackageFactory applicationPackageFactory;
 }
 
 class FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {

@@ -4,7 +4,6 @@
 
 import 'package:meta/meta.dart';
 
-import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -12,7 +11,6 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/process.dart';
-import '../base/terminal.dart';
 import '../base/time.dart';
 import '../base/utils.dart';
 import '../cache.dart';
@@ -32,14 +30,11 @@ const _flutterInstallDocs = 'https://flutter.dev/setup';
 /// Dependencies required by [UpgradeCommand] and [UpgradeCommandRunner].
 abstract interface class UpgradeCommandContext
     implements
-        BotDetectorProvider,
         FlutterCommandContext,
         GitProvider,
         PersistentToolStateProvider,
-        ProcessManagerProvider,
         ProcessUtilsProvider,
-        PubProvider,
-        TerminalProvider {}
+        PubProvider {}
 
 class UpgradeCommand extends FlutterCommand<UpgradeCommandContext> {
   UpgradeCommand({
@@ -490,17 +485,17 @@ class UpgradeCommandRunner {
   @protected
   Future<void> updatePackages(FlutterVersion flutterVersion) async {
     final UpgradeCommandContext(
-      :FeatureFlags featureFlags,
       :FileSystem fs,
       :Logger logger,
       :FlutterProjectFactory projectFactory,
+      :Pub pub,
     ) = _context;
     logger.printStatus('');
     logger.printStatus(flutterVersion.toString());
     final String? projectRoot = findProjectRoot(fs);
     if (projectRoot != null) {
       logger.printStatus('');
-      await Pub(featureFlags: featureFlags, toolContext: _context.toolContext).get(
+      await pub.get(
         context: PubContext.pubUpgrade,
         project: projectFactory.fromDirectory(fs.directory(projectRoot)),
         upgrade: true,

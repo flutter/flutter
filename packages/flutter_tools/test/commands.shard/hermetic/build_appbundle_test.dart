@@ -146,7 +146,7 @@ flutter:
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       templateLocator: const TemplateLocator(flutterRoot: ''),
       templateRenderer: const MustacheTemplateRenderer(),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: TestFlutterCommandContext(analytics: fakeAnalytics, toolContext: toolContext),
     );
 
     await createTestCommandRunner(
@@ -169,7 +169,10 @@ flutter:
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       templateLocator: const TemplateLocator(flutterRoot: ''),
       templateRenderer: const MustacheTemplateRenderer(),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(isHcppEnabled: true),
+        toolContext: toolContext,
+      ),
     );
 
     final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -268,7 +271,11 @@ flutter:
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         templateLocator: const TemplateLocator(flutterRoot: ''),
         templateRenderer: const MustacheTemplateRenderer(),
-        context: TestFlutterCommandContext(toolContext: toolContext),
+        context: TestFlutterCommandContext(
+          analytics: fakeAnalytics,
+          featureFlags: featureFlags ?? TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(
         analytics: fakeAnalytics,

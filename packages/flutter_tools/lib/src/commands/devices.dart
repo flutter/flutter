@@ -53,8 +53,7 @@ class DevicesCommand extends FlutterCommand<DevicesCommandContext> {
   @override
   Future<void> validateCommand() {
     if (argResults?['timeout'] != null) {
-      final Logger logger = context.logger;
-      final Terminal terminal = context.terminal;
+      final DevicesCommandContext(:Logger logger, :Terminal terminal) = context;
       logger.printWarning(
         '${terminal.warningMark} The "--timeout" argument is deprecated; use "--${FlutterOptions.kDeviceTimeout}" instead.',
       );

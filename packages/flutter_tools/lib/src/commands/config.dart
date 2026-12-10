@@ -263,9 +263,7 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final Logger logger = context.logger;
-    final Config config = context.config;
-    final FileSystem fs = context.fs;
+    final ConfigCommandContext(:Config config, :FileSystem fs, :Logger logger) = context;
 
     final List<String> rest = argResults!.rest;
     if (rest.isNotEmpty) {

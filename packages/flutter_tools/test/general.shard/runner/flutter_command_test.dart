@@ -401,6 +401,7 @@ void main() {
 
       final ToolContext toolContext = createToolContext(systemClock: clock);
       final flutterCommand = DummyFlutterCommand(
+        analytics: fakeAnalytics,
         toolContext: toolContext,
         commandFunction: () async {
           return const FlutterCommandResult(ExitStatus.success);
@@ -429,6 +430,7 @@ void main() {
 
       final ToolContext toolContext = createToolContext(systemClock: clock);
       final flutterCommand = DummyFlutterCommand(
+        analytics: fakeAnalytics,
         toolContext: toolContext,
         commandFunction: () async {
           return const FlutterCommandResult(ExitStatus.warning);
@@ -457,6 +459,7 @@ void main() {
 
       final ToolContext toolContext = createToolContext(systemClock: clock);
       final flutterCommand = DummyFlutterCommand(
+        analytics: fakeAnalytics,
         toolContext: toolContext,
         commandFunction: () async {
           throwToolExit('fail');
@@ -559,6 +562,7 @@ void main() {
           systemClock: clock,
         );
         final flutterCommand = DummyFlutterCommand(
+          analytics: fakeAnalytics,
           toolContext: toolContext,
           commandFunction: () async {
             final c = Completer<void>();
@@ -632,7 +636,10 @@ void main() {
       clock.times = <int>[1000, 2000];
 
       final ToolContext toolContext = createToolContext(systemClock: clock);
-      final flutterCommand = DummyFlutterCommand(toolContext: toolContext);
+      final flutterCommand = DummyFlutterCommand(
+        analytics: fakeAnalytics,
+        toolContext: toolContext,
+      );
       createTestCommandRunner(flutterCommand, fakeAnalytics, toolContext);
       await flutterCommand.run();
 
@@ -654,7 +661,11 @@ void main() {
       clock.times = <int>[1000, 2000];
 
       final ToolContext toolContext = createToolContext(systemClock: clock);
-      final flutterCommand = DummyFlutterCommand(noUsagePath: true, toolContext: toolContext);
+      final flutterCommand = DummyFlutterCommand(
+        analytics: fakeAnalytics,
+        noUsagePath: true,
+        toolContext: toolContext,
+      );
       createTestCommandRunner(flutterCommand, fakeAnalytics, toolContext);
       await flutterCommand.run();
 
@@ -686,6 +697,7 @@ void main() {
 
       final ToolContext toolContext = createToolContext(systemClock: clock);
       final flutterCommand = DummyFlutterCommand(
+        analytics: fakeAnalytics,
         toolContext: toolContext,
         commandFunction: () async => commandResult,
       );
@@ -711,6 +723,7 @@ void main() {
 
       final ToolContext toolContext = createToolContext(systemClock: clock);
       final flutterCommand = DummyFlutterCommand(
+        analytics: fakeAnalytics,
         toolContext: toolContext,
         commandFunction: () async {
           throwToolExit('fail');
@@ -810,12 +823,13 @@ void main() {
 
     test('reports the enable-hcpp feature flag to gradle as the injected default', () async {
       final ToolContext toolContext = createToolContext();
-      final command = DummyHcppFlutterCommand(toolContext: toolContext);
+      final featureFlags = TestFeatureFlags(isHcppEnabled: true);
+      final command = DummyHcppFlutterCommand(featureFlags: featureFlags, toolContext: toolContext);
       await createTestCommandRunner(
         command,
         null,
         toolContext,
-        TestFeatureFlags(isHcppEnabled: true),
+        featureFlags,
       ).run(<String>['dummy']);
       final BuildInfo buildInfo = await command.getBuildInfo(forcedBuildMode: BuildMode.debug);
       expect(buildInfo.androidGradleConfig.enableHcpp, isTrue);
@@ -824,12 +838,13 @@ void main() {
 
     test('an explicit --[no-]enable-hcpp overrides the enable-hcpp feature flag default', () async {
       final ToolContext toolContext = createToolContext();
-      final command = DummyHcppFlutterCommand(toolContext: toolContext);
+      final featureFlags = TestFeatureFlags(isHcppEnabled: true);
+      final command = DummyHcppFlutterCommand(featureFlags: featureFlags, toolContext: toolContext);
       await createTestCommandRunner(
         command,
         null,
         toolContext,
-        TestFeatureFlags(isHcppEnabled: true),
+        featureFlags,
       ).run(<String>['dummy', '--no-enable-hcpp']);
       final BuildInfo buildInfo = await command.getBuildInfo(forcedBuildMode: BuildMode.debug);
       expect(buildInfo.androidGradleConfig.enableHcpp, isFalse);
@@ -1920,19 +1935,19 @@ Use the "flutter config" command to enable feature flags.''',
         final ToolContext toolContext = createToolContext(
           processManagerOverride: FakeProcessManager.any(),
         );
-        final flutterCommand = DummyFlutterCommand(packagesPath: 'foo', toolContext: toolContext);
-        createTestCommandRunner(
-          flutterCommand,
-          null,
-          toolContext,
-          const FakeFeatureFlags(
-            allFeatures: <FakeFeature>[
-              FakeFeature(name: 'Foo', enabled: true),
-              FakeFeature(name: 'Bar', runtimeId: 'bar_feature', enabled: false),
-              FakeFeature(name: 'Buzz', runtimeId: 'buzz_feature', enabled: true),
-            ],
-          ),
+        const featureFlags = FakeFeatureFlags(
+          allFeatures: <FakeFeature>[
+            FakeFeature(name: 'Foo', enabled: true),
+            FakeFeature(name: 'Bar', runtimeId: 'bar_feature', enabled: false),
+            FakeFeature(name: 'Buzz', runtimeId: 'buzz_feature', enabled: true),
+          ],
         );
+        final flutterCommand = DummyFlutterCommand(
+          featureFlags: featureFlags,
+          packagesPath: 'foo',
+          toolContext: toolContext,
+        );
+        createTestCommandRunner(flutterCommand, null, toolContext, featureFlags);
         final BuildInfo buildInfo = await flutterCommand.getBuildInfo(
           forcedBuildMode: BuildMode.debug,
         );
@@ -2257,7 +2272,7 @@ class DummyMachineFlutterCommand extends DummyFlutterCommand {
 }
 
 class DummyHcppFlutterCommand extends DummyFlutterCommand {
-  DummyHcppFlutterCommand({required super.toolContext}) : super(name: 'dummy') {
+  DummyHcppFlutterCommand({super.featureFlags, required super.toolContext}) : super(name: 'dummy') {
     DebuggingOptionDescriptors.enableHcpp.addTo(argParser);
   }
 }

@@ -171,7 +171,11 @@ void main() {
     final command = AssembleCommand(
       androidContext: FakeAndroidContext(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: TestFlutterCommandContext(
+        analytics: fakeAnalytics,
+        featureFlags: TestFeatureFlags(isMacOSEnabled: true),
+        toolContext: toolContext,
+      ),
       featureFlags: TestFeatureFlags(isMacOSEnabled: true),
       xcode: null,
     );
@@ -192,7 +196,7 @@ void main() {
       androidContext: FakeAndroidContext(),
       featureFlags: TestFeatureFlags(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: TestFlutterCommandContext(analytics: fakeAnalytics, toolContext: toolContext),
       xcode: null,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(command, fakeAnalytics);
@@ -219,7 +223,11 @@ void main() {
     final command = AssembleCommand(
       androidContext: FakeAndroidContext(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: TestFlutterCommandContext(
+        analytics: fakeAnalytics,
+        featureFlags: TestFeatureFlags(isMacOSEnabled: true),
+        toolContext: toolContext,
+      ),
       featureFlags: TestFeatureFlags(isMacOSEnabled: true),
       xcode: null,
     );

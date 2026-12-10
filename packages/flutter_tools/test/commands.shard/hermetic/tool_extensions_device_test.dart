@@ -825,7 +825,7 @@ flutter:
         final Directory prebuiltDir = fileSystem.directory('prebuilt_dir.app')..createSync();
         final TestFlutterCommandRunner runner = createRunnerWith(
           InstallCommand(
-            context: _TestInstallCommandContext(
+            context: TestInstallCommandContext(
               applicationPackageFactory: _FakeApplicationPackageFactory(),
               deviceManager: deviceManager,
               toolContext: toolContext,
@@ -905,7 +905,7 @@ flutter:
         fileSystem.file('prebuilt.bin').createSync();
         final TestFlutterCommandRunner runner = createRunnerWith(
           InstallCommand(
-            context: _TestInstallCommandContext(
+            context: TestInstallCommandContext(
               applicationPackageFactory: _FakeApplicationPackageFactory(),
               deviceManager: deviceManager,
               toolContext: toolContext,
@@ -972,7 +972,7 @@ flutter:
       test('InstallCommand throws ToolExit when supportsInstall is false', () async {
         final TestFlutterCommandRunner runner = createRunnerWith(
           InstallCommand(
-            context: _TestInstallCommandContext(
+            context: TestInstallCommandContext(
               applicationPackageFactory: _FakeApplicationPackageFactory(),
               deviceManager: deviceManager,
               toolContext: toolContext,
@@ -1221,18 +1221,6 @@ class TestDeviceManager extends DeviceManager {
 
   @override
   final List<DeviceDiscovery> deviceDiscoverers;
-}
-
-class _TestInstallCommandContext extends TestTargetDevicesCommandContext
-    implements InstallCommandContext {
-  _TestInstallCommandContext({
-    required this.applicationPackageFactory,
-    super.deviceManager,
-    super.toolContext,
-  });
-
-  @override
-  final ApplicationPackageFactory applicationPackageFactory;
 }
 
 class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {

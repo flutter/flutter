@@ -83,8 +83,7 @@ class AttachCommand extends FlutterCommand<FlutterCommandContext>
     HttpClientFactory? httpClientFactory,
     super.verboseHelp = false,
   }) : _hotRunnerFactory = hotRunnerFactory ?? HotRunnerFactory(),
-       _httpClientFactory = httpClientFactory ?? HttpClient.new,
-       _toolContext = context.toolContext {
+       _httpClientFactory = httpClientFactory ?? HttpClient.new {
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(defaultToRelease: false, excludeRelease: true),
       VmServicePortOptionsBundle(),
@@ -162,12 +161,11 @@ class AttachCommand extends FlutterCommand<FlutterCommandContext>
   final FlutterHookRunner? _flutterHookRunner;
   final HotRunnerFactory _hotRunnerFactory;
   final HttpClientFactory _httpClientFactory;
-  final ToolContext _toolContext;
   final BuildSystem _buildSystem;
   final BuildTargets _buildTargets;
   final Xcode? _xcode;
 
-  ToolContext get toolContext => _toolContext;
+  ToolContext get toolContext => context.toolContext;
 
   @override
   final name = 'attach';

@@ -74,9 +74,9 @@ class CleanCommand extends FlutterCommand<CleanCommandContext> {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final FileSystem fs = context.fs;
-    final FlutterProject flutterProject = context.projectFactory.fromDirectory(fs.currentDirectory);
-    final Xcode xcode = context.xcode;
+    final CleanCommandContext(:FileSystem fs, :FlutterProjectFactory projectFactory, :Xcode xcode) =
+        context;
+    final FlutterProject flutterProject = projectFactory.fromDirectory(fs.currentDirectory);
     final bool userWantsXcodeClean =
         boolArg('include-xcode-workspace') || (argResults?.wasParsed('scheme') ?? false);
     final bool cleanXcode = xcode.isInstalledAndMeetsVersionCheck && userWantsXcodeClean;
@@ -104,8 +104,7 @@ class CleanCommand extends FlutterCommand<CleanCommandContext> {
       await _cleanXcode(flutterProject.macos);
     }
 
-    final Config config = context.config;
-    final FileSystem fs = context.fs;
+    final CleanCommandContext(:Config config, :FileSystem fs) = context;
     final Directory buildDir = flutterProject.directory.childDirectory(
       getBuildDirectory(config, fs),
     );
@@ -136,12 +135,14 @@ class CleanCommand extends FlutterCommand<CleanCommandContext> {
     if (xcodeWorkspace == null) {
       return;
     }
-    final Logger logger = context.logger;
-    final FileSystem fs = context.fs;
-    final Config config = context.config;
+    final CleanCommandContext(
+      :Config config,
+      :FileSystem fs,
+      :Logger logger,
+      :XcodeProjectInterpreter xcodeProjectInterpreter,
+    ) = context;
     final Status xcodeStatus = logger.startProgress('Cleaning Xcode workspace...');
     try {
-      final XcodeProjectInterpreter xcodeProjectInterpreter = context.xcodeProjectInterpreter;
       final Directory darwinBuildDirectory = fs.directory(
         xcodeProject.darwinPlatform.buildDirectory(config: config, fileSystem: fs),
       );
@@ -238,8 +239,7 @@ class CleanCommand extends FlutterCommand<CleanCommandContext> {
   ///
   /// Retries file deletion after stopping Gradle daemons and returns `true` if deletion succeeds.
   Future<bool> _tryStopGradleAndRetryDelete(FileSystemEntity file, FlutterProject? project) async {
-    final AnsiTerminal terminal = context.terminal;
-    final Logger logger = context.logger;
+    final CleanCommandContext(:Logger logger, :AnsiTerminal terminal) = context;
     final bool stopGradleFlag =
         (argResults?.wasParsed('stop-gradle') ?? false) && boolArg('stop-gradle');
     final bool isInteractive = terminal.stdinHasTerminal && terminal.usesTerminalUi;

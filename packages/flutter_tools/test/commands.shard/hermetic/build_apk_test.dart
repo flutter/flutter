@@ -126,7 +126,7 @@ flutter:
       androidBuilder: fakeBuilder,
       androidContext: androidContext,
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: TestFlutterCommandContext(analytics: fakeAnalytics, toolContext: toolContext),
     );
 
     final CommandRunner<void> runner = createTestCommandRunner(command, fakeAnalytics);
@@ -145,7 +145,10 @@ flutter:
       androidBuilder: FakeAndroidBuilder(),
       androidContext: androidContext,
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(isHcppEnabled: true),
+        toolContext: toolContext,
+      ),
     );
 
     final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -238,7 +241,11 @@ flutter:
         androidBuilder: androidBuilder ?? FakeAndroidBuilder(),
         androidContext: androidContext,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        context: TestFlutterCommandContext(toolContext: toolContext),
+        context: TestFlutterCommandContext(
+          analytics: fakeAnalytics,
+          featureFlags: featureFlags ?? TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(
         analytics: fakeAnalytics,

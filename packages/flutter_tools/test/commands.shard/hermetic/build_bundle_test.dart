@@ -93,11 +93,16 @@ flutter:
         config: FakeConfig(),
       ),
     );
+    final FeatureFlags resolvedFeatureFlags = featureFlags ?? TestFeatureFlags();
     return BuildBundleCommand(
       androidContext: androidContext ?? FakeAndroidContext(),
       buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: featureFlags ?? TestFeatureFlags(),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      featureFlags: resolvedFeatureFlags,
+      context: TestFlutterCommandContext(
+        analytics: analytics ?? fakeAnalytics,
+        featureFlags: resolvedFeatureFlags,
+        toolContext: toolContext,
+      ),
       verboseHelp: verboseHelp,
       bundleBuilder: bundleBuilder ?? fakeBundleBuilder,
     );

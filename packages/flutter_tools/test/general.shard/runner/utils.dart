@@ -7,8 +7,10 @@ import 'dart:async';
 import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
+import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/runner/flutter_command_runner.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/contexts.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -27,14 +29,18 @@ class DummyFlutterCommand extends FlutterCommand<TargetDevicesCommandContext>
     this.fileSystemRoots = const <String>[],
     TargetDevicesCommandContext? context,
     ToolContext? toolContext,
+    Analytics? analytics,
     DeviceManager? deviceManager,
     Doctor? doctor,
+    FeatureFlags? featureFlags,
   }) : super(
          context:
              context ??
              TestTargetDevicesCommandContext(
+               analytics: analytics,
                deviceManager: deviceManager,
                doctor: doctor,
+               featureFlags: featureFlags,
                toolContext: toolContext,
              ),
        );

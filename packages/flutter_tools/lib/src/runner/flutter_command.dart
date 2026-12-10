@@ -254,7 +254,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
   Platform get _platform => context.platform;
   FileSystem get _fs => context.fs;
   FlutterProjectFactory get _projectFactory => context.projectFactory;
-  Analytics get _analytics => runner?.analytics ?? context.analytics;
+  Analytics get _analytics => context.analytics;
   Cache get _cache => context.cache;
   FlutterVersion get _flutterVersion => context.flutterVersion;
   FileSystemUtils get _fsUtils => context.fileSystemUtils;
@@ -605,10 +605,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
   /// This is only a default. Gradle injects it when the merged manifest does
   /// not set `io.flutter.embedding.android.EnableHcpp` at all, so an entry in
   /// the manifest wins over it. [explicitEnableHcpp] in turn wins over both.
-  bool get enableHcpp =>
-      explicitEnableHcpp ??
-      runner?.featureFlags.isHcppEnabled ??
-      context.featureFlags.isHcppEnabled;
+  bool get enableHcpp => explicitEnableHcpp ?? context.featureFlags.isHcppEnabled;
 
   /// Returns an [Event.flutterBuildInfo] event capturing the winning explicit
   /// HCPP intent in precedence order (`--[no-]enable-hcpp` >
@@ -637,7 +634,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
         settings: 'manifest',
       );
     }
-    if (runner?.featureFlags.explicitSetting(hcpp) case final bool value?) {
+    if (context.featureFlags.explicitSetting(hcpp) case final bool value?) {
       return Event.flutterBuildInfo(
         label: value ? 'hcpp-enabled' : 'hcpp-disabled',
         buildType: 'android',
@@ -869,7 +866,7 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
       );
     }
 
-    final FeatureFlags flags = runner?.featureFlags ?? context.featureFlags;
+    final FeatureFlags flags = context.featureFlags;
 
     final String enabledFeatureFlags = flags.allFeatures
         .where((Feature feature) => flags.isEnabled(feature))
@@ -1489,7 +1486,7 @@ mixin PubAndToolingCommandMixin<C extends FlutterCommandContext> on FlutterComma
       analytics: _analytics,
       cocoaPods: cocoaPods,
       deprecationBehavior: deprecationBehavior,
-      featureFlags: commandRunner?.featureFlags ?? context.featureFlags,
+      featureFlags: context.featureFlags,
       gradleUtils: gradleUtils,
       plistParser: plistParser,
       releaseMode: releaseMode,
@@ -1601,7 +1598,7 @@ mixin DeviceBasedDevelopmentArtifacts<C extends FlutterCommandContext> on Flutte
       return super.requiredArtifacts;
     }
     final artifacts = <DevelopmentArtifact>{DevelopmentArtifact.universal};
-    final FeatureFlags featureFlags = runner?.featureFlags ?? context.featureFlags;
+    final FeatureFlags featureFlags = context.featureFlags;
     for (final device in devices) {
       final TargetPlatform targetPlatform = await device.targetPlatform;
       final DevelopmentArtifact? developmentArtifact = artifactFromTargetPlatform(

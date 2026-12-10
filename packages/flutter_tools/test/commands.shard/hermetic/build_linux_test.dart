@@ -137,14 +137,20 @@ void main() {
         config: FakeConfig(),
       ),
     );
+    final FeatureFlags resolvedFeatureFlags =
+        featureFlags ?? TestFeatureFlags(isLinuxEnabled: true);
     return BuildCommand(
       androidContext: FakeAndroidContext(),
       appleContext: FakeAppleContext(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: featureFlags ?? TestFeatureFlags(isLinuxEnabled: true),
+      featureFlags: resolvedFeatureFlags,
       templateLocator: const TemplateLocator(flutterRoot: _kTestFlutterRoot),
       templateRenderer: FakeTemplateRenderer(),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      context: TestFlutterCommandContext(
+        analytics: fakeAnalytics,
+        featureFlags: resolvedFeatureFlags,
+        toolContext: toolContext,
+      ),
       verboseHelp: verboseHelp,
     );
   }
@@ -175,10 +181,16 @@ void main() {
         config: FakeConfig(),
       ),
     );
+    final FeatureFlags resolvedFeatureFlags =
+        featureFlags ?? TestFeatureFlags(isLinuxEnabled: true);
     return BuildLinuxCommand(
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: featureFlags ?? TestFeatureFlags(isLinuxEnabled: true),
-      context: TestFlutterCommandContext(toolContext: toolContext),
+      featureFlags: resolvedFeatureFlags,
+      context: TestFlutterCommandContext(
+        analytics: fakeAnalytics,
+        featureFlags: resolvedFeatureFlags,
+        toolContext: toolContext,
+      ),
       verboseHelp: verboseHelp,
     );
   }
