@@ -7,10 +7,31 @@ import 'dart:collection';
 
 import 'package:glob/glob.dart';
 
+import '../artifacts.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
+import '../context/tool_context.dart';
+import '../dart/analysis.dart';
 import '../flutter_manifest.dart';
 import '../project.dart';
+import '../runner/flutter_command.dart';
+
+/// Shared CLI options and command names for widget preview subcommands.
+abstract final class WidgetPreviewOptions {
+  static const kBuildHooks = 'build-hooks';
+  static const kCommandName = 'widget-preview';
+  static const kDtdUrl = 'dtd-url';
+  static const kHeadless = 'headless';
+  static const kIdleTimeout = 'idle-timeout';
+  static const kStart = 'start';
+  static const buildHooksOption = FlagOptionDescriptor(
+    name: kBuildHooks,
+    defaultsTo: true,
+    help: 'Whether to run Dart build hooks when building the widget preview scaffold.',
+    verboseOnly: true,
+  );
+}
 
 /// Resolves symbolic links in [directory] and returns an absolute [Directory],
 /// falling back to [Directory.absolute] if link resolution fails.
@@ -20,6 +41,28 @@ Directory resolveDirectoryLinks(Directory directory) {
   } on FileSystemException {
     return directory.absolute;
   }
+}
+
+/// Creates an [AnalysisServer] configured for widget preview detection under
+/// [projectRootPath], honoring the `FLUTTER_LSP_TRAFFIC_LOG` environment
+/// variable.
+AnalysisServer createWidgetPreviewAnalysisServer({
+  required String projectRootPath,
+  required bool suppressAnalytics,
+  required ToolContext toolContext,
+}) {
+  final ToolContext(:Artifacts artifacts, :Logger logger, :Platform platform) = toolContext;
+  final String? protocolTrafficLog = platform.environment['FLUTTER_LSP_TRAFFIC_LOG'];
+  if (protocolTrafficLog != null) {
+    logger.printTrace('LSP Traffic Log path from env: $protocolTrafficLog');
+  }
+  return AnalysisServer(
+    artifacts.getArtifactPath(Artifact.engineDartSdkPath),
+    <String>[projectRootPath],
+    suppressAnalytics: suppressAnalytics,
+    toolContext: toolContext,
+    protocolTrafficLog: protocolTrafficLog,
+  );
 }
 
 /// Convenience getters for examining [String] paths.

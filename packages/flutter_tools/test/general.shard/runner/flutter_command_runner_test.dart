@@ -646,6 +646,56 @@ void main() {
         });
       });
 
+      group('findCommandAndSubcommandName', () {
+        test('identifies widget-preview subcommands past global and command flags', () {
+          expect(
+            FlutterCommandRunner.findCommandAndSubcommandName(<String>[
+              '-v',
+              'widget-preview',
+              'start',
+              '--headless',
+              '--machine',
+            ]),
+            equals((commandName: 'widget-preview', subcommandName: 'start')),
+          );
+          expect(
+            FlutterCommandRunner.findCommandAndSubcommandName(<String>[
+              'widget-preview',
+              '-v',
+              'list',
+              '--machine',
+            ]),
+            equals((commandName: 'widget-preview', subcommandName: 'list')),
+          );
+          expect(
+            FlutterCommandRunner.findCommandAndSubcommandName(<String>[
+              'widget-preview',
+              'snapshot',
+              'myPreview',
+              '--machine',
+            ]),
+            equals((commandName: 'widget-preview', subcommandName: 'snapshot')),
+          );
+          expect(
+            FlutterCommandRunner.findCommandAndSubcommandName(<String>[
+              '-v',
+              'widget-preview',
+              'stop',
+              '--machine',
+            ]),
+            equals((commandName: 'widget-preview', subcommandName: 'stop')),
+          );
+          expect(
+            FlutterCommandRunner.findCommandAndSubcommandName(<String>['widget-preview', '-h']),
+            equals((commandName: 'widget-preview', subcommandName: null)),
+          );
+          expect(
+            FlutterCommandRunner.findCommandAndSubcommandName(<String>['help', 'widget-preview']),
+            equals((commandName: 'help', subcommandName: null)),
+          );
+        });
+      });
+
       group('dynamic options initialization', () {
         FakeToolContext createDynamicOptionsToolContext() => FakeToolContext(
           fs: fileSystem,

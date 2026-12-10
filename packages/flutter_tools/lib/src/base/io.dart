@@ -54,6 +54,7 @@ import 'dart:io'
 
 import 'package:file/file.dart';
 import 'package:meta/meta.dart';
+import 'package:process/process.dart';
 
 import 'async_guard.dart';
 import 'platform.dart';
@@ -84,6 +85,7 @@ export 'dart:io'
         // Link              NO! Use `file_system.dart`
         // NetworkInterface  NO! Use `io.dart`
         OSError,
+        PathExistsException,
         // Platform          NO! use `platform.dart`
         Process,
         ProcessException,
@@ -164,6 +166,12 @@ class ProcessSignal {
   /// [io.Process] interface.
   bool kill(io.Process process) {
     return process.kill(_delegate);
+  }
+
+  /// Sends this signal to the process identified by [pid] using
+  /// [processManager].
+  bool killPid(int pid, ProcessManager processManager) {
+    return processManager.killPid(pid, _delegate);
   }
 
   @override

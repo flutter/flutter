@@ -78,18 +78,27 @@ Future<void> main(List<String> args) async {
     args[slashQuestionHelpIndex] = '-h';
   }
 
-  final String? commandName = FlutterCommandRunner.findCommandName(args);
+  final (:String? commandName, :String? subcommandName) =
+      FlutterCommandRunner.findCommandAndSubcommandName(args);
   final doctor = commandName == 'doctor';
   final bool help =
       args.contains('-h') ||
       args.contains('--help') ||
       commandName == 'help' ||
       (args.length == 1 && verbose);
-  final bool muteCommandLogging = (help || doctor) && !veryVerbose;
+  final bool runMachine = args.contains('--${FlutterGlobalOptions.kMachineFlag}');
+  final bool widgetPreviewJsonSubcommand =
+      commandName == WidgetPreviewCommand.kWidgetPreview &&
+      (subcommandName == WidgetPreviewListCommand.kList ||
+          subcommandName == WidgetPreviewSnapshotCommand.kSnapshot ||
+          subcommandName == WidgetPreviewStopCommand.kStop);
+  final bool muteCommandLogging =
+      ((help || doctor) && !veryVerbose) || (widgetPreviewJsonSubcommand && runMachine);
   final bool verboseHelp = help && verbose;
   final daemon = commandName == 'daemon';
-  final widgetPreviews = commandName == WidgetPreviewCommand.kWidgetPreview;
-  final bool runMachine = args.contains('--machine');
+  final bool widgetPreviews =
+      commandName == WidgetPreviewCommand.kWidgetPreview &&
+      subcommandName == WidgetPreviewStartCommand.kStart;
   const Platform platform = LocalPlatform();
   final stdio = Stdio();
   final ShutdownHooks shutdownHooks = LocalSignals.instance.shutdownHooks;

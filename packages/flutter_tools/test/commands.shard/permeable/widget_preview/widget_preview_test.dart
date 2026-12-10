@@ -548,7 +548,7 @@ void main() {
         } on ToolExit catch (e) {
           expect(
             e.message,
-            'Error: Widget Previews requires Flutter Web to be enabled. Please run '
+            'Widget Previews requires Flutter Web to be enabled. Please run '
             "'flutter config --enable-web' to enable Flutter Web and try again.",
           );
         }

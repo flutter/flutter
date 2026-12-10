@@ -132,15 +132,37 @@ class FlutterCommandRunner extends CommandRunner<void> {
   /// disabled, so parsing stops at the command and leaves it at the head of
   /// [ArgResults.rest]. `help` is the exception, since the command runner
   /// registers it on the parser itself and so reports it as a parsed command.
-  static String? findCommandName(List<String> args) {
+  static String? findCommandName(List<String> args) =>
+      findCommandAndSubcommandName(args).commandName;
+
+  /// Returns the top-level command name and its immediate subcommand name (if
+  /// any) in [args].
+  static ({String? commandName, String? subcommandName}) findCommandAndSubcommandName(
+    List<String> args,
+  ) {
     final ArgResults results;
     try {
       results = _createGlobalArgParser().parse(args);
     } on ArgParserException {
       // The real parser will complain about these later.
-      return null;
+      return (commandName: null, subcommandName: null);
     }
-    return results.command?.name ?? results.rest.firstOrNull;
+    if (results.command case final ArgResults command) {
+      return (commandName: command.name, subcommandName: null);
+    }
+    final String? commandName = results.rest.firstOrNull;
+    if (commandName == null) {
+      return (commandName: null, subcommandName: null);
+    }
+    final subcommandParser = ArgParser(allowTrailingOptions: false)
+      ..addFlag('help', abbr: 'h', negatable: false)
+      ..addFlag(FlutterGlobalOptions.kVerboseFlag, abbr: 'v', negatable: false);
+    try {
+      final ArgResults subResults = subcommandParser.parse(results.rest.skip(1));
+      return (commandName: commandName, subcommandName: subResults.rest.firstOrNull);
+    } on ArgParserException {
+      return (commandName: commandName, subcommandName: null);
+    }
   }
 
   static void _populateOptions(ArgParser argParser, {required bool verboseHelp}) {

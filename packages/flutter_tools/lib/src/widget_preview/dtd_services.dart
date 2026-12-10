@@ -47,30 +47,39 @@ class WidgetPreviewDtdServices {
     required this.shutdownHooks,
     required this.webPreviewUriProvider,
     @visibleForTesting this._dtd,
-    @visibleForTesting Future<DartToolingDaemon> Function(Uri dtdWsUri)? dtdConnector,
+    Future<DartToolingDaemon> Function(Uri dtdWsUri)? dtdConnector,
+    this.onActivity,
+    this.onShutdownRequest,
+    this.registerServices = true,
   }) : _connectToDtd = dtdConnector ?? DartToolingDaemon.connect {
-    shutdownHooks.addShutdownHook(() async {
-      await _dtd?.close();
+    shutdownHooks.addShutdownHook(dispose);
+  }
+
+  /// Closes the DTD connection and terminates any launched DTD process.
+  Future<void> dispose() async {
+    final DartToolingDaemon? dtd = _dtd;
+    _dtd = null;
+    _dtdUri = null;
+    try {
+      await dtd?.close();
+    } finally {
       await dtdLauncher.dispose();
-    });
+    }
   }
 
   /// The name of the widget preview service, without a UUID.
-  @visibleForTesting
   static const kWidgetPreviewServiceRoot = 'widget-preview';
 
   /// The actual name of the registered widget preview service.
   late final String widgetPreviewService = _withUuid(kWidgetPreviewServiceRoot);
 
   /// The name of the widget preview scaffold service, without a UUID.
-  @visibleForTesting
   static const kWidgetPreviewScaffoldServiceRoot = 'PreviewScaffold';
 
   /// The actual name of the registered widget preview scaffold service.
   late final String widgetPreviewScaffoldService = _withUuid(kWidgetPreviewScaffoldServiceRoot);
 
   /// The name of the widget preview stream, without a UUID.
-  @visibleForTesting
   static const kWidgetPreviewScaffoldStreamRoot = 'WidgetPreviewScaffold';
 
   /// The actual name of the widget preview stream.
@@ -111,6 +120,8 @@ class WidgetPreviewDtdServices {
     kWorkspaceAnalysisCompleteMethod,
   };
 
+  /// RPC method invoked to gracefully shut down a running widget preview daemon.
+  static const kShutdown = 'shutdown';
   // WARNING: Keep these constants and services in sync with those defined in the widget preview
   // scaffold's dtd_services.dart.
   //
@@ -155,18 +166,27 @@ class WidgetPreviewDtdServices {
 
   /// The list of DTD service methods registered by the tool.
   late final services = <DtdService>[
-    (kHotRestartPreviewer, _hotRestart),
-    (kIsWindows, _isWindows),
-    (kResolveUri, _resolveUri),
-    (kSetPreference, _setPreference),
-    (kGetPreference, _getPreference),
-    (kGetDevToolsUri, _getDevToolsUri),
-    (kGetServiceInfo, _getServiceInfo),
-    (kSyncPreviews, _syncPreviews),
-    (kListPreviews, _listPreviews),
+    _withActivity(kHotRestartPreviewer, _hotRestart),
+    _withActivity(kIsWindows, _isWindows),
+    _withActivity(kResolveUri, _resolveUri),
+    _withActivity(kSetPreference, _setPreference),
+    _withActivity(kGetPreference, _getPreference),
+    _withActivity(kGetDevToolsUri, _getDevToolsUri),
+    _withActivity(kGetServiceInfo, _getServiceInfo),
+    _withActivity(kSyncPreviews, _syncPreviews),
+    _withActivity(kListPreviews, _listPreviews),
+    (kShutdown, _shutdown),
   ];
 
   // END KEEP SYNCED
+
+  DtdService _withActivity(String method, DTDServiceCallback callback) => (
+    method,
+    (Parameters params) {
+      onActivity?.call();
+      return callback(params);
+    },
+  );
 
   static const kSync = 'sync';
   static const kTimeoutMs = 'timeoutMs';
@@ -186,6 +206,12 @@ class WidgetPreviewDtdServices {
   /// Invoked when the [kHotRestartPreviewer] service method is invoked by the widget preview
   /// scaffold.
   final VoidCallback onHotRestartPreviewerRequest;
+
+  /// Invoked when any widget preview DTD RPC method runs so idle timers reset.
+  final VoidCallback? onActivity;
+
+  /// Invoked when the [kShutdown] service method is invoked.
+  final VoidCallback? onShutdownRequest;
 
   /// Invoked when the [kSyncPreviews] service method is invoked.
   final Future<SyncPreviewsResponse> Function({required Duration timeout}) onSyncPreviews;
@@ -260,6 +286,9 @@ class WidgetPreviewDtdServices {
   DartToolingDaemon? _dtd;
   final Future<DartToolingDaemon> Function(Uri dtdWsUri) _connectToDtd;
 
+  /// Whether [connect] registers the widget preview DTD services and stream subscriptions.
+  final bool registerServices;
+
   @visibleForTesting
   Future<Uri> get devToolsServerAddress => _devToolsServerAddress.future;
   final _devToolsServerAddress = Completer<Uri>();
@@ -276,14 +305,15 @@ class WidgetPreviewDtdServices {
   /// DTD instance.
   Future<void> launchAndConnect({required AnalysisServer analysisServer}) async {
     final Uri dtdUri = await dtdLauncher.launch();
-    logger.printStatus('Connecting to DTD');
+    logger.printTrace('Connecting to DTD');
     await analysisServer.connectToDtd(dtdUri: dtdUri);
-    logger.printStatus('Connected to DTD');
+    logger.printTrace('Connected to DTD');
     // Connect to the new DTD instance.
     await connect(dtdWsUri: dtdUri);
   }
 
-  /// Connects to an existing DTD instance and registers any relevant services.
+  /// Connects to an existing DTD instance and registers any relevant services
+  /// unless service registration was disabled in the constructor.
   Future<void> connect({required Uri dtdWsUri}) async {
     final DartToolingDaemon? previousDtd = _dtd;
     _dtd = null;
@@ -296,8 +326,12 @@ class WidgetPreviewDtdServices {
     final RegisteredServicesResponse registeredServices = await _dtd!.getRegisteredServices();
     _allLspServicesRegistered = _areRequiredLspServicesRegistered(registeredServices);
 
-    await _registerServices();
-    logger.printTrace('Connected to DTD and registered services.');
+    if (registerServices) {
+      await _registerServices();
+      logger.printTrace('Connected to DTD and registered services.');
+    } else {
+      logger.printTrace('Connected to DTD.');
+    }
   }
 
   Future<FlutterWidgetPreviews> getFlutterWidgetPreviews() async {
@@ -377,7 +411,7 @@ class WidgetPreviewDtdServices {
           lspInitializedCompleter.complete();
         }
       } else {
-        logger.printStatus('Waiting for analysis server to register Lsp service with DTD...');
+        logger.printTrace('Waiting for analysis server to register Lsp service with DTD...');
         await lspInitializedCompleter.future.timeout(const Duration(seconds: 30));
       }
     } on TimeoutException {
@@ -469,6 +503,11 @@ class WidgetPreviewDtdServices {
     return StringResponse((await _devToolsServerAddress.future).toString()).toJson();
   }
 
+  Future<Map<String, Object?>> _shutdown(Parameters _) async {
+    onShutdownRequest?.call();
+    return const Success().toJson();
+  }
+
   Future<Map<String, Object?>> _getServiceInfo(Parameters _) async {
     final Uri? uri = webPreviewUriProvider();
     return PreviewServiceInfo(
@@ -535,12 +574,13 @@ class WidgetPreviewDtdServices {
     if (lspPreviews == null) {
       return const PreviewListResponse(previews: <PreviewEntry>[]).toJson();
     }
-    return PreviewListResponse(
-      previews: _buildFallbackPreviewEntries(lspPreviews, fileUri: fileUri),
-    ).toJson();
+    return PreviewListResponse(previews: buildFallbackPreviewEntries(lspPreviews, fileUri: fileUri))
+        .toJson();
   }
 
-  List<PreviewEntry> _buildFallbackPreviewEntries(
+  /// Builds [PreviewEntry] metadata from LSP workspace preview declarations,
+  /// optionally filtered to [fileUri].
+  List<PreviewEntry> buildFallbackPreviewEntries(
     FlutterWidgetPreviews lspPreviews, {
     String? fileUri,
   }) {

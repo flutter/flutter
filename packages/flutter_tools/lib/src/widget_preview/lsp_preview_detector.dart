@@ -115,7 +115,7 @@ class LspPreviewDetector {
       project.reloadManifest(logger: logger, fs: fs);
 
       if (dtd.dtdUri == null) {
-        logger.printStatus('Launching analysis server...');
+        logger.printTrace('Launching analysis server...');
         _analysisServer = analysisServerFactory != null
             ? await analysisServerFactory!()
             : await launchAnalysisServer();
@@ -128,18 +128,11 @@ class LspPreviewDetector {
   }
 
   Future<AnalysisServer> launchAnalysisServer() async {
-    final String? protocolTrafficLog = platform.environment['FLUTTER_LSP_TRAFFIC_LOG'];
-    if (protocolTrafficLog != null) {
-      logger.printTrace('LSP Traffic Log path from env: $protocolTrafficLog');
-    }
-    final analysisServer = AnalysisServer(
-      artifacts.getArtifactPath(Artifact.engineDartSdkPath),
-      [projectRoot.path],
+    return createWidgetPreviewAnalysisServer(
+      projectRootPath: projectRoot.path,
       suppressAnalytics: suppressAnalytics,
       toolContext: toolContext,
-      protocolTrafficLog: protocolTrafficLog,
     );
-    return analysisServer;
   }
 
   Future<void> dispose() async {

@@ -29,8 +29,12 @@ class FakeWidgetPreviewAnalytics extends Fake implements WidgetPreviewAnalytics 
 }
 
 class FakeDtdLauncher extends Fake implements DtdLauncher {
+  int disposeCount = 0;
+
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() async {
+    disposeCount++;
+  }
 }
 
 class FakeDartToolingDaemon extends Fake implements DartToolingDaemon {
@@ -47,6 +51,7 @@ class FakeDartToolingDaemon extends Fake implements DartToolingDaemon {
     dtdServices: <String>[],
   );
   RpcException? streamListenError;
+  Exception? closeException;
   Exception? postEventException;
   Error? postEventError;
   Future<DTDResponse> Function(
@@ -147,6 +152,9 @@ class FakeDartToolingDaemon extends Fake implements DartToolingDaemon {
     for (final StreamController<DTDEvent> controller in _eventControllers.values) {
       await controller.close();
     }
+    if (closeException case final Exception error) {
+      throw error;
+    }
   }
 }
 
@@ -174,22 +182,28 @@ void main() {
     bool addUuid = false,
     DartToolingDaemon? dtd,
     Future<DartToolingDaemon> Function(Uri dtdWsUri)? dtdConnector,
+    DtdLauncher? dtdLauncher,
     FlutterWidgetPreviews? Function()? lspPreviewsProvider,
+    void Function()? onActivity,
+    void Function()? onShutdownRequest,
     Future<SyncPreviewsResponse> Function({required Duration timeout})? onSyncPreviews,
     WidgetPreviewAnalytics? previewAnalytics,
     FlutterProject? targetProject,
     String projectRootPath = '/project',
+    bool registerServices = true,
     Uri? Function()? webPreviewUriProvider,
   }) {
     return WidgetPreviewDtdServices(
       addUuidToServiceName: addUuid,
       dtd: dtd,
       dtdConnector: dtdConnector,
-      dtdLauncher: FakeDtdLauncher(),
+      dtdLauncher: dtdLauncher ?? FakeDtdLauncher(),
       fs: fs,
       logger: logger,
       lspPreviewsProvider: lspPreviewsProvider ?? () => null,
+      onActivity: onActivity,
       onHotRestartPreviewerRequest: () {},
+      onShutdownRequest: onShutdownRequest,
       onSyncPreviews:
           onSyncPreviews ??
           ({required Duration timeout}) async => const SyncPreviewsResponse(
@@ -201,6 +215,7 @@ void main() {
       previewAnalytics: previewAnalytics ?? FakeWidgetPreviewAnalytics(),
       project: targetProject ?? project,
       projectRootPath: projectRootPath,
+      registerServices: registerServices,
       shutdownHooks: shutdownHooks,
       webPreviewUriProvider: webPreviewUriProvider ?? () => null,
     );
@@ -524,8 +539,74 @@ void main() {
           () => PreviewListResponse.fromDTDResponse(wrongType),
           _throwsRpcCode(error_code.INVALID_PARAMS),
         );
+        expect(
+          () => PreviewServiceInfo.fromDTDResponse(wrongType),
+          _throwsRpcCode(error_code.INVALID_PARAMS),
+        );
+        expect(
+          () => SyncPreviewsResponse.fromDTDResponse(wrongType),
+          _throwsRpcCode(error_code.INVALID_PARAMS),
+        );
+        expect(
+          () => CapturePreviewResponse.fromDTDResponse(wrongType),
+          _throwsRpcCode(error_code.INVALID_PARAMS),
+        );
       },
     );
+
+    test('CapturePreviewResponse and PreviewDiagnostic round-trip and withoutImage', () {
+      const diag = PreviewDiagnostic(
+        kind: .overflow,
+        overflowAxis: 'horizontal',
+        overflowPixels: 24.5,
+        overflowSide: 'right',
+        phase: .paint,
+        summary: 'A RenderFlex overflowed by 24.5 pixels on the right.',
+        targetType: 'RenderFlex',
+      );
+      const response = CapturePreviewResponse(
+        diagnostics: <PreviewDiagnostic>[diag],
+        hasErrors: true,
+        imageBase64: 'iVBORw0KGgo=',
+        name: 'Card',
+        pixelRatio: 2.0,
+        previewId: 'package:my_app/card.dart::cardPreview',
+        renderedHeight: 200.0,
+        renderedWidth: 300.0,
+      );
+      final Map<String, Object?> encoded = response.toJson();
+      final decoded = CapturePreviewResponse.fromDTDResponse(
+        DTDResponse('1', CapturePreviewResponse.kTypeName, encoded),
+      );
+      expect(decoded.toJson(), equals(encoded));
+      expect(decoded.diagnostics, equals(const <PreviewDiagnostic>[diag]));
+      expect(decoded.withoutImage().imageBase64, isNull);
+    });
+
+    test('WidgetPreviewSessionInfo.tryParse parses valid JSON and rejects invalid payloads', () {
+      final info = WidgetPreviewSessionInfo(
+        dtdUri: 'ws://127.0.0.1:42135/xyz',
+        pid: 1234,
+        previewService: 'widget-preview-1',
+        projectRoot: '/project',
+        scaffoldService: 'PreviewScaffold-1',
+        webPreviewUri: 'http://127.0.0.1:8080',
+      );
+      final WidgetPreviewSessionInfo? parsed = WidgetPreviewSessionInfo.tryParse(
+        '{"dtdUri":"ws://127.0.0.1:42135/xyz","pid":1234,"previewService":"widget-preview-1",'
+        '"projectRoot":"/project","scaffoldService":"PreviewScaffold-1",'
+        '"webPreviewUri":"http://127.0.0.1:8080"}',
+      );
+      expect(parsed?.toJson(), equals(info.toJson()));
+      expect(WidgetPreviewSessionInfo.tryParse('{invalid'), isNull);
+      expect(
+        WidgetPreviewSessionInfo.tryParse(
+          '{"dtdUri":"ws://127.0.0.1:42135/xyz","pid":0,"previewService":"a",'
+          '"projectRoot":"/project","scaffoldService":"b"}',
+        ),
+        isNull,
+      );
+    });
   });
 
   group('WidgetPreviewDtdServices Method Registration & Handlers', () {
@@ -557,8 +638,62 @@ void main() {
           WidgetPreviewDtdServices.kGetServiceInfo,
           WidgetPreviewDtdServices.kSyncPreviews,
           WidgetPreviewDtdServices.kListPreviews,
+          WidgetPreviewDtdServices.kShutdown,
         }),
       );
+    });
+
+    test('invokes onActivity on RPC calls and onShutdownRequest on shutdown', () async {
+      final fakeDtd = FakeDartToolingDaemon();
+      addTearDown(fakeDtd.close);
+      var activityCount = 0;
+      var shutdownCount = 0;
+      final WidgetPreviewDtdServices services = createServices(
+        dtdConnector: (_) async => fakeDtd,
+        onActivity: () => activityCount++,
+        onShutdownRequest: () => shutdownCount++,
+      );
+      await services.connect(dtdWsUri: Uri.parse('ws://127.0.0.1:54322/secret'));
+
+      await _callbackFor(services, WidgetPreviewDtdServices.kGetServiceInfo)(
+        Parameters('getServiceInfo', <String, Object?>{}),
+      );
+      expect(activityCount, 1);
+
+      final Map<String, Object?> response = await _callbackFor(
+        services,
+        WidgetPreviewDtdServices.kShutdown,
+      )(Parameters('shutdown', <String, Object?>{}));
+      expect(shutdownCount, 1);
+      expect(response, equals(const Success().toJson()));
+    });
+
+    test('connect skips service registration when registerServices is false', () async {
+      final fakeDtd = FakeDartToolingDaemon();
+      addTearDown(fakeDtd.close);
+      final Uri dtdUri = Uri.parse('ws://127.0.0.1:54322/secret');
+      final WidgetPreviewDtdServices services = createServices(
+        addUuid: true,
+        dtdConnector: (_) async => fakeDtd,
+        registerServices: false,
+      );
+      await services.connect(dtdWsUri: dtdUri);
+
+      expect(services.dtdUri, dtdUri);
+      expect(fakeDtd.registeredMethods, isEmpty);
+      expect(fakeDtd.subscribedStreams, isEmpty);
+    });
+
+    test('dispose still disposes dtdLauncher when dtd.close throws', () async {
+      final fakeDtd = FakeDartToolingDaemon()..closeException = Exception('socket closed');
+      final fakeLauncher = FakeDtdLauncher();
+      final WidgetPreviewDtdServices services = createServices(
+        dtd: fakeDtd,
+        dtdLauncher: fakeLauncher,
+      );
+
+      await expectLater(services.dispose(), throwsA(isA<Exception>()));
+      expect(fakeLauncher.disposeCount, 1);
     });
 
     test('returns PreviewServiceInfo from getServiceInfo', () async {
