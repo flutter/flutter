@@ -100,10 +100,17 @@ Future<void> testMain() async {
         );
         sceneBuilder.pop();
         final ui.Scene scene = sceneBuilder.build();
-        final ui.Image image = await scene.toImage(40, 40);
-        final ByteData pixels = (await image.toByteData())!;
-        image.dispose();
-        scene.dispose();
+        final ByteData pixels;
+        try {
+          final ui.Image image = await scene.toImage(40, 40);
+          try {
+            pixels = (await image.toByteData())!;
+          } finally {
+            image.dispose();
+          }
+        } finally {
+          scene.dispose();
+        }
 
         // Alpha of pixel (5, 20), which the left clip edge half-covers.
         expect(

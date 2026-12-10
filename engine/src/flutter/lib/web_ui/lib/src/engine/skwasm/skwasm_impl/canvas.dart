@@ -49,12 +49,12 @@ class SkwasmCanvas implements BackendCanvas {
 
   /// Saves a layer with a backdrop filter.
   ///
-  /// [backdropTileMode] is not passed separately because `DisplayListBuilder::SaveLayer`
-  /// takes no standalone backdrop tile mode parameter: for [ui.ImageFilter.blur],
-  /// [EngineImageFilter.getBackendFilter] already bakes the resolved tile mode
-  /// (defaulting to [ui.TileMode.mirror]) into the native `DlBlurImageFilter`,
-  /// which both Skwasm-Skia (`DlSkCanvasDispatcher`) and Wimp (`WrapInput`) honor.
-  /// Non-blur backdrops follow native `DisplayList` semantics (`kClamp` on Skia).
+  /// [backdropTileMode] is not forwarded to native code because
+  /// `DisplayListBuilder::SaveLayer` has no backdrop tile mode parameter. For
+  /// [ui.ImageFilter.blur], the resolved tile mode (which [EngineCanvas]
+  /// defaults to [ui.TileMode.mirror]) is already baked into the native
+  /// `DlBlurImageFilter`, which both Skia and Impeller honor. Non-blur
+  /// backdrops follow native `DisplayList` semantics (clamp on Skia).
   @override
   void saveLayerWithFilter(
     ui.Rect? bounds,

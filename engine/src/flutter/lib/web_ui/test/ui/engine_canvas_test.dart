@@ -579,8 +579,9 @@ Future<void> testMain() async {
   test('saveLayerWithFilter honors blur backdrop tileMode', () async {
     // Blurs a backdrop that is green with blue stripes along its left and top
     // edges and red stripes along its right and bottom edges, and returns the
-    // RGBA at the left edge pixel (0, 40). The red stripe is more than 4 sigma
-    // away from the probe, so red only reaches it by wrapping around.
+    // RGBA at the left edge pixel (0, 40). The right red stripe is more than 4
+    // sigma away from the probe, so a strong red value there can only come from
+    // wrapping around; the bottom red stripe contributes only a trace.
     Future<List<int>> blurredLeftEdge(ui.TileMode? tileMode) async {
       final _Pixels pixels = await _rasterize(80, 80, (ui.Canvas canvas) {
         canvas.drawRect(
