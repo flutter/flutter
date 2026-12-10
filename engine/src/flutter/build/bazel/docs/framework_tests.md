@@ -363,8 +363,8 @@ the Impeller, no-tracking and release/profile runs (together 1,659 test
 files in the 2,050 tests of `//:framework_tests`, by query on 2026-12-10;
 the cases were last summed in October, 22,676 over the 1,644 files of
 then),
-flutter_tools' general shard (278 files) and commands shard (the hermetic
-half, 60; the permeable half, 10) and its integration shard where a Linux host
+flutter_tools' general shard (280 files) and commands shard (the hermetic
+half, 61; the permeable half, 10) and its integration shard where a Linux host
 can run it (65 of 122 files), its desktop shard (14 more) and its Android
 shard (25, with the network; one file is macOS's), its web shard
 (18 files, on the pinned Chrome) and, on a Mac host, its apple shard (the
