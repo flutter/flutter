@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:ui' as ui show LocaleStringAttribute, SpellOutStringAttribute;
+import 'dart:ui' as ui show LocaleStringAttribute, ParagraphBuilder, SpellOutStringAttribute;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -40,6 +40,66 @@ List<(String, TextStyle?)> _leaves(InlineSpan root) {
 
 class _TaggedSpan extends TextSpan {
   const _TaggedSpan({super.text});
+}
+
+/// An [InlineSpan] that is neither a [TextSpan] nor a [PlaceholderSpan].
+class _CustomSpan extends InlineSpan {
+  const _CustomSpan(this.text);
+
+  final String text;
+
+  @override
+  void build(
+    ui.ParagraphBuilder builder, {
+    TextScaler textScaler = TextScaler.noScaling,
+    List<PlaceholderDimensions>? dimensions,
+  }) {
+    builder.addText(text);
+  }
+
+  @override
+  bool visitChildren(InlineSpanVisitor visitor) => visitor(this);
+
+  @override
+  bool visitDirectChildren(InlineSpanVisitor visitor) => true;
+
+  @override
+  InlineSpan? getSpanForPositionVisitor(TextPosition position, Accumulator offset) {
+    final int end = offset.value + text.length;
+    if (position.offset >= offset.value && position.offset < end) {
+      return this;
+    }
+    offset.increment(text.length);
+    return null;
+  }
+
+  @override
+  void computeToPlainText(
+    StringBuffer buffer, {
+    bool includeSemanticsLabels = true,
+    bool includePlaceholders = true,
+  }) {
+    buffer.write(text);
+  }
+
+  @override
+  int? codeUnitAtVisitor(int index, Accumulator offset) {
+    final int localOffset = index - offset.value;
+    offset.increment(text.length);
+    return localOffset >= 0 && localOffset < text.length ? text.codeUnitAt(localOffset) : null;
+  }
+
+  @override
+  void computeSemanticsInformation(List<InlineSpanSemanticsInformation> collector) {
+    collector.add(InlineSpanSemanticsInformation(text));
+  }
+
+  @override
+  RenderComparison compareTo(InlineSpan other) {
+    return other is _CustomSpan && other.text == text
+        ? RenderComparison.identical
+        : RenderComparison.layout;
+  }
 }
 
 void main() {
@@ -690,6 +750,74 @@ void main() {
       _leaves(TextAttribute.applyAll(span, <TextAttribute>[_style(0, 1, _red)])),
       <(String, TextStyle?)>[('a', _red), ('\u{1F600}b', null)],
     );
+  });
+
+  test('an empty TextSpan is returned as it is', () {
+    // A span without text and without children, one with an empty text, and
+    // one with an empty list of children. Their plain text is empty, so every
+    // range is past its end.
+    const spans = <TextSpan>[TextSpan(), TextSpan(text: ''), TextSpan(children: <InlineSpan>[])];
+    for (final span in spans) {
+      expect(span.toPlainText(), isEmpty);
+      final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[
+        _style(0, 5, _yellow),
+        _style(2, 3, _red),
+      ]);
+      expect(result, same(span), reason: '$span');
+    }
+  });
+
+  test('a WidgetSpan as the root is returned as it is', () {
+    const span = WidgetSpan(child: SizedBox());
+    expect(span.toPlainText(includeSemanticsLabels: false), '\uFFFC');
+    // The range covers the one code unit of the placeholder, and more.
+    final InlineSpan result = TextAttribute.applyAll(span, <TextAttribute>[
+      _style(0, 1, _yellow),
+      _style(0, 9, _red),
+    ]);
+    expect(result, same(span));
+  });
+
+  test('a custom InlineSpan is not changed, and it is counted by its plain text', () {
+    const custom = _CustomSpan('XYZ');
+    const span = TextSpan(
+      children: <InlineSpan>[
+        TextSpan(text: 'ab'),
+        custom,
+        TextSpan(text: 'cd'),
+      ],
+    );
+    expect(span.toPlainText(includeSemanticsLabels: false), 'abXYZcd');
+
+    // The range starts before the custom span and ends after it.
+    final result = TextAttribute.applyAll(span, <TextAttribute>[_style(1, 6, _yellow)]) as TextSpan;
+    expect(result.toPlainText(includeSemanticsLabels: false), 'abXYZcd');
+    expect(result.children, hasLength(3));
+    // The custom span is the same object. It cannot be split or restyled.
+    expect(result.children![1], same(custom));
+    // The text after it is split at offset 6, so the three code units of the
+    // custom span were counted.
+    final pieces = <(String, TextStyle?)>[];
+    for (final child in <InlineSpan>[result.children![0], result.children![2]]) {
+      child.visitChildren((InlineSpan piece) {
+        if (piece is TextSpan && piece.text != null) {
+          pieces.add((piece.text!, piece.style));
+        }
+        return true;
+      });
+    }
+    expect(pieces, <(String, TextStyle?)>[
+      ('a', null),
+      ('b', _yellow),
+      ('c', _yellow),
+      ('d', null),
+    ]);
+
+    // A range inside the custom span changes nothing.
+    expect(TextAttribute.applyAll(span, <TextAttribute>[_style(3, 4, _yellow)]), same(span));
+
+    // A custom span as the root is returned as it is.
+    expect(TextAttribute.applyAll(custom, <TextAttribute>[_style(0, 2, _yellow)]), same(custom));
   });
 
   test('a subclass of TextSpan is kept if it is not touched, and not kept for pieces', () {
