@@ -12,6 +12,7 @@
 #include "flutter/fml/logging.h"
 #include "flutter/fml/paths.h"
 #include "flutter/fml/posix_wrappers.h"
+#include "flutter/fml/string_conversion.h"
 #include "flutter/fml/trace_event.h"
 #include "flutter/lib/io/dart_io.h"
 #include "flutter/lib/ui/dart_runtime_hooks.h"
@@ -1004,15 +1005,9 @@ static std::unique_ptr<fml::Mapping> ResolveVMServiceKernel(
       }
     }
   }
-  std::string searched_paths;
-  for (const auto& path : search_paths) {
-    if (!searched_paths.empty()) {
-      searched_paths += ", ";
-    }
-    searched_paths += path;
-  }
   FML_LOG(ERROR) << "Could not load VM service kernel (" << kKernelFileName
-                 << "). Searched paths: " << searched_paths;
+                 << "). Searched paths: \"" << fml::Join(search_paths, "\", \"")
+                 << "\"";
   return nullptr;
 }
 
