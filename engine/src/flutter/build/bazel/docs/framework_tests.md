@@ -531,8 +531,8 @@ run (the flutter_drone recipe sets `SHARD` and `SUBSHARD` and runs it, and
 sets nothing else). On a Linux or macOS host the framework_tests shard
 (widgets, libraries, impeller, slow, misc), the tool_tests shard's general
 subshard, tool_tests_commands, web_tool_tests, tool_integration_tests and
-snippets (dev/snippets' tests) run their tests under Bazel on the prebuilt
-engine (`dev/bots/bazel.dart`;
+snippets (dev/snippets' tests), and on a Linux host build_tests, run their
+tests under Bazel on the prebuilt engine (`dev/bots/bazel.dart`;
 `useBazel` in `utils.dart`) -- by default, so the existing `.ci.yaml` targets
 run their shards under Bazel with no `.ci.yaml` change. `--no-bazel` runs a shard through `flutter test`
 and `dart test` as before; Windows does so always (no bazelisk release is
@@ -583,7 +583,13 @@ that build for Android are covered with
 network, as above), and its first subshard runs the three projects as
 `//packages/flutter_tools:project_shard` in the same Bazel run; test.dart
 routes neither on a Mac, where they have not been run this way, nor the
-apple shard. What differs
+apple shard. The build_tests shard's steps are not test files but builds
+(`BazelShard.coverStep`): on a Linux host each step of the subshard --
+a project's builds, a web compile, the release check -- runs as the build
+shard's tests for it when the shard has every one of them, and through
+the checkout's tool otherwise, saying so; a project that builds for no
+platform of the host says that, as before. The subshards are test.dart's
+own (the same shuffle, the same slices). What differs
 from `flutter test` by design: the gallery and the libraries run once, with
 creation locations (the Bazel tree builds the no-tracking variant for
 test/widgets only); `REDUCED_TEST_SET` is ignored
