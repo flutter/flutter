@@ -42,6 +42,7 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
 @property(nonatomic) BOOL isGpuDisabled;
 @property(nonatomic, strong) FlutterPlatformViewsController* platformViewsController;
 @property(nonatomic) NSUInteger recreateCount;
+@property(nonatomic, readonly) NSMutableArray<NSString*>* callLog;
 @end
 
 @implementation FakeBackendDelegate
@@ -50,11 +51,28 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
   self = [super init];
   if (self) {
     _labelPrefix = @"foo";
+    _callLog = [[NSMutableArray alloc] init];
   }
   return self;
 }
 
+- (NSString*)labelPrefix {
+  [_callLog addObject:@"labelPrefix"];
+  return _labelPrefix;
+}
+
+- (BOOL)isGpuDisabled {
+  [_callLog addObject:@"isGpuDisabled"];
+  return _isGpuDisabled;
+}
+
+- (FlutterPlatformViewsController*)platformViewsController {
+  [_callLog addObject:@"platformViewsController"];
+  return _platformViewsController;
+}
+
 - (void)recreatePlatformViewsController {
+  [_callLog addObject:@"recreatePlatformViewsController"];
   _platformViewsController = [[FlutterPlatformViewsController alloc] init];
   _recreateCount++;
 }
@@ -423,6 +441,93 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
   [child destroyShell];
   XCTAssertFalse(child.isShellRunning);
   XCTAssertEqual(child.threadHost, nullptr);
+}
+
+- (void)testDestroyShellIsIdempotent {
+  FakeBackendDelegate* delegate = [[FakeBackendDelegate alloc] init];
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  shell.delegate = delegate;
+  [shell adoptShell:[shell createShellWithSettings:FLTDefaultSettingsForBundle()
+                                      platformData:flutter::PlatformData()
+                                        entrypoint:nil
+                                        libraryURI:nil]];
+  XCTAssertTrue(shell.isShellRunning);
+
+  [shell destroyShell];
+  XCTAssertFalse(shell.isShellRunning);
+  XCTAssertEqual(shell.platformView, nullptr);
+  XCTAssertEqual(shell.threadHost, nullptr);
+  XCTAssertNil(shell.threadLabel);
+  XCTAssertNil(shell.platformTaskRunner);
+  XCTAssertNil(shell.uiTaskRunner);
+  XCTAssertNil(shell.rasterTaskRunner);
+
+  // Calling destroyShell a second time is a no-op.
+  [shell destroyShell];
+  XCTAssertFalse(shell.isShellRunning);
+  XCTAssertEqual(shell.platformView, nullptr);
+  XCTAssertEqual(shell.threadHost, nullptr);
+  XCTAssertNil(shell.threadLabel);
+  XCTAssertNil(shell.platformTaskRunner);
+  XCTAssertNil(shell.uiTaskRunner);
+  XCTAssertNil(shell.rasterTaskRunner);
+}
+
+- (void)testCreateShellDelegateCallbackOrdering {
+  FakeBackendDelegate* delegate = [[FakeBackendDelegate alloc] init];
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  shell.delegate = delegate;
+
+  std::unique_ptr<flutter::Shell> created =
+      [shell createShellWithSettings:FLTDefaultSettingsForBundle()
+                        platformData:flutter::PlatformData()
+                          entrypoint:nil
+                          libraryURI:nil];
+  XCTAssertNotEqual(created.get(), nullptr);
+
+  // labelPrefix is read to create the thread host, then isGpuDisabled is passed to Shell::Create,
+  // which synchronously invokes on_create_platform_view to recreate and configure the controller.
+  NSArray<NSString*>* expected = @[
+    @"labelPrefix",
+    @"isGpuDisabled",
+    @"recreatePlatformViewsController",
+    @"platformViewsController",
+    @"platformViewsController",
+  ];
+  XCTAssertEqualObjects(delegate.callLog, expected);
+
+  [shell adoptShell:std::move(created)];
+  [shell destroyShell];
+}
+
+- (void)testTaskRunnerLifetime {
+  FakeBackendDelegate* delegate = [[FakeBackendDelegate alloc] init];
+  FlutterShell* shell = [[FlutterShell alloc] init];
+  shell.delegate = delegate;
+
+  __weak FlutterFMLTaskRunner* weakPlatformRunner = nil;
+  __weak FlutterFMLTaskRunner* weakRasterRunner = nil;
+  @autoreleasepool {
+    [shell adoptShell:[shell createShellWithSettings:FLTDefaultSettingsForBundle()
+                                        platformData:flutter::PlatformData()
+                                          entrypoint:nil
+                                          libraryURI:nil]];
+    weakPlatformRunner = shell.platformTaskRunner;
+    weakRasterRunner = shell.rasterTaskRunner;
+    XCTAssertNotNil(weakPlatformRunner);
+    XCTAssertNotNil(weakRasterRunner);
+
+    fml::AutoResetWaitableEvent latch;
+    [shell.rasterTaskRunner postTask:^{
+      latch.Signal();
+    }];
+    latch.Wait();
+
+    [shell destroyShell];
+  }
+
+  XCTAssertNil(weakPlatformRunner);
+  XCTAssertNil(weakRasterRunner);
 }
 
 @end
