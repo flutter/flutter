@@ -795,9 +795,13 @@ to them (`gpuBackendTests`: suites, and `flutter_tester_opengles`, an
 ordinary executable that the Dart suites run and that carries them as
 runfiles), and which start the VM's service isolate and need its kernel,
 and in profile its AOT snapshot besides, there too (`vmServiceBinaries`:
-`runtime_unittests` and the two testers; the engine looks next to the
+`runtime_unittests`, `tonic_unittests`, the macOS shell's suite, whose
+engines the embedder API runs with the service on, and the two testers;
+the engine looks next to the
 executable, where GN's root group lays `//flutter/shell/vmservice`'s files,
-and each package gets a `flutter_vm_service_files` copy).
+and each package gets a `flutter_vm_service_files` copy; two tests keep the
+list whole, one for the sources that turn the service on and one for those
+that take an engine's settings from a command line, which has it on).
 A test executable with an `output_name` of its own is named
 after it, with an alias under the GN name, as a binary is (above), since
 the file Bazel produces is the rule's name and `run_tests.py` runs the
