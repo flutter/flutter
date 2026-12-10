@@ -171,7 +171,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: toolContext,
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -205,7 +205,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -240,7 +240,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -267,7 +267,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -291,7 +291,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -479,7 +479,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -510,7 +510,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -542,7 +542,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -582,7 +582,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -813,7 +813,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -1373,7 +1373,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -1415,7 +1415,7 @@ name: my_app
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -1459,7 +1459,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -1688,7 +1688,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -1735,7 +1735,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -1778,7 +1778,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: test_fakes.FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: test_fakes.FakeToolContext(fs: fileSystem),
       ),
       flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -2023,7 +2023,7 @@ flutter:
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -2063,7 +2063,7 @@ flutter:
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -2108,7 +2108,7 @@ flutter:
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -2155,7 +2155,7 @@ flutter:
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -2212,7 +2212,7 @@ flutter:
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
         flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -2274,7 +2274,7 @@ flutter:
           applicationPackageFactory: FlutterApplicationPackageFactory(
             androidSdkBuilder: () => null,
             plistParserBuilder: test_fakes.FakePlistParser.new,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+            templateLocator: const TemplateLocator(flutterRoot: ''),
             toolContext: test_fakes.FakeToolContext(fs: fileSystem),
           ),
           flutterProject: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
@@ -2426,7 +2426,7 @@ flutter:
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: test_fakes.FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: test_fakes.FakeToolContext(fs: fileSystem),
         ),
         flutterProject: project,

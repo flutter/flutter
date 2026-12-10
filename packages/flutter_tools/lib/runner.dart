@@ -87,7 +87,7 @@ Future<int> run(
     :ExtensionManager extensionManager,
     :FeatureFlags featureFlags,
     :Pub pub,
-    :TemplatePathProvider templatePathProvider,
+    :TemplateLocator templateLocator,
     :TemplateRenderer templateRenderer,
     :ToolContext toolContext,
   ) = toolDependencies;
@@ -117,7 +117,7 @@ Future<int> run(
     featureFlags: featureFlags,
     plistParser: appleContext.plistParser,
     pub: pub,
-    templatePathProvider: templatePathProvider,
+    templateLocator: templateLocator,
     templateRenderer: templateRenderer,
     toolContext: toolContext,
     verboseHelp: verboseHelp,

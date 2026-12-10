@@ -216,7 +216,7 @@ abstract interface class PubAndToolingCommandContext
         GradleUtilsProvider,
         PlistParserProvider,
         PubProvider,
-        TemplatePathProviderProvider,
+        TemplateLocatorProvider,
         TemplateRendererProvider {}
 
 /// Services required by commands using [DeviceBasedDevelopmentArtifacts].
@@ -1478,7 +1478,7 @@ mixin PubAndToolingCommandMixin on FlutterCommand {
       pubspecCache: pubspecCache,
       packageGraph: packageGraph,
       packageConfig: packageConfig,
-      templatePathProvider: commandRunner.templatePathProvider,
+      templateLocator: commandRunner.templateLocator,
       templateRenderer: commandRunner.templateRenderer,
     );
   }
