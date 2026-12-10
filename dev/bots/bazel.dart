@@ -418,6 +418,17 @@ String bazelPackageOf(String label) {
   return label.substring(2, label.indexOf(':'));
 }
 
+/// Whether the tests [targets] stand under Bazel for a step that is not a
+/// package's tests ([BazelShard.coverStep]): the step has tests, and
+/// [available], the suite's tests by label, has every one of them. With one
+/// missing the whole step runs as without --bazel, not the rest of it: the
+/// step's command builds for every platform in one go. [available] is null
+/// when nothing was queried (a dry run), which takes the suite to have them
+/// all.
+bool bazelCoversStep(List<String> targets, Set<String>? available) {
+  return targets.isNotEmpty && (available == null || targets.every(available.contains));
+}
+
 /// A step's test files under some suites of one package, and what runs the
 /// files the suites have no target for.
 class _CoveredFiles {
@@ -495,7 +506,8 @@ class BazelShard {
   /// [targets], tests of [suite] (`//packages/flutter_tools:build_shard`),
   /// stand for a step that is not a package's tests and runs without
   /// --bazel as [orElse] (the builds of a project through the tool). They
-  /// run under Bazel when the suite has every one of them; else, and for a
+  /// run under Bazel when the suite has every one of them
+  /// ([bazelCoversStep]); else, and for a
   /// step with no test at all (a project that builds for no platform of
   /// this host), [orElse] runs, as it would have. The steps' tests report
   /// nothing to ResultDB, as the steps do not.
@@ -583,17 +595,17 @@ class BazelShard {
         }
       }
       for (final _CoveredStep step in _steps) {
-        if (step.targets.isEmpty) {
-          await step.orElse();
-        } else if (available == null || step.targets.every(available.contains)) {
+        if (bazelCoversStep(step.targets, available)) {
           targets.addAll(step.targets);
-        } else {
+          continue;
+        }
+        if (step.targets.isNotEmpty) {
           printProgress(
             '$yellow${step.suite} lacks ${step.targets.where((String target) => !available!.contains(target)).join(', ')}: '
             'the step runs as without --bazel.$reset',
           );
-          await step.orElse();
         }
+        await step.orElse();
       }
     }
     if (targets.isEmpty) {
