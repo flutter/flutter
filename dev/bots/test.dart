@@ -184,9 +184,16 @@ Future<void> main(List<String> args) async {
 final String _toolsPath = path.join(flutterRoot, 'packages', 'flutter_tools');
 
 Future<void> _runGeneralToolTests() async {
+  final subpackageTestPaths = <String>[
+    for (final Directory dir in Directory(
+      path.join(_toolsPath, 'packages'),
+    ).listSync().whereType<Directory>())
+      if (Directory(path.join(dir.path, 'test')).existsSync())
+        path.join('packages', path.basename(dir.path), 'test'),
+  ]..sort();
   await runDartTest(
     _toolsPath,
-    testPaths: <String>[path.join('test', 'general.shard')],
+    testPaths: <String>[path.join('test', 'general.shard'), ...subpackageTestPaths],
     enableFlutterToolAsserts: false,
 
     // Detect unit test time regressions (poor time delay handling, etc).
