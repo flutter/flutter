@@ -183,5 +183,35 @@ TEST(FenceWaiterVKTest, InProgressFencesStillWaitIfTerminated) {
   thread.join();
 }
 
+TEST(FenceWaiterVKTest, WaitErrorTerminatesAndRunsPendingCallbacks) {
+  auto const context =
+      MockVulkanContextBuilder()
+          .SetWaitForFencesCallback(
+              [](VkDevice, uint32_t, const VkFence*, VkBool32,
+                 uint64_t) -> VkResult { return VK_ERROR_DEVICE_LOST; })
+          .Build();
+  auto const device = context->GetDevice();
+  auto const waiter = context->GetFenceWaiter();
+
+  auto signal = fml::ManualResetWaitableEvent();
+  auto fence = device.createFenceUnique({}).value;
+  EXPECT_TRUE(waiter
+                  ->AddFence(std::move(fence), default_submit_callback,
+                             [&signal]() { signal.Signal(); })
+                  .ok());
+
+  // When vkWaitForFences fails, FenceWaiterVK tears down and drains remaining
+  // callbacks so callers waiting on completion events do not deadlock.
+  signal.Wait();
+
+  auto fence2 = device.createFenceUnique({}).value;
+  EXPECT_EQ(
+      waiter->AddFence(std::move(fence2), default_submit_callback, []() {})
+          .code(),
+      absl::StatusCode::kCancelled);
+
+  waiter->Terminate();
+}
+
 }  // namespace testing
 }  // namespace impeller

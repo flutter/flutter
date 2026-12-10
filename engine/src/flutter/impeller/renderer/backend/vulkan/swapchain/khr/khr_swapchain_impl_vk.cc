@@ -24,8 +24,7 @@ namespace impeller {
 static constexpr size_t kMaxFramesInFlight = 2u;
 
 struct KHRFrameSynchronizerVK {
-  vk::UniqueFence acquire;
-  bool acquire_fence_pending = false;
+  std::shared_ptr<fml::ManualResetWaitableEvent> pending_frame_completion;
   vk::UniqueSemaphore render_ready;
   PendingGpuSubmission pending_submission;
   std::shared_ptr<CommandBuffer> final_cmd_buffer;
@@ -34,14 +33,11 @@ struct KHRFrameSynchronizerVK {
   bool has_onscreen = false;
 
   explicit KHRFrameSynchronizerVK(const vk::Device& device) {
-    auto acquire_res = device.createFenceUnique({});
     auto render_res = device.createSemaphoreUnique({});
-    if (acquire_res.result != vk::Result::eSuccess ||
-        render_res.result != vk::Result::eSuccess) {
+    if (render_res.result != vk::Result::eSuccess) {
       VALIDATION_LOG << "Could not create synchronizer.";
       return;
     }
-    acquire = std::move(acquire_res.value);
     render_ready = std::move(render_res.value);
     is_valid = true;
   }
@@ -54,28 +50,12 @@ struct KHRFrameSynchronizerVK {
     pending_submission.Complete();
   }
 
-  bool WaitForFence(const vk::Device& device) {
-    if (!acquire_fence_pending) {
-      ResetOnscreenState();
-      return true;
+  void WaitForFence() {
+    if (pending_frame_completion) {
+      pending_frame_completion->Wait();
+      pending_frame_completion.reset();
     }
-    if (auto result = device.waitForFences(
-            *acquire,                             // fence
-            true,                                 // wait all
-            std::numeric_limits<uint64_t>::max()  // timeout (ns)
-        );
-        result != vk::Result::eSuccess) {
-      VALIDATION_LOG << "Fence wait failed: " << vk::to_string(result);
-      return false;
-    }
-    acquire_fence_pending = false;
     ResetOnscreenState();
-    if (auto result = device.resetFences(*acquire);
-        result != vk::Result::eSuccess) {
-      VALIDATION_LOG << "Could not reset fence: " << vk::to_string(result);
-      return false;
-    }
-    return true;
   }
 };
 
@@ -374,10 +354,7 @@ KHRSwapchainImplVK::AcquireResult KHRSwapchainImplVK::AcquireNextDrawable() {
   //----------------------------------------------------------------------------
   /// Wait on the host for the synchronizer fence.
   ///
-  if (!sync->WaitForFence(context.GetDevice())) {
-    VALIDATION_LOG << "Could not wait for fence.";
-    return KHRSwapchainImplVK::AcquireResult{};
-  }
+  sync->WaitForFence();
 
   //----------------------------------------------------------------------------
   /// Get the next image index.
@@ -515,16 +492,14 @@ bool KHRSwapchainImplVK::Present(
     submit_info.setWaitSemaphores(*sync->render_ready);
     submit_info.setSignalSemaphores(*present_semaphores_[index]);
     submit_info.setCommandBuffers(vk_final_cmd_buffer);
-    auto result =
-        context.GetGraphicsQueue()->Submit(submit_info, *sync->acquire);
-    if (result != vk::Result::eSuccess) {
-      VALIDATION_LOG << "Could not wait on render semaphore: "
-                     << vk::to_string(result);
+    auto completion_event = SubmitSwapchainCommandBuffer(
+        context, submit_info, sync->pending_submission);
+    if (!completion_event) {
+      VALIDATION_LOG << "Could not submit swapchain command buffer.";
       return false;
     }
-    sync->acquire_fence_pending = true;
+    sync->pending_frame_completion = std::move(completion_event);
     cancel_pending.Release();
-    TrackSwapchainSubmissionWithFenceWaiter(context, sync->pending_submission);
     context.GetGPUTracer()->ReleaseCommandBufferOnFence(
         context, *sync->final_cmd_buffer);
   }

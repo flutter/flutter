@@ -90,34 +90,38 @@ SwapchainVK::SwapchainVK() = default;
 
 SwapchainVK::~SwapchainVK() = default;
 
-void TrackSwapchainSubmissionWithFenceWaiter(
+std::shared_ptr<fml::ManualResetWaitableEvent> SubmitSwapchainCommandBuffer(
     const ContextVK& context,
+    const vk::SubmitInfo& submit_info,
     const PendingGpuSubmission& submission) {
-  if (!submission.IsPending()) {
-    return;
-  }
   auto fence_result = context.GetDevice().createFenceUnique({});
   if (fence_result.result != vk::Result::eSuccess) {
-    return;
+    return nullptr;
   }
-  auto submit_callback = [&context](vk::Fence fence) {
-    auto status = context.GetGraphicsQueue()->Submit(fence);
+  auto completion_event = std::make_shared<fml::ManualResetWaitableEvent>();
+  auto submit_callback = [&context, &submit_info](vk::Fence fence) {
+    auto status = context.GetGraphicsQueue()->Submit(submit_info, fence);
     if (status != vk::Result::eSuccess) {
       return absl::Status(absl::StatusCode::kCancelled,
-                          "Failed to submit swapchain completion fence.");
+                          "Failed to submit swapchain command buffer.");
     }
     return absl::OkStatus();
   };
   const auto& tracker = submission.GetTracker();
   uint64_t id = submission.GetId();
-  // Queue a separate fence for FenceWaiterVK because the swapchain retains
-  // sync->acquire for AcquireNextDrawable(), and relying solely on
-  // WaitForFence() would freeze CompletedThrough() for the whole ContextVK if
-  // this swapchain goes idle. WaitForFence() and ~FrameSynchronizer() still
-  // act as backstops if FenceWaiterVK is unavailable or terminating.
-  [[maybe_unused]] auto status = context.GetFenceWaiter()->AddFence(
+  bool is_pending = submission.IsPending();
+  auto status = context.GetFenceWaiter()->AddFence(
       std::move(fence_result.value), submit_callback,
-      [tracker, id]() { tracker->RecordCompletion(id); });
+      [tracker, id, is_pending, completion_event]() {
+        if (is_pending && tracker) {
+          tracker->RecordCompletion(id);
+        }
+        completion_event->Signal();
+      });
+  if (!status.ok()) {
+    return nullptr;
+  }
+  return completion_event;
 }
 
 }  // namespace impeller

@@ -127,6 +127,17 @@ class MockDevice final {
     return queue_submit_callback_;
   }
 
+  using WaitForFencesCallback =
+      std::function<std::remove_pointer_t<PFN_vkWaitForFences>>;
+
+  void SetWaitForFencesCallback(WaitForFencesCallback callback) {
+    wait_for_fences_callback_ = std::move(callback);
+  }
+
+  const WaitForFencesCallback& GetWaitForFencesCallback() const {
+    return wait_for_fences_callback_;
+  }
+
   // Get the MockDevice wrapped by a VkDevice handle and check that the
   // VkDevice has not been destroyed.
   static MockDevice* Unwrap(VkDevice vk_device) {
@@ -215,6 +226,7 @@ class MockDevice final {
   GetPipelineCacheDataCallback get_pipeline_cache_data_callback_;
   DeviceWaitIdleCallback device_wait_idle_callback_;
   QueueSubmitCallback queue_submit_callback_;
+  WaitForFencesCallback wait_for_fences_callback_;
 };
 
 std::weak_ptr<MockDevice>* MockPhysicalDevice::CreateDevice() {
@@ -492,6 +504,8 @@ VkResult vkCreateDevice(VkPhysicalDevice physicalDevice,
         GetMockVulkanState().device_wait_idle_callback);
     mock_device->SetQueueSubmitCallback(
         GetMockVulkanState().queue_submit_callback);
+    mock_device->SetWaitForFencesCallback(
+        GetMockVulkanState().wait_for_fences_callback);
   }
   return VK_SUCCESS;
 }
@@ -900,9 +914,9 @@ VkResult vkWaitForFences(VkDevice device,
                          const VkFence* pFences,
                          VkBool32 waitAll,
                          uint64_t timeout) {
-  if (g_mock_vulkan_state && GetMockVulkanState().wait_for_fences_callback) {
-    return GetMockVulkanState().wait_for_fences_callback(
-        device, fenceCount, pFences, waitAll, timeout);
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  if (const auto& callback = mock_device->GetWaitForFencesCallback()) {
+    return callback(device, fenceCount, pFences, waitAll, timeout);
   }
   return VK_SUCCESS;
 }

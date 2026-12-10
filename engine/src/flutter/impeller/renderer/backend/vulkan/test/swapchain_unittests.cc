@@ -323,18 +323,6 @@ TEST(SwapchainTest, IdleSwapchainReleasesFinalCmdBufferProbe) {
 }
 #endif  // IMPELLER_DEBUG
 
-namespace {
-
-void WaitForCompletion(
-    const std::shared_ptr<const GpuSubmissionTracker>& tracker,
-    uint64_t target) {
-  for (int i = 0; i < 1000 && tracker->CompletedThrough() < target; ++i) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  }
-}
-
-}  // namespace
-
 TEST(SwapchainTest, TracksOnscreenSubmissions) {
   auto const context = MockVulkanContextBuilder().Build();
   auto tracker = context->GetSubmissionTracker();
@@ -347,7 +335,9 @@ TEST(SwapchainTest, TracksOnscreenSubmissions) {
       KHRSwapchainVK::Create(context, std::move(surface), ISize{1, 1});
   ASSERT_TRUE(swapchain->IsValid());
 
-  // Frame 0: SubmitOnscreen records a pending submission before Present().
+  // Frame 0: AddFinalCommandBuffer records a pending submission before
+  // Present(). Even without acquiring another frame on this swapchain,
+  // FenceWaiterVK completes the submission asynchronously.
   auto frame0 = swapchain->AcquireNextDrawable();
   ASSERT_NE(frame0, nullptr);
   auto cmd0 = context->CreateCommandBuffer();
@@ -357,15 +347,12 @@ TEST(SwapchainTest, TracksOnscreenSubmissions) {
   EXPECT_EQ(tracker->CompletedThrough(), 0u);
   EXPECT_TRUE(frame0->Present());
 
-  // Even without acquiring another frame on this swapchain, FenceWaiterVK
-  // completes the submission asynchronously.
-  WaitForCompletion(tracker, 1u);
+  // Terminate drains all pending FenceWaiterVK callbacks deterministically.
+  context->GetFenceWaiter()->Terminate();
   EXPECT_EQ(tracker->CompletedThrough(), 1u);
 
-  // Terminate FenceWaiterVK so we can also verify the synchronous teardown
-  // backstop when a pending submission outlives the swapchain.
-  context->GetFenceWaiter()->Terminate();
-
+  // After FenceWaiterVK terminates, Present() fails cleanly and completes the
+  // pending submission immediately.
   auto frame1 = swapchain->AcquireNextDrawable();
   ASSERT_NE(frame1, nullptr);
   auto cmd1 = context->CreateCommandBuffer();
@@ -373,23 +360,26 @@ TEST(SwapchainTest, TracksOnscreenSubmissions) {
   swapchain->AddFinalCommandBuffer(cmd1);
   EXPECT_EQ(tracker->LatestSubmission(), 2u);
   EXPECT_EQ(tracker->CompletedThrough(), 1u);
-  EXPECT_TRUE(frame1->Present());
-  EXPECT_EQ(tracker->CompletedThrough(), 1u);
-
-  // Destroying the swapchain completes any remaining pending submission (2).
-  swapchain.reset();
+  EXPECT_FALSE(frame1->Present());
   EXPECT_EQ(tracker->CompletedThrough(), 2u);
+
+  // Destroying the swapchain before Present() completes any pending submission.
+  auto frame2 = swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame2, nullptr);
+  swapchain->AddFinalCommandBuffer(context->CreateCommandBuffer());
+  EXPECT_EQ(tracker->LatestSubmission(), 3u);
+  EXPECT_EQ(tracker->CompletedThrough(), 2u);
+  swapchain.reset();
+  EXPECT_EQ(tracker->CompletedThrough(), 3u);
 }
 
-TEST(SwapchainTest, WaitForFenceFailureDoesNotCompleteSubmission) {
-  VkResult wait_result = VK_SUCCESS;
+TEST(SwapchainTest, FenceWaiterErrorDoesNotDeadlockAcquire) {
   auto const context =
       MockVulkanContextBuilder()
           .SetWaitForFencesCallback(
-              [&](VkDevice, uint32_t, const VkFence*, VkBool32,
-                  uint64_t) -> VkResult { return wait_result; })
+              [](VkDevice, uint32_t, const VkFence*, VkBool32,
+                 uint64_t) -> VkResult { return VK_ERROR_DEVICE_LOST; })
           .Build();
-  context->GetFenceWaiter()->Terminate();
   auto tracker = context->GetSubmissionTracker();
   ASSERT_NE(tracker, nullptr);
 
@@ -401,23 +391,18 @@ TEST(SwapchainTest, WaitForFenceFailureDoesNotCompleteSubmission) {
   auto frame0 = swapchain->AcquireNextDrawable();
   ASSERT_NE(frame0, nullptr);
   swapchain->AddFinalCommandBuffer(context->CreateCommandBuffer());
-  EXPECT_EQ(tracker->LatestSubmission(), 1u);
-  EXPECT_EQ(tracker->CompletedThrough(), 0u);
   EXPECT_TRUE(frame0->Present());
-  EXPECT_EQ(tracker->CompletedThrough(), 0u);
 
   auto frame1 = swapchain->AcquireNextDrawable();
   ASSERT_NE(frame1, nullptr);
-  EXPECT_TRUE(frame1->Present());
 
-  // Next acquire cycles back to slot 0; if WaitForFence fails, submission 1
-  // must stay pending until teardown.
-  wait_result = VK_ERROR_DEVICE_LOST;
-  EXPECT_EQ(swapchain->AcquireNextDrawable(), nullptr);
-  EXPECT_EQ(tracker->CompletedThrough(), 0u);
-
-  swapchain.reset();
-  EXPECT_EQ(tracker->CompletedThrough(), 1u);
+  // Cycling back to slot 0 waits on frame0's completion event. Even though
+  // FenceWaiterVK failed with VK_ERROR_DEVICE_LOST, it drains remaining
+  // callbacks on exit so AcquireNextDrawable() does not deadlock.
+  auto frame2 = swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame2, nullptr);
+  EXPECT_EQ(tracker->CompletedThrough(), tracker->LatestSubmission());
+  EXPECT_FALSE(frame2->Present());
 }
 
 TEST(SwapchainTest, SurfaceContextSubmitOnscreenRetiresHostBuffer) {
@@ -501,7 +486,7 @@ TEST(SwapchainTest, SurfaceContextSubmitOnscreenRetiresHostBuffer) {
   // retired slot 0 buffer.
   EXPECT_TRUE(frame0->Present());
   auto tracker = context->GetSubmissionTracker();
-  WaitForCompletion(tracker, 1u);
+  context->GetFenceWaiter()->Terminate();
   EXPECT_GE(tracker->CompletedThrough(), 1u);
   host_buffer->Reset();
   EXPECT_TRUE(original_slot0_weak.expired());
@@ -509,7 +494,6 @@ TEST(SwapchainTest, SurfaceContextSubmitOnscreenRetiresHostBuffer) {
 
 TEST(SwapchainTest, PresentFailureCompletesSubmission) {
   auto const context = MockVulkanContextBuilder().Build();
-  context->GetFenceWaiter()->Terminate();
   auto tracker = context->GetSubmissionTracker();
   ASSERT_NE(tracker, nullptr);
 
@@ -553,7 +537,6 @@ TEST(SwapchainTest, PresentUsesAcquiredFrameSlot) {
             return VK_SUCCESS;
           })
           .Build();
-  context->GetFenceWaiter()->Terminate();
   auto tracker = context->GetSubmissionTracker();
   ASSERT_NE(tracker, nullptr);
 
@@ -583,14 +566,8 @@ TEST(SwapchainTest, PresentUsesAcquiredFrameSlot) {
   EXPECT_EQ(submits[0].cmd_buffer, vk_cmd0);
   EXPECT_EQ(submits[1].cmd_buffer, vk_cmd1);
   EXPECT_NE(submits[0].fence, submits[1].fence);
-  EXPECT_EQ(tracker->CompletedThrough(), 0u);
 
-  // Cycling back to slot 0 waits on frame0's fence and completes id 1.
-  auto frame2 = swapchain->AcquireNextDrawable();
-  ASSERT_NE(frame2, nullptr);
-  EXPECT_EQ(tracker->CompletedThrough(), 1u);
-
-  swapchain.reset();
+  context->GetFenceWaiter()->Terminate();
   EXPECT_EQ(tracker->CompletedThrough(), 2u);
 }
 

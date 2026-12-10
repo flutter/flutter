@@ -123,6 +123,16 @@ void FenceWaiterVK::Main() {
     }
 
     if (!Wait()) {
+      // Mark terminated and drain remaining callbacks outside the lock so
+      // callers waiting on fence completion latches are not left deadlocked
+      // on device loss or context teardown.
+      WaitSet remaining_entries;
+      {
+        std::scoped_lock lock(wait_set_mutex_);
+        terminate_ = true;
+        remaining_entries.swap(wait_set_);
+      }
+      remaining_entries.clear();
       break;
     }
   }
@@ -214,13 +224,12 @@ bool FenceWaiterVK::Wait() {
 void FenceWaiterVK::Terminate() {
   {
     std::scoped_lock lock(wait_set_mutex_);
-    if (terminate_) {
-      return;
-    }
     terminate_ = true;
   }
   wait_set_cv_.notify_one();
-  waiter_thread_->join();
+  if (waiter_thread_ && waiter_thread_->joinable()) {
+    waiter_thread_->join();
+  }
 }
 
 }  // namespace impeller

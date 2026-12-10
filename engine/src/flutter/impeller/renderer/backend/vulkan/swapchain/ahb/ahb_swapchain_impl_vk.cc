@@ -31,21 +31,9 @@ static TextureDescriptor ToSwapchainTextureDescriptor(
   return desc;
 }
 
-AHBFrameSynchronizerVK::AHBFrameSynchronizerVK(const vk::Device& device) {
-  auto acquire_res = device.createFenceUnique({});
-  if (acquire_res.result != vk::Result::eSuccess) {
-    VALIDATION_LOG << "Could not create synchronizer.";
-    return;
-  }
-  acquire = std::move(acquire_res.value);
-  is_valid = true;
-}
+AHBFrameSynchronizerVK::AHBFrameSynchronizerVK() = default;
 
 AHBFrameSynchronizerVK::~AHBFrameSynchronizerVK() = default;
-
-bool AHBFrameSynchronizerVK::IsValid() const {
-  return is_valid;
-}
 
 void AHBFrameSynchronizerVK::ResetOnscreenState() {
   has_onscreen = false;
@@ -53,28 +41,12 @@ void AHBFrameSynchronizerVK::ResetOnscreenState() {
   pending_submission.Complete();
 }
 
-bool AHBFrameSynchronizerVK::WaitForFence(const vk::Device& device) {
-  if (!acquire_fence_pending) {
-    ResetOnscreenState();
-    return true;
+void AHBFrameSynchronizerVK::WaitForFence() {
+  if (pending_frame_completion) {
+    pending_frame_completion->Wait();
+    pending_frame_completion.reset();
   }
-  if (auto result = device.waitForFences(
-          *acquire,                             // fence
-          true,                                 // wait all
-          std::numeric_limits<uint64_t>::max()  // timeout (ns)
-      );
-      result != vk::Result::eSuccess) {
-    VALIDATION_LOG << "Fence wait failed: " << vk::to_string(result);
-    return false;
-  }
-  acquire_fence_pending = false;
   ResetOnscreenState();
-  if (auto result = device.resetFences(*acquire);
-      result != vk::Result::eSuccess) {
-    VALIDATION_LOG << "Could not reset fence: " << vk::to_string(result);
-    return false;
-  }
-  return true;
 }
 
 std::shared_ptr<AHBSwapchainImplVK> AHBSwapchainImplVK::Create(
@@ -103,18 +75,8 @@ AHBSwapchainImplVK::AHBSwapchainImplVK(
   transients_ = std::make_shared<SwapchainTransientsVK>(
       context, ToSwapchainTextureDescriptor(desc_), enable_msaa);
 
-  auto context_strong = context.lock();
-  if (!context_strong) {
-    return;
-  }
-  auto& context_vk = ContextVK::Cast(*context_strong);
   for (auto i = 0u; i < kMaxFramesInFlight; i++) {
-    auto sync = std::make_unique<AHBFrameSynchronizerVK>(
-        context_vk.GetDeviceHolder()->GetDevice());
-    if (!sync->IsValid()) {
-      return;
-    }
-    frame_data_.push_back(std::move(sync));
+    frame_data_.push_back(std::make_unique<AHBFrameSynchronizerVK>());
   }
 
   auto control = surface_control_.lock();
@@ -170,10 +132,7 @@ std::unique_ptr<Surface> AHBSwapchainImplVK::AcquireNextDrawable() {
 
   frame_index_ = (frame_index_ + 1) % kMaxFramesInFlight;
 
-  if (!frame_data_[frame_index_]->WaitForFence(
-          ContextVK::Cast(*context).GetDevice())) {
-    return nullptr;
-  }
+  frame_data_[frame_index_]->WaitForFence();
 
   if (!is_valid_) {
     return nullptr;
@@ -323,13 +282,12 @@ AHBSwapchainImplVK::SubmitSignalForPresentReady(
   submit_info.setSignalSemaphoreCount(1);
 
   const auto& context_vk = ContextVK::Cast(*context);
-  auto result =
-      context_vk.GetGraphicsQueue()->Submit(submit_info, *sync->acquire);
-  if (result != vk::Result::eSuccess) {
+  auto completion_event = SubmitSwapchainCommandBuffer(
+      context_vk, submit_info, sync->pending_submission);
+  if (!completion_event) {
     return nullptr;
   }
-  sync->acquire_fence_pending = true;
-  TrackSwapchainSubmissionWithFenceWaiter(context_vk, sync->pending_submission);
+  sync->pending_frame_completion = std::move(completion_event);
   context_vk.GetGPUTracer()->ReleaseCommandBufferOnFence(context_vk,
                                                          command_buffer_vk);
   return present_ready;

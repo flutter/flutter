@@ -58,43 +58,25 @@ class PendingGpuSubmission {
  public:
   PendingGpuSubmission() = default;
 
-  explicit PendingGpuSubmission(std::shared_ptr<GpuSubmissionTracker> tracker)
-      : tracker_(std::move(tracker)),
-        id_(tracker_ ? tracker_->RecordSubmission() : 0) {}
+  explicit PendingGpuSubmission(std::shared_ptr<GpuSubmissionTracker> tracker);
 
-  ~PendingGpuSubmission() { Complete(); }
+  ~PendingGpuSubmission();
 
   PendingGpuSubmission(const PendingGpuSubmission&) = delete;
   PendingGpuSubmission& operator=(const PendingGpuSubmission&) = delete;
 
-  PendingGpuSubmission(PendingGpuSubmission&& other) noexcept
-      : tracker_(std::move(other.tracker_)), id_(std::exchange(other.id_, 0)) {}
+  PendingGpuSubmission(PendingGpuSubmission&& other) noexcept;
 
-  PendingGpuSubmission& operator=(PendingGpuSubmission&& other) noexcept {
-    if (this != &other) {
-      Complete();
-      tracker_ = std::move(other.tracker_);
-      id_ = std::exchange(other.id_, 0);
-    }
-    return *this;
-  }
+  PendingGpuSubmission& operator=(PendingGpuSubmission&& other) noexcept;
 
-  bool IsPending() const { return tracker_ != nullptr; }
+  bool IsPending() const;
 
-  uint64_t GetId() const { return id_; }
+  uint64_t GetId() const;
 
-  const std::shared_ptr<GpuSubmissionTracker>& GetTracker() const {
-    return tracker_;
-  }
+  const std::shared_ptr<GpuSubmissionTracker>& GetTracker() const;
 
   /// Marks the recorded submission as completed if it is still pending.
-  void Complete() {
-    if (tracker_) {
-      tracker_->RecordCompletion(id_);
-      tracker_.reset();
-      id_ = 0;
-    }
-  }
+  void Complete();
 
  private:
   std::shared_ptr<GpuSubmissionTracker> tracker_;

@@ -8,7 +8,10 @@
 #include <memory>
 
 #include "flutter/fml/build_config.h"
+#include "flutter/fml/synchronization/waitable_event.h"
+#include "impeller/core/gpu_submission_tracker.h"
 #include "impeller/geometry/size.h"
+#include "impeller/renderer/backend/vulkan/context_vk.h"
 #include "impeller/renderer/backend/vulkan/vk.h"
 #include "impeller/renderer/command_buffer.h"
 #include "impeller/renderer/context.h"
@@ -20,9 +23,6 @@
 #endif  // FML_OS_ANDROID
 
 namespace impeller {
-
-class ContextVK;
-class PendingGpuSubmission;
 
 #if FML_OS_ANDROID
 using CreateTransactionCB = std::function<android::SurfaceTransaction()>;
@@ -73,11 +73,16 @@ class SwapchainVK {
   SwapchainVK();
 };
 
-/// Submits a completion fence on [context]'s graphics queue to [FenceWaiterVK]
-/// so [submission] is marked complete in [GpuSubmissionTracker] as soon as
-/// the GPU finishes the swapchain's preceding submit.
-void TrackSwapchainSubmissionWithFenceWaiter(
+/// Submits [submit_info] on [context]'s graphics queue through [FenceWaiterVK].
+/// When the GPU finishes, [submission] is marked complete in
+/// [GpuSubmissionTracker] and the returned event is signaled so the swapchain
+/// can synchronize frame reuse without an extra queue submit or fence wait on
+/// the raster thread.
+///
+/// Returns `nullptr` if fence creation or submission fails.
+std::shared_ptr<fml::ManualResetWaitableEvent> SubmitSwapchainCommandBuffer(
     const ContextVK& context,
+    const vk::SubmitInfo& submit_info,
     const PendingGpuSubmission& submission);
 
 }  // namespace impeller

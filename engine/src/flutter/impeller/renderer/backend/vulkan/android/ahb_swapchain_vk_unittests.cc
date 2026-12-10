@@ -375,15 +375,13 @@ TEST(AndroidAHBSwapchainTest, AHBSwapchainTracksOnscreenSubmissions) {
   EXPECT_EQ(tracker->LatestSubmission(), 1u);
   EXPECT_EQ(tracker->CompletedThrough(), 0u);
   EXPECT_TRUE(frame0->Present());
-  for (int i = 0; i < 1000 && tracker->CompletedThrough() < 1u; ++i) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  }
+
+  // Terminate drains all pending FenceWaiterVK callbacks deterministically.
+  context->GetFenceWaiter()->Terminate();
   EXPECT_EQ(tracker->CompletedThrough(), 1u);
 
-  // Terminate FenceWaiterVK so we also exercise the synchronous WaitForFence
-  // backstop when cycling back to the same synchronizer slot.
-  context->GetFenceWaiter()->Terminate();
-
+  // After FenceWaiterVK terminates, Present() fails cleanly and completes the
+  // pending submission immediately.
   auto frame1 = ahb_swapchain->AcquireNextDrawable();
   ASSERT_NE(frame1, nullptr);
   auto cmd1 = context->CreateCommandBuffer();
@@ -391,23 +389,21 @@ TEST(AndroidAHBSwapchainTest, AHBSwapchainTracksOnscreenSubmissions) {
   ahb_swapchain->AddFinalCommandBuffer(cmd1);
   EXPECT_EQ(tracker->LatestSubmission(), 2u);
   EXPECT_EQ(tracker->CompletedThrough(), 1u);
-  EXPECT_TRUE(frame1->Present());
-  EXPECT_EQ(tracker->CompletedThrough(), 1u);
-
-  auto frame2 = ahb_swapchain->AcquireNextDrawable();
-  ASSERT_NE(frame2, nullptr);
-  ahb_swapchain->AddFinalCommandBuffer(context->CreateCommandBuffer());
-  EXPECT_TRUE(frame2->Present());
-
-  // Cycling back to frame1's slot runs WaitForFence on a pending fence.
-  auto frame3 = ahb_swapchain->AcquireNextDrawable();
-  ASSERT_NE(frame3, nullptr);
+  EXPECT_FALSE(frame1->Present());
   EXPECT_EQ(tracker->CompletedThrough(), 2u);
 
-  // Presenting without AddFinalCommandBuffer must not reuse frame1's stale
-  // final_cmd_buffer (which would fail or double-end an already-submitted cmd).
-  EXPECT_FALSE(frame3->Present());
+  // Presenting without AddFinalCommandBuffer must not reuse a stale
+  // final_cmd_buffer.
+  auto frame2 = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame2, nullptr);
+  EXPECT_FALSE(frame2->Present());
 
+  // Destroying the swapchain before Present() completes any pending submission.
+  auto frame3 = ahb_swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame3, nullptr);
+  ahb_swapchain->AddFinalCommandBuffer(context->CreateCommandBuffer());
+  EXPECT_EQ(tracker->LatestSubmission(), 3u);
+  EXPECT_EQ(tracker->CompletedThrough(), 2u);
   ahb_swapchain.reset();
   EXPECT_EQ(tracker->CompletedThrough(), 3u);
 }
@@ -416,7 +412,6 @@ TEST(AndroidAHBSwapchainTest, AHBSwapchainPresentFailureCompletesSubmission) {
   const auto context = MockVulkanContextBuilder()
                            .SetDeviceExtensions(kAndroidDeviceExtensions)
                            .Build();
-  context->GetFenceWaiter()->Terminate();
   auto tracker = context->GetSubmissionTracker();
   ASSERT_NE(tracker, nullptr);
 
