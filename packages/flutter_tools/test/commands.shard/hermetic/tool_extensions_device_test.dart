@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' as io;
 import 'dart:isolate';
 
 import 'package:file/memory.dart';
@@ -21,6 +22,7 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/devices.dart';
 import 'package:flutter_tools/src/commands/install.dart';
 import 'package:flutter_tools/src/commands/logs.dart';
+import 'package:flutter_tools/src/commands/screenshot.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
 import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
@@ -113,6 +115,8 @@ final class _FakeTestBuildService extends BuildService {
   ];
 }
 
+const _fakePngBytes = <int>[0x89, 0x50, 0x4E, 0x47];
+
 final class _FakeTestDeviceService extends DeviceService {
   _FakeTestDeviceService({this.eventSendPort});
 
@@ -133,6 +137,7 @@ final class _FakeTestDeviceService extends DeviceService {
         ephemeral: false,
         sdkNameAndVersion: 'Fake OS 1.0',
         supportsInstall: true,
+        supportsScreenshot: true,
         targetPlatform: 'custom-embedder-arm64',
       ),
       TargetDevice(
@@ -259,6 +264,11 @@ final class _FakeTestDeviceService extends DeviceService {
   Future<bool> stopApp({required String deviceId}) async {
     eventSendPort?.send(<String, Object?>{'event': 'stopApp', 'deviceId': deviceId});
     return _runningDevices.remove(deviceId);
+  }
+
+  @override
+  Future<void> takeScreenshot({required String deviceId, required Uri outputFileUri}) async {
+    await io.File.fromUri(outputFileUri).writeAsBytes(_fakePngBytes);
   }
 }
 
@@ -1274,6 +1284,75 @@ flutter:
             <String, Object?>{'event': 'stopApp', 'deviceId': 'fake_test_device'},
             <String, Object?>{'event': 'uninstall', 'appId': _FakeTestDeviceService.resolvedAppId},
           ]),
+        );
+      });
+    });
+
+    group('ScreenshotCommand', () {
+      (TestFlutterCommandRunner, BufferLogger, Directory) setUpScreenshotCommand() {
+        final logger = BufferLogger.test();
+        final localFs = LocalFileSystem.test(signals: LocalSignals.instance);
+        addTearDown(localFs.dispose);
+        final Directory tempDir = localFs.systemTempDirectory.createTempSync(
+          'flutter_tool_extensions_screenshot_test.',
+        );
+        addTearDown(() {
+          if (tempDir.existsSync()) {
+            tempDir.deleteSync(recursive: true);
+          }
+        });
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final toolContext = FakeToolContext(fs: localFs, logger: logger);
+        final manager = ExtensionManager(
+          entryPoints: <ExtensionEntryPoint>[_fakeAppLaunchExtensionEntryPoint],
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        );
+        addTearDown(manager.dispose);
+
+        final deviceManager = TestDeviceManager(
+          fileSystem: localFs,
+          logger: logger,
+          discoverers: <DeviceDiscovery>[
+            ExtensionDevices(
+              extensionArtifactManager: FakeExtensionArtifactManager(),
+              extensionBuildManager: ExtensionBuildManager(
+                extensionManager: manager,
+                featureFlags: featureFlags,
+                logger: logger,
+              ),
+              extensionManager: manager,
+              fileSystem: localFs,
+              logger: logger,
+            ),
+          ],
+        );
+        final runner = TestFlutterCommandRunner(
+          deviceManager: deviceManager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        )..addCommand(ScreenshotCommand(toolContext: toolContext));
+        return (runner, logger, tempDir);
+      }
+
+      test('delegates to extension DeviceService.takeScreenshot when supported', () async {
+        final (TestFlutterCommandRunner runner, BufferLogger logger, Directory tempDir) =
+            setUpScreenshotCommand();
+        final File outputFile = tempDir.childFile('capture.png');
+
+        await runner.run(<String>['screenshot', '-d', 'fake_test_device', '-o', outputFile.path]);
+
+        expect(outputFile.existsSync(), isTrue);
+        expect(outputFile.readAsBytesSync(), _fakePngBytes);
+        expect(logger.statusText, contains('Screenshot written to'));
+      });
+
+      test('throws ToolExit when extension device does not support screenshots', () async {
+        final (TestFlutterCommandRunner runner, _, _) = setUpScreenshotCommand();
+
+        await expectLater(
+          () => runner.run(<String>['screenshot', '-d', 'no_target_device']),
+          throwsToolExit(message: 'Screenshot not supported for No Target Device.'),
         );
       });
     });

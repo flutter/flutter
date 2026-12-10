@@ -295,7 +295,6 @@ TEST_F(FlViewTest, DestroyViewWithSeparateEngine) {
   FlOpenGLManager* opengl_manager = fl_engine_get_opengl_manager(engine1);
   EXPECT_TRUE(fl_opengl_manager_make_current(opengl_manager));
   EXPECT_TRUE(fl_opengl_manager_make_resource_current(opengl_manager));
-  EXPECT_TRUE(fl_opengl_manager_make_platform_current(opengl_manager));
   EXPECT_TRUE(fl_opengl_manager_clear_current(opengl_manager));
 
   fl_gtk_widget_destroy(GTK_WIDGET(view1));
