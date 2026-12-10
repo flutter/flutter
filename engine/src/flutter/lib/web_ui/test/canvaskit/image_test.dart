@@ -174,7 +174,7 @@ void testMain() {
     final canvas = ui.Canvas(recorder);
     canvas.drawImage(image, ui.Offset.zero, ui.Paint());
     final ui.Picture picture1 = recorder.endRecording();
-    final ui.Picture picture2 = (picture1 as CkPicture).clone();
+    final ui.Picture picture2 = (picture1 as EnginePicture).clone();
 
     image.dispose();
     expect(source.debugIsClosed, isFalse);
@@ -220,7 +220,7 @@ void testMain() {
 }
 ''';
       final Uint8List data = utf8.encode(textureShaderJson);
-      final program = CkFragmentProgram.fromBytes('texture_test', data);
+      final program = EngineFragmentProgram.fromBytes('texture_test', data);
       final fragmentShader = program.fragmentShader() as EngineFragmentShader;
 
       final ui.Image image = await _createBitmapTestImage();
@@ -249,32 +249,34 @@ void testMain() {
     },
   );
 
-  test('Abandoned CkPictureRecorder releases retained ImageSource via finalizer', () async {
-    final Finalizer originalFinalizer = CkPictureRecorder.finalizer;
-    final mockFinalizer = _MockFinalizer();
-    CkPictureRecorder.finalizer = mockFinalizer;
-    try {
-      final ui.Image image = await _createBitmapTestImage();
-      final ImageSource source = (image as EngineImage).imageSource!;
+  test('Abandoned PictureRecorder releases retained ImageSource via finalizer', () async {
+    final ui.Image image = await _createBitmapTestImage();
+    final ImageSource source = (image as EngineImage).imageSource!;
 
-      final recorder = CkPictureRecorder();
-      final EngineCanvas canvas = recorder.beginRecording(ui.Rect.largest);
+    final Finalizer originalFinalizer = UniqueRef.finalizer;
+    final mockFinalizer = _MockFinalizer();
+    UniqueRef.finalizer = mockFinalizer;
+    try {
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder) as EngineCanvas;
+      final BackendCanvas backendCanvas = canvas.backendCanvas;
       canvas.drawImage(image, ui.Offset.zero, ui.Paint());
 
       image.dispose();
       // Image is retained by the unended recorder's tracker.
       expect(source.debugIsClosed, isFalse);
 
-      // Verify the recorder attached its tracker to the finalizer.
+      // Verify the recording registered a single finalizer on the backend canvas.
       expect(mockFinalizer.registeredPairs, hasLength(1));
-      expect(mockFinalizer.registeredPairs.single.target, same(recorder));
-      expect(mockFinalizer.registeredPairs.single.value, same(recorder.tracker));
+      final _MockPair pair = mockFinalizer.registeredPairs.single;
+      expect(pair.target, same(backendCanvas));
+      expect(pair.value, isA<UniqueRef<Object?>>());
 
-      // Simulate GC collection of the abandoned recorder.
-      mockFinalizer.trigger(recorder);
+      // Simulate GC collection of the abandoned recording.
+      (pair.value as UniqueRef<Object?>).collect();
       expect(source.debugIsClosed, isTrue);
     } finally {
-      CkPictureRecorder.finalizer = originalFinalizer;
+      UniqueRef.finalizer = originalFinalizer;
     }
   });
 
@@ -299,8 +301,8 @@ void testMain() {
         final recorder = ui.PictureRecorder();
         final canvas = ui.Canvas(recorder);
         canvas.drawImage(image, ui.Offset.zero, ui.Paint());
-        final picture = recorder.endRecording() as CkPicture;
-        final skPicture = picture.skiaObject as SkDeletable;
+        final picture = recorder.endRecording() as EnginePicture;
+        final skPicture = (picture.backendPicture as CkPicture).skiaObject as SkDeletable;
 
         // Simulate GC collection of the undisposed EngineImage while CkPicture is alive.
         mockFinalizer.trigger(image.box);
@@ -390,10 +392,8 @@ class _MockFinalizer implements Finalizer {
         .where((_MockPair pair) => identical(pair.target, target))
         .toList();
     for (final pair in pairs) {
-      if (pair.value is PictureImageTracker) {
-        (pair.value as PictureImageTracker).releaseAll();
-      } else if (pair.value is UniqueRef<dynamic>) {
-        (pair.value as UniqueRef<dynamic>).collect();
+      if (pair.value is UniqueRef<Object?>) {
+        (pair.value as UniqueRef<Object?>).collect();
       }
     }
   }
