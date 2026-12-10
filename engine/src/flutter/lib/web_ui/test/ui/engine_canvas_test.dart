@@ -584,6 +584,55 @@ Future<void> testMain() async {
       sourceImage.dispose();
     }
   });
+
+  test('drawImageNine forwards rounded and saturated Int32List center rects to backend', () {
+    final backend = _RecordingDrawImageNineCanvas();
+    final canvas = EngineCanvas(backend);
+    final image = EngineImage(ForeignBackendImage(), 8, 8);
+    const dst = ui.Rect.fromLTRB(0, 0, 16, 16);
+    final paint = ui.Paint();
+
+    final cases = <({ui.Rect input, List<int> expected})>[
+      (input: const ui.Rect.fromLTRB(1.4, 1.5, 2.5, 3.6), expected: const <int>[1, 2, 3, 4]),
+      (input: const ui.Rect.fromLTRB(-1.5, -0.5, -0.4, -1.4), expected: const <int>[-2, -1, 0, -1]),
+      (
+        input: const ui.Rect.fromLTRB(-2147483648.6, -2147483647.5, 2147483646.5, 2147483647.6),
+        expected: const <int>[-2147483648, -2147483648, 2147483647, 2147483647],
+      ),
+      (
+        input: const ui.Rect.fromLTRB(double.negativeInfinity, -1e20, double.infinity, 1e20),
+        expected: const <int>[-2147483648, -2147483648, 2147483647, 2147483647],
+      ),
+    ];
+
+    try {
+      for (final (:ui.Rect input, :List<int> expected) in cases) {
+        canvas.drawImageNine(image, input, dst, paint);
+        expect(backend.lastCenter, isA<Int32List>());
+        expect(backend.lastCenter, orderedEquals(expected), reason: '$input');
+      }
+    } finally {
+      image.dispose();
+    }
+  });
+}
+
+class _RecordingDrawImageNineCanvas implements BackendCanvas {
+  Int32List? lastCenter;
+
+  @override
+  void drawImageNine(
+    BackendImage image,
+    Int32List center,
+    ui.Rect dst,
+    BackendPaint paint,
+    ui.FilterQuality filterQuality,
+  ) {
+    lastCenter = center;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _ThrowingImageFilter extends EngineImageFilter {
