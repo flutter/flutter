@@ -13,9 +13,8 @@ services:
   - device
   - build
   - clean
+  - artifact
 build_targets:
   - custom-linux
-templates:
-  - custom-linux-app
 target_platforms:
   - custom_linux

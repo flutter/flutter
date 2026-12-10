@@ -21,8 +21,10 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+TaskRunners.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+Test.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine_Internal.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSceneLifeCycle_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSharedApplication.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterShell_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTextInputPlugin.h"
 #import "flutter/shell/platform/darwin/ios/platform_view_ios.h"
 FLUTTER_ASSERT_ARC
@@ -199,12 +201,16 @@ id CreateMockViewControllerOnScreen(CGSize screenNativeSize, CGFloat screenScale
 
 - (void)testDestroyContextIsIdempotent {
   FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"foobar" project:nil];
+  XCTAssertEqual(engine.backend.threadHost, nullptr);
   XCTAssertTrue([engine run]);
+  XCTAssertNotEqual(engine.backend.threadHost, nullptr);
 
   // Both `appOrSceneWillTerminate` and view controller deallocation can destroy the same engine.
   // Verify a second call is a no-op and not a double teardown.
   [engine destroyContext];
+  XCTAssertEqual(engine.backend.threadHost, nullptr);
   [engine destroyContext];
+  XCTAssertEqual(engine.backend.threadHost, nullptr);
   XCTAssertNil(engine.platformTaskRunner);
 }
 
@@ -219,6 +225,39 @@ id CreateMockViewControllerOnScreen(CGSize screenNativeSize, CGFloat screenScale
   // app termination don't crash.
   [textures textureFrameAvailable:textureId];
   [textures unregisterTexture:textureId];
+}
+
+- (void)testSetMessageHandlerAfterDestroyContextIsIgnored {
+  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"foobar" project:nil];
+  XCTAssertTrue([engine run]);
+  NSObject<FlutterBinaryMessenger>* messenger = engine.binaryMessenger;
+  [engine destroyContext];
+
+  // Message handlers queued before teardown can run after it and register channels, for example
+  // through -[FlutterEventChannel setStreamHandler:].
+  // Verify this doesn't throw and returns the error connection.
+  FlutterBinaryMessageHandler handler = ^(NSData* _Nullable message, FlutterBinaryReply reply) {
+  };
+  FlutterBinaryMessengerConnection connection = 0;
+  XCTAssertNoThrow(connection = [messenger setMessageHandlerOnChannel:@"foo"
+                                                 binaryMessageHandler:handler]);
+  XCTAssertEqual(connection, [FlutterConnectionCollection makeErrorConnectionWithErrorCode:-1L]);
+}
+
+- (void)testSendMessageAfterDestroyContextIsIgnored {
+  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"foobar" project:nil];
+  XCTAssertTrue([engine run]);
+  NSObject<FlutterBinaryMessenger>* messenger = engine.binaryMessenger;
+  [engine destroyContext];
+
+  // Native event sinks can send messages after teardown.
+  // Verify this doesn't throw, with and without a reply.
+  NSData* message = [@"bar" dataUsingEncoding:NSUTF8StringEncoding];
+  XCTAssertNoThrow([messenger sendOnChannel:@"foo" message:message]);
+  XCTAssertNoThrow([messenger sendOnChannel:@"foo"
+                                    message:message
+                                binaryReply:^(NSData* _Nullable reply){
+                                }]);
 }
 
 - (void)testInfoPlist {
@@ -277,15 +316,36 @@ id CreateMockViewControllerOnScreen(CGSize screenNativeSize, CGFloat screenScale
   XCTAssertTrue(((NSString*)infoDictionary[@"ClangVersion"]).length > 15UL);
 }
 
+// Checks releasing a running engine without calling -destroyContext doesn't
+// fail.
+//
+// Shell::~Shell waits for tasks it posts to the raster and IO threads, so this
+// deadlocks unless FlutterShell destroys its shell before its thread host.
+// FlutterShell must also stop the profiler before it joins the profiler thread.
 - (void)testDeallocated {
+  // Watchdog to prevent hangs and fail immediately if the shell was destroyed
+  // after the ThreadHost in FlutterShell.
+  dispatch_block_t watchdog = dispatch_block_create(static_cast<dispatch_block_flags_t>(0), ^{
+    FML_LOG(FATAL) << "Releasing a running FlutterEngine deadlocked. Check that FlutterShell "
+                      "destroys _shell before _threadHost.";
+  });
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(30 * NSEC_PER_SEC)),
+                 dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), watchdog);
+
   __weak FlutterEngine* weakEngine = nil;
+  __weak FlutterShell* weakBackend = nil;
   @autoreleasepool {
     FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"foobar"];
+    // Check that there is a running shell and a thread host to tear down.
+    XCTAssertTrue([engine run]);
+    XCTAssertNotEqual(engine.backend.threadHost, nullptr);
     weakEngine = engine;
-    [engine run];
-    XCTAssertNotNil(weakEngine);
+    weakBackend = engine.backend;
   }
+  dispatch_block_cancel(watchdog);
+
   XCTAssertNil(weakEngine);
+  XCTAssertNil(weakBackend);
 }
 
 - (void)testSendMessageBeforeRun {
@@ -421,11 +481,15 @@ id CreateMockViewControllerOnScreen(CGSize screenNativeSize, CGFloat screenScale
   [engine run];
   int64_t id1 = engine.engineIdentifier;
   XCTAssertTrue(id1 != 0);
+  NSObject<FlutterPluginRegistrar>* registrar1 = [engine registrarForPlugin:@"foo"];
+  XCTAssertEqual(registrar1.engineIdentifier, id1);
   FlutterEngine* spawn = [engine spawnWithEntrypoint:nil
                                           libraryURI:nil
                                         initialRoute:nil
                                       entrypointArgs:nil];
   int64_t id2 = spawn.engineIdentifier;
+  NSObject<FlutterPluginRegistrar>* registrar2 = [spawn registrarForPlugin:@"foo"];
+  XCTAssertEqual(registrar2.engineIdentifier, id2);
   XCTAssertEqual([FlutterEngine engineForIdentifier:id1], engine);
   XCTAssertEqual([FlutterEngine engineForIdentifier:id2], spawn);
 }
@@ -479,24 +543,14 @@ id CreateMockViewControllerOnScreen(CGSize screenNativeSize, CGFloat screenScale
   method_setImplementation(method, originalSetThreadPriority);
 }
 
-- (void)testCanEnableDisableEmbedderAPIThroughInfoPlist {
-  {
-    // Not enable embedder API by default
-    auto settings = FLTDefaultSettingsForBundle();
-    FlutterDartProject* project = [[FlutterDartProject alloc] initWithSettings:settings];
-    FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"foobar" project:project];
-    XCTAssertFalse(engine.enableEmbedderAPI);
-  }
-  {
-    // Enable embedder api
-    id mockMainBundle = OCMPartialMock([NSBundle mainBundle]);
-    OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableIOSEmbedderAPI"])
-        .andReturn(@"YES");
-    auto settings = FLTDefaultSettingsForBundle();
-    FlutterDartProject* project = [[FlutterDartProject alloc] initWithSettings:settings];
-    FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"foobar" project:project];
-    XCTAssertTrue(engine.enableEmbedderAPI);
-  }
+- (void)testCanEnableEmbedderAPIThroughInfoPlist {
+  id mockMainBundle = OCMPartialMock([NSBundle mainBundle]);
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableIOSEmbedderAPI"]).andReturn(@"YES");
+  auto settings = FLTDefaultSettingsForBundle();
+  FlutterDartProject* project = [[FlutterDartProject alloc] initWithSettings:settings];
+  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"foobar" project:project];
+  XCTAssertTrue(engine.enableEmbedderAPI);
+  [mockMainBundle stopMocking];
 }
 
 - (void)testFlutterTextInputViewDidResignFirstResponderWillCallTextInputClientConnectionClosed {
@@ -1170,6 +1224,8 @@ id CreateMockViewControllerOnScreen(CGSize screenNativeSize, CGFloat screenScale
 
   NSObject<FlutterApplicationRegistrar>* registrar = [mockEngine registrarForApplication:pluginKey];
 
+  XCTAssertTrue([registrar respondsToSelector:@selector(engineIdentifier)]);
+  XCTAssertEqual(registrar.engineIdentifier, engine.engineIdentifier);
   XCTAssertTrue([registrar respondsToSelector:@selector(messenger)]);
   XCTAssertTrue([registrar respondsToSelector:@selector(textures)]);
   XCTAssertTrue([registrar respondsToSelector:@selector(registerViewFactory:withId:)]);
@@ -1282,11 +1338,11 @@ id CreateMockViewControllerOnScreen(CGSize screenNativeSize, CGFloat screenScale
 }
 
 - (void)testAddApplicationDelegateDoesNotLogWarningWhenPluginConformsToSceneDelegate {
-  FlutterStringOutputWriter* writer = [[FlutterStringOutputWriter alloc] init];
-  FlutterLogger.outputWriter = writer;
-
   FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"engine" project:nil];
   id<FlutterPluginRegistrar> registrar = [engine registrarForPlugin:@"TestPluginWithSceneEvents"];
+
+  FlutterStringOutputWriter* writer = [[FlutterStringOutputWriter alloc] init];
+  FlutterLogger.outputWriter = writer;
 
   id mockPlugin = OCMProtocolMock(@protocol(TestFlutterPluginWithSceneEvents));
 
@@ -1301,11 +1357,11 @@ id CreateMockViewControllerOnScreen(CGSize screenNativeSize, CGFloat screenScale
 }
 
 - (void)testAddApplicationDelegateDoesNotLogWarningWhenPluginDoesNotUseLifecycleEvents {
-  FlutterStringOutputWriter* writer = [[FlutterStringOutputWriter alloc] init];
-  FlutterLogger.outputWriter = writer;
-
   FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"engine" project:nil];
   id<FlutterPluginRegistrar> registrar = [engine registrarForPlugin:@"MinimalPlugin"];
+
+  FlutterStringOutputWriter* writer = [[FlutterStringOutputWriter alloc] init];
+  FlutterLogger.outputWriter = writer;
 
   // Use a concrete FlutterPlugin that does NOT implement any lifecycle methods.
   // Even though it does not conform to FlutterSceneLifeCycleDelegate,

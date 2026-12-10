@@ -43,7 +43,6 @@
                 "--runtime-mode",
                 "debug",
                 "--no-lto",
-                "--no-goma",
                 "--rbe"
             ],
             "name": "ci\\host_debug",
@@ -86,8 +85,7 @@
                 "ci/host_profile",
                 "--runtime-mode",
                 "profile",
-                "--no-lto",
-                "--no-goma",
+                "--thin-lto",
                 "--rbe"
             ],
             "name": "ci\\host_profile",
@@ -127,8 +125,7 @@
                 "ci/host_release",
                 "--runtime-mode",
                 "release",
-                "--no-lto",
-                "--no-goma",
+                "--thin-lto",
                 "--rbe"
             ],
             "name": "ci\\host_release",

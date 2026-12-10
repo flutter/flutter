@@ -22,7 +22,7 @@ const _kDeviceType = 'device';
 const _kSkiaType = 'skia';
 
 /// The `flutter screenshot` command, which captures a screenshot from a connected device.
-class ScreenshotCommand extends FlutterCommand {
+class ScreenshotCommand extends FlutterCommand with TargetDevicesCommandMixin {
   ScreenshotCommand({required super.toolContext, VMServiceConnector? vmServiceConnector})
     : _vmServiceConnector = vmServiceConnector ?? connectToVmService {
     argParser.addOption(
@@ -60,9 +60,6 @@ class ScreenshotCommand extends FlutterCommand {
   final VMServiceConnector _vmServiceConnector;
 
   FileSystem get fs => toolContext.fs;
-
-  @override
-  ToolContext get toolContext => super.toolContext!;
 
   @override
   String get name => 'screenshot';
@@ -167,7 +164,12 @@ class ScreenshotCommand extends FlutterCommand {
       flutterVersion: flutterVersion,
       logger: logger,
     );
-    final vm_service.Response? skp = await vmService.screenshotSkp();
+    final vm_service.Response? skp;
+    try {
+      skp = await vmService.screenshotSkp();
+    } on vm_service.RPCError catch (error) {
+      throwToolExit('The Skia picture request failed: ${error.message}');
+    }
     if (skp == null) {
       logger.printError(
         'The Skia picture request failed, probably because the device was '

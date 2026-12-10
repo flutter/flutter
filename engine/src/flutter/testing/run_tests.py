@@ -218,35 +218,24 @@ VULKAN_SYNC_VALIDATION_TESTS = [
     # Blits, readbacks and mipmap generation.
     'Play/BlitPassTest.CanBlitSmallRegionToUninitializedTexture/Vulkan',
     'Play/BlitPassTest.CanResizeTextures/Vulkan',
-    ## TODO(https://github.com/flutter/flutter/issues/194987):
-    ## BlitPassVK::OnCopyTextureToBufferCommand barrier.
-    # 'Play/RendererTest.CanBlitTextureToBuffer/Vulkan',
-    ## TODO(https://github.com/flutter/flutter/issues/194987):
-    ## BlitPassVK::OnGenerateMipmapCommand barrier.
-    # 'Play/RendererTest.CanGenerateMipmaps/Vulkan',
+    'Play/RendererTest.CanBlitTextureToBuffer/Vulkan',
+    'Play/RendererTest.CanGenerateMipmaps/Vulkan',
     'Play/TypographerTest.GlyphAtlasTextureWillGrowTilMaxTextureSize/Vulkan',
     # Render passes, offscreen targets, MSAA, depth/stencil and subpasses.
-    ## TODO(https://github.com/flutter/flutter/issues/194987):
-    ## RenderPassBuilderVK depth/stencil loadOp.
-    # 'Play/RendererTest.CanRenderToTexture/Vulkan',
+    'Play/RendererTest.CanRenderToTexture/Vulkan',
+    'Play/RendererTest.CachesRenderPassAndFramebufferMixed/Vulkan',
     'Play/RendererTest.CanSepiaToneWithSubpasses/Vulkan',
     'Play/EntityPassTargetTest.SwapWithMSAAImplicitResolve/Vulkan',
     # Compute.
     'Compute/ComputeTest.MultiStageInputAndOutput/Vulkan',
     # End-to-end rendering through Aiks/DisplayList.
-    ## TODO(https://github.com/flutter/flutter/issues/194987):
-    ## RenderPassBuilderVK depth/stencil loadOp.
-    # 'Play/AiksTest.CanRenderImage/Vulkan',
-    # 'Play/AiksTest.CanRenderClips/Vulkan',
-    # 'Play/AiksTest.CanRenderTextFrame/Vulkan',
-    # 'Play/AiksTest.CanRenderBackdropBlur/Vulkan',
-    # 'Play/AiksTest.CanRenderAdvancedBlendColorFilterWithSaveLayer/Vulkan',
-    ## TODO(https://github.com/flutter/flutter/issues/194987):
-    ## RenderPassBuilderVK depth/stencil loadOp.
-    ## TODO(https://github.com/flutter/flutter/issues/195599):
-    ## RenderPassBuilderVK depth/stencil storeOp.
-    # 'Play/AiksTest.CanRenderNestedBackdropBlur/Vulkan',
-    # 'Play/AiksTest.GaussianBlurBackdropTinyMipMap/Vulkan',
+    'Play/AiksTest.CanRenderImage/Vulkan',
+    'Play/AiksTest.CanRenderClips/Vulkan',
+    'Play/AiksTest.CanRenderTextFrame/Vulkan',
+    'Play/AiksTest.CanRenderBackdropBlur/Vulkan',
+    'Play/AiksTest.CanRenderAdvancedBlendColorFilterWithSaveLayer/Vulkan',
+    'Play/AiksTest.CanRenderNestedBackdropBlur/Vulkan',
+    'Play/AiksTest.GaussianBlurBackdropTinyMipMap/Vulkan',
 ]
 
 
@@ -514,6 +503,7 @@ def run_cc_tests(
       make_test('fml_unittests'),
       make_test('geometry_unittests'),
       make_test('gpu_surface_unittests'),
+      make_test('gpu_unittests'),
       make_test('no_dart_plugin_registrant_unittests'),
       make_test('runtime_unittests'),
       make_test('testing_unittests'),
@@ -614,11 +604,10 @@ def run_cc_tests(
     extra_env = metal_validation_env()
     extra_env.update(vulkan_validation_env(build_dir))
     mac_impeller_unittests_flags = repeat_flags + [
-        '--gtest_filter=-*OpenGLES:*OpenGLESSDF',  # These are covered in the golden tests.
-        '--',
-        '--enable_vulkan_validation',
+        # OpenGLES is covered by the golden tests. Vulkan is SwiftShader here
+        # and already runs on Linux.
+        '--gtest_filter=-*OpenGLES:*OpenGLESSDF:*Vulkan*',
     ]
-    # Impeller tests are only supported on macOS for now.
     run_engine_executable(
         build_dir,
         'impeller_unittests',
@@ -741,6 +730,10 @@ class FlutterTesterOptions():
   def apply_args(self, command_args: typing.List[str]) -> None:
     if not self.enable_vm_service:
       command_args.append('--disable-vm-service')
+    else:
+      # Port 0 instructs the OS to bind an available ephemeral port so parallel
+      # test runs do not collide on the default port (8181).
+      command_args.append('--vm-service-port=0')
 
     if self.impeller_backend != '':
       command_args += ['--enable-impeller', f'--impeller-backend={self.impeller_backend}']
@@ -921,6 +914,7 @@ def run_objc_tests(
     ios_variant: str = 'ios_debug_sim_unopt',
     test_filter: typing.Optional[str] = None,
     ios_runtime: typing.Optional[str] = None,
+    enable_embedder_api: bool = False,
 ) -> None:
   """Runs Objective-C XCTest unit tests for the iOS embedding"""
   assert_expected_xcode_version()
@@ -954,19 +948,26 @@ def run_objc_tests(
       # - Make sure all relevant failure output is printed on a failure.
       # - Make sure that a failing exit code is set for CI.
       # See https://github.com/flutter/flutter/issues/63742
-      test_command = [
-          'xcodebuild '
-          '-sdk iphonesimulator '
-          '-scheme IosUnitTests '
-          '-resultBundlePath ' + result_bundle_path + ' '
-          f'-destination id={simulator_id} '
-          'test '
-          'FLUTTER_ENGINE=' + ios_variant
-      ]
-      if test_filter is not None:
-        test_command[0] = test_command[0] + f' -only-testing:{test_filter}'
+      only_testing = [f'-only-testing:{test_filter}'] if test_filter is not None else []
       try:
-        run_cmd(test_command, cwd=ios_unit_test_dir, shell=True)
+        # The IosUnitTestsWithEmbedderAPI scheme passes --enable-embedder-api to
+        # the test host app.
+        scheme = 'IosUnitTestsWithEmbedderAPI' if enable_embedder_api else 'IosUnitTests'
+        test_command = [
+            'xcodebuild',
+            '-sdk',
+            'iphonesimulator',
+            '-scheme',
+            scheme,
+            '-resultBundlePath',
+            result_bundle_path,
+            '-destination',
+            f'id={simulator_id}',
+            'test',
+            f'FLUTTER_ENGINE={ios_variant}',
+            *only_testing,
+        ]
+        run_cmd(test_command, cwd=ios_unit_test_dir)
 
       except:
         # The LUCI environment may provide a variable containing a directory path
@@ -1399,6 +1400,13 @@ Flutter Wiki page on the subject: https://github.com/flutter/flutter/wiki/Testin
       '(example: "com.apple.CoreSimulator.SimRuntime.iOS-26-5")'
   )
   parser.add_argument(
+      '--enable-embedder-api',
+      dest='enable_embedder_api',
+      action='store_true',
+      default=False,
+      help='Run the iOS Objective-C tests with the iOS embedder API enabled.'
+  )
+  parser.add_argument(
       '--verbose-dart-snapshot',
       dest='verbose_dart_snapshot',
       action='store_true',
@@ -1567,7 +1575,7 @@ Flutter Wiki page on the subject: https://github.com/flutter/flutter/wiki/Testin
 
   if 'objc' in types:
     assert is_mac(), 'iOS embedding tests can only be run on macOS.'
-    run_objc_tests(args.ios_variant, args.objc_filter, args.ios_runtime)
+    run_objc_tests(args.ios_variant, args.objc_filter, args.ios_runtime, args.enable_embedder_api)
 
   # https://github.com/flutter/flutter/issues/36300
   if 'benchmarks' in types and not is_windows():

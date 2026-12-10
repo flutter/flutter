@@ -2,14 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import '../base/context.dart';
 import '../build_info.dart';
 import '../project.dart';
-
-/// The builder in the current context.
-AndroidBuilder? get androidBuilder {
-  return context.get<AndroidBuilder>();
-}
 
 abstract class AndroidBuilder {
   const AndroidBuilder();
@@ -49,4 +43,9 @@ abstract class AndroidBuilder {
   ///
   /// The return future resolves to the path of the json file.
   Future<String> outputsAppLinkSettings(String buildVariant, {required FlutterProject project});
+}
+
+/// Provides access to [AndroidBuilder].
+abstract interface class AndroidBuilderProvider {
+  AndroidBuilder get androidBuilder;
 }

@@ -36,6 +36,7 @@ class SkwasmRenderer extends Renderer {
     required double sigmaX,
     required double sigmaY,
     required ui.TileMode tileMode,
+    ui.Rect? bounds,
   }) => throw UnimplementedError('Skwasm not implemented on this platform.');
 
   @override
@@ -64,11 +65,6 @@ class SkwasmRenderer extends Renderer {
 
   @override
   BackendMaskFilter createMaskFilter(EngineMaskFilter filter) {
-    throw UnimplementedError('Skwasm not implemented on this platform.');
-  }
-
-  @override
-  ui.Canvas createCanvas(ui.PictureRecorder recorder, [ui.Rect? cullRect]) {
     throw UnimplementedError('Skwasm not implemented on this platform.');
   }
 
@@ -138,7 +134,7 @@ class SkwasmRenderer extends Renderer {
   }
 
   @override
-  ui.Paint createPaint() {
+  BackendPaint createPaint(EnginePaint paint, {required ui.TileMode defaultBlurTileMode}) {
     throw UnimplementedError('Skwasm not implemented on this platform.');
   }
 
@@ -153,12 +149,7 @@ class SkwasmRenderer extends Renderer {
   }
 
   @override
-  ui.PictureRecorder createPictureRecorder() {
-    throw UnimplementedError('Skwasm not implemented on this platform.');
-  }
-
-  @override
-  ui.SceneBuilder createSceneBuilder() {
+  BackendPictureRecorder createPictureRecorder() {
     throw UnimplementedError('Skwasm not implemented on this platform.');
   }
 
@@ -199,7 +190,7 @@ class SkwasmRenderer extends Renderer {
   }
 
   @override
-  Future<void> renderScene(ui.Scene scene, ui.FlutterView view) {
+  Future<void> renderScene(ui.Scene scene, EngineFlutterView view, {required ui.Size size}) {
     throw UnimplementedError('Skwasm not implemented on this platform.');
   }
 
@@ -207,13 +198,8 @@ class SkwasmRenderer extends Renderer {
   String get rendererTag => throw UnimplementedError('Skwasm not implemented on this platform.');
 
   @override
-  void clearFragmentProgramCache() =>
+  BackendFragmentProgram createFragmentProgramFromSource(String source) =>
       throw UnimplementedError('Skwasm not implemented on this platform.');
-
-  @override
-  Future<ui.FragmentProgram> createFragmentProgram(String assetKey) {
-    throw UnimplementedError('Skwasm not implemented on this platform.');
-  }
 
   @override
   void dumpDebugInfo() {

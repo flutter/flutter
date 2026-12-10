@@ -73,7 +73,7 @@ const _kTextStyleHeightNaNWarning = 'TextStyle.height must not be NaN.';
 /// ### Opacity and Color
 ///
 /// Each line here is progressively more opaque. The base color is
-/// [Colors.black], and [Color.withOpacity] is used to create a
+/// [Colors.black], and [Color.withValues] is used to create a
 /// derivative color with the desired opacity. The root [TextSpan] for this
 /// [RichText] widget is explicitly given the ambient [DefaultTextStyle], since
 /// [RichText] does not do that automatically. The inner [TextStyle] objects are
@@ -1190,7 +1190,7 @@ class TextStyle with Diagnosticable {
       return TextStyle(
         inherit: a.inherit,
         color: Color.lerp(a.color, null, t),
-        backgroundColor: Color.lerp(null, a.backgroundColor, t),
+        backgroundColor: Color.lerp(a.backgroundColor, null, t),
         fontSize: t < 0.5 ? a.fontSize : null,
         fontWeight: FontWeight.lerp(a.fontWeight, null, t),
         fontStyle: t < 0.5 ? a.fontStyle : null,

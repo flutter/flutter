@@ -157,14 +157,9 @@ class PackagesCommand extends FlutterCommand {
 }
 
 class PackagesTestCommand extends FlutterCommand {
-  PackagesTestCommand({required ToolContext super.toolContext}) {
+  PackagesTestCommand({required super.toolContext}) {
     requiresPubspecYaml();
   }
-
-  @override
-  ToolContext get toolContext => super.toolContext!;
-
-  late final Pub _pub = _createPub(toolContext);
 
   @override
   String get name => 'test';
@@ -186,7 +181,11 @@ class PackagesTestCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    await _pub.batch(<String>['run', 'test', ...argResults!.rest], context: PubContext.runTest);
+    await runner!.pub.batch(<String>[
+      'run',
+      'test',
+      ...argResults!.rest,
+    ], context: PubContext.runTest);
     return FlutterCommandResult.success();
   }
 }
@@ -195,18 +194,13 @@ class PackagesForwardCommand extends FlutterCommand {
   PackagesForwardCommand(
     this._commandName,
     this._description, {
-    required ToolContext super.toolContext,
+    required super.toolContext,
     bool requiresPubspec = false,
   }) {
     if (requiresPubspec) {
       requiresPubspecYaml();
     }
   }
-
-  @override
-  ToolContext get toolContext => super.toolContext!;
-
-  late final Pub _pub = _createPub(toolContext);
 
   PubContext context = PubContext.pubForward;
 
@@ -234,7 +228,7 @@ class PackagesForwardCommand extends FlutterCommand {
   Future<FlutterCommandResult> runCommand() async {
     final List<String> subArgs = argResults!.rest.toList()
       ..removeWhere((String arg) => arg == '--');
-    await _pub.interactively(
+    await runner!.pub.interactively(
       <String>[_commandName, ...subArgs],
       command: _commandName,
       context: context,
@@ -244,15 +238,10 @@ class PackagesForwardCommand extends FlutterCommand {
 }
 
 class PackagesPassthroughCommand extends FlutterCommand {
-  PackagesPassthroughCommand({required ToolContext super.toolContext});
-
-  @override
-  ToolContext get toolContext => super.toolContext!;
+  PackagesPassthroughCommand({required super.toolContext});
 
   @override
   ArgParser argParser = ArgParser.allowAnything();
-
-  late final Pub _pub = _createPub(toolContext);
 
   @override
   String get name => 'pub';
@@ -271,23 +260,20 @@ class PackagesPassthroughCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    await _pub.interactively(argResults!.rest, command: 'pub', context: _context);
+    await runner!.pub.interactively(argResults!.rest, command: 'pub', context: _context);
     return FlutterCommandResult.success();
   }
 }
 
 /// Represents the pub sub-commands that makes package-resolutions.
-class PackagesGetCommand extends FlutterCommand {
+class PackagesGetCommand extends FlutterCommand with PubAndToolingCommandMixin {
   PackagesGetCommand(
     this._commandName,
     this._description,
     this._context, {
     required this._buildSystem,
-    required ToolContext super.toolContext,
+    required super.toolContext,
   });
-
-  @override
-  ToolContext get toolContext => super.toolContext!;
 
   final BuildSystem _buildSystem;
 
@@ -313,8 +299,6 @@ class PackagesGetCommand extends FlutterCommand {
   String get invocation {
     return '${runner!.executableName} pub $_commandName [<arguments...>]';
   }
-
-  late final Pub _pub = _createPub(toolContext);
 
   /// An [ArgParser] that accepts all options and flags that the
   ///
@@ -397,7 +381,7 @@ class PackagesGetCommand extends FlutterCommand {
     final List<String> subArgs = rest.toList()..removeWhere((String arg) => arg == '--');
     final timer = Stopwatch()..start();
     try {
-      await _pub.interactively(
+      await runner!.pub.interactively(
         <String>[
           name,
           ...subArgs,
@@ -474,6 +458,11 @@ class PackagesGetCommand extends FlutterCommand {
             processManager: processManager,
             platform: platform,
             analytics: analytics,
+            androidSdkBuilder: null,
+            featureFlags: runner!.featureFlags,
+            projectFactory: projectFactory,
+            visualStudio: null,
+            xcode: null,
             projectDir: project.directory,
             packageConfigPath: packageConfigPath(),
             generateDartPluginRegistry: true,
@@ -605,8 +594,4 @@ class PackagesGetCommand extends FlutterCommand {
       packagesAndroidEmbeddingVersion: _androidEmbeddingVersion,
     );
   }
-}
-
-Pub _createPub(ToolContext toolContext) {
-  return Pub(stdio: toolContext.stdio, toolContext: toolContext);
 }

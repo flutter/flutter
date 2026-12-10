@@ -8,9 +8,8 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:ui/src/engine.dart';
-import 'package:ui/src/engine/skwasm/skwasm_impl.dart'
-    // ignore: deprecated_web_configuration
-    if (dart.library.html) 'package:ui/src/engine/skwasm/skwasm_stub.dart';
+import 'package:ui/src/engine/skwasm/skwasm_stub.dart'
+    if (dart.library.ffi) 'package:ui/src/engine/skwasm/skwasm_impl.dart';
 import 'package:ui/ui.dart' as ui;
 import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
@@ -47,7 +46,11 @@ abstract class Renderer {
   /// A surface used specifically for `Picture.toImage`.
   Surface get pictureToImageSurface;
 
-  /// Resets the [Rasterizer] to the default value. Used in tests.
+  /// Disposes the current [Rasterizer] and replaces it with the default one.
+  /// Used in tests.
+  ///
+  /// The view rasterizers for registered views are recreated with the new
+  /// [Rasterizer].
   @visibleForTesting
   void debugResetRasterizer();
 
@@ -93,10 +96,31 @@ abstract class Renderer {
       return;
     }
     final ViewRasterizer rasterizer = rasterizers.remove(viewId)!;
+    _disposeRasterizer(rasterizer);
+  }
+
+  void _disposeRasterizer(ViewRasterizer rasterizer) {
+    final RenderRequest? next = rasterizer.queue.next;
+    if (next != null) {
+      rasterizer.queue.next = null;
+      _unpinScene(next.scene);
+      next.completer.complete();
+    }
     rasterizer.dispose();
   }
 
-  ui.Paint createPaint();
+  void _pinScene(ui.Scene scene) {
+    (scene as LayerScene).layerTree.rootLayer.pinForRender();
+  }
+
+  void _unpinScene(ui.Scene scene) {
+    (scene as LayerScene).layerTree.rootLayer.unpinForRender();
+  }
+
+  /// Creates a native paint for a single draw call from [paint].
+  ///
+  /// The caller owns the result and must dispose it after the draw call.
+  BackendPaint createPaint(EnginePaint paint, {required ui.TileMode defaultBlurTileMode});
 
   BackendVertices createVertices(
     ui.VertexMode mode,
@@ -106,9 +130,8 @@ abstract class Renderer {
     Uint16List? indices,
   });
 
-  ui.PictureRecorder createPictureRecorder();
-  ui.Canvas createCanvas(ui.PictureRecorder recorder, [ui.Rect? cullRect]);
-  ui.SceneBuilder createSceneBuilder();
+  /// Creates the native recorder for a single picture recording.
+  BackendPictureRecorder createPictureRecorder();
 
   BackendGradient createGradientLinear(
     Float32List endPoints,
@@ -156,6 +179,7 @@ abstract class Renderer {
     required double sigmaX,
     required double sigmaY,
     required ui.TileMode tileMode,
+    ui.Rect? bounds,
   });
   BackendImageFilter createDilateImageFilter({required double radiusX, required double radiusY});
   BackendImageFilter createErodeImageFilter({required double radiusX, required double radiusY});
@@ -343,8 +367,51 @@ abstract class Renderer {
     ui.FilterQuality filterQuality,
   );
 
-  void clearFragmentProgramCache();
-  Future<ui.FragmentProgram> createFragmentProgram(String assetKey);
+  /// Compiles [source] into a backend runtime effect for a fragment program.
+  ///
+  /// Throws an [Exception] describing the compilation error if [source] is not
+  /// valid SkSL.
+  BackendFragmentProgram createFragmentProgramFromSource(String source);
+
+  final Map<String, Future<ui.FragmentProgram>> _programs = <String, Future<ui.FragmentProgram>>{};
+
+  /// Forgets all cached fragment programs, so the next
+  /// [createFragmentProgram] call for each asset loads it again.
+  void clearFragmentProgramCache() {
+    _programs.clear();
+  }
+
+  /// Loads and compiles the fragment program asset [assetKey].
+  ///
+  /// In-flight and successful loads are cached by key; failed loads are
+  /// evicted so that a later call retries.
+  Future<ui.FragmentProgram> createFragmentProgram(String assetKey) {
+    final Future<ui.FragmentProgram>? cached = _programs[assetKey];
+    if (cached != null) {
+      return cached;
+    }
+    final completer = Completer<ui.FragmentProgram>();
+    _programs[assetKey] = completer.future;
+    unawaited(_loadFragmentProgram(assetKey, completer));
+    return completer.future;
+  }
+
+  Future<void> _loadFragmentProgram(
+    String assetKey,
+    Completer<ui.FragmentProgram> completer,
+  ) async {
+    try {
+      final ByteData data = await ui_web.assetManager.load(assetKey);
+      completer.complete(EngineFragmentProgram.fromBytes(assetKey, Uint8List.sublistView(data)));
+    } catch (error, stackTrace) {
+      // Evict failed loads so later calls retry.
+      if (identical(_programs[assetKey], completer.future)) {
+        // The removed future is this one, which the caller awaits.
+        unawaited(_programs.remove(assetKey));
+      }
+      completer.completeError(error, stackTrace);
+    }
+  }
 
   BackendPathConstructors get pathConstructors;
 
@@ -355,7 +422,7 @@ abstract class Renderer {
   /// Map from view id to the associated [ViewRasterizer] for that view.
   final Map<int, ViewRasterizer> rasterizers = <int, ViewRasterizer>{};
 
-  Future<void> renderScene(ui.Scene scene, EngineFlutterView view) async {
+  Future<void> renderScene(ui.Scene scene, EngineFlutterView view, {required ui.Size size}) async {
     assert(
       rasterizers.containsKey(view.viewId),
       "Unable to render to a view which hasn't been registered",
@@ -365,16 +432,30 @@ abstract class Renderer {
     final FrameTimingRecorder? recorder = FrameTimingRecorder.frameTimingsEnabled
         ? FrameTimingRecorder()
         : null;
+    // Mark build finish immediately upon receiving the scene from the framework.
+    // If another frame is currently rasterizing, this frame will wait in
+    // [renderQueue.next]; recording build finish now ensures queue waiting time
+    // is not mistakenly counted as build time.
+    recorder?.recordBuildFinish();
+    // Pin the scene while it is queued or being rasterized.
+    // The framework typically calls scene.dispose() immediately after submitting
+    // to window.render(), so this protects child picture layers from being
+    // disposed prematurely before rasterization completes.
+    _pinScene(scene);
     if (renderQueue.current != null) {
       // If a scene is already queued up, drop it and queue this one up instead
       // so that the scene view always displays the most recently requested scene.
-      renderQueue.next?.completer.complete();
+      final RenderRequest? dropped = renderQueue.next;
+      if (dropped != null) {
+        _unpinScene(dropped.scene);
+        dropped.completer.complete();
+      }
       final completer = Completer<void>();
-      renderQueue.next = (scene: scene, completer: completer, recorder: recorder);
+      renderQueue.next = (scene: scene, size: size, completer: completer, recorder: recorder);
       return completer.future;
     }
     final completer = Completer<void>();
-    renderQueue.current = (scene: scene, completer: completer, recorder: recorder);
+    renderQueue.current = (scene: scene, size: size, completer: completer, recorder: recorder);
     unawaited(_kickRenderLoop(rasterizer));
     return completer.future;
   }
@@ -383,10 +464,12 @@ abstract class Renderer {
     final RenderQueue renderQueue = rasterizer.queue;
     final RenderRequest current = renderQueue.current!;
     try {
-      await _renderScene(current.scene, rasterizer, current.recorder);
+      await _renderScene(current.scene, current.size, rasterizer, current.recorder);
       current.completer.complete();
     } catch (error, stackTrace) {
       current.completer.completeError(error, stackTrace);
+    } finally {
+      _unpinScene(current.scene);
     }
     renderQueue.current = renderQueue.next;
     renderQueue.next = null;
@@ -399,10 +482,11 @@ abstract class Renderer {
 
   Future<void> _renderScene(
     ui.Scene scene,
+    ui.Size size,
     ViewRasterizer rasterizer,
     FrameTimingRecorder? recorder,
   ) async {
-    await rasterizer.draw((scene as LayerScene).layerTree, recorder);
+    await rasterizer.draw((scene as LayerScene).layerTree, size, recorder);
     recorder?.submitTimings();
   }
 
@@ -413,8 +497,10 @@ abstract class Renderer {
   void dispose() {
     _onViewCreatedListener.cancel();
     _onViewDisposedListener.cancel();
+    rasterizers.values.forEach(_disposeRasterizer);
+    // The rasterizer also owns pictureToImageSurface, which Skwasm shares with
+    // any frames that are still rasterizing.
     rasterizer.dispose();
-    pictureToImageSurface.dispose();
   }
 
   /// Clears the state of this renderer. Used in tests.
@@ -422,9 +508,7 @@ abstract class Renderer {
   void debugClear() {
     _onViewCreatedListener.cancel();
     _onViewDisposedListener.cancel();
-    for (final ViewRasterizer rasterizer in rasterizers.values) {
-      rasterizer.dispose();
-    }
+    rasterizers.values.forEach(_disposeRasterizer);
     rasterizers.clear();
     _setUpViewListeners();
   }
