@@ -172,7 +172,7 @@ final class WidgetPreviewListCommand extends _WidgetPreviewCliSubCommand {
     name: _kFile,
     help:
         'Filter listed widget previews to those defined in the specified file '
-        'path or package URI.',
+        'path or package URL.',
   );
 
   static const _listOptions = <OptionDescriptor<Object?>>[
