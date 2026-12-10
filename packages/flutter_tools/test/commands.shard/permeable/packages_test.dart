@@ -142,8 +142,25 @@ void main() {
       List<String>? globalArgs,
     }) async {
       final ToolContext toolContext = createLocalToolContext();
+      final gradleUtils = GradleUtils(
+        cache: localCache,
+        logger: logger,
+        operatingSystemUtils: toolContext.os,
+        platform: localPlatform,
+      );
+      final pub = Pub.test(
+        botDetector: fakeBotDetector,
+        cache: localCache,
+        fileSystem: localFs,
+        flutterRoot: localCache.flutterRoot,
+        logger: logger,
+        platform: localPlatform,
+        processManager: localProcessManager,
+        stdio: mockStdio,
+      );
       final command = PackagesCommand(
         context: TestPackagesCommandContext(
+          analytics: fakeAnalytics,
           artifacts: localArtifacts,
           botDetector: fakeBotDetector,
           buildSystem: FlutterBuildSystem(
@@ -151,29 +168,17 @@ void main() {
             logger: logger,
             platform: localPlatform,
           ),
+          gradleUtils: gradleUtils,
           processManager: localProcessManager,
+          pub: pub,
           terminal: toolContext.terminal,
           toolContext: toolContext,
         ),
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(
         analytics: fakeAnalytics,
-        gradleUtils: GradleUtils(
-          cache: localCache,
-          logger: logger,
-          operatingSystemUtils: toolContext.os,
-          platform: localPlatform,
-        ),
-        pub: Pub.test(
-          botDetector: fakeBotDetector,
-          cache: localCache,
-          fileSystem: localFs,
-          flutterRoot: localCache.flutterRoot,
-          logger: logger,
-          platform: localPlatform,
-          processManager: localProcessManager,
-          stdio: mockStdio,
-        ),
+        gradleUtils: gradleUtils,
+        pub: pub,
         toolContext: toolContext,
       )..addCommand(command);
       await runner.run(<String>[
