@@ -35,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 import urllib.parse
 
@@ -75,6 +76,10 @@ _IGNORED_GN_ARGS = ('engine_version=',)
 # as tools/gn passes use_thin_lto under enable_lto alone.
 NO_LTO_FLAG = '--no-lto'
 LTO_OFF_OPTION = '--//engine/src/flutter/build/bazel:lto=false'
+
+# The pauses, in seconds, between the attempts at bazelisk's download of
+# Bazel (ensure_bazel): three attempts in all.
+BAZEL_DOWNLOAD_PAUSES = (5, 20)
 
 # Where the build directory's Bazel files go.
 NINJA_FILE = 'build.ninja'
@@ -509,6 +514,40 @@ def write_wrap_rbe_env(home=None, environ=None):
   return path
 
 
+def ensure_bazel(description, pauses=BAZEL_DOWNLOAD_PAUSES, sleep=time.sleep):
+  """Has bazelisk fetch the Bazel that .bazelversion names, if it has not; whether it has it.
+
+  `bazelisk --version` needs the binary and nothing else. bazelisk downloads
+  Bazel at its first command, once, and a connection that is reset while the
+  file comes fails that command -- on a bot, whose task starts with no
+  Bazel, the build or the test step with it (a framework shard ended so in
+  presubmit, 12-09: "could not download Bazel ... connection reset by
+  peer"). So the download is asked for here, up to three times; the command
+  after it finds the binary.
+  """
+  command = [description['bazelisk'], '--version']
+  for failures in range(len(pauses) + 1):
+    result = subprocess.run(
+        command,
+        cwd=description['repo_root'],
+        env={**os.environ, **description['environment']},
+        close_fds=True,
+        check=False,
+    )
+    if result.returncode == 0:
+      return True
+    if failures < len(pauses):
+      print(
+          f'bazelisk did not get Bazel (attempt {failures + 1}); '
+          f'again in {pauses[failures]} s',
+          file=sys.stderr,
+          flush=True
+      )
+      sleep(pauses[failures])
+  print(f'bazelisk could not get Bazel in {len(pauses) + 1} attempts', file=sys.stderr, flush=True)
+  return False
+
+
 def run_install(out_dir):
   """Runs the install of the build directory `out_dir` (its bazel.json); the exit status.
 
@@ -533,6 +572,8 @@ def run_install(out_dir):
   command = install_command(description)
   print(' '.join(shell_quote(w) for w in command), flush=True)
   write_wrap_rbe_env()
+  if not ensure_bazel(description):
+    return 1
   result = subprocess.run(
       command,
       cwd=description['repo_root'],
@@ -790,6 +831,8 @@ def run_tests(description, types, logs_dir=None, extra_arguments=()):
   sys.stderr.flush()
   write_wrap_rbe_env()
   try:
+    if not ensure_bazel(description):
+      return 1
     result = subprocess.run(
         command,
         cwd=description['repo_root'],
