@@ -25,7 +25,8 @@ from unittest.mock import patch
 
 # pylint is looking for a wrong //testing/run_tests.py.
 # pylint: disable=no-member
-import run_tests
+with patch.object(sys, 'argv', [sys.argv[0]]):
+  import run_tests
 
 run_tests.OUT_DIR = '/tmp/out/fuchsia_debug_x64'
 os.makedirs(run_tests.OUT_DIR, exist_ok=True)
@@ -113,6 +114,15 @@ class RunTestsTest(unittest.TestCase):
             self.assertEqual(config['emulator'].get('engine'), expected_engine)
           finally:
             run_tests.OUT_DIR = orig_out_dir
+
+  def test_unsupported_variant_raises_at_import(self):
+    orig_variant = run_tests.VARIANT
+    with patch.object(sys, 'argv', ['run_tests.py', 'fuchsia_debug_riscv64']):
+      try:
+        with self.assertRaises(AssertionError):
+          importlib.reload(run_tests)
+      finally:
+        run_tests.VARIANT = orig_variant
 
 
 if __name__ == '__main__':

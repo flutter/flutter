@@ -38,6 +38,8 @@ elif len(sys.argv) == 1:
   VARIANT = 'fuchsia_debug_x64'
 else:
   assert False, 'Expect only one parameter as the compile output directory.'
+assert VARIANT.endswith(('_arm64', '_arm64_tester', '_x64', '_x64_tester')
+                       ), 'Unsupported variant ' + VARIANT
 # with_envs.py has no knowledge of VARIANT, so set FUCHSIA_ORCHESTRATE_CONFIG
 # here before importing test_scripts (common reads it at import time).
 os.environ['FUCHSIA_ORCHESTRATE_CONFIG'] = os.path.join(
@@ -103,8 +105,6 @@ def main() -> int:
   force_running_unattended()
   _force_symlink(SDK_ROOT, os.path.join(OUT_DIR, 'fuchsia-sdk'))
   _force_symlink(IMAGES_ROOT, os.path.join(OUT_DIR, 'fuchsia-images'))
-  assert VARIANT.endswith(('_arm64', '_arm64_tester', '_x64', '_x64_tester')
-                         ), 'Unsupported variant ' + VARIANT
   sys.argv.append('--out-dir=' + OUT_DIR)
   sys.argv.append('--test-realm=/core/testing/system-tests')
   sys.argv.append('--orchestrate')
