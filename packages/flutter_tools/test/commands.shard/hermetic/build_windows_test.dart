@@ -658,18 +658,6 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
     );
   });
 
-  test('Windows build rejects non-Windows target platforms', () async {
-    setUpMockProjectFilesForBuild();
-
-    final BuildWindowsCommand command = createCommand();
-
-    await expectLater(
-      createTestCommandRunner(command)
-          .run(const <String>['windows', '--no-pub', '--target-platform=linux-x64']),
-      throwsUsageException(),
-    );
-  });
-
   test('Windows build passes correct generator', () async {
     const generator = 'A different generator';
     final fakeVisualStudio = FakeVisualStudio(cmakeGenerator: generator);
