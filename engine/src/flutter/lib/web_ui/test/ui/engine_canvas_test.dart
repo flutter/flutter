@@ -490,6 +490,100 @@ Future<void> testMain() async {
 
     picture.dispose();
   });
+
+  test('drawImageNine rounds fractional center coordinates to nearest integer', () async {
+    const red = ui.Color(0xFFFF0000);
+    const green = ui.Color(0xFF00FF00);
+    const blue = ui.Color(0xFF0000FF);
+    const yellow = ui.Color(0xFFFFFF00);
+
+    const redRgba = 0xFF0000FF;
+    const greenRgba = 0x00FF00FF;
+    const blueRgba = 0x0000FFFF;
+    const yellowRgba = 0xFFFF00FF;
+
+    // 8x8 source with distinct 1px concentric rings:
+    //   ring 0 (outer border): red
+    //   ring 1 (coords 1..6):  green
+    //   ring 2 (coords 2..5):  blue
+    //   core   (coords 3..4):  yellow
+    final ui.Picture sourcePicture = drawPicture((ui.Canvas canvas) {
+      final paint = ui.Paint()..isAntiAlias = false;
+      canvas.drawRect(const ui.Rect.fromLTRB(0, 0, 8, 8), paint..color = red);
+      canvas.drawRect(const ui.Rect.fromLTRB(1, 1, 7, 7), paint..color = green);
+      canvas.drawRect(const ui.Rect.fromLTRB(2, 2, 6, 6), paint..color = blue);
+      canvas.drawRect(const ui.Rect.fromLTRB(3, 3, 5, 5), paint..color = yellow);
+    });
+    final ui.Image sourceImage = await sourcePicture.toImage(8, 8);
+    sourcePicture.dispose();
+
+    Future<ByteData> renderNineSlice(ui.Rect center) async {
+      final ui.Picture picture = drawPicture((ui.Canvas canvas) {
+        canvas.drawImageNine(
+          sourceImage,
+          center,
+          const ui.Rect.fromLTRB(0, 0, 16, 16),
+          ui.Paint()
+            ..filterQuality = ui.FilterQuality.none
+            ..isAntiAlias = false,
+        );
+      });
+      final ui.Image image = await picture.toImage(16, 16);
+      final ByteData bytes = (await image.toByteData())!;
+      image.dispose();
+      picture.dispose();
+      return bytes;
+    }
+
+    int pixelAt(ByteData bytes, int x, int y) => bytes.getUint32((y * 16 + x) * 4);
+
+    try {
+      // (1.6, 1.6, 6.4, 6.4) rounds to (2, 2, 6, 6): 2px fixed border on all sides
+      // (red + green) and the 4x4 inner region (blue ring + yellow core) stretched 3x.
+      final ByteData rounded2266 = await renderNineSlice(
+        const ui.Rect.fromLTRB(1.6, 1.6, 6.4, 6.4),
+      );
+      final ByteData expected2266 = await renderNineSlice(const ui.Rect.fromLTRB(2, 2, 6, 6));
+
+      expect(pixelAt(rounded2266, 0, 0), redRgba);
+      expect(pixelAt(rounded2266, 1, 1), greenRgba);
+      expect(pixelAt(rounded2266, 1, 8), greenRgba);
+      expect(pixelAt(rounded2266, 8, 1), greenRgba);
+      expect(pixelAt(rounded2266, 14, 8), greenRgba);
+      expect(pixelAt(rounded2266, 8, 14), greenRgba);
+      expect(pixelAt(rounded2266, 15, 15), redRgba);
+      expect(pixelAt(rounded2266, 2, 2), blueRgba);
+      expect(pixelAt(rounded2266, 2, 8), blueRgba);
+      expect(pixelAt(rounded2266, 8, 2), blueRgba);
+      expect(pixelAt(rounded2266, 13, 8), blueRgba);
+      expect(pixelAt(rounded2266, 8, 13), blueRgba);
+      expect(pixelAt(rounded2266, 13, 13), blueRgba);
+      expect(pixelAt(rounded2266, 8, 8), yellowRgba);
+      expect(Uint8List.sublistView(rounded2266), Uint8List.sublistView(expected2266));
+
+      // (2.4, 2.4, 5.6, 5.6) also rounds to (2, 2, 6, 6).
+      final ByteData rounded2456 = await renderNineSlice(
+        const ui.Rect.fromLTRB(2.4, 2.4, 5.6, 5.6),
+      );
+      expect(Uint8List.sublistView(rounded2456), Uint8List.sublistView(expected2266));
+
+      // Halfway values (.5) round away from zero: (1.5, 1.5, 6.5, 6.5) -> (2, 2, 7, 7).
+      final ByteData roundedHalf = await renderNineSlice(
+        const ui.Rect.fromLTRB(1.5, 1.5, 6.5, 6.5),
+      );
+      final ByteData expected2277 = await renderNineSlice(const ui.Rect.fromLTRB(2, 2, 7, 7));
+
+      expect(pixelAt(roundedHalf, 2, 8), blueRgba);
+      expect(pixelAt(roundedHalf, 8, 2), blueRgba);
+      expect(pixelAt(roundedHalf, 13, 8), greenRgba);
+      expect(pixelAt(roundedHalf, 8, 13), greenRgba);
+      expect(pixelAt(roundedHalf, 15, 8), redRgba);
+      expect(pixelAt(roundedHalf, 8, 15), redRgba);
+      expect(Uint8List.sublistView(roundedHalf), Uint8List.sublistView(expected2277));
+    } finally {
+      sourceImage.dispose();
+    }
+  });
 }
 
 class _ThrowingImageFilter extends EngineImageFilter {
