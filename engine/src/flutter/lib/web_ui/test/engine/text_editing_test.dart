@@ -3290,6 +3290,39 @@ Future<void> testMain() async {
       },
     );
 
+    test('multiTextField Autofill drops a dormant autofill when the app changes the text right after show', () async {
+      await connectLoginField(123, focusedField: 'username');
+      final usernameElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+
+      closeConnection();
+      usernameElement.value = 'user@example.com';
+
+      // The app sets its own text right after `show` returns, for example
+      // from a focus listener. The framework's text wins.
+      spy.messages.clear();
+      await connectLoginField(
+        124,
+        focusedField: 'username',
+        afterShow: () {
+          const setEditingState = MethodCall('TextInput.setEditingState', <String, Object?>{
+            'text': 'set by app',
+            'selectionBase': 10,
+            'selectionExtent': 10,
+            'composingBase': -1,
+            'composingExtent': -1,
+          });
+          sendFrameworkMessage(codec.encodeMethodCall(setEditingState));
+        },
+      );
+
+      final activeElement = textEditing!.strategy.domElement! as DomHTMLInputElement;
+      expect(activeElement.value, 'set by app');
+      expect(
+        sentEditingStates().map((List<Object?> state) => state[1]),
+        isNot(contains('user@example.com')),
+      );
+    });
+
     test('multiTextField Autofill keeps a dormant autofill when the form wakes after show Safari Desktop', () async {
       editingStrategy = SafariDesktopTextEditingStrategy(textEditing!);
       textEditing!.debugTextEditingStrategyOverride = editingStrategy;

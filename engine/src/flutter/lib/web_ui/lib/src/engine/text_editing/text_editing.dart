@@ -1850,7 +1850,6 @@ abstract class DefaultTextEditingStrategy
     assert(isEnabled);
     _pendingBlurConnectionCloseTimer?.cancel();
     _pendingBlurConnectionCloseTimer = null;
-    _isEnableComplete = false;
     _pendingDormantAutofill = null;
 
     // Preserve the internal scroll position.
@@ -1918,46 +1917,23 @@ abstract class DefaultTextEditingStrategy
   /// was dormant, waiting to be reported to the framework.
   EditingState? _pendingDormantAutofill;
 
-  /// Whether [enable] has finished: the event handlers are attached and the
-  /// framework's editing state has been applied to the element.
-  ///
-  /// [isEnabled] is set earlier than that, and the form is usually woken up
-  /// while [enable] is still running.
-  bool _isEnableComplete = false;
-
   /// Reports a value the browser autofilled into this field while its
   /// autofill form was dormant, as returned by [EngineAutofillForm.wakeUp].
   ///
-  /// The report waits until [enable] has finished. Otherwise [enable] would
-  /// overwrite the value with the framework's older editing state. It is then
-  /// sent in a microtask, see [_scheduleDormantAutofillReport].
+  /// The report is sent in a microtask. The form usually wakes up while
+  /// [enable] is still running, inside the framework's `TextInput.show` call.
+  /// Right after `show` returns, the framework records the value it sent as
+  /// the engine's value. A value reported before that would be overwritten,
+  /// so the framework would not know the engine holds the autofilled text.
   @protected
   void handleDormantAutofill(EditingState? autofill) {
     if (autofill == null) {
       return;
     }
     _pendingDormantAutofill = autofill;
-    if (_isEnableComplete) {
-      _scheduleDormantAutofillReport();
-    }
-  }
-
-  /// Reports the pending dormant autofill in a microtask.
-  ///
-  /// The form usually wakes up while the framework is still inside its
-  /// `TextInput.show` call. Right after `show` returns, the framework records
-  /// the value it sent as the engine's value. A value reported before that
-  /// would be overwritten, so the framework would not know the engine holds
-  /// the autofilled text.
-  void _scheduleDormantAutofillReport() {
-    if (_pendingDormantAutofill == null) {
-      return;
-    }
     scheduleMicrotask(() {
-      // [SemanticsTextEditingStrategy] detaches its element without calling
-      // `super.disable()`, which leaves [_isEnableComplete] set, so check
-      // [isEnabled] too.
-      if (_isEnableComplete && isEnabled) {
+      // The connection may have closed meanwhile.
+      if (isEnabled) {
         _reportDormantAutofill();
       }
     });
@@ -1970,6 +1946,10 @@ abstract class DefaultTextEditingStrategy
       return;
     }
     final String oldText = lastEditingState?.text ?? '';
+    if (oldText != inputConfiguration.autofill?.editingState.text) {
+      // The framework changed the text meanwhile.
+      return;
+    }
     autofill.applyToDomElement(activeDomElement);
     lastEditingState = autofill;
     TextEditingDeltaState? deltaState;
@@ -2178,7 +2158,6 @@ abstract class DefaultTextEditingStrategy
     required OnActionCallback onAction,
   }) {
     assert(!isEnabled);
-    _isEnableComplete = false;
     _pendingDormantAutofill = null;
 
     initializeTextEditing(inputConfig, onChange: onChange, onAction: onAction);
@@ -2197,12 +2176,6 @@ abstract class DefaultTextEditingStrategy
       final key = '${geometry!.hashCode}_${lastEditingState!.text.hashCode}';
       activeDomElement.scrollTop = _preservedScrollTops.remove(key) ?? 0.0;
     }
-
-    _isEnableComplete = true;
-    // The autofill form is usually woken up while enabling. Report a value
-    // autofilled while it was dormant now that the framework's editing state
-    // has been applied.
-    _scheduleDormantAutofillReport();
   }
 
   /// Prevent default behavior for mouse down, up and move.
