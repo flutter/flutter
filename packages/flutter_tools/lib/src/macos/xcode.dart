@@ -314,8 +314,3 @@ EnvironmentType environmentTypeFromSdkroot(String sdkroot, FileSystem fileSystem
     '(SDKROOT) and Supported Destinations in Xcode.',
   );
 }
-
-/// Provides access to [Xcode].
-abstract interface class XcodeProvider {
-  Xcode get xcode;
-}

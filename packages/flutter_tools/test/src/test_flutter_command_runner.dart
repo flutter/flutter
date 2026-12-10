@@ -92,7 +92,6 @@ Future<String> createProject(
 
 class TestFlutterCommandRunner extends FlutterCommandRunner {
   factory TestFlutterCommandRunner({
-    FlutterCommandRunnerContext? context,
     Analytics? analytics,
     AndroidContext? androidContext,
     ApplicationPackageFactory? applicationPackageFactory,
@@ -110,40 +109,32 @@ class TestFlutterCommandRunner extends FlutterCommandRunner {
     ToolContext? toolContext,
     bool verboseHelp = false,
   }) {
-    final ToolContext resolvedToolContext =
-        toolContext ?? context?.toolContext ?? FakeToolContext();
-    final PlistParser resolvedPlistParser =
-        plistParser ?? context?.plistParser ?? FakePlistParser();
+    final ToolContext resolvedToolContext = toolContext ?? FakeToolContext();
+    final PlistParser resolvedPlistParser = plistParser ?? FakePlistParser();
     final TemplatePathProvider resolvedTemplatePathProvider =
         templatePathProvider ??
-        context?.templatePathProvider ??
         TemplatePathProvider(flutterRoot: resolvedToolContext.cache.flutterRoot);
     return TestFlutterCommandRunner._(
-      analytics: analytics ?? context?.analytics ?? const NoOpAnalytics(),
-      androidContext:
-          androidContext ??
-          context?.androidContext ??
-          FakeAndroidContext(gradleUtils: gradleUtils ?? context?.gradleUtils),
+      analytics: analytics ?? const NoOpAnalytics(),
+      androidContext: androidContext ?? FakeAndroidContext(gradleUtils: gradleUtils),
       applicationPackageFactory:
           applicationPackageFactory ??
-          context?.applicationPackageFactory ??
           FlutterApplicationPackageFactory(
             androidSdkBuilder: () => null,
             plistParserBuilder: () => resolvedPlistParser,
             templatePathProvider: resolvedTemplatePathProvider,
             toolContext: resolvedToolContext,
           ),
-      cocoaPods: cocoaPods ?? context?.cocoaPods ?? FakeCocoaPods(),
-      deviceManager: deviceManager ?? context?.deviceManager ?? FakeDeviceManager(),
-      devtoolsLauncher: devtoolsLauncher ?? context?.devtoolsLauncher ?? FakeDevtoolsLauncher(),
-      doctor: doctor ?? context?.doctor ?? FakeDoctor(),
-      extensionManager: extensionManager ?? context?.extensionManager ?? FakeExtensionManager(),
-      featureFlags: featureFlags ?? context?.featureFlags ?? TestFeatureFlags(),
+      cocoaPods: cocoaPods ?? FakeCocoaPods(),
+      deviceManager: deviceManager ?? FakeDeviceManager(),
+      devtoolsLauncher: devtoolsLauncher ?? FakeDevtoolsLauncher(),
+      doctor: doctor ?? FakeDoctor(),
+      extensionManager: extensionManager ?? FakeExtensionManager(),
+      featureFlags: featureFlags ?? TestFeatureFlags(),
       plistParser: resolvedPlistParser,
-      pub: pub ?? context?.pub ?? const ThrowingPub(),
+      pub: pub ?? const ThrowingPub(),
       templatePathProvider: resolvedTemplatePathProvider,
-      templateRenderer:
-          templateRenderer ?? context?.templateRenderer ?? const MustacheTemplateRenderer(),
+      templateRenderer: templateRenderer ?? const MustacheTemplateRenderer(),
       toolContext: resolvedToolContext,
       verboseHelp: verboseHelp,
     );

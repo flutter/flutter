@@ -29,8 +29,3 @@ class IOSWorkflow implements Workflow {
   @override
   bool get canListEmulators => false;
 }
-
-/// Provides access to [IOSWorkflow].
-abstract interface class IOSWorkflowProvider {
-  IOSWorkflow get iosWorkflow;
-}

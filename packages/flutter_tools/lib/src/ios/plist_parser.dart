@@ -201,8 +201,3 @@ class PlistParser {
     return parsed[key] as T?;
   }
 }
-
-/// Provides access to [PlistParser].
-abstract interface class PlistParserProvider {
-  PlistParser get plistParser;
-}

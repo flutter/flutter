@@ -221,8 +221,3 @@ class ExtensionManager {
     await _discovery.dispose();
   }
 }
-
-/// Provides access to [ExtensionManager].
-abstract interface class ExtensionManagerProvider {
-  ExtensionManager get extensionManager;
-}

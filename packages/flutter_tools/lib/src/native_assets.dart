@@ -43,8 +43,3 @@ abstract class TestCompilerNativeAssetsBuilder {
   /// libraries that dynamically link to other libraries.
   String windowsBuildDirectory(FlutterProject project, {required ToolContext toolContext});
 }
-
-/// Provides optional access to [TestCompilerNativeAssetsBuilder].
-abstract interface class NativeAssetsBuilderProvider {
-  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder;
-}

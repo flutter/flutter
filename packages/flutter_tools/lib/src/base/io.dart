@@ -460,13 +460,3 @@ Future<List<NetworkInterface>> listNetworkInterfaces({
   );
   return interfaces.map((io.NetworkInterface interface) => NetworkInterface(interface)).toList();
 }
-
-/// Provides access to [ProcessInfo].
-abstract interface class ProcessInfoProvider {
-  ProcessInfo get processInfo;
-}
-
-/// Provides access to [Stdio].
-abstract interface class StdioProvider {
-  Stdio get stdio;
-}

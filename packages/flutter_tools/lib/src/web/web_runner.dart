@@ -40,8 +40,3 @@ abstract class WebRunnerFactory {
     UrlTunneller? urlTunneller,
   });
 }
-
-/// Provides optional access to [WebRunnerFactory].
-abstract interface class WebRunnerFactoryProvider {
-  WebRunnerFactory? get webRunnerFactory;
-}

@@ -81,8 +81,3 @@ class ExtensionCleanManager {
     }
   }
 }
-
-/// Provides access to [ExtensionCleanManager].
-abstract interface class ExtensionCleanManagerProvider {
-  ExtensionCleanManager get extensionCleanManager;
-}

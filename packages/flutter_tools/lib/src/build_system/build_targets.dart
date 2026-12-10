@@ -73,8 +73,3 @@ class _NoOpTarget extends Target {
   @override
   Future<void> build(Environment environment) async {}
 }
-
-/// Provides access to [BuildTargets].
-abstract interface class BuildTargetsProvider {
-  BuildTargets get buildTargets;
-}

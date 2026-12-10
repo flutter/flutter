@@ -1705,8 +1705,3 @@ class _AssetDirectoryCache {
     ];
   }
 }
-
-/// Provides access to [AssetBundleFactory].
-abstract interface class AssetBundleFactoryProvider {
-  AssetBundleFactory get assetBundleFactory;
-}

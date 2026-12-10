@@ -1575,8 +1575,3 @@ String _getPrebuiltTarget(Platform platform, OperatingSystemUtils operatingSyste
       TargetPlatform.throwUnsupportedTarget();
   }
 }
-
-/// Provides access to [Artifacts].
-abstract interface class ArtifactsProvider {
-  Artifacts get artifacts;
-}

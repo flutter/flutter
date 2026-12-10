@@ -25,8 +25,3 @@ class BotDetector {
     return Analytics.isBot(environment);
   }
 }
-
-/// Provides access to [BotDetector].
-abstract interface class BotDetectorProvider {
-  BotDetector get botDetector;
-}

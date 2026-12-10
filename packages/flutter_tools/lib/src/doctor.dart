@@ -904,8 +904,3 @@ class DoctorText {
     }
   }
 }
-
-/// Provides access to [Doctor].
-abstract interface class DoctorProvider {
-  Doctor get doctor;
-}
