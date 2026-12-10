@@ -15,7 +15,7 @@ set, per host, with what each takes from a warm cache on a 24-core machine:
 | Host | Command | What it covers | Time |
 |---|---|---|---|
 | Linux | `bazel test //engine/src/flutter/...` | the engine: C++ suites, Dart tests under flutter_tester, the web engine's Chrome and Firefox suites, the packages' tests | about 1 h 10 – 1 h 45 |
-| Linux | `bazel test //:framework_tests //:tool_tests //:dart_tests` | the framework's 1,644 files, the tool's six shards (general, commands, integration, desktop, web, hermetic), the Dart packages' | about 75 min for the three |
+| Linux | `bazel test //:framework_tests //:tool_tests //:dart_tests` | the framework's 1,659 files, the tool's seven shards (general, the commands' two halves, integration, desktop, the projects', web), the Dart packages' | about 75 min for the three |
 | Linux | `bazel test //:android_tool_tests` | `flutter build apk\|appbundle\|aar` through the tool against the build's Android engine; Gradle from the network | about 50 min |
 | Linux | `bazel test --config=android_debug_test //engine/src/flutter/ci/builders:android_debug_test_tests` | the embedding's 87 Robolectric classes, under an Android configuration | about 45 min |
 | Mac | `bazel test //engine/src/flutter/...` | the engine on a Mac: the macOS shell and its suites, the Metal backends, the golden suite, Chrome's web suites | about 2 h 20 |
