@@ -363,8 +363,7 @@ class WebFlutterDevice extends FlutterDevice {
           connectionResult.appConnection!.runMain();
         } else {
           _resumeSub = service.service.onDebugEvent.listen((vmservice.Event event) {
-            if (event.kind == vmservice.EventKind.kResume ||
-                event.type == vmservice.EventKind.kResume) {
+            if (event.kind == vmservice.EventKind.kResume) {
               connectionResult.appConnection!.runMain();
               unawaited(_resumeSub?.cancel());
               _resumeSub = null;
