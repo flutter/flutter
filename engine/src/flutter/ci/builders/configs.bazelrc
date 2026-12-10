@@ -383,6 +383,10 @@ build:host_release_arm64_tests --compilation_mode=opt --//engine/src/flutter/com
 #   --ios --runtime-mode debug --simulator --unoptimized --no-lto --simulator-cpu arm64 --no-rbe --xcode-symlinks --target-dir ci/ios_debug_unopt_sim_arm64 --bazel --bazel-rbe
 build:ios_debug_unopt_sim_arm64 --compilation_mode=dbg --//engine/src/flutter/common:runtime_mode=debug --platforms=//engine/src/flutter/build/bazel/toolchains:ios_sim_arm64_debug
 
+# mac_ios_debug_unopt_sim_arm64_embedder_api.json: ci/ios_debug_unopt_sim_arm64_embedder_api
+#   --ios --runtime-mode debug --simulator --unoptimized --no-lto --simulator-cpu arm64 --rbe --xcode-symlinks --target-dir ci/ios_debug_unopt_sim_arm64_embedder_api
+build:ios_debug_unopt_sim_arm64_embedder_api --compilation_mode=dbg --//engine/src/flutter/common:runtime_mode=debug --platforms=//engine/src/flutter/build/bazel/toolchains:ios_sim_arm64_debug
+
 # mac_ios_debug_unopt_sim_arm64_extension_safe.json: ci/ios_debug_unopt_sim_arm64_extension_safe
 #   --ios --runtime-mode debug --simulator --unoptimized --no-lto --simulator-cpu arm64 --darwin-extension-safe --no-rbe --xcode-symlinks --target-dir ci/ios_debug_unopt_sim_arm64_extension_safe --bazel --bazel-rbe
 build:ios_debug_unopt_sim_arm64_extension_safe --compilation_mode=dbg --//engine/src/flutter/common:runtime_mode=debug --platforms=//engine/src/flutter/build/bazel/toolchains:ios_sim_arm64_debug

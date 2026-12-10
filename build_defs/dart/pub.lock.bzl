@@ -1392,9 +1392,9 @@ PUB_HOSTED = {
         deps = [],
     ),
     "test": struct(
-        version = "1.33.0",
-        sha256 = "44b2fccf4407bcdb5e105c064c5d6b5e2a640c87761f8b03cdce8cf532d98cfa",
-        url = "https://pub.dev/api/archives/test-1.33.0.tar.gz",
+        version = "1.34.0",
+        sha256 = "832518d26b7dd905f033a88a98b27d1dcdccbe033cb67503a4f6b944ca4f042c",
+        url = "https://pub.dev/api/archives/test-1.34.0.tar.gz",
         deps = [
             "analyzer",
             "async",
@@ -1404,7 +1404,6 @@ PUB_HOSTED = {
             "http_multi_server",
             "io",
             "matcher",
-            "node_preamble",
             "package_config",
             "path",
             "pool",
@@ -1424,9 +1423,9 @@ PUB_HOSTED = {
         ],
     ),
     "test_api": struct(
-        version = "0.7.15",
-        sha256 = "47481c58bb92d0b1d218f0510ff5647e768f8e1256d07077a151fb520923b51d",
-        url = "https://pub.dev/api/archives/test_api-0.7.15.tar.gz",
+        version = "0.7.16",
+        sha256 = "66fba8bafcac29831bcc317f93836447cdf6dc24da57d773d0be5665f5d8d544",
+        url = "https://pub.dev/api/archives/test_api-0.7.16.tar.gz",
         deps = [
             "async",
             "boolean_selector",
@@ -1440,9 +1439,9 @@ PUB_HOSTED = {
         ],
     ),
     "test_core": struct(
-        version = "0.6.21",
-        sha256 = "9dec4c178bd61493e1cd2060ffe701fcb61c43da2493e99590fb1b0cc82eb4af",
-        url = "https://pub.dev/api/archives/test_core-0.6.21.tar.gz",
+        version = "0.6.22",
+        sha256 = "90e3f37f3a08b6932e6029425fd0216a25ca971d599723d4d00b58708c0486f6",
+        url = "https://pub.dev/api/archives/test_core-0.6.22.tar.gz",
         deps = [
             "analyzer",
             "args",
@@ -1457,6 +1456,7 @@ PUB_HOSTED = {
             "package_config",
             "path",
             "pool",
+            "pub_semver",
             "source_map_stack_trace",
             "source_maps",
             "source_span",
@@ -1573,9 +1573,9 @@ PUB_HOSTED = {
         ],
     ),
     "uuid": struct(
-        version = "4.6.0",
-        sha256 = "9b129329f58692f6e6578329498a8fe9fbe98f090beb764ffbb8ee2eadd01dcd",
-        url = "https://pub.dev/api/archives/uuid-4.6.0.tar.gz",
+        version = "4.7.0",
+        sha256 = "83dbef912bd344d484f1fabbde8e38e83c81b1a78d77f15d22017325e12ba013",
+        url = "https://pub.dev/api/archives/uuid-4.7.0.tar.gz",
         deps = [
             "crypto",
             "fixnum",
