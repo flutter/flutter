@@ -135,12 +135,12 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
   XCTAssertNil(shell.threadLabel);
 }
 
-- (void)testInheritThreadHostSharesLifetime {
+- (void)testInheritSharedResourcesSharesLifetime {
   FlutterShell* parent = [[FlutterShell alloc] init];
   [parent createThreadHostWithLabelPrefix:@"foo"];
 
   FlutterShell* child = [[FlutterShell alloc] init];
-  [child inheritThreadHostFromShell:parent];
+  [child inheritSharedResourcesFromBackend:parent];
 
   XCTAssertEqual(child.threadHost, parent.threadHost);
   XCTAssertEqualObjects(child.threadLabel, parent.threadLabel);
@@ -348,6 +348,81 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
   dispatch_block_cancel(watchdog);
 
   XCTAssertNil(weakShell);
+}
+
+- (void)testSpawnShellSharesResources {
+  FlutterDartProject* project = [[FlutterDartProject alloc] init];
+
+  FakeBackendDelegate* parentDelegate = [[FakeBackendDelegate alloc] init];
+  FlutterShell* parent = [[FlutterShell alloc] init];
+  parent.delegate = parentDelegate;
+  [parent adoptShell:[parent createShellWithSettings:project.settings
+                                        platformData:project.defaultPlatformData
+                                          entrypoint:nil
+                                          libraryURI:nil]];
+  parent.shell.RunEngine([project runConfiguration]);
+
+  FakeBackendDelegate* childDelegate = [[FakeBackendDelegate alloc] init];
+  FlutterShell* child = [[FlutterShell alloc] init];
+  child.delegate = childDelegate;
+  std::unique_ptr<flutter::Shell> spawned = [child spawnShellFromBackend:parent
+                                                        runConfiguration:[project runConfiguration]
+                                                            initialRoute:nil];
+  XCTAssertNotEqual(spawned.get(), nullptr);
+
+  XCTAssertEqual(child.threadHost, parent.threadHost);
+  XCTAssertEqualObjects(child.threadLabel, parent.threadLabel);
+  XCTAssertEqual(childDelegate.recreateCount, 1u);
+  XCTAssertNotNil(childDelegate.platformViewsController.taskRunner);
+  XCTAssertFalse(child.isShellRunning);
+
+  [child adoptShell:std::move(spawned)];
+  XCTAssertTrue(child.isShellRunning);
+  XCTAssertNotEqual(child.platformView, nullptr);
+  XCTAssertEqual(child.platformView->GetIosContext().get(),
+                 parent.platformView->GetIosContext().get());
+  XCTAssertNotNil(child.platformTaskRunner);
+  XCTAssertNotNil(child.rasterTaskRunner);
+
+  [child destroyShell];
+  [parent destroyShell];
+}
+
+- (void)testSpawnedShellSurvivesParentDestruction {
+  FlutterDartProject* project = [[FlutterDartProject alloc] init];
+
+  FakeBackendDelegate* parentDelegate = [[FakeBackendDelegate alloc] init];
+  FlutterShell* parent = [[FlutterShell alloc] init];
+  parent.delegate = parentDelegate;
+  [parent adoptShell:[parent createShellWithSettings:project.settings
+                                        platformData:project.defaultPlatformData
+                                          entrypoint:nil
+                                          libraryURI:nil]];
+  parent.shell.RunEngine([project runConfiguration]);
+
+  FakeBackendDelegate* childDelegate = [[FakeBackendDelegate alloc] init];
+  FlutterShell* child = [[FlutterShell alloc] init];
+  child.delegate = childDelegate;
+  [child adoptShell:[child spawnShellFromBackend:parent
+                                runConfiguration:[project runConfiguration]
+                                    initialRoute:nil]];
+
+  [parent destroyShell];
+  XCTAssertFalse(parent.isShellRunning);
+  XCTAssertEqual(parent.threadHost, nullptr);
+
+  XCTAssertTrue(child.isShellRunning);
+  XCTAssertNotEqual(child.threadHost, nullptr);
+  XCTAssertNotEqual(child.platformView, nullptr);
+  XCTAssertNotEqual(child.platformView->GetIosContext().get(), nullptr);
+
+  fml::AutoResetWaitableEvent latch;
+  child.threadHost->raster_thread->GetTaskRunner()->PostTask([&latch]() { latch.Signal(); });
+  latch.Wait();
+
+  [child destroyShell];
+  XCTAssertFalse(child.isShellRunning);
+  XCTAssertEqual(child.threadHost, nullptr);
 }
 
 @end

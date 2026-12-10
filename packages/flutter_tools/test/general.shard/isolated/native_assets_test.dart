@@ -945,6 +945,50 @@ environment:
       );
     });
   });
+
+  for (final isDartDataAssetsEnabled in <bool>[false, true]) {
+    test('runFlutterSpecificBuildHooks '
+        '${isDartDataAssetsEnabled ? 'runs' : 'skips'} buildRunner.build for web '
+        'when data assets are ${isDartDataAssetsEnabled ? 'enabled' : 'disabled'}', () async {
+      final buildRunner = FakeFlutterNativeAssetsBuildRunner(
+        packagesWithNativeAssetsResult: <String>['bar'],
+      );
+      final (
+        :Map<String, Map<String, Object?>> results,
+        :DartHooksResult buildResult,
+      ) = await runFlutterSpecificBuildHooks(
+        androidSdkLocator: null,
+        environmentDefines: <String, String>{kBuildMode: BuildMode.debug.cliName},
+        buildRunner: buildRunner,
+        targetPlatform: TargetPlatform.web_javascript,
+        projectUri: projectUri,
+        fileSystem: fileSystem,
+        featureFlags: TestFeatureFlags(
+          isNativeAssetsEnabled: true,
+          isDartDataAssetsEnabled: isDartDataAssetsEnabled,
+        ),
+        logger: logger,
+        buildCodeAssets: const BuildCodeAssetsOptions(appBuildDirectory: null),
+        buildDataAssets: true,
+        visualStudio: null,
+      );
+
+      expect(buildRunner.buildInvocations, isDartDataAssetsEnabled ? 1 : 0);
+      if (isDartDataAssetsEnabled) {
+        expect(results, contains('web'));
+        expect(logger.traceText, isNot(contains('Skipping build hooks')));
+      } else {
+        expect(results, isEmpty);
+        expect(buildResult.codeAssets, isEmpty);
+        expect(buildResult.dataAssets, isEmpty);
+        expect(buildResult.dependencies, isEmpty);
+        expect(
+          logger.traceText,
+          contains('No supported asset types for web-javascript. Skipping build hooks.'),
+        );
+      }
+    });
+  }
 }
 
 class _SetCCompilerConfigTarget extends FakeFlutterNativeAssetsBuildRunner {

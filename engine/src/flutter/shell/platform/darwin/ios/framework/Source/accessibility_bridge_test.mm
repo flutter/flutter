@@ -251,13 +251,7 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
     item = parentObject.children[0].children[0];
   }
   CGPoint point = CGPointMake(220, 610);
-  id hitTestTarget = nil;
-  if (@available(iOS 27.0, *)) {
-    hitTestTarget = rootContainer;
-  } else {
-    hitTestTarget = rootContainer.semanticsObject;
-  }
-  XCTAssertEqual([hitTestTarget _accessibilityHitTest:point withEvent:nil], item);
+  XCTAssertEqual([rootContainer _accessibilityHitTest:point withEvent:nil], item);
   SemanticsObject* siblingObject;
   @autoreleasepool {
     siblingObject = parentObject.children[1];
@@ -297,7 +291,7 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
       XCTAssertEqual(item.parent, newList);
       XCTAssertEqual([newList isKindOfClass:[FlutterScrollableSemanticsObject class]], scrollable);
       if (mode < 2 || mode == 4) {
-        XCTAssertEqual([hitTestTarget _accessibilityHitTest:point withEvent:nil], item);
+        XCTAssertEqual([rootContainer _accessibilityHitTest:point withEvent:nil], item);
       }
     }
   }
@@ -819,20 +813,11 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
   XCTAssertTrue([rootContainer accessibilityElementCount] ==
                 2);  // one for root, one for scrollable.
   id scrollableContainer = [rootContainer accessibilityElementAtIndex:1];
-  if (@available(iOS 27.0, *)) {
-    XCTAssertTrue([scrollableContainer isKindOfClass:[FlutterSemanticsScrollView class]]);
-    XCTAssertTrue([scrollableContainer accessibilityElementCount] == 1);
-    id child = [scrollableContainer accessibilityElementAtIndex:0];
-    /// Replacing node 1 should not accidentally clean up its child's container.
-    XCTAssertEqual([child accessibilityContainer], scrollableContainer);
-  } else {
-    XCTAssertTrue([scrollableContainer isKindOfClass:[SemanticsObjectContainer class]]);
-    XCTAssertTrue([scrollableContainer accessibilityElementCount] ==
-                  2);  // one for scrollable, one for scrollable child.
-    id child = [scrollableContainer accessibilityElementAtIndex:1];
-    /// Replacing node 1 should not accidentally clean up its child's container.
-    XCTAssertNotNil([child accessibilityContainer]);
-  }
+  XCTAssertTrue([scrollableContainer isKindOfClass:[FlutterSemanticsScrollView class]]);
+  XCTAssertTrue([scrollableContainer accessibilityElementCount] == 1);
+  id child = [scrollableContainer accessibilityElementAtIndex:0];
+  /// Replacing node 1 should not accidentally clean up its child's container.
+  XCTAssertEqual([child accessibilityContainer], scrollableContainer);
 }
 
 - (void)testRootScrollableSemanticsWithChildren {
@@ -891,22 +876,12 @@ void UpdateRootSemantics(flutter::AccessibilityBridge* bridge, std::string label
 
   XCTAssertEqual(flutterView.accessibilityElements.count, 1u);
   id rootContainer = flutterView.accessibilityElements[0];
-  if (@available(iOS 27.0, *)) {
-    XCTAssertTrue([rootContainer isKindOfClass:[FlutterSemanticsScrollView class]]);
-    XCTAssertEqual([rootContainer accessibilityContainer], flutterView);
-    XCTAssertEqual([rootContainer accessibilityElementCount], 1);
-    id child = [rootContainer accessibilityElementAtIndex:0];
-    XCTAssertEqual([child accessibilityContainer], rootContainer);
-    XCTAssertEqual([rootContainer _accessibilityHitTest:CGPointMake(10, 10) withEvent:nil], child);
-  } else {
-    XCTAssertTrue([rootContainer isKindOfClass:[SemanticsObjectContainer class]]);
-    XCTAssertEqual([rootContainer accessibilityContainer], flutterView);
-    XCTAssertEqual([rootContainer accessibilityElementCount], 2);
-    id scrollView = [rootContainer accessibilityElementAtIndex:0];
-    XCTAssertTrue([scrollView isKindOfClass:[FlutterSemanticsScrollView class]]);
-    id child = [rootContainer accessibilityElementAtIndex:1];
-    XCTAssertEqual([child accessibilityContainer], rootContainer);
-  }
+  XCTAssertTrue([rootContainer isKindOfClass:[FlutterSemanticsScrollView class]]);
+  XCTAssertEqual([rootContainer accessibilityContainer], flutterView);
+  XCTAssertEqual([rootContainer accessibilityElementCount], 1);
+  id child = [rootContainer accessibilityElementAtIndex:0];
+  XCTAssertEqual([child accessibilityContainer], rootContainer);
+  XCTAssertEqual([rootContainer _accessibilityHitTest:CGPointMake(10, 10) withEvent:nil], child);
 
   bridge->SetViewController(nil, flutterView);
   XCTAssertNil(flutterView.accessibilityElements);

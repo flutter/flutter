@@ -19,7 +19,6 @@ NS_ASSUME_NONNULL_BEGIN
 @class FlutterPlatformViewFrame;
 @class FlutterPlatformViewLayer;
 @class FlutterTouchInterceptingView;
-@class FlutterClippingMaskViewPool;
 
 @interface FlutterPlatformViewsController : NSObject
 
