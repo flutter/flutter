@@ -914,7 +914,7 @@ class TextSpan extends ParagraphSpan {
     return ShapedText.shape(layoutContext, text);
   }
 
-  double? advanceWidth() {
+  double advanceWidth() {
     return _shapedText.width;
   }
 
