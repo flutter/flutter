@@ -240,7 +240,10 @@ the longest), a web compile 10 s to 27 s, the release check 166 s to
 of its own, empty when it starts, and its first build fetches Gradle's
 distribution and the libraries into it -- of hello_world's 209 s the
 debug build's Gradle task is 158 s (610 downloads) and the release
-build's after it 41 s.
+build's after it 41 s. dev/bots gives the Android tests of a run one
+Gradle home between them (the Android shard, below), which takes a third
+off: the 18 that build for Android pass in 24 minutes two at a time, their
+times summing to 47 minutes against 75.
 
 The Android shard (`//packages/flutter_tools:android_shard`, 25 files; the
 root's `//:android_tool_tests`) builds apps, plugins and modules for
@@ -278,7 +281,36 @@ engine itself does not come from the network with the tree's engine; under
 the prebuilt engine (below) Gradle fetches the embedding from the storage,
 as a developer's `flutter build apk` does. Each test downloads into a
 Gradle home of its own under `TEST_TMPDIR` (the tool's HOME is the
-test's), so the first minutes of each are Gradle's. Two things of the
+test's), so the first minutes of each are Gradle's -- unless the tests are
+given one to share, as the builds of a machine share `~/.gradle`:
+
+```sh
+bazel test --//build_defs/android:gradle_home=/a/directory \
+    --sandbox_writable_path=/a/directory //packages/flutter_tools:android_shard
+```
+
+(the directory is outside the sandboxes, hence the second option).
+dev/bots passes both for the shards that build for Android, the directory
+under its Bazel home (`BazelShard.shareGradleHome`): one Gradle home for
+the Android tests of a run, which on a bot goes with the task. Gradle locks
+its caches between processes. Two things stay each test's own in a shared
+home: its daemons -- a test's processes end with it, and a client must not
+be handed the daemon of another test's sandbox, so the registry of daemons
+is under the test's home (`org.gradle.daemon.registry.base`, through
+`JAVA_OPTS`) -- and `user.home` inside the daemon, which an init script of
+the shared home sets from each build's `HOME` (the Kotlin daemon keeps its
+run files under it). Measured on the build shard's 18 Android tests, two
+at a time on 64 CPUs (2026-12-09): a test takes 103 s to 274 s against
+204 s to 350 s with a home of its own, and nothing is fetched once the
+home is filled (7 GB after four tests, 12 GB after the 18). What every
+test still pays is its daemon's start and the Flutter Gradle plugin's own
+compile in the test's copy of the SDK, some 55 s before an app's build
+begins. The directory's name is in these tests' launchers, so Bazel keeps
+their results for a directory of that name: a developer's checkout has
+its own, and a bot's tasks all have the same one (the task's temporary
+directory is at one path on every bot, `/b/s/w/ir/x/t` on the Linux
+ones), so an Android test's result can still be taken from another
+task's. Two things of the
 sandbox: a JVM takes `user.home` from the password database, not from
 `$HOME`, and the Gradle wrapper and the Android tools default to
 directories under it -- the invoking user's real home, read-only in the
