@@ -74,6 +74,12 @@ typedef TaskCallback<T> = FutureOr<T> Function();
 /// Return true if a task with the given priority should be executed at this
 /// time, false otherwise.
 ///
+/// The strategy is not consulted continuously. After it returns false, it is
+/// consulted again after the next frame if one is scheduled, otherwise after a
+/// delay that grows while it keeps returning false, and whenever a new task is
+/// scheduled. A strategy whose answer depends on state other than the frame
+/// callbacks may therefore notice a change only after such a delay.
+///
 /// See also:
 ///
 ///  * [defaultSchedulingStrategy], the default [SchedulingStrategy] for [SchedulerBinding.schedulingStrategy].
@@ -81,6 +87,16 @@ typedef SchedulingStrategy = bool Function({
   required int priority,
   required SchedulerBinding scheduler,
 });
+
+// The outcome of one step of the task queue.
+enum _TaskQueueStep {
+  // No task left, or the scheduler is locked.
+  done,
+  // A task ran and others remain.
+  more,
+  // The schedulingStrategy declined the highest-priority task.
+  deferred,
+}
 
 class _TaskEntry<T> {
   _TaskEntry(this.task, this.priority, this.debugLabel, this.flow) {
@@ -464,7 +480,8 @@ mixin SchedulerBinding on BindingBase {
   /// indicating that there are pending tasks, then tasks with a priority below
   /// [Priority.animation] won't run (at least, not with the
   /// [defaultSchedulingStrategy]; this can be configured using
-  /// [schedulingStrategy]).
+  /// [schedulingStrategy]). See [SchedulingStrategy] for when a declined task
+  /// is reconsidered.
   Future<T> scheduleTask<T>(
     TaskCallback<T> task,
     Priority priority, {
@@ -474,7 +491,11 @@ mixin SchedulerBinding on BindingBase {
     final bool isFirstTask = _taskQueue.isEmpty;
     final entry = _TaskEntry<T>(task, priority.value, debugLabel, flow);
     _taskQueue.add(entry);
-    if (isFirstTask && !locked) {
+    if (!locked && (isFirstTask || _isWaitingToRetryTasks)) {
+      // If the queue is waiting because the strategy declined its first task,
+      // the new task may be allowed to run now, so it is evaluated right away.
+      _cancelTaskRetry();
+      _taskRetryDelay = _kMinTaskRetryDelay;
       _ensureEventLoopCallback();
     }
     return entry.completer.future;
@@ -506,9 +527,88 @@ mixin SchedulerBinding on BindingBase {
   // Scheduled by _ensureEventLoopCallback.
   void _runTasks() {
     _hasRequestedAnEventLoopCallback = false;
-    if (handleEventLoopCallback()) {
+    switch (_runNextTask()) {
+      case _TaskQueueStep.done:
+        _taskRetryDelay = _kMinTaskRetryDelay;
+      case _TaskQueueStep.more:
+        // Runs the next task when there's time.
+        _taskRetryDelay = _kMinTaskRetryDelay;
+        _ensureEventLoopCallback();
+      case _TaskQueueStep.deferred:
+        // Asking the strategy again on the very next turn of the event loop
+        // would spin until its answer changes (with the default strategy, until
+        // the next frame), so wait for that frame or for a delay instead.
+        _scheduleTaskRetry();
+    }
+  }
+
+  // Whether the task queue is waiting, after the [schedulingStrategy] declined
+  // its first task, for a frame or a timer before consulting it again.
+  bool _isWaitingToRetryTasks = false;
+
+  // Whether that wait is for the next frame (a post-frame callback) rather
+  // than for [_taskRetryTimer].
+  bool _isWaitingForFrameToRetryTasks = false;
+
+  // Identifies the current wait. Post-frame callbacks cannot be removed, so a
+  // wait that was replaced is ignored when its callback eventually runs.
+  int _taskRetryGeneration = 0;
+
+  Timer? _taskRetryTimer;
+
+  // Polling interval used when the strategy declines a task and no frame is
+  // coming. It is not tied to the frame rate. It doubles while the strategy
+  // keeps declining, up to [_kMaxTaskRetryDelay], and goes back to the minimum
+  // when a task runs or a new task is scheduled.
+  static const Duration _kMinTaskRetryDelay = Duration(milliseconds: 16);
+  static const Duration _kMaxTaskRetryDelay = Duration(seconds: 1);
+  Duration _taskRetryDelay = _kMinTaskRetryDelay;
+
+  void _scheduleTaskRetry() {
+    if (_isWaitingToRetryTasks) {
+      return;
+    }
+    _isWaitingToRetryTasks = true;
+    final int generation = ++_taskRetryGeneration;
+    if (hasScheduledFrame && framesEnabled) {
+      // The default strategy declines tasks while transient frame callbacks
+      // are registered, and the next frame clears them.
+      _isWaitingForFrameToRetryTasks = true;
+      addPostFrameCallback(
+        (Duration timeStamp) => _retryTasks(generation),
+        debugLabel: 'SchedulerBinding.retryTasks',
+      );
+    } else {
+      _startTaskRetryTimer(generation);
+    }
+  }
+
+  void _startTaskRetryTimer(int generation) {
+    _isWaitingForFrameToRetryTasks = false;
+    final Duration delay = _taskRetryDelay;
+    final Duration doubled = delay * 2;
+    _taskRetryDelay = doubled > _kMaxTaskRetryDelay ? _kMaxTaskRetryDelay : doubled;
+    _taskRetryTimer = Timer(delay, () => _retryTasks(generation));
+  }
+
+  void _cancelTaskRetry() {
+    _taskRetryTimer?.cancel();
+    _taskRetryTimer = null;
+    _taskRetryGeneration += 1;
+    _isWaitingToRetryTasks = false;
+    _isWaitingForFrameToRetryTasks = false;
+  }
+
+  void _retryTasks(int generation) {
+    if (generation != _taskRetryGeneration) {
+      return;
+    }
+    _taskRetryTimer = null;
+    _isWaitingToRetryTasks = false;
+    _isWaitingForFrameToRetryTasks = false;
+    if (_taskQueue.isNotEmpty && !locked) {
       _ensureEventLoopCallback();
-    } // runs next task when there's time
+    }
   }
 
   /// Execute the highest-priority task, if it is of a high enough priority.
@@ -519,10 +619,12 @@ mixin SchedulerBinding on BindingBase {
   /// Returns true otherwise, including when no task is executed due to priority
   /// being too low.
   @visibleForTesting
+  bool handleEventLoopCallback() => _runNextTask() != _TaskQueueStep.done;
+
   @pragma('vm:notify-debugger-on-exception')
-  bool handleEventLoopCallback() {
+  _TaskQueueStep _runNextTask() {
     if (_taskQueue.isEmpty || locked) {
-      return false;
+      return _TaskQueueStep.done;
     }
     final _TaskEntry<dynamic> entry = _taskQueue.first;
     if (schedulingStrategy(priority: entry.priority, scheduler: this)) {
@@ -556,9 +658,9 @@ mixin SchedulerBinding on BindingBase {
           ),
         );
       }
-      return _taskQueue.isNotEmpty;
+      return _taskQueue.isNotEmpty ? _TaskQueueStep.more : _TaskQueueStep.done;
     }
-    return true;
+    return _TaskQueueStep.deferred;
   }
 
   int _nextFrameCallbackId = 0; // positive
@@ -882,6 +984,14 @@ mixin SchedulerBinding on BindingBase {
     _framesEnabled = enabled;
     if (enabled) {
       scheduleFrame();
+    }
+    if (_isWaitingToRetryTasks && _isWaitingForFrameToRetryTasks != enabled) {
+      // While frames are disabled, the frame the task queue waits for may not
+      // come, so it waits for a timer instead. Once they are enabled again, it
+      // waits for the frame that was just scheduled instead of the timer.
+      _cancelTaskRetry();
+      _taskRetryDelay = _kMinTaskRetryDelay;
+      _scheduleTaskRetry();
     }
   }
 
