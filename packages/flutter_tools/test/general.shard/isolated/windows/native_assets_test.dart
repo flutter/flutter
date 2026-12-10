@@ -348,7 +348,7 @@ void main() {
 
     test('runFlutterSpecificBuildHooks succeeds for data-only hooks on Windows when visualStudio is null', () async {
       final (:DartHooksResult buildResult, results: _) = await runFlutterSpecificBuildHooks(
-        androidSdkLocator: null,
+        androidSdkProvider: null,
         environmentDefines: <String, String>{kBuildMode: BuildMode.debug.cliName},
         targetPlatform: TargetPlatform.windows_x64,
         projectUri: projectUri,

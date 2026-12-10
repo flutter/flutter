@@ -61,12 +61,6 @@ import 'src/project_validator.dart';
 import 'src/runner/flutter_command.dart';
 import 'src/runner/flutter_command_runner.dart';
 
-/// Composition root wrapper exposing the tool and command contexts required by
-/// the `flutter` CLI entry point.
-class ExecutableToolDependencies extends ToolDependencies implements runner.RunToolContext {
-  ExecutableToolDependencies(super.other) : super.from();
-}
-
 /// Main entry point for commands.
 ///
 /// This function is intended to be used from the `flutter` command line tool.
@@ -129,23 +123,21 @@ Future<void> main(List<String> args) async {
         widgetPreviews: widgetPreviews,
       );
 
-  final ToolDependencies toolDependencies = ExecutableToolDependencies(
-    await ToolDependencies.bootstrap(
-      buildTargets: const BuildTargetsImpl(),
-      enablePreRunValidator: true,
-      extensionEntryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
-      flutterHookRunner: FlutterHookRunnerNative(),
-      logger: logger,
-      nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
-      outputPreferences: outputPreferences,
-      platform: platform,
-      shutdownHooks: shutdownHooks,
-      stdio: stdio,
-      templateRenderer: const MustacheTemplateRenderer(),
-      terminal: terminal,
-      // The web runner is not supported in google3 because it depends on dwds.
-      webRunnerFactory: DwdsWebRunnerFactory(),
-    ),
+  final ToolDependencies toolDependencies = await ToolDependencies.bootstrap(
+    buildTargets: const BuildTargetsImpl(),
+    enablePreRunValidator: true,
+    extensionEntryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
+    flutterHookRunner: FlutterHookRunnerNative(),
+    logger: logger,
+    nativeAssetsBuilder: const TestCompilerNativeAssetsBuilderImpl(),
+    outputPreferences: outputPreferences,
+    platform: platform,
+    shutdownHooks: shutdownHooks,
+    stdio: stdio,
+    templateRenderer: const MustacheTemplateRenderer(),
+    terminal: terminal,
+    // The web runner is not supported in google3 because it depends on dwds.
+    webRunnerFactory: DwdsWebRunnerFactory(),
   );
 
   await runner.run(

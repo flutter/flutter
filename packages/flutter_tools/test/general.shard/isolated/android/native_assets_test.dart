@@ -17,6 +17,7 @@ import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/build_system/targets/native_assets.dart';
+import 'package:flutter_tools/src/context/android_context.dart' show AndroidSdkProvider;
 import 'package:flutter_tools/src/isolated/native_assets/dart_hook_result.dart';
 import 'package:flutter_tools/src/isolated/native_assets/native_assets.dart';
 import 'package:flutter_tools/src/isolated/native_assets/targets.dart';
@@ -189,9 +190,9 @@ void main() {
   });
 
   test('does not look up AndroidSdk when running data-only build hooks', () async {
-    final androidSdkLocator = _CountingAndroidSdkLocator(androidSdk: _FakeAndroidSdk());
+    final androidSdkProvider = _CountingAndroidSdkProvider(androidSdk: _FakeAndroidSdk());
     final (:DartHooksResult buildResult, results: _) = await runFlutterSpecificBuildHooks(
-      androidSdkLocator: androidSdkLocator,
+      androidSdkProvider: androidSdkProvider,
       environmentDefines: <String, String>{
         kBuildMode: BuildMode.debug.cliName,
         kMinSdkVersion: minSdkVersion,
@@ -211,13 +212,13 @@ void main() {
       visualStudio: null,
     );
     expect(buildResult.codeAssets, isEmpty);
-    expect(androidSdkLocator.lookupCount, 0);
+    expect(androidSdkProvider.lookupCount, 0);
   });
 
   test('looks up AndroidSdk when building code assets on Android', () async {
-    final androidSdkLocator = _CountingAndroidSdkLocator(androidSdk: _FakeAndroidSdk());
+    final androidSdkProvider = _CountingAndroidSdkProvider(androidSdk: _FakeAndroidSdk());
     final (:DartHooksResult buildResult, results: _) = await runFlutterSpecificBuildHooks(
-      androidSdkLocator: androidSdkLocator,
+      androidSdkProvider: androidSdkProvider,
       environmentDefines: <String, String>{
         kBuildMode: BuildMode.debug.cliName,
         kMinSdkVersion: minSdkVersion,
@@ -237,7 +238,7 @@ void main() {
       visualStudio: null,
     );
     expect(buildResult.codeAssets, isEmpty);
-    expect(androidSdkLocator.lookupCount, 1);
+    expect(androidSdkProvider.lookupCount, 1);
   });
 }
 
@@ -264,8 +265,8 @@ class _DelegatingCCompilerConfigBuildRunner extends FakeFlutterNativeAssetsBuild
   );
 }
 
-class _CountingAndroidSdkLocator implements AndroidSdkLocator {
-  _CountingAndroidSdkLocator({this._androidSdk});
+class _CountingAndroidSdkProvider implements AndroidSdkProvider {
+  _CountingAndroidSdkProvider({this._androidSdk});
 
   final AndroidSdk? _androidSdk;
   int lookupCount = 0;

@@ -25,8 +25,3 @@ class MacOSWorkflow implements Workflow {
   @override
   bool get canListEmulators => false;
 }
-
-/// Provides access to [MacOSWorkflow].
-abstract interface class MacOSWorkflowProvider {
-  MacOSWorkflow get macOSWorkflow;
-}

@@ -726,37 +726,3 @@ the configured path by running this command: flutter config --android-studio-dir
 bool _pathsAreEqual(String path, String other, {required FileSystem fileSystem}) {
   return fileSystem.path.canonicalize(path) == fileSystem.path.canonicalize(other);
 }
-
-/// Locates and caches the host [AndroidStudio], if installed.
-abstract interface class AndroidStudioLocator {
-  /// Creates a locator backed by a lazy [locate] callback (memoized on first read).
-  factory AndroidStudioLocator(AndroidStudio? Function() locate) = _LazyAndroidStudioLocator;
-
-  /// Creates a locator returning a fixed [androidStudio] value.
-  const factory AndroidStudioLocator.fixed(AndroidStudio? androidStudio) =
-      _FixedAndroidStudioLocator;
-
-  /// The discovered [AndroidStudio], or `null` if none is installed.
-  AndroidStudio? get androidStudio;
-}
-
-final class _LazyAndroidStudioLocator implements AndroidStudioLocator {
-  _LazyAndroidStudioLocator(this._locate);
-
-  final AndroidStudio? Function() _locate;
-
-  @override
-  late final AndroidStudio? androidStudio = _locate();
-}
-
-final class _FixedAndroidStudioLocator implements AndroidStudioLocator {
-  const _FixedAndroidStudioLocator(this.androidStudio);
-
-  @override
-  final AndroidStudio? androidStudio;
-}
-
-/// Provides access to [AndroidStudioLocator] from a composable context.
-abstract interface class AndroidStudioLocatorProvider {
-  AndroidStudioLocator get androidStudioLocator;
-}

@@ -157,8 +157,3 @@ interface class Git {
 
   static const _useNoGlobCygwinGit = {'MSYS': 'noglob', 'CYGWIN': 'noglob'};
 }
-
-/// Provides access to [Git].
-abstract interface class GitProvider {
-  Git get git;
-}

@@ -9,8 +9,3 @@ abstract class TemplateRenderer {
 
   String renderString(String template, dynamic context, {bool htmlEscapeValues = false});
 }
-
-/// Provides access to [TemplateRenderer].
-abstract interface class TemplateRendererProvider {
-  TemplateRenderer get templateRenderer;
-}

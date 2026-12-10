@@ -220,8 +220,3 @@ class UserMessages {
   /// still required.
   String? uiSceneMigrationWarning;
 }
-
-/// Provides access to [UserMessages].
-abstract interface class UserMessagesProvider {
-  UserMessages get userMessages;
-}

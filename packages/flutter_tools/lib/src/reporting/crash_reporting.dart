@@ -214,8 +214,3 @@ class CrashReportSender {
     }
   }
 }
-
-/// Provides access to [CrashReporter].
-abstract interface class CrashReporterProvider {
-  CrashReporter get crashReporter;
-}

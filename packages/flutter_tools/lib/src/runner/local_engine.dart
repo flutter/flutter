@@ -255,8 +255,3 @@ class LocalEngineLocator {
     return null;
   }
 }
-
-/// Provides access to [LocalEngineLocator].
-abstract interface class LocalEngineLocatorProvider {
-  LocalEngineLocator get localEngineLocator;
-}

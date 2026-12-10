@@ -100,8 +100,3 @@ class _DefaultPersistentToolState implements PersistentToolState {
     return _lastActiveVersionKeys[channel];
   }
 }
-
-/// Provides access to [PersistentToolState].
-abstract interface class PersistentToolStateProvider {
-  PersistentToolState get persistentToolState;
-}

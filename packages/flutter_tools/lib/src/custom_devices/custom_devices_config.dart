@@ -221,8 +221,3 @@ class CustomDevicesConfig {
 
   String get configPath => _config.configPath;
 }
-
-/// Provides access to [CustomDevicesConfig].
-abstract interface class CustomDevicesConfigProvider {
-  CustomDevicesConfig get customDevicesConfig;
-}

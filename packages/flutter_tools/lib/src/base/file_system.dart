@@ -374,13 +374,3 @@ extension FileSystemLocking on FileSystem {
     }
   }
 }
-
-/// Provides access to [FileSystem].
-abstract interface class FileSystemProvider {
-  FileSystem get fs;
-}
-
-/// Provides access to [FileSystemUtils].
-abstract interface class FileSystemUtilsProvider {
-  FileSystemUtils get fileSystemUtils;
-}

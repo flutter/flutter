@@ -1214,8 +1214,3 @@ class _IOSSimulatorDevicePortForwarder extends DevicePortForwarder {
     }
   }
 }
-
-/// Provides access to [IOSSimulatorUtils].
-abstract interface class IOSSimulatorUtilsProvider {
-  IOSSimulatorUtils get iosSimulatorUtils;
-}
