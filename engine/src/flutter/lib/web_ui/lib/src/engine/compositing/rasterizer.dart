@@ -43,13 +43,19 @@ abstract class SurfaceRasterizer<V extends ViewRasterizer> extends Rasterizer {
   int _liveFactories = 0;
   bool _disposed = false;
 
+  /// The view rasterizers currently registered with this surface provider.
+  @protected
+  Iterable<V> get activeViews => _views.values;
+
   /// Builds the rasterizer for a newly registered view.
   @protected
   V buildViewRasterizer(EngineFlutterView view);
 
   @override
   V createViewRasterizer(EngineFlutterView view) {
-    assert(!_disposed);
+    if (_disposed) {
+      throw StateError('Cannot create a view after disposing the rasterizer.');
+    }
     return _views.putIfAbsent(view, () {
       final V rasterizer = buildViewRasterizer(view);
       rasterizer._owner = this;
@@ -110,8 +116,7 @@ abstract class ViewRasterizer {
 
   SurfaceRasterizer<ViewRasterizer>? _owner;
 
-  /// Whether [PlatformViewEmbedder.submitFrame] is still using the display canvases. Their factory
-  /// and the shared surface provider must outlive that work, even on failure.
+  /// Whether a frame or a context recovery is using the display canvases.
   bool _submittingFrame = false;
 
   /// Whether this rasterizer has been disposed.
@@ -175,14 +180,11 @@ abstract class ViewRasterizer {
       recorder?.recordRasterFinish();
       return;
     }
-    _submittingFrame = true;
+    beginFrameSubmission();
     try {
       await viewEmbedder.submitFrame(recorder);
     } finally {
-      _submittingFrame = false;
-      if (_isDisposed) {
-        _owner?._disposeViewFactory(this);
-      }
+      endFrameSubmission();
     }
     if (presentationTimer != null) {
       presentationTimer.stop();
@@ -190,6 +192,24 @@ abstract class ViewRasterizer {
         kProfilePresentationDuration,
         presentationTimer.elapsedMicroseconds.toDouble(),
       );
+    }
+  }
+
+  /// Keeps this view's canvases and shared surface provider alive until
+  /// [endFrameSubmission], even if the view is disposed during presentation.
+  @protected
+  void beginFrameSubmission() {
+    assert(!_submittingFrame);
+    _submittingFrame = true;
+  }
+
+  /// Ends the presentation started by [beginFrameSubmission].
+  @protected
+  void endFrameSubmission() {
+    assert(_submittingFrame);
+    _submittingFrame = false;
+    if (_isDisposed) {
+      _owner?._disposeViewFactory(this);
     }
   }
 
@@ -205,6 +225,10 @@ abstract class ViewRasterizer {
     List<ui.Picture> pictures,
     FrameTimingRecorder? recorder,
   );
+
+  /// Publishes staged canvas contents with the composition's DOM update.
+  /// Rasterizers that draw directly need no additional commit.
+  void commitFrame() {}
 
   /// Get a [DisplayCanvas] to use as an overlay.
   DisplayCanvas getOverlay() {
