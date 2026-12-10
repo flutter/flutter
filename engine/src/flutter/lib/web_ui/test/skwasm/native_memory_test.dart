@@ -28,6 +28,7 @@ int _liveObjectCount(int index) => withStackScope((StackScope scope) {
   return counts[index];
 });
 
+int _liveTextStyleCount() => _liveObjectCount(7);
 int _liveImageCount() => _liveObjectCount(17);
 int _livePictureCount() => _liveObjectCount(20);
 int _livePictureRecorderCount() => _liveObjectCount(21);
@@ -337,7 +338,60 @@ void testMain() {
         }
       },
     );
+
+    test('SkwasmParagraphBuilder disposes scratch native text style when style throws', () {
+      final SkwasmFontCollection collection = (renderer as SkwasmRenderer).skwasmFontCollection;
+      final int baseline = _liveTextStyleCount();
+
+      final cases = <({String label, EngineParagraphStyle style})>[
+        (label: 'getTextStyle throws', style: const _ThrowingParagraphStyle()),
+        (
+          label: 'EngineTextStyle getter throws',
+          style: _ThrowingParagraphStyle(textStyle: _ThrowingTextStyle()),
+        ),
+      ];
+
+      for (final (:String label, :EngineParagraphStyle style) in cases) {
+        expect(() => SkwasmParagraphBuilder(style, collection), throwsStateError, reason: label);
+        expect(_liveTextStyleCount(), baseline, reason: label);
+      }
+    });
+
+    test(
+      'SkwasmParagraphBuilder.pushStyle disposes scratch native text style when style throws',
+      () {
+        final SkwasmFontCollection collection = (renderer as SkwasmRenderer).skwasmFontCollection;
+        final builder = SkwasmParagraphBuilder(const EngineParagraphStyle(), collection);
+        addTearDown(builder.dispose);
+        final int baseline = _liveTextStyleCount();
+
+        expect(() => builder.pushStyle(_ThrowingTextStyle()), throwsStateError);
+        expect(_liveTextStyleCount(), baseline);
+      },
+    );
   });
+}
+
+class _ThrowingParagraphStyle extends EngineParagraphStyle {
+  const _ThrowingParagraphStyle({this.textStyle});
+
+  final EngineTextStyle? textStyle;
+
+  @override
+  EngineTextStyle getTextStyle() {
+    if (textStyle != null) {
+      return textStyle!;
+    }
+    throw StateError('getTextStyle failed');
+  }
+}
+
+class _ThrowingTextStyle implements EngineTextStyle {
+  @override
+  ui.Color? get color => throw StateError('color failed');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _MockFinalizer extends NativeMemoryFinalizer {
