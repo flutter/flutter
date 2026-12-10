@@ -259,5 +259,85 @@ void testMain() {
         expect(() => measure.length, throwsA(isA<AssertionError>()));
       },
     );
+
+    test('dispose skips native delete when SkContourMeasure is already deleted', () {
+      final List<SkDeletable> deletedMeasures = _spyOnContourMeasureDelete();
+      final builder = CkPathBuilder()..addRect(const ui.Rect.fromLTRB(0, 0, 10, 10));
+      final CkPath ckPath = builder.build();
+      final iter = CkContourMeasureIter(ckPath, false);
+      addTearDown(() {
+        iter.dispose();
+        ckPath.dispose();
+        builder.dispose();
+      });
+
+      expect(iter.moveNext(), isTrue);
+      final CkContourMeasure measure = iter.current;
+      final skDeletable = measure.skiaObject as SkDeletable;
+
+      skDeletable.delete();
+      expect(skDeletable.isDeleted(), isTrue);
+      expect(deletedMeasures, hasLength(1));
+
+      measure.dispose();
+      expect(deletedMeasures, hasLength(1));
+      expect(() => measure.dispose(), throwsA(isA<AssertionError>()));
+      expect(() => measure.extractPath(0, 5), throwsA(isA<AssertionError>()));
+      expect(() => measure.getTangentForOffset(5), throwsA(isA<AssertionError>()));
+      expect(() => measure.isClosed, throwsA(isA<AssertionError>()));
+      expect(() => measure.length, throwsA(isA<AssertionError>()));
+    });
+
+    test('FrameArena.collect mid-iteration deletes active handles and resumes cleanly', () {
+      EnginePlatformDispatcher.instance.frameArena.collect();
+      addTearDown(EnginePlatformDispatcher.instance.frameArena.collect);
+      final _AttachTrackingFinalizer finalizer = _spyOnUniqueRefFinalizer();
+      final List<SkDeletable> deletedMeasures = _spyOnContourMeasureDelete();
+
+      final path = ui.Path()
+        ..addRect(const ui.Rect.fromLTRB(0, 0, 10, 20))
+        ..addRect(const ui.Rect.fromLTRB(30, 0, 50, 20));
+      final Iterator<ui.PathMetric> iterator = path.computeMetrics().iterator;
+
+      expect(iterator.moveNext(), isTrue);
+      final ui.PathMetric first = iterator.current;
+      expect(first.length, 60);
+      expect(deletedMeasures, isEmpty);
+
+      EnginePlatformDispatcher.instance.frameArena.collect();
+      expect(deletedMeasures, hasLength(1));
+      expect(deletedMeasures.single.isDeleted(), isTrue);
+
+      expect(iterator.moveNext(), isTrue);
+      final ui.PathMetric second = iterator.current;
+      expect(first.length, 60);
+      expect(second.length, 80);
+      expect(iterator.moveNext(), isFalse);
+      expect(deletedMeasures, hasLength(1));
+
+      EnginePlatformDispatcher.instance.frameArena.collect();
+      expect(deletedMeasures, hasLength(3));
+      for (final measure in deletedMeasures) {
+        expect(measure.isDeleted(), isTrue);
+      }
+      expect(finalizer.attachedTargets, isEmpty);
+    });
+
+    test('empty and degenerate paths register zero finalizers and delete zero handles', () {
+      EnginePlatformDispatcher.instance.frameArena.collect();
+      addTearDown(EnginePlatformDispatcher.instance.frameArena.collect);
+      final _AttachTrackingFinalizer finalizer = _spyOnUniqueRefFinalizer();
+      final List<SkDeletable> deletedMeasures = _spyOnContourMeasureDelete();
+
+      final emptyPath = ui.Path();
+      expect(emptyPath.computeMetrics().toList(), isEmpty);
+
+      final degeneratePath = ui.Path()..moveTo(10, 10);
+      expect(degeneratePath.computeMetrics().toList(), isEmpty);
+
+      EnginePlatformDispatcher.instance.frameArena.collect();
+      expect(finalizer.attachedTargets, isEmpty);
+      expect(deletedMeasures, isEmpty);
+    });
   });
 }
