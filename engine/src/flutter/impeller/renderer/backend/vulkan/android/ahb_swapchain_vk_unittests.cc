@@ -4,6 +4,7 @@
 
 #include <vector>
 
+#include "fml/synchronization/count_down_latch.h"
 #include "gtest/gtest.h"
 
 #include "impeller/renderer/backend/vulkan/android/android_test_utils.h"
@@ -159,6 +160,22 @@ TEST(AndroidAHBSwapchainTest, AHBSwapchainDtorCallsWaitIdle) {
 }
 
 #ifdef IMPELLER_DEBUG
+// Flush FenceWaiterVK with two sequential submits so the first batch's
+// erased_entries cleanup (including released GPUProbes) has fully completed
+// before assertions or subsequent wrap-around frames run.
+static void FlushFenceWaiter(const std::shared_ptr<ContextVK>& context) {
+  for (int i = 0; i < 2; ++i) {
+    auto latch = std::make_shared<fml::CountDownLatch>(1u);
+    auto flush_cmd = context->CreateCommandBuffer();
+    ASSERT_TRUE(
+        context->GetCommandQueue()
+            ->Submit({flush_cmd},
+                     [latch](CommandBuffer::Status) { latch->CountDown(); })
+            .ok());
+    latch->Wait();
+  }
+}
+
 TEST(AndroidAHBSwapchainTest, TracesOnscreenCommandBufferStartAndEnd) {
   ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/true);
 
@@ -177,8 +194,8 @@ TEST(AndroidAHBSwapchainTest, TracesOnscreenCommandBufferStartAndEnd) {
   ASSERT_NE(ahb_swapchain, nullptr);
   ASSERT_TRUE(ahb_swapchain->IsValid());
 
-  // Render 3 frames so the first frame's synchronizer slot
-  // (kMaxFramesInFlight == 2) is reused and its GPUProbe completes.
+  // Render 3 frames and verify each onscreen command buffer records both start
+  // and end timestamps and triggers query readback once its fence completes.
   for (size_t i = 0; i < 3u; ++i) {
     auto drawable = ahb_swapchain->AcquireNextDrawable();
     ASSERT_NE(drawable, nullptr);
@@ -206,6 +223,7 @@ TEST(AndroidAHBSwapchainTest, TracesOnscreenCommandBufferStartAndEnd) {
   }
 
   ahb_swapchain.reset();
+  FlushFenceWaiter(context);
 
   auto query_counts =
       impeller::testing::GetQueryPoolResultCounts(context->GetDevice());
@@ -213,6 +231,58 @@ TEST(AndroidAHBSwapchainTest, TracesOnscreenCommandBufferStartAndEnd) {
   for (uint32_t count : query_counts) {
     EXPECT_EQ(count, 2u);
   }
+}
+
+TEST(AndroidAHBSwapchainTest, IdleSwapchainReleasesFinalCmdBufferProbe) {
+  ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/true);
+
+  auto const context =
+      MockVulkanContextBuilder()
+          .SetDeviceExtensions(kAndroidDeviceExtensions)
+          .SetSettingsCallback([](ContextVK::Settings& settings) {
+            settings.enable_gpu_tracing = true;
+          })
+          .Build();
+  ASSERT_TRUE(context->GetGPUTracer()->IsEnabled());
+
+  // Present once on swapchain1, then leave it idle.
+  auto surface_control1 = std::make_shared<FakeSurfaceControl>();
+  auto swapchain1 = AHBSwapchainImplVK::Create(
+      context, surface_control1, {}, {100, 100}, /*enable_msaa=*/false);
+  ASSERT_NE(swapchain1, nullptr);
+  ASSERT_TRUE(swapchain1->IsValid());
+  auto drawable1 = swapchain1->AcquireNextDrawable();
+  ASSERT_NE(drawable1, nullptr);
+  auto cmd_buffer1 = context->CreateCommandBuffer();
+  ASSERT_NE(cmd_buffer1, nullptr);
+  swapchain1->AddFinalCommandBuffer(std::move(cmd_buffer1));
+  ASSERT_TRUE(drawable1->Present());
+
+  FlushFenceWaiter(context);
+  EXPECT_EQ(
+      impeller::testing::GetQueryPoolResultCounts(context->GetDevice()).size(),
+      1u);
+
+  // Present 17 frames on swapchain2 (exceeding kTraceStatesSize = 16).
+  // If swapchain1 retained its final_cmd_buffer GPUProbe, wrapping back to
+  // state 0 trips FML_DCHECK(state.pending_buffers == 0u).
+  auto surface_control2 = std::make_shared<FakeSurfaceControl>();
+  auto swapchain2 = AHBSwapchainImplVK::Create(
+      context, surface_control2, {}, {100, 100}, /*enable_msaa=*/false);
+  ASSERT_NE(swapchain2, nullptr);
+  ASSERT_TRUE(swapchain2->IsValid());
+  for (int i = 0; i < 17; ++i) {
+    auto drawable2 = swapchain2->AcquireNextDrawable();
+    ASSERT_NE(drawable2, nullptr);
+    auto cmd_buffer2 = context->CreateCommandBuffer();
+    ASSERT_NE(cmd_buffer2, nullptr);
+    swapchain2->AddFinalCommandBuffer(std::move(cmd_buffer2));
+    ASSERT_TRUE(drawable2->Present());
+    FlushFenceWaiter(context);
+  }
+  EXPECT_EQ(
+      impeller::testing::GetQueryPoolResultCounts(context->GetDevice()).size(),
+      18u);
 }
 #endif  // IMPELLER_DEBUG
 
