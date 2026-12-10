@@ -26,6 +26,7 @@ import '../cache.dart';
 import '../convert.dart';
 import '../dart/analysis.dart';
 import '../dart/pub.dart';
+import '../devfs.dart';
 import '../device.dart';
 import '../features.dart';
 import '../hook_runner.dart';
@@ -149,7 +150,8 @@ abstract base class WidgetPreviewSubCommandBase extends FlutterCommand {
 /// The type of reload operation queued to run once [WidgetPreviewStartCommand._reloadMutex]
 /// is available.
 enum _PendingReload {
-  /// Perform a hot reload (`restart(fullRestart: false)`).
+  /// Perform a hot reload, falling back to a hot restart if the reload is
+  /// rejected due to unsupported changes.
   hotReload,
 
   /// Perform a full hot restart (`restart(fullRestart: true)`).
@@ -228,6 +230,9 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
   static const kBrowserNotFoundErrorMessage =
       'Failed to locate browser. Make sure you are using an up-to-date Chrome or Edge. '
       'Otherwise, consider running with --$kWebServer instead.';
+
+  @visibleForTesting
+  static const kHotReloadRejectedMessage = 'Performing hot restart instead...';
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => const <DevelopmentArtifact>{
@@ -500,7 +505,18 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
         return;
       }
       try {
-        await _widgetPreviewApp?.restart(fullRestart: pending == .hotRestart);
+        switch (pending) {
+          case .hotReload:
+            final OperationResult? result = await _widgetPreviewApp?.restart();
+            if (result case OperationResult(
+              updateFSReport: UpdateFSReport(hotReloadRejected: true),
+            )) {
+              logger.printStatus(kHotReloadRejectedMessage);
+              await _widgetPreviewApp?.restart(fullRestart: true);
+            }
+          case .hotRestart:
+            await _widgetPreviewApp?.restart(fullRestart: true);
+        }
       } on Object catch (e, st) {
         logger.printTrace('Error during widget preview reload: $e\n$st');
       }
