@@ -20,19 +20,21 @@ namespace impeller::glvk {
 static GLuint kAttributeIndexPosition = 0u;
 static GLuint kAttributeIndexTexCoord = 1u;
 
+// Texture coordinates must be computed and interpolated in highp. With mediump,
+// which may be a 16-bit float, they cannot address every texel of sources
+// larger than 2048 pixels. Floats are highp by default in vertex shaders.
 static constexpr const char* kVertShader = R"IMPELLER_SHADER(#version 100
 
-precision mediump float;
+uniform mat4 uUVTransformation;
 
 attribute vec2 aPosition;
 attribute vec2 aTexCoord;
 
-varying vec2 vTexCoord;
+varying highp vec2 vTexCoord;
 
 void main() {
   gl_Position = vec4(aPosition, 0.0, 1.0);
-  vTexCoord = aTexCoord;
-
+  vTexCoord = (uUVTransformation * vec4(aTexCoord, 0.0, 1.0)).xy;
 }
 )IMPELLER_SHADER";
 
@@ -43,13 +45,11 @@ static constexpr const char* kFragShader = R"IMPELLER_SHADER(#version 100
 precision mediump float;
 
 uniform samplerExternalOES uTexture;
-uniform mat4 uUVTransformation;
 
-varying vec2 vTexCoord;
+varying highp vec2 vTexCoord;
 
 void main() {
-  vec2 texture_coords = (uUVTransformation * vec4(vTexCoord, 0, 1)).xy;
-  gl_FragColor = texture2D(uTexture, texture_coords);
+  gl_FragColor = texture2D(uTexture, vTexCoord);
 }
 
 )IMPELLER_SHADER";
