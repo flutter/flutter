@@ -16,6 +16,7 @@
 #include "impeller/renderer/backend/vulkan/context_vk.h"
 #include "impeller/renderer/backend/vulkan/surface_context_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/surface_vk.h"
+#include "impeller/renderer/backend/vulkan/swapchain/transients_cache_vk.h"
 #include "impeller/renderer/backend/vulkan/texture_wrapper_vk.h"
 #include "impeller/renderer/render_target.h"
 #include "impeller/renderer/surface.h"
@@ -164,22 +165,25 @@ std::unique_ptr<SurfaceFrame> GPUSurfaceVulkanImpeller::AcquireFrame(
     desc.compression_type = impeller::CompressionType::kLossless;
     desc.usage = impeller::TextureUsage::kRenderTarget;
 
-    auto wrapped_onscreen = impeller::WrapTextureSourceVK(
-        impeller::ContextVK::Cast(*impeller_context_), desc, vk_image);
+    auto& context_vk = impeller::ContextVK::Cast(*impeller_context_);
+    auto wrapped_onscreen =
+        impeller::WrapTextureSourceVK(context_vk, desc, vk_image);
     if (!wrapped_onscreen) {
       return nullptr;
     }
 
-    impeller::ISize frame_size{size.width, size.height};
-    if (transients_ == nullptr || transients_size_ != frame_size) {
-      transients_ = std::make_shared<impeller::SwapchainTransientsVK>(
-          impeller_context_, desc,
-          /*enable_msaa=*/true);
-      transients_size_ = frame_size;
+    auto transients = context_vk.GetSwapchainTransients(
+        desc, impeller::TransientsMSAA::kEnabled);
+    if (!transients) {
+      FML_LOG(ERROR) << "Could not get transient attachments for the "
+                        "swapchain image.";
+      return nullptr;
     }
-
     auto surface = impeller::SurfaceVK::WrapSwapchainImage(
-        transients_, wrapped_onscreen, [&]() -> bool { return true; });
+        transients, wrapped_onscreen, [&]() -> bool { return true; });
+    if (!surface) {
+      return nullptr;
+    }
     impeller::RenderTarget render_target = surface->GetRenderTarget();
     auto cull_rect =
         impeller::Rect::MakeSize(render_target.GetRenderTargetSize());

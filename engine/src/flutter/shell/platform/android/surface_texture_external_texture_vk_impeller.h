@@ -7,6 +7,7 @@
 
 #include <memory>
 
+#include "flutter/display_list/geometry/dl_geometry_types.h"
 #include "flutter/impeller/renderer/backend/vulkan/android/ahb_texture_source_vk.h"
 #include "flutter/impeller/renderer/backend/vulkan/context_vk.h"
 #include "flutter/impeller/toolkit/egl/context.h"
@@ -53,6 +54,19 @@ class SurfaceTextureExternalTextureVKImpeller final
   SurfaceTextureExternalTextureVKImpeller& operator=(
       const SurfaceTextureExternalTextureVKImpeller&) = delete;
 
+  //----------------------------------------------------------------------------
+  /// @brief      Computes the size, in physical pixels, of the intermediate
+  ///             texture that the SurfaceTexture contents are copied into.
+  ///
+  /// @param[in]  bounds  The bounds of the texture in local coordinates.
+  /// @param[in]  matrix  The current canvas transform.
+  ///
+  /// @return     The transformed bounds' size, rounded to whole pixels, or an
+  ///             empty size if the transformed bounds are not finite.
+  ///
+  static impeller::ISize ComputeTextureSize(const DlRect& bounds,
+                                            const DlMatrix& matrix);
+
  private:
   std::shared_ptr<impeller::ContextVK> context_;
   std::shared_ptr<impeller::glvk::Trampoline> trampoline_;
@@ -69,6 +83,10 @@ class SurfaceTextureExternalTextureVKImpeller final
   void DrawFrame(PaintContext& context,
                  const SkRect& bounds,
                  const DlImageSampling sampling) const override;
+
+  // |SurfaceTextureExternalTexture|
+  bool NeedsReprocess(const PaintContext& context,
+                      const SkRect& bounds) const override;
 
   std::shared_ptr<impeller::AHBTextureSourceVK> GetCachedTextureSource(
       const std::shared_ptr<impeller::Context>& context,

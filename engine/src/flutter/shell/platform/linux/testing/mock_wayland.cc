@@ -7,6 +7,7 @@
 #include <wayland-client.h>
 #include <wayland-egl.h>
 
+#include <cstdarg>
 #include <vector>
 
 using namespace flutter::testing;
@@ -120,6 +121,15 @@ void wl_proxy_marshal(struct wl_proxy* proxy, uint32_t opcode, ...) {
   MockProxy* mock_proxy = reinterpret_cast<MockProxy*>(proxy);
   if (mock != nullptr) {
     mock->Request(proxy_interface_name(mock_proxy), opcode);
+
+    if (mock_proxy->interface == &wl_surface_interface &&
+        opcode == WL_SURFACE_SET_BUFFER_SCALE) {
+      va_list args;
+      va_start(args, opcode);
+      int32_t scale = static_cast<int32_t>(va_arg(args, int));
+      va_end(args);
+      mock->SurfaceSetBufferScale(scale);
+    }
   }
 }
 
@@ -158,6 +168,15 @@ struct wl_proxy* wl_proxy_marshal_flags(struct wl_proxy* proxy,
     new_proxy = marshal_constructor(proxy, opcode, interface, version);
   } else if (mock != nullptr) {
     mock->Request(proxy_interface_name(mock_proxy), opcode);
+
+    if (mock_proxy->interface == &wl_surface_interface &&
+        opcode == WL_SURFACE_SET_BUFFER_SCALE) {
+      va_list args;
+      va_start(args, flags);
+      int32_t scale = static_cast<int32_t>(va_arg(args, int));
+      va_end(args);
+      mock->SurfaceSetBufferScale(scale);
+    }
   }
 
   if ((flags & WL_MARSHAL_FLAG_DESTROY) != 0) {
