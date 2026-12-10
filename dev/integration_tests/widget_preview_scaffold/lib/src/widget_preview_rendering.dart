@@ -504,7 +504,7 @@ class WidgetPreviewWidgetState extends State<WidgetPreviewWidget> {
           rootRenderObject,
           (RenderObject node) =>
               node is DebugOverflowIndicatorMixin &&
-              node.toStringShort().endsWith(_kOverflowingSuffix),
+              node.toStringShort().endsWith(kOverflowingRenderFlexSuffix),
         )) {
       widget.controller.clearDiagnostics(
         widget.preview,
@@ -2017,12 +2017,16 @@ class _WidgetPreviewScaffoldState extends State<WidgetPreviewScaffold>
     _handleEmbedParamsChanged(_embedParams.withZoom(zoom));
   }
 
-  void _handleEmbedParamsChanged(EmbedPreviewParams updated) {
-    if (updated == _embedParams) {
-      return;
+  void _handleEmbedParamsChanged(
+    EmbedPreviewParams updated, {
+    bool updateUrl = true,
+  }) {
+    if (updated != _embedParams) {
+      _applyEmbedParams(updated);
     }
-    _applyEmbedParams(updated);
-    replaceEmbedUrl(updated.toFragment());
+    if (updateUrl) {
+      replaceEmbedUrl(updated.toFragment());
+    }
   }
 
   @override
@@ -2239,7 +2243,9 @@ class WidgetPreviews extends StatelessWidget {
   }
 }
 
-const _kOverflowingSuffix = ' OVERFLOWING';
+/// Suffix appended by [DebugOverflowIndicatorMixin.toStringShort] when a
+/// [RenderFlex] is overflowing.
+const kOverflowingRenderFlexSuffix = ' OVERFLOWING';
 const _kBuildingContextPrefix = 'building ';
 const _kPerformLayoutContext = 'during performLayout()';
 const _kPerformResizeContext = 'during performResize()';

@@ -14,6 +14,7 @@ import 'package:web/web.dart';
 import 'url.dart';
 
 const _kApiHotReloadPath = '__api/hot-reload';
+const _kApiSyncPath = '__api/sync';
 const _kCacheNoStore = 'no-store';
 const _kDartDevEmbedderKey = 'dartDevEmbedder';
 const _kFullRestartRequiredKey = 'fullRestartRequired';
@@ -21,6 +22,7 @@ const _kHotReloadMethod = 'hotReload';
 const _kHotReloadTimeout = Duration(seconds: 5);
 const _kLibrariesKey = 'libraries';
 const _kLiveRevisionKey = '__wpLiveRevision';
+const _kMethodPost = 'POST';
 const _kModulesKey = 'modules';
 const _kRevisionKey = 'revision';
 const _kScaffoldStreamKey = 'scaffoldStream';
@@ -179,5 +181,25 @@ Future<int?> hotReloadPlatformLiveModules({
     return null;
   } on Object {
     return null;
+  }
+}
+
+Future<LiveSyncResult> triggerPlatformLiveSync() async {
+  try {
+    final Uri uri = resolveLiveRootUri(getBaseUri()).resolve(_kApiSyncPath);
+    final Response response = await window
+        .fetch(
+          uri.toString().toJS,
+          RequestInit(method: _kMethodPost, cache: _kCacheNoStore),
+        )
+        .toDart;
+    final String body = (await response.text().toDart).toDart;
+    return parseLiveSyncResponse(
+      body: body,
+      ok: response.ok,
+      status: response.status,
+    );
+  } on Object catch (error) {
+    return (compileSuccess: false, errorMessage: error.toString());
   }
 }

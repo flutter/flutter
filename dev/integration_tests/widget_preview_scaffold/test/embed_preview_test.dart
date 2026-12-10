@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -201,6 +203,25 @@ List<String> _mockNavigationCalls() {
         .setMockMethodCallHandler(SystemChannels.navigation, null),
   );
   return navigationCalls;
+}
+
+List<String?> _mockClipboardWrites() {
+  final copiedTexts = <String?>[];
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(SystemChannels.platform, (
+        MethodCall call,
+      ) async {
+        if (call.method == 'Clipboard.setData') {
+          final args = call.arguments as Map<Object?, Object?>?;
+          copiedTexts.add(args?['text'] as String?);
+        }
+        return null;
+      });
+  addTearDown(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null),
+  );
+  return copiedTexts;
 }
 
 double _currentScaledLayoutZoom(WidgetTester tester) =>
@@ -899,23 +920,7 @@ void main() {
     testWidgets(
       'renders empty state with copyable starter snippet when no previews exist in all-previews mode',
       (WidgetTester tester) async {
-        final copiedTexts = <String?>[];
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(SystemChannels.platform, (
-              MethodCall call,
-            ) async {
-              if (call.method == 'Clipboard.setData') {
-                final args = call.arguments as Map<Object?, Object?>?;
-                copiedTexts.add(args?['text'] as String?);
-              }
-              return null;
-            });
-        addTearDown(
-          () => TestDefaultBinaryMessengerBinding
-              .instance
-              .defaultBinaryMessenger
-              .setMockMethodCallHandler(SystemChannels.platform, null),
-        );
+        final List<String?> copiedTexts = _mockClipboardWrites();
 
         await pumpTestScaffold(
           tester,
@@ -1246,6 +1251,575 @@ void main() {
           tester.getSize(find.byType(ScaledPreviewLayout).first),
           const Size(300.0, 400.0),
         );
+      },
+    );
+  });
+
+  group('/live native controls', () {
+    final Uri liveBaseUri = Uri.parse('http://localhost:8080/live');
+
+    test(
+      'resolveLiveRootUri and EmbedPreviewParams handle /live and brightness',
+      () {
+        expect(
+          resolveLiveRootUri(
+            Uri.parse('http://localhost:8080/live?root=/app#foo'),
+          ).resolve('dtd_ws').toString(),
+          'http://localhost:8080/dtd_ws',
+        );
+        expect(
+          resolveLiveRootUri(
+            Uri.parse('http://localhost:8080/sub/live/'),
+          ).resolve('__api/sync').toString(),
+          'http://localhost:8080/sub/__api/sync',
+        );
+        expect(
+          EmbedPreviewParams.isLiveUriPath(
+            Uri.parse('http://localhost:8080/live'),
+          ),
+          isTrue,
+        );
+        expect(
+          EmbedPreviewParams.isLiveUriPath(
+            Uri.parse('http://localhost:8080/sub/live/'),
+          ),
+          isTrue,
+        );
+        expect(
+          EmbedPreviewParams.isLiveUriPath(Uri.parse('http://localhost:8080/')),
+          isFalse,
+        );
+
+        final EmbedPreviewParams fromLivePath = EmbedPreviewParams.fromFragment(
+          '',
+          baseUri: Uri.parse('http://localhost:8080/live?brightness=dark'),
+        );
+        expect(fromLivePath.showControls, isTrue);
+        expect(fromLivePath.isEmbed, isTrue);
+        expect(fromLivePath.brightness, Brightness.dark);
+
+        final EmbedPreviewParams chromeless = EmbedPreviewParams.fromFragment(
+          'embed=1',
+          baseUri: Uri.parse('http://localhost:8080/'),
+        );
+        expect(chromeless.showControls, isFalse);
+        expect(chromeless.isEmbed, isTrue);
+        expect(fromLivePath.toFragment(), 'embed=1&brightness=dark');
+      },
+    );
+
+    test(
+      'parseLiveSyncResponse parses compileSuccess, compileError, HTTP errors, and malformed bodies',
+      () {
+        expect(
+          parseLiveSyncResponse(
+            body: '{"compileSuccess":true,"reloaded":true}',
+            ok: true,
+            status: 200,
+          ),
+          (compileSuccess: true, errorMessage: null),
+        );
+        expect(
+          parseLiveSyncResponse(
+            body:
+                '{"compileSuccess":false,"compileError":"lib/a.dart:3: Error"}',
+            ok: true,
+            status: 200,
+          ),
+          (compileSuccess: false, errorMessage: 'lib/a.dart:3: Error'),
+        );
+        expect(parseLiveSyncResponse(body: '', ok: true, status: 200), (
+          compileSuccess: false,
+          errorMessage: 'Unexpected sync response from preview server.',
+        ));
+        expect(parseLiveSyncResponse(body: 'not-json', ok: true, status: 200), (
+          compileSuccess: false,
+          errorMessage: 'Unexpected sync response from preview server.',
+        ));
+        expect(
+          parseLiveSyncResponse(
+            body: '{"error":"Timed out synchronizing widget previews."}',
+            ok: false,
+            status: 503,
+          ),
+          (
+            compileSuccess: false,
+            errorMessage: 'Timed out synchronizing widget previews.',
+          ),
+        );
+        expect(
+          parseLiveSyncResponse(
+            body: 'Service Unavailable',
+            ok: false,
+            status: 503,
+          ),
+          (compileSuccess: false, errorMessage: 'Sync failed with status 503.'),
+        );
+      },
+    );
+
+    testWidgets('clears query-string overrides without snap-back', (
+      WidgetTester tester,
+    ) async {
+      await pumpTestScaffold(
+        tester,
+        baseUri: Uri.parse(
+          'http://localhost:8080/live?token=host123&previewId=${Uri.encodeQueryComponent(_kAlphaId)}&width=375',
+        ),
+        fragment: '',
+        previews: () => _buildTestPreviews().take(2).toList(),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('embed-live-width-responsive')));
+      await tester.pump();
+      expect(getBaseUri().queryParameters['width'], isNull);
+      expect(getBaseUri().queryParameters['token'], 'host123');
+
+      await tester.tap(find.byKey(const Key('embed-live-preview-selector')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('All Previews (').last);
+      await tester.pumpAndSettle();
+      expect(getBaseUri().queryParameters['previewId'], isNull);
+      expect(getBaseUri().queryParameters['token'], 'host123');
+      expect(getUrlFragment(), isNot(contains('previewId=')));
+    });
+
+    testWidgets(
+      'preview selector pill matches shorthand previewId, Bounds toggle, 1280px preset, and Copy ID button work',
+      (WidgetTester tester) async {
+        final List<String?> copiedTexts = _mockClipboardWrites();
+        final WidgetPreview shorthandPreview = makeTestPreview(
+          fileStem: 'button',
+          functionName: 'shorthandButton',
+          name: 'ShorthandBtn',
+          previewFunction: () => const Text('Shorthand'),
+        );
+
+        await pumpTestScaffold(
+          tester,
+          baseUri: liveBaseUri,
+          fragment: 'previewId=ShorthandBtn',
+          previews: () => <WidgetPreview>[
+            shorthandPreview,
+            ..._buildTestPreviews(),
+          ],
+        );
+        await tester.pumpAndSettle();
+
+        final Finder selectorFinder = find.byKey(
+          const Key('embed-live-preview-selector'),
+        );
+        expect(tester.widget(selectorFinder), isA<OutlinedButton>());
+        expect(find.byType(DropdownButton<String>), findsNothing);
+        expect(
+          find.descendant(
+            of: selectorFinder,
+            matching: find.textContaining('ShorthandBtn'),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const Key('embed-live-width-1280')));
+        await tester.pump();
+        expect(getUrlFragment(), contains('width=1280'));
+        expect(getUrlFragment(), isNot(contains('height=')));
+
+        final Finder boundsOverlay = find.byKey(
+          const Key('embed-bounds-overlay'),
+        );
+        expect(
+          boundsOverlay,
+          isNot(paints..rect(color: const Color(0x993B82F6))),
+        );
+        await tester.tap(find.byKey(const Key('embed-live-bounds-toggle')));
+        await tester.pump();
+        expect(boundsOverlay, paints..rect(color: const Color(0x993B82F6)));
+        await tester.tap(find.byKey(const Key('embed-live-bounds-toggle')));
+        await tester.pump();
+        expect(
+          boundsOverlay,
+          isNot(paints..rect(color: const Color(0x993B82F6))),
+        );
+
+        await tester.tap(find.byKey(const Key('embed-live-copy-preview-id')));
+        await tester.pump();
+        expect(copiedTexts, <String?>[shorthandPreview.id]);
+        expect(find.text('Copied ID!'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'clears _layoutError when the /live Light button switches brightness on the same preview',
+      (WidgetTester tester) async {
+        final WidgetPreview guardPreview = makeTestPreview(
+          fileStem: 'guard',
+          functionName: 'guardPreview',
+          name: 'Guard',
+          previewFunction: () => Builder(
+            builder: (BuildContext context) {
+              if (Theme.of(context).brightness == Brightness.dark) {
+                return const _MinWidthGuard(minWidth: 9999, child: SizedBox());
+              }
+              return const Text('Recovered Preview');
+            },
+          ),
+        );
+
+        await pumpTestScaffold(
+          tester,
+          baseUri: liveBaseUri,
+          fragment:
+              'previewId=${Uri.encodeQueryComponent(guardPreview.id)}'
+              '&brightness=dark',
+          previews: () => <WidgetPreview>[guardPreview],
+        );
+        expect(tester.takeException(), isA<StateError>());
+        await tester.pump();
+        expect(find.byType(WidgetPreviewErrorWidget), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('embed-live-brightness-light')));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(WidgetPreviewErrorWidget), findsNothing);
+        expect(find.text('Recovered Preview'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Light + Dark split renders side-by-side panes for single preview, exits via Light/Dark or All Previews, and hides in gallery',
+      (WidgetTester tester) async {
+        await pumpTestScaffold(
+          tester,
+          baseUri: liveBaseUri,
+          fragment: 'previewId=${Uri.encodeQueryComponent(_kAlphaId)}',
+          previews: _buildGroupedTestPreviews,
+          viewSize: const Size(900, 800),
+        );
+
+        final Finder splitButton = find.byKey(
+          const Key('embed-live-split-brightness'),
+        );
+        expect(splitButton, findsOneWidget);
+        await tester.tap(splitButton);
+        await tester.pump();
+
+        final Finder lightPane = find.byKey(const Key('embed-split-light'));
+        final Finder darkPane = find.byKey(const Key('embed-split-dark'));
+        expect(lightPane, findsOneWidget);
+        expect(darkPane, findsOneWidget);
+        expect(
+          tester.getTopLeft(lightPane).dy,
+          equals(tester.getTopLeft(darkPane).dy),
+        );
+        expect(
+          tester.getTopLeft(lightPane).dx,
+          lessThan(tester.getTopLeft(darkPane).dx),
+        );
+        expect(
+          find.descendant(
+            of: lightPane,
+            matching: find.byWidgetPredicate(
+              (Widget w) =>
+                  w is ColoredBox && w.color == const Color(0xFFFAFAFA),
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: darkPane,
+            matching: find.byWidgetPredicate(
+              (Widget w) =>
+                  w is ColoredBox && w.color == const Color(0xFF18181B),
+            ),
+          ),
+          findsOneWidget,
+        );
+        Brightness previewBrightnessIn(Finder pane) {
+          final BuildContext context = tester.element(
+            find.descendant(of: pane, matching: find.byType(PreviewWidget)),
+          );
+          expect(
+            MediaQuery.platformBrightnessOf(context),
+            Theme.of(context).brightness,
+          );
+          return Theme.of(context).brightness;
+        }
+
+        expect(previewBrightnessIn(lightPane), Brightness.light);
+        expect(previewBrightnessIn(darkPane), Brightness.dark);
+
+        // Clicking Dark exits split mode and applies dark brightness.
+        await tester.tap(find.byKey(const Key('embed-live-brightness-dark')));
+        await tester.pump();
+        expect(lightPane, findsNothing);
+        expect(darkPane, findsNothing);
+        expect(getUrlFragment(), contains('brightness=dark'));
+
+        // Re-entering split mode and returning to All Previews hides split mode.
+        await tester.tap(splitButton);
+        await tester.pump();
+        expect(lightPane, findsOneWidget);
+        await tester.tap(find.byKey(const Key('embed-live-preview-selector')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('All Previews (').last);
+        await tester.pumpAndSettle();
+        expect(splitButton, findsNothing);
+        expect(lightPane, findsNothing);
+        expect(darkPane, findsNothing);
+
+        // Toggling Light sets and then clears explicit brightness.
+        await tester.tap(find.byKey(const Key('embed-live-brightness-light')));
+        await tester.pump();
+        expect(getUrlFragment(), contains('brightness=light'));
+        await tester.tap(find.byKey(const Key('embed-live-brightness-light')));
+        await tester.pump();
+        expect(getUrlFragment(), isNot(contains('brightness=')));
+      },
+    );
+
+    testWidgets(
+      'clicking gallery card header focuses preview and selector menu switches previews or returns to All Previews',
+      (WidgetTester tester) async {
+        await pumpTestScaffold(
+          tester,
+          baseUri: liveBaseUri,
+          fragment: '',
+          previews: _buildGroupedTestPreviews,
+        );
+
+        final Finder alphaHeader = find.byKey(
+          const Key('embed-gallery-header-$_kAlphaId'),
+        );
+        expect(
+          tester.widget<InkWell>(alphaHeader).mouseCursor,
+          SystemMouseCursors.click,
+        );
+        await tester.tap(alphaHeader);
+        await tester.pump();
+        expect(getUrlFragment(), contains(Uri.encodeQueryComponent(_kAlphaId)));
+        expect(find.text('Buttons'), findsNothing);
+        expect(find.text('Alpha: count=0'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('embed-live-preview-selector')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Beta Card [Cards]').last);
+        await tester.pumpAndSettle();
+        expect(find.text('Beta: count=0'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('embed-live-preview-selector')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('All Previews (').last);
+        await tester.pumpAndSettle();
+        expect(getUrlFragment(), isNot(contains('previewId=')));
+        expect(find.text('Buttons'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'custom WxH inputs and drag-resize handles resize single preview with zoom scaling, min clamp, and double-tap reset',
+      (WidgetTester tester) async {
+        await pumpTestScaffold(
+          tester,
+          fragment: 'embed=1&previewId=${Uri.encodeQueryComponent(_kAlphaId)}',
+          previews: _buildTestPreviews,
+          viewSize: const Size(900, 800),
+        );
+        expect(find.byKey(const Key('embed-live-resize-width')), findsNothing);
+
+        debugSetUrlFragment(
+          'previewId=${Uri.encodeQueryComponent(_kAlphaId)}',
+          baseUri: liveBaseUri,
+        );
+        await tester.pump();
+
+        final Finder widthInput = find.byKey(
+          const Key('embed-live-width-input'),
+        );
+        final Finder heightInput = find.byKey(
+          const Key('embed-live-height-input'),
+        );
+        final Finder widthHandle = find.byKey(
+          const Key('embed-live-resize-width'),
+        );
+        final Finder heightHandle = find.byKey(
+          const Key('embed-live-resize-height'),
+        );
+        final Finder cornerHandle = find.byKey(
+          const Key('embed-live-resize-corner'),
+        );
+        expect(tester.widget<TextField>(widthInput).controller!.text, isEmpty);
+        expect(tester.widget<TextField>(heightInput).controller!.text, isEmpty);
+        expect(
+          tester.widget<MouseRegion>(widthHandle).cursor,
+          SystemMouseCursors.resizeLeftRight,
+        );
+        expect(
+          tester.widget<MouseRegion>(heightHandle).cursor,
+          SystemMouseCursors.resizeUpDown,
+        );
+        expect(
+          tester.widget<MouseRegion>(cornerHandle).cursor,
+          SystemMouseCursors.resizeDownRight,
+        );
+
+        await tester.enterText(widthInput, '420');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+        expect(getUrlFragment(), contains('width=420'));
+
+        await tester.tap(heightInput);
+        await tester.pump();
+        await tester.enterText(heightInput, '520');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump();
+        expect(getUrlFragment(), contains('height=520'));
+        expect(find.textContaining('media=420x520'), findsOneWidget);
+
+        await tester.enterText(widthInput, '-10');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+        expect(tester.widget<TextField>(widthInput).controller!.text, '420');
+
+        await tester.tap(find.byKey(const Key('embed-live-width-768')));
+        await tester.pump();
+        expect(tester.widget<TextField>(widthInput).controller!.text, '768');
+        expect(tester.widget<TextField>(heightInput).controller!.text, isEmpty);
+
+        await tester.enterText(widthInput, '');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+        expect(getUrlFragment(), isNot(contains('width=')));
+
+        debugSetUrlFragment(
+          'previewId=Expanding&width=300&height=260&zoom=0.5',
+        );
+        await tester.pump();
+
+        // Multi-step drag updates preview and inputs live without rewriting
+        // the URL fragment on every move, committing once on release.
+        final TestGesture drag = await tester.startGesture(
+          tester.getCenter(widthHandle),
+        );
+        for (var i = 0; i < 10; i++) {
+          await drag.moveBy(const Offset(5, 0));
+          await tester.pump();
+        }
+        expect(tester.widget<TextField>(widthInput).controller!.text, '400');
+        expect(getUrlFragment(), contains('width=300'));
+        await drag.up();
+        await tester.pump();
+        expect(getUrlFragment(), contains('width=400'));
+        expect(tester.widget<TextField>(widthInput).controller!.text, '400');
+
+        await tester.drag(heightHandle, const Offset(0, -200));
+        await tester.pump();
+        expect(getUrlFragment(), contains('height=120'));
+
+        await tester.drag(cornerHandle, const Offset(25, 40));
+        await tester.pump();
+        expect(getUrlFragment(), contains('width=450'));
+        expect(getUrlFragment(), contains('height=200'));
+
+        await tester.tap(widthHandle);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(widthHandle);
+        await tester.pump(kDoubleTapTimeout);
+        expect(getUrlFragment(), isNot(contains('width=')));
+        expect(getUrlFragment(), contains('height=200'));
+
+        await tester.tap(cornerHandle);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(cornerHandle);
+        await tester.pump(kDoubleTapTimeout);
+        expect(getUrlFragment(), isNot(contains('width=')));
+        expect(getUrlFragment(), isNot(contains('height=')));
+      },
+    );
+
+    testWidgets(
+      'Reload button syncs in-flight, triggers viewer catch-up, displays and dismisses errors, and zoom buttons update zoom',
+      (WidgetTester tester) async {
+        final fakeDtd = FakeWidgetPreviewScaffoldDtdServices();
+        Completer<LiveSyncResult>? pendingSync;
+        debugSetTriggerSyncHandler(() {
+          final completer = Completer<LiveSyncResult>();
+          pendingSync = completer;
+          return completer.future;
+        });
+
+        await pumpTestScaffold(
+          tester,
+          baseUri: liveBaseUri,
+          dtdServices: fakeDtd,
+          fragment: 'previewId=${Uri.encodeQueryComponent(_kAlphaId)}',
+          previews: _buildTestPreviews,
+          viewSize: const Size(900, 800),
+        );
+
+        // Zoom buttons step zoom and reset to 100%.
+        await tester.tap(find.byKey(const Key('embed-live-zoom-in')));
+        await tester.pump();
+        expect(_currentScaledLayoutZoom(tester), 1.25);
+        expect(getUrlFragment(), contains('zoom=1.25'));
+
+        await tester.tap(find.byKey(const Key('embed-live-zoom-out')));
+        await tester.pump();
+        expect(_currentScaledLayoutZoom(tester), 1.0);
+        expect(getUrlFragment(), isNot(contains('zoom=')));
+
+        await tester.tap(find.byKey(const Key('embed-live-zoom-in')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('embed-live-zoom-reset')));
+        await tester.pump();
+        expect(_currentScaledLayoutZoom(tester), 1.0);
+
+        // Successful sync disables button while in-flight and catches up.
+        final Finder syncButton = find.byKey(
+          const Key('embed-live-sync-button'),
+        );
+        await tester.tap(syncButton);
+        await tester.pump();
+        expect(tester.widget<OutlinedButton>(syncButton).onPressed, isNull);
+        expect(find.text('Syncing...'), findsOneWidget);
+
+        pendingSync!.complete((compileSuccess: true, errorMessage: null));
+        await tester.pumpAndSettle();
+        expect(tester.widget<OutlinedButton>(syncButton).onPressed, isNotNull);
+        expect(fakeDtd.syncViewerReloadCount, 1);
+        expect(find.byKey(const Key('embed-live-error-banner')), findsNothing);
+
+        // Failed compile shows error banner, skips viewer reload, and dismisses cleanly.
+        await tester.tap(syncButton);
+        await tester.pump();
+        pendingSync!.complete((
+          compileSuccess: false,
+          errorMessage: 'lib/a.dart:3: Error: expected ";"',
+        ));
+        await tester.pumpAndSettle();
+        expect(fakeDtd.syncViewerReloadCount, 1);
+        expect(
+          find.byKey(const Key('embed-live-error-banner')),
+          findsOneWidget,
+        );
+        expect(find.text('lib/a.dart:3: Error: expected ";"'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('embed-live-error-dismiss')));
+        await tester.pump();
+        expect(find.byKey(const Key('embed-live-error-banner')), findsNothing);
+
+        // Compile failure without a message shows the fallback error banner.
+        debugSetTriggerSyncHandler(
+          () async => (compileSuccess: false, errorMessage: null),
+        );
+        await tester.tap(syncButton);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('embed-live-error-banner')),
+          findsOneWidget,
+        );
+        expect(find.text('Preview compilation failed.'), findsOneWidget);
       },
     );
   });

@@ -847,6 +847,51 @@ void main() {
     );
 
     test(
+      'syncViewerReload catches up missed revisions and reconnects closed viewer socket',
+      () async {
+        var rejectUpgrade = true;
+        final fakeDtd = await _startFakeDtdServer(
+          shouldRejectUpgrade: () => rejectUpgrade,
+        );
+        var serverRevision = 4;
+        var inPlaceHotReloads = 0;
+        final observedSinceRevisions = <int>[];
+        debugSetInitialLiveRevision(serverRevision);
+        debugSetHotReloadHandler((int sinceRevision) async {
+          observedSinceRevisions.add(sinceRevision);
+          return serverRevision;
+        });
+
+        final connected = Completer<void>();
+        fakeDtd.setOnConnection(() {
+          if (!connected.isCompleted) {
+            connected.complete();
+          }
+        });
+
+        final viewerDtd = WidgetPreviewScaffoldDtdServices(
+          onInPlaceHotReload: () => inPlaceHotReloads++,
+        );
+        addTearDown(viewerDtd.dispose);
+        await viewerDtd.connect(dtdUri: fakeDtd.uri, readOnly: true);
+        expect(fakeDtd.connectionCount(), 0);
+        expect(viewerDtd.hasScheduledReconnect, isTrue);
+
+        rejectUpgrade = false;
+        serverRevision = 6;
+        final Future<void> syncFuture = viewerDtd.syncViewerReload();
+        // Calling syncViewerReload must cancel the pending backoff timer
+        // synchronously and reconnect directly.
+        expect(viewerDtd.hasScheduledReconnect, isFalse);
+        await syncFuture;
+        await connected.future;
+        expect(observedSinceRevisions, <int>[4]);
+        expect(inPlaceHotReloads, 1);
+        expect(debugReloadCount, 0);
+      },
+    );
+
+    test(
       'dispose during in-flight hotReloadLiveModules suppresses reloadWindow fallback',
       () async {
         final WidgetPreviewDtdServices server = await launchDtdServer();

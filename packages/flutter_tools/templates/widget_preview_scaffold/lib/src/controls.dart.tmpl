@@ -762,16 +762,38 @@ class BrightnessToggleButton extends StatelessWidget {
   }
 }
 
-class _CopySnippetButton extends StatefulWidget {
-  const _CopySnippetButton({super.key});
+/// An [OutlinedButton] that copies [textToCopy] to the clipboard and briefly
+/// displays [copiedLabel] as confirmation.
+class CopyFeedbackButton extends StatefulWidget {
+  const CopyFeedbackButton({
+    required this.copiedLabel,
+    required this.icon,
+    required this.label,
+    required this.textToCopy,
+    this.style,
+    super.key,
+  });
+
+  /// Temporary label displayed after copying [textToCopy].
+  final String copiedLabel;
+
+  /// Leading icon displayed before [label].
+  final IconData icon;
+
+  /// Default button label shown before copying.
+  final String label;
+
+  /// Optional [ButtonStyle] override for the underlying [OutlinedButton].
+  final ButtonStyle? style;
+
+  /// Text written to the system clipboard on tap.
+  final String textToCopy;
 
   @override
-  State<_CopySnippetButton> createState() => _CopySnippetButtonState();
+  State<CopyFeedbackButton> createState() => _CopyFeedbackButtonState();
 }
 
-class _CopySnippetButtonState extends State<_CopySnippetButton> {
-  static const _kCopiedLabel = 'Copied!';
-  static const _kDefaultLabel = 'Copy @Preview Snippet';
+class _CopyFeedbackButtonState extends State<CopyFeedbackButton> {
   static const _kIconSize = 14.0;
   static const _kIconSpacing = 6.0;
   static const _kResetDelay = Duration(seconds: 2);
@@ -786,7 +808,7 @@ class _CopySnippetButtonState extends State<_CopySnippetButton> {
   }
 
   Future<void> _copy() async {
-    await Clipboard.setData(const ClipboardData(text: kStarterPreviewSnippet));
+    await Clipboard.setData(ClipboardData(text: widget.textToCopy));
     if (!mounted) {
       return;
     }
@@ -803,14 +825,15 @@ class _CopySnippetButtonState extends State<_CopySnippetButton> {
   Widget build(BuildContext context) {
     return OutlinedButton(
       onPressed: _copy,
+      style: widget.style,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(_copied ? Icons.check : Icons.copy, size: _kIconSize),
+          Icon(_copied ? Icons.check : widget.icon, size: _kIconSize),
           const SizedBox(width: _kIconSpacing),
           Flexible(
             child: Text(
-              _copied ? _kCopiedLabel : _kDefaultLabel,
+              _copied ? widget.copiedLabel : widget.label,
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -868,7 +891,13 @@ class StarterPreviewSnippetCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: _kButtonSpacing),
-            const _CopySnippetButton(key: Key('copy-starter-preview-snippet')),
+            const CopyFeedbackButton(
+              key: Key('copy-starter-preview-snippet'),
+              copiedLabel: 'Copied!',
+              icon: Icons.copy,
+              label: 'Copy @Preview Snippet',
+              textToCopy: kStarterPreviewSnippet,
+            ),
           ],
         ),
       ),

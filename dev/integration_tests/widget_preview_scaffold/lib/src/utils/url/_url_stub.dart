@@ -4,6 +4,8 @@
 
 // NOTE: originally from package:devtools_app_shared
 
+import 'url.dart';
+
 Map<String, String> loadQueryParams() => <String, String>{};
 
 /// Gets the URL from the browser.
@@ -38,3 +40,6 @@ Future<int?> hotReloadPlatformLiveModules({
   required String expectedScaffoldStream,
   required int sinceRevision,
 }) async => null;
+
+Future<LiveSyncResult> triggerPlatformLiveSync() async =>
+    (compileSuccess: true, errorMessage: null);

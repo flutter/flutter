@@ -2,18 +2,31 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:widget_preview_scaffold/src/controls.dart';
+import 'package:widget_preview_scaffold/src/embed_live_controls.dart';
 import 'package:widget_preview_scaffold/src/theme/ide_theme.dart';
 import 'package:widget_preview_scaffold/src/utils/url/url.dart';
 import 'package:widget_preview_scaffold/src/widget_preview.dart';
 import 'package:widget_preview_scaffold/src/widget_preview_rendering.dart';
 import 'package:widget_preview_scaffold/src/widget_preview_scaffold_controller.dart';
 
-/// Chromeless single-preview or all-previews gallery canvas for `#embed=1` and
-/// `/live` embed sessions.
-class EmbedPreviewScaffold extends StatelessWidget {
+const _kDarkPreviewSurfaceColor = Color(0xFF18181B);
+const _kLightPreviewSurfaceColor = Color(0xFFFAFAFA);
+
+Color _surfaceColorFor(Brightness brightness) => brightness == .dark
+    ? _kDarkPreviewSurfaceColor
+    : _kLightPreviewSurfaceColor;
+
+/// Chromeless single-preview or all-previews gallery canvas for `#embed=1`
+/// mode, or interactive `/live` viewer when [EmbedPreviewParams.showControls]
+/// is set.
+class EmbedPreviewScaffold extends StatefulWidget {
   const EmbedPreviewScaffold({
     required this.controller,
     required this.currentZoom,
@@ -24,6 +37,29 @@ class EmbedPreviewScaffold extends StatelessWidget {
     super.key,
   });
 
+  /// Controller providing discovered previews and DTD services.
+  final WidgetPreviewScaffoldController controller;
+
+  /// Returns the current interactive canvas zoom multiplier.
+  final ValueGetter<double> currentZoom;
+
+  /// Host IDE theme settings used when no explicit brightness override is set.
+  final IdeTheme ideTheme;
+
+  /// Invoked when interactive embed controls update [params].
+  final EmbedParamsChangedCallback onParamsChanged;
+
+  /// Invoked when keyboard or trackpad zoom controls change zoom.
+  final ValueChanged<double> onZoomChanged;
+
+  /// Parsed embed URL fragment parameters governing rendered previews and UI.
+  final EmbedPreviewParams params;
+
+  @override
+  State<EmbedPreviewScaffold> createState() => _EmbedPreviewScaffoldState();
+}
+
+class _EmbedPreviewScaffoldState extends State<EmbedPreviewScaffold> {
   static const _kCardContentPadding = 12.0;
   static const _kCardHeaderChevronSize = 18.0;
   static const _kCardHeaderHoverAlpha = 0.06;
@@ -34,6 +70,7 @@ class EmbedPreviewScaffold extends StatelessWidget {
   static const _kGroupHeaderSpacing = 8.0;
   static const _kGroupSpacing = 24.0;
   static const _kMaxStatusCardWidth = 480.0;
+  static const _kMinSplitPaneExtent = 160.0;
   static const _kNoPreviewsMessage =
       'No widget previews were detected in this project.';
   static const _kNoPreviewsTitle = 'No widget previews detected';
@@ -41,26 +78,47 @@ class EmbedPreviewScaffold extends StatelessWidget {
   static const _kStatusCardPadding = 16.0;
   static const _kStatusSectionSpacing = 8.0;
 
-  /// Controller providing discovered previews and DTD services.
-  final WidgetPreviewScaffoldController controller;
+  var _isSplitBrightness = false;
+  var _isSyncing = false;
+  var _showBounds = false;
+  String? _syncErrorMessage;
 
-  /// Returns the current interactive canvas zoom multiplier.
-  final ValueGetter<double> currentZoom;
+  double get _zoom => widget.params.zoom ?? EmbedPreviewParams.kDefaultZoom;
 
-  /// Host IDE theme settings used when no explicit brightness override is set.
-  final IdeTheme ideTheme;
+  @override
+  void didUpdateWidget(EmbedPreviewScaffold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.params.isAllPreviews && _isSplitBrightness) {
+      _isSplitBrightness = false;
+    }
+  }
 
-  /// Invoked when interactive embed controls (such as gallery cards) update
-  /// [params].
-  final ValueChanged<EmbedPreviewParams> onParamsChanged;
-
-  /// Invoked when keyboard or trackpad zoom controls change zoom.
-  final ValueChanged<double> onZoomChanged;
-
-  /// Parsed embed URL fragment parameters governing rendered previews and UI.
-  final EmbedPreviewParams params;
-
-  double get _zoom => params.zoom ?? EmbedPreviewParams.kDefaultZoom;
+  Future<void> _handleSyncPressed() async {
+    setState(() {
+      _isSyncing = true;
+      _syncErrorMessage = null;
+    });
+    String? nextError;
+    try {
+      final (:bool compileSuccess, :String? errorMessage) =
+          await triggerLiveSync();
+      if (!mounted) {
+        return;
+      }
+      if (compileSuccess) {
+        await widget.controller.dtdServices.syncViewerReload();
+      } else {
+        nextError = errorMessage ?? 'Preview compilation failed.';
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSyncing = false;
+          _syncErrorMessage = nextError;
+        });
+      }
+    }
+  }
 
   bool _isEditableTextFocused() {
     final BuildContext? focusContext =
@@ -78,8 +136,9 @@ class EmbedPreviewScaffold extends StatelessWidget {
 
   void _emitZoom(double targetZoom) {
     final double clamped = EmbedPreviewParams.clampZoom(targetZoom);
-    if ((clamped - currentZoom()).abs() > EmbedPreviewParams.kZoomEpsilon) {
-      onZoomChanged(clamped);
+    if ((clamped - widget.currentZoom()).abs() >
+        EmbedPreviewParams.kZoomEpsilon) {
+      widget.onZoomChanged(clamped);
     }
   }
 
@@ -107,13 +166,13 @@ class EmbedPreviewScaffold extends StatelessWidget {
     if (key == LogicalKeyboardKey.equal ||
         key == LogicalKeyboardKey.add ||
         key == LogicalKeyboardKey.numpadAdd) {
-      _emitZoom(currentZoom() + EmbedPreviewParams.kZoomStep);
+      _emitZoom(widget.currentZoom() + EmbedPreviewParams.kZoomStep);
       return KeyEventResult.handled;
     }
     if (!isShiftPressed &&
         (key == LogicalKeyboardKey.minus ||
             key == LogicalKeyboardKey.numpadSubtract)) {
-      _emitZoom(currentZoom() - EmbedPreviewParams.kZoomStep);
+      _emitZoom(widget.currentZoom() - EmbedPreviewParams.kZoomStep);
       return KeyEventResult.handled;
     }
     if (!isShiftPressed &&
@@ -127,6 +186,12 @@ class EmbedPreviewScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final EmbedPreviewScaffold(
+      :WidgetPreviewScaffoldController controller,
+      :IdeTheme ideTheme,
+      :EmbedParamsChangedCallback onParamsChanged,
+      :EmbedPreviewParams params,
+    ) = widget;
     return Focus(
       canRequestFocus: false,
       onKeyEvent: _handleKeyEvent,
@@ -188,11 +253,25 @@ class EmbedPreviewScaffold extends StatelessWidget {
                     if (lookup case PreviewLookupMatch(
                       :final WidgetPreview preview,
                     ) when !preview.hasError) {
+                      if (params.showControls && _isSplitBrightness) {
+                        return _buildSplitBrightnessView(
+                          context: context,
+                          outerConstraints: constraints,
+                          preview: preview,
+                        );
+                      }
+                      final BoxConstraints stageConstraints =
+                          params.showControls
+                          ? EmbedLiveResizableFrame.deflateStageConstraints(
+                              constraints,
+                            )
+                          : constraints;
                       return _buildPreviewSubtree(
                         context: context,
-                        outerConstraints: constraints,
+                        enableResize: params.showControls,
+                        outerConstraints: stageConstraints,
                         preview: preview,
-                        viewportConstraints: constraints,
+                        viewportConstraints: stageConstraints,
                       );
                     }
                     final (String title, String message) = _lookupStatusDetails(
@@ -211,7 +290,42 @@ class EmbedPreviewScaffold extends StatelessWidget {
                 pages: <Page<void>>[
                   MaterialPage<void>(
                     key: _kRootPageKey,
-                    child: Scaffold(body: previewStage),
+                    child: Scaffold(
+                      body: params.showControls
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: <Widget>[
+                                EmbedLiveTopBar(
+                                  isSplitBrightness: _isSplitBrightness,
+                                  isSyncing: _isSyncing,
+                                  onBoundsToggled: () => setState(
+                                    () => _showBounds = !_showBounds,
+                                  ),
+                                  onDismissSyncError: () =>
+                                      setState(() => _syncErrorMessage = null),
+                                  onParamsChanged: onParamsChanged,
+                                  onSplitBrightnessChanged: (bool enabled) =>
+                                      setState(
+                                        () => _isSplitBrightness = enabled,
+                                      ),
+                                  onSyncPressed: _handleSyncPressed,
+                                  onZoomChanged: _emitZoom,
+                                  params: params,
+                                  previews: controller.previews.toList(
+                                    growable: false,
+                                  ),
+                                  resolvedPreviewId:
+                                      lookup is PreviewLookupMatch
+                                      ? lookup.preview.id
+                                      : null,
+                                  showBounds: _showBounds,
+                                  syncErrorMessage: _syncErrorMessage,
+                                ),
+                                Expanded(child: previewStage),
+                              ],
+                            )
+                          : previewStage,
+                    ),
                   ),
                 ],
                 onDidRemovePage: (Page<Object?> _) {},
@@ -223,15 +337,115 @@ class EmbedPreviewScaffold extends StatelessWidget {
     );
   }
 
+  Widget _buildSplitBrightnessView({
+    required BuildContext context,
+    required BoxConstraints outerConstraints,
+    required WidgetPreview preview,
+  }) {
+    final ThemeData theme = Theme.of(context);
+    final String badgeLabel = preview.name ?? preview.functionName;
+    Widget buildPane(Brightness brightness, String label, Key key) {
+      return Card.outlined(
+        key: key,
+        clipBehavior: Clip.antiAlias,
+        margin: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: _kCardContentPadding,
+                vertical: _kCardHeaderVerticalPadding,
+              ),
+              child: Row(
+                children: <Widget>[
+                  Text(label, style: theme.textTheme.titleSmall),
+                  const Spacer(),
+                  _PreviewInfoBadge(label: badgeLabel),
+                ],
+              ),
+            ),
+            const Divider(height: 1.0),
+            Expanded(
+              child: ColoredBox(
+                color: _surfaceColorFor(brightness),
+                child: LayoutBuilder(
+                  builder:
+                      (BuildContext context, BoxConstraints paneConstraints) =>
+                          _buildPreviewSubtree(
+                            brightnessOverride: brightness,
+                            context: context,
+                            outerConstraints: paneConstraints,
+                            preview: preview,
+                            viewportConstraints: paneConstraints,
+                          ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final double availableWidth =
+        outerConstraints.maxWidth - _kGalleryPadding * 2;
+    final bool sideBySide =
+        availableWidth >= _kMinSplitPaneExtent * 2 + _kCardSpacing;
+    final Widget lightPane = buildPane(
+      .light,
+      'Light',
+      const Key('embed-split-light'),
+    );
+    final Widget darkPane = buildPane(
+      .dark,
+      'Dark',
+      const Key('embed-split-dark'),
+    );
+    if (sideBySide) {
+      return Padding(
+        padding: const EdgeInsets.all(_kGalleryPadding),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Expanded(child: lightPane),
+            const SizedBox(width: _kCardSpacing),
+            Expanded(child: darkPane),
+          ],
+        ),
+      );
+    }
+    final double paneHeight = math.max(
+      _kMinSplitPaneExtent,
+      outerConstraints.maxHeight - _kGalleryPadding * 2,
+    );
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(_kGalleryPadding),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          SizedBox(height: paneHeight, child: lightPane),
+          const SizedBox(height: _kCardSpacing),
+          SizedBox(height: paneHeight, child: darkPane),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPreviewSubtree({
     required BuildContext context,
     required BoxConstraints outerConstraints,
     required WidgetPreview preview,
     required BoxConstraints viewportConstraints,
+    Brightness? brightnessOverride,
+    bool enableResize = false,
     double? fallbackWindowHeight,
   }) {
+    final EmbedPreviewParams params = widget.params;
     final Brightness resolvedBrightness =
-        params.brightness ?? preview.brightness ?? Theme.of(context).brightness;
+        brightnessOverride ??
+        params.brightness ??
+        preview.brightness ??
+        Theme.of(context).brightness;
     final double? resolvedHeight = params.height ?? preview.finiteHeight;
     final double? resolvedWidth = params.width ?? preview.finiteWidth;
     final double? candidateScale =
@@ -273,11 +487,14 @@ class EmbedPreviewScaffold extends StatelessWidget {
             child: _EmbedPreviewContent(
               key: ValueKey<String>(preview.id),
               brightness: resolvedBrightness,
-              controller: controller,
+              controller: widget.controller,
+              onParamsChanged: enableResize ? widget.onParamsChanged : null,
+              params: params,
               preview: preview,
               previewerConstraints: windowConstraints,
               resolvedHeight: resolvedHeight,
               resolvedWidth: resolvedWidth,
+              showBounds: params.showControls && _showBounds,
               textScale:
                   resolvedTextScale ??
                   MediaQuery.textScalerOf(context).scale(1.0),
@@ -357,6 +574,7 @@ class EmbedPreviewScaffold extends StatelessWidget {
     required BoxConstraints outerConstraints,
     required WidgetPreview preview,
   }) {
+    final EmbedPreviewParams params = widget.params;
     final ThemeData theme = Theme.of(context);
     final double? resolvedWidth = params.width ?? preview.finiteWidth;
     final double? resolvedHeight = params.height ?? preview.finiteHeight;
@@ -381,7 +599,7 @@ class EmbedPreviewScaffold extends StatelessWidget {
               alpha: _kCardHeaderHoverAlpha,
             ),
             onTap: () =>
-                onParamsChanged(params.copyWith(previewId: preview.id)),
+                widget.onParamsChanged(params.copyWith(previewId: preview.id)),
             child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: _kCardContentPadding,
@@ -508,22 +726,28 @@ class _EmbedPreviewContent extends StatefulWidget {
   const _EmbedPreviewContent({
     required this.brightness,
     required this.controller,
+    required this.params,
     required this.preview,
     required this.previewerConstraints,
     required this.textScale,
     required this.viewportConstraints,
     required this.zoom,
+    this.onParamsChanged,
     this.resolvedHeight,
     this.resolvedWidth,
+    this.showBounds = false,
     super.key,
   });
 
   final Brightness brightness;
   final WidgetPreviewScaffoldController controller;
+  final EmbedParamsChangedCallback? onParamsChanged;
+  final EmbedPreviewParams params;
   final WidgetPreview preview;
   final BoxConstraints previewerConstraints;
   final double? resolvedHeight;
   final double? resolvedWidth;
+  final bool showBounds;
   final double textScale;
   final BoxConstraints viewportConstraints;
   final double zoom;
@@ -533,6 +757,7 @@ class _EmbedPreviewContent extends StatefulWidget {
 }
 
 class _EmbedPreviewContentState extends State<_EmbedPreviewContent> {
+  final _frameBoxKey = GlobalKey();
   ({Object error, StackTrace stackTrace})? _layoutError;
 
   @override
@@ -568,6 +793,8 @@ class _EmbedPreviewContentState extends State<_EmbedPreviewContent> {
 
   Widget _buildSizedPreviewFrame(Widget child) {
     final _EmbedPreviewContent(
+      :EmbedParamsChangedCallback? onParamsChanged,
+      :EmbedPreviewParams params,
       :BoxConstraints previewerConstraints,
       :double? resolvedHeight,
       :double? resolvedWidth,
@@ -597,18 +824,39 @@ class _EmbedPreviewContentState extends State<_EmbedPreviewContent> {
         ),
       ),
     );
+    final Widget framed = KeyedSubtree(
+      key: _frameBoxKey,
+      child: _PreviewBoundsOverlay(
+        key: const Key('embed-bounds-overlay'),
+        enabled: widget.showBounds,
+        child: constrained,
+      ),
+    );
     final double minWidth = viewportConstraints.hasBoundedWidth
         ? viewportConstraints.maxWidth
         : 0.0;
     final double minHeight = viewportConstraints.hasBoundedHeight
         ? viewportConstraints.maxHeight
         : 0.0;
-    return ScaledScrollablePreview(
-      scale: zoom,
-      includeVerticalScroll: viewportConstraints.hasBoundedHeight,
-      minWidth: minWidth,
+    if (onParamsChanged == null) {
+      return ScaledScrollablePreview(
+        scale: zoom,
+        includeVerticalScroll: viewportConstraints.hasBoundedHeight,
+        minWidth: minWidth,
+        minHeight: minHeight,
+        child: framed,
+      );
+    }
+    return EmbedLiveResizableFrame(
+      logicalFrameKey: _frameBoxKey,
       minHeight: minHeight,
-      child: constrained,
+      minWidth: minWidth,
+      onParamsChanged: onParamsChanged,
+      params: params,
+      resolvedHeight: resolvedHeight,
+      resolvedWidth: resolvedWidth,
+      zoom: zoom,
+      child: ScaledPreviewLayout(scale: zoom, child: framed),
     );
   }
 
@@ -698,5 +946,81 @@ class _PreviewInfoBadge extends StatelessWidget {
         child: Text(label, style: theme.textTheme.labelSmall),
       ),
     );
+  }
+}
+
+class _PreviewBoundsOverlay extends SingleChildRenderObjectWidget {
+  const _PreviewBoundsOverlay({
+    required this.enabled,
+    required super.child,
+    super.key,
+  });
+
+  final bool enabled;
+
+  @override
+  _RenderPreviewBoundsOverlay createRenderObject(BuildContext context) =>
+      _RenderPreviewBoundsOverlay(enabled: enabled);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderPreviewBoundsOverlay renderObject,
+  ) {
+    renderObject.enabled = enabled;
+  }
+}
+
+class _RenderPreviewBoundsOverlay extends RenderProxyBox {
+  _RenderPreviewBoundsOverlay({required this._enabled});
+
+  static const _boundsStrokeColor = Color(0x993B82F6);
+  static const _overflowStrokeColor = Color(0xFFEF4444);
+
+  bool _enabled;
+
+  bool get enabled => _enabled;
+
+  set enabled(bool value) {
+    if (_enabled != value) {
+      _enabled = value;
+      markNeedsPaint();
+    }
+  }
+
+  // Draws render-box bounds during this box's paint pass; subtrees isolated by
+  // a descendant RepaintBoundary update their outlines on the next overlay
+  // repaint.
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    if (!_enabled) {
+      return;
+    }
+    final Canvas canvas = context.canvas;
+    final boundsPaint = Paint()
+      ..color = _boundsStrokeColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    final overflowPaint = Paint()
+      ..color = _overflowStrokeColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0;
+
+    void visit(RenderObject node) {
+      if (node is RenderBox && node.hasSize && !node.size.isEmpty) {
+        final Rect rect = MatrixUtils.transformRect(
+          node.getTransformTo(this),
+          Offset.zero & node.size,
+        ).shift(offset);
+        final bool isOverflowing =
+            node is DebugOverflowIndicatorMixin &&
+            node.toStringShort().endsWith(kOverflowingRenderFlexSuffix);
+        canvas.drawRect(rect, isOverflowing ? overflowPaint : boundsPaint);
+      }
+      node.visitChildren(visit);
+    }
+
+    visitChildren(visit);
   }
 }

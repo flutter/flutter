@@ -99,6 +99,7 @@ class WidgetPreviewScaffoldDtdServices with DtdEditorService {
 
   StreamSubscription<DTDEvent>? _scaffoldStreamSubscription;
   Future<void>? _activeViewerReload;
+  Uri? _viewerDtdWsUri;
   int? _liveRevision;
   Timer? _reconnectTimer;
   var _reconnectAttempt = 0;
@@ -221,7 +222,25 @@ class WidgetPreviewScaffoldDtdServices with DtdEditorService {
     await initializeEditorService(this);
   }
 
+  /// Reconnects the viewer-only DTD socket if disconnected and catches up to
+  /// the latest live server revision in-place (falling back to a full page
+  /// reload if the daemon restarted or in-place reload fails).
+  Future<void> syncViewerReload() async {
+    if (_disposed) {
+      return;
+    }
+    _liveRevision ??= initialLiveRevision;
+    if (_viewerDtdWsUri case final Uri dtdWsUri
+        when !_connectingViewer && (_dtd?.isClosed ?? true)) {
+      _reconnectAttempt = 0;
+      _needsViewerCatchUp = false;
+      unawaited(_connectViewer(dtdWsUri));
+    }
+    await _enqueueViewerReload(fullRestart: false, onlyIfChanged: true);
+  }
+
   Future<void> _connectViewer(Uri dtdWsUri) async {
+    _viewerDtdWsUri = dtdWsUri;
     if (_disposed || _connectingViewer) {
       return;
     }

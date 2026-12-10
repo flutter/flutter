@@ -5,6 +5,7 @@
 // NOTE: originally from package:devtools_app_shared
 
 import 'dart:async';
+import 'dart:convert' show jsonDecode;
 import 'dart:ui' show Brightness, VoidCallback;
 
 import 'package:flutter/foundation.dart' show immutable, visibleForTesting;
@@ -17,7 +18,56 @@ export '_url_stub.dart'
     if (dart.library.js_interop) '_url_web.dart'
     show getWebUrl, loadQueryParams, updateQueryParameter, webRedirect;
 
+/// Outcome of a `POST __api/sync` request from the live preview toolbar.
+typedef LiveSyncResult = ({bool compileSuccess, String? errorMessage});
+
+/// Callback for updating [EmbedPreviewParams], optionally deferring URL
+/// persistence (`updateUrl: false`) during high-frequency gestures like resize
+/// drags so `history.replaceState` is only called on commit.
+typedef EmbedParamsChangedCallback =
+    void Function(EmbedPreviewParams params, {bool updateUrl});
+
+const _kCompileErrorKey = 'compileError';
+const _kCompileSuccessKey = 'compileSuccess';
+const _kErrorKey = 'error';
 const _kZoomPrecisionScale = 10000.0;
+
+/// Parses the HTTP response from `POST __api/sync` into a [LiveSyncResult].
+LiveSyncResult parseLiveSyncResponse({
+  required String body,
+  required bool ok,
+  required int status,
+}) {
+  Object? decoded;
+  try {
+    decoded = jsonDecode(body);
+  } on FormatException {
+    decoded = null;
+  }
+  final Map<Object?, Object?>? payload = decoded is Map<Object?, Object?>
+      ? decoded
+      : null;
+  String? readError(String key) => switch (payload?[key]) {
+    final String message => _nonEmpty(message),
+    _ => null,
+  };
+  if (!ok) {
+    return (
+      compileSuccess: false,
+      errorMessage: readError(_kErrorKey) ?? 'Sync failed with status $status.',
+    );
+  }
+  if (payload case {_kCompileSuccessKey: final bool compileSuccess}) {
+    return (
+      compileSuccess: compileSuccess,
+      errorMessage: readError(_kCompileErrorKey),
+    );
+  }
+  return (
+    compileSuccess: false,
+    errorMessage: 'Unexpected sync response from preview server.',
+  );
+}
 
 String? _nonEmpty(String? value) =>
     value != null && value.isNotEmpty ? value : null;
@@ -48,6 +98,7 @@ var _debugHotReloadCount = 0;
 int? _debugInitialLiveRevision;
 VoidCallback? _debugOnReloadCallback;
 Future<int?> Function(int sinceRevision)? _debugHotReloadHandler;
+Future<LiveSyncResult> Function()? _debugTriggerSyncHandler;
 
 /// Returns the current URL fragment without any leading `'#'`, or a test
 /// override set via [debugSetUrlFragment].
@@ -106,6 +157,14 @@ Future<int?> hotReloadLiveModules({
   );
 }
 
+/// Triggers a preview sync/reload via `POST __api/sync` on the live server.
+Future<LiveSyncResult> triggerLiveSync() async {
+  if (_debugTriggerSyncHandler case final handler?) {
+    return handler();
+  }
+  return platform_url.triggerPlatformLiveSync();
+}
+
 /// Number of times [reloadWindow] has been invoked in tests.
 @visibleForTesting
 int get debugReloadCount => _debugReloadCount;
@@ -145,6 +204,12 @@ void debugSetHotReloadHandler(
   _debugHotReloadHandler = handler;
 }
 
+/// Registers an optional test handler for [triggerLiveSync].
+@visibleForTesting
+void debugSetTriggerSyncHandler(Future<LiveSyncResult> Function()? handler) {
+  _debugTriggerSyncHandler = handler;
+}
+
 /// Resets all URL test overrides and counters.
 @visibleForTesting
 void debugResetUrlTestState() {
@@ -155,6 +220,7 @@ void debugResetUrlTestState() {
   _debugInitialLiveRevision = null;
   _debugOnReloadCallback = null;
   _debugHotReloadHandler = null;
+  _debugTriggerSyncHandler = null;
 }
 
 final _kLeadingFragmentCharsPattern = RegExp(r'^[#/?]+');
@@ -265,6 +331,7 @@ class EmbedPreviewParams {
     this.height,
     this.isEmbed = false,
     this.previewId,
+    this.showControls = false,
     this.textScale,
     this.width,
     this.zoom,
@@ -281,6 +348,7 @@ class EmbedPreviewParams {
       ...?baseUri?.queryParameters,
       ...parseFragmentParameters(fragment),
     };
+    final bool showControls = baseUri != null && isLiveUriPath(baseUri);
     return EmbedPreviewParams(
       brightness: switch (params[kBrightnessParam]) {
         kLightBrightness => .light,
@@ -289,10 +357,9 @@ class EmbedPreviewParams {
       },
       dtdProxy: _nonEmpty(params[kDtdProxyParam]),
       height: _parsePositiveFiniteDouble(params[kHeightParam]),
-      isEmbed:
-          params[kEmbedParam] == kEmbedEnabledValue ||
-          (baseUri != null && isLiveUriPath(baseUri)),
+      isEmbed: params[kEmbedParam] == kEmbedEnabledValue || showControls,
       previewId: _nonEmpty(params[kPreviewIdParam]),
+      showControls: showControls,
       textScale: _parsePositiveFiniteDouble(params[kTextScaleParam]),
       width: _parsePositiveFiniteDouble(params[kWidthParam]),
       zoom: switch (_parsePositiveFiniteDouble(params[kZoomParam])) {
@@ -348,6 +415,9 @@ class EmbedPreviewParams {
   /// Target preview identifier or shorthand name, or `null`/`*` for gallery.
   final String? previewId;
 
+  /// Whether the `/live` top toolbar and resize controls are displayed.
+  final bool showControls;
+
   /// Explicit text scale factor override, or `null` to inherit.
   final double? textScale;
 
@@ -363,17 +433,25 @@ class EmbedPreviewParams {
 
   /// Returns a copy of this configuration with the specified fields updated.
   EmbedPreviewParams copyWith({
+    Brightness? brightness,
+    bool clearBrightness = false,
+    bool clearHeight = false,
+    bool clearPreviewId = false,
+    bool clearWidth = false,
     bool clearZoom = false,
+    double? height,
     String? previewId,
+    double? width,
     double? zoom,
   }) => EmbedPreviewParams(
-    brightness: brightness,
+    brightness: clearBrightness ? null : (brightness ?? this.brightness),
     dtdProxy: dtdProxy,
-    height: height,
+    height: clearHeight ? null : (height ?? this.height),
     isEmbed: isEmbed,
-    previewId: previewId ?? this.previewId,
+    previewId: clearPreviewId ? null : (previewId ?? this.previewId),
+    showControls: showControls,
     textScale: textScale,
-    width: width,
+    width: clearWidth ? null : (width ?? this.width),
     zoom: clearZoom ? null : (zoom ?? this.zoom),
   );
 
@@ -446,6 +524,7 @@ class EmbedPreviewParams {
     height,
     isEmbed,
     previewId,
+    showControls,
     textScale,
     width,
     zoom,
