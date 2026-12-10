@@ -7,8 +7,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/test/test_compiler.dart';
 import 'package:flutter_tools/src/test/test_golden_comparator.dart';
 import 'package:test/fake.dart';
@@ -317,6 +319,51 @@ void main() {
 
     await comparator.close();
     expect(factoryCalls, 0);
+  });
+
+  test('disposes compiler and swallows Windows ErrorHandlingFileSystem temp dir deletion errors on close', () async {
+    overrideWindowsRetryBackoffs = const <Duration>[];
+    addTearDown(() => overrideWindowsRetryBackoffs = null);
+
+    final delegateFs = MemoryFileSystem.test(
+      style: FileSystemStyle.windows,
+      opHandle: (String context, FileSystemOp operation) {
+        if (operation == FileSystemOp.delete && context.contains('flutter_web_platform.')) {
+          throw FileSystemException(
+            'Sharing violation',
+            context,
+            const OSError('Sharing violation', kSystemCodeSharingViolation),
+          );
+        }
+      },
+    );
+    final windowsFs = ErrorHandlingFileSystem(
+      delegate: delegateFs,
+      platform: FakePlatform(operatingSystem: 'windows'),
+    );
+    final testCompiler = _FakeTestCompiler();
+    final windowsTestUri = Uri.file(r'C:\test_file_1', windows: true);
+    final comparator = TestGoldenComparator(
+      compilerFactory: () => testCompiler,
+      flutterTesterBinPath: 'flutter_tester',
+      toolContext: FakeToolContext(
+        fs: windowsFs,
+        logger: logger,
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          fakeFluterTester(
+            'flutter_tester',
+            stdout: _encodeStdout(success: true),
+            mainUri: windowsTestUri,
+          ),
+        ]),
+      ),
+    );
+
+    await comparator.compare(windowsTestUri, imageBytes, goldenKey1);
+    await comparator.close();
+
+    expect(testCompiler.disposed, isTrue);
+    expect(logger.traceText, contains('Failed to delete temporary golden comparator directory'));
   });
 }
 

@@ -253,6 +253,7 @@ class FlutterWebPlatform extends PlatformPlugin {
   final ToolContext _toolContext;
   final WebTestBrowserLauncher _browserLauncher;
 
+  /// The launcher used to start the target web browser for test suites.
   @visibleForTesting
   WebTestBrowserLauncher get browserLauncher => _browserLauncher;
 
@@ -286,6 +287,7 @@ class FlutterWebPlatform extends PlatformPlugin {
   var _loggedNonChromeGoldenNote = false;
   late final TestGoldenComparator _testGoldenComparator;
 
+  /// The proxying golden comparator used for web golden file requests.
   @visibleForTesting
   TestGoldenComparator get testGoldenComparator => _testGoldenComparator;
 
@@ -1263,7 +1265,9 @@ class BrowserManager {
   ///
   /// Add arbitrary browser flags via [webBrowserFlags]. If [cancel] completes
   /// before the connection is established, the launched browser is closed and
-  /// the returned future completes with a [StateError].
+  /// the returned future completes with a [StateError]. When provided,
+  /// [onBrowserLaunched] is invoked immediately after [browserLauncher] starts
+  /// the browser process (unless launch was already canceled).
   ///
   /// Returns the browser manager, or throws an exception if
   /// a connection fails to be established.
@@ -1320,80 +1324,56 @@ class BrowserManager {
     var stopped = false;
 
     Timer? connectTimer;
+    Future<void> failStart(String reason, void Function() completeFailure) async {
+      if (stopped || completer.isCompleted) {
+        return;
+      }
+      stopped = true;
+      connectTimer?.cancel();
+      try {
+        await closeBrowserQuietly(reason);
+      } finally {
+        if (!completer.isCompleted) {
+          completeFailure();
+        }
+      }
+    }
+
     if (!debug) {
       connectTimer = Timer(connectTimeout, () async {
-        if (stopped || completer.isCompleted) {
-          return;
-        }
-        stopped = true;
-        try {
-          await closeBrowserQuietly('after connect timeout');
-        } finally {
-          if (!completer.isCompleted) {
-            completer.completeWithToolExit(
-              'Timed out waiting for ${runtime.name} to connect to the test host '
-              'after ${connectTimeout.inSeconds} seconds.',
-            );
-          }
-        }
+        await failStart(
+          'after connect timeout',
+          () => completer.completeWithToolExit(
+            'Timed out waiting for ${runtime.name} to connect to the test host '
+            'after ${connectTimeout.inSeconds} seconds.',
+          ),
+        );
       });
     }
 
     if (cancel != null) {
       unawaited(
-        cancel.then<void>((_) async {
-          if (stopped || completer.isCompleted) {
-            return;
-          }
-          stopped = true;
-          connectTimer?.cancel();
-          try {
-            await closeBrowserQuietly('after launch cancel');
-          } finally {
-            if (!completer.isCompleted) {
-              completer.completeError(
-                StateError(
-                  '${runtime.name} launch canceled because FlutterWebPlatform was closed.',
-                ),
-              );
-            }
-          }
-        }),
+        cancel.then<void>(
+          (_) => failStart(
+            'after launch cancel',
+            () => completer.completeError(
+              StateError('${runtime.name} launch canceled because FlutterWebPlatform was closed.'),
+            ),
+          ),
+        ),
       );
     }
 
     unawaited(
       browser.onExit.then<void>(
-        (int? browserExitCode) async {
-          if (stopped || completer.isCompleted) {
-            return;
-          }
-          stopped = true;
-          connectTimer?.cancel();
-          try {
-            await closeBrowserQuietly('after premature exit');
-          } finally {
-            if (!completer.isCompleted) {
-              completer.completeWithToolExit(
-                '${runtime.name} exited with code $browserExitCode before connecting.',
-              );
-            }
-          }
-        },
-        onError: (Object error, StackTrace stackTrace) async {
-          if (stopped || completer.isCompleted) {
-            return;
-          }
-          stopped = true;
-          connectTimer?.cancel();
-          try {
-            await closeBrowserQuietly('after exit error');
-          } finally {
-            if (!completer.isCompleted) {
-              completer.completeError(error, stackTrace);
-            }
-          }
-        },
+        (int? browserExitCode) => failStart(
+          'after premature exit',
+          () => completer.completeWithToolExit(
+            '${runtime.name} exited with code $browserExitCode before connecting.',
+          ),
+        ),
+        onError: (Object error, StackTrace stackTrace) =>
+            failStart('after exit error', () => completer.completeError(error, stackTrace)),
       ),
     );
     unawaited(
@@ -1427,20 +1407,8 @@ class BrowserManager {
             ),
           );
         },
-        onError: (Object error, StackTrace stackTrace) async {
-          if (stopped || completer.isCompleted) {
-            return;
-          }
-          stopped = true;
-          connectTimer?.cancel();
-          try {
-            await closeBrowserQuietly('after WebSocket error');
-          } finally {
-            if (!completer.isCompleted) {
-              completer.completeError(error, stackTrace);
-            }
-          }
-        },
+        onError: (Object error, StackTrace stackTrace) =>
+            failStart('after WebSocket error', () => completer.completeError(error, stackTrace)),
       ),
     );
 

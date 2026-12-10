@@ -10,6 +10,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../application_package.dart';
 import '../artifacts.dart';
+import '../base/common.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -106,6 +107,8 @@ class TestExecutionSpecification {
   final String? icudtlPath;
   final Directory? coverageDirectory;
   final bool web;
+
+  /// The target browser runtime when [web] is `true`, defaulting to Chrome.
   final Runtime? webRuntime;
   final String? randomSeed;
   final String? reporter;
@@ -218,7 +221,7 @@ interface class FlutterTestRunner {
       FlutterWebPlatform? webPlatform;
       _toolContext.shutdownHooks.addShutdownHook(() async {
         await webPlatform?.close();
-        ErrorHandlingFileSystem.deleteIfExists(tempBuildDir, recursive: true);
+        _deleteTempBuildDir(tempBuildDir, logger);
       });
       try {
         final WebTestCompiler compiler =
@@ -284,7 +287,7 @@ interface class FlutterTestRunner {
         return exitCode;
       } finally {
         await webPlatform?.close();
-        ErrorHandlingFileSystem.deleteIfExists(tempBuildDir, recursive: true);
+        _deleteTempBuildDir(tempBuildDir, logger);
       }
     }
 
@@ -332,6 +335,22 @@ interface class FlutterTestRunner {
     } finally {
       await platformInstance.close();
     }
+  }
+}
+
+void _deleteTempBuildDir(Directory tempBuildDir, Logger logger) {
+  try {
+    ErrorHandlingFileSystem.noExitOnFailure(
+      () => ErrorHandlingFileSystem.deleteIfExists(tempBuildDir, recursive: true),
+    );
+  } on FileSystemException catch (error) {
+    logger.printTrace(
+      'Failed to delete temporary web test build directory at ${tempBuildDir.path}: $error',
+    );
+  } on ToolExit catch (error) {
+    logger.printTrace(
+      'Failed to delete temporary web test build directory at ${tempBuildDir.path}: $error',
+    );
   }
 }
 

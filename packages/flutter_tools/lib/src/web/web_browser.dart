@@ -18,6 +18,10 @@ const kBrowserProcessCloseTimeout = Duration(seconds: 5);
 /// Terminates [process] by sending `SIGTERM` (after [initialGracePeriod] if it
 /// has not already exited) and escalating to `SIGKILL` if it does not exit
 /// within [timeout].
+///
+/// When [warnOnTimeout] is `true`, logs warnings to [logger] if `SIGTERM` or
+/// `SIGKILL` times out, appending [sigkillTimeoutWarningSuffix] to the final
+/// `SIGKILL` timeout warning.
 Future<void> terminateProcess(
   Process process, {
   required Logger logger,

@@ -11,6 +11,7 @@ import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/common.dart';
+import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -683,66 +684,76 @@ void main() {
       await xvfbProcess.stderrController.close();
     });
 
-    test(
-      'catches FileSystemException during profile deletion on exit and close without crashing',
-      () async {
-        final busyFs = MemoryFileSystem.test(
-          opHandle: (String context, FileSystemOp operation) {
-            if (operation == FileSystemOp.delete) {
-              throw const FileSystemException('Directory busy', '', io.OSError('EBUSY', 16));
-            }
-          },
-        );
-        final process = _StreamingProcess();
-        process.onKill = (_) {
-          if (!process.exitCompleter.isCompleted) {
-            process.exitCompleter.complete(0);
+    test('catches ErrorHandlingFileSystem Windows lock errors during profile deletion and only attempts deletion once', () async {
+      overrideWindowsRetryBackoffs = const <Duration>[];
+      addTearDown(() => overrideWindowsRetryBackoffs = null);
+
+      var deleteAttempts = 0;
+      final delegateFs = MemoryFileSystem.test(
+        style: FileSystemStyle.windows,
+        opHandle: (String context, FileSystemOp operation) {
+          if (operation == FileSystemOp.delete) {
+            deleteAttempts++;
+            throw FileSystemException(
+              'Sharing violation',
+              context,
+              const io.OSError('Sharing violation', kSystemCodeSharingViolation),
+            );
           }
-        };
-        final platform = FakePlatform(
-          environment: <String, String>{
-            kFirefoxEnvironment: '/opt/firefox/firefox',
-            'DISPLAY': ':99',
-          },
-        );
-        processManager.addCommand(
-          FakeCommand(
-            command: <Pattern>[
-              '/opt/firefox/firefox',
-              '--profile',
-              _kFirefoxProfilePattern,
-              '--headless',
-              '-width',
-              '800',
-              '-height',
-              '600',
-              '-no-remote',
-              '-new-instance',
-              'http://localhost:8080/index.html',
-            ],
-            process: process,
-          ),
-        );
+        },
+      );
+      final windowsPlatform = FakePlatform(
+        operatingSystem: 'windows',
+        environment: <String, String>{kFirefoxEnvironment: r'C:\firefox\firefox.exe'},
+      );
+      final errorHandlingFs = ErrorHandlingFileSystem(
+        delegate: delegateFs,
+        platform: windowsPlatform,
+      );
+      final process = _StreamingProcess();
+      process.onKill = (_) {
+        if (!process.exitCompleter.isCompleted) {
+          process.exitCompleter.complete(0);
+        }
+      };
+      processManager.addCommand(
+        FakeCommand(
+          command: <Pattern>[
+            r'C:\firefox\firefox.exe',
+            '--profile',
+            _kFirefoxProfilePattern,
+            '--headless',
+            '-width',
+            '800',
+            '-height',
+            '600',
+            '-no-remote',
+            '-new-instance',
+            'http://localhost:8080/index.html',
+          ],
+          process: process,
+        ),
+      );
 
-        final launcher = FirefoxLauncher(
-          fileSystem: busyFs,
-          platform: platform,
-          processManager: processManager,
-          logger: logger,
-        );
-        final Firefox firefox = await launcher.launch(
-          'http://localhost:8080/index.html',
-          headless: true,
-        );
+      final launcher = FirefoxLauncher(
+        fileSystem: errorHandlingFs,
+        platform: windowsPlatform,
+        processManager: processManager,
+        logger: logger,
+      );
+      final Firefox firefox = await launcher.launch(
+        'http://localhost:8080/index.html',
+        headless: true,
+      );
 
-        await firefox.close();
-        await pumpEventQueue();
+      await firefox.close();
+      await pumpEventQueue();
 
-        expect(logger.traceText, contains('Failed to delete temporary Firefox profile directory'));
-        await process.stdoutController.close();
-        await process.stderrController.close();
-      },
-    );
+      expect(deleteAttempts, 1);
+      expect(logger.traceText, contains('Failed to delete temporary Firefox profile directory'));
+      await process.stdoutController.close();
+      await process.stderrController.close();
+    });
 
     test(
       'tolerates malformed UTF-8 output and preserves shutdown stderr emitted before exit',
@@ -999,6 +1010,101 @@ void main() {
       );
       expect(chromeServer.closed, isTrue);
       expect(fs.directory(chromeCompiler.lastTestOutputDir), isNot(exists));
+    });
+
+    test('FlutterTestRunner.runTests does not mask exit code or test error when Windows temp build dir deletion fails', () async {
+      overrideWindowsRetryBackoffs = const <Duration>[];
+      addTearDown(() => overrideWindowsRetryBackoffs = null);
+
+      final delegateFs = MemoryFileSystem.test(
+        style: FileSystemStyle.windows,
+        opHandle: (String context, FileSystemOp operation) {
+          if (operation == FileSystemOp.delete && context.contains('flutter_test.')) {
+            throw FileSystemException(
+              'Sharing violation',
+              context,
+              const io.OSError('Sharing violation', kSystemCodeSharingViolation),
+            );
+          }
+        },
+      );
+      final windowsPlatform = FakePlatform(operatingSystem: 'windows');
+      final fs = ErrorHandlingFileSystem(delegate: delegateFs, platform: windowsPlatform);
+      final Directory projectDir = fs.directory(r'C:\project')..createSync(recursive: true);
+      final File webTest = projectDir.childFile(r'test\widget_test.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('void main() {}\n');
+
+      const buildInfo = BuildInfo(
+        BuildMode.debug,
+        '',
+        packageConfigPath: '.dart_tool/package_config.json',
+        treeShakeIcons: false,
+      );
+
+      final logger = BufferLogger.test();
+      final shutdownHooks = FakeShutdownHooks();
+      final passingRunner = FlutterTestRunner(
+        analytics: const NoOpAnalytics(),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(fileSystem: fs),
+          fs: fs,
+          logger: logger,
+          platform: windowsPlatform,
+          processManager: FakeProcessManager.empty(),
+          shutdownHooks: shutdownHooks,
+        ),
+        webTestCompiler: _RecordingWebTestCompiler(),
+        webServerFactory: () async => _FakeServer(),
+        testPackageUri: Uri.parse('file:///C:/test_pkg/'),
+      );
+
+      await passingRunner.runTests(
+        _RecordingTestWrapper(),
+        <Uri>[webTest.uri],
+        TestExecutionSpecification(
+          debuggingOptions: DebuggingOptions.enabled(buildInfo),
+          buildInfo: buildInfo,
+          flutterProject: FlutterProject.fromDirectoryTest(projectDir),
+          web: true,
+          webRuntime: Runtime.firefox,
+        ),
+      );
+      await shutdownHooks.runShutdownHooks(logger);
+      expect(logger.traceText, contains('Failed to delete temporary web test build directory'));
+
+      // Also ensure a test failure is not masked by ToolExit from finally cleanup.
+      final failingRunner = FlutterTestRunner(
+        analytics: const NoOpAnalytics(),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(fileSystem: fs),
+          fs: fs,
+          logger: logger,
+          platform: windowsPlatform,
+          processManager: FakeProcessManager.empty(),
+          shutdownHooks: FakeShutdownHooks(),
+        ),
+        webTestCompiler: _RecordingWebTestCompiler(),
+        webServerFactory: () async => _FakeServer(),
+        testPackageUri: Uri.parse('file:///C:/test_pkg/'),
+      );
+
+      await expectLater(
+        () => failingRunner.runTests(
+          _RecordingTestWrapper(errorToThrow: StateError('boom')),
+          <Uri>[webTest.uri],
+          TestExecutionSpecification(
+            debuggingOptions: DebuggingOptions.enabled(buildInfo),
+            buildInfo: buildInfo,
+            flutterProject: FlutterProject.fromDirectoryTest(projectDir),
+            web: true,
+            webRuntime: Runtime.firefox,
+          ),
+        ),
+        throwsStateError,
+      );
     });
   });
 }

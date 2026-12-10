@@ -74,8 +74,14 @@ user_pref("security.sandbox.content.level", 0);
 
 void _deleteProfileDirectory(Directory profileDir, Logger logger) {
   try {
-    ErrorHandlingFileSystem.deleteIfExists(profileDir, recursive: true);
+    ErrorHandlingFileSystem.noExitOnFailure(
+      () => ErrorHandlingFileSystem.deleteIfExists(profileDir, recursive: true),
+    );
   } on FileSystemException catch (error) {
+    logger.printTrace(
+      'Failed to delete temporary Firefox profile directory at ${profileDir.path}: $error',
+    );
+  } on ToolExit catch (error) {
     logger.printTrace(
       'Failed to delete temporary Firefox profile directory at ${profileDir.path}: $error',
     );
@@ -149,6 +155,7 @@ class _XvfbSession {
 
 /// A launcher for Mozilla Firefox with an isolated temporary profile.
 class FirefoxLauncher implements WebTestBrowserLauncher {
+  /// Creates a [FirefoxLauncher] using the given environment and process runner.
   FirefoxLauncher({
     required this._fileSystem,
     required this._platform,
@@ -165,15 +172,16 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
   final BrowserFinder _browserFinder;
   final bool _isRunningOnBot;
 
-  /// Whether we can locate the Firefox executable.
-  bool canFindExecutable() {
-    final String firefox = _browserFinder(_platform, _fileSystem, _processManager);
+  bool _canRunExecutable(String executable) {
     try {
-      return _processManager.canRun(firefox);
+      return _processManager.canRun(executable);
     } on ArgumentError {
       return false;
     }
   }
+
+  /// Whether we can locate the Firefox executable.
+  bool canFindExecutable() => _canRunExecutable(findExecutable());
 
   /// The executable this launcher will use.
   String findExecutable() => _browserFinder(_platform, _fileSystem, _processManager);
@@ -297,7 +305,7 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
       _logger.printTrace('Launching Firefox (url = $url, headless = $headless)');
       _logger.printTrace('Will use Firefox executable at $firefoxExecutable');
     }
-    if (!canFindExecutable()) {
+    if (!_canRunExecutable(firefoxExecutable)) {
       throwToolExit(
         'Unable to locate a Firefox executable at "$firefoxExecutable". '
         'Install Firefox or set the $kFirefoxEnvironment environment variable.',
@@ -372,25 +380,27 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
       rethrow;
     }
 
-    final Directory launchedProfileDir = profileDir;
-    unawaited(
-      process.exitCode.whenComplete(() async {
-        await xvfbSession?.close();
-        _deleteProfileDirectory(launchedProfileDir, _logger);
-      }),
-    );
-
-    return Firefox(
+    final firefox = Firefox(
       process: process,
-      profileDirectory: launchedProfileDir,
+      profileDirectory: profileDir,
       logger: _logger,
       onClose: xvfbSession?.close,
     );
+    unawaited(
+      process.exitCode.whenComplete(() async {
+        await xvfbSession?.close();
+        firefox._deleteProfileDirectoryOnce();
+      }),
+    );
+
+    return firefox;
   }
 }
 
 /// Manages a running instance of Mozilla Firefox.
 class Firefox implements WebTestBrowser {
+  /// Creates a [Firefox] handle for an active browser process and its temporary
+  /// profile directory.
   Firefox({
     required this._process,
     required this._profileDirectory,
@@ -434,6 +444,7 @@ class Firefox implements WebTestBrowser {
   StreamSubscription<String>? _stderrSubscription;
   final _closeMemoizer = AsyncMemoizer<void>();
   var _didClose = false;
+  var _profileDeleted = false;
 
   @override
   String get name => 'Firefox';
@@ -447,11 +458,17 @@ class Firefox implements WebTestBrowser {
   @override
   Uri? get remoteDebuggerUrl => null;
 
-  @visibleForTesting
-  Process get process => _process;
-
+  /// The isolated temporary profile directory created for this Firefox session.
   @visibleForTesting
   Directory get profileDirectory => _profileDirectory;
+
+  void _deleteProfileDirectoryOnce() {
+    if (_profileDeleted) {
+      return;
+    }
+    _profileDeleted = true;
+    _deleteProfileDirectory(_profileDirectory, _logger);
+  }
 
   @override
   Future<void> close() {
@@ -467,7 +484,7 @@ class Firefox implements WebTestBrowser {
         unawaited(_stdoutSubscription?.cancel());
         unawaited(_stderrSubscription?.cancel());
         await _onClose?.call();
-        _deleteProfileDirectory(_profileDirectory, _logger);
+        _deleteProfileDirectoryOnce();
       }
     });
   }
