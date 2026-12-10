@@ -308,6 +308,23 @@ Future<void> testMain() async {
     test('does not read past the last row', () async {
       expect(await decode(width * 4 + 3, trimLastRow: true), rgba);
     });
+
+    test('throws when rowBytes is smaller than a row', () async {
+      final ui.ImmutableBuffer buffer = await ui.ImmutableBuffer.fromUint8List(
+        Uint8List.fromList(rgba),
+      );
+      final descriptor = ui.ImageDescriptor.raw(
+        buffer,
+        width: width,
+        height: height,
+        rowBytes: width * 4 - 1,
+        pixelFormat: ui.PixelFormat.rgba8888,
+      );
+      await expectLater(descriptor.instantiateCodec(), throwsRangeError);
+
+      descriptor.dispose();
+      buffer.dispose();
+    });
   });
 
   group('ImageSource and Picture finalization', () {

@@ -815,6 +815,10 @@ Future<Codec> createBmp(Uint8List pixels, int width, int height, int rowBytes, P
       'RGB conversion from rgbaFloat32 data is not implemented',
     ),
   };
+  final int rowLength = width * 4;
+  if (rowBytes < rowLength) {
+    throw RangeError.range(rowBytes, rowLength, null, 'rowBytes');
+  }
 
   // See https://en.wikipedia.org/wiki/BMP_file_format for format examples.
   // The header is in the 108-byte BITMAPV4HEADER format, or as called by
@@ -863,7 +867,6 @@ Future<Codec> createBmp(Uint8List pixels, int width, int height, int rowBytes, P
 
   var destinationByte = headerSize;
   final Uint8List bmpBytes = bmpData.buffer.asUint8List();
-  final int rowLength = width * 4;
   // BMP is scanlined from bottom to top. Rearrange here.
   for (int rowCount = height - 1; rowCount >= 0; rowCount -= 1) {
     final int sourceByte = rowCount * rowBytes;
@@ -871,7 +874,7 @@ Future<Codec> createBmp(Uint8List pixels, int width, int height, int rowBytes, P
     destinationByte += rowLength;
   }
 
-  return instantiateImageCodec(bmpData.buffer.asUint8List());
+  return instantiateImageCodec(bmpBytes);
 }
 
 void decodeImageFromPixels(
