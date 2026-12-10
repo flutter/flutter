@@ -40,6 +40,11 @@ Future<WidgetPreviewScaffoldController> pumpTestScaffold(
   WidgetTester tester, {
   required PreviewsCallback previews,
   bool disableSelectedFileFilter = false,
+  FakeWidgetPreviewScaffoldDtdServices? dtdServices,
+  int maxCapturePumpMs =
+      WidgetPreviewScaffoldController.kDefaultMaxCapturePumpMs,
+  Duration stageFrameTimeout =
+      WidgetPreviewScaffoldController.kDefaultStageFrameTimeout,
   Size? viewSize,
 }) async {
   if (viewSize != null) {
@@ -48,8 +53,10 @@ Future<WidgetPreviewScaffoldController> pumpTestScaffold(
     addTearDown(tester.view.reset);
   }
   final controller = WidgetPreviewScaffoldController(
-    dtdServicesOverride: FakeWidgetPreviewScaffoldDtdServices(),
+    dtdServicesOverride: dtdServices ?? FakeWidgetPreviewScaffoldDtdServices(),
+    maxCapturePumpMs: maxCapturePumpMs,
     previews: previews,
+    stageFrameTimeout: stageFrameTimeout,
   );
   addTearDown(controller.dispose);
   if (disableSelectedFileFilter &&
@@ -118,6 +125,9 @@ class FakeWidgetPreviewScaffoldDtdServices extends Fake
   @override
   PreviewListResponse Function({String? fileUri})? onGetPreviews;
 
+  @override
+  Future<CapturePreviewResponse> Function(PreviewCaptureRequest request)?
+  onCapturePreview;
   @override
   Future<void> connect({Uri? dtdUri}) async {}
 

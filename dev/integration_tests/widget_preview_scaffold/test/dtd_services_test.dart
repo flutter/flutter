@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:dtd/dtd.dart';
 import 'package:file/memory.dart';
 import 'package:flutter/widget_previews.dart' show Preview;
 import 'package:flutter/widgets.dart' show Brightness, Size, SizedBox, Text;
@@ -19,6 +20,7 @@ import 'package:flutter_tools/src/widget_preview/analytics.dart';
 import 'package:flutter_tools/src/widget_preview/dtd_services.dart';
 import 'package:flutter_tools/src/widget_preview/dtd_types.dart';
 import 'package:flutter_tools/src/widget_preview/persistent_preferences.dart';
+import 'package:json_rpc_2/json_rpc_2.dart';
 import 'package:test/fake.dart';
 import 'package:widget_preview_scaffold/src/dtd/dtd_services.dart';
 import 'package:widget_preview_scaffold/src/widget_preview.dart'
@@ -50,6 +52,12 @@ class _WindowsFakeScaffoldDtdServices extends Fake
   @override
   scaffold_preview.PreviewListResponse Function({String? fileUri})?
   onGetPreviews;
+
+  @override
+  Future<scaffold_preview.CapturePreviewResponse> Function(
+    scaffold_preview.PreviewCaptureRequest request,
+  )?
+  onCapturePreview;
 }
 
 void _stubDevToolsAddress(WidgetPreviewDtdServices server) {
@@ -498,6 +506,126 @@ void main() {
         );
         expect(firstScaffoldCalls, 1);
         expect(secondScaffoldCalls, 0);
+      },
+    );
+
+    test(
+      'registers capturePreview over DTD, validates params, and serializes responses',
+      () async {
+        dtdServer = await launchDtdServer();
+        _stubDevToolsAddress(dtdServer);
+
+        scaffold_preview.PreviewCaptureRequest? receivedRequest;
+        final dtd = WidgetPreviewScaffoldDtdServices();
+        scaffoldDtd = dtd;
+        await dtd.connect(dtdUri: dtdServer.dtdUri);
+        await dtdServer.waitForScaffoldConnected(
+          timeout: const Duration(seconds: 5),
+        );
+
+        for (final Map<String, Object?> invalidParams
+            in const <Map<String, Object?>>[
+              <String, Object?>{},
+              <String, Object?>{'previewId': 'card', 'brightness': 'sepia'},
+              <String, Object?>{'previewId': 'card', 'width': 0},
+              <String, Object?>{'previewId': 'card', 'height': -10},
+              <String, Object?>{'previewId': 'card', 'pumpMs': -1},
+            ]) {
+          await expectLater(
+            dtd.dtd.call(
+              WidgetPreviewDtdServices.kWidgetPreviewScaffoldServiceRoot,
+              WidgetPreviewScaffoldDtdServices.kCapturePreview,
+              params: invalidParams,
+            ),
+            throwsA(
+              isA<RpcException>().having(
+                (RpcException e) => e.code,
+                'code',
+                RpcErrorCodes.kInvalidParams,
+              ),
+            ),
+          );
+        }
+
+        await expectLater(
+          dtd.dtd.call(
+            WidgetPreviewDtdServices.kWidgetPreviewScaffoldServiceRoot,
+            WidgetPreviewScaffoldDtdServices.kCapturePreview,
+            params: <String, Object?>{'previewId': 'card'},
+          ),
+          throwsA(
+            isA<RpcException>().having(
+              (RpcException e) => e.code,
+              'code',
+              WidgetPreviewScaffoldDtdServices.kCaptureUnavailableErrorCode,
+            ),
+          ),
+        );
+
+        dtd.onCapturePreview =
+            (scaffold_preview.PreviewCaptureRequest req) async {
+              receivedRequest = req;
+              return const scaffold_preview.CapturePreviewResponse(
+                diagnostics: <scaffold_preview.PreviewDiagnostic>[
+                  scaffold_preview.PreviewDiagnostic(
+                    kind: .textTruncated,
+                    phase: .layout,
+                    severity: .warning,
+                    summary: 'Text truncated',
+                    targetType: 'RenderParagraph',
+                  ),
+                ],
+                hasErrors: false,
+                imageBase64: 'cG5n',
+                name: 'Card',
+                pixelRatio: 2.0,
+                previewId: 'package:my_app/card.dart::card',
+                renderedHeight: 120.0,
+                renderedWidth: 240.0,
+              );
+            };
+
+        final DTDResponse validResponse = await dtd.dtd.call(
+          WidgetPreviewDtdServices.kWidgetPreviewScaffoldServiceRoot,
+          WidgetPreviewScaffoldDtdServices.kCapturePreview,
+          params: <String, Object?>{
+            'previewId': 'package:my_app/card.dart::card',
+            'brightness': 'dark',
+            'width': 240,
+            'height': 120,
+            'pixelRatio': 2,
+            'textScaleFactor': 1.5,
+            'includeImage': false,
+            'pumpMs': 50,
+          },
+        );
+        expect(receivedRequest?.previewId, 'package:my_app/card.dart::card');
+        expect(receivedRequest?.brightness, Brightness.dark);
+        expect(receivedRequest?.width, 240.0);
+        expect(receivedRequest?.height, 120.0);
+        expect(receivedRequest?.pixelRatio, 2.0);
+        expect(receivedRequest?.textScaleFactor, 1.5);
+        expect(receivedRequest?.includeImage, isFalse);
+        expect(receivedRequest?.pumpMs, 50);
+        expect(validResponse.result, <String, Object?>{
+          'type': scaffold_preview.CapturePreviewResponse.kTypeName,
+          'previewId': 'package:my_app/card.dart::card',
+          'name': 'Card',
+          'renderedWidth': 240.0,
+          'renderedHeight': 120.0,
+          'pixelRatio': 2.0,
+          'imageBase64': 'cG5n',
+          'hasErrors': false,
+          'diagnostics': <Map<String, Object?>>[
+            <String, Object?>{
+              'phase': 'layout',
+              'kind': 'text_truncated',
+              'severity': 'warning',
+              'summary': 'Text truncated',
+              'targetType': 'RenderParagraph',
+            },
+          ],
+        });
       },
     );
   });

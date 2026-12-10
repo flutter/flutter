@@ -22,20 +22,35 @@ import 'package:material_ui/material_ui.dart';
 // packages/flutter_tools/lib/src/widget_preview/dtd_types.dart.
 const _kBrightnessKey = 'brightness';
 const _kColumnKey = 'column';
+const _kDiagnosticsKey = 'diagnostics';
 const _kErrorMessageKey = 'errorMessage';
 const _kFunctionNameKey = 'functionName';
 const _kGroupKey = 'group';
 const _kHasErrorKey = 'hasError';
+const _kHasErrorsKey = 'hasErrors';
 const _kHeightKey = 'height';
 const _kHorizontalAxis = 'horizontal';
 const _kIdKey = 'id';
+const _kImageBase64Key = 'imageBase64';
+const _kKindKey = 'kind';
 const _kLibraryUriKey = 'libraryUri';
 const _kLineKey = 'line';
 const _kMultiPreviewIndexKey = 'multiPreviewIndex';
 const _kNameKey = 'name';
+const _kOverflowAxisKey = 'overflowAxis';
+const _kOverflowPixelsKey = 'overflowPixels';
+const _kOverflowSideKey = 'overflowSide';
 const _kPackageNameKey = 'packageName';
+const _kPhaseKey = 'phase';
+const _kPixelRatioKey = 'pixelRatio';
+const _kPreviewIdKey = 'previewId';
 const _kPreviewsKey = 'previews';
+const _kRenderedHeightKey = 'renderedHeight';
+const _kRenderedWidthKey = 'renderedWidth';
 const _kScriptUriKey = 'scriptUri';
+const _kSeverityKey = 'severity';
+const _kSummaryKey = 'summary';
+const _kTargetTypeKey = 'targetType';
 const _kTextScaleFactorKey = 'textScaleFactor';
 const _kTypeKey = 'type';
 const _kVerticalAxis = 'vertical';
@@ -251,16 +266,39 @@ enum PreviewDiagnosticPhase {
 /// Classification of a [PreviewDiagnostic].
 enum PreviewDiagnosticKind {
   /// Analyzer or compiler error preventing preview rendering.
-  compileError,
+  compileError('compile_error'),
 
   /// Unhandled Dart or Flutter framework exception.
-  exception,
+  exception('exception'),
 
   /// Preview widget attempted to expand infinitely under unbounded constraints.
-  unconstrained,
+  unconstrained('unconstrained'),
 
   /// `RenderFlex` or render-box paint overflow.
-  overflow,
+  overflow('overflow'),
+
+  /// Preview rendered with zero width or zero height.
+  zeroSize('zero_size'),
+
+  /// `RenderParagraph` exceeded `maxLines` and truncated text.
+  textTruncated('text_truncated'),
+
+  /// Additional layout/paint frame remained scheduled when capture settled.
+  pendingFrame('pending_frame');
+
+  const PreviewDiagnosticKind(this.wireValue);
+
+  /// Snake-case wire representation serialized in JSON responses.
+  final String wireValue;
+}
+
+/// Severity level of a [PreviewDiagnostic].
+enum PreviewDiagnosticSeverity {
+  /// Fatal or blocking diagnostic that marks a snapshot as failed.
+  error,
+
+  /// Non-blocking layout or accessibility advisory warning.
+  warning,
 }
 
 /// Structured diagnostic captured while compiling, building, laying out, or
@@ -274,6 +312,7 @@ class PreviewDiagnostic {
     this.overflowAxis,
     this.overflowPixels,
     this.overflowSide,
+    this.severity = .error,
     this.targetType,
   });
 
@@ -300,6 +339,9 @@ class PreviewDiagnostic {
 
   /// Lifecycle phase in which the diagnostic occurred.
   final PreviewDiagnosticPhase phase;
+
+  /// Severity of the diagnostic (defaults to `.error`).
+  final PreviewDiagnosticSeverity severity;
 
   /// Concise human-readable description of the diagnostic.
   final String summary;
@@ -347,6 +389,7 @@ class PreviewDiagnostic {
     overflowPixels,
     overflowSide,
     phase,
+    severity,
     summary,
     targetType,
   );
@@ -357,6 +400,17 @@ class PreviewDiagnostic {
   @override
   bool operator ==(Object other) =>
       other is PreviewDiagnostic && _equalityKey == other._equalityKey;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    _kPhaseKey: phase.name,
+    _kKindKey: kind.wireValue,
+    _kSeverityKey: severity.name,
+    _kSummaryKey: summary,
+    _kOverflowPixelsKey: ?overflowPixels,
+    _kOverflowSideKey: ?overflowSide,
+    _kOverflowAxisKey: ?overflowAxis,
+    _kTargetTypeKey: ?targetType,
+  };
 }
 
 /// Metadata and error summary for a single discovered widget preview instance.
@@ -422,4 +476,108 @@ extension type const PreviewListResponse.fromJson(Map<String, Object?> _json) {
 
   /// Returns the underlying JSON-serializable map representation.
   Map<String, Object?> toJson() => _json;
+}
+
+/// Parameters for capturing an off-screen snapshot and diagnostics of a single
+/// widget preview.
+@immutable
+class PreviewCaptureRequest {
+  const PreviewCaptureRequest({
+    required this.previewId,
+    this.brightness,
+    this.height,
+    this.includeImage = true,
+    this.pixelRatio = kDefaultPixelRatio,
+    this.pumpMs,
+    this.textScaleFactor,
+    this.width,
+  });
+
+  /// Default device pixel ratio used when none is specified by the caller.
+  static const kDefaultPixelRatio = 1.0;
+
+  /// Optional theme brightness override applied during capture.
+  final Brightness? brightness;
+
+  /// Optional viewport height override in logical pixels.
+  final double? height;
+
+  /// Whether to rasterize and return a base64-encoded PNG image.
+  final bool includeImage;
+
+  /// Device pixel ratio used during rasterization.
+  final double pixelRatio;
+
+  /// Canonical preview ID or unique shorthand preview name to capture.
+  final String previewId;
+
+  /// Optional settle delay in milliseconds before capturing the final frame.
+  final int? pumpMs;
+
+  /// Optional text scale factor override applied during capture.
+  final double? textScaleFactor;
+
+  /// Optional viewport width override in logical pixels.
+  final double? width;
+}
+
+/// DTD response returned by `PreviewScaffold.capturePreview` containing the
+/// rendered dimensions, optional base64-encoded PNG snapshot, and structured
+/// diagnostics for a single widget preview.
+@immutable
+class CapturePreviewResponse {
+  const CapturePreviewResponse({
+    required this.diagnostics,
+    required this.hasErrors,
+    required this.pixelRatio,
+    required this.previewId,
+    required this.renderedHeight,
+    required this.renderedWidth,
+    this.imageBase64,
+    this.name,
+  });
+
+  /// DTD response type discriminator for [CapturePreviewResponse].
+  static const kTypeName = 'CapturePreviewResponse';
+
+  /// Structured compile, build, layout, and paint diagnostics recorded while
+  /// capturing this preview.
+  final List<PreviewDiagnostic> diagnostics;
+
+  /// Whether any error-severity diagnostic was recorded during capture.
+  final bool hasErrors;
+
+  /// Base64-encoded PNG image bytes, or `null` when image capture was omitted.
+  final String? imageBase64;
+
+  /// Display name of the captured preview, if configured.
+  final String? name;
+
+  /// Device pixel ratio used to rasterize the captured snapshot.
+  final double pixelRatio;
+
+  /// Canonical identifier of the captured preview.
+  final String previewId;
+
+  /// Rendered logical height of the captured preview surface.
+  final double renderedHeight;
+
+  /// Rendered logical width of the captured preview surface.
+  final double renderedWidth;
+
+  /// Returns the underlying JSON-serializable map representation.
+  Map<String, Object?> toJson() => <String, Object?>{
+    _kTypeKey: kTypeName,
+    _kPreviewIdKey: previewId,
+    _kNameKey: name,
+    _kRenderedWidthKey: renderedWidth,
+    _kRenderedHeightKey: renderedHeight,
+    _kPixelRatioKey: pixelRatio,
+    _kImageBase64Key: imageBase64,
+    _kHasErrorsKey: hasErrors,
+    _kDiagnosticsKey: <Map<String, Object?>>[
+      for (final PreviewDiagnostic diagnostic in diagnostics)
+        diagnostic.toJson(),
+    ],
+  };
 }

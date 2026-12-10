@@ -2,9 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert'
     show base64Decode, base64Encode, jsonDecode, jsonEncode, utf8;
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
@@ -14,14 +16,17 @@ import 'package:flutter/gestures.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' as legacy_material show Theme, ThemeData;
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widget_previews.dart';
+import 'package:json_rpc_2/json_rpc_2.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:stack_trace/stack_trace.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import 'package:widget_preview_scaffold/src/dtd/dtd_services.dart';
 import 'package:widget_preview_scaffold/src/dtd/editor_service.dart';
 import 'package:widget_preview_scaffold/src/split.dart';
 import 'package:widget_preview_scaffold/src/theme/ide_theme.dart';
@@ -193,11 +198,16 @@ class PreviewWidget extends StatelessWidget {
     required this.preview,
     required this.child,
     this.onDiagnostic,
+    this.suppressErrorForwarding = false,
   });
 
   final WidgetPreview preview;
   final Widget child;
   final ValueChanged<PreviewDiagnostic>? onDiagnostic;
+
+  /// Whether framework errors scoped to this preview should omit forwarding to
+  /// the outer [FlutterError.onError] handler.
+  final bool suppressErrorForwarding;
 
   @override
   StatelessElement createElement() => PreviewWidgetElement(this);
@@ -234,6 +244,9 @@ class PreviewWidgetElement extends StatelessElement {
   /// The [PreviewWidgetElement] currently executing [mount], [update], or
   /// [performRebuild] on the call stack, if any.
   static PreviewWidgetElement? activeBuildingElement;
+
+  bool get suppressErrorForwarding =>
+      (widget as PreviewWidget).suppressErrorForwarding;
 
   void reportDiagnostic(PreviewDiagnostic diagnostic) {
     (widget as PreviewWidget).onDiagnostic?.call(diagnostic);
@@ -478,10 +491,7 @@ class WidgetPreviewWidgetState extends State<WidgetPreviewWidget> {
         ?.findRenderObject();
     if (!_previewBuilderThrew &&
         (rootRenderObject == null ||
-            !_anyRenderObject(
-              rootRenderObject,
-              (RenderObject node) => node is RenderErrorBox,
-            ))) {
+            !_hasDescendantRenderErrorBox(rootRenderObject))) {
       widget.controller.clearDiagnostics(
         widget.preview,
         where: (PreviewDiagnostic d) => d.phase == .build,
@@ -502,14 +512,7 @@ class WidgetPreviewWidgetState extends State<WidgetPreviewWidget> {
   }
 
   void _handleLayoutError(Object error, StackTrace stackTrace) {
-    final PreviewDiagnosticKind kind =
-        error is UnconstrainedWidgetPreviewException ||
-            _isUnconstrainedError(error)
-        ? .unconstrained
-        : .exception;
-    _recordDiagnostic(
-      PreviewDiagnostic(kind: kind, phase: .layout, summary: error.toString()),
-    );
+    _recordDiagnostic(_layoutErrorDiagnostic(error));
     if (_layoutError != null) {
       return;
     }
@@ -882,6 +885,26 @@ class WidgetPreviewTheming extends StatelessWidget {
   }
 }
 
+MediaQueryData _applyPreviewMediaQueryOverrides({
+  required MediaQueryData base,
+  required Brightness brightness,
+  double? height,
+  double? pixelRatio,
+  double? textScaleFactor,
+  double? width,
+}) {
+  return base.copyWith(
+    devicePixelRatio: pixelRatio,
+    platformBrightness: brightness,
+    size: width != null || height != null
+        ? Size(width ?? base.size.width, height ?? base.size.height)
+        : null,
+    textScaler: textScaleFactor != null
+        ? TextScaler.linear(textScaleFactor)
+        : null,
+  );
+}
+
 /// Wraps the previewed [child] with the correct [MediaQueryData] overrides
 /// based on [preview] and the current device [Brightness].
 class WidgetPreviewMediaQueryOverride extends StatelessWidget {
@@ -902,27 +925,16 @@ class WidgetPreviewMediaQueryOverride extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final WidgetPreview(
-      :double? finiteWidth,
-      :double? finiteHeight,
-      :double? finiteTextScaleFactor,
-    ) = preview;
     return ValueListenableBuilder<Brightness>(
       valueListenable: brightnessListenable,
       builder: (BuildContext context, Brightness brightness, _) {
-        final MediaQueryData base = MediaQuery.of(context);
         return MediaQuery(
-          data: base.copyWith(
-            platformBrightness: brightness,
-            size: finiteWidth != null || finiteHeight != null
-                ? Size(
-                    finiteWidth ?? base.size.width,
-                    finiteHeight ?? base.size.height,
-                  )
-                : null,
-            textScaler: finiteTextScaleFactor != null
-                ? TextScaler.linear(finiteTextScaleFactor)
-                : null,
+          data: _applyPreviewMediaQueryOverrides(
+            base: MediaQuery.of(context),
+            brightness: brightness,
+            height: preview.finiteHeight,
+            textScaleFactor: preview.finiteTextScaleFactor,
+            width: preview.finiteWidth,
           ),
           // Use mediaQueryPreview instead of preview to avoid capturing preview
           // and creating an infinite loop.
@@ -1198,6 +1210,7 @@ class _WidgetPreviewWrapper extends SingleChildRenderObjectWidget {
     this.onLayoutSuccess,
     this.onPaintDiagnostic,
     this.onPaintStart,
+    this.suppressErrorForwarding = false,
   });
 
   /// The size of the previewer render surface.
@@ -1215,6 +1228,10 @@ class _WidgetPreviewWrapper extends SingleChildRenderObjectWidget {
   /// Callback invoked before painting the child subtree.
   final VoidCallback? onPaintStart;
 
+  /// Whether framework errors captured in this wrapper should omit forwarding
+  /// to the outer [FlutterError.onError] handler.
+  final bool suppressErrorForwarding;
+
   @override
   RenderObject createRenderObject(BuildContext context) {
     return _WidgetPreviewWrapperBox(
@@ -1223,6 +1240,7 @@ class _WidgetPreviewWrapper extends SingleChildRenderObjectWidget {
       onPaintDiagnostic: onPaintDiagnostic,
       onPaintStart: onPaintStart,
       previewerConstraints: previewerConstraints,
+      suppressErrorForwarding: suppressErrorForwarding,
       child: null,
     );
   }
@@ -1237,6 +1255,7 @@ class _WidgetPreviewWrapper extends SingleChildRenderObjectWidget {
       ..onLayoutSuccess = onLayoutSuccess
       ..onPaintDiagnostic = onPaintDiagnostic
       ..onPaintStart = onPaintStart
+      ..suppressErrorForwarding = suppressErrorForwarding
       ..setPreviewerConstraints(previewerConstraints);
   }
 }
@@ -1250,13 +1269,14 @@ class _WidgetPreviewWrapperBox extends RenderShiftedBox {
     this.onLayoutSuccess,
     this.onPaintDiagnostic,
     this.onPaintStart,
+    this.suppressErrorForwarding = false,
   }) : super(child);
 
-  /// Whether a [_WidgetPreviewWrapperBox] is actively executing [performLayout].
+  /// The [_WidgetPreviewWrapperBox] actively executing [performLayout], if any.
   ///
   /// Used by [_WidgetPreviewScaffoldState._handleFlutterError] to scope layout
   /// error interception to preview subtrees.
-  static bool isPerformingPreviewLayout = false;
+  static _WidgetPreviewWrapperBox? activeLayoutBox;
 
   /// The [_WidgetPreviewWrapperBox] actively executing [paint], if any.
   static _WidgetPreviewWrapperBox? activePaintingBox;
@@ -1273,6 +1293,7 @@ class _WidgetPreviewWrapperBox extends RenderShiftedBox {
   VoidCallback? onLayoutSuccess;
   ValueChanged<PreviewDiagnostic>? onPaintDiagnostic;
   VoidCallback? onPaintStart;
+  bool suppressErrorForwarding;
 
   BoxConstraints _constraintOverride = const BoxConstraints();
   BoxConstraints _previewerConstraints;
@@ -1322,9 +1343,9 @@ class _WidgetPreviewWrapperBox extends RenderShiftedBox {
       return;
     }
     final updatedConstraints = _constraintOverride.enforce(constraints);
-    final previousIsPerforming = isPerformingPreviewLayout;
+    final _WidgetPreviewWrapperBox? previousLayoutBox = activeLayoutBox;
     final previousReportedError = reportedPreviewLayoutError;
-    isPerformingPreviewLayout = true;
+    activeLayoutBox = this;
     reportedPreviewLayoutError = null;
     try {
       child.layout(updatedConstraints, parentUsesSize: true);
@@ -1352,7 +1373,7 @@ class _WidgetPreviewWrapperBox extends RenderShiftedBox {
       size = constraints.constrain(_errorSizeFor(_previewerConstraints));
       onLayoutError?.call(layoutError, layoutStackTrace);
     } finally {
-      isPerformingPreviewLayout = previousIsPerforming;
+      activeLayoutBox = previousLayoutBox;
       reportedPreviewLayoutError = previousReportedError;
     }
   }
@@ -1528,14 +1549,19 @@ class WidgetPreviewScaffold extends StatefulWidget {
 }
 
 class _WidgetPreviewScaffoldState extends State<WidgetPreviewScaffold> {
+  static const _kOffscreenStageOffset = -100000.0;
+  static const _kMaxCaptureRasterDimension = 4096.0;
+
   WebViewController? _webViewController;
   FlutterExceptionHandler? _originalOnError;
+  final _activeStageSession = ValueNotifier<_StageCaptureSession?>(null);
 
   @override
   void initState() {
     super.initState();
     _originalOnError = FlutterError.onError;
     FlutterError.onError = _handleFlutterError;
+    widget.controller.attachStageCaptureHost(_captureStagedPreview);
     if (widget.enableWebView) {
       _webViewController = WebViewController()
         ..loadRequest(widget.controller.devToolsUri);
@@ -1543,16 +1569,235 @@ class _WidgetPreviewScaffoldState extends State<WidgetPreviewScaffold> {
   }
 
   @override
+  void didUpdateWidget(WidgetPreviewScaffold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.detachStageCaptureHost(_captureStagedPreview);
+      widget.controller.attachStageCaptureHost(_captureStagedPreview);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.controller.detachStageCaptureHost(_captureStagedPreview);
+    _activeStageSession.dispose();
     if (FlutterError.onError == _handleFlutterError) {
       FlutterError.onError = _originalOnError;
     }
     super.dispose();
   }
 
+  void _checkMountedForCapture() {
+    if (!mounted) {
+      throw RpcException(
+        WidgetPreviewScaffoldDtdServices.kCaptureUnavailableErrorCode,
+        'WidgetPreviewScaffold is not currently mounted.',
+      );
+    }
+  }
+
+  Future<void> _pumpStageFrame({bool scheduleFrame = true}) async {
+    final SchedulerBinding scheduler = SchedulerBinding.instance;
+    final Duration timeout = widget.controller.stageFrameTimeout;
+    try {
+      if (scheduler.schedulerPhase == SchedulerPhase.postFrameCallbacks) {
+        await Future<void>.value();
+      }
+      if (scheduler.schedulerPhase != SchedulerPhase.idle) {
+        await scheduler.endOfFrame.timeout(timeout);
+      }
+      if (scheduleFrame) {
+        final Future<void> frameCompleted = scheduler.endOfFrame;
+        scheduler.scheduleWarmUpFrame();
+        await frameCompleted.timeout(timeout);
+      }
+    } on TimeoutException {
+      throw RpcException(
+        WidgetPreviewScaffoldDtdServices.kCaptureTimeoutErrorCode,
+        'Timed out waiting for widget preview frame to render.',
+      );
+    }
+  }
+
+  Future<CapturePreviewResponse> _captureStagedPreview({
+    required WidgetPreview preview,
+    required PreviewCaptureRequest request,
+  }) async {
+    _checkMountedForCapture();
+    await _pumpStageFrame(scheduleFrame: false);
+    _checkMountedForCapture();
+    final int baselineTransientCallbackCount =
+        SchedulerBinding.instance.transientCallbackCount;
+    final session = _StageCaptureSession(preview: preview, request: request);
+    _activeStageSession.value = session;
+    try {
+      RenderRepaintBoundary? boundary;
+      var hasErrorBox = false;
+      Future<bool> pumpOnce() async {
+        await _pumpStageFrame();
+        _checkMountedForCapture();
+        boundary =
+            session.boundaryKey.currentContext?.findRenderObject()
+                as RenderRepaintBoundary?;
+        hasErrorBox =
+            boundary == null || _hasDescendantRenderErrorBox(boundary!);
+        return !hasErrorBox &&
+            !session.hasBuildError &&
+            !session.hasLayoutError;
+      }
+
+      Future<bool> pumpAndInspect() async {
+        final bool ok = await pumpOnce();
+        if (ok && (boundary!.debugNeedsLayout || boundary!.debugNeedsPaint)) {
+          return pumpOnce();
+        }
+        return ok;
+      }
+
+      var ok = await pumpAndInspect();
+      if (ok) {
+        if (request.pumpMs case final int rawPumpMs when rawPumpMs > 0) {
+          final int clampedPumpMs = rawPumpMs.clamp(
+            0,
+            widget.controller.maxCapturePumpMs,
+          );
+          await Future<void>.delayed(Duration(milliseconds: clampedPumpMs));
+          _checkMountedForCapture();
+          session.clearTransientDiagnostics();
+          if (boundary case final RenderRepaintBoundary current
+              when current.attached) {
+            // Reset DebugOverflowIndicatorMixin._overflowReportNeeded so
+            // persistent overflows re-report after clearing frame-1 diagnostics.
+            current.reassemble();
+          }
+          ok = await pumpAndInspect();
+        }
+      }
+
+      if (hasErrorBox && !session.hasBuildError && !session.hasLayoutError) {
+        session.recordDiagnostic(
+          const PreviewDiagnostic(
+            kind: .exception,
+            phase: .build,
+            summary:
+                'An unexpected error occurred while building the widget preview.',
+          ),
+        );
+      }
+      final RenderRepaintBoundary? validBoundary = ok ? boundary : null;
+      final double renderedWidth =
+          validBoundary != null && validBoundary.hasSize
+          ? validBoundary.size.width
+          : 0.0;
+      final double renderedHeight =
+          validBoundary != null && validBoundary.hasSize
+          ? validBoundary.size.height
+          : 0.0;
+
+      if (validBoundary != null) {
+        if (renderedWidth <= 0 || renderedHeight <= 0) {
+          session.recordDiagnostic(
+            PreviewDiagnostic(
+              kind: .zeroSize,
+              phase: .layout,
+              summary:
+                  'Preview rendered with zero size (${renderedWidth}x$renderedHeight).',
+            ),
+          );
+        } else {
+          _auditRenderedSubtree(validBoundary, session);
+        }
+        if (SchedulerBinding.instance.transientCallbackCount >
+            baselineTransientCallbackCount) {
+          session.recordDiagnostic(
+            const PreviewDiagnostic(
+              kind: .pendingFrame,
+              phase: .paint,
+              severity: .warning,
+              summary:
+                  'Preview still has an active animation/frame callback after pump; pass pumpMs to settle.',
+            ),
+          );
+        }
+      }
+
+      String? imageBase64;
+      double reportedPixelRatio = request.pixelRatio;
+      if (request.includeImage &&
+          validBoundary != null &&
+          !session.hasPaintException &&
+          validBoundary.hasSize &&
+          !validBoundary.debugNeedsPaint &&
+          renderedWidth > 0 &&
+          renderedHeight > 0) {
+        final double maxDimension = math.max(renderedWidth, renderedHeight);
+        final double rasterPixelRatio =
+            maxDimension * request.pixelRatio > _kMaxCaptureRasterDimension
+            ? _kMaxCaptureRasterDimension / maxDimension
+            : request.pixelRatio;
+        try {
+          final ui.Image image = await validBoundary.toImage(
+            pixelRatio: rasterPixelRatio,
+          );
+          try {
+            final ByteData? byteData = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            if (byteData != null) {
+              imageBase64 = base64Encode(Uint8List.sublistView(byteData));
+              reportedPixelRatio = rasterPixelRatio;
+            } else {
+              session.recordDiagnostic(
+                const PreviewDiagnostic(
+                  kind: .exception,
+                  phase: .paint,
+                  summary: 'Failed to encode captured preview image as PNG.',
+                ),
+              );
+            }
+          } finally {
+            image.dispose();
+          }
+        } on Object catch (error) {
+          session.recordDiagnostic(
+            PreviewDiagnostic(
+              kind: .exception,
+              phase: .paint,
+              summary: error.toString(),
+            ),
+          );
+        }
+        _checkMountedForCapture();
+      }
+
+      final List<PreviewDiagnostic> diagnostics =
+          List<PreviewDiagnostic>.unmodifiable(session.diagnostics);
+      final bool hasErrors = diagnostics.any(
+        (PreviewDiagnostic d) => d.severity == .error,
+      );
+      _activeStageSession.value = null;
+      await _pumpStageFrame();
+      return CapturePreviewResponse(
+        diagnostics: diagnostics,
+        hasErrors: hasErrors,
+        imageBase64: imageBase64,
+        name: preview.name,
+        pixelRatio: reportedPixelRatio,
+        previewId: preview.id,
+        renderedHeight: renderedHeight,
+        renderedWidth: renderedWidth,
+      );
+    } finally {
+      if (mounted && identical(_activeStageSession.value, session)) {
+        _activeStageSession.value = null;
+      }
+    }
+  }
+
   void _handleFlutterError(FlutterErrorDetails details) {
     FlutterErrorDetails forwardedDetails = details;
-    if (_WidgetPreviewWrapperBox.isPerformingPreviewLayout) {
+    if (_WidgetPreviewWrapperBox.activeLayoutBox
+        case final _WidgetPreviewWrapperBox layoutBox) {
       if (_WidgetPreviewWrapperBox.reportedPreviewLayoutError != null) {
         return;
       }
@@ -1568,6 +1813,9 @@ class _WidgetPreviewScaffoldState extends State<WidgetPreviewScaffold> {
           details.exception,
           stackTrace,
         );
+      }
+      if (layoutBox.suppressErrorForwarding) {
+        return;
       }
     } else {
       final String message = details.exceptionAsString();
@@ -1590,6 +1838,9 @@ class _WidgetPreviewScaffoldState extends State<WidgetPreviewScaffold> {
             ),
           );
         }
+        if (paintingBox.suppressErrorForwarding) {
+          return;
+        }
       } else if (overflows.isNotEmpty) {
         final PreviewWidgetElement? element = _findEnclosingPreviewElement(
           details,
@@ -1598,23 +1849,38 @@ class _WidgetPreviewScaffoldState extends State<WidgetPreviewScaffold> {
           for (final PreviewDiagnostic overflow in overflows) {
             element.reportDiagnostic(overflow);
           }
+          if (element.suppressErrorForwarding) {
+            return;
+          }
         }
       } else {
         final String? contextDescription = details.context?.toDescription();
+        final bool isLayoutError =
+            contextDescription == _kPerformLayoutContext ||
+            contextDescription == _kPerformResizeContext;
+        final bool isPaintError = contextDescription == _kPaintingContext;
         final bool isBuildError =
             contextDescription != null &&
             contextDescription.startsWith(_kBuildingContextPrefix);
-        final PreviewWidgetElement? buildingElement =
-            PreviewWidgetElement.activeBuildingElement ??
-            (isBuildError ? _findEnclosingPreviewElement(details) : null);
-        if (buildingElement != null && buildingElement.mounted) {
-          buildingElement.reportDiagnostic(
-            PreviewDiagnostic(
-              kind: .exception,
-              phase: .build,
-              summary: resolvedSummary,
-            ),
+        final PreviewWidgetElement? element = isLayoutError || isPaintError
+            ? _findEnclosingPreviewElement(details)
+            : (PreviewWidgetElement.activeBuildingElement ??
+                  (isBuildError
+                      ? _findEnclosingPreviewElement(details)
+                      : null));
+        if (element != null && element.mounted) {
+          element.reportDiagnostic(
+            isLayoutError
+                ? _layoutErrorDiagnostic(details.exception)
+                : PreviewDiagnostic(
+                    kind: .exception,
+                    phase: isPaintError ? .paint : .build,
+                    summary: resolvedSummary,
+                  ),
           );
+          if (element.suppressErrorForwarding) {
+            return;
+          }
         }
       }
     }
@@ -1637,39 +1903,61 @@ class _WidgetPreviewScaffoldState extends State<WidgetPreviewScaffold> {
       ),
       themeMode: widget.ideTheme.isDarkMode ? ThemeMode.dark : ThemeMode.light,
       home: Material(
-        child: OutlineDecoration.onlyTop(
-          child: ValueListenableBuilder(
-            valueListenable: widget.controller.widgetInspectorVisible,
-            builder: (context, widgetInspectorVisible, previewView) {
-              if (!widgetInspectorVisible) {
-                return previewView!;
-              }
-              return SplitPane(
-                axis: Axis.horizontal,
-                initialFractions: const [0.7, 0.3],
-                children: [
-                  OutlineDecoration.onlyRight(child: previewView!),
-                  OutlineDecoration.onlyLeft(
-                    child: widget.enableWebView
-                        ? WebViewWidget(controller: _webViewController!)
-                        : Container(),
-                  ),
-                ],
-              );
-            },
-            // Display the previewer
-            child: Column(
-              children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(8.0),
-                    child: WidgetPreviews(controller: widget.controller),
-                  ),
+        child: Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            OutlineDecoration.onlyTop(
+              child: ValueListenableBuilder(
+                valueListenable: widget.controller.widgetInspectorVisible,
+                builder: (context, widgetInspectorVisible, previewView) {
+                  if (!widgetInspectorVisible) {
+                    return previewView!;
+                  }
+                  return SplitPane(
+                    axis: Axis.horizontal,
+                    initialFractions: const [0.7, 0.3],
+                    children: [
+                      OutlineDecoration.onlyRight(child: previewView!),
+                      OutlineDecoration.onlyLeft(
+                        child: widget.enableWebView
+                            ? WebViewWidget(controller: _webViewController!)
+                            : Container(),
+                      ),
+                    ],
+                  );
+                },
+                // Display the previewer
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.all(8.0),
+                        child: WidgetPreviews(controller: widget.controller),
+                      ),
+                    ),
+                    WidgetPreviewControls(controller: widget.controller),
+                  ],
                 ),
-                WidgetPreviewControls(controller: widget.controller),
-              ],
+              ),
             ),
-          ),
+            Positioned(
+              left: _kOffscreenStageOffset,
+              top: _kOffscreenStageOffset,
+              child: ValueListenableBuilder<_StageCaptureSession?>(
+                valueListenable: _activeStageSession,
+                builder: (context, session, _) {
+                  if (session == null) {
+                    return const SizedBox.shrink();
+                  }
+                  return _StagedPreviewHost(
+                    key: ObjectKey(session),
+                    session: session,
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1805,6 +2093,43 @@ class WidgetPreviews extends StatelessWidget {
 
 const _kOverflowingSuffix = ' OVERFLOWING';
 const _kBuildingContextPrefix = 'building ';
+const _kPerformLayoutContext = 'during performLayout()';
+const _kPerformResizeContext = 'during performResize()';
+const _kPaintingContext = 'during paint()';
+const _kMaxSubtreeWarnings = 5;
+const _kMaxTruncatedTextChars = 40;
+
+void _auditRenderedSubtree(
+  RenderRepaintBoundary root,
+  _StageCaptureSession session,
+) {
+  var truncatedCount = 0;
+
+  void visit(RenderObject node) {
+    if (truncatedCount >= _kMaxSubtreeWarnings) {
+      return;
+    }
+    if (node is RenderParagraph && node.didExceedMaxLines) {
+      truncatedCount++;
+      final String plainText = node.text.toPlainText();
+      final String snippet = plainText.length > _kMaxTruncatedTextChars
+          ? '${plainText.substring(0, _kMaxTruncatedTextChars)}...'
+          : plainText;
+      session.recordDiagnostic(
+        PreviewDiagnostic(
+          kind: .textTruncated,
+          phase: .layout,
+          severity: .warning,
+          targetType: 'RenderParagraph',
+          summary: 'Text truncated ("$snippet").',
+        ),
+      );
+    }
+    node.visitChildren(visit);
+  }
+
+  root.visitChildren(visit);
+}
 
 bool _anyRenderObject(RenderObject root, bool Function(RenderObject) test) {
   if (test(root)) {
@@ -1818,6 +2143,9 @@ bool _anyRenderObject(RenderObject root, bool Function(RenderObject) test) {
   });
   return found;
 }
+
+bool _hasDescendantRenderErrorBox(RenderObject root) =>
+    _anyRenderObject(root, (RenderObject node) => node is RenderErrorBox);
 
 PreviewWidgetElement? _findEnclosingPreviewElement(
   FlutterErrorDetails details,
@@ -1849,4 +2177,136 @@ PreviewWidgetElement? _findEnclosingPreviewElement(
     }
   }
   return null;
+}
+
+PreviewDiagnostic _layoutErrorDiagnostic(Object error) {
+  final PreviewDiagnosticKind kind =
+      error is UnconstrainedWidgetPreviewException ||
+          _isUnconstrainedError(error)
+      ? .unconstrained
+      : .exception;
+  return PreviewDiagnostic(
+    kind: kind,
+    phase: .layout,
+    summary: error.toString(),
+  );
+}
+
+class _StageCaptureSession {
+  _StageCaptureSession({required this.preview, required this.request});
+
+  final boundaryKey = GlobalKey();
+  final diagnostics = <PreviewDiagnostic>{};
+  final WidgetPreview preview;
+  final PreviewCaptureRequest request;
+
+  bool get hasBuildError =>
+      diagnostics.any((PreviewDiagnostic d) => d.phase == .build);
+
+  bool get hasLayoutError => diagnostics.any(
+    (PreviewDiagnostic d) => d.phase == .layout && d.severity == .error,
+  );
+
+  bool get hasPaintException => diagnostics.any(
+    (PreviewDiagnostic d) => d.phase == .paint && d.kind == .exception,
+  );
+
+  void clearTransientDiagnostics() {
+    diagnostics.removeWhere(
+      (PreviewDiagnostic d) => d.phase == .layout || d.phase == .paint,
+    );
+  }
+
+  void recordDiagnostic(PreviewDiagnostic diagnostic) {
+    if (hasBuildError &&
+        diagnostic.phase == .paint &&
+        diagnostic.kind == .overflow) {
+      return;
+    }
+    diagnostics.add(diagnostic);
+  }
+
+  void recordLayoutError(Object error, StackTrace _) {
+    recordDiagnostic(_layoutErrorDiagnostic(error));
+  }
+}
+
+class _StagedPreviewHost extends StatelessWidget {
+  const _StagedPreviewHost({required this.session, super.key});
+
+  final _StageCaptureSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final _StageCaptureSession(
+      :GlobalKey boundaryKey,
+      :WidgetPreview preview,
+      :PreviewCaptureRequest request,
+    ) = session;
+    final Brightness resolvedBrightness =
+        request.brightness ??
+        preview.brightness ??
+        MediaQuery.platformBrightnessOf(context);
+    final double? constrainedWidth = request.width ?? preview.finiteWidth;
+    final double? constrainedHeight = request.height ?? preview.finiteHeight;
+    final double? resolvedTextScaleFactor =
+        request.textScaleFactor ?? preview.finiteTextScaleFactor;
+    late final Widget previewChild;
+    try {
+      previewChild = WidgetPreviewLocalizations(
+        localizationsData: preview.localizations,
+        child: WidgetPreviewTheming(
+          theme: preview.theme,
+          child: Material(
+            type: MaterialType.transparency,
+            child: preview.previewBuilder(),
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      session.recordDiagnostic(
+        PreviewDiagnostic(
+          kind: .exception,
+          phase: .build,
+          summary: error.toString(),
+        ),
+      );
+      previewChild = const SizedBox.shrink();
+    }
+
+    return DefaultAssetBundle(
+      bundle: PreviewAssetBundle(packageName: preview.packageName),
+      child: MediaQuery(
+        data: _applyPreviewMediaQueryOverrides(
+          base: MediaQuery.of(context),
+          brightness: resolvedBrightness,
+          height: constrainedHeight,
+          pixelRatio: request.pixelRatio,
+          textScaleFactor: resolvedTextScaleFactor,
+          width: constrainedWidth,
+        ),
+        child: ScaffoldMessenger(
+          child: RepaintBoundary(
+            key: boundaryKey,
+            child: SizedBox(
+              width: constrainedWidth,
+              height: constrainedHeight,
+              child: _WidgetPreviewWrapper(
+                onLayoutError: session.recordLayoutError,
+                onPaintDiagnostic: session.recordDiagnostic,
+                previewerConstraints: const BoxConstraints(),
+                suppressErrorForwarding: true,
+                child: PreviewWidget(
+                  onDiagnostic: session.recordDiagnostic,
+                  preview: preview,
+                  suppressErrorForwarding: true,
+                  child: previewChild,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

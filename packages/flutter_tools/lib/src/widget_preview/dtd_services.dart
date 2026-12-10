@@ -126,11 +126,28 @@ class WidgetPreviewDtdServices {
   static const kSyncPreviews = 'syncPreviews';
   static const kListPreviews = 'listPreviews';
   static const kGetPreviews = 'getPreviews';
+  static const kCapturePreview = 'capturePreview';
 
   static const kWidgetPreviewConnectedEvent = 'Connected';
   static const kPreviewReloadedEvent = 'PreviewReloaded';
   static const kFullRestart = 'fullRestart';
   static const kFileUri = 'fileUri';
+
+  /// Error code for [RpcException] thrown when a requested preview ID or name
+  /// does not match any registered preview.
+  static const kPreviewNotFoundErrorCode = 101;
+
+  /// Error code for [RpcException] thrown when a shorthand preview name
+  /// matches more than one registered preview.
+  static const kAmbiguousPreviewNameErrorCode = 102;
+
+  /// Error code for [RpcException] thrown when preview capture is unavailable
+  /// (for example when the scaffold is not mounted or disposed).
+  static const kCaptureUnavailableErrorCode = 103;
+
+  /// Error code for [RpcException] thrown when waiting for a staged preview
+  /// frame to render times out.
+  static const kCaptureTimeoutErrorCode = 104;
 
   /// Error code for RpcException thrown when attempting to load a key from
   /// persistent preferences that doesn't have an entry.

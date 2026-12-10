@@ -2,7 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:json_rpc_2/json_rpc_2.dart';
 import 'package:path/path.dart' as path;
 import 'package:widget_preview_scaffold/src/widget_preview_rendering.dart';
 import 'dtd/dtd_services.dart';
@@ -14,6 +17,11 @@ enum LayoutType { gridView, listView }
 typedef WidgetPreviews = Iterable<WidgetPreview>;
 typedef WidgetPreviewGroups = Iterable<WidgetPreviewGroup>;
 typedef PreviewsCallback = WidgetPreviews Function();
+typedef StagePreviewCaptureCallback =
+    Future<CapturePreviewResponse> Function({
+      required WidgetPreview preview,
+      required PreviewCaptureRequest request,
+    });
 
 /// Controller used to process events and determine which previews should be
 /// displayed and how they should be displayed in the [WidgetPreviewScaffold].
@@ -21,11 +29,35 @@ class WidgetPreviewScaffoldController {
   WidgetPreviewScaffoldController({
     required this._previews,
     @visibleForTesting WidgetPreviewScaffoldDtdServices? dtdServicesOverride,
+    @visibleForTesting this.maxCapturePumpMs = kDefaultMaxCapturePumpMs,
+    @visibleForTesting this.stageFrameTimeout = kDefaultStageFrameTimeout,
+    @visibleForTesting this._stageHostTimeout = _kDefaultStageHostTimeout,
   }) : dtdServices = dtdServicesOverride ?? WidgetPreviewScaffoldDtdServices() {
     _refreshPreviewsSnapshot();
-    dtdServices.onGetPreviews = getPreviews;
+    dtdServices
+      ..onGetPreviews = getPreviews
+      ..onCapturePreview = capturePreview;
   }
 
+  static const _kCanonicalIdSeparator = '::';
+
+  /// Default maximum `pumpMs` delay for off-screen preview capture.
+  @visibleForTesting
+  static const kDefaultMaxCapturePumpMs = 2000;
+
+  /// Default timeout for a single off-screen stage frame to render.
+  @visibleForTesting
+  static const kDefaultStageFrameTimeout = Duration(seconds: 5);
+
+  static const _kDefaultStageHostTimeout = Duration(seconds: 10);
+
+  /// Maximum allowed `pumpMs` delay for off-screen preview capture.
+  final int maxCapturePumpMs;
+
+  /// Maximum time to wait for a single off-screen stage frame to complete.
+  final Duration stageFrameTimeout;
+
+  final Duration _stageHostTimeout;
   @visibleForTesting
   static const kFilterBySelectedFilePreference = 'filterBySelectedFile';
 
@@ -46,6 +78,19 @@ class WidgetPreviewScaffoldController {
 
   /// Cleanup internal controller state.
   Future<void> dispose() async {
+    _disposed = true;
+    _stageCaptureHost = null;
+    if (_stageCaptureHostCompleter
+        case final Completer<StagePreviewCaptureCallback> completer
+        when !completer.isCompleted) {
+      completer.completeError(
+        RpcException(
+          WidgetPreviewScaffoldDtdServices.kCaptureUnavailableErrorCode,
+          'WidgetPreviewScaffold is not currently mounted.',
+        ),
+      );
+    }
+    _stageCaptureHostCompleter = null;
     await dtdServices.dispose();
     _diagnosticsByPreview.clear();
     _liveDiagnosticPruners.clear();
@@ -189,6 +234,145 @@ class WidgetPreviewScaffoldController {
       );
     }
     return PreviewListResponse(previews: entries);
+  }
+
+  var _disposed = false;
+  Completer<void>? _activeCapture;
+  StagePreviewCaptureCallback? _stageCaptureHost;
+  Completer<StagePreviewCaptureCallback>? _stageCaptureHostCompleter;
+
+  /// Registers the active [WidgetPreviewScaffold] off-screen staging host.
+  void attachStageCaptureHost(StagePreviewCaptureCallback host) {
+    if (_disposed) {
+      return;
+    }
+    _stageCaptureHost = host;
+    if (_stageCaptureHostCompleter
+        case final Completer<StagePreviewCaptureCallback> completer
+        when !completer.isCompleted) {
+      completer.complete(host);
+    }
+    _stageCaptureHostCompleter = null;
+  }
+
+  /// Unregisters [host] if it matches the currently attached staging host.
+  void detachStageCaptureHost(StagePreviewCaptureCallback host) {
+    if (_stageCaptureHost == host) {
+      _stageCaptureHost = null;
+    }
+  }
+
+  void _checkNotDisposed() {
+    if (_disposed) {
+      throw RpcException(
+        WidgetPreviewScaffoldDtdServices.kCaptureUnavailableErrorCode,
+        'WidgetPreviewScaffold is not currently mounted.',
+      );
+    }
+  }
+
+  Future<StagePreviewCaptureCallback> _waitForStageCaptureHost() async {
+    _checkNotDisposed();
+    if (_stageCaptureHost case final StagePreviewCaptureCallback host) {
+      return host;
+    }
+    final Completer<StagePreviewCaptureCallback> completer =
+        _stageCaptureHostCompleter ??= Completer<StagePreviewCaptureCallback>();
+    try {
+      return await completer.future.timeout(_stageHostTimeout);
+    } on TimeoutException {
+      if (identical(_stageCaptureHostCompleter, completer)) {
+        _stageCaptureHostCompleter = null;
+      }
+      throw RpcException(
+        WidgetPreviewScaffoldDtdServices.kCaptureUnavailableErrorCode,
+        'WidgetPreviewScaffold is not currently mounted.',
+      );
+    }
+  }
+
+  /// Resolves [previewId] against all unfiltered previews.
+  ///
+  /// Matches canonical [WidgetPreview.id] first, falling back to a unique
+  /// [WidgetPreview.name] match when [previewId] does not contain `'::'`.
+  /// Throws an [RpcException] with code `101` when no preview matches or code
+  /// `102` listing candidate canonical IDs when a shorthand name is ambiguous.
+  WidgetPreview resolvePreview(String previewId) {
+    if (previewId.isNotEmpty) {
+      for (final WidgetPreview preview in _cachedPreviews) {
+        if (preview.id == previewId) {
+          return preview;
+        }
+      }
+      if (!previewId.contains(_kCanonicalIdSeparator)) {
+        final nameMatches = <WidgetPreview>[
+          for (final WidgetPreview preview in _cachedPreviews)
+            if (preview.name == previewId) preview,
+        ];
+        if (nameMatches.length == 1) {
+          return nameMatches.single;
+        }
+        if (nameMatches.length > 1) {
+          final candidateIds = <String>[
+            for (final WidgetPreview preview in nameMatches) preview.id,
+          ];
+          throw RpcException(
+            WidgetPreviewScaffoldDtdServices.kAmbiguousPreviewNameErrorCode,
+            'Preview name "$previewId" is ambiguous; specify one of: '
+            '${candidateIds.join(', ')}',
+          );
+        }
+      }
+    }
+    final availableIds = <String>[
+      for (final WidgetPreview preview in _cachedPreviews) preview.id,
+    ];
+    throw RpcException(
+      WidgetPreviewScaffoldDtdServices.kPreviewNotFoundErrorCode,
+      'Preview "$previewId" not found. Available IDs: '
+      '${availableIds.join(', ')}',
+    );
+  }
+
+  /// Stages [request] in the off-screen host serialized across concurrent
+  /// requests, captures its rendered dimensions, optional PNG snapshot, and
+  /// diagnostics, and unmounts the staged preview.
+  Future<CapturePreviewResponse> capturePreview(
+    PreviewCaptureRequest request,
+  ) async {
+    _checkNotDisposed();
+    while (_activeCapture != null) {
+      await _activeCapture!.future;
+      _checkNotDisposed();
+    }
+    final activeCapture = Completer<void>();
+    _activeCapture = activeCapture;
+    try {
+      final WidgetPreview preview = resolvePreview(request.previewId);
+      if (preview.hasError) {
+        return CapturePreviewResponse(
+          diagnostics: <PreviewDiagnostic>[
+            PreviewDiagnostic(
+              kind: .compileError,
+              phase: .compile,
+              summary:
+                  preview.errorMessage ?? '${preview.libraryUri} has errors!',
+            ),
+          ],
+          hasErrors: true,
+          name: preview.name,
+          pixelRatio: request.pixelRatio,
+          previewId: preview.id,
+          renderedHeight: 0.0,
+          renderedWidth: 0.0,
+        );
+      }
+      final StagePreviewCaptureCallback host = await _waitForStageCaptureHost();
+      return await host(preview: preview, request: request);
+    } finally {
+      _activeCapture = null;
+      activeCapture.complete();
+    }
   }
 
   /// Specifies how the previews should be laid out.
