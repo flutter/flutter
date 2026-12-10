@@ -25,4 +25,11 @@ void main() {
       expect(localizations.reorderItemUp, isNotNull);
     });
   }
+
+  testWidgets('Uyghur (ug) uses RTL text direction', (WidgetTester tester) async {
+    final WidgetsLocalizations ug = await GlobalWidgetsLocalizations.delegate.load(
+      const Locale('ug'),
+    );
+    expect(ug.textDirection, TextDirection.rtl);
+  });
 }
