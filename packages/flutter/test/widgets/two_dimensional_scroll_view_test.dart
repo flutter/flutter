@@ -641,14 +641,11 @@ void main() {
       expect(verticalController.position.activity!.velocity, 0.0);
     });
 
-    for (final behavior in <DiagonalDragBehavior>[
-      DiagonalDragBehavior.free,
-      DiagonalDragBehavior.weightedEvent,
-      DiagonalDragBehavior.weightedContinuous,
-    ]) {
+    for (final DiagonalDragBehavior behavior in DiagonalDragBehavior.values) {
       testWidgets('Removing the scroll view during a gesture does not throw with $behavior', (
         WidgetTester tester,
       ) async {
+        // Regression test for https://github.com/flutter/flutter/issues/198047
         late final TwoDimensionalChildBuilderDelegate delegate;
         addTearDown(() => delegate.dispose());
 
@@ -670,7 +667,6 @@ void main() {
           ),
         );
 
-        // Put a pointer down so the pan gesture recognizer is tracking it.
         final TestGesture gesture = await tester.startGesture(
           tester.getCenter(find.byType(TwoDimensionalScrollable)),
         );
