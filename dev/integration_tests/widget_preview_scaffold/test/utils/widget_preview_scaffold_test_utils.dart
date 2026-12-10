@@ -2,13 +2,134 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
+import 'package:flutter/widget_previews.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:widget_preview_scaffold/src/dtd/dtd_services.dart';
 import 'package:widget_preview_scaffold/src/dtd/editor_service.dart';
+import 'package:widget_preview_scaffold/src/theme/ide_theme.dart';
+import 'package:widget_preview_scaffold/src/utils.dart';
+import 'package:widget_preview_scaffold/src/utils/url/url.dart';
 import 'package:widget_preview_scaffold/src/widget_preview.dart';
 import 'package:widget_preview_scaffold/src/widget_preview_rendering.dart';
 import 'package:widget_preview_scaffold/src/widget_preview_scaffold_controller.dart';
+
+WidgetPreview makeTestPreview({
+  required String functionName,
+  required Object? Function() previewFunction,
+  Brightness? brightness,
+  int column = 1,
+  String? fileStem,
+  String group = 'Default',
+  String? libraryUri,
+  int line = 10,
+  PreviewLocalizationsData Function()? localizations,
+  String? name,
+  String packageName = 'my_app',
+  Preview? previewData,
+  String? scriptUri,
+  Size? size,
+  double? textScaleFactor,
+  PreviewThemeData Function()? theme,
+  Widget Function(Widget)? wrapper,
+}) {
+  final String stem = fileStem ?? functionName;
+  final Preview preview =
+      previewData ??
+      Preview(
+        brightness: brightness,
+        group: group,
+        localizations: localizations,
+        name: name,
+        size: size,
+        textScaleFactor: textScaleFactor,
+        theme: theme,
+        wrapper: wrapper,
+      );
+  return buildWidgetPreview(
+    column: column,
+    functionName: functionName,
+    libraryUri: libraryUri ?? 'package:$packageName/$stem.dart',
+    line: line,
+    packageName: packageName,
+    previewFunction: previewFunction,
+    scriptUri: scriptUri ?? 'file:///project/lib/$stem.dart',
+    transformedPreview: preview.transform(),
+  );
+}
+
+WidgetPreview makeTestErrorPreview({
+  required String functionName,
+  int column = 1,
+  bool dependencyHasErrors = false,
+  String? fileStem,
+  String? libraryUri,
+  int line = 10,
+  String packageName = 'my_app',
+  String? scriptUri,
+}) {
+  final String stem = fileStem ?? functionName;
+  return buildWidgetPreviewError(
+    column: column,
+    dependencyHasErrors: dependencyHasErrors,
+    functionName: functionName,
+    libraryUri: libraryUri ?? 'package:$packageName/$stem.dart',
+    line: line,
+    packageName: packageName,
+    scriptUri: scriptUri ?? 'file:///project/lib/$stem.dart',
+  );
+}
+
+Future<WidgetPreviewScaffoldController> pumpTestScaffold(
+  WidgetTester tester, {
+  required PreviewsCallback previews,
+  Uri? baseUri,
+  bool disableSelectedFileFilter = false,
+  FakeWidgetPreviewScaffoldDtdServices? dtdServices,
+  String? fragment,
+  IdeTheme? ideTheme,
+  int maxCapturePumpMs =
+      WidgetPreviewScaffoldController.kDefaultMaxCapturePumpMs,
+  Duration stageFrameTimeout =
+      WidgetPreviewScaffoldController.kDefaultStageFrameTimeout,
+  Duration? stageHostTimeout,
+  Size? viewSize,
+}) async {
+  if (viewSize != null) {
+    tester.view.physicalSize = viewSize;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+  }
+  if (fragment != null) {
+    debugSetUrlFragment(fragment, baseUri: baseUri);
+  }
+  final controller = WidgetPreviewScaffoldController(
+    dtdServicesOverride: dtdServices ?? FakeWidgetPreviewScaffoldDtdServices(),
+    maxCapturePumpMs: maxCapturePumpMs,
+    previews: previews,
+    stageFrameTimeout: stageFrameTimeout,
+    stageHostTimeout: stageHostTimeout ?? const Duration(seconds: 10),
+  );
+  addTearDown(controller.dispose);
+  if (disableSelectedFileFilter &&
+      controller.filterBySelectedFileListenable.value) {
+    await controller.toggleFilterBySelectedFile();
+  }
+  await controller.initialize();
+  await tester.pumpWidget(
+    ideTheme == null
+        ? TestWidgetPreviewScaffold(controller: controller)
+        : WidgetPreviewScaffold(
+            controller: controller,
+            enableWebView: false,
+            ideTheme: ideTheme,
+          ),
+  );
+  await tester.pump();
+  return controller;
+}
 
 class WidgetPreviewerWidgetScaffolding extends StatelessWidget {
   WidgetPreviewerWidgetScaffolding({
@@ -57,7 +178,6 @@ class WidgetPreviewerWidgetScaffolding extends StatelessWidget {
 }
 
 class FakeWidgetPreviewScaffoldDtdServices extends Fake
-    with DtdEditorService
     implements WidgetPreviewScaffoldDtdServices {
   FakeWidgetPreviewScaffoldDtdServices({this.isWindows = false});
 
@@ -65,11 +185,29 @@ class FakeWidgetPreviewScaffoldDtdServices extends Fake
   final preferences = <String, Object?>{};
 
   @override
-  Future<void> connect({Uri? dtdUri}) async {}
+  PreviewListResponse Function({String? fileUri})? onGetPreviews;
+
+  @override
+  Future<CapturePreviewResponse> Function(PreviewCaptureRequest request)?
+  onCapturePreview;
+
+  @override
+  FutureOr<void> Function()? onInPlaceHotReload;
+
+  Uri? lastConnectDtdUri;
+  bool? lastConnectReadOnly;
+
+  @override
+  Future<void> connect({Uri? dtdUri, bool readOnly = false}) async {
+    lastConnectDtdUri = dtdUri;
+    lastConnectReadOnly = readOnly;
+  }
 
   @override
   Future<void> dispose() async {
-    super.dispose();
+    selectedSourceFile.dispose();
+    editorServiceAvailable.dispose();
+    editorTheme.dispose();
   }
 
   bool hotRestartInvoked = false;
@@ -83,9 +221,7 @@ class FakeWidgetPreviewScaffoldDtdServices extends Fake
   ///
   /// Returns null if [uri] can not be resolved.
   @override
-  Future<Uri?> resolveUri(Uri uri) async {
-    return uri;
-  }
+  Future<Uri?> resolveUri(Uri uri) async => uri;
 
   @override
   final bool isWindows;
@@ -98,6 +234,12 @@ class FakeWidgetPreviewScaffoldDtdServices extends Fake
   /// Whether or not the Editor service is available.
   @override
   final ValueNotifier<bool> editorServiceAvailable = ValueNotifier<bool>(true);
+
+  /// The current theming set in the IDE.
+  @override
+  final ValueNotifier<EditorTheme?> editorTheme = ValueNotifier<EditorTheme?>(
+    null,
+  );
 
   /// Tells the editor to navigate to a given code [location].
   ///

@@ -4,7 +4,7 @@
 
 // NOTE: originally from package:devtools_app_shared
 
-Map<String, String> loadQueryParams() => {};
+Map<String, String> loadQueryParams() => <String, String>{};
 
 /// Gets the URL from the browser.
 ///
@@ -14,7 +14,6 @@ String? getWebUrl() => null;
 /// Performs a web redirect using window.location.replace().
 ///
 /// No-op for non-web platforms.
-// Unused parameter lint doesn't make sense for stub files.
 void webRedirect(String url) {}
 
 /// Updates the query parameter with [key] to the new [value], and optionally
@@ -22,3 +21,20 @@ void webRedirect(String url) {}
 ///
 /// No-op for non-web platforms.
 void updateQueryParameter(String key, String? value, {bool reload = false}) {}
+
+String readPlatformUrlFragment() => Uri.base.fragment;
+
+Uri readPlatformBaseUri() => Uri.base;
+
+Stream<String>? get platformUrlFragmentChanges => null;
+
+void reloadPlatformWindow() {}
+
+bool replacePlatformUrl(Uri updatedUri) => false;
+
+int? readPlatformInitialLiveRevision() => null;
+
+Future<int?> hotReloadPlatformLiveModules({
+  required String expectedScaffoldStream,
+  required int sinceRevision,
+}) async => null;
