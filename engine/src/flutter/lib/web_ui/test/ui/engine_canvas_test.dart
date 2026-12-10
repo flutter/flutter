@@ -628,6 +628,97 @@ Future<void> testMain() async {
       );
     }
   });
+
+  test('clipRect anti-aliases by default', () async {
+    final _Pixels pixels = await _rasterize(40, 40, (ui.Canvas canvas) {
+      canvas.clipRect(const ui.Rect.fromLTRB(5.5, 5.5, 34.5, 34.5));
+      canvas.drawColor(const ui.Color(0xFFFF0000), ui.BlendMode.srcOver);
+    });
+
+    for (final (int x, int y) in <(int, int)>[(5, 20), (34, 20), (20, 5), (20, 34)]) {
+      expect(
+        pixels.alphaAt(x, y),
+        _fractionalAlpha,
+        reason: 'the default clip edge half-covers pixel ($x, $y)',
+      );
+    }
+    expect(pixels.alphaAt(20, 20), 255);
+  });
+
+  test('clipRect honors doAntiAlias on whole bounds scaled to fractional device bounds', () async {
+    // Scaling by 1.5 moves the whole-number edges 5 and 21 to 7.5 and 31.5.
+    Future<_Pixels> clipAndFill({required bool doAntiAlias}) {
+      return _rasterize(40, 40, (ui.Canvas canvas) {
+        canvas.scale(1.5);
+        canvas.clipRect(const ui.Rect.fromLTRB(5, 5, 21, 21), doAntiAlias: doAntiAlias);
+        canvas.drawColor(const ui.Color(0xFFFF0000), ui.BlendMode.srcOver);
+      });
+    }
+
+    final _Pixels antiAliased = await clipAndFill(doAntiAlias: true);
+    for (final (int x, int y) in <(int, int)>[(7, 20), (31, 20), (20, 7), (20, 31)]) {
+      expect(
+        antiAliased.alphaAt(x, y),
+        _fractionalAlpha,
+        reason: 'a scaled anti-aliased clip edge half-covers pixel ($x, $y)',
+      );
+    }
+    expect(antiAliased.alphaAt(20, 20), 255);
+
+    final _Pixels aliased = await clipAndFill(doAntiAlias: false);
+    expect(
+      aliased.fractionalAlphaCount,
+      0,
+      reason: 'a scaled aliased clip covers each pixel fully or not at all',
+    );
+    expect(aliased.alphaAt(20, 20), 255);
+  });
+
+  test('intersected clipRects keep their own doAntiAlias', () async {
+    // An aliased clip with fractional left and right edges intersected with an
+    // anti-aliased clip with fractional top and bottom edges, in both orders.
+    for (final aliasedFirst in <bool>[true, false]) {
+      final _Pixels pixels = await _rasterize(40, 40, (ui.Canvas canvas) {
+        void clipColumns() =>
+            canvas.clipRect(const ui.Rect.fromLTRB(5.5, 0, 34.5, 40), doAntiAlias: false);
+        void clipRows() => canvas.clipRect(const ui.Rect.fromLTRB(0, 5.5, 40, 34.5));
+        if (aliasedFirst) {
+          clipColumns();
+          clipRows();
+        } else {
+          clipRows();
+          clipColumns();
+        }
+        canvas.drawColor(const ui.Color(0xFFFF0000), ui.BlendMode.srcOver);
+      });
+
+      expect(pixels.alphaAt(20, 20), 255);
+      for (final x in <int>[5, 34]) {
+        expect(
+          pixels.alphaAt(x, 20),
+          anyOf(0, 255),
+          reason:
+              'the aliased clip edge fully covers or misses pixel ($x, 20) '
+              '(aliasedFirst: $aliasedFirst)',
+        );
+      }
+      // Impeller rounds the whole combined clip to pixels when an aliased rect
+      // clip follows an anti-aliased one, so only the aliased-first order keeps
+      // its anti-aliased edges there.
+      if (isWimp && !aliasedFirst) {
+        continue;
+      }
+      for (final y in <int>[5, 34]) {
+        expect(
+          pixels.alphaAt(20, y),
+          _fractionalAlpha,
+          reason:
+              'the anti-aliased clip edge half-covers pixel (20, $y) '
+              '(aliasedFirst: $aliasedFirst)',
+        );
+      }
+    }
+  });
 }
 
 final Matcher _fractionalAlpha = allOf(greaterThan(0), lessThan(255));
