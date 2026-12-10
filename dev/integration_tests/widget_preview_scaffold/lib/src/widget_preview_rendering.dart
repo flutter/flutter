@@ -33,8 +33,10 @@ import 'package:widget_preview_scaffold/src/theme/ide_theme.dart';
 import 'package:widget_preview_scaffold/src/theme/theme.dart';
 
 import 'package:widget_preview_scaffold/src/controls.dart';
+import 'package:widget_preview_scaffold/src/embed_preview.dart';
 import 'package:widget_preview_scaffold/src/generated_preview.dart';
 import 'package:widget_preview_scaffold/src/utils.dart';
+import 'package:widget_preview_scaffold/src/utils/url/url.dart';
 import 'package:widget_preview_scaffold/src/widget_preview.dart';
 import 'package:widget_preview_scaffold/src/widget_preview_inspector_service.dart';
 import 'package:widget_preview_scaffold/src/widget_preview_scaffold_controller.dart';
@@ -400,7 +402,7 @@ const _kFallbackPreviewSize = Size(400, 400);
 
 /// Size of the error card for [constraints], falling back to
 /// [_kFallbackPreviewSize] when unbounded.
-Size _errorSizeFor(BoxConstraints constraints) =>
+Size errorPreviewSizeFor(BoxConstraints constraints) =>
     constraints.hasBoundedWidth && constraints.hasBoundedHeight
     ? constraints.biggest
     : _kFallbackPreviewSize;
@@ -615,7 +617,7 @@ class WidgetPreviewWidgetState extends State<WidgetPreviewWidget> {
       preview = WidgetPreviewErrorWidget(
         controller: widget.controller,
         error: error,
-        size: _errorSizeFor(maxSizeConstraints),
+        size: errorPreviewSizeFor(maxSizeConstraints),
         stackTrace: stackTrace,
         title: 'Failed to layout widget preview: ',
       );
@@ -675,7 +677,7 @@ class WidgetPreviewWidgetState extends State<WidgetPreviewWidget> {
             return WidgetPreviewErrorWidget(
               controller: widget.controller,
               error: error,
-              size: _errorSizeFor(maxSizeConstraints),
+              size: errorPreviewSizeFor(maxSizeConstraints),
               stackTrace: stackTrace,
             );
           }
@@ -708,7 +710,7 @@ class WidgetPreviewWidgetState extends State<WidgetPreviewWidget> {
         child: SizedBox(
           width: widget.preview.finiteWidth,
           height: widget.preview.finiteHeight,
-          child: _WidgetPreviewWrapper(
+          child: WidgetPreviewWrapper(
             previewerConstraints: maxSizeConstraints,
             onLayoutError: _handleLayoutError,
             onLayoutSuccess: _handleLayoutSuccess,
@@ -885,7 +887,9 @@ class WidgetPreviewTheming extends StatelessWidget {
   }
 }
 
-MediaQueryData _applyPreviewMediaQueryOverrides({
+/// Returns [base] with preview-specific brightness, size, pixel ratio, and
+/// text scale overrides applied.
+MediaQueryData applyPreviewMediaQueryOverrides({
   required MediaQueryData base,
   required Brightness brightness,
   double? height,
@@ -929,7 +933,7 @@ class WidgetPreviewMediaQueryOverride extends StatelessWidget {
       valueListenable: brightnessListenable,
       builder: (BuildContext context, Brightness brightness, _) {
         return MediaQuery(
-          data: _applyPreviewMediaQueryOverrides(
+          data: applyPreviewMediaQueryOverrides(
             base: MediaQuery.of(context),
             brightness: brightness,
             height: preview.finiteHeight,
@@ -1053,6 +1057,14 @@ class ZoomablePreviewArea extends StatelessWidget {
   final TransformationController transformationController;
   final bool errorThrownDuringTreeConstruction;
 
+  void _setScale(double nextScale) {
+    transformationController.value = Matrix4.diagonal3Values(
+      nextScale,
+      nextScale,
+      1.0,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (errorThrownDuringTreeConstruction) {
@@ -1062,39 +1074,85 @@ class ZoomablePreviewArea extends StatelessWidget {
       listenable: transformationController,
       builder: (context, _) {
         final double scale = transformationController.value.entry(0, 0);
-        return SingleChildScrollView(
-          scrollDirection: Axis.vertical,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: _ScaledLayoutWrapper(scale: scale, child: child),
-          ),
+        return PreviewPointerScrollZoom(
+          zoom: scale,
+          onZoomChanged: _setScale,
+          child: ScaledScrollablePreview(scale: scale, child: child),
         );
       },
     );
   }
 }
 
-class _ScaledLayoutWrapper extends SingleChildRenderObjectWidget {
-  const _ScaledLayoutWrapper({super.child, required this.scale});
+/// Wraps [child] in horizontal (and optionally vertical) scroll views around a
+/// [ScaledPreviewLayout] at [scale], optionally enforcing [minWidth] and
+/// [minHeight] on the scrollable content area.
+class ScaledScrollablePreview extends StatelessWidget {
+  const ScaledScrollablePreview({
+    required this.child,
+    required this.scale,
+    this.includeVerticalScroll = true,
+    this.minHeight = 0.0,
+    this.minWidth = 0.0,
+    super.key,
+  });
+
+  final Widget child;
+  final bool includeVerticalScroll;
+  final double minHeight;
+  final double minWidth;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget scaled = ScaledPreviewLayout(scale: scale, child: child);
+    final Widget content = minWidth > 0.0 || minHeight > 0.0
+        ? ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: minWidth,
+              minHeight: minHeight,
+            ),
+            child: Center(child: scaled),
+          )
+        : scaled;
+    final horizontalScroll = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: content,
+    );
+    if (!includeVerticalScroll) {
+      return horizontalScroll;
+    }
+    return SingleChildScrollView(
+      scrollDirection: Axis.vertical,
+      child: horizontalScroll,
+    );
+  }
+}
+
+/// Scales the painted output, hit-test coordinates, and reported layout box of
+/// [child] by [scale] without altering [child]'s logical layout constraints.
+class ScaledPreviewLayout extends SingleChildRenderObjectWidget {
+  const ScaledPreviewLayout({required this.scale, super.child, super.key});
 
   final double scale;
 
   @override
-  RenderObject createRenderObject(BuildContext context) {
-    return _ScaledLayoutRenderObject(scale: scale);
+  RenderScaledPreviewLayout createRenderObject(BuildContext context) {
+    return RenderScaledPreviewLayout(scale: scale);
   }
 
   @override
   void updateRenderObject(
     BuildContext context,
-    _ScaledLayoutRenderObject renderObject,
+    RenderScaledPreviewLayout renderObject,
   ) {
     renderObject.scale = scale;
   }
 }
 
-class _ScaledLayoutRenderObject extends RenderShiftedBox {
-  _ScaledLayoutRenderObject({required this._scale, RenderBox? child})
+/// Render box backing [ScaledPreviewLayout].
+class RenderScaledPreviewLayout extends RenderShiftedBox {
+  RenderScaledPreviewLayout({required this._scale, RenderBox? child})
     : super(child);
 
   double _scale;
@@ -1202,10 +1260,11 @@ class _ScaledLayoutRenderObject extends RenderShiftedBox {
 // handle unconstrained widgets. This should be reworked.
 /// Wrapper applying a custom render object to force constraints on
 /// unconstrained widgets.
-class _WidgetPreviewWrapper extends SingleChildRenderObjectWidget {
-  const _WidgetPreviewWrapper({
+class WidgetPreviewWrapper extends SingleChildRenderObjectWidget {
+  const WidgetPreviewWrapper({
     required this.previewerConstraints,
     super.child,
+    super.key,
     this.onLayoutError,
     this.onLayoutSuccess,
     this.onPaintDiagnostic,
@@ -1246,11 +1305,8 @@ class _WidgetPreviewWrapper extends SingleChildRenderObjectWidget {
   }
 
   @override
-  void updateRenderObject(
-    BuildContext context,
-    _WidgetPreviewWrapperBox renderObject,
-  ) {
-    renderObject
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _WidgetPreviewWrapperBox)
       ..onLayoutError = onLayoutError
       ..onLayoutSuccess = onLayoutSuccess
       ..onPaintDiagnostic = onPaintDiagnostic
@@ -1354,7 +1410,9 @@ class _WidgetPreviewWrapperBox extends RenderShiftedBox {
         final StackTrace stackTrace,
       )) {
         _hasLayoutError = true;
-        size = constraints.constrain(_errorSizeFor(_previewerConstraints));
+        size = constraints.constrain(
+          errorPreviewSizeFor(_previewerConstraints),
+        );
         onLayoutError?.call(error, stackTrace);
       } else {
         size = constraints.constrain(child.size);
@@ -1370,7 +1428,7 @@ class _WidgetPreviewWrapperBox extends RenderShiftedBox {
                 : error,
             stackTrace,
           );
-      size = constraints.constrain(_errorSizeFor(_previewerConstraints));
+      size = constraints.constrain(errorPreviewSizeFor(_previewerConstraints));
       onLayoutError?.call(layoutError, layoutStackTrace);
     } finally {
       activeLayoutBox = previousLayoutBox;
@@ -1502,14 +1560,17 @@ class PreviewAssetBundle extends PlatformAssetBundle {
 /// the preview scaffold project which prevents us from being able to use hot
 /// restart to iterate on this file.
 Future<void> mainImpl() async {
+  final initialEmbedParams = EmbedPreviewParams.fromCurrentUrl();
   final controller = WidgetPreviewScaffoldController(previews: previews);
   await controller.initialize();
-  // WARNING: do not move this line. This constructor sets
-  // [WidgetInspectorService.instance] to the custom service for the widget
-  // previewer. If [WidgetsFlutterBinding.ensureInitialized()] is invoked before
-  // the custom service is set, inspector service extensions will be registered
-  // against the wrong service.
-  WidgetPreviewScaffoldInspectorService(dtdServices: controller.dtdServices);
+  if (!initialEmbedParams.isEmbed) {
+    // WARNING: do not move this line. This constructor sets
+    // [WidgetInspectorService.instance] to the custom service for the widget
+    // previewer. If [WidgetsFlutterBinding.ensureInitialized()] is invoked before
+    // the custom service is set, inspector service extensions will be registered
+    // against the wrong service.
+    WidgetPreviewScaffoldInspectorService(dtdServices: controller.dtdServices);
+  }
   final WidgetsBinding binding = WidgetsFlutterBinding.ensureInitialized();
   // Disable the injection of [WidgetInspector] into the widget tree built by
   // [WidgetsApp]. [WidgetInspector] instances will be created for each
@@ -1548,23 +1609,44 @@ class WidgetPreviewScaffold extends StatefulWidget {
   State<WidgetPreviewScaffold> createState() => _WidgetPreviewScaffoldState();
 }
 
-class _WidgetPreviewScaffoldState extends State<WidgetPreviewScaffold> {
+class _WidgetPreviewScaffoldState extends State<WidgetPreviewScaffold>
+    with WidgetsBindingObserver {
   static const _kOffscreenStageOffset = -100000.0;
   static const _kMaxCaptureRasterDimension = 4096.0;
 
   WebViewController? _webViewController;
   FlutterExceptionHandler? _originalOnError;
+  late EmbedPreviewParams _embedParams;
+  bool get _isEmbedSession => _embedParams.isEmbed;
+  StreamSubscription<String>? _fragmentSubscription;
   final _activeStageSession = ValueNotifier<_StageCaptureSession?>(null);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _embedParams = EmbedPreviewParams.fromCurrentUrl();
+    if (_isEmbedSession) {
+      unawaited(SystemNavigator.selectMultiEntryHistory());
+    }
+    _fragmentSubscription = onUrlFragmentChange.listen((String fragment) {
+      final Uri baseUri = getBaseUri();
+      if (hasEmbedFragmentParameters(fragment) ||
+          (fragment.isEmpty && EmbedPreviewParams.isLiveUriPath(baseUri))) {
+        _applyEmbedParams(
+          EmbedPreviewParams.fromFragment(fragment, baseUri: baseUri),
+        );
+      }
+    });
     _originalOnError = FlutterError.onError;
     FlutterError.onError = _handleFlutterError;
-    widget.controller.attachStageCaptureHost(_captureStagedPreview);
-    if (widget.enableWebView) {
-      _webViewController = WebViewController()
-        ..loadRequest(widget.controller.devToolsUri);
+    if (!_isEmbedSession) {
+      widget.controller.attachStageCaptureHost(_captureStagedPreview);
+      if (widget.enableWebView) {
+        if (widget.controller.devToolsUri case final Uri devToolsUri) {
+          _webViewController = WebViewController()..loadRequest(devToolsUri);
+        }
+      }
     }
   }
 
@@ -1573,12 +1655,17 @@ class _WidgetPreviewScaffoldState extends State<WidgetPreviewScaffold> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, widget.controller)) {
       oldWidget.controller.detachStageCaptureHost(_captureStagedPreview);
-      widget.controller.attachStageCaptureHost(_captureStagedPreview);
+      if (!_isEmbedSession) {
+        widget.controller.attachStageCaptureHost(_captureStagedPreview);
+      }
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_fragmentSubscription?.cancel());
+    _fragmentSubscription = null;
     widget.controller.detachStageCaptureHost(_captureStagedPreview);
     _activeStageSession.dispose();
     if (FlutterError.onError == _handleFlutterError) {
@@ -1888,7 +1975,68 @@ class _WidgetPreviewScaffoldState extends State<WidgetPreviewScaffold> {
   }
 
   @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) {
+    final Uri uri = routeInformation.uri;
+    final String fragment = uri.fragment.isNotEmpty
+        ? uri.fragment
+        : uri.toString();
+    if (hasEmbedFragmentParameters(fragment) ||
+        (uri.fragment.isEmpty && EmbedPreviewParams.isLiveUriPath(uri))) {
+      final routeParams = EmbedPreviewParams.fromFragment(
+        fragment,
+        baseUri: getBaseUri(),
+      );
+      if (routeParams.isEmbed) {
+        _applyEmbedParams(routeParams);
+        return SynchronousFuture<bool>(true);
+      }
+    }
+    if (_isEmbedSession) {
+      return SynchronousFuture<bool>(true);
+    }
+    return super.didPushRouteInformation(routeInformation);
+  }
+
+  void _applyEmbedParams(EmbedPreviewParams updated) {
+    if (!mounted || !updated.isEmbed || updated == _embedParams) {
+      return;
+    }
+    if (!_isEmbedSession) {
+      widget.controller.detachStageCaptureHost(_captureStagedPreview);
+      unawaited(SystemNavigator.selectMultiEntryHistory());
+    }
+    setState(() {
+      _embedParams = updated;
+    });
+  }
+
+  double _readEmbedZoom() =>
+      _embedParams.zoom ?? EmbedPreviewParams.kDefaultZoom;
+
+  void _handleEmbedZoomChanged(double zoom) {
+    _handleEmbedParamsChanged(_embedParams.withZoom(zoom));
+  }
+
+  void _handleEmbedParamsChanged(EmbedPreviewParams updated) {
+    if (updated == _embedParams) {
+      return;
+    }
+    _applyEmbedParams(updated);
+    replaceEmbedUrl(updated.toFragment());
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (_isEmbedSession) {
+      return EmbedPreviewScaffold(
+        controller: widget.controller,
+        currentZoom: _readEmbedZoom,
+        ideTheme: widget.ideTheme,
+        onParamsChanged: _handleEmbedParamsChanged,
+        onZoomChanged: _handleEmbedZoomChanged,
+        params: _embedParams,
+      );
+    }
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: themeFor(
@@ -2277,7 +2425,7 @@ class _StagedPreviewHost extends StatelessWidget {
     return DefaultAssetBundle(
       bundle: PreviewAssetBundle(packageName: preview.packageName),
       child: MediaQuery(
-        data: _applyPreviewMediaQueryOverrides(
+        data: applyPreviewMediaQueryOverrides(
           base: MediaQuery.of(context),
           brightness: resolvedBrightness,
           height: constrainedHeight,
@@ -2291,7 +2439,7 @@ class _StagedPreviewHost extends StatelessWidget {
             child: SizedBox(
               width: constrainedWidth,
               height: constrainedHeight,
-              child: _WidgetPreviewWrapper(
+              child: WidgetPreviewWrapper(
                 onLayoutError: session.recordLayoutError,
                 onPaintDiagnostic: session.recordDiagnostic,
                 previewerConstraints: const BoxConstraints(),

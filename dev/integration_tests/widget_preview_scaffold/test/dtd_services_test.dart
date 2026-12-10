@@ -3,11 +3,14 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:io'
+    show HttpRequest, HttpServer, HttpStatus, WebSocket, WebSocketTransformer;
 
 import 'package:dtd/dtd.dart';
 import 'package:file/memory.dart';
 import 'package:flutter/widget_previews.dart' show Preview;
-import 'package:flutter/widgets.dart' show Brightness, Size, SizedBox, Text;
+import 'package:flutter/widgets.dart'
+    show Brightness, Size, SizedBox, Text, WidgetsFlutterBinding;
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -23,6 +26,7 @@ import 'package:flutter_tools/src/widget_preview/persistent_preferences.dart';
 import 'package:json_rpc_2/json_rpc_2.dart';
 import 'package:test/fake.dart';
 import 'package:widget_preview_scaffold/src/dtd/dtd_services.dart';
+import 'package:widget_preview_scaffold/src/utils/url/url.dart';
 import 'package:widget_preview_scaffold/src/widget_preview.dart'
     as scaffold_preview;
 import 'package:widget_preview_scaffold/src/widget_preview_scaffold_controller.dart';
@@ -32,6 +36,7 @@ import '../../../../packages/flutter_tools/test/integration.shard/test_utils.dar
     show fileSystem, platform, processManager;
 import '../../../../packages/flutter_tools/test/src/common.dart';
 import '../../../../packages/flutter_tools/test/src/fakes.dart';
+import 'utils/widget_preview_scaffold_test_utils.dart' show makeTestPreview;
 
 const _kProjectRootPath = '/project';
 
@@ -58,6 +63,9 @@ class _WindowsFakeScaffoldDtdServices extends Fake
     scaffold_preview.PreviewCaptureRequest request,
   )?
   onCapturePreview;
+
+  @override
+  FutureOr<void> Function()? onInPlaceHotReload;
 }
 
 void _stubDevToolsAddress(WidgetPreviewDtdServices server) {
@@ -68,8 +76,10 @@ void _stubDevToolsAddress(WidgetPreviewDtdServices server) {
 }
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+
   group('$WidgetPreviewDtdServices', () {
-    late WidgetPreviewDtdServices dtdServer;
+    WidgetPreviewDtdServices? dtdServer;
     late LoggingProcessManager loggingProcessManager;
     late Logger logger;
     WidgetPreviewScaffoldDtdServices? scaffoldDtd;
@@ -80,9 +90,11 @@ void main() {
     });
 
     tearDown(() async {
+      debugResetUrlTestState();
       await scaffoldDtd?.closeDtd();
       scaffoldDtd = null;
-      await dtdServer.shutdownHooks.runShutdownHooks(logger);
+      await dtdServer?.shutdownHooks.runShutdownHooks(logger);
+      dtdServer = null;
     });
 
     Future<WidgetPreviewDtdServices> launchDtdServer({
@@ -141,13 +153,14 @@ void main() {
         webPreviewUriProvider: webPreviewUriProvider ?? () => null,
       );
       await server.launchAndConnect(analysisServer: FakeAnalysisServer());
+      dtdServer = server;
       return server;
     }
 
     Future<WidgetPreviewScaffoldDtdServices> connectPrimaryScaffold() async {
       final dtd = WidgetPreviewScaffoldDtdServices();
       scaffoldDtd = dtd;
-      await dtd.connect(dtdUri: dtdServer.dtdUri);
+      await dtd.connect(dtdUri: dtdServer!.dtdUri);
       return dtd;
     }
 
@@ -177,12 +190,12 @@ void main() {
       'handles ${WidgetPreviewDtdServices.kGetServiceInfo} invocations',
       () async {
         Uri? currentWebUri;
-        dtdServer = await launchDtdServer(
+        final WidgetPreviewDtdServices server = await launchDtdServer(
           webPreviewUriProvider: () => currentWebUri,
         );
         final WidgetPreviewScaffoldDtdServices dtd =
             await connectPrimaryScaffold();
-        await dtdServer.waitForScaffoldConnected(
+        await server.waitForScaffoldConnected(
           timeout: const Duration(seconds: 5),
         );
 
@@ -194,7 +207,7 @@ void main() {
           WidgetPreviewDtdServices.kGetServiceInfo,
         )).result;
         expect(info[PreviewServiceInfo.kType], PreviewServiceInfo.kTypeName);
-        expect(info[PreviewServiceInfo.kDtdUri], dtdServer.dtdUri.toString());
+        expect(info[PreviewServiceInfo.kDtdUri], server.dtdUri.toString());
         expect(info[PreviewServiceInfo.kProjectRoot], _kProjectRootPath);
         expect(
           info[PreviewServiceInfo.kPreviewService],
@@ -220,7 +233,7 @@ void main() {
       'handles ${WidgetPreviewDtdServices.kGetDevToolsUri} invocation',
       () async {
         // Start DTD and register the widget preview DTD services.
-        dtdServer = await launchDtdServer(
+        final WidgetPreviewDtdServices server = await launchDtdServer(
           dtdProcessManager: loggingProcessManager,
         );
 
@@ -230,20 +243,20 @@ void main() {
 
         final devToolsUriResponseFuture = dtd.getDevToolsUri();
 
-        dtdServer.setDevToolsServerAddress(
+        server.setDevToolsServerAddress(
           devToolsServerAddress: Uri.http('localhost:8282', 'devtools'),
           applicationUri: Uri(scheme: 'ws', host: 'localhost', port: 1234),
         );
-        final actualDevToolsUri = await dtdServer.devToolsServerAddress;
+        final actualDevToolsUri = await server.devToolsServerAddress;
         expect(await devToolsUriResponseFuture, actualDevToolsUri);
       },
     );
 
     test('can set and retreive values from $PersistentPreferences', () async {
-      dtdServer = await launchDtdServer();
+      final WidgetPreviewDtdServices server = await launchDtdServer();
 
       // The properties file should be created by the PersistentProperties constructor.
-      final File preferencesFile = dtdServer.preferences.file;
+      final File preferencesFile = server.preferences.file;
       expect(preferencesFile.existsSync(), true);
 
       // Connect to the DTD instance.
@@ -292,7 +305,7 @@ void main() {
       'service and delegates ${WidgetPreviewDtdServices.kListPreviews} end-to-end',
       () async {
         var syncCalls = 0;
-        dtdServer = await launchDtdServer(
+        final WidgetPreviewDtdServices server = await launchDtdServer(
           onSyncPreviews: ({required Duration timeout}) async {
             syncCalls++;
             return const SyncPreviewsResponse(
@@ -303,7 +316,7 @@ void main() {
             );
           },
         );
-        _stubDevToolsAddress(dtdServer);
+        _stubDevToolsAddress(server);
 
         var currentPreviews = <scaffold_preview.WidgetPreview>[
           scaffold_preview.WidgetPreview.test(
@@ -356,8 +369,8 @@ void main() {
           previews: () => currentPreviews,
         );
 
-        await dtd.connect(dtdUri: dtdServer.dtdUri);
-        await dtdServer.waitForScaffoldConnected(
+        await dtd.connect(dtdUri: server.dtdUri);
+        await server.waitForScaffoldConnected(
           timeout: const Duration(seconds: 5),
         );
         expect(controller.filterBySelectedFileListenable.value, isTrue);
@@ -432,19 +445,470 @@ void main() {
     );
 
     test(
+      'viewer-only readOnly connect skips service registration and Connected, and reloads on PreviewReloaded',
+      () async {
+        final WidgetPreviewDtdServices server = await launchDtdServer();
+        _stubDevToolsAddress(server);
+
+        final observerDtd = await DartToolingDaemon.connect(server.dtdUri!);
+        addTearDown(observerDtd.close);
+        final observedEvents = <DTDEvent>[];
+        var nextObserverWaiter = (
+          kind: '',
+          count: 0,
+          completer: Completer<void>()..complete(),
+        );
+        int countEvents(String kind) =>
+            observedEvents.where((DTDEvent e) => e.kind == kind).length;
+        Future<void> waitForObservedEvents(String kind, int expectedCount) {
+          if (countEvents(kind) >= expectedCount) {
+            return Future<void>.value();
+          }
+          final completer = Completer<void>();
+          nextObserverWaiter = (
+            kind: kind,
+            count: expectedCount,
+            completer: completer,
+          );
+          return completer.future.timeout(const Duration(seconds: 5));
+        }
+
+        final StreamSubscription<DTDEvent> observerSub = observerDtd
+            .onEvent(WidgetPreviewDtdServices.kWidgetPreviewScaffoldStreamRoot)
+            .listen((DTDEvent event) {
+              observedEvents.add(event);
+              if (!nextObserverWaiter.completer.isCompleted &&
+                  event.kind == nextObserverWaiter.kind &&
+                  countEvents(nextObserverWaiter.kind) >=
+                      nextObserverWaiter.count) {
+                nextObserverWaiter.completer.complete();
+              }
+            });
+        addTearDown(observerSub.cancel);
+        await observerDtd.streamListen(
+          WidgetPreviewDtdServices.kWidgetPreviewScaffoldStreamRoot,
+        );
+
+        Completer<void>? nextReload;
+        debugSetReloadHandler(() {
+          if (nextReload case final Completer<void> completer
+              when !completer.isCompleted) {
+            completer.complete();
+          }
+        });
+
+        final primaryDtd = WidgetPreviewScaffoldDtdServices();
+        scaffoldDtd = primaryDtd;
+        WidgetPreviewScaffoldController(
+          dtdServicesOverride: primaryDtd,
+          previews: () => <scaffold_preview.WidgetPreview>[
+            makeTestPreview(
+              fileStem: 'card',
+              functionName: 'primaryCard',
+              name: 'Primary',
+              previewFunction: () => const SizedBox(),
+            ),
+          ],
+        );
+        await primaryDtd.connect(dtdUri: server.dtdUri);
+        await server.waitForScaffoldConnected(
+          timeout: const Duration(seconds: 5),
+        );
+        await waitForObservedEvents(
+          WidgetPreviewDtdServices.kWidgetPreviewConnectedEvent,
+          1,
+        );
+        expect(
+          countEvents(WidgetPreviewDtdServices.kWidgetPreviewConnectedEvent),
+          1,
+        );
+
+        debugSetUrlFragment(
+          'embed=1&previewId=Primary&dtdProxy=/dtd_ws',
+          baseUri: Uri.parse('https://preview.proxy.example:8443/'),
+        );
+        expect(
+          EmbedPreviewParams.fromCurrentUrl().resolveDtdProxyUri(getBaseUri()),
+          Uri.parse('wss://preview.proxy.example:8443/dtd_ws'),
+        );
+
+        final viewerDtd = WidgetPreviewScaffoldDtdServices();
+        addTearDown(viewerDtd.dispose);
+        await viewerDtd.connect(dtdUri: server.dtdUri, readOnly: true);
+
+        final DTDResponse primaryList = await observerDtd.call(
+          WidgetPreviewDtdServices.kWidgetPreviewScaffoldServiceRoot,
+          WidgetPreviewScaffoldDtdServices.kGetPreviews,
+        );
+        expect(
+          PreviewListResponse.fromDTDResponse(primaryList).previews,
+          hasLength(1),
+        );
+        expect(
+          countEvents(WidgetPreviewDtdServices.kWidgetPreviewConnectedEvent),
+          1,
+        );
+
+        nextReload = Completer<void>();
+        await server.postPreviewReloaded(fullRestart: false);
+        await nextReload.future.timeout(const Duration(seconds: 5));
+        await waitForObservedEvents(
+          WidgetPreviewDtdServices.kPreviewReloadedEvent,
+          1,
+        );
+        expect(debugReloadCount, 1);
+
+        await viewerDtd.dispose();
+        await server.postPreviewReloaded(fullRestart: false);
+        await waitForObservedEvents(
+          WidgetPreviewDtdServices.kPreviewReloadedEvent,
+          2,
+        );
+        await pumpEventQueue();
+        expect(debugReloadCount, 1);
+
+        // Connecting with embed=1 in the URL fragment also enters viewer-only
+        // mode without explicit readOnly: true.
+        final defaultViewerDtd = WidgetPreviewScaffoldDtdServices();
+        addTearDown(defaultViewerDtd.dispose);
+        await defaultViewerDtd.connect(dtdUri: server.dtdUri);
+        nextReload = Completer<void>();
+        await server.postPreviewReloaded(fullRestart: true);
+        await nextReload.future.timeout(const Duration(seconds: 5));
+        await waitForObservedEvents(
+          WidgetPreviewDtdServices.kPreviewReloadedEvent,
+          3,
+        );
+        expect(debugReloadCount, 2);
+
+        final List<DTDEvent> reloadedEvents = observedEvents
+            .where(
+              (DTDEvent e) =>
+                  e.kind == WidgetPreviewDtdServices.kPreviewReloadedEvent,
+            )
+            .toList();
+        expect(reloadedEvents, hasLength(3));
+        expect(
+          reloadedEvents.first.data[WidgetPreviewDtdServices.kFullRestart],
+          isFalse,
+        );
+        expect(
+          reloadedEvents.last.data[WidgetPreviewDtdServices.kFullRestart],
+          isTrue,
+        );
+
+        await defaultViewerDtd.dispose();
+        await server.postPreviewReloaded(fullRestart: false);
+        await waitForObservedEvents(
+          WidgetPreviewDtdServices.kPreviewReloadedEvent,
+          4,
+        );
+        await pumpEventQueue();
+        expect(debugReloadCount, 2);
+      },
+    );
+
+    test(
+      'viewer-only mode hot-reloads modules in-place and refreshes controller without reloadWindow, falling back on fullRestart or error',
+      () async {
+        final WidgetPreviewDtdServices server = await launchDtdServer();
+        _stubDevToolsAddress(server);
+
+        debugSetUrlFragment(
+          'embed=1&previewId=*',
+          baseUri: Uri.parse('http://localhost:8080/live'),
+        );
+        var currentTitle = 'Before Reload';
+        var serverRevision = 4;
+        var shouldFailHotReload = false;
+        final observedSinceRevisions = <int>[];
+
+        debugSetInitialLiveRevision(serverRevision);
+        debugSetHotReloadHandler((int sinceRevision) async {
+          observedSinceRevisions.add(sinceRevision);
+          return shouldFailHotReload ? null : serverRevision;
+        });
+        Completer<void>? nextWindowReload;
+        debugSetReloadHandler(() {
+          if (nextWindowReload case final Completer<void> completer
+              when !completer.isCompleted) {
+            completer.complete();
+          }
+        });
+
+        final viewerDtd = WidgetPreviewScaffoldDtdServices();
+        addTearDown(viewerDtd.dispose);
+        final controller = WidgetPreviewScaffoldController(
+          dtdServicesOverride: viewerDtd,
+          previews: () => <scaffold_preview.WidgetPreview>[
+            makeTestPreview(
+              fileStem: 'card',
+              functionName: 'liveCard',
+              name: currentTitle,
+              previewFunction: () => const SizedBox(),
+            ),
+          ],
+        );
+
+        await viewerDtd.connect(dtdUri: server.dtdUri, readOnly: true);
+        expect(controller.previews.single.name, 'Before Reload');
+
+        for (final (String nextTitle, int nextRev, int expectedRevCount)
+            in const <(String, int, int)>[
+              ('After In-Place Reload', 5, 1),
+              ('Second In-Place Reload', 6, 2),
+            ]) {
+          final revisionUpdated = Completer<void>();
+          void onRevisionChanged() {
+            if (controller.previewsRevisionListenable.value >=
+                    expectedRevCount &&
+                !revisionUpdated.isCompleted) {
+              revisionUpdated.complete();
+            }
+          }
+
+          controller.previewsRevisionListenable.addListener(onRevisionChanged);
+          currentTitle = nextTitle;
+          serverRevision = nextRev;
+          await server.postPreviewReloaded(fullRestart: false);
+          await revisionUpdated.future.timeout(const Duration(seconds: 5));
+          controller.previewsRevisionListenable.removeListener(
+            onRevisionChanged,
+          );
+          expect(debugHotReloadCount, expectedRevCount);
+          expect(debugReloadCount, 0);
+          expect(controller.previewsRevisionListenable.value, expectedRevCount);
+          expect(controller.previews.single.name, nextTitle);
+        }
+        expect(observedSinceRevisions, <int>[4, 5]);
+
+        nextWindowReload = Completer<void>();
+        await server.postPreviewReloaded(fullRestart: true);
+        await nextWindowReload.future.timeout(const Duration(seconds: 5));
+        expect(debugHotReloadCount, 2);
+        expect(debugReloadCount, 1);
+
+        shouldFailHotReload = true;
+        nextWindowReload = Completer<void>();
+        await server.postPreviewReloaded(fullRestart: false);
+        await nextWindowReload.future.timeout(const Duration(seconds: 5));
+        expect(observedSinceRevisions, <int>[4, 5, 6]);
+        expect(debugHotReloadCount, 3);
+        expect(debugReloadCount, 2);
+      },
+    );
+
+    test('viewer-only mode reconnects when DTD connection drops', () async {
+      final fakeDtd = await _startFakeDtdServer();
+      final viewerDtd = WidgetPreviewScaffoldDtdServices();
+      addTearDown(viewerDtd.dispose);
+      await viewerDtd.connect(dtdUri: fakeDtd.uri, readOnly: true);
+      await fakeDtd.firstSocket()!.close();
+      await fakeDtd.secondConnected.future.timeout(const Duration(seconds: 5));
+      expect(fakeDtd.connectionCount(), 2);
+      expect(debugReloadCount, 0);
+    });
+
+    test(
+      'viewer-only mode catches up missed revisions on reconnect without reloading when unchanged',
+      () async {
+        final fakeDtd = await _startFakeDtdServer();
+        var serverRevision = 4;
+        var inPlaceHotReloads = 0;
+        final observedSinceRevisions = <int>[];
+        Completer<void>? nextHotReloadCall;
+        Completer<void>? nextInPlaceHotReload;
+        debugSetInitialLiveRevision(serverRevision);
+        debugSetHotReloadHandler((int sinceRevision) async {
+          observedSinceRevisions.add(sinceRevision);
+          if (nextHotReloadCall case final Completer<void> completer
+              when !completer.isCompleted) {
+            completer.complete();
+          }
+          return serverRevision;
+        });
+
+        final viewerDtd = WidgetPreviewScaffoldDtdServices(
+          onInPlaceHotReload: () {
+            inPlaceHotReloads++;
+            if (nextInPlaceHotReload case final Completer<void> completer
+                when !completer.isCompleted) {
+              completer.complete();
+            }
+          },
+        );
+        addTearDown(viewerDtd.dispose);
+        await viewerDtd.connect(dtdUri: fakeDtd.uri, readOnly: true);
+
+        // Simulate edits happening while the WebSocket was disconnected.
+        serverRevision = 6;
+        nextHotReloadCall = Completer<void>();
+        nextInPlaceHotReload = Completer<void>();
+        await fakeDtd.latestSocket()!.close();
+        await fakeDtd.secondConnected.future.timeout(
+          const Duration(seconds: 5),
+        );
+        await nextInPlaceHotReload.future.timeout(const Duration(seconds: 5));
+        expect(observedSinceRevisions, <int>[4]);
+        expect(inPlaceHotReloads, 1);
+        expect(debugReloadCount, 0);
+
+        // A reconnect with no missed revisions is a no-op (no reassemble/reload).
+        final thirdConnected = Completer<void>();
+        fakeDtd.setOnConnection(() {
+          if (fakeDtd.connectionCount() == 3 && !thirdConnected.isCompleted) {
+            thirdConnected.complete();
+          }
+        });
+        nextHotReloadCall = Completer<void>();
+        await fakeDtd.latestSocket()!.close();
+        await thirdConnected.future.timeout(const Duration(seconds: 5));
+        await nextHotReloadCall.future.timeout(const Duration(seconds: 5));
+        await pumpEventQueue();
+        expect(observedSinceRevisions, <int>[4, 6]);
+        expect(inPlaceHotReloads, 1);
+        expect(debugReloadCount, 0);
+      },
+    );
+
+    test(
+      'viewer-only mode reloads window instead of looping when streamListen is rejected after daemon restart',
+      () async {
+        var rejectStreamListen = false;
+        final fakeDtd = await _startFakeDtdServer(
+          shouldRejectStreamListen: () => rejectStreamListen,
+        );
+        final reloadTriggered = Completer<void>();
+        debugSetReloadHandler(() {
+          if (!reloadTriggered.isCompleted) {
+            reloadTriggered.complete();
+          }
+        });
+        final viewerDtd = WidgetPreviewScaffoldDtdServices();
+        addTearDown(viewerDtd.dispose);
+        await viewerDtd.connect(dtdUri: fakeDtd.uri, readOnly: true);
+
+        rejectStreamListen = true;
+        await fakeDtd.firstSocket()!.close();
+        await reloadTriggered.future.timeout(const Duration(seconds: 5));
+        expect(debugReloadCount, 1);
+        expect(fakeDtd.connectionCount(), 2);
+
+        await pumpEventQueue();
+        expect(viewerDtd.hasScheduledReconnect, isFalse);
+        expect(fakeDtd.connectionCount(), 2);
+      },
+    );
+
+    test(
+      'viewer-only mode schedules reconnect when initial connect fails transiently',
+      () async {
+        var rejectNextConnect = true;
+        final fakeDtd = await _startFakeDtdServer(
+          shouldRejectUpgrade: () => rejectNextConnect,
+        );
+        final connected = Completer<void>();
+        fakeDtd.setOnConnection(() {
+          if (!connected.isCompleted) {
+            connected.complete();
+          }
+        });
+        final viewerDtd = WidgetPreviewScaffoldDtdServices();
+        addTearDown(viewerDtd.dispose);
+
+        await viewerDtd.connect(dtdUri: fakeDtd.uri, readOnly: true);
+        expect(fakeDtd.connectionCount(), 0);
+
+        rejectNextConnect = false;
+        await connected.future.timeout(const Duration(seconds: 5));
+        expect(fakeDtd.connectionCount(), 1);
+      },
+    );
+
+    test(
+      'viewer-only mode schedules reconnect when socket closes mid-streamListen (StateError)',
+      () async {
+        var dropDuringStreamListen = true;
+        final fakeDtd = await _startFakeDtdServer(
+          shouldDropOnStreamListen: () => dropDuringStreamListen,
+        );
+        final viewerDtd = WidgetPreviewScaffoldDtdServices();
+        addTearDown(viewerDtd.dispose);
+
+        await viewerDtd.connect(dtdUri: fakeDtd.uri, readOnly: true);
+        expect(fakeDtd.connectionCount(), 1);
+
+        dropDuringStreamListen = false;
+        await fakeDtd.secondConnected.future.timeout(
+          const Duration(seconds: 5),
+        );
+        expect(fakeDtd.connectionCount(), 2);
+      },
+    );
+
+    test(
+      'dispose during in-flight hotReloadLiveModules suppresses reloadWindow fallback',
+      () async {
+        final WidgetPreviewDtdServices server = await launchDtdServer();
+        _stubDevToolsAddress(server);
+
+        debugSetInitialLiveRevision(4);
+        final hotReloadStarted = Completer<void>();
+        final hotReloadResult = Completer<int?>();
+        debugSetHotReloadHandler((int sinceRevision) {
+          if (!hotReloadStarted.isCompleted) {
+            hotReloadStarted.complete();
+          }
+          return hotReloadResult.future;
+        });
+
+        final viewerDtd = WidgetPreviewScaffoldDtdServices();
+        addTearDown(viewerDtd.dispose);
+        await viewerDtd.connect(dtdUri: server.dtdUri, readOnly: true);
+
+        await server.postPreviewReloaded(fullRestart: false);
+        await hotReloadStarted.future.timeout(const Duration(seconds: 5));
+        await viewerDtd.dispose();
+        hotReloadResult.complete(null);
+        await pumpEventQueue();
+        expect(debugReloadCount, 0);
+      },
+    );
+
+    test('dispose cancels pending viewer-only reconnect timer', () async {
+      final fakeDtd = await _startFakeDtdServer();
+      final viewerDtd = WidgetPreviewScaffoldDtdServices();
+      await viewerDtd.connect(dtdUri: fakeDtd.uri, readOnly: true);
+      final Future<void> closed = viewerDtd.dtd.done;
+      await fakeDtd.firstSocket()!.close();
+      await closed.timeout(const Duration(seconds: 5));
+      await pumpEventQueue();
+      expect(viewerDtd.hasScheduledReconnect, isTrue);
+      await viewerDtd.dispose();
+      await pumpEventQueue();
+      expect(viewerDtd.hasScheduledReconnect, isFalse);
+      expect(fakeDtd.connectionCount(), 1);
+
+      // Subsequent connect calls after disposal are ignored.
+      await viewerDtd.connect(dtdUri: fakeDtd.uri, readOnly: true);
+      expect(fakeDtd.connectionCount(), 1);
+      expect(viewerDtd.hasScheduledReconnect, isFalse);
+    });
+
+    test(
       'retries service registration when previous scaffold connection closes shortly after connect',
       () async {
-        dtdServer = await launchDtdServer();
-        _stubDevToolsAddress(dtdServer);
+        final WidgetPreviewDtdServices server = await launchDtdServer();
+        _stubDevToolsAddress(server);
 
         final firstScaffold = WidgetPreviewScaffoldDtdServices();
         addTearDown(firstScaffold.closeDtd);
-        await firstScaffold.connect(dtdUri: dtdServer.dtdUri);
-        await dtdServer.waitForScaffoldConnected(
+        await firstScaffold.connect(dtdUri: server.dtdUri);
+        await server.waitForScaffoldConnected(
           timeout: const Duration(seconds: 5),
         );
 
-        dtdServer.markScaffoldDisconnected();
+        server.markScaffoldDisconnected();
         final retryAttempted = Completer<void>();
         final secondScaffold = WidgetPreviewScaffoldDtdServices(
           onRegistrationRetry: () {
@@ -455,25 +919,25 @@ void main() {
         );
         scaffoldDtd = secondScaffold;
         final Future<void> reconnectFuture = secondScaffold.connect(
-          dtdUri: dtdServer.dtdUri,
+          dtdUri: server.dtdUri,
         );
 
         await retryAttempted.future;
         await firstScaffold.dtd.close();
 
         await reconnectFuture;
-        await dtdServer.waitForScaffoldConnected(
+        await server.waitForScaffoldConnected(
           timeout: const Duration(seconds: 5),
         );
-        expect(dtdServer.scaffoldConnected, isTrue);
+        expect(server.scaffoldConnected, isTrue);
       },
     );
 
     test(
       'keeps running without posting Connected when another scaffold holds the service',
       () async {
-        dtdServer = await launchDtdServer();
-        _stubDevToolsAddress(dtdServer);
+        final WidgetPreviewDtdServices server = await launchDtdServer();
+        _stubDevToolsAddress(server);
 
         var firstScaffoldCalls = 0;
         final firstScaffold = WidgetPreviewScaffoldDtdServices()
@@ -482,12 +946,12 @@ void main() {
             return scaffold_preview.PreviewListResponse.empty;
           };
         addTearDown(firstScaffold.closeDtd);
-        await firstScaffold.connect(dtdUri: dtdServer.dtdUri);
-        await dtdServer.waitForScaffoldConnected(
+        await firstScaffold.connect(dtdUri: server.dtdUri);
+        await server.waitForScaffoldConnected(
           timeout: const Duration(seconds: 5),
         );
 
-        dtdServer.markScaffoldDisconnected();
+        server.markScaffoldDisconnected();
         var secondScaffoldCalls = 0;
         final secondScaffold = WidgetPreviewScaffoldDtdServices()
           ..onGetPreviews = ({String? fileUri}) {
@@ -495,11 +959,11 @@ void main() {
             return scaffold_preview.PreviewListResponse.empty;
           };
         scaffoldDtd = secondScaffold;
-        await secondScaffold.connect(dtdUri: dtdServer.dtdUri);
+        await secondScaffold.connect(dtdUri: server.dtdUri);
 
         // Ownership stays with the first scaffold and no Connected event is
         // emitted by the second tab.
-        expect(dtdServer.scaffoldConnected, isFalse);
+        expect(server.scaffoldConnected, isFalse);
         await secondScaffold.dtd.call(
           WidgetPreviewDtdServices.kWidgetPreviewScaffoldServiceRoot,
           WidgetPreviewScaffoldDtdServices.kGetPreviews,
@@ -512,14 +976,14 @@ void main() {
     test(
       'registers capturePreview over DTD, validates params, and serializes responses',
       () async {
-        dtdServer = await launchDtdServer();
-        _stubDevToolsAddress(dtdServer);
+        final WidgetPreviewDtdServices server = await launchDtdServer();
+        _stubDevToolsAddress(server);
 
         scaffold_preview.PreviewCaptureRequest? receivedRequest;
         final dtd = WidgetPreviewScaffoldDtdServices();
         scaffoldDtd = dtd;
-        await dtd.connect(dtdUri: dtdServer.dtdUri);
-        await dtdServer.waitForScaffoldConnected(
+        await dtd.connect(dtdUri: server.dtdUri);
+        await server.waitForScaffoldConnected(
           timeout: const Duration(seconds: 5),
         );
 
@@ -664,4 +1128,86 @@ void main() {
       },
     );
   });
+}
+
+Future<
+  ({
+    Uri uri,
+    WebSocket? Function() firstSocket,
+    WebSocket? Function() latestSocket,
+    int Function() connectionCount,
+    Completer<void> secondConnected,
+    void Function(void Function()? callback) setOnConnection,
+  })
+>
+_startFakeDtdServer({
+  bool Function()? shouldDropOnStreamListen,
+  bool Function()? shouldRejectStreamListen,
+  bool Function()? shouldRejectUpgrade,
+}) async {
+  var connections = 0;
+  final secondConnected = Completer<void>();
+  final sockets = <WebSocket>[];
+  void Function()? onConnection;
+  final HttpServer server = await HttpServer.bind('127.0.0.1', 0);
+  addTearDown(() async {
+    for (final WebSocket socket in sockets) {
+      await socket.close();
+    }
+    await server.close(force: true);
+  });
+  server.listen((HttpRequest request) async {
+    if (shouldRejectUpgrade?.call() ?? false) {
+      request.response.statusCode = HttpStatus.serviceUnavailable;
+      await request.response.close();
+      return;
+    }
+    final WebSocket ws = await WebSocketTransformer.upgrade(request);
+    sockets.add(ws);
+    connections++;
+    if (connections >= 2 && !secondConnected.isCompleted) {
+      secondConnected.complete();
+    }
+    onConnection?.call();
+    ws.listen((Object? raw) {
+      final Object? decoded = jsonDecode(raw! as String);
+      if (decoded is Map<String, Object?> && decoded.containsKey('id')) {
+        if ((shouldDropOnStreamListen?.call() ?? false) &&
+            decoded['method'] == 'streamListen') {
+          unawaited(ws.close());
+          return;
+        }
+        if ((shouldRejectStreamListen?.call() ?? false) &&
+            decoded['method'] == 'streamListen') {
+          ws.add(
+            jsonEncode(<String, Object?>{
+              'jsonrpc': '2.0',
+              'id': decoded['id'],
+              'error': <String, Object?>{
+                'code': RpcErrorCodes.kMethodNotFound,
+                'message':
+                    'Stream "streamListen" is not allowed on this endpoint.',
+              },
+            }),
+          );
+          return;
+        }
+        ws.add(
+          jsonEncode(<String, Object?>{
+            'jsonrpc': '2.0',
+            'id': decoded['id'],
+            'result': <String, Object?>{'type': 'Success'},
+          }),
+        );
+      }
+    });
+  });
+  return (
+    uri: Uri.parse('ws://127.0.0.1:${server.port}'),
+    firstSocket: () => sockets.isEmpty ? null : sockets.first,
+    latestSocket: () => sockets.isEmpty ? null : sockets.last,
+    connectionCount: () => connections,
+    secondConnected: secondConnected,
+    setOnConnection: (void Function()? callback) => onConnection = callback,
+  );
 }

@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show Brightness;
 
 import 'package:dtd/dtd.dart';
@@ -13,11 +14,13 @@ import 'package:widget_preview_scaffold/src/dtd/dtd_cleanup_stub.dart'
 import 'package:widget_preview_scaffold/src/dtd/dtd_connection_info.dart';
 import 'package:widget_preview_scaffold/src/dtd/editor_service.dart';
 import 'package:widget_preview_scaffold/src/dtd/utils.dart';
+import 'package:widget_preview_scaffold/src/utils/url/url.dart';
 import 'package:widget_preview_scaffold/src/widget_preview.dart';
 
 /// Provides services, streams, and RPC invocations to interact with Flutter developer tooling.
 class WidgetPreviewScaffoldDtdServices with DtdEditorService {
   WidgetPreviewScaffoldDtdServices({
+    this.onInPlaceHotReload,
     @visibleForTesting this.onRegistrationRetry,
   });
 
@@ -76,6 +79,8 @@ class WidgetPreviewScaffoldDtdServices with DtdEditorService {
 
   static const _kServiceRegistrationMaxAttempts = 20;
   static const _kServiceRegistrationRetryDelay = Duration(milliseconds: 50);
+  static const _kMaxReconnectDelaySeconds = 10;
+  static const _kMaxReconnectExponent = 4;
 
   /// Callback invoked when [kGetPreviews] is requested over DTD.
   PreviewListResponse Function({String? fileUri})? onGetPreviews;
@@ -88,19 +93,56 @@ class WidgetPreviewScaffoldDtdServices with DtdEditorService {
   @visibleForTesting
   final void Function()? onRegistrationRetry;
 
+  /// Callback invoked after changed DDC modules have been hot-reloaded in-place
+  /// in viewer-only mode.
+  FutureOr<void> Function()? onInPlaceHotReload;
+
+  StreamSubscription<DTDEvent>? _scaffoldStreamSubscription;
+  Future<void>? _activeViewerReload;
+  int? _liveRevision;
+  Timer? _reconnectTimer;
+  var _reconnectAttempt = 0;
+  var _connectingViewer = false;
   var _disposed = false;
   var _editorServiceInitialized = false;
+  var _needsViewerCatchUp = false;
 
   /// Connects to the Dart Tooling Daemon (DTD) specified by the Flutter tool.
-  Future<void> connect({Uri? dtdUri}) async {
-    final Uri dtdWsUri = dtdUri ?? Uri.parse(kWidgetPreviewDtdUri);
+  ///
+  /// When [readOnly] is `true` (or the current URL fragment sets `embed=1`), the
+  /// scaffold connects as a viewer-only client without registering scaffold RPCs
+  /// or posting [kWidgetPreviewConnectedEvent], and reloads in-place (falling
+  /// back to a page reload) when [kPreviewReloadedEvent] arrives on
+  /// [kWidgetPreviewScaffoldStream].
+  Future<void> connect({Uri? dtdUri, bool readOnly = false}) async {
+    if (_disposed) {
+      return;
+    }
+    final EmbedPreviewParams embedParams = EmbedPreviewParams.fromCurrentUrl();
+    final bool isViewerOnly = readOnly || embedParams.isEmbed;
+    final Uri? proxyUri = embedParams.isEmbed
+        ? embedParams.resolveDtdProxyUri(getBaseUri())
+        : null;
+    final Uri dtdWsUri = dtdUri ?? proxyUri ?? Uri.parse(kWidgetPreviewDtdUri);
+    if (isViewerOnly) {
+      if (dtdWsUri.toString().isEmpty) {
+        return;
+      }
+      await _connectViewer(dtdWsUri);
+      return;
+    }
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    final DartToolingDaemon? previousDtd = _dtd;
+    _dtd = null;
+    await previousDtd?.close();
+    if (_disposed) {
+      return;
+    }
     // On web, DDC hot restart resets Dart statics without closing the previous
     // isolate's browser WebSocket, leaving the scaffold service registered on
     // DTD. Close any stale browser connection before opening a new one.
     closeStaleDtdConnection();
-    final DartToolingDaemon? previousDtd = _dtd;
-    _dtd = null;
-    await previousDtd?.close();
     final DartToolingDaemon connectedDtd = await DartToolingDaemon.connect(
       dtdWsUri,
     );
@@ -177,6 +219,191 @@ class WidgetPreviewScaffoldDtdServices with DtdEditorService {
     }
     _editorServiceInitialized = true;
     await initializeEditorService(this);
+  }
+
+  Future<void> _connectViewer(Uri dtdWsUri) async {
+    if (_disposed || _connectingViewer) {
+      return;
+    }
+    _connectingViewer = true;
+    try {
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
+      final DartToolingDaemon? previousDtd = _dtd;
+      _dtd = null;
+      await previousDtd?.close();
+      if (_disposed) {
+        return;
+      }
+      _liveRevision ??= initialLiveRevision;
+      final DartToolingDaemon connectedDtd;
+      try {
+        connectedDtd = await DartToolingDaemon.connect(dtdWsUri);
+      } on Exception {
+        if (!_disposed) {
+          _scheduleViewerReconnect(dtdWsUri);
+        }
+        return;
+      }
+      if (_disposed) {
+        await connectedDtd.close();
+        return;
+      }
+      _dtd = connectedDtd;
+      Object? subscribeError;
+      try {
+        await _subscribeToScaffoldReloadEvents(connectedDtd);
+      } on Exception catch (e) {
+        subscribeError = e;
+      } on StateError catch (e) {
+        subscribeError = e;
+      }
+      if (subscribeError != null) {
+        if (identical(_dtd, connectedDtd)) {
+          _dtd = null;
+        }
+        await connectedDtd.close();
+        if (_disposed) {
+          return;
+        }
+        if (subscribeError case RpcException(
+          code: RpcErrorCodes.kMethodNotFound,
+        )) {
+          // The server rejected our compiled scaffold stream UUID, which
+          // indicates the preview daemon restarted with a new stream ID.
+          reloadWindow();
+          return;
+        }
+        _scheduleViewerReconnect(dtdWsUri);
+        return;
+      }
+      if (_disposed) {
+        return;
+      }
+      _reconnectAttempt = 0;
+      final bool shouldCatchUp = _needsViewerCatchUp;
+      _needsViewerCatchUp = false;
+      unawaited(_watchViewerConnection(connectedDtd, dtdWsUri));
+      if (shouldCatchUp) {
+        unawaited(
+          _enqueueViewerReload(fullRestart: false, onlyIfChanged: true),
+        );
+      }
+    } finally {
+      _connectingViewer = false;
+    }
+  }
+
+  Future<void> _watchViewerConnection(
+    DartToolingDaemon connectedDtd,
+    Uri dtdWsUri,
+  ) async {
+    try {
+      await connectedDtd.done;
+    } on Object {
+      // Fall through to schedule reconnect if this socket is still active.
+    }
+    if (!_disposed && identical(_dtd, connectedDtd)) {
+      _scheduleViewerReconnect(dtdWsUri);
+    }
+  }
+
+  /// Whether a viewer-only reconnect timer is currently scheduled.
+  @visibleForTesting
+  bool get hasScheduledReconnect => _reconnectTimer != null;
+
+  void _scheduleViewerReconnect(Uri dtdWsUri) {
+    if (_disposed || _reconnectTimer != null) {
+      return;
+    }
+    _needsViewerCatchUp = true;
+    final int delaySeconds = math.min(
+      1 << _reconnectAttempt,
+      _kMaxReconnectDelaySeconds,
+    );
+    _reconnectAttempt = math.min(_reconnectAttempt + 1, _kMaxReconnectExponent);
+    _reconnectTimer = Timer(Duration(seconds: delaySeconds), () async {
+      _reconnectTimer = null;
+      if (_disposed) {
+        return;
+      }
+      await _connectViewer(dtdWsUri);
+    });
+  }
+
+  Future<void> _subscribeToScaffoldReloadEvents(
+    DartToolingDaemon connectedDtd,
+  ) async {
+    await _scaffoldStreamSubscription?.cancel();
+    _scaffoldStreamSubscription = null;
+    if (_disposed || !identical(_dtd, connectedDtd)) {
+      return;
+    }
+    _scaffoldStreamSubscription = connectedDtd
+        .onEvent(kWidgetPreviewScaffoldStream)
+        .listen((DTDEvent event) {
+          if (event.kind == kPreviewReloadedEvent) {
+            unawaited(
+              _enqueueViewerReload(
+                fullRestart: event.data[kFullRestart] == true,
+              ),
+            );
+          }
+        });
+    await connectedDtd.safeStreamListen(kWidgetPreviewScaffoldStream);
+  }
+
+  Future<void> _enqueueViewerReload({
+    required bool fullRestart,
+    bool onlyIfChanged = false,
+  }) {
+    final Future<void> previous = _activeViewerReload ?? Future<void>.value();
+    final Future<void> current = () async {
+      try {
+        await previous;
+      } on Object {
+        // Continue processing newer reload events even if a prior reload failed.
+      }
+      if (_disposed) {
+        return;
+      }
+      await _handleViewerReloadEvent(
+        fullRestart: fullRestart,
+        onlyIfChanged: onlyIfChanged,
+      );
+    }();
+    _activeViewerReload = current;
+    return current;
+  }
+
+  Future<void> _handleViewerReloadEvent({
+    required bool fullRestart,
+    bool onlyIfChanged = false,
+  }) async {
+    final int? sinceRevision = _liveRevision;
+    if (onlyIfChanged && sinceRevision == null) {
+      return;
+    }
+    if (!fullRestart && sinceRevision != null) {
+      final int? nextRevision = await hotReloadLiveModules(
+        expectedScaffoldStream: kWidgetPreviewScaffoldStream,
+        sinceRevision: sinceRevision,
+      );
+      if (_disposed) {
+        return;
+      }
+      if (nextRevision != null) {
+        _liveRevision = nextRevision;
+        if (!onlyIfChanged || nextRevision > sinceRevision) {
+          await onInPlaceHotReload?.call();
+        }
+        return;
+      }
+    }
+    if (_disposed) {
+      return;
+    }
+    reloadWindow();
   }
 
   static bool _hasParam(Parameters params, String key) =>
@@ -265,10 +492,14 @@ class WidgetPreviewScaffoldDtdServices with DtdEditorService {
   @override
   Future<void> dispose() async {
     _disposed = true;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     registerDtdConnectionCleanup(null);
     if (_editorServiceInitialized) {
       super.dispose();
     }
+    await _scaffoldStreamSubscription?.cancel();
+    _scaffoldStreamSubscription = null;
     await closeDtd();
   }
 

@@ -5,11 +5,45 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:json_rpc_2/json_rpc_2.dart';
 import 'package:path/path.dart' as path;
+import 'package:widget_preview_scaffold/src/utils/url/url.dart';
 import 'package:widget_preview_scaffold/src/widget_preview_rendering.dart';
 import 'dtd/dtd_services.dart';
 import 'widget_preview.dart';
+
+/// Result of resolving a preview identifier or unique shorthand name against
+/// discovered widget previews.
+sealed class PreviewLookupResult {
+  const PreviewLookupResult();
+}
+
+/// Successful resolution of a single [WidgetPreview].
+final class PreviewLookupMatch extends PreviewLookupResult {
+  const PreviewLookupMatch(this.preview);
+
+  final WidgetPreview preview;
+}
+
+/// Resolution failure when no preview matched [previewId] (or none was given).
+final class PreviewLookupMissing extends PreviewLookupResult {
+  const PreviewLookupMissing({required this.availableIds, this.previewId});
+
+  final List<String> availableIds;
+  final String? previewId;
+}
+
+/// Resolution failure when a shorthand [previewId] matched multiple previews.
+final class PreviewLookupAmbiguous extends PreviewLookupResult {
+  const PreviewLookupAmbiguous({
+    required this.candidateIds,
+    required this.previewId,
+  });
+
+  final List<String> candidateIds;
+  final String previewId;
+}
 
 /// Define the Enum for Layout Types
 enum LayoutType { gridView, listView }
@@ -36,7 +70,8 @@ class WidgetPreviewScaffoldController {
     _refreshPreviewsSnapshot();
     dtdServices
       ..onGetPreviews = getPreviews
-      ..onCapturePreview = capturePreview;
+      ..onCapturePreview = capturePreview
+      ..onInPlaceHotReload = _handleLiveInPlaceHotReload;
   }
 
   static const _kCanonicalIdSeparator = '::';
@@ -64,7 +99,11 @@ class WidgetPreviewScaffoldController {
   /// Initializes the controller by establishing a connection to DTD and
   /// listening for events.
   Future<void> initialize() async {
-    await dtdServices.connect();
+    final EmbedPreviewParams embedParams = EmbedPreviewParams.fromCurrentUrl();
+    await dtdServices.connect(readOnly: embedParams.isEmbed);
+    if (embedParams.isEmbed) {
+      return;
+    }
     _registerListeners();
     await Future.wait<void>([
       dtdServices
@@ -96,6 +135,7 @@ class WidgetPreviewScaffoldController {
     _liveDiagnosticPruners.clear();
 
     _layoutType.dispose();
+    _previewsRevision.dispose();
     _filterBySelectedFile.dispose();
     _searchQuery.dispose();
     for (final searchField in _searchFields) {
@@ -108,6 +148,12 @@ class WidgetPreviewScaffoldController {
     _refreshPreviewsSnapshot();
     _diagnosticsByPreview.clear();
     _updateFilteredPreviewSet();
+    _previewsRevision.value++;
+  }
+
+  Future<void> _handleLiveInPlaceHotReload() async {
+    onHotReload();
+    await WidgetsBinding.instance.reassembleApplication();
   }
 
   /// The active DTD connection used to communicate with other developer tooling.
@@ -115,9 +161,31 @@ class WidgetPreviewScaffoldController {
 
   final PreviewsCallback _previews;
   var _cachedPreviews = const <WidgetPreview>[];
+  var _cachedPreviewGroups = const <WidgetPreviewGroup>[];
+
+  /// All unfiltered [WidgetPreview] instances currently defined in the project.
+  WidgetPreviews get previews => _cachedPreviews;
+
+  /// All unfiltered [WidgetPreviewGroup]s currently defined in the project.
+  List<WidgetPreviewGroup> get allPreviewGroups => _cachedPreviewGroups;
 
   void _refreshPreviewsSnapshot() {
     _cachedPreviews = List<WidgetPreview>.unmodifiable(_previews());
+    final groups = <String, List<WidgetPreview>>{};
+    for (final WidgetPreview preview in _cachedPreviews) {
+      groups
+          .putIfAbsent(preview.previewData.group, () => <WidgetPreview>[])
+          .add(preview);
+    }
+    _cachedPreviewGroups =
+        List<WidgetPreviewGroup>.unmodifiable(<WidgetPreviewGroup>[
+          for (final MapEntry(:String key, :List<WidgetPreview> value)
+              in groups.entries)
+            WidgetPreviewGroup(
+              name: key,
+              previews: List<WidgetPreview>.unmodifiable(value),
+            ),
+        ]);
   }
 
   path.Context get context => dtdServices.isWindows ? path.windows : path.posix;
@@ -291,47 +359,67 @@ class WidgetPreviewScaffoldController {
     }
   }
 
-  /// Resolves [previewId] against all unfiltered previews.
+  /// Resolves [previewId] against all unfiltered [previews] without throwing.
+  PreviewLookupResult resolvePreviewMatch(String? previewId) {
+    if (previewId == null || previewId.isEmpty) {
+      return PreviewLookupMissing(
+        availableIds: <String>[
+          for (final WidgetPreview preview in _cachedPreviews) preview.id,
+        ],
+      );
+    }
+    for (final WidgetPreview preview in _cachedPreviews) {
+      if (preview.id == previewId) {
+        return PreviewLookupMatch(preview);
+      }
+    }
+    if (!previewId.contains(_kCanonicalIdSeparator)) {
+      final nameMatches = <WidgetPreview>[
+        for (final WidgetPreview preview in _cachedPreviews)
+          if (preview.name == previewId) preview,
+      ];
+      if (nameMatches.length == 1) {
+        return PreviewLookupMatch(nameMatches.single);
+      }
+      if (nameMatches.length > 1) {
+        return PreviewLookupAmbiguous(
+          candidateIds: <String>[
+            for (final WidgetPreview preview in nameMatches) preview.id,
+          ],
+          previewId: previewId,
+        );
+      }
+    }
+    return PreviewLookupMissing(
+      availableIds: <String>[
+        for (final WidgetPreview preview in _cachedPreviews) preview.id,
+      ],
+      previewId: previewId,
+    );
+  }
+
+  /// Resolves [previewId] against all unfiltered [previews].
   ///
   /// Matches canonical [WidgetPreview.id] first, falling back to a unique
   /// [WidgetPreview.name] match when [previewId] does not contain `'::'`.
   /// Throws an [RpcException] with code `101` when no preview matches or code
   /// `102` listing candidate canonical IDs when a shorthand name is ambiguous.
   WidgetPreview resolvePreview(String previewId) {
-    if (previewId.isNotEmpty) {
-      for (final WidgetPreview preview in _cachedPreviews) {
-        if (preview.id == previewId) {
-          return preview;
-        }
-      }
-      if (!previewId.contains(_kCanonicalIdSeparator)) {
-        final nameMatches = <WidgetPreview>[
-          for (final WidgetPreview preview in _cachedPreviews)
-            if (preview.name == previewId) preview,
-        ];
-        if (nameMatches.length == 1) {
-          return nameMatches.single;
-        }
-        if (nameMatches.length > 1) {
-          final candidateIds = <String>[
-            for (final WidgetPreview preview in nameMatches) preview.id,
-          ];
-          throw RpcException(
-            WidgetPreviewScaffoldDtdServices.kAmbiguousPreviewNameErrorCode,
-            'Preview name "$previewId" is ambiguous; specify one of: '
-            '${candidateIds.join(', ')}',
-          );
-        }
-      }
-    }
-    final availableIds = <String>[
-      for (final WidgetPreview preview in _cachedPreviews) preview.id,
-    ];
-    throw RpcException(
-      WidgetPreviewScaffoldDtdServices.kPreviewNotFoundErrorCode,
-      'Preview "$previewId" not found. Available IDs: '
-      '${availableIds.join(', ')}',
-    );
+    return switch (resolvePreviewMatch(previewId)) {
+      PreviewLookupMatch(:final WidgetPreview preview) => preview,
+      PreviewLookupAmbiguous(:final List<String> candidateIds) =>
+        throw RpcException(
+          WidgetPreviewScaffoldDtdServices.kAmbiguousPreviewNameErrorCode,
+          'Preview name "$previewId" is ambiguous; specify one of: '
+          '${candidateIds.join(', ')}',
+        ),
+      PreviewLookupMissing(:final List<String> availableIds) =>
+        throw RpcException(
+          WidgetPreviewScaffoldDtdServices.kPreviewNotFoundErrorCode,
+          'Preview "$previewId" not found. Available IDs: '
+          '${availableIds.join(', ')}',
+        ),
+    };
   }
 
   /// Stages [request] in the off-screen host serialized across concurrent
@@ -386,8 +474,12 @@ class WidgetPreviewScaffoldController {
   ValueListenable<bool> get editorServiceAvailable =>
       dtdServices.editorServiceAvailable;
 
+  /// Monotonically incremented whenever [onHotReload] refreshes [previews].
+  ValueListenable<int> get previewsRevisionListenable => _previewsRevision;
+  final _previewsRevision = ValueNotifier<int>(0);
+
   /// The DevTools instance that's used to display the widget inspector within the previewer.
-  late final Uri devToolsUri;
+  Uri? devToolsUri;
 
   /// Specifies if only previews from the currently selected source file should be rendered.
   ValueListenable<bool> get filterBySelectedFileListenable =>
