@@ -129,10 +129,11 @@ class FakeCommand {
   void _matches(
     List<String> command,
     String? workingDirectory,
-    Map<String, String>? environment,
+    Map<String, String>? environment, {
+    required bool includeParentEnvironment,
     Encoding? encoding,
     io.ProcessStartMode? mode,
-  ) {
+  }) {
     final List<dynamic> matchers = this.command
         .map((Pattern x) => x is String ? x : matches(x))
         .toList();
@@ -145,6 +146,9 @@ class FakeCommand {
     }
     if (this.environment != null) {
       expect(environment, this.environment);
+    }
+    if (this.includeParentEnvironment != null) {
+      expect(includeParentEnvironment, this.includeParentEnvironment);
     }
     if (this.encoding != null) {
       expect(encoding, this.encoding);
@@ -323,10 +327,11 @@ abstract class FakeProcessManager implements ProcessManager {
   FakeCommand findCommand(
     List<String> command,
     String? workingDirectory,
-    Map<String, String>? environment,
+    Map<String, String>? environment, {
+    required bool includeParentEnvironment,
     Encoding? encoding,
     io.ProcessStartMode? mode,
-  );
+  });
 
   var _pid = 9999;
 
@@ -343,12 +348,10 @@ abstract class FakeProcessManager implements ProcessManager {
       command,
       workingDirectory,
       environment,
-      encoding,
-      mode,
+      includeParentEnvironment: includeParentEnvironment,
+      encoding: encoding,
+      mode: mode,
     );
-    if (fakeCommand.includeParentEnvironment != null) {
-      expect(includeParentEnvironment, fakeCommand.includeParentEnvironment);
-    }
     if (fakeCommand.exception != null) {
       assert(fakeCommand.exception is Exception || fakeCommand.exception is Error);
       throw fakeCommand.exception!; // ignore: only_throw_errors
@@ -478,10 +481,11 @@ class _FakeAnyProcessManager extends FakeProcessManager {
   FakeCommand findCommand(
     List<String> command,
     String? workingDirectory,
-    Map<String, String>? environment,
+    Map<String, String>? environment, {
+    required bool includeParentEnvironment,
     Encoding? encoding,
     io.ProcessStartMode? mode,
-  ) {
+  }) {
     return FakeCommand(
       command: command,
       workingDirectory: workingDirectory,
@@ -510,10 +514,11 @@ class _SequenceProcessManager extends FakeProcessManager {
   FakeCommand findCommand(
     List<String> command,
     String? workingDirectory,
-    Map<String, String>? environment,
+    Map<String, String>? environment, {
+    required bool includeParentEnvironment,
     Encoding? encoding,
     io.ProcessStartMode? mode,
-  ) {
+  }) {
     expect(
       _commands,
       isNotEmpty,
@@ -521,7 +526,14 @@ class _SequenceProcessManager extends FakeProcessManager {
           'ProcessManager was told to execute $command (in $workingDirectory) '
           'but the FakeProcessManager.list expected no more processes.',
     );
-    _commands.first._matches(command, workingDirectory, environment, encoding, mode);
+    _commands.first._matches(
+      command,
+      workingDirectory,
+      environment,
+      includeParentEnvironment: includeParentEnvironment,
+      encoding: encoding,
+      mode: mode,
+    );
     return _commands.removeAt(0);
   }
 
@@ -549,10 +561,11 @@ class _UnorderedProcessManager extends FakeProcessManager {
     FakeCommand expected,
     List<String> command,
     String? workingDirectory,
-    Map<String, String>? environment,
+    Map<String, String>? environment, {
+    required bool includeParentEnvironment,
     Encoding? encoding,
     io.ProcessStartMode? mode,
-  ) {
+  }) {
     if (expected.command.length != command.length) {
       return false;
     }
@@ -588,6 +601,10 @@ class _UnorderedProcessManager extends FakeProcessManager {
         }
       }
     }
+    if (expected.includeParentEnvironment != null &&
+        includeParentEnvironment != expected.includeParentEnvironment) {
+      return false;
+    }
     if (expected.encoding != null && encoding != expected.encoding) {
       return false;
     }
@@ -598,10 +615,11 @@ class _UnorderedProcessManager extends FakeProcessManager {
   FakeCommand findCommand(
     List<String> command,
     String? workingDirectory,
-    Map<String, String>? environment,
+    Map<String, String>? environment, {
+    required bool includeParentEnvironment,
     Encoding? encoding,
     io.ProcessStartMode? mode,
-  ) {
+  }) {
     expect(
       _commands,
       isNotEmpty,
@@ -612,8 +630,23 @@ class _UnorderedProcessManager extends FakeProcessManager {
 
     for (var i = 0; i < _commands.length; i++) {
       final FakeCommand expected = _commands[i];
-      if (_commandMatches(expected, command, workingDirectory, environment, encoding, mode)) {
-        expected._matches(command, workingDirectory, environment, encoding, mode);
+      if (_commandMatches(
+        expected,
+        command,
+        workingDirectory,
+        environment,
+        includeParentEnvironment: includeParentEnvironment,
+        encoding: encoding,
+        mode: mode,
+      )) {
+        expected._matches(
+          command,
+          workingDirectory,
+          environment,
+          includeParentEnvironment: includeParentEnvironment,
+          encoding: encoding,
+          mode: mode,
+        );
         return _commands.removeAt(i);
       }
     }
