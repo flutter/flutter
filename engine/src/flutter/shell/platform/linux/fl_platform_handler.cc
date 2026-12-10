@@ -94,6 +94,29 @@ static FlMethodResponse* clipboard_has_strings(FlMethodCall* method_call,
   return nullptr;
 }
 
+// Destroy all windows and quit.
+static gboolean quit_application_cb(gpointer user_data) {
+  GApplication* app = G_APPLICATION(user_data);
+
+  // Destroy the windows so the views and engine shut down before the process
+  // exits. This also removes the windows' references back to the application,
+  // so it can clean up. See https://gitlab.gnome.org/GNOME/gtk/-/issues/6190
+  // All toplevels are destroyed, as windows created by the windowing API are
+  // not added to the application.
+  GList* windows = gtk_window_list_toplevels();
+  for (GList* link = windows; link != nullptr; link = link->next) {
+    g_object_ref(link->data);
+  }
+  for (GList* link = windows; link != nullptr; link = link->next) {
+    gtk_widget_destroy(GTK_WIDGET(link->data));
+  }
+  g_list_free_full(windows, g_object_unref);
+
+  g_application_quit(app);
+
+  return G_SOURCE_REMOVE;
+}
+
 // Quit this application
 static void quit_application() {
   GApplication* app = g_application_get_default();
@@ -102,21 +125,10 @@ static void quit_application() {
     exit(0);
   }
 
-  // GtkApplication windows contain a reference back to the application.
-  // Break them so the application object can cleanup.
-  // See https://gitlab.gnome.org/GNOME/gtk/-/issues/6190
-  if (GTK_IS_APPLICATION(app)) {
-    // List is copied as it will be modified as windows are disconnected from
-    // the application.
-    g_autoptr(GList) windows =
-        g_list_copy(gtk_application_get_windows(GTK_APPLICATION(app)));
-    for (GList* link = windows; link != NULL; link = link->next) {
-      GtkWidget* window = GTK_WIDGET(link->data);
-      gtk_window_set_application(GTK_WINDOW(window), NULL);
-    }
-  }
-
-  g_application_quit(app);
+  // Destroying the windows can shut down the engine, which can't be done while
+  // it is handling the message that requested the quit.
+  g_idle_add_full(G_PRIORITY_DEFAULT, quit_application_cb, g_object_ref(app),
+                  g_object_unref);
 }
 
 // Handle response of System.requestAppExit.
