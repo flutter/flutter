@@ -2,8 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <functional>
+
 #include "flutter/testing/testing.h"
 #include "fml/macros.h"
+#include "impeller/core/device_buffer_descriptor.h"
 #include "impeller/renderer/backend/vulkan/blit_pass_vk.h"
 #include "impeller/renderer/backend/vulkan/command_buffer_vk.h"
 #include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"
@@ -87,6 +90,76 @@ TEST(BlitPassVKTest, MipmapGenerationInitialBarrierAllowsTransferWrites) {
   EXPECT_EQ(initial.subresourceRange.levelCount, 6u);
   EXPECT_EQ(initial.dstAccessMask,
             static_cast<VkAccessFlags>(VK_ACCESS_TRANSFER_WRITE_BIT));
+}
+
+// Vertex shaders sample textures too (for example skinning joint matrices), so
+// every blit that leaves a texture readable by shaders must make its writes
+// visible to the vertex stage and not only the fragment stage.
+TEST(BlitPassVKTest, ShaderReadTransitionsIncludeVertexStage) {
+  auto context = testing::MockVulkanContextBuilder().Build();
+  ASSERT_TRUE(context->IsValid());
+  auto allocator = context->GetResourceAllocator();
+
+  TextureDescriptor desc;
+  desc.size = ISize(4, 4);
+  desc.format = PixelFormat::kR8G8B8A8UNormInt;
+  desc.mip_count = 2;
+  auto texture = allocator->CreateTexture(desc);
+  ASSERT_TRUE(texture);
+  auto other_texture = allocator->CreateTexture(desc);
+  ASSERT_TRUE(other_texture);
+
+  const size_t buffer_size = desc.GetByteSizeOfBaseMipLevel();
+  std::shared_ptr<DeviceBuffer> buffer =
+      allocator->CreateBuffer(DeviceBufferDescriptor{
+          .storage_mode = StorageMode::kDevicePrivate,
+          .size = buffer_size,
+      });
+  ASSERT_TRUE(buffer);
+
+  auto expect_vertex_visible = [&](const char* name,
+                                   const std::function<bool(BlitPass&)>& blit) {
+    auto cmd_buffer = context->CreateCommandBuffer();
+    ASSERT_TRUE(cmd_buffer) << name;
+    auto blit_pass = cmd_buffer->CreateBlitPass();
+    ASSERT_TRUE(blit_pass) << name;
+    ASSERT_TRUE(blit(*blit_pass)) << name;
+
+    auto vk_cmd_buffer = CommandBufferVK::Cast(*cmd_buffer).GetCommandBuffer();
+    const auto& barriers = testing::GetImageMemoryBarriers(vk_cmd_buffer);
+    const auto& stages = testing::GetPipelineBarrierStages(vk_cmd_buffer);
+    ASSERT_FALSE(barriers.empty()) << name;
+    ASSERT_FALSE(stages.empty()) << name;
+
+    // The last barrier transitions the written texture to shader read.
+    EXPECT_EQ(barriers.back().newLayout,
+              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+        << name;
+    EXPECT_TRUE(barriers.back().dstAccessMask & VK_ACCESS_SHADER_READ_BIT)
+        << name;
+    EXPECT_TRUE(stages.back().dst_stage_mask &
+                VK_PIPELINE_STAGE_VERTEX_SHADER_BIT)
+        << name;
+    EXPECT_TRUE(stages.back().dst_stage_mask &
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT)
+        << name;
+  };
+
+  expect_vertex_visible("CopyBufferToTexture", [&](BlitPass& pass) {
+    return pass.AddCopy(BufferView(buffer, Range(0, buffer_size)), texture);
+  });
+  expect_vertex_visible("CopyTextureToTexture", [&](BlitPass& pass) {
+    return pass.AddCopy(texture, other_texture);
+  });
+  expect_vertex_visible("ResizeTexture", [&](BlitPass& pass) {
+    return pass.ResizeTexture(texture, other_texture);
+  });
+  expect_vertex_visible("ConvertTextureToShaderRead", [&](BlitPass& pass) {
+    return pass.ConvertTextureToShaderRead(texture);
+  });
+  expect_vertex_visible("GenerateMipmap", [&](BlitPass& pass) {
+    return pass.GenerateMipmap(texture, "TestMipmap");
+  });
 }
 
 }  // namespace impeller

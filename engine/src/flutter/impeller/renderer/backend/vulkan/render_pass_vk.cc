@@ -221,7 +221,7 @@ RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
       barrier.cmd_buffer = command_buffer_->GetCommandBuffer();
       barrier.src_stage = vk::PipelineStageFlagBits::eBottomOfPipe;
       barrier.src_access = {};
-      barrier.dst_stage = vk::PipelineStageFlagBits::eFragmentShader;
+      barrier.dst_stage = kShaderReadStages;
       barrier.dst_access = vk::AccessFlagBits::eShaderRead;
       barrier.base_mip_level = 1;
       TextureVK::Cast(*resolve_image_vk_).SetLayout(barrier);
