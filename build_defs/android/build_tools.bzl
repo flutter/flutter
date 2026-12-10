@@ -9,7 +9,7 @@ android_*, gradle_*, flutter_build_apk_* and deferred_components_* files)
 run `flutter create` and `flutter build apk|appbundle|aar` through the tool
 from the tests' SDK facsimile. The tool then wants:
 
-- The Android SDK (`ANDROID_HOME`): the checkout's own,
+- The Android SDK (`ANDROID_HOME`; `ANDROID_SDK_ROOT` too): the checkout's own,
   third_party/android_tools/sdk (@android_tools), with the platforms,
   build-tools and NDK the templates name -- as a writable view under the
   test's home (the SDK's entries symlinked; build-tools, cmake, ndk and
@@ -213,8 +213,15 @@ def _android_build_tools_impl(ctx):
             directories = {},
             values = values | {
                 "JAVA_HOME": "$root/" + java_home,
-                # The SDK's writable view, laid by the setup lines below.
+                # The SDK's writable view, laid by the setup lines below --
+                # under both of its names. The older one is still read: the
+                # Android Gradle plugin stops a build whose project does not
+                # name the SDK itself (a module's AAR build) when the two
+                # variables name different directories, and a bot's own
+                # ANDROID_SDK_ROOT reaches the tests (dev/bots passes the
+                # host's three variables, for the tool's validator tests).
                 "ANDROID_HOME": "$HOME/android-sdk",
+                "ANDROID_SDK_ROOT": "$HOME/android-sdk",
                 # A JVM takes `user.home` from the password database, not
                 # from $HOME, and the Gradle wrapper (its distributions, the
                 # dependency cache, the daemon) and the Android tools (the
@@ -254,8 +261,8 @@ def _android_build_tools_impl(ctx):
 
 android_build_tools = rule(
     implementation = _android_build_tools_impl,
-    doc = "The environment of a test that runs `flutter build apk`: ANDROID_HOME at a writable view of the checkout's " +
-          "SDK, JAVA_HOME at the engine's JDK, FLUTTER_STORAGE_BASE_URL at the build's embedding (a file: URL) when " +
+    doc = "The environment of a test that runs `flutter build apk`: ANDROID_HOME (and ANDROID_SDK_ROOT) at a writable " +
+          "view of the checkout's SDK, JAVA_HOME at the engine's JDK, FLUTTER_STORAGE_BASE_URL at the build's embedding (a file: URL) when " +
           "there is one, GRADLE_USER_HOME and ANDROID_USER_HOME under the test's home; for dart_test's `tools`.",
     attrs = {
         "sdk": attr.label(
