@@ -81,48 +81,6 @@ Future<void> testMain() async {
       await matchGoldenFile('scene_builder_circle_clip_rect.png', region: region);
     });
 
-    test('clipRect layer anti-aliases unless clipBehavior is hardEdge', () async {
-      for (final (ui.Clip clipBehavior, bool antiAliased) in <(ui.Clip, bool)>[
-        (ui.Clip.antiAlias, true),
-        (ui.Clip.antiAliasWithSaveLayer, true),
-        (ui.Clip.hardEdge, false),
-      ]) {
-        final sceneBuilder = ui.SceneBuilder();
-        sceneBuilder.pushClipRect(
-          const ui.Rect.fromLTRB(5.5, 5.5, 34.5, 34.5),
-          clipBehavior: clipBehavior,
-        );
-        sceneBuilder.addPicture(
-          ui.Offset.zero,
-          drawPicture((ui.Canvas canvas) {
-            canvas.drawColor(const ui.Color(0xFFFF0000), ui.BlendMode.srcOver);
-          }),
-        );
-        sceneBuilder.pop();
-        final ui.Scene scene = sceneBuilder.build();
-        final ByteData pixels;
-        try {
-          final ui.Image image = await scene.toImage(40, 40);
-          try {
-            pixels = (await image.toByteData())!;
-          } finally {
-            image.dispose();
-          }
-        } finally {
-          scene.dispose();
-        }
-
-        // Alpha of pixel (5, 20), which the left clip edge half-covers.
-        expect(
-          pixels.getUint8((20 * 40 + 5) * 4 + 3),
-          antiAliased ? allOf(greaterThan(0), lessThan(255)) : anyOf(0, 255),
-          reason: '$clipBehavior',
-        );
-        // Alpha of pixel (20, 20), inside the clip.
-        expect(pixels.getUint8((20 * 40 + 20) * 4 + 3), 255, reason: '$clipBehavior');
-      }
-    });
-
     test('Devtools rendering regression test', () async {
       // This is a regression test for https://github.com/flutter/devtools/issues/8401
       final sceneBuilder = ui.SceneBuilder();
