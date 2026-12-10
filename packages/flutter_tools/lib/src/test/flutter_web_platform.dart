@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:async/async.dart';
 import 'package:http_multi_server/http_multi_server.dart';
+import 'package:meta/meta.dart';
 import 'package:mime/mime.dart' as mime;
 import 'package:package_config/package_config.dart';
 import 'package:pool/pool.dart';
@@ -23,9 +24,9 @@ import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/template.dart';
 import '../base/time.dart';
 import '../build_info.dart';
-import '../cache.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
 import '../dart/package_map.dart';
@@ -37,34 +38,118 @@ import '../web/memory_fs.dart';
 import '../web/module_metadata.dart';
 import '../web/web_constants.dart';
 import 'test_compiler.dart';
+import 'test_config.dart';
 import 'test_golden_comparator.dart';
 import 'test_time_recorder.dart';
 
-shelf.Handler createDirectoryHandler(Directory directory, {required bool crossOriginIsolated}) {
-  final resolver = mime.MimeTypeResolver();
-  final FileSystem fileSystem = directory.fileSystem;
-  return (shelf.Request request) async {
-    String uriPath = request.requestedUri.path;
+/// Cache-Control header applied to test server assets that remain immutable
+/// for the lifetime of a single `flutter test` invocation.
+///
+/// These responses carry no validator (`ETag` or `Last-Modified`), so Chrome
+/// serves a cached copy without asking the server until `max-age` elapses.
+/// This is only safe because the cache cannot outlive the invocation:
+/// [ChromiumLauncher.launch] creates a fresh `--user-data-dir` for every
+/// launch, and the tool deletes that directory when it exits. The code that
+/// creates the directory carries a matching warning.
+const _kStaticAssetCacheControl = 'public, max-age=3600';
 
-    // Strip any leading slashes
-    if (uriPath.startsWith('/')) {
-      uriPath = uriPath.substring(1);
-    }
-    final String filePath = fileSystem.path.join(directory.path, uriPath);
-    final File file = fileSystem.file(filePath);
-    if (!file.existsSync()) {
-      return shelf.Response.notFound('Not Found');
-    }
-    final String? contentType = resolver.lookup(file.path);
-    final bool needsCrossOriginIsolated = crossOriginIsolated && uriPath.endsWith('.html');
-    return shelf.Response.ok(
-      file.openRead(),
-      headers: <String, String>{
-        'Content-Type': ?contentType,
-        if (needsCrossOriginIsolated) ...kCrossOriginIsolationHeaders,
-      },
-    );
+const Set<String> _loopbackHosts = <String>{'localhost', '127.0.0.1', '::1'};
+
+bool _isLoopbackHostHeader(String hostHeader) {
+  final Uri? uri = Uri.tryParse('http://$hostHeader');
+  return uri != null &&
+      uri.userInfo.isEmpty &&
+      uri.path.isEmpty &&
+      !uri.hasQuery &&
+      !uri.hasFragment &&
+      _loopbackHosts.contains(uri.host);
+}
+
+/// Middleware that only forwards requests addressed to a loopback host and origin.
+shelf.Middleware _loopbackHostMiddleware() {
+  return (shelf.Handler innerHandler) {
+    return (shelf.Request request) {
+      final String? hostHeader = request.headers[HttpHeaders.hostHeader];
+      final bool validHost = hostHeader != null
+          ? _isLoopbackHostHeader(hostHeader)
+          : _loopbackHosts.contains(request.requestedUri.host);
+      if (!validHost) {
+        return shelf.Response.forbidden('Invalid Host header.');
+      }
+      final String? originHeader = request.headers['origin'];
+      if (originHeader != null) {
+        final Uri? origin = Uri.tryParse(originHeader);
+        if (origin == null ||
+            (origin.scheme != 'http' && origin.scheme != 'https') ||
+            origin.userInfo.isNotEmpty ||
+            origin.path.isNotEmpty ||
+            origin.hasQuery ||
+            origin.hasFragment ||
+            !_loopbackHosts.contains(origin.host)) {
+          return shelf.Response.forbidden('Invalid Origin header.');
+        }
+      }
+      return innerHandler(request);
+    };
   };
+}
+
+File? _resolveFileInDirectory(Directory root, Iterable<String> segments) {
+  final FileSystem fileSystem = root.fileSystem;
+  if (!root.existsSync() || segments.any((String s) => s.isEmpty || s.contains('\u0000'))) {
+    return null;
+  }
+  final String rootPath = fileSystem.path.normalize(fileSystem.path.absolute(root.path));
+  final String filePath = fileSystem.path.normalize(
+    fileSystem.path.joinAll(<String>[rootPath, ...segments]),
+  );
+  if (!fileSystem.path.isWithin(rootPath, filePath) || !fileSystem.isFileSync(filePath)) {
+    return null;
+  }
+  return fileSystem.file(filePath);
+}
+
+shelf.Response _cachedFileResponse(
+  File file, {
+  String? contentType,
+  Map<String, String> extraHeaders = const <String, String>{},
+}) {
+  return shelf.Response.ok(
+    file.openRead(),
+    headers: <String, Object>{
+      HttpHeaders.contentTypeHeader: ?contentType,
+      HttpHeaders.cacheControlHeader: _kStaticAssetCacheControl,
+      HttpHeaders.contentLengthHeader: file.lengthSync().toString(),
+      ...extraHeaders,
+    },
+  );
+}
+
+shelf.Response _serveFileFromDirectory(
+  Directory directory,
+  Iterable<String> segments, {
+  required bool crossOriginIsolated,
+}) {
+  final File? file = _resolveFileInDirectory(directory, segments);
+  if (file == null) {
+    return shelf.Response.notFound('Not Found');
+  }
+  final bool needsCrossOriginIsolated = crossOriginIsolated && file.path.endsWith('.html');
+  return _cachedFileResponse(
+    file,
+    contentType: mime.lookupMimeType(file.path),
+    extraHeaders: needsCrossOriginIsolated
+        ? kCrossOriginIsolationHeaders
+        : const <String, String>{},
+  );
+}
+
+shelf.Handler createDirectoryHandler(Directory directory, {required bool crossOriginIsolated}) {
+  return (shelf.Request request) => _serveFileFromDirectory(
+    directory,
+    request.url.pathSegments,
+    crossOriginIsolated: crossOriginIsolated,
+  );
 }
 
 /// Unsupported for general Flutter developers.
@@ -88,15 +173,17 @@ class FlutterWebPlatform extends PlatformPlugin {
     required this.webRenderer,
     required this.useWasm,
     required this.crossOriginIsolation,
+    required TemplateRenderer templateRenderer,
     required this._toolContext,
     TestTimeRecorder? testTimeRecorder,
+    this._browserManagerFactory,
   }) {
     final shelf.Cascade cascade = shelf.Cascade()
         .add(_webSocketHandler.handler)
         .add(
           createDirectoryHandler(
             _fileSystem.directory(
-              _fileSystem.path.join(Cache.flutterRoot!, 'packages', 'flutter_tools'),
+              _fileSystem.path.join(_toolContext.cache.flutterRoot, 'packages', 'flutter_tools'),
             ),
             crossOriginIsolated: crossOriginIsolation,
           ),
@@ -113,11 +200,14 @@ class FlutterWebPlatform extends PlatformPlugin {
           ),
         )
         .add(_packageFilesHandler);
-    _server.mount(cascade.handler);
+    _server.mount(
+      const shelf.Pipeline().addMiddleware(_loopbackHostMiddleware()).addHandler(cascade.handler),
+    );
     _testGoldenComparator = TestGoldenComparator(
       compilerFactory: () => TestCompiler(
         buildInfo,
         flutterProject,
+        templateRenderer: templateRenderer,
         toolContext: _toolContext,
         testTimeRecorder: testTimeRecorder,
       ),
@@ -128,7 +218,7 @@ class FlutterWebPlatform extends PlatformPlugin {
         'FLUTTER_TEST_BROWSER': 'chrome',
         'FLUTTER_WEB_RENDERER': webRenderer.name,
         // Pass FLUTTER_ROOT so flutter_goldens can locate the cache directory and resolve repo paths.
-        if (Cache.flutterRoot case final String flutterRoot) 'FLUTTER_ROOT': flutterRoot,
+        'FLUTTER_ROOT': _toolContext.cache.flutterRoot,
       },
     );
   }
@@ -156,6 +246,7 @@ class FlutterWebPlatform extends PlatformPlugin {
   /// to lead to flaky tests.
   final _suiteLock = Pool(1);
 
+  final Future<BrowserManager> Function(Runtime)? _browserManagerFactory;
   BrowserManager? _browserManager;
   late final TestGoldenComparator _testGoldenComparator;
 
@@ -171,6 +262,7 @@ class FlutterWebPlatform extends PlatformPlugin {
     required bool crossOriginIsolation,
     required FlutterProject flutterProject,
     required String flutterTesterBinPath,
+    required TemplateRenderer templateRenderer,
     required ToolContext toolContext,
     required bool useWasm,
     required WebMemoryFS webMemoryFS,
@@ -180,23 +272,18 @@ class FlutterWebPlatform extends PlatformPlugin {
     TestTimeRecorder? testTimeRecorder,
     Uri? testPackageUri,
     bool updateGoldens = false,
+    @visibleForTesting Future<BrowserManager> Function(Runtime)? browserManagerFactory,
   }) async {
     final shelf.Server server = await serverFactory();
+    final FileSystem fs = toolContext.fs;
     if (testPackageUri == null) {
-      final PackageConfig packageConfig = await currentPackageConfig();
+      final PackageConfig packageConfig = await currentPackageConfig(toolContext: toolContext);
       testPackageUri = packageConfig['test']!.packageUriRoot;
     }
-    final FileSystem fs = toolContext.fs;
-    final File testDartJs = fs.file(fs.path.join(testPackageUri.toFilePath(), 'dart.js'));
+    final String testPackagePath = fs.path.fromUri(testPackageUri);
+    final File testDartJs = fs.file(fs.path.join(testPackagePath, 'dart.js'));
     final File testHostDartJs = fs.file(
-      fs.path.join(
-        testPackageUri.toFilePath(),
-        'src',
-        'runner',
-        'browser',
-        'static',
-        'host.dart.js',
-      ),
+      fs.path.join(testPackagePath, 'src', 'runner', 'browser', 'static', 'host.dart.js'),
     );
     return FlutterWebPlatform._(
       server,
@@ -211,11 +298,13 @@ class FlutterWebPlatform extends PlatformPlugin {
       testHostDartJs: testHostDartJs,
       buildDirectory: buildDirectory,
       chromiumLauncher: chromiumLauncher,
+      templateRenderer: templateRenderer,
       toolContext: toolContext,
       webRenderer: webRenderer,
       useWasm: useWasm,
       crossOriginIsolation: crossOriginIsolation,
       testTimeRecorder: testTimeRecorder,
+      browserManagerFactory: browserManagerFactory,
     );
   }
 
@@ -227,7 +316,13 @@ class FlutterWebPlatform extends PlatformPlugin {
 
   /// The ahem text file.
   File get _ahem => _fileSystem.file(
-    _fileSystem.path.join(Cache.flutterRoot!, 'packages', 'flutter_tools', 'static', 'Ahem.ttf'),
+    _fileSystem.path.join(
+      _toolContext.cache.flutterRoot,
+      'packages',
+      'flutter_tools',
+      'static',
+      'Ahem.ttf',
+    ),
   );
 
   /// The ddc module loader js binary.
@@ -271,25 +366,31 @@ class FlutterWebPlatform extends PlatformPlugin {
   File get _dartSdkSourcemaps =>
       _fileSystem.file(_artifacts.getHostArtifact(kDDCSdkSourcemapsArtifactMap[webRenderer]!));
 
-  File _canvasKitFile(String relativePath) {
-    final String canvasKitPath = _fileSystem.path.join(
-      _artifacts.getHostArtifact(HostArtifact.flutterWebSdk).path,
-      'canvaskit',
+  String get _canvasKitPath => _fileSystem.path.join(
+    _artifacts.getHostArtifact(HostArtifact.flutterWebSdk).path,
+    'canvaskit',
+  );
+
+  shelf.Response _cachedBodyResponse(Object? body, {required String contentType}) {
+    return shelf.Response.ok(
+      body,
+      headers: <String, Object>{
+        HttpHeaders.contentTypeHeader: contentType,
+        HttpHeaders.cacheControlHeader: _kStaticAssetCacheControl,
+      },
     );
-    final File canvasKitFile = _fileSystem.file(_fileSystem.path.join(canvasKitPath, relativePath));
-    return canvasKitFile;
   }
 
   Future<shelf.Response> _handleTestRequest(shelf.Request request) async {
     if (request.url.path.endsWith('main.dart.browser_test.dart.js')) {
-      return shelf.Response.ok(
+      return _cachedBodyResponse(
         generateDDCLibraryBundleBootstrapScript(
           ddcModuleLoaderUrl: 'ddc_module_loader.js',
           mapperUrl: 'dart_stack_trace_mapper.js',
           generateLoadingIndicator: false,
           isWindows: _toolContext.platform.isWindows,
         ),
-        headers: <String, String>{HttpHeaders.contentTypeHeader: 'text/javascript'},
+        contentType: 'text/javascript',
       );
     }
     if (request.url.path.endsWith('main_module.bootstrap.js')) {
@@ -315,7 +416,7 @@ class FlutterWebPlatform extends PlatformPlugin {
         entrypoint: 'main.dart',
         nativeNullAssertions: true,
         onLoadEndBootstrap: 'on_load_end_bootstrap.js',
-        isCi: await _toolContext.botDetector.isRunningOnBot,
+        isCi: _toolContext.botDetector.isRunningOnBot,
       );
 
       mainModuleSrc +=
@@ -327,156 +428,198 @@ window.\$dartLoader.loadConfig.loadScriptFn = function(loader) {
 };
 window.\$dartLoader.loader.nextAttempt();
 ''';
-      return shelf.Response.ok(
-        mainModuleSrc,
-        headers: <String, String>{HttpHeaders.contentTypeHeader: 'text/javascript'},
-      );
+      return _cachedBodyResponse(mainModuleSrc, contentType: 'text/javascript');
     }
     if (request.url.path.endsWith('on_load_end_bootstrap.js')) {
-      return shelf.Response.ok(
+      return _cachedBodyResponse(
         generateDDCLibraryBundleOnLoadEndBootstrap(),
-        headers: <String, String>{HttpHeaders.contentTypeHeader: 'text/javascript'},
+        contentType: 'text/javascript',
       );
     }
     if (request.url.path.endsWith('.dart.lib.js')) {
       final String path = request.url.path;
-      return shelf.Response.ok(
-        webMemoryFS.files[path],
-        headers: <String, String>{HttpHeaders.contentTypeHeader: 'text/javascript'},
-      );
+      return _cachedBodyResponse(webMemoryFS.files[path], contentType: 'text/javascript');
     }
     if (request.url.path.endsWith('.lib.js.map')) {
-      return shelf.Response.ok(
+      return _cachedBodyResponse(
         webMemoryFS.sourcemaps[request.url.path],
-        headers: <String, String>{HttpHeaders.contentTypeHeader: 'text/plain'},
+        contentType: 'text/plain',
       );
     }
     return shelf.Response.notFound('');
   }
 
   Future<shelf.Response> _handleStaticArtifact(shelf.Request request) async {
-    if (request.requestedUri.path.contains('ddc_module_loader.js')) {
-      return shelf.Response.ok(
-        _ddcModuleLoaderJs.openRead(),
-        headers: <String, String>{'Content-Type': 'text/javascript'},
-      );
-    } else if (request.requestedUri.path.contains('ahem.ttf')) {
-      return shelf.Response.ok(_ahem.openRead());
-    } else if (request.requestedUri.path.contains('dart_sdk.js')) {
-      return shelf.Response.ok(
-        _dartSdk.openRead(),
-        headers: <String, String>{'Content-Type': 'text/javascript'},
-      );
-    } else if (request.requestedUri.path.contains('dart_sdk.js.map')) {
-      return shelf.Response.ok(
-        _dartSdkSourcemaps.openRead(),
-        headers: <String, String>{'Content-Type': 'text/javascript'},
-      );
-    } else if (request.requestedUri.path.contains('dart_stack_trace_mapper.js')) {
-      return shelf.Response.ok(
-        _stackTraceMapper.openRead(),
-        headers: <String, String>{'Content-Type': 'text/javascript'},
-      );
-    } else if (request.requestedUri.path.contains('static/dart.js')) {
-      return shelf.Response.ok(
-        _testDartJs.openRead(),
-        headers: <String, String>{'Content-Type': 'text/javascript'},
-      );
-    } else if (request.requestedUri.path.contains('host.dart.js')) {
-      return shelf.Response.ok(
-        _testHostDartJs.openRead(),
-        headers: <String, String>{'Content-Type': 'text/javascript'},
-      );
-    } else if (request.requestedUri.path.contains('flutter.js')) {
-      return shelf.Response.ok(
-        _flutterJs.openRead(),
-        headers: <String, String>{'Content-Type': 'text/javascript'},
-      );
-    } else if (request.requestedUri.path.contains('main.dart.mjs')) {
-      return shelf.Response.ok(
-        _buildDirectory.childFile('main.dart.mjs').openRead(),
-        headers: <String, String>{'Content-Type': 'text/javascript'},
-      );
-    } else if (request.requestedUri.path.contains('main.dart.wasm')) {
-      final File wasmFile = _buildDirectory.childFile('main.dart.wasm');
-      return shelf.Response.ok(
-        wasmFile.openRead(),
-        headers: <String, String>{
-          HttpHeaders.contentTypeHeader: 'application/wasm',
-          HttpHeaders.contentLengthHeader: wasmFile.lengthSync().toString(),
-        },
-      );
+    final String path = request.requestedUri.path;
+    final File file;
+    String? contentType = 'text/javascript';
+    if (path.contains('ddc_module_loader.js')) {
+      file = _ddcModuleLoaderJs;
+    } else if (path.contains('ahem.ttf')) {
+      file = _ahem;
+      contentType = null;
+    } else if (path.contains('dart_sdk.js.map')) {
+      file = _dartSdkSourcemaps;
+    } else if (path.contains('dart_sdk.js')) {
+      file = _dartSdk;
+    } else if (path.contains('dart_stack_trace_mapper.js')) {
+      file = _stackTraceMapper;
+    } else if (path.contains('static/dart.js')) {
+      file = _testDartJs;
+    } else if (path.contains('host.dart.js')) {
+      file = _testHostDartJs;
+    } else if (path.contains('flutter.js')) {
+      file = _flutterJs;
+    } else if (path.contains('main.dart.mjs')) {
+      file = _buildDirectory.childFile('main.dart.mjs');
+    } else if (path.contains('main.dart.wasm')) {
+      file = _buildDirectory.childFile('main.dart.wasm');
+      contentType = 'application/wasm';
     } else {
       return shelf.Response.notFound('Not Found');
     }
+    if (!file.existsSync()) {
+      return shelf.Response.notFound('Not Found');
+    }
+    return _cachedFileResponse(file, contentType: contentType);
   }
 
   FutureOr<shelf.Response> _packageFilesHandler(shelf.Request request) async {
-    if (request.requestedUri.pathSegments.first == 'packages') {
-      final Uri? fileUri = buildInfo.packageConfig.resolve(
-        Uri(scheme: 'package', pathSegments: request.requestedUri.pathSegments.skip(1)),
+    final List<String> segments = request.url.pathSegments;
+    if (segments.length < 3 || segments.first != 'packages') {
+      return shelf.Response.notFound('Not Found');
+    }
+    final Package? package = buildInfo.packageConfig[segments[1]];
+    if (package == null) {
+      return shelf.Response.notFound('Not Found');
+    }
+    return _serveFileFromDirectory(
+      _fileSystem.directory(_fileSystem.path.fromUri(package.packageUriRoot)),
+      segments.skip(2),
+      crossOriginIsolated: crossOriginIsolation,
+    );
+  }
+
+  Uri? _validatedGoldenTestUri(Uri testUri, Uri goldenKey) {
+    if (testUri.scheme != 'file') {
+      return null;
+    }
+    final String testPath;
+    try {
+      testPath = _fileSystem.path.fromUri(testUri);
+    } on UnsupportedError {
+      return null;
+    } on ArgumentError {
+      return null;
+    }
+    if (testPath.contains('\u0000') || !_fileSystem.isFileSync(testPath)) {
+      return null;
+    }
+    final String realRoot;
+    final String realTestPath;
+    try {
+      realRoot = _fileSystem.directory(_root).resolveSymbolicLinksSync();
+      realTestPath = _fileSystem.file(testPath).resolveSymbolicLinksSync();
+    } on FileSystemException {
+      return null;
+    }
+    if (!_fileSystem.path.isWithin(realRoot, realTestPath)) {
+      return null;
+    }
+    final File realTestFile = _fileSystem.file(realTestPath);
+    if (goldenKey.hasScheme) {
+      // Reject `file:` URIs and single-letter schemes (Windows drive letters
+      // like `C:/...`), which are local paths rather than custom comparator
+      // schemes.
+      if (goldenKey.scheme == 'file' ||
+          goldenKey.scheme.length == 1 ||
+          goldenKey.pathSegments.any((String s) => s.contains('\u0000'))) {
+        return null;
+      }
+      final File? testConfigFile = findTestConfigFile(realTestFile, _logger);
+      if (testConfigFile == null) {
+        return null;
+      }
+      final String realConfigPath;
+      try {
+        realConfigPath = testConfigFile.resolveSymbolicLinksSync();
+      } on FileSystemException {
+        return null;
+      }
+      return _fileSystem.path.isWithin(realRoot, realConfigPath) ? realTestFile.uri : null;
+    }
+    if (goldenKey.hasAuthority ||
+        goldenKey.path.isEmpty ||
+        goldenKey.path.startsWith('/') ||
+        goldenKey.pathSegments.any(
+          (String s) => s.isEmpty || s.contains('\u0000') || s.contains('/') || s.contains(r'\'),
+        )) {
+      return null;
+    }
+    // Resolve symlinks on each existing prefix step-by-step because the target
+    // golden file (or new subdirectories) may not exist yet under
+    // `--update-goldens`, while an existing parent symlink could still point
+    // outside `realRoot`.
+    String resolvedGoldenPath = _fileSystem.path.dirname(realTestPath);
+    for (final String segment in goldenKey.pathSegments) {
+      resolvedGoldenPath = _fileSystem.path.normalize(
+        _fileSystem.path.join(resolvedGoldenPath, segment),
       );
-      if (fileUri != null) {
-        final String dirname = _fileSystem.path.dirname(fileUri.toFilePath());
-        final String basename = _fileSystem.path.basename(fileUri.toFilePath());
-        final shelf.Handler handler = createDirectoryHandler(
-          _fileSystem.directory(dirname),
-          crossOriginIsolated: crossOriginIsolation,
-        );
-        final modifiedRequest = shelf.Request(
-          request.method,
-          request.requestedUri.replace(path: basename),
-          protocolVersion: request.protocolVersion,
-          headers: request.headers,
-          handlerPath: request.handlerPath,
-          url: request.url.replace(path: basename),
-          encoding: request.encoding,
-          context: request.context,
-        );
-        return handler(modifiedRequest);
+      if (_fileSystem.typeSync(resolvedGoldenPath, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        try {
+          resolvedGoldenPath = _fileSystem.file(resolvedGoldenPath).resolveSymbolicLinksSync();
+        } on FileSystemException {
+          return null;
+        }
       }
     }
-    return shelf.Response.notFound('Not Found');
+    return _fileSystem.path.isWithin(realRoot, resolvedGoldenPath) ? realTestFile.uri : null;
   }
 
   Future<shelf.Response> _goldenFileHandler(shelf.Request request) async {
-    if (request.url.path.contains('flutter_goldens')) {
-      final body = json.decode(await request.readAsString()) as Map<String, Object?>;
-      final Uri goldenKey = Uri.parse(body['key']! as String);
-      final Uri testUri = Uri.parse(body['testUri']! as String);
-      Uint8List bytes;
-
-      if (body.containsKey('bytes')) {
-        bytes = base64.decode(body['bytes']! as String);
-      } else {
-        return shelf.Response.ok('Request must contain bytes in the body.');
-      }
-      if (updateGoldens) {
-        return switch (await _testGoldenComparator.update(testUri, bytes, goldenKey)) {
-          TestGoldenUpdateDone() => shelf.Response.ok('true'),
-          TestGoldenUpdateError(error: final String error) => shelf.Response.ok(error),
-        };
-      } else {
-        return switch (await _testGoldenComparator.compare(testUri, bytes, goldenKey)) {
-          TestGoldenComparisonDone(matched: final bool matched) => shelf.Response.ok('$matched'),
-          TestGoldenComparisonError(error: final String error) => shelf.Response.ok(error),
-        };
-      }
-    } else {
+    if (request.method != 'POST' || request.url.pathSegments.lastOrNull != 'flutter_goldens') {
       return shelf.Response.notFound('Not Found');
+    }
+    final body = json.decode(await request.readAsString()) as Map<String, Object?>;
+    final Uri goldenKey = Uri.parse(body['key']! as String);
+    final Uri testUri = Uri.parse(body['testUri']! as String);
+    final Uri? resolvedTestUri = _validatedGoldenTestUri(testUri, goldenKey);
+    if (resolvedTestUri == null) {
+      return shelf.Response.forbidden('Golden target must be within the project root.');
+    }
+    Uint8List bytes;
+
+    if (body.containsKey('bytes')) {
+      bytes = base64.decode(body['bytes']! as String);
+    } else {
+      return shelf.Response.ok('Request must contain bytes in the body.');
+    }
+    if (updateGoldens) {
+      return switch (await _testGoldenComparator.update(resolvedTestUri, bytes, goldenKey)) {
+        TestGoldenUpdateDone() => shelf.Response.ok('true'),
+        TestGoldenUpdateError(error: final String error) => shelf.Response.ok(error),
+      };
+    } else {
+      return switch (await _testGoldenComparator.compare(resolvedTestUri, bytes, goldenKey)) {
+        TestGoldenComparisonDone(matched: final bool matched) => shelf.Response.ok('$matched'),
+        TestGoldenComparisonError(error: final String error) => shelf.Response.ok(error),
+      };
     }
   }
 
   /// Serves a local build of CanvasKit, replacing the CDN build, which can
   /// cause test flakiness due to reliance on network.
   shelf.Response _localCanvasKitHandler(shelf.Request request) {
-    final String fullPath = _fileSystem.path.fromUri(request.url);
-    if (!fullPath.startsWith('canvaskit/')) {
+    final List<String> pathSegments = request.url.pathSegments;
+    final File? canvasKitFile = pathSegments.firstOrNull == 'canvaskit'
+        ? _resolveFileInDirectory(_fileSystem.directory(_canvasKitPath), pathSegments.skip(1))
+        : null;
+    if (canvasKitFile == null) {
       return shelf.Response.notFound('Not a CanvasKit file request');
     }
 
-    final String relativePath = fullPath.replaceFirst('canvaskit/', '');
-    final String extension = _fileSystem.path.extension(relativePath);
+    final String extension = _fileSystem.path.extension(canvasKitFile.path);
     String contentType;
     switch (extension) {
       case '.js':
@@ -489,15 +632,7 @@ window.\$dartLoader.loader.nextAttempt();
         return shelf.Response.internalServerError(body: error);
     }
 
-    final File canvasKitFile = _canvasKitFile(relativePath);
-    return shelf.Response.ok(
-      canvasKitFile.openRead(),
-      headers: <String, Object>{
-        HttpHeaders.contentTypeHeader: contentType,
-        HttpHeaders.cacheControlHeader: 'public, max-age=3600',
-        HttpHeaders.contentLengthHeader: canvasKitFile.lengthSync().toString(),
-      },
-    );
+    return _cachedFileResponse(canvasKitFile, contentType: contentType);
   }
 
   String _makeBuildConfigString() {
@@ -506,8 +641,8 @@ window.\$dartLoader.loader.nextAttempt();
         {
           compileTarget: "dart2wasm",
           renderer: "${webRenderer.name}",
-          mainWasmPath: "main.dart.wasm",
-          jsSupportRuntimePath: "main.dart.mjs",
+          mainWasmPath: "/main.dart.wasm",
+          jsSupportRuntimePath: "/main.dart.mjs",
         }
 '''
         : '''
@@ -521,9 +656,10 @@ window.\$dartLoader.loader.nextAttempt();
 
   // A handler that serves wrapper files used to bootstrap tests.
   shelf.Response _wrapperHandler(shelf.Request request) {
-    final String path = _fileSystem.path.fromUri(request.url);
-    if (path.endsWith('.html')) {
-      final test = '${_fileSystem.path.withoutExtension(path)}.dart';
+    final List<String> segments = request.url.pathSegments;
+    if (segments.isNotEmpty && !segments.contains('') && segments.last.endsWith('.html')) {
+      final String path = segments.join('/');
+      final test = '${path.substring(0, path.length - '.html'.length)}.dart';
       // TODO(vegorov): this should probably be part of Wasm bootstrapping
       // script when compiling for testing (just like it is part of DDC runtime)
       final bumpStackTraceLimit = useWasm ? 'Error.stackTraceLimit = Infinity;' : '';
@@ -542,7 +678,7 @@ window.\$dartLoader.loader.nextAttempt();
         ${_makeBuildConfigString()}
       ]
     }
-    window.testSelector = "$test";
+    window.testSelector = ${jsonEncode(test).replaceAll('<', r'\u003c')};
     _flutter.loader.load({
       config: {
         canvasKitBaseUrl: "/canvaskit/",
@@ -587,100 +723,127 @@ window.\$dartLoader.loader.nextAttempt();
       _logger.printTrace('Loading test suite $relativePath.');
     }
     final PoolResource lockResource = await _suiteLock.request();
+    var lockReleased = false;
+    void releaseSuiteLock() {
+      if (lockReleased) {
+        return;
+      }
+      lockReleased = true;
+      lockResource.release();
+    }
 
-    final Runtime browser = platform.runtime;
     try {
-      _browserManager ??= await _launchBrowser(browser);
-    } on Error catch (_) {
-      await _suiteLock.close();
+      if (_closed) {
+        throw StateError('Load called on a closed FlutterWebPlatform');
+      }
+
+      final Runtime browser = platform.runtime;
+      try {
+        _browserManager ??= await (_browserManagerFactory ?? _launchBrowser)(browser);
+      } on Error {
+        releaseSuiteLock();
+        await _suiteLock.close();
+        rethrow;
+      }
+
+      if (_closed) {
+        unawaited(_browserManager!.close());
+        throw StateError('Load called on a closed FlutterWebPlatform');
+      }
+
+      if (_logger.isVerbose) {
+        _logger.printTrace('Running test suite $relativePath.');
+      }
+
+      Timer? watchdogTimer45s;
+      Timer? watchdogTimer3m;
+      Completer<Never>? timeoutCompleter;
+
+      if (!_config.pauseAfterLoad) {
+        timeoutCompleter = Completer<Never>();
+
+        watchdogTimer45s = Timer(const Duration(seconds: 45), () async {
+          try {
+            if (_browserManager != null) {
+              final String diagnostic = await _browserManager!.diagnoseHang();
+              _logger.printStatus(diagnostic);
+            }
+          } on Object catch (e, st) {
+            _logger.printTrace('Failed to diagnose hang during 45s warning: $e\n$st');
+          }
+        });
+
+        watchdogTimer3m = Timer(const Duration(minutes: 3), () async {
+          try {
+            if (_browserManager != null) {
+              final String diagnostic = await _browserManager!.diagnoseHang();
+              _logger.printError(
+                '[flutter_tools] Hard timeout of 3 minutes reached for test suite $relativePath.\n'
+                '$diagnostic',
+              );
+            }
+          } on Object catch (e, st) {
+            _logger.printError('[flutter_tools] Failed to diagnose hang: $e\n$st');
+          } finally {
+            if (timeoutCompleter != null && !timeoutCompleter.isCompleted) {
+              timeoutCompleter.completeWithToolExit(
+                'Test suite $relativePath timed out after 3 minutes (stalled CanvasKit WASM fetch or unresponsive browser). '
+                'Failing this suite so the remaining suites can run.',
+              );
+            }
+          }
+        });
+      }
+
+      void cancelWatchdogs() {
+        watchdogTimer45s?.cancel();
+        watchdogTimer3m?.cancel();
+      }
+
+      final cancelLoad = Completer<void>.sync();
+      final RunnerSuite suite;
+      try {
+        final Future<RunnerSuite> loadFuture = _browserManager!.load(
+          relativePath,
+          suiteUrl,
+          suiteConfig,
+          message,
+          onDone: () {
+            releaseSuiteLock();
+            if (_logger.isVerbose) {
+              _logger.printTrace('Test suite $relativePath finished.');
+            }
+          },
+          cancel: cancelLoad.future,
+        );
+
+        if (!_config.pauseAfterLoad && timeoutCompleter != null) {
+          suite = await Future.any<RunnerSuite>(<Future<RunnerSuite>>[
+            loadFuture,
+            timeoutCompleter.future,
+          ]);
+        } else {
+          suite = await loadFuture;
+        }
+      } on Object {
+        // A stalled iframe never closes its suite channel, so close it
+        // explicitly here; the outer catch releases _suiteLock.
+        cancelLoad.complete();
+        rethrow;
+      } finally {
+        cancelWatchdogs();
+      }
+
+      if (_closed) {
+        unawaited(suite.close());
+        throw StateError('Load called on a closed FlutterWebPlatform');
+      }
+
+      return suite;
+    } on Object {
+      releaseSuiteLock();
       rethrow;
     }
-
-    if (_closed) {
-      throw StateError('Load called on a closed FlutterWebPlatform');
-    }
-
-    if (_logger.isVerbose) {
-      _logger.printTrace('Running test suite $relativePath.');
-    }
-
-    Timer? watchdogTimer45s;
-    Timer? watchdogTimer3m;
-    Completer<Never>? timeoutCompleter;
-
-    if (!_config.pauseAfterLoad) {
-      timeoutCompleter = Completer<Never>();
-
-      watchdogTimer45s = Timer(const Duration(seconds: 45), () async {
-        try {
-          if (_browserManager != null) {
-            final String diagnostic = await _browserManager!.diagnoseHang();
-            _logger.printStatus(diagnostic);
-          }
-        } on Object catch (e, st) {
-          _logger.printTrace('Failed to diagnose hang during 45s warning: $e\n$st');
-        }
-      });
-
-      watchdogTimer3m = Timer(const Duration(minutes: 3), () async {
-        try {
-          if (_browserManager != null) {
-            final String diagnostic = await _browserManager!.diagnoseHang();
-            _logger.printError(
-              '[flutter_tools] Hard timeout of 3 minutes reached for test suite $relativePath.\n'
-              '$diagnostic',
-            );
-          }
-        } on Object catch (e, st) {
-          _logger.printError('[flutter_tools] Failed to diagnose hang: $e\n$st');
-        } finally {
-          if (timeoutCompleter != null && !timeoutCompleter.isCompleted) {
-            timeoutCompleter.completeWithToolExit(
-              'Test suite $relativePath timed out after 3 minutes (stalled CanvasKit WASM fetch or unresponsive browser). '
-              'Exiting to prevent LUCI bot hanging.',
-            );
-          }
-        }
-      });
-    }
-
-    void cancelWatchdogs() {
-      watchdogTimer45s?.cancel();
-      watchdogTimer3m?.cancel();
-    }
-
-    final RunnerSuite suite;
-    try {
-      final Future<RunnerSuite> loadFuture = _browserManager!.load(
-        relativePath,
-        suiteUrl,
-        suiteConfig,
-        message,
-        onDone: () async {
-          lockResource.release();
-          if (_logger.isVerbose) {
-            _logger.printTrace('Test suite $relativePath finished.');
-          }
-        },
-      );
-
-      if (!_config.pauseAfterLoad && timeoutCompleter != null) {
-        suite = await Future.any<RunnerSuite>(<Future<RunnerSuite>>[
-          loadFuture,
-          timeoutCompleter.future,
-        ]);
-      } else {
-        suite = await loadFuture;
-      }
-    } finally {
-      cancelWatchdogs();
-    }
-
-    if (_closed) {
-      throw StateError('Load called on a closed FlutterWebPlatform');
-    }
-
-    return suite;
   }
 
   /// Returns the [BrowserManager] for [browser], which should be a browser.
@@ -799,7 +962,14 @@ class BrowserManager {
 
     unawaited(
       _browser.onExit.then((int exitCode) {
-        if (!_closed) {
+        if (_unexpectedDisconnect) {
+          if (exitCode != 0) {
+            _logger.printError(
+              'Chrome browser process (PID: ${_browser.pid}) '
+              'exited with code $exitCode after disconnecting from the test host.',
+            );
+          }
+        } else if (!_closed) {
           _logger.printError(
             'Chrome browser process (PID: ${_browser.pid}) '
             'exited unexpectedly with code $exitCode during test execution.',
@@ -847,8 +1017,19 @@ class BrowserManager {
     );
 
     _environment = _loadBrowserEnvironment();
-    _channel.stream.listen(_onMessage, onDone: close);
+    _channel.stream.listen(_onMessage, onDone: _onDisconnect);
   }
+
+  /// Creates a manager for an already-running [browser] connected over
+  /// [webSocket].
+  @visibleForTesting
+  factory BrowserManager.test(
+    Chromium browser,
+    Runtime runtime,
+    WebSocketChannel webSocket,
+    Logger logger,
+    SystemClock systemClock,
+  ) = BrowserManager._;
 
   /// The browser instance that this is connected to via [_channel].
   final Chromium _browser;
@@ -872,6 +1053,9 @@ class BrowserManager {
 
   /// Whether the channel to the browser has closed.
   var _closed = false;
+
+  /// Whether the browser disconnected before this manager started closing it.
+  var _unexpectedDisconnect = false;
 
   /// The completer for [_BrowserEnvironment.displayPause].
   ///
@@ -923,6 +1107,11 @@ class BrowserManager {
     required Logger logger,
     required SystemClock systemClock,
   }) async {
+    // WARNING: Do not pass a reused `--user-data-dir` here. The cached test
+    // assets (see [_kStaticAssetCacheControl]) have no validator, so a Chrome
+    // HTTP cache that survives this invocation can serve stale compiled test
+    // code to a later run. [ChromiumLauncher.launch] creates a fresh profile
+    // when no `--user-data-dir` flag is given.
     final Chromium chrome = await chromiumLauncher.launch(
       url.toString(),
       headless: headless,
@@ -1027,23 +1216,30 @@ class BrowserManager {
     Uri url,
     SuiteConfiguration suiteConfig,
     Object message, {
-    Future<void> Function()? onDone,
+    required void Function() onDone,
+    required Future<void> cancel,
   }) async {
+    final int suiteID = _suiteID++;
     url = url.replace(
       fragment: Uri.encodeFull(
         jsonEncode(<String, Object>{
           'metadata': suiteConfig.metadata.serialize(),
           'browser': _runtime.identifier,
+          // Give each suite load a unique fragment URL so host.dart's window
+          // message listener does not collide if the same file is reloaded
+          // after a pre-'port' stall.
+          'id': suiteID,
         }),
       ),
     );
 
-    final int suiteID = _suiteID++;
     RunnerSuiteController? controller;
+    var iframeClosed = false;
     void closeIframe() {
-      if (_closed) {
+      if (_closed || iframeClosed) {
         return;
       }
+      iframeClosed = true;
       _controllers.remove(controller);
       _channel.sink.add(<String, Object>{'command': 'closeSuite', 'id': suiteID});
     }
@@ -1057,7 +1253,7 @@ class BrowserManager {
         handleDone: (EventSink<Object?> sink) {
           closeIframe();
           sink.close();
-          onDone!();
+          onDone();
         },
       ),
     );
@@ -1069,12 +1265,25 @@ class BrowserManager {
       'channel': suiteChannelID,
     });
 
+    void closeSuiteChannel() {
+      closeIframe();
+      if (!_closed) {
+        unawaited(suiteChannel.sink.close());
+      }
+    }
+
+    unawaited(cancel.then((_) => closeSuiteChannel()));
+
     try {
+      final _BrowserEnvironment environment = await _environment;
+      if (_closed || iframeClosed) {
+        throw StateError('Suite load canceled for $path.');
+      }
       controller = deserializeSuite(
         path,
         SuitePlatform(Runtime.chrome),
         suiteConfig,
-        await _environment,
+        environment,
         suiteChannel,
         message,
       );
@@ -1083,7 +1292,7 @@ class BrowserManager {
       return await controller.suite;
       // Not limiting to catching Exception because the exception is rethrown.
     } catch (_) {
-      closeIframe();
+      closeSuiteChannel();
       rethrow;
     }
   }
@@ -1188,6 +1397,25 @@ class BrowserManager {
     report.write('[flutter_tools] ---------------------------------------------');
 
     return report.toString();
+  }
+
+  /// Handles the browser closing its end of the channel.
+  ///
+  /// Report an unexpected disconnect before cleanup starts. Keep reporting the
+  /// process exit code after cleanup starts, because the exit notification can
+  /// arrive after the connection closes. This does not imply that the process
+  /// crashed: cleanup may have closed a browser whose page or renderer died.
+  Future<void> _onDisconnect() {
+    if (!_closed) {
+      _unexpectedDisconnect = true;
+      _logger.printError(
+        'The ${_runtime.name} browser closed its connection to the test host '
+        'unexpectedly, so any unfinished test suites are reported as '
+        '"did not complete". The browser process, page, or renderer may have '
+        'crashed or been terminated, for example after running out of memory.',
+      );
+    }
+    return close();
   }
 
   /// Closes the manager and releases any resources it owns, including closing

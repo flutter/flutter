@@ -17,15 +17,15 @@ enum TerminalColor { red, green, blue, cyan, yellow, magenta, grey }
 class OutputPreferences {
   OutputPreferences({bool? wrapText, int? wrapColumn, bool? showColor, io.Stdio? stdio})
     : _stdio = stdio,
-      wrapText = wrapText ?? stdio?.hasTerminal ?? false,
+      _wrapText = wrapText ?? stdio?.hasTerminal ?? false,
       _overrideWrapColumn = wrapColumn,
-      showColor = showColor ?? false;
+      _showColor = showColor ?? false;
 
   /// A version of this class for use in tests.
   OutputPreferences.test({
-    this.wrapText = false,
+    this._wrapText = false,
     int wrapColumn = kDefaultTerminalColumns,
-    this.showColor = false,
+    this._showColor = false,
   }) : _overrideWrapColumn = wrapColumn,
        _stdio = null;
 
@@ -39,7 +39,8 @@ class OutputPreferences {
   ///
   /// To determine if there's a terminal,
   /// [OutputPreferences] asks the context's stdio.
-  final bool wrapText;
+  bool get wrapText => _wrapText;
+  bool _wrapText;
 
   /// The terminal width used by the [wrapText] function if there is no terminal
   /// attached to [io.Stdio], --wrap is on, and --wrap-columns was not specified.
@@ -50,7 +51,7 @@ class OutputPreferences {
   /// will be wrapped. Ignored if [wrapText] is `false`.
   /// Defaults to the width of the output terminal, or to
   /// [kDefaultTerminalColumns] if not writing to a terminal.
-  final int? _overrideWrapColumn;
+  int? _overrideWrapColumn;
   int get wrapColumn {
     return _overrideWrapColumn ?? _stdio?.terminalColumns ?? kDefaultTerminalColumns;
   }
@@ -58,7 +59,21 @@ class OutputPreferences {
   /// Whether or not to output ANSI color codes when writing to the output
   /// terminal. Defaults to whatever [Platform.stdoutSupportsAnsi] says if
   /// writing to a terminal, and false otherwise.
-  final bool showColor;
+  bool get showColor => _showColor;
+  bool _showColor;
+
+  /// Updates output preferences from parsed command-line options.
+  void configure({bool? showColor, int? wrapColumn, bool? wrapText}) {
+    if (wrapText != null) {
+      _wrapText = wrapText;
+    }
+    if (wrapColumn != null) {
+      _overrideWrapColumn = wrapColumn;
+    }
+    if (showColor != null) {
+      _showColor = showColor;
+    }
+  }
 
   @override
   String toString() {
@@ -416,6 +431,68 @@ class AnsiTerminal implements Terminal {
   }
 }
 
+/// Default prompt string displayed when selecting from a numbered list of options.
+const defaultNumberedChoicePrompt = 'Please choose one (or "q" to quit)';
+
+/// Helpers on [Terminal] for selecting a 1-based numbered option or `'q'` to quit.
+extension TerminalNumberedChoicePrompt on Terminal {
+  /// Prints [options] as a 1-based numbered list and prompts the user to pick
+  /// one or `'q'` to quit.
+  ///
+  /// Returns the 0-based index into [options] for the chosen entry, or `null`
+  /// if the user quit. Uses single-character input when [options] has fewer
+  /// than `10` entries and line-buffered input otherwise.
+  Future<int?> promptForNumberedChoice({
+    required Logger logger,
+    required List<String> options,
+    void Function()? onInvalidInput,
+    String prompt = defaultNumberedChoicePrompt,
+  }) async {
+    assert(options.isNotEmpty, 'options must not be empty.');
+    for (final (int index, String option) in options.indexed) {
+      logger.printStatus('[${index + 1}]: $option');
+    }
+    final String choice;
+    if (options.length >= 10) {
+      choice = await readNumberedChoiceLine(
+        logger: logger,
+        onInvalidInput: onInvalidInput,
+        optionCount: options.length,
+        prompt: prompt,
+      );
+    } else {
+      usesTerminalUi = true;
+      choice = await promptForCharInput(
+        <String>[for (var i = 0; i < options.length; i++) '${i + 1}', 'q', 'Q'],
+        displayAcceptedCharacters: false,
+        logger: logger,
+        prompt: prompt,
+      );
+    }
+    return choice.toLowerCase() == 'q' ? null : int.parse(choice) - 1;
+  }
+
+  /// Reads a line-buffered 1-based choice from `1..optionCount` or `'q'` to quit.
+  Future<String> readNumberedChoiceLine({
+    required Logger logger,
+    required int optionCount,
+    void Function()? onInvalidInput,
+    String prompt = defaultNumberedChoicePrompt,
+  }) async {
+    assert(optionCount > 0, 'optionCount must be positive.');
+    while (true) {
+      logger.printStatus(prompt, emphasis: true, newline: false);
+      logger.printStatus(': ', emphasis: true, newline: false);
+      final String choice = (await readLine()).trim();
+      final int? number = int.tryParse(choice);
+      if (choice.toLowerCase() == 'q' || (number != null && number >= 1 && number <= optionCount)) {
+        return choice;
+      }
+      onInvalidInput?.call();
+    }
+  }
+}
+
 class _TestTerminal implements Terminal {
   _TestTerminal({this.supportsColor = false, this.supportsEmoji = false});
 
@@ -482,4 +559,14 @@ class _TestTerminal implements Terminal {
 
   @override
   String get warningMark => '[!]';
+}
+
+/// Provides access to [AnsiTerminal].
+abstract interface class TerminalProvider {
+  AnsiTerminal get terminal;
+}
+
+/// Provides access to [OutputPreferences].
+abstract interface class OutputPreferencesProvider {
+  OutputPreferences get outputPreferences;
 }

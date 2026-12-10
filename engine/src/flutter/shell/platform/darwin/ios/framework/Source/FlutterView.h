@@ -8,26 +8,7 @@
 #import <Metal/Metal.h>
 #import <UIKit/UIKit.h>
 
-#include "flutter/shell/common/rasterizer.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
-
-@protocol FlutterViewEngineDelegate <NSObject>
-
-@property(nonatomic, readonly) FlutterPlatformViewsController* platformViewsController;
-
-- (flutter::Rasterizer::Screenshot)takeScreenshot:(flutter::Rasterizer::ScreenshotType)type
-                                  asBase64Encoded:(BOOL)base64Encode;
-
-/**
- * A callback that is called when iOS queries accessibility information of the Flutter view.
- *
- * This is useful to predict the current iOS accessibility status. For example, there is
- * no API to listen whether voice control is turned on or off. The Flutter engine uses
- * this callback to enable semantics in order to catch the case that voice control is
- * on.
- */
-- (void)flutterViewAccessibilityDidCall;
-@end
+@protocol FlutterViewEngineDelegate;
 
 /**
  * A custom NSLayoutConstraint subclass for autoresizing the FlutterView.

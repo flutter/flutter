@@ -10,6 +10,8 @@ import 'package:meta/meta.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:webdriver/async_io.dart' as async_io;
 
+import '../application_package.dart';
+import '../asset.dart';
 import '../base/common.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -22,9 +24,12 @@ import '../build_system/build_targets.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
 import '../device.dart';
+import '../features.dart' show FeatureFlags;
+import '../hook_runner.dart' show FlutterHookRunner;
 import '../project.dart';
 import '../resident_runner.dart';
 import '../web/chrome_constants.dart';
+import '../web/web_debug_config.dart';
 import '../web/web_runner.dart';
 import 'drive_service.dart';
 
@@ -32,17 +37,26 @@ import 'drive_service.dart';
 class WebDriverService extends DriverService {
   WebDriverService({
     required this._analytics,
+    required this._applicationPackageFactory,
+    required this._assetBundleFactory,
     required this.buildSystem,
     required this.buildTargets,
     required this._dartSdkPath,
-    required this._toolContext,
+    required this._featureFlags,
+    required super.toolContext,
+    this._flutterHookRunner,
+    this._webRunnerFactory,
   });
 
   final Analytics _analytics;
+  final ApplicationPackageFactory _applicationPackageFactory;
+  final AssetBundleFactory _assetBundleFactory;
   final BuildSystem buildSystem;
   final BuildTargets buildTargets;
   final String _dartSdkPath;
-  final ToolContext _toolContext;
+  final FeatureFlags _featureFlags;
+  final FlutterHookRunner? _flutterHookRunner;
+  final WebRunnerFactory? _webRunnerFactory;
 
   late ResidentRunner _residentRunner;
   Uri? _webUri;
@@ -67,41 +81,48 @@ class WebDriverService extends DriverService {
     String? userIdentifier,
     String? mainPath,
     Map<String, Object> platformArgs = const <String, Object>{},
-    Map<String, String> webDefines = const <String, String>{},
   }) async {
-    final FlutterDevice flutterDevice = await FlutterDevice.create(
-      device,
-      toolContext: _toolContext,
+    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
+    final FlutterProject flutterProject = projectFactory.fromDirectory(fs.currentDirectory);
+    final webConfig = WebDebugConfig(
+      devServerConfig: debuggingOptions.webConfig.devServerConfig,
+      renderer: debuggingOptions.webConfig.renderer,
+      useWasm: debuggingOptions.webConfig.useWasm,
+      webDefines: debuggingOptions.webConfig.webDefines,
+    );
+    final webDebuggingOptions = buildInfo.isRelease
+        ? DebuggingOptions.disabled(
+            buildInfo,
+            platformOptions: <PlatformDebuggingOptions>[webConfig],
+          )
+        : DebuggingOptions.enabled(
+            buildInfo,
+            disablePortPublication: debuggingOptions.disablePortPublication,
+            platformOptions: <PlatformDebuggingOptions>[webConfig],
+          );
+    final FlutterDevice flutterDevice = await device.createFlutterDevice(
       buildInfo: buildInfo,
-      target: mainPath,
+      debuggingOptions: webDebuggingOptions,
+      flutterProject: flutterProject,
+      platformArgs: platformArgs,
+      toolContext: toolContext,
       userIdentifier: userIdentifier,
     );
-    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = _toolContext;
-    _residentRunner = webRunnerFactory!.createWebRunner(
+    _residentRunner = _webRunnerFactory!.createWebRunner(
       flutterDevice,
-      target: mainPath,
-      debuggingOptions: buildInfo.isRelease
-          ? DebuggingOptions.disabled(
-              buildInfo,
-              webDevServerConfig: debuggingOptions.webDevServerConfig,
-              webRenderer: debuggingOptions.webRenderer,
-              webUseWasm: debuggingOptions.webUseWasm,
-            )
-          : DebuggingOptions.enabled(
-              buildInfo,
-              webDevServerConfig: debuggingOptions.webDevServerConfig,
-              disablePortPublication: debuggingOptions.disablePortPublication,
-              webRenderer: debuggingOptions.webRenderer,
-              webUseWasm: debuggingOptions.webUseWasm,
-            ),
-      platformArgs: platformArgs,
-      stayResident: true,
-      webDefines: webDefines,
-      flutterProject: projectFactory.fromDirectory(fs.currentDirectory),
       analytics: _analytics,
+      applicationPackageFactory: _applicationPackageFactory,
+      assetBundleFactory: _assetBundleFactory,
       buildSystem: buildSystem,
       buildTargets: buildTargets,
-      toolContext: _toolContext,
+      debuggingOptions: webDebuggingOptions,
+      featureFlags: _featureFlags,
+      flutterHookRunner: _flutterHookRunner,
+      flutterProject: flutterProject,
+      platformArgs: platformArgs,
+      stayResident: true,
+      target: mainPath,
+      toolContext: toolContext,
     );
     final appStartedCompleter = Completer<void>.sync();
     final Future<int?> runFuture = _residentRunner.run(
@@ -136,9 +157,9 @@ class WebDriverService extends DriverService {
       throwToolExit('Unable to connect to the app. URL not available.');
     }
 
-    if (debuggingOptions.webLaunchUrl != null) {
+    if (debuggingOptions.webConfig.launchUrl case final String launchUrl) {
       // It should throw an error if the provided url is invalid so no tryParse
-      _webUri = Uri.parse(debuggingOptions.webLaunchUrl!);
+      _webUri = Uri.parse(launchUrl);
     } else {
       _webUri = _residentRunner.uri;
     }
@@ -146,8 +167,7 @@ class WebDriverService extends DriverService {
 
   @override
   Future<int> startTest(String testFile, DriveTestSpecification spec) async {
-    final ToolContext(:Logger logger, :Platform platform, :ProcessUtils processUtils) =
-        _toolContext;
+    final ToolContext(:Logger logger, :Platform platform, :ProcessUtils processUtils) = toolContext;
     late async_io.WebDriver webDriver;
     final Browser browser = Browser.fromCliName(spec.browserName);
     final isAndroidChrome = browser == Browser.androidChrome;
@@ -200,6 +220,21 @@ class WebDriverService extends DriverService {
       throwToolExit(
         'Unable to start a WebDriver session for web testing.\n'
         'Make sure you have the correct WebDriver server (e.g. chromedriver) running at ${spec.driverPort}.\n'
+        'For instructions on how to obtain and run a WebDriver server, see:\n'
+        'https://flutter.dev/to/integration-test-on-web\n',
+      );
+    } on async_io.WebDriverException catch (error) {
+      // The WebDriver server is reachable, but it could not create a browser
+      // session. This typically happens when the browser fails to launch, when
+      // the browser and WebDriver server versions do not match, or when the
+      // session request times out.
+      throwToolExit(
+        'Unable to start a WebDriver session for web testing.\n'
+        'The WebDriver server running at ${spec.driverPort} could not create a browser session:\n'
+        '$error\n'
+        'Make sure the WebDriver server matches --browser-name=${spec.browserName}, '
+        'the browser is installed, and its version is compatible with the WebDriver server '
+        '(e.g. chromedriver must match the installed Chrome version).\n'
         'For instructions on how to obtain and run a WebDriver server, see:\n'
         'https://flutter.dev/to/integration-test-on-web\n',
       );

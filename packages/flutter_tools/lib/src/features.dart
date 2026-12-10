@@ -7,10 +7,30 @@ library;
 
 import 'package:meta/meta.dart';
 
-import 'base/context.dart';
-
-/// The current [FeatureFlags] implementation.
-FeatureFlags get featureFlags => context.get<FeatureFlags>()!;
+/// All current Flutter feature flags.
+const allFlutterFeatures = <Feature>[
+  flutterWebFeature,
+  flutterLinuxDesktopFeature,
+  flutterMacOSDesktopFeature,
+  flutterWindowsDesktopFeature,
+  flutterAndroidFeature,
+  flutterIOSFeature,
+  flutterFuchsiaFeature,
+  flutterCustomDevicesFeature,
+  cliAnimation,
+  nativeAssets,
+  dartDataAssets,
+  recordUse,
+  swiftPackageManager,
+  omitLegacyVersionFile,
+  windowingFeature,
+  lldbDebugging,
+  uiSceneMigration,
+  riscv64,
+  macOSArm64Only,
+  hcpp,
+  toolExtensionsFeature,
+];
 
 /// The interface used to determine if a particular [Feature] is enabled.
 ///
@@ -96,30 +116,16 @@ abstract class FeatureFlags {
   /// Prefer using one of the specific getters above instead of this API.
   bool isEnabled(Feature feature);
 
+  /// Returns the configured value for [feature] (from `pubspec.yaml`, global
+  /// `flutter config`, or environment override), or `null` if not configured or
+  /// unavailable on the current channel.
+  ///
+  /// The base implementation returns `null` for subclasses that do not read
+  /// project or user feature configuration.
+  bool? explicitSetting(Feature feature) => null;
+
   /// All current Flutter feature flags.
-  List<Feature> get allFeatures => const <Feature>[
-    flutterWebFeature,
-    flutterLinuxDesktopFeature,
-    flutterMacOSDesktopFeature,
-    flutterWindowsDesktopFeature,
-    flutterAndroidFeature,
-    flutterIOSFeature,
-    flutterFuchsiaFeature,
-    flutterCustomDevicesFeature,
-    cliAnimation,
-    nativeAssets,
-    dartDataAssets,
-    recordUse,
-    swiftPackageManager,
-    omitLegacyVersionFile,
-    windowingFeature,
-    lldbDebugging,
-    uiSceneMigration,
-    riscv64,
-    macOSArm64Only,
-    hcpp,
-    toolExtensionsFeature,
-  ];
+  List<Feature> get allFeatures => allFlutterFeatures;
 
   /// All current Flutter feature flags that can be configured.
   ///
@@ -138,7 +144,8 @@ abstract class FeatureFlags {
 /// All current Flutter feature flags that can be configured.
 ///
 /// [Feature.configSetting] is not `null`.
-Iterable<Feature> get allConfigurableFeatures => featureFlags.allConfigurableFeatures;
+Iterable<Feature> get allConfigurableFeatures =>
+    allFlutterFeatures.where((Feature feature) => feature.configSetting != null);
 
 /// The [Feature] for flutter web.
 const flutterWebFeature = Feature.fullyEnabled(
@@ -346,6 +353,15 @@ const hcpp = Feature(
   stable: FeatureChannelSetting(available: true),
 );
 
+/// Environment variable that disables all tool extensions when set to `'1'`, `'true'`, or `'yes'`.
+const kFlutterNoExtensionsEnv = 'FLUTTER_NO_EXTENSIONS';
+
+/// Whether [environment] sets [kFlutterNoExtensionsEnv] to a truthy value (`1`, `true`, or `yes`).
+bool isSafeModeActive(Map<String, String> environment) {
+  final String? value = environment[kFlutterNoExtensionsEnv]?.trim().toLowerCase();
+  return value == '1' || value == 'true' || value == 'yes';
+}
+
 /// Enable tool extensions feature.
 const toolExtensionsFeature = Feature(
   name: 'support for tool extensions',
@@ -493,4 +509,9 @@ final class FeatureChannelSetting {
   String toString() {
     return 'FeatureChannelSetting <available: $available, enabledByDefault: $enabledByDefault>';
   }
+}
+
+/// Provides access to [FeatureFlags].
+abstract interface class FeatureFlagsProvider {
+  FeatureFlags get featureFlags;
 }

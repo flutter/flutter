@@ -7,7 +7,7 @@
 #include <array>
 #include <cstdint>
 
-#include "fml/status.h"
+#include "flutter/fml/trace_event.h"
 #include "impeller/base/validation.h"
 #include "impeller/core/buffer_view.h"
 #include "impeller/core/device_buffer.h"
@@ -24,6 +24,7 @@
 #include "impeller/renderer/backend/vulkan/sampler_vk.h"
 #include "impeller/renderer/backend/vulkan/shared_object_vk.h"
 #include "impeller/renderer/backend/vulkan/texture_vk.h"
+#include "third_party/abseil-cpp/absl/status/status.h"
 
 namespace impeller {
 
@@ -142,13 +143,14 @@ SharedHandleVK<vk::RenderPass> RenderPassVK::CreateVKRenderPass(
 
   context.SetDebugName(pass.get(), debug_label_.c_str());
 
-  return MakeSharedVK(std::move(pass));
+  return MakeSharedVK(std::move(pass), context.GetDeviceHolder());
 }
 
 RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
                            const RenderTarget& target,
                            std::shared_ptr<CommandBufferVK> command_buffer)
     : RenderPass(context, target), command_buffer_(std::move(command_buffer)) {
+  TRACE_EVENT0("impeller", "RenderPassVK::RenderPassVK");
   const ColorAttachment& color0 = render_target_.GetColorAttachment(0);
   color_image_vk_ = color0.texture;
   resolve_image_vk_ = color0.resolve_texture;
@@ -349,7 +351,7 @@ SharedHandleVK<vk::Framebuffer> RenderPassVK::CreateVKFramebuffer(
     return {};
   }
 
-  return MakeSharedVK(std::move(framebuffer));
+  return MakeSharedVK(std::move(framebuffer), context.GetDeviceHolder());
 }
 
 // |RenderPass|
@@ -358,7 +360,7 @@ void RenderPassVK::SetPipeline(PipelineRef pipeline) {
   if (!pipeline_) {
     return;
   }
-  context_->GetPipelineLibrary()->LogPipelineUsage(pipeline->GetDescriptor());
+  CountPipelineUse(pipeline);
 
   pipeline_uses_input_attachments_ =
       pipeline_->GetDescriptor().GetVertexDescriptor()->UsesInputAttachments();
@@ -499,10 +501,10 @@ bool RenderPassVK::SetIndexBuffer(BufferView index_buffer,
 }
 
 // |RenderPass|
-fml::Status RenderPassVK::Draw() {
+absl::Status RenderPassVK::Draw() {
   if (!pipeline_) {
-    return fml::Status(fml::StatusCode::kCancelled,
-                       "No valid pipeline is bound to the RenderPass.");
+    return absl::Status(absl::StatusCode::kCancelled,
+                        "No valid pipeline is bound to the RenderPass.");
   }
 
   //----------------------------------------------------------------------------
@@ -527,8 +529,8 @@ fml::Status RenderPassVK::Draw() {
         PipelineVK::Cast(*pipeline_)
             .CreateVariantForImmutableSamplers(immutable_sampler_);
     if (!pipeline_variant) {
-      return fml::Status(
-          fml::StatusCode::kAborted,
+      return absl::Status(
+          absl::StatusCode::kAborted,
           "Could not create pipeline variant with immutable sampler.");
     }
     pipeline_ = raw_ptr(pipeline_variant);
@@ -541,13 +543,16 @@ fml::Status RenderPassVK::Draw() {
       pipeline_vk.GetDescriptorSetLayout(), pipeline_vk.GetPipelineKey(),
       context_vk);
   if (!descriptor_result.ok()) {
-    return fml::Status(fml::StatusCode::kAborted,
-                       "Could not allocate descriptor sets.");
+    return absl::Status(absl::StatusCode::kAborted,
+                        "Could not allocate descriptor sets.");
   }
   const auto descriptor_set = descriptor_result.value();
   const auto pipeline_layout = pipeline_vk.GetPipelineLayout();
-  command_buffer_vk_.bindPipeline(vk::PipelineBindPoint::eGraphics,
-                                  pipeline_vk.GetPipeline());
+  if (const vk::Pipeline pipeline = pipeline_vk.GetPipeline();
+      pipeline != bound_pipeline_) {
+    command_buffer_vk_.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
+    bound_pipeline_ = pipeline;
+  }
 
   for (auto i = 0u; i < descriptor_write_offset_; i++) {
     write_workspace_[i].dstSet = descriptor_set;
@@ -602,7 +607,7 @@ fml::Status RenderPassVK::Draw() {
   pipeline_ = PipelineRef(nullptr);
   pipeline_uses_input_attachments_ = false;
   immutable_sampler_ = nullptr;
-  return fml::Status();
+  return absl::OkStatus();
 }
 
 // The RenderPassVK binding methods only need the binding, set, and buffer type

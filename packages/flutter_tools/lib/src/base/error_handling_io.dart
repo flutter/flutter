@@ -25,7 +25,6 @@ import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import 'common.dart' show ToolExit, throwToolExit;
-import 'context.dart';
 import 'platform.dart';
 
 // The Flutter tool hits file system and process errors that only the end-user can address.
@@ -55,6 +54,12 @@ const int kSystemCodeSharingViolation = 32;
 
 /// On Windows this is error code 33: ERROR_LOCK_VIOLATION.
 const int kSystemCodeLockViolation = 33;
+
+/// On Windows this is error code 145: ERROR_DIR_NOT_EMPTY.
+const int kSystemCodeDirNotEmpty = 145;
+
+/// On Windows this is error code 267: ERROR_DIRECTORY.
+const int kSystemCodeDirectoryNameInvalid = 267;
 
 /// On Windows this is error code 1224: ERROR_USER_MAPPED_FILE.
 const int kSystemCodeUserMappedSectionOpened = 1224;
@@ -255,7 +260,7 @@ class ErrorHandlingFile extends ForwardingFileSystemEntity<File, io.File> with F
   @override
   String readAsStringSync({Encoding encoding = utf8}) {
     return _runSync<String>(
-      () => delegate.readAsStringSync(),
+      () => delegate.readAsStringSync(encoding: encoding),
       platform: _platform,
       failureMessage: 'Flutter failed to read a file at "${delegate.path}"',
       posixPermissionSuggestion: _posixPermissionSuggestion(<String>[delegate.path]),
@@ -596,14 +601,60 @@ class ErrorHandlingFile extends ForwardingFileSystemEntity<File, io.File> with F
     );
   }
 
+  /// This copy method attempts to handle file system errors from both reading
+  /// and writing the copied file.
   @override
   Future<File> copy(String newPath) async {
-    return _run<File>(
-      () async => wrapFile(await delegate.copy(newPath)),
+    // Attempt the copy directly first to avoid extra file I/O on the common
+    // path.
+    try {
+      return wrapFile(await delegate.copy(newPath));
+    } on FileSystemException {
+      // Proceed below
+    }
+    final File resultFile = fileSystem.file(newPath);
+    // First check if the source file can be read. If not, bail through error
+    // handling.
+    await _run<void>(
+      () async => (await delegate.open()).close(),
       platform: _platform,
-      failureMessage: 'Flutter failed to copy file from "${delegate.path}" to "$newPath"',
-      posixPermissionSuggestion: _posixPermissionSuggestion(<String>[delegate.path]),
+      failureMessage: 'Flutter failed to copy $path to $newPath due to source location error',
+      posixPermissionSuggestion: _posixPermissionSuggestion(<String>[path]),
     );
+    // Next check if the destination file can be written. If not, bail through
+    // error handling.
+    await _run<void>(
+      () => resultFile.create(recursive: true),
+      platform: _platform,
+      failureMessage: 'Flutter failed to copy $path to $newPath due to destination location error',
+    );
+    // If both of the above checks passed, attempt to copy the file again (for
+    // example, if create(recursive: true) created missing parent directories).
+    try {
+      return wrapFile(await delegate.copy(newPath));
+    } on FileSystemException {
+      // Proceed below
+    }
+    // If the copy failed but both of the above checks passed, copy the bytes
+    // directly.
+    await _run<void>(
+      () async {
+        try {
+          // Stream.pipe only closes the sink after addStream succeeds. dart:io
+          // already closes the file when addStream fails, and closing the sink
+          // again would replace the original error with "File closed".
+          await delegate.openRead().pipe(resultFile.openWrite());
+        } on FileSystemException {
+          ErrorHandlingFileSystem.deleteIfExists(resultFile, recursive: true);
+          rethrow;
+        }
+      },
+      platform: _platform,
+      failureMessage: 'Flutter failed to copy $path to $newPath due to unknown error',
+      posixPermissionSuggestion: _posixPermissionSuggestion(<String>[path, resultFile.parent.path]),
+    );
+    // The original copy failed, but the manual copy worked.
+    return wrapFile(resultFile);
   }
 
   String _posixPermissionSuggestion(List<String> paths) =>
@@ -706,7 +757,11 @@ class ErrorHandlingDirectory extends ForwardingFileSystemEntity<Directory, io.Di
       platform: _platform,
       failureMessage: 'Flutter failed to delete a directory at "${delegate.path}"',
       posixPermissionSuggestion: recursive ? null : _posixPermissionSuggestion(delegate.path),
-      ignoreErrorCodes: const <int>[kSystemCodeCannotFindFile, kSystemCodePathNotFound],
+      ignoreErrorCodes: <int>[
+        kSystemCodeCannotFindFile,
+        kSystemCodePathNotFound,
+        if (!recursive) kSystemCodeDirNotEmpty,
+      ],
     );
   }
 
@@ -717,14 +772,27 @@ class ErrorHandlingDirectory extends ForwardingFileSystemEntity<Directory, io.Di
       platform: _platform,
       failureMessage: 'Flutter failed to delete a directory at "${delegate.path}"',
       posixPermissionSuggestion: recursive ? null : _posixPermissionSuggestion(delegate.path),
-      ignoreErrorCodes: const <int>[kSystemCodeCannotFindFile, kSystemCodePathNotFound],
+      ignoreErrorCodes: <int>[
+        kSystemCodeCannotFindFile,
+        kSystemCodePathNotFound,
+        if (!recursive) kSystemCodeDirNotEmpty,
+      ],
     );
   }
 
   @override
   bool existsSync() {
     return _runSync<bool>(
-      () => delegate.existsSync(),
+      () {
+        try {
+          return delegate.existsSync();
+        } on FileSystemException catch (e) {
+          if (_platform.isWindows && e.osError?.errorCode == kSystemCodeDirectoryNameInvalid) {
+            return false;
+          }
+          rethrow;
+        }
+      },
       platform: _platform,
       failureMessage: 'Flutter failed to check for directory existence at "${delegate.path}"',
       posixPermissionSuggestion: _posixPermissionSuggestion(delegate.parent.path),
@@ -733,8 +801,17 @@ class ErrorHandlingDirectory extends ForwardingFileSystemEntity<Directory, io.Di
 
   @override
   Future<bool> exists() async {
-    // ignore: avoid_slow_async_io
-    return _run<bool>(() => delegate.exists(), platform: _platform);
+    return _run<bool>(() async {
+      try {
+        // ignore: avoid_slow_async_io
+        return await delegate.exists();
+      } on FileSystemException catch (e) {
+        if (_platform.isWindows && e.osError?.errorCode == kSystemCodeDirectoryNameInvalid) {
+          return false;
+        }
+        rethrow;
+      }
+    }, platform: _platform);
   }
 
   @override
@@ -1034,7 +1111,8 @@ bool _isWindowsTransientLock(int errorCode) {
   return errorCode == kSystemCodeAccessDenied ||
       errorCode == kSystemCodeSharingViolation ||
       errorCode == kSystemCodeLockViolation ||
-      errorCode == kSystemCodeUserMappedSectionOpened;
+      errorCode == kSystemCodeUserMappedSectionOpened ||
+      errorCode == kSystemCodeDirNotEmpty;
 }
 
 Future<T> _run<T>(
@@ -1212,44 +1290,56 @@ class ErrorHandlingProcessManager extends ProcessManager {
   Map<String, String>? _propagateAnalyticsEnvironment(Map<String, String>? environment) {
     // Create a mutable copy of the environment map upfront to avoid redundant allocations later.
     final environmentResult = <String, String>{...?environment};
-    Analytics? analytics;
-    try {
-      analytics = _analytics();
-    } on ContextDependencyCycleException {
-      // This exception is thrown during early startup bootstrapping of the Flutter CLI.
-      // Specifically, `FlutterVersion` runs a synchronous `git log` command during its own
-      // construction to resolve version metadata. Because process execution is intercepted
-      // by this manager, looking up `Analytics` (which in turn depends on `FlutterVersion`)
-      // triggers a circular dependency cycle (`FlutterVersion -> Process -> Analytics -> FlutterVersion`).
-      // Catching `ContextDependencyCycleException` breaks this cycle, allowing us to safely
-      // skip analytics environment propagation for these early initialization commands.
-    }
+    final Analytics analytics = _analytics();
 
     // Propagate the unified analytics suppression flag.
     //
     // If suppression was requested, either by this process's environment or by
     // the caller-supplied environment, always propagate it so that sub-tools
-    // never report when a root tool has asked them not to (for example, during
-    // the root tool's first run). An inherited `false` may be overridden by
-    // this tool's own telemetry state.
+    // never report when a root tool has asked them not to.
     //
-    // Like `package:unified_analytics`, only the exact (case-sensitive) string
-    // `true` is treated as a request to suppress analytics.
+    // Otherwise (including an inherited or caller-supplied value other than
+    // `true`), suppress sub-tools whenever this tool would not send analytics
+    // itself. Unlike `telemetryEnabled`, `okToSend` is also false until this
+    // tool's consent message has been shown, including for the rest of the
+    // invocation that shows it (a first run, or a consent message version
+    // bump), and when analytics are suppressed for this invocation
+    // (`--suppress-analytics`).
+    //
+    // This matches `areAnalyticsSuppressed` in `package:unified_analytics`
+    // (which uses case-sensitive `bool.parse`) and the `dart` CLI: only the
+    // exact string `true` requests suppression.
     final String suppressKey = DashEnvVar.suppressAnalytics.name;
     final bool suppressionRequested =
         _platform.environment[suppressKey] == 'true' || environmentResult[suppressKey] == 'true';
     if (suppressionRequested) {
       environmentResult[suppressKey] = 'true';
-    } else if (analytics != null) {
-      environmentResult[suppressKey] = (!analytics.telemetryEnabled).toString();
+    } else {
+      environmentResult[suppressKey] = (!analytics.okToSend).toString();
     }
 
-    // Propagate the parent tool identifier down to the spawned process.
-    final String? parentTool = _platform.environment[DashEnvVar.tool.name];
+    // Propagate the root tool identifier down to the spawned process.
+    //
+    // This matches how `package:unified_analytics` resolves the root tool for
+    // this process (`DASH__TOOL` if it names a tool that can be a root tool,
+    // otherwise this tool), so the sub-tool reports the same root tool as this
+    // process. An invalid label or a shared component (for example
+    // `analysis-server`) is never passed on, and a caller-supplied value is
+    // ignored.
     environmentResult[DashEnvVar.tool.name] =
-        parentTool ?? environmentResult[DashEnvVar.tool.name] ?? DashTool.flutterTool.label;
+        _asRootToolLabel(_platform.environment[DashEnvVar.tool.name]) ?? DashTool.flutterTool.label;
 
     return environmentResult;
+  }
+
+  /// Returns [label] if it names a [DashTool] that can be a root tool, or
+  /// `null` otherwise.
+  static String? _asRootToolLabel(String? label) {
+    if (label == null) {
+      return null;
+    }
+    final DashTool? tool = DashTool.values.where((DashTool t) => t.label == label).firstOrNull;
+    return (tool?.canBeRootTool ?? false) ? label : null;
   }
 
   @override
@@ -1342,7 +1432,13 @@ void _onFileSystemException({
   if (platform.isWindows) {
     _handleWindowsException(exception, failureMessage, errorCode);
   } else if (platform.isLinux || platform.isMacOS) {
-    _handlePosixException(exception, failureMessage, errorCode, posixPermissionSuggestion);
+    _handlePosixException(
+      exception,
+      failureMessage,
+      errorCode,
+      posixPermissionSuggestion,
+      platform: platform,
+    );
   }
 }
 
@@ -1356,10 +1452,22 @@ void _onProcessException({
   if (platform.isWindows) {
     _handleWindowsException(exception, failureMessage, errorCode);
   } else if (platform.isLinux) {
-    _handlePosixException(exception, failureMessage, errorCode, posixPermissionSuggestion);
+    _handlePosixException(
+      exception,
+      failureMessage,
+      errorCode,
+      posixPermissionSuggestion,
+      platform: platform,
+    );
   }
   if (platform.isMacOS) {
-    _handleMacOSException(exception, failureMessage, errorCode, posixPermissionSuggestion);
+    _handleMacOSException(
+      exception,
+      failureMessage,
+      errorCode,
+      posixPermissionSuggestion,
+      platform: platform,
+    );
   }
 }
 
@@ -1367,8 +1475,9 @@ void _handlePosixException(
   Exception e,
   String? message,
   int errorCode,
-  String? posixPermissionSuggestion,
-) {
+  String? posixPermissionSuggestion, {
+  required Platform platform,
+}) {
   // From:
   // https://github.com/torvalds/linux/blob/master/include/uapi/asm-generic/errno.h
   // https://github.com/torvalds/linux/blob/master/include/uapi/asm-generic/errno-base.h
@@ -1376,8 +1485,13 @@ void _handlePosixException(
   const eperm = 1;
   const enoent = 2;
   const eacces = 13;
+  const exdev = 18;
   const enospc = 28;
   const erofs = 30;
+  // ENOTSUP / EOPNOTSUPP differs between Linux (95) and macOS (45).
+  // On Linux, 45 is EL2NSYNC; on macOS, 95 is EMULTIHOP.
+  const macOSEnotsup = 45;
+  const linuxEopnotsupp = 95;
   // Catch errors and bail when:
   final String? errorMessage = switch (errorCode) {
     enoent =>
@@ -1385,6 +1499,12 @@ void _handlePosixException(
           '\n$e\n'
           'This can sometimes happen if the file was deleted or moved while the tool was running.'
           ' Try running "flutter clean" and try again.',
+    exdev =>
+      '${message != null && message.isNotEmpty ? '$message.\n' : ''}'
+          'A file system operation failed across different volumes or mount points.\n'
+          '$e\n'
+          'Ensure that the project, build output, and temporary directories are on the same '
+          'writable volume, or check external volume and security software settings.',
     enospc =>
       '$message. The target device is full.'
           '\n$e\n'
@@ -1416,6 +1536,15 @@ void _handlePosixException(
       }
       return errorBuffer.toString();
     }(),
+    _
+        when (platform.isLinux && errorCode == linuxEopnotsupp) ||
+            (platform.isMacOS && errorCode == macOSEnotsup) =>
+      '${message != null && message.isNotEmpty ? '$message.\n' : ''}'
+          'The operation is not supported by the file system.\n'
+          '$e\n'
+          'Please ensure that the Flutter SDK and/or project are located on a local file system '
+          'that supports required file system operations (such as symbolic links) rather than a '
+          'network share or mounted NTFS/FAT/exFAT volume.',
     _ => null,
   };
   _throwFileSystemException(errorMessage);
@@ -1425,8 +1554,9 @@ void _handleMacOSException(
   Exception e,
   String? message,
   int errorCode,
-  String? posixPermissionSuggestion,
-) {
+  String? posixPermissionSuggestion, {
+  required Platform platform,
+}) {
   // https://github.com/apple/darwin-xnu/blob/main/bsd/dev/dtrace/scripts/errno.d
   const ebadarch = 86;
   const eagain = 35;
@@ -1438,10 +1568,6 @@ void _handleMacOSException(
     errorBuffer.writeln(
       'The binary was built with the incorrect architecture to run on this machine.',
     );
-    errorBuffer.writeln(
-      'If you are on an ARM Apple Silicon Mac, Flutter requires the Rosetta translation environment. Try running:',
-    );
-    errorBuffer.writeln('  sudo softwareupdate --install-rosetta --agree-to-license');
     _throwFileSystemException(errorBuffer.toString());
   }
   if (errorCode == eagain) {
@@ -1455,7 +1581,7 @@ void _handleMacOSException(
     );
     throwToolExit(errorBuffer.toString());
   }
-  _handlePosixException(e, message, errorCode, posixPermissionSuggestion);
+  _handlePosixException(e, message, errorCode, posixPermissionSuggestion, platform: platform);
 }
 
 void _handleWindowsException(Exception e, String? message, int errorCode) {
@@ -1468,12 +1594,17 @@ void _handleWindowsException(Exception e, String? message, int errorCode) {
   const kSharingViolation = 32;
   const kLockViolation = 33;
   const kDeviceFull = 112;
+  const kDirNotEmpty = 145;
+  const kFilenameExcedRange = 206;
   const kDeviceDoesNotExist = 433;
   const kSystemIntegrityPolicyViolation = 454;
   const kFatalDeviceHardwareError = 483;
   const kUserMappedSectionOpened = 1224;
   const kAccessDisabledByPolicy = 1260;
   const kPrivilegeNotHeld = 1314;
+  const kInsufficientSystemResources = 1450;
+  const kPagingFileTooSmall = 1455;
+  const kReparseTagInvalid = 4393;
   const kApplicationControlPolicyBlocked = 4551;
 
   // Catch errors and bail when:
@@ -1483,6 +1614,10 @@ void _handleWindowsException(Exception e, String? message, int errorCode) {
           '\n$e\n'
           'This can sometimes happen if the file was deleted or moved while the tool was running.'
           ' Try running "flutter clean" and try again.',
+    kSystemCodeDirectoryNameInvalid =>
+      '${message != null && message.isNotEmpty ? "$message. " : ""}The directory name is invalid.'
+          '\n$e\n'
+          'Please ensure that the directory path is valid and refers to a directory.',
     kAccessDenied || kWriteProtect || kPrivilegeNotHeld =>
       '$message. The flutter tool cannot access the file or directory.\n'
           'Please ensure that the SDK and/or project is installed in a location '
@@ -1491,7 +1626,12 @@ void _handleWindowsException(Exception e, String? message, int errorCode) {
       '$message. The target device is full.'
           '\n$e\n'
           'Free up space and try again.',
-    kSharingViolation || kLockViolation || kUserMappedSectionOpened =>
+    kFilenameExcedRange =>
+      '${message != null ? "$message. " : ""}The filename or extension is too long.\n'
+          '$e\n'
+          'Please consider moving the Flutter SDK and/or project to a shorter path, '
+          'or enabling long paths on Windows.',
+    kSharingViolation || kLockViolation || kUserMappedSectionOpened || kDirNotEmpty =>
       '$message. The file is being used by another program.'
           '\n$e\n'
           'Do you have an antivirus program running? '
@@ -1503,6 +1643,18 @@ void _handleWindowsException(Exception e, String? message, int errorCode) {
       '$message. The device was not found.'
           '\n$e\n'
           'Verify the device is mounted and try again.',
+    kInsufficientSystemResources || kPagingFileTooSmall =>
+      '${message != null ? "$message. " : ""}Your system is running low on available memory or paging file space.\n'
+          '$e\n'
+          'Consider closing unused applications or increasing the Windows virtual memory paging file size and trying again.',
+    kReparseTagInvalid =>
+      '${message != null && message.isNotEmpty ? '$message. ' : ''}'
+          'The file or directory contains an invalid reparse point.\n'
+          '$e\n'
+          'This can happen when files are stored in a cloud-synced folder (such as OneDrive) '
+          'or contain a corrupted symbolic link or junction. Try moving the Flutter SDK and/or '
+          'project to a local directory, ensuring cloud-synced files are downloaded locally, '
+          'or running "flutter clean".',
     kApplicationControlPolicyBlocked ||
     kAccessDisabledByPolicy ||
     kSystemIntegrityPolicyViolation =>

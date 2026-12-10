@@ -195,6 +195,7 @@ source_set("flutter_windows_source") {
     "//flutter/third_party/angle:libEGL_static",
     "//flutter/third_party/angle:libGLESv2_static",
     "//flutter/third_party/rapidjson",
+    "//third_party/abseil-cpp/absl/status:statusor",
   ]
 }
 
@@ -325,6 +326,9 @@ group("windows") {
     ":publish_headers_windows",
     "//flutter/shell/platform/windows/client_wrapper:publish_wrapper_windows",
   ]
+  if (flutter_runtime_mode == "profile") {
+    deps += [ "//flutter/shell/vmservice:vmservice_snapshot" ]
+  }
 
   if (build_glfw_shell) {
     deps += [ ":windows_glfw" ]

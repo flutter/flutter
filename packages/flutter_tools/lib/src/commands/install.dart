@@ -8,27 +8,31 @@ import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
-import '../context/tool_context.dart';
 import '../device.dart';
+import '../experimental/extension_device_manager.dart';
 import '../runner/flutter_command.dart';
 
-class InstallCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
-  InstallCommand({required ToolContext super.toolContext, required super.verboseHelp}) {
-    addBuildModeFlags(verboseHelp: verboseHelp);
+class InstallCommand extends FlutterCommand
+    with TargetDevicesCommandMixin, DeviceBasedDevelopmentArtifacts {
+  InstallCommand({
+    required super.toolContext,
+    required super.verboseHelp,
+    super.applicationPackages,
+  }) {
     requiresPubspecYaml();
-    usesApplicationBinaryOption();
-    usesDeviceTimeoutOption();
-    usesDeviceConnectionOption();
-    usesDeviceUserOption();
-    usesFlavorOption();
+    registerOptionBundles(const <OptionBundle>[
+      BuildModeOptionsBundle(),
+      DeviceDiscoveryOptionsBundle(includeDeviceUser: true),
+    ]);
+    argParser.addDescriptors(const <OptionDescriptor<Object?>>[
+      CommonOptions.useApplicationBinary,
+      BuildInfoOptions.flavor,
+    ], verboseHelp: verboseHelp);
     argParser.addFlag(
       'uninstall-only',
       help: 'Uninstall the app if already on the device. Skip install.',
     );
   }
-
-  @override
-  ToolContext get toolContext => super.toolContext!;
 
   Logger get _logger => toolContext.logger;
 
@@ -56,23 +60,32 @@ class InstallCommand extends FlutterCommand with DeviceBasedDevelopmentArtifacts
   @override
   Future<void> validateCommand() async {
     await super.validateCommand();
-    device = await findTargetDevice();
-    if (device == null) {
+    final Device? targetDevice = await findTargetDevice();
+    device = targetDevice;
+    if (targetDevice == null) {
       throwToolExit('No target device found');
     }
-    if (userIdentifier != null && device is! AndroidDevice) {
+    if (targetDevice is ExtensionBackedDevice && !targetDevice.supportsInstall) {
+      throwToolExit('flutter install is not supported on ${targetDevice.displayName}');
+    }
+    if (userIdentifier != null && targetDevice is! AndroidDevice) {
       throwToolExit('--${FlutterOptions.kDeviceUser} is only supported for Android');
     }
-    if (_applicationBinaryPath != null && !(_applicationBinary?.existsSync() ?? true)) {
-      throwToolExit('Prebuilt binary $_applicationBinaryPath does not exist');
+    if (_applicationBinaryPath case final String binaryPath) {
+      final bool exists = targetDevice is ExtensionBackedDevice
+          ? toolContext.fs.typeSync(binaryPath) != FileSystemEntityType.notFound
+          : _applicationBinary!.existsSync();
+      if (!exists) {
+        throwToolExit('Prebuilt binary $binaryPath does not exist');
+      }
     }
   }
 
   @override
   Future<FlutterCommandResult> runCommand() async {
     final Device targetDevice = device!;
-    final ApplicationPackage? package = await applicationPackages?.getPackageForPlatform(
-      await targetDevice.targetPlatform,
+    final ApplicationPackage? package = await applicationPackages.getPackageForDevice(
+      targetDevice,
       applicationBinary: _applicationBinary,
       buildInfo: await getBuildInfo(),
     );
@@ -121,6 +134,12 @@ Future<bool> installApp(
   bool uninstall = true,
   String? userIdentifier,
 }) async {
+  // Verify the bundle exists on disk before uninstalling any already-installed version.
+  if (device is ExtensionBackedDevice &&
+      device.supportsInstall &&
+      device.installBundleUri(package) == null) {
+    return false;
+  }
   try {
     if (uninstall && await device.isAppInstalled(package, userIdentifier: userIdentifier)) {
       logger.printStatus('Uninstalling old version...');

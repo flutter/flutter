@@ -63,6 +63,8 @@ class BrowserImageDecoder {
       }
     } finally {
       _onDisposeCallbacks.clear();
+      _pendingFrame?.close();
+      _pendingFrame = null;
       _cachedWebDecoder?.close();
       _cachedWebDecoder = null;
 
@@ -93,6 +95,32 @@ class BrowserImageDecoder {
   @visibleForTesting
   ImageDecoder? get debugCachedWebDecoder => _cachedWebDecoder;
 
+  /// The first frame, decoded by [decodeFirstFrameSize] and not yet returned
+  /// by [getNextFrame].
+  VideoFrame? _pendingFrame;
+
+  /// The frame kept by [decodeFirstFrameSize] until the next call to
+  /// [getNextFrame].
+  ///
+  /// This is only meant to be used in tests.
+  @visibleForTesting
+  VideoFrame? get debugPendingFrame => _pendingFrame;
+
+  /// Decodes the first frame and returns its size.
+  ///
+  /// The decoded frame is kept and returned by the next call to
+  /// [getNextFrame]. This lets callers choose a target size from the intrinsic
+  /// size of the image without decoding the first frame twice.
+  ///
+  /// Must be called after [initialize] and before the first call to
+  /// [getNextFrame].
+  Future<BitmapSize> decodeFirstFrameSize() async {
+    assert(_nextFrameIndex == 0 && _pendingFrame == null);
+    final VideoFrame frame = await getNextFrame();
+    _pendingFrame = frame;
+    return BitmapSize(frame.displayWidth.toInt(), frame.displayHeight.toInt());
+  }
+
   Future<void> initialize() async {
     final ImageDecoder webDecoder = await _createWebDecoder();
     if (_isDisposed) {
@@ -116,9 +144,11 @@ class BrowserImageDecoder {
           // color space, typically SRGB, which is what we want.
           colorSpaceConversion: 'default',
 
-          // Flutter doesn't give the developer a way to customize this, so if this
-          // is an animated image we should prefer the animated track.
-          preferAnimation: true,
+          // `preferAnimation` is intentionally omitted. Chrome fails to decode
+          // still AVIF images with "Failed to retrieve track metadata" when it
+          // is set to true. When it is omitted, the browser still selects the
+          // animated track for animated GIF, WebP, and AVIF images.
+          // See https://github.com/flutter/flutter/issues/160600
         ),
       );
 
@@ -164,6 +194,11 @@ class BrowserImageDecoder {
         'Cannot decode image. The image decoder has been disposed.\n'
         'Image source: $debugSource',
       );
+    }
+    final VideoFrame? pendingFrame = _pendingFrame;
+    if (pendingFrame != null) {
+      _pendingFrame = null;
+      return pendingFrame;
     }
     final ImageDecoder? webDecoder = _cachedWebDecoder;
     if (webDecoder == null) {
@@ -339,8 +374,15 @@ Future<ui.Codec> engineInstantiateImageCodec(
       allowUpscaling: allowUpscaling,
     );
   } else {
-    if (!imageType.isAnimated && browserSupportsCreateImageBitmap) {
-      final DomBlob blob = createDomBlob(<ByteBuffer>[list.buffer]);
+    // The backend codec is the general fallback for anything the browser can't
+    // decode itself, but only if it was built with the builtin codecs. When it
+    // wasn't, it can't decode anything (static or animated), so it must never
+    // be called. An animated image then degrades to a still of its first frame
+    // via createImageBitmap rather than failing outright.
+    final bool backendCanDecode = renderer.supportsAnimatedImages;
+    final bool preferBitmap = !imageType.isAnimated || !backendCanDecode;
+    if (preferBitmap && browserSupportsCreateImageBitmap) {
+      final DomBlob blob = createDomBlob(<JSAny>[list.toJS]);
       final DomImageBitmap originalBitmap = await createImageBitmap(blob);
       final int originalWidth = originalBitmap.width;
       final int originalHeight = originalBitmap.height;
@@ -375,7 +417,7 @@ Future<ui.Codec> engineInstantiateImageCodec(
         targetHeight: targetHeight,
         allowUpscaling: allowUpscaling,
       );
-    } else {
+    } else if (backendCanDecode) {
       final BackendAnimatedImage backendAnimated = renderer.createAnimatedImage(
         list,
         targetWidth: targetWidth,
@@ -387,7 +429,65 @@ Future<ui.Codec> engineInstantiateImageCodec(
         targetHeight: targetHeight,
         allowUpscaling: allowUpscaling,
       );
+    } else {
+      throw ImageCodecException(
+        'Failed to decode image: the browser does not support ImageDecoder or '
+        'createImageBitmap, and the ${renderer.rendererTag} renderer was built '
+        'without builtin image codecs.',
+      );
     }
+  }
+}
+
+/// Instantiates a codec for [list] that decodes frames at the size returned
+/// by [getTargetSize].
+///
+/// [getTargetSize] is called once with the intrinsic size of the image.
+///
+/// When the browser supports `ImageDecoder`, only one decoder is created. Its
+/// first frame is decoded to read the intrinsic size, and the same frame is
+/// returned as the first frame of the codec, scaled to the target size.
+/// Otherwise, the image is decoded once to read its intrinsic size and again
+/// at the target size.
+Future<ui.Codec> engineInstantiateImageCodecWithSize(
+  Uint8List list, {
+  required ui.TargetImageSizeCallback getTargetSize,
+}) async {
+  if (browserSupportsImageDecoder) {
+    final ImageType imageType = tryDetectImageType(list, 'encoded image bytes');
+    final decoder = BrowserImageDecoder(
+      contentType: imageType.mimeType,
+      dataSource: list.toJS,
+      debugSource: 'encoded image bytes',
+    );
+    try {
+      await decoder.initialize();
+      final BitmapSize size = await decoder.decodeFirstFrameSize();
+      final ui.TargetImageSize targetSize = getTargetSize(size.width, size.height);
+      return EngineCodec.browser(
+        decoder,
+        targetWidth: targetSize.width,
+        targetHeight: targetSize.height,
+      );
+    } catch (e) {
+      decoder.dispose();
+      rethrow;
+    }
+  }
+
+  final ui.Codec codec = await engineInstantiateImageCodec(list);
+  ui.FrameInfo? info;
+  try {
+    info = await codec.getNextFrame();
+    final ui.TargetImageSize targetSize = getTargetSize(info.image.width, info.image.height);
+    return await engineInstantiateImageCodec(
+      list,
+      targetWidth: targetSize.width,
+      targetHeight: targetSize.height,
+    );
+  } finally {
+    info?.image.dispose();
+    codec.dispose();
   }
 }
 
@@ -502,14 +602,25 @@ Future<ui.Codec> engineInstantiateImageCodecFromUrl(
         rethrow;
       }
       return EngineCodec.browser(decoder);
-    } else if (!imageType.isAnimated && browserSupportsCreateImageBitmap) {
+    }
+
+    // See the comment in [engineInstantiateImageCodec].
+    final bool backendCanDecode = renderer.supportsAnimatedImages;
+    final bool preferBitmap = !imageType.isAnimated || !backendCanDecode;
+    if (preferBitmap && browserSupportsCreateImageBitmap) {
       final DomBlob blob = createDomBlob(<ByteBuffer>[buffer]);
       final DomImageBitmap bitmap = await createImageBitmap(blob);
       final ImageSource source = ImageBitmapImageSource(bitmap);
       return EngineCodec.staticImage(source);
-    } else {
+    } else if (backendCanDecode) {
       final BackendAnimatedImage backendAnimated = renderer.createAnimatedImage(list);
       return EngineCodec.skia(backendAnimated);
+    } else {
+      throw ImageCodecException(
+        'Failed to decode image from $url: the browser does not support '
+        'ImageDecoder or createImageBitmap, and the ${renderer.rendererTag} '
+        'renderer was built without builtin image codecs.',
+      );
     }
   }
 }
@@ -522,12 +633,12 @@ BitmapSize? scaledImageSize(int width, int height, int? targetWidth, int? target
     if (targetHeight == null || targetHeight == height) {
       return null;
     }
-    targetWidth = (width * targetHeight / height).round();
+    targetWidth = math.max(1, (width * targetHeight / height).round());
   } else if (targetHeight == null) {
     if (targetWidth == width) {
       return null;
     }
-    targetHeight = (height * targetWidth / width).round();
+    targetHeight = math.max(1, (height * targetWidth / width).round());
   }
   return BitmapSize(targetWidth, targetHeight);
 }
