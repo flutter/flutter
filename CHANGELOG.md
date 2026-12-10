@@ -36,11 +36,11 @@ docs/releases/Hotfix-Documentation-Best-Practices.md
 
 - [flutter/197706](https://github.com/flutter/flutter/issues/197706) When an Android build fails and the Gradle `distributionUrl` has a hyphen in its host or path, Flutter reports a false Java/Gradle incompatibility instead of the real error.
 - [flutter/190357](https://github.com/flutter/flutter/issues/190357) When a Material `Slider` or other `OverlayPortal`-backed widget is used inside a pushed route or dialog on Windows, macOS, or iOS, orphan semantics updates can freeze or empty the accessibility tree until restart.
-- [flutter/197137](https://github.com/flutter/flutter/issues/197137) When using `toImageSync()` on Impeller OpenGLES (Android), an intermittent crash around lifecycle changes.
+- [flutter/197137](https://github.com/flutter/flutter/issues/197137) When using `toImageSync()` on Impeller OpenGLES (Android), app lifecycle changes may cause an intermittent crash.
 - [flutter/196980](https://github.com/flutter/flutter/issues/196980) On Android with Impeller/Vulkan, `Picture.toImage` + `Image.toByteData` sometimes returns blank or partly drawn pixels.
 - [flutter/195905](https://github.com/flutter/flutter/issues/195905) When running `flutter test` on Windows, the tool may crash with a `PathExistsException` when copying `NativeAssetsManifest.json`.
-- [flutter/196476](https://github.com/flutter/flutter/issues/196476) When running with display scaling on Linux Wayland windows will render with correct scaling, instead of only rendering into a portion of the window.
-- [flutter/196120](https://github.com/flutter/flutter/issues/196120) When running `flutter test` with macOS AppleDouble (`._*_test.dart`) files or non-UTF-8 test files, ignore AppleDouble files and exit cleanly with a readable error instead of crashing.
+- [flutter/196476](https://github.com/flutter/flutter/issues/196476) When running with display scaling on Linux Wayland, content renders with incorrect scaling and only fills a portion of the window.
+- [flutter/196120](https://github.com/flutter/flutter/issues/196120) When running `flutter test` with macOS AppleDouble (`._*_test.dart`) files or non-UTF-8 test files, the test runner crashes instead of ignoring AppleDouble files or exiting cleanly with a readable error.
 - [flutter/192774](https://github.com/flutter/flutter/issues/192774) When using VoiceOver on iOS 27+, single-finger swipe navigation cannot advance past visible items in scrollable views.
 - [flutter/198267](https://github.com/flutter/flutter/pull/198267) Update Dart to [3.14.3](https://github.com/dart-lang/sdk/blob/3.14.3/CHANGELOG.md#3143).
 
