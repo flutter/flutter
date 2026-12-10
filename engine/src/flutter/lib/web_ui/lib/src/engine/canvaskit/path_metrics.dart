@@ -49,23 +49,26 @@ class CkContourMeasureIter implements BackendPathMetricIterator {
 }
 
 class CkContourMeasure implements BackendPathMetric {
-  CkContourMeasure(this._fillType, SkContourMeasure skiaObject) {
-    _ref = CkUniqueRef<SkContourMeasure>(this, skiaObject, 'PathMetric');
-  }
+  CkContourMeasure(this._fillType, this.skiaObject);
 
   final ui.PathFillType _fillType;
 
-  late final CkUniqueRef<SkContourMeasure> _ref;
+  final SkContourMeasure skiaObject;
 
-  SkContourMeasure get skiaObject => _ref.nativeObject;
+  bool _isDisposed = false;
 
   @override
   void dispose() {
-    _ref.dispose();
+    assert(!_isDisposed, 'CkContourMeasure has already been disposed.');
+    if (!(skiaObject as SkDeletable).isDeleted()) {
+      skiaObject.delete();
+    }
+    _isDisposed = true;
   }
 
   @override
   CkPathBuilder extractPath(double start, double end, {bool startWithMoveTo = true}) {
+    assert(!_isDisposed, 'Cannot use a disposed CkContourMeasure.');
     // `getSegment` allocates a new WASM-heap SkPath; `CkPathBuilder.fromSkPath`
     // copies its geometry into a new SkPathBuilder without taking ownership.
     final SkPath skPath = skiaObject.getSegment(start, end, startWithMoveTo);
@@ -78,17 +81,20 @@ class CkContourMeasure implements BackendPathMetric {
 
   @override
   ui.Tangent getTangentForOffset(double distance) {
+    assert(!_isDisposed, 'Cannot use a disposed CkContourMeasure.');
     final Float32List posTan = skiaObject.getPosTan(distance);
     return ui.Tangent(ui.Offset(posTan[0], posTan[1]), ui.Offset(posTan[2], posTan[3]));
   }
 
   @override
   bool get isClosed {
+    assert(!_isDisposed, 'Cannot use a disposed CkContourMeasure.');
     return skiaObject.isClosed();
   }
 
   @override
   double get length {
+    assert(!_isDisposed, 'Cannot use a disposed CkContourMeasure.');
     return skiaObject.length();
   }
 }
