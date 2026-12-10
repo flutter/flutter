@@ -8,24 +8,14 @@
 #include "flutter/fml/trace_event.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewFrame.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewMutator.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterView.h"
-
-static constexpr NSUInteger kFlutterClippingMaskViewPoolCapacity = 5;
 
 static NSString* const kGestureBlockingPolicyEagerValue = @"eager";
 static NSString* const kGestureBlockingPolicyWaitUntilTouchesEndedValue = @"waitUntilTouchesEnded";
 static NSString* const kGestureBlockingPolicyDoNotBlockGesture = @"doNotBlockGesture";
 static NSString* const kGestureBlockingPolicyFallbackToPluginDefault = @"fallbackToPluginDefault";
-
-// Reset the anchor of `layer` to match the transform operation from flow.
-//
-// The position of the `layer` should be unchanged after resetting the anchor.
-static void ResetAnchor(CALayer* layer) {
-  // Flow uses (0, 0) to apply transform matrix so we need to match that in Quartz.
-  layer.anchorPoint = CGPointZero;
-  layer.position = CGPointZero;
-}
 
 /// The views that display an overlay's layer.
 ///
@@ -64,7 +54,8 @@ static void ResetAnchor(CALayer* layer) {
 
 @interface FlutterPlatformViewsController ()
 
-@property(nonatomic, readonly) FlutterClippingMaskViewPool* maskViewPool;
+/// Applies the layers of platform views in each frame to their views.
+@property(nonatomic, readonly) FlutterPlatformViewMutator* mutator;
 
 @property(nonatomic, readonly)
     NSMutableDictionary<NSString*, NSObject<FlutterPlatformViewFactory>*>* factories;
@@ -101,11 +92,6 @@ static void ResetAnchor(CALayer* layer) {
 /// This state must only be accessed on the platform thread.
 @property(nonatomic, readonly) NSMapTable<CALayer*, FlutterOverlayViews*>* overlayViews;
 
-/// Whether blurred backdrop filters can be applied.
-///
-/// Defaults to YES, but becomes NO if blurred backdrop filters cannot be applied.
-@property(nonatomic, assign) BOOL canApplyBlurBackdrop;
-
 /// Sets the frames and accessibility identifiers of the views that display `overlay`, creating them
 /// if this is the first frame that includes `overlay.layer`.
 ///
@@ -125,23 +111,6 @@ static void ResetAnchor(CALayer* layer) {
 - (void)onDispose:(FlutterMethodCall*)call result:(FlutterResult)result;
 - (void)onAcceptGesture:(FlutterMethodCall*)call result:(FlutterResult)result;
 - (void)onRejectGesture:(FlutterMethodCall*)call result:(FlutterResult)result;
-
-- (void)clipViewSetMaskView:(UIView*)clipView devicePixelRatio:(CGFloat)devicePixelRatio;
-
-// Applies the mutators to the UIView chain that was constructed by
-// `ReconstructClipViewsChain`
-//
-// Clips are applied to the `embeddedView`'s super view(|ChildClippingView|) using a
-// |FlutterClippingMaskView|. Transforms are applied to `embeddedView`
-//
-// This method is only called when the `embeddedView` needs to be re-composited at the current
-// frame. See: `presentFrame:` for details.
-//
-// This method divides by `devicePixelRatio` to convert the transforms and the backdrop filter rect
-// from physical pixels to points.
-- (void)applyMutators:(NSArray<FlutterPlatformViewMutator*>*)mutators
-         embeddedView:(UIView*)embeddedView
-     devicePixelRatio:(CGFloat)devicePixelRatio;
 
 // Appends the overlay views and platform view and sets their z index based on the composition
 // order.
@@ -185,9 +154,7 @@ static void ResetAnchor(CALayer* layer) {
     _viewsToDispose = [[NSMutableSet alloc] init];
     _previousCompositionOrder = [[NSMutableArray alloc] init];
     _overlayViews = [NSMapTable strongToStrongObjectsMapTable];
-    _maskViewPool =
-        [[FlutterClippingMaskViewPool alloc] initWithCapacity:kFlutterClippingMaskViewPoolCapacity];
-    _canApplyBlurBackdrop = YES;
+    _mutator = [[FlutterPlatformViewMutator alloc] init];
   }
   return self;
 }
@@ -255,9 +222,17 @@ static void ResetAnchor(CALayer* layer) {
   id params = nil;
   if ([factory respondsToSelector:@selector(createArgsCodec)]) {
     NSObject<FlutterMessageCodec>* codec = [factory createArgsCodec];
-    if (codec != nil && args[@"params"] != nil) {
-      FlutterStandardTypedData* paramsData = args[@"params"];
-      params = [codec decode:paramsData.data];
+    id paramsArgument = args[@"params"];
+    if (codec != nil && paramsArgument != nil) {
+      // The framework sends the creation params encoded by the factory's codec, as typed data.
+      if (![paramsArgument isKindOfClass:[FlutterStandardTypedData class]]) {
+        result([FlutterError
+            errorWithCode:@"invalid_creation_params"
+                  message:@"'params' argument must be typed data to create a platform view."
+                  details:[NSString stringWithFormat:@"view id: '%lld'", viewId]]);
+        return;
+      }
+      params = [codec decode:((FlutterStandardTypedData*)paramsArgument).data];
     }
   }
 
@@ -265,6 +240,28 @@ static void ResetAnchor(CALayer* layer) {
                                                           viewIdentifier:viewId
                                                                arguments:params];
   UIView* platformView = [embeddedView view];
+
+  // Even though `createWithFrame:viewIdentifier:arguments:` and `view` are declared nonnull, some
+  // plugins return nil from them. Report an error.
+  if (platformView == nil) {
+    NSString* message;
+    if (embeddedView == nil) {
+      message = [NSString stringWithFormat:@"The FlutterPlatformViewFactory for view type '%@' "
+                                           @"returned nil from "
+                                           @"createWithFrame:viewIdentifier:arguments:.",
+                                           viewTypeString];
+    } else {
+      message = [NSString stringWithFormat:@"The FlutterPlatformView created for view type '%@' "
+                                           @"returned nil from view.",
+                                           viewTypeString];
+    }
+    [FlutterLogger logError:message];
+    result([FlutterError errorWithCode:@"invalid_platform_view"
+                               message:message
+                               details:[NSString stringWithFormat:@"view id: '%lld'", viewId]]);
+    return;
+  }
+
   // Set a unique view identifier, so the platform view can be identified in unit tests.
   platformView.accessibilityIdentifier = [NSString stringWithFormat:@"platform_view[%lld]", viewId];
 
@@ -410,193 +407,16 @@ static void ResetAnchor(CALayer* layer) {
   return -1;
 }
 
-- (void)clipViewSetMaskView:(UIView*)clipView devicePixelRatio:(CGFloat)devicePixelRatio {
-  FML_DCHECK([[NSThread currentThread] isMainThread]);
-  if (clipView.maskView) {
-    return;
-  }
-  CGRect frame =
-      CGRectMake(-clipView.frame.origin.x, -clipView.frame.origin.y,
-                 CGRectGetWidth(self.flutterView.bounds), CGRectGetHeight(self.flutterView.bounds));
-  clipView.maskView = [self.maskViewPool getMaskViewWithFrame:frame
-                                             devicePixelRatio:devicePixelRatio];
-}
-
-- (void)applyMutators:(NSArray<FlutterPlatformViewMutator*>*)mutators
-         embeddedView:(UIView*)embeddedView
-     devicePixelRatio:(CGFloat)devicePixelRatio {
-  if (self.flutterView == nil) {
-    return;
-  }
-
-  ResetAnchor(embeddedView.layer);
-  ChildClippingView* clipView = (ChildClippingView*)embeddedView.superview;
-
-  CATransform3D transformMatrix = CATransform3DIdentity;
-  NSMutableArray* blurFilters = [[NSMutableArray alloc] init];
-  NSMutableArray<PendingRRectClip*>* pendingClipRRects = [[NSMutableArray alloc] init];
-
-  FML_DCHECK(!clipView.maskView ||
-             [clipView.maskView isKindOfClass:[FlutterClippingMaskView class]]);
-  if (clipView.maskView) {
-    [self.maskViewPool insertViewToPoolIfNeeded:(FlutterClippingMaskView*)(clipView.maskView)];
-    clipView.maskView = nil;
-  }
-  for (FlutterPlatformViewMutator* mutator in mutators) {
-    switch (mutator.type) {
-      case FlutterPlatformViewMutatorTypeTransform: {
-        transformMatrix = CATransform3DConcat(mutator.transform, transformMatrix);
-        break;
-      }
-      case FlutterPlatformViewMutatorTypeClipRect: {
-        [self clipViewSetMaskView:clipView devicePixelRatio:devicePixelRatio];
-        [(FlutterClippingMaskView*)clipView.maskView clipRect:mutator.rect matrix:transformMatrix];
-        break;
-      }
-      case FlutterPlatformViewMutatorTypeClipRoundedRect:
-      case FlutterPlatformViewMutatorTypeClipRoundedSuperellipse: {
-        [self clipViewSetMaskView:clipView devicePixelRatio:devicePixelRatio];
-        [(FlutterClippingMaskView*)clipView.maskView clipRRect:mutator.rect
-                                                         radii:mutator.cornerRadii
-                                                        matrix:transformMatrix];
-        break;
-      }
-      case FlutterPlatformViewMutatorTypeClipPath: {
-        [self clipViewSetMaskView:clipView devicePixelRatio:devicePixelRatio];
-        [(FlutterClippingMaskView*)clipView.maskView clipPath:mutator.path matrix:transformMatrix];
-        break;
-      }
-      case FlutterPlatformViewMutatorTypeOpacity:
-        embeddedView.alpha = mutator.opacity * embeddedView.alpha;
-        break;
-      case FlutterPlatformViewMutatorTypeBackdropFilter: {
-        if (!self.canApplyBlurBackdrop) {
-          break;
-        }
-        CGRect filterRect = mutator.rect;
-        // `filterRect` is in global coordinates. We need to convert to local space.
-        filterRect = CGRectApplyAffineTransform(
-            filterRect, CGAffineTransformMakeScale(1 / devicePixelRatio, 1 / devicePixelRatio));
-        // `filterRect` reprents the rect that should be filtered inside the `_flutterView`.
-        // The `PlatformViewFilter` needs the frame inside the `clipView` that needs to be
-        // filtered.
-        if (CGRectIsNull(CGRectIntersection(filterRect, clipView.frame))) {
-          break;
-        }
-        CGRect intersection = CGRectIntersection(filterRect, clipView.frame);
-        CGRect frameInClipView = [self.flutterView convertRect:intersection toView:clipView];
-        // sigma_x is arbitrarily chosen as the radius value because Quartz sets
-        // sigma_x and sigma_y equal to each other. DlBlurImageFilter's Tile Mode
-        // is not supported in Quartz's gaussianBlur CAFilter, so it is not used
-        // to blur the PlatformView.
-        CGFloat blurRadius = mutator.blurSigmaX;
-        UIVisualEffectView* visualEffectView = [[UIVisualEffectView alloc]
-            initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleLight]];
-        // The visual effect shouldn't swallow touches.
-        // See: https://github.com/flutter/flutter/issues/191203
-        visualEffectView.userInteractionEnabled = NO;
-
-        // TODO(https://github.com/flutter/flutter/issues/179126)
-        CGFloat cornerRadius = 0.0;
-        BOOL isRoundedSuperellipse = NO;
-        // If there's multiple clips, this uses the innermost to decide if its
-        // rse or not. The assumption being the innermost will be the tightest
-        if ([pendingClipRRects count] > 0) {
-          cornerRadius = pendingClipRRects.lastObject.topLeftRadius;
-          isRoundedSuperellipse = pendingClipRRects.lastObject.isRoundedSuperellipse;
-          [pendingClipRRects removeAllObjects];
-        }
-        visualEffectView.layer.cornerRadius = cornerRadius;
-        visualEffectView.layer.cornerCurve =
-            isRoundedSuperellipse ? kCACornerCurveContinuous : kCACornerCurveCircular;
-        visualEffectView.clipsToBounds = YES;
-
-        PlatformViewFilter* filter = [[PlatformViewFilter alloc] initWithFrame:frameInClipView
-                                                                    blurRadius:blurRadius
-                                                                  cornerRadius:cornerRadius
-                                                         isRoundedSuperellipse:isRoundedSuperellipse
-                                                              visualEffectView:visualEffectView];
-        if (!filter) {
-          self.canApplyBlurBackdrop = NO;
-        } else {
-          [blurFilters addObject:filter];
-        }
-        break;
-      }
-      case FlutterPlatformViewMutatorTypeBackdropClipRect: {
-        // The frame already handles cropping into the rect so this can
-        // no-op
-        break;
-      }
-      case FlutterPlatformViewMutatorTypeBackdropClipRoundedRect:
-      case FlutterPlatformViewMutatorTypeBackdropClipRoundedSuperellipse: {
-        PendingRRectClip* clip = [[PendingRRectClip alloc] init];
-        FlutterPlatformViewCornerRadii radii = mutator.cornerRadii;
-        clip.topLeftRadius = radii.topLeft.width;
-        clip.topRightRadius = radii.topRight.width;
-        clip.bottomLeftRadius = radii.bottomLeft.width;
-        clip.bottomRightRadius = radii.bottomRight.width;
-        clip.isRoundedSuperellipse =
-            mutator.type == FlutterPlatformViewMutatorTypeBackdropClipRoundedSuperellipse;
-        [pendingClipRRects addObject:clip];
-        break;
-      }
-      case FlutterPlatformViewMutatorTypeBackdropClipPath: {
-        // TODO(https://github.com/flutter/flutter/issues/179127)
-        break;
-      }
-    }
-  }
-
-  if (self.canApplyBlurBackdrop) {
-    [clipView applyBlurBackdropFilters:blurFilters];
-  }
-
-  // The UIKit frame is set based on the logical resolution (points) instead of physical.
-  // (https://developer.apple.com/library/archive/documentation/DeviceInformation/Reference/iOSDeviceCompatibility/Displays/Displays.html).
-  // However, flow is based on the physical resolution. For example, 1000 pixels in flow equals
-  // 500 points in UIKit for devices that has screenScale of 2. We need to scale the transformMatrix
-  // down to the logical resoltion before applying it to the layer of PlatformView.
-  CGFloat pointScale = 1.0 / devicePixelRatio;
-  transformMatrix =
-      CATransform3DConcat(transformMatrix, CATransform3DMakeScale(pointScale, pointScale, 1));
-
-  // Reverse the offset of the clipView.
-  // The clipView's frame includes the final translate of the final transform matrix.
-  // Thus, this translate needs to be reversed so the platform view can layout at the correct
-  // offset.
-  //
-  // Note that the transforms are not applied to the clipping paths because clipping paths happen on
-  // the mask view, whose origin is always (0,0) to the _flutterView.
-  CGPoint origin = clipView.frame.origin;
-  transformMatrix =
-      CATransform3DConcat(transformMatrix, CATransform3DMakeTranslation(-origin.x, -origin.y, 0));
-
-  embeddedView.layer.transform = transformMatrix;
-}
-
 - (void)compositeLayer:(FlutterPlatformViewLayer*)layer devicePixelRatio:(CGFloat)devicePixelRatio {
-  // TODO(https://github.com/flutter/flutter/issues/109700)
-  CGRect frame =
-      CGRectMake(0, 0, layer.size.width / devicePixelRatio, layer.size.height / devicePixelRatio);
-  FlutterTouchInterceptingView* touchInterceptor =
-      self.platformViews[@(layer.viewId)].touchInterceptor;
-  touchInterceptor.layer.transform = CATransform3DIdentity;
-  touchInterceptor.frame = frame;
-  touchInterceptor.alpha = 1;
-
-  UIView* clippingView = self.platformViews[@(layer.viewId)].rootView;
-  // The frame of the clipping view should be the final bounding rect.
-  // Because the translate matrix in the Mutator Stack also includes the offset,
-  // when we apply the transforms matrix in |applyMutators:embeddedView:devicePixelRatio:|, we need
-  // to remember to do a reverse translate.
-  CGRect rect = layer.boundingRect;
-  clippingView.frame =
-      CGRectMake(rect.origin.x / devicePixelRatio, rect.origin.y / devicePixelRatio,
-                 rect.size.width / devicePixelRatio, rect.size.height / devicePixelRatio);
-  [self applyMutators:layer.mutators
-          embeddedView:touchInterceptor
-      devicePixelRatio:devicePixelRatio];
+  // The platform view may have been discarded by `reset` while this frame was in flight.
+  FlutterPlatformViewInfo* platformView = self.platformViews[@(layer.viewId)];
+  if (platformView == nil) {
+    return;
+  }
+  [self.mutator applyLayer:layer
+            toPlatformView:platformView
+               flutterView:self.flutterView
+          devicePixelRatio:devicePixelRatio];
 }
 
 - (void)reset {
@@ -709,12 +529,20 @@ static void ResetAnchor(CALayer* layer) {
   views.view.accessibilityIdentifier =
       [NSString stringWithFormat:@"platform_view[%lld].overlay_view[%lld]", viewId, overlayId];
 
-  // Make the overlay layer fill the overlay view. The layer isn't the backing layer of a view, so
-  // Core Animation animates changes to it unless actions are disabled.
-  if (!CGRectEqualToRect(overlay.layer.frame, views.view.bounds)) {
+  // Make the overlay layer fill the overlay view, at the frame's scale. `IOSExternalViewEmbedder`
+  // reuses overlay layers across frames, so the device pixel ratio may have changed since the layer
+  // was created.
+  //
+  // The layer isn't the backing layer of a view, so Core Animation animates changes to it unless
+  // actions are disabled.
+  CALayer* layer = overlay.layer;
+  CGRect bounds = views.view.bounds;
+  if (!CGRectEqualToRect(layer.frame, bounds) || layer.contentsScale != devicePixelRatio) {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    overlay.layer.frame = views.view.bounds;
+    layer.frame = bounds;
+    layer.contentsScale = devicePixelRatio;
+    layer.rasterizationScale = devicePixelRatio;
     [CATransaction commit];
   }
 }
