@@ -63,6 +63,7 @@ import 'dart:math' as math;
 
 import 'package:path/path.dart' as path;
 
+import 'all_targets_cached.dart';
 import 'bazel.dart';
 import 'run_command.dart';
 import 'suite_runners/run_add_to_app_life_cycle_tests.dart';
@@ -889,10 +890,7 @@ bool _allTargetsCached(File performanceFile) {
   if (dryRun) {
     return true;
   }
-  final data = json.decode(performanceFile.readAsStringSync()) as Map<String, Object?>;
-  final List<Map<String, Object?>> targets = (data['targets']! as List<Object?>)
-      .cast<Map<String, Object?>>();
-  return targets.every((Map<String, Object?> element) => element['skipped'] == true);
+  return allTargetsCached(performanceFile);
 }
 
 Future<void> _flutterBuildDart2js(String relativePathToApplication, String target) async {
