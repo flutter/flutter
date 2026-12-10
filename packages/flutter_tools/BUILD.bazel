@@ -409,9 +409,10 @@ _TOOL_DATA = [
     "//:dev/README.md",
     "//:examples/README.md",
     "//engine/src/flutter:examples/glfw/README.md",
-    # A web build bundles the fallback Roboto from the engine's tree
-    # (build_system/targets/web.dart).
-    "//engine/src/flutter/txt:third_party/fonts/Roboto-Regular.ttf",
+    # A web build without the CDN's resources bundles the fallback Roboto
+    # from the engine's tree (build_system/targets/web.dart: the variable
+    # font).
+    "//engine/src/flutter/txt:third_party/fonts/Roboto-VariableFont_wdth,wght.ttf",
     "//packages/flutter/examples/api:pubspec.yaml",
 ]
 
