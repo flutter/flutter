@@ -326,8 +326,7 @@ bool KHRSwapchainImplVK::IsValid() const {
 
 void KHRSwapchainImplVK::WaitIdle() const {
   if (auto context = context_.lock()) {
-    [[maybe_unused]] auto result =
-        ContextVK::Cast(*context).GetDevice().waitIdle();
+    [[maybe_unused]] auto result = ContextVK::Cast(*context).WaitIdle();
   }
 }
 
@@ -456,6 +455,8 @@ bool KHRSwapchainImplVK::Present(
   if (!sync->final_cmd_buffer) {
     return false;
   }
+  fml::ScopedCleanupClosure reset_final_cmd_buffer(
+      [&sync]() { sync->final_cmd_buffer.reset(); });
 
   CommandBufferVK& final_cmd_buffer =
       CommandBufferVK::Cast(*sync->final_cmd_buffer);
@@ -496,7 +497,10 @@ bool KHRSwapchainImplVK::Present(
                      << vk::to_string(result);
       return false;
     }
+    reset_final_cmd_buffer.Release();
     sync->acquire_fence_pending = true;
+    context.GetGPUTracer()->ReleaseCommandBufferOnFence(
+        context, *sync->final_cmd_buffer);
   }
 
   //----------------------------------------------------------------------------

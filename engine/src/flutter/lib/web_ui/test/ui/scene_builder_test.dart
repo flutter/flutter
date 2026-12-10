@@ -652,6 +652,22 @@ Future<void> testMain() async {
       // pop() from above.
       sceneBuilder.build();
     });
+
+    test('constructs LayerSceneBuilder and builds LayerScene directly', () {
+      final sceneBuilder = ui.SceneBuilder();
+      expect(sceneBuilder, isA<LayerSceneBuilder>());
+
+      final ui.OffsetEngineLayer offsetLayer = sceneBuilder.pushOffset(10, 20);
+      expect(offsetLayer, isA<OffsetEngineLayer>());
+      sceneBuilder.pop();
+
+      final ui.Scene scene = sceneBuilder.build();
+      expect(scene, isA<LayerScene>());
+      final layerScene = scene as LayerScene;
+      expect(layerScene.layerTree.rootLayer.children, <Layer>[offsetLayer as Layer]);
+      offsetLayer.dispose();
+      scene.dispose();
+    });
   });
 }
 

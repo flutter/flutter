@@ -609,7 +609,7 @@ void main() {
             operatingSystemUtils: os,
             platform: localPlatform,
           ),
-          templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: TemplateLocator(flutterRoot: flutterRoot),
           templateRenderer: const MustacheTemplateRenderer(),
         );
 
@@ -660,7 +660,7 @@ void main() {
             operatingSystemUtils: os,
             platform: localPlatform,
           ),
-          templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: TemplateLocator(flutterRoot: flutterRoot),
           templateRenderer: const MustacheTemplateRenderer(),
         );
 

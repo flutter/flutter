@@ -9,6 +9,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
+import 'package:flutter_tools/src/base/common.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -21,9 +22,11 @@ import 'package:flutter_tools/src/web/chrome.dart';
 import 'package:flutter_tools/src/web/compile.dart';
 import 'package:flutter_tools/src/web/memory_fs.dart';
 import 'package:flutter_tools/src/web/module_metadata.dart';
+import 'package:package_config/package_config.dart';
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test_core/backend.dart';
+import 'package:test_core/src/platform.dart'; // ignore: implementation_imports
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart' hide StackTrace;
 
@@ -62,6 +65,35 @@ class _RecordingChromiumLauncher extends ChromiumLauncher {
   }) async {
     lastWebBrowserFlags = List<String>.from(webBrowserFlags);
     throw const _TestBrowserLaunchException();
+  }
+}
+
+/// A fake [ChromiumLauncher] that delegates [launch] failures to [onLaunch].
+class _ThrowingChromiumLauncher extends ChromiumLauncher {
+  _ThrowingChromiumLauncher({
+    required super.fileSystem,
+    required super.platform,
+    required super.processManager,
+    required super.operatingSystemUtils,
+    required super.browserFinder,
+    required super.logger,
+    required this.onLaunch,
+  });
+
+  final FutureOr<Never> Function() onLaunch;
+  int launchCount = 0;
+
+  @override
+  Future<Chromium> launch(
+    String url, {
+    bool headless = false,
+    int? debugPort,
+    bool skipCheck = false,
+    Directory? cacheDir,
+    List<String> webBrowserFlags = const <String>[],
+  }) async {
+    launchCount++;
+    return await onLaunch();
   }
 }
 
@@ -127,6 +159,13 @@ class FakeServer implements shelf.Server {
   Uri get url => Uri.parse('');
 }
 
+typedef _WebPlatformHarness = ({
+  FlutterWebPlatform webPlatform,
+  MultiChannel<Object?> hostChannel,
+  List<Map<String, Object?>> hostMessages,
+  Completer<int> exitCode,
+});
+
 void main() {
   late FileSystem fileSystem;
   late BufferLogger logger;
@@ -165,7 +204,7 @@ void main() {
       platform: platform,
       processManager: processManager,
       operatingSystemUtils: operatingSystemUtils,
-      browserFinder: (Platform platform, FileSystem filesystem) => 'chrome',
+      browserFinder: (_, _, _) => 'chrome',
       logger: logger,
     );
     final server = FakeServer();
@@ -267,7 +306,7 @@ void main() {
       platform: platform,
       processManager: processManager,
       operatingSystemUtils: operatingSystemUtils,
-      browserFinder: (Platform platform, FileSystem filesystem) => 'chrome',
+      browserFinder: (_, _, _) => 'chrome',
       logger: logger,
     );
     // Generating the bootstrap requires a merged metadata file written during
@@ -375,7 +414,7 @@ void main() {
           platform: testPlatform,
           processManager: processManager,
           operatingSystemUtils: operatingSystemUtils,
-          browserFinder: (Platform platform, FileSystem filesystem) => 'chrome',
+          browserFinder: (_, _, _) => 'chrome',
           logger: logger,
         );
         final server = FakeServer();
@@ -510,7 +549,7 @@ void main() {
       platform: platform,
       processManager: processManager,
       operatingSystemUtils: operatingSystemUtils,
-      browserFinder: (Platform platform, FileSystem filesystem) => 'chrome',
+      browserFinder: (_, _, _) => 'chrome',
       logger: logger,
     );
     final server = FakeServer();
@@ -568,7 +607,7 @@ void main() {
       platform: platform,
       processManager: processManager,
       operatingSystemUtils: operatingSystemUtils,
-      browserFinder: (Platform platform, FileSystem fileSystem) => 'chrome',
+      browserFinder: (_, _, _) => 'chrome',
       logger: logger,
     );
     final chromium = Chromium(
@@ -683,6 +722,724 @@ void main() {
       expect(logger.errorText, contains('closed its connection to the test host unexpectedly'));
       expect(logger.errorText, isNot(contains('exited with code')));
       expect(logger.errorText, isNot(contains('exited unexpectedly')));
+    });
+  });
+
+  for (final style in <FileSystemStyle>[FileSystemStyle.posix, FileSystemStyle.windows]) {
+    final styleName = style == FileSystemStyle.windows ? 'Windows' : 'POSIX';
+    test('createDirectoryHandler keeps file resolution within directory ($styleName)', () async {
+      final testFs = MemoryFileSystem.test(style: style);
+      final Directory root = testFs.systemTempDirectory.createTempSync('dir_handler_test.');
+      final Directory servedDir = root.childDirectory('served')..createSync();
+      servedDir.childFile('ok.js').writeAsStringSync('// ok');
+      root.childFile('outside.txt').writeAsStringSync('outside');
+      final File topFile = testFs.file(
+        testFs.path.join(testFs.path.rootPrefix(root.path), 'top.txt'),
+      )..writeAsStringSync('top');
+
+      final shelf.Handler handler = createDirectoryHandler(servedDir, crossOriginIsolated: false);
+
+      final shelf.Response okResp = await handler(
+        shelf.Request('GET', Uri.parse('http://localhost/ok.js')),
+      );
+      expect(okResp.statusCode, HttpStatus.ok);
+      expect(await okResp.readAsString(), '// ok');
+
+      for (final rawUrl in <String>[
+        'http://localhost/',
+        'http://localhost//top.txt',
+        'http://localhost/..%2foutside.txt',
+        'http://localhost/..%5coutside.txt',
+        'http://localhost/ok.js%00.txt',
+        'http://localhost/${Uri.encodeComponent(topFile.path)}',
+        if (style == FileSystemStyle.windows) 'http://localhost/C:/top.txt',
+      ]) {
+        final shelf.Response resp = await handler(shelf.Request('GET', Uri.parse(rawUrl)));
+        expect(resp.statusCode, HttpStatus.notFound, reason: rawUrl);
+      }
+    });
+  }
+
+  test(
+    'FlutterWebPlatform validates hosts, package paths, golden targets, and wrapper selector',
+    () async {
+      final Directory projectDir = tempDir.childDirectory('project')..createSync();
+      // A flutter_test_config.dart above projectDir must not enable custom golden schemes.
+      tempDir.childFile('flutter_test_config.dart').createSync();
+      final Link projectDirAlias = tempDir.childLink('project_alias')..createSync(projectDir.path);
+      final Directory testDir = projectDir.childDirectory('test')..createSync();
+      final File validTestFile = testDir.childFile('widget_test.dart')..createSync();
+      final Directory customGoldensDir = testDir.childDirectory('custom_goldens')..createSync();
+      customGoldensDir.childFile('flutter_test_config.dart').createSync();
+      final File customGoldensTestFile = customGoldensDir.childFile('custom_test.dart')
+        ..createSync();
+      final Directory outsideDir = tempDir.childDirectory('outside_dir')..createSync();
+      final File outsideFile = tempDir.childFile('outside.txt')..writeAsStringSync('outside');
+      testDir.childLink('link_test.dart').createSync(outsideFile.path);
+      testDir.childLink('outside_goldens').createSync(outsideDir.path);
+      testDir.childLink('outside_golden.png').createSync(outsideFile.path);
+      testDir
+          .childLink('dangling_golden.png')
+          .createSync(fileSystem.path.join(outsideDir.path, 'missing.png'));
+      final Directory sharedGoldensDir = projectDir.childDirectory('shared_goldens')..createSync();
+      testDir.childLink('internal_goldens').createSync(sharedGoldensDir.path);
+
+      final Directory pkgRoot = projectDir.childDirectory('my_pkg')..createSync();
+      final Directory pkgLib = pkgRoot.childDirectory('lib')..createSync();
+      pkgLib.childFile('a.js').writeAsStringSync('// a');
+
+      final chromiumLauncher = ChromiumLauncher(
+        fileSystem: fileSystem,
+        platform: platform,
+        processManager: processManager,
+        operatingSystemUtils: operatingSystemUtils,
+        browserFinder: (_, _, _) => 'chrome',
+        logger: logger,
+      );
+      final server = FakeServer();
+      final FlutterWebPlatform webPlatform = await FlutterWebPlatform.start(
+        projectDir.path,
+        buildDirectory: projectDir.childDirectory('build'),
+        buildInfo: BuildInfo(
+          BuildMode.debug,
+          '',
+          packageConfigPath: '.dart_tool/package_config.json',
+          packageConfig: PackageConfig(<Package>[
+            Package('my_pkg', pkgRoot.uri, packageUriRoot: pkgLib.uri),
+          ]),
+          treeShakeIcons: false,
+        ),
+        chromiumLauncher: chromiumLauncher,
+        crossOriginIsolation: false,
+        flutterProject: FlutterProject.fromDirectoryTest(projectDir),
+        flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
+        toolContext: FakeToolContext(
+          artifacts: artifacts,
+          fs: fileSystem,
+          logger: logger,
+          processManager: processManager,
+        ),
+        useWasm: false,
+        webMemoryFS: WebMemoryFS(),
+        webRenderer: WebRendererMode.canvaskit,
+        serverFactory: () async => server,
+        testPackageUri: Uri.parse('test'),
+        templateRenderer: const MustacheTemplateRenderer(),
+      );
+      try {
+        final shelf.Handler handler = server.mountedHandler!;
+
+        // Non-loopback or malformed Host or Origin is rejected; loopback hosts succeed.
+        for (final host in <String>[
+          'example.com:8080',
+          'other.example@localhost',
+          'localhost/foo',
+          'localhost:8080?x',
+          'localhost:8080#x',
+        ]) {
+          expect(
+            (await handler(
+              shelf.Request(
+                'GET',
+                Uri.parse('http://localhost/packages/my_pkg/a.js'),
+                headers: <String, String>{HttpHeaders.hostHeader: host},
+              ),
+            )).statusCode,
+            HttpStatus.forbidden,
+            reason: host,
+          );
+        }
+        for (final origin in <String>[
+          'https://example.com',
+          'http://evil.com@localhost',
+          'http://localhost/foo',
+          'http://localhost?x',
+          'http://localhost#x',
+        ]) {
+          expect(
+            (await handler(
+              shelf.Request(
+                'GET',
+                Uri.parse('http://localhost/packages/my_pkg/a.js'),
+                headers: <String, String>{'origin': origin},
+              ),
+            )).statusCode,
+            HttpStatus.forbidden,
+            reason: origin,
+          );
+        }
+        for (final host in <String>[
+          'localhost:8080',
+          '127.0.0.1:8080',
+          '[::1]:8080',
+          'LOCALHOST:8080',
+        ]) {
+          final shelf.Response pkgOk = await handler(
+            shelf.Request(
+              'GET',
+              Uri.parse('http://localhost/packages/my_pkg/a.js'),
+              headers: <String, String>{
+                HttpHeaders.hostHeader: host,
+                'origin': 'http://localhost:8080',
+              },
+            ),
+          );
+          expect(pkgOk.statusCode, HttpStatus.ok, reason: host);
+          expect(await pkgOk.readAsString(), '// a');
+        }
+
+        // Package handler rejects invalid and out-of-root paths.
+        for (final rawUrl in <String>[
+          'http://localhost/',
+          'http://localhost/packages/foo.dart',
+          'http://localhost/packages/my_pkg//outside.txt',
+          'http://localhost/packages/my_pkg/${Uri.encodeComponent(outsideFile.path)}',
+          'http://localhost/packages/my_pkg/..%2f..%2foutside.txt',
+        ]) {
+          final shelf.Response resp = await handler(shelf.Request('GET', Uri.parse(rawUrl)));
+          expect(resp.statusCode, HttpStatus.notFound, reason: rawUrl);
+        }
+
+        // Wrapper handler encodes quotes and `<` (covering both `</script>` and `<!--<script>`).
+        final shelf.Response wrapperResp = await handler(
+          shelf.Request('GET', Uri.parse('http://localhost/a%22%3C!--%3Cscript%3E_test.html')),
+        );
+        expect(wrapperResp.statusCode, HttpStatus.ok);
+        expect(
+          await wrapperResp.readAsString(),
+          contains(r'window.testSelector = "a\"\u003c!--\u003cscript>_test.dart";'),
+        );
+
+        // Golden handler requires POST and targets inside projectDir.
+        expect(
+          (await handler(shelf.Request('GET', Uri.parse('http://localhost/flutter_goldens'))))
+              .statusCode,
+          HttpStatus.notFound,
+        );
+        for (final body in <Map<String, String>>[
+          <String, String>{'testUri': outsideFile.uri.toString(), 'key': 'a.png'},
+          <String, String>{
+            'testUri': outsideFile.uri.toString(),
+            'key': 'gold://screenshots/widget',
+          },
+          <String, String>{
+            'testUri': testDir.childLink('link_test.dart').uri.toString(),
+            'key': 'a.png',
+          },
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': '/abs.png'},
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': '//host/outside.png'},
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'file:///outside.png'},
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'C:/outside.png'},
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'gold://screenshots/widget',
+          },
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'gold:///outside.png'},
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'gold://host/../../../outside.png',
+          },
+          <String, String>{
+            'testUri': customGoldensTestFile.uri.toString(),
+            'key': 'file:///outside.png',
+          },
+          <String, String>{
+            'testUri': customGoldensTestFile.uri.toString(),
+            'key': 'C:/outside.png',
+          },
+          <String, String>{
+            'testUri': customGoldensTestFile.uri.toString(),
+            'key': 'gold://host/a%00.png',
+          },
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'goldens/a%00.png'},
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': '../../outside.png'},
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'outside_goldens/widget.png',
+          },
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'outside_goldens/new_sub/widget.png',
+          },
+          <String, String>{
+            'testUri': validTestFile.uri.toString(),
+            'key': 'outside_goldens%2fwidget.png',
+          },
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'outside_golden.png'},
+          <String, String>{'testUri': validTestFile.uri.toString(), 'key': 'dangling_golden.png'},
+        ]) {
+          final shelf.Response resp = await handler(
+            shelf.Request(
+              'POST',
+              Uri.parse('http://localhost/flutter_goldens'),
+              body: jsonEncode(body),
+            ),
+          );
+          expect(resp.statusCode, HttpStatus.forbidden, reason: body.toString());
+        }
+        // Accepts relative keys (including inside symlinked roots/subdirs) and custom comparator
+        // schemes when a flutter_test_config.dart exists within the project root.
+        final File aliasedTestFile = fileSystem.file(
+          fileSystem.path.join(projectDirAlias.path, 'test', 'widget_test.dart'),
+        );
+        for (final testUri in <Uri>[validTestFile.uri, aliasedTestFile.uri]) {
+          for (final key in <String>['goldens/widget.png', 'internal_goldens/widget.png']) {
+            final shelf.Response validGolden = await handler(
+              shelf.Request(
+                'POST',
+                Uri.parse('http://localhost/flutter_goldens'),
+                body: jsonEncode(<String, String>{'testUri': testUri.toString(), 'key': key}),
+              ),
+            );
+            expect(validGolden.statusCode, HttpStatus.ok, reason: '$testUri $key');
+            expect(await validGolden.readAsString(), 'Request must contain bytes in the body.');
+          }
+        }
+        final File aliasedCustomTestFile = fileSystem.file(
+          fileSystem.path.join(projectDirAlias.path, 'test', 'custom_goldens', 'custom_test.dart'),
+        );
+        for (final testUri in <Uri>[customGoldensTestFile.uri, aliasedCustomTestFile.uri]) {
+          final shelf.Response validCustomGolden = await handler(
+            shelf.Request(
+              'POST',
+              Uri.parse('http://localhost/flutter_goldens'),
+              body: jsonEncode(<String, String>{
+                'testUri': testUri.toString(),
+                'key': 'gold://screenshots/widget',
+              }),
+            ),
+          );
+          expect(validCustomGolden.statusCode, HttpStatus.ok, reason: testUri.toString());
+          expect(await validCustomGolden.readAsString(), 'Request must contain bytes in the body.');
+        }
+      } finally {
+        await webPlatform.close();
+      }
+    },
+  );
+
+  Future<FlutterWebPlatform> startPlatformWithLauncher(
+    ChromiumLauncher chromiumLauncher, {
+    Future<BrowserManager> Function(Runtime)? browserManagerFactory,
+  }) {
+    return FlutterWebPlatform.start(
+      tempDir.path,
+      buildDirectory: fileSystem.directory('build'),
+      buildInfo: const BuildInfo(
+        BuildMode.debug,
+        '',
+        packageConfigPath: '.dart_tool/package_config.json',
+        treeShakeIcons: false,
+      ),
+      chromiumLauncher: chromiumLauncher,
+      crossOriginIsolation: false,
+      flutterProject: FlutterProject.fromDirectoryTest(tempDir),
+      flutterTesterBinPath: artifacts.getArtifactPath(Artifact.flutterTester),
+      toolContext: FakeToolContext(
+        artifacts: artifacts,
+        cache: FakeCache(fileSystem: fileSystem, flutterRoot: fileSystem.directory('flutter').path),
+        fs: fileSystem,
+        logger: logger,
+        processManager: processManager,
+      ),
+      useWasm: true,
+      webMemoryFS: WebMemoryFS(),
+      webRenderer: WebRendererMode.canvaskit,
+      serverFactory: () async => FakeServer(),
+      testPackageUri: Uri.parse('test'),
+      templateRenderer: const MustacheTemplateRenderer(),
+      browserManagerFactory: browserManagerFactory,
+    );
+  }
+
+  _WebPlatformHarness createWebPlatformHarness(FakeAsync time) {
+    final exitCode = Completer<int>();
+    final controller = StreamChannelController<Object?>();
+    final hostChannel = MultiChannel<Object?>(
+      controller.local.cast<String>().transform(jsonDocument),
+    );
+    final hostMessages = <Map<String, Object?>>[];
+    hostChannel.stream.listen((Object? message) {
+      hostMessages.add(message! as Map<String, Object?>);
+    });
+
+    final BrowserManager manager = createBrowserManager(
+      controller,
+      FakeProcess(exitCode: exitCode.future),
+    );
+    final chromiumLauncher = ChromiumLauncher(
+      fileSystem: fileSystem,
+      platform: platform,
+      processManager: processManager,
+      operatingSystemUtils: operatingSystemUtils,
+      browserFinder: (_, _, _) => 'chrome',
+      logger: logger,
+    );
+    late FlutterWebPlatform webPlatform;
+    startPlatformWithLauncher(
+      chromiumLauncher,
+      browserManagerFactory: (_) => Future<BrowserManager>.value(manager),
+    ).then((FlutterWebPlatform value) {
+      webPlatform = value;
+    });
+    time.flushMicrotasks();
+    return (
+      webPlatform: webPlatform,
+      hostChannel: hostChannel,
+      hostMessages: hostMessages,
+      exitCode: exitCode,
+    );
+  }
+
+  VirtualChannel<Object?> suiteChannelForLoad(
+    MultiChannel<Object?> hostChannel,
+    List<Map<String, Object?>> hostMessages,
+    int suiteId,
+  ) {
+    final Map<String, Object?> loadMsg = hostMessages.singleWhere(
+      (Map<String, Object?> m) => m['command'] == 'loadSuite' && m['id'] == suiteId,
+    );
+    final Uri suiteUrl = Uri.parse(loadMsg['url']! as String);
+    final fragment = jsonDecode(Uri.decodeFull(suiteUrl.fragment)) as Map<String, Object?>;
+    expect(fragment['id'], suiteId);
+    return hostChannel.virtualChannel((loadMsg['channel']! as num).toInt());
+  }
+
+  Map<String, Object?> suiteSuccessMessage() {
+    return <String, Object?>{
+      'type': 'success',
+      'root': <String, Object?>{
+        'type': 'group',
+        'name': '',
+        'metadata': Metadata().serialize(),
+        'entries': <Object?>[],
+      },
+    };
+  }
+
+  Future<RunnerSuite> loadSuite(FlutterWebPlatform webPlatform, String fileName) {
+    return webPlatform.load(
+      tempDir.childDirectory('test').childFile(fileName).path,
+      SuitePlatform(Runtime.chrome),
+      SuiteConfiguration.empty,
+      <String, Object?>{},
+    );
+  }
+
+  _ThrowingChromiumLauncher createThrowingLauncher(FutureOr<Never> Function() onLaunch) {
+    return _ThrowingChromiumLauncher(
+      fileSystem: fileSystem,
+      platform: platform,
+      processManager: processManager,
+      operatingSystemUtils: operatingSystemUtils,
+      browserFinder: (_, _, _) => 'chrome',
+      logger: logger,
+      onLaunch: onLaunch,
+    );
+  }
+
+  test('FlutterWebPlatform.load releases _suiteLock and closes stalled iframe on 3m timeout', () {
+    FakeAsync().run((FakeAsync time) {
+      final _WebPlatformHarness harness = createWebPlatformHarness(time);
+
+      Object? firstError;
+      loadSuite(
+        harness.webPlatform,
+        'stalled_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => firstError = error);
+      time.flushMicrotasks();
+
+      final VirtualChannel<Object?> firstSuiteChannel = suiteChannelForLoad(
+        harness.hostChannel,
+        harness.hostMessages,
+        0,
+      );
+
+      time.elapse(const Duration(seconds: 45));
+      expect(logger.statusText, contains('Chrome Web Test Timeout Diagnostic'));
+      expect(firstError, isNull);
+
+      time.elapse(const Duration(minutes: 2, seconds: 15));
+      expect(
+        firstError,
+        isA<ToolExit>().having(
+          (ToolExit e) => e.message,
+          'message',
+          contains('Failing this suite so the remaining suites can run.'),
+        ),
+      );
+      expect(logger.errorText, contains('Hard timeout of 3 minutes reached for test suite'));
+      expect(
+        harness.hostMessages.where(
+          (Map<String, Object?> m) => m['command'] == 'closeSuite' && m['id'] == 0,
+        ),
+        hasLength(1),
+      );
+
+      // Late frames sent by the stalled iframe before Chrome processes
+      // closeSuite must be ignored because suiteChannel was closed on timeout.
+      // deserializeSuite wraps suiteChannel in a nested MultiChannel whose
+      // default channel 0 carries load messages.
+      final firstRemoteChannel = MultiChannel<Object?>(firstSuiteChannel);
+      firstRemoteChannel.sink.add(suiteSuccessMessage());
+      firstRemoteChannel.sink.add(<String, Object?>{
+        'type': 'error',
+        'error': <String, Object?>{
+          'type': 'StateError',
+          'toString': 'Bad state: late error',
+          'message': 'late error',
+          'supertype': null,
+          'stackChain': '',
+        },
+      });
+      time.flushMicrotasks();
+
+      // Next suite must acquire _suiteLock immediately rather than deadlocking.
+      RunnerSuite? secondSuite;
+      Object? secondError;
+      loadSuite(harness.webPlatform, 'healthy_test.dart').then<void>(
+        (RunnerSuite suite) => secondSuite = suite,
+        onError: (Object error) => secondError = error,
+      );
+      time.flushMicrotasks();
+
+      final VirtualChannel<Object?> secondSuiteChannel = suiteChannelForLoad(
+        harness.hostChannel,
+        harness.hostMessages,
+        1,
+      );
+      MultiChannel<Object?>(secondSuiteChannel).sink.add(suiteSuccessMessage());
+      time.flushMicrotasks();
+
+      expect(secondError, isNull);
+      expect(secondSuite, isNotNull);
+
+      // A delayed channel close from the stalled suite must not double-release
+      // _suiteLock or send a duplicate closeSuite command.
+      firstSuiteChannel.sink.close();
+      time.flushMicrotasks();
+      expect(
+        harness.hostMessages.where(
+          (Map<String, Object?> m) => m['command'] == 'closeSuite' && m['id'] == 0,
+        ),
+        hasLength(1),
+      );
+
+      secondSuite!.close();
+      harness.webPlatform.close();
+      time.flushMicrotasks();
+      harness.exitCode.complete(0);
+      time.flushMicrotasks();
+    });
+  });
+
+  test('FlutterWebPlatform.load releases _suiteLock when suite load fails', () {
+    FakeAsync().run((FakeAsync time) {
+      final _WebPlatformHarness harness = createWebPlatformHarness(time);
+
+      Object? firstError;
+      loadSuite(
+        harness.webPlatform,
+        'failing_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => firstError = error);
+      time.flushMicrotasks();
+
+      final VirtualChannel<Object?> firstSuiteChannel = suiteChannelForLoad(
+        harness.hostChannel,
+        harness.hostMessages,
+        0,
+      );
+      MultiChannel<Object?>(firstSuiteChannel).sink
+          .add(<String, Object?>{'type': 'loadException', 'message': 'boom'});
+      time.flushMicrotasks();
+
+      expect(firstError.toString(), contains('boom'));
+      expect(
+        harness.hostMessages.where(
+          (Map<String, Object?> m) => m['command'] == 'closeSuite' && m['id'] == 0,
+        ),
+        hasLength(1),
+      );
+
+      // Confirm cancelWatchdogs() cleared the 45s and 3m timers for the failed suite.
+      time.elapse(const Duration(minutes: 3));
+      expect(logger.statusText, isEmpty);
+      expect(logger.errorText, isEmpty);
+
+      RunnerSuite? secondSuite;
+      loadSuite(
+        harness.webPlatform,
+        'healthy_test.dart',
+      ).then<void>((RunnerSuite suite) => secondSuite = suite);
+      time.flushMicrotasks();
+
+      final VirtualChannel<Object?> secondSuiteChannel = suiteChannelForLoad(
+        harness.hostChannel,
+        harness.hostMessages,
+        1,
+      );
+      MultiChannel<Object?>(secondSuiteChannel).sink.add(suiteSuccessMessage());
+      time.flushMicrotasks();
+
+      expect(secondSuite, isNotNull);
+
+      firstSuiteChannel.sink.close();
+      secondSuite!.close();
+      harness.webPlatform.close();
+      time.flushMicrotasks();
+      harness.exitCode.complete(0);
+      time.flushMicrotasks();
+    });
+  });
+
+  test(
+    'FlutterWebPlatform.load releases _suiteLock when _launchBrowser throws Exception',
+    () async {
+      final _ThrowingChromiumLauncher launcher = createThrowingLauncher(
+        () => throw const _TestBrowserLaunchException(),
+      );
+      final FlutterWebPlatform webPlatform = await startPlatformWithLauncher(launcher);
+
+      await expectLater(
+        loadSuite(webPlatform, 'first_test.dart'),
+        throwsA(isA<_TestBrowserLaunchException>()),
+      );
+      await expectLater(
+        loadSuite(webPlatform, 'second_test.dart'),
+        throwsA(isA<_TestBrowserLaunchException>()),
+      );
+      expect(launcher.launchCount, 2);
+
+      await webPlatform.close();
+    },
+  );
+
+  test('FlutterWebPlatform.load releases _suiteLock before closing pool when _launchBrowser throws Error', () async {
+    final _ThrowingChromiumLauncher launcher = createThrowingLauncher(
+      () => throw StateError('launch failed'),
+    );
+    final FlutterWebPlatform webPlatform = await startPlatformWithLauncher(launcher);
+
+    await expectLater(loadSuite(webPlatform, 'first_test.dart'), throwsA(isA<StateError>()));
+    await expectLater(loadSuite(webPlatform, 'second_test.dart'), throwsA(isA<StateError>()));
+    expect(launcher.launchCount, 1);
+
+    await webPlatform.close();
+  });
+
+  test('FlutterWebPlatform.load releases _suiteLock if closed while load completes', () {
+    FakeAsync().run((FakeAsync time) {
+      final _WebPlatformHarness harness = createWebPlatformHarness(time);
+
+      Object? firstError;
+      loadSuite(
+        harness.webPlatform,
+        'first_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => firstError = error);
+      time.flushMicrotasks();
+
+      Object? queuedError;
+      loadSuite(
+        harness.webPlatform,
+        'queued_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => queuedError = error);
+      time.flushMicrotasks();
+
+      final VirtualChannel<Object?> firstSuiteChannel = suiteChannelForLoad(
+        harness.hostChannel,
+        harness.hostMessages,
+        0,
+      );
+      // Close the platform while first load is in-flight and second load is
+      // queued on _suiteLock.request().
+      harness.webPlatform.close();
+      MultiChannel<Object?>(firstSuiteChannel).sink.add(suiteSuccessMessage());
+      time.flushMicrotasks();
+
+      expect(firstError, isA<StateError>());
+      expect(queuedError, isA<StateError>());
+
+      firstSuiteChannel.sink.close();
+      harness.exitCode.complete(0);
+      time.flushMicrotasks();
+    });
+  });
+
+  test('FlutterWebPlatform.load does not launch browser for queued load after close', () async {
+    final launchGate = Completer<void>();
+    final _ThrowingChromiumLauncher launcher = createThrowingLauncher(() async {
+      await launchGate.future;
+      throw const _TestBrowserLaunchException();
+    });
+    final FlutterWebPlatform webPlatform = await startPlatformWithLauncher(launcher);
+
+    final Future<RunnerSuite> firstLoad = loadSuite(webPlatform, 'first_test.dart');
+    final Future<RunnerSuite> queuedLoad = loadSuite(webPlatform, 'queued_test.dart');
+    // Let firstLoad reach _launchBrowser and queuedLoad wait on _suiteLock.
+    await Future<void>.value();
+    await webPlatform.close();
+
+    launchGate.complete();
+
+    await expectLater(firstLoad, throwsA(isA<_TestBrowserLaunchException>()));
+    await expectLater(queuedLoad, throwsA(isA<StateError>()));
+    expect(launcher.launchCount, 1);
+  });
+
+  test('FlutterWebPlatform.load closes newly launched BrowserManager if closed while launch is in flight', () {
+    FakeAsync().run((FakeAsync time) {
+      logger = BufferLogger.test(verbose: true);
+      final exitCode = Completer<int>();
+      final controller = StreamChannelController<Object?>();
+      final launchGate = Completer<BrowserManager>();
+      final BrowserManager manager = createBrowserManager(
+        controller,
+        FakeProcess(exitCode: exitCode.future),
+      );
+      final chromiumLauncher = ChromiumLauncher(
+        fileSystem: fileSystem,
+        platform: platform,
+        processManager: processManager,
+        operatingSystemUtils: operatingSystemUtils,
+        browserFinder: (_, _, _) => 'chrome',
+        logger: logger,
+      );
+      late FlutterWebPlatform webPlatform;
+      startPlatformWithLauncher(
+        chromiumLauncher,
+        browserManagerFactory: (_) => launchGate.future,
+      ).then((FlutterWebPlatform value) {
+        webPlatform = value;
+      });
+      time.flushMicrotasks();
+
+      Object? firstError;
+      loadSuite(
+        webPlatform,
+        'first_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => firstError = error);
+      Object? queuedError;
+      loadSuite(
+        webPlatform,
+        'queued_test.dart',
+      ).then<void>((_) {}, onError: (Object error) => queuedError = error);
+      time.flushMicrotasks();
+
+      // Close the platform while _browserManager is still null, so _closeMemo
+      // runs before the in-flight browser launch completes.
+      webPlatform.close();
+      time.flushMicrotasks();
+      expect(logger.traceText, isNot(contains('Shutting down Chromium.')));
+
+      launchGate.complete(manager);
+      time.flushMicrotasks();
+
+      expect(firstError, isA<StateError>());
+      expect(queuedError, isA<StateError>());
+      expect(logger.traceText, contains('Shutting down Chromium.'));
+
+      exitCode.complete(0);
+      time.flushMicrotasks();
     });
   });
 }

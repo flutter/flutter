@@ -55,6 +55,12 @@ const int kSystemCodeSharingViolation = 32;
 /// On Windows this is error code 33: ERROR_LOCK_VIOLATION.
 const int kSystemCodeLockViolation = 33;
 
+/// On Windows this is error code 145: ERROR_DIR_NOT_EMPTY.
+const int kSystemCodeDirNotEmpty = 145;
+
+/// On Windows this is error code 267: ERROR_DIRECTORY.
+const int kSystemCodeDirectoryNameInvalid = 267;
+
 /// On Windows this is error code 1224: ERROR_USER_MAPPED_FILE.
 const int kSystemCodeUserMappedSectionOpened = 1224;
 
@@ -751,7 +757,11 @@ class ErrorHandlingDirectory extends ForwardingFileSystemEntity<Directory, io.Di
       platform: _platform,
       failureMessage: 'Flutter failed to delete a directory at "${delegate.path}"',
       posixPermissionSuggestion: recursive ? null : _posixPermissionSuggestion(delegate.path),
-      ignoreErrorCodes: const <int>[kSystemCodeCannotFindFile, kSystemCodePathNotFound],
+      ignoreErrorCodes: <int>[
+        kSystemCodeCannotFindFile,
+        kSystemCodePathNotFound,
+        if (!recursive) kSystemCodeDirNotEmpty,
+      ],
     );
   }
 
@@ -762,14 +772,27 @@ class ErrorHandlingDirectory extends ForwardingFileSystemEntity<Directory, io.Di
       platform: _platform,
       failureMessage: 'Flutter failed to delete a directory at "${delegate.path}"',
       posixPermissionSuggestion: recursive ? null : _posixPermissionSuggestion(delegate.path),
-      ignoreErrorCodes: const <int>[kSystemCodeCannotFindFile, kSystemCodePathNotFound],
+      ignoreErrorCodes: <int>[
+        kSystemCodeCannotFindFile,
+        kSystemCodePathNotFound,
+        if (!recursive) kSystemCodeDirNotEmpty,
+      ],
     );
   }
 
   @override
   bool existsSync() {
     return _runSync<bool>(
-      () => delegate.existsSync(),
+      () {
+        try {
+          return delegate.existsSync();
+        } on FileSystemException catch (e) {
+          if (_platform.isWindows && e.osError?.errorCode == kSystemCodeDirectoryNameInvalid) {
+            return false;
+          }
+          rethrow;
+        }
+      },
       platform: _platform,
       failureMessage: 'Flutter failed to check for directory existence at "${delegate.path}"',
       posixPermissionSuggestion: _posixPermissionSuggestion(delegate.parent.path),
@@ -778,8 +801,17 @@ class ErrorHandlingDirectory extends ForwardingFileSystemEntity<Directory, io.Di
 
   @override
   Future<bool> exists() async {
-    // ignore: avoid_slow_async_io
-    return _run<bool>(() => delegate.exists(), platform: _platform);
+    return _run<bool>(() async {
+      try {
+        // ignore: avoid_slow_async_io
+        return await delegate.exists();
+      } on FileSystemException catch (e) {
+        if (_platform.isWindows && e.osError?.errorCode == kSystemCodeDirectoryNameInvalid) {
+          return false;
+        }
+        rethrow;
+      }
+    }, platform: _platform);
   }
 
   @override
@@ -1079,7 +1111,8 @@ bool _isWindowsTransientLock(int errorCode) {
   return errorCode == kSystemCodeAccessDenied ||
       errorCode == kSystemCodeSharingViolation ||
       errorCode == kSystemCodeLockViolation ||
-      errorCode == kSystemCodeUserMappedSectionOpened;
+      errorCode == kSystemCodeUserMappedSectionOpened ||
+      errorCode == kSystemCodeDirNotEmpty;
 }
 
 Future<T> _run<T>(
@@ -1399,7 +1432,13 @@ void _onFileSystemException({
   if (platform.isWindows) {
     _handleWindowsException(exception, failureMessage, errorCode);
   } else if (platform.isLinux || platform.isMacOS) {
-    _handlePosixException(exception, failureMessage, errorCode, posixPermissionSuggestion);
+    _handlePosixException(
+      exception,
+      failureMessage,
+      errorCode,
+      posixPermissionSuggestion,
+      platform: platform,
+    );
   }
 }
 
@@ -1413,10 +1452,22 @@ void _onProcessException({
   if (platform.isWindows) {
     _handleWindowsException(exception, failureMessage, errorCode);
   } else if (platform.isLinux) {
-    _handlePosixException(exception, failureMessage, errorCode, posixPermissionSuggestion);
+    _handlePosixException(
+      exception,
+      failureMessage,
+      errorCode,
+      posixPermissionSuggestion,
+      platform: platform,
+    );
   }
   if (platform.isMacOS) {
-    _handleMacOSException(exception, failureMessage, errorCode, posixPermissionSuggestion);
+    _handleMacOSException(
+      exception,
+      failureMessage,
+      errorCode,
+      posixPermissionSuggestion,
+      platform: platform,
+    );
   }
 }
 
@@ -1424,8 +1475,9 @@ void _handlePosixException(
   Exception e,
   String? message,
   int errorCode,
-  String? posixPermissionSuggestion,
-) {
+  String? posixPermissionSuggestion, {
+  required Platform platform,
+}) {
   // From:
   // https://github.com/torvalds/linux/blob/master/include/uapi/asm-generic/errno.h
   // https://github.com/torvalds/linux/blob/master/include/uapi/asm-generic/errno-base.h
@@ -1436,6 +1488,10 @@ void _handlePosixException(
   const exdev = 18;
   const enospc = 28;
   const erofs = 30;
+  // ENOTSUP / EOPNOTSUPP differs between Linux (95) and macOS (45).
+  // On Linux, 45 is EL2NSYNC; on macOS, 95 is EMULTIHOP.
+  const macOSEnotsup = 45;
+  const linuxEopnotsupp = 95;
   // Catch errors and bail when:
   final String? errorMessage = switch (errorCode) {
     enoent =>
@@ -1480,6 +1536,15 @@ void _handlePosixException(
       }
       return errorBuffer.toString();
     }(),
+    _
+        when (platform.isLinux && errorCode == linuxEopnotsupp) ||
+            (platform.isMacOS && errorCode == macOSEnotsup) =>
+      '${message != null && message.isNotEmpty ? '$message.\n' : ''}'
+          'The operation is not supported by the file system.\n'
+          '$e\n'
+          'Please ensure that the Flutter SDK and/or project are located on a local file system '
+          'that supports required file system operations (such as symbolic links) rather than a '
+          'network share or mounted NTFS/FAT/exFAT volume.',
     _ => null,
   };
   _throwFileSystemException(errorMessage);
@@ -1489,8 +1554,9 @@ void _handleMacOSException(
   Exception e,
   String? message,
   int errorCode,
-  String? posixPermissionSuggestion,
-) {
+  String? posixPermissionSuggestion, {
+  required Platform platform,
+}) {
   // https://github.com/apple/darwin-xnu/blob/main/bsd/dev/dtrace/scripts/errno.d
   const ebadarch = 86;
   const eagain = 35;
@@ -1502,10 +1568,6 @@ void _handleMacOSException(
     errorBuffer.writeln(
       'The binary was built with the incorrect architecture to run on this machine.',
     );
-    errorBuffer.writeln(
-      'If you are on an ARM Apple Silicon Mac, Flutter requires the Rosetta translation environment. Try running:',
-    );
-    errorBuffer.writeln('  sudo softwareupdate --install-rosetta --agree-to-license');
     _throwFileSystemException(errorBuffer.toString());
   }
   if (errorCode == eagain) {
@@ -1519,7 +1581,7 @@ void _handleMacOSException(
     );
     throwToolExit(errorBuffer.toString());
   }
-  _handlePosixException(e, message, errorCode, posixPermissionSuggestion);
+  _handlePosixException(e, message, errorCode, posixPermissionSuggestion, platform: platform);
 }
 
 void _handleWindowsException(Exception e, String? message, int errorCode) {
@@ -1532,6 +1594,7 @@ void _handleWindowsException(Exception e, String? message, int errorCode) {
   const kSharingViolation = 32;
   const kLockViolation = 33;
   const kDeviceFull = 112;
+  const kDirNotEmpty = 145;
   const kFilenameExcedRange = 206;
   const kDeviceDoesNotExist = 433;
   const kSystemIntegrityPolicyViolation = 454;
@@ -1539,6 +1602,9 @@ void _handleWindowsException(Exception e, String? message, int errorCode) {
   const kUserMappedSectionOpened = 1224;
   const kAccessDisabledByPolicy = 1260;
   const kPrivilegeNotHeld = 1314;
+  const kInsufficientSystemResources = 1450;
+  const kPagingFileTooSmall = 1455;
+  const kReparseTagInvalid = 4393;
   const kApplicationControlPolicyBlocked = 4551;
 
   // Catch errors and bail when:
@@ -1548,6 +1614,10 @@ void _handleWindowsException(Exception e, String? message, int errorCode) {
           '\n$e\n'
           'This can sometimes happen if the file was deleted or moved while the tool was running.'
           ' Try running "flutter clean" and try again.',
+    kSystemCodeDirectoryNameInvalid =>
+      '${message != null && message.isNotEmpty ? "$message. " : ""}The directory name is invalid.'
+          '\n$e\n'
+          'Please ensure that the directory path is valid and refers to a directory.',
     kAccessDenied || kWriteProtect || kPrivilegeNotHeld =>
       '$message. The flutter tool cannot access the file or directory.\n'
           'Please ensure that the SDK and/or project is installed in a location '
@@ -1561,7 +1631,7 @@ void _handleWindowsException(Exception e, String? message, int errorCode) {
           '$e\n'
           'Please consider moving the Flutter SDK and/or project to a shorter path, '
           'or enabling long paths on Windows.',
-    kSharingViolation || kLockViolation || kUserMappedSectionOpened =>
+    kSharingViolation || kLockViolation || kUserMappedSectionOpened || kDirNotEmpty =>
       '$message. The file is being used by another program.'
           '\n$e\n'
           'Do you have an antivirus program running? '
@@ -1573,6 +1643,18 @@ void _handleWindowsException(Exception e, String? message, int errorCode) {
       '$message. The device was not found.'
           '\n$e\n'
           'Verify the device is mounted and try again.',
+    kInsufficientSystemResources || kPagingFileTooSmall =>
+      '${message != null ? "$message. " : ""}Your system is running low on available memory or paging file space.\n'
+          '$e\n'
+          'Consider closing unused applications or increasing the Windows virtual memory paging file size and trying again.',
+    kReparseTagInvalid =>
+      '${message != null && message.isNotEmpty ? '$message. ' : ''}'
+          'The file or directory contains an invalid reparse point.\n'
+          '$e\n'
+          'This can happen when files are stored in a cloud-synced folder (such as OneDrive) '
+          'or contain a corrupted symbolic link or junction. Try moving the Flutter SDK and/or '
+          'project to a local directory, ensuring cloud-synced files are downloaded locally, '
+          'or running "flutter clean".',
     kApplicationControlPolicyBlocked ||
     kAccessDisabledByPolicy ||
     kSystemIntegrityPolicyViolation =>
