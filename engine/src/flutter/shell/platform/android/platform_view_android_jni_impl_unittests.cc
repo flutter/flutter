@@ -2,7 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <csignal>
 #include <cstdint>
+#include <cstdlib>
 #include <unordered_map>
 #include <vector>
 
@@ -37,21 +39,13 @@ class PlatformViewAndroidJNIImplTest : public ::testing::Test {
   }
 
  private:
-  friend class MockJNIEnvProvider;
-  static MockJavaVM jvm_;
   static void SetUpJVM();
 };
 
-MockJavaVM PlatformViewAndroidJNIImplTest::jvm_;
-
 class MockJNIEnvProvider {
  public:
-  MockJNIEnvProvider() {
-    PlatformViewAndroidJNIImplTest::jvm_.SetJNIEnv(&env_);
-  }
-  ~MockJNIEnvProvider() {
-    PlatformViewAndroidJNIImplTest::jvm_.SetJNIEnv(nullptr);
-  }
+  MockJNIEnvProvider() { MockJavaVM::SharedInstance().SetJNIEnv(&env_); }
+  ~MockJNIEnvProvider() { MockJavaVM::SharedInstance().SetJNIEnv(nullptr); }
   MockJNIEnv& env() { return env_; }
 
  private:
@@ -59,14 +53,13 @@ class MockJNIEnvProvider {
 };
 
 void PlatformViewAndroidJNIImplTest::SetUpJVM() {
-  fml::jni::InitJavaVM(&jvm_);
-
   MockJNIEnvProvider env_provider;
   MockJNIEnv& mock_env = env_provider.env();
 
   const jclass kPlaceholderClass = reinterpret_cast<jclass>(100);
   const jfieldID kPlaceholderFieldID = reinterpret_cast<jfieldID>(200);
   const jmethodID kPlaceholderMethodID = reinterpret_cast<jmethodID>(300);
+  const jobject kPlaceholderObject = reinterpret_cast<jobject>(400);
 
   EXPECT_CALL(mock_env, GetObjectRefType(_))
       .WillRepeatedly(Return(JNILocalRefType));
@@ -81,6 +74,8 @@ void PlatformViewAndroidJNIImplTest::SetUpJVM() {
       .WillRepeatedly(Return(kPlaceholderMethodID));
   EXPECT_CALL(mock_env, GetStaticFieldID(_, _, _))
       .WillRepeatedly(Return(kPlaceholderFieldID));
+  EXPECT_CALL(mock_env, GetStaticObjectField(_, _))
+      .WillRepeatedly(Return(kPlaceholderObject));
   EXPECT_CALL(mock_env, GetStaticMethodID(_, _, _))
       .WillRepeatedly(Return(kPlaceholderMethodID));
   EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
@@ -291,6 +286,8 @@ TEST_F(PlatformViewAndroidJNIImplTest, SetViewportMetricsEmptyArrays) {
       .WillRepeatedly(Return(kPlaceholderMethodID));
   EXPECT_CALL(mock_env, GetStaticFieldID(_, _, _))
       .WillRepeatedly(Return(kPlaceholderFieldID));
+  EXPECT_CALL(mock_env, GetStaticObjectField(_, _))
+      .WillRepeatedly(Return(reinterpret_cast<jobject>(400)));
   EXPECT_CALL(mock_env, GetStaticMethodID(_, _, _))
       .WillRepeatedly(Return(kPlaceholderMethodID));
   EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
@@ -495,6 +492,176 @@ TEST_F(PlatformViewAndroidJNIImplTest,
 }
 
 TEST_F(PlatformViewAndroidJNIImplTest,
+       FlutterViewOnDisplayPlatformViewForwardsOpacityAndClipPath) {
+  MockJNIEnvProvider env_provider;
+  MockJNIEnv& mock_env = env_provider.env();
+  LocalRefTracker tracker;
+  tracker.InstallDefaults(mock_env);
+
+  const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
+  jobject mutators_stack_obj = nullptr;
+  jobject path_obj = nullptr;
+
+  EXPECT_CALL(mock_env, ExceptionCheck()).WillRepeatedly(Return(JNI_FALSE));
+  // 1st NewObjectV: FlutterMutatorsStack; 2nd NewObjectV: android.graphics.Path
+  EXPECT_CALL(mock_env, NewObjectV(_, _, _))
+      .Times(2)
+      .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
+        mutators_stack_obj = tracker.AllocateNew<jobject>();
+        return mutators_stack_obj;
+      })
+      .WillOnce([&](jclass, jmethodID, va_list) -> jobject {
+        path_obj = tracker.AllocateNew<jobject>();
+        return path_obj;
+      });
+  // Path.FillType enum constants are cached at Register() time.
+  EXPECT_CALL(mock_env, GetStaticObjectField(_, _)).Times(0);
+  EXPECT_CALL(mock_env, NewFloatArray(_))
+      .WillRepeatedly([&](jsize) -> jfloatArray {
+        return tracker.AllocateNew<jfloatArray>();
+      });
+  EXPECT_CALL(mock_env, SetFloatArrayRegion(_, _, _, _))
+      .WillRepeatedly(Return());
+
+  int mutator_stack_calls = 0;
+  int path_calls = 0;
+  int display_calls = 0;
+  EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
+      .WillRepeatedly([&](jobject obj, jmethodID, va_list) {
+        if (obj == mutators_stack_obj) {
+          ++mutator_stack_calls;
+        } else if (obj == path_obj) {
+          ++path_calls;
+        } else if (obj == kFlutterJniObj) {
+          ++display_calls;
+        }
+      });
+
+  fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env, kFlutterJniObj);
+  PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
+
+  DlPathBuilder path_builder;
+  path_builder.SetFillType(DlPathFillType::kOdd)
+      .MoveTo({0.0f, 0.0f})
+      .LineTo({10.0f, 5.0f})
+      .QuadraticCurveTo({15.0f, 0.0f}, {20.0f, 10.0f})
+      .ConicCurveTo({25.0f, 15.0f}, {30.0f, 10.0f}, 0.707f)
+      .CubicCurveTo({35.0f, 0.0f}, {40.0f, 20.0f}, {50.0f, 10.0f})
+      .Close();
+
+  MutatorsStack stack;
+  stack.PushTransform(DlMatrix::MakeTranslation({2.0f, 3.0f}));
+  stack.PushClipRect(DlRect::MakeLTRB(0.0f, 0.0f, 40.0f, 40.0f));
+  stack.PushClipRRect(
+      DlRoundRect::MakeRectRadius(DlRect::MakeLTRB(0, 0, 20, 20), 4.0f));
+  stack.PushClipRSE(DlRoundSuperellipse::MakeRectRadius(
+      DlRect::MakeLTRB(0, 0, 20, 20), 4.0f));
+  stack.PushOpacity(180);
+  stack.PushClipPath(path_builder.TakePath());
+
+  android_jni.FlutterViewOnDisplayPlatformView(3, 0, 0, 100, 100, 100, 100,
+                                               stack);
+
+  // 6 mutators: transform, clipRect, clipRRect, clipRSE, opacity, clipPath.
+  EXPECT_EQ(mutator_stack_calls, 6);
+  // 8 Path methods: setFillType, moveTo, lineTo, quadTo, conicTo, cubicTo,
+  // implicit closing lineTo from SkPath::Iter, close.
+  EXPECT_EQ(path_calls, 8);
+  EXPECT_EQ(display_calls, 1);
+  EXPECT_EQ(tracker.frames.size(), 1u);
+  EXPECT_EQ(tracker.ActiveCount(), 0u);
+}
+
+class PlatformViewAndroidJNIImplDeathTest
+    : public PlatformViewAndroidJNIImplTest {};
+
+TEST_F(PlatformViewAndroidJNIImplDeathTest,
+       DisplayPlatformViewFailsFastOnPathException) {
+  for (int variant = 0; variant < 2; ++variant) {
+    // On Android, FML_CHECK logs to logcat rather than stderr before calling
+    // abort(), so assert SIGABRT directly.
+    EXPECT_EXIT(
+        {
+          MockJNIEnvProvider env_provider;
+          MockJNIEnv& mock_env = env_provider.env();
+          LocalRefTracker tracker;
+          tracker.InstallDefaults(mock_env);
+
+          const jobject kFlutterJniObj = reinterpret_cast<jobject>(0x1001);
+          const jmethodID kStubMethodId = reinterpret_cast<jmethodID>(0x2002);
+
+          fml::jni::JavaObjectWeakGlobalRef flutter_jni_ref(&mock_env,
+                                                            kFlutterJniObj);
+          PlatformViewAndroidJNIImpl android_jni(flutter_jni_ref);
+
+          DlPathBuilder path_builder;
+          path_builder.SetFillType(DlPathFillType::kOdd)
+              .MoveTo({0.0f, 0.0f})
+              .LineTo({10.0f, 5.0f})
+              .Close();
+          MutatorsStack stack;
+          stack.PushClipPath(path_builder.TakePath());
+
+          bool pending_exception = false;
+          int new_object_calls = 0;
+          jobject mutators_stack_obj = nullptr;
+
+          EXPECT_CALL(mock_env, FindClass(_))
+              .WillRepeatedly([&](const char*) -> jclass {
+                return tracker.AllocateNew<jclass>();
+              });
+          EXPECT_CALL(mock_env, GetMethodID(_, _, _))
+              .WillRepeatedly(Return(kStubMethodId));
+          EXPECT_CALL(mock_env, NewObjectV(_, _, _))
+              .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
+                ++new_object_calls;
+                if (new_object_calls == 1) {
+                  mutators_stack_obj = tracker.AllocateNew<jobject>();
+                  return mutators_stack_obj;
+                }
+                if (new_object_calls == 2) {
+                  // Simulate android.graphics.Path.<init> throwing an
+                  // exception.
+                  pending_exception = true;
+                  return nullptr;
+                }
+                return tracker.AllocateNew<jobject>();
+              });
+          EXPECT_CALL(mock_env, ExceptionCheck())
+              .WillRepeatedly([&]() -> jboolean {
+                return pending_exception ? JNI_TRUE : JNI_FALSE;
+              });
+          EXPECT_CALL(mock_env, ExceptionOccurred())
+              .WillOnce([&]() -> jthrowable {
+                return tracker.AllocateNew<jthrowable>();
+              });
+          EXPECT_CALL(mock_env, ExceptionClear()).WillOnce([&]() {
+            pending_exception = false;
+          });
+          EXPECT_CALL(mock_env, CallObjectMethodV(_, _, _))
+              .WillRepeatedly(Return(nullptr));
+          // Must fail fast before calling pushClipPath or
+          // onDisplayPlatformView.
+          EXPECT_CALL(mock_env, CallVoidMethodV(_, _, _))
+              .WillRepeatedly([&](jobject obj, jmethodID, va_list) {
+                if (obj == kFlutterJniObj || obj == mutators_stack_obj) {
+                  std::_Exit(0);
+                }
+              });
+
+          if (variant == 0) {
+            android_jni.FlutterViewOnDisplayPlatformView(1, 0, 0, 100, 100, 100,
+                                                         100, stack);
+          } else {
+            android_jni.onDisplayPlatformView2(1, 0, 0, 100, 100, 100, 100,
+                                               stack);
+          }
+        },
+        ::testing::KilledBySignal(SIGABRT), "");
+  }
+}
+
+TEST_F(PlatformViewAndroidJNIImplTest,
        OnDisplayPlatformView2DeletesMutatorsStackAndPathLocalRefs) {
   MockJNIEnvProvider env_provider;
   MockJNIEnv& mock_env = env_provider.env();
@@ -510,10 +677,7 @@ TEST_F(PlatformViewAndroidJNIImplTest,
       .WillRepeatedly([&](jclass, jmethodID, va_list) -> jobject {
         return tracker.AllocateNew<jobject>();
       });
-  EXPECT_CALL(mock_env, GetStaticObjectField(_, _))
-      .WillOnce([&](jclass, jfieldID) -> jobject {
-        return tracker.AllocateNew<jobject>();
-      });
+  EXPECT_CALL(mock_env, GetStaticObjectField(_, _)).Times(0);
   EXPECT_CALL(mock_env, NewFloatArray(_))
       .WillRepeatedly([&](jsize) -> jfloatArray {
         return tracker.AllocateNew<jfloatArray>();

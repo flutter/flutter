@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_driver/driver_extension.dart';
 
 import '../src/allow_list_devices.dart';
+import '../src/opacity_app.dart';
 
 void main() async {
   ensureAndroidDevice();
@@ -27,61 +28,13 @@ void main() async {
 
   // Run on full screen.
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive);
-  runApp(const _OpacityWrappedMainApp());
-}
-
-final class _OpacityWrappedMainApp extends StatefulWidget {
-  const _OpacityWrappedMainApp();
-
-  @override
-  State<_OpacityWrappedMainApp> createState() {
-    return _OpacityWrappedMainAppState();
-  }
-}
-
-class _OpacityWrappedMainAppState extends State<_OpacityWrappedMainApp> {
-  double opacity = 0.3;
-
-  void _toggleOpacity() {
-    setState(() {
-      if (opacity == 1) {
-        opacity = 0.3;
-      } else {
-        opacity = 1;
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      home: Opacity(
-        opacity: opacity,
-        child: ColoredBox(
-          color: Colors.white,
-          child: Stack(
-            alignment: Alignment.center,
-            children: <Widget>[
-              TextButton(
-                key: const ValueKey<String>('ToggleOpacity'),
-                onPressed: _toggleOpacity,
-                child: const SizedBox.square(
-                  dimension: 300,
-                  child: ColoredBox(color: Colors.green),
-                ),
-              ),
-              const SizedBox.square(
-                dimension: 200,
-                child: _HybridCompositionAndroidPlatformView(
-                  viewType: 'changing_color_button_platform_view',
-                ),
-              ),
-            ],
-          ),
-        ),
+  runApp(
+    const OpacityToggleApp(
+      platformView: _HybridCompositionAndroidPlatformView(
+        viewType: 'changing_color_button_platform_view',
       ),
-    );
-  }
+    ),
+  );
 }
 
 final class _HybridCompositionAndroidPlatformView extends StatelessWidget {
