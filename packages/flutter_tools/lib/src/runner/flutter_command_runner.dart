@@ -5,7 +5,6 @@
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:completion/completion.dart';
-import 'package:file/file.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../android/gradle_utils.dart';
@@ -35,6 +34,7 @@ import '../experimental/extension_manager.dart';
 import '../features.dart';
 import '../ios/plist_parser.dart';
 import '../macos/cocoapods.dart';
+import '../reporting/analytics_provider.dart';
 import '../resident_runner.dart';
 import '../template.dart';
 import '../tester/flutter_tester.dart';
@@ -42,6 +42,40 @@ import '../version.dart';
 import '../web/web_device.dart';
 import 'flutter_command.dart';
 import 'local_engine.dart';
+
+/// Dependencies required by [FlutterCommandRunner].
+abstract interface class FlutterCommandRunnerContext
+    implements
+        AnalyticsProvider,
+        AndroidContextProvider,
+        ApplicationPackageFactoryProvider,
+        ArtifactsProvider,
+        BotDetectorProvider,
+        CacheProvider,
+        CocoaPodsProvider,
+        DeviceManagerProvider,
+        DevtoolsLauncherProvider,
+        DoctorProvider,
+        ExtensionManagerProvider,
+        FeatureFlagsProvider,
+        FileSystemProvider,
+        FlutterVersionProvider,
+        GradleUtilsProvider,
+        LocalEngineLocatorProvider,
+        LoggerProvider,
+        OperatingSystemUtilsProvider,
+        OutputPreferencesProvider,
+        PlatformProvider,
+        PlistParserProvider,
+        ProcessManagerProvider,
+        PubProvider,
+        ShutdownHooksProvider,
+        StdioProvider,
+        SystemClockProvider,
+        TemplateLocatorProvider,
+        TemplateRendererProvider,
+        ToolContextProvider,
+        UserMessagesProvider {}
 
 /// Common flutter command line options.
 abstract final class FlutterGlobalOptions {
@@ -84,7 +118,7 @@ class FlutterCommandRunner extends CommandRunner<void> {
     required this.featureFlags,
     required this.plistParser,
     required this.pub,
-    required this.templatePathProvider,
+    required this.templateLocator,
     required this.templateRenderer,
     required this.toolContext,
     this._verboseHelp = false,
@@ -378,8 +412,8 @@ class FlutterCommandRunner extends CommandRunner<void> {
   /// The [Pub] instance.
   final Pub pub;
 
-  /// The [TemplatePathProvider] instance.
-  final TemplatePathProvider templatePathProvider;
+  /// The [TemplateLocator] instance.
+  final TemplateLocator templateLocator;
 
   /// The [TemplateRenderer] instance.
   final TemplateRenderer templateRenderer;

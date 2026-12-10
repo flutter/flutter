@@ -40,7 +40,7 @@ final _kPreReleaseCommitSuffix = RegExp(r'\.pre-\d+$');
 /// Common behavior for `flutter create` and `flutter widget-preview start` commands.
 mixin CreateBase on FlutterCommand {
   @protected
-  TemplatePathProvider get templatePathProvider;
+  TemplateLocator get templateLocator;
 
   @protected
   TemplateRenderer get templateRenderer => const MustacheTemplateRenderer();
@@ -454,7 +454,7 @@ mixin CreateBase on FlutterCommand {
       templateName,
       fileSystem: fs,
       logger: logger,
-      templatePathProvider: templatePathProvider,
+      templateLocator: templateLocator,
       templateRenderer: templateRenderer,
       templateManifest: _templateManifest,
     );
@@ -485,7 +485,7 @@ mixin CreateBase on FlutterCommand {
       directory,
       fileSystem: fs,
       logger: logger,
-      templatePathProvider: templatePathProvider,
+      templateLocator: templateLocator,
       templateRenderer: templateRenderer,
       templateManifest: _templateManifest,
     );

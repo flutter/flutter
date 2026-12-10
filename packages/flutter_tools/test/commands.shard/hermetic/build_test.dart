@@ -200,12 +200,12 @@ class FakeBuildCommand extends BuildCommand {
     required super.toolContext,
     AndroidBuilder? androidBuilder,
     FeatureFlags? featureFlags,
-    TemplatePathProvider? templatePathProvider,
+    TemplateLocator? templateLocator,
     bool verboseHelp = false,
   }) : super(
          androidBuilder: androidBuilder ?? FakeAndroidBuilder(),
          featureFlags: featureFlags ?? TestFeatureFlags(),
-         templatePathProvider: templatePathProvider ?? const TemplatePathProvider(flutterRoot: ''),
+         templateLocator: templateLocator ?? const TemplateLocator(flutterRoot: ''),
          verboseHelp: verboseHelp,
        ) {
     addSubcommand(

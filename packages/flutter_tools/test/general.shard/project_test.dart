@@ -2567,7 +2567,7 @@ Future<void> regeneratePlatformSpecificTooling(
     ),
     plistParser: FakePlistParser(),
     releaseMode: releaseMode,
-    templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
+    templateLocator: TemplateLocator(flutterRoot: cache.flutterRoot),
     templateRenderer: const MustacheTemplateRenderer(),
   );
 }
