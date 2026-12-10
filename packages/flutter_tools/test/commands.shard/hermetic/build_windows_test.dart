@@ -638,8 +638,7 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
           .run(const <String>['windows', '--release', '--no-pub', '--target-platform=windows-x64']),
       throwsToolExit(
         message:
-            'Building for windows-x64 on a windows-arm64 host is an experimental feature '
-            'that is only available on the master channel.',
+            'Building for Windows x64 on Windows Arm64 hosts is currently an experimental feature.',
       ),
     );
   });

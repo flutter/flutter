@@ -102,10 +102,8 @@ class BuildWindowsCommand extends BuildSubCommand {
     }
     if (needCrossBuild && !_featureFlags.isWindowsCrossBuildEnabled) {
       throwToolExit(
-        'Building for ${targetPlatform.getName()} on a '
-        'windows-${os.hostPlatform.cpuArchName} host is an experimental feature '
-        'that is only available on the master channel. To enable it there, run '
-        '"flutter config --enable-windows-cross-build".',
+        'Building for Windows x64 on Windows Arm64 hosts is currently an experimental feature. '
+        'To enable, run "flutter config --enable-windows-cross-build".',
       );
     }
 
