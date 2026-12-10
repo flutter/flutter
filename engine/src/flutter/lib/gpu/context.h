@@ -159,6 +159,11 @@ extern bool InternalFlutterGpu_Context_SupportsTextureFormat(
     bool shader_read,
     bool shader_write);
 
+FLUTTER_GPU_EXPORT
+extern bool InternalFlutterGpu_Context_SupportsVertexFormat(
+    flutter::gpu::Context* wrapper,
+    int format);
+
 }  // extern "C"
 
 #endif  // FLUTTER_LIB_GPU_CONTEXT_H_
