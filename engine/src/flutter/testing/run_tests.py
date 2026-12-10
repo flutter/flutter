@@ -1337,8 +1337,10 @@ def run_bazel_tests(args, types: typing.List[str]) -> int:
   tests run from Bazel's own tree, not from the build directory, and bring
   their own environment (the sanitizer suppressions, Vulkan's ICD and
   layers, xvfb), so the flags that shape run_tests.py's own runs do not
-  apply; a filter is an error rather than a silent full run, and so is a
-  flag that chooses what the iOS tests run on or in which mode.
+  apply; a filter is an error rather than a silent full run, and so is the
+  flag that chooses what the iOS tests run on. --enable-embedder-api
+  chooses the suites the build's steps run with it (bazel_ci.test_suites):
+  an error for a build, or a type, that has none.
   """
   directories = {args.variant: os.path.join(OUT_DIR, args.variant)}
   if 'java' in types or 'android' in types:
@@ -1364,18 +1366,18 @@ def run_bazel_tests(args, types: typing.List[str]) -> int:
     _logger.error('--coverage is not supported under Bazel')
     return 1
   # The simulator's runtime is the test target's under Bazel (ios_xctest's
-  # runtime), and no target runs the tests with the embedder API yet. A run
-  # that ignored either flag would pass for something nobody asked for.
+  # runtime). A run that ignored the flag would pass for something nobody
+  # asked for.
   if args.ios_runtime:
     _logger.error('--ios-runtime is not supported under Bazel; the test target names the runtime')
-    return 1
-  if args.enable_embedder_api:
-    _logger.error('--enable-embedder-api is not supported under Bazel')
     return 1
   status = 0
   for name, directory in directories.items():
     description = bazel_ci.read_build_directory(directory)
-    if args.type == 'all':
+    if args.type == 'all' and args.enable_embedder_api:
+      # "all" with the flag: the types the build's steps run with it.
+      types = list(description['tests'].get('embedder_api_types', {}))
+    elif args.type == 'all':
       # "all" is what the build runs: its run_tests.py types and the test
       # executables its steps run from the build directory.
       types = list(description['tests']['types'])
@@ -1388,7 +1390,9 @@ def run_bazel_tests(args, types: typing.List[str]) -> int:
     if not own_types:
       continue
     try:
-      result = bazel_ci.run_tests(description, own_types, logs_dir=args.logs_dir)
+      result = bazel_ci.run_tests(
+          description, own_types, logs_dir=args.logs_dir, embedder_api=args.enable_embedder_api
+      )
     except bazel_ci.BazelCiError as error:
       _logger.error('%s', error)
       return 1

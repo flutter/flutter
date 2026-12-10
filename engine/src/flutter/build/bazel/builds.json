@@ -3411,10 +3411,12 @@
           "--no-lto",
           "--simulator-cpu",
           "arm64",
-          "--rbe",
+          "--no-rbe",
           "--xcode-symlinks",
           "--target-dir",
-          "ci/ios_debug_unopt_sim_arm64_embedder_api"
+          "ci/ios_debug_unopt_sim_arm64_embedder_api",
+          "--bazel",
+          "--bazel-rbe"
         ],
         "build_directory": "ci/ios_debug_unopt_sim_arm64_embedder_api",
         "config": "ios_debug_unopt_sim_arm64_embedder_api",
@@ -3428,14 +3430,15 @@
         "ninja_targets_tested": [],
         "tests": {
           "suite": "//engine/src/flutter/ci/builders:ios_debug_unopt_sim_arm64_embedder_api_tests",
-          "types": {
+          "types": {},
+          "embedder_api_types": {
             "objc": [
-              "//engine/src/flutter/testing/ios:ios_unit_tests"
+              "//engine/src/flutter/testing/ios:ios_unit_tests_embedder_api"
             ]
           },
           "binaries": [],
           "scripts": [
-            "//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests"
+            "//engine/src/flutter/testing/ios_scenario_app:ios_scenario_tests_embedder_api"
           ],
           "missing": []
         }
