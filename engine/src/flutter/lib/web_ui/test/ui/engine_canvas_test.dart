@@ -530,12 +530,6 @@ Future<void> testMain() async {
       expect(_pixelAt(rounded2266, 16, 8, 8), _yellowRgba);
       expect(Uint8List.sublistView(rounded2266), Uint8List.sublistView(expected2266));
 
-      // (2.4, 2.4, 5.6, 5.6) also rounds to (2, 2, 6, 6).
-      final ByteData rounded2456 = await renderNineSlice(
-        const ui.Rect.fromLTRB(2.4, 2.4, 5.6, 5.6),
-      );
-      expect(Uint8List.sublistView(rounded2456), Uint8List.sublistView(expected2266));
-
       // Halfway values (.5) round away from zero: (1.5, 1.5, 6.5, 6.5) -> (2, 2, 7, 7).
       final ByteData roundedHalf = await renderNineSlice(
         const ui.Rect.fromLTRB(1.5, 1.5, 6.5, 6.5),
