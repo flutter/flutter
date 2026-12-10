@@ -216,7 +216,8 @@ shard keeps the two files whose other cases sign nothing with `dart test
 the tool's settings), and on a Mac `security` reads the keychain search
 list from the home's preferences: the launcher of an unsandboxed tool test
 copies the developer's list into the test's home (`security list-keychains
--d user -s`; the keychains stay where they are), or the login keychain and
+-d user -s`; the keychains stay where they are, and the test then sees
+those its user's shell sees), or the login keychain and
 its code-signing identity are invisible -- `flutter create` then writes no
 DEVELOPMENT_TEAM, a device build has nothing to sign with, and a failed
 device build is explained by the missing team rather than by Xcode's output
@@ -230,6 +231,17 @@ apple shard's shape and in `//:apple_tool_tests`, runs those (targets
 `<file>_apple`; hello_world's Xcode projects copied writable like the
 gallery's); they fail in the android shard,
 whose facsimile has neither the iOS engine nor the writable scripts.
+One of those cases is with the signed tests instead
+(`test_integration.shard_flutter_build_with_compilation_error_test_signed`):
+the ios target of the compilation-error file signs nothing
+(`--no-codesign`), but the compiler's message it looks for is printed only
+when the created project has a development team, which `flutter create`
+takes from a code-signing identity in the keychain. A Mac with no valid
+identity fails it -- the tool prints its development-team hint for the
+failed device build and leaves Xcode's output out -- and passes it with
+`--test_env=FLUTTER_XCODE_DEVELOPMENT_TEAM=<team>`; the suite sets none, as
+upstream's CI sets none for this test (its Mac bots pass it, so their
+keychains hold an identity).
 The host's TMPDIR reaches these tests as Bazel passes it
 (`/var/folders/...`, which the tool's tests expect); only the widget_preview
 tests of the hermetic shard get it resolved (`resolved_tmpdir`).

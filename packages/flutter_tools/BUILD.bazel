@@ -603,9 +603,24 @@ _INTEGRATION_ANDROID = [
 # the files' other cases on every host (_INTEGRATION_ANDROID_CASES, `dart
 # test --name`) and a shard of the apple shard's shape runs these on a Mac
 # (apple_cases_shard, below).
+#
+# All but the compilation-error file's ios case, which is with the signed
+# files (_INTEGRATION_ANDROID_APPLE_SIGNED_CASES, apple_signed_shard). It
+# signs nothing (--no-codesign), but the compiler's message it looks for
+# comes out only when the project it creates has a development team, and
+# `flutter create` writes one from a code-signing identity in the keychain:
+# of a failed device build of a project without a team the tool prints its
+# development-team hint in place of Xcode's output. A Mac with no valid
+# identity fails the case, and passes it with a team in the environment
+# (FLUTTER_XCODE_DEVELOPMENT_TEAM); upstream's Mac bots pass it without the
+# variable, so their keychains hold an identity.
 _INTEGRATION_ANDROID_APPLE_CASES = {
     "test/integration.shard/analyze_size_test.dart": "hello_world for (iOS|macOS)",
-    "test/integration.shard/flutter_build_with_compilation_error_test.dart": "flutter build (macos|ios) ",
+    "test/integration.shard/flutter_build_with_compilation_error_test.dart": "flutter build macos ",
+}
+
+_INTEGRATION_ANDROID_APPLE_SIGNED_CASES = {
+    "test/integration.shard/flutter_build_with_compilation_error_test.dart": "flutter build ios ",
 }
 
 _INTEGRATION_ANDROID_CASES = {
@@ -670,7 +685,9 @@ _INTEGRATION_APPLE = _INTEGRATION_APPLE_MACOS + _INTEGRATION_APPLE_IOS
 # -- so they are a shard of their own (apple_signed_shard, manual: run by
 # name on a Mac so provisioned). Two files sign in some of their cases only:
 # the apple shard runs their other cases (_INTEGRATION_APPLE_UNSIGNED_CASES),
-# the signed shard the files whole.
+# the signed shard the files whole. The signed shard has one case of an
+# Android file besides, which signs nothing and still wants the identity
+# (_INTEGRATION_ANDROID_APPLE_SIGNED_CASES).
 _INTEGRATION_APPLE_SIGNED = [
     "test/integration.shard/ios_content_validation_test.dart",
     "test/integration.shard/lldb_init_test.dart",
@@ -985,6 +1002,7 @@ dart_package_tests(
     srcs = _HARNESS,
     cache = _TOOL_CACHE,
     cache_files = _APPLE_CACHE_FILES,
+    cases = _INTEGRATION_ANDROID_APPLE_SIGNED_CASES,
     data = _APPLE_DATA,
     imports = _IMPORTS,
     network = True,
@@ -993,20 +1011,22 @@ dart_package_tests(
     pub_cache = ":workspace_pub_cache",
     sdk_files = _TOOL_SDK_FILES,
     sdk_trees = {"@pub_workspace//:pubspecs": ""},
-    # Its targets are the files' names with `_signed`: two of the files have
-    # targets in the apple shard too, for their cases that sign nothing.
+    # Its targets are the files' names with `_signed`: three of the files
+    # have targets in the apple shards too, for their cases that want no
+    # identity.
     suffix = "_signed",
     tags = [
         "cpu:4",
         "manual",
     ],
     target_compatible_with = ["@platforms//os:macos"],
-    tests = _INTEGRATION_APPLE_SIGNED,
-    unsandboxed = _INTEGRATION_APPLE_SIGNED,
+    tests = _INTEGRATION_APPLE_SIGNED + _INTEGRATION_ANDROID_APPLE_SIGNED_CASES.keys(),
+    unsandboxed = _INTEGRATION_APPLE_SIGNED + _INTEGRATION_ANDROID_APPLE_SIGNED_CASES.keys(),
     writable = _APPLE_WRITABLE,
 )
 
-# The apple cases of two Android files (_INTEGRATION_ANDROID_APPLE_CASES):
+# The apple cases of two Android files (_INTEGRATION_ANDROID_APPLE_CASES;
+# one more is in the signed shard):
 # the apple shard's arrangement over the files the android shard runs for
 # their other cases, their targets named with `_apple` (the android shard
 # has the files' names). hello_world is built in place, as the gallery is
