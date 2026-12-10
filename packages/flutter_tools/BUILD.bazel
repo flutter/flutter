@@ -972,6 +972,14 @@ _APPLE_WRITABLE = [
     "dev/integration_tests/flutter_gallery/ios",
     "dev/integration_tests/flutter_gallery/macos",
     "dev/integration_tests/spell_check",
+    # The SDK's plugin with Swift packages, as files. For a build with Swift
+    # Package Manager the tool copies each plugin into the app's build
+    # directory with `rsync -a`, which keeps a link a link, and then rewrites
+    # the copy's Package.swift (it appends a comment naming the plugin).
+    # Through the runfiles' links that write lands in the checkout's own
+    # file: integration_test_macos's manifest grew by a comment with every
+    # macOS build.
+    "packages/integration_test",
 ] + _APPLE_SCRIPTS
 
 dart_package_tests(
