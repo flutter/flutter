@@ -352,18 +352,6 @@ class CanvasKitRenderer extends Renderer {
   BackendFragmentProgram createFragmentProgramFromSource(String source) =>
       CkFragmentProgram.fromSource(source);
 
-  @override
-  void dumpDebugInfo() {
-    var i = 0;
-    for (final ViewRasterizer viewRasterizer in rasterizers.values) {
-      final Map<String, dynamic>? debugJson = viewRasterizer.dumpDebugInfo();
-      if (debugJson != null) {
-        downloadDebugInfo('flutter-scene$i', debugJson);
-        i++;
-      }
-    }
-  }
-
   late CkSurface _pictureToImageSurface;
 
   @override
