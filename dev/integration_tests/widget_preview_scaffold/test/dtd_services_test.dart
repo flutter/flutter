@@ -5,6 +5,8 @@
 import 'dart:async';
 
 import 'package:file/memory.dart';
+import 'package:flutter/widget_previews.dart' show Preview;
+import 'package:flutter/widgets.dart' show Brightness, Size, SizedBox, Text;
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -15,15 +17,21 @@ import 'package:flutter_tools/src/dart/analysis.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/widget_preview/analytics.dart';
 import 'package:flutter_tools/src/widget_preview/dtd_services.dart';
+import 'package:flutter_tools/src/widget_preview/dtd_types.dart';
 import 'package:flutter_tools/src/widget_preview/persistent_preferences.dart';
 import 'package:test/fake.dart';
 import 'package:widget_preview_scaffold/src/dtd/dtd_services.dart';
+import 'package:widget_preview_scaffold/src/widget_preview.dart'
+    as scaffold_preview;
+import 'package:widget_preview_scaffold/src/widget_preview_scaffold_controller.dart';
 
 import '../../../../packages/flutter_tools/test/commands.shard/permeable/utils/project_testing_utils.dart';
 import '../../../../packages/flutter_tools/test/integration.shard/test_utils.dart'
     show fileSystem, platform, processManager;
 import '../../../../packages/flutter_tools/test/src/common.dart';
 import '../../../../packages/flutter_tools/test/src/fakes.dart';
+
+const _kProjectRootPath = '/project';
 
 class FakeFlutterProject extends Fake implements FlutterProject {
   FakeFlutterProject();
@@ -34,66 +42,107 @@ class FakeAnalysisServer extends Fake implements AnalysisServer {
   Future<void> connectToDtd({required Uri dtdUri}) async {}
 }
 
+class _WindowsFakeScaffoldDtdServices extends Fake
+    implements WidgetPreviewScaffoldDtdServices {
+  @override
+  bool get isWindows => true;
+
+  @override
+  scaffold_preview.PreviewListResponse Function({String? fileUri})?
+  onGetPreviews;
+}
+
+void _stubDevToolsAddress(WidgetPreviewDtdServices server) {
+  server.setDevToolsServerAddress(
+    devToolsServerAddress: Uri.http('localhost:8282', 'devtools'),
+    applicationUri: Uri(scheme: 'ws', host: 'localhost', port: 1234),
+  );
+}
+
 void main() {
-  late WidgetPreviewDtdServices dtdServer;
-  late LoggingProcessManager loggingProcessManager;
-  late Logger logger;
-
-  setUp(() async {
-    loggingProcessManager = LoggingProcessManager();
-    logger = BufferLogger.test();
-  });
-
-  tearDown(() async {
-    await dtdServer.shutdownHooks.runShutdownHooks(logger);
-  });
-
-  Future<WidgetPreviewDtdServices> launchDtdServer({
-    LoggingProcessManager? dtdProcessManager,
-    void Function()? onHotRestartPreviewerRequest,
-  }) async {
-    final resolvedProcessManager = dtdProcessManager ?? processManager;
-    final String flutterRoot = getFlutterRoot();
-    final cache = Cache.test(
-      rootOverride: fileSystem.directory(flutterRoot),
-      flutterRoot: flutterRoot,
-      fileSystem: fileSystem,
-      logger: logger,
-      platform: platform,
-      processManager: resolvedProcessManager,
-    );
-    final artifacts = CachedArtifacts(
-      fileSystem: fileSystem,
-      cache: cache,
-      platform: platform,
-      operatingSystemUtils: cache.osUtils,
-    );
-    final server = WidgetPreviewDtdServices(
-      previewAnalytics: WidgetPreviewAnalytics(
-        analytics: getInitializedFakeAnalyticsInstance(
-          // We don't care about anything written to the file system by analytics, so we're safe
-          // to use a different file system here.
-          fs: MemoryFileSystem.test(),
-          fakeFlutterVersion: FakeFlutterVersion(),
-        ),
-      ),
-      fs: MemoryFileSystem.test(),
-      logger: logger,
-      shutdownHooks: ShutdownHooks(),
-      dtdLauncher: DtdLauncher(
-        logger: logger,
-        artifacts: artifacts,
-        processManager: resolvedProcessManager,
-      ),
-      onHotRestartPreviewerRequest: onHotRestartPreviewerRequest ?? () {},
-      project: FakeFlutterProject(),
-      addUuidToServiceName: false,
-    );
-    await server.launchAndConnect(analysisServer: FakeAnalysisServer());
-    return server;
-  }
-
   group('$WidgetPreviewDtdServices', () {
+    late WidgetPreviewDtdServices dtdServer;
+    late LoggingProcessManager loggingProcessManager;
+    late Logger logger;
+    WidgetPreviewScaffoldDtdServices? scaffoldDtd;
+
+    setUp(() async {
+      loggingProcessManager = LoggingProcessManager();
+      logger = BufferLogger.test();
+    });
+
+    tearDown(() async {
+      await scaffoldDtd?.closeDtd();
+      scaffoldDtd = null;
+      await dtdServer.shutdownHooks.runShutdownHooks(logger);
+    });
+
+    Future<WidgetPreviewDtdServices> launchDtdServer({
+      LoggingProcessManager? dtdProcessManager,
+      void Function()? onHotRestartPreviewerRequest,
+      Future<SyncPreviewsResponse> Function({required Duration timeout})?
+      onSyncPreviews,
+      Uri? Function()? webPreviewUriProvider,
+    }) async {
+      final resolvedProcessManager = dtdProcessManager ?? processManager;
+      final String flutterRoot = getFlutterRoot();
+      final cache = Cache.test(
+        rootOverride: fileSystem.directory(flutterRoot),
+        flutterRoot: flutterRoot,
+        fileSystem: fileSystem,
+        logger: logger,
+        platform: platform,
+        processManager: resolvedProcessManager,
+      );
+      final artifacts = CachedArtifacts(
+        fileSystem: fileSystem,
+        cache: cache,
+        platform: platform,
+        operatingSystemUtils: cache.osUtils,
+      );
+      final server = WidgetPreviewDtdServices(
+        previewAnalytics: WidgetPreviewAnalytics(
+          analytics: getInitializedFakeAnalyticsInstance(
+            // We don't care about anything written to the file system by analytics, so we're safe
+            // to use a different file system here.
+            fs: MemoryFileSystem.test(),
+            fakeFlutterVersion: FakeFlutterVersion(),
+          ),
+        ),
+        fs: MemoryFileSystem.test(),
+        logger: logger,
+        shutdownHooks: ShutdownHooks(),
+        dtdLauncher: DtdLauncher(
+          logger: logger,
+          artifacts: artifacts,
+          processManager: resolvedProcessManager,
+        ),
+        lspPreviewsProvider: () => null,
+        onHotRestartPreviewerRequest: onHotRestartPreviewerRequest ?? () {},
+        onSyncPreviews:
+            onSyncPreviews ??
+            ({required Duration timeout}) async => const SyncPreviewsResponse(
+              compileSuccess: true,
+              errorPreviewCount: 0,
+              fullRestart: false,
+              reloaded: false,
+            ),
+        project: FakeFlutterProject(),
+        projectRootPath: _kProjectRootPath,
+        addUuidToServiceName: false,
+        webPreviewUriProvider: webPreviewUriProvider ?? () => null,
+      );
+      await server.launchAndConnect(analysisServer: FakeAnalysisServer());
+      return server;
+    }
+
+    Future<WidgetPreviewScaffoldDtdServices> connectPrimaryScaffold() async {
+      final dtd = WidgetPreviewScaffoldDtdServices();
+      scaffoldDtd = dtd;
+      await dtd.connect(dtdUri: dtdServer.dtdUri);
+      return dtd;
+    }
+
     test(
       'handles ${WidgetPreviewDtdServices.kHotRestartPreviewer} invocations',
       () async {
@@ -106,13 +155,56 @@ void main() {
         );
 
         // Connect to the DTD instance and invoke the hot restart endpoint.
-        final dtd = WidgetPreviewScaffoldDtdServices();
-        await dtd.connect(dtdUri: dtdServer.dtdUri);
+        final WidgetPreviewScaffoldDtdServices dtd =
+            await connectPrimaryScaffold();
 
         await dtd.hotRestartPreviewer();
 
         // Ensure the custom handler is actually invoked.
         await hotRestartRequestCompleter.future;
+      },
+    );
+
+    test(
+      'handles ${WidgetPreviewDtdServices.kGetServiceInfo} invocations',
+      () async {
+        Uri? currentWebUri;
+        dtdServer = await launchDtdServer(
+          webPreviewUriProvider: () => currentWebUri,
+        );
+        final WidgetPreviewScaffoldDtdServices dtd =
+            await connectPrimaryScaffold();
+        await dtdServer.waitForScaffoldConnected(
+          timeout: const Duration(seconds: 5),
+        );
+
+        final expectedWebUri = Uri.parse('http://127.0.0.1:8080');
+        currentWebUri = expectedWebUri;
+
+        final Map<String, Object?> info = (await dtd.dtd.call(
+          WidgetPreviewDtdServices.kWidgetPreviewServiceRoot,
+          WidgetPreviewDtdServices.kGetServiceInfo,
+        )).result;
+        expect(info[PreviewServiceInfo.kType], PreviewServiceInfo.kTypeName);
+        expect(info[PreviewServiceInfo.kDtdUri], dtdServer.dtdUri.toString());
+        expect(info[PreviewServiceInfo.kProjectRoot], _kProjectRootPath);
+        expect(
+          info[PreviewServiceInfo.kPreviewService],
+          WidgetPreviewDtdServices.kWidgetPreviewServiceRoot,
+        );
+        expect(
+          info[PreviewServiceInfo.kScaffoldService],
+          WidgetPreviewDtdServices.kWidgetPreviewScaffoldServiceRoot,
+        );
+        expect(
+          info[PreviewServiceInfo.kScaffoldStream],
+          WidgetPreviewDtdServices.kWidgetPreviewScaffoldStreamRoot,
+        );
+        expect(
+          info[PreviewServiceInfo.kWebPreviewUri],
+          expectedWebUri.toString(),
+        );
+        expect(info[PreviewServiceInfo.kScaffoldConnected], isTrue);
       },
     );
 
@@ -125,8 +217,8 @@ void main() {
         );
 
         // Connect to the DTD instance and invoke the getDevToolsUri endpoint.
-        final dtd = WidgetPreviewScaffoldDtdServices();
-        await dtd.connect(dtdUri: dtdServer.dtdUri);
+        final WidgetPreviewScaffoldDtdServices dtd =
+            await connectPrimaryScaffold();
 
         final devToolsUriResponseFuture = dtd.getDevToolsUri();
 
@@ -147,8 +239,8 @@ void main() {
       expect(preferencesFile.existsSync(), true);
 
       // Connect to the DTD instance.
-      final dtd = WidgetPreviewScaffoldDtdServices();
-      await dtd.connect(dtdUri: dtdServer.dtdUri);
+      final WidgetPreviewScaffoldDtdServices dtd =
+          await connectPrimaryScaffold();
 
       const kTestKey = 'myKey';
 
@@ -186,5 +278,262 @@ void main() {
       expect(await dtd.getPreference(kTestKey), null);
       expect(json.decode(preferencesFile.readAsStringSync()), {kFlagKey: true});
     });
+
+    test(
+      'registers ${WidgetPreviewScaffoldDtdServices.kGetPreviews} on scaffold '
+      'service and delegates ${WidgetPreviewDtdServices.kListPreviews} end-to-end',
+      () async {
+        var syncCalls = 0;
+        dtdServer = await launchDtdServer(
+          onSyncPreviews: ({required Duration timeout}) async {
+            syncCalls++;
+            return const SyncPreviewsResponse(
+              compileSuccess: true,
+              errorPreviewCount: 0,
+              fullRestart: false,
+              reloaded: true,
+            );
+          },
+        );
+        _stubDevToolsAddress(dtdServer);
+
+        var currentPreviews = <scaffold_preview.WidgetPreview>[
+          scaffold_preview.WidgetPreview.test(
+            builder: () => const SizedBox(),
+            column: 5,
+            functionName: 'cardPreview',
+            libraryUri: 'package:my_app/card.dart',
+            line: 12,
+            packageName: 'my_app',
+            previewData: const Preview(
+              brightness: Brightness.light,
+              group: 'Cards',
+              name: 'Mobile Light',
+              size: Size(375, 667),
+            ),
+            scriptUri: 'file:///my_app/lib/card.dart',
+          ),
+          scaffold_preview.WidgetPreview.test(
+            builder: () => const Text('broken'),
+            column: 1,
+            errorMessage: 'package:my_app/broken.dart has errors!',
+            functionName: 'brokenPreview',
+            hasError: true,
+            libraryUri: 'package:my_app/broken.dart',
+            line: 20,
+            packageName: 'my_app',
+            previewData: const Preview(group: 'Invalid Previews'),
+            scriptUri: 'file:///my_app/lib/broken.dart',
+          ),
+          scaffold_preview.WidgetPreview.test(
+            builder: () => const SizedBox(),
+            column: 3,
+            functionName: 'multiVariant',
+            libraryUri: 'package:my_app/multi.dart',
+            line: 8,
+            multiPreviewIndex: 2,
+            packageName: 'my_app',
+            previewData: const Preview(
+              size: Size.infinite,
+              textScaleFactor: double.nan,
+            ),
+            scriptUri: 'file:///my_app/lib/multi.dart',
+          ),
+        ];
+
+        final dtd = WidgetPreviewScaffoldDtdServices();
+        scaffoldDtd = dtd;
+        final controller = WidgetPreviewScaffoldController(
+          dtdServicesOverride: dtd,
+          previews: () => currentPreviews,
+        );
+
+        await dtd.connect(dtdUri: dtdServer.dtdUri);
+        await dtdServer.waitForScaffoldConnected(
+          timeout: const Duration(seconds: 5),
+        );
+        expect(controller.filterBySelectedFileListenable.value, isTrue);
+
+        final PreviewListResponse allPreviews =
+            PreviewListResponse.fromDTDResponse(
+              await dtd.dtd.call(
+                WidgetPreviewDtdServices.kWidgetPreviewScaffoldServiceRoot,
+                WidgetPreviewScaffoldDtdServices.kGetPreviews,
+              ),
+            );
+        expect(allPreviews.previews, hasLength(3));
+        expect(
+          allPreviews.previews[0].id,
+          'package:my_app/card.dart::cardPreview',
+        );
+        expect(allPreviews.previews[0].hasError, isFalse);
+        expect(
+          allPreviews.previews[1].id,
+          'package:my_app/broken.dart::brokenPreview',
+        );
+        expect(allPreviews.previews[1].hasError, isTrue);
+        expect(
+          allPreviews.previews[1].errorMessage,
+          'package:my_app/broken.dart has errors!',
+        );
+        expect(
+          allPreviews.previews[2].id,
+          'package:my_app/multi.dart::multiVariant#2',
+        );
+        expect(allPreviews.previews[2].multiPreviewIndex, 2);
+        expect(allPreviews.previews[2].width, isNull);
+        expect(allPreviews.previews[2].height, isNull);
+        expect(allPreviews.previews[2].textScaleFactor, isNull);
+
+        final PreviewListResponse filteredList =
+            PreviewListResponse.fromDTDResponse(
+              await dtd.dtd.call(
+                WidgetPreviewDtdServices.kWidgetPreviewServiceRoot,
+                WidgetPreviewDtdServices.kListPreviews,
+                params: <String, Object?>{
+                  'fileUri': 'package:my_app/card.dart',
+                },
+              ),
+            );
+        expect(syncCalls, 1);
+        expect(filteredList.previews, hasLength(1));
+        expect(
+          filteredList.previews.single.id,
+          'package:my_app/card.dart::cardPreview',
+        );
+        expect(filteredList.previews.single.width, 375.0);
+        expect(filteredList.previews.single.height, 667.0);
+        expect(filteredList.previews.single.brightness, 'light');
+
+        // Verify onHotReload refreshes the snapshot returned by getPreviews.
+        currentPreviews = <scaffold_preview.WidgetPreview>[
+          currentPreviews.first,
+        ];
+        controller.onHotReload();
+        final PreviewListResponse reloadedList =
+            PreviewListResponse.fromDTDResponse(
+              await dtd.dtd.call(
+                WidgetPreviewDtdServices.kWidgetPreviewServiceRoot,
+                WidgetPreviewDtdServices.kListPreviews,
+                params: <String, Object?>{'sync': false},
+              ),
+            );
+        expect(syncCalls, 1);
+        expect(reloadedList.previews, hasLength(1));
+      },
+    );
+
+    test(
+      'retries service registration when previous scaffold connection closes shortly after connect',
+      () async {
+        dtdServer = await launchDtdServer();
+        _stubDevToolsAddress(dtdServer);
+
+        final firstScaffold = WidgetPreviewScaffoldDtdServices();
+        addTearDown(firstScaffold.closeDtd);
+        await firstScaffold.connect(dtdUri: dtdServer.dtdUri);
+        await dtdServer.waitForScaffoldConnected(
+          timeout: const Duration(seconds: 5),
+        );
+
+        dtdServer.markScaffoldDisconnected();
+        final retryAttempted = Completer<void>();
+        final secondScaffold = WidgetPreviewScaffoldDtdServices(
+          onRegistrationRetry: () {
+            if (!retryAttempted.isCompleted) {
+              retryAttempted.complete();
+            }
+          },
+        );
+        scaffoldDtd = secondScaffold;
+        final Future<void> reconnectFuture = secondScaffold.connect(
+          dtdUri: dtdServer.dtdUri,
+        );
+
+        await retryAttempted.future;
+        await firstScaffold.dtd.close();
+
+        await reconnectFuture;
+        await dtdServer.waitForScaffoldConnected(
+          timeout: const Duration(seconds: 5),
+        );
+        expect(dtdServer.scaffoldConnected, isTrue);
+      },
+    );
+
+    test(
+      'keeps running without posting Connected when another scaffold holds the service',
+      () async {
+        dtdServer = await launchDtdServer();
+        _stubDevToolsAddress(dtdServer);
+
+        var firstScaffoldCalls = 0;
+        final firstScaffold = WidgetPreviewScaffoldDtdServices()
+          ..onGetPreviews = ({String? fileUri}) {
+            firstScaffoldCalls++;
+            return scaffold_preview.PreviewListResponse.empty;
+          };
+        addTearDown(firstScaffold.closeDtd);
+        await firstScaffold.connect(dtdUri: dtdServer.dtdUri);
+        await dtdServer.waitForScaffoldConnected(
+          timeout: const Duration(seconds: 5),
+        );
+
+        dtdServer.markScaffoldDisconnected();
+        var secondScaffoldCalls = 0;
+        final secondScaffold = WidgetPreviewScaffoldDtdServices()
+          ..onGetPreviews = ({String? fileUri}) {
+            secondScaffoldCalls++;
+            return scaffold_preview.PreviewListResponse.empty;
+          };
+        scaffoldDtd = secondScaffold;
+        await secondScaffold.connect(dtdUri: dtdServer.dtdUri);
+
+        // Ownership stays with the first scaffold and no Connected event is
+        // emitted by the second tab.
+        expect(dtdServer.scaffoldConnected, isFalse);
+        await secondScaffold.dtd.call(
+          WidgetPreviewDtdServices.kWidgetPreviewScaffoldServiceRoot,
+          WidgetPreviewScaffoldDtdServices.kGetPreviews,
+        );
+        expect(firstScaffoldCalls, 1);
+        expect(secondScaffoldCalls, 0);
+      },
+    );
+  });
+
+  group('$WidgetPreviewScaffoldController', () {
+    test(
+      'matches Windows fileUri paths and URIs in scaffold getPreviews',
+      () async {
+        final windowsDtd = _WindowsFakeScaffoldDtdServices();
+        final controller = WidgetPreviewScaffoldController(
+          dtdServicesOverride: windowsDtd,
+          previews: () => <scaffold_preview.WidgetPreview>[
+            scaffold_preview.WidgetPreview.test(
+              builder: () => const SizedBox(),
+              column: 1,
+              functionName: 'winPreview',
+              libraryUri: 'package:my_app/card.dart',
+              line: 5,
+              packageName: 'my_app',
+              previewData: const Preview(),
+              scriptUri: 'file:///C:/my_app/lib/card.dart',
+            ),
+          ],
+        );
+
+        final scaffold_preview.PreviewListResponse byWindowsPath = controller
+            .getPreviews(fileUri: r'C:\my_app\lib\card.dart');
+        expect(
+          byWindowsPath.toJson()['previews']! as List<Object?>,
+          hasLength(1),
+        );
+
+        final scaffold_preview.PreviewListResponse byFileUri = controller
+            .getPreviews(fileUri: 'file:///c:/my_app/lib/card.dart');
+        expect(byFileUri.toJson()['previews']! as List<Object?>, hasLength(1));
+      },
+    );
   });
 }

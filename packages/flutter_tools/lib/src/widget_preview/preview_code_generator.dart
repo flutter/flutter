@@ -27,10 +27,10 @@ class PreviewCodeGenerator {
   static const _kBuildWidgetPreviewError = 'buildWidgetPreviewError';
   static const _kColumn = 'column';
   static const _kDependencyHasErrors = 'dependencyHasErrors';
+  static const _kLibraryUri = 'libraryUri';
   static const _kLine = 'line';
   static const _kListType = 'List';
   static const _kPackageName = 'packageName';
-  static const _kPackageUri = 'packageUri';
   static const _kPreview = 'preview';
   static const _kPreviewFunction = 'previewFunction';
   static const _kPreviewFunctionName = 'functionName';
@@ -51,6 +51,7 @@ class PreviewCodeGenerator {
   void populateDtdConnectionInfo({
     required Uri dtdUri,
     required String widgetPreviewServiceName,
+    required String widgetPreviewScaffoldServiceName,
     required String widgetPreviewScaffoldStreamName,
     required String projectRootPath,
   }) {
@@ -72,6 +73,13 @@ class PreviewCodeGenerator {
               ..modifier = cb.FieldModifier.constant
               ..type = cb.refer('String')
               ..assignment = cb.literalString(widgetPreviewServiceName).code;
+          }),
+          cb.Field((b) {
+            b
+              ..name = 'kWidgetPreviewScaffoldService'
+              ..modifier = cb.FieldModifier.constant
+              ..type = cb.refer('String')
+              ..assignment = cb.literalString(widgetPreviewScaffoldServiceName).code;
           }),
           cb.Field((b) {
             b
@@ -122,6 +130,8 @@ class PreviewCodeGenerator {
   ///   _i2.buildWidgetPreview(
   ///     packageName: 'splash',
   ///     scriptUri: 'file:///path/to/splash/lib/foo.dart',
+  ///     libraryUri: 'package:splash/foo.dart',
+  ///     functionName: 'preview',
   ///     line: 4,
   ///     column: 1,
   ///     previewFunction: () => _i3.preview(),
@@ -130,6 +140,8 @@ class PreviewCodeGenerator {
   ///   ..._i2.buildMultiWidgetPreview(
   ///     packageName: 'splash',
   ///     scriptUri: 'file:///path/to/splash/lib/custom_previews.dart',
+  ///     libraryUri: 'package:splash/custom_previews.dart',
+  ///     functionName: 'multiPreview',
   ///     line: 10,
   ///     column: 1,
   ///     previewFunction: () => _i5.multiPreview(),
@@ -196,6 +208,8 @@ class PreviewCodeGenerator {
     final args = <String, cb.Expression>{
       _kPackageName: cb.literalString(preview.packageName!),
       _kScriptUri: cb.literalString(preview.scriptUri.toString()),
+      _kLibraryUri: cb.literalString(uri.toString()),
+      _kPreviewFunctionName: cb.literalString(preview.functionName),
       _kLine: cb.literalNum(preview.position.line),
       _kColumn: cb.literalNum(preview.position.character),
     };
@@ -203,8 +217,6 @@ class PreviewCodeGenerator {
     if (preview.hasError || preview.dependencyHasErrors) {
       return cb.refer(_kBuildWidgetPreviewError, _kUtilsUri).call([], {
         ...args,
-        _kPackageUri: cb.literalString(uri.toString()),
-        _kPreviewFunctionName: cb.literalString(preview.functionName),
         _kDependencyHasErrors: cb.literalBool(preview.dependencyHasErrors),
       });
     }

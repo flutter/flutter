@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 import 'package:widget_preview_scaffold/src/widget_preview_rendering.dart';
@@ -21,11 +19,12 @@ typedef PreviewsCallback = WidgetPreviews Function();
 /// displayed and how they should be displayed in the [WidgetPreviewScaffold].
 class WidgetPreviewScaffoldController {
   WidgetPreviewScaffoldController({
-    required PreviewsCallback previews,
+    required this._previews,
     @visibleForTesting WidgetPreviewScaffoldDtdServices? dtdServicesOverride,
-    // ignore: prefer_initializing_formals
-  }) : _previews = previews,
-       dtdServices = dtdServicesOverride ?? WidgetPreviewScaffoldDtdServices();
+  }) : dtdServices = dtdServicesOverride ?? WidgetPreviewScaffoldDtdServices() {
+    _refreshPreviewsSnapshot();
+    dtdServices.onGetPreviews = getPreviews;
+  }
 
   @visibleForTesting
   static const kFilterBySelectedFilePreference = 'filterBySelectedFile';
@@ -34,9 +33,6 @@ class WidgetPreviewScaffoldController {
   /// listening for events.
   Future<void> initialize() async {
     await dtdServices.connect();
-    context = path.Context(
-      style: dtdServices.isWindows ? path.Style.windows : path.Style.posix,
-    );
     _registerListeners();
     await Future.wait<void>([
       dtdServices
@@ -61,14 +57,66 @@ class WidgetPreviewScaffoldController {
   }
 
   /// Update state after the project has been reassembled due to a hot reload.
-  void onHotReload() => _updateFilteredPreviewSet();
+  void onHotReload() {
+    _refreshPreviewsSnapshot();
+    _updateFilteredPreviewSet();
+  }
 
   /// The active DTD connection used to communicate with other developer tooling.
   final WidgetPreviewScaffoldDtdServices dtdServices;
 
   final PreviewsCallback _previews;
+  var _cachedPreviews = const <WidgetPreview>[];
 
-  late final path.Context context;
+  void _refreshPreviewsSnapshot() {
+    _cachedPreviews = List<WidgetPreview>.unmodifiable(_previews());
+  }
+
+  path.Context get context => dtdServices.isWindows ? path.windows : path.posix;
+
+  static double? _finiteOrNull(double? value) =>
+      value != null && value.isFinite ? value : null;
+
+  /// Builds a [PreviewListResponse] across unfiltered previews, optionally
+  /// filtered by [fileUri] (`scriptUri` or `libraryUri`), ignoring UI-only
+  /// selected-file and search filters.
+  PreviewListResponse getPreviews({String? fileUri}) {
+    final path.Context pathContext = context;
+    final entries = <PreviewEntry>[];
+    for (final WidgetPreview preview in _cachedPreviews) {
+      if (fileUri != null &&
+          fileUri.isNotEmpty &&
+          !_matchesFileUri(
+            fileUri: fileUri,
+            libraryUri: preview.libraryUri,
+            pathContext: pathContext,
+            scriptUri: preview.scriptUri,
+          )) {
+        continue;
+      }
+      entries.add(
+        PreviewEntry(
+          brightness: preview.brightness?.name,
+          column: preview.column,
+          errorMessage: preview.errorMessage,
+          functionName: preview.functionName,
+          group: preview.previewData.group,
+          hasError: preview.hasError,
+          height: _finiteOrNull(preview.size?.height),
+          id: preview.id,
+          libraryUri: preview.libraryUri,
+          line: preview.line,
+          multiPreviewIndex: preview.multiPreviewIndex,
+          name: preview.name,
+          packageName: preview.packageName,
+          scriptUri: preview.scriptUri,
+          textScaleFactor: _finiteOrNull(preview.textScaleFactor),
+          width: _finiteOrNull(preview.size?.width),
+        ),
+      );
+    }
+    return PreviewListResponse(previews: entries);
+  }
 
   /// Specifies how the previews should be laid out.
   ValueListenable<LayoutType> get layoutTypeListenable => _layoutType;
@@ -231,8 +279,6 @@ class WidgetPreviewScaffoldController {
   void _updateFilteredPreviewSet({
     bool editorServiceAvailabilityUpdated = false,
   }) {
-    final previews = _previews();
-
     final normalizedSearchQuery = _searchQuery.value.trim().toLowerCase();
     String? selectedSourcePath;
 
@@ -259,7 +305,7 @@ class WidgetPreviewScaffoldController {
     }
 
     final previewGroups = <String, WidgetPreviewGroup>{};
-    for (final preview in previews) {
+    for (final preview in _cachedPreviews) {
       if (selectedSourcePath != null &&
           !context.equals(
             // TODO(bkonyi): we can probably save some cycles by caching the file path
@@ -272,7 +318,6 @@ class WidgetPreviewScaffoldController {
       if (!_matchesSearchFilter(preview, normalizedSearchQuery)) {
         continue;
       }
-
       final group = preview.previewData.group;
       previewGroups
           .putIfAbsent(
@@ -283,5 +328,29 @@ class WidgetPreviewScaffoldController {
           .add(preview);
     }
     _filteredPreviewSet.value = previewGroups.values.toList();
+  }
+
+  static bool _matchesFileUri({
+    required String fileUri,
+    required String libraryUri,
+    required path.Context pathContext,
+    required String scriptUri,
+  }) {
+    if (libraryUri == fileUri || scriptUri == fileUri) {
+      return true;
+    }
+    final Uri? parsedScript = Uri.tryParse(scriptUri);
+    if (parsedScript == null || !parsedScript.isScheme('file')) {
+      return false;
+    }
+    final String scriptPath = pathContext.fromUri(parsedScript);
+    final Uri? parsedFilter = Uri.tryParse(fileUri);
+    if (parsedFilter != null && parsedFilter.isScheme('file')) {
+      return pathContext.equals(scriptPath, pathContext.fromUri(parsedFilter));
+    }
+    if (!fileUri.startsWith('package:') && !fileUri.startsWith('dart:')) {
+      return pathContext.equals(scriptPath, pathContext.normalize(fileUri));
+    }
+    return false;
   }
 }

@@ -92,15 +92,15 @@ extension FlutterProjectPreviewExtension on FlutterProject {
   /// project or one of its workspace projects (including glob-matched entries).
   bool isPubspecForProject(String pubspecPath) {
     final FileSystem fs = directory.fileSystem;
-    final String resolvedPubspecPath = _resolveSymlinksAndCanonicalize(fs, pubspecPath);
-    if (resolvedPubspecPath == _resolveSymlinksAndCanonicalize(fs, pubspecFile.path)) {
+    final String resolvedPubspecPath = resolveSymlinksAndCanonicalize(fs, pubspecPath);
+    if (resolvedPubspecPath == resolveSymlinksAndCanonicalize(fs, pubspecFile.path)) {
       return true;
     }
     if (fs.path.basename(resolvedPubspecPath) != 'pubspec.yaml') {
       return false;
     }
 
-    final String resolvedRootDir = _resolveSymlinksAndCanonicalize(fs, directory.path);
+    final String resolvedRootDir = resolveSymlinksAndCanonicalize(fs, directory.path);
     final String candidateDir = fs.path.dirname(resolvedPubspecPath);
     if (!fs.path.isWithin(resolvedRootDir, candidateDir)) {
       return false;
@@ -143,7 +143,7 @@ extension FlutterProjectPreviewExtension on FlutterProject {
 
 /// Resolves symlinks for [rawPath] (walking up to the nearest existing ancestor
 /// if [rawPath] does not exist on disk) before canonicalizing.
-String _resolveSymlinksAndCanonicalize(FileSystem fs, String rawPath) {
+String resolveSymlinksAndCanonicalize(FileSystem fs, String rawPath) {
   String current = fs.path.canonicalize(rawPath);
   final trailingSegments = <String>[];
   while (true) {
