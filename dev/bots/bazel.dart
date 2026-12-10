@@ -440,12 +440,23 @@ class _CoveredFiles {
   String target(String file) => bazelTestTarget(package, path.join(root, file));
 }
 
+/// A step that is not a package's tests (a project's builds), the tests of
+/// a suite that stand for it, and what runs it when the suite lacks one.
+class _CoveredStep {
+  _CoveredStep(this.suite, this.targets, this.orElse);
+
+  final String suite;
+  final List<String> targets;
+  final Future<void> Function() orElse;
+}
+
 /// A shard's tests under Bazel: the suites and test files it runs in one
 /// `bazelisk test`, and the test files that have no Bazel target, which run
 /// as they do without --bazel.
 class BazelShard {
   final List<String> _suites = <String>[];
   final List<_CoveredFiles> _covered = <_CoveredFiles>[];
+  final List<_CoveredStep> _steps = <_CoveredStep>[];
   final List<String> _environment = <String>[];
 
   /// Environment variables of this process the tests see (`--test_env`,
@@ -479,6 +490,17 @@ class BazelShard {
     bool whole = true,
   }) {
     _covered.add(_CoveredFiles(suites, root, files, whole, orElse));
+  }
+
+  /// [targets], tests of [suite] (`//packages/flutter_tools:build_shard`),
+  /// stand for a step that is not a package's tests and runs without
+  /// --bazel as [orElse] (the builds of a project through the tool). They
+  /// run under Bazel when the suite has every one of them; else, and for a
+  /// step with no test at all (a project that builds for no platform of
+  /// this host), [orElse] runs, as it would have. The steps' tests report
+  /// nothing to ResultDB, as the steps do not.
+  void coverStep(String suite, List<String> targets, {required Future<void> Function() orElse}) {
+    _steps.add(_CoveredStep(suite, targets, orElse));
   }
 
   /// Runs the shard: one `bazelisk query` for the suites' tests, the steps
@@ -546,6 +568,31 @@ class BazelShard {
             'have no Bazel target and run as without --bazel:$reset\n  ${remainder.join('\n  ')}',
           );
           await covered.orElse(remainder);
+        }
+      }
+    }
+    if (_steps.isNotEmpty) {
+      Set<String>? available;
+      if (!dryRun) {
+        available = await _queryTests(
+          bazelisk,
+          <String>{for (final _CoveredStep step in _steps) step.suite}.toList(),
+        );
+        if (available == null) {
+          return;
+        }
+      }
+      for (final _CoveredStep step in _steps) {
+        if (step.targets.isEmpty) {
+          await step.orElse();
+        } else if (available == null || step.targets.every(available.contains)) {
+          targets.addAll(step.targets);
+        } else {
+          printProgress(
+            '$yellow${step.suite} lacks ${step.targets.where((String target) => !available!.contains(target)).join(', ')}: '
+            'the step runs as without --bazel.$reset',
+          );
+          await step.orElse();
         }
       }
     }

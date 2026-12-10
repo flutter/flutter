@@ -230,6 +230,41 @@ const String _bazelAndroidShard = '//packages/flutter_tools:android_shard';
 /// project_shard).
 const String _bazelProjectShard = '//packages/flutter_tools:project_shard';
 
+/// The build tests' builds, each project's for a platform as the tool run
+/// in the project from the tests' SDK facsimile, on a Linux host
+/// (packages/flutter_tools/BUILD.bazel's build shard).
+const String _bazelBuildShard = '//packages/flutter_tools:build_shard';
+
+/// The build shard's test for the builds of the project at [projectPath],
+/// a path under the repository's root, for [platform] (`apk`, `linux`, or
+/// `web_<program>`): `build_<the path, slashes to underscores>_<platform>`.
+String _bazelBuildTest(String projectPath, String platform) {
+  return '//packages/flutter_tools:build_${path.split(projectPath).join('_')}_$platform';
+}
+
+/// The build shard's tests for the builds [_runExampleProjectBuildTests]
+/// makes of [exampleDirectory] on a Linux host: an Android one where the
+/// project has an android directory, a Linux one where it has a linux one.
+List<String> _bazelExampleProjectBuildTests(Directory exampleDirectory) {
+  final String projectPath = path.relative(exampleDirectory.path, from: flutterRoot);
+  return <String>[
+    if (Directory(path.join(exampleDirectory.path, 'android')).existsSync())
+      _bazelBuildTest(projectPath, 'apk'),
+    if (Directory(path.join(exampleDirectory.path, 'linux')).existsSync())
+      _bazelBuildTest(projectPath, 'linux'),
+  ];
+}
+
+/// The build shard's test for [runForbiddenFromReleaseTests].
+const String _bazelForbiddenFromReleaseTest =
+    '//packages/flutter_tools:build_forbidden_from_release';
+
+/// The build shard's test for [_flutterBuildDart2js] of [target] in
+/// [relativePathToApplication].
+String _bazelDart2jsBuildTest(String relativePathToApplication, String target) {
+  return _bazelBuildTest(relativePathToApplication, 'web_${path.basenameWithoutExtension(target)}');
+}
+
 const String _bazelWebShard = '//packages/flutter_tools:web_shard';
 
 /// What the tool's tests read from the host besides the SDK facsimile
@@ -618,33 +653,54 @@ Future<void> _runBuildTests() async {
         ..add(Directory(path.join(flutterRoot, 'dev', 'integration_tests', 'spell_check')))
         ..add(Directory(path.join(flutterRoot, 'dev', 'integration_tests', 'ui')));
 
+  // The web compilation tests: the web integration app; a program that
+  // should not fail to compile with dart:io; one that should be able to
+  // compile with a call to BackgroundIsolateBinaryMessenger.ensureInitialized.
+  final dart2jsBuilds = <(String, String)>[
+    (path.join('dev', 'integration_tests', 'web'), path.join('lib', 'main.dart')),
+    (
+      path.join('dev', 'integration_tests', 'web_compile_tests'),
+      path.join('lib', 'dart_io_import.dart'),
+    ),
+    (
+      path.join('dev', 'integration_tests', 'web_compile_tests'),
+      path.join('lib', 'background_isolate_binary_messenger.dart'),
+    ),
+  ];
+
   // The tests are randomly distributed into subshards so as to get a uniform
   // distribution of costs, but the seed is fixed so that issues are reproducible.
-  final tests = <ShardRunner>[
+  // Each with the build shard's tests that stand for it under Bazel on a
+  // Linux host.
+  final tests = <(ShardRunner, List<String>)>[
     for (final Directory exampleDirectory in exampleDirectories)
-      () => _runExampleProjectBuildTests(exampleDirectory),
-    ...<ShardRunner>[
-      // Web compilation tests.
-      () => _flutterBuildDart2js(
-        path.join('dev', 'integration_tests', 'web'),
-        path.join('lib', 'main.dart'),
+      (
+        () => _runExampleProjectBuildTests(exampleDirectory),
+        _bazelExampleProjectBuildTests(exampleDirectory),
       ),
-      // Should not fail to compile with dart:io.
-      () => _flutterBuildDart2js(
-        path.join('dev', 'integration_tests', 'web_compile_tests'),
-        path.join('lib', 'dart_io_import.dart'),
+    for (final (String application, String target) in dart2jsBuilds)
+      (
+        () => _flutterBuildDart2js(application, target),
+        <String>[_bazelDart2jsBuildTest(application, target)],
       ),
-      // Should be able to compile with a call to:
-      // BackgroundIsolateBinaryMessenger.ensureInitialized.
-      () => _flutterBuildDart2js(
-        path.join('dev', 'integration_tests', 'web_compile_tests'),
-        path.join('lib', 'background_isolate_binary_messenger.dart'),
-      ),
-    ],
-    runForbiddenFromReleaseTests,
+    (runForbiddenFromReleaseTests, const <String>[_bazelForbiddenFromReleaseTest]),
   ]..shuffle(math.Random(0));
 
-  await runShardRunnerIndexOfTotalSubshard(tests);
+  if (useBazel && Platform.isLinux) {
+    // The builds run the tool from the cache's facsimile: the desktop's,
+    // the web's and Android's engine artifacts must be in bin/cache.
+    await precacheForBazelToolTests(android: true);
+    final shard = BazelShard();
+    shard.passEnvironment(_bazelToolEnvironment);
+    for (final (ShardRunner run, List<String> targets) in selectIndexOfTotalSubshard(tests)) {
+      shard.coverStep(_bazelBuildShard, targets, orElse: run);
+    }
+    await shard.run();
+    return;
+  }
+  await runShardRunnerIndexOfTotalSubshard(<ShardRunner>[
+    for (final (ShardRunner run, _) in tests) run,
+  ]);
 }
 
 Future<void> _runExampleProjectBuildTests(Directory exampleDirectory, [File? mainFile]) async {
