@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:test/bootstrap/browser.dart';
@@ -490,6 +491,187 @@ Future<void> testMain() async {
 
     picture.dispose();
   });
+
+  test('clipRect honors doAntiAlias on fractional axis-aligned bounds', () async {
+    Future<_Pixels> clipAndFill(ui.ClipOp clipOp, {required bool doAntiAlias}) {
+      return _rasterize(40, 40, (ui.Canvas canvas) {
+        canvas.clipRect(
+          const ui.Rect.fromLTRB(5.5, 5.5, 34.5, 34.5),
+          clipOp: clipOp,
+          doAntiAlias: doAntiAlias,
+        );
+        canvas.drawColor(const ui.Color(0xFFFF0000), ui.BlendMode.srcOver);
+      });
+    }
+
+    const red = <int>[255, 0, 0, 255];
+    const transparent = <int>[0, 0, 0, 0];
+
+    final _Pixels intersectAntiAliased = await clipAndFill(ui.ClipOp.intersect, doAntiAlias: true);
+    for (final (int x, int y) in <(int, int)>[(20, 5), (20, 34)]) {
+      expect(
+        intersectAntiAliased.alphaAt(x, y),
+        _fractionalAlpha,
+        reason: 'an anti-aliased clip edge half-covers pixel ($x, $y)',
+      );
+    }
+    expect(intersectAntiAliased.rgbaAt(20, 20), red);
+    expect(intersectAntiAliased.rgbaAt(0, 0), transparent);
+
+    final _Pixels intersectAliased = await clipAndFill(ui.ClipOp.intersect, doAntiAlias: false);
+    expect(
+      intersectAliased.fractionalAlphaCount,
+      0,
+      reason: 'an aliased clip covers each pixel fully or not at all',
+    );
+    expect(intersectAliased.rgbaAt(20, 20), red);
+    expect(intersectAliased.rgbaAt(0, 0), transparent);
+
+    final _Pixels differenceAntiAliased = await clipAndFill(
+      ui.ClipOp.difference,
+      doAntiAlias: true,
+    );
+    expect(
+      differenceAntiAliased.alphaAt(20, 5),
+      _fractionalAlpha,
+      reason: 'an anti-aliased difference clip edge half-covers pixel (20, 5)',
+    );
+    expect(differenceAntiAliased.rgbaAt(20, 20), transparent);
+    expect(differenceAntiAliased.rgbaAt(0, 0), red);
+
+    final _Pixels differenceAliased = await clipAndFill(ui.ClipOp.difference, doAntiAlias: false);
+    expect(differenceAliased.rgbaAt(20, 20), transparent);
+    expect(differenceAliased.rgbaAt(0, 0), red);
+    // Impeller always renders difference clips with MSAA, even when aliased.
+    if (!isWimp) {
+      expect(
+        differenceAliased.fractionalAlphaCount,
+        0,
+        reason: 'an aliased difference clip covers each pixel fully or not at all',
+      );
+    }
+  });
+
+  // Impeller always renders non-axis-aligned clips with MSAA, even when
+  // aliased.
+  test('clipRect honors doAntiAlias on rotated bounds', () async {
+    Future<_Pixels> clipAndFill({required bool doAntiAlias}) {
+      return _rasterize(40, 40, (ui.Canvas canvas) {
+        canvas.translate(20, 20);
+        canvas.rotate(math.pi / 6);
+        canvas.clipRect(const ui.Rect.fromLTRB(-12, -12, 12, 12), doAntiAlias: doAntiAlias);
+        canvas.drawColor(const ui.Color(0xFFFF0000), ui.BlendMode.srcOver);
+      });
+    }
+
+    expect(
+      (await clipAndFill(doAntiAlias: true)).fractionalAlphaCount,
+      greaterThan(0),
+      reason: 'an anti-aliased rotated clip partially covers its edge pixels',
+    );
+    expect(
+      (await clipAndFill(doAntiAlias: false)).fractionalAlphaCount,
+      0,
+      reason: 'an aliased rotated clip covers each pixel fully or not at all',
+    );
+  }, skip: isWimp);
+
+  test('saveLayerWithFilter honors blur backdrop tileMode', () async {
+    // Blurs a backdrop that is green with blue stripes along its left and top
+    // edges and red stripes along its right and bottom edges, and returns the
+    // RGBA at the left edge pixel (0, 40). The red stripe is more than 4 sigma
+    // away from the probe, so red only reaches it by wrapping around.
+    Future<List<int>> blurredLeftEdge(ui.TileMode? tileMode) async {
+      final _Pixels pixels = await _rasterize(80, 80, (ui.Canvas canvas) {
+        canvas.drawRect(
+          const ui.Rect.fromLTRB(0, 0, 80, 80),
+          ui.Paint()..color = const ui.Color(0xFF00FF00),
+        );
+        final redPaint = ui.Paint()..color = const ui.Color(0xFFFF0000);
+        canvas.drawRect(const ui.Rect.fromLTRB(64, 0, 80, 80), redPaint);
+        canvas.drawRect(const ui.Rect.fromLTRB(0, 64, 80, 80), redPaint);
+        final bluePaint = ui.Paint()..color = const ui.Color(0xFF0000FF);
+        canvas.drawRect(const ui.Rect.fromLTRB(0, 0, 16, 80), bluePaint);
+        canvas.drawRect(const ui.Rect.fromLTRB(0, 0, 80, 16), bluePaint);
+        (canvas as LayerCanvas).saveLayerWithFilter(
+          const ui.Rect.fromLTRB(0, 0, 80, 80),
+          ui.Paint()..blendMode = ui.BlendMode.src,
+          ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12, tileMode: tileMode),
+        );
+        canvas.restore();
+      });
+      return pixels.rgbaAt(0, 40);
+    }
+
+    final List<int> decal = await blurredLeftEdge(ui.TileMode.decal);
+    expect(decal[3], lessThan(210), reason: 'decal samples transparent black past the edge');
+
+    final List<int> clamp = await blurredLeftEdge(ui.TileMode.clamp);
+    expect(clamp[3], 255, reason: 'clamp samples the opaque edge');
+    expect(clamp[0], lessThan(20), reason: 'clamp repeats the blue edge, not the red one');
+    expect(clamp[2], greaterThan(clamp[0]), reason: 'clamp repeats the blue edge');
+
+    final List<int> repeated = await blurredLeftEdge(ui.TileMode.repeated);
+    expect(repeated[3], 255, reason: 'repeated samples the opaque opposite edge');
+    expect(repeated[0], greaterThan(40), reason: 'repeated wraps around to the red right edge');
+
+    final List<int> mirror = await blurredLeftEdge(ui.TileMode.mirror);
+    expect(mirror[3], 255, reason: 'mirror samples the opaque edge');
+    expect(mirror[2], greaterThan(mirror[0]), reason: 'mirror reflects the blue edge');
+
+    final List<int> defaultMode = await blurredLeftEdge(null);
+    for (var i = 0; i < 4; i++) {
+      expect(
+        defaultMode[i],
+        closeTo(mirror[i], 1),
+        reason: 'backdrop blurs default to mirror (channel $i of $defaultMode vs $mirror)',
+      );
+    }
+  });
+}
+
+final Matcher _fractionalAlpha = allOf(greaterThan(0), lessThan(255));
+
+/// The RGBA pixels of a rasterized picture.
+class _Pixels {
+  _Pixels(this.width, this.bytes);
+
+  final int width;
+  final Uint8List bytes;
+
+  List<int> rgbaAt(int x, int y) {
+    final int offset = (y * width + x) * 4;
+    return bytes.sublist(offset, offset + 4);
+  }
+
+  int alphaAt(int x, int y) => bytes[(y * width + x) * 4 + 3];
+
+  /// The number of pixels that are neither fully transparent nor opaque.
+  int get fractionalAlphaCount {
+    var count = 0;
+    for (var i = 3; i < bytes.length; i += 4) {
+      if (bytes[i] != 0 && bytes[i] != 255) {
+        count++;
+      }
+    }
+    return count;
+  }
+}
+
+/// Records [draw] and rasterizes it to a [width]x[height] image.
+Future<_Pixels> _rasterize(int width, int height, void Function(ui.Canvas) draw) async {
+  final ui.Picture picture = drawPicture(draw);
+  try {
+    final ui.Image image = await picture.toImage(width, height);
+    try {
+      final ByteData data = (await image.toByteData())!;
+      return _Pixels(width, data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+    } finally {
+      image.dispose();
+    }
+  } finally {
+    picture.dispose();
+  }
 }
 
 class _ThrowingImageFilter extends EngineImageFilter {
