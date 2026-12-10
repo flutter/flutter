@@ -357,7 +357,7 @@ void testMain() {
           style: _ThrowingParagraphStyle(textStyle: _ThrowingTextStyle()),
         ),
         (
-          label: 'effectiveFontVariations throws after native paint and string properties',
+          label: 'FontVariation.axis throws in effectiveFontVariations after native paint and string properties',
           style: _ThrowingParagraphStyle(textStyle: _createLateThrowingTextStyle()),
         ),
       ];
@@ -375,7 +375,6 @@ void testMain() {
       final ({int textStyles, int paints, int strings}) baseline = _liveStyleResourceCounts();
 
       for (final failingStyle in <EngineTextStyle>[
-        _ThrowingTextStyle(),
         _ThrowingTextStyle(),
         _createLateThrowingTextStyle(),
       ]) {
@@ -430,7 +429,7 @@ class _ThrowingFontVariation extends ui.FontVariation {
   const _ThrowingFontVariation() : super('wght', 400);
 
   @override
-  String get axis => throw StateError('effectiveFontVariations failed');
+  String get axis => throw StateError('FontVariation.axis failed');
 }
 
 class _MockFinalizer extends NativeMemoryFinalizer {
