@@ -319,3 +319,17 @@ compares nothing, and the baselines are not fetched. A set that could not be
 fetched whole holds nothing, with a note in the build's output, until the
 next move of HEAD. Nothing is sent to Gold from a Bazel run: on CI the web
 engine's tests are felt's own run, which sends its screenshots as before.
+
+The screenshots are compared on a Linux host only
+(`//build_defs/web:screenshot_comparisons`). The baselines are what the
+browsers of upstream's Linux bots drew -- upstream's CI runs the Chrome and
+Firefox suites on Linux alone (`ci/builders/linux_web_engine_test.json`),
+so Gold has no others -- and a browser on another host does not
+draw every picture alike. On a Mac (December 2026), with the comparisons,
+`chrome-dart2js-canvaskit-ui` passed 68 of its 69 files: in
+`fragment_shader_test` the picture `fragment_shader_voronoi_tile10px`
+differed from its baseline in 34.95 % of its pixels, where felt allows 10,
+by at most 7 levels a channel; without them all 69 passed. So on a host
+that is not Linux the baselines are not fetched and a screenshot is
+compared with nothing, as with the comparisons off;
+`--//build_defs/web:screenshot_comparisons_on_any_host` compares there too.

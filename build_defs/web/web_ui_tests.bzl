@@ -36,7 +36,10 @@ their baselines as the build fetched them (`gold`:
 build_defs/repositories/gold.bzl's web_ui_gold), and felt compares each
 screenshot with its own offline, as it does on a developer's machine over
 the cache it keeps there. With the comparisons off
-(`--no//build_defs/dart:golden_comparisons`), and in a suite felt makes no
+(`--no//build_defs/dart:golden_comparisons`), on a host that is not Linux
+(the baselines are the Linux bots' pictures; unless
+`--//build_defs/web:screenshot_comparisons_on_any_host`), and in a suite
+felt makes no
 Skia Gold client for, a screenshot is compared with nothing. Nothing is
 sent to Gold from here: that is felt's own run on CI.
 """
@@ -586,9 +589,12 @@ def web_ui_tests(
     test_suite per suite (`<suite>`), one per browser (`<browser>_tests`) and
     one over all of them (`name`). A suite with `gold_keys` in `config` --
     one felt makes a Skia Gold client for -- compares its screenshots with
-    the baselines of those keys (`@web_ui_gold//:<set>`), unless the
-    comparisons are off (`--no//build_defs/dart:golden_comparisons`), when
-    the baselines are not fetched either. The test sets' files are globbed from
+    the baselines of those keys (`@web_ui_gold//:<set>`) where the
+    screenshots are compared (`//build_defs/web:screenshot_comparisons`: on a
+    Linux host, or on any with
+    `--//build_defs/web:screenshot_comparisons_on_any_host`, unless the
+    comparisons are off, `--no//build_defs/dart:golden_comparisons`);
+    elsewhere the baselines are not fetched either. The test sets' files are globbed from
     their directories here, so a new test file is a new target and nothing
     else changes; a new suite, bundle or set is a change to felt_config.yaml
     and a run of tools/gn_to_bazel.
@@ -691,8 +697,8 @@ def web_ui_tests(
                 exclude = exclude.get(suite, []),
                 felt = felt,
                 gold = select({
-                    "//build_defs/dart:golden_comparisons_off": None,
-                    "//conditions:default": "@web_ui_gold//:" + web_ui_gold_set(keys),
+                    "//build_defs/web:screenshot_comparisons": "@web_ui_gold//:" + web_ui_gold_set(keys),
+                    "//conditions:default": None,
                 }) if keys != None else None,
                 network = network,
                 no_gold = no_gold,
