@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:args/command_runner.dart';
+import 'package:dtd/dtd.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/artifacts.dart';
@@ -22,6 +23,7 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/widget_preview.dart';
+import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/dart/analysis.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/devfs.dart';
@@ -36,12 +38,14 @@ import 'package:flutter_tools/src/widget_preview/analytics.dart';
 import 'package:flutter_tools/src/widget_preview/dtd_services.dart';
 import 'package:flutter_tools/src/widget_preview/dtd_types.dart';
 import 'package:flutter_tools/src/widget_preview/preview_code_generator.dart';
+import 'package:flutter_tools/src/widget_preview/preview_manifest.dart';
 import 'package:json_rpc_2/json_rpc_2.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../../src/common.dart';
 import '../../../src/fakes.dart';
+import '../../../src/package_config.dart';
 import '../../../src/test_build_system.dart';
 import '../../../src/test_flutter_command_runner.dart';
 import '../utils/project_testing_utils.dart';
@@ -62,8 +66,33 @@ class FakeWidgetPreviewScaffoldDtdServices extends Fake implements WidgetPreview
   final String widgetPreviewService = WidgetPreviewDtdServices.kWidgetPreviewServiceRoot;
 
   @override
+  final String widgetPreviewScaffoldService =
+      WidgetPreviewDtdServices.kWidgetPreviewScaffoldServiceRoot;
+
+  @override
   final String widgetPreviewScaffoldStream =
       WidgetPreviewDtdServices.kWidgetPreviewScaffoldStreamRoot;
+
+  @override
+  bool scaffoldConnected = false;
+
+  @override
+  void markScaffoldConnected() {
+    scaffoldConnected = true;
+  }
+
+  @override
+  void markScaffoldDisconnected() {
+    scaffoldConnected = false;
+  }
+
+  @override
+  Future<void> waitForScaffoldConnected({
+    Duration timeout = const Duration(milliseconds: WidgetPreviewDtdServices.kDefaultSyncTimeoutMs),
+  }) async {}
+
+  @override
+  Future<void> postPreviewReloaded({required bool fullRestart}) async {}
 
   @override
   Future<void> launchAndConnect({required AnalysisServer analysisServer}) async {
@@ -167,7 +196,7 @@ class FakeCustomBrowserDevice extends Fake
 class FakeResidentRunner extends Fake implements ResidentRunner {
   FakeResidentRunner({this.waitForAppToFinishCompleter});
 
-  OperationResult Function(bool fullRestart)? onRestart;
+  FutureOr<OperationResult> Function(bool fullRestart)? onRestart;
   final Completer<int>? waitForAppToFinishCompleter;
   int restartCount = 0;
   int concurrentRestarts = 0;
@@ -206,7 +235,7 @@ class FakeResidentRunner extends Fake implements ResidentRunner {
       await currentRestartCompleter!.future;
     }
     concurrentRestarts--;
-    return onRestart?.call(fullRestart) ?? OperationResult.ok;
+    return await onRestart?.call(fullRestart) ?? OperationResult.ok;
   }
 
   @override
@@ -251,11 +280,14 @@ void main() {
   late FakeWidgetPreviewScaffoldDtdServices fakeDtdServices;
   late String flutterRoot;
 
-  setUp(() async {
+  setUpAll(() async {
     Cache.disableLocking();
+    await ensureFlutterToolsSnapshot();
+  });
+
+  setUp(() async {
     fs = LocalFileSystem.test(signals: Signals.test());
     originalCwd = fs.currentDirectory;
-    await ensureFlutterToolsSnapshot();
     loggingProcessManager = LoggingProcessManager();
     shutdownHooks = ShutdownHooks();
     mockStdio = FakeStdio();
@@ -292,6 +324,10 @@ void main() {
     tryToDelete(tempDir);
     fs.currentDirectory = originalCwd;
     await fs.dispose();
+  });
+
+  tearDownAll(() async {
+    await restoreFlutterToolsSnapshot();
   });
 
   FakeToolContext createToolContext() => FakeToolContext(
@@ -340,6 +376,7 @@ void main() {
     required Pub pub,
     required FakeToolContext toolContext,
     DeviceManager? deviceManager,
+    WidgetPreviewDtdServices? dtdServicesOverride,
     Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     ResidentRunnerFactory? residentRunnerFactoryOverride,
   }) {
@@ -356,7 +393,7 @@ void main() {
       pub: pub,
       templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
       toolContext: toolContext,
-      dtdServicesOverride: fakeDtdServices,
+      dtdServicesOverride: dtdServicesOverride ?? fakeDtdServices,
       analysisServerFactoryOverride:
           analysisServerFactoryOverride ?? () async => FakeAnalysisServer(),
       residentRunnerFactoryOverride: residentRunnerFactoryOverride,
@@ -651,6 +688,8 @@ List<_i1.WidgetPreview> previews() => [
   _i2.buildWidgetPreview(
     packageName: 'flutter_project',
     scriptUri: 'STRIPPED',
+    libraryUri: 'package:flutter_project/foo.dart',
+    functionName: 'preview',
     line: 4,
     column: 1,
     previewFunction: () => _i3.preview(),
@@ -1026,5 +1065,442 @@ List<_i1.WidgetPreview> previews() => [
       await pumpEventQueue();
       expect(fakeResidentRunner.restartCount, 9);
     });
+
+    group('$WidgetPreviewStartCommand syncPreviews & reload lifecycle', () {
+      late Directory projectDir;
+      late WidgetPreviewMachineAwareLogger machineLogger;
+      late _FakeCommandDartToolingDaemon fakeDtd;
+      late FakeResidentRunner fakeResidentRunner;
+      late WidgetPreviewDtdServices dtdServices;
+      late WidgetPreviewStartCommand startCommand;
+      late Future<void> runFuture;
+
+      void connectScaffold() {
+        fakeDtd.postFakeEvent(
+          dtdServices.widgetPreviewScaffoldStream,
+          WidgetPreviewDtdServices.kWidgetPreviewConnectedEvent,
+          const <String, Object?>{},
+        );
+      }
+
+      setUp(() async {
+        projectDir = tempDir.childDirectory('my_app')..createSync(recursive: true);
+        projectDir.childFile('pubspec.yaml').writeAsStringSync('name: my_app\n');
+        projectDir.childFile('.gitignore').writeAsStringSync('.dart_tool/\n');
+        writePackageConfigFiles(directory: projectDir, mainLibName: 'my_app');
+
+        final Directory scaffoldDir = projectDir.childDirectory('.widget_preview');
+        scaffoldDir.childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('name: widget_preview_scaffold\n');
+        writePackageConfigFiles(directory: scaffoldDir, mainLibName: 'widget_preview_scaffold');
+        scaffoldDir.childDirectory('lib').childDirectory('src').childFile('generated_preview.dart')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('');
+        scaffoldDir
+            .childDirectory('lib')
+            .childDirectory('src')
+            .childDirectory('dtd')
+            .childFile('dtd_connection_info.dart')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('');
+
+        machineLogger = WidgetPreviewMachineAwareLogger(
+          BufferLogger.test(),
+          machine: true,
+          stdio: mockStdio,
+          verbose: false,
+        );
+        logger = machineLogger;
+        final FakeToolContext toolContext = createToolContext();
+        final FlutterProject rootProject = toolContext.projectFactory.fromDirectory(projectDir);
+        PreviewManifest(
+          logger: machineLogger,
+          rootProject: rootProject,
+          fs: fs,
+          cache: toolContext.cache,
+        ).generate();
+
+        fakeDtd = _FakeCommandDartToolingDaemon();
+        fakeResidentRunner = FakeResidentRunner(waitForAppToFinishCompleter: Completer<int>());
+        dtdServices = WidgetPreviewDtdServices(
+          addUuidToServiceName: true,
+          dtdConnector: (_) async => fakeDtd,
+          dtdLauncher: _FakeCommandDtdLauncher(),
+          fs: fs,
+          logger: machineLogger,
+          lspPreviewsProvider: () => fakeDtd.lspPreviewsResponse,
+          onHotRestartPreviewerRequest: () => startCommand.onHotRestartRequest(),
+          onSyncPreviews: ({required Duration timeout}) =>
+              startCommand.syncPreviews(timeout: timeout),
+          previewAnalytics: WidgetPreviewAnalytics(analytics: fakeAnalytics),
+          project: rootProject.widgetPreviewScaffoldProject,
+          projectRootPath: projectDir.resolveSymbolicLinksSync(),
+          shutdownHooks: shutdownHooks,
+          webPreviewUriProvider: () => Uri.parse('http://localhost:1234'),
+        );
+
+        final Pub pub = createPub();
+        final CommandRunner<void> runner = createTestCommandRunner(
+          createWidgetPreviewCommand(
+            pub: pub,
+            toolContext: toolContext,
+            dtdServicesOverride: dtdServices,
+            residentRunnerFactoryOverride:
+                (
+                  FlutterDevice device, {
+                  required DebuggingOptions debuggingOptions,
+                  required FlutterProject flutterProject,
+                  required String projectRootPath,
+                  required String target,
+                }) {
+                  device.devFS = FakeDevFS();
+                  return fakeResidentRunner;
+                },
+          ),
+          fakeAnalytics,
+          toolContext,
+          TestFeatureFlags(isWebEnabled: true),
+          pub,
+        );
+        startCommand =
+            runner.commands['widget-preview']!.subcommands['start']! as WidgetPreviewStartCommand;
+
+        runFuture = runner.run(<String>[
+          'widget-preview',
+          'start',
+          '--machine',
+          '--${WidgetPreviewStartCommand.kDtdUrl}=ws://127.0.0.1:1234/dtd',
+          projectDir.path,
+        ]);
+        while (fakeResidentRunner.appStartedCompleter == null) {
+          await pumpEventQueue();
+        }
+        await fakeResidentRunner.appStartedCompleter!.future;
+        fakeResidentRunner.connectionInfoCompleter!.complete(
+          DebugConnectionInfo(
+            wsUri: Uri.parse('ws://127.0.0.1:1234/ws'),
+            devToolsUri: Uri.parse('http://127.0.0.1:1234/devtools'),
+          ),
+        );
+        await pumpEventQueue();
+      });
+
+      tearDown(() async {
+        if (!fakeResidentRunner.waitForAppToFinishCompleter!.isCompleted) {
+          fakeResidentRunner.waitForAppToFinishCompleter!.complete(0);
+        }
+        await runFuture;
+        await fakeDtd.close();
+      });
+
+      test('emits machine started event with DTD service details', () {
+        final Iterable<Map<String, Object?>> startedEvents = mockStdio.writtenToStdout
+            .where((String line) => line.contains('widget_preview.started'))
+            .expand((String line) => json.decode(line.trim()) as List<Object?>)
+            .cast<Map<String, Object?>>();
+        expect(startedEvents, hasLength(1));
+        expect(
+          startedEvents.single['params'],
+          equals(<String, Object?>{
+            'url': 'http://localhost:1234',
+            'dtdUri': 'ws://127.0.0.1:1234/dtd',
+            'previewService': dtdServices.widgetPreviewService,
+            'projectRoot': projectDir.resolveSymbolicLinksSync(),
+            'scaffoldService': dtdServices.widgetPreviewScaffoldService,
+          }),
+        );
+      });
+
+      test(
+        'syncPreviews falls back to full restart on rejected reload and waits for scaffold',
+        () async {
+          connectScaffold();
+          await pumpEventQueue();
+          expect(dtdServices.scaffoldConnected, isTrue);
+
+          bool? sawDisconnectedDuringRestart;
+          fakeResidentRunner.onRestart = (bool fullRestart) async {
+            if (!fullRestart) {
+              return OperationResult(
+                1,
+                'Hot reload rejected.',
+                updateFSReport: UpdateFSReport(hotReloadRejected: true),
+              );
+            }
+            sawDisconnectedDuringRestart = dtdServices.scaffoldConnected;
+            Timer.run(connectScaffold);
+            return OperationResult.ok;
+          };
+
+          final SyncPreviewsResponse response = await startCommand.syncPreviews(
+            timeout: const Duration(seconds: 2),
+          );
+          expect(sawDisconnectedDuringRestart, isFalse);
+          expect(dtdServices.scaffoldConnected, isTrue);
+          expect(response.compileSuccess, isTrue);
+          expect(response.fullRestart, isTrue);
+          expect(response.reloaded, isTrue);
+          expect(fakeResidentRunner.fullRestartRequests, equals(<bool>[false, true]));
+          expect(fakeDtd.postedEvents, hasLength(1));
+          expect(fakeDtd.postedEvents.single.streamId, dtdServices.widgetPreviewScaffoldStream);
+          expect(
+            fakeDtd.postedEvents.single.eventKind,
+            WidgetPreviewDtdServices.kPreviewReloadedEvent,
+          );
+          expect(
+            fakeDtd.postedEvents.single.eventData,
+            equals(const <String, Object?>{WidgetPreviewDtdServices.kFullRestart: true}),
+          );
+        },
+      );
+
+      test('syncPreviews restores scaffoldConnected when fallback hot restart fails', () async {
+        connectScaffold();
+        await pumpEventQueue();
+        expect(dtdServices.scaffoldConnected, isTrue);
+
+        fakeResidentRunner.onRestart = (bool fullRestart) => fullRestart
+            ? OperationResult(1, 'Restart failed')
+            : OperationResult(
+                1,
+                'Hot reload rejected.',
+                updateFSReport: UpdateFSReport(hotReloadRejected: true),
+              );
+
+        final SyncPreviewsResponse response = await startCommand.syncPreviews(
+          timeout: const Duration(seconds: 2),
+        );
+        expect(dtdServices.scaffoldConnected, isTrue);
+        expect(response.compileSuccess, isFalse);
+        expect(response.compileError, 'Restart failed');
+        expect(response.fullRestart, isTrue);
+        expect(response.reloaded, isFalse);
+        expect(fakeDtd.postedEvents, isEmpty);
+      });
+
+      test(
+        'syncPreviews returns compileError without PreviewReloaded on compile failure',
+        () async {
+          connectScaffold();
+          await pumpEventQueue();
+
+          fakeResidentRunner.onRestart = (_) =>
+              OperationResult(1, 'Compile failed', updateFSReport: UpdateFSReport());
+
+          final SyncPreviewsResponse response = await startCommand.syncPreviews();
+          expect(response.compileSuccess, isFalse);
+          expect(response.compileError, 'Compile failed');
+          expect(response.fullRestart, isFalse);
+          expect(response.reloaded, isFalse);
+          expect(fakeDtd.postedEvents, isEmpty);
+        },
+      );
+
+      test('syncPreviews returns reloaded false when waitForScaffoldConnected times out', () async {
+        fakeResidentRunner.onRestart = (_) => OperationResult.ok;
+
+        final SyncPreviewsResponse response = await startCommand.syncPreviews(
+          timeout: Duration.zero,
+        );
+        expect(response.compileSuccess, isTrue);
+        expect(response.reloaded, isFalse);
+        expect(fakeDtd.postedEvents, isEmpty);
+      });
+
+      test('syncPreviews waits behind merged reload requests', () async {
+        connectScaffold();
+        await pumpEventQueue();
+
+        final inFlightReload = Completer<OperationResult>();
+        fakeResidentRunner.onRestart = (bool fullRestart) {
+          if (!inFlightReload.isCompleted) {
+            return inFlightReload.future;
+          }
+          if (fullRestart) {
+            Timer.run(connectScaffold);
+          }
+          return OperationResult.ok;
+        };
+
+        startCommand.onChangeDetected(fakeDtd.lspPreviewsResponse);
+        await pumpEventQueue();
+        expect(fakeResidentRunner.fullRestartRequests, equals(<bool>[false]));
+
+        startCommand.onChangeDetected(fakeDtd.lspPreviewsResponse);
+        startCommand.onHotRestartRequest();
+
+        var syncCompleted = false;
+        final Future<SyncPreviewsResponse> queuedSyncFuture = startCommand
+            .syncPreviews(timeout: const Duration(seconds: 2))
+            .then((SyncPreviewsResponse value) {
+              syncCompleted = true;
+              return value;
+            });
+        await pumpEventQueue();
+        expect(syncCompleted, isFalse);
+
+        inFlightReload.complete(OperationResult.ok);
+        final SyncPreviewsResponse response = await queuedSyncFuture;
+        expect(syncCompleted, isTrue);
+        expect(response.reloaded, isTrue);
+        expect(fakeResidentRunner.fullRestartRequests, equals(<bool>[false, true, false]));
+      });
+
+      test('syncPreviews regenerates previews and counts package errors', () async {
+        connectScaffold();
+        await pumpEventQueue();
+        fakeResidentRunner.onRestart = (_) => OperationResult.ok;
+
+        final Uri validScriptUri = projectDir.childDirectory('lib').childFile('ok.dart').uri;
+        fakeDtd.lspPreviewsResponse = FlutterWidgetPreviews(
+          namespaces: const <String, String>{},
+          previews: <FlutterWidgetPreviewDetails>[
+            FlutterWidgetPreviewDetails(
+              dependencyHasErrors: false,
+              functionName: 'okPreview',
+              hasError: false,
+              isBuilder: false,
+              isMultiPreview: false,
+              libraryUri: Uri.parse('package:my_app/ok.dart'),
+              packageName: 'my_app',
+              position: const Position(character: 1, line: 4),
+              previewAnnotation: 'const Preview()',
+              scriptUri: validScriptUri,
+            ),
+            FlutterWidgetPreviewDetails(
+              dependencyHasErrors: false,
+              functionName: 'brokenPreview',
+              hasError: true,
+              isBuilder: false,
+              isMultiPreview: false,
+              libraryUri: Uri.parse('package:my_app/broken.dart'),
+              packageName: 'my_app',
+              position: const Position(character: 1, line: 8),
+              previewAnnotation: 'const Preview()',
+              scriptUri: validScriptUri,
+            ),
+            FlutterWidgetPreviewDetails(
+              dependencyHasErrors: true,
+              functionName: 'depBrokenPreview',
+              hasError: false,
+              isBuilder: false,
+              isMultiPreview: false,
+              libraryUri: Uri.parse('package:my_app/dep_broken.dart'),
+              packageName: 'my_app',
+              position: const Position(character: 1, line: 12),
+              previewAnnotation: 'const Preview()',
+              scriptUri: validScriptUri,
+            ),
+            FlutterWidgetPreviewDetails(
+              dependencyHasErrors: false,
+              functionName: 'outsidePackageError',
+              hasError: true,
+              isBuilder: false,
+              isMultiPreview: false,
+              libraryUri: Uri.parse('file:///outside/test.dart'),
+              position: const Position(character: 1, line: 16),
+              previewAnnotation: 'const Preview()',
+              scriptUri: validScriptUri,
+            ),
+          ],
+          scriptUris: <Uri>[validScriptUri],
+        );
+
+        final SyncPreviewsResponse response = await startCommand.syncPreviews();
+        expect(response.compileSuccess, isTrue);
+        expect(response.reloaded, isTrue);
+        expect(response.errorPreviewCount, 2);
+
+        final String generated = projectDir
+            .childDirectory('.widget_preview')
+            .childDirectory('lib')
+            .childDirectory('src')
+            .childFile('generated_preview.dart')
+            .readAsStringSync();
+        expect(generated, contains('okPreview'));
+      });
+    });
   });
+}
+
+class _FakeCommandDtdLauncher extends Fake implements DtdLauncher {
+  @override
+  Future<void> dispose() async {}
+}
+
+class _FakeCommandDartToolingDaemon extends Fake implements DartToolingDaemon {
+  final postedEvents = <({String streamId, String eventKind, Map<String, Object?> eventData})>[];
+  final _eventControllers = <String, StreamController<DTDEvent>>{};
+  FlutterWidgetPreviews lspPreviewsResponse = const FlutterWidgetPreviews(
+    namespaces: <String, String>{},
+    previews: <FlutterWidgetPreviewDetails>[],
+    scriptUris: <Uri>[],
+  );
+
+  @override
+  Future<void> registerService(
+    String service,
+    String method,
+    DTDServiceCallback callback, {
+    Map<String, Object?>? capabilities,
+  }) async {}
+
+  @override
+  Future<void> postEvent(String streamId, String eventKind, Map<String, Object?> eventData) async {
+    postedEvents.add((streamId: streamId, eventKind: eventKind, eventData: eventData));
+  }
+
+  @override
+  Future<void> streamListen(String streamId) async {}
+
+  @override
+  Stream<DTDEvent> onEvent(String streamId) =>
+      _eventControllers.putIfAbsent(streamId, StreamController<DTDEvent>.broadcast).stream;
+
+  void postFakeEvent(String streamId, String eventKind, Map<String, Object?> eventData) {
+    _eventControllers[streamId]?.add(DTDEvent(streamId, eventKind, eventData, 0));
+  }
+
+  @override
+  Future<RegisteredServicesResponse> getRegisteredServices() async =>
+      RegisteredServicesResponse.fromDTDResponse(
+        DTDResponse('1', RegisteredServicesResponse.type, <String, Object?>{
+          'type': RegisteredServicesResponse.type,
+          'dtdServices': <String>[],
+          'clientServices': <Map<String, Object?>>[
+            <String, Object?>{
+              'name': WidgetPreviewDtdServices.kLspStream,
+              'methods': <Map<String, Object?>>[
+                for (final String method in WidgetPreviewDtdServices.kRequiredLspServices)
+                  <String, Object?>{'name': method},
+              ],
+            },
+          ],
+        }),
+      );
+
+  @override
+  Future<DTDResponse> call(
+    String? serviceName,
+    String methodName, {
+    Map<String, Object?>? params,
+  }) async {
+    if (serviceName == WidgetPreviewDtdServices.kLspStream &&
+        methodName == WidgetPreviewDtdServices.kGetFlutterWidgetPreviewsMethod) {
+      return DTDResponse('1', 'result', <String, Object?>{'result': lspPreviewsResponse.toJson()});
+    }
+    if (serviceName == WidgetPreviewDtdServices.kLspStream &&
+        methodName == WidgetPreviewDtdServices.kWorkspaceAnalysisCompleteMethod) {
+      return DTDResponse('1', 'Null', <String, Object?>{'type': 'Null', 'result': null});
+    }
+    throw UnimplementedError('Unexpected call: $serviceName.$methodName');
+  }
+
+  @override
+  Future<void> close() async {
+    for (final StreamController<DTDEvent> controller in _eventControllers.values) {
+      await controller.close();
+    }
+  }
 }

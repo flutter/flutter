@@ -13,14 +13,19 @@ import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/widget_preview/analytics.dart';
 import 'package:flutter_tools/src/widget_preview/dtd_services.dart';
 import 'package:flutter_tools/src/widget_preview/dtd_types.dart';
+import 'package:json_rpc_2/error_code.dart' as error_code;
 import 'package:json_rpc_2/json_rpc_2.dart';
 import 'package:test/fake.dart';
 
 import '../../../src/common.dart';
 
 class FakeWidgetPreviewAnalytics extends Fake implements WidgetPreviewAnalytics {
+  int reportPreviewerConnectedCount = 0;
+
   @override
-  void reportPreviewerConnected() {}
+  void reportPreviewerConnected() {
+    reportPreviewerConnectedCount++;
+  }
 }
 
 class FakeDtdLauncher extends Fake implements DtdLauncher {
@@ -29,6 +34,8 @@ class FakeDtdLauncher extends Fake implements DtdLauncher {
 }
 
 class FakeDartToolingDaemon extends Fake implements DartToolingDaemon {
+  final postedEvents = <({String streamId, String eventKind, Map<String, Object?> eventData})>[];
+  final registeredMethods = <String, Map<String, DTDServiceCallback>>{};
   final _eventControllers = <String, StreamController<DTDEvent>>{};
   final subscribedStreams = <String>{};
   int getRegisteredServicesCallCount = 0;
@@ -40,8 +47,37 @@ class FakeDartToolingDaemon extends Fake implements DartToolingDaemon {
     dtdServices: <String>[],
   );
   RpcException? streamListenError;
+  Exception? postEventException;
+  Error? postEventError;
+  Future<DTDResponse> Function(
+    String? serviceName,
+    String methodName,
+    Map<String, Object?>? params,
+  )?
+  onCall;
 
   bool hasListener(String streamId) => _eventControllers[streamId]?.hasListener ?? false;
+
+  @override
+  Future<void> registerService(
+    String service,
+    String method,
+    DTDServiceCallback callback, {
+    Map<String, Object?>? capabilities,
+  }) async {
+    registeredMethods.putIfAbsent(service, () => <String, DTDServiceCallback>{})[method] = callback;
+  }
+
+  @override
+  Future<void> postEvent(String streamId, String eventKind, Map<String, Object?> eventData) async {
+    if (postEventException case final Exception error) {
+      throw error;
+    }
+    if (postEventError case final Error error) {
+      throw error;
+    }
+    postedEvents.add((streamId: streamId, eventKind: eventKind, eventData: eventData));
+  }
 
   @override
   Future<void> streamListen(String streamId) async {
@@ -85,6 +121,9 @@ class FakeDartToolingDaemon extends Fake implements DartToolingDaemon {
     String methodName, {
     Map<String, Object?>? params,
   }) async {
+    if (onCall case final handler?) {
+      return handler(serviceName, methodName, params);
+    }
     if (serviceName == 'Lsp' &&
         (methodName == 'dart/workspace/getFlutterWidgetPreviews' ||
             methodName == 'dart/textDocument/getFlutterWidgetPreviews')) {
@@ -111,6 +150,18 @@ class FakeDartToolingDaemon extends Fake implements DartToolingDaemon {
   }
 }
 
+DTDServiceCallback _callbackFor(WidgetPreviewDtdServices services, String method) {
+  for (final (String name, DTDServiceCallback callback) in services.services) {
+    if (name == method) {
+      return callback;
+    }
+  }
+  fail('Expected service method "$method" to be registered.');
+}
+
+Matcher _throwsRpcCode(int code) =>
+    throwsA(isA<RpcException>().having((RpcException e) => e.code, 'code', code));
+
 void main() {
   late FileSystem fs;
   late Logger logger;
@@ -119,6 +170,42 @@ void main() {
   late FlutterProject project;
   late WidgetPreviewDtdServices dtdServices;
 
+  WidgetPreviewDtdServices createServices({
+    bool addUuid = false,
+    DartToolingDaemon? dtd,
+    Future<DartToolingDaemon> Function(Uri dtdWsUri)? dtdConnector,
+    FlutterWidgetPreviews? Function()? lspPreviewsProvider,
+    Future<SyncPreviewsResponse> Function({required Duration timeout})? onSyncPreviews,
+    WidgetPreviewAnalytics? previewAnalytics,
+    FlutterProject? targetProject,
+    String projectRootPath = '/project',
+    Uri? Function()? webPreviewUriProvider,
+  }) {
+    return WidgetPreviewDtdServices(
+      addUuidToServiceName: addUuid,
+      dtd: dtd,
+      dtdConnector: dtdConnector,
+      dtdLauncher: FakeDtdLauncher(),
+      fs: fs,
+      logger: logger,
+      lspPreviewsProvider: lspPreviewsProvider ?? () => null,
+      onHotRestartPreviewerRequest: () {},
+      onSyncPreviews:
+          onSyncPreviews ??
+          ({required Duration timeout}) async => const SyncPreviewsResponse(
+            compileSuccess: true,
+            errorPreviewCount: 0,
+            fullRestart: false,
+            reloaded: false,
+          ),
+      previewAnalytics: previewAnalytics ?? FakeWidgetPreviewAnalytics(),
+      project: targetProject ?? project,
+      projectRootPath: projectRootPath,
+      shutdownHooks: shutdownHooks,
+      webPreviewUriProvider: webPreviewUriProvider ?? () => null,
+    );
+  }
+
   setUp(() {
     fs = MemoryFileSystem.test();
     logger = BufferLogger.test();
@@ -126,17 +213,7 @@ void main() {
     fakeDtd = FakeDartToolingDaemon();
     project = FlutterProject.fromDirectoryTest(fs.directory('project'));
 
-    dtdServices = WidgetPreviewDtdServices(
-      addUuidToServiceName: false,
-      dtd: fakeDtd,
-      dtdLauncher: FakeDtdLauncher(),
-      fs: fs,
-      logger: logger,
-      onHotRestartPreviewerRequest: () {},
-      previewAnalytics: FakeWidgetPreviewAnalytics(),
-      project: project,
-      shutdownHooks: shutdownHooks,
-    );
+    dtdServices = createServices(dtd: fakeDtd);
   });
 
   tearDown(() async {
@@ -306,5 +383,642 @@ void main() {
       ),
     );
     expect(fakeDtd.hasListener(WidgetPreviewDtdServices.kLspStream), isFalse);
+  });
+
+  group('DTD Types', () {
+    test('PreviewServiceInfo serialization', () {
+      const info = PreviewServiceInfo(
+        dtdUri: 'ws://127.0.0.1:42135/xyz',
+        previewService: 'widget-preview-123',
+        projectRoot: '/abs/path/to/project',
+        scaffoldConnected: true,
+        scaffoldService: 'PreviewScaffold-123',
+        scaffoldStream: 'WidgetPreviewScaffold-123',
+        webPreviewUri: 'http://127.0.0.1:8080',
+      );
+      expect(
+        info.toJson(),
+        equals(<String, Object?>{
+          PreviewServiceInfo.kType: PreviewServiceInfo.kTypeName,
+          PreviewServiceInfo.kDtdUri: 'ws://127.0.0.1:42135/xyz',
+          PreviewServiceInfo.kProjectRoot: '/abs/path/to/project',
+          PreviewServiceInfo.kPreviewService: 'widget-preview-123',
+          PreviewServiceInfo.kScaffoldService: 'PreviewScaffold-123',
+          PreviewServiceInfo.kScaffoldStream: 'WidgetPreviewScaffold-123',
+          PreviewServiceInfo.kWebPreviewUri: 'http://127.0.0.1:8080',
+          PreviewServiceInfo.kScaffoldConnected: true,
+        }),
+      );
+
+      const disconnectedInfo = PreviewServiceInfo(
+        dtdUri: 'ws://127.0.0.1:42135/xyz',
+        previewService: 'widget-preview',
+        projectRoot: '/abs/path/to/project',
+        scaffoldConnected: false,
+        scaffoldService: 'PreviewScaffold',
+        scaffoldStream: 'WidgetPreviewScaffold',
+      );
+      final Map<String, Object?> disconnectedJson = disconnectedInfo.toJson();
+      expect(disconnectedJson.containsKey(PreviewServiceInfo.kWebPreviewUri), isTrue);
+      expect(disconnectedJson[PreviewServiceInfo.kWebPreviewUri], isNull);
+    });
+
+    test('SyncPreviewsResponse serialization', () {
+      const okResponse = SyncPreviewsResponse(
+        compileSuccess: true,
+        errorPreviewCount: 0,
+        fullRestart: false,
+        reloaded: true,
+      );
+      expect(
+        okResponse.toJson(),
+        equals(<String, Object?>{
+          SyncPreviewsResponse.kType: SyncPreviewsResponse.kTypeName,
+          SyncPreviewsResponse.kReloaded: true,
+          SyncPreviewsResponse.kFullRestart: false,
+          SyncPreviewsResponse.kCompileSuccess: true,
+          SyncPreviewsResponse.kCompileError: null,
+          SyncPreviewsResponse.kErrorPreviewCount: 0,
+        }),
+      );
+
+      const failedResponse = SyncPreviewsResponse(
+        compileError: 'Failed to recompile application.',
+        compileSuccess: false,
+        errorPreviewCount: 2,
+        fullRestart: true,
+        reloaded: false,
+      );
+      expect(
+        failedResponse.toJson(),
+        equals(<String, Object?>{
+          SyncPreviewsResponse.kType: SyncPreviewsResponse.kTypeName,
+          SyncPreviewsResponse.kReloaded: false,
+          SyncPreviewsResponse.kFullRestart: true,
+          SyncPreviewsResponse.kCompileSuccess: false,
+          SyncPreviewsResponse.kCompileError: 'Failed to recompile application.',
+          SyncPreviewsResponse.kErrorPreviewCount: 2,
+        }),
+      );
+    });
+
+    test('PreviewEntry and PreviewListResponse serialization and round-trip', () {
+      const entry = PreviewEntry(
+        brightness: 'light',
+        column: 5,
+        functionName: 'cardPreview',
+        group: 'Default',
+        hasError: false,
+        height: 667.0,
+        id: 'package:my_app/card.dart::cardPreview',
+        libraryUri: 'package:my_app/card.dart',
+        line: 12,
+        name: 'Mobile Light',
+        packageName: 'my_app',
+        scriptUri: 'file:///abs/path/lib/card.dart',
+        width: 375.0,
+      );
+      final Map<String, Object?> entryJson = entry.toJson();
+      expect(
+        entryJson,
+        equals(<String, Object?>{
+          'id': 'package:my_app/card.dart::cardPreview',
+          'libraryUri': 'package:my_app/card.dart',
+          'scriptUri': 'file:///abs/path/lib/card.dart',
+          'packageName': 'my_app',
+          'functionName': 'cardPreview',
+          'multiPreviewIndex': null,
+          'line': 12,
+          'column': 5,
+          'group': 'Default',
+          'name': 'Mobile Light',
+          'width': 375.0,
+          'height': 667.0,
+          'textScaleFactor': null,
+          'brightness': 'light',
+          'hasError': false,
+          'errorMessage': null,
+        }),
+      );
+      expect(
+        PreviewEntry.fromJson(<String, Object?>{...entryJson, 'width': 375, 'height': 667})
+            .toJson(),
+        equals(entryJson),
+      );
+
+      const listResponse = PreviewListResponse(previews: <PreviewEntry>[entry]);
+      final Map<String, Object?> listJson = listResponse.toJson();
+      expect(listJson[PreviewListResponse.kType], PreviewListResponse.kTypeName);
+      final deserializedList = PreviewListResponse.fromDTDResponse(
+        DTDResponse('1', PreviewListResponse.kTypeName, listJson),
+      );
+      expect(deserializedList.toJson(), equals(listJson));
+      expect(deserializedList.previews.single.id, entry.id);
+    });
+
+    test(
+      'PreviewListResponse.fromDTDResponse rejects mismatched response types with INVALID_PARAMS',
+      () {
+        final wrongType = DTDResponse('1', 'WrongType', <String, Object?>{'type': 'WrongType'});
+        expect(
+          () => PreviewListResponse.fromDTDResponse(wrongType),
+          _throwsRpcCode(error_code.INVALID_PARAMS),
+        );
+      },
+    );
+  });
+
+  group('WidgetPreviewDtdServices Method Registration & Handlers', () {
+    test('builds matching service and stream names with and without UUID', () {
+      final WidgetPreviewDtdServices withoutUuid = createServices();
+      expect(withoutUuid.widgetPreviewService, 'widget-preview');
+      expect(withoutUuid.widgetPreviewScaffoldService, 'PreviewScaffold');
+      expect(withoutUuid.widgetPreviewScaffoldStream, 'WidgetPreviewScaffold');
+
+      final WidgetPreviewDtdServices withUuid = createServices(addUuid: true);
+      final String uuid = withUuid.serviceUuid;
+      expect(uuid, isNotEmpty);
+      expect(withUuid.widgetPreviewService, 'widget-preview-$uuid');
+      expect(withUuid.widgetPreviewScaffoldService, 'PreviewScaffold-$uuid');
+      expect(withUuid.widgetPreviewScaffoldStream, 'WidgetPreviewScaffold-$uuid');
+    });
+
+    test('registers expected DTD service methods', () {
+      final WidgetPreviewDtdServices services = createServices();
+      expect(
+        <String>{for (final (String name, _) in services.services) name},
+        equals(<String>{
+          WidgetPreviewDtdServices.kHotRestartPreviewer,
+          WidgetPreviewDtdServices.kIsWindows,
+          WidgetPreviewDtdServices.kResolveUri,
+          WidgetPreviewDtdServices.kSetPreference,
+          WidgetPreviewDtdServices.kGetPreference,
+          WidgetPreviewDtdServices.kGetDevToolsUri,
+          WidgetPreviewDtdServices.kGetServiceInfo,
+          WidgetPreviewDtdServices.kSyncPreviews,
+          WidgetPreviewDtdServices.kListPreviews,
+        }),
+      );
+    });
+
+    test('returns PreviewServiceInfo from getServiceInfo', () async {
+      final fakeDtd = FakeDartToolingDaemon();
+      addTearDown(fakeDtd.close);
+      final WidgetPreviewDtdServices services = createServices(
+        addUuid: true,
+        dtdConnector: (_) async => fakeDtd,
+        webPreviewUriProvider: () => Uri.parse('http://127.0.0.1:8080'),
+      );
+      await services.connect(dtdWsUri: Uri.parse('ws://127.0.0.1:54322/secret'));
+
+      final DTDServiceCallback callback = _callbackFor(
+        services,
+        WidgetPreviewDtdServices.kGetServiceInfo,
+      );
+      final Map<String, Object?> initial = await callback(
+        Parameters('getServiceInfo', <String, Object?>{}),
+      );
+      final String uuid = services.serviceUuid;
+      expect(initial[PreviewServiceInfo.kType], PreviewServiceInfo.kTypeName);
+      expect(initial[PreviewServiceInfo.kDtdUri], 'ws://127.0.0.1:54322/secret');
+      expect(initial[PreviewServiceInfo.kProjectRoot], '/project');
+      expect(initial[PreviewServiceInfo.kPreviewService], 'widget-preview-$uuid');
+      expect(initial[PreviewServiceInfo.kScaffoldService], 'PreviewScaffold-$uuid');
+      expect(initial[PreviewServiceInfo.kScaffoldStream], 'WidgetPreviewScaffold-$uuid');
+      expect(initial[PreviewServiceInfo.kWebPreviewUri], 'http://127.0.0.1:8080');
+      expect(initial[PreviewServiceInfo.kScaffoldConnected], isFalse);
+
+      fakeDtd.postFakeEvent(
+        services.widgetPreviewScaffoldStream,
+        WidgetPreviewDtdServices.kWidgetPreviewConnectedEvent,
+        const <String, Object?>{},
+      );
+      await pumpEventQueue();
+
+      final Map<String, Object?> connected = await callback(
+        Parameters('getServiceInfo', <String, Object?>{}),
+      );
+      expect(connected[PreviewServiceInfo.kScaffoldConnected], isTrue);
+    });
+
+    test('syncPreviews forwards timeout and validates parameters', () async {
+      Duration? receivedTimeout;
+      final WidgetPreviewDtdServices services = createServices(
+        onSyncPreviews: ({required Duration timeout}) async {
+          receivedTimeout = timeout;
+          return const SyncPreviewsResponse(
+            compileSuccess: true,
+            errorPreviewCount: 1,
+            fullRestart: false,
+            reloaded: true,
+          );
+        },
+      );
+      final DTDServiceCallback callback = _callbackFor(
+        services,
+        WidgetPreviewDtdServices.kSyncPreviews,
+      );
+
+      for (final params in <Map<String, Object?>?>[
+        null,
+        <String, Object?>{},
+        <String, Object?>{'timeoutMs': null},
+      ]) {
+        receivedTimeout = null;
+        final Map<String, Object?> response = await callback(Parameters('syncPreviews', params));
+        expect(
+          receivedTimeout,
+          const Duration(milliseconds: WidgetPreviewDtdServices.kDefaultSyncTimeoutMs),
+        );
+        expect(response[SyncPreviewsResponse.kType], SyncPreviewsResponse.kTypeName);
+        expect(response[SyncPreviewsResponse.kReloaded], isTrue);
+        expect(response[SyncPreviewsResponse.kErrorPreviewCount], 1);
+      }
+
+      await callback(Parameters('syncPreviews', <String, Object?>{'timeoutMs': 12500}));
+      expect(receivedTimeout, const Duration(milliseconds: 12500));
+
+      for (final invalidTimeout in const <Object>[-1, 'invalid']) {
+        await expectLater(
+          callback(Parameters('syncPreviews', <String, Object?>{'timeoutMs': invalidTimeout})),
+          _throwsRpcCode(error_code.INVALID_PARAMS),
+        );
+      }
+    });
+
+    test(
+      'tracks scaffoldConnected across Connected events, markScaffoldDisconnected, and timeouts',
+      () async {
+        const defaultTimeout = Duration(seconds: 5);
+        final fakeDtd = FakeDartToolingDaemon();
+        addTearDown(fakeDtd.close);
+        final fakeAnalytics = FakeWidgetPreviewAnalytics();
+        final WidgetPreviewDtdServices services = createServices(
+          dtdConnector: (_) async => fakeDtd,
+          previewAnalytics: fakeAnalytics,
+        );
+        await services.connect(dtdWsUri: Uri.parse('ws://127.0.0.1:54322/secret'));
+        expect(services.scaffoldConnected, isFalse);
+
+        var waiterCompleted = false;
+        final Future<void> initialWait = services
+            .waitForScaffoldConnected(timeout: defaultTimeout)
+            .then((_) {
+              waiterCompleted = true;
+            });
+        await pumpEventQueue();
+        expect(waiterCompleted, isFalse);
+
+        fakeDtd.postFakeEvent(
+          services.widgetPreviewScaffoldStream,
+          WidgetPreviewDtdServices.kWidgetPreviewConnectedEvent,
+          const <String, Object?>{},
+        );
+        await initialWait;
+        expect(waiterCompleted, isTrue);
+        expect(services.scaffoldConnected, isTrue);
+        expect(fakeAnalytics.reportPreviewerConnectedCount, 1);
+
+        await services.waitForScaffoldConnected(timeout: Duration.zero);
+
+        services.markScaffoldDisconnected();
+        expect(services.scaffoldConnected, isFalse);
+        await expectLater(
+          services.waitForScaffoldConnected(timeout: Duration.zero),
+          throwsA(isA<TimeoutException>()),
+        );
+        expect(services.scaffoldConnected, isFalse);
+
+        final Future<void> secondWait = services.waitForScaffoldConnected(timeout: defaultTimeout);
+        fakeDtd.postFakeEvent(
+          services.widgetPreviewScaffoldStream,
+          WidgetPreviewDtdServices.kWidgetPreviewConnectedEvent,
+          const <String, Object?>{},
+        );
+        await secondWait;
+        expect(services.scaffoldConnected, isTrue);
+        expect(fakeAnalytics.reportPreviewerConnectedCount, 2);
+
+        services.markScaffoldDisconnected();
+        expect(services.scaffoldConnected, isFalse);
+        final Future<void> restoredWait = services.waitForScaffoldConnected(
+          timeout: defaultTimeout,
+        );
+        services.markScaffoldConnected();
+        await restoredWait;
+        expect(services.scaffoldConnected, isTrue);
+        expect(fakeAnalytics.reportPreviewerConnectedCount, 2);
+      },
+    );
+
+    test(
+      'postPreviewReloaded emits PreviewReloaded and ignores disconnected or closed DTD',
+      () async {
+        await createServices().postPreviewReloaded(fullRestart: false);
+
+        final fakeDtd = FakeDartToolingDaemon();
+        addTearDown(fakeDtd.close);
+        final WidgetPreviewDtdServices services = createServices(
+          addUuid: true,
+          dtdConnector: (_) async => fakeDtd,
+        );
+        await services.connect(dtdWsUri: Uri.parse('ws://127.0.0.1:54322/secret'));
+
+        await services.postPreviewReloaded(fullRestart: false);
+        await services.postPreviewReloaded(fullRestart: true);
+        expect(fakeDtd.postedEvents, hasLength(2));
+        expect(fakeDtd.postedEvents.first.streamId, services.widgetPreviewScaffoldStream);
+        expect(
+          fakeDtd.postedEvents.first.eventKind,
+          WidgetPreviewDtdServices.kPreviewReloadedEvent,
+        );
+        expect(
+          fakeDtd.postedEvents.first.eventData,
+          equals(const <String, Object?>{WidgetPreviewDtdServices.kFullRestart: false}),
+        );
+        expect(fakeDtd.postedEvents.last.streamId, services.widgetPreviewScaffoldStream);
+        expect(fakeDtd.postedEvents.last.eventKind, WidgetPreviewDtdServices.kPreviewReloadedEvent);
+        expect(
+          fakeDtd.postedEvents.last.eventData,
+          equals(const <String, Object?>{WidgetPreviewDtdServices.kFullRestart: true}),
+        );
+
+        fakeDtd.postEventException = RpcException(
+          RpcErrorCodes.kConnectionFailed,
+          'Connection closed',
+        );
+        await services.postPreviewReloaded(fullRestart: false);
+
+        fakeDtd
+          ..postEventException = null
+          ..postEventError = StateError('The client is closed.');
+        await services.postPreviewReloaded(fullRestart: true);
+      },
+    );
+
+    test('listPreviews syncs when requested, delegates to scaffold getPreviews when connected, '
+        'and falls back to LSP metadata when disconnected or failed compilation', () async {
+      final lspPreviews = FlutterWidgetPreviews(
+        namespaces: const <String, String>{},
+        previews: <FlutterWidgetPreviewDetails>[
+          FlutterWidgetPreviewDetails(
+            functionName: 'cardPreview',
+            hasError: false,
+            dependencyHasErrors: false,
+            isBuilder: false,
+            isMultiPreview: false,
+            packageName: 'my_app',
+            position: const Position(character: 5, line: 12),
+            previewAnnotation:
+                "const _i4.Preview(group: 'Cards', name: 'Mobile Light', "
+                'size: _i5.Size(375, 667.0), textScaleFactor: 1.25, '
+                'brightness: _i5.Brightness.light)',
+            scriptUri: Uri.parse('file:///project/lib/card.dart'),
+            libraryUri: Uri.parse('package:my_app/card.dart'),
+          ),
+          FlutterWidgetPreviewDetails(
+            functionName: 'brokenPreview',
+            hasError: true,
+            dependencyHasErrors: false,
+            isBuilder: false,
+            isMultiPreview: false,
+            packageName: 'my_app',
+            position: const Position(character: 1, line: 30),
+            previewAnnotation: 'const _i4.Preview()',
+            scriptUri: Uri.parse('file:///project/lib/broken.dart'),
+            libraryUri: Uri.parse('package:my_app/broken.dart'),
+          ),
+          FlutterWidgetPreviewDetails(
+            functionName: 'outsideLibPreview',
+            hasError: false,
+            dependencyHasErrors: false,
+            isBuilder: false,
+            isMultiPreview: false,
+            position: const Position(character: 1, line: 4),
+            previewAnnotation: 'const _i4.Preview()',
+            scriptUri: Uri.parse('file:///project/test/preview_test.dart'),
+            libraryUri: Uri.parse('test/preview_test.dart'),
+          ),
+        ],
+        scriptUris: <Uri>[
+          Uri.parse('file:///project/lib/card.dart'),
+          Uri.parse('file:///project/lib/broken.dart'),
+        ],
+      );
+      final fakeDtd = FakeDartToolingDaemon();
+      addTearDown(fakeDtd.close);
+
+      var syncCallCount = 0;
+      var syncCompileSuccess = true;
+      final scaffoldCalls = <Map<String, Object?>?>[];
+      var throwServiceDisappeared = false;
+      var returnNullLspPreviews = false;
+
+      const scaffoldEntry = PreviewEntry(
+        brightness: 'dark',
+        column: 5,
+        functionName: 'cardPreviews',
+        group: 'Cards',
+        hasError: false,
+        height: 667.0,
+        id: 'package:my_app/card.dart::cardPreviews#0',
+        libraryUri: 'package:my_app/card.dart',
+        line: 12,
+        multiPreviewIndex: 0,
+        name: 'Dark Variant',
+        packageName: 'my_app',
+        scriptUri: 'file:///project/lib/card.dart',
+        width: 375.0,
+      );
+
+      final WidgetPreviewDtdServices services = createServices(
+        addUuid: true,
+        dtdConnector: (_) async => fakeDtd,
+        lspPreviewsProvider: () => returnNullLspPreviews ? null : lspPreviews,
+        onSyncPreviews: ({required Duration timeout}) async {
+          syncCallCount++;
+          return SyncPreviewsResponse(
+            compileError: syncCompileSuccess ? null : 'Compile failed',
+            compileSuccess: syncCompileSuccess,
+            errorPreviewCount: syncCompileSuccess ? 0 : 1,
+            fullRestart: false,
+            reloaded: syncCompileSuccess,
+          );
+        },
+      );
+      fakeDtd.onCall =
+          (String? serviceName, String methodName, Map<String, Object?>? params) async {
+            if (serviceName == services.widgetPreviewScaffoldService &&
+                methodName == WidgetPreviewDtdServices.kGetPreviews) {
+              if (throwServiceDisappeared) {
+                throw RpcException(RpcErrorCodes.kServiceDisappeared, 'Service disappeared');
+              }
+              scaffoldCalls.add(params);
+              return DTDResponse(
+                '1',
+                PreviewListResponse.kTypeName,
+                const PreviewListResponse(previews: <PreviewEntry>[scaffoldEntry]).toJson(),
+              );
+            }
+            throw UnimplementedError('Unexpected call: $serviceName.$methodName');
+          };
+
+      await services.connect(dtdWsUri: Uri.parse('ws://127.0.0.1:54322/secret'));
+      final DTDServiceCallback listCallback = _callbackFor(
+        services,
+        WidgetPreviewDtdServices.kListPreviews,
+      );
+
+      final PreviewListResponse fallbackAll = PreviewListResponse.fromJson(
+        await listCallback(Parameters('listPreviews', <String, Object?>{})),
+      );
+      expect(syncCallCount, 1);
+      expect(scaffoldCalls, isEmpty);
+      expect(
+        fallbackAll.previews.map((PreviewEntry e) => e.id).toList(),
+        equals(<String>[
+          'package:my_app/broken.dart::brokenPreview',
+          'package:my_app/card.dart::cardPreview',
+        ]),
+      );
+      final PreviewEntry brokenFallback = fallbackAll.previews.first;
+      expect(brokenFallback.hasError, isTrue);
+      expect(brokenFallback.errorMessage, 'package:my_app/broken.dart has errors!');
+      expect(brokenFallback.group, 'Invalid Previews');
+
+      final PreviewEntry cardFallback = fallbackAll.previews.last;
+      expect(cardFallback.hasError, isFalse);
+      expect(cardFallback.errorMessage, isNull);
+      expect(cardFallback.group, 'Default');
+      expect(cardFallback.name, isNull);
+      expect(cardFallback.width, isNull);
+      expect(cardFallback.height, isNull);
+      expect(cardFallback.textScaleFactor, isNull);
+      expect(cardFallback.brightness, isNull);
+
+      final PreviewListResponse filteredFallback = PreviewListResponse.fromJson(
+        await listCallback(
+          Parameters('listPreviews', <String, Object?>{
+            'fileUri': 'package:my_app/card.dart',
+            'sync': false,
+          }),
+        ),
+      );
+      expect(syncCallCount, 1);
+      expect(filteredFallback.previews.single.id, 'package:my_app/card.dart::cardPreview');
+
+      services.markScaffoldConnected();
+      final PreviewListResponse connectedList = PreviewListResponse.fromJson(
+        await listCallback(
+          Parameters('listPreviews', <String, Object?>{'fileUri': 'file:///project/lib/card.dart'}),
+        ),
+      );
+      expect(syncCallCount, 2);
+      expect(
+        scaffoldCalls,
+        equals(<Map<String, Object?>?>[
+          <String, Object?>{'fileUri': 'file:///project/lib/card.dart'},
+        ]),
+      );
+      expect(
+        connectedList.previews.map((PreviewEntry e) => e.toJson()).toList(),
+        equals(<Map<String, Object?>>[scaffoldEntry.toJson()]),
+      );
+
+      syncCompileSuccess = false;
+      final PreviewListResponse compileFailed = PreviewListResponse.fromJson(
+        await listCallback(Parameters('listPreviews', <String, Object?>{})),
+      );
+      expect(syncCallCount, 3);
+      expect(scaffoldCalls, hasLength(1));
+      expect(compileFailed.previews, hasLength(2));
+
+      syncCompileSuccess = true;
+      throwServiceDisappeared = true;
+      final PreviewListResponse disappeared = PreviewListResponse.fromJson(
+        await listCallback(Parameters('listPreviews', <String, Object?>{'sync': false})),
+      );
+      expect(syncCallCount, 3);
+      expect(disappeared.previews, hasLength(2));
+
+      returnNullLspPreviews = true;
+      final PreviewListResponse emptyFallback = PreviewListResponse.fromJson(
+        await listCallback(Parameters('listPreviews', <String, Object?>{'sync': false})),
+      );
+      expect(emptyFallback.previews, isEmpty);
+    });
+
+    test('connect leaves dtdUri null when connection fails', () async {
+      final WidgetPreviewDtdServices services = createServices(
+        dtdConnector: (_) => Future<DartToolingDaemon>.error(Exception('Connection refused')),
+      );
+      await expectLater(
+        services.connect(dtdWsUri: Uri.parse('ws://127.0.0.1:1')),
+        throwsA(isA<Exception>()),
+      );
+      expect(services.dtdUri, isNull);
+    });
+
+    test('listPreviews matches symlinked fileUri against scriptUri', () async {
+      final fakeDtd = FakeDartToolingDaemon();
+      addTearDown(fakeDtd.close);
+      final File realFile = (fs.directory(
+        '/real/app/lib',
+      )..createSync(recursive: true)).childFile('main.dart')..writeAsStringSync('');
+      final Link symlinkFile = fs.link(
+        (fs.directory('/link/app/lib')..createSync(recursive: true)).childFile('main.dart').path,
+      )..createSync(realFile.path);
+
+      final WidgetPreviewDtdServices services = createServices(
+        dtd: fakeDtd,
+        lspPreviewsProvider: () => FlutterWidgetPreviews(
+          namespaces: const <String, String>{},
+          previews: <FlutterWidgetPreviewDetails>[
+            FlutterWidgetPreviewDetails(
+              dependencyHasErrors: false,
+              functionName: 'myPreview',
+              hasError: false,
+              isBuilder: false,
+              isMultiPreview: false,
+              libraryUri: Uri.parse('package:my_app/main.dart'),
+              packageName: 'my_app',
+              position: const Position(character: 1, line: 5),
+              previewAnnotation: 'const Preview()',
+              scriptUri: realFile.uri,
+            ),
+          ],
+          scriptUris: <Uri>[realFile.uri],
+        ),
+      );
+
+      final PreviewListResponse response = PreviewListResponse.fromJson(
+        await _callbackFor(services, WidgetPreviewDtdServices.kListPreviews)(
+          Parameters('listPreviews', <String, Object?>{
+            'fileUri': fs.file(symlinkFile.path).uri.toString(),
+            'sync': false,
+          }),
+        ),
+      );
+      expect(response.previews.single.functionName, 'myPreview');
+
+      final forwardedFileUris = <Object?>[];
+      fakeDtd.onCall =
+          (String? serviceName, String methodName, Map<String, Object?>? params) async {
+            forwardedFileUris.add(params?[WidgetPreviewDtdServices.kFileUri]);
+            return DTDResponse(
+              '1',
+              PreviewListResponse.kTypeName,
+              const PreviewListResponse(previews: <PreviewEntry>[]).toJson(),
+            );
+          };
+      services.markScaffoldConnected();
+      await _callbackFor(services, WidgetPreviewDtdServices.kListPreviews)(
+        Parameters('listPreviews', <String, Object?>{
+          'fileUri': fs.file(symlinkFile.path).uri.toString(),
+          'sync': false,
+        }),
+      );
+      expect(forwardedFileUris, equals(<Object?>[realFile.uri.toString()]));
+    });
   });
 }

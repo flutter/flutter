@@ -113,9 +113,13 @@ void main() {
       dtdConnection.onEvent(WidgetPreviewDtdServices.kWidgetPreviewScaffoldStreamRoot).listen((
         DTDEvent event,
       ) {
+        if (event.kind != WidgetPreviewDtdServices.kWidgetPreviewConnectedEvent) {
+          return;
+        }
         expect(event.stream, WidgetPreviewDtdServices.kWidgetPreviewScaffoldStreamRoot);
-        expect(event.kind, 'Connected');
-        completer.complete();
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
       });
       await dtdConnection.streamListen(WidgetPreviewDtdServices.kWidgetPreviewScaffoldStreamRoot);
 
@@ -167,8 +171,10 @@ void main() {
       dtdConnection.onEvent(WidgetPreviewDtdServices.kWidgetPreviewScaffoldStreamRoot).listen((
         DTDEvent event,
       ) {
+        if (event.kind != WidgetPreviewDtdServices.kWidgetPreviewConnectedEvent) {
+          return;
+        }
         expect(event.stream, WidgetPreviewDtdServices.kWidgetPreviewScaffoldStreamRoot);
-        expect(event.kind, 'Connected');
         if (firstConnection) {
           firstConnection = false;
           runFlutterClean(tempDir);
@@ -187,7 +193,9 @@ void main() {
           return;
         }
         // The second `Connected` event should come after the previewer is hot restarted successfully.
-        completer.complete();
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
       });
       await dtdConnection.streamListen(WidgetPreviewDtdServices.kWidgetPreviewScaffoldStreamRoot);
 
