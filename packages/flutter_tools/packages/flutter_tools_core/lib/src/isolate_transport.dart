@@ -12,12 +12,13 @@ import 'dart:async';
 ///
 /// When a `const Map` (`_ConstMap`) crosses an `Isolate.spawnUri` isolate-group
 /// boundary and does not already exist in the receiver's constant table,
-/// `MapMessageDeserializationCluster` leaves its `_hashMask` at `0`. Indexing
-/// the received map then trips `dart:_compact_hash` assertions under
-/// `--enable-asserts` and silently misses lookups (`null` / `false`) in release
-/// mode. In addition, view/cast wrappers such as `CastMap` cannot be sent
-/// across isolate groups at all. Iterating `Map.entries` avoids indexing
-/// `_ConstMap` while materializing plain mutable maps and lists.
+/// `MapMessageDeserializationCluster` leaves its `_hashMask` at `0` (see
+/// https://github.com/dart-lang/sdk/issues/65235). Indexing the received map
+/// then trips `dart:_compact_hash` assertions under `--enable-asserts` and
+/// silently misses lookups (`null` / `false`) in release mode. In addition,
+/// view/cast wrappers such as `CastMap` cannot be sent across isolate groups at
+/// all. Iterating `Map.entries` avoids indexing `_ConstMap` while materializing
+/// plain mutable maps and lists.
 ///
 /// This sanitizer is total: maps whose keys are all [String]s are copied into
 /// `Map<String, Object?>`, and maps containing non-[String] or `null` keys are
