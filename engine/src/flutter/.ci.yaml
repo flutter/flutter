@@ -74,7 +74,7 @@ targets:
       config_name: linux_android_emulator
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
     timeout: 90
 
@@ -246,7 +246,7 @@ targets:
       config_name: linux_host_engine
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
     # Do not remove(https://github.com/flutter/flutter/issues/144644)
     # Scheduler will fail to get the platform
@@ -287,7 +287,7 @@ targets:
       config_name: linux_host_engine_test
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
     # Do not remove(https://github.com/flutter/flutter/issues/144644)
     # Scheduler will fail to get the platform
@@ -489,7 +489,7 @@ targets:
       config_name: mac_host_engine
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       $flutter/osx_sdk : >-
         {
