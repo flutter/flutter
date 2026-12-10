@@ -519,6 +519,92 @@ workspace:
       expect(detector.projectRoot.path, realProjectDir.path);
       expect(watchedPath, realProjectDir.path);
     });
+
+    test(
+      'syncPreviews returns null without falling back to DTD when queued behind dispose',
+      () async {
+        final analysisGate = Completer<void>();
+        fakeAnalysisServer.waitForAnalysisGate = analysisGate;
+        fakeDtd.shouldThrow = true;
+
+        // Hold detector.mutex inside _onFileSystemEvent while analysis is in flight.
+        fakeWatcher.emitEvent(WatchEvent(ChangeType.MODIFY, _kDartFilePath));
+        await pumpEventQueue();
+
+        // Queue dispose() (which nulls _analysisServer) followed by syncPreviews().
+        final Future<void> disposeFuture = detector.dispose();
+        final Future<FlutterWidgetPreviews?> syncFuture = detector.syncPreviews();
+
+        analysisGate.complete();
+        await disposeFuture;
+
+        expect(await syncFuture, isNull);
+        expect(fakeDtd.waitForAnalysisCallCount, 0);
+      },
+    );
+
+    test(
+      'syncPreviews returns null when shutdown begins while waitForAnalysis is in flight',
+      () async {
+        final analysisGate = Completer<void>();
+        fakeAnalysisServer.waitForAnalysisGate = analysisGate;
+
+        final Future<FlutterWidgetPreviews?> syncFuture = detector.syncPreviews();
+        await pumpEventQueue();
+
+        shutdownHooks.addShutdownHook(() async {
+          fakeAnalysisServer.shouldThrow = true;
+          analysisGate.complete();
+        });
+        await shutdownHooks.runShutdownHooks(logger);
+
+        expect(await syncFuture, isNull);
+      },
+    );
+
+    test('awaits async onPubspecChangeDetected inside mutex', () async {
+      await detector.dispose();
+
+      final pubspecGate = Completer<void>();
+      var pubspecCompleted = false;
+      var queuedRanAfterPubspec = false;
+
+      detector = LspPreviewDetector(
+        dtd: fakeDtd,
+        onChangeDetected: detectedChanges.add,
+        onPubspecChangeDetected: (String path) async {
+          await pubspecGate.future;
+          pubspecCompleted = true;
+        },
+        previewAnalytics: previewAnalytics,
+        project: project,
+        suppressAnalytics: false,
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(),
+          fs: fs,
+          logger: logger,
+          platform: platform,
+          processManager: FakeProcessManager.any(),
+          shutdownHooks: shutdownHooks,
+        ),
+        analysisServerFactory: () async => fakeAnalysisServer,
+        watcherBuilder: (_) => fakeWatcher,
+      );
+      await detector.initialize();
+
+      fakeWatcher.emitEvent(WatchEvent(ChangeType.MODIFY, '/project/pubspec.yaml'));
+      await pumpEventQueue();
+
+      final Future<void> guardedFuture = detector.mutex.runGuarded(() {
+        queuedRanAfterPubspec = pubspecCompleted;
+      });
+      await pumpEventQueue();
+      expect(queuedRanAfterPubspec, isFalse);
+
+      pubspecGate.complete();
+      await guardedFuture;
+      expect(queuedRanAfterPubspec, isTrue);
+    });
   });
 
   group('$WidgetPreviewSubCommandBase.getRootProject', () {
@@ -607,6 +693,7 @@ class FakeWatcher extends Fake implements Watcher {
 class FakeAnalysisServer extends Fake implements AnalysisServer {
   int waitForAnalysisCallCount = 0;
   bool shouldThrow = false;
+  Completer<void>? waitForAnalysisGate;
 
   @override
   Future<void> start() async {}
@@ -619,6 +706,9 @@ class FakeAnalysisServer extends Fake implements AnalysisServer {
 
   @override
   Future<void> waitForAnalysis({Duration delay = const Duration(milliseconds: 100)}) async {
+    if (waitForAnalysisGate case final Completer<void> gate) {
+      await gate.future;
+    }
     if (shouldThrow) {
       throw StateError('Fake analysis server error');
     }
