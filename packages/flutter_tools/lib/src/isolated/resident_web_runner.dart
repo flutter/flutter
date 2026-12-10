@@ -145,6 +145,40 @@ class ResidentWebRunner extends ResidentRunner {
       debuggingOptions.startPaused ||
       useDwdsWebSocketConnection;
 
+  /// Whether a hot reload leaves the app paused until a client resumes it.
+  ///
+  /// The tool sets `pause_isolates_on_start` when the app is started with
+  /// `--start-paused`. While it is set, DWDS pauses the app after a hot
+  /// reload and sends a `PausePostRequest` event, so that a debugger can
+  /// update its breakpoints before the new code runs. The reload only
+  /// finishes once the app is resumed. DWDS does not pause after a hot
+  /// reload over its WebSocket connection.
+  bool get _reloadLeavesAppPaused =>
+      debuggingOptions.startPaused &&
+      debuggingOptions.debuggingEnabled &&
+      !useDwdsWebSocketConnection;
+
+  /// Resumes the app that DWDS paused at the end of a hot reload, which
+  /// finishes the reload.
+  ///
+  /// Used when the caller did not ask to be paused after the reload, the
+  /// same way the VM only pauses after a reload when asked to. Otherwise the
+  /// reassemble that follows waits for a resume that a caller waiting for
+  /// the reload to complete never sends.
+  /// See https://github.com/flutter/flutter/issues/189432.
+  Future<void> _resumeAfterReload(String isolateId) async {
+    try {
+      await _vmService.service.resume(isolateId);
+    } on vmservice.RPCError catch (e) {
+      // Another client, such as a debug adapter that also received the
+      // `PausePostRequest`, may have resumed the app first.
+      if (e.code != vmservice.RPCErrorKind.kIsolateMustBePaused.code) {
+        rethrow;
+      }
+      logger.printTrace('The app was already resumed after hot reload.');
+    }
+  }
+
   /// Whether the tool launches (and therefore owns a DevTools protocol
   /// connection to) a Chromium instance for this run.
   ///
@@ -538,9 +572,10 @@ class ResidentWebRunner extends ResidentRunner {
               return _handleNoClientsAvailable();
             }
 
+            final String isolateId = vm.isolates!.first.id!;
             vmservice.ReloadReport report;
             try {
-              report = await _vmService.service.reloadSources(vm.isolates!.first.id!);
+              report = await _vmService.service.reloadSources(isolateId);
             } on vmservice.RPCError catch (e) {
               // DWDS throws an RPC error with kIsolateCannotReload code when there are no
               // browser clients currently connected during a hot reload operation.
@@ -567,6 +602,9 @@ class ResidentWebRunner extends ResidentRunner {
                 logger.printError(reason.toString());
               }
               return OperationResult(1, reloadFailedMessage);
+            }
+            if (_reloadLeavesAppPaused && pause != true) {
+              await _resumeAfterReload(isolateId);
             }
             await evictDirtyAssets();
             String? failedReassemble;
