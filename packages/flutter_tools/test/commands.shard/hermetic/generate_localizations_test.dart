@@ -449,6 +449,65 @@ format: false
     expect(content, contains(r"one: '$count item',"));
   });
 
+  test('use-intl4x is forwarded from the command line', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
+{
+  "itemCount": "{count,plural, =0{no items} one{{count} item} other{{count} items}}",
+  "@itemCount": {
+    "description": "Sample description"
+  }
+}''');
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    await createTestCommandRunner(command).run(<String>['gen-l10n', '--use-intl4x']);
+
+    final File baseOutputFile = fileSystem.file(
+      fileSystem.path.join('lib', 'l10n', 'app_localizations.dart'),
+    );
+    expect(baseOutputFile.existsSync(), isTrue);
+    final String baseContent = baseOutputFile.readAsStringSync();
+    expect(baseContent, contains("import 'package:intl4x/locale.dart' as intl_locale;"));
+    expect(baseContent, isNot(contains("import 'package:intl/intl.dart'")));
+
+    final File outputFile = fileSystem.file(
+      fileSystem.path.join('lib', 'l10n', 'app_localizations_en.dart'),
+    );
+    expect(outputFile.existsSync(), isTrue);
+    final String content = outputFile.readAsStringSync();
+    expect(content, contains('intl_plural.PluralRules(locale: intlLocale).select('));
+    expect(content, contains('count == 0'));
+  });
+
+  test('use-intl4x is read from l10n.yaml', () async {
+    final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
+      ..createSync(recursive: true);
+    arbFile.writeAsStringSync('''
+{
+  "helloWorld": "Hello, World!",
+  "@helloWorld": {
+    "description": "Sample description"
+  }
+}''');
+    fileSystem.file('l10n.yaml').writeAsStringSync('''
+use-intl4x: true
+''');
+    final File pubspecFile = fileSystem.file('pubspec.yaml')..createSync();
+    pubspecFile.writeAsStringSync(BasicProjectWithFlutterGen().pubspec);
+    final command = GenerateLocalizationsCommand(toolContext: toolContext);
+    await createTestCommandRunner(command).run(<String>['gen-l10n']);
+
+    final File baseOutputFile = fileSystem.file(
+      fileSystem.path.join('lib', 'l10n', 'app_localizations.dart'),
+    );
+    expect(
+      baseOutputFile.readAsStringSync(),
+      contains("import 'package:intl4x/locale.dart' as intl_locale;"),
+    );
+  });
+
   test('throw when generate: false when run with l10n.yaml', () async {
     final File arbFile = fileSystem.file(fileSystem.path.join('lib', 'l10n', 'app_en.arb'))
       ..createSync(recursive: true);

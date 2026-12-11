@@ -100,6 +100,150 @@ abstract class @(class) {
 @(delegateClass)
 ''';
 
+const fileTemplateIntl4x = '''
+@(header)import 'dart:async';
+
+@(requiresFoundationImport)
+import 'package:flutter/widgets.dart';
+@(localizationsPackageImport)
+import 'package:intl4x/locale.dart' as intl_locale;
+
+@(messageClassImports)
+
+// ignore_for_file: type=lint
+
+/// Callers can lookup localized strings with an instance of @(class)
+/// returned by `@(class).of(context)`.
+///
+/// Applications need to include `@(class).delegate()` in their app's
+/// `localizationDelegates` list, and the locales they support in the app's
+/// `supportedLocales` list. For example:
+///
+/// ```dart
+/// import '@(importFile)';
+///
+/// return MaterialApp(
+///   localizationsDelegates: @(class).localizationsDelegates,
+///   supportedLocales: @(class).supportedLocales,
+///   home: MyApplicationHome(),
+/// );
+/// ```
+///
+/// ## Update pubspec.yaml
+///
+/// Please make sure to update your pubspec.yaml to include the following
+/// packages:
+///
+/// ```yaml
+/// dependencies:
+///   # Internationalization support.
+///   flutter_localizations:
+///     sdk: flutter
+///   intl4x: any
+///
+///   # Rest of dependencies
+/// ```
+///
+/// ## iOS Applications
+///
+/// iOS applications define key application metadata, including supported
+/// locales, in an Info.plist file that is built into the application bundle.
+/// To configure the locales supported by your app, you’ll need to edit this
+/// file.
+///
+/// First, open your project’s ios/Runner.xcworkspace Xcode workspace file.
+/// Then, in the Project Navigator, open the Info.plist file under the Runner
+/// project’s Runner folder.
+///
+/// Next, select the Information Property List item, select Add Item from the
+/// Editor menu, then select Localizations from the pop-up menu.
+///
+/// Select and expand the newly-created Localizations item then, for each
+/// locale your application supports, add a new item and select the locale
+/// you wish to add from the pop-up menu in the Value field. This list should
+/// be consistent with the languages listed in the @(class).supportedLocales
+/// property.
+abstract class @(class) {
+  @(class)(String locale) : this._(intl_locale.Locale.parse(locale.replaceAll('_', '-')));
+
+  @(class)._(this.intlLocale) : localeName = intlLocale.toLanguageTag().replaceAll('-', '_');
+
+  final String localeName;
+  final intl_locale.Locale intlLocale;
+
+  static @(class)@(canBeNullable) of(BuildContext context) {
+    return Localizations.of<@(class)>(context, @(class))@(needsNullCheck);
+  }
+
+  static const LocalizationsDelegate<@(class)> delegate = _@(class)Delegate();
+
+  /// A list of this localizations delegate along with the default localizations
+  /// delegates.
+  ///
+  /// Returns a list of localizations delegates containing this delegate along with
+  /// @(defaultLocalizationsDelegates).
+  ///
+  /// Additional delegates can be added by appending to this list in
+  /// MaterialApp. This list does not have to be used at all if a custom list
+  /// of delegates is preferred or required.
+  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates = <LocalizationsDelegate<dynamic>>[
+    delegate,
+    ...@(defaultLocalizationsDelegates),
+  ];
+
+  /// A list of this localizations delegate's supported locales.
+  static const List<Locale> supportedLocales = <Locale>[
+    @(supportedLocales)
+  ];
+
+@(methods)}
+
+@(delegateClass)
+''';
+
+const numberFormatIntl4xTemplate = '''
+    final intl_number.NumberFormat @(placeholder)NumberFormat = @(formatter);
+    final String @(placeholder)String = @(placeholder)NumberFormat.format(@(placeholder));
+''';
+
+const dateFormatIntl4xTemplate = '''
+    final @(formatterType) @(placeholder)DateFormat = @(formatter);
+    final String @(placeholder)String = @(placeholder)DateFormat.format(@(placeholder));
+''';
+
+const pluralVariableIntl4xTemplate = '''
+    String @(varName) = @(explicitPluralCases)intl_plural.PluralRules(locale: intlLocale).select(
+      @(count),
+@(pluralLogicArgs)
+    );''';
+
+const selectVariableIntl4xTemplate = '''
+    String @(varName) = switch (@(choice)) {
+@(selectCases)
+    };''';
+
+const dateVariableIntl4xTemplate = '''
+    String @(varName) = @(formatter).format(@(argument));''';
+
+const classFileTemplateIntl4x = '''
+@(header)// ignore: unused_import
+import 'package:intl4x/datetime_format.dart' as intl_datetime;
+// ignore: unused_import
+import 'package:intl4x/number_format.dart' as intl_number;
+// ignore: unused_import
+import 'package:intl4x/plural_rules.dart' as intl_plural;
+import '@(fileName)';
+
+// ignore_for_file: type=lint
+
+/// The translations for @(language) (`@(localeName)`).
+class @(class) extends @(baseClass) {
+  @(class)([String locale = '@(localeName)']) : super(locale);
+
+@(methods)
+}
+@(subclasses)''';
+
 const numberFormatPositionalTemplate = '''
     final intl.NumberFormat @(placeholder)NumberFormat = intl.NumberFormat.@(format)(localeName);
     final String @(placeholder)String = @(placeholder)NumberFormat.format(@(placeholder));

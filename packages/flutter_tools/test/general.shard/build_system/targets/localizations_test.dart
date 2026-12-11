@@ -50,6 +50,7 @@ preferred-supported-locales: en_US
 required-resource-attributes: false
 nullable-getter: false
 use-explicit-plural-values: true
+use-intl4x: true
 ''');
 
     final LocalizationOptions options = parseLocalizationsOptionsFromYAML(
@@ -71,6 +72,7 @@ use-explicit-plural-values: true
     expect(options.requiredResourceAttributes, false);
     expect(options.nullableGetter, false);
     expect(options.useExplicitPluralValues, true);
+    expect(options.useIntl4x, true);
   });
 
   test('parseLocalizationsOptions refuses synthetic-package: true', () async {
