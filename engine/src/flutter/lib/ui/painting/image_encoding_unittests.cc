@@ -595,6 +595,46 @@ TEST(ImageEncodingImpellerTest, ConvertDlImageToSkImageTextureSizeMismatch) {
   EXPECT_TRUE(did_call);
 }
 
+TEST(ImageEncodingImpellerTest,
+     ConvertDlImageToSkImageKeepsContextAliveUntilSkImageReleased) {
+  sk_sp<MockDlImage> image(new MockDlImage());
+  EXPECT_CALL(*image, GetSize)  //
+      .WillRepeatedly(Return(DlISize(16, 16)));
+
+  impeller::TextureDescriptor desc;
+  desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+  desc.size = {16, 16};
+  auto texture = std::make_shared<MockTexture>(desc);
+  EXPECT_CALL(*texture, GetSize)  //
+      .WillRepeatedly(Return(desc.size));
+  EXPECT_CALL(*image, GetImpellerTexture(::testing::_))
+      .WillOnce(Return(texture));
+  std::vector<uint8_t> buffer;
+  buffer.reserve(16 * 16 * 4);
+  auto context = MakeConvertDlImageToSkImageContext(buffer);
+  std::weak_ptr<impeller::Context> weak_context = context;
+
+  sk_sp<SkImage> sk_image;
+  MockSnapshotDelegate snapshot_delegate;
+  EXPECT_CALL(snapshot_delegate, MakeRenderContextCurrent)
+      .WillRepeatedly(Return(true));
+  ImageEncodingImpeller::ConvertDlImageToSkImage(
+      image,
+      [&sk_image](const absl::StatusOr<sk_sp<SkImage>>& result) {
+        ASSERT_TRUE(result.ok());
+        ASSERT_TRUE(result.value());
+        sk_image = result.value();
+      },
+      snapshot_delegate.GetWeakPtr(), context);
+  ASSERT_TRUE(sk_image);
+
+  context.reset();
+  EXPECT_FALSE(weak_context.expired());
+
+  sk_image.reset();
+  EXPECT_TRUE(weak_context.expired());
+}
+
 namespace {
 // For an IO-owned image and the given context, returns the thread that reads
 // back the image's texture: `raster_thread` or `io_thread`.

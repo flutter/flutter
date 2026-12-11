@@ -5,12 +5,14 @@
 #ifndef FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_ALLOCATOR_VK_H_
 #define FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_ALLOCATOR_VK_H_
 
+#include "impeller/base/resource_tracker.h"
 #include "impeller/core/allocator.h"
 #include "impeller/renderer/backend/vulkan/context_vk.h"
 #include "impeller/renderer/backend/vulkan/device_buffer_vk.h"
 #include "impeller/renderer/backend/vulkan/device_holder_vk.h"
 #include "impeller/renderer/backend/vulkan/vk.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 
@@ -42,16 +44,26 @@ class AllocatorVK final : public Allocator {
  private:
   friend class ContextVK;
 
+  std::shared_ptr<ResourceTracker> tracker_ =
+      std::make_shared<ResourceTracker>();
   UniqueAllocatorVMA allocator_;
   UniquePoolVMA staging_buffer_pool_;
   std::weak_ptr<Context> context_;
   std::weak_ptr<DeviceHolderVK> device_holder_;
   ISize max_texture_size_;
-  bool is_valid_ = false;
+  std::atomic<bool> is_valid_{false};
   bool supports_memoryless_textures_ = false;
   // TODO(jonahwilliams): figure out why CI can't create these buffer pools.
   bool created_buffer_pool_ = true;
   vk::PhysicalDeviceMemoryProperties memory_properties_;
+
+  /// Invalidate all live VMA-backed textures and buffers and destroy the
+  /// underlying VmaPool and VmaAllocator while VkDevice is still valid.
+  void Invalidate();
+
+  /// Acquire a shared lifecycle lock if the tracker has not shut down and the
+  /// VMA allocator is still valid. Returns an unlocked lock otherwise.
+  std::shared_lock<std::shared_mutex> LockIfValid() const;
 
   AllocatorVK(std::weak_ptr<Context> context,
               uint32_t vulkan_api_version,

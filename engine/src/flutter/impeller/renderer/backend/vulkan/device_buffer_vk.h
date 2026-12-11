@@ -6,8 +6,10 @@
 #define FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_DEVICE_BUFFER_VK_H_
 
 #include <memory>
+#include <optional>
 
 #include "impeller/base/backend_cast.h"
+#include "impeller/base/resource_tracker.h"
 #include "impeller/core/device_buffer.h"
 #include "impeller/renderer/backend/vulkan/resource_manager_vk.h"
 #include "impeller/renderer/backend/vulkan/vma.h"
@@ -21,7 +23,8 @@ class DeviceBufferVK final : public DeviceBuffer,
                  std::weak_ptr<Context> context,
                  UniqueBufferVMA buffer,
                  VmaAllocationInfo info,
-                 bool is_host_coherent);
+                 bool is_host_coherent,
+                 std::shared_ptr<ResourceTracker> tracker);
 
   // |DeviceBuffer|
   ~DeviceBufferVK() override;
@@ -35,18 +38,29 @@ class DeviceBufferVK final : public DeviceBuffer,
   friend class AllocatorVK;
 
   struct BufferResource {
+    std::shared_ptr<ResourceTracker> tracker;
     UniqueBufferVMA buffer;
     VmaAllocationInfo info = {};
 
     BufferResource() = default;
 
-    BufferResource(UniqueBufferVMA p_buffer, VmaAllocationInfo p_info)
-        : buffer(std::move(p_buffer)), info(p_info) {}
+    BufferResource(UniqueBufferVMA p_buffer,
+                   VmaAllocationInfo p_info,
+                   std::shared_ptr<ResourceTracker> p_tracker)
+        : tracker(std::move(p_tracker)),
+          buffer(std::move(p_buffer)),
+          info(p_info) {}
 
-    BufferResource(BufferResource&& o) {
-      std::swap(o.buffer, buffer);
-      std::swap(o.info, info);
+    BufferResource(BufferResource&& o) noexcept
+        : tracker(std::move(o.tracker)),
+          buffer(std::move(o.buffer)),
+          info(o.info) {
+      o.info = {};
     }
+
+    ~BufferResource();
+
+    static void Invalidate(void* ptr);
 
     BufferResource(const BufferResource&) = delete;
 
@@ -54,8 +68,11 @@ class DeviceBufferVK final : public DeviceBuffer,
   };
 
   std::weak_ptr<Context> context_;
+  std::shared_ptr<ResourceTracker> tracker_;
   UniqueResourceVKT<BufferResource> resource_;
   bool is_host_coherent_ = false;
+
+  std::optional<std::shared_lock<std::shared_mutex>> LockIfValid() const;
 
   // |DeviceBuffer|
   uint8_t* OnGetContents() const override;
