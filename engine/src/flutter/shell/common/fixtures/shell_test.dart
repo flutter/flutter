@@ -669,7 +669,7 @@ external void _notifyChildIsolateReady(int exitPortId);
 Image? _retainedVulkanImage;
 
 void _survivingChildIsolateMain(SendPort readyPort) {
-  final ReceivePort exitPort = ReceivePort();
+  final exitPort = ReceivePort();
   readyPort.send(exitPort.sendPort);
   exitPort.first.then((_) {
     exitPort.close();
@@ -679,9 +679,9 @@ void _survivingChildIsolateMain(SendPort readyPort) {
 @pragma('vm:entry-point')
 Future<void> vulkanTeardownWithSurvivingChildIsolate() async {
   _retainedVulkanImage = _createTestVulkanImage();
-  final ReceivePort readyPort = ReceivePort();
+  final readyPort = ReceivePort();
   await Isolate.spawn(_survivingChildIsolateMain, readyPort.sendPort);
-  final SendPort childExitPort = (await readyPort.first) as SendPort;
+  final childExitPort = (await readyPort.first) as SendPort;
   readyPort.close();
   _notifyChildIsolateReady(childExitPort.nativePort);
 }
