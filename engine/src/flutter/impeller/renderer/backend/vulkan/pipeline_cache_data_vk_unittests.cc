@@ -2,9 +2,17 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <vector>
+
 #include "flutter/fml/build_config.h"
 #include "flutter/fml/file.h"
+#include "flutter/fml/mapping.h"
 #include "flutter/testing/testing.h"
+#include "impeller/base/validation.h"
 #include "impeller/playground/playground_test.h"
 #include "impeller/renderer/backend/vulkan/capabilities_vk.h"
 #include "impeller/renderer/backend/vulkan/context_vk.h"
@@ -109,6 +117,57 @@ TEST(PipelineCacheDataVKTest, WritesIncompleteCacheData) {
   ASSERT_GE(mapping->GetSize(), sizeof(header));
   std::memcpy(&header, mapping->GetMapping(), sizeof(header));
   ASSERT_EQ(mapping->GetSize(), sizeof(header) + header.data_size);
+}
+
+TEST(PipelineCacheDataVKTest, RejectsPayloadDeclaredPastEndOfFile) {
+  fml::ScopedTemporaryDirectory temp_dir;
+  VkPhysicalDeviceProperties props = {};
+  props.deviceID = 10u;
+  props.vendorID = 11u;
+  props.driverVersion = 12u;
+
+  auto write_cache = [&](size_t payload_bytes, uint64_t declared_size) {
+    std::vector<uint8_t> bytes(sizeof(PipelineCacheHeaderVK) + payload_bytes,
+                               0xABu);
+    const PipelineCacheHeaderVK header(props, declared_size);
+    std::memcpy(bytes.data(), &header, sizeof(header));
+    fml::DataMapping data(std::move(bytes));
+    ASSERT_TRUE(
+        fml::WriteAtomically(temp_dir.fd(), "flutter.impeller.vkcache", data));
+  };
+
+  ScopedValidationDisable disable_validation;
+
+  // Declared payload exceeds remaining mapped bytes by one.
+  write_cache(/*payload_bytes=*/4u, /*declared_size=*/5u);
+  EXPECT_EQ(PipelineCacheDataRetrieve(temp_dir.fd(), props), nullptr);
+
+  // Declared payload is far larger than file (and exceeds 32-bit size_t).
+  write_cache(/*payload_bytes=*/4u, std::numeric_limits<uint64_t>::max());
+  EXPECT_EQ(PipelineCacheDataRetrieve(temp_dir.fd(), props), nullptr);
+}
+
+TEST(PipelineCacheDataVKTest, AcceptsPayloadMatchingFileRemainder) {
+  fml::ScopedTemporaryDirectory temp_dir;
+  VkPhysicalDeviceProperties props = {};
+  props.deviceID = 10u;
+  props.vendorID = 11u;
+  props.driverVersion = 12u;
+
+  constexpr std::array<uint8_t, 4> kPayload = {0x11u, 0x22u, 0x33u, 0x44u};
+  std::vector<uint8_t> bytes(sizeof(PipelineCacheHeaderVK) + kPayload.size());
+  const PipelineCacheHeaderVK header(props, kPayload.size());
+  std::memcpy(bytes.data(), &header, sizeof(header));
+  std::memcpy(bytes.data() + sizeof(header), kPayload.data(), kPayload.size());
+  fml::DataMapping data(std::move(bytes));
+  ASSERT_TRUE(
+      fml::WriteAtomically(temp_dir.fd(), "flutter.impeller.vkcache", data));
+
+  auto mapping = PipelineCacheDataRetrieve(temp_dir.fd(), props);
+  ASSERT_NE(mapping, nullptr);
+  ASSERT_EQ(mapping->GetSize(), kPayload.size());
+  EXPECT_EQ(
+      std::memcmp(mapping->GetMapping(), kPayload.data(), kPayload.size()), 0);
 }
 
 using PipelineCacheDataVKPlaygroundTest = PlaygroundTest;
