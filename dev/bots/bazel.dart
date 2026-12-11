@@ -550,6 +550,22 @@ List<String> bazelSuiteSlice(Iterable<String> tests, {required int index, requir
   return <String>[for (var i = index - 1; i < sorted.length; i += total) sorted[i]];
 }
 
+/// What a shard runs of a suite whose tests are parts of the shard itself
+/// ([BazelShard.addParts]): the tests [select] takes of [tests], which it is
+/// given in the order of their labels.
+///
+/// The long-running web shard's parts are numbered in their names with as
+/// many digits each (`web_long_running_07`), so that order is the parts'
+/// own, and a numbered subshard's contiguous share of them
+/// ([selectIndexOfTotalSubshard]) is the share of the shard's runs it takes
+/// without --bazel, where a part is a run.
+List<String> bazelSuiteParts(
+  Iterable<String> tests,
+  List<String> Function(List<String> parts) select,
+) {
+  return select(tests.toList()..sort());
+}
+
 /// The test files of [files] that no batch of a suite names, in the order
 /// of [files]: [files] are a step's own list, paths relative to
 /// [packageDirectory] (the project's, by its repository path:
@@ -658,12 +674,22 @@ class _BatchSuite {
   final Future<void> Function(List<String> files) orElse;
 }
 
+/// A suite of parts and what takes a shard's share of them
+/// ([BazelShard.addParts]).
+class _PartSuite {
+  _PartSuite(this.suite, this.select);
+
+  final String suite;
+  final List<String> Function(List<String> parts) select;
+}
+
 /// A shard's tests under Bazel: the suites and test files it runs in one
 /// `bazelisk test`, and the test files that have no Bazel target, which run
 /// as they do without --bazel.
 class BazelShard {
   final List<String> _suites = <String>[];
   final List<_BatchSuite> _batches = <_BatchSuite>[];
+  final List<_PartSuite> _parts = <_PartSuite>[];
   final List<_CoveredFiles> _covered = <_CoveredFiles>[];
   final List<_CoveredStep> _steps = <_CoveredStep>[];
   final List<String> _environment = <String>[];
@@ -726,6 +752,19 @@ class BazelShard {
     Map<String, String> goldenEnvironment = const <String, String>{},
   }) {
     _batches.add(_BatchSuite(suite, packageDirectory, files, subshard, goldenEnvironment, orElse));
+  }
+
+  /// [suite] is a suite of parts: tests that are each a part of what the
+  /// shard runs without --bazel, and none a test file's -- the long-running
+  /// web shard, `//packages/flutter_tools:web_long_running_shard`, whose
+  /// tests are this script itself run for one numbered subshard of the
+  /// shard each. The shard runs the parts [select] takes of them
+  /// ([bazelSuiteParts]): every one, or a numbered subshard's. Bazel's
+  /// answer decides, so a dry run, which asks nothing, names the suite
+  /// whole. The parts report nothing to ResultDB, as the shard's runs do
+  /// not.
+  void addParts(String suite, {required List<String> Function(List<String> parts) select}) {
+    _parts.add(_PartSuite(suite, select));
   }
 
   /// [suites] (test_suite labels of one package, `//dev/bots:tests`) cover
@@ -843,6 +882,17 @@ class BazelShard {
           await batches.orElse(remainder);
         }
       }
+    }
+    for (final _PartSuite parts in _parts) {
+      if (dryRun) {
+        targets.add(parts.suite);
+        continue;
+      }
+      final Set<String>? tests = await _queryTests(bazelisk, <String>[parts.suite]);
+      if (tests == null) {
+        return;
+      }
+      targets.addAll(bazelSuiteParts(tests, parts.select));
     }
     if (_covered.isNotEmpty) {
       Set<String>? available;

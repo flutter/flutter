@@ -213,6 +213,46 @@ void main() {
     });
   });
 
+  group('bazelSuiteParts', () {
+    // The fifty parts, as a query gives them: in no order.
+    final parts = <String>[
+      for (var part = 50; part >= 1; part -= 1)
+        '//packages/flutter_tools:web_long_running_${part.toString().padLeft(2, '0')}',
+    ];
+
+    test('gives the parts in the order of their numbers', () {
+      late List<String> given;
+      final List<String> taken = bazelSuiteParts(parts, (List<String> sorted) {
+        given = sorted;
+        return sorted;
+      });
+      expect(taken, hasLength(50));
+      expect(given.first, '//packages/flutter_tools:web_long_running_01');
+      expect(given[9], '//packages/flutter_tools:web_long_running_10');
+      expect(given.last, '//packages/flutter_tools:web_long_running_50');
+    });
+
+    test("a numbered subshard's share is the share of the runs it takes without --bazel", () {
+      // The third of five subshards takes the 21st to the 30th of fifty runs
+      // (selectTestsForSubShard, by which the shard cuts its runs), and the
+      // 21st to the 30th part.
+      final (int start, int end) = selectTestsForSubShard(
+        testCount: 50,
+        subShardIndex: 3,
+        subShardCount: 5,
+      );
+      expect((start, end), (20, 30));
+      final List<String> taken = bazelSuiteParts(
+        parts,
+        (List<String> sorted) => sorted.sublist(start, end),
+      );
+      expect(taken, <String>[
+        for (var part = 21; part <= 30; part += 1)
+          '//packages/flutter_tools:web_long_running_$part',
+      ]);
+    });
+  });
+
   group("the long-running web shard's chromedriver and browser", () {
     test('the port is 4444 unless the variable names one', () {
       expect(WebTestsSuite.chromeDriverPort(<String, String>{}), 4444);
