@@ -125,6 +125,10 @@ if (enable_unittests) {
     if (host_os == "mac") {
       fixtures += [ "/System/Library/Fonts/Apple Color Emoji.ttc" ]
     }
+
+    if (is_win) {
+      fixtures += [ "//flutter/third_party/skia/resources/fonts/test_glyphs-glyf_colr_1.ttf" ]
+    }
   }
 
   executable("txt_benchmarks") {
@@ -160,6 +164,10 @@ if (enable_unittests) {
 
     if (is_mac || is_ios) {
       sources += [ "tests/platform_mac_tests.cc" ]
+    }
+
+    if (is_win) {
+      sources += [ "tests/platform_windows_tests.cc" ]
     }
 
     public_configs = [ ":txt_config" ]
