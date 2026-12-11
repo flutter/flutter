@@ -278,7 +278,7 @@ class HotRunner extends ResidentRunner {
     bool needsFullRestart = true,
   }) async {
     if (_anyDeferredDevice) {
-      throw StateError(
+      throwToolExit(
         'Attaching to a device with a deferred service protocol connection is not yet supported.',
       );
     }
@@ -1123,7 +1123,7 @@ class HotRunner extends ResidentRunner {
           ),
         );
       }
-      return OperationResult(1, 'DevFS synchronization failed');
+      return OperationResult(1, 'DevFS synchronization failed', updateFSReport: updatedDevFS);
     }
 
     final extraTimings = <OperationResultExtraTiming>[];

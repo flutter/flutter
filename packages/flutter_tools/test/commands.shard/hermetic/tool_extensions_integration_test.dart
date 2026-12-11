@@ -28,6 +28,7 @@ import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -62,10 +63,12 @@ void main() {
         featureFlags: featureFlags,
       );
       final configCommand = ConfigCommand(
-        androidContext: FakeAndroidContext(),
-        toolContext: toolContext,
-        featureFlags: featureFlags,
-        extensionManager: manager,
+        context: TestConfigCommandContext(
+          androidContext: FakeAndroidContext(),
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        ),
       );
       final runner = TestFlutterCommandRunner(
         toolContext: toolContext,
@@ -152,10 +155,12 @@ void main() {
         featureFlags: featureFlags,
       );
       final configCommand = ConfigCommand(
-        androidContext: FakeAndroidContext(),
-        toolContext: toolContext,
-        featureFlags: featureFlags,
-        extensionManager: manager,
+        context: TestConfigCommandContext(
+          androidContext: FakeAndroidContext(),
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        ),
       );
       final runner = TestFlutterCommandRunner(
         toolContext: toolContext,
@@ -258,10 +263,12 @@ void main() {
         featureFlags: featureFlags,
       );
       final configCommand = ConfigCommand(
-        androidContext: FakeAndroidContext(),
-        toolContext: toolContext,
-        featureFlags: featureFlags,
-        extensionManager: manager,
+        context: TestConfigCommandContext(
+          androidContext: FakeAndroidContext(),
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        ),
       );
       final runner = TestFlutterCommandRunner(
         toolContext: toolContext,
@@ -308,7 +315,7 @@ void main() {
         logger: logger,
       );
       final probeCommand = _ExtensionDevicesProbeCommand(
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(featureFlags: featureFlags, toolContext: toolContext),
         discovery: discovery,
       );
       final runner = TestFlutterCommandRunner(
@@ -398,8 +405,8 @@ dev_dependencies:
   });
 }
 
-final class _ExtensionDevicesProbeCommand extends FlutterCommand {
-  _ExtensionDevicesProbeCommand({required super.toolContext, required this.discovery});
+final class _ExtensionDevicesProbeCommand extends FlutterCommand<FlutterCommandContext> {
+  _ExtensionDevicesProbeCommand({required super.context, required this.discovery});
 
   final ExtensionDevices discovery;
   List<Device> discoveredDevices = const <Device>[];
