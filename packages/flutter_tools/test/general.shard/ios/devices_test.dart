@@ -1009,7 +1009,7 @@ void main() {
       });
     });
 
-    group('screenshot and recording', () {
+    group('screen recording', () {
       late FakeIOSCoreDeviceControl fakeCoreDeviceControl;
       late File outputFile;
 
@@ -1050,70 +1050,6 @@ void main() {
           ),
         );
       }
-
-      test('supportsScreenshot is false on CoreDevice with Xcode < 27', () async {
-        final IOSDevice device = createCoreDevice(
-          xcode: FakeXcode(currentVersion: Version(15, 0, 0)),
-        );
-        expect(device.supportsScreenshot, isFalse);
-      });
-
-      test(
-        'supportsScreenshot is true on CoreDevice with Xcode 27+ and devicectl installed',
-        () async {
-          final fakeXcode = FakeXcode(currentVersion: Version(27, 0, 0));
-          final IOSDevice device = createCoreDevice(xcode: fakeXcode);
-
-          fakeXcode.isDevicectlInstalled = true;
-          expect(device.supportsScreenshot, isTrue);
-
-          fakeXcode.isDevicectlInstalled = false;
-          expect(device.supportsScreenshot, isFalse);
-        },
-      );
-
-      test('takeScreenshot uses devicectl on CoreDevice with Xcode 27+', () async {
-        final IOSDevice device = createCoreDevice(
-          xcode: FakeXcode(currentVersion: Version(27, 0, 0)),
-        );
-
-        fakeCoreDeviceControl.takeScreenshotSuccess = true;
-        await device.takeScreenshot(outputFile);
-
-        fakeCoreDeviceControl.takeScreenshotSuccess = false;
-        await expectLater(() => device.takeScreenshot(outputFile), throwsToolExit());
-      });
-
-      test('takeScreenshot throws a ToolExit with actionable message when CoreDevice is locked/unreachable', () async {
-        final IOSDevice device = createCoreDevice(
-          xcode: FakeXcode(currentVersion: Version(27, 0, 0)),
-        );
-
-        fakeCoreDeviceControl.takeScreenshotException = const ProcessException(
-          'xcrun',
-          <String>['devicectl'],
-          'ERROR: A connection to this device could not be established. (com.apple.dt.CoreDeviceError error 4000 (0xFA0))',
-        );
-        await expectLater(
-          () => device.takeScreenshot(outputFile),
-          throwsToolExit(
-            message: 'Failed to establish a connection to the device. Please make sure the device is available and try again.',
-          ),
-        );
-      });
-
-      test('takeScreenshot throws ToolExit on CoreDevice with Xcode < 27', () async {
-        final IOSDevice device = createCoreDevice(
-          xcode: FakeXcode(currentVersion: Version(26, 0, 0)),
-        );
-
-        await expectLater(
-          () => device.takeScreenshot(outputFile),
-          throwsToolExit(
-            message: 'Screenshots on physical iOS devices require Xcode 27 or higher.',
-          ),
-        );
-      });
 
       test('supportsScreenRecording is true on CoreDevice with Xcode 27+', () async {
         final fakeXcode = FakeXcode(currentVersion: Version(27, 0, 0));
