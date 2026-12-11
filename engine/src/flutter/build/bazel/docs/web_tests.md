@@ -152,8 +152,9 @@ bundle or set is an edit to felt_config.yaml and a run of the converter.
 
 The browsers' system libraries come from the build, not the host. Chrome
 and Firefox ship their own libraries but load the platform's from the
-system -- GTK, NSS, X11, ALSA, D-Bus, fontconfig, some eighty shared
-objects (`LD_DEBUG=libs`) -- and a test took them from whatever the host
+system -- GTK, NSS, X11, ALSA, D-Bus, some eighty shared
+objects (`LD_DEBUG=libs`); Firefox fontconfig too, of which Chrome links a
+copy of its own -- and a test took them from whatever the host
 had. The build sysroot the engine compiles against (`@sysroot_linux_x64`,
 Chromium's Debian bullseye tarball) names every one of them but cannot
 supply them: Chromium strips its sysroot's shared objects to stubs for
@@ -308,7 +309,7 @@ file's compile builds and no browser from the recipe. It runs beside
 felt's own `Linux run firefox suites`, which stays until this step has run
 on the bots. Chrome's suites and Safari's are felt's own run alone, over
 the bundles those builds compile; Chrome's send their screenshots to
-Flutter Gold from the bot, which a Bazel run does not do.
+Flutter Gold from the bot.
 
 ## Screenshots: compared with Flutter Gold's baselines
 
@@ -391,9 +392,9 @@ five.
 then looks for Gold, does not reach it from a test without the network, and
 compares nothing, and the baselines are not fetched. A set that could not be
 fetched whole holds nothing, with a note in the build's output, until the
-next move of HEAD. Nothing is sent to Gold from a Bazel run: on CI Chrome's
-suites, the ones that take screenshots, are felt's own run, which sends
-them as before.
+next move of HEAD. A test sends nothing to Gold: what goes there from a
+Bazel run the tests record, and a step after them sends ("Screenshots for
+Flutter Gold", below).
 
 The screenshots are compared on a Linux host only
 (`//build_defs/web:screenshot_comparisons`). The baselines are what the
@@ -408,3 +409,45 @@ by at most 7 levels a channel; without them all 69 passed. So on a host
 that is not Linux the baselines are not fetched and a screenshot is
 compared with nothing, as with the comparisons off;
 `--//build_defs/web:screenshot_comparisons_on_any_host` compares there too.
+
+## Screenshots for Flutter Gold: recorded, then sent
+
+Gold has the baselines because felt's run on a bot sends every screenshot
+there: at the comparison that takes it, with `goldctl`, under the suite's
+keys and with the comparison's tolerance. In a pull request's presubmit it
+goes as that pull request's, and what Gold does not accept waits for
+triage; after a merge it goes as the main branch's, and an image Gold does
+not accept fails the run. A test never fails for a screenshot there. Under
+Bazel a test may run on a worker that reaches nothing, so the two halves are
+apart:
+
+- `--//build_defs/web:record_screenshots` has the tests **record**. felt
+  runs with `--record-screenshots=<the test's outputs>/screenshots`
+  (`felt_test_run.sh`), under which `compareImage` writes each screenshot
+  with the parameters of its comparison -- `<name>.png` and
+  `<name>.png.json`: its number of pixels, the fraction of them that may
+  differ, and by how much -- and compares nothing. The baselines are not
+  fetched, and nothing of Gold is among the tests' inputs. The file
+  `no_gold` names records nothing: its pictures are not the ones Gold has
+  (above).
+- `bazel run //engine/src/flutter/lib/web_ui:send_screenshots --
+  --testlogs=<bazel info bazel-testlogs>` **sends** what the tests left
+  there (`dev/send_screenshots.dart`), from a LUCI task that has `goldctl`:
+  through felt's own Skia Gold client, a client for each set of keys
+  (`FELT_CONFIG`'s `gold_keys`), each screenshot with its record's
+  parameters -- what felt's run gives `goldctl`. After a merge every
+  screenshot is sent. In a pull request's presubmit a screenshot is left
+  out when Gold already accepts its image for its test: its digest, the MD5
+  of its pixels, is among the positive ones of Gold's expectations, the
+  pull request's own triage included (one request). That is what `goldctl`
+  itself checks first. Every other screenshot goes to Gold, which compares
+  it within the tolerance and holds what it does not accept for triage, as
+  it does for felt's. `--all` sends every screenshot there too, and so does
+  a run that could not fetch the expectations. `--dry-run` sends nothing
+  and says what would be sent, on any machine.
+
+Measured in December 2026 over Chrome's 616 tests on the RBE workers: 1,339
+screenshots recorded, of which 1,337 carried a digest Gold accepted for
+their test. A presubmit would have sent the other 2:
+`ui_sample_text_chinese` under the two multi-threaded renderers, where one
+glyph came from another fallback font than in any of Gold's images.

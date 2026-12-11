@@ -6,8 +6,9 @@
 
 The pinned browsers (@chrome, @firefox: build_defs/repositories/browsers.bzl)
 ship their own libraries but load the platform's from the system: GTK, NSS,
-X11, ALSA, D-Bus, fontconfig and the rest (`objdump -p chrome | grep
-NEEDED`), which a test took from whatever the host had. The engine's build
+X11, ALSA, D-Bus and the rest (`objdump -p chrome | grep NEEDED`; Firefox
+fontconfig and FreeType too, of which Chrome links copies of its own), which
+a test took from whatever the host had. The engine's build
 sysroot (@sysroot_linux_x64, Chromium's Debian bullseye tarball) names
 every one of them but cannot supply them: its shared objects are stubs,
 the code stripped out, for linking only. So the build fetches the same
@@ -37,9 +38,10 @@ script writes a `fonts.conf` naming that font directory alone and
 including those rules, with a cache directory of the test's own, as
 `FONTCONFIG_FILE` -- so a rendering depends on no font of the host (the
 web engine's WebParagraph tests measure Arial, and get the same metrics
-everywhere), and the sysroot's fontconfig scans a dozen files rather than
-the host's hundreds (it cannot read the host's caches, a newer format,
-and rebuilt one per test). The tests' own fonts (the web engine's
+everywhere), and fontconfig -- the sysroot's in Firefox, Chrome's own copy
+in Chrome, which reads the same file -- scans a dozen files rather than
+the host's hundreds (the sysroot's cannot read the host's caches, a newer
+format, and rebuilt one per test). The tests' own fonts (the web engine's
 FontManifest, its fallback fonts) are the engine's, loaded by the page,
 and unaffected.
 
