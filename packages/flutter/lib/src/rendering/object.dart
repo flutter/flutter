@@ -2219,6 +2219,20 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
   /// Override in subclasses with children and call the visitor for each child.
   void visitChildren(RenderObjectVisitor visitor) {}
 
+  /// Calls visitor for each immediate child of this render object, in the
+  /// order in which the children are read.
+  ///
+  /// By default this is the order of [visitChildren]. A render object that
+  /// shows its children in another order than it keeps them overrides this:
+  /// one that lays out its children from the bottom to the top, or one that
+  /// keeps some of its children in a separate list.
+  ///
+  /// The order is only meaningful after this render object has been laid out.
+  ///
+  /// Text plugins use this order to put the texts of a page in document
+  /// order.
+  void visitChildrenInReadingOrder(RenderObjectVisitor visitor) => visitChildren(visitor);
+
   /// The object responsible for creating this render object.
   ///
   /// Used in debug messages.

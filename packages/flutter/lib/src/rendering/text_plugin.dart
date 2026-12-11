@@ -88,8 +88,11 @@ abstract class TextPlugin {
   /// texts are in the render tree.
   ///
   /// A text comes before another if, under their lowest common ancestor, the
-  /// branch that holds it is visited first by [RenderObject.visitChildren].
-  /// The positions of the texts on screen are not used.
+  /// branch that holds it is visited first by
+  /// [RenderObject.visitChildrenInReadingOrder]. That is the order of the
+  /// children, except where a parent shows its children in another order: a
+  /// reversed list, a column that lays out upwards, and the kept-alive items
+  /// of a lazy list. The positions of the texts on screen are not used.
   ///
   /// A plugin that goes through its texts in order, such as a search that
   /// moves to the next match, sorts them with this. The framework does not
@@ -121,11 +124,11 @@ abstract class TextPlugin {
       }
     }
 
-    // Walks the marked branches from each root, in the order of the children.
+    // Walks the marked branches from each root, in reading order.
     final sorted = <TextDelegate>[];
     void visit(RenderObject node) {
       sorted.addAll(delegatesOf[node] ?? const <TextDelegate>[]);
-      node.visitChildren((RenderObject child) {
+      node.visitChildrenInReadingOrder((RenderObject child) {
         if (marked.contains(child)) {
           visit(child);
         }

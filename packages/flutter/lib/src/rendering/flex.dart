@@ -528,6 +528,20 @@ class RenderFlex extends RenderBox
     }
   }
 
+  /// Visits the children from the last to the first if this is a vertical
+  /// flex whose [verticalDirection] is [VerticalDirection.up], because the
+  /// last child is then the one at the top.
+  @override
+  void visitChildrenInReadingOrder(RenderObjectVisitor visitor) {
+    if (direction == Axis.vertical && verticalDirection == VerticalDirection.up) {
+      for (RenderBox? child = lastChild; child != null; child = childBefore(child)) {
+        visitor(child);
+      }
+      return;
+    }
+    visitChildren(visitor);
+  }
+
   /// Determines the order to lay children out vertically and how to interpret
   /// `start` and `end` in the vertical direction.
   ///
