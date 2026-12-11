@@ -129,6 +129,75 @@ void main() {
   });
 
   test(
+    'flutter run --use-application-binary launches prebuilt binary on extension device with engine switches and entrypoint args',
+    () async {
+      final Directory projectDir = tempHome.childDirectory('custom_app_prebuilt');
+      if (projectDir.existsSync()) {
+        projectDir.deleteSync(recursive: true);
+      }
+      projectDir.childDirectory('linux').createSync(recursive: true);
+      projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: custom_app_prebuilt
+environment:
+  sdk: ^3.0.0
+''');
+
+      final File envOutFile = projectDir.childFile('prebuilt_env.txt');
+      final File envTmpFile = projectDir.childFile('prebuilt_env.txt.tmp');
+      final File prebuiltScript = projectDir.childFile('prebuilt_app.sh')
+        ..writeAsStringSync('''
+#!/bin/sh
+trap '' TERM
+{
+  echo "ARGS=\$*"
+  echo "SWITCHES=\$FLUTTER_ENGINE_SWITCHES"
+  echo "SWITCH_1=\$FLUTTER_ENGINE_SWITCH_1"
+  echo "SWITCH_2=\$FLUTTER_ENGINE_SWITCH_2"
+} > "${envTmpFile.path}" && mv "${envTmpFile.path}" "${envOutFile.path}"
+exit 0
+''');
+      await processManager.run(<String>['chmod', '+x', prebuiltScript.path]);
+
+      final ProcessResult runResult = await processManager.run(
+        <String>[
+          flutterBin,
+          'run',
+          '-d',
+          'custom_linux_device',
+          '--release',
+          '--no-resident',
+          '--no-pub',
+          '--use-application-binary=${prebuiltScript.path}',
+          '--route=/custom-route',
+          '--dart-entrypoint-args=--custom-arg',
+        ],
+        workingDirectory: projectDir.path,
+        environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
+      );
+
+      expect(
+        runResult.exitCode,
+        0,
+        reason: 'stdout: ${runResult.stdout}\nstderr: ${runResult.stderr}',
+      );
+      final stopwatch = Stopwatch()..start();
+      while (!envOutFile.existsSync() && stopwatch.elapsed < const Duration(seconds: 10)) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(
+        envOutFile.existsSync(),
+        isTrue,
+        reason: 'stdout: ${runResult.stdout}\nstderr: ${runResult.stderr}',
+      );
+      final String captured = envOutFile.readAsStringSync();
+      expect(captured, contains('ARGS=--custom-arg'));
+      expect(captured, contains('SWITCH_1=enable-dart-profiling=true'));
+      expect(captured, contains('SWITCH_2=route=/custom-route'));
+    },
+    skip: !isLinux, // [intended] Linux prototype device only registers on Linux hosts.
+  );
+
+  test(
     'flutter emulators does not expose prototype emulators or alter built-in behavior when enabled',
     () async {
       final String missingAndroidSdk = tempHome.childDirectory('missing_android_sdk').path;

@@ -1058,6 +1058,17 @@ abstract class EngineCachedArtifact extends CachedArtifact {
   /// Return a list of (directory path, download URL path) tuples.
   List<List<String>> getBinaryDirs();
 
+  /// Called after the zip archive downloaded from [url] has been extracted to [location].
+  ///
+  /// [archive] is the downloaded zip archive, which is deleted at some point after this returns.
+  /// Subclasses may override this to record additional information about the archive.
+  @protected
+  Future<void> onBinaryArchiveExtracted({
+    required Uri url,
+    required File archive,
+    required Directory location,
+  }) async {}
+
   /// A list of cache directory paths to which the LICENSE file should be copied.
   List<String> getLicenseDirs();
 
@@ -1109,7 +1120,12 @@ abstract class EngineCachedArtifact extends CachedArtifact {
       final Directory dir = fileSystem.directory(fileSystem.path.join(location.path, cacheDir));
 
       final String friendlyName = urlPath.replaceAll('/artifacts.zip', '').replaceAll('.zip', '');
-      await artifactUpdater.downloadZipArchive(friendlyName, Uri.parse(url + urlPath), dir);
+      await artifactUpdater.downloadZipArchive(
+        friendlyName,
+        Uri.parse(url + urlPath),
+        dir,
+        onExtracted: onBinaryArchiveExtracted,
+      );
 
       _makeFilesExecutable(dir, operatingSystemUtils);
     }
@@ -1166,6 +1182,13 @@ abstract class EngineCachedArtifact extends CachedArtifact {
     }
   }
 }
+
+/// Callback invoked after [ArtifactUpdater] extracts a downloaded archive.
+typedef ArchiveExtractedCallback = Future<void> Function({
+  required Uri url,
+  required File archive,
+  required Directory location,
+});
 
 /// An API for downloading and un-archiving artifacts, such as engine binaries or
 /// additional source code.
@@ -1263,8 +1286,22 @@ class ArtifactUpdater {
   }
 
   /// Download a zip archive from the given [url] and unzip it to [location].
-  Future<void> downloadZipArchive(String artifactName, Uri url, Directory location) {
-    return _downloadArchive(artifactName, url, location, _operatingSystemUtils.unzip);
+  ///
+  /// If provided, [onExtracted] is called with the download [url], the downloaded zip archive,
+  /// and the extraction [location] after it has been successfully extracted.
+  Future<void> downloadZipArchive(
+    String artifactName,
+    Uri url,
+    Directory location, {
+    ArchiveExtractedCallback? onExtracted,
+  }) {
+    return _downloadArchive(
+      artifactName,
+      url,
+      location,
+      _operatingSystemUtils.unzip,
+      onExtracted: onExtracted,
+    );
   }
 
   /// Download a gzipped tarball from the given [url] and unpack it to [location].
@@ -1292,12 +1329,16 @@ class ArtifactUpdater {
   }
 
   /// Download an archive from the given [url] and unzip it to [location].
+  ///
+  /// If provided, [onExtracted] is called with the download [url], the downloaded archive, and
+  /// the extraction [location] after it has been successfully extracted.
   Future<void> _downloadArchive(
     String artifactName,
     Uri url,
     Directory location,
-    void Function(File, Directory) extractor,
-  ) async {
+    void Function(File, Directory) extractor, {
+    ArchiveExtractedCallback? onExtracted,
+  }) async {
     final String downloadPath = flattenNameSubdirs(url, _fileSystem);
     final File tempFile = _createDownloadFile(downloadPath);
     int retries = _kRetryCount;
@@ -1384,6 +1425,9 @@ class ArtifactUpdater {
         continue;
       }
       _removeDenylistedFiles(location);
+      if (onExtracted != null) {
+        await onExtracted(url: url, archive: tempFile, location: location);
+      }
       return;
     }
   }
