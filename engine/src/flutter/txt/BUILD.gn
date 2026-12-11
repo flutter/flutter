@@ -84,6 +84,7 @@ source_set("txt") {
   deps = [
     "//flutter/skia",
     "//flutter/skia/modules/skparagraph",
+    "//flutter/skia/modules/skunicode",
   ]
 
   if (impeller_supports_rendering) {

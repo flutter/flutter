@@ -96,6 +96,15 @@ static NSString* const kAppBundleIdentifier = @"io.flutter.flutter.app";
   return NO;
 }
 
+- (BOOL)enableSkUnicodeApple {
+  NSNumber* enableSkUnicodeApple =
+      [[NSBundle mainBundle] objectForInfoDictionaryKey:@"FLTEnableSkUnicodeApple"];
+  if (enableSkUnicodeApple != nil) {
+    return enableSkUnicodeApple.boolValue;
+  }
+  return YES;
+}
+
 - (BOOL)enableSDFs {
   return YES;
 }
