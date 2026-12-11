@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:test/bootstrap/browser.dart';
@@ -489,6 +490,151 @@ Future<void> testMain() async {
     expect(pictureSource.debugIsClosed, isTrue);
 
     picture.dispose();
+  });
+
+  Future<Uint8List> clipAndFill({
+    ui.ClipOp clipOp = ui.ClipOp.intersect,
+    bool doAntiAlias = true,
+    double? rotation,
+  }) async {
+    final ui.Picture picture = drawPicture((ui.Canvas canvas) {
+      if (rotation != null) {
+        canvas.translate(20, 20);
+        canvas.rotate(rotation);
+        canvas.clipRect(
+          const ui.Rect.fromLTRB(-12, -12, 12, 12),
+          clipOp: clipOp,
+          doAntiAlias: doAntiAlias,
+        );
+      } else {
+        canvas.clipRect(
+          const ui.Rect.fromLTRB(5.5, 5.5, 34.5, 34.5),
+          clipOp: clipOp,
+          doAntiAlias: doAntiAlias,
+        );
+      }
+      canvas.drawColor(const ui.Color(0xFFFF0000), ui.BlendMode.srcOver);
+    });
+    try {
+      final ui.Image image = await picture.toImage(40, 40);
+      try {
+        final ByteData data = (await image.toByteData())!;
+        return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      picture.dispose();
+    }
+  }
+
+  int alphaAt(Uint8List bytes, int x, int y) => bytes[(y * 40 + x) * 4 + 3];
+  bool hasFractionalAlpha(Uint8List bytes) {
+    for (var i = 3; i < bytes.length; i += 4) {
+      if (bytes[i] != 0 && bytes[i] != 255) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  test('clipRect honors doAntiAlias', () async {
+    final Matcher fractionalAlpha = allOf(greaterThan(0), lessThan(255));
+
+    final Uint8List intersectAA = await clipAndFill();
+    expect(alphaAt(intersectAA, 20, 5), fractionalAlpha);
+    expect(alphaAt(intersectAA, 20, 20), 255);
+    expect(alphaAt(intersectAA, 0, 0), 0);
+
+    final Uint8List intersectAliased = await clipAndFill(doAntiAlias: false);
+    expect(hasFractionalAlpha(intersectAliased), isFalse);
+    expect(alphaAt(intersectAliased, 20, 20), 255);
+    expect(alphaAt(intersectAliased, 0, 0), 0);
+
+    final Uint8List differenceAA = await clipAndFill(clipOp: ui.ClipOp.difference);
+    expect(alphaAt(differenceAA, 20, 5), fractionalAlpha);
+    expect(alphaAt(differenceAA, 20, 20), 0);
+    expect(alphaAt(differenceAA, 0, 0), 255);
+
+    final Uint8List differenceAliased = await clipAndFill(
+      clipOp: ui.ClipOp.difference,
+      doAntiAlias: false,
+    );
+    expect(alphaAt(differenceAliased, 20, 20), 0);
+    expect(alphaAt(differenceAliased, 0, 0), 255);
+    // Impeller always renders difference clips with MSAA, even when aliased.
+    if (!isWimp) {
+      expect(hasFractionalAlpha(differenceAliased), isFalse);
+    }
+  });
+
+  // Impeller always renders non-axis-aligned clips with MSAA.
+  test('clipRect honors doAntiAlias on rotated bounds', () async {
+    final Uint8List rotatedAA = await clipAndFill(rotation: math.pi / 6);
+    expect(hasFractionalAlpha(rotatedAA), isTrue);
+    expect(alphaAt(rotatedAA, 20, 20), 255);
+    expect(alphaAt(rotatedAA, 0, 0), 0);
+
+    final Uint8List rotatedAliased = await clipAndFill(rotation: math.pi / 6, doAntiAlias: false);
+    expect(hasFractionalAlpha(rotatedAliased), isFalse);
+    expect(alphaAt(rotatedAliased, 20, 20), 255);
+    expect(alphaAt(rotatedAliased, 0, 0), 0);
+  }, skip: isWimp);
+
+  test('saveLayerWithFilter honors blur backdrop tileMode', () async {
+    Future<List<int>> blurredLeftEdge(ui.TileMode? tileMode) async {
+      final ui.Picture picture = drawPicture((ui.Canvas canvas) {
+        canvas.drawRect(
+          const ui.Rect.fromLTRB(0, 0, 80, 80),
+          ui.Paint()..color = const ui.Color(0xFF00FF00),
+        );
+        final redPaint = ui.Paint()..color = const ui.Color(0xFFFF0000);
+        canvas.drawRect(const ui.Rect.fromLTRB(64, 0, 80, 80), redPaint);
+        canvas.drawRect(const ui.Rect.fromLTRB(0, 64, 80, 80), redPaint);
+        final bluePaint = ui.Paint()..color = const ui.Color(0xFF0000FF);
+        canvas.drawRect(const ui.Rect.fromLTRB(0, 0, 16, 80), bluePaint);
+        canvas.drawRect(const ui.Rect.fromLTRB(0, 0, 80, 16), bluePaint);
+        (canvas as LayerCanvas).saveLayerWithFilter(
+          const ui.Rect.fromLTRB(0, 0, 80, 80),
+          ui.Paint()..blendMode = ui.BlendMode.src,
+          ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12, tileMode: tileMode),
+        );
+        canvas.restore();
+      });
+      try {
+        final ui.Image image = await picture.toImage(80, 80);
+        try {
+          final ByteData data = (await image.toByteData())!;
+          const int offset = (40 * 80) * 4;
+          return List<int>.generate(4, (int i) => data.getUint8(offset + i));
+        } finally {
+          image.dispose();
+        }
+      } finally {
+        picture.dispose();
+      }
+    }
+
+    final List<int> decal = await blurredLeftEdge(ui.TileMode.decal);
+    expect(decal[3], lessThan(210), reason: 'decal samples transparent black past the edge');
+
+    final List<int> clamp = await blurredLeftEdge(ui.TileMode.clamp);
+    expect(clamp[3], 255, reason: 'clamp samples the opaque edge');
+    expect(clamp[0], lessThan(20), reason: 'clamp repeats the blue edge, not the red one');
+    expect(clamp[2], greaterThan(clamp[0]), reason: 'clamp repeats the blue edge');
+
+    final List<int> repeated = await blurredLeftEdge(ui.TileMode.repeated);
+    expect(repeated[3], 255, reason: 'repeated samples the opaque opposite edge');
+    expect(repeated[0], greaterThan(40), reason: 'repeated wraps around to the red right edge');
+
+    final List<int> mirror = await blurredLeftEdge(ui.TileMode.mirror);
+    expect(mirror[3], 255, reason: 'mirror samples the opaque edge');
+    expect(mirror[2], greaterThan(mirror[0]), reason: 'mirror reflects the blue edge');
+
+    final List<int> defaultMode = await blurredLeftEdge(null);
+    for (var i = 0; i < 4; i++) {
+      expect(defaultMode[i], closeTo(mirror[i], 1), reason: 'backdrop blurs default to mirror');
+    }
   });
 }
 
