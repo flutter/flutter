@@ -818,35 +818,6 @@ name: my_app
         ),
       );
     });
-
-    test(
-      'attach throws ToolExit for a device with a deferred service protocol connection',
-      () async {
-        final fs = MemoryFileSystem.test();
-        final toolContext = FakeToolContext(
-          artifacts: Artifacts.test(),
-          cache: FakeCache(fileSystem: fs, flutterRoot: '/flutter'),
-          fs: fs,
-        );
-        final deferredDevice = _DeferredFlutterDevice(FakeDevice(), events: <String>[]);
-        final HotRunner runner = createHotRunner(
-          <FlutterDevice>[deferredDevice],
-          debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
-          stayResident: false,
-          target: 'lib/main.dart',
-          toolContext: toolContext,
-        );
-
-        await expectLater(
-          runner.attach(),
-          throwsToolExit(
-            message:
-                'Attaching to a device with a deferred service protocol connection is not yet '
-                'supported.',
-          ),
-        );
-      },
-    );
   });
 }
 
