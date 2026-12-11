@@ -97,8 +97,11 @@ on a bot -- and the compilers are `bin/cache/dart-sdk`'s. Without the web
 SDK there, a test's build fails with the command to run. What CI builds of
 that archive does not change from commit to commit while the web engine's
 sources do not (two commits of December 2026: all 316 entries
-byte-identical, the zip's timestamps aside), so a test's inputs are the
-same files, and with a remote cache its result carries over.
+byte-identical, the zip's timestamps aside), so the web SDK gives a test
+nothing new from one such commit to the next. How much of a run the remote
+cache then serves is not established: of two runs of Firefox's suites on
+one tree, each in a task directory of its own, the second took 184 of the
+418 results from the cache and ran the other 234 again.
 
 The BUILD file does not repeat felt's configuration. `tools/gn_to_bazel`
 reads `test/felt_config.yaml` -- the web team's source of truth, as felt's
