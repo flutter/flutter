@@ -13,7 +13,7 @@ load("//build_defs/dart:dart_test.bzl", "dart_vm_kernel")
 load("//build_defs/dart:pub.bzl", "pub_package_config")
 load("//build_defs/dist:zip_bundle.bzl", "unpacked_zip_bundle")
 load("//build_defs/web:browser_launcher.bzl", "browser_launcher", "display_launcher")
-load("//build_defs/web:web_ui_tests.bzl", "web_ui_host_page", "web_ui_tests")
+load("//build_defs/web:web_ui_tests.bzl", "web_ui_host_page", "web_ui_screenshot_sender", "web_ui_tests")
 load(":felt_config.bzl", "FELT_CONFIG")
 
 package(default_visibility = ["//visibility:public"])
@@ -119,6 +119,29 @@ dart_vm_kernel(
     srcs = glob(["dev/**/*.dart"]),
     main = "dev/felt.dart",
     package_config = ":test_package_config",
+)
+
+# What sends the screenshots the tests recorded to Flutter Gold
+# (`--//build_defs/web:record_screenshots`: felt writes each one into its
+# test's outputs instead of comparing it), from a LUCI bot after the tests,
+# with the keys felt's run step gives a suite (FELT_CONFIG's gold_keys):
+#
+#   bazel run //engine/src/flutter/lib/web_ui:send_screenshots -- --testlogs=<bazel info bazel-testlogs>
+dart_vm_kernel(
+    name = "dev/send_screenshots",
+    srcs = glob(["dev/**/*.dart"]),
+    main = "dev/send_screenshots.dart",
+    package_config = ":test_package_config",
+)
+
+web_ui_screenshot_sender(
+    name = "send_screenshots",
+    sender = ":dev/send_screenshots",
+    suites = {
+        suite: json.encode(spec["gold_keys"])
+        for suite, spec in FELT_CONFIG["test_suites"].items()
+        if "gold_keys" in spec
+    },
 )
 
 # The same configuration for felt at run time, in the runfiles layout at the

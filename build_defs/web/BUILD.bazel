@@ -48,14 +48,41 @@ selects.config_setting_group(
 )
 
 # The web engine's screenshots are compared: the comparisons are on
-# (//build_defs/dart:golden_comparisons, the default) and the host is one
-# the baselines hold for, or any host on request.
+# (//build_defs/dart:golden_comparisons, the default), the host is one the
+# baselines hold for, or any host on request, and the screenshots are not
+# recorded instead (record_screenshots, below).
 selects.config_setting_group(
     name = "screenshot_comparisons",
     match_all = [
         ":_golden_comparisons_on",
         ":_baselines_hold",
+        ":_screenshots_not_recorded",
     ],
+)
+
+# The web engine's screenshots recorded instead of compared
+# (web_ui_tests.bzl), for a run that sends them to Flutter Gold afterwards,
+# as a bot's does. felt then writes each screenshot, with the parameters of
+# its comparison, into its test's outputs (`screenshots/`), compares it with
+# nothing and passes the test -- what felt does on a bot, where it sends
+# each one to Gold on the spot -- and the baselines are not fetched.
+# lib/web_ui's dev/send_screenshots.dart sends what the tests recorded
+# (//engine/src/flutter/lib/web_ui:send_screenshots).
+#
+#   bazel test --//build_defs/web:record_screenshots ...
+bool_flag(
+    name = "record_screenshots",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "screenshots_recorded",
+    flag_values = {":record_screenshots": "True"},
+)
+
+config_setting(
+    name = "_screenshots_not_recorded",
+    flag_values = {":record_screenshots": "False"},
 )
 
 # web_ui_test's launcher (web_ui_tests.bzl): it starts felt from a tree it

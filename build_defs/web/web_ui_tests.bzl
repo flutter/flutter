@@ -40,8 +40,12 @@ the cache it keeps there. With the comparisons off
 (the baselines are the Linux bots' pictures; unless
 `--//build_defs/web:screenshot_comparisons_on_any_host`), and in a suite
 felt makes no
-Skia Gold client for, a screenshot is compared with nothing. Nothing is
-sent to Gold from here: that is felt's own run on CI.
+Skia Gold client for, a screenshot is compared with nothing. A test sends
+nothing to Gold. For a run whose screenshots are to go there -- a bot's --
+`--//build_defs/web:record_screenshots` has felt write each one, with the
+parameters of its comparison, into its test's outputs instead of comparing
+it (`record_screenshots`), and lib/web_ui's dev/send_screenshots.dart sends
+them afterwards, from a machine that reaches Gold.
 """
 
 load("@host_platform//:host.bzl", "HOST_DART_SDK")
@@ -438,6 +442,14 @@ def _web_ui_test_impl(ctx):
     if ctx.files.gold and not gold:
         fail("%s: gold has no names.txt; it is a set of gold.bzl's web_ui_gold" % ctx.label)
 
+    # The screenshots recorded instead: felt_test_run.sh has felt write them
+    # to the test's outputs, and felt compares none.
+    records = ""
+    if ctx.attr.record_screenshots:
+        if gold:
+            fail("%s: record_screenshots and gold: a screenshot is recorded or compared, not both" % ctx.label)
+        records = "export WEB_UI_SCREENSHOT_RECORDS=1\n"
+
     # felt_test_run.sh is given to bash, not run as a program: no file of
     # build_defs/ is an executable file (build_defs/README.md).
     launcher = ctx.actions.declare_file(ctx.label.name + ".launcher.sh")
@@ -446,13 +458,14 @@ def _web_ui_test_impl(ctx):
 set -euo pipefail
 root="$PWD"
 export {variable}="$root/{browser}"
-{env}{gold}{path}exec /bin/bash "$root/{run}" "$root/{dart}" "{package}" "{web_tests}" "{bundle}" "{suite}" "$@"
+{env}{gold}{records}{path}exec /bin/bash "$root/{run}" "$root/{dart}" "{package}" "{web_tests}" "{bundle}" "{suite}" "$@"
 """.format(
         label = ctx.label,
         variable = ctx.attr.browser_variable,
         browser = ctx.file.browser.short_path,
         env = "".join(["export %s=\"%s\"\n" % (name, value) for name, value in ctx.attr.env.items()]),
         gold = gold,
+        records = records,
         path = "".join(["export PATH=\"$root/%s:$PATH\"\n" % directory for directory in tool_directories]),
         run = ctx.file._run.short_path,
         dart = ctx.file._dart.short_path,
@@ -520,13 +533,18 @@ web_ui_test = rule(
                   "`@web_ui_gold//:<set>`): felt compares each screenshot with its own, offline. Without them a " +
                   "screenshot is compared with nothing.",
         ),
+        "record_screenshots": attr.bool(
+            doc = "felt writes each screenshot, with the parameters of its comparison, into the test's outputs " +
+                  "(`screenshots/<name>.png` and `<name>.png.json`) and compares it with nothing: for a run that " +
+                  "sends them to Flutter Gold afterwards (lib/web_ui's dev/send_screenshots.dart). Not with `gold`.",
+        ),
         "_run": attr.label(default = "//build_defs/web:felt_test_run.sh", allow_single_file = True),
         "_sdk": attr.label(default = HOST_DART_SDK + "//:dart"),
         "_dart": attr.label(default = HOST_DART_SDK + "//:bin/dart", allow_single_file = True),
     },
 )
 
-def web_ui_test_suite(name, suite, bundle, tests, test_set, size = "large", tags = [], network = [], exclude = [], gold = None, no_gold = [], **kwargs):
+def web_ui_test_suite(name, suite, bundle, tests, test_set, size = "large", tags = [], network = [], exclude = [], gold = None, no_gold = [], record_screenshots = False, **kwargs):
     """felt's test suite as Bazel tests: one web_ui_test per file, and a test_suite over them.
 
     The tests run with no network (`block-network`): a screenshot is compared
@@ -552,7 +570,10 @@ def web_ui_test_suite(name, suite, bundle, tests, test_set, size = "large", tags
         browser: felt's one run over the whole suite does not notice, a run of the file alone
         reports that no test ran).
       gold: the baselines of the suite's screenshots (web_ui_test's `gold`), if it has any.
-      no_gold: the test files that do not take them: their screenshots are compared with nothing.
+      no_gold: the test files that do not take them: their screenshots are compared with nothing,
+        and are not recorded either.
+      record_screenshots: the suite's screenshots are recorded instead of compared (web_ui_test's
+        `record_screenshots`).
       **kwargs: web_ui_test's other attributes, the same for every file.
     """
     prefix = "test/%s/" % test_set
@@ -568,6 +589,7 @@ def web_ui_test_suite(name, suite, bundle, tests, test_set, size = "large", tags
             suite = suite,
             size = size,
             gold = None if test in no_gold else gold,
+            record_screenshots = False if test in no_gold else record_screenshots,
             # A file that reaches the web stays on the machine; the rest
             # run where the build's actions run, a remote worker too.
             tags = tags + (["requires-network", "no-remote-exec"] if test in network else ["block-network"]),
@@ -615,7 +637,10 @@ def web_ui_tests(
     Linux host, or on any with
     `--//build_defs/web:screenshot_comparisons_on_any_host`, unless the
     comparisons are off, `--no//build_defs/dart:golden_comparisons`);
-    elsewhere the baselines are not fetched either. The test sets' files are globbed from
+    elsewhere the baselines are not fetched either. Under
+    `--//build_defs/web:record_screenshots` such a suite records its
+    screenshots in its tests' outputs instead, for a run that sends them to
+    Flutter Gold afterwards. The test sets' files are globbed from
     their directories here, so a new test file is a new target and nothing
     else changes; a new suite, bundle or set is a change to felt_config.yaml
     and a run of tools/gn_to_bazel.
@@ -644,6 +669,7 @@ def web_ui_tests(
       network: the test files that reach the web (web_ui_test_suite's `network`).
       no_gold: the test files whose screenshots are compared with nothing in every suite
         (web_ui_test_suite's `no_gold`): what they draw differs from Gold's baselines by design.
+        They are not recorded for Gold either.
       tags: each test's tags.
       bundle_tags: the bundle targets' tags, and the artifacts' (`manual`: built by the tests that run them).
       browser_tags: further tags for one browser's tests and suites, by felt's name of the
@@ -723,6 +749,10 @@ def web_ui_tests(
                 }) if keys != None else None,
                 network = network,
                 no_gold = no_gold,
+                record_screenshots = select({
+                    "//build_defs/web:screenshots_recorded": True,
+                    "//conditions:default": False,
+                }) if keys != None else False,
                 runtime_package_config = runtime_package_config,
                 suite = suite,
                 tags = tags + browser_tags.get(browser, []) + ([] if _enabled(suite) else ["manual"]),
@@ -752,3 +782,61 @@ def web_ui_tests(
             if _enabled(suite)
         ],
     )
+
+# ---------------------------------------------------------------------------
+# What sends the screenshots the tests recorded to Flutter Gold.
+
+def _web_ui_screenshot_sender_impl(ctx):
+    suites = ctx.actions.declare_file(ctx.label.name + ".suites.json")
+    ctx.actions.write(
+        suites,
+        json.encode_indent({suite: json.decode(keys) for suite, keys in ctx.attr.suites.items()}, indent = "  ") + "\n",
+    )
+
+    # The Skia Gold client finds the engine's checkout, and through it the
+    # revision the screenshots are of, from where it runs: the package's
+    # directory in the checkout, which `bazel run` names.
+    launcher = ctx.actions.declare_file(ctx.label.name + ".sh")
+    ctx.actions.write(launcher, """#!/bin/bash
+# {label}: sends the screenshots the tests recorded to Flutter Gold
+# (dev/send_screenshots.dart), from the package's directory in the checkout.
+set -euo pipefail
+runfiles="$PWD"
+cd "${{BUILD_WORKSPACE_DIRECTORY:?{label} is started with bazel run}}/{package}"
+exec "$runfiles/{dart}" "$runfiles/{sender}" --suites="$runfiles/{suites}" "$@"
+""".format(
+        label = ctx.label,
+        package = ctx.label.package,
+        dart = ctx.file._dart.short_path,
+        sender = ctx.file.sender.short_path,
+        suites = suites.short_path,
+    ), is_executable = True)
+    return [DefaultInfo(
+        executable = launcher,
+        runfiles = ctx.runfiles(
+            files = [ctx.file.sender, suites],
+            transitive_files = ctx.attr._sdk[DefaultInfo].files,
+        ),
+    )]
+
+web_ui_screenshot_sender = rule(
+    implementation = _web_ui_screenshot_sender_impl,
+    executable = True,
+    doc = "Sends the screenshots that the tests of a run recorded (`--//build_defs/web:record_screenshots`) to " +
+          "Flutter Gold: `bazel run <target> -- --testlogs=<bazel info bazel-testlogs>`, on a LUCI bot, where " +
+          "felt's own run sends each screenshot at its comparison (lib/web_ui's dev/send_screenshots.dart).",
+    attrs = {
+        "sender": attr.label(
+            allow_single_file = [".dill"],
+            mandatory = True,
+            doc = "dev/send_screenshots.dart compiled for the VM.",
+        ),
+        "suites": attr.string_dict(
+            mandatory = True,
+            doc = "The suites whose screenshots go to Flutter Gold, each with the keys felt gives its Skia " +
+                  "Gold client for the suite, as JSON (felt_config.bzl's `gold_keys`).",
+        ),
+        "_sdk": attr.label(default = HOST_DART_SDK + "//:dart"),
+        "_dart": attr.label(default = HOST_DART_SDK + "//:bin/dart", allow_single_file = True),
+    },
+)
