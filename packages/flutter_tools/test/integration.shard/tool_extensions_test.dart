@@ -367,4 +367,101 @@ environment:
       ),
     );
   });
+
+  test(
+    'ExtensionConnection.spawnUri sanitizes const Map and CastMap payloads under --enable-asserts',
+    () async {
+      var assertsEnabled = false;
+      assert(() {
+        assertsEnabled = true;
+        return true;
+      }());
+      expect(assertsEnabled, isTrue);
+
+      final Directory tempDir = createResolvedTempDirectorySync('const_map_ext.');
+      addTearDown(() => tryToDelete(tempDir));
+
+      final File scriptFile = tempDir.childFile('const_map_extension.dart')
+        ..writeAsStringSync(r'''
+import 'dart:async';
+
+import 'package:flutter_tools_extension/flutter_tools_extension.dart';
+
+final class _ConstMapService extends ToolExtensionService {
+  @override
+  String get namespace => 'echo';
+
+  @override
+  Future<Map<String, ExtensionRpcHandler>> initialize() async => <String, ExtensionRpcHandler>{
+    'roundTrip': (Map<String, Object?> params) {
+      final Object? top = params['hostKey'];
+      final Map<String, Object?> nested = params['hostNested']! as Map<String, Object?>;
+      final List<Object?> items = params['hostItems']! as List<Object?>;
+      final Map<String, Object?> itemMap = items.first! as Map<String, Object?>;
+      if (top != 'hostVal' || nested['inner'] != 'fromHost' || itemMap['item'] != 1) {
+        throw StateError('Unexpected params: $params');
+      }
+      // Return a const map distinct from the host's const map so receiver
+      // canonicalization cannot mask an unsanitized extension-to-host response.
+      return const <String, Object?>{
+        'extKey': 'extVal',
+        'extNested': <String, Object?>{'inner': 'fromExt'},
+        'extItems': <Object?>[
+          <String, Object?>{'item': 2},
+        ],
+      };
+    },
+    'echoCast': (Map<String, Object?> params) =>
+        <Object?, Object?>{'extCastKey': params['hostCastKey']}.cast<String, Object?>(),
+  };
+}
+
+void main(List<String> args, Object? sendPort) {
+  unawaited(
+    ToolExtensionEntryPoint.run(
+      sendPort,
+      <ToolExtensionService>[_ConstMapService()],
+      extensionName: 'const_map_ext',
+    ),
+  );
+}
+''');
+
+      final Uri? packageConfigUri = await Isolate.packageConfig;
+      expect(packageConfigUri, isNotNull);
+
+      final logger = BufferLogger.test();
+      final ExtensionConnection connection = await ExtensionConnection.spawnUri(
+        scriptFile.uri,
+        extensionName: 'const_map_ext',
+        logger: logger,
+        packageConfigUri: packageConfigUri!,
+      );
+      addTearDown(connection.dispose);
+
+      final Object? response = await connection.sendRequest(
+        'echo.roundTrip',
+        params: const <String, Object?>{
+          'hostKey': 'hostVal',
+          'hostNested': <String, Object?>{'inner': 'fromHost'},
+          'hostItems': <Object?>[
+            <String, Object?>{'item': 1},
+          ],
+        },
+      );
+      expect(response, isA<Map<String, Object?>>());
+      final resultMap = response! as Map<String, Object?>;
+      expect(resultMap['extKey'], 'extVal');
+      expect((resultMap['extNested']! as Map<String, Object?>)['inner'], 'fromExt');
+      expect(((resultMap['extItems']! as List<Object?>).first! as Map<String, Object?>)['item'], 2);
+
+      final rawCastSource = <Object?, Object?>{'hostCastKey': 'castVal'};
+      final Object? castResponse = await connection.sendRequest(
+        'echo.echoCast',
+        params: rawCastSource.cast<String, Object?>(),
+      );
+      expect(castResponse, isA<Map<String, Object?>>());
+      expect((castResponse! as Map<String, Object?>)['extCastKey'], 'castVal');
+    },
+  );
 }
