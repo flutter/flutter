@@ -839,8 +839,8 @@ def run_main(*words):
   return status, test_labels
 
 
-class TestLabelsTest(unittest.TestCase):
-  """`bazel_ci.py test`: tests of no build directory (the web engine's suites on a bot)."""
+class LabelsTestCase(unittest.TestCase):
+  """What the tests of `bazel_ci.py test` share: a checkout, and test_labels over fake commands."""
 
   def setUp(self):
     bazel_at_hand(self)
@@ -861,6 +861,18 @@ class TestLabelsTest(unittest.TestCase):
     with open(path, 'w', encoding='utf-8') as context:
       json.dump({'realm': {'name': realm}, 'local_auth': {}}, context)
     return path
+
+  def run_test_labels(self, statuses, **arguments):
+    """test_labels when its commands return `statuses` in turn: its status and the commands."""
+    results = [unittest.mock.Mock(returncode=status, stdout='0123abc\n') for status in statuses]
+    with unittest.mock.patch.object(bazel_ci.subprocess, 'run', side_effect=results) as run, \
+        contextlib.redirect_stderr(io.StringIO()):
+      status = bazel_ci.test_labels(self.engine_src, ['--keep_going', '//a:tests'], **arguments)
+    return status, run
+
+
+class TestLabelsTest(LabelsTestCase):
+  """`bazel_ci.py test`: tests of no build directory (the web engine's suites on a bot)."""
 
   def test_the_realm_is_the_luci_contexts(self):
     self.assertEqual(
@@ -898,14 +910,6 @@ class TestLabelsTest(unittest.TestCase):
       }
       self.assertEqual(bazel_ci.prebuilt_engine_environment(self.repo, told), {})
       run.assert_not_called()
-
-  def run_test_labels(self, statuses, **arguments):
-    """test_labels when its commands return `statuses` in turn: its status and the commands."""
-    results = [unittest.mock.Mock(returncode=status, stdout='0123abc\n') for status in statuses]
-    with unittest.mock.patch.object(bazel_ci.subprocess, 'run', side_effect=results) as run, \
-        contextlib.redirect_stderr(io.StringIO()):
-      status = bazel_ci.test_labels(self.engine_src, ['--keep_going', '//a:tests'], **arguments)
-    return status, run
 
   def test_the_command_is_bazels_under_the_ci_options(self):
     with unittest.mock.patch.dict(os.environ):
@@ -1011,10 +1015,8 @@ class TestLabelsTest(unittest.TestCase):
     )
     self.assertEqual(status, 5)
     self.assertEqual(test_labels.call_args.args[1], ['--test_output=all', '--rbe', '//a:tests'])
-    self.assertEqual(
-        test_labels.call_args.kwargs,
-        {'rbe': True, 'prebuilt_engine': ['web', 'linux'], 'logs_dir': '/logs'}
-    )
+    asked = {'rbe': True, 'prebuilt_engine': ['web', 'linux'], 'logs_dir': '/logs'}
+    self.assertEqual(test_labels.call_args.kwargs, {**asked, 'screenshots': False})
     self.assertTrue(
         os.path.isfile(
             os.path.join(test_labels.call_args.args[0], 'flutter', 'build', 'bazel', 'bazel_ci.py')
@@ -1029,9 +1031,15 @@ class TestLabelsTest(unittest.TestCase):
     self.assertIsNone(test_labels.call_args.kwargs['prebuilt_engine'])
     status, test_labels = run_main('test', '--prebuilt-engine', '//a:tests')
     self.assertEqual(test_labels.call_args.kwargs['prebuilt_engine'], [])
+    # The screenshots are recorded and sent when asked for.
+    self.assertFalse(test_labels.call_args.kwargs['screenshots'])
+    status, test_labels = run_main('test', '--rbe', '--screenshots', '//a:tests')
+    self.assertTrue(test_labels.call_args.kwargs['screenshots'])
+    self.assertEqual(test_labels.call_args.args[1], ['//a:tests'])
 
   def test_main_refuses_a_test_without_labels(self):
-    for words in (['test'], ['test', '--rbe'], ['test', '--prebuilt-engine=web'], ['build']):
+    options = ('--rbe', '--prebuilt-engine=web', '--screenshots')
+    for words in [['test'], ['build']] + [['test', option] for option in options]:
       status, test_labels = run_main(*words)
       self.assertEqual(status, 2, words)
       test_labels.assert_not_called()
@@ -1043,6 +1051,66 @@ class TestLabelsTest(unittest.TestCase):
         side_effect=bazel_ci.BazelCiError('no bazelisk')), contextlib.redirect_stderr(stderr):
       self.assertEqual(bazel_ci.main(['bazel_ci.py', 'test', '//a:tests']), 1)
     self.assertIn('no bazelisk', stderr.getvalue())
+
+
+class ScreenshotsTest(LabelsTestCase):
+  """`bazel_ci.py test --screenshots`: the tests record their screenshots, sent afterwards."""
+
+  def run_with_screenshots(self, statuses):
+    """run_test_labels with screenshots, off a bot: its status and the commands' words."""
+    with unittest.mock.patch.dict(os.environ):
+      os.environ.pop('LUCI_CONTEXT', None)
+      os.environ.pop('BAZEL_CI_HOME', None)
+      status, run = self.run_test_labels(statuses, screenshots=True)
+    return status, [call.args[0] for call in run.call_args_list]
+
+  def test_screenshots_are_recorded_and_sent_after_the_tests(self):
+    # The tests, where their outputs are, the sending.
+    status, (test, info, send) = self.run_with_screenshots([0, 0, 0])
+    self.assertEqual(status, 0)
+    self.assertEqual(
+        test[-3:], ['--//build_defs/web:record_screenshots', '--keep_going', '//a:tests']
+    )
+    # Both commands after the tests run under the tests' own options.
+    options = test[test.index('test') + 1:-2]
+    before = test[:test.index('test')]
+    self.assertEqual(info, before + ['info'] + options + ['bazel-testlogs'])
+    self.assertEqual(
+        send, before + ['run'] + options +
+        ['//engine/src/flutter/lib/web_ui:send_screenshots', '--', '--testlogs=0123abc']
+    )
+
+  def test_failed_tests_send_their_screenshots_and_still_fail(self):
+    status, commands = self.run_with_screenshots([3, 0, 0])
+    self.assertEqual(status, 3)
+    self.assertEqual([command[2] for command in commands], ['test', 'info', 'run'])
+
+  def test_a_sending_that_fails_fails_tests_that_passed(self):
+    status, commands = self.run_with_screenshots([0, 0, 6])
+    self.assertEqual(status, 6)
+    self.assertEqual(len(commands), 3)
+    # The tests' own failure stays the status.
+    status, _ = self.run_with_screenshots([3, 0, 6])
+    self.assertEqual(status, 3)
+
+  def test_no_screenshot_is_sent_when_the_tests_did_not_run(self):
+    # A build that failed: nothing was recorded.
+    status, commands = self.run_with_screenshots([1])
+    self.assertEqual(status, 1)
+    self.assertEqual(len(commands), 1)
+
+  def test_no_screenshot_is_sent_without_the_outputs_directory(self):
+    status, commands = self.run_with_screenshots([0, 37])
+    self.assertEqual(status, 37)
+    self.assertEqual([command[2] for command in commands], ['test', 'info'])
+
+  def test_without_the_option_nothing_is_recorded_or_sent(self):
+    with unittest.mock.patch.dict(os.environ):
+      os.environ.pop('LUCI_CONTEXT', None)
+      status, run = self.run_test_labels([0])
+    self.assertEqual(status, 0)
+    self.assertEqual(run.call_count, 1)
+    self.assertNotIn('--//build_defs/web:record_screenshots', run.call_args.args[0])
 
 
 class RealTableTest(unittest.TestCase):
