@@ -450,6 +450,8 @@ The "contributed tests" are:
 
 There are no exemptions to this policy, because these tests run in our CI and breaking them will close the tree.
 
+Declarations in `lib/src/` annotated with `@internal` are not part of the public API contract (see [Package-private APIs (`@internal`)](Style-guide-for-Flutter-repo.md#package-private-apis-internal)). Modifying, renaming, or removing them is not inherently a breaking change and requires no deprecation period or announcement. Converting an existing public API to `@internal` is a breaking change and must follow the standard deprecation policy first.
+
 In cases where these tests pass but we can nonetheless imagine reasonable scenarios where developers would be affected negatively, by courtesy, once the change has landed, engineers are encouraged to announce the changes by sending an e-mail to [flutter-announce@](https://groups.google.com/g/flutter-announce), a message to the `#announcements` channel on our [Chat](Chat.md), and tagging the relevant issues with the [**c: API break** label](https://github.com/flutter/flutter/labels/c%3A%20API%20break) (such that they will be included in our release notes). However, we do not consider these breaking changes. (One reason to do this would be if we see our own tests being significantly affected, even if no contributed test actually fails.)
 
 ### 2. Evaluate the breaking change
@@ -491,7 +493,7 @@ Once everything has landed:
 
 ### Deprecations
 
-Old APIs can be marked as deprecated as part of this process. Deprecation is not a way to avoid making a breaking change; you should consider deprecating an API to be equivalent to removing it, as some of our customers (and we ourselves) consider using a deprecated API to be anathema (triggering a build failure).
+Old APIs can be marked as deprecated as part of this process. Deprecation is not a way to avoid making a breaking change; you should consider deprecating an API to be equivalent to removing it, as some of our customers (and we ourselves) consider using a deprecated API to be anathema (triggering a build failure). Do not use `@internal` on APIs meant to be removed; use `@Deprecated` instead, and follow this deprecation process before converting an existing public API to `@internal`.
 
 To any users receiving a deprecation message, the steps to migrate off of the deprecated API should be crystal clear. Typically this means writing a migration guide and including a link to it in the deprecation message.
 
