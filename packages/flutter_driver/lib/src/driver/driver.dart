@@ -124,7 +124,8 @@ abstract class FlutterDriver {
   ///
   /// The `dartVmServiceUrl` parameter is the URL to the Dart VM service. If
   /// not specified, the URL specified by the `VM_SERVICE_URL` environment
-  /// variable is used. One or the other must be specified.
+  /// variable is used (or `FLUTTER_WEB_URL` before `VM_SERVICE_URL` when
+  /// `FLUTTER_WEB_TEST` is set). One or the other must be specified.
   ///
   /// The `printCommunication` parameter determines whether the command
   /// communication between the test and the app should be printed to stdout.
