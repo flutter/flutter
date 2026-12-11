@@ -182,7 +182,8 @@ The shared code is `build/bazel/bazel_ci.py` (`bazel_ci_test.py` tests it;
 
 The module has a third way in, for tests that are no build directory's:
 `python3 flutter/build/bazel/bazel_ci.py test [--rbe]
-[--prebuilt-engine[=<artifacts>]] <bazel test arguments>` is `bazelisk test
+[--prebuilt-engine[=<artifacts>]] [--screenshots] <bazel test arguments>`
+is `bazelisk test
 --config=ci` over the labels given, with the same output root, caches and
 RBE options a build directory's commands have (`--rbe`: the host's, as
 `--bazel-rbe` asks them of a build) and the failed runs' logs copied to the
@@ -195,7 +196,15 @@ framework's shards so, the engine's test builders are told nothing, and
 the module works it out as felt's copy step does (LUCI_CONTEXT's realm is
 `flutter:try`: `FLUTTER_PREBUILT_ENGINE_VERSION` is the checkout's
 revision and `FLUTTER_REALM` is `flutter_archives_v2`; in any other realm,
-and off a bot, the tool's own choice stands). The recipe's tester starts a
+and off a bot, the tool's own choice stands). With `--screenshots` the web
+engine's tests record their screenshots in their outputs
+(`--//build_defs/web:record_screenshots`) and, once tests have run, passed
+or not, the module sends them to Flutter Gold: `bazelisk run
+//engine/src/flutter/lib/web_ui:send_screenshots -- --testlogs=<bazelisk
+info bazel-testlogs>`, both under the test command's options
+(`docs/web_tests.md`, "Screenshots for Flutter Gold"). The task's status is
+the tests', or the sending's when the tests passed; a run that ended before
+its tests ran sends nothing. The recipe's tester starts a
 task as a script of the checkout with its parameters, so a builder file's
 global test can be such a task: the web engine's suites are
 (`docs/web_tests.md`).
