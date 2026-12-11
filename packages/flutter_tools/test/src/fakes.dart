@@ -48,6 +48,7 @@ import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
 import 'package:flutter_tools/src/doctor_validator.dart';
 import 'package:flutter_tools/src/emulator.dart';
+import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_clean_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
@@ -1132,8 +1133,12 @@ class FakeArtifacts extends Fake implements Artifacts {
 }
 
 class FakeCache extends Fake implements Cache {
-  FakeCache({FileSystem? fileSystem, this._flutterRoot, this.olderThanToolsStamp})
-    : _fileSystem = fileSystem ?? MemoryFileSystem.test();
+  FakeCache({
+    this.engineRevision = 'fake_engine_revision',
+    FileSystem? fileSystem,
+    this._flutterRoot,
+    this.olderThanToolsStamp,
+  }) : _fileSystem = fileSystem ?? MemoryFileSystem.test();
 
   final FileSystem _fileSystem;
   String? _flutterRoot;
@@ -1148,6 +1153,9 @@ class FakeCache extends Fake implements Cache {
   @override
   bool isOlderThanToolsStamp(FileSystemEntity entity) =>
       olderThanToolsStamp ?? !entity.existsSync();
+
+  @override
+  final String engineRevision;
 
   @override
   Future<void> lock() async {}
@@ -1314,6 +1322,34 @@ class FakeExtensionManager extends Fake implements ExtensionManager {
   List<ConfigurationExtension> get configurationExtensions => const <ConfigurationExtension>[];
 }
 
+class FakeExtensionArtifactManager extends Fake implements ExtensionArtifactManager {
+  FakeExtensionArtifactManager({
+    this.downloadedArtifacts = const <String, ResolvedExtensionArtifact>{},
+  });
+
+  final Map<String, ResolvedExtensionArtifact> downloadedArtifacts;
+  bool ensureArtifactsDownloadedCalled = false;
+  bool requestedForce = false;
+  Set<String>? requestedArtifactNames;
+  String? requestedExtensionName;
+  Set<String>? requestedTargetPlatforms;
+
+  @override
+  Future<Map<String, ResolvedExtensionArtifact>> ensureArtifactsDownloaded({
+    Set<String>? artifactNames,
+    String? extensionName,
+    bool force = false,
+    Set<String>? targetPlatforms,
+  }) async {
+    ensureArtifactsDownloadedCalled = true;
+    requestedArtifactNames = artifactNames;
+    requestedExtensionName = extensionName;
+    requestedForce = force;
+    requestedTargetPlatforms = targetPlatforms;
+    return downloadedArtifacts;
+  }
+}
+
 class _FakeAndroidBuilder extends Fake implements AndroidBuilder {}
 
 class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}
@@ -1338,6 +1374,7 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
     this._devtoolsLauncher,
     this._doctor,
     this._emulatorManager,
+    this.extensionArtifactManager,
     this._extensionBuildManager,
     this._extensionCleanManager,
     this._extensionManager,
@@ -1452,6 +1489,9 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
 
   @override
   EmulatorManager get emulatorManager => _emulatorManager ?? FakeEmulatorManager();
+
+  @override
+  final ExtensionArtifactManager? extensionArtifactManager;
 
   @override
   late final ExtensionBuildManager extensionBuildManager =

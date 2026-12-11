@@ -20,6 +20,7 @@ import '../cache.dart';
 import '../context/android_context.dart';
 import '../context/apple_context.dart';
 import '../context/tool_context.dart';
+import '../experimental/extension_artifact_manager.dart';
 import '../experimental/extension_build_manager.dart';
 import '../features.dart';
 import '../macos/xcode.dart';
@@ -50,6 +51,7 @@ class BuildCommand extends FlutterCommand<FlutterCommandContext> {
     required TemplateRenderer templateRenderer,
     required super.context,
     AndroidBuilder? androidBuilder,
+    this._extensionArtifactManager,
     this._extensionBuildManager,
     super.verboseHelp = false,
   }) : _appleContext = appleContext {
@@ -195,6 +197,7 @@ class BuildCommand extends FlutterCommand<FlutterCommandContext> {
     );
   }
 
+  final ExtensionArtifactManager? _extensionArtifactManager;
   final ExtensionBuildManager? _extensionBuildManager;
 
   @override
@@ -205,6 +208,7 @@ class BuildCommand extends FlutterCommand<FlutterCommandContext> {
         if (!subcommands.containsKey(target.name)) {
           _addSubcommand(
             ExtensionBuildSubCommand(
+              artifactManager: _extensionArtifactManager,
               buildManager: extensionBuildManager,
               target: target,
               context: context,
@@ -277,6 +281,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand<FlutterCommandContext> {
     required this.target,
     required super.context,
     required super.verboseHelp,
+    this._artifactManager,
   }) : super(logger: context.logger) {
     registerOptionBundle(const BuildModeOptionsBundle());
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
@@ -285,6 +290,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand<FlutterCommandContext> {
     ], verboseHelp: verboseHelp);
   }
 
+  final ExtensionArtifactManager? _artifactManager;
   final ExtensionBuildManager _buildManager;
 
   /// The custom build target definition provided by the tool extension.
@@ -298,6 +304,15 @@ class ExtensionBuildSubCommand extends BuildSubCommand<FlutterCommandContext> {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
+    final String? targetPlatform = target.targetPlatform;
+    final ExtensionArtifactManager? artifactManager = _artifactManager;
+    final Map<String, ResolvedExtensionArtifact> extensionArtifacts = artifactManager != null
+        ? await artifactManager.ensureArtifactsDownloaded(
+            artifactNames: customArtifactNamesForBuildTarget(target),
+            extensionName: _buildManager.extensionNameForBuildTarget(target.name),
+            targetPlatforms: targetPlatform != null ? <String>{targetPlatform} : null,
+          )
+        : const <String, ResolvedExtensionArtifact>{};
     final ToolContext(:Artifacts artifacts, :Cache cache, :Config config, :FileSystem fs) =
         toolContext;
     final Directory projectDir = fs.currentDirectory;
@@ -312,6 +327,7 @@ class ExtensionBuildSubCommand extends BuildSubCommand<FlutterCommandContext> {
     final Map<String, String> resolvedArtifacts = resolveExtensionBuildTargetArtifacts(
       artifacts: artifacts,
       buildMode: buildInfo.mode,
+      extensionArtifacts: extensionArtifacts,
       target: target,
     );
 

@@ -7,13 +7,18 @@ import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
 import '../cache.dart';
+import '../experimental/extension_artifact_manager.dart';
 import '../features.dart';
 import '../runner/flutter_command.dart';
 
 /// The flutter precache command allows downloading of cache artifacts without
 /// the use of device/artifact autodetection.
 class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
-  PrecacheCommand({super.verboseHelp = false, required super.context}) {
+  PrecacheCommand({
+    required super.context,
+    this._extensionArtifactManager,
+    super.verboseHelp = false,
+  }) {
     argParser.addFlag(
       'all-platforms',
       abbr: 'a',
@@ -83,6 +88,7 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
     );
   }
 
+  final ExtensionArtifactManager? _extensionArtifactManager;
   @override
   final name = 'precache';
 
@@ -159,7 +165,8 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
     if (platform.environment['FLUTTER_ALREADY_LOCKED'] != 'true') {
       await cache.lock();
     }
-    if (boolArg('force')) {
+    final bool force = boolArg('force');
+    if (force) {
       cache.clearStampFiles();
     }
 
@@ -201,9 +208,36 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
         requiredArtifacts.add(artifact);
       }
     }
-    if (!await cache.isUpToDate()) {
+    final bool cacheUpToDate = await cache.isUpToDate();
+    if (!cacheUpToDate) {
       await cache.updateAll(requiredArtifacts);
-    } else {
+    }
+    var resolvedExtensionArtifacts = false;
+    if (_extensionArtifactManager != null) {
+      final Set<String>? targetPlatforms;
+      if (includeAllPlatforms || downloadDefaultArtifacts) {
+        // Built-in DevelopmentArtifact flags do not enumerate out-of-tree extension
+        // target platforms, so pass null on default or --all-platforms runs to let
+        // active extensions precache their own target platforms for this host.
+        targetPlatforms = null;
+      } else {
+        targetPlatforms = <String>{
+          for (final DevelopmentArtifact artifact in requiredArtifacts)
+            if (artifact != DevelopmentArtifact.universal &&
+                artifact != DevelopmentArtifact.informative)
+              switch (umbrellaForArtifact[artifact.name] ?? artifact.name) {
+                'macos' => 'darwin',
+                final String platform => platform,
+              },
+        };
+      }
+      if (targetPlatforms == null || targetPlatforms.isNotEmpty) {
+        final Map<String, ResolvedExtensionArtifact> resolved = await _extensionArtifactManager
+            .ensureArtifactsDownloaded(targetPlatforms: targetPlatforms, force: force);
+        resolvedExtensionArtifacts = resolved.isNotEmpty;
+      }
+    }
+    if (cacheUpToDate && !resolvedExtensionArtifacts) {
       logger.printStatus('Already up-to-date.');
     }
     return FlutterCommandResult.success();

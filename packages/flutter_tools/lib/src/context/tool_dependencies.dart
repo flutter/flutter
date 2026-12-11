@@ -45,6 +45,7 @@ import '../device.dart';
 import '../devtools_launcher.dart';
 import '../doctor.dart';
 import '../emulator.dart';
+import '../experimental/extension_artifact_manager.dart';
 import '../experimental/extension_build_manager.dart';
 import '../experimental/extension_clean_manager.dart';
 import '../experimental/extension_discovery.dart';
@@ -131,6 +132,7 @@ class ToolDependencies
         DevtoolsLauncherProvider,
         DoctorProvider,
         EmulatorManagerProvider,
+        ExtensionArtifactManagerProvider,
         ExtensionBuildManagerProvider,
         ExtensionCleanManagerProvider,
         ExtensionManagerProvider,
@@ -206,6 +208,7 @@ class ToolDependencies
     required this.toolContext,
     required this.webContext,
     required this.windowsWorkflow,
+    this.extensionArtifactManager,
     this.flutterHookRunner,
     this._visualStudioBuilder,
     this.webRunnerFactory,
@@ -248,6 +251,7 @@ class ToolDependencies
     required this.devtoolsLauncher,
     required this._doctorBuilder,
     required this._emulatorManagerBuilder,
+    this.extensionArtifactManager,
     required this.extensionBuildManager,
     required this.extensionCleanManager,
     required this.extensionManager,
@@ -298,6 +302,7 @@ class ToolDependencies
       devtoolsLauncher = other.devtoolsLauncher,
       _doctorBuilder = (() => other.doctor),
       _emulatorManagerBuilder = (() => other.emulatorManager),
+      extensionArtifactManager = other.extensionArtifactManager,
       extensionBuildManager = other.extensionBuildManager,
       extensionCleanManager = other.extensionCleanManager,
       extensionManager = other.extensionManager,
@@ -426,6 +431,10 @@ class ToolDependencies
   /// Manager for discovering, launching, and creating emulators.
   @override
   late final EmulatorManager emulatorManager = _emulatorManagerBuilder();
+
+  /// Manager for querying and downloading custom artifacts via tool extensions.
+  @override
+  final ExtensionArtifactManager? extensionArtifactManager;
 
   /// Manager for querying custom build targets and executing builds via tool extensions.
   @override
@@ -1024,6 +1033,13 @@ class ToolDependencies
     );
     finalShutdownHooks.addShutdownHook(extensionManager.dispose);
 
+    final extensionArtifactManager = ExtensionArtifactManager(
+      extensionManager: extensionManager,
+      featureFlags: finalFeatureFlags,
+      httpClientFactory: httpClientFactory,
+      toolContext: finalToolContext,
+    );
+
     final extensionBuildManager = ExtensionBuildManager(
       extensionManager: extensionManager,
       featureFlags: finalFeatureFlags,
@@ -1108,6 +1124,7 @@ class ToolDependencies
             applicationPackageFactory: toolDependencies.applicationPackageFactory,
             buildSystem: finalBuildSystem,
             buildTargets: finalBuildTargets,
+            extensionArtifactManager: extensionArtifactManager,
             extensionBuildManager: extensionBuildManager,
             extensionManager: extensionManager,
             featureFlags: finalFeatureFlags,
@@ -1150,6 +1167,7 @@ class ToolDependencies
         androidSdkBuilder: () => toolDependencies.androidSdkLocator.androidSdk,
         extensionManager: extensionManager,
       ),
+      extensionArtifactManager: extensionArtifactManager,
       extensionBuildManager: extensionBuildManager,
       extensionCleanManager: extensionCleanManager,
       extensionManager: extensionManager,

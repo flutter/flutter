@@ -53,6 +53,7 @@ import 'src/context/android_context.dart';
 import 'src/context/apple_context.dart';
 import 'src/context/tool_context.dart';
 import 'src/context/tool_dependencies.dart';
+import 'src/experimental/extension_artifact_manager.dart';
 import 'src/experimental/extension_build_manager.dart';
 import 'src/experimental/extension_discovery.dart';
 import 'src/features.dart';
@@ -88,6 +89,7 @@ abstract interface class GenerateCommandsContext
         DoctorCommandContext,
         DowngradeCommandContext,
         EmulatorsCommandContext,
+        ExtensionArtifactManagerProvider,
         ExtensionBuildManagerProvider,
         FlutterHookRunnerProvider,
         GenerateLocalizationsCommandContext,
@@ -227,6 +229,7 @@ List<FlutterCommand> generateCommands({
     AssembleCommand(
       androidContext: context.androidContext,
       buildSystem: context.buildSystem,
+      extensionArtifactManager: context.extensionArtifactManager,
       extensionBuildManager: context.extensionBuildManager,
       featureFlags: featureFlags,
       context: context,
@@ -249,6 +252,7 @@ List<FlutterCommand> generateCommands({
       androidContext: context.androidContext,
       appleContext: context.appleContext,
       buildSystem: context.buildSystem,
+      extensionArtifactManager: context.extensionArtifactManager,
       extensionBuildManager: context.extensionBuildManager,
       featureFlags: featureFlags,
       templateLocator: context.templateLocator,
@@ -298,7 +302,11 @@ List<FlutterCommand> generateCommands({
     InstallCommand(context: context, verboseHelp: verboseHelp),
     LogsCommand(context: context),
     PackagesCommand(context: context, verboseHelp: verboseHelp),
-    PrecacheCommand(verboseHelp: verboseHelp, context: context),
+    PrecacheCommand(
+      context: context,
+      extensionArtifactManager: context.extensionArtifactManager,
+      verboseHelp: verboseHelp,
+    ),
     RunCommand(
       appleContext: context.appleContext,
       applicationPackages: context.applicationPackageFactory,
