@@ -597,6 +597,31 @@
       ]
     },
     {
+      "name": "Linux run firefox suites under Bazel",
+      "recipe": "engine_v2/tester_engine",
+      "drone_dimensions": [
+        "device_type=none",
+        "os=Linux"
+      ],
+      "gclient_variables": {
+        "download_android_deps": false,
+        "download_bazelisk": true
+      },
+      "tasks": [
+        {
+          "name": "run firefox suites",
+          "language": "python3",
+          "parameters": [
+            "test",
+            "--rbe",
+            "--prebuilt-engine=web",
+            "//engine/src/flutter/lib/web_ui:firefox_tests"
+          ],
+          "script": "flutter/build/bazel/bazel_ci.py"
+        }
+      ]
+    },
+    {
       "name": "Mac run safari suites",
       "recipe": "engine_v2/tester_engine",
       "drone_dimensions": [
