@@ -61,9 +61,11 @@ user_pref("network.proxy.no_proxies_on", "localhost, 127.0.0.1, ::1");
 user_pref("toolkit.shutdown.fastShutdownStage", 3);
 ''');
   if (enableLinuxContainerWorkarounds) {
-    // GPU-less Linux CI / Xvfb containers require software WebRender and
-    // disabled content sandboxes to initialize Mesa llvmpipe (swrast) in
-    // headless mode.
+    // Headless Linux runs on CI bots or without an existing DISPLAY (including
+    // local SSH sessions and GPU-less containers where we auto-start Xvfb)
+    // require software WebRender and disabled content, GPU, RDD, and socket
+    // sandboxes (paired with the MOZ_DISABLE_*_SANDBOX env vars below) to
+    // initialize Mesa llvmpipe (swrast) in headless mode.
     buffer.write('''
 user_pref("gfx.webrender.software", true);
 user_pref("security.sandbox.content.level", 0);
@@ -73,19 +75,12 @@ user_pref("security.sandbox.content.level", 0);
 }
 
 void _deleteProfileDirectory(Directory profileDir, Logger logger) {
-  try {
-    ErrorHandlingFileSystem.noExitOnFailure(
-      () => ErrorHandlingFileSystem.deleteIfExists(profileDir, recursive: true),
-    );
-  } on FileSystemException catch (error) {
-    logger.printTrace(
-      'Failed to delete temporary Firefox profile directory at ${profileDir.path}: $error',
-    );
-  } on ToolExit catch (error) {
-    logger.printTrace(
-      'Failed to delete temporary Firefox profile directory at ${profileDir.path}: $error',
-    );
-  }
+  ErrorHandlingFileSystem.deleteIfExistsOrLog(
+    profileDir,
+    recursive: true,
+    logger: logger,
+    description: 'temporary Firefox profile directory',
+  );
 }
 
 /// Find the Firefox executable on the current platform.
@@ -180,25 +175,27 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
     }
   }
 
-  /// Whether we can locate the Firefox executable.
-  bool canFindExecutable() => _canRunExecutable(findExecutable());
-
   /// The executable this launcher will use.
   String findExecutable() => _browserFinder(_platform, _fileSystem, _processManager);
 
-  Future<_XvfbSession> _startXvfb() async {
-    bool canRunXvfb;
-    try {
-      canRunXvfb = _processManager.canRun(_kXvfbExecutable);
-    } on ArgumentError {
-      canRunXvfb = false;
+  Future<_XvfbSession> _startXvfb({Future<void>? cancel}) async {
+    var canceled = false;
+    if (cancel != null) {
+      unawaited(
+        cancel.then<void>((_) {
+          canceled = true;
+        }),
+      );
     }
-    if (!canRunXvfb) {
+    if (!_canRunExecutable(_kXvfbExecutable)) {
       throwToolExit(
         'Headless Firefox on Linux requires an X display for WebGL2, but DISPLAY '
         'is unset and $_kXvfbExecutable could not be found. Install $_kXvfbExecutable '
         'or run under xvfb-run.',
       );
+    }
+    if (canceled) {
+      throw StateError('Firefox launch canceled before starting $_kXvfbExecutable.');
     }
 
     const xvfbArgs = <String>[
@@ -208,6 +205,9 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
       '-screen',
       '0',
       '1280x800x24',
+      // Ephemeral Xvfb has no xauth cookie file, so disable X access control
+      // for local connections while -nolisten tcp restricts access to the local
+      // Unix socket only.
       '-ac',
       '-nolisten',
       'tcp',
@@ -216,7 +216,19 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
     StreamSubscription<String>? stdoutSubscription;
     StreamSubscription<String>? stderrSubscription;
     final stderrBuffer = StringBuffer();
-    final displayCompleter = Completer<String>();
+    final displayCompleter = Completer<int>();
+
+    if (cancel != null) {
+      unawaited(
+        cancel.then<void>((_) {
+          if (!displayCompleter.isCompleted) {
+            displayCompleter.completeError(
+              StateError('Firefox launch canceled while starting $_kXvfbExecutable.'),
+            );
+          }
+        }),
+      );
+    }
 
     Future<void> cleanupFailedStart() async {
       if (process != null) {
@@ -233,6 +245,9 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
 
     try {
       process = await _processManager.start(xvfbArgs);
+      if (canceled) {
+        throw StateError('Firefox launch canceled while starting $_kXvfbExecutable.');
+      }
       stderrSubscription = process.stderr.transform(utf8AllowMalformedLineDecoder).listen((
         String line,
       ) {
@@ -246,8 +261,16 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
           .listen(
             (String line) {
               final String trimmed = line.trim();
-              if (trimmed.isNotEmpty && !displayCompleter.isCompleted) {
-                displayCompleter.complete(trimmed);
+              if (trimmed.isEmpty) {
+                return;
+              }
+              final int? display = int.tryParse(trimmed);
+              if (display != null && display >= 0) {
+                if (!displayCompleter.isCompleted) {
+                  displayCompleter.complete(display);
+                }
+              } else {
+                _logger.printTrace('[XVFB STDOUT]: $line');
               }
             },
             onError: (Object error, StackTrace stackTrace) {
@@ -268,7 +291,7 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
               }
             },
           );
-      final String displayNumber = await displayCompleter.future.timeout(_kXvfbStartTimeout);
+      final int displayNumber = await displayCompleter.future.timeout(_kXvfbStartTimeout);
       return _XvfbSession(
         display: ':$displayNumber',
         process: process,
@@ -299,7 +322,17 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
     String url, {
     bool headless = false,
     List<String> webBrowserFlags = const <String>[],
+    Future<void>? cancel,
   }) async {
+    var canceled = false;
+    if (cancel != null) {
+      unawaited(
+        cancel.then<void>((_) {
+          canceled = true;
+        }),
+      );
+    }
+
     final String firefoxExecutable = findExecutable();
     if (_logger.isVerbose) {
       _logger.printTrace('Launching Firefox (url = $url, headless = $headless)');
@@ -317,7 +350,7 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
     if (headlessLinux) {
       final String? existingDisplay = _platform.environment['DISPLAY'];
       if (existingDisplay == null || existingDisplay.isEmpty) {
-        xvfbSession = await _startXvfb();
+        xvfbSession = await _startXvfb(cancel: cancel);
       }
     }
 
@@ -325,8 +358,11 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
         headlessLinux && (_isRunningOnBot || xvfbSession != null);
 
     Directory? profileDir;
-    final Process process;
+    Process? process;
     try {
+      if (canceled) {
+        throw StateError('Firefox launch canceled.');
+      }
       // Create a fresh temporary profile directory per launch so cached test
       // assets (`Cache-Control: max-age`) never outlive a single invocation.
       profileDir = _fileSystem.systemTempDirectory.createTempSync('flutter_tools_firefox_profile.');
@@ -358,6 +394,9 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
         if (useLinuxContainerWorkarounds) ...<String, String>{
           if (!_platform.environment.containsKey('LIBGL_ALWAYS_SOFTWARE'))
             'LIBGL_ALWAYS_SOFTWARE': '1',
+          // Applied on headless Linux bots or when we auto-started Xvfb
+          // (including local SSH sessions without DISPLAY) so software
+          // WebRender / llvmpipe initializes across all child processes.
           'MOZ_DISABLE_CONTENT_SANDBOX': '1',
           'MOZ_DISABLE_GPU_SANDBOX': '1',
           'MOZ_DISABLE_RDD_SANDBOX': '1',
@@ -366,6 +405,9 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
       };
 
       process = await _processManager.start(args, environment: environment);
+      if (canceled) {
+        throw StateError('Firefox launch canceled.');
+      }
     } on IOException catch (error) {
       await xvfbSession?.close();
       if (profileDir != null) {
@@ -373,6 +415,9 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
       }
       throwToolExit('Failed to launch Firefox at "$firefoxExecutable": $error');
     } on Object {
+      if (process != null) {
+        await terminateProcess(process, logger: _logger, name: 'Firefox', warnOnTimeout: false);
+      }
       await xvfbSession?.close();
       if (profileDir != null) {
         _deleteProfileDirectory(profileDir, _logger);

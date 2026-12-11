@@ -86,9 +86,14 @@ abstract interface class WebTestBrowser {
 /// Launches a [WebTestBrowser] navigated to a test host URL.
 abstract interface class WebTestBrowserLauncher {
   /// Launches a browser instance navigated to [url].
+  ///
+  /// When provided, if [cancel] completes before the browser finishes starting,
+  /// the launcher aborts startup, cleans up any spawned processes or temporary
+  /// resources, and completes with a [StateError].
   Future<WebTestBrowser> launch(
     String url, {
     bool headless = false,
     List<String> webBrowserFlags = const <String>[],
+    Future<void>? cancel,
   });
 }

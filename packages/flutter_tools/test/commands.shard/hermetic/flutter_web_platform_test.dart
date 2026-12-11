@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' as io;
 
 import 'package:fake_async/fake_async.dart';
 import 'package:file/file.dart';
@@ -18,9 +19,10 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/test/flutter_web_platform.dart';
-import 'package:flutter_tools/src/test/test_wrapper.dart' show OperatingSystem;
+import 'package:flutter_tools/src/test/test_wrapper.dart' show webSuitePlatform;
 import 'package:flutter_tools/src/web/chrome.dart';
 import 'package:flutter_tools/src/web/compile.dart';
+import 'package:flutter_tools/src/web/firefox.dart';
 import 'package:flutter_tools/src/web/memory_fs.dart';
 import 'package:flutter_tools/src/web/module_metadata.dart';
 import 'package:package_config/package_config.dart';
@@ -33,6 +35,7 @@ import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart' hide
 
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart' hide FakeProcess;
+import '../../src/fake_process_manager.dart' as fpm show FakeProcess;
 import '../../src/fakes.dart';
 
 /// Thrown by [_RecordingChromiumLauncher] to terminate the browser startup early
@@ -63,6 +66,7 @@ class _RecordingChromiumLauncher extends ChromiumLauncher {
     bool skipCheck = false,
     Directory? cacheDir,
     List<String> webBrowserFlags = const <String>[],
+    Future<void>? cancel,
   }) async {
     lastWebBrowserFlags = List<String>.from(webBrowserFlags);
     throw const _TestBrowserLaunchException();
@@ -92,6 +96,7 @@ class _ThrowingChromiumLauncher extends ChromiumLauncher {
     bool skipCheck = false,
     Directory? cacheDir,
     List<String> webBrowserFlags = const <String>[],
+    Future<void>? cancel,
   }) async {
     launchCount++;
     return await onLaunch();
@@ -1388,12 +1393,19 @@ void main() {
     final Future<RunnerSuite> queuedLoad = loadSuite(webPlatform, 'queued_test.dart');
     // Let firstLoad reach _launchBrowser and queuedLoad wait on _suiteLock.
     await Future<void>.value();
-    await webPlatform.close();
+    final Future<void> firstLoadExpectation = expectLater(
+      firstLoad,
+      throwsA(isA<_TestBrowserLaunchException>()),
+    );
+    final Future<void> queuedLoadExpectation = expectLater(queuedLoad, throwsA(isA<StateError>()));
+
+    final Future<void> closeFuture = webPlatform.close();
+    await Future<void>.value();
 
     launchGate.complete();
-
-    await expectLater(firstLoad, throwsA(isA<_TestBrowserLaunchException>()));
-    await expectLater(queuedLoad, throwsA(isA<StateError>()));
+    await closeFuture;
+    await firstLoadExpectation;
+    await queuedLoadExpectation;
     expect(launcher.launchCount, 1);
   });
 
@@ -1742,10 +1754,10 @@ void main() {
     test('FlutterWebPlatform.load forwards SuitePlatform into deserialized RunnerSuite', () {
       FakeAsync().run((FakeAsync time) {
         final _WebPlatformHarness harness = createWebPlatformHarness(time);
-        final expectedPlatform = SuitePlatform(
+        final SuitePlatform expectedPlatform = webSuitePlatform(
           Runtime.firefox,
-          compiler: Compiler.dart2wasm,
-          os: OperatingSystem.linux,
+          platform: FakePlatform(),
+          useWasm: true,
         );
 
         RunnerSuite? loadedSuite;
@@ -1770,12 +1782,116 @@ void main() {
         expect(loadedSuite, isNotNull);
         expect(loadedSuite!.platform.runtime, Runtime.firefox);
         expect(loadedSuite!.platform.compiler, Compiler.dart2wasm);
-        expect(loadedSuite!.platform.os, OperatingSystem.linux);
+        expect(loadedSuite!.platform.os.identifier, 'linux');
 
         unawaited(loadedSuite!.close());
         unawaited(harness.webPlatform.close());
         harness.exitCode.complete(0);
         time.flushMicrotasks();
+      });
+    });
+
+    test('FlutterWebPlatform.close cancels and cleans up in-flight Firefox Xvfb launch immediately', () async {
+      final fs = MemoryFileSystem.test();
+      final xvfbStdout = StreamController<List<int>>();
+      final xvfbStderr = StreamController<List<int>>();
+      final xvfbExit = Completer<int>();
+      final killedSignals = <io.ProcessSignal>[];
+      final xvfbProcess = _SignalRecordingProcess(
+        stdoutController: xvfbStdout,
+        stderrController: xvfbStderr,
+        exitCompleter: xvfbExit,
+        onKill: (io.ProcessSignal signal) {
+          killedSignals.add(signal);
+          if (!xvfbExit.isCompleted) {
+            xvfbExit.complete(0);
+          }
+        },
+      );
+      final localProcessManager = FakeProcessManager.list(<FakeCommand>[
+        FakeCommand(
+          command: const <String>[
+            'Xvfb',
+            '-displayfd',
+            '1',
+            '-screen',
+            '0',
+            '1280x800x24',
+            '-ac',
+            '-nolisten',
+            'tcp',
+          ],
+          process: xvfbProcess,
+        ),
+      ]);
+      final localLogger = BufferLogger.test();
+      final launcher = FirefoxLauncher(
+        fileSystem: fs,
+        platform: FakePlatform(
+          environment: const <String, String>{kFirefoxEnvironment: '/opt/firefox/firefox'},
+        ),
+        processManager: localProcessManager,
+        logger: localLogger,
+      );
+      final (:FlutterWebPlatform webPlatform, server: _, logger: _) = await startNonBlinkPlatform(
+        fs: fs,
+        runtime: Runtime.firefox,
+        launcher: launcher,
+        crossOriginIsolation: false,
+        webRenderer: WebRendererMode.canvaskit,
+      );
+
+      final Future<RunnerSuite> loadFuture = webPlatform.load(
+        'test/widgets/basic_test.dart',
+        SuitePlatform(Runtime.firefox),
+        SuiteConfiguration.empty,
+        Object(),
+      );
+      // Let launch enter _startXvfb() and wait on Xvfb stdout.
+      await pumpEventQueue();
+      expect(killedSignals, isEmpty);
+
+      // Closing the platform must cancel _startXvfb() and terminate Xvfb before close() completes.
+      await webPlatform.close();
+      expect(killedSignals, contains(io.ProcessSignal.sigterm));
+      await expectLater(loadFuture, throwsA(isA<StateError>()));
+      expect(localProcessManager, hasNoRemainingExpectations);
+      await xvfbStdout.close();
+      await xvfbStderr.close();
+    });
+
+    test('FlutterWebPlatform.close bounds wait when an unresponsive launcher ignores cancel', () {
+      FakeAsync().run((FakeAsync time) {
+        final neverCompleter = Completer<WebTestBrowser>();
+        late FlutterWebPlatform webPlatform;
+        startNonBlinkPlatform(
+          fs: MemoryFileSystem.test(),
+          runtime: Runtime.firefox,
+          launcher: _PendingBrowserLauncher(neverCompleter.future),
+          crossOriginIsolation: false,
+          webRenderer: WebRendererMode.canvaskit,
+        ).then((record) => webPlatform = record.webPlatform);
+        time.flushMicrotasks();
+
+        unawaited(
+          webPlatform
+              .load(
+                'test/widgets/basic_test.dart',
+                SuitePlatform(Runtime.firefox),
+                SuiteConfiguration.empty,
+                Object(),
+              )
+              .then<void>((_) {}, onError: (_) {}),
+        );
+        time.flushMicrotasks();
+
+        var closed = false;
+        webPlatform.close().then((_) => closed = true);
+        time.elapse(const Duration(seconds: 4));
+        expect(closed, isFalse);
+
+        time.elapse(const Duration(seconds: 2));
+        expect(closed, isTrue);
       });
     });
 
@@ -2084,6 +2200,7 @@ class _RecordingWebTestBrowserLauncher implements WebTestBrowserLauncher {
     String url, {
     bool headless = false,
     List<String> webBrowserFlags = const <String>[],
+    Future<void>? cancel,
   }) {
     launchCount++;
     lastUrl = url;
@@ -2147,5 +2264,49 @@ class _FixedBrowserLauncher implements WebTestBrowserLauncher {
     String url, {
     bool headless = false,
     List<String> webBrowserFlags = const <String>[],
+    Future<void>? cancel,
   }) async => browser;
+}
+
+class _PendingBrowserLauncher implements WebTestBrowserLauncher {
+  _PendingBrowserLauncher(this._future);
+
+  final Future<WebTestBrowser> _future;
+
+  @override
+  Future<WebTestBrowser> launch(
+    String url, {
+    bool headless = false,
+    List<String> webBrowserFlags = const <String>[],
+    Future<void>? cancel,
+  }) => _future;
+}
+
+class _SignalRecordingProcess extends fpm.FakeProcess {
+  _SignalRecordingProcess({
+    required this.stdoutController,
+    required this.stderrController,
+    required this.exitCompleter,
+    required this.onKill,
+  }) : super(pid: 7777);
+
+  final StreamController<List<int>> stdoutController;
+  final StreamController<List<int>> stderrController;
+  final Completer<int> exitCompleter;
+  final void Function(io.ProcessSignal signal) onKill;
+
+  @override
+  Stream<List<int>> get stdout => stdoutController.stream;
+
+  @override
+  Stream<List<int>> get stderr => stderrController.stream;
+
+  @override
+  Future<int> get exitCode => exitCompleter.future;
+
+  @override
+  bool kill([io.ProcessSignal signal = io.ProcessSignal.sigterm]) {
+    onKill(signal);
+    return true;
+  }
 }

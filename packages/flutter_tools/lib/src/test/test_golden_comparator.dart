@@ -8,7 +8,6 @@ import 'dart:typed_data';
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 
-import '../base/common.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -72,25 +71,14 @@ final class TestGoldenComparator {
   /// Any operation in process is terminated and the comparator can no longer be used.
   Future<void> close() async {
     try {
-      await _compiler?.dispose();
+      await Future.wait<void>(<Future<void>>[?_compiler?.dispose(), ?_previousComparator?.close()]);
     } finally {
-      try {
-        await _previousComparator?.close();
-      } finally {
-        try {
-          ErrorHandlingFileSystem.noExitOnFailure(
-            () => ErrorHandlingFileSystem.deleteIfExists(_tempDir, recursive: true),
-          );
-        } on FileSystemException catch (error) {
-          _toolContext.logger.printTrace(
-            'Failed to delete temporary golden comparator directory at ${_tempDir.path}: $error',
-          );
-        } on ToolExit catch (error) {
-          _toolContext.logger.printTrace(
-            'Failed to delete temporary golden comparator directory at ${_tempDir.path}: $error',
-          );
-        }
-      }
+      ErrorHandlingFileSystem.deleteIfExistsOrLog(
+        _tempDir,
+        recursive: true,
+        logger: _toolContext.logger,
+        description: 'temporary golden comparator directory',
+      );
     }
   }
 

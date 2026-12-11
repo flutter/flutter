@@ -2408,6 +2408,35 @@ resolution: workspace
         expect(testRunner.lastDebuggingOptionsValue.webConfig.browserFlags, <String>['-devtools']);
       },
     );
+
+    test('preserves comma-containing --web-browser-flag values without splitting commas', () async {
+      final testRunner = FakeFlutterTestRunner(0);
+      final testCommand = TestCommand(
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fs,
+          flutterRoot: '',
+          logger: logger,
+          platform: toolContext.platform,
+        ),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: toolContext,
+        testRunner: testRunner,
+      );
+      final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
+
+      await commandRunner.run(const <String>[
+        'test',
+        '--no-pub',
+        '--platform=chrome',
+        '--web-browser-flag=--window-size=1024,768',
+        '--web-browser-flag=--enable-features=A,B',
+      ]);
+
+      expect(testRunner.lastDebuggingOptionsValue.webConfig.browserFlags, <String>[
+        '--window-size=1024,768',
+        '--enable-features=A,B',
+      ]);
+    });
   });
 
   group('AppleDouble and non-UTF-8 test file handling', () {

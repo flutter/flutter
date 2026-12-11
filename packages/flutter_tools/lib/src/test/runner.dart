@@ -5,12 +5,10 @@
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:shelf/shelf.dart' as shelf;
-import 'package:test_core/src/runner/parse_metadata.dart'; // ignore: implementation_imports
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../application_package.dart';
 import '../artifacts.dart';
-import '../base/common.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -221,7 +219,12 @@ interface class FlutterTestRunner {
       FlutterWebPlatform? webPlatform;
       _toolContext.shutdownHooks.addShutdownHook(() async {
         await webPlatform?.close();
-        _deleteTempBuildDir(tempBuildDir, logger);
+        ErrorHandlingFileSystem.deleteIfExistsOrLog(
+          tempBuildDir,
+          recursive: true,
+          logger: logger,
+          description: 'temporary web test build directory',
+        );
       });
       try {
         final WebTestCompiler compiler =
@@ -287,7 +290,12 @@ interface class FlutterTestRunner {
         return exitCode;
       } finally {
         await webPlatform?.close();
-        _deleteTempBuildDir(tempBuildDir, logger);
+        ErrorHandlingFileSystem.deleteIfExistsOrLog(
+          tempBuildDir,
+          recursive: true,
+          logger: logger,
+          description: 'temporary web test build directory',
+        );
       }
     }
 
@@ -335,66 +343,5 @@ interface class FlutterTestRunner {
     } finally {
       await platformInstance.close();
     }
-  }
-}
-
-void _deleteTempBuildDir(Directory tempBuildDir, Logger logger) {
-  try {
-    ErrorHandlingFileSystem.noExitOnFailure(
-      () => ErrorHandlingFileSystem.deleteIfExists(tempBuildDir, recursive: true),
-    );
-  } on FileSystemException catch (error) {
-    logger.printTrace(
-      'Failed to delete temporary web test build directory at ${tempBuildDir.path}: $error',
-    );
-  } on ToolExit catch (error) {
-    logger.printTrace(
-      'Failed to delete temporary web test build directory at ${tempBuildDir.path}: $error',
-    );
-  }
-}
-
-/// Builds the [SuitePlatform] used to evaluate `@TestOn` selectors for a web
-/// test run from the injected host [platform].
-@visibleForTesting
-SuitePlatform webSuitePlatform(
-  Runtime runtime, {
-  required Platform platform,
-  required bool useWasm,
-}) {
-  return SuitePlatform(
-    runtime,
-    compiler: useWasm && runtime.supportedCompilers.contains(Compiler.dart2wasm)
-        ? Compiler.dart2wasm
-        : runtime.defaultCompiler,
-    os: OperatingSystem.findByIoName(platform.operatingSystem),
-    inGoogle: platform.version.contains('(google3)'),
-  );
-}
-
-/// Returns whether the `@TestOn` selector in [testFile] matches [suitePlatform].
-///
-/// Used before [WebTestCompiler] compiles all test files into a single web
-/// entrypoint so VM-only test suites (for example `@TestOn('!browser')` suites
-/// using 64-bit integer literals or host-only imports) are excluded from web
-/// compilation while `package:test` still evaluates `@TestOn` and excludes
-/// non-matching suites.
-@visibleForTesting
-bool matchesWebSuitePlatform(File testFile, SuitePlatform suitePlatform) {
-  if (!testFile.existsSync()) {
-    return true;
-  }
-  try {
-    final String contents = testFile.readAsStringSync();
-    if (!contents.contains('TestOn')) {
-      return true;
-    }
-    return parseMetadata(testFile.path, contents, <String>{
-      suitePlatform.runtime.identifier,
-    }).testOn.evaluate(suitePlatform);
-  } on Object {
-    // Defer syntax or metadata errors to package:test's Loader so they are
-    // reported as standard LoadExceptions.
-    return true;
   }
 }

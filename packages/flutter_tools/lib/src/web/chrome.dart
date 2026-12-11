@@ -266,7 +266,16 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
     bool skipCheck = false,
     Directory? cacheDir,
     List<String> webBrowserFlags = const <String>[],
+    Future<void>? cancel,
   }) async {
+    var canceled = false;
+    if (cancel != null) {
+      unawaited(
+        cancel.then<void>((_) {
+          canceled = true;
+        }),
+      );
+    }
     if (currentCompleter.isCompleted) {
       throwToolExit('Only one instance of chrome can be started.');
     }
@@ -355,8 +364,11 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
       url,
     ];
 
+    if (canceled) {
+      throw StateError('Chromium launch canceled.');
+    }
     final _SpawnResult(:Process process, :int port, :String host, :Iterable<String> logBuffer) =
-        await _spawnChromiumProcess(buildArgs, debugPort);
+        await _spawnChromiumProcess(buildArgs, debugPort, cancel: cancel);
 
     // When the process exits, copy the user settings back to the provided data-dir.
     if (cacheDir != null) {
@@ -373,18 +385,25 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
       );
     }
     final connectionHost = host.contains(':') && !host.startsWith('[') ? '[$host]' : host;
-    return connect(
-      Chromium(
-        port,
-        ChromeConnection(connectionHost, port),
-        url: url,
-        process: process,
-        chromiumLauncher: this,
-        logger: _logger,
-        logBuffer: logBuffer,
-      ),
-      skipCheck,
+    final chromium = Chromium(
+      port,
+      ChromeConnection(connectionHost, port),
+      url: url,
+      process: process,
+      chromiumLauncher: this,
+      logger: _logger,
+      logBuffer: logBuffer,
     );
+    if (canceled) {
+      await chromium.close();
+      throw StateError('Chromium launch canceled.');
+    }
+    final Chromium connected = await connect(chromium, skipCheck);
+    if (canceled) {
+      await connected.close();
+      throw StateError('Chromium launch canceled.');
+    }
+    return connected;
   }
 
   /// Spawns Chromium, retrying on known failures.
@@ -394,14 +413,26 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
   /// TOCTOU race conditions.
   Future<_SpawnResult> _spawnChromiumProcess(
     List<String> Function(int port) buildArgs,
-    int? debugPort,
-  ) async {
+    int? debugPort, {
+    Future<void>? cancel,
+  }) async {
+    var canceled = false;
+    if (cancel != null) {
+      unawaited(
+        cancel.then<void>((_) {
+          canceled = true;
+        }),
+      );
+    }
     // Keep attempting to launch the browser until one of:
     // - Chrome launched successfully, in which case we just return from the loop.
     // - The tool reached the maximum retry count, in which case we throw ToolExit.
     const kMaxRetries = 3;
     var retry = 0;
     while (true) {
+      if (canceled) {
+        throw StateError('Chromium launch canceled.');
+      }
       final int requestedPort = debugPort ?? 0;
       final List<String> args = buildArgs(requestedPort);
       final Process process = await _processManager.start(args);
@@ -480,8 +511,21 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
         }),
       );
 
+      if (cancel != null) {
+        unawaited(
+          cancel.then<void>((_) {
+            if (!devToolsListening.isCompleted) {
+              devToolsListening.completeError(StateError('Chromium launch canceled.'));
+            }
+          }),
+        );
+      }
+
       ({String host, int port})? boundAddress;
       try {
+        if (canceled) {
+          throw StateError('Chromium launch canceled.');
+        }
         boundAddress = await devToolsListening.future.timeout(
           kDevToolsListeningTimeout,
           onTimeout: () => throw Exception(
@@ -490,6 +534,12 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
           ),
         );
       } on Object catch (error) {
+        if (canceled) {
+          unawaited(stdoutSub.cancel());
+          unawaited(stderrSub.cancel());
+          await terminateProcess(process, logger: _logger, name: 'Chromium', warnOnTimeout: false);
+          throw StateError('Chromium launch canceled.');
+        }
         if (retry >= kMaxRetries) {
           logBuffer.forEach(_logger.printError);
           _logger.printError(
@@ -506,6 +556,13 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
           );
         }
         shouldRetry = true;
+      }
+
+      if (canceled) {
+        unawaited(stdoutSub.cancel());
+        unawaited(stderrSub.cancel());
+        await terminateProcess(process, logger: _logger, name: 'Chromium', warnOnTimeout: false);
+        throw StateError('Chromium launch canceled.');
       }
 
       if (!hitGlibcBug && !shouldRetry && boundAddress != null) {

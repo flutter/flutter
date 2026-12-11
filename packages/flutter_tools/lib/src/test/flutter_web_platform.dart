@@ -282,8 +282,12 @@ class FlutterWebPlatform extends PlatformPlugin {
   BrowserManager? _browserManager;
   Future<BrowserManager>? _inFlightLaunch;
   Completer<void>? _launchCancelCompleter;
-  var _inFlightBrowserLaunched = false;
   (ToolExit, StackTrace)? _browserLaunchFailure;
+
+  /// Maximum time [close] waits for an in-flight browser launch to cancel and
+  /// clean up before returning.
+  @visibleForTesting
+  static const kInFlightLaunchCloseTimeout = Duration(seconds: 5);
   var _loggedNonChromeGoldenNote = false;
   late final TestGoldenComparator _testGoldenComparator;
 
@@ -987,16 +991,12 @@ window.\$dartLoader.loader.nextAttempt();
 
     final launchCancel = Completer<void>();
     _launchCancelCompleter = launchCancel;
-    _inFlightBrowserLaunched = false;
     final Future<BrowserManager> launchFuture = BrowserManager.start(
       _browserLauncher,
       browser,
       hostUrl,
       completer.future,
       cancel: launchCancel.future,
-      onBrowserLaunched: (_) {
-        _inFlightBrowserLaunched = true;
-      },
       debug: _config.pauseAfterLoad,
       headless: _headless && !_config.pauseAfterLoad,
       logger: _logger,
@@ -1010,7 +1010,6 @@ window.\$dartLoader.loader.nextAttempt();
       if (identical(_inFlightLaunch, launchFuture)) {
         _inFlightLaunch = null;
         _launchCancelCompleter = null;
-        _inFlightBrowserLaunched = false;
       }
     }
   }
@@ -1028,12 +1027,12 @@ window.\$dartLoader.loader.nextAttempt();
     if (launchCancel != null && !launchCancel.isCompleted) {
       launchCancel.complete();
     }
-    final Future<BrowserManager>? inFlightLaunch = _inFlightBrowserLaunched
-        ? _inFlightLaunch
-        : null;
+    final Future<BrowserManager>? inFlightLaunch = _inFlightLaunch;
     await Future.wait<void>(<Future<void>>[
       if (inFlightLaunch != null)
-        inFlightLaunch.then<void>((BrowserManager manager) => manager.close(), onError: (_) {}),
+        inFlightLaunch
+            .then<void>((BrowserManager manager) => manager.close(), onError: (_) {})
+            .timeout(kInFlightLaunchCloseTimeout, onTimeout: () {}),
       ?_browserManager?.close(),
       _server.close(),
       _testGoldenComparator.close(),
@@ -1264,10 +1263,9 @@ class BrowserManager {
   /// The browser will start in headless mode if [headless] is `true`.
   ///
   /// Add arbitrary browser flags via [webBrowserFlags]. If [cancel] completes
-  /// before the connection is established, the launched browser is closed and
-  /// the returned future completes with a [StateError]. When provided,
-  /// [onBrowserLaunched] is invoked immediately after [browserLauncher] starts
-  /// the browser process (unless launch was already canceled).
+  /// before the connection is established, launch cancellation is forwarded to
+  /// [browserLauncher], any launched browser is closed, and the returned future
+  /// completes with a [StateError].
   ///
   /// Returns the browser manager, or throws an exception if
   /// a connection fails to be established.
@@ -1281,7 +1279,6 @@ class BrowserManager {
     List<String> webBrowserFlags = const <String>[],
     Duration connectTimeout = kBrowserConnectTimeout,
     Future<void>? cancel,
-    void Function(WebTestBrowser browser)? onBrowserLaunched,
     required Logger logger,
     required SystemClock systemClock,
   }) async {
@@ -1301,6 +1298,7 @@ class BrowserManager {
       url.toString(),
       headless: headless,
       webBrowserFlags: webBrowserFlags,
+      cancel: cancel,
     );
 
     Future<void> closeBrowserQuietly(String reason) async {
@@ -1315,7 +1313,6 @@ class BrowserManager {
       await closeBrowserQuietly('after launch cancel');
       throw StateError('${runtime.name} launch canceled because FlutterWebPlatform was closed.');
     }
-    onBrowserLaunched?.call(browser);
 
     final Future<WipConnection?>? wipConnectionFuture = browser is Chromium
         ? _connectChromiumWip(browser, logger)

@@ -479,6 +479,122 @@ void main() {
       await xvfbProcess.stderrController.close();
     });
 
+    test(
+      'ignores non-numeric Xvfb stdout lines and fails if no valid display integer is emitted',
+      () async {
+        final _StreamingProcess noisyXvfb = _createXvfbProcess(pid: 1002);
+        final firefoxExit = Completer<void>();
+        final platform = FakePlatform(
+          environment: <String, String>{kFirefoxEnvironment: '/opt/firefox/firefox'},
+        );
+        processManager.addCommands(<FakeCommand>[
+          FakeCommand(
+            command: _kXvfbCommand,
+            process: noisyXvfb,
+            onRun: (_) {
+              noisyXvfb.stdoutController.add(utf8.encode('wrapper notice\n-1\n42\n'));
+            },
+          ),
+          FakeCommand(
+            command: <Pattern>[
+              '/opt/firefox/firefox',
+              '--profile',
+              _kFirefoxProfilePattern,
+              '--headless',
+              '-width',
+              '800',
+              '-height',
+              '600',
+              '-no-remote',
+              '-new-instance',
+              'http://localhost:8080/index.html',
+            ],
+            environment: const <String, String>{
+              kFirefoxEnvironment: '/opt/firefox/firefox',
+              'DISPLAY': ':42',
+              'MOZ_CRASHREPORTER_DISABLE': '1',
+              'LANG': 'en_US.UTF-8',
+              'MOZ_HEADLESS': '1',
+              'LIBGL_ALWAYS_SOFTWARE': '1',
+              'MOZ_DISABLE_CONTENT_SANDBOX': '1',
+              'MOZ_DISABLE_GPU_SANDBOX': '1',
+              'MOZ_DISABLE_RDD_SANDBOX': '1',
+              'MOZ_DISABLE_SOCKET_PROCESS_SANDBOX': '1',
+            },
+            completer: firefoxExit,
+          ),
+        ]);
+
+        final launcher = FirefoxLauncher(
+          fileSystem: fileSystem,
+          platform: platform,
+          processManager: processManager,
+          logger: logger,
+        );
+        final Firefox firefox = await launcher.launch(
+          'http://localhost:8080/index.html',
+          headless: true,
+        );
+        expect(logger.traceText, contains('[XVFB STDOUT]: wrapper notice'));
+
+        firefoxExit.complete();
+        await firefox.close();
+        await noisyXvfb.stdoutController.close();
+        await noisyXvfb.stderrController.close();
+
+        final _StreamingProcess bogusXvfb = _createXvfbProcess(pid: 1003);
+        processManager.addCommand(
+          FakeCommand(
+            command: _kXvfbCommand,
+            process: bogusXvfb,
+            onRun: (_) {
+              bogusXvfb.stdoutController.add(utf8.encode('not-a-display\n'));
+              unawaited(bogusXvfb.stdoutController.close());
+            },
+          ),
+        );
+        await expectLater(
+          () => launcher.launch('http://localhost:8080/index.html', headless: true),
+          throwsToolExit(message: 'exited before reporting a display number'),
+        );
+        expect(processManager, hasNoRemainingExpectations);
+        await bogusXvfb.stderrController.close();
+      },
+    );
+
+    test(
+      'aborts _startXvfb early and terminates Xvfb when cancel completes during startup',
+      () async {
+        final _StreamingProcess xvfbProcess = _createXvfbProcess(pid: 1004);
+        final cancelCompleter = Completer<void>();
+        final platform = FakePlatform(
+          environment: <String, String>{kFirefoxEnvironment: '/opt/firefox/firefox'},
+        );
+        processManager.addCommand(FakeCommand(command: _kXvfbCommand, process: xvfbProcess));
+
+        final launcher = FirefoxLauncher(
+          fileSystem: fileSystem,
+          platform: platform,
+          processManager: processManager,
+          logger: logger,
+        );
+        final Future<Firefox> launchFuture = launcher.launch(
+          'http://localhost:8080/index.html',
+          headless: true,
+          cancel: cancelCompleter.future,
+        );
+        await pumpEventQueue();
+        expect(xvfbProcess.killedSignals, isEmpty);
+
+        cancelCompleter.complete();
+        await expectLater(launchFuture, throwsStateError);
+        expect(xvfbProcess.killedSignals, contains(io.ProcessSignal.sigterm));
+        expect(processManager, hasNoRemainingExpectations);
+        await xvfbProcess.stdoutController.close();
+        await xvfbProcess.stderrController.close();
+      },
+    );
+
     test('throws ToolExit when DISPLAY is unset on headless Linux and Xvfb is missing', () async {
       final platform = FakePlatform(
         environment: <String, String>{kFirefoxEnvironment: '/opt/firefox/firefox'},
@@ -812,7 +928,7 @@ void main() {
         );
         expect(linuxWasm.runtime, Runtime.firefox);
         expect(linuxWasm.compiler, Compiler.dart2wasm);
-        expect(linuxWasm.os, OperatingSystem.linux);
+        expect(linuxWasm.os.identifier, 'linux');
         expect(linuxWasm.inGoogle, isFalse);
 
         final SuitePlatform macJs = webSuitePlatform(
@@ -822,7 +938,7 @@ void main() {
         );
         expect(macJs.runtime, Runtime.chrome);
         expect(macJs.compiler, Compiler.dart2js);
-        expect(macJs.os, OperatingSystem.macOS);
+        expect(macJs.os.identifier, 'mac-os');
         expect(macJs.inGoogle, isTrue);
 
         final SuitePlatform windowsJs = webSuitePlatform(
@@ -830,7 +946,7 @@ void main() {
           platform: FakePlatform(operatingSystem: 'windows'),
           useWasm: false,
         );
-        expect(windowsJs.os, OperatingSystem.windows);
+        expect(windowsJs.os.identifier, 'windows');
         expect(windowsJs.os.isPosix, isFalse);
 
         final SuitePlatform unknownOs = webSuitePlatform(
@@ -838,7 +954,7 @@ void main() {
           platform: FakePlatform(operatingSystem: 'fuchsia'),
           useWasm: false,
         );
-        expect(unknownOs.os, OperatingSystem.none);
+        expect(unknownOs.os.identifier, 'none');
 
         // Runtimes that do not support dart2wasm fall back to their default compiler.
         final SuitePlatform safariWasm = webSuitePlatform(
