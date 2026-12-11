@@ -345,8 +345,7 @@ copy the relevant files to the FLUTTER\_LOGS\_DIR directory.
 
 #### postsubmit_overrides
 
-Used to override top level build properties for postsubmit environments. An example is when we need to run different gn commands for presubmit and postsubmit
-environments. Currently only `gn` override is supported.
+Used to override top level build properties for postsubmit environments (`prod` / `prod.shadow`). Currently `gn` and `drone_dimensions` overrides are supported.
 
 ```json
 {
@@ -359,15 +358,21 @@ environments. Currently only `gn` override is supported.
    ],
    "ninja": {},
    "postsubmit_overrides": {
+     "drone_dimensions": [
+        "device_os=iOS|ignore_phone|none",
+        "os=Mac-15.7|Mac-26.6|Mac-26.7",
+        "cpu=arm64-64-Apple_M4_Pro@60",
+        "cpu=arm64"
+     ],
      "gn": [
         "--runtime-mode",
         "release"
-     ],
+     ]
    }
 }
 ```
 
-The example above shows how to override the gn command for postsubmit builds of host_debug.
+The example above overrides `drone_dimensions` and `gn` for postsubmit builds of `host_debug`.
 
 
 #### Generators
