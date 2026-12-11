@@ -822,6 +822,195 @@ class EnsureBazelTest(unittest.TestCase):
     run.assert_not_called()
 
 
+def run_main(*words):
+  """main's status for `bazel_ci.py <words>`, and the mock of test_labels it called or did not."""
+  with unittest.mock.patch.object(bazel_ci, 'test_labels', return_value=5) as test_labels, \
+      unittest.mock.patch.dict(os.environ, {'FLUTTER_LOGS_DIR': '/logs'}), \
+      contextlib.redirect_stderr(io.StringIO()):
+    status = bazel_ci.main(['bazel_ci.py', *words])
+  return status, test_labels
+
+
+class TestLabelsTest(unittest.TestCase):
+  """`bazel_ci.py test`: tests of no build directory (the web engine's suites on a bot)."""
+
+  def setUp(self):
+    bazel_at_hand(self)
+    self.tmp = tempfile.TemporaryDirectory()
+    self.repo = os.path.join(self.tmp.name, 'checkout')
+    self.engine_src = os.path.join(self.repo, 'engine', 'src')
+    os.makedirs(self.engine_src)
+    patcher = unittest.mock.patch.object(bazel_ci, 'find_bazelisk', return_value='/tools/bazelisk')
+    patcher.start()
+    self.addCleanup(patcher.stop)
+
+  def tearDown(self):
+    self.tmp.cleanup()
+
+  def context(self, realm):
+    """A LUCI_CONTEXT file of the realm; its path."""
+    path = os.path.join(self.tmp.name, 'luci_context.json')
+    with open(path, 'w', encoding='utf-8') as context:
+      json.dump({'realm': {'name': realm}, 'local_auth': {}}, context)
+    return path
+
+  def test_the_realm_is_the_luci_contexts(self):
+    self.assertEqual(
+        bazel_ci.luci_realm({'LUCI_CONTEXT': self.context('flutter:try')}), 'flutter:try'
+    )
+    self.assertEqual(
+        bazel_ci.luci_realm({'LUCI_CONTEXT': self.context('flutter:prod')}), 'flutter:prod'
+    )
+    # Off a bot, and with a file that is none or says nothing of a realm.
+    self.assertIsNone(bazel_ci.luci_realm({}))
+    self.assertIsNone(bazel_ci.luci_realm({'LUCI_CONTEXT': os.path.join(self.tmp.name, 'gone')}))
+    path = os.path.join(self.tmp.name, 'other.json')
+    for text in ('{"local_auth": {}}', '[]', 'not json'):
+      with open(path, 'w', encoding='utf-8') as context:
+        context.write(text)
+      self.assertIsNone(bazel_ci.luci_realm({'LUCI_CONTEXT': path}), text)
+
+  def test_a_try_run_takes_the_commits_own_engine(self):
+    revision = unittest.mock.Mock(stdout='0123abc\n')
+    with unittest.mock.patch.object(bazel_ci.subprocess, 'run', return_value=revision) as run:
+      self.assertEqual(
+          bazel_ci.prebuilt_engine_environment(
+              self.repo, {'LUCI_CONTEXT': self.context('flutter:try')}
+          ), {'FLUTTER_PREBUILT_ENGINE_VERSION': '0123abc', 'FLUTTER_REALM': 'flutter_archives_v2'}
+      )
+      self.assertEqual(run.call_args.args[0], ['git', '-C', self.repo, 'rev-parse', 'HEAD'])
+      run.reset_mock()
+      # Post-submit, a developer, and a task that was told its engine: the
+      # tool's own choice, and git is not asked.
+      prod = {'LUCI_CONTEXT': self.context('flutter:prod')}
+      self.assertEqual(bazel_ci.prebuilt_engine_environment(self.repo, prod), {})
+      self.assertEqual(bazel_ci.prebuilt_engine_environment(self.repo, {}), {})
+      told = {
+          'LUCI_CONTEXT': self.context('flutter:try'), 'FLUTTER_PREBUILT_ENGINE_VERSION': 'fedcba9'
+      }
+      self.assertEqual(bazel_ci.prebuilt_engine_environment(self.repo, told), {})
+      run.assert_not_called()
+
+  def run_test_labels(self, statuses, **arguments):
+    """test_labels when its commands return `statuses` in turn: its status and the commands."""
+    results = [unittest.mock.Mock(returncode=status, stdout='0123abc\n') for status in statuses]
+    with unittest.mock.patch.object(bazel_ci.subprocess, 'run', side_effect=results) as run, \
+        contextlib.redirect_stderr(io.StringIO()):
+      status = bazel_ci.test_labels(self.engine_src, ['--keep_going', '//a:tests'], **arguments)
+    return status, run
+
+  def test_the_command_is_bazels_under_the_ci_options(self):
+    with unittest.mock.patch.dict(os.environ):
+      os.environ.pop('LUCI_CONTEXT', None)
+      os.environ.pop('BAZEL_CI_HOME', None)
+      status, run = self.run_test_labels([4])
+    self.assertEqual(status, 4)
+    self.assertEqual(run.call_count, 1)
+    home = os.path.join(self.repo, '.bazel_ci')
+    self.assertEqual(
+        run.call_args.args[0], [
+            '/tools/bazelisk', '--output_user_root=' + os.path.join(home, 'output'), 'test',
+            '--config=ci', '--disk_cache=' + os.path.join(home, 'disk_cache'),
+            '--experimental_disk_cache_gc_max_size=' + bazel_ci.DISK_CACHE_GC_MAX_SIZE,
+            '--keep_going', '//a:tests'
+        ]
+    )
+    self.assertEqual(run.call_args.kwargs['cwd'], self.repo)
+    self.assertEqual(run.call_args.kwargs['env']['BAZELISK_HOME'], os.path.join(home, 'bazelisk'))
+
+  def test_rbe_and_the_prebuilt_engine_are_asked_for_by_name(self):
+    with unittest.mock.patch.dict(os.environ):
+      os.environ.pop('LUCI_CONTEXT', None)
+      os.environ.pop('BAZEL_CI_HOME', None)
+      status, run = self.run_test_labels([0, 0], rbe=True, prebuilt_engine=['web'])
+      rbe = bazel_ci.rbe_options(True)
+    self.assertEqual(status, 0)
+    # The precache first, in the checkout, with nothing added off a bot.
+    precache, test = run.call_args_list
+    self.assertEqual(
+        precache.args[0], [os.path.join(self.repo, 'bin', 'flutter'), 'precache', '--web']
+    )
+    self.assertEqual(precache.kwargs['cwd'], self.repo)
+    self.assertNotIn('FLUTTER_REALM', precache.kwargs['env'])
+    command = test.args[0]
+    self.assertEqual(command[command.index('--config=ci') + 1:][:len(rbe)], rbe)
+    self.assertEqual(command[-3:], ['--config=prebuilt_engine', '--keep_going', '//a:tests'])
+
+  def test_a_try_runs_precache_is_given_the_commits_engine(self):
+    environ = {'LUCI_CONTEXT': self.context('flutter:try'), 'TMPDIR': self.tmp.name}
+    with unittest.mock.patch.dict(os.environ, environ):
+      os.environ.pop('FLUTTER_PREBUILT_ENGINE_VERSION', None)
+      os.environ.pop('BAZEL_CI_HOME', None)
+      # git's answer, the precache, the tests.
+      status, run = self.run_test_labels([0, 0, 0], prebuilt_engine=['web'])
+    self.assertEqual(status, 0)
+    _, precache, test = run.call_args_list
+    self.assertEqual(precache.kwargs['env']['FLUTTER_PREBUILT_ENGINE_VERSION'], '0123abc')
+    self.assertEqual(precache.kwargs['env']['FLUTTER_REALM'], 'flutter_archives_v2')
+    # The tests' own environment is not given them: the cache is laid.
+    self.assertNotIn('FLUTTER_REALM', test.kwargs['env'])
+
+  def test_a_precache_that_fails_is_the_status_and_no_test_runs(self):
+    with unittest.mock.patch.dict(os.environ):
+      os.environ.pop('LUCI_CONTEXT', None)
+      status, run = self.run_test_labels([7], prebuilt_engine=[])
+    self.assertEqual(status, 7)
+    self.assertEqual(run.call_count, 1)
+    # No artifact set named: the ones the tool always lays.
+    self.assertEqual(run.call_args.args[0][1:], ['precache'])
+
+  def test_the_failed_runs_logs_go_to_the_logs_directory(self):
+    logs = os.path.join(self.tmp.name, 'logs')
+    with unittest.mock.patch.dict(os.environ):
+      os.environ.pop('LUCI_CONTEXT', None)
+      status, run = self.run_test_labels([3], logs_dir=logs)
+    self.assertEqual(status, 3)
+    command = run.call_args.args[0]
+    events = [word for word in command if word.startswith('--build_event_json_file=')]
+    self.assertEqual(len(events), 1)
+    self.assertEqual(command[-2:], ['--keep_going', '//a:tests'])
+    self.assertFalse(os.path.exists(events[0].split('=', 1)[1]))
+
+  def test_main_takes_its_options_and_hands_bazel_the_rest(self):
+    status, test_labels = run_main(
+        'test', '--rbe', '--prebuilt-engine=web,linux', '--test_output=all', '--rbe', '//a:tests'
+    )
+    self.assertEqual(status, 5)
+    self.assertEqual(test_labels.call_args.args[1], ['--test_output=all', '--rbe', '//a:tests'])
+    self.assertEqual(
+        test_labels.call_args.kwargs,
+        {'rbe': True, 'prebuilt_engine': ['web', 'linux'], 'logs_dir': '/logs'}
+    )
+    self.assertTrue(
+        os.path.isfile(
+            os.path.join(test_labels.call_args.args[0], 'flutter', 'build', 'bazel', 'bazel_ci.py')
+        )
+    )
+    # Two dashes end main's options: what follows is Bazel's, `--rbe` too.
+    status, test_labels = run_main('test', '--', '--rbe', '//a:tests')
+    self.assertEqual(test_labels.call_args.args[1], ['--rbe', '//a:tests'])
+    self.assertFalse(test_labels.call_args.kwargs['rbe'])
+    # The tree's engine unless the prebuilt one is asked for; asked for
+    # without a set, it is precached with none named.
+    self.assertIsNone(test_labels.call_args.kwargs['prebuilt_engine'])
+    status, test_labels = run_main('test', '--prebuilt-engine', '//a:tests')
+    self.assertEqual(test_labels.call_args.kwargs['prebuilt_engine'], [])
+
+  def test_main_refuses_a_test_without_labels(self):
+    for words in (['test'], ['test', '--rbe'], ['test', '--prebuilt-engine=web'], ['build']):
+      status, test_labels = run_main(*words)
+      self.assertEqual(status, 2, words)
+      test_labels.assert_not_called()
+
+  def test_main_says_what_is_missing(self):
+    stderr = io.StringIO()
+    with unittest.mock.patch.object(
+        bazel_ci, 'test_labels',
+        side_effect=bazel_ci.BazelCiError('no bazelisk')), contextlib.redirect_stderr(stderr):
+      self.assertEqual(bazel_ci.main(['bazel_ci.py', 'test', '//a:tests']), 1)
+    self.assertIn('no bazelisk', stderr.getvalue())
+
+
 class RealTableTest(unittest.TestCase):
   """The checked-in table: every configured Linux build matches its own flags."""
 

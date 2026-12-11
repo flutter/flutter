@@ -26,6 +26,12 @@ This module is what both scripts share: the builds' table, the match of a
 flag list against it, the files written into the build directory, and the
 commands. It runs under the Python the recipe runs tools/gn with (python3,
 the standard library alone).
+
+A third way in is no build's: `bazel_ci.py test [--rbe]
+[--prebuilt-engine[=<artifacts>]] <labels>` runs tests that have no build
+directory under the same options (test_labels). The web engine's suites
+come this way: the tester recipe starts a script of the checkout with a
+task's parameters (ci/builders/linux_web_engine_test.json).
 """
 
 import json
@@ -831,7 +837,25 @@ def run_tests(description, types, logs_dir=None, extra_arguments=(), embedder_ap
   if not suites:
     print('run_tests.py: nothing to run under Bazel for ' + ', '.join(types), file=sys.stderr)
     return 0
-  options = list(TEST_OPTIONS)
+  return _run_test_command(
+      description,
+      lambda options: described_command(
+          description, 'test',
+          list(TEST_OPTIONS) + options + list(extra_arguments) + suites
+      ),
+      logs_dir=logs_dir,
+  )
+
+
+def _run_test_command(description, command_with, logs_dir=None, who='run_tests.py'):
+  """Runs a `bazelisk test` command of `description`; the exit status.
+
+  `command_with(options)` is the command with `options` among its own: with
+  a `logs_dir`, the two that write the build events from which the logs of
+  the runs that did not pass are copied there (copy_failed_test_logs).
+  `who` names the caller in what is printed.
+  """
+  options = []
   events = None
   if logs_dir:
     handle, events = tempfile.mkstemp(prefix='bazel_test_events_', suffix='.json')
@@ -840,8 +864,8 @@ def run_tests(description, types, logs_dir=None, extra_arguments=(), embedder_ap
         '--build_event_json_file=' + events,
         '--build_event_json_file_path_conversion=false',
     ]
-  command = described_command(description, 'test', options + list(extra_arguments) + suites)
-  print('run_tests.py: ' + ' '.join(shell_quote(w) for w in command), file=sys.stderr)
+  command = command_with(options)
+  print(f'{who}: ' + ' '.join(shell_quote(w) for w in command), file=sys.stderr)
   sys.stderr.flush()
   write_wrap_rbe_env()
   try:
@@ -868,11 +892,173 @@ def run_tests(description, types, logs_dir=None, extra_arguments=(), embedder_ap
   return result.returncode
 
 
+# The engine of tests that build none: the one the flutter tool laid in
+# bin/cache (the root .bazelrc's build:prebuilt_engine), which `flutter
+# precache` fetches. test.dart's shards run that step before their tests
+# too (dev/bots' precacheForBazelToolTests).
+PREBUILT_ENGINE_CONFIG = 'prebuilt_engine'
+
+# A pull request's engine is in the try realm's bucket, under the commit's
+# revision. Cocoon tells the framework's shards so (two properties, which
+# the recipe exports as these variables for bin/internal/update_engine_version.sh);
+# the engine's own test builders are told neither, and felt's copy step
+# works both out from the task's realm
+# (lib/web_ui/dev/steps/copy_artifacts_step.dart: `flutter_archives_v2/` and
+# the revision when LUCI_CONTEXT's realm is flutter:try; otherwise the
+# content hash's build, which is the tool's own default).
+# prebuilt_engine_environment does the same for the tool.
+TRY_REALM = 'flutter:try'
+TRY_ENGINE_REALM = 'flutter_archives_v2'
+ENGINE_VERSION_VARIABLE = 'FLUTTER_PREBUILT_ENGINE_VERSION'
+ENGINE_REALM_VARIABLE = 'FLUTTER_REALM'
+
+
+def luci_realm(environ=None):
+  """The task's LUCI realm (`flutter:try`, `flutter:prod`), or None off a bot.
+
+  LUCI_CONTEXT names a file whose `realm.name` it is.
+  """
+  environ = os.environ if environ is None else environ
+  path = environ.get('LUCI_CONTEXT')
+  if not path:
+    return None
+  try:
+    with open(path, encoding='utf-8') as context:
+      realm = json.load(context).get('realm')
+  except (OSError, ValueError, AttributeError):
+    return None
+  return realm.get('name') if isinstance(realm, dict) else None
+
+
+def prebuilt_engine_environment(repo, environ=None):
+  """The variables with which the flutter tool takes this commit's own engine in a try run.
+
+  ENGINE_VERSION_VARIABLE, the revision of the checkout `repo`, and
+  ENGINE_REALM_VARIABLE, the try bucket's realm, when the task's realm is
+  TRY_REALM and nobody has named an engine already; nothing otherwise -- a
+  post-submit run's engine and a developer's are the tool's default.
+  """
+  environ = os.environ if environ is None else environ
+  if luci_realm(environ) != TRY_REALM or environ.get(ENGINE_VERSION_VARIABLE):
+    return {}
+  revision = subprocess.run(['git', '-C', repo, 'rev-parse', 'HEAD'],
+                            check=True,
+                            capture_output=True,
+                            text=True).stdout.strip()
+  return {ENGINE_VERSION_VARIABLE: revision, ENGINE_REALM_VARIABLE: TRY_ENGINE_REALM}
+
+
+def precache(repo, artifacts, environment):
+  """`bin/flutter precache --<artifact>...` in the checkout `repo`; the exit status."""
+  command = [os.path.join(repo, 'bin', 'flutter'), 'precache'] + ['--' + a for a in artifacts]
+  given = ''.join(f' {name}={value}' for name, value in sorted(environment.items()))
+  print(
+      'bazel_ci.py: ' + ' '.join(shell_quote(w) for w in command) +
+      (' with' + given if given else ''),
+      file=sys.stderr,
+      flush=True
+  )
+  return subprocess.run(
+      command, cwd=repo, env={**os.environ, **environment}, close_fds=True, check=False
+  ).returncode
+
+
+def labels_description(engine_src, rbe=None):
+  """What a command of no build directory runs with.
+
+  The keys of a build directory's description (write_build_directory) that
+  are the checkout's and the host's.
+  """
+  return {
+      'bazelisk': find_bazelisk(engine_src),
+      'repo_root': repo_root(engine_src),
+      'startup_options': startup_options(engine_src),
+      'build_options': build_options(engine_src, rbe),
+      'environment': bazel_environment(engine_src),
+  }
+
+
+def test_labels(engine_src, arguments, rbe=False, prebuilt_engine=None, logs_dir=None):
+  """`bazelisk test --config=ci <options> <arguments>` for tests of no build directory.
+
+  Returns the exit status. The web engine's suites on a bot are no build's
+  tests: nothing is built or installed before them, and the task names
+  their labels. `rbe` asks for this host's RBE options (rbe_options): the
+  tests' compiles run on the workers, and so does every test that is not
+  tagged for the machine. `prebuilt_engine`, when it is not None, makes the
+  engine the one in bin/cache (PREBUILT_ENGINE_CONFIG): it is the list of
+  the artifact sets `bin/flutter precache` lays there first, beside the
+  ones it always lays (`web`: the web SDK) -- in a try run this commit's
+  own engine (prebuilt_engine_environment). A precache that fails is the
+  exit status, and no test runs.
+
+  With a `logs_dir` the logs of the runs that did not pass are copied
+  there, as run_tests copies them.
+  """
+  description = labels_description(engine_src, rbe)
+  options = []
+  if prebuilt_engine is not None:
+    repo = description['repo_root']
+    status = precache(repo, prebuilt_engine, prebuilt_engine_environment(repo))
+    if status != 0:
+      print(f'bazel_ci.py: flutter precache failed ({status}); no test ran', file=sys.stderr)
+      return status
+    options.append('--config=' + PREBUILT_ENGINE_CONFIG)
+
+  def command_with(events):
+    return ([description['bazelisk']] + list(description['startup_options']) +
+            ['test', '--config=' + CI_CONFIG] + list(description['build_options']) + options +
+            events + list(arguments))
+
+  return _run_test_command(description, command_with, logs_dir=logs_dir, who='bazel_ci.py')
+
+
+USAGE = (
+    'usage: {0} install <build directory>\n'
+    '       {0} test [--rbe] [--prebuilt-engine[=<artifacts>]] [--] <bazel test arguments>'
+)
+
+
 def main(argv):
-  """`bazel_ci.py install <dir>`: the install of a build directory tools/gn --bazel wrote."""
+  """`bazel_ci.py install <dir>`, the install of a build directory tools/gn --bazel wrote;
+  `bazel_ci.py test ...`, tests of no build directory (test_labels).
+
+  `test` takes its own options first -- `--rbe`, and `--prebuilt-engine`
+  with the artifact sets to precache for it, if any
+  (`--prebuilt-engine=web,linux`) -- and hands everything from the first
+  word that is neither to `bazelisk test`. The logs directory is the
+  recipe's FLUTTER_LOGS_DIR, when it is set.
+  """
   if len(argv) == 3 and argv[1] == 'install':
     return run_install(argv[2])
-  print(f'usage: {argv[0]} install <build directory>', file=sys.stderr)
+  if len(argv) > 2 and argv[1] == 'test':
+    rbe = False
+    prebuilt_engine = None
+    arguments = []
+    for index, word in enumerate(argv[2:]):
+      if word == '--rbe':
+        rbe = True
+      elif word == '--prebuilt-engine' or word.startswith('--prebuilt-engine='):
+        prebuilt_engine = [artifact for artifact in word.partition('=')[2].split(',') if artifact]
+      else:
+        arguments = argv[2 + index + (1 if word == '--' else 0):]
+        break
+    if arguments:
+      engine_src = os.path.dirname(
+          os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+      )
+      try:
+        return test_labels(
+            engine_src,
+            arguments,
+            rbe=rbe,
+            prebuilt_engine=prebuilt_engine,
+            logs_dir=os.environ.get('FLUTTER_LOGS_DIR') or None,
+        )
+      except BazelCiError as error:
+        print(error, file=sys.stderr)
+        return 1
+  print(USAGE.format(argv[0]), file=sys.stderr)
   return 2
 
 
