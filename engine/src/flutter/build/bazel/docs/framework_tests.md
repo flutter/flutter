@@ -338,6 +338,7 @@ bazel test //packages/flutter/test/widgets:text_test
 bazel build //packages/flutter/test/widgets:text_test_kernel   # compile only
 bazel test //packages/flutter/examples/api/test:tests //packages/flutter_test/test:tests
 bazel test //packages/flutter/test_release:tests    # -Ddart.vm.product=true
+bazel test //packages/flutter/test:web_canvaskit_tests //packages/flutter/test:web_skwasm_tests   # a Linux host: the same files in Chrome, in batches the tool runs
 bazel test //packages/flutter_tools:general_shard   # dart_test: the tool's unit tests
 bazel test //packages/flutter_tools:commands_shard_hermetic //packages/flutter_tools:commands_shard_permeable
 bazel test //packages/flutter_tools:integration_shard //packages/flutter_tools:web_shard   # the tool as a process
@@ -373,7 +374,8 @@ without a signing identity, 7 whole with one -- "The recipe's universal
 Apple archives"),
 and the pure-Dart trees (dev/bots, devicelab, packages_autoroller,
 flutter_analyzer_plugin, snippets, gen_defaults, gen_keycodes,
-fuchsia_remote_debug_protocol). Left out by name: web-only files; on a
+fuchsia_remote_debug_protocol). Left out by name: web-only files (the
+batches in a browser run them: "The framework's tests in a browser"); on a
 Linux host the one macOS-only file (`@TestOn`, which a BUILD file cannot
 read; dev/bots' codesign_test runs on a Mac host), and on a Mac host the
 tool's icon_tree_shaker_test, which its `@TestOn` gives to Windows and
@@ -469,6 +471,129 @@ samples, integration_test); and a bot's run that is not such a presubmit
 (post-submit, a shard without `goldctl`), where
 `--no//build_defs/dart:golden_comparisons` is passed -- post-submit's part
 is to send every image to Gold, which the Bazel shards do not do yet.
+
+### The framework's tests in a browser: batches the tool runs
+
+dev/bots' web_canvaskit_tests and web_skwasm_tests shards run
+packages/flutter's test files in Chrome: `flutter test --platform=chrome`,
+the second shard with `--wasm`, over every `*_test.dart` under `test/`'s
+directories but three known failures (`kWebTestFileKnownFailures` in
+`dev/bots/suite_runners/run_web_tests.dart`). Under Bazel the same files
+run in batches, and a batch is one test that runs the tool:
+
+```sh
+bin/flutter precache --linux --web
+bazelisk test --config=prebuilt_engine //packages/flutter/test:web_canvaskit_tests    # every batch
+bazelisk test --config=prebuilt_engine //packages/flutter/test:web_skwasm_tests       # every batch, --wasm
+bazelisk test --config=prebuilt_engine //packages/flutter/test/material:web_canvaskit # a directory's batches
+bazelisk test --config=prebuilt_engine //packages/flutter/test/material:web_skwasm_0  # one batch
+```
+
+A batch is the tool's run, not a target per file, because the tool's run is
+what the shards test and where the fixed cost is: `flutter test
+--platform=chrome` compiles the files it is given into one program, serves
+it with the web SDK and drives Chrome through it, which takes half a minute
+to a minute before the first test whatever the number of files. A target
+per file would pay that 925 times.
+
+`framework_web_tests` (`packages/flutter/test/framework_tests.bzl`), which
+every test directory's BUILD file calls beside `framework_tests`, deals the
+directory's files into the fewest batches of at most 40 files (120 under
+`--wasm`, where the tests themselves take a fraction of the time): file
+*i* goes to batch *i* modulo the number of batches. The order is the
+sorted one, after the files that take a minute or more each on the bots
+(`_WEB_TEST_SLOW_FILES`: eight files with a quarter of the shards' test
+time, by the bots' logs of 2026-12-10), so that a directory's batches
+share those out. The names:
+
+- `//packages/flutter/test/<directory>:web_<renderer>_<i>` is a batch,
+  `<renderer>` being `canvaskit` or `skwasm`;
+- `//packages/flutter/test/<directory>:web_<renderer>` is the directory's
+  suite;
+- `//packages/flutter/test:web_canvaskit_tests` and `:web_skwasm_tests` are
+  the shards' suites: 32 and 18 batches of the same
+  925 files (by query on 2026-12-10).
+
+The three known failures are left out by name (`WEB_TEST_KNOWN_FAILURES`:
+a file that does not compile for the web would fail its whole batch), and
+`dev/bots/test/bazel_test.dart` holds that list equal to dev/bots' own. The
+batches are `manual`, so that `//...` and `//:framework_tests` start no
+browser, and they are for a Linux host: the shards' bots are Linux, and
+the images Flutter Gold holds for a browser are theirs.
+
+The tool comes from the facsimile the tool's own tests run in
+(`flutter_tool_test`, above), declared once beside the tool so that another
+package's tests can run in it:
+`//packages/flutter_tools:framework_web_facsimile` is a
+`flutter_tool_facsimile` (`build_defs/dart/flutter_tool_test.bzl`), and a
+batch is a `flutter_tool_facsimile_test` -- commands run in a project of
+that tree, with the batch's files added. What is particular to these runs:
+
+- `packages/flutter/test` is copied into the test's directory, not linked
+  (`writable`): the tool's web test server answers a golden comparison only
+  for a test file whose resolved path lies inside the project, and a
+  runfiles link resolves into the source tree.
+- The command is dev/bots' own (`_runFlutterWebTest`), with package:test's
+  JSON report among the test's outputs, from which test.dart reports every
+  case to ResultDB as it does for the other shards under Bazel (without
+  `--bazel` these two shards report none: the runner deletes its report
+  unread).
+- A batch declares four cores and 8 GB to Bazel (`cpu:4`,
+  `resources:memory:8192`): the tool, its compiler and Chrome run at once
+  and held up to 6.5 GB on a workstation, and a batch wrote up to 1.3 GB
+  of files into its sandbox, which is memory too where the sandboxes are
+  in `/dev/shm` (a bot's). Bazel then starts no more batches together than
+  the machine has cores and memory for -- two on an 8-core machine, or one
+  where two do not fit into the memory Bazel counts on, two thirds of the
+  machine's -- where a test's size alone would let one start per core.
+- A batch stays off the RBE workers (`no-remote-exec`): the run begins with
+  `pub get` over the workspace, one of whose packages comes from a git
+  repository, and a worker has no `git`. Running with `--no-pub` on a
+  package configuration the build writes would lift that; it is not done.
+
+Goldens are compared as the VM tests' are ("Golden files", above). A batch
+gets Gold's expectations as `FLUTTER_GOLD_EXPECTATIONS` when one of its test
+files, or a helper of the test tree, names `matchesGoldenFile`, and the tool
+hands the variable on to the process it starts for a comparison, where
+flutter_goldens' offline comparator decides. It is Gold's whole response,
+where a VM test gets its directory's part: such a batch's result holds in
+the cache only until Gold's answer changes for any test. An image Gold does
+not accept is written to the batch's
+`test.outputs/goldens`. In a pull request's presubmit test.dart sends those
+images with the keys `flutter test` gives a browser's images there
+(`Browser`, `WebRenderer`, and `linux-browser` for the platform:
+`FLUTTER_TEST_BROWSER` and `FLUTTER_WEB_RENDERER` in the uploader's
+environment), each renderer's in a sending apart from the VM tests'. With
+`--no//build_defs/dart:golden_comparisons` a batch compares nothing either:
+it has the network, for pub, and flutter_goldens would otherwise ask Gold
+about every image as it does on a developer's machine, so the launcher sets
+the variable by which flutter_goldens knows a LUCI task that has no
+`goldctl` (`SWARMING_TASK_ID`), and every comparison is skipped. That is a
+bot's run outside a pull request's presubmit: as for the VM tests, nothing
+is sent to Gold from post-submit yet, where `flutter test` uploads every
+image.
+
+test.dart routes the two shards on a Linux host (`_runWebUnitTests`). A
+numbered subshard takes every *n*th batch of the suite's sorted labels
+(`bazelSuiteSlice`), where without `--bazel` it takes a slice of the files,
+so a subshard holds batches of several directories; the last subshard still
+runs flutter_web_plugins' and flutter_driver's web tests through `flutter
+test`, as before. The shard's own list of files stays the measure:
+test.dart asks Bazel which files the batches name, and a file that is in
+none -- a new test directory's, until it has a BUILD file and the suites
+name it -- runs through `flutter test` as before, with a note
+(`bazelFilesWithoutBatch`; a numbered subshard takes its part of them), so
+such a directory is loud, not lost.
+
+Run on a workstation on 2026-12-10, on the prebuilt engine, two batches at a
+time: `web_canvaskit_tests`, 32 of 32 batches pass (17,767 tests passed,
+1,195 skipped); `web_skwasm_tests`, 18 of 18 (17,762 passed, 1,200
+skipped); 986 golden comparisons in the two, every image among those Gold
+accepts. The batches are cut by count, not by time, and differ
+accordingly: material's files take four times as long as the others, so
+that a material batch is the longest of its subshard. By the bots' times
+for the files, the eight subshards of `web_canvaskit_tests` would take 6
+to 16 minutes of tests with their batches run one after the other.
 
 ### The same tests on the prebuilt engine: `--config=prebuilt_engine`
 
@@ -566,7 +691,8 @@ run (the flutter_drone recipe sets `SHARD` and `SUBSHARD` and runs it, and
 sets nothing else). On a Linux or macOS host the framework_tests shard
 (widgets, libraries, impeller, slow, misc), the tool_tests shard's general
 subshard, tool_tests_commands, web_tool_tests, tool_integration_tests and
-snippets (dev/snippets' tests), and on a Linux host build_tests, run their
+snippets (dev/snippets' tests), and on a Linux host build_tests,
+web_canvaskit_tests and web_skwasm_tests, run their
 tests under Bazel on the prebuilt engine (`dev/bots/bazel.dart`;
 `useBazel` in `utils.dart`) -- by default, so the existing `.ci.yaml` targets
 run their shards under Bazel with no `.ci.yaml` change. `--no-bazel` runs a shard through `flutter test`
@@ -586,9 +712,9 @@ bin/cache/dart-sdk/bin/dart dev/bots/test.dart --dry-run                        
 
 One `bazelisk test --config=prebuilt_engine --keep_going --test_output=errors
 --skip_incompatible_explicit_targets` runs a shard's targets from the
-repository root (`--config=ci` too on a bot; the other shards -- web,
-analyze, docs, the Android shards of their own, customer testing -- have no
-Bazel path and run as they always did). A shard's
+repository root (`--config=ci` too on a bot; the other shards --
+web_long_running_tests, analyze, docs, the Android shards of their own,
+customer testing -- have no Bazel path and run as they always did). A shard's
 steps map to the suites the root `BUILD.bazel` gathers: the `flutter test`
 or `dart test` of a package to its `tests` suite, each packages/flutter test
 directory to its own, the tool's shards to theirs. Because a BUILD file
@@ -632,7 +758,8 @@ test/widgets only); `REDUCED_TEST_SET` is ignored
 refused (the config is the prebuilt engine). The per-case results reach
 LUCI's ResultDB as `flutter test`'s and `dart test`'s do: every `dart_test`
 and `flutter_test` target, and a `flutter_tool_test` that runs `flutter
-test`, writes package:test's JSON reporter -- the
+test` (a batch of the framework's tests in a browser as well), writes
+package:test's JSON reporter -- the
 `--file-reporter=json:` stream -- to its undeclared outputs
 (`bazel-testlogs/<package>/<name>/test.outputs/test_results.json`; the
 dart_test launcher passes the flag, a flutter_tool_test's command names
@@ -644,7 +771,8 @@ and after the run test.dart reads the files of the
 targets it ran -- cached or not, passed or not -- and posts them through
 the same `ResultDbRecorder` (`BazelShard`'s `_reportToResultDb`;
 `bazelTestResults`), a no-op off LUCI.
-Before the tool's commands, integration and web shards, test.dart runs
+Before the tool's commands, integration and web shards and the framework's
+two web shards, test.dart runs
 `flutter precache --<host desktop> --web` (the sets the facsimile lays and
 the sandboxed tool cannot fetch), and before the integration shard on a
 Linux host `--android` too (the Android files' tests have the network, but
