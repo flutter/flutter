@@ -58,6 +58,7 @@ import 'spell_check.dart';
 import 'tap_region.dart';
 import 'text.dart';
 import 'text_editing_intents.dart';
+import 'text_plugin.dart';
 import 'text_selection.dart';
 import 'text_selection_toolbar_anchors.dart';
 import 'ticker_provider.dart';
@@ -941,6 +942,7 @@ class EditableText extends StatefulWidget {
     this.undoController,
     this.hintLocales,
     this.enableInlinePrediction,
+    this.textPlugins,
   }) : assert(obscuringCharacter.length == 1),
        autocorrect = autocorrect ?? _inferAutocorrect(autofillHints: autofillHints),
        smartDashesType =
@@ -1952,6 +1954,23 @@ class EditableText extends StatefulWidget {
   ///
   /// Defaults to [Clip.hardEdge].
   final Clip clipBehavior;
+
+  /// The [TextPlugin]s that are given the text of this field, in the order in
+  /// which their attributes are applied.
+  ///
+  /// If null, the field is given the plugins of the enclosing
+  /// [TextPluginScope]s. A list, also an empty one, is used in place of
+  /// those.
+  ///
+  /// The text that a plugin is given is the text of the field as the user
+  /// typed it. Its attributes are applied on top of what
+  /// [TextEditingController.buildTextSpan]
+  /// returns, such as the underline of the composing region.
+  ///
+  /// When [obscureText] is true, no plugin is given the text of this field:
+  /// neither the plugins in this list nor those of a [TextPluginScope]. A
+  /// plugin can therefore not read or search a password.
+  final List<TextPlugin>? textPlugins;
 
   /// Restoration ID to save and restore the scroll offset of the
   /// [EditableText].
@@ -6074,6 +6093,12 @@ class EditableTextState extends State<EditableText>
                                     promptRectRange: _currentPromptRectRange,
                                     promptRectColor: widget.autocorrectionTextRectColor,
                                     clipBehavior: widget.clipBehavior,
+                                    // Obscured text is never given to a text
+                                    // plugin, so that a plugin cannot read a
+                                    // password.
+                                    textPlugins: widget.obscureText
+                                        ? null
+                                        : widget.textPlugins ?? TextPluginScope.maybeOf(context),
                                   ),
                                 ),
                               ),
@@ -6211,6 +6236,7 @@ class _Editable extends MultiChildRenderObjectWidget {
     this.promptRectRange,
     this.promptRectColor,
     required this.clipBehavior,
+    this.textPlugins,
   }) : selectionHeightStyle = selectionHeightStyle ?? EditableText.defaultSelectionHeightStyle,
        selectionWidthStyle = selectionWidthStyle ?? EditableText.defaultSelectionWidthStyle,
        super(children: WidgetSpan.extractFromInlineSpan(inlineSpan, textScaler));
@@ -6253,6 +6279,7 @@ class _Editable extends MultiChildRenderObjectWidget {
   final TextRange? promptRectRange;
   final Color? promptRectColor;
   final Clip clipBehavior;
+  final List<TextPlugin>? textPlugins;
 
   // A default locale that the app didn't choose isn't passed to the engine, so
   // the platform's default locale is used for font fallback.
@@ -6305,6 +6332,7 @@ class _Editable extends MultiChildRenderObjectWidget {
       promptRectRange: promptRectRange,
       promptRectColor: promptRectColor,
       clipBehavior: clipBehavior,
+      textPlugins: textPlugins,
     );
   }
 
@@ -6348,7 +6376,8 @@ class _Editable extends MultiChildRenderObjectWidget {
       ..paintCursorAboveText = paintCursorAboveText
       ..promptRectColor = promptRectColor
       ..clipBehavior = clipBehavior
-      ..setPromptRectRange(promptRectRange);
+      ..setPromptRectRange(promptRectRange)
+      ..textPlugins = textPlugins;
   }
 }
 
