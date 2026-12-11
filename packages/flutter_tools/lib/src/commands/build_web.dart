@@ -16,13 +16,13 @@ import '../web/web_options.dart';
 import '../web_template.dart';
 import 'build.dart';
 
-class BuildWebCommand extends BuildSubCommand {
+class BuildWebCommand extends BuildSubCommand<FlutterCommandContext> {
   BuildWebCommand({
     required this.buildSystem,
     required this.featureFlags,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
-  }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {
+  }) : super(logger: context.logger, outputPreferences: context.outputPreferences) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),

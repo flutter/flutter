@@ -5,6 +5,7 @@
 #ifndef FLUTTER_IMPELLER_TOOLKIT_GLVK_TRAMPOLINE_H_
 #define FLUTTER_IMPELLER_TOOLKIT_GLVK_TRAMPOLINE_H_
 
+#include "flutter/fml/unique_fd.h"
 #include "impeller/base/thread_safety.h"
 #include "impeller/renderer/backend/vulkan/android/ahb_texture_source_vk.h"
 #include "impeller/toolkit/egl/context.h"
@@ -88,15 +89,28 @@ class Trampoline {
   ///             destination texture is the color-attachment-optimal layout.
   ///             Failure to ensure this will lead to validation error.
   ///
+  ///             When this call returns successfully, the blit has either
+  ///             already completed, or `out_completion_fence` holds a valid
+  ///             sync file descriptor that signals when it completes. The
+  ///             caller must wait on that descriptor before reading from the
+  ///             destination texture.
+  ///
   /// @see        `MakeCurrentContext`
   ///
-  /// @param[in]  src_texture    The source OpenGL texture.
-  /// @param[in]  dst_texture    The destination Vulkan texture.
+  /// @param[in]  src_texture           The source OpenGL texture.
+  /// @param[in]  dst_texture           The destination Vulkan texture.
+  /// @param[out] out_completion_fence  If not null, receives a sync file
+  ///                                   descriptor for the blit, if one can be
+  ///                                   created. If null, or if a descriptor
+  ///                                   cannot be created, this call blocks
+  ///                                   until the blit completes.
   ///
   /// @return     True if the blit was successful, False otherwise.
   ///
-  bool BlitTextureOpenGLToVulkan(const GLTextureInfo& src_texture,
-                                 const AHBTextureSourceVK& dst_texture) const;
+  bool BlitTextureOpenGLToVulkan(
+      const GLTextureInfo& src_texture,
+      const AHBTextureSourceVK& dst_texture,
+      fml::UniqueFD* out_completion_fence = nullptr) const;
 
   //----------------------------------------------------------------------------
   /// @brief      Make the EGL context associated with this trampoline current
@@ -117,7 +131,13 @@ class Trampoline {
   GLuint program_ = GL_NONE;
   GLint texture_uniform_location_ = 0;
   GLint uv_transformation_location_ = 0;
+  bool supports_native_fence_sync_ = false;
   bool is_valid_ = false;
+
+  // Creates a sync file descriptor that signals when all previously issued
+  // commands complete. Flushes the command stream. Returns an invalid
+  // descriptor if native fence syncs are not supported or creation fails.
+  fml::UniqueFD CreateNativeFence() const;
 };
 
 //------------------------------------------------------------------------------

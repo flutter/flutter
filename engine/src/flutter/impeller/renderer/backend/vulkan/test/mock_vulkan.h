@@ -31,6 +31,10 @@ using DeviceWaitIdleCallback =
 using QueueSubmitCallback =
     std::function<std::remove_pointer_t<PFN_vkQueueSubmit>>;
 
+/// A replacement implementation of `vkImportSemaphoreFdKHR`.
+using ImportSemaphoreFdCallback =
+    std::function<std::remove_pointer_t<PFN_vkImportSemaphoreFdKHR>>;
+
 std::shared_ptr<std::vector<std::string>> GetMockVulkanFunctions(
     VkDevice device);
 
@@ -182,6 +186,14 @@ class MockVulkanContextBuilder {
     return *this;
   }
 
+  /// Sets the callback that implements `vkImportSemaphoreFdKHR`. It is only
+  /// called for imports on the thread that built the context.
+  MockVulkanContextBuilder& SetImportSemaphoreFdCallback(
+      ImportSemaphoreFdCallback import_semaphore_fd_callback) {
+    import_semaphore_fd_callback_ = std::move(import_semaphore_fd_callback);
+    return *this;
+  }
+
   /// Make the next `count` calls to vkCreateImage for a fixed-rate-compressed
   /// image (one carrying a VkImageCompressionControlEXT in its pNext chain)
   /// fail with VK_ERROR_COMPRESSION_EXHAUSTED_EXT. Also advertises the
@@ -215,6 +227,7 @@ class MockVulkanContextBuilder {
   GetPipelineCacheDataCallback get_pipeline_cache_data_callback_;
   DeviceWaitIdleCallback device_wait_idle_callback_;
   QueueSubmitCallback queue_submit_callback_;
+  ImportSemaphoreFdCallback import_semaphore_fd_callback_;
   int compression_exhausted_create_image_failures_ = 0;
 };
 
@@ -231,6 +244,11 @@ const std::vector<VkViewport>& GetRecordedViewports(VkCommandBuffer buffer);
 /// @brief Returns the pipeline stages passed to `vkCmdWriteTimestamp` calls on
 ///        the given command buffer, in call order.
 const std::vector<VkPipelineStageFlagBits>& GetRecordedTimestamps(
+    VkCommandBuffer buffer);
+
+/// @brief Returns the source stages passed to `vkCmdPipelineBarrier` calls on
+///        the given command buffer, in call order.
+const std::vector<VkPipelineStageFlags>& GetRecordedBarrierSrcStages(
     VkCommandBuffer buffer);
 
 /// @brief Returns the `queryCount` values passed to `vkGetQueryPoolResults`

@@ -3,7 +3,7 @@ description: Tools for building Flutter applications
 homepage: https://flutter.dev
 
 environment:
-  sdk: ^3.13.0-0
+  sdk: ^3.14.0-0
 
 workspace:
   - packages/flutter_tools_core
@@ -34,7 +34,7 @@ dependencies:
   flutter_tools_extension_linux_prototype:
     path: packages/flutter_tools_extension_linux_prototype
   flutter_template_images: 5.0.0
-  html: 0.15.7
+  html: 0.15.8
   http: 1.6.0
   intl: 0.20.3
   meta: 1.19.0
@@ -51,7 +51,7 @@ dependencies:
   native_stack_traces: 0.6.1
   shelf: 1.4.3
   vm_snapshot_analysis: 0.7.6
-  uuid: 4.6.0
+  uuid: 4.7.0
   web_socket_channel: 3.0.3
   stream_channel: 2.1.4
   shelf_web_socket: 3.0.0
@@ -138,4 +138,4 @@ dartdoc:
   # Exclude this package from the hosted API docs.
   nodoc: true
 
-# PUBSPEC CHECKSUM: bi9s9s
+# PUBSPEC CHECKSUM: 6bt3qs
