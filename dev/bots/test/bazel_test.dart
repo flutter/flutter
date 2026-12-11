@@ -196,10 +196,11 @@ void main() {
       // packages/flutter/test/framework_tests.bzl deals every test file of a
       // directory into the batches but WEB_TEST_KNOWN_FAILURES, which is to
       // be run_web_tests.dart's list: a file there and not here would fail
-      // its batch's compile, one here and not there would not run.
+      // its batch's compile, one here and not there would not run. (The
+      // file's lines end as the checkout's do: with \r\n on a Windows bot.)
       final String macro = File(
         path.join('..', '..', 'packages', 'flutter', 'test', 'framework_tests.bzl'),
-      ).readAsStringSync();
+      ).readAsStringSync().replaceAll('\r\n', '\n');
       final Match list = RegExp(
         r'^WEB_TEST_KNOWN_FAILURES = \[\n(.*?)^\]',
         multiLine: true,
