@@ -33,15 +33,15 @@ import '../version.dart';
 import 'build.dart';
 import 'darwin_add_to_app.dart';
 
-abstract class BuildFrameworkCommand extends BuildSubCommand {
+abstract class BuildFrameworkCommand extends BuildSubCommand<FlutterCommandContext> {
   BuildFrameworkCommand({
     required this._appleContext,
     required this._buildSystem,
     required this.codesign,
     required this.templateRenderer,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
-  }) : super(logger: toolContext.logger) {
+  }) : super(logger: context.logger) {
     registerOptionBundle(const DarwinAddToAppOptionsBundle());
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       debugMode,
@@ -464,7 +464,7 @@ class BuildIOSFrameworkCommand extends BuildFrameworkCommand {
     required super.buildSystem,
     required super.codesign,
     required super.templateRenderer,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
   }) {
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[

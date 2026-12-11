@@ -20,14 +20,14 @@ import '../windows/visual_studio.dart';
 import 'build.dart';
 
 /// A command to build a windows desktop target through a build shell script.
-class BuildWindowsCommand extends BuildSubCommand {
+class BuildWindowsCommand extends BuildSubCommand<FlutterCommandContext> {
   BuildWindowsCommand({
     required this.buildSystem,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
     required this._featureFlags,
     required this._visualStudio,
-  }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {
+  }) : super(logger: context.logger, outputPreferences: context.outputPreferences) {
     registerOptionBundles(const <OptionBundle>[DesktopBuildOptionsBundle()]);
   }
 

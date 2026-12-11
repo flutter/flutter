@@ -31,6 +31,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -1818,7 +1819,7 @@ void main() {
         buildSystem: buildSystem,
         buildTargets: buildTargets,
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
+        context: TestFlutterCommandContext(toolContext: FakeToolContext()),
         xcode: null,
       );
 
@@ -1832,7 +1833,7 @@ void main() {
         buildSystem: buildSystem,
         buildTargets: buildTargets,
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: FakeToolContext(),
+        context: TestFlutterCommandContext(toolContext: FakeToolContext()),
         xcode: null,
         hidden: true,
       );

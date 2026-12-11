@@ -497,6 +497,60 @@ dependencies:
         );
         expectExists(project.macos.generatedXcodePropertiesFile);
       });
+      test('creates xcfilelists for macOS so Xcode can build before flutter build', () async {
+        final fs = MemoryFileSystem.test();
+        final macOSFeatureFlags = TestFeatureFlags(isMacOSEnabled: true);
+        final toolContext = FakeToolContext(
+          fs: fs,
+          logger: logger,
+          projectFactory: FlutterProjectFactory(
+            config: FakeConfig(),
+            featureFlags: macOSFeatureFlags,
+            fileSystem: fs,
+            logger: logger,
+          ),
+        );
+        final FlutterProject project = await someProject(toolContext: toolContext);
+        project.macos.managedDirectory.createSync(recursive: true);
+        await regeneratePlatformSpecificTooling(
+          project,
+          featureFlagsOverride: macOSFeatureFlags,
+          releaseMode: false,
+          toolContext: toolContext,
+        );
+        expectExists(project.macos.inputFileList);
+        expectExists(project.macos.outputFileList);
+      });
+      test('does not overwrite existing xcfilelists for macOS', () async {
+        final fs = MemoryFileSystem.test();
+        final macOSFeatureFlags = TestFeatureFlags(isMacOSEnabled: true);
+        final toolContext = FakeToolContext(
+          fs: fs,
+          logger: logger,
+          projectFactory: FlutterProjectFactory(
+            config: FakeConfig(),
+            featureFlags: macOSFeatureFlags,
+            fileSystem: fs,
+            logger: logger,
+          ),
+        );
+        final FlutterProject project = await someProject(toolContext: toolContext);
+        project.macos.managedDirectory.createSync(recursive: true);
+        project.macos.inputFileList
+          ..createSync(recursive: true)
+          ..writeAsStringSync('input');
+        project.macos.outputFileList
+          ..createSync(recursive: true)
+          ..writeAsStringSync('output');
+        await regeneratePlatformSpecificTooling(
+          project,
+          featureFlagsOverride: macOSFeatureFlags,
+          releaseMode: false,
+          toolContext: toolContext,
+        );
+        expect(project.macos.inputFileList.readAsStringSync(), 'input');
+        expect(project.macos.outputFileList.readAsStringSync(), 'output');
+      });
       test('injects plugins for Linux', () async {
         final fs = MemoryFileSystem.test();
         final linuxFeatureFlags = TestFeatureFlags(isLinuxEnabled: true);
@@ -1897,6 +1951,95 @@ android {
 
         expect(project.android.localPropertiesFile.path, expected.path);
       });
+      test('Project.android.computeManifestHcppSetting parses application metadata', () {
+        final FileSystem fs = getFileSystemForPlatform();
+        final Directory tempDir = fs.systemTempDirectory.createTempSync('flutter_project_test');
+        final Directory androidDir = tempDir.childDirectory('android')..createSync(recursive: true);
+        androidDir.childFile('build.gradle').createSync();
+        final FlutterProject project = FlutterProject.fromDirectory(tempDir, logger: logger);
+
+        // No manifest file yet.
+        expect(project.android.computeManifestHcppSetting(), isNull);
+
+        final File manifestFile =
+            androidDir
+                .childDirectory('app')
+                .childDirectory('src')
+                .childDirectory('main')
+                .childFile('AndroidManifest.xml')
+              ..createSync(recursive: true);
+
+        // Manifest without EnableHcpp metadata.
+        manifestFile.writeAsStringSync('<manifest><application /></manifest>');
+        expect(project.android.computeManifestHcppSetting(), isNull);
+
+        // Metadata nested under <activity> is ignored (Gradle/engine only read <application>).
+        manifestFile.writeAsStringSync('''
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <activity android:name=".MainActivity">
+      <meta-data
+          android:name="io.flutter.embedding.android.EnableHcpp"
+          android:value="false" />
+    </activity>
+  </application>
+</manifest>
+''');
+        expect(project.android.computeManifestHcppSetting(), isNull);
+        expect(project.android.computeHcppEnabled(ifAbsent: true), isTrue);
+
+        // Explicit true (case-insensitive).
+        manifestFile.writeAsStringSync('''
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <meta-data
+        android:name="io.flutter.embedding.android.EnableHcpp"
+        android:value="TRUE" />
+  </application>
+</manifest>
+''');
+        expect(project.android.computeManifestHcppSetting(), ManifestBoolSetting.enabled);
+        expect(project.android.computeHcppEnabled(), isTrue);
+
+        // Explicit false.
+        manifestFile.writeAsStringSync('''
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <meta-data
+        android:name="io.flutter.embedding.android.EnableHcpp"
+        android:value="false" />
+  </application>
+</manifest>
+''');
+        expect(project.android.computeManifestHcppSetting(), ManifestBoolSetting.disabled);
+        expect(project.android.computeHcppEnabled(ifAbsent: true), isFalse);
+
+        // Manifest placeholder and resource references report unknown rather than absent.
+        for (final value in const <String>[r'${enableHcpp}', '@bool/enable_hcpp']) {
+          manifestFile.writeAsStringSync('''
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <meta-data
+        android:name="io.flutter.embedding.android.EnableHcpp"
+        android:value="$value" />
+  </application>
+</manifest>
+''');
+          expect(project.android.computeManifestHcppSetting(), ManifestBoolSetting.unknown);
+          expect(project.android.computeHcppEnabled(ifAbsent: true), isTrue);
+          expect(project.android.computeHcppEnabled(), isFalse);
+        }
+
+        // Missing android:value still reports unknown because the node is present.
+        manifestFile.writeAsStringSync('''
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <meta-data android:name="io.flutter.embedding.android.EnableHcpp" />
+  </application>
+</manifest>
+''');
+        expect(project.android.computeManifestHcppSetting(), ManifestBoolSetting.unknown);
+      });
     });
 
     group('workspaces', () {
@@ -2478,7 +2621,7 @@ Future<void> regeneratePlatformSpecificTooling(
     ),
     plistParser: FakePlistParser(),
     releaseMode: releaseMode,
-    templatePathProvider: TemplatePathProvider(flutterRoot: cache.flutterRoot),
+    templateLocator: TemplateLocator(flutterRoot: cache.flutterRoot),
     templateRenderer: const MustacheTemplateRenderer(),
   );
 }

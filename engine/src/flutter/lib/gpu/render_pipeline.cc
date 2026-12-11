@@ -4,12 +4,13 @@
 
 #include "flutter/lib/gpu/render_pipeline.h"
 
-#include <array>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <string_view>
 
+#include "flutter/lib/gpu/formats.h"
 #include "flutter/lib/gpu/shader.h"
 #include "impeller/base/validation.h"
 #include "impeller/core/shader_types.h"
@@ -182,32 +183,6 @@ const char* ValidateRenderPipelineShaderStages(const Shader& vertex_shader,
 
 namespace {
 
-// Translation table from the Dart-side `VertexFormat` enum (encoded as the
-// enum index) to the `(ShaderType, bit_width, vec_size, bytes_per_element)`
-// tuple Impeller's HAL stores in `ShaderStageIOSlot`. The order MUST stay
-// in sync with `lib/src/vertex_layout.dart`.
-struct VertexFormatInfo {
-  impeller::ShaderType type;
-  size_t bit_width;
-  size_t vec_size;
-  size_t bytes_per_element;
-};
-
-constexpr std::array<VertexFormatInfo, 12> kVertexFormatTable = {{
-    {impeller::ShaderType::kFloat, 32, 1, 4},         // float32
-    {impeller::ShaderType::kFloat, 32, 2, 8},         // float32x2
-    {impeller::ShaderType::kFloat, 32, 3, 12},        // float32x3
-    {impeller::ShaderType::kFloat, 32, 4, 16},        // float32x4
-    {impeller::ShaderType::kUnsignedInt, 32, 1, 4},   // uint32
-    {impeller::ShaderType::kUnsignedInt, 32, 2, 8},   // uint32x2
-    {impeller::ShaderType::kUnsignedInt, 32, 3, 12},  // uint32x3
-    {impeller::ShaderType::kUnsignedInt, 32, 4, 16},  // uint32x4
-    {impeller::ShaderType::kSignedInt, 32, 1, 4},     // sint32
-    {impeller::ShaderType::kSignedInt, 32, 2, 8},     // sint32x2
-    {impeller::ShaderType::kSignedInt, 32, 3, 12},    // sint32x3
-    {impeller::ShaderType::kSignedInt, 32, 4, 16},    // sint32x4
-}};
-
 // Width of each "row" in the packed `bufferLayouts` ByteData passed from
 // Dart: `[strideInBytes, attributeCount, stepMode]`. Each buffer's binding
 // slot is implicit in its position in the array (the first buffer is slot 0,
@@ -221,6 +196,8 @@ constexpr size_t kBufferLayoutInts = 3;
 // attribute name itself lives in a parallel `attribute_names` byte blob
 // walked sequentially using the per-row `nameByteLength`.
 constexpr size_t kAttributeInts = 3;
+
+}  // namespace
 
 // Builds an `impeller::VertexDescriptor` from the user-supplied buffer
 // layout and attribute arrays, validating each entry against the vertex
@@ -236,6 +213,7 @@ constexpr size_t kAttributeInts = 3;
 // vertex buffer binding slots.
 absl::StatusOr<std::shared_ptr<impeller::VertexDescriptor>>
 BuildCustomVertexDescriptor(const flutter::gpu::Shader& vertex_shader,
+                            const impeller::Capabilities& capabilities,
                             std::span<const int32_t> buffer_layouts,
                             std::span<const int32_t> attributes,
                             std::span<const char> attribute_names) {
@@ -311,20 +289,22 @@ BuildCustomVertexDescriptor(const flutter::gpu::Shader& vertex_shader,
             "VertexAttribute '", name,
             "' offsetInBytes must be non-negative (got ", offset, ")."));
       }
-      if (format_index < 0 ||
-          static_cast<size_t>(format_index) >= kVertexFormatTable.size()) {
+      const std::optional<FlutterGPUVertexFormatInfo> format_info =
+          GetVertexFormatInfo(format_index);
+      if (!format_info.has_value()) {
         return absl::InvalidArgumentError(
             absl::StrCat("VertexAttribute '", name, "' format index ",
                          format_index, " is out of range."));
       }
-      const VertexFormatInfo& format = kVertexFormatTable[format_index];
+      const FlutterGPUVertexFormatInfo& format = format_info.value();
 
       if (static_cast<size_t>(offset) + format.bytes_per_element >
           static_cast<size_t>(stride)) {
         return absl::InvalidArgumentError(absl::StrCat(
-            "VertexAttribute '", name, "' (offset ", offset, " + ",
-            format.bytes_per_element, " bytes) overruns stride of ", stride,
-            " on buffer at index ", buffer_index, "."));
+            "VertexAttribute '", name, "' (VertexFormat.", format.name,
+            ", offset ", offset, " + ", format.bytes_per_element,
+            " bytes) overruns stride of ", stride, " on buffer at index ",
+            buffer_index, "."));
       }
 
       // Detect overlap against earlier attributes in this buffer before
@@ -365,28 +345,29 @@ BuildCustomVertexDescriptor(const flutter::gpu::Shader& vertex_shader,
             "' does not match any input declared by the bound vertex "
             "shader."));
       }
-      // Match the shader's scalar type class (float vs signed int vs
-      // unsigned int). Component-count mismatches are NOT errors: the shader
-      // receives default substitution (missing components default to
-      // (0, 0, 0, 1)) when the buffer supplies fewer components than
-      // declared, and reads only the leading components when the buffer
-      // supplies more. The shipped enum only contains 32-bit formats, so
-      // checking `type` alone is sufficient until 8/16-bit formats are added.
-      // TODO(https://github.com/flutter/flutter/issues/186309): Add
-      // normalized, packed, half-float, BGRA-swizzled, and 64-bit vertex
-      // attribute formats; the format check will need to also verify
-      // `bit_width` once those land.
-      if (shader_slot->type != format.type ||
-          shader_slot->bit_width != format.bit_width) {
+      if (!capabilities.SupportsVertexFormat(format.format)) {
         return absl::InvalidArgumentError(absl::StrCat(
-            "VertexAttribute '", name,
-            "' format does not match the vertex shader's declared input "
-            "type."));
+            "VertexAttribute '", name, "' uses VertexFormat.", format.name,
+            ", which this device does not support. Check "
+            "GpuContext.supportsVertexFormat before using it."));
       }
 
+      // The slot carries the supplied format so the backend reads the buffer
+      // as described, not as the shader's input type implies. The shader
+      // input must be of the format's scalar class (float, signed integer, or
+      // unsigned integer). The component counts may differ, since missing
+      // components read as (0, 0, 0, 1) and extra ones are ignored.
       impeller::ShaderStageIOSlot built = *shader_slot;
       built.binding = buffer_index;
       built.offset = static_cast<size_t>(offset);
+      built.vertex_format = format.format;
+      if (built.GetVertexAttributeFormat() ==
+          impeller::VertexAttributeFormat::kInvalid) {
+        return absl::InvalidArgumentError(absl::StrCat(
+            "VertexAttribute '", name, "' (VertexFormat.", format.name,
+            ") format does not match the vertex shader's declared input "
+            "type."));
+      }
       stage_inputs.push_back(built);
     }
   }
@@ -406,7 +387,34 @@ BuildCustomVertexDescriptor(const flutter::gpu::Shader& vertex_shader,
   return descriptor;
 }
 
-}  // namespace
+absl::Status ValidateDefaultVertexLayout(
+    const Shader& vertex_shader,
+    const impeller::Capabilities& capabilities) {
+  for (const impeller::ShaderStageIOSlot& input :
+       vertex_shader.GetStageInputs()) {
+    const impeller::VertexAttributeFormat format =
+        input.GetVertexAttributeFormat();
+    if (format == impeller::VertexAttributeFormat::kInvalid ||
+        capabilities.SupportsVertexFormat(format)) {
+      continue;
+    }
+    std::string_view format_name = "an unknown format";
+    for (int i = 0; i < kFlutterGPUVertexFormatCount; i++) {
+      const FlutterGPUVertexFormatInfo info =
+          GetVertexFormatInfo(static_cast<FlutterGPUVertexFormat>(i));
+      if (info.format == format) {
+        format_name = info.name;
+        break;
+      }
+    }
+    return absl::InvalidArgumentError(absl::StrCat(
+        "The vertex shader input '", input.name != nullptr ? input.name : "",
+        "' reads VertexFormat.", format_name,
+        ", which this device does not support. Check "
+        "GpuContext.supportsVertexFormat before using it."));
+  }
+  return absl::OkStatus();
+}
 
 }  // namespace gpu
 }  // namespace flutter
@@ -430,10 +438,6 @@ Dart_Handle InternalFlutterGpu_RenderPipeline_Initialize(
                                                            *fragment_shader)) {
     return tonic::ToDart(stage_error);
   }
-
-  // Registration runs where pipelines are resolved; resolving waits on it.
-  vertex_shader->ScheduleRegistration(*gpu_context);
-  fragment_shader->ScheduleRegistration(*gpu_context);
 
   std::shared_ptr<impeller::VertexDescriptor> vertex_descriptor;
 
@@ -496,7 +500,7 @@ Dart_Handle InternalFlutterGpu_RenderPipeline_Initialize(
 
     absl::StatusOr<std::shared_ptr<impeller::VertexDescriptor>> built =
         flutter::gpu::BuildCustomVertexDescriptor(
-            *vertex_shader,
+            *vertex_shader, *gpu_context->GetContext().GetCapabilities(),
             std::span<const int32_t>(buffer_layouts_ints.data(),
                                      buffer_layouts_ints.size()),
             std::span<const int32_t>(attribute_ints.data(),
@@ -508,8 +512,18 @@ Dart_Handle InternalFlutterGpu_RenderPipeline_Initialize(
     }
     vertex_descriptor = *std::move(built);
   } else {
+    const absl::Status status = flutter::gpu::ValidateDefaultVertexLayout(
+        *vertex_shader, *gpu_context->GetContext().GetCapabilities());
+    if (!status.ok()) {
+      return tonic::ToDart(std::string(status.message()));
+    }
     vertex_descriptor = vertex_shader->CreateVertexDescriptor();
   }
+
+  // Registration runs where pipelines are resolved; resolving waits on it. A
+  // rejected layout returns above, so it registers nothing.
+  vertex_shader->ScheduleRegistration(*gpu_context);
+  fragment_shader->ScheduleRegistration(*gpu_context);
 
   auto res = fml::MakeRefCounted<flutter::gpu::RenderPipeline>(
       fml::RefPtr<flutter::gpu::Shader>(vertex_shader),    //

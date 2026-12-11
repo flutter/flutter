@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' as io;
 import 'dart:isolate';
 
 import 'package:file/memory.dart';
@@ -12,7 +13,6 @@ import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/signals.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -20,6 +20,7 @@ import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/devices.dart';
 import 'package:flutter_tools/src/commands/install.dart';
 import 'package:flutter_tools/src/commands/logs.dart';
+import 'package:flutter_tools/src/commands/screenshot.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/drive/drive_service.dart';
 import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
@@ -47,6 +48,7 @@ import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fake_vm_services.dart';
 import '../../src/fakes.dart';
@@ -107,6 +109,8 @@ final class _FakeTestBuildService extends BuildService {
   ];
 }
 
+const _fakePngBytes = <int>[0x89, 0x50, 0x4E, 0x47];
+
 final class _FakeTestDeviceService extends DeviceService {
   _FakeTestDeviceService({this.eventSendPort});
 
@@ -127,6 +131,7 @@ final class _FakeTestDeviceService extends DeviceService {
         ephemeral: false,
         sdkNameAndVersion: 'Fake OS 1.0',
         supportsInstall: true,
+        supportsScreenshot: true,
         targetPlatform: 'custom-embedder-arm64',
       ),
       TargetDevice(
@@ -254,6 +259,11 @@ final class _FakeTestDeviceService extends DeviceService {
     eventSendPort?.send(<String, Object?>{'event': 'stopApp', 'deviceId': deviceId});
     return _runningDevices.remove(deviceId);
   }
+
+  @override
+  Future<void> takeScreenshot({required String deviceId, required Uri outputFileUri}) async {
+    await io.File.fromUri(outputFileUri).writeAsBytes(_fakePngBytes);
+  }
 }
 
 const _customExtensionDeviceId = 'custom_ext_device';
@@ -337,8 +347,7 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags();
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -365,8 +374,7 @@ void main() {
         final logger = BufferLogger.test();
         final featureFlags = TestFeatureFlags();
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
@@ -387,9 +395,12 @@ void main() {
         );
         final toolContext = FakeToolContext(logger: logger);
         final devicesCommand = DevicesCommand(
-          deviceManager: testDeviceManager,
-          doctor: FakeDoctor(),
-          toolContext: toolContext,
+          context: TestDevicesCommandContext(
+            deviceManager: testDeviceManager,
+            doctor: FakeDoctor(),
+            featureFlags: featureFlags,
+            toolContext: toolContext,
+          ),
         );
         final runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
@@ -465,8 +476,7 @@ flutter:
 
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -505,8 +515,7 @@ flutter:
         final logger = BufferLogger.test();
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
@@ -527,9 +536,12 @@ flutter:
         );
         final toolContext = FakeToolContext(logger: logger);
         final devicesCommand = DevicesCommand(
-          deviceManager: testDeviceManager,
-          doctor: FakeDoctor(),
-          toolContext: toolContext,
+          context: TestDevicesCommandContext(
+            deviceManager: testDeviceManager,
+            doctor: FakeDoctor(),
+            featureFlags: featureFlags,
+            toolContext: toolContext,
+          ),
         );
         final runner = TestFlutterCommandRunner(
           deviceManager: testDeviceManager,
@@ -553,8 +565,7 @@ flutter:
         logsExtensionManager = ExtensionManager(
           entryPoints: <ExtensionEntryPoint>[_customLogStreamingExtensionEntryPoint],
           featureFlags: featureFlags,
-          hostPlatform: HostPlatform.linux_x64,
-          logger: extensionLogger,
+          toolContext: FakeToolContext(logger: extensionLogger),
         );
         final deviceManager = TestDeviceManager(
           logger: extensionLogger,
@@ -575,10 +586,14 @@ flutter:
         final termSignal = _FakeProcessSignal();
         final toolContext = FakeToolContext(logger: logger);
         final logsCommand = LogsCommand(
-          applicationPackageFactory: _FakeApplicationPackageFactory(),
+          context: TestLogsCommandContext(
+            applicationPackageFactory: _FakeApplicationPackageFactory(),
+            deviceManager: deviceManager,
+            featureFlags: featureFlags,
+            toolContext: toolContext,
+          ),
           sigint: intSignal,
           sigterm: termSignal,
-          toolContext: toolContext,
         );
         final runner = TestFlutterCommandRunner(
           deviceManager: deviceManager,
@@ -612,8 +627,7 @@ flutter:
         fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: test_app\n');
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[_fakeAppLaunchExtensionEntryPoint],
           featureFlags: featureFlags,
         );
@@ -770,8 +784,7 @@ flutter:
         extensionManager = ExtensionManager(
           entryPoints: <ExtensionEntryPoint>[_createInstallTestEntryPoint(eventPort.sendPort)],
           featureFlags: featureFlags,
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
         );
         deviceManager = TestDeviceManager(
           discoverers: <DeviceDiscovery>[
@@ -812,8 +825,11 @@ flutter:
         final Directory prebuiltDir = fileSystem.directory('prebuilt_dir.app')..createSync();
         final TestFlutterCommandRunner runner = createRunnerWith(
           InstallCommand(
-            applicationPackages: _FakeApplicationPackageFactory(),
-            toolContext: toolContext,
+            context: TestInstallCommandContext(
+              applicationPackageFactory: _FakeApplicationPackageFactory(),
+              deviceManager: deviceManager,
+              toolContext: toolContext,
+            ),
             verboseHelp: false,
           ),
         );
@@ -889,8 +905,11 @@ flutter:
         fileSystem.file('prebuilt.bin').createSync();
         final TestFlutterCommandRunner runner = createRunnerWith(
           InstallCommand(
-            applicationPackages: _FakeApplicationPackageFactory(),
-            toolContext: toolContext,
+            context: TestInstallCommandContext(
+              applicationPackageFactory: _FakeApplicationPackageFactory(),
+              deviceManager: deviceManager,
+              toolContext: toolContext,
+            ),
             verboseHelp: false,
           ),
         );
@@ -953,8 +972,11 @@ flutter:
       test('InstallCommand throws ToolExit when supportsInstall is false', () async {
         final TestFlutterCommandRunner runner = createRunnerWith(
           InstallCommand(
-            applicationPackages: _FakeApplicationPackageFactory(),
-            toolContext: toolContext,
+            context: TestInstallCommandContext(
+              applicationPackageFactory: _FakeApplicationPackageFactory(),
+              deviceManager: deviceManager,
+              toolContext: toolContext,
+            ),
             verboseHelp: false,
           ),
         );
@@ -1076,6 +1098,82 @@ flutter:
             <String, Object?>{'event': 'stopApp', 'deviceId': 'fake_test_device'},
             <String, Object?>{'event': 'uninstall', 'appId': _FakeTestDeviceService.resolvedAppId},
           ]),
+        );
+      });
+    });
+
+    group('ScreenshotCommand', () {
+      (TestFlutterCommandRunner, BufferLogger, Directory) setUpScreenshotCommand() {
+        final logger = BufferLogger.test();
+        final localFs = LocalFileSystem.test(signals: LocalSignals.instance);
+        addTearDown(localFs.dispose);
+        final Directory tempDir = localFs.systemTempDirectory.createTempSync(
+          'flutter_tool_extensions_screenshot_test.',
+        );
+        addTearDown(() {
+          if (tempDir.existsSync()) {
+            tempDir.deleteSync(recursive: true);
+          }
+        });
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final toolContext = FakeToolContext(fs: localFs, logger: logger);
+        final manager = ExtensionManager(
+          entryPoints: <ExtensionEntryPoint>[_fakeAppLaunchExtensionEntryPoint],
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        );
+        addTearDown(manager.dispose);
+
+        final deviceManager = TestDeviceManager(
+          fileSystem: localFs,
+          logger: logger,
+          discoverers: <DeviceDiscovery>[
+            ExtensionDevices(
+              extensionBuildManager: ExtensionBuildManager(
+                extensionManager: manager,
+                featureFlags: featureFlags,
+                logger: logger,
+              ),
+              extensionManager: manager,
+              fileSystem: localFs,
+              logger: logger,
+            ),
+          ],
+        );
+        final runner =
+            TestFlutterCommandRunner(
+              deviceManager: deviceManager,
+              featureFlags: featureFlags,
+              toolContext: toolContext,
+            )..addCommand(
+              ScreenshotCommand(
+                context: TestTargetDevicesCommandContext(
+                  deviceManager: deviceManager,
+                  toolContext: toolContext,
+                ),
+              ),
+            );
+        return (runner, logger, tempDir);
+      }
+
+      test('delegates to extension DeviceService.takeScreenshot when supported', () async {
+        final (TestFlutterCommandRunner runner, BufferLogger logger, Directory tempDir) =
+            setUpScreenshotCommand();
+        final File outputFile = tempDir.childFile('capture.png');
+
+        await runner.run(<String>['screenshot', '-d', 'fake_test_device', '-o', outputFile.path]);
+
+        expect(outputFile.existsSync(), isTrue);
+        expect(outputFile.readAsBytesSync(), _fakePngBytes);
+        expect(logger.statusText, contains('Screenshot written to'));
+      });
+
+      test('throws ToolExit when extension device does not support screenshots', () async {
+        final (TestFlutterCommandRunner runner, _, _) = setUpScreenshotCommand();
+
+        await expectLater(
+          () => runner.run(<String>['screenshot', '-d', 'no_target_device']),
+          throwsToolExit(message: 'Screenshot not supported for No Target Device.'),
         );
       });
     });
