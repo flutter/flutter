@@ -29,6 +29,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/android_common.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeFlutterProjectFactory;
 import '../../src/test_build_system.dart';
@@ -134,7 +135,11 @@ void main() {
         logger: resolvedLogger,
         platform: localPlatform,
       ),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(
+        analytics: resolvedAnalytics,
+        featureFlags: featureFlags,
+        toolContext: toolContext,
+      ),
     );
     final CommandRunner<void> runner = createTestCommandRunner(
       command,
@@ -609,7 +614,7 @@ void main() {
             operatingSystemUtils: os,
             platform: localPlatform,
           ),
-          templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: TemplateLocator(flutterRoot: flutterRoot),
           templateRenderer: const MustacheTemplateRenderer(),
         );
 
@@ -660,7 +665,7 @@ void main() {
             operatingSystemUtils: os,
             platform: localPlatform,
           ),
-          templatePathProvider: TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: TemplateLocator(flutterRoot: flutterRoot),
           templateRenderer: const MustacheTemplateRenderer(),
         );
 

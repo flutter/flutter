@@ -9,16 +9,16 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 
 import '../../../src/common.dart';
-import '../../../src/fakes.dart';
+import '../../../src/contexts.dart';
 import '../../../src/test_flutter_command_runner.dart';
 
-class _FakeCommand extends FlutterCommand {
+class _FakeCommand extends FlutterCommand<FlutterCommandContext> {
   _FakeCommand({
     required this.name,
     required this.description,
     super.verboseHelp = false,
     List<OptionBundle> bundles = const <OptionBundle>[],
-  }) : super(toolContext: FakeToolContext()) {
+  }) : super(context: TestFlutterCommandContext()) {
     registerOptionBundles(bundles);
   }
 
