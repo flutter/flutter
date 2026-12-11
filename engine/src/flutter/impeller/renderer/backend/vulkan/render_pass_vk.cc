@@ -138,18 +138,20 @@ void RenderPassVK::ConfigureRenderPassBuilder(RenderPassBuilderVK& builder,
 
   if (auto depth = render_target_.GetDepthAttachment(); depth.has_value()) {
     builder.SetDepthStencilAttachment(
-        depth->texture->GetTextureDescriptor().format,        //
-        depth->texture->GetTextureDescriptor().sample_count,  //
-        depth->load_action,                                   //
-        depth->store_action                                   //
+        depth->texture->GetTextureDescriptor().format,                   //
+        depth->texture->GetTextureDescriptor().sample_count,             //
+        depth->load_action,                                              //
+        depth->store_action,                                             //
+        /*current_layout=*/TextureVK::Cast(*depth->texture).GetLayout()  //
     );
   } else if (auto stencil = render_target_.GetStencilAttachment();
              stencil.has_value()) {
     builder.SetStencilAttachment(
-        stencil->texture->GetTextureDescriptor().format,        //
-        stencil->texture->GetTextureDescriptor().sample_count,  //
-        stencil->load_action,                                   //
-        stencil->store_action                                   //
+        stencil->texture->GetTextureDescriptor().format,                   //
+        stencil->texture->GetTextureDescriptor().sample_count,             //
+        stencil->load_action,                                              //
+        stencil->store_action,                                             //
+        /*current_layout=*/TextureVK::Cast(*stencil->texture).GetLayout()  //
     );
   }
 }
@@ -314,6 +316,19 @@ RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
             (is_swapchain || sample_count != SampleCount::kCount1)
                 ? vk::ImageLayout::eGeneral
                 : vk::ImageLayout::eShaderReadOnlyOptimal);
+  }
+
+  // Depth and stencil attachments end the pass in the builder's finalLayout.
+  if (auto depth = render_target_.GetDepthAttachment(); depth.has_value()) {
+    TextureVK::Cast(*depth->texture)
+        .SetLayoutWithoutEncoding(
+            vk::ImageLayout::eDepthStencilAttachmentOptimal);
+  }
+  if (auto stencil = render_target_.GetStencilAttachment();
+      stencil.has_value()) {
+    TextureVK::Cast(*stencil->texture)
+        .SetLayoutWithoutEncoding(
+            vk::ImageLayout::eDepthStencilAttachmentOptimal);
   }
 
   // Set the initial viewport.
