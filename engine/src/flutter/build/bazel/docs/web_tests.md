@@ -77,6 +77,19 @@ same: with baselines the build fetched from Flutter Gold beforehand
 left out of that suite (`exclude`: semantics_test on Firefox), since a run
 of the file alone would report that no test ran.
 
+With the prebuilt engine (`--config=prebuilt_engine`) the tests build no
+web SDK. CanvasKit, skwasm and flutter.js are then the files the flutter
+tool unpacked of the engine's `flutter-web-sdk.zip` into
+`bin/cache/flutter_web_sdk` (`bin/flutter precache --web`; the BUILD file's
+`:prebuilt_web_sdk`, an `unpacked_zip_bundle` over
+`@flutter_bin_cache//:web_sdk`) -- the archive felt's copy step downloads
+on a bot -- and the compilers are `bin/cache/dart-sdk`'s. Without the web
+SDK there, a test's build fails with the command to run. What CI builds of
+that archive does not change from commit to commit while the web engine's
+sources do not (two commits of December 2026: all 316 entries
+byte-identical, the zip's timestamps aside), so a test's inputs are the
+same files, and with a remote cache its result carries over.
+
 The BUILD file does not repeat felt's configuration. `tools/gn_to_bazel`
 reads `test/felt_config.yaml` -- the web team's source of truth, as felt's
 own `dev/felt_config.dart` reads it -- and writes `lib/web_ui/felt_config.bzl`
@@ -226,6 +239,7 @@ and glibc's 6 from the host.
 
 ```sh
 bazel test //engine/src/flutter/lib/web_ui:tests                              # the suites CI runs on Chrome and on Firefox
+bazel test --config=prebuilt_engine //engine/src/flutter/lib/web_ui:tests     # the same on bin/cache's web SDK: nothing of the engine is built
 bazel test --//build_defs/web:browser_libraries=//build_defs/web:host_libraries //engine/src/flutter/lib/web_ui:tests   # the host's libraries
 bazel test //engine/src/flutter/lib/web_ui:chrome_tests                       # Chrome's alone
 bazel test //engine/src/flutter/lib/web_ui:chrome-dart2js-canvaskit-engine   # felt's suite of that name
