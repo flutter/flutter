@@ -2,7 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <future>
 #include <memory>
+#include <thread>
 
 #include "impeller/renderer/pipeline_use_counter.h"
 #include "impeller/renderer/testing/mocks.h"
@@ -127,6 +129,157 @@ TEST(MockPipelineLibrary, PipelineUseCounterReportsTotalsOnFlush) {
   EXPECT_EQ(usage[desc_a].count, 0);
   EXPECT_EQ(usage[desc_b].count, 0);
 #endif
+}
+
+namespace {
+
+using PipelinePromise =
+    std::promise<std::shared_ptr<Pipeline<PipelineDescriptor>>>;
+
+PipelineFuture<PipelineDescriptor> MakeFuture(const PipelineDescriptor& desc,
+                                              PipelinePromise& promise) {
+  return PipelineFuture<PipelineDescriptor>{desc, promise.get_future().share()};
+}
+
+}  // namespace
+
+// A pipeline that is already built completes before the call returns.
+TEST(MockPipelineLibrary, PipelineCompletionRunsAtOnceForABuiltPipeline) {
+  MockPipelineLibrary pipeline_library;
+  PipelineDescriptor desc;
+  desc.SetLabel("pipeline");
+  std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline =
+      std::make_shared<TestPipeline>(desc);
+  PipelinePromise promise;
+  PipelineFuture<PipelineDescriptor> future = MakeFuture(desc, promise);
+  promise.set_value(pipeline);
+
+  std::shared_ptr<Pipeline<PipelineDescriptor>> completed;
+  int completions = 0;
+  pipeline_library.AddPipelineCompletion(
+      future, [&](std::shared_ptr<Pipeline<PipelineDescriptor>> result) {
+        completed = std::move(result);
+        completions++;
+      });
+  EXPECT_EQ(completions, 1);
+  EXPECT_EQ(completed, pipeline);
+}
+
+// A pipeline that is still building completes when the backend says so, on
+// the thread that built it, and only once.
+TEST(MockPipelineLibrary, PipelineCompletionRunsWhenThePipelineIsBuilt) {
+  MockPipelineLibrary pipeline_library;
+  PipelineDescriptor desc;
+  desc.SetLabel("pipeline");
+  PipelinePromise promise;
+  PipelineFuture<PipelineDescriptor> future = MakeFuture(desc, promise);
+
+  std::shared_ptr<Pipeline<PipelineDescriptor>> completed;
+  std::thread::id completion_thread;
+  int completions = 0;
+  pipeline_library.AddPipelineCompletion(
+      future, [&](std::shared_ptr<Pipeline<PipelineDescriptor>> result) {
+        completed = std::move(result);
+        completion_thread = std::this_thread::get_id();
+        completions++;
+      });
+  EXPECT_EQ(completions, 0);
+
+  // Nothing is ready yet, so there is nothing to run.
+  pipeline_library.DidCompletePipeline(desc);
+  EXPECT_EQ(completions, 0);
+
+  std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline =
+      std::make_shared<TestPipeline>(desc);
+  std::thread builder([&]() {
+    promise.set_value(pipeline);
+    pipeline_library.DidCompletePipeline(desc);
+  });
+  const std::thread::id builder_thread = builder.get_id();
+  builder.join();
+  EXPECT_EQ(completions, 1);
+  EXPECT_EQ(completed, pipeline);
+  EXPECT_EQ(completion_thread, builder_thread);
+
+  pipeline_library.DidCompletePipeline(desc);
+  EXPECT_EQ(completions, 1);
+}
+
+TEST(MockPipelineLibrary, PipelineCompletionReportsAFailedBuildAsNull) {
+  MockPipelineLibrary pipeline_library;
+  PipelineDescriptor desc;
+  desc.SetLabel("pipeline");
+  PipelinePromise promise;
+  PipelineFuture<PipelineDescriptor> future = MakeFuture(desc, promise);
+
+  bool completed = false;
+  std::shared_ptr<Pipeline<PipelineDescriptor>> result =
+      std::make_shared<TestPipeline>(desc);
+  pipeline_library.AddPipelineCompletion(
+      future, [&](std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline) {
+        completed = true;
+        result = std::move(pipeline);
+      });
+  promise.set_value(nullptr);
+  pipeline_library.DidCompletePipeline(desc);
+  EXPECT_TRUE(completed);
+  EXPECT_EQ(result, nullptr);
+
+  // A future that was never valid has nothing to wait for.
+  completed = false;
+  pipeline_library.AddPipelineCompletion(
+      PipelineFuture<PipelineDescriptor>{},
+      [&](std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline) {
+        completed = true;
+        EXPECT_EQ(pipeline, nullptr);
+      });
+  EXPECT_TRUE(completed);
+}
+
+// Removing a pipeline that is still building and asking for it again leaves
+// two builds of one descriptor, which finish separately.
+TEST(MockPipelineLibrary, PipelineCompletionWaitsForItsOwnFuture) {
+  MockPipelineLibrary pipeline_library;
+  PipelineDescriptor desc;
+  desc.SetLabel("pipeline");
+  PipelineDescriptor other_desc;
+  other_desc.SetLabel("other_pipeline");
+  PipelinePromise first_promise;
+  PipelinePromise second_promise;
+  PipelinePromise other_promise;
+
+  int first = 0;
+  int second = 0;
+  int other = 0;
+  auto count = [](int& counter) {
+    return [&counter](std::shared_ptr<Pipeline<PipelineDescriptor>>) {
+      counter++;
+    };
+  };
+  pipeline_library.AddPipelineCompletion(MakeFuture(desc, first_promise),
+                                         count(first));
+  pipeline_library.AddPipelineCompletion(MakeFuture(desc, second_promise),
+                                         count(second));
+  pipeline_library.AddPipelineCompletion(MakeFuture(other_desc, other_promise),
+                                         count(other));
+
+  second_promise.set_value(std::make_shared<TestPipeline>(desc));
+  pipeline_library.DidCompletePipeline(desc);
+  EXPECT_EQ(first, 0);
+  EXPECT_EQ(second, 1);
+  EXPECT_EQ(other, 0);
+
+  first_promise.set_value(std::make_shared<TestPipeline>(desc));
+  pipeline_library.DidCompletePipeline(desc);
+  EXPECT_EQ(first, 1);
+  EXPECT_EQ(second, 1);
+  EXPECT_EQ(other, 0);
+
+  other_promise.set_value(nullptr);
+  pipeline_library.DidCompletePipeline(other_desc);
+  EXPECT_EQ(first, 1);
+  EXPECT_EQ(second, 1);
+  EXPECT_EQ(other, 1);
 }
 
 }  // namespace  testing
