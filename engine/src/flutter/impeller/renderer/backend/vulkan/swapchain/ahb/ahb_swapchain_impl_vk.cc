@@ -179,11 +179,7 @@ std::unique_ptr<Surface> AHBSwapchainImplVK::AcquireNextDrawable() {
     return nullptr;
   }
 
-#if IMPELLER_DEBUG
-  if (context) {
-    ContextVK::Cast(*context).GetGPUTracer()->MarkFrameStart();
-  }
-#endif  // IMPELLER_DEBUG
+  ContextVK::Cast(*context).GetGPUTracer()->MarkFrameStart();
 
   auto surface = SurfaceVK::WrapSwapchainImage(
       transients_, pool_entry.texture,
@@ -211,6 +207,10 @@ bool AHBSwapchainImplVK::Present(
       ContextVK::Cast(*context).GetGPUTracer()->MarkFrameEnd();
     }
   });
+  fml::ScopedCleanupClosure reset_final_cmd_buffer(
+      [&sync = frame_data_[frame_index_]]() {
+        sync->final_cmd_buffer.reset();
+      });
 
   auto control = surface_control_.lock();
   if (!control || !control->IsValid()) {
@@ -229,6 +229,7 @@ bool AHBSwapchainImplVK::Present(
     VALIDATION_LOG << "Could not submit completion signal.";
     return false;
   }
+  reset_final_cmd_buffer.Release();
 
   android::SurfaceTransaction transaction =
       (cb_) ? cb_() : impeller::android::SurfaceTransaction();
@@ -259,6 +260,7 @@ void AHBSwapchainImplVK::AddFinalCommandBuffer(
 std::shared_ptr<ExternalSemaphoreVK>
 AHBSwapchainImplVK::SubmitSignalForPresentReady(
     const std::shared_ptr<AHBTextureSourceVK>& texture) const {
+  auto& sync = frame_data_[frame_index_];
   auto context = transients_->GetContext().lock();
   if (!context) {
     return nullptr;
@@ -269,7 +271,6 @@ AHBSwapchainImplVK::SubmitSignalForPresentReady(
     return nullptr;
   }
 
-  auto& sync = frame_data_[frame_index_];
   auto command_buffer = sync->final_cmd_buffer;
   if (!command_buffer) {
     return nullptr;
@@ -293,12 +294,15 @@ AHBSwapchainImplVK::SubmitSignalForPresentReady(
   submit_info.setPSignalSemaphores(&sync->present_ready->GetHandle());
   submit_info.setSignalSemaphoreCount(1);
 
-  auto result = ContextVK::Cast(*context).GetGraphicsQueue()->Submit(
-      submit_info, *sync->acquire);
+  const auto& context_vk = ContextVK::Cast(*context);
+  auto result =
+      context_vk.GetGraphicsQueue()->Submit(submit_info, *sync->acquire);
   if (result != vk::Result::eSuccess) {
     return nullptr;
   }
   sync->acquire_fence_pending = true;
+  context_vk.GetGPUTracer()->ReleaseCommandBufferOnFence(context_vk,
+                                                         command_buffer_vk);
   return present_ready;
 }
 

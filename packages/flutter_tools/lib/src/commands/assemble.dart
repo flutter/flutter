@@ -106,12 +106,12 @@ var _kDefaultTargets = <Target>[
 
 /// Assemble provides a low level API to interact with the flutter tool build
 /// system.
-class AssembleCommand extends FlutterCommand {
+class AssembleCommand extends FlutterCommand<FlutterCommandContext> {
   AssembleCommand({
     required this._androidContext,
     required this._buildSystem,
     required this._featureFlags,
-    required super.toolContext,
+    required super.context,
     required this._xcode,
     this._extensionBuildManager,
     super.verboseHelp = false,
@@ -132,6 +132,8 @@ class AssembleCommand extends FlutterCommand {
       _resourcePoolSize,
     ], verboseHelp: verboseHelp);
   }
+
+  ToolContext get toolContext => context.toolContext;
 
   static const _define = MultiOptionDescriptor(
     name: 'define',

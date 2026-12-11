@@ -10,7 +10,6 @@ import 'package:intl/intl_standalone.dart' as intl_standalone;
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
-import 'src/application_package.dart';
 import 'src/base/async_guard.dart';
 import 'src/base/bot_detector.dart';
 import 'src/base/common.dart';
@@ -22,26 +21,16 @@ import 'src/base/logger.dart';
 import 'src/base/os.dart';
 import 'src/base/platform.dart';
 import 'src/base/process.dart';
-import 'src/base/template.dart';
 import 'src/base/terminal.dart';
 import 'src/base/time.dart';
 import 'src/base/user_messages.dart';
 import 'src/cache.dart';
-import 'src/context/android_context.dart';
-import 'src/context/apple_context.dart';
-import 'src/context/tool_context.dart';
-import 'src/context/tool_dependencies.dart';
-import 'src/dart/pub.dart';
-import 'src/device.dart';
 import 'src/doctor.dart';
-import 'src/experimental/extension_manager.dart';
 import 'src/features.dart';
 import 'src/reporting/crash_reporting.dart';
 import 'src/reporting/unified_analytics.dart';
-import 'src/resident_runner.dart';
 import 'src/runner/flutter_command.dart';
 import 'src/runner/flutter_command_runner.dart';
-import 'src/template.dart';
 import 'src/version.dart';
 
 /// Dependencies required by [run].
@@ -55,8 +44,8 @@ abstract interface class RunToolContext
 /// Runs the Flutter tool with support for the specified list of [commands].
 Future<int> run(
   List<String> args,
-  List<FlutterCommand> Function(ToolDependencies toolDependencies) commands, {
-  required ToolDependencies toolDependencies,
+  List<FlutterCommand> Function() commands, {
+  required RunToolContext context,
   String? flutterVersion,
   bool muteCommandLogging = false,
   bool? reportCrashes,
@@ -75,54 +64,24 @@ Future<int> run(
 
   final bool usingLocalEngine = args.any((a) => a.startsWith('--local-engine'));
 
-  final ToolDependencies(
+  final RunToolContext(
     :Analytics analytics,
-    :AndroidContext androidContext,
-    :AppleContext appleContext,
-    :ApplicationPackageFactory applicationPackageFactory,
-    :CrashReporter crashReporter,
-    :DeviceManager deviceManager,
-    :DevtoolsLauncher devtoolsLauncher,
-    :Doctor doctor,
-    :ExtensionManager extensionManager,
-    :FeatureFlags featureFlags,
-    :Pub pub,
-    :TemplatePathProvider templatePathProvider,
-    :TemplateRenderer templateRenderer,
-    :ToolContext toolContext,
-  ) = toolDependencies;
-  final ToolContext(
     :BotDetector botDetector,
+    :FeatureFlags featureFlags,
     flutterVersion: FlutterVersion resolvedFlutterVersion,
     :Logger logger,
     :Platform platform,
     :ShutdownHooks shutdownHooks,
     :AnsiTerminal terminal,
-  ) = toolContext;
+  ) = context;
 
   String getVersion() =>
       flutterVersion ?? resolvedFlutterVersion.getVersionString(redactUnknownBranches: true);
 
   terminal.applyFeatureFlags(featureFlags);
 
-  final runner = FlutterCommandRunner(
-    analytics: analytics,
-    androidContext: androidContext,
-    applicationPackageFactory: applicationPackageFactory,
-    cocoaPods: appleContext.cocoaPods,
-    deviceManager: deviceManager,
-    devtoolsLauncher: devtoolsLauncher,
-    doctor: doctor,
-    extensionManager: extensionManager,
-    featureFlags: featureFlags,
-    plistParser: appleContext.plistParser,
-    pub: pub,
-    templatePathProvider: templatePathProvider,
-    templateRenderer: templateRenderer,
-    toolContext: toolContext,
-    verboseHelp: verboseHelp,
-  );
-  commands(toolDependencies).forEach(runner.addCommand);
+  final runner = FlutterCommandRunner(context: context, verboseHelp: verboseHelp);
+  commands().forEach(runner.addCommand);
 
   // Initialize the system locale.
   final String systemLocale = await intl_standalone.findSystemLocale();
@@ -140,12 +99,7 @@ Future<int> run(
     args,
     resolvedReportCrashes,
     getVersion,
-    shutdownHooks,
-    analytics: analytics,
-    crashReporter: crashReporter,
-    doctorValidatorsProviderBuilder: doctor.validatorsProviderBuilder,
-    featureFlags: featureFlags,
-    toolContext: toolContext,
+    context: context,
     usingLocalEngine: usingLocalEngine,
   );
 
@@ -244,13 +198,8 @@ Future<int> _handleToolError(
   bool verbose,
   List<String> args,
   bool reportCrashes,
-  String Function() getFlutterVersion,
-  ShutdownHooks shutdownHooks, {
-  required Analytics analytics,
-  required CrashReporter crashReporter,
-  required DoctorValidatorsProviderBuilder doctorValidatorsProviderBuilder,
-  required FeatureFlags featureFlags,
-  required ToolContext toolContext,
+  String Function() getFlutterVersion, {
+  required RunToolContext context,
   required bool usingLocalEngine,
 }) async {
   return _alreadyHandlingToolError ??= _handleToolErrorImpl(
@@ -260,12 +209,7 @@ Future<int> _handleToolError(
     args,
     reportCrashes,
     getFlutterVersion,
-    shutdownHooks,
-    analytics: analytics,
-    crashReporter: crashReporter,
-    doctorValidatorsProviderBuilder: doctorValidatorsProviderBuilder,
-    featureFlags: featureFlags,
-    toolContext: toolContext,
+    context: context,
     usingLocalEngine: usingLocalEngine,
   );
 }
@@ -276,27 +220,28 @@ Future<int> _handleToolErrorImpl(
   bool verbose,
   List<String> args,
   bool reportCrashes,
-  String Function() getFlutterVersion,
-  ShutdownHooks shutdownHooks, {
-  required Analytics analytics,
-  required CrashReporter crashReporter,
-  required DoctorValidatorsProviderBuilder doctorValidatorsProviderBuilder,
-  required FeatureFlags featureFlags,
-  required ToolContext toolContext,
+  String Function() getFlutterVersion, {
+  required RunToolContext context,
   required bool usingLocalEngine,
 }) async {
-  final ToolContext(
+  final RunToolContext(
+    :Analytics analytics,
     :Cache cache,
+    :CrashReporter crashReporter,
+    :Doctor doctor,
+    :FeatureFlags featureFlags,
+    :FileSystem fs,
     :Logger logger,
     :OperatingSystemUtils os,
     :OutputPreferences outputPreferences,
     :Platform platform,
     :ProcessManager processManager,
+    :ShutdownHooks shutdownHooks,
     :Stdio stdio,
     :SystemClock systemClock,
     :AnsiTerminal terminal,
     :UserMessages userMessages,
-  ) = toolContext;
+  ) = context;
   if (error is UsageException) {
     logger.printError('${error.message}\n');
     logger.printError(
@@ -398,7 +343,7 @@ Future<int> _handleToolErrorImpl(
           cache: cache,
           clock: systemClock,
           logger: doctorLogger,
-          validatorsProviderBuilder: doctorValidatorsProviderBuilder,
+          validatorsProviderBuilder: doctor.validatorsProviderBuilder,
         ),
       );
 
@@ -408,7 +353,13 @@ Future<int> _handleToolErrorImpl(
         stackTrace: stackTrace!,
         doctorText: doctorText,
       );
-      final File file = await _createLocalCrashReport(details, toolContext: toolContext);
+      final File file = await _createLocalCrashReport(
+        details,
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        userMessages: userMessages,
+      );
       await crashReporter.informUser(details, file);
 
       return await exitWithHooks(
@@ -440,14 +391,11 @@ String _crashException(Object error) => '${error.runtimeType}: $error';
 /// Saves the crash report to a local file.
 Future<File> _createLocalCrashReport(
   CrashDetails details, {
-  required ToolContext toolContext,
+  required FileSystem fs,
+  required Logger logger,
+  required Platform platform,
+  required UserMessages userMessages,
 }) async {
-  final ToolContext(
-    :FileSystem fs,
-    :Logger logger,
-    :Platform platform,
-    :UserMessages userMessages,
-  ) = toolContext;
   final fsUtils = FileSystemUtils(fileSystem: fs, platform: platform);
   final buffer = StringBuffer();
 

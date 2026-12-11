@@ -33,6 +33,7 @@ struct MockCommandBuffer {
   std::vector<VkImageMemoryBarrier> image_memory_barriers_;
   std::vector<VkViewport> recorded_viewports_;
   std::vector<VkPipelineStageFlagBits> recorded_timestamps_;
+  std::vector<VkPipelineStageFlags> recorded_barrier_src_stages_;
 };
 
 class MockQueue {
@@ -255,6 +256,7 @@ struct MockVulkanState {
   GetPipelineCacheDataCallback get_pipeline_cache_data_callback;
   DeviceWaitIdleCallback device_wait_idle_callback;
   QueueSubmitCallback queue_submit_callback;
+  ImportSemaphoreFdCallback import_semaphore_fd_callback;
   // When > 0, the next vkCreateImage for a fixed-rate-compressed image returns
   // VK_ERROR_COMPRESSION_EXHAUSTED_EXT and decrements (models PowerVR).
   int compression_exhausted_create_image_failures = 0;
@@ -793,6 +795,7 @@ void vkCmdPipelineBarrier(VkCommandBuffer commandBuffer,
   MockCommandBuffer* mock_command_buffer =
       reinterpret_cast<MockCommandBuffer*>(commandBuffer);
   mock_command_buffer->device_.AddCalledFunction("vkCmdPipelineBarrier");
+  mock_command_buffer->recorded_barrier_src_stages_.push_back(srcStageMask);
   if (pImageMemoryBarriers) {
     for (uint32_t i = 0; i < imageMemoryBarrierCount; ++i) {
       mock_command_buffer->image_memory_barriers_.push_back(
@@ -1155,6 +1158,8 @@ VkResult vkCreateSemaphore(VkDevice device,
 void vkDestroySemaphore(VkDevice device,
                         VkSemaphore semaphore,
                         const VkAllocationCallbacks* pAllocator) {
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  mock_device->AddCalledFunction("vkDestroySemaphore");
   delete reinterpret_cast<MockSemaphore*>(semaphore);
 }
 
@@ -1168,6 +1173,11 @@ VkResult vkGetSemaphoreFdKHR(VkDevice device,
 VkResult vkImportSemaphoreFdKHR(
     VkDevice device,
     const VkImportSemaphoreFdInfoKHR* pImportSemaphoreFdInfo) {
+  if (g_mock_vulkan_state &&
+      GetMockVulkanState().import_semaphore_fd_callback) {
+    return GetMockVulkanState().import_semaphore_fd_callback(
+        device, pImportSemaphoreFdInfo);
+  }
   return VK_SUCCESS;
 }
 
@@ -1549,6 +1559,8 @@ ContextVK::Settings MockVulkanContextBuilder::PrepareSettings() {
       get_pipeline_cache_data_callback_;
   g_mock_vulkan_state->device_wait_idle_callback = device_wait_idle_callback_;
   g_mock_vulkan_state->queue_submit_callback = queue_submit_callback_;
+  g_mock_vulkan_state->import_semaphore_fd_callback =
+      import_semaphore_fd_callback_;
   g_mock_vulkan_state->compression_exhausted_create_image_failures =
       compression_exhausted_create_image_failures_;
   settings.embedder_data = embedder_data_;
@@ -1593,6 +1605,13 @@ const std::vector<VkPipelineStageFlagBits>& GetRecordedTimestamps(
   MockCommandBuffer* mock_command_buffer =
       reinterpret_cast<MockCommandBuffer*>(buffer);
   return mock_command_buffer->recorded_timestamps_;
+}
+
+const std::vector<VkPipelineStageFlags>& GetRecordedBarrierSrcStages(
+    VkCommandBuffer buffer) {
+  MockCommandBuffer* mock_command_buffer =
+      reinterpret_cast<MockCommandBuffer*>(buffer);
+  return mock_command_buffer->recorded_barrier_src_stages_;
 }
 
 std::vector<uint32_t> GetQueryPoolResultCounts(VkDevice device) {
