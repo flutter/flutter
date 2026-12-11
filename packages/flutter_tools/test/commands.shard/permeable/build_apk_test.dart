@@ -15,7 +15,6 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/version.dart';
-import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build_apk.dart';
 import 'package:flutter_tools/src/features.dart';
@@ -1134,17 +1133,16 @@ Future<BuildApkCommand> runBuildApkCommand(
     ),
   );
   final command = BuildApkCommand(
-    androidBuilder:
-        androidBuilder ??
-        AndroidGradleBuilder.fromContexts(
-          analytics: resolvedAnalytics,
-          androidContext: androidContext,
-          toolContext: toolContext,
-        ),
-    androidContext: androidContext,
-    buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-    context: TestFlutterCommandContext(
+    context: TestBuildCommandContext(
       analytics: resolvedAnalytics,
+      androidBuilder:
+          androidBuilder ??
+          AndroidGradleBuilder.fromContexts(
+            analytics: resolvedAnalytics,
+            androidContext: androidContext,
+            toolContext: toolContext,
+          ),
+      androidContext: androidContext,
       featureFlags: featureFlags,
       toolContext: toolContext,
     ),

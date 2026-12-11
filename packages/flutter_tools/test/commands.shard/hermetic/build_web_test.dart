@@ -539,9 +539,9 @@ void main() {
   test('hidden if feature flag is not enabled', () async {
     expect(
       BuildWebCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        featureFlags: TestFeatureFlags(),
-        context: TestFlutterCommandContext(
+        context: TestBuildCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          featureFlags: TestFeatureFlags(),
           toolContext: FakeToolContext(
             fs: fileSystem,
             logger: BufferLogger.test(),
@@ -558,9 +558,9 @@ void main() {
   test('not hidden if feature flag is enabled', () async {
     expect(
       BuildWebCommand(
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        featureFlags: TestFeatureFlags(isWebEnabled: true),
-        context: TestFlutterCommandContext(
+        context: TestBuildCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          featureFlags: TestFeatureFlags(isWebEnabled: true),
           toolContext: FakeToolContext(
             fs: fileSystem,
             logger: BufferLogger.test(),
@@ -1209,7 +1209,7 @@ class UrlLauncherPlugin {}
       );
 }
 
-class TestWebBuildCommand extends FlutterCommand<FlutterCommandContext> {
+class TestWebBuildCommand extends FlutterCommand<BuildWebCommandContext> {
   TestWebBuildCommand({
     required BuildSystem buildSystem,
     required FileSystem fileSystem,
@@ -1220,8 +1220,10 @@ class TestWebBuildCommand extends FlutterCommand<FlutterCommandContext> {
     ToolContext? toolContext,
     bool verboseHelp = false,
   }) : this._(
-         buildSystem: buildSystem,
-         context: TestFlutterCommandContext(
+         context: TestBuildCommandContext(
+           buildSystem: buildSystem,
+           buildTargets: FakeBuildTargets(),
+           featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
            toolContext:
                toolContext ??
                FakeToolContext(
@@ -1238,21 +1240,11 @@ class TestWebBuildCommand extends FlutterCommand<FlutterCommandContext> {
                  ),
                ),
          ),
-         featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
          verboseHelp: verboseHelp,
        );
 
-  TestWebBuildCommand._({
-    required BuildSystem buildSystem,
-    required super.context,
-    required FeatureFlags featureFlags,
-    required bool verboseHelp,
-  }) : webCommand = BuildWebCommand(
-         buildSystem: buildSystem,
-         context: context,
-         featureFlags: featureFlags,
-         verboseHelp: verboseHelp,
-       ) {
+  TestWebBuildCommand._({required super.context, required bool verboseHelp})
+    : webCommand = BuildWebCommand(context: context, verboseHelp: verboseHelp) {
     addSubcommand(webCommand);
   }
 
