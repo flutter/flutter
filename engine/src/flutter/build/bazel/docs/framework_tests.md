@@ -850,7 +850,11 @@ the two share a server and its caches: `.bazel_ci/` in the checkout for a
 developer (git ignores it, and `.bazelignore` keeps `//...` out of it), the
 task's temporary directory on a bot
 (`--max_idle_secs=300` there, and `--sandbox_base=/dev/shm` when the bot has
-16 GB of it, as bazel_ci does), `BAZEL_CI_HOME` overriding both. The root
+16 GB of it, as bazel_ci does), `BAZEL_CI_HOME` overriding both. On a bot
+the Bazel commands get a `TMPDIR` of their own under that directory, beside
+the output root, as `bazel_ci.py`'s do (`bazelEnvironment`): Bazel hands
+its `TMPDIR` to the tests it runs on the bot and its sandbox makes it
+writable for them, and the task's holds the output root (`ci.md`). The root
 `.bazelrc`'s disk cache under `~/.cache` applies for a developer as for any
 build. A shard on a bot has no disk cache and no repo contents cache
 (`bazelBotCacheOptions`): nothing collects either in a bot's home
