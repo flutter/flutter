@@ -547,9 +547,13 @@ TEST_F(FlutterGpuCompletionFenceTest, PollsFencesInOrderOnTheReplayThread) {
   submit(1);
   submit(2);
 
-  while (first_fence->waits < 3) {
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (first_fence->waits < 3 &&
+         std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
+  ASSERT_GE(first_fence->waits, 3);
   {
     std::scoped_lock lock(mutex);
     EXPECT_TRUE(completed.empty());

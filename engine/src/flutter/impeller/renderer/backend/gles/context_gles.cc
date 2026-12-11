@@ -225,7 +225,7 @@ class CompletionFenceGLES final : public CompletionFence {
     if (reactor_->CanReactOnCurrentThread()) {
       sync = reactor_->GetGLFence(fence_.Get());
     }
-    if (!sync.has_value()) {
+    if (!sync.has_value() || !sync.value()) {
       signaled_ = true;
       return true;
     }

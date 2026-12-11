@@ -335,7 +335,7 @@ struct ReplayQueue::FenceWaits {
       self->waits.pop_front();
       done(signaled);
     }
-    self->polling = !self->waits.empty();
+    self->polling = !self->waits.empty() && task_runner;
     if (self->polling) {
       task_runner->PostDelayedTask(
           [self, task_runner]() { Poll(self, task_runner); }, kPollInterval);
