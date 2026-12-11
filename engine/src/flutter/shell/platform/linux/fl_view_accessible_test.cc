@@ -6,6 +6,7 @@
 #include "flutter/shell/platform/linux/testing/linux_test.h"
 #include "gtest/gtest.h"
 
+#include <string>
 #include <vector>
 
 #include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
@@ -54,6 +55,58 @@ TEST_F(FlViewAccessibleTest, BuildTree) {
   EXPECT_EQ(atk_object_get_parent(child2_object), root_object);
   EXPECT_EQ(atk_object_get_index_in_parent(child2_object), 1);
   EXPECT_EQ(atk_object_get_n_accessible_children(child2_object), 0);
+}
+
+TEST_F(FlViewAccessibleTest, LiveRegion) {
+  if (atk_get_major_version() == 2 && atk_get_minor_version() < 46) {
+    GTEST_SKIP() << "ATK doesn't support announcements";
+  }
+
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+
+  std::vector<std::string> announcements;
+  if (atk_get_minor_version() >= 50) {
+    g_signal_connect_swapped(
+        accessible, "notification",
+        G_CALLBACK(+[](std::vector<std::string>* announcements,
+                       const gchar* message,
+                       gint politeness) { announcements->push_back(message); }),
+        &announcements);
+  } else {
+    g_signal_connect_swapped(
+        accessible, "announcement",
+        G_CALLBACK(
+            +[](std::vector<std::string>* announcements, const gchar* message) {
+              announcements->push_back(message);
+            }),
+        &announcements);
+  }
+
+  int32_t children[] = {111, 222};
+  FlutterSemanticsFlags root_flags = {};
+  FlutterSemanticsFlags live_flags = {.is_live_region = true};
+  FlutterSemanticsNode2 root_node = {.id = 0,
+                                     .label = "",
+                                     .child_count = 2,
+                                     .children_in_traversal_order = children,
+                                     .flags2 = &root_flags};
+  FlutterSemanticsNode2 live_node = {
+      .id = 111, .label = "Saved", .flags2 = &live_flags};
+  FlutterSemanticsNode2 other_node = {
+      .id = 222, .label = "Title", .flags2 = &root_flags};
+  FlutterSemanticsNode2* nodes[3] = {&root_node, &live_node, &other_node};
+  FlutterSemanticsUpdate2 update = {.node_count = 3, .nodes = nodes};
+  fl_view_accessible_handle_update_semantics(accessible, &update);
+  EXPECT_EQ(announcements, std::vector<std::string>{"Saved"});
+
+  // Unchanged labels are not announced again.
+  fl_view_accessible_handle_update_semantics(accessible, &update);
+  EXPECT_EQ(announcements.size(), 1u);
+
+  live_node.label = "Deleted";
+  other_node.label = "New title";
+  fl_view_accessible_handle_update_semantics(accessible, &update);
+  EXPECT_EQ(announcements, (std::vector<std::string>{"Saved", "Deleted"}));
 }
 
 TEST_F(FlViewAccessibleTest, AddRemoveChildren) {

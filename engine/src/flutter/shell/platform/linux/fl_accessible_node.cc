@@ -278,6 +278,17 @@ static AtkAttributeSet* fl_accessible_node_get_attributes(
     attributes = g_slist_prepend(attributes, level);
   }
 
+  if (priv->flags.is_live_region) {
+    AtkAttribute* live = g_new(AtkAttribute, 1);
+    live->name = g_strdup("live");
+    live->value = g_strdup("polite");
+    attributes = g_slist_prepend(attributes, live);
+    AtkAttribute* container_live = g_new(AtkAttribute, 1);
+    container_live->name = g_strdup("container-live");
+    container_live->value = g_strdup("polite");
+    attributes = g_slist_prepend(attributes, container_live);
+  }
+
   return attributes;
 }
 
