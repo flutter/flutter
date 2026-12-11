@@ -22,6 +22,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/android_common.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -96,7 +97,7 @@ flutter:
       androidBuilder: FakeAndroidBuilder(),
       androidContext: FakeAndroidContext(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
     );
 
     expect(
@@ -125,7 +126,7 @@ flutter:
       androidBuilder: fakeBuilder,
       androidContext: androidContext,
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(analytics: fakeAnalytics, toolContext: toolContext),
     );
 
     final CommandRunner<void> runner = createTestCommandRunner(command, fakeAnalytics);
@@ -144,7 +145,10 @@ flutter:
       androidBuilder: FakeAndroidBuilder(),
       androidContext: androidContext,
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(isHcppEnabled: true),
+        toolContext: toolContext,
+      ),
     );
 
     final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -186,7 +190,7 @@ flutter:
       androidBuilder: fakeBuilder,
       androidContext: androidContext,
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
     );
 
     final CommandRunner<void> runner = createTestCommandRunner(command);
@@ -237,7 +241,11 @@ flutter:
         androidBuilder: androidBuilder ?? FakeAndroidBuilder(),
         androidContext: androidContext,
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(
+          analytics: fakeAnalytics,
+          featureFlags: featureFlags ?? TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(
         analytics: fakeAnalytics,

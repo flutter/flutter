@@ -11,20 +11,23 @@ import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../artifacts.dart';
+import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/os.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
+import '../base/terminal.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/targets/localizations.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../dart/package_map.dart';
 import '../dart/pub.dart';
+import '../features.dart';
 import '../flutter_plugins.dart';
 import '../package_graph.dart';
 import '../plugins.dart';
@@ -32,19 +35,24 @@ import '../project.dart';
 import '../runner/flutter_command.dart';
 import '../version.dart';
 
-class PackagesCommand extends FlutterCommand {
-  PackagesCommand({
-    required BuildSystem buildSystem,
-    required ToolContext toolContext,
-    super.verboseHelp,
-  }) : super(toolContext: toolContext) {
+/// Dependencies required by [PackagesCommand] and its subcommands.
+abstract interface class PackagesCommandContext
+    implements
+        ArtifactsProvider,
+        BotDetectorProvider,
+        BuildSystemProvider,
+        ProcessManagerProvider,
+        PubAndToolingCommandContext,
+        TerminalProvider {}
+
+class PackagesCommand extends FlutterCommand<PackagesCommandContext> {
+  PackagesCommand({required super.context, super.verboseHelp}) {
     addSubcommand(
       PackagesGetCommand(
         'get',
         "Get the current package's dependencies.",
         PubContext.pubGet,
-        buildSystem: buildSystem,
-        toolContext: toolContext,
+        context: context,
       ),
     );
     addSubcommand(
@@ -52,8 +60,7 @@ class PackagesCommand extends FlutterCommand {
         'upgrade',
         "Upgrade the current package's dependencies to latest versions.",
         PubContext.pubUpgrade,
-        buildSystem: buildSystem,
-        toolContext: toolContext,
+        context: context,
       ),
     );
     addSubcommand(
@@ -61,8 +68,7 @@ class PackagesCommand extends FlutterCommand {
         'add',
         'Add a dependency to pubspec.yaml.',
         PubContext.pubAdd,
-        buildSystem: buildSystem,
-        toolContext: toolContext,
+        context: context,
       ),
     );
     addSubcommand(
@@ -70,16 +76,15 @@ class PackagesCommand extends FlutterCommand {
         'remove',
         'Removes a dependency from the current package.',
         PubContext.pubRemove,
-        buildSystem: buildSystem,
-        toolContext: toolContext,
+        context: context,
       ),
     );
-    addSubcommand(PackagesTestCommand(toolContext: toolContext));
+    addSubcommand(PackagesTestCommand(context: context));
     addSubcommand(
       PackagesForwardCommand(
         'publish',
         'Publish the current package to pub.dartlang.org.',
-        toolContext: toolContext,
+        context: context,
         requiresPubspec: true,
       ),
     );
@@ -87,46 +92,42 @@ class PackagesCommand extends FlutterCommand {
       PackagesForwardCommand(
         'downgrade',
         'Downgrade packages in a Flutter project.',
-        toolContext: toolContext,
+        context: context,
         requiresPubspec: true,
       ),
     );
     addSubcommand(
-      PackagesForwardCommand('deps', 'Print package dependencies.', toolContext: toolContext),
+      PackagesForwardCommand('deps', 'Print package dependencies.', context: context),
     ); // path to package can be specified with --directory argument
     addSubcommand(
       PackagesForwardCommand(
         'run',
         'Run an executable from a package.',
-        toolContext: toolContext,
+        context: context,
         requiresPubspec: true,
       ),
     );
     addSubcommand(
-      PackagesForwardCommand('cache', 'Work with the Pub system cache.', toolContext: toolContext),
+      PackagesForwardCommand('cache', 'Work with the Pub system cache.', context: context),
     );
-    addSubcommand(
-      PackagesForwardCommand('version', 'Print Pub version.', toolContext: toolContext),
-    );
+    addSubcommand(PackagesForwardCommand('version', 'Print Pub version.', context: context));
     addSubcommand(
       PackagesForwardCommand(
         'uploader',
         'Manage uploaders for a package on pub.dev.',
-        toolContext: toolContext,
+        context: context,
       ),
     );
-    addSubcommand(PackagesForwardCommand('login', 'Log into pub.dev.', toolContext: toolContext));
+    addSubcommand(PackagesForwardCommand('login', 'Log into pub.dev.', context: context));
+    addSubcommand(PackagesForwardCommand('logout', 'Log out of pub.dev.', context: context));
     addSubcommand(
-      PackagesForwardCommand('logout', 'Log out of pub.dev.', toolContext: toolContext),
-    );
-    addSubcommand(
-      PackagesForwardCommand('global', 'Work with Pub global packages.', toolContext: toolContext),
+      PackagesForwardCommand('global', 'Work with Pub global packages.', context: context),
     );
     addSubcommand(
       PackagesForwardCommand(
         'outdated',
         'Analyze dependencies to find which ones can be upgraded.',
-        toolContext: toolContext,
+        context: context,
         requiresPubspec: true,
       ),
     );
@@ -134,10 +135,10 @@ class PackagesCommand extends FlutterCommand {
       PackagesForwardCommand(
         'token',
         'Manage authentication tokens for hosted pub repositories.',
-        toolContext: toolContext,
+        context: context,
       ),
     );
-    addSubcommand(PackagesPassthroughCommand(toolContext: toolContext));
+    addSubcommand(PackagesPassthroughCommand(context: context));
   }
 
   @override
@@ -156,8 +157,8 @@ class PackagesCommand extends FlutterCommand {
   Future<FlutterCommandResult> runCommand() async => FlutterCommandResult.fail();
 }
 
-class PackagesTestCommand extends FlutterCommand {
-  PackagesTestCommand({required super.toolContext}) {
+class PackagesTestCommand extends FlutterCommand<PackagesCommandContext> {
+  PackagesTestCommand({required super.context}) {
     requiresPubspecYaml();
   }
 
@@ -181,7 +182,7 @@ class PackagesTestCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    await runner!.pub.batch(<String>[
+    await context.pub.batch(<String>[
       'run',
       'test',
       ...argResults!.rest,
@@ -190,11 +191,11 @@ class PackagesTestCommand extends FlutterCommand {
   }
 }
 
-class PackagesForwardCommand extends FlutterCommand {
+class PackagesForwardCommand extends FlutterCommand<PackagesCommandContext> {
   PackagesForwardCommand(
     this._commandName,
     this._description, {
-    required super.toolContext,
+    required super.context,
     bool requiresPubspec = false,
   }) {
     if (requiresPubspec) {
@@ -202,7 +203,7 @@ class PackagesForwardCommand extends FlutterCommand {
     }
   }
 
-  PubContext context = PubContext.pubForward;
+  PubContext pubContext = PubContext.pubForward;
 
   @override
   ArgParser argParser = ArgParser.allowAnything();
@@ -228,17 +229,17 @@ class PackagesForwardCommand extends FlutterCommand {
   Future<FlutterCommandResult> runCommand() async {
     final List<String> subArgs = argResults!.rest.toList()
       ..removeWhere((String arg) => arg == '--');
-    await runner!.pub.interactively(
+    await context.pub.interactively(
       <String>[_commandName, ...subArgs],
       command: _commandName,
-      context: context,
+      context: pubContext,
     );
     return FlutterCommandResult.success();
   }
 }
 
-class PackagesPassthroughCommand extends FlutterCommand {
-  PackagesPassthroughCommand({required super.toolContext});
+class PackagesPassthroughCommand extends FlutterCommand<PackagesCommandContext> {
+  PackagesPassthroughCommand({required super.context});
 
   @override
   ArgParser argParser = ArgParser.allowAnything();
@@ -256,33 +257,31 @@ class PackagesPassthroughCommand extends FlutterCommand {
     return '${runner!.executableName} packages pub [<arguments...>]';
   }
 
-  static final PubContext _context = PubContext.pubPassThrough;
+  static final PubContext _pubContext = PubContext.pubPassThrough;
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    await runner!.pub.interactively(argResults!.rest, command: 'pub', context: _context);
+    await context.pub.interactively(argResults!.rest, command: 'pub', context: _pubContext);
     return FlutterCommandResult.success();
   }
 }
 
 /// Represents the pub sub-commands that makes package-resolutions.
-class PackagesGetCommand extends FlutterCommand with PubAndToolingCommandMixin {
+class PackagesGetCommand extends FlutterCommand<PackagesCommandContext>
+    with PubAndToolingCommandMixin<PackagesCommandContext> {
   PackagesGetCommand(
     this._commandName,
     this._description,
-    this._context, {
-    required this._buildSystem,
-    required super.toolContext,
+    this._pubContext, {
+    required super.context,
   });
-
-  final BuildSystem _buildSystem;
 
   @override
   ArgParser argParser = ArgParser.allowAnything();
 
   final String _commandName;
   final String _description;
-  final PubContext _context;
+  final PubContext _pubContext;
 
   FlutterProject? _rootProject;
 
@@ -348,17 +347,19 @@ class PackagesGetCommand extends FlutterCommand with PubAndToolingCommandMixin {
     } on ArgParserException {
       // Let pub give the error message.
     }
-    final ToolContext(
+    final PackagesCommandContext(
       :Artifacts artifacts,
+      :BuildSystem buildSystem,
       :Cache cache,
       :Config config,
+      :FeatureFlags featureFlags,
       :FlutterVersion flutterVersion,
       :FileSystem fs,
       :Logger logger,
       :Platform platform,
       :ProcessManager processManager,
       :FlutterProjectFactory projectFactory,
-    ) = toolContext;
+    ) = context;
 
     String? target;
     FlutterProject? rootProject;
@@ -381,7 +382,7 @@ class PackagesGetCommand extends FlutterCommand with PubAndToolingCommandMixin {
     final List<String> subArgs = rest.toList()..removeWhere((String arg) => arg == '--');
     final timer = Stopwatch()..start();
     try {
-      await runner!.pub.interactively(
+      await context.pub.interactively(
         <String>[
           name,
           ...subArgs,
@@ -393,7 +394,7 @@ class PackagesGetCommand extends FlutterCommand with PubAndToolingCommandMixin {
           ],
         ],
         project: rootProject,
-        context: _context,
+        context: _pubContext,
         command: name,
         touchesPackageConfig: !(isHelp || dryRun),
       );
@@ -459,7 +460,7 @@ class PackagesGetCommand extends FlutterCommand with PubAndToolingCommandMixin {
             platform: platform,
             analytics: analytics,
             androidSdkBuilder: null,
-            featureFlags: runner!.featureFlags,
+            featureFlags: featureFlags,
             projectFactory: projectFactory,
             visualStudio: null,
             xcode: null,
@@ -468,7 +469,7 @@ class PackagesGetCommand extends FlutterCommand with PubAndToolingCommandMixin {
             generateDartPluginRegistry: true,
           );
           // If localizations were enabled, but we are not using synthetic packages.
-          final BuildResult result = await _buildSystem.build(
+          final BuildResult result = await buildSystem.build(
             const GenerateLocalizationsTarget(),
             environment,
           );
@@ -554,7 +555,7 @@ class PackagesGetCommand extends FlutterCommand with PubAndToolingCommandMixin {
       return <Plugin>[];
     }
 
-    return findPlugins(rootProject, logger: toolContext.logger, throwOnError: false);
+    return findPlugins(rootProject, logger: context.logger, throwOnError: false);
   })();
 
   late final String? _androidEmbeddingVersion = _rootProject?.android

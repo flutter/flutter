@@ -631,3 +631,8 @@ Actual:   $actualDigest''');
     }
   }
 }
+
+/// Provides access to [ExtensionArtifactManager].
+abstract interface class ExtensionArtifactManagerProvider {
+  ExtensionArtifactManager? get extensionArtifactManager;
+}
