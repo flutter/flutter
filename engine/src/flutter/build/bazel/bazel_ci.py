@@ -1019,7 +1019,60 @@ def labels_description(engine_src, rbe=None):
   }
 
 
-def test_labels(engine_src, arguments, rbe=False, prebuilt_engine=None, logs_dir=None):
+# The web engine's screenshots on a bot (`test --screenshots`). The tests
+# record them: SCREENSHOT_RECORDS_OPTION has felt write each one, with the
+# parameters of its comparison, into its test's outputs -- from a worker,
+# which reaches nothing -- where felt's own run on a bot sends each one to
+# Flutter Gold at the comparison that takes it. SCREENSHOT_SENDER sends them
+# afterwards, from the bot (lib/web_ui's dev/send_screenshots.dart).
+SCREENSHOT_RECORDS_OPTION = '--//build_defs/web:record_screenshots'
+SCREENSHOT_SENDER = '//engine/src/flutter/lib/web_ui:send_screenshots'
+
+# Bazel's exit statuses after which tests have run and left their outputs:
+# all passed, and some failed.
+TESTS_RAN_STATUSES = (0, 3)
+
+
+def send_screenshots(description, options):
+  """Sends the screenshots the tests of a `bazelisk test` with `options` recorded; the exit status.
+
+  `bazelisk run SCREENSHOT_SENDER -- --testlogs=<directory>` under the
+  test command's options. The directory is what `bazelisk info
+  bazel-testlogs` says under the same options: where that command left its
+  tests' outputs.
+  """
+
+  def command(name, arguments):
+    return ([description['bazelisk']] + list(description['startup_options']) +
+            [name, '--config=' + CI_CONFIG] + list(description['build_options']) + list(options) +
+            arguments)
+
+  environment = command_environment(description)
+  info = subprocess.run(
+      command('info', ['bazel-testlogs']),
+      cwd=description['repo_root'],
+      env=environment,
+      check=False,
+      stdout=subprocess.PIPE,
+      text=True,
+  )
+  testlogs = info.stdout.strip().splitlines()[-1:] if info.returncode == 0 else []
+  if not testlogs:
+    print(
+        'bazel_ci.py: bazelisk info bazel-testlogs did not say where the outputs of the tests are '
+        f'({info.returncode}); no screenshot was sent',
+        file=sys.stderr
+    )
+    return info.returncode or 1
+  run = command('run', [SCREENSHOT_SENDER, '--', '--testlogs=' + testlogs[0]])
+  print('bazel_ci.py: ' + ' '.join(shell_quote(w) for w in run), file=sys.stderr)
+  sys.stderr.flush()
+  return subprocess.run(run, cwd=description['repo_root'], env=environment, check=False).returncode
+
+
+def test_labels(  # pylint: disable=too-many-arguments
+    engine_src, arguments, rbe=False, prebuilt_engine=None, logs_dir=None, screenshots=False
+):
   """`bazelisk test --config=ci <options> <arguments>` for tests of no build directory.
 
   Returns the exit status. The web engine's suites on a bot are no build's
@@ -1035,6 +1088,11 @@ def test_labels(engine_src, arguments, rbe=False, prebuilt_engine=None, logs_dir
 
   With a `logs_dir` the logs of the runs that did not pass are copied
   there, as run_tests copies them.
+
+  With `screenshots` the tests record their screenshots
+  (SCREENSHOT_RECORDS_OPTION) and, once tests have run, passed or not, the
+  screenshots are sent to Flutter Gold (send_screenshots). The exit status
+  is then the tests', or the sending's when the tests passed.
   """
   description = labels_description(engine_src, rbe)
   options = []
@@ -1045,18 +1103,36 @@ def test_labels(engine_src, arguments, rbe=False, prebuilt_engine=None, logs_dir
       print(f'bazel_ci.py: flutter precache failed ({status}); no test ran', file=sys.stderr)
       return status
     options.append('--config=' + PREBUILT_ENGINE_CONFIG)
+  if screenshots:
+    options.append(SCREENSHOT_RECORDS_OPTION)
 
   def command_with(events):
     return ([description['bazelisk']] + list(description['startup_options']) +
             ['test', '--config=' + CI_CONFIG] + list(description['build_options']) + options +
             events + list(arguments))
 
-  return _run_test_command(description, command_with, logs_dir=logs_dir, who='bazel_ci.py')
+  status = _run_test_command(description, command_with, logs_dir=logs_dir, who='bazel_ci.py')
+  if not screenshots:
+    return status
+  if status not in TESTS_RAN_STATUSES:
+    print(
+        f'bazel_ci.py: the test command ended with {status} before its tests had run; '
+        'no screenshot was sent',
+        file=sys.stderr
+    )
+    return status
+  sent = send_screenshots(description, options)
+  if sent != 0:
+    print(
+        f'bazel_ci.py: the screenshots were not all sent to Flutter Gold ({sent})', file=sys.stderr
+    )
+  return status or sent
 
 
 USAGE = (
     'usage: {0} install <build directory>\n'
-    '       {0} test [--rbe] [--prebuilt-engine[=<artifacts>]] [--] <bazel test arguments>'
+    '       {0} test [--rbe] [--prebuilt-engine[=<artifacts>]] [--screenshots] [--] '
+    '<bazel test arguments>'
 )
 
 
@@ -1064,23 +1140,26 @@ def main(argv):
   """`bazel_ci.py install <dir>`, the install of a build directory tools/gn --bazel wrote;
   `bazel_ci.py test ...`, tests of no build directory (test_labels).
 
-  `test` takes its own options first -- `--rbe`, and `--prebuilt-engine`
-  with the artifact sets to precache for it, if any
-  (`--prebuilt-engine=web,linux`) -- and hands everything from the first
-  word that is neither to `bazelisk test`. The logs directory is the
-  recipe's FLUTTER_LOGS_DIR, when it is set.
+  `test` takes its own options first -- `--rbe`, `--prebuilt-engine` with
+  the artifact sets to precache for it, if any
+  (`--prebuilt-engine=web,linux`), and `--screenshots` -- and hands
+  everything from the first word that is none of them to `bazelisk test`.
+  The logs directory is the recipe's FLUTTER_LOGS_DIR, when it is set.
   """
   if len(argv) == 3 and argv[1] == 'install':
     return run_install(argv[2])
   if len(argv) > 2 and argv[1] == 'test':
     rbe = False
     prebuilt_engine = None
+    screenshots = False
     arguments = []
     for index, word in enumerate(argv[2:]):
       if word == '--rbe':
         rbe = True
       elif word == '--prebuilt-engine' or word.startswith('--prebuilt-engine='):
         prebuilt_engine = [artifact for artifact in word.partition('=')[2].split(',') if artifact]
+      elif word == '--screenshots':
+        screenshots = True
       else:
         arguments = argv[2 + index + (1 if word == '--' else 0):]
         break
@@ -1095,6 +1174,7 @@ def main(argv):
             rbe=rbe,
             prebuilt_engine=prebuilt_engine,
             logs_dir=os.environ.get('FLUTTER_LOGS_DIR') or None,
+            screenshots=screenshots,
         )
       except BazelCiError as error:
         print(error, file=sys.stderr)
