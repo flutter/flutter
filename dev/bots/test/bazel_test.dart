@@ -213,6 +213,53 @@ void main() {
     });
   });
 
+  group("the long-running web shard's chromedriver and browser", () {
+    test('the port is 4444 unless the variable names one', () {
+      expect(WebTestsSuite.chromeDriverPort(<String, String>{}), 4444);
+      expect(
+        WebTestsSuite.chromeDriverPort(<String, String>{
+          WebTestsSuite.kChromeDriverPortVariable: '4467',
+        }),
+        4467,
+      );
+    });
+
+    test('flutter drive is told nothing by default', () {
+      // Its own port, 4444, and the Chrome chromedriver finds.
+      expect(WebTestsSuite.webDriverOptions(<String, String>{}), isEmpty);
+      expect(
+        WebTestsSuite.webDriverOptions(<String, String>{
+          WebTestsSuite.kChromeDriverPortVariable: '4444',
+          'CHROME_EXECUTABLE': '',
+        }),
+        isEmpty,
+      );
+    });
+
+    test('flutter drive is told the port that is not its default', () {
+      expect(
+        WebTestsSuite.webDriverOptions(<String, String>{
+          WebTestsSuite.kChromeDriverPortVariable: '4467',
+        }),
+        <String>['--driver-port=4467'],
+      );
+    });
+
+    test('flutter drive is told the browser CHROME_EXECUTABLE names', () {
+      expect(
+        WebTestsSuite.webDriverOptions(<String, String>{'CHROME_EXECUTABLE': '/opt/pinned/chrome'}),
+        <String>['--chrome-binary=/opt/pinned/chrome'],
+      );
+      expect(
+        WebTestsSuite.webDriverOptions(<String, String>{
+          WebTestsSuite.kChromeDriverPortVariable: '4467',
+          'CHROME_EXECUTABLE': '/opt/pinned/chrome',
+        }),
+        <String>['--driver-port=4467', '--chrome-binary=/opt/pinned/chrome'],
+      );
+    });
+  });
+
   group('retried', () {
     test('stops at the first attempt that succeeds, without a pause', () async {
       var attempts = 0;
