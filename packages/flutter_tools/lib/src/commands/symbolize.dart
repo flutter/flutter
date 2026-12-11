@@ -12,7 +12,6 @@ import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/utils.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../runner/flutter_command.dart';
 
@@ -24,11 +23,11 @@ const rootLoadingUnitId = 1;
 /// stack trace and an output file for the symbolizing trace to be
 /// written, or it accepts a stack trace over stdin and outputs it
 /// over stdout.
-class SymbolizeCommand extends FlutterCommand {
+class SymbolizeCommand extends FlutterCommand<FlutterCommandContext> {
   SymbolizeCommand({
-    required super.toolContext,
+    required super.context,
     this._dwarfSymbolizationService = const DwarfSymbolizationService(),
-  }) : _toolContext = toolContext {
+  }) {
     argParser.addOption(
       'debug-info',
       abbr: 'd',
@@ -56,11 +55,7 @@ class SymbolizeCommand extends FlutterCommand {
     );
   }
 
-  final ToolContext _toolContext;
   final DwarfSymbolizationService _dwarfSymbolizationService;
-
-  @override
-  ToolContext get toolContext => _toolContext;
 
   @override
   String get description => 'Symbolize a stack trace from an AOT-compiled Flutter app.';
@@ -75,7 +70,7 @@ class SymbolizeCommand extends FlutterCommand {
   bool get shouldUpdateCache => false;
 
   File _handleDSYM(String fileName) {
-    final FileSystem fs = _toolContext.fs;
+    final FileSystem fs = context.fs;
     final FileSystemEntityType type = fs.typeSync(fileName);
     final bool isDSYM = fileName.endsWith('.dSYM');
     if (type == FileSystemEntityType.notFound) {
@@ -159,7 +154,7 @@ class SymbolizeCommand extends FlutterCommand {
       );
     }
     if ((argResults?.wasParsed('input') ?? false) &&
-        !await _toolContext.fs.isFile(stringArg('input')!)) {
+        !await context.fs.isFile(stringArg('input')!)) {
       throwToolExit('${stringArg('input')} does not exist.');
     }
     return super.validateCommand();
@@ -167,8 +162,8 @@ class SymbolizeCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final FileSystem fs = _toolContext.fs;
-    final Stdio stdio = _toolContext.stdio;
+    final FileSystem fs = context.fs;
+    final Stdio stdio = context.stdio;
 
     // Configure output to either specified file or stdout.
     late final IOSink output;

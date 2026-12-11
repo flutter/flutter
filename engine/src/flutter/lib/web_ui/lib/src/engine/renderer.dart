@@ -132,7 +132,6 @@ abstract class Renderer {
 
   /// Creates the native recorder for a single picture recording.
   BackendPictureRecorder createPictureRecorder();
-  ui.SceneBuilder createSceneBuilder();
 
   BackendGradient createGradientLinear(
     Float32List endPoints,
@@ -491,7 +490,20 @@ abstract class Renderer {
     recorder?.submitTimings();
   }
 
-  void dumpDebugInfo();
+  /// Dumps debug information about the current state of the renderer.
+  @mustCallSuper
+  void dumpDebugInfo() {
+    if (kDebugMode) {
+      var i = 0;
+      for (final ViewRasterizer viewRasterizer in rasterizers.values) {
+        final Map<String, dynamic>? debugJson = viewRasterizer.dumpDebugInfo();
+        if (debugJson != null) {
+          downloadDebugInfo('flutter-scene$i', debugJson);
+          i++;
+        }
+      }
+    }
+  }
 
   /// Disposes this renderer.
   @mustCallSuper

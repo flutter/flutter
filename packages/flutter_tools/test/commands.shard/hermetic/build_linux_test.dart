@@ -23,6 +23,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -136,14 +137,20 @@ void main() {
         config: FakeConfig(),
       ),
     );
+    final FeatureFlags resolvedFeatureFlags =
+        featureFlags ?? TestFeatureFlags(isLinuxEnabled: true);
     return BuildCommand(
       androidContext: FakeAndroidContext(),
       appleContext: FakeAppleContext(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: featureFlags ?? TestFeatureFlags(isLinuxEnabled: true),
-      templatePathProvider: const TemplatePathProvider(flutterRoot: _kTestFlutterRoot),
+      featureFlags: resolvedFeatureFlags,
+      templateLocator: const TemplateLocator(flutterRoot: _kTestFlutterRoot),
       templateRenderer: FakeTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(
+        analytics: fakeAnalytics,
+        featureFlags: resolvedFeatureFlags,
+        toolContext: toolContext,
+      ),
       verboseHelp: verboseHelp,
     );
   }
@@ -174,10 +181,16 @@ void main() {
         config: FakeConfig(),
       ),
     );
+    final FeatureFlags resolvedFeatureFlags =
+        featureFlags ?? TestFeatureFlags(isLinuxEnabled: true);
     return BuildLinuxCommand(
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: featureFlags ?? TestFeatureFlags(isLinuxEnabled: true),
-      toolContext: toolContext,
+      featureFlags: resolvedFeatureFlags,
+      context: TestFlutterCommandContext(
+        analytics: fakeAnalytics,
+        featureFlags: resolvedFeatureFlags,
+        toolContext: toolContext,
+      ),
       verboseHelp: verboseHelp,
     );
   }
