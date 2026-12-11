@@ -1,4 +1,9 @@
 {
+  "searchResultsFound": "Suchergebnisse gefunden",
+  "noResultsFound": "Keine Ergebnisse gefunden",
+  "lookUpButtonLabel": "Nachschlagen",
+  "searchWebButtonLabel": "Im Web suchen",
+  "shareButtonLabel": "Teilen",
   "reorderItemToStart": "An den Anfang verschieben",
   "reorderItemToEnd": "An das Ende verschieben",
   "reorderItemUp": "Nach oben verschieben",
