@@ -42,10 +42,10 @@ export 'package:flutter/rendering.dart' show TextDelegate, TextPlugin;
 /// the texts below the inner scope. It is ordered where the inner scope
 /// installs it.
 ///
-/// [TextPluginScope.exclude] removes the plugins of some types for a part of
-/// the tree, and [TextPluginScope.none] removes all of them. Use
-/// [TextPluginScope.none] around text that a plugin should not see or change,
-/// such as a toolbar, or the search field of a plugin that searches.
+/// [TextPluginScope.none] removes the plugins of the enclosing scopes for a
+/// part of the tree. Use it around text that a plugin should not see or
+/// change, such as a toolbar, or the search field of a plugin that searches.
+/// A scope inside it starts again with its own plugins.
 ///
 /// ## Who owns a plugin
 ///
@@ -63,37 +63,17 @@ class TextPluginScope extends StatelessWidget {
   /// Creates a scope that adds [plugins] to the plugins of the enclosing
   /// scopes, for the text in [child].
   const TextPluginScope({super.key, required List<TextPlugin> this.plugins, required this.child})
-    : types = null,
-      _removesAll = false;
-
-  /// Creates a scope that removes the plugins of the given [types] from the
-  /// plugins of the enclosing scopes, for the text in [child].
-  ///
-  /// A plugin is removed if its [Object.runtimeType] is equal to one of the
-  /// [types]. A plugin whose type is a subclass of one of them is not
-  /// removed.
-  const TextPluginScope.exclude({super.key, required Set<Type> this.types, required this.child})
-    : plugins = null,
-      _removesAll = false;
+    : _removesAll = false;
 
   /// Creates a scope that removes every plugin of the enclosing scopes, for
   /// the text in [child].
-  const TextPluginScope.none({super.key, required this.child})
-    : plugins = null,
-      types = null,
-      _removesAll = true;
+  const TextPluginScope.none({super.key, required this.child}) : plugins = null, _removesAll = true;
 
   /// The plugins that this scope adds, in the order in which their attributes
   /// are applied.
   ///
-  /// Null for a scope that was created with [TextPluginScope.exclude] or
-  /// [TextPluginScope.none].
+  /// Null for a scope that was created with [TextPluginScope.none].
   final List<TextPlugin>? plugins;
-
-  /// The types of the plugins that this scope removes.
-  ///
-  /// Null unless this scope was created with [TextPluginScope.exclude].
-  final Set<Type>? types;
 
   final bool _removesAll;
 
@@ -127,9 +107,7 @@ class TextPluginScope extends StatelessWidget {
     final byType = <Type, TextPlugin>{};
     if (ancestor != null) {
       for (final TextPlugin plugin in ancestor.plugins) {
-        if (!(types?.contains(plugin.runtimeType) ?? false)) {
-          byType[plugin.runtimeType] = plugin;
-        }
+        byType[plugin.runtimeType] = plugin;
       }
     }
     for (final TextPlugin plugin in plugins ?? const <TextPlugin>[]) {
@@ -148,7 +126,6 @@ class TextPluginScope extends StatelessWidget {
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
     properties.add(IterableProperty<TextPlugin>('plugins', plugins, defaultValue: null));
-    properties.add(IterableProperty<Type>('types', types, defaultValue: null));
     properties.add(FlagProperty('removesAll', value: _removesAll, ifTrue: 'removes all plugins'));
   }
 }
