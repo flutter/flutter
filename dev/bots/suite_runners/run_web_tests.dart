@@ -285,6 +285,7 @@ class WebTestsSuite {
         if (driver != null) '--driver=$driver',
         '--target=$target',
         '--browser-name=chrome',
+        ..._webDriverOptions,
         '-d',
         'web-server',
         '--$buildMode',
@@ -403,6 +404,7 @@ class WebTestsSuite {
         '--driver=test_driver/transitions_perf_e2e_test.dart',
         '--target=test_driver/transitions_perf_e2e.dart',
         '--browser-name=chrome',
+        ..._webDriverOptions,
         '-d',
         'web-server',
         '--$buildMode',
@@ -645,15 +647,52 @@ class WebTestsSuite {
     }
   }
 
+  /// The environment variable that names the port of this run's chromedriver,
+  /// where 4444 -- `flutter drive`'s default, and this shard's without the
+  /// variable -- will not do: a run that shares its machine with other runs
+  /// of the shard, as a Bazel test of it does
+  /// (packages/flutter_tools/BUILD.bazel's long-running web tests, which run
+  /// two at a time on a bot and each start and stop a chromedriver of their
+  /// own).
+  static const String kChromeDriverPortVariable = 'FLUTTER_CHROMEDRIVER_PORT';
+
+  /// The port chromedriver listens on: [kChromeDriverPortVariable]'s, else
+  /// 4444.
+  static int chromeDriverPort([Map<String, String>? environment]) {
+    environment ??= Platform.environment;
+    return int.parse(environment[kChromeDriverPortVariable] ?? '4444');
+  }
+
+  /// What `flutter drive` is told of its WebDriver server and its browser:
+  /// the server's port where it is not the default, and the browser
+  /// `CHROME_EXECUTABLE` names where it names one -- the Chrome the tool
+  /// itself starts for `flutter run -d chrome` and `flutter test
+  /// --platform=chrome`. Without it chromedriver takes the first Chrome it
+  /// finds beside itself, in the system's directories and on PATH, in that
+  /// order: on a bot the same one; on a machine with a Chrome installed,
+  /// that one, whatever its version.
+  static List<String> webDriverOptions([Map<String, String>? environment]) {
+    environment ??= Platform.environment;
+    final int port = chromeDriverPort(environment);
+    final String? chrome = environment['CHROME_EXECUTABLE'];
+    return <String>[
+      if (port != 4444) '--driver-port=$port',
+      if (chrome != null && chrome.isNotEmpty) '--chrome-binary=$chrome',
+    ];
+  }
+
+  List<String> get _webDriverOptions => webDriverOptions();
+
   // The `chromedriver` process created by this test.
   //
-  // If an existing chromedriver is already available on port 4444, the existing
-  // process is reused and this variable remains null.
+  // If an existing chromedriver is already available on its port (4444 unless
+  // [kChromeDriverPortVariable] names another), the existing process is reused
+  // and this variable remains null.
   Command? _chromeDriver;
 
   Future<bool> _isChromeDriverRunning() async {
     try {
-      final RawSocket socket = await RawSocket.connect('localhost', 4444);
+      final RawSocket socket = await RawSocket.connect('localhost', chromeDriverPort());
       socket.shutdown(SocketDirection.both);
       await socket.close();
       return true;
@@ -680,7 +719,7 @@ class WebTestsSuite {
         // and it doesn't use most of startCommand's features; we could simplify this a lot by
         // inlining the relevant parts of startCommand here.
         'chromedriver',
-        <String>['--port=4444', '--log-level=INFO', '--enable-chrome-logs'],
+        <String>['--port=${chromeDriverPort()}', '--log-level=INFO', '--enable-chrome-logs'],
       );
       while (!await _isChromeDriverRunning()) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -689,7 +728,7 @@ class WebTestsSuite {
     }
 
     final client = HttpClient();
-    final Uri chromeDriverUrl = Uri.parse('http://localhost:4444/status');
+    final Uri chromeDriverUrl = Uri.parse('http://localhost:${chromeDriverPort()}/status');
     final HttpClientRequest request = await client.getUrl(chromeDriverUrl);
     final HttpClientResponse response = await request.close();
     final String responseString = await response.transform(utf8.decoder).join();
