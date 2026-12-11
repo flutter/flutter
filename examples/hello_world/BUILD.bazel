@@ -34,3 +34,11 @@ filegroup(
         exclude = FLUTTER_PROJECT_GENERATED,
     ) + ["pubspec.yaml"],
 )
+
+# The example's driver programs: dev/bots' long-running web shard drives the
+# app in Chrome through smoke_web_engine
+# (packages/flutter_tools/BUILD.bazel's long-running web tests).
+filegroup(
+    name = "test_driver",
+    srcs = glob(["test_driver/**"]),
+)
