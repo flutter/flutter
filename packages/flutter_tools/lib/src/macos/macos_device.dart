@@ -192,12 +192,19 @@ class MacOSDevice extends DesktopDevice {
       }
       result = await processManager.run(<String>['open', applicationBundle]);
       if (result.exitCode == 0) {
+        if (attempt > 1) {
+          logger.printTrace('Foregrounded app on open attempt $attempt of $foregroundAttempts');
+        }
         return;
       }
       if (!(result.stderr as String).contains(_notRegisteredError)) {
         break;
       }
       if (attempt < foregroundAttempts) {
+        logger.printTrace(
+          'open attempt $attempt of $foregroundAttempts failed: the app is not yet registered '
+          'with LaunchServices (-600); retrying in ${foregroundRetryDelay.inMilliseconds} ms',
+        );
         await Future<void>.delayed(foregroundRetryDelay);
       }
     }

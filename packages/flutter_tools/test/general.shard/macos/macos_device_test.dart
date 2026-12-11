@@ -684,6 +684,14 @@ void main() {
 
         expect(processManager, hasNoRemainingExpectations);
         expect(logger.errorText, isEmpty);
+        expect(
+          logger.traceText,
+          'open attempt 1 of 10 failed: the app is not yet registered with LaunchServices '
+          '(-600); retrying in 100 ms\n'
+          'open attempt 2 of 10 failed: the app is not yet registered with LaunchServices '
+          '(-600); retrying in 100 ms\n'
+          'Foregrounded app on open attempt 3 of 10\n',
+        );
       });
     });
 
@@ -701,6 +709,7 @@ void main() {
 
         expect(processManager, hasNoRemainingExpectations);
         expect(logger.errorText, isEmpty);
+        expect(logger.traceText, isEmpty);
       });
     });
 
