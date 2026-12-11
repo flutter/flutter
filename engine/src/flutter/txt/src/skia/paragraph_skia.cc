@@ -85,7 +85,8 @@ class DisplayListParagraphPainter : public skt::ParagraphPainter {
 #ifdef IMPELLER_SUPPORTS_RENDERING
     if (impeller_enabled_ && ShouldRenderAsPath(dl_paints_[paint_id])) {
       SkPath path = skia::textlayout::Paragraph::GetPath(blob.get());
-      // Bitmap emoji have no outline and use the glyph atlas below.
+      // If there is no path, this is an emoji and should be drawn as is,
+      // ignoring the color source.
       if (!path.isEmpty()) {
         auto transformed = path.makeTransform(SkMatrix::Translate(
             x + blob->bounds().left(), y + blob->bounds().top()));

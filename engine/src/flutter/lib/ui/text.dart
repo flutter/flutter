@@ -3512,10 +3512,15 @@ abstract class ParagraphBuilder {
   /// Creates a new [ParagraphBuilder] object, which is used to create a
   /// [Paragraph].
   ///
-  /// By default, Impeller snaps axis-aligned glyphs to physical pixels to keep
-  /// text sharp. Set `snapGlyphsToPixels` to false to allow fractional glyph
-  /// positions during translation or scale animations. This can soften the text.
-  /// This option affects painting only and is ignored by other renderers.
+  /// Whether Impeller snaps axis-aligned glyphs to physical pixels when
+  /// painting.
+  ///
+  /// Defaults to `true` to keep text sharp. Setting this to `false` allows
+  /// fractional glyph positions, which can reduce jitter during translation or
+  /// scale animations at the cost of softer text.
+  ///
+  /// This option affects painting only (not layout) and is ignored by other
+  /// renderers.
   factory ParagraphBuilder(ParagraphStyle style, {bool snapGlyphsToPixels}) =
       _NativeParagraphBuilder;
 

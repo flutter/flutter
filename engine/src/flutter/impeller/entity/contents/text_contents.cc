@@ -367,8 +367,13 @@ bool TextContents::Render(const ContentContext& renderer,
       sampler_desc.mag_filter = MinMagFilter::kNearest;
     }
   } else {
-    // Unsnapped quads can fall between texels even under a pure translation.
-    // Interpolate coverage as the glyph moves across the pixel grid.
+    // Currently, we only propagate the scale of the transform to the atlas
+    // renderer. When the transform is not translation+scale only (e.g.
+    // rotation or skew), or when glyph pixel snapping is disabled, unsnapped
+    // quads can fall between texels. Turn on linear sampling to prevent
+    // crunchiness and smoothly interpolate coverage as glyphs move across the
+    // pixel grid.
+    // The downside is that this slightly over-blurs text.
     sampler_desc.min_filter = MinMagFilter::kLinear;
     sampler_desc.mag_filter = MinMagFilter::kLinear;
   }
