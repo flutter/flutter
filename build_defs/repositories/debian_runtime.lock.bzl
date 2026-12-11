@@ -322,6 +322,11 @@ DEBIAN_RUNTIME_PACKAGES = {
         "url": "https://snapshot.debian.org/archive/debian/20210612T025134Z/pool/main/n/nettle/libhogweed6_3.7.3-1_amd64.deb",
         "version": "3.7.3-1",
     },
+    "libice6": {
+        "sha256": "452796e565c9d42386bd59990000ae9c37d85e142e00ee2b14df0787e2bbf970",
+        "url": "https://snapshot.debian.org/archive/debian/20200924T150137Z/pool/main/libi/libice/libice6_1.0.10-1_amd64.deb",
+        "version": "2:1.0.10-1",
+    },
     "libicu67": {
         "sha256": "2bf5c46254f527865bfd6368e1120908755fa57d83634bd7d316c9b3cfd57303",
         "url": "https://snapshot.debian.org/archive/debian/20210701T090818Z/pool/main/i/icu/libicu67_67.1-7_amd64.deb",
@@ -482,6 +487,11 @@ DEBIAN_RUNTIME_PACKAGES = {
         "url": "https://snapshot.debian.org/archive/debian/20210130T083150Z/pool/main/l/lm-sensors/libsensors5_3.6.0-7_amd64.deb",
         "version": "1:3.6.0-7",
     },
+    "libsm6": {
+        "sha256": "22a420890489023346f30fecef14ea900a0788e7bf959ef826aabb83944fccfb",
+        "url": "https://snapshot.debian.org/archive/debian/20190209T032042Z/pool/main/libs/libsm/libsm6_1.2.3-1_amd64.deb",
+        "version": "2:1.2.3-1",
+    },
     "libsoup-gnome2.4-1": {
         "sha256": "7fdc774b567e3a5e0881aa01fcfcac637fdeeb8ea6233b710571e1f5b3a994b6",
         "url": "https://snapshot.debian.org/archive/debian/20200928T030607Z/pool/main/libs/libsoup2.4/libsoup-gnome2.4-1_2.72.0-2_amd64.deb",
@@ -597,6 +607,11 @@ DEBIAN_RUNTIME_PACKAGES = {
         "url": "https://snapshot.debian.org/archive/debian/20210129T031654Z/pool/main/libx/libxau/libxau6_1.0.9-1_amd64.deb",
         "version": "1:1.0.9-1",
     },
+    "libxaw7": {
+        "sha256": "fa30777b3c23421d18ed8cd817df7b4dd29d4532d2af00f9d6d449f4ad00a6d4",
+        "url": "https://snapshot.debian.org/archive/debian/20240901T000000Z/pool/main/libx/libxaw/libxaw7_1.0.13-1.1_amd64.deb",
+        "version": "2:1.0.13-1.1",
+    },
     "libxcb-dri2-0": {
         "sha256": "fbfc7d55fa00ab7068d015c185363370215c857ac9484d7020c2d9c38c8401b2",
         "url": "https://snapshot.debian.org/archive/debian/20210201T212616Z/pool/main/libx/libxcb/libxcb-dri2-0_1.14-3_amd64.deb",
@@ -692,10 +707,25 @@ DEBIAN_RUNTIME_PACKAGES = {
         "url": "https://snapshot.debian.org/archive/debian/20201126T153155Z/pool/main/libx/libxkbcommon/libxkbcommon0_1.0.3-2_amd64.deb",
         "version": "1.0.3-2",
     },
+    "libxkbfile1": {
+        "sha256": "7c58d9986f918b71568ad83dbb6f4ab22c185f243461d41acee920cc5e13d347",
+        "url": "https://snapshot.debian.org/archive/debian/20240901T000000Z/pool/main/libx/libxkbfile/libxkbfile1_1.1.0-1_amd64.deb",
+        "version": "1:1.1.0-1",
+    },
     "libxml2": {
         "sha256": "b29ea9026561ef0019a57b8b192bf08f725976cd1dddd3fc6bcf876840350989",
         "url": "https://snapshot.debian.org/archive/debian-security/20230420T204250Z/pool/updates/main/libx/libxml2/libxml2_2.9.10+dfsg-6.7+deb11u4_amd64.deb",
         "version": "2.9.10+dfsg-6.7+deb11u4",
+    },
+    "libxmu6": {
+        "sha256": "912a1bfb3416f18193824a4ffc5fe8a3a6e6781d9f8e50e26400dd36a7ca5bd0",
+        "url": "https://snapshot.debian.org/archive/debian/20240901T000000Z/pool/main/libx/libxmu/libxmu6_1.1.2-2+b3_amd64.deb",
+        "version": "2:1.1.2-2+b3",
+    },
+    "libxpm4": {
+        "sha256": "349a5a8cf0de6cb33c199027abfbd6b7a13f5160948e6db066a96080c61e4819",
+        "url": "https://snapshot.debian.org/archive/debian/20240901T000000Z/pool/main/libx/libxpm/libxpm4_3.5.12-1.1+deb11u1_amd64.deb",
+        "version": "1:3.5.12-1.1+deb11u1",
     },
     "libxrandr2": {
         "sha256": "8fdd8ba4a8ad819731d6bbd903b52851a2ec2f9ef4139d880e9be421ea61338c",
@@ -711,6 +741,11 @@ DEBIAN_RUNTIME_PACKAGES = {
         "sha256": "1a38142e40e3d32dc4f9a326bf5617363b7d9b4bb762fdcdd262f2192092024d",
         "url": "https://snapshot.debian.org/archive/debian/20180319T100103Z/pool/main/libx/libxshmfence/libxshmfence1_1.3-1_amd64.deb",
         "version": "1.3-1",
+    },
+    "libxt6": {
+        "sha256": "1b2014704c8fb393aa9797da7c6de248f2bbd89eec8dee07bfecd7f2f85cff4d",
+        "url": "https://snapshot.debian.org/archive/debian/20200820T205846Z/pool/main/libx/libxt/libxt6_1.2.0-1_amd64.deb",
+        "version": "1:1.2.0-1",
     },
     "libxxf86vm1": {
         "sha256": "6f4ca916aaec26d7000fa7f58de3f71119309ab7590ce1f517abfe1825a676c7",
@@ -741,6 +776,11 @@ DEBIAN_RUNTIME_PACKAGES = {
         "sha256": "de0a814e186af5a941e1fcd3044da62eb155638fcf9616d6005bcfc6696bbe67",
         "url": "https://snapshot.debian.org/archive/debian/20201009T210056Z/pool/main/s/shared-mime-info/shared-mime-info_2.0-1_amd64.deb",
         "version": "2.0-1",
+    },
+    "x11-xkb-utils": {
+        "sha256": "fffdfdaec5533c33ddfdf25657e95e62bfd0348f375d0594d1727630059d1d3d",
+        "url": "https://snapshot.debian.org/archive/debian/20240901T000000Z/pool/main/x/x11-xkb-utils/x11-xkb-utils_7.7+5_amd64.deb",
+        "version": "7.7+5",
     },
     "xkb-data": {
         "sha256": "9122cccc67e6b3c3aef2fa9c50ef9d793a12f951c76698a02b1f4ceb9e3634e5",

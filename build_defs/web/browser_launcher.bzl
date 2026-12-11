@@ -45,14 +45,23 @@ and unaffected.
 
 The X display comes from the build as well: felt starts `Xvfb` by name
 for Firefox when there is no DISPLAY (headless Firefox initializes WebGL
-only on a display), so the runtime sysroot carries bullseye's Xvfb and
-xkb-data, and `display_launcher` writes a script named `Xvfb` for the
-test's PATH that runs it on the sysroot's libraries, with the server's
-built-in fonts and the sysroot's keyboard data (`-fp built-ins -xkbdir`).
-One thing of X stays the host's: xkbcomp, the keymap compiler Xvfb runs
-at the path built into it, `/usr/bin/xkbcomp` (x11-xkb-utils; without it
-the server falls back to its pre-XKB keymap, with a warning). Under the
-host's libraries the script hands over to the host's Xvfb, the next on
+only on a display), so the runtime sysroot carries bullseye's Xvfb,
+xkb-data and x11-xkb-utils, and `display_launcher` writes a script named
+`Xvfb` for the test's PATH that runs it on the sysroot's libraries, with
+the server's built-in fonts and the sysroot's keyboard data (`-fp
+built-ins -xkbdir`). The keymap compiler is the sysroot's too, by two
+steps. The server runs `xkbcomp` from the directory compiled into it,
+/usr/bin, and does not start without one ("Failed to activate virtual core
+keyboard": a machine without X's utilities, a remote worker); so the
+script preloads a small object into the server (xkb_bin_directory.c) that
+sets the variable it keeps that directory in, XkbBinDirectory, which the
+server exports, to a directory of this target's. And xkbcomp looks a
+keymap's parts up in the directory compiled into *it*, /usr/share/X11/xkb
+-- the host's data, where the host has any -- and only changes into the
+one `-xkbdir` names; so the `xkbcomp` of that directory is a script that
+runs the sysroot's xkbcomp with the sysroot's data as its include
+directory (`-I`), after a bare `-I` that drops the compiled-in one. Under
+the host's libraries the script hands over to the host's Xvfb, the next on
 PATH.
 
 Two things stay the host's regardless: the dynamic loader and libc, as
@@ -84,6 +93,8 @@ BrowserLibrariesInfo = provider(
         "font_configuration": "fontconfig's conf.d (a File, a directory) the launcher's fonts.conf includes, or None.",
         "xvfb": "The X server (a File, Xvfb) a display_launcher runs on these libraries, or None for the host's.",
         "xkb": "That server's keyboard data (a File, xkb-data's directory), or None.",
+        "xkbcomp": "The keymap compiler that server runs (a File, x11-xkb-utils' xkbcomp), or None.",
+        "xkb_bin_directory_preload": "The object preloaded into that server to name xkbcomp's directory to it (a File), or None.",
     },
 )
 
@@ -105,6 +116,8 @@ def _browser_libraries_impl(ctx):
         xkb = _one_directory(ctx, "xkb", ctx.attr.xkb)
     if bool(ctx.file.xvfb) != bool(xkb):
         fail("%s: xvfb and xkb go together" % ctx.label)
+    if bool(ctx.file.xkbcomp) != bool(ctx.file.xkb_bin_directory_preload) or (ctx.file.xkbcomp and not ctx.file.xvfb):
+        fail("%s: xkbcomp and xkb_bin_directory_preload go together, with xvfb" % ctx.label)
     return [
         BrowserLibrariesInfo(
             directories = ctx.files.directories,
@@ -113,11 +126,14 @@ def _browser_libraries_impl(ctx):
             font_configuration = font_configuration,
             xvfb = ctx.file.xvfb,
             xkb = xkb,
+            xkbcomp = ctx.file.xkbcomp,
+            xkb_bin_directory_preload = ctx.file.xkb_bin_directory_preload,
         ),
         DefaultInfo(files = depset(
             ctx.files.directories + environment.values() + ctx.files.fonts +
             ([font_configuration] if font_configuration else []) +
-            ([ctx.file.xvfb, xkb] if xkb else []),
+            ([ctx.file.xvfb, xkb] if xkb else []) +
+            ([ctx.file.xkbcomp, ctx.file.xkb_bin_directory_preload] if ctx.file.xkbcomp else []),
         )),
     ]
 
@@ -147,6 +163,16 @@ browser_libraries = rule(
         "xkb": attr.label(
             allow_files = True,
             doc = "Its keyboard data, one directory (the sysroot's usr/share/X11/xkb): Xvfb's -xkbdir.",
+        ),
+        "xkbcomp": attr.label(
+            allow_single_file = True,
+            doc = "The keymap compiler it runs (the sysroot's xkbcomp); nothing leaves the host's, at the path built " +
+                  "into the server (/usr/bin).",
+        ),
+        "xkb_bin_directory_preload": attr.label(
+            allow_single_file = True,
+            doc = "The object that names xkbcomp's directory to the server (//build_defs/web:libxkb_bin_directory.so), " +
+                  "preloaded into it by display_launcher's script.",
         ),
     },
 )
@@ -269,20 +295,45 @@ browser_launcher = rule(
     executable = True,
 )
 
+# The keymap compiler as the build's X server finds it (display_launcher).
+# The server gives xkbcomp its keyboard data directory as -R, which xkbcomp
+# only changes into: the keymap's parts are looked up in the directory
+# compiled into xkbcomp, /usr/share/X11/xkb -- the host's, where it has one.
+# -I names the sysroot's instead, and -I without a directory before it drops
+# the compiled-in one.
+_XKBCOMP = """#!/bin/sh
+# {label}: xkbcomp for the build's X server, the sysroot's over the sysroot's keyboard data.
+exec "$XVFB_XKBCOMP" -I "-I$XVFB_XKB_DIRECTORY" "$@"
+"""
+
 def _display_launcher_impl(ctx):
     libraries = ctx.attr.libraries[BrowserLibrariesInfo]
     script = ctx.actions.declare_file("%s/Xvfb" % ctx.label.name)
     if libraries.xvfb:
         # The sysroot's Xvfb: its fonts the server's built-in ones (no
         # xfonts-base, which the server would want indexed), its keyboard
-        # data the sysroot's; the keymap compiler it runs, xkbcomp, at the
-        # path built into it, /usr/bin -- the host's.
+        # data the sysroot's.
+        exports = _library_exports(libraries, fonts = False)
+        runfiles_files = [libraries.xvfb, libraries.xkb] + libraries.directories + libraries.environment.values()
+        if libraries.xkbcomp:
+            # The keymap compiler the sysroot's too. The server runs
+            # `xkbcomp` from the directory in its XkbBinDirectory, which the
+            # preloaded object sets from XVFB_XKB_BIN_DIRECTORY
+            # (xkb_bin_directory.c): a directory of this target's, whose
+            # xkbcomp is a script that runs the sysroot's over the sysroot's
+            # keyboard data alone.
+            xkbcomp = ctx.actions.declare_file("%s/xkb_bin/xkbcomp" % ctx.label.name)
+            ctx.actions.write(xkbcomp, _XKBCOMP.format(label = ctx.label), is_executable = True)
+            exports.append("export XVFB_XKBCOMP=\"$root/%s\"" % libraries.xkbcomp.short_path)
+            exports.append("export XVFB_XKB_DIRECTORY=\"$root/%s\"" % libraries.xkb.short_path)
+            exports.append("export XVFB_XKB_BIN_DIRECTORY=\"$here/xkb_bin\"")
+            exports.append("export LD_PRELOAD=\"$root/%s${LD_PRELOAD:+:$LD_PRELOAD}\"" % libraries.xkb_bin_directory_preload.short_path)
+            runfiles_files += [libraries.xkbcomp, libraries.xkb_bin_directory_preload, xkbcomp]
         body = "{exports}exec \"$root/{xvfb}\" -fp built-ins -xkbdir \"$root/{xkb}\" \"$@\"\n".format(
-            exports = "".join([line + "\n" for line in _library_exports(libraries, fonts = False)]),
+            exports = "".join([line + "\n" for line in exports]),
             xvfb = libraries.xvfb.short_path,
             xkb = libraries.xkb.short_path,
         )
-        runfiles_files = [libraries.xvfb, libraries.xkb] + libraries.directories + libraries.environment.values()
     else:
         # The host's: the next Xvfb on PATH after this script's directory.
         body = "\n".join([
