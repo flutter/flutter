@@ -436,8 +436,8 @@ class ExtensionBuildResult {
 
   /// Deserializes an [ExtensionBuildResult] from a JSON-serializable map.
   ///
-  /// Throws a [FormatException] if [executableUriKey] is present and not a
-  /// valid artifact `file:` URI.
+  /// Throws a [FormatException] if [executableUriKey] is present and is not a
+  /// valid non-root absolute `file:` URI.
   factory ExtensionBuildResult.fromJson(Map<String, Object?> json) =>
       ExtensionBuildResult(executableUri: json.nullableArtifactUri(executableUriKey));
 

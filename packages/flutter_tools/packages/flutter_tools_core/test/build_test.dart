@@ -638,6 +638,7 @@ void main() {
         const <String, Object?>{'executableUri': 'relative/path/app'},
         const <String, Object?>{'executableUri': 'https://example.com/app'},
         const <String, Object?>{'executableUri': 'file:///'},
+        const <String, Object?>{'executableUri': 'file:///C:/'},
         const <String, Object?>{'executableUri': 123},
       ];
       for (final json in invalidCases) {
