@@ -40,7 +40,7 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
     required super.buildSystem,
     required super.codesign,
     required super.templateRenderer,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
   });
 
@@ -303,6 +303,7 @@ end
           kDarwinArchs: defaultMacOSArchsForEnvironment(artifacts)
               .map((CpuArch e) => e.darwinArchName)
               .join(' '),
+          kSdkRoot: await appleContext.xcode.sdkLocation(XcodeSdk.MacOSX),
           ...buildInfo.toBuildSystemEnvironment(),
         },
         artifacts: artifacts,

@@ -9,6 +9,7 @@ import '../base/config.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
+import '../base/platform.dart';
 import '../base/process.dart';
 import '../base/template.dart';
 import '../base/version.dart';
@@ -54,10 +55,12 @@ class SwiftPackageManager {
     XcodeBasedProject project, {
     bool flutterAsADependency = true,
   }) async {
-    final ToolContext(fs: FileSystem fileSystem, :Logger logger) = _toolContext;
+    final ToolContext(fs: FileSystem fileSystem, :Logger logger, platform: Platform hostPlatform) =
+        _toolContext;
     final String lockPath = project.ephemeralDirectory.childFile('.swift_pm.lock').path;
     await fileSystem.runLocked<void>(
       lockPath: lockPath,
+      platform: hostPlatform,
       logger: logger,
       traceMessage:
           'Waiting to be able to obtain lock of Swift Package Manager directory: $lockPath',

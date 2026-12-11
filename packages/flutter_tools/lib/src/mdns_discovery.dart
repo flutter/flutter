@@ -666,3 +666,8 @@ Future<Uri> buildVMServiceUri(
   }
   return Uri(scheme: 'http', host: host, port: actualHostPort, path: path);
 }
+
+/// Provides access to [MDnsVmServiceDiscovery].
+abstract interface class MDnsVmServiceDiscoveryProvider {
+  MDnsVmServiceDiscovery get mdnsVmServiceDiscovery;
+}

@@ -13,6 +13,7 @@ import 'package:flutter_tools/src/base/io.dart' as io;
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/device.dart';
+import 'package:flutter_tools/src/experimental/extension_device_manager.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
@@ -143,7 +144,7 @@ void main() {
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: toolContext,
       ),
       id: 1,
@@ -165,6 +166,28 @@ void main() {
           (Exception e) => e.toString(),
           'description',
           contains('No application found for TargetPlatform.android_arm'),
+        ),
+      ),
+    );
+  });
+
+  test('Throws TestDeviceException with targetPlatformDisplayName when ExtensionBackedDevice package is null', () async {
+    final TestDevice missingPackageDevice = IntegrationTestTestDevice(
+      applicationPackageFactory: FakeApplicationPackageFactory(),
+      id: 1,
+      device: _FakeExtensionBackedDevice(),
+      debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      userIdentifier: '',
+      compileExpression: null,
+      toolContext: FakeToolContext(),
+    );
+    await expectLater(
+      missingPackageDevice.start('entrypointPath'),
+      throwsA(
+        isA<TestDeviceException>().having(
+          (TestDeviceException e) => e.message,
+          'message',
+          'No application found for custom-embedder-arm64.',
         ),
       ),
     );
@@ -432,4 +455,18 @@ class HangingFakeDartDevelopmentServiceLauncher extends Fake
   }
 
   final _completer = Completer<void>();
+}
+
+class _FakeExtensionBackedDevice extends Fake implements ExtensionBackedDevice {
+  @override
+  Future<TargetPlatform> get targetPlatform async => TargetPlatform.unsupported;
+
+  @override
+  Future<String> get targetPlatformDisplayName async => 'custom-embedder-arm64';
+
+  @override
+  Future<ApplicationPackage?> resolveApplicationPackage({
+    File? applicationBinary,
+    BuildInfo? buildInfo,
+  }) async => null;
 }

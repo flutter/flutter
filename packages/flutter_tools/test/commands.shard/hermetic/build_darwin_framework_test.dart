@@ -23,6 +23,7 @@ import 'package:flutter_tools/src/xcode_project.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -804,6 +805,63 @@ void main() {
           });
         });
       });
+    });
+
+    test('sets kSdkRoot to the macOS SDK path', () async {
+      final Directory projectDir = memoryFileSystem.directory('project')..createSync();
+      projectDir.childDirectory('macos').createSync();
+      projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
+      projectDir.childDirectory('.dart_tool').childFile('package_config.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          '{"configVersion": 2, "packages": [{"name": "project", "rootUri": "../", "packageUri": "lib/", "languageVersion": "3.0"}]}',
+        );
+      projectDir
+          .childDirectory('.dart_tool')
+          .childFile('package_graph.json')
+          .writeAsStringSync(
+            '{"configVersion": 1, "packages": [{"name": "project", "rootUri": "..", "packageUri": "lib/", "dependencies": []}]}',
+          );
+      projectDir.childFile('pubspec.yaml').writeAsStringSync('name: project');
+      projectDir.childFile('.metadata').createSync();
+      memoryFileSystem.currentDirectory = projectDir;
+
+      // Mock engine artifacts. _TestArtifacts uses a string like this for getArtifactPath.
+      memoryFileSystem
+          .directory('Artifact.flutterMacOSXcframework.TargetPlatform.darwin.release')
+          .createSync(recursive: true);
+
+      Map<String, String>? defines;
+      final BuildMacOSFrameworkCommand command = createBuildMacOSFrameworkCommand(
+        artifacts: Artifacts.test(fileSystem: memoryFileSystem),
+        fileSystem: memoryFileSystem,
+        logger: BufferLogger.test(),
+        // Fail the build once the defines are captured, to stop before
+        // XCFramework creation.
+        buildSystem: TestBuildSystem.all(BuildResult(success: false), (
+          Target target,
+          Environment environment,
+        ) {
+          defines = environment.defines;
+        }),
+        platform: fakePlatform,
+        processManager: FakeProcessManager.any(),
+        codesign: FakeDarwinAddToAppCodesigning(),
+      );
+
+      final CommandRunner<void> runner = createTestCommandRunner(command);
+      await expectLater(
+        () => runner.run(<String>[
+          'macos-framework',
+          '--no-pub',
+          '--no-plugins',
+          '--no-debug',
+          '--no-profile',
+        ]),
+        throwsToolExit(message: 'The App.xcframework build failed.'),
+      );
+      expect(defines, isNotNull);
+      expect(defines![kSdkRoot], '/fake/macos/sdk/path');
     });
   });
 
@@ -1823,14 +1881,16 @@ BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
     buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
     templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: FakeToolContext(
-      artifacts: artifacts,
-      flutterVersion: flutterVersion,
-      cache: effectiveCache,
-      fs: effectiveFileSystem,
-      logger: effectiveLogger,
-      platform: effectivePlatform,
-      processManager: effectiveProcessManager,
+    context: TestFlutterCommandContext(
+      toolContext: FakeToolContext(
+        artifacts: artifacts,
+        flutterVersion: flutterVersion,
+        cache: effectiveCache,
+        fs: effectiveFileSystem,
+        logger: effectiveLogger,
+        platform: effectivePlatform,
+        processManager: effectiveProcessManager,
+      ),
     ),
     verboseHelp: verboseHelp,
   );
@@ -1872,14 +1932,16 @@ BuildMacOSFrameworkCommand createBuildMacOSFrameworkCommand({
     buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
     templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: FakeToolContext(
-      artifacts: artifacts,
-      flutterVersion: flutterVersion,
-      cache: effectiveCache,
-      fs: effectiveFileSystem,
-      logger: effectiveLogger,
-      platform: effectivePlatform,
-      processManager: effectiveProcessManager,
+    context: TestFlutterCommandContext(
+      toolContext: FakeToolContext(
+        artifacts: artifacts,
+        flutterVersion: flutterVersion,
+        cache: effectiveCache,
+        fs: effectiveFileSystem,
+        logger: effectiveLogger,
+        platform: effectivePlatform,
+        processManager: effectiveProcessManager,
+      ),
     ),
     verboseHelp: verboseHelp,
   );

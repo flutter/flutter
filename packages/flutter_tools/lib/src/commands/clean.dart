@@ -9,23 +9,27 @@ import '../base/config.dart';
 import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
+import '../base/process.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
-import '../context/tool_context.dart';
 import '../experimental/extension_clean_manager.dart';
 import '../ios/xcodeproj.dart';
 import '../macos/xcode.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
 
-class CleanCommand extends FlutterCommand {
-  CleanCommand({
-    required super.toolContext,
-    required this._xcode,
-    required this._xcodeProjectInterpreter,
-    this._extensionCleanManager,
-    this._verbose = false,
-  }) : _toolContext = toolContext {
+/// Dependencies required by [CleanCommand].
+abstract interface class CleanCommandContext
+    implements
+        ExtensionCleanManagerProvider,
+        FlutterCommandContext,
+        ProcessUtilsProvider,
+        TerminalProvider,
+        XcodeProjectInterpreterProvider,
+        XcodeProvider {}
+
+class CleanCommand extends FlutterCommand<CleanCommandContext> {
+  CleanCommand({required super.context, this._verbose = false}) {
     requiresPubspecYaml();
     argParser.addOption(
       'scheme',
@@ -54,10 +58,6 @@ class CleanCommand extends FlutterCommand {
     );
   }
 
-  final ExtensionCleanManager? _extensionCleanManager;
-  final ToolContext _toolContext;
-  final Xcode _xcode;
-  final XcodeProjectInterpreter _xcodeProjectInterpreter;
   final bool _verbose;
 
   @override
@@ -74,11 +74,9 @@ class CleanCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final FileSystem fs = _toolContext.fs;
-    final FlutterProject flutterProject = _toolContext.projectFactory.fromDirectory(
-      fs.currentDirectory,
-    );
-    final Xcode xcode = _xcode;
+    final CleanCommandContext(:FileSystem fs, :FlutterProjectFactory projectFactory, :Xcode xcode) =
+        context;
+    final FlutterProject flutterProject = projectFactory.fromDirectory(fs.currentDirectory);
     final bool userWantsXcodeClean =
         boolArg('include-xcode-workspace') || (argResults?.wasParsed('scheme') ?? false);
     final bool cleanXcode = xcode.isInstalledAndMeetsVersionCheck && userWantsXcodeClean;
@@ -88,7 +86,7 @@ class CleanCommand extends FlutterCommand {
       if (flutterProject.hasExampleApp) {
         await _cleanProject(flutterProject.example, cleanXcode: cleanXcode);
       } else {
-        _toolContext.logger.printStatus('No example app found, skipping example cleaning.');
+        context.logger.printStatus('No example app found, skipping example cleaning.');
       }
     }
 
@@ -106,12 +104,11 @@ class CleanCommand extends FlutterCommand {
       await _cleanXcode(flutterProject.macos);
     }
 
-    final Config config = _toolContext.config;
-    final FileSystem fs = _toolContext.fs;
+    final CleanCommandContext(:Config config, :FileSystem fs) = context;
     final Directory buildDir = flutterProject.directory.childDirectory(
       getBuildDirectory(config, fs),
     );
-    await _extensionCleanManager?.cleanProject(flutterProject, buildDirectory: buildDir);
+    await context.extensionCleanManager.cleanProject(flutterProject, buildDirectory: buildDir);
 
     await deleteFile(buildDir, flutterProject);
 
@@ -138,12 +135,14 @@ class CleanCommand extends FlutterCommand {
     if (xcodeWorkspace == null) {
       return;
     }
-    final Logger logger = _toolContext.logger;
-    final FileSystem fs = _toolContext.fs;
-    final Config config = _toolContext.config;
+    final CleanCommandContext(
+      :Config config,
+      :FileSystem fs,
+      :Logger logger,
+      :XcodeProjectInterpreter xcodeProjectInterpreter,
+    ) = context;
     final Status xcodeStatus = logger.startProgress('Cleaning Xcode workspace...');
     try {
-      final XcodeProjectInterpreter xcodeProjectInterpreter = _xcodeProjectInterpreter;
       final Directory darwinBuildDirectory = fs.directory(
         xcodeProject.darwinPlatform.buildDirectory(config: config, fileSystem: fs),
       );
@@ -194,12 +193,12 @@ class CleanCommand extends FlutterCommand {
     try {
       await ErrorHandlingFileSystem.noExitOnFailure(() => _deleteFile(file, project));
     } on Exception catch (e) {
-      _toolContext.logger.printError('Failed to remove ${file.path}: $e');
+      context.logger.printError('Failed to remove ${file.path}: $e');
     }
   }
 
   Future<void> _deleteFile(FileSystemEntity file, FlutterProject? project) async {
-    final Logger logger = _toolContext.logger;
+    final Logger logger = context.logger;
     // This will throw a FileSystemException if the directory is missing permissions.
     try {
       if (!file.existsSync()) {
@@ -214,7 +213,7 @@ class CleanCommand extends FlutterCommand {
       file.deleteSync(recursive: true);
     } on FileSystemException catch (error) {
       final String path = file.path;
-      if (_toolContext.platform.isWindows) {
+      if (context.platform.isWindows) {
         if (await _tryStopGradleAndRetryDelete(file, project)) {
           return;
         }
@@ -240,8 +239,7 @@ class CleanCommand extends FlutterCommand {
   ///
   /// Retries file deletion after stopping Gradle daemons and returns `true` if deletion succeeds.
   Future<bool> _tryStopGradleAndRetryDelete(FileSystemEntity file, FlutterProject? project) async {
-    final AnsiTerminal terminal = _toolContext.terminal;
-    final Logger logger = _toolContext.logger;
+    final CleanCommandContext(:Logger logger, :AnsiTerminal terminal) = context;
     final bool stopGradleFlag =
         (argResults?.wasParsed('stop-gradle') ?? false) && boolArg('stop-gradle');
     final bool isInteractive = terminal.stdinHasTerminal && terminal.usesTerminalUi;
@@ -268,7 +266,7 @@ class CleanCommand extends FlutterCommand {
     }
 
     final FlutterProject flutterProject =
-        project ?? _toolContext.projectFactory.fromDirectory(_toolContext.fs.currentDirectory);
+        project ?? context.projectFactory.fromDirectory(context.fs.currentDirectory);
     final File gradlewFile = flutterProject.android.hostAppGradleRoot.childFile('gradlew.bat');
     if (!gradlewFile.existsSync()) {
       return false;
@@ -276,7 +274,7 @@ class CleanCommand extends FlutterCommand {
 
     final Status stopStatus = logger.startProgress('Stopping Gradle daemons...');
     try {
-      await _toolContext.processUtils.run(<String>[
+      await context.processUtils.run(<String>[
         gradlewFile.path,
         '--stop',
       ], workingDirectory: gradlewFile.parent.path);

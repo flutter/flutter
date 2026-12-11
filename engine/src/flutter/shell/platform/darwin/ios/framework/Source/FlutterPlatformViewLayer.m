@@ -14,9 +14,9 @@ static BOOL CornerRadiiEqual(FlutterPlatformViewCornerRadii a, FlutterPlatformVi
          CGSizeEqualToSize(a.bottomLeft, b.bottomLeft);
 }
 
-@implementation FlutterPlatformViewMutator
+@implementation FlutterPlatformViewMutationInfo
 
-- (instancetype)initWithType:(FlutterPlatformViewMutatorType)type {
+- (instancetype)initWithType:(FlutterPlatformViewMutationInfoType)type {
   if (self = [super init]) {
     _type = type;
     _transform = CATransform3DIdentity;
@@ -28,103 +28,103 @@ static BOOL CornerRadiiEqual(FlutterPlatformViewCornerRadii a, FlutterPlatformVi
   CGPathRelease(_path);
 }
 
-+ (instancetype)mutatorWithOpacity:(double)opacity {
-  FlutterPlatformViewMutator* mutator =
-      [[self alloc] initWithType:FlutterPlatformViewMutatorTypeOpacity];
-  mutator->_opacity = opacity;
-  return mutator;
++ (instancetype)mutationWithOpacity:(double)opacity {
+  FlutterPlatformViewMutationInfo* mutation =
+      [[self alloc] initWithType:FlutterPlatformViewMutationInfoTypeOpacity];
+  mutation->_opacity = opacity;
+  return mutation;
 }
 
-+ (instancetype)mutatorWithClipRect:(CGRect)rect {
-  FlutterPlatformViewMutator* mutator =
-      [[self alloc] initWithType:FlutterPlatformViewMutatorTypeClipRect];
-  mutator->_rect = rect;
-  return mutator;
++ (instancetype)mutationWithClipRect:(CGRect)rect {
+  FlutterPlatformViewMutationInfo* mutation =
+      [[self alloc] initWithType:FlutterPlatformViewMutationInfoTypeClipRect];
+  mutation->_rect = rect;
+  return mutation;
 }
 
-+ (instancetype)mutatorWithClipRoundedRect:(CGRect)rect
-                                     radii:(FlutterPlatformViewCornerRadii)radii {
-  FlutterPlatformViewMutator* mutator =
-      [[self alloc] initWithType:FlutterPlatformViewMutatorTypeClipRoundedRect];
-  mutator->_rect = rect;
-  mutator->_cornerRadii = radii;
-  return mutator;
++ (instancetype)mutationWithClipRoundedRect:(CGRect)rect
+                                      radii:(FlutterPlatformViewCornerRadii)radii {
+  FlutterPlatformViewMutationInfo* mutation =
+      [[self alloc] initWithType:FlutterPlatformViewMutationInfoTypeClipRoundedRect];
+  mutation->_rect = rect;
+  mutation->_cornerRadii = radii;
+  return mutation;
 }
 
-+ (instancetype)mutatorWithClipRoundedSuperellipse:(CGRect)rect
-                                             radii:(FlutterPlatformViewCornerRadii)radii {
-  FlutterPlatformViewMutator* mutator =
-      [[self alloc] initWithType:FlutterPlatformViewMutatorTypeClipRoundedSuperellipse];
-  mutator->_rect = rect;
-  mutator->_cornerRadii = radii;
-  return mutator;
++ (instancetype)mutationWithClipRoundedSuperellipse:(CGRect)rect
+                                              radii:(FlutterPlatformViewCornerRadii)radii {
+  FlutterPlatformViewMutationInfo* mutation =
+      [[self alloc] initWithType:FlutterPlatformViewMutationInfoTypeClipRoundedSuperellipse];
+  mutation->_rect = rect;
+  mutation->_cornerRadii = radii;
+  return mutation;
 }
 
-+ (instancetype)mutatorWithClipPath:(CGPathRef)path {
-  FlutterPlatformViewMutator* mutator =
-      [[self alloc] initWithType:FlutterPlatformViewMutatorTypeClipPath];
-  mutator->_path = CGPathRetain(path);
-  return mutator;
++ (instancetype)mutationWithClipPath:(CGPathRef)path {
+  FlutterPlatformViewMutationInfo* mutation =
+      [[self alloc] initWithType:FlutterPlatformViewMutationInfoTypeClipPath];
+  mutation->_path = CGPathRetain(path);
+  return mutation;
 }
 
-+ (instancetype)mutatorWithTransform:(CATransform3D)transform {
-  FlutterPlatformViewMutator* mutator =
-      [[self alloc] initWithType:FlutterPlatformViewMutatorTypeTransform];
-  mutator->_transform = transform;
-  return mutator;
++ (instancetype)mutationWithTransform:(CATransform3D)transform {
+  FlutterPlatformViewMutationInfo* mutation =
+      [[self alloc] initWithType:FlutterPlatformViewMutationInfoTypeTransform];
+  mutation->_transform = transform;
+  return mutation;
 }
 
-+ (instancetype)mutatorWithBackdropFilterRect:(CGRect)rect
-                                   blurSigmaX:(double)blurSigmaX
-                                   blurSigmaY:(double)blurSigmaY {
-  FlutterPlatformViewMutator* mutator =
-      [[self alloc] initWithType:FlutterPlatformViewMutatorTypeBackdropFilter];
-  mutator->_rect = rect;
-  mutator->_blurSigmaX = blurSigmaX;
-  mutator->_blurSigmaY = blurSigmaY;
-  return mutator;
++ (instancetype)mutationWithBackdropFilterRect:(CGRect)rect
+                                    blurSigmaX:(double)blurSigmaX
+                                    blurSigmaY:(double)blurSigmaY {
+  FlutterPlatformViewMutationInfo* mutation =
+      [[self alloc] initWithType:FlutterPlatformViewMutationInfoTypeBackdropFilter];
+  mutation->_rect = rect;
+  mutation->_blurSigmaX = blurSigmaX;
+  mutation->_blurSigmaY = blurSigmaY;
+  return mutation;
 }
 
-+ (instancetype)mutatorWithBackdropClipRect:(CGRect)rect {
-  FlutterPlatformViewMutator* mutator =
-      [[self alloc] initWithType:FlutterPlatformViewMutatorTypeBackdropClipRect];
-  mutator->_rect = rect;
-  return mutator;
++ (instancetype)mutationWithBackdropClipRect:(CGRect)rect {
+  FlutterPlatformViewMutationInfo* mutation =
+      [[self alloc] initWithType:FlutterPlatformViewMutationInfoTypeBackdropClipRect];
+  mutation->_rect = rect;
+  return mutation;
 }
 
-+ (instancetype)mutatorWithBackdropClipRoundedRect:(CGRect)rect
-                                             radii:(FlutterPlatformViewCornerRadii)radii {
-  FlutterPlatformViewMutator* mutator =
-      [[self alloc] initWithType:FlutterPlatformViewMutatorTypeBackdropClipRoundedRect];
-  mutator->_rect = rect;
-  mutator->_cornerRadii = radii;
-  return mutator;
++ (instancetype)mutationWithBackdropClipRoundedRect:(CGRect)rect
+                                              radii:(FlutterPlatformViewCornerRadii)radii {
+  FlutterPlatformViewMutationInfo* mutation =
+      [[self alloc] initWithType:FlutterPlatformViewMutationInfoTypeBackdropClipRoundedRect];
+  mutation->_rect = rect;
+  mutation->_cornerRadii = radii;
+  return mutation;
 }
 
-+ (instancetype)mutatorWithBackdropClipRoundedSuperellipse:(CGRect)rect
-                                                     radii:(FlutterPlatformViewCornerRadii)radii {
-  FlutterPlatformViewMutator* mutator =
-      [[self alloc] initWithType:FlutterPlatformViewMutatorTypeBackdropClipRoundedSuperellipse];
-  mutator->_rect = rect;
-  mutator->_cornerRadii = radii;
-  return mutator;
++ (instancetype)mutationWithBackdropClipRoundedSuperellipse:(CGRect)rect
+                                                      radii:(FlutterPlatformViewCornerRadii)radii {
+  FlutterPlatformViewMutationInfo* mutation = [[self alloc]
+      initWithType:FlutterPlatformViewMutationInfoTypeBackdropClipRoundedSuperellipse];
+  mutation->_rect = rect;
+  mutation->_cornerRadii = radii;
+  return mutation;
 }
 
-+ (instancetype)mutatorWithBackdropClipPath:(CGPathRef)path {
-  FlutterPlatformViewMutator* mutator =
-      [[self alloc] initWithType:FlutterPlatformViewMutatorTypeBackdropClipPath];
-  mutator->_path = CGPathRetain(path);
-  return mutator;
++ (instancetype)mutationWithBackdropClipPath:(CGPathRef)path {
+  FlutterPlatformViewMutationInfo* mutation =
+      [[self alloc] initWithType:FlutterPlatformViewMutationInfoTypeBackdropClipPath];
+  mutation->_path = CGPathRetain(path);
+  return mutation;
 }
 
 - (BOOL)isEqual:(id)object {
   if (self == object) {
     return YES;
   }
-  if (![object isKindOfClass:[FlutterPlatformViewMutator class]]) {
+  if (![object isKindOfClass:[FlutterPlatformViewMutationInfo class]]) {
     return NO;
   }
-  FlutterPlatformViewMutator* other = object;
+  FlutterPlatformViewMutationInfo* other = object;
   if (_type != other->_type || _opacity != other->_opacity ||
       !CGRectEqualToRect(_rect, other->_rect) ||
       !CornerRadiiEqual(_cornerRadii, other->_cornerRadii) ||
@@ -149,12 +149,12 @@ static BOOL CornerRadiiEqual(FlutterPlatformViewCornerRadii a, FlutterPlatformVi
 - (instancetype)initWithViewId:(int64_t)viewId
                   boundingRect:(CGRect)boundingRect
                           size:(CGSize)size
-                      mutators:(NSArray<FlutterPlatformViewMutator*>*)mutators {
+                     mutations:(NSArray<FlutterPlatformViewMutationInfo*>*)mutations {
   if (self = [super init]) {
     _viewId = viewId;
     _boundingRect = boundingRect;
     _size = size;
-    _mutators = [mutators copy];
+    _mutations = [mutations copy];
   }
   return self;
 }
@@ -168,11 +168,11 @@ static BOOL CornerRadiiEqual(FlutterPlatformViewCornerRadii a, FlutterPlatformVi
   }
   FlutterPlatformViewLayer* other = object;
   return _viewId == other->_viewId && CGRectEqualToRect(_boundingRect, other->_boundingRect) &&
-         CGSizeEqualToSize(_size, other->_size) && [_mutators isEqualToArray:other->_mutators];
+         CGSizeEqualToSize(_size, other->_size) && [_mutations isEqualToArray:other->_mutations];
 }
 
 - (NSUInteger)hash {
-  return @(_viewId).hash ^ @(_size.width).hash ^ @(_size.height).hash ^ _mutators.count;
+  return @(_viewId).hash ^ @(_size.width).hash ^ @(_size.height).hash ^ _mutations.count;
 }
 
 @end
