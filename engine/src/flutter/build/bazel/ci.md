@@ -100,6 +100,13 @@ Steps 2 and 4 are scripts of this repository; step 3 runs whatever
 - **Bazel's state** -- the output root, bazelisk's download, the disk cache
   -- lives, on a bot, in the task's temporary directory (`TMPDIR`, which the
   recipe engine sets for every step; swarming removes it with the task).
+  The Bazel commands themselves are given another `TMPDIR`, a directory
+  beside the output root, not the task's, which holds it: Bazel hands its
+  `TMPDIR` to the actions it runs on the bot and its sandbox makes that
+  directory writable, so under the task's a local action could write into
+  the output root -- a browser's font library did, into the fetched runtime
+  sysroot that the tests on the workers take as input
+  (`bazel_environment`; `docs/web_tests.md`, "On CI").
   Nothing under
   the checkout outlives a build: the recipe force-mounts the `builder`
   cache at the start of every build (`repo_util`: `mount_cache('builder',

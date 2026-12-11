@@ -250,8 +250,9 @@ def bazel_home(engine_src):
   beneath it made the next build's clobber take an hour (the first
   presubmit runs, PR #195825). A developer's state goes under the
   checkout's `.bazel_ci/` (ignored by git), where it persists; BAZEL_CI_HOME
-  overrides both. The output root is under it, and so is bazelisk's
-  download of Bazel.
+  overrides both. The output root is under it, and so are bazelisk's
+  download of Bazel and, on a bot, the TMPDIR of the actions Bazel runs there
+  (bazel_environment).
   """
   override = os.environ.get('BAZEL_CI_HOME')
   if override:
@@ -266,9 +267,49 @@ def bazel_home(engine_src):
   return os.path.join(repo_root(engine_src), '.bazel_ci')
 
 
+# The directory under a bot's bazel_home that is TMPDIR for the Bazel
+# commands, and through them for the actions Bazel runs on the bot
+# (bazel_environment).
+BOT_ACTIONS_TMP = 'tmp'
+
+
 def bazel_environment(engine_src):
-  """The environment variables the Bazel commands set."""
-  return {'BAZELISK_HOME': os.path.join(bazel_home(engine_src), 'bazelisk')}
+  """The environment variables the Bazel commands set.
+
+  bazelisk's home, under bazel_home. On a bot TMPDIR as well: a directory
+  under bazel_home, beside the output root, in place of the task's
+  temporary directory, which holds the output root. Bazel hands its own
+  TMPDIR to the actions it runs on the machine, and its sandbox makes that
+  directory writable for them: with the task's, every local action could
+  write into the output root -- into the repositories Bazel fetched, which
+  are other actions' inputs. A browser's font library did. fontconfig
+  leaves a `.uuid` file with a random id in every font directory it can
+  write to, with a lock file beside it meanwhile; the web engine's tests
+  that Bazel sent to the workers after one had run on the bot had the
+  runtime sysroot's font directories with those files among their inputs,
+  which no other run would have -- their results were never reused -- and
+  a test whose inputs Bazel read while a lock file was there got no result
+  at all ("Exec failed due to IOException: .../.uuid.LCK (No such file or
+  directory)"; from the workers "Invalid input file tree"). Off a bot the
+  output root is under the checkout, where the sandbox lets nothing write.
+  """
+  home = bazel_home(engine_src)
+  environment = {'BAZELISK_HOME': os.path.join(home, 'bazelisk')}
+  if on_bot():
+    environment['TMPDIR'] = os.path.join(home, BOT_ACTIONS_TMP)
+  return environment
+
+
+def command_environment(description):
+  """The environment of a description's Bazel command: this process's, with the description's.
+
+  A TMPDIR among the description's (a bot's) is made first: Bazel does not
+  make the directory it hands its local actions.
+  """
+  tmp = description['environment'].get('TMPDIR')
+  if tmp:
+    os.makedirs(tmp, exist_ok=True)
+  return {**os.environ, **description['environment']}
 
 
 # How long a bot's Bazel server outlives its last command. The recipe's
@@ -536,7 +577,7 @@ def ensure_bazel(description, pauses=BAZEL_DOWNLOAD_PAUSES, sleep=time.sleep):
     result = subprocess.run(
         command,
         cwd=description['repo_root'],
-        env={**os.environ, **description['environment']},
+        env=command_environment(description),
         close_fds=True,
         check=False,
     )
@@ -583,7 +624,7 @@ def run_install(out_dir):
   result = subprocess.run(
       command,
       cwd=description['repo_root'],
-      env={**os.environ, **description['environment']},
+      env=command_environment(description),
       close_fds=True,
       check=False,
   )
@@ -874,7 +915,7 @@ def _run_test_command(description, command_with, logs_dir=None, who='run_tests.p
     result = subprocess.run(
         command,
         cwd=description['repo_root'],
-        env={**os.environ, **description['environment']},
+        env=command_environment(description),
         check=False,
     )
     if events:
