@@ -271,6 +271,7 @@ class WebDriverService extends DriverService {
           final Uri targetUri = isAndroidChrome && spec.androidEmulator!
               ? _webUri!.replace(host: '10.0.2.2')
               : _webUri!;
+          // `FlutterDriver.connect()` reloads, so `main()` runs twice.
           await webDriver.get(targetUri.toString());
         }
         final Status status = logger.startProgress('Waiting for connection from debug service...');
