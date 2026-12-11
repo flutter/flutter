@@ -98,10 +98,20 @@ SDK there, a test's build fails with the command to run. What CI builds of
 that archive does not change from commit to commit while the web engine's
 sources do not (two commits of December 2026: all 316 entries
 byte-identical, the zip's timestamps aside), so the web SDK gives a test
-nothing new from one such commit to the next. How much of a run the remote
-cache then serves is not established: of two runs of Firefox's suites on
-one tree, each in a task directory of its own, the second took 184 of the
-418 results from the cache and ran the other 234 again.
+nothing new from one such commit to the next, and a run takes from the
+remote cache what earlier runs left there. The Firefox step's first run on
+a bot (December 2026) took 414 of its 418 results from the cache, where
+runs of the commit before it had put them; a run from nothing on a
+workstation, started as a bot starts the task, took all 416 that run on
+the workers (the two tests that fetch from the web run on the machine every
+time). An earlier measurement, 184 of 418 between two such runs, was the
+runs' own fault: on a bot Bazel's local actions could write into the output
+root, and the font library of a browser that ran there left files with
+random ids in the runtime sysroot's font directories, which the tests on
+the workers take as inputs -- no other run had those inputs, and a test
+whose inputs Bazel read while such a file was being written got no result.
+`bazel_ci.py` gives a bot's Bazel commands a temporary directory beside the
+output root since then (`ci.md`).
 
 The BUILD file does not repeat felt's configuration. `tools/gn_to_bazel`
 reads `test/felt_config.yaml` -- the web team's source of truth, as felt's
