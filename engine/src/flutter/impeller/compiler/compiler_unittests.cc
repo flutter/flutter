@@ -82,6 +82,30 @@ TEST(CompilerTest, Defines) {
   EXPECT_NE(compiler_2.GetSPIRVAssembly(), nullptr);
 }
 
+TEST(CompilerTest, GLES3Defines) {
+  std::shared_ptr<const fml::Mapping> fixture =
+      flutter::testing::OpenFixtureAsMapping("check_gles3_definition.frag");
+
+  SourceOptions options;
+  options.source_language = SourceLanguage::kGLSL;
+  options.target_platform = TargetPlatform::kRuntimeStageGLES3;
+  options.entry_point_name = "main";
+  options.type = SourceType::kFragmentShader;
+
+  Reflector::Options reflector_options;
+  reflector_options.target_platform = TargetPlatform::kRuntimeStageGLES3;
+  Compiler compiler = Compiler(fixture, options, reflector_options);
+
+  // Should fail as IMPELLER_TARGET_OPENGLES3 is defined for GLES3.
+  EXPECT_EQ(compiler.GetSPIRVAssembly(), nullptr);
+
+  // Should succeed as IMPELLER_TARGET_OPENGLES3 isn't defined for GLES2.
+  options.target_platform = TargetPlatform::kRuntimeStageGLES;
+  reflector_options.target_platform = TargetPlatform::kRuntimeStageGLES;
+  Compiler compiler_2 = Compiler(fixture, options, reflector_options);
+  EXPECT_NE(compiler_2.GetSPIRVAssembly(), nullptr);
+}
+
 TEST(CompilerTest, DeprecatedUnflippedDefines) {
   std::shared_ptr<const fml::Mapping> fixture =
       flutter::testing::OpenFixtureAsMapping(
