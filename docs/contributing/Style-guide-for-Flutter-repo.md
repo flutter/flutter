@@ -872,8 +872,6 @@ So rather than rely on `@visibleForTesting`, consider designing your APIs so tha
 
 (One exception is combining `@visibleForTesting` with `@protected`. The `@protected` annotation marks a member as one that is intended for subclasses, so it is already a public API and considered as such. The `@visibleForTesting` annotation in that case merely enables the member to be called directly in tests without having to create a fake subclass and without having to add `//ignore` pragmas.)
 
-Do not use [`@internal`](#package-private-apis-internal) as a substitute for `@visibleForTesting`. `@internal` declarations must be used in the package's non-test code; test-only access is what `@visibleForTesting` is for.
-
 
 ### Never check if a port is available before using it, never add timeouts, and other race conditions.
 
