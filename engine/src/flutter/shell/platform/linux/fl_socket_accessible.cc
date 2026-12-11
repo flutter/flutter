@@ -94,19 +94,3 @@ static void fl_socket_accessible_class_init(FlSocketAccessibleClass* klass) {
 }
 
 static void fl_socket_accessible_init(FlSocketAccessible* self) {}
-
-void fl_socket_accessible_embed(FlSocketAccessible* self, AtkPlug* plug) {
-  g_return_if_fail(FL_IS_SOCKET_ACCESSIBLE(self));
-  g_return_if_fail(ATK_IS_PLUG(plug));
-
-  atk_object_set_parent(ATK_OBJECT(plug), self->accessible_socket);
-
-  // AtkSocket and AtkPlug are designed for use between processes. at-spi2-atk
-  // replaces ref_state_set with a blocking D-Bus call to the plug, which can't
-  // be answered as the plug is in this process. Keep our implementation.
-  AtkObjectClass* socket_class = ATK_OBJECT_GET_CLASS(self->accessible_socket);
-  auto ref_state_set = socket_class->ref_state_set;
-  g_autofree gchar* id = atk_plug_get_id(plug);
-  atk_socket_embed(ATK_SOCKET(self->accessible_socket), id);
-  socket_class->ref_state_set = ref_state_set;
-}
