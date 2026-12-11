@@ -460,6 +460,47 @@ abstract class Renderer {
     return completer.future;
   }
 
+  /// Whether any view has a scene that is waiting to be rendered or is being
+  /// rendered.
+  bool get hasPendingRenders =>
+      rasterizers.values.any((ViewRasterizer rasterizer) => rasterizer.queue.current != null);
+
+  /// Completes once the scenes that are waiting to be rendered or are being
+  /// rendered when this is called are committed to the DOM.
+  ///
+  /// For each view, this waits for the scene being rendered and at most one
+  /// scene after it: the one that is queued when this is called, or a newer
+  /// scene that replaces it. Other scenes are not waited for, so this completes
+  /// even if new scenes keep being requested, for example during an animation.
+  ///
+  /// Completes normally even if rendering a scene fails. The failure is still
+  /// reported to the caller of [renderScene].
+  Future<void> waitForPendingRenders() async {
+    await Future.wait(<Future<void>>[
+      for (final ViewRasterizer rasterizer in rasterizers.values)
+        if (rasterizer.queue.current != null) _waitForQueuedScenes(rasterizer.queue),
+    ]);
+  }
+
+  Future<void> _waitForQueuedScenes(RenderQueue queue) async {
+    final hasNext = queue.next != null;
+    await _waitForScene(queue.current!);
+    // `_kickRenderLoop` moves `next` into `current` synchronously after
+    // completing `current`, so if a scene was queued, it's `current` now
+    // (or the newer scene that replaced it).
+    if (hasNext && queue.current != null) {
+      await _waitForScene(queue.current!);
+    }
+  }
+
+  Future<void> _waitForScene(RenderRequest request) async {
+    try {
+      await request.completer.future;
+    } catch (_) {
+      // Ignore the error, it's reported to the caller of `renderScene`.
+    }
+  }
+
   Future<void> _kickRenderLoop(ViewRasterizer rasterizer) async {
     final RenderQueue renderQueue = rasterizer.queue;
     final RenderRequest current = renderQueue.current!;
