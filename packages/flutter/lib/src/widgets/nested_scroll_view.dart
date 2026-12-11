@@ -763,7 +763,7 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
   }
 
   @override
-  void goBallistic(double velocity, {Set<_NestedScrollPosition> settledBodies = const {}}) {
+  void goBallistic(double velocity, {_NestedBallisticGroup? previousGroup}) {
     _outerPosition!.correctPixelsIfOutOfRange();
     // A muted body cannot apply a ballistic trajectory to its offset. Take a
     // new snapshot of eligible bodies whenever a fling starts or restarts.
@@ -771,7 +771,7 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
       for (final _NestedScrollPosition position in _innerPositions)
         if (position._tickersEnabled) position,
     ];
-    _beginBallisticActivities(velocity, bodies, settledBodies);
+    _beginBallisticActivities(velocity, bodies, previousGroup);
     // A muted body cannot spring back. End its drag activity before jumping,
     // and leave its offset alone if layout is restarting the fling.
     if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) {
@@ -788,7 +788,7 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
   void _beginBallisticActivities(
     double velocity,
     List<_NestedScrollPosition> bodies,
-    Set<_NestedScrollPosition> settledBodies,
+    _NestedBallisticGroup? previousGroup,
   ) {
     if (bodies.isEmpty) {
       beginActivity(
@@ -811,7 +811,7 @@ class _NestedScrollCoordinator implements ScrollActivityDelegate, ScrollHoldCont
         _outerPosition!,
         bodies,
         velocity,
-        settledBodies: settledBodies,
+        previousGroup: previousGroup,
       );
       beginActivity(
         group.done(_outerPosition!)
@@ -1488,7 +1488,8 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
 /// Bodies recover their own overscroll before competing for the header. While
 /// waiting, each body advances on its own clock until it reaches an outer phase.
 /// The last arrival supplies the shared header's velocity. The other bodies
-/// retain their offsets while the header moves.
+/// that need the header retain their offsets while it moves. A body that no
+/// longer needs a header phase continues with its own physics and velocity.
 /// A group with no outer phases is independent from the start.
 ///
 /// All position activities read the same cached frame state. Replacing a
@@ -1512,17 +1513,22 @@ class _NestedBallisticGroup {
     this.outer,
     List<_NestedScrollPosition> bodies,
     double velocity, {
-    Set<_NestedScrollPosition> settledBodies = const {},
+    _NestedBallisticGroup? previousGroup,
   }) : _reverse = velocity < 0.0 {
     final bool holdBeforeOuter = _reverse || bodies.any((body) => body.outOfRange);
     for (final body in bodies) {
+      // A group restart shares the header velocity only with bodies that
+      // still need its handoff. The others retain their motion or rest.
+      final _NestedCoordinatedSimulation? previous = previousGroup?._simulations[body];
+      final bool bodyOnly = previous?.outerFinished ?? false;
       _simulations[body] = _NestedCoordinatedSimulation(
         coordinator,
         outer,
         body,
-        settledBodies.contains(body) ? 0.0 : velocity,
+        bodyOnly ? previous!._velocity : velocity,
         holdBeforeOuter: holdBeforeOuter,
-        settled: settledBodies.contains(body),
+        bodyOnly: bodyOnly,
+        settled: bodyOnly && previous!._done && !body.outOfRange,
       );
     }
     _independent = _simulations.values.every((simulation) => simulation.outerFinished);
@@ -1585,9 +1591,12 @@ class _NestedBallisticGroup {
     if (failed.isEmpty) {
       return true;
     }
-    if (_independent || _released || (_leader?._independentOuter ?? false)) {
-      // Bodies no longer share a velocity or need a header handoff. Preserve
-      // unaffected trajectories and restart only those whose bounds changed.
+    if (_independent ||
+        _released ||
+        (_leader?._independentOuter ?? false) ||
+        failed.every((position) => _simulations[position]!.outerFinished)) {
+      // These bodies no longer need a header handoff. Restart only the
+      // affected trajectories, each at its own velocity.
       outer.correctPixelsIfOutOfRange();
       for (final position in failed) {
         final _NestedCoordinatedSimulation previous = _simulations[position]!;
@@ -1597,9 +1606,9 @@ class _NestedBallisticGroup {
           position,
           previous._velocity,
           bodyOnly: true,
+          settled: previous._done && !position.outOfRange,
+          startTime: _time,
         );
-        replacement._time = _time;
-        replacement._segmentEpoch = _time;
         _simulations[position] = replacement;
         if (identical(_leader, previous)) {
           _leader = replacement;
@@ -1615,22 +1624,25 @@ class _NestedBallisticGroup {
     // whole coordinator with the header's velocity.
     outer.correctPixelsIfOutOfRange();
     _simulations.updateAll((position, previous) {
+      final bool inRange = !position.outOfRange;
+      final bool stoppedInRange = previous._done && inRange;
+      // A recovery spring can turn before layout brings the body back into
+      // range. Its return velocity must not drive the header the other way.
+      final bool oppositeDirection =
+          previous._velocity != 0.0 && (previous._velocity < 0.0) != _reverse;
       final replacement = _NestedCoordinatedSimulation(
         coordinator,
         outer,
         position,
         previous._velocity,
         holdBeforeOuter: true,
-        stoppedBeforeOuter: previous._done && !previous.outerFinished,
+        bodyOnly: inRange && (oppositeDirection || previous.outerFinished),
+        stoppedBeforeOuter: stoppedInRange && !previous.outerFinished,
+        settled: stoppedInRange && previous.outerFinished,
+        startTime: _time,
       );
-      // The activities retain their clocks across a layout change.
-      replacement._time = _time;
-      replacement._segmentEpoch = _time;
-      if (previous._waitingForOuter) {
+      if (previous._waitingForOuter && replacement._waitingForOuter) {
         replacement._bodyArrival = previous._bodyArrival;
-      }
-      if (previous._done) {
-        replacement._done = true;
       }
       return replacement;
     });
@@ -1638,7 +1650,7 @@ class _NestedBallisticGroup {
   }
 
   double restartVelocity(_NestedScrollPosition position) {
-    if (!_independent && !_waiting && !_released) {
+    if (_movingHeader) {
       return _leader!._velocity;
     }
     if (position == outer) {
@@ -1736,11 +1748,9 @@ class _NestedBallisticGroup {
           }
           _released = true;
         }
-        if (_released) {
-          for (final _NestedCoordinatedSimulation simulation in _simulations.values) {
-            if (simulation != _leader) {
-              simulation._advance(time);
-            }
+        for (final _NestedCoordinatedSimulation simulation in _simulations.values) {
+          if (simulation != _leader && (_released || simulation.outerFinished)) {
+            simulation._advance(time);
           }
         }
       }
@@ -1793,7 +1803,7 @@ class _NestedBallisticGroup {
       return _waiting || _independent || _leader!.outerFinished ? 0.0 : _leader!._velocity;
     }
     final _NestedCoordinatedSimulation simulation = _simulations[position]!;
-    if (_movingHeader ||
+    if ((_movingHeader && !simulation.outerFinished) ||
         simulation._waitingForOuter ||
         simulation._phases[simulation._phase].outer) {
       return 0.0;
@@ -1812,8 +1822,8 @@ class _NestedBallisticGroup {
     }
     final _NestedCoordinatedSimulation simulation = _simulations[position]!;
     return switch ((_stoppedShort, _movingHeader, _independent || _released)) {
-      (true, _, _) => true,
-      (_, true, _) => _leader!._done,
+      (true, _, _) => !simulation.outerFinished || simulation._done,
+      (_, true, _) => simulation.outerFinished ? simulation._done : _leader!._done,
       (_, _, true) => simulation._done,
       _ => false,
     };
@@ -1894,16 +1904,7 @@ class _NestedGroupedBallisticActivity extends BallisticScrollActivity {
 
   @override
   void resetActivity() {
-    group.coordinator.goBallistic(
-      group.restartVelocity(simulation.position),
-      // A lifecycle restart shares the leader's velocity only with unfinished
-      // participants. Settled bodies must not rejoin the fling, unless their
-      // new bounds require recovery.
-      settledBodies: <_NestedScrollPosition>{
-        for (final entry in group._simulations.entries)
-          if (entry.value._done && entry.value.outerFinished && !entry.key.outOfRange) entry.key,
-      },
-    );
+    group.coordinator.goBallistic(group.restartVelocity(simulation.position), previousGroup: group);
   }
 
   @override
@@ -1995,7 +1996,9 @@ class _NestedCoordinatedSimulation extends Simulation {
     bool bodyOnly = false,
     bool stoppedBeforeOuter = false,
     bool settled = false,
-  }) : innerStart = inner.pixels,
+    double startTime = 0.0,
+  }) : _time = startTime,
+       innerStart = inner.pixels,
        combinedMax = math.max(
          outer.maxScrollExtent,
          outer.maxScrollExtent + inner.maxScrollExtent - inner.minScrollExtent,
@@ -2138,7 +2141,7 @@ class _NestedCoordinatedSimulation extends Simulation {
   var _segmentEpoch = 0.0;
   late double _segmentStartPixels;
   late double _segmentStartVelocity;
-  var _time = 0.0;
+  double _time;
   late double _pixels;
   late double _velocity;
   // A null or completed segment stops time advancement. Releasing a waiting
@@ -2240,7 +2243,10 @@ class _NestedCoordinatedSimulation extends Simulation {
     }
     if (_waitingForOuter) {
       // A parked body has no active segment to reconstruct. Its next segment
-      // will use the updated range after the shared header completes.
+      // can use the updated range unless the body now needs to recover.
+      if (inner.outOfRange) {
+        return false;
+      }
       combinedMax = newMax;
       return true;
     }

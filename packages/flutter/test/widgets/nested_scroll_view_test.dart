@@ -4066,6 +4066,118 @@ void _testBallisticCoordination() {
     );
   }
 
+  for (final (double velocity, bool shrinkBoth) in <(double, bool)>[
+    (0, false),
+    (0, true),
+    (300, false),
+  ]) {
+    testWidgets('A ${velocity == 0 ? 'settled' : 'parked'} body recovers when it shrinks '
+        'while a peer is still recovering (both extents change: $shrinkBoth)', (
+      WidgetTester tester,
+    ) async {
+      final key = GlobalKey<NestedScrollViewState>();
+      Widget fixture(int secondItems) => _buildBallisticGroupTestWidget(
+        key,
+        firstItems: shrinkBoth ? secondItems : 50,
+        firstPhysics: const BouncingScrollPhysics(),
+        secondItems: secondItems,
+      );
+      await tester.pumpWidget(fixture(50));
+      final ScrollPosition outer = key.currentState!.outerController.position;
+      final List<ScrollPosition> bodies = key.currentState!.innerController.positions.toList();
+      outer.jumpTo(100);
+      bodies.first.setPixels(bodies.first.maxScrollExtent + 50);
+      bodies.last.setPixels(1200);
+      _flingBallisticBody(bodies.first, velocity);
+
+      await tester.pumpWidget(fixture(15));
+      expect(bodies.last.outOfRange, isTrue);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(bodies.first.outOfRange, isTrue);
+      expect(bodies.last.pixels, lessThan(1200));
+      await tester.pumpAndSettle();
+      expect(outer.pixels, 100);
+      for (final body in bodies) {
+        expect(body.pixels, body.maxScrollExtent);
+        expect(body.isScrollingNotifier.value, isFalse);
+      }
+      expect(tester.binding.transientCallbackCount, 0);
+    });
+  }
+
+  testWidgets('A growing body continues its recovery velocity while its peer moves the header', (
+    WidgetTester tester,
+  ) async {
+    final key = GlobalKey<NestedScrollViewState>();
+    Widget fixture(int items, {double height = 600}) =>
+        _buildBallisticGroupTestWidget(key, secondItems: items, height: height);
+    await tester.pumpWidget(fixture(50));
+    final ScrollPosition outer = key.currentState!.outerController.position;
+    final List<ScrollPosition> bodies = key.currentState!.innerController.positions.toList();
+    final ScrollPosition parked = bodies.first;
+    final ScrollPosition recovering = bodies.last;
+    outer.jumpTo(100);
+    recovering.setPixels(recovering.maxScrollExtent + 120);
+    _flingBallisticBody(parked, 300);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 96));
+    expect(outer.pixels, 100);
+    expect(recovering.activity!.velocity, isNegative);
+    await tester.pumpWidget(fixture(80));
+    expect(recovering.outOfRange, isFalse);
+
+    final double before = recovering.pixels;
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(outer.pixels, greaterThan(100));
+    expect(recovering.pixels, lessThan(before));
+    expect(recovering.activity!.velocity, isNegative);
+    expect(parked.pixels, parked.minScrollExtent);
+    expect(parked.activity!.velocity, 0);
+    final double headerBeforeResize = outer.pixels;
+    final double bodyBeforeResize = recovering.pixels;
+    await tester.pumpWidget(fixture(80, height: 550));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(outer.pixels, greaterThan(headerBeforeResize));
+    expect(recovering.pixels, lessThan(bodyBeforeResize));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(outer.isScrollingNotifier.value, isFalse);
+    final double whenHeaderStopped = recovering.pixels;
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(recovering.pixels, lessThan(whenHeaderStopped));
+    await tester.pumpAndSettle();
+    expect(outer.pixels, greaterThan(100));
+    expect(recovering.outOfRange, isFalse);
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
+  testWidgets('A newly parked body supplies its current velocity after its content grows', (
+    WidgetTester tester,
+  ) async {
+    final key = GlobalKey<NestedScrollViewState>();
+    Widget fixture(int items) => _buildBallisticGroupTestWidget(key, secondItems: items);
+    await tester.pumpWidget(fixture(50));
+    final ScrollPosition outer = key.currentState!.outerController.position;
+    final List<ScrollPosition> bodies = key.currentState!.innerController.positions.toList();
+    final ScrollPosition arriving = bodies.last;
+    outer.jumpTo(100);
+    arriving.setPixels(arriving.maxScrollExtent + 10);
+    _flingBallisticBody(bodies.first, 1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    final double speed = arriving.activity!.velocity;
+    expect(speed, inExclusiveRange(0, 1000));
+    await tester.pumpWidget(fixture(80));
+    expect(arriving.outOfRange, isFalse);
+    expect(outer.pixels, 100);
+    final Simulation expected = outer.physics.createBallisticSimulation(outer, speed)!;
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(outer.pixels, closeTo(expected.x(.016), .001));
+    expect(outer.activity!.velocity, closeTo(expected.dx(.016), .001));
+    expect(arriving.activity!.velocity, 0);
+    await tester.pumpAndSettle();
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
   testWidgets('NestedScrollView recovers a preserved settled body when its content shrinks', (
     WidgetTester tester,
   ) async {
@@ -7252,6 +7364,7 @@ Widget _buildBallisticGroupTestWidget(
   int count = 2,
   int firstItems = 100,
   int secondItems = 100,
+  ScrollPhysics firstPhysics = const ClampingScrollPhysics(),
   double height = 600,
   List<ScrollDirection>? notifications,
 }) {
@@ -7273,7 +7386,7 @@ Widget _buildBallisticGroupTestWidget(
                 Expanded(
                   child: ListView.builder(
                     primary: true,
-                    physics: i == 0 ? const ClampingScrollPhysics() : const BouncingScrollPhysics(),
+                    physics: i == 0 ? firstPhysics : const BouncingScrollPhysics(),
                     itemExtent: 50,
                     itemCount: i == 0 ? firstItems : secondItems,
                     itemBuilder: (BuildContext context, int index) => const SizedBox.expand(),
