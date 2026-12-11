@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 import 'package:flutter/rendering.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -156,23 +155,6 @@ class _AsksInCallbackPlugin extends TextPlugin {
   @override
   List<TextAttribute> buildAttributes(TextDelegate delegate) {
     builds += 1;
-    return const <TextAttribute>[];
-  }
-}
-
-/// Defers a call from a lifecycle callback.
-class _DeferringPlugin extends TextPlugin {
-  final List<String> log = <String>[];
-
-  @override
-  void didAddText(TextDelegate delegate) {
-    log.add('add');
-    TextPlugin.deferToEndOfFrame(() => log.add('deferred'));
-  }
-
-  @override
-  List<TextAttribute> buildAttributes(TextDelegate delegate) {
-    log.add('build');
     return const <TextAttribute>[];
   }
 }
@@ -357,33 +339,6 @@ void main() {
     expect(_highlighted(renderObject.laidOut, _red), <String>['world']);
   });
 
-  testWidgets('markNeedsAttributes from an animation is answered in the frame of its tick', (
-    WidgetTester tester,
-  ) async {
-    final plugin = _WordPlugin('pulse');
-    await tester.pumpWidget(
-      _app(_TestText(const TextSpan(text: 'pulse'), plugins: <TextPlugin>[plugin])),
-    );
-    final _RenderTestText renderObject = _renderObject(tester);
-    var tick = 0;
-    final Ticker ticker = tester.createTicker((Duration elapsed) {
-      tick += 1;
-      plugin.color = Color.fromARGB(255, 0, 0, tick);
-      plugin.delegates.single.markNeedsAttributes();
-    });
-    addTearDown(ticker.dispose);
-    ticker.start();
-    for (var frame = 1; frame <= 4; frame += 1) {
-      await tester.pump(const Duration(milliseconds: 16));
-      expect(tick, frame);
-      // The text of this frame has the color of this frame's tick.
-      expect(_highlighted(renderObject.laidOut, Color.fromARGB(255, 0, 0, frame)), <String>[
-        'pulse',
-      ]);
-    }
-    ticker.stop();
-  });
-
   testWidgets('markNeedsAttributes in a lifecycle callback does not ask twice', (
     WidgetTester tester,
   ) async {
@@ -506,21 +461,5 @@ void main() {
     expect(_renderObject(tester).laidOut, isNot(same(span)));
     expect(delegate.text, 'Buy \uFFFC GOOG today');
     expect(_renderObject(tester).textSpan, same(span));
-  });
-
-  testWidgets('deferToEndOfFrame waits for the end of the frame, or runs right away', (
-    WidgetTester tester,
-  ) async {
-    // Between frames.
-    var ran = false;
-    TextPlugin.deferToEndOfFrame(() => ran = true);
-    expect(ran, isTrue);
-
-    // In a lifecycle callback, which runs while the frame is built.
-    final plugin = _DeferringPlugin();
-    await tester.pumpWidget(
-      _app(_TestText(const TextSpan(text: 'hello'), plugins: <TextPlugin>[plugin])),
-    );
-    expect(plugin.log, <String>['add', 'build', 'deferred']);
   });
 }

@@ -6,8 +6,6 @@
 /// @docImport 'paragraph.dart';
 library;
 
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -52,8 +50,9 @@ abstract class TextPlugin {
   /// [delegate] right after it.
   ///
   /// A plugin must not notify listeners synchronously from this callback,
-  /// because it can run while widgets are being built. Use
-  /// [deferToEndOfFrame].
+  /// because it can run while widgets are being built. A plugin that has
+  /// listeners notifies them after the frame, for example in a callback of
+  /// [SchedulerBinding.addPostFrameCallback].
   void didAddText(TextDelegate delegate) {}
 
   /// Called when the plain text of a text changed.
@@ -84,24 +83,6 @@ abstract class TextPlugin {
   /// fails an assertion in debug mode: the plugin would be asked again in
   /// every frame.
   List<TextAttribute> buildAttributes(TextDelegate delegate) => const <TextAttribute>[];
-
-  /// Runs [callback] now if no frame is being produced, and otherwise at the
-  /// end of the current frame.
-  ///
-  /// [didAddText] and [didUpdateText] can run while widgets are being built. A
-  /// plugin that is a [ChangeNotifier] cannot notify its listeners from them,
-  /// because a listener that rebuilds a widget would do so during build. It
-  /// notifies through this method.
-  static void deferToEndOfFrame(VoidCallback callback) {
-    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
-      SchedulerBinding.instance.addPostFrameCallback(
-        (Duration timeStamp) => callback(),
-        debugLabel: 'TextPlugin.deferToEndOfFrame',
-      );
-    } else {
-      callback();
-    }
-  }
 }
 
 /// One text, as one [TextPlugin] sees it.
@@ -145,8 +126,8 @@ class TextDelegate {
   /// for example when a search query changed. Only this text is asked. If the
   /// new attributes are equal to the old ones, nothing else happens.
   ///
-  /// The attributes are asked for before the next frame is built. A call
-  /// that is made while a frame runs its animations is answered in that frame.
+  /// The attributes are asked for at the start of the next frame, before it
+  /// is built.
   ///
   /// A plugin does not have to call this from [TextPlugin.didAddText] or
   /// [TextPlugin.didUpdateText]. The attributes are asked for right after
@@ -402,15 +383,6 @@ mixin TextDelegateHostMixin on RenderBox {
       }
     }
 
-    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.transientCallbacks) {
-      // An animation asks during the animation phase of a frame. Build and
-      // layout of this frame have not started, so the text is replaced in this
-      // frame, once the animation phase is over. A frame callback that is
-      // scheduled now would run in the next frame, and the attribute would
-      // be one frame behind the animation.
-      scheduleMicrotask(apply);
-      return;
-    }
     // A plugin asks from an event handler, and the code around it may still
     // need the layout of the text: a selection that changes during a drag
     // reads the boxes of the text right after it notifies. So the text is not
