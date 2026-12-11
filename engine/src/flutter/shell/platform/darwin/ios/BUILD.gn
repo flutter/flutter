@@ -288,6 +288,7 @@ if (enable_ios_unittests) {
       "framework/Source/PlatformViewMutatorTests.swift",
       "framework/Source/SplashScreenManagerTests.swift",
       "framework/Source/TaskRunnerTests.swift",
+      "framework/Source/UIView+FirstResponderTests.swift",
       "framework/Source/VSyncClientTests.swift",
     ]
     frameworks = [ "Testing.framework" ]
