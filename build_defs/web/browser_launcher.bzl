@@ -198,6 +198,13 @@ def _package_path(ctx):
 _RUNFILES_ROOT = """if [ -d "$0.runfiles/_main" ]; then root="$(cd "$0.runfiles/_main" && pwd)"; else root="${{here%/{package_path}}}"; fi
 """
 
+# The script lines that add a browser's arguments for a small /dev/shm
+# (small_shm_arguments): under 1 GiB, in df's kilobytes. A machine without
+# the directory (a Mac) adds nothing.
+_SMALL_SHM = """shm="$(df -Pk /dev/shm 2>/dev/null | awk 'NR == 2 {{print $2}}')"
+if [ -n "$shm" ] && [ "$shm" -lt 1048576 ]; then set -- {arguments} "$@"; fi
+"""
+
 def _browser_launcher_impl(ctx):
     browser = ctx.file.browser
     libraries = ctx.attr.libraries[BrowserLibrariesInfo]
@@ -224,11 +231,12 @@ def _browser_launcher_impl(ctx):
 here="$(cd "$(dirname "$0")" && pwd)"
 {root}browser="$root/{browser}"
 browser="$(readlink -f "$browser" 2>/dev/null || echo "$browser")"
-{exports}exec "$browser" "$@"
+{shm}{exports}exec "$browser" "$@"
 """.format(
         root = _RUNFILES_ROOT.format(package_path = _package_path(ctx)),
         label = ctx.label,
         browser = browser.short_path,
+        shm = _SMALL_SHM.format(arguments = " ".join(["'%s'" % a for a in ctx.attr.small_shm_arguments])) if ctx.attr.small_shm_arguments else "",
         libraries = "the host" if not libraries.directories else ", ".join([f.short_path for f in libraries.directories]),
         exports = "".join([line + "\n" for line in _library_exports(libraries)]),
     ), is_executable = True)
@@ -251,6 +259,11 @@ browser_launcher = rule(
         ),
         "policies": attr.string(
             doc = "Firefox's enterprise policies (distribution/policies.json beside the script), as felt writes them.",
+        ),
+        "small_shm_arguments": attr.string_list(
+            doc = "Arguments the script puts before the browser's own when /dev/shm holds less than 1 GiB: a container's " +
+                  "default is 64 MB (an RBE worker's is), which Chrome's shared memory outgrows in the image tests -- the " +
+                  "tab dies and the rest of the file does not complete. Chrome's --disable-dev-shm-usage moves it to /tmp.",
         ),
     },
     executable = True,

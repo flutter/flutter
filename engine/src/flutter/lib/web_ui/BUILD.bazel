@@ -152,6 +152,9 @@ browser_launcher(
     name = "chrome",
     browser = "@chrome//:executable",
     browser_files = ["@chrome"],
+    # Where /dev/shm is a container's 64 MB (an RBE worker), Chrome's shared
+    # memory goes to /tmp: the image tests' pictures do not fit the default.
+    small_shm_arguments = ["--disable-dev-shm-usage"],
 )
 
 browser_launcher(
