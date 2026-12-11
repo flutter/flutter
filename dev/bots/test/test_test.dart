@@ -475,6 +475,25 @@ void main() {
       expect(result.stdout, isNot(contains('--sandbox_writable_path')));
     }, testOn: 'linux');
 
+    test("a bot's dry run under Bazel makes no directory", () async {
+      // On a bot the Bazel commands get a TMPDIR under Bazel's home, which
+      // a run makes before its first command. A dry run starts none and
+      // makes nothing: this home could not be made.
+      const home = '/a/bazel/home';
+      final ProcessResult result = await runScript(
+        <String, String>{
+          'SHARD': 'tool_tests',
+          'SUBSHARD': 'general',
+          'BAZEL_CI_HOME': home,
+          'LUCI_CI': 'True',
+        },
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+      expect(Directory(home).existsSync(), isFalse);
+    }, testOn: 'linux');
+
     test('the build shard has a test for every build of build_tests on Linux', () async {
       // What test.dart asks Bazel for, every subshard's together (the whole
       // shard as one subshard, named: a bot's own SUBSHARD is not this

@@ -78,7 +78,8 @@ String bazeliskAssetName(Abi abi) {
 /// ignores, for a developer; on a bot the task's temporary directory
 /// (TMPDIR, which swarming removes with the task -- the recipe clobbers the
 /// checkout before every build, and an output root under it made that take
-/// an hour); BAZEL_CI_HOME overrides both.
+/// an hour); BAZEL_CI_HOME overrides both. On a bot the TMPDIR of the
+/// actions Bazel runs there is under it too ([bazelEnvironment]).
 String bazelHome() {
   final String? override = Platform.environment['BAZEL_CI_HOME'];
   if (override != null && override.isNotEmpty) {
@@ -114,10 +115,44 @@ List<String> bazelStartupOptions() {
   ];
 }
 
-/// The environment of the Bazel commands: bazelisk's download of Bazel
-/// under [bazelHome].
-Map<String, String> bazelEnvironment() {
-  return <String, String>{'BAZELISK_HOME': path.join(bazelHome(), 'bazelisk')};
+/// The directory under a bot's [bazelHome] that is TMPDIR for the Bazel
+/// commands, and through them for the actions Bazel runs on the bot
+/// ([bazelEnvironment]). bazel_ci.py's BOT_ACTIONS_TMP.
+const String kBazelBotActionsTmp = 'tmp';
+
+/// The environment variables the Bazel commands set, as bazel_ci.py's
+/// bazel_environment has them: bazelisk's download of Bazel under [home]
+/// ([bazelHome] by default), and on a bot ([onBot]; [isLuci] by default)
+/// TMPDIR as well -- a directory under [home], beside the output root, in
+/// place of the task's temporary directory, which holds the output root.
+///
+/// Bazel hands its own TMPDIR to the actions it runs on the machine, and
+/// its sandbox makes that directory writable for them: with the task's,
+/// every test of a shard could write into the output root -- into the
+/// repositories Bazel fetched, which are other tests' inputs. Off a bot the
+/// output root is under the checkout, where the sandbox lets nothing write.
+/// What such a write cost the engine's builders, whose tests run on other
+/// machines and are sent their inputs, is told at bazel_environment.
+Map<String, String> bazelEnvironment({bool? onBot, String? home}) {
+  onBot ??= isLuci;
+  home ??= bazelHome();
+  return <String, String>{
+    'BAZELISK_HOME': path.join(home, 'bazelisk'),
+    if (onBot) 'TMPDIR': path.join(home, kBazelBotActionsTmp),
+  };
+}
+
+/// [bazelEnvironment] for a command about to start: a TMPDIR among the
+/// variables (a bot's) is made first, since Bazel does not make the
+/// directory it hands its local actions. A dry run starts no command and
+/// makes nothing.
+Map<String, String> bazelCommandEnvironment({bool? onBot, String? home}) {
+  final Map<String, String> environment = bazelEnvironment(onBot: onBot, home: home);
+  final String? tmp = environment['TMPDIR'];
+  if (tmp != null && !dryRun) {
+    Directory(tmp).createSync(recursive: true);
+  }
+  return environment;
 }
 
 /// The pull request whose presubmit this is, when the run can send images to
@@ -358,7 +393,7 @@ Future<bool> ensureBazel(String bazelisk) async {
         bazelisk,
         const <String>['--version'],
         workingDirectory: flutterRoot,
-        environment: bazelEnvironment(),
+        environment: bazelCommandEnvironment(),
       );
       return last!.exitCode == 0;
     },
@@ -979,7 +1014,7 @@ class BazelShard {
         ...targets,
       ],
       workingDirectory: flutterRoot,
-      environment: bazelEnvironment(),
+      environment: bazelCommandEnvironment(),
     );
     if (!dryRun) {
       await _reportToResultDb(bazelisk, ran);
@@ -1096,7 +1131,7 @@ class BazelShard {
         key,
       ],
       workingDirectory: flutterRoot,
-      environment: bazelEnvironment(),
+      environment: bazelCommandEnvironment(),
       outputMode: OutputMode.capture,
     );
     if (result.exitCode != 0) {
@@ -1125,7 +1160,7 @@ class BazelShard {
         expression,
       ],
       workingDirectory: flutterRoot,
-      environment: bazelEnvironment(),
+      environment: bazelCommandEnvironment(),
       outputMode: OutputMode.capture,
     );
     if (result.exitCode != 0) {

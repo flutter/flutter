@@ -537,6 +537,62 @@ void main() {
     });
   });
 
+  group('bazelEnvironment', () {
+    test("gives a bot's Bazel commands a TMPDIR under Bazel's home", () {
+      final String home = path.join('task', 'bazel_ci');
+      expect(bazelEnvironment(onBot: true, home: home), <String, String>{
+        'BAZELISK_HOME': path.join(home, 'bazelisk'),
+        'TMPDIR': path.join(home, kBazelBotActionsTmp),
+      });
+    });
+
+    test('puts that TMPDIR beside the output root, not around it', () {
+      // What can write to its TMPDIR must not reach the output root, where
+      // the repositories Bazel fetched are.
+      const option = '--output_user_root=';
+      final String outputRoot = bazelStartupOptions()
+          .singleWhere((String startupOption) => startupOption.startsWith(option))
+          .substring(option.length);
+      final String tmp = bazelEnvironment(onBot: true)['TMPDIR']!;
+      expect(path.dirname(tmp), path.dirname(outputRoot));
+      expect(path.basename(tmp), isNot(path.basename(outputRoot)));
+    });
+
+    test("leaves a developer's TMPDIR as it is", () {
+      expect(bazelEnvironment(onBot: false, home: 'home'), <String, String>{
+        'BAZELISK_HOME': path.join('home', 'bazelisk'),
+      });
+    });
+
+    test('follows the host by default', () {
+      final Map<String, String> environment = bazelEnvironment();
+      expect(environment['BAZELISK_HOME'], path.join(bazelHome(), 'bazelisk'));
+      expect(environment.containsKey('TMPDIR'), isLuci);
+    });
+
+    test('bazelCommandEnvironment makes the TMPDIR it names', () {
+      final Directory root = Directory.systemTemp.createTempSync('bazel_test.');
+      try {
+        final String home = path.join(root.path, 'bazel_ci');
+        final Map<String, String> environment = bazelCommandEnvironment(onBot: true, home: home);
+        expect(environment, bazelEnvironment(onBot: true, home: home));
+        expect(Directory(environment['TMPDIR']!).existsSync(), isTrue);
+        // A second command finds the directory there.
+        expect(bazelCommandEnvironment(onBot: true, home: home), environment);
+
+        // Off a bot there is none to make.
+        final String developer = path.join(root.path, 'developer');
+        expect(
+          bazelCommandEnvironment(onBot: false, home: developer),
+          bazelEnvironment(onBot: false, home: developer),
+        );
+        expect(Directory(developer).existsSync(), isFalse);
+      } finally {
+        root.deleteSync(recursive: true);
+      }
+    });
+  });
+
   group('golden images for Flutter Gold', () {
     test('goldTryjobChangelist is the pull request of a presubmit that can reach Gold', () {
       const tryjob = <String, String>{
