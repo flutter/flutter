@@ -245,16 +245,16 @@ bool AHBSwapchainImplVK::Present(
     Lock lock(currently_displayed_texture_mutex_);
     in_flight_textures_.push_back(texture);
   }
-  // Capture `backing_store` (the Android HardwareBuffer) rather than
-  // `AHBTextureSourceVK` so pending or dropped transaction callbacks do not
-  // keep Vulkan resources alive past swapchain teardown. A narrow pre-existing
-  // race remains if the binder thread promotes `weak` right before
-  // `AHBSwapchainVK` drops its last reference to `this`.
-  const bool applied = transaction.Apply(
-      [present_id, weak = weak_from_this(),
-       weak_texture = std::weak_ptr<AHBTextureSourceVK>(texture),
-       backing_store =
-           texture->GetSharedBackingStore()](ASurfaceTransactionStats* stats) {
+  // Only capture a weak reference to `AHBTextureSourceVK` (the transaction
+  // already retains the underlying AHardwareBuffer via `SetContents`) so
+  // pending or dropped transaction callbacks do not keep Vulkan resources alive
+  // past swapchain teardown. A narrow pre-existing race remains if the binder
+  // thread promotes `weak` right before `AHBSwapchainVK` drops its last
+  // reference to `this`.
+  const bool applied =
+      transaction.Apply([present_id, weak = weak_from_this(),
+                         weak_texture = std::weak_ptr<AHBTextureSourceVK>(
+                             texture)](ASurfaceTransactionStats* stats) {
         auto thiz = weak.lock();
         if (!thiz) {
           return;

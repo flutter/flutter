@@ -16,7 +16,6 @@
 #include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"
 #include "impeller/renderer/backend/vulkan/texture_vk.h"
 #include "impeller/renderer/render_pass.h"
-#include "impeller/toolkit/android/hardware_buffer.h"
 #include "impeller/toolkit/android/proc_table.h"
 #include "impeller/toolkit/android/surface_control.h"
 
@@ -308,10 +307,6 @@ TEST(AndroidAHBSwapchainTest, KeepsAcquiringWhilePresentsComplete) {
 
 TEST(AndroidAHBSwapchainTest,
      AHBSwapchainTeardownReleasesVulkanResourcesWithPendingCallback) {
-  if (!HardwareBuffer::IsAvailableOnPlatform()) {
-    GTEST_SKIP() << "Hardware buffers are not supported on this platform.";
-  }
-
   ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/false);
 
   auto context = MockVulkanContextBuilder()
@@ -348,14 +343,11 @@ TEST(AndroidAHBSwapchainTest,
   // Invoking the retained completion callback after swapchain and context
   // teardown should safely no-op.
   transactions.CompletePendingTransactions();
+  EXPECT_FALSE(transactions.HasPendingTransactions());
 }
 
 TEST(AndroidAHBSwapchainTest,
      AHBSwapchainRecyclesTextureWhenCallbackCompletes) {
-  if (!HardwareBuffer::IsAvailableOnPlatform()) {
-    GTEST_SKIP() << "Hardware buffers are not supported on this platform.";
-  }
-
   ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/false);
 
   auto context = MockVulkanContextBuilder()
@@ -395,10 +387,6 @@ TEST(AndroidAHBSwapchainTest,
 
 TEST(AndroidAHBSwapchainTest,
      AHBSwapchainResizeReleasesOldTexturesWithPendingCallback) {
-  if (!HardwareBuffer::IsAvailableOnPlatform()) {
-    GTEST_SKIP() << "Hardware buffers are not supported on this platform.";
-  }
-
   ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/false);
 
   auto context = MockVulkanContextBuilder()
@@ -423,13 +411,10 @@ TEST(AndroidAHBSwapchainTest,
   context.reset();
 
   transactions.CompletePendingTransactions();
+  EXPECT_FALSE(transactions.HasPendingTransactions());
 }
 
 TEST(AndroidAHBSwapchainTest, AHBSwapchainFailedApplyRemovesInFlightTexture) {
-  if (!HardwareBuffer::IsAvailableOnPlatform()) {
-    GTEST_SKIP() << "Hardware buffers are not supported on this platform.";
-  }
-
   ScopedFakeSurfaceTransactions transactions(/*complete_on_apply=*/false);
 
   auto context = MockVulkanContextBuilder()
