@@ -833,12 +833,13 @@ void _verifyFilesForBuildMode({
         exists,
       );
     } else {
-      final Directory iosVmService = vmServiceXcframework
-          .childDirectory('ios-arm64')
-          .childDirectory('VMService.framework');
-      expect(iosVmService.childFile('VMService'), exists);
-      expect(iosVmService.childFile('Info.plist'), exists);
-      expect(vmServiceXcframework.childDirectory('ios-arm64_x86_64-simulator'), isNot(exists));
+      for (final platformDir in const <String>['ios-arm64', 'ios-arm64_x86_64-simulator']) {
+        final Directory iosVmService = vmServiceXcframework
+            .childDirectory(platformDir)
+            .childDirectory('VMService.framework');
+        expect(iosVmService.childFile('VMService'), exists);
+        expect(iosVmService.childFile('Info.plist'), exists);
+      }
     }
   }
   expect(
