@@ -150,6 +150,7 @@ skt::ParagraphStyle ParagraphBuilderSkia::TxtToSkia(const ParagraphStyle& txt) {
   if (txt.soft_hyphen_string.has_value()) {
     skia.setSoftHyphenString(txt.soft_hyphen_string.value());
   }
+  skia.setFakeMissingFontStyles(txt.fake_missing_font_styles);
 
   return skia;
 }
