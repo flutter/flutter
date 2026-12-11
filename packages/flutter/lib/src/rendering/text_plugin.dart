@@ -83,6 +83,59 @@ abstract class TextPlugin {
   /// fails an assertion in debug mode: the plugin would be asked again in
   /// every frame.
   List<TextAttribute> buildAttributes(TextDelegate delegate) => const <TextAttribute>[];
+
+  /// Sorts [delegates] in place into document order: the order in which their
+  /// texts are in the render tree.
+  ///
+  /// A text comes before another if, under their lowest common ancestor, the
+  /// branch that holds it is visited first by [RenderObject.visitChildren].
+  /// The positions of the texts on screen are not used.
+  ///
+  /// A plugin that goes through its texts in order, such as a search that
+  /// moves to the next match, sorts them with this. The framework does not
+  /// keep the delegates of a plugin in any order.
+  ///
+  /// The order is known once the frame has been laid out. It is not known in
+  /// [didAddText], which can run before the text is in the render tree. A
+  /// delegate that [didRemoveText] was called for must not be in the list.
+  ///
+  /// This walks the render tree once, and only the branches that hold one of
+  /// the [delegates].
+  static void sortInDocumentOrder(List<TextDelegate> delegates) {
+    if (delegates.length < 2) {
+      return;
+    }
+    // Marks every ancestor of a text, up to its root.
+    final delegatesOf = <RenderObject, List<TextDelegate>>{};
+    final marked = <RenderObject>{};
+    final roots = <RenderObject>[];
+    for (final delegate in delegates) {
+      final RenderObject host = delegate._host;
+      (delegatesOf[host] ??= <TextDelegate>[]).add(delegate);
+      RenderObject? node = host;
+      while (node != null && marked.add(node)) {
+        if (node.parent == null) {
+          roots.add(node);
+        }
+        node = node.parent;
+      }
+    }
+
+    // Walks the marked branches from each root, in the order of the children.
+    final sorted = <TextDelegate>[];
+    void visit(RenderObject node) {
+      sorted.addAll(delegatesOf[node] ?? const <TextDelegate>[]);
+      node.visitChildren((RenderObject child) {
+        if (marked.contains(child)) {
+          visit(child);
+        }
+      });
+    }
+
+    roots.forEach(visit);
+    assert(sorted.length == delegates.length);
+    delegates.setAll(0, sorted);
+  }
 }
 
 /// One text, as one [TextPlugin] sees it.
