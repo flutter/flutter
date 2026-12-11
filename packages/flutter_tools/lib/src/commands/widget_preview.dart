@@ -23,9 +23,11 @@ import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
 import '../cache.dart';
+import '../context/tool_context.dart';
 import '../convert.dart';
 import '../dart/analysis.dart';
 import '../dart/pub.dart';
+import '../devfs.dart';
 import '../device.dart';
 import '../features.dart';
 import '../hook_runner.dart';
@@ -55,7 +57,7 @@ typedef ResidentRunnerFactory = ResidentRunner Function(
   required String target,
 });
 
-class WidgetPreviewCommand extends FlutterCommand {
+class WidgetPreviewCommand extends FlutterCommand<FlutterCommandContext> {
   WidgetPreviewCommand({
     required AssetBundleFactory assetBundleFactory,
     required BuildSystem buildSystem,
@@ -63,7 +65,7 @@ class WidgetPreviewCommand extends FlutterCommand {
     required DeviceManager deviceManager,
     required Pub pub,
     required TemplateLocator templateLocator,
-    required super.toolContext,
+    required super.context,
     @visibleForTesting Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     ApplicationPackageFactory? applicationPackages,
     @visibleForTesting WidgetPreviewDtdServices? dtdServicesOverride,
@@ -79,7 +81,7 @@ class WidgetPreviewCommand extends FlutterCommand {
         deviceManager: deviceManager,
         pub: pub,
         templateLocator: templateLocator,
-        toolContext: toolContext,
+        context: context,
         analysisServerFactoryOverride: analysisServerFactoryOverride,
         applicationPackages: applicationPackages,
         dtdServicesOverride: dtdServicesOverride,
@@ -88,7 +90,7 @@ class WidgetPreviewCommand extends FlutterCommand {
         verbose: verboseHelp,
       ),
     );
-    addSubcommand(WidgetPreviewCleanCommand(toolContext: toolContext));
+    addSubcommand(WidgetPreviewCleanCommand(context: context));
   }
 
   @override
@@ -105,12 +107,13 @@ class WidgetPreviewCommand extends FlutterCommand {
   Future<FlutterCommandResult> runCommand() async => FlutterCommandResult.fail();
 }
 
-abstract base class WidgetPreviewSubCommandBase extends FlutterCommand {
-  WidgetPreviewSubCommandBase({required super.toolContext, super.applicationPackages});
+abstract base class WidgetPreviewSubCommandBase extends FlutterCommand<FlutterCommandContext> {
+  WidgetPreviewSubCommandBase({required super.context, super.applicationPackages});
 
-  FileSystem get fs => toolContext.fs;
-  Logger get logger => toolContext.logger;
-  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+  ToolContext get toolContext => context.toolContext;
+  FileSystem get fs => context.fs;
+  Logger get logger => context.logger;
+  FlutterProjectFactory get projectFactory => context.projectFactory;
 
   FlutterProject getRootProject() {
     final ArgResults results = argResults!;
@@ -149,14 +152,16 @@ abstract base class WidgetPreviewSubCommandBase extends FlutterCommand {
 /// The type of reload operation queued to run once [WidgetPreviewStartCommand._reloadMutex]
 /// is available.
 enum _PendingReload {
-  /// Perform a hot reload (`restart(fullRestart: false)`).
+  /// Perform a hot reload, falling back to a hot restart if the reload is
+  /// rejected due to unsupported changes.
   hotReload,
 
   /// Perform a full hot restart (`restart(fullRestart: true)`).
   hotRestart,
 }
 
-final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with CreateBase {
+final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase
+    with CreateBase<FlutterCommandContext> {
   WidgetPreviewStartCommand({
     required this._assetBundleFactory,
     required this._buildSystem,
@@ -164,7 +169,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
     required this._deviceManager,
     required this._pub,
     required this.templateLocator,
-    required super.toolContext,
+    required super.context,
     @visibleForTesting Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     super.applicationPackages,
     @visibleForTesting WidgetPreviewDtdServices? dtdServicesOverride,
@@ -228,6 +233,9 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
   static const kBrowserNotFoundErrorMessage =
       'Failed to locate browser. Make sure you are using an up-to-date Chrome or Edge. '
       'Otherwise, consider running with --$kWebServer instead.';
+
+  @visibleForTesting
+  static const kHotReloadRejectedMessage = 'Performing hot restart instead...';
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => const <DevelopmentArtifact>{
@@ -500,7 +508,18 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
         return;
       }
       try {
-        await _widgetPreviewApp?.restart(fullRestart: pending == .hotRestart);
+        switch (pending) {
+          case .hotReload:
+            final OperationResult? result = await _widgetPreviewApp?.restart();
+            if (result case OperationResult(
+              updateFSReport: UpdateFSReport(hotReloadRejected: true),
+            )) {
+              logger.printStatus(kHotReloadRejectedMessage);
+              await _widgetPreviewApp?.restart(fullRestart: true);
+            }
+          case .hotRestart:
+            await _widgetPreviewApp?.restart(fullRestart: true);
+        }
       } on Object catch (e, st) {
         logger.printTrace('Error during widget preview reload: $e\n$st');
       }
@@ -728,7 +747,7 @@ final class WidgetPreviewStartCommand extends WidgetPreviewSubCommandBase with C
 }
 
 final class WidgetPreviewCleanCommand extends WidgetPreviewSubCommandBase {
-  WidgetPreviewCleanCommand({required super.toolContext});
+  WidgetPreviewCleanCommand({required super.context});
 
   @override
   String get description => 'Cleans up widget preview state.';

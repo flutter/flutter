@@ -180,7 +180,7 @@ class GenerateBuilderJsonCommand extends Command<bool> {
       'test_dependencies': <Object?>[
         <String, Object?>{
           'dependency': 'goldctl',
-          'version': 'git_revision:720a542f6fe4f92922c3b8f0fdcc4d2ac6bb83cd',
+          'version': 'git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe',
         },
         if (browser == BrowserName.chrome)
           <String, Object?>{
