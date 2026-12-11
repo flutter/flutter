@@ -4,6 +4,7 @@
 
 #include "impeller/compiler/shader_bundle.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <sstream>
 
@@ -215,42 +216,65 @@ GenerateShaderBackendFB(TargetPlatform target_platform,
   return result;
 }
 
+std::vector<TargetPlatform> ShaderBundlePlatforms() {
+  return {
+      TargetPlatform::kMetalIOS,       //
+      TargetPlatform::kMetalDesktop,   //
+      TargetPlatform::kOpenGLES,       //
+      TargetPlatform::kOpenGLDesktop,  //
+      TargetPlatform::kVulkan,         //
+  };
+}
+
+/// Stores `backend_shader` in the field of `shader` that holds `platform`.
+/// Returns false when the platform has no field in a shader bundle.
+static bool SetBackendShader(
+    TargetPlatform platform,
+    fb::shaderbundle::ShaderT* shader,
+    std::unique_ptr<fb::shaderbundle::BackendShaderT> backend_shader) {
+  switch (platform) {
+    case TargetPlatform::kMetalIOS:
+      shader->metal_ios = std::move(backend_shader);
+      return true;
+    case TargetPlatform::kMetalDesktop:
+      shader->metal_desktop = std::move(backend_shader);
+      return true;
+    case TargetPlatform::kOpenGLES:
+      shader->opengl_es = std::move(backend_shader);
+      return true;
+    case TargetPlatform::kOpenGLDesktop:
+      shader->opengl_desktop = std::move(backend_shader);
+      return true;
+    case TargetPlatform::kVulkan:
+      shader->vulkan = std::move(backend_shader);
+      return true;
+    case TargetPlatform::kSkSL:
+    case TargetPlatform::kRuntimeStageMetal:
+    case TargetPlatform::kRuntimeStageGLES:
+    case TargetPlatform::kRuntimeStageGLES3:
+    case TargetPlatform::kRuntimeStageVulkan:
+    case TargetPlatform::kUnknown:
+      return false;
+  }
+  return false;
+}
+
 static std::unique_ptr<fb::shaderbundle::ShaderT> GenerateShaderFB(
     SourceOptions options,
     const std::string& shader_name,
     const ShaderConfig& shader_config,
+    const std::vector<TargetPlatform>& target_platforms,
     std::set<std::string>* out_dependencies) {
   auto result = std::make_unique<fb::shaderbundle::ShaderT>();
   result->name = shader_name;
-  result->metal_ios =
-      GenerateShaderBackendFB(TargetPlatform::kMetalIOS, options, shader_name,
-                              shader_config, out_dependencies);
-  if (!result->metal_ios) {
-    return nullptr;
-  }
-  result->metal_desktop =
-      GenerateShaderBackendFB(TargetPlatform::kMetalDesktop, options,
-                              shader_name, shader_config, out_dependencies);
-  if (!result->metal_desktop) {
-    return nullptr;
-  }
-  result->opengl_es =
-      GenerateShaderBackendFB(TargetPlatform::kOpenGLES, options, shader_name,
-                              shader_config, out_dependencies);
-  if (!result->opengl_es) {
-    return nullptr;
-  }
-  result->opengl_desktop =
-      GenerateShaderBackendFB(TargetPlatform::kOpenGLDesktop, options,
-                              shader_name, shader_config, out_dependencies);
-  if (!result->opengl_desktop) {
-    return nullptr;
-  }
-  result->vulkan =
-      GenerateShaderBackendFB(TargetPlatform::kVulkan, options, shader_name,
-                              shader_config, out_dependencies);
-  if (!result->vulkan) {
-    return nullptr;
+  for (TargetPlatform platform : target_platforms) {
+    std::unique_ptr<fb::shaderbundle::BackendShaderT> backend_shader =
+        GenerateShaderBackendFB(platform, options, shader_name, shader_config,
+                                out_dependencies);
+    if (!backend_shader ||
+        !SetBackendShader(platform, result.get(), std::move(backend_shader))) {
+      return nullptr;
+    }
   }
   return result;
 }
@@ -258,7 +282,23 @@ static std::unique_ptr<fb::shaderbundle::ShaderT> GenerateShaderFB(
 std::optional<fb::shaderbundle::ShaderBundleT> GenerateShaderBundleFlatbuffer(
     const std::string& bundle_config_json,
     const SourceOptions& options,
+    const std::vector<TargetPlatform>& target_platforms,
     std::set<std::string>* out_dependencies) {
+  if (target_platforms.empty()) {
+    std::cerr << "No backends were selected for the shader bundle."
+              << std::endl;
+    return std::nullopt;
+  }
+  const std::vector<TargetPlatform> bundle_platforms = ShaderBundlePlatforms();
+  for (TargetPlatform platform : target_platforms) {
+    if (std::find(bundle_platforms.begin(), bundle_platforms.end(), platform) ==
+        bundle_platforms.end()) {
+      std::cerr << "Target platform \"" << TargetPlatformToString(platform)
+                << "\" cannot be stored in a shader bundle." << std::endl;
+      return std::nullopt;
+    }
+  }
+
   // --------------------------------------------------------------------------
   /// 1. Parse the bundle configuration.
   ///
@@ -279,7 +319,8 @@ std::optional<fb::shaderbundle::ShaderBundleT> GenerateShaderBundleFlatbuffer(
 
   for (const auto& [shader_name, shader_config] : bundle_config.value()) {
     std::unique_ptr<fb::shaderbundle::ShaderT> shader =
-        GenerateShaderFB(options, shader_name, shader_config, out_dependencies);
+        GenerateShaderFB(options, shader_name, shader_config, target_platforms,
+                         out_dependencies);
     if (!shader) {
       return std::nullopt;
     }
@@ -338,7 +379,7 @@ bool GenerateShaderBundle(Switches& switches) {
   const bool want_depfile = !switches.depfile_path.empty();
   auto shader_bundle = GenerateShaderBundleFlatbuffer(
       switches.shader_bundle, switches.CreateSourceOptions(),
-      want_depfile ? &dependencies : nullptr);
+      switches.PlatformsToBundle(), want_depfile ? &dependencies : nullptr);
   if (!shader_bundle.has_value()) {
     // Specific error messages are already handled by
     // GenerateShaderBundleFlatbuffer.

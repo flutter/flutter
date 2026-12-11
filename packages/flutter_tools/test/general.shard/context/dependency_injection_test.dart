@@ -3,13 +3,13 @@
 // found in the LICENSE file.
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/executable.dart';
+import 'package:flutter_tools/runner.dart' show RunToolContext;
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_studio.dart';
-import 'package:flutter_tools/src/android/android_workflow.dart';
 import 'package:flutter_tools/src/android/gradle_utils.dart';
 import 'package:flutter_tools/src/android/java.dart';
 import 'package:flutter_tools/src/artifacts.dart';
-import 'package:flutter_tools/src/base/context.dart';
 import 'package:flutter_tools/src/base/error_handling_io.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
@@ -18,9 +18,10 @@ import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/context/android_context.dart';
 import 'package:flutter_tools/src/context/apple_context.dart';
+import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/context/tool_dependencies.dart';
-import 'package:flutter_tools/src/doctor.dart';
-import 'package:flutter_tools/src/emulator.dart';
+import 'package:flutter_tools/src/context/web_context.dart';
+import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/flutter_device_manager.dart';
 import 'package:flutter_tools/src/ios/ios_workflow.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
@@ -32,12 +33,12 @@ import 'package:flutter_tools/src/macos/xcdevice.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/pre_run_validator.dart';
 import 'package:flutter_tools/src/version.dart';
-import 'package:flutter_tools/src/windows/windows_workflow.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 
@@ -82,7 +83,7 @@ void main() {
       fs.file('/pubspec.yaml').createSync();
     });
 
-    testUsingContext('successfully bootstraps all contexts with core overrides', () async {
+    test('successfully bootstraps all contexts with core overrides', () async {
       // Set up mock Android SDK directory to verify eager location works with overridden FS
       fs.directory('/home/user/Android/Sdk/licenses').createSync(recursive: true);
 
@@ -97,6 +98,7 @@ void main() {
       expect(dependencies.toolContext, isNotNull);
       expect(dependencies.appleContext, isNotNull);
       expect(dependencies.androidContext, isNotNull);
+      expect(dependencies.webContext, isNotNull);
 
       // Verify that core overrides were correctly propagated
       fs.file('/test_override.txt').writeAsStringSync('propagated');
@@ -155,39 +157,36 @@ void main() {
       expect(dependencies.androidContext.gradleUtils, isNotNull);
     });
 
-    testUsingContext(
-      'defers XCDevice construction until accessed and memoizes across reads',
-      () async {
-        final shutdownHooks = ShutdownHooks();
-        final ToolDependencies dependencies = await ToolDependencies.bootstrap(
-          fs: fs,
-          logger: logger,
-          platform: platform,
-          processManager: processManager,
-          shutdownHooks: shutdownHooks,
-          templateRenderer: FakeTemplateRenderer(),
-        );
+    test('defers XCDevice construction until accessed and memoizes across reads', () async {
+      final shutdownHooks = ShutdownHooks();
+      final ToolDependencies dependencies = await ToolDependencies.bootstrap(
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+        shutdownHooks: shutdownHooks,
+        templateRenderer: FakeTemplateRenderer(),
+      );
 
-        final int hooksAfterBootstrap = shutdownHooks.registeredHooks.length;
+      final int hooksAfterBootstrap = shutdownHooks.registeredHooks.length;
 
-        final XCDevice xcdevice1 = dependencies.appleContext.xcdevice;
-        expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap + 1));
+      final XCDevice xcdevice1 = dependencies.appleContext.xcdevice;
+      expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap + 1));
 
-        final XCDevice xcdevice2 = dependencies.appleContext.xcdevice;
-        expect(xcdevice1, same(xcdevice2));
-        expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap + 1));
+      final XCDevice xcdevice2 = dependencies.appleContext.xcdevice;
+      expect(xcdevice1, same(xcdevice2));
+      expect(shutdownHooks.registeredHooks, hasLength(hooksAfterBootstrap + 1));
 
-        final Xcode xcode1 = dependencies.appleContext.xcode;
-        final Xcode xcode2 = dependencies.appleContext.xcode;
-        expect(xcode1, same(xcode2));
+      final Xcode xcode1 = dependencies.appleContext.xcode;
+      final Xcode xcode2 = dependencies.appleContext.xcode;
+      expect(xcode1, same(xcode2));
 
-        final CocoaPods pods1 = dependencies.appleContext.cocoaPods;
-        final CocoaPods pods2 = dependencies.appleContext.cocoaPods;
-        expect(pods1, same(pods2));
-      },
-    );
+      final CocoaPods pods1 = dependencies.appleContext.cocoaPods;
+      final CocoaPods pods2 = dependencies.appleContext.cocoaPods;
+      expect(pods1, same(pods2));
+    });
 
-    testUsingContext('respects explicit overrides for Android SDK and Studio', () async {
+    test('respects explicit overrides for Android SDK and Studio', () async {
       final mockSdk = FakeAndroidSdk();
       final mockStudio = FakeAndroidStudio();
 
@@ -205,7 +204,7 @@ void main() {
       expect(dependencies.androidContext.androidStudio, same(mockStudio));
     });
 
-    testUsingContext('respects explicit overrides for BuildTargets', () async {
+    test('respects explicit overrides for BuildTargets', () async {
       final mockBuildTargets = FakeBuildTargets();
 
       final ToolDependencies dependencies = await ToolDependencies.bootstrap(
@@ -220,7 +219,7 @@ void main() {
       expect(dependencies.buildTargets, same(mockBuildTargets));
     });
 
-    testUsingContext('respects explicit overrides for DeviceManager', () async {
+    test('respects explicit overrides for DeviceManager', () async {
       final mockDeviceManager = FakeDeviceManager();
 
       final ToolDependencies dependencies = await ToolDependencies.bootstrap(
@@ -235,7 +234,7 @@ void main() {
       expect(dependencies.deviceManager, same(mockDeviceManager));
     });
 
-    testUsingContext('respects explicit overrides for FeatureFlags', () async {
+    test('respects explicit overrides for FeatureFlags', () async {
       final mockFeatureFlags = TestFeatureFlags();
 
       final ToolDependencies dependencies = await ToolDependencies.bootstrap(
@@ -250,7 +249,7 @@ void main() {
       expect(dependencies.featureFlags, same(mockFeatureFlags));
     });
 
-    testUsingContext('respects explicit overrides for Apple dependencies', () async {
+    test('respects explicit overrides for Apple dependencies', () async {
       final mockCocoaPods = FakeCocoaPods();
       final mockCocoaPodsValidator = FakeCocoaPodsValidator();
       final mockIOSSimulatorUtils = FakeIOSSimulatorUtils();
@@ -297,7 +296,7 @@ void main() {
       expect(xcodeProjectInterpreter, same(mockXcodeProjectInterpreter));
     });
 
-    testUsingContext('resolves DeferredArtifacts to local engine artifacts', () async {
+    test('resolves DeferredArtifacts to local engine artifacts', () async {
       final ToolDependencies dependencies = await ToolDependencies.bootstrap(
         fs: fs,
         logger: logger,
@@ -323,148 +322,80 @@ void main() {
       }
     });
 
-    testUsingContext(
-      'lazily evaluates androidStudio and java upon access in AndroidContext',
-      () async {
-        // Mock Android SDK directory to allow SDK detection.
-        fs.directory('/home/user/Android/Sdk/licenses').createSync(recursive: true);
+    test('does not eagerly evaluate AndroidStudio, Java, or AndroidSdk during bootstrap, Doctor creation, or EmulatorManager queries', () async {
+      // A discoverable Android Studio install. Evaluating AndroidStudio runs
+      // its bundled `java -version`, and evaluating Java either goes through
+      // AndroidStudio or falls back to `which java`, so evaluating either one
+      // makes a process call that strictProcessManager rejects.
+      const studioInstallPath = '/opt/android-studio';
+      final String studioJava = fs.path.join(studioInstallPath, 'jbr', 'bin', 'java');
+      fs.directory(fs.path.join(studioInstallPath, 'jbr', 'bin')).createSync(recursive: true);
 
-        var studioEvaluations = 0;
-        var javaEvaluations = 0;
-        final mockStudio = FakeAndroidStudio();
-        final mockJava = FakeJava();
-
-        final ToolDependencies dependencies = await ToolDependencies.bootstrap(
-          androidStudioBuilder: () {
-            studioEvaluations++;
-            return mockStudio;
-          },
-          javaBuilder: () {
-            javaEvaluations++;
-            return mockJava;
-          },
-          fs: fs,
-          logger: logger,
-          platform: platform,
-          processManager: processManager,
-          templateRenderer: FakeTemplateRenderer(),
-        );
-
-        // Neither AndroidStudio nor Java is evaluated during bootstrap or EmulatorManager initialization.
-        expect(studioEvaluations, 0);
-        expect(javaEvaluations, 0);
-
-        // Querying emulator discoverers does not trigger Java or AndroidStudio evaluation.
-        await dependencies.emulatorManager.getAllAvailableEmulators();
-        expect(studioEvaluations, 0);
-        expect(javaEvaluations, 0);
-
-        // Java and AndroidStudio are not evaluated until accessed.
-        final Java? java = dependencies.androidContext.java;
-        expect(javaEvaluations, 1);
-        expect(studioEvaluations, 0);
-        expect(java, same(mockJava));
-
-        final AndroidStudio? studio = dependencies.androidContext.androidStudio;
-        expect(studioEvaluations, 1);
-        expect(studio, same(mockStudio));
-      },
-    );
-
-    testUsingContext(
-      'shares AndroidStudio instance between AndroidContext and default Java.find',
-      () async {
-        // Mock Android SDK directory to allow SDK detection.
-        fs.directory('/home/user/Android/Sdk/licenses').createSync(recursive: true);
-
-        var studioEvaluations = 0;
-        final mockStudio = FakeAndroidStudio();
-
-        final ToolDependencies dependencies = await ToolDependencies.bootstrap(
-          androidStudioBuilder: () {
-            studioEvaluations++;
-            return mockStudio;
-          },
-          fs: fs,
-          logger: logger,
-          platform: platform,
-          processManager: processManager,
-          templateRenderer: FakeTemplateRenderer(),
-        );
-
-        expect(studioEvaluations, 0);
-
-        final Java? java = dependencies.androidContext.java;
-        final AndroidStudio? studio = dependencies.androidContext.androidStudio;
-
-        // Verify AndroidStudio was only evaluated once despite Java.find referencing it.
-        expect(studioEvaluations, 1);
-        expect(studio, same(mockStudio));
-        if (java != null && java.javaSource == JavaSource.androidStudio) {
-          expect(java.javaHome, studio?.javaPath);
-        }
-      },
-    );
-
-    testUsingContext('lazily evaluates androidSdk upon first access in AndroidContext', () async {
-      var sdkEvaluations = 0;
-      final mockSdk = FakeAndroidSdk();
-
+      final strictProcessManager = FakeProcessManager.empty();
       final ToolDependencies dependencies = await ToolDependencies.bootstrap(
-        androidSdkBuilder: () {
-          sdkEvaluations++;
-          return mockSdk;
-        },
+        analytics: const NoOpAnalytics(),
+        flutterVersion: _StubFlutterVersion(),
         fs: fs,
         logger: logger,
         platform: platform,
-        processManager: processManager,
+        processManager: strictProcessManager,
         templateRenderer: FakeTemplateRenderer(),
       );
 
-      // AndroidSdk is not evaluated during bootstrap or EmulatorManager initialization.
-      expect(sdkEvaluations, 0);
+      expect(dependencies.doctor, isNotNull);
+      expect(strictProcessManager, hasNoRemainingExpectations);
 
-      // AndroidSdk is not evaluated until accessed.
-      final AndroidSdk? sdk = dependencies.androidContext.androidSdk;
-      expect(sdkEvaluations, 1);
-      expect(sdk, same(mockSdk));
+      // Creating the SDK directory after bootstrap proves AndroidSdk was not
+      // evaluated during ToolDependencies.bootstrap (otherwise locateAndroidSdk
+      // would have fallen back to `which -a aapt` on strictProcessManager).
+      fs.directory('/home/user/Android/Sdk/licenses').createSync(recursive: true);
 
-      // Subsequent access does not re-evaluate.
-      expect(dependencies.androidContext.androidSdk, same(mockSdk));
-      expect(sdkEvaluations, 1);
+      // Querying emulator discoverers evaluates AndroidSdk lazily and does not
+      // trigger Java or AndroidStudio evaluation.
+      await dependencies.emulatorManager.getAllAvailableEmulators();
+      expect(dependencies.androidContext.androidSdk, isNotNull);
+      expect(strictProcessManager, hasNoRemainingExpectations);
+
+      // Building Doctor validators evaluates Java through the shared
+      // AndroidStudio instance, running the bundled `java -version` once across
+      // Doctor, Java, and AndroidStudio lookups.
+      fs.directory('/flutter/bin/cache/artifacts').createSync(recursive: true);
+      strictProcessManager.addCommand(
+        FakeCommand(
+          command: <String>[studioJava, '-version'],
+          stderr: 'openjdk version "17.0.8"\nOpenJDK Runtime Environment',
+        ),
+      );
+      expect(dependencies.doctor.validators, isNotEmpty);
+      final Java? java = dependencies.androidContext.java;
+      final AndroidStudio? studio = dependencies.androidContext.androidStudio;
+      expect(strictProcessManager, hasNoRemainingExpectations);
+      expect(studio?.directory, studioInstallPath);
+      expect(java?.javaSource, JavaSource.androidStudio);
+      expect(java?.javaHome, studio?.javaPath);
     });
 
-    testUsingContext('lazily evaluates gradleUtils upon first access in AndroidContext', () async {
-      var gradleEvaluations = 0;
+    test('respects explicit overrides for Java and GradleUtils', () async {
+      final mockJava = FakeJava();
       final mockGradle = FakeGradleUtils();
 
       final ToolDependencies dependencies = await ToolDependencies.bootstrap(
-        gradleUtilsBuilder: () {
-          gradleEvaluations++;
-          return mockGradle;
-        },
+        analytics: const NoOpAnalytics(),
+        flutterVersion: _StubFlutterVersion(),
         fs: fs,
+        gradleUtils: mockGradle,
+        java: mockJava,
         logger: logger,
         platform: platform,
         processManager: processManager,
         templateRenderer: FakeTemplateRenderer(),
       );
 
-      // GradleUtils is not evaluated during bootstrap.
-      expect(gradleEvaluations, 0);
-
-      // GradleUtils is not evaluated until accessed.
-      final GradleUtils gradle = dependencies.androidContext.gradleUtils;
-      expect(gradleEvaluations, 1);
-      expect(gradle, same(mockGradle));
-
-      // Subsequent access does not re-evaluate.
+      expect(dependencies.androidContext.java, same(mockJava));
       expect(dependencies.androidContext.gradleUtils, same(mockGradle));
-      expect(gradleEvaluations, 1);
     });
 
-    testWithoutContext(
+    test(
       'does not eagerly evaluate FlutterVersion.channel or enable PreRunValidator by default',
       () async {
         final emptyFs = MemoryFileSystem.test();
@@ -486,145 +417,24 @@ void main() {
       },
     );
 
-    testWithoutContext(
-      'does not eagerly evaluate AndroidSdk, AndroidStudio, or Java when creating Doctor',
-      () async {
-        var sdkEvaluations = 0;
-        var studioEvaluations = 0;
-        var javaEvaluations = 0;
-
-        final ToolDependencies dependencies = await ToolDependencies.bootstrap(
-          analytics: const NoOpAnalytics(),
-          androidSdkBuilder: () {
-            sdkEvaluations++;
-            return FakeAndroidSdk();
-          },
-          androidStudioBuilder: () {
-            studioEvaluations++;
-            return FakeAndroidStudio();
-          },
-          flutterVersion: _StubFlutterVersion(),
-          fs: fs,
-          javaBuilder: () {
-            javaEvaluations++;
-            return FakeJava();
-          },
-          logger: logger,
-          platform: platform,
-          processManager: processManager,
-          templateRenderer: FakeTemplateRenderer(),
-        );
-
-        expect(sdkEvaluations, 0);
-        expect(studioEvaluations, 0);
-        expect(javaEvaluations, 0);
-
-        expect(dependencies.doctor.validators, isNotEmpty);
-        expect(sdkEvaluations, 1);
-        expect(studioEvaluations, 0);
-        expect(javaEvaluations, 1);
-      },
-    );
-
-    testWithoutContext('default Linux AndroidStudio and Java discovery stays lazy during bootstrap and memoizes Studio', () async {
-      fs.directory('/home/user').createSync(recursive: true);
-      fs.directory('/opt/android-studio/jbr/bin').createSync(recursive: true);
-      final strictProcessManager = FakeProcessManager.empty();
-
+    test('constructs PreRunValidator when enablePreRunValidator is true', () async {
       final ToolDependencies dependencies = await ToolDependencies.bootstrap(
         analytics: const NoOpAnalytics(),
+        enablePreRunValidator: true,
         flutterVersion: _StubFlutterVersion(),
         fs: fs,
         logger: logger,
         platform: platform,
-        processManager: strictProcessManager,
+        processManager: processManager,
         templateRenderer: FakeTemplateRenderer(),
       );
 
-      // No subprocesses (such as java -version) ran during bootstrap.
-      expect(strictProcessManager, hasNoRemainingExpectations);
-
-      strictProcessManager.addCommand(
-        const FakeCommand(
-          command: <String>['/opt/android-studio/jbr/bin/java', '-version'],
-          stderr: 'openjdk version "17.0.8"\nOpenJDK Runtime Environment',
-        ),
-      );
-
-      final Java? java = dependencies.androidContext.java;
-      final AndroidStudio? studio = dependencies.androidContext.androidStudio;
-
-      expect(java?.javaHome, '/opt/android-studio/jbr');
-      expect(java?.javaSource, JavaSource.androidStudio);
-      expect(studio?.directory, '/opt/android-studio');
-      expect(strictProcessManager, hasNoRemainingExpectations);
+      expect(dependencies.toolContext.preRunValidator, isNot(isA<NoOpPreRunValidator>()));
     });
-  });
-
-  group('runInContext fallback generators', () {
-    var sdkEvaluations = 0;
-    var studioEvaluations = 0;
-    var javaEvaluations = 0;
-
-    setUp(() {
-      sdkEvaluations = 0;
-      studioEvaluations = 0;
-      javaEvaluations = 0;
-    });
-
-    testUsingContext(
-      'AndroidWorkflow, EmulatorManager, and DoctorValidatorsProvider defer AndroidSdk, AndroidStudio, and Java until validators run',
-      () {
-        expect(context.get<AndroidWorkflow>(), isA<AndroidWorkflow>());
-        expect(context.get<WindowsWorkflow>(), isNotNull);
-        expect(context.get<EmulatorManager>(), isNotNull);
-        final Doctor doctor = context.get<Doctor>()!;
-        final DoctorValidatorsProvider provider = context.get<DoctorValidatorsProvider>()!;
-        expect(sdkEvaluations, 0);
-        expect(studioEvaluations, 0);
-        expect(javaEvaluations, 0);
-
-        expect(provider.validators, isNotEmpty);
-        expect(sdkEvaluations, 1);
-        expect(studioEvaluations, 0);
-        expect(javaEvaluations, 1);
-
-        expect(doctor.validators, isNotEmpty);
-        expect(sdkEvaluations, 1);
-        expect(studioEvaluations, 0);
-        expect(javaEvaluations, 1);
-      },
-      overrides: <Type, Generator>{
-        AndroidSdk: () {
-          sdkEvaluations++;
-          return FakeAndroidSdk();
-        },
-        AndroidStudio: () {
-          studioEvaluations++;
-          return FakeAndroidStudio();
-        },
-        FlutterVersion: _StubFlutterVersion.new,
-        Java: () {
-          javaEvaluations++;
-          return FakeJava();
-        },
-        FileSystem: () {
-          final fs = MemoryFileSystem.test();
-          fs.directory('/flutter/packages/flutter_tools').createSync(recursive: true);
-          fs.file('/pubspec.yaml').createSync();
-          return fs;
-        },
-        Logger: BufferLogger.test,
-        Platform: () => FakePlatform(
-          environment: <String, String>{'FLUTTER_ROOT': '/flutter', 'HOME': '/home/user'},
-        ),
-        ProcessManager: FakeProcessManager.any,
-      },
-    );
   });
 
   group('AndroidContext', () {
-    testWithoutContext(
+    test(
       'evaluates androidSdk, androidStudio, gradleUtils, and java lazily and memoizes results',
       () {
         var sdkEvaluations = 0;
@@ -690,7 +500,7 @@ void main() {
       },
     );
 
-    testWithoutContext('memoizes null results without re-invoking factory closures', () {
+    test('memoizes null results without re-invoking factory closures', () {
       var sdkEvaluations = 0;
       var studioEvaluations = 0;
       var javaEvaluations = 0;
@@ -726,7 +536,7 @@ void main() {
   });
 
   group('AppleContext', () {
-    testWithoutContext('evaluates all dependencies lazily and memoizes results', () {
+    test('evaluates all dependencies lazily and memoizes results', () {
       var cocoaPodsEvaluations = 0;
       var cocoapodsValidatorEvaluations = 0;
       var iosSimulatorUtilsEvaluations = 0;
@@ -824,4 +634,315 @@ void main() {
       expect(xcodeProjectInterpreterEvaluations, 1);
     });
   });
+
+  group('WebContext', () {
+    test('lazily evaluates and memoizes builders', () {
+      var chromiumLauncherEvaluations = 0;
+      var webWorkflowEvaluations = 0;
+      final fakeLauncher = FakeChromiumLauncher();
+      final fakeWorkflow = FakeWebWorkflow();
+
+      final webContext = WebContext(
+        chromiumLauncherBuilder: () {
+          chromiumLauncherEvaluations++;
+          return fakeLauncher;
+        },
+        webWorkflowBuilder: () {
+          webWorkflowEvaluations++;
+          return fakeWorkflow;
+        },
+      );
+
+      expect(chromiumLauncherEvaluations, 0);
+      expect(webWorkflowEvaluations, 0);
+
+      expect(webContext.chromiumLauncher, same(fakeLauncher));
+      expect(webContext.chromiumLauncher, same(fakeLauncher));
+      expect(chromiumLauncherEvaluations, 1);
+
+      expect(webContext.webWorkflow, same(fakeWorkflow));
+      expect(webContext.webWorkflow, same(fakeWorkflow));
+      expect(webWorkflowEvaluations, 1);
+    });
+
+    test('ToolDependencies.bootstrap asserts if both webContext and webFlutterDeviceBuilder are provided', () async {
+      await expectLater(
+        () => ToolDependencies.bootstrap(
+          templateRenderer: FakeTemplateRenderer(),
+          webContext: FakeWebContext(),
+          webFlutterDeviceBuilder: (
+            Device device, {
+            required Object buildInfo,
+            required Object developmentShaderCompiler,
+            required Object flutterProject,
+            required Object? generator,
+            required Object targetPlatform,
+            required ToolContext toolContext,
+            Map<String, Object?> platformArgs = const <String, Object?>{},
+            Object? urlTunneller,
+            String? userIdentifier,
+            Object? webConfig,
+          }) => throw UnimplementedError(),
+        ),
+        throwsAssertionError,
+      );
+    });
+  });
+
+  group('ToolDependencies providers and ToolDependencies.from', () {
+    late MemoryFileSystem fs;
+    late BufferLogger logger;
+    late FakePlatform platform;
+    late FakeProcessManager processManager;
+
+    setUp(() {
+      fs = MemoryFileSystem.test();
+      logger = BufferLogger.test();
+      platform = FakePlatform(
+        environment: <String, String>{'FLUTTER_ROOT': '/flutter', 'HOME': '/home/user'},
+      );
+      processManager = FakeProcessManager.any();
+      fs.directory('/flutter/packages/flutter_tools').createSync(recursive: true);
+      fs.file('/pubspec.yaml').createSync();
+    });
+
+    test('smoke test reads every lazy and eager provider on bootstrap without cycles', () async {
+      final ToolDependencies deps = await ToolDependencies.bootstrap(
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+        templateRenderer: FakeTemplateRenderer(),
+      );
+
+      // Read every lazy service getter to detect any LateInitializationError cycles.
+      expect(deps.androidBuilder, isNotNull);
+      expect(() => deps.androidSdkLocator.androidSdk, returnsNormally);
+      expect(() => deps.androidStudioLocator.androidStudio, returnsNormally);
+      expect(deps.applicationPackageFactory, isNotNull);
+      expect(deps.cocoaPods, isNotNull);
+      expect(deps.cocoapodsValidator, isNotNull);
+      expect(deps.deviceManager, isNotNull);
+      expect(deps.doctor, isNotNull);
+      expect(deps.emulatorManager, isNotNull);
+      expect(deps.gradleUtils, isNotNull);
+      expect(deps.iosSimulatorUtils, isNotNull);
+      expect(deps.iosWorkflow, isNotNull);
+      expect(() => deps.javaLocator.java, returnsNormally);
+      expect(deps.plistParser, isNotNull);
+      expect(deps.pub, isNotNull);
+      expect(deps.visualStudio, isNotNull);
+      expect(deps.xcdevice, isNotNull);
+      expect(deps.xcode, isNotNull);
+      expect(deps.xcodeProjectInterpreter, isNotNull);
+
+      // Verify legacy context wrappers return the same cached instances.
+      expect(deps.androidContext.androidSdk, same(deps.androidSdkLocator.androidSdk));
+      expect(deps.androidContext.androidStudio, same(deps.androidStudioLocator.androidStudio));
+      expect(deps.androidContext.gradleUtils, same(deps.gradleUtils));
+      expect(deps.androidContext.java, same(deps.javaLocator.java));
+      expect(deps.appleContext.cocoaPods, same(deps.cocoaPods));
+      expect(deps.appleContext.cocoapodsValidator, same(deps.cocoapodsValidator));
+      expect(deps.appleContext.iosSimulatorUtils, same(deps.iosSimulatorUtils));
+      expect(deps.appleContext.iosWorkflow, same(deps.iosWorkflow));
+      expect(deps.appleContext.plistParser, same(deps.plistParser));
+      expect(deps.appleContext.xcdevice, same(deps.xcdevice));
+      expect(deps.appleContext.xcode, same(deps.xcode));
+      expect(deps.appleContext.xcodeProjectInterpreter, same(deps.xcodeProjectInterpreter));
+
+      // Verify optional providers remain nullable without silent NoOp defaults.
+      expect(deps.flutterHookRunner, isNull);
+      expect(deps.nativeAssetsBuilder, isNull);
+      expect(deps.webRunnerFactory, isNull);
+    });
+
+    test('visualStudio returns a cached instance unless overridden', () async {
+      final ToolDependencies deps = await ToolDependencies.bootstrap(
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+        templateRenderer: FakeTemplateRenderer(),
+      );
+
+      final VisualStudio first = deps.visualStudio;
+      final VisualStudio second = deps.visualStudio;
+      expect(identical(first, second), isTrue);
+
+      final override = _FakeVisualStudio();
+      final ToolDependencies overriddenDeps = await ToolDependencies.bootstrap(
+        fs: fs,
+        logger: logger,
+        platform: platform,
+        processManager: processManager,
+        templateRenderer: FakeTemplateRenderer(),
+        visualStudio: override,
+      );
+      expect(overriddenDeps.visualStudio, same(override));
+    });
+
+    test('ToolDependencies.from preserves laziness and propagates fs override', () async {
+      var sdkEvaluations = 0;
+      var cocoaPodsEvaluations = 0;
+
+      final base = ToolDependencies(
+        analytics: const NoOpAnalytics(),
+        androidBuilder: FakeToolDependencies().androidBuilder,
+        androidContext: AndroidContext(
+          androidSdkBuilder: () {
+            sdkEvaluations++;
+            return FakeAndroidSdk();
+          },
+          androidStudioBuilder: () => null,
+          gradleUtilsBuilder: FakeGradleUtils.new,
+          javaBuilder: () => null,
+        ),
+        androidWorkflow: FakeToolDependencies().androidWorkflow,
+        appleContext: AppleContext(
+          cocoaPodsBuilder: () {
+            cocoaPodsEvaluations++;
+            return FakeCocoaPods();
+          },
+          cocoapodsValidatorBuilder: FakeCocoaPodsValidator.new,
+          iosSimulatorUtilsBuilder: FakeIOSSimulatorUtils.new,
+          iosWorkflowBuilder: FakeIOSWorkflow.new,
+          plistParserBuilder: FakePlistParser.new,
+          xcdeviceBuilder: FakeXCDevice.new,
+          xcodeBuilder: FakeXcode.new,
+          xcodeProjectInterpreterBuilder: FakeXcodeProjectInterpreter.new,
+        ),
+        applicationPackageFactory: FakeToolDependencies().applicationPackageFactory,
+        assetBundleFactory: FakeToolDependencies().assetBundleFactory,
+        buildSystem: FakeBuildSystem(),
+        buildTargets: FakeBuildTargets(),
+        crashReporter: FakeCrashReporter(),
+        deviceManager: FakeDeviceManager(),
+        devtoolsLauncher: FakeDevtoolsLauncher(),
+        doctor: FakeDoctor(),
+        emulatorManager: FakeEmulatorManager(),
+        extensionBuildManager: FakeToolDependencies().extensionBuildManager,
+        extensionCleanManager: FakeToolDependencies().extensionCleanManager,
+        extensionManager: FakeExtensionManager(),
+        featureFlags: TestFeatureFlags(),
+        macOSWorkflow: FakeToolDependencies().macOSWorkflow,
+        mdnsVmServiceDiscovery: FakeToolDependencies().mdnsVmServiceDiscovery,
+        pub: FakeToolDependencies().pub,
+        templateLocator: FakeToolDependencies().templateLocator,
+        templateRenderer: FakeTemplateRenderer(),
+        toolContext: FakeToolContext(fs: fs, platform: platform),
+        webContext: FakeWebContext(),
+        windowsWorkflow: FakeToolDependencies().windowsWorkflow,
+      );
+
+      final overrideFs = MemoryFileSystem.test();
+      final wrapped = _FsOverrideToolDependencies(base, fsOverride: overrideFs);
+      final execDeps = ExecutableToolDependencies(base);
+
+      expect(execDeps, isA<RunToolContext>());
+      expect(sdkEvaluations, 0);
+      expect(cocoaPodsEvaluations, 0);
+
+      expect(wrapped.fs, same(overrideFs));
+      overrideFs.directory('/work/override_check_01').createSync(recursive: true);
+      final Directory uniqueDir = wrapped.fileSystemUtils.getUniqueDirectory(
+        overrideFs.directory('/work'),
+        'override_check',
+      );
+      expect(uniqueDir.fileSystem, same(overrideFs));
+      expect(uniqueDir.basename, 'override_check_02');
+
+      expect(wrapped.androidSdkLocator, same(base.androidSdkLocator));
+      expect(wrapped.androidSdkLocator.androidSdk, same(base.androidSdkLocator.androidSdk));
+      expect(sdkEvaluations, 1);
+      expect(execDeps.cocoaPods, same(base.cocoaPods));
+      expect(cocoaPodsEvaluations, 1);
+    });
+
+    test('AndroidSdkLocator, AndroidStudioLocator, and JavaLocator support lazy memoization and fixed values', () {
+      var sdkCalls = 0;
+      final fakeSdk = FakeAndroidSdk();
+      final lazySdk = AndroidSdkLocator(() {
+        sdkCalls++;
+        return fakeSdk;
+      });
+      expect(sdkCalls, 0);
+      expect(lazySdk.androidSdk, same(fakeSdk));
+      expect(lazySdk.androidSdk, same(fakeSdk));
+      expect(sdkCalls, 1);
+      expect(const AndroidSdkLocator.fixed(null).androidSdk, isNull);
+      expect(AndroidSdkLocator.fixed(fakeSdk).androidSdk, same(fakeSdk));
+
+      var studioCalls = 0;
+      final fakeStudio = FakeAndroidStudio();
+      final lazyStudio = AndroidStudioLocator(() {
+        studioCalls++;
+        return fakeStudio;
+      });
+      expect(studioCalls, 0);
+      expect(lazyStudio.androidStudio, same(fakeStudio));
+      expect(lazyStudio.androidStudio, same(fakeStudio));
+      expect(studioCalls, 1);
+      expect(const AndroidStudioLocator.fixed(null).androidStudio, isNull);
+      expect(AndroidStudioLocator.fixed(fakeStudio).androidStudio, same(fakeStudio));
+
+      var javaCalls = 0;
+      final fakeJava = FakeJava();
+      final lazyJava = JavaLocator(() {
+        javaCalls++;
+        return fakeJava;
+      });
+      expect(javaCalls, 0);
+      expect(lazyJava.java, same(fakeJava));
+      expect(lazyJava.java, same(fakeJava));
+      expect(javaCalls, 1);
+      expect(const JavaLocator.fixed(null).java, isNull);
+      expect(JavaLocator.fixed(fakeJava).java, same(fakeJava));
+    });
+  });
+
+  group('TestFlutterCommandContext bases', () {
+    test('provides hermetic base defaults and shares instances across from()', () {
+      final base = TestFlutterCommandContext();
+      expect(base.signals, isA<FakeSignals>());
+      expect(base.toolContext.fs, same(base.fs));
+      expect(base.toolContext.logger, same(base.logger));
+      expect(base.toolContext.cache, same(base.cache));
+      expect(base.toolContext.signals, same(base.signals));
+      expect(
+        () => base.toolContext.processManager.runSync(<String>['echo', 'hi']),
+        throwsA(isA<TestFailure>()),
+      );
+
+      final pubCtx = TestPubAndToolingCommandContext.from(base);
+      expect(pubCtx.fs, same(base.fs));
+      expect(pubCtx.logger, same(base.logger));
+      expect(pubCtx.appleContext.cocoaPods, same(pubCtx.cocoaPods));
+      expect(pubCtx.androidContext.gradleUtils, same(pubCtx.gradleUtils));
+
+      final devicesCtx = TestTargetDevicesCommandContext.from(base);
+      expect(devicesCtx.fs, same(base.fs));
+      expect(devicesCtx.deviceManager, isNotNull);
+      expect(devicesCtx.doctor, isNotNull);
+
+      final bothCtx = TestPubAndTargetDevicesCommandContext.from(pubCtx);
+      expect(bothCtx.cocoaPods, same(pubCtx.cocoaPods));
+      expect(bothCtx.pub, same(pubCtx.pub));
+
+      final runnerCtx = TestFlutterCommandRunnerContext.from(devicesCtx);
+      expect(runnerCtx.deviceManager, same(devicesCtx.deviceManager));
+      expect(runnerCtx.doctor, same(devicesCtx.doctor));
+      expect(runnerCtx.toolContext.artifacts, same(runnerCtx.artifacts));
+    });
+  });
+}
+
+class _FakeVisualStudio extends Fake implements VisualStudio {}
+
+class _FsOverrideToolDependencies extends ToolDependencies {
+  _FsOverrideToolDependencies(super.other, {required this._fsOverride}) : super.from();
+
+  final FileSystem _fsOverride;
+
+  @override
+  FileSystem get fs => _fsOverride;
 }

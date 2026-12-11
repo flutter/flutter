@@ -5,10 +5,13 @@
 import 'package:meta/meta.dart';
 
 import '../android/android_builder.dart';
+import '../artifacts.dart';
+import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../context/tool_context.dart';
+import '../base/process.dart';
+import '../base/terminal.dart';
 import '../project.dart';
 import '../project_validator.dart';
 import '../runner/flutter_command.dart';
@@ -19,12 +22,22 @@ import 'android_analyze.dart';
 import 'ios_analyze.dart';
 import 'validate_project.dart';
 
-class AnalyzeCommand extends FlutterCommand {
+/// Dependencies required by [AnalyzeCommand].
+abstract interface class AnalyzeCommandContext
+    implements
+        AndroidBuilderProvider,
+        ArtifactsProvider,
+        BotDetectorProvider,
+        ProcessManagerProvider,
+        PubAndToolingCommandContext,
+        TerminalProvider {}
+
+class AnalyzeCommand extends FlutterCommand<AnalyzeCommandContext>
+    with PubAndToolingCommandMixin<AnalyzeCommandContext> {
   AnalyzeCommand({
     required this._allProjectValidators,
     required this._suppressAnalytics,
-    required super.toolContext,
-    this._androidBuilder,
+    required super.context,
     bool verboseHelp = false,
     this.workingDirectory,
   }) {
@@ -83,7 +96,32 @@ class AnalyzeCommand extends FlutterCommand {
       hide: !verboseHelp,
       help: 'Also output the analysis time.',
     );
-    argParser.addFlag('plugins', defaultsTo: true, help: 'Whether to enable analyzer plugins.');
+    argParser.addFlag(
+      'plugins',
+      defaultsTo: null,
+      help: 'Use analyzer plugins. Defaults to true when running on CI.',
+    );
+    argParser.addFlag(
+      'trust-plugins',
+      negatable: false,
+      help:
+          'Trust the analyzer plugins specified in analysis options, '
+          'with their current contents, to execute code.',
+    );
+    argParser.addFlag(
+      'always-trust-plugins',
+      negatable: false,
+      help:
+          'Always trust the analyzer plugins specified in analysis options '
+          'to execute code.',
+    );
+    argParser.addFlag(
+      'never-trust-plugins',
+      negatable: false,
+      help:
+          'Never trust the analyzer plugins specified in analysis options '
+          'to execute code.',
+    );
 
     CommonOptions.pub.addTo(argParser);
 
@@ -193,7 +231,6 @@ class AnalyzeCommand extends FlutterCommand {
   final Directory? workingDirectory;
 
   final List<ProjectValidator> _allProjectValidators;
-  final AndroidBuilder? _androidBuilder;
   final bool _suppressAnalytics;
 
   @override
@@ -216,7 +253,7 @@ class AnalyzeCommand extends FlutterCommand {
     }
 
     // Or we're not in a project directory.
-    if (!toolContext.fs.file('pubspec.yaml').existsSync()) {
+    if (!context.fs.file('pubspec.yaml').existsSync()) {
       return false;
     }
 
@@ -236,8 +273,23 @@ class AnalyzeCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(:FileSystem fs, :Logger logger, :FlutterProjectFactory projectFactory) =
-        toolContext;
+    final AnalyzeCommandContext(
+      :FileSystem fs,
+      :Logger logger,
+      :FlutterProjectFactory projectFactory,
+    ) = context;
+
+    final int trustFlagCount = <bool>[
+      boolArg('trust-plugins'),
+      boolArg('always-trust-plugins'),
+      boolArg('never-trust-plugins'),
+    ].where((bool flag) => flag).length;
+    if (trustFlagCount > 1) {
+      throwToolExit(
+        'Cannot specify more than one of "--trust-plugins", '
+        '"--always-trust-plugins", and "--never-trust-plugins".',
+      );
+    }
 
     if (boolArg('android')) {
       final AndroidAnalyzeOption option;
@@ -272,7 +324,7 @@ class AnalyzeCommand extends FlutterCommand {
         directoryPath = items.first;
       }
       await AndroidAnalyze(
-        androidBuilder: _androidBuilder,
+        androidBuilder: context.androidBuilder,
         fileSystem: fs,
         option: option,
         userPath: directoryPath,
@@ -346,7 +398,7 @@ class AnalyzeCommand extends FlutterCommand {
       }
       return ValidateProject(
         allProjectValidators: _allProjectValidators,
-        toolContext: toolContext,
+        toolContext: context.toolContext,
         userPath: directoryPath,
         machine: outputMachineFormat,
       ).run();
@@ -356,14 +408,14 @@ class AnalyzeCommand extends FlutterCommand {
         runner!.getRepoPackages(),
         analytics: analytics,
         suppressAnalytics: _suppressAnalytics,
-        toolContext: toolContext,
+        toolContext: context.toolContext,
       ).analyze();
     } else {
       await AnalyzeOnce(
         argResults!,
         runner!.getRepoPackages(),
         suppressAnalytics: _suppressAnalytics,
-        toolContext: toolContext,
+        toolContext: context.toolContext,
         workingDirectory: workingDirectory,
       ).analyze();
     }

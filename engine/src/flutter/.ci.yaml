@@ -34,7 +34,7 @@ platform_properties:
       os: Mac-15.7|Mac-26.6
       $flutter/osx_sdk : >-
         {
-          "sdk_version": "17c52"
+          "sdk_version": "27b52"
         }
   windows:
     properties:
@@ -74,7 +74,7 @@ targets:
       config_name: linux_android_emulator
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
     timeout: 90
 
@@ -246,7 +246,7 @@ targets:
       config_name: linux_host_engine
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
     # Do not remove(https://github.com/flutter/flutter/issues/144644)
     # Scheduler will fail to get the platform
@@ -287,7 +287,7 @@ targets:
       config_name: linux_host_engine_test
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
     # Do not remove(https://github.com/flutter/flutter/issues/144644)
     # Scheduler will fail to get the platform
@@ -489,11 +489,11 @@ targets:
       config_name: mac_host_engine
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       $flutter/osx_sdk : >-
         {
-          "sdk_version": "17c52"
+          "sdk_version": "27b52"
         }
     # Do not remove(https://github.com/flutter/flutter/issues/144644)
     # Scheduler will fail to get the platform
@@ -558,8 +558,22 @@ targets:
       cpu: arm64
       $flutter/osx_sdk: >-
         {
-          "sdk_version": "17c52",
-          "runtime_versions": ["ios-26-2_17c52"]
+          "sdk_version": "27b52",
+          "runtime_versions": ["ios-27-2_27b52"]
+        }
+
+  # Runs the iOS tests with the iOS embedder API enabled.
+  # See https://github.com/flutter/flutter/issues/112232.
+  - name: Mac mac_ios_debug_unopt_sim_arm64_embedder_api
+    recipe: engine_v2/builder
+    timeout: 120
+    properties:
+      config_name: mac_ios_debug_unopt_sim_arm64_embedder_api
+      cpu: arm64
+      $flutter/osx_sdk: >-
+        {
+          "sdk_version": "27b52",
+          "runtime_versions": ["ios-27-2_27b52"]
         }
 
   - name: Mac mac_ios_debug_unopt_sim_arm64_extension_safe
@@ -570,8 +584,8 @@ targets:
       cpu: arm64
       $flutter/osx_sdk: >-
         {
-          "sdk_version": "17c52",
-          "runtime_versions": ["ios-26-2_17c52"]
+          "sdk_version": "27b52",
+          "runtime_versions": ["ios-27-2_27b52"]
         }
 
   - name: Mac mac_ios_engine
@@ -583,7 +597,7 @@ targets:
       config_name: mac_ios_engine
       $flutter/osx_sdk : >-
         {
-          "sdk_version": "17c52"
+          "sdk_version": "27b52"
         }
     # Do not remove(https://github.com/flutter/flutter/issues/144644)
     # Scheduler will fail to get the platform
@@ -603,7 +617,7 @@ targets:
       config_name: mac_ios_engine_ddm
       $flutter/osx_sdk : >-
         {
-          "sdk_version": "17c52"
+          "sdk_version": "27b52"
         }
     # Do not remove(https://github.com/flutter/flutter/issues/144644)
     # Scheduler will fail to get the platform

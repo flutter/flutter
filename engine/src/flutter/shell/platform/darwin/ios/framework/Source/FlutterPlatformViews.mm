@@ -7,6 +7,7 @@
 #import <WebKit/WebKit.h>
 
 #include "flutter/fml/platform/darwin/cf_utils.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/ios_surface.h"
 
 FLUTTER_ASSERT_ARC
@@ -138,6 +139,12 @@ static BOOL _preparedOnce = NO;
   return NO;
 }
 
+// This view only positions and clips the platform view, so it never takes a touch itself.
+- (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
+  UIView* view = [super hitTest:point withEvent:event];
+  return view == self ? nil : view;
+}
+
 - (void)applyBlurBackdropFilters:(NSArray<PlatformViewFilter*>*)filters {
   FML_DCHECK(self.filters.count == self.backdropFilterSubviews.count);
   if (self.filters.count == 0 && filters.count == 0) {
@@ -196,15 +203,16 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
 
 @interface FlutterClippingMaskView ()
 
-// A `CATransform3D` matrix represnts a scale transform that revese UIScreen.scale.
+// A `CATransform3D` matrix that represents a scale transform that reverses the device pixel ratio.
 //
 // The transform matrix passed in clipRect/clipRRect/clipPath methods are in device coordinate
-// space. The transfrom matrix concats `reverseScreenScale` to create a transform matrix in the iOS
-// logical coordinates (points).
+// space. The transfrom matrix concats `reverseDevicePixelRatio` to create a transform matrix in the
+// iOS logical coordinates (points).
 //
-// See https://developer.apple.com/documentation/uikit/uiscreen/1617836-scale?language=objc for
-// information about screen scale.
-@property(nonatomic) CATransform3D reverseScreenScale;
+// The device pixel ratio is the number of physical pixels per point. See
+// https://developer.apple.com/documentation/uikit/uiscreen/1617836-scale?language=objc for
+// information about screen scale, which is the device pixel ratio of a screen.
+@property(nonatomic) CATransform3D reverseDevicePixelRatio;
 
 - (fml::CFRef<CGPathRef>)getTransformedPath:(CGPathRef)path matrix:(CATransform3D)matrix;
 
@@ -217,13 +225,14 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
-  return [self initWithFrame:frame screenScale:[UIScreen mainScreen].scale];
+  return [self initWithFrame:frame devicePixelRatio:[UIScreen mainScreen].scale];
 }
 
-- (instancetype)initWithFrame:(CGRect)frame screenScale:(CGFloat)screenScale {
+- (instancetype)initWithFrame:(CGRect)frame devicePixelRatio:(CGFloat)devicePixelRatio {
   if (self = [super initWithFrame:frame]) {
     self.backgroundColor = UIColor.clearColor;
-    _reverseScreenScale = CATransform3DMakeScale(1 / screenScale, 1 / screenScale, 1);
+    _reverseDevicePixelRatio =
+        CATransform3DMakeScale(1 / devicePixelRatio, 1 / devicePixelRatio, 1);
     rectSoFar_ = self.bounds;
     containsNonRectPath_ = NO;
   }
@@ -291,7 +300,7 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
 - (void)clipRect:(CGRect)clipRect matrix:(CATransform3D)matrix {
   fml::CFRef<CGPathRef> path(CGPathCreateWithRect(clipRect, nil));
   // The `matrix` is based on the physical pixels, convert it to UIKit points.
-  CATransform3D matrixInPoints = CATransform3DConcat(matrix, _reverseScreenScale);
+  CATransform3D matrixInPoints = CATransform3DConcat(matrix, _reverseDevicePixelRatio);
   paths_.push_back([self getTransformedPath:path matrix:matrixInPoints]);
   CGAffineTransform affine = [self affineWithMatrix:matrixInPoints];
   // Make sure the rect is not rotated (only translated or scaled).
@@ -368,7 +377,7 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
       pathRef.Reset(mutablePathRef);
     }
     // The `matrix` is based on the physical pixels, convert it to UIKit points.
-    CATransform3D matrixInPoints = CATransform3DConcat(matrix, _reverseScreenScale);
+    CATransform3D matrixInPoints = CATransform3DConcat(matrix, _reverseDevicePixelRatio);
     // TODO(cyanglaz): iOS does not seem to support hard edge on CAShapeLayer. It clearly stated
     // that the CAShaperLayer will be drawn antialiased. Need to figure out a way to do the hard
     // edge clipping on iOS.
@@ -380,7 +389,7 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
   containsNonRectPath_ = YES;
 
   // The `matrix` is based on the physical pixels, convert it to UIKit points.
-  CATransform3D matrixInPoints = CATransform3DConcat(matrix, _reverseScreenScale);
+  CATransform3D matrixInPoints = CATransform3DConcat(matrix, _reverseDevicePixelRatio);
   paths_.push_back([self getTransformedPath:path matrix:matrixInPoints]);
 }
 
@@ -420,15 +429,17 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
   return self;
 }
 
-- (FlutterClippingMaskView*)getMaskViewWithFrame:(CGRect)frame {
+- (FlutterClippingMaskView*)getMaskViewWithFrame:(CGRect)frame
+                                devicePixelRatio:(CGFloat)devicePixelRatio {
   FML_DCHECK(self.pool.count <= self.capacity);
   if (self.pool.count == 0) {
     // The pool is empty, alloc a new one.
-    return [[FlutterClippingMaskView alloc] initWithFrame:frame
-                                              screenScale:UIScreen.mainScreen.scale];
+    return [[FlutterClippingMaskView alloc] initWithFrame:frame devicePixelRatio:devicePixelRatio];
   }
   FlutterClippingMaskView* maskView = [self.pool anyObject];
   maskView.frame = frame;
+  maskView.reverseDevicePixelRatio =
+      CATransform3DMakeScale(1 / devicePixelRatio, 1 / devicePixelRatio, 1);
   [maskView reset];
   [self.pool removeObject:maskView];
   return maskView;
@@ -589,12 +600,12 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
   }
   CGPoint pointInFlutterView = [self convertPoint:point toView:self.flutterViewController.view];
   // Consult the framework on if the touch should be handled by the platform view.
-  // If NO, the touch is handled by a Flutter widget and should be blocked (by returning self).
+  // If NO, Flutter UI covers the platform view at this point, so hit-testing continues behind it.
   // If YES, the touch should continue to the standard hit-testing (through super), allowing the
   // touch to be delivered to the underlying native platform view or one of its subviews.
   if (![self.flutterViewController
           platformViewShouldAcceptTouchAtTouchBeganLocation:pointInFlutterView]) {
-    return self;
+    return nil;
   }
 
   return [super hitTest:point withEvent:event];
@@ -647,10 +658,11 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
         // we want to set the state of the `DelayingGesureRecognizer` to
         // `UIGestureRecognizerStateEnded` as soon as possible.
         self.delayingRecognizer.state = UIGestureRecognizerStateEnded;
-      } else {
-        // If touchesEnded of the `DelayingGesureRecognizer` has not been invoked,
-        // We will set a flag to notify the `DelayingGesureRecognizer` to set the state to
-        // `UIGestureRecognizerStateEnded` when touchesEnded is called.
+      } else if (self.delayingRecognizer.numberOfTouches > 0) {
+        // A touch is in progress, so we set a flag to notify the `DelayingGesureRecognizer` to set
+        // the state to `UIGestureRecognizerStateEnded` when touchesEnded is called.
+        // TODO(cbracken): Remove this check once the framework stops rejecting touches that the
+        // platform view never received. https://github.com/flutter/flutter/issues/198280
         self.delayingRecognizer.shouldEndInNextTouchesEnded = YES;
       }
       break;
@@ -840,7 +852,4 @@ static BOOL AreAllCornersSame(FlutterPlatformViewCornerRadii radii) {
         (UIGestureRecognizer*)otherGestureRecognizer {
   return YES;
 }
-@end
-
-@implementation PendingRRectClip
 @end

@@ -4,7 +4,6 @@
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/asset.dart';
-import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -17,19 +16,17 @@ import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
 import 'package:flutter_tools/src/template.dart';
-import 'package:flutter_tools/src/vmservice.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../src/common.dart';
-import '../src/context.dart';
 import '../src/fakes.dart';
 import '../src/test_build_system.dart';
 import 'hot_shared.dart';
 
 void main() {
-  testWithoutContext('defaultReloadSourcesHelper() handles empty DeviceReloadReports)', () {
+  test('defaultReloadSourcesHelper() handles empty DeviceReloadReports)', () {
     defaultReloadSourcesHelper(
       _FakeHotRunner(),
       <FlutterDevice?>[_FakeFlutterDevice()],
@@ -52,118 +49,97 @@ void main() {
       fileSystem = MemoryFileSystem.test();
     });
 
-    testUsingContext(
-      'kills the test device',
-      () async {
-        final runner = HotRunner(
-          <FlutterDevice>[flutterDevice],
-          applicationPackageFactory: FlutterApplicationPackageFactory(
-            androidSdkBuilder: () => null,
-            plistParserBuilder: FakePlistParser.new,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
-          ),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: AssetBundleFactory.defaultInstance(
-            fileSystem: fileSystem,
-            flutterRoot: getFlutterRoot(),
-            logger: BufferLogger.test(),
-            platform: FakePlatform(),
-          ),
-          buildTargets: const BuildTargetsImpl(),
-          featureFlags: TestFeatureFlags(),
-          target: 'main.dart',
-          debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+    test('kills the test device', () async {
+      final runner = HotRunner(
+        <FlutterDevice>[flutterDevice],
+        applicationPackageFactory: FlutterApplicationPackageFactory(
+          androidSdkBuilder: () => null,
+          plistParserBuilder: FakePlistParser.new,
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
-          xcode: null,
-          analytics: _FakeAnalytics(),
-        );
+        ),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fileSystem,
+          flutterRoot: getFlutterRoot(),
+          logger: BufferLogger.test(),
+          platform: FakePlatform(),
+        ),
+        buildTargets: const BuildTargetsImpl(),
+        featureFlags: TestFeatureFlags(),
+        target: 'main.dart',
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+        toolContext: FakeToolContext(fs: fileSystem),
+        xcode: null,
+        analytics: _FakeAnalytics(),
+      );
 
-        await runner.run();
-        await runner.cleanupAfterSignal();
-        expect(flutterDevice.wasExited, true);
-        expect((flutterDevice.device.dds as FakeDartDevelopmentService).wasShutdown, true);
-      },
-      overrides: <Type, Generator>{
-        FileSystem: () => fileSystem,
-        ProcessManager: FakeProcessManager.empty,
-      },
-    );
+      await runner.run();
+      await runner.cleanupAfterSignal();
+      expect(flutterDevice.wasExited, true);
+      expect((flutterDevice.device.dds as FakeDartDevelopmentService).wasShutdown, true);
+    });
 
-    testUsingContext(
-      'kill with a detach keeps the test device running',
-      () async {
-        final runner = HotRunner(
-          <FlutterDevice>[flutterDevice],
-          applicationPackageFactory: FlutterApplicationPackageFactory(
-            androidSdkBuilder: () => null,
-            plistParserBuilder: FakePlistParser.new,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
-          ),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: AssetBundleFactory.defaultInstance(
-            fileSystem: fileSystem,
-            flutterRoot: getFlutterRoot(),
-            logger: BufferLogger.test(),
-            platform: FakePlatform(),
-          ),
-          buildTargets: const BuildTargetsImpl(),
-          featureFlags: TestFeatureFlags(),
-          target: 'main.dart',
-          debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+    test('kill with a detach keeps the test device running', () async {
+      final runner = HotRunner(
+        <FlutterDevice>[flutterDevice],
+        applicationPackageFactory: FlutterApplicationPackageFactory(
+          androidSdkBuilder: () => null,
+          plistParserBuilder: FakePlistParser.new,
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
-          xcode: null,
-          analytics: _FakeAnalytics(),
-        );
+        ),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fileSystem,
+          flutterRoot: getFlutterRoot(),
+          logger: BufferLogger.test(),
+          platform: FakePlatform(),
+        ),
+        buildTargets: const BuildTargetsImpl(),
+        featureFlags: TestFeatureFlags(),
+        target: 'main.dart',
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+        toolContext: FakeToolContext(fs: fileSystem),
+        xcode: null,
+        analytics: _FakeAnalytics(),
+      );
 
-        await runner.run();
-        await runner.detach();
-        await runner.cleanupAfterSignal();
-        expect(flutterDevice.wasExited, false);
-      },
-      overrides: <Type, Generator>{
-        FileSystem: () => fileSystem,
-        ProcessManager: FakeProcessManager.empty,
-      },
-    );
+      await runner.run();
+      await runner.detach();
+      await runner.cleanupAfterSignal();
+      expect(flutterDevice.wasExited, false);
+    });
 
-    testUsingContext(
-      'kill on an attached device keeps the test device running',
-      () async {
-        final runner = HotRunner(
-          <FlutterDevice>[flutterDevice],
-          applicationPackageFactory: FlutterApplicationPackageFactory(
-            androidSdkBuilder: () => null,
-            plistParserBuilder: FakePlistParser.new,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
-          ),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: AssetBundleFactory.defaultInstance(
-            fileSystem: fileSystem,
-            flutterRoot: getFlutterRoot(),
-            logger: BufferLogger.test(),
-            platform: FakePlatform(),
-          ),
-          buildTargets: const BuildTargetsImpl(),
-          featureFlags: TestFeatureFlags(),
-          target: 'main.dart',
-          debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+    test('kill on an attached device keeps the test device running', () async {
+      final runner = HotRunner(
+        <FlutterDevice>[flutterDevice],
+        applicationPackageFactory: FlutterApplicationPackageFactory(
+          androidSdkBuilder: () => null,
+          plistParserBuilder: FakePlistParser.new,
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
-          xcode: null,
-          analytics: _FakeAnalytics(),
-        );
+        ),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fileSystem,
+          flutterRoot: getFlutterRoot(),
+          logger: BufferLogger.test(),
+          platform: FakePlatform(),
+        ),
+        buildTargets: const BuildTargetsImpl(),
+        featureFlags: TestFeatureFlags(),
+        target: 'main.dart',
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+        toolContext: FakeToolContext(fs: fileSystem),
+        xcode: null,
+        analytics: _FakeAnalytics(),
+      );
 
-        await runner.attach();
-        await runner.cleanupAfterSignal();
-        expect(flutterDevice.wasExited, false);
-      },
-      overrides: <Type, Generator>{
-        FileSystem: () => fileSystem,
-        ProcessManager: FakeProcessManager.empty,
-      },
-    );
+      await runner.attach();
+      await runner.cleanupAfterSignal();
+      expect(flutterDevice.wasExited, false);
+    });
   });
 
   group('multiple target devices', () {
@@ -178,49 +154,42 @@ void main() {
       fileSystem = MemoryFileSystem.test();
     });
 
-    testUsingContext(
-      'regression test for https://github.com/flutter/flutter/issues/179857',
-      () async {
-        final runner = HotRunner(
-          flutterDevices,
-          applicationPackageFactory: FlutterApplicationPackageFactory(
-            androidSdkBuilder: () => null,
-            plistParserBuilder: FakePlistParser.new,
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-            toolContext: FakeToolContext(fs: fileSystem),
-          ),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          assetBundleFactory: AssetBundleFactory.defaultInstance(
-            fileSystem: fileSystem,
-            flutterRoot: getFlutterRoot(),
-            logger: BufferLogger.test(),
-            platform: FakePlatform(),
-          ),
-          buildTargets: const BuildTargetsImpl(),
-          featureFlags: TestFeatureFlags(),
-          target: 'main.dart',
-          debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+    test('regression test for https://github.com/flutter/flutter/issues/179857', () async {
+      final runner = HotRunner(
+        flutterDevices,
+        applicationPackageFactory: FlutterApplicationPackageFactory(
+          androidSdkBuilder: () => null,
+          plistParserBuilder: FakePlistParser.new,
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
-          xcode: null,
-          analytics: _FakeAnalytics(),
-        );
+        ),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fileSystem,
+          flutterRoot: getFlutterRoot(),
+          logger: BufferLogger.test(),
+          platform: FakePlatform(),
+        ),
+        buildTargets: const BuildTargetsImpl(),
+        featureFlags: TestFeatureFlags(),
+        target: 'main.dart',
+        debuggingOptions: DebuggingOptions.disabled(BuildInfo.debug),
+        toolContext: FakeToolContext(fs: fileSystem),
+        xcode: null,
+        analytics: _FakeAnalytics(),
+      );
 
-        await runner.run();
-        await runner.cleanupAfterSignal();
+      await runner.run();
+      await runner.cleanupAfterSignal();
 
-        // Providing multiple Flutter devices should result in the target platform being set to
-        // 'multiple', which we use to report analytics.
-        expect(runner.targetPlatformName, 'multiple');
-        for (final flutterDevice in flutterDevices) {
-          expect(flutterDevice.wasExited, true);
-          expect((flutterDevice.device.dds as FakeDartDevelopmentService).wasShutdown, true);
-        }
-      },
-      overrides: <Type, Generator>{
-        FileSystem: () => fileSystem,
-        ProcessManager: FakeProcessManager.empty,
-      },
-    );
+      // Providing multiple Flutter devices should result in the target platform being set to
+      // 'multiple', which we use to report analytics.
+      expect(runner.targetPlatformName, 'multiple');
+      for (final flutterDevice in flutterDevices) {
+        expect(flutterDevice.wasExited, true);
+        expect((flutterDevice.device.dds as FakeDartDevelopmentService).wasShutdown, true);
+      }
+    });
   });
 }
 
@@ -247,7 +216,10 @@ class _FakeFlutterDevice extends Fake implements FlutterDevice {
   final DevFS? devFS = _FakeDevFS();
 
   @override
-  final FlutterVmService? vmService = _FakeFlutterVmService();
+  Future<List<Future<vm_service.ReloadReport>>?> reloadDeviceSources(
+    String entryPath, {
+    bool? pause = false,
+  }) async => <Future<vm_service.ReloadReport>>[];
 }
 
 class _FakeHotCompatibleFlutterDevice extends Fake implements FlutterDevice {
@@ -263,6 +235,21 @@ class _FakeHotCompatibleFlutterDevice extends Fake implements FlutterDevice {
   ResidentCompiler? get generator => null;
 
   @override
+  bool get defersServiceProtocolConnection => false;
+
+  @override
+  bool get usesSharedDartPluginRegistry => true;
+
+  @override
+  Future<void> destroyDevFS() async {
+    await devFS?.destroy();
+    devFS = null;
+  }
+
+  @override
+  Future<void> dispose() async {}
+
+  @override
   Future<int> runHot({required HotRunner hotRunner, String? route}) async {
     return 0;
   }
@@ -276,21 +263,4 @@ class _FakeHotCompatibleFlutterDevice extends Fake implements FlutterDevice {
   }
 
   bool wasExited = false;
-}
-
-class _FakeFlutterVmService extends Fake implements FlutterVmService {
-  @override
-  final vm_service.VmService service = _FakeVmService();
-}
-
-class _FakeVmService extends Fake implements vm_service.VmService {
-  @override
-  Future<_FakeVm> getVM() async => _FakeVm();
-}
-
-class _FakeVm extends Fake implements vm_service.VM {
-  final _isolates = <vm_service.IsolateRef>[];
-
-  @override
-  List<vm_service.IsolateRef>? get isolates => _isolates;
 }

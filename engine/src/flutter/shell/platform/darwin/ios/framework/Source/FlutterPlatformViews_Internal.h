@@ -7,19 +7,16 @@
 
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterPlatformViews.h"
 
-#include <Metal/Metal.h>
+#import <UIKit/UIKit.h>
 
-#include "flutter/flow/surface.h"
-#include "flutter/fml/memory/weak_ptr.h"
-#include "flutter/fml/task_runner.h"
-#include "flutter/fml/trace_event.h"
-#include "flutter/impeller/base/thread_safety.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterChannels.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterPlugin.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewLayer.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewResponder.h"
-#include "flutter/shell/platform/darwin/ios/ios_context.h"
+
+@class FlutterPlatformViewsController;
+
+NS_ASSUME_NONNULL_BEGIN
 
 // A UIView that acts as a clipping mask for the |ChildClippingView|.
 //
@@ -31,7 +28,7 @@
 // is replaced with the alpha channel of the |FlutterClippingMaskView|.
 @interface FlutterClippingMaskView : UIView
 
-- (instancetype)initWithFrame:(CGRect)frame screenScale:(CGFloat)screenScale;
+- (instancetype)initWithFrame:(CGRect)frame devicePixelRatio:(CGFloat)devicePixelRatio;
 
 - (void)reset;
 
@@ -70,7 +67,11 @@
 - (instancetype)initWithCapacity:(NSInteger)capacity;
 
 // Reuse a maskView from the pool, or allocate a new one.
-- (FlutterClippingMaskView*)getMaskViewWithFrame:(CGRect)frame;
+//
+// `devicePixelRatio` is the number of physical pixels per point that the mask view converts its
+// clips with.
+- (FlutterClippingMaskView*)getMaskViewWithFrame:(CGRect)frame
+                                devicePixelRatio:(CGFloat)devicePixelRatio;
 
 // Insert the `maskView` into the pool.
 - (void)insertViewToPoolIfNeeded:(FlutterClippingMaskView*)maskView;
@@ -119,11 +120,12 @@
 //
 // Note: if the implementation of UIVisualEffectView changes in a way that affects the
 // implementation in `PlatformViewFilter`, this method will return nil.
-- (instancetype)initWithFrame:(CGRect)frame
-                   blurRadius:(CGFloat)blurRadius
-                 cornerRadius:(CGFloat)cornerRadius
-        isRoundedSuperellipse:(BOOL)isRoundedSuperellipse
-             visualEffectView:(UIVisualEffectView*)visualEffectView NS_DESIGNATED_INITIALIZER;
+- (nullable instancetype)initWithFrame:(CGRect)frame
+                            blurRadius:(CGFloat)blurRadius
+                          cornerRadius:(CGFloat)cornerRadius
+                 isRoundedSuperellipse:(BOOL)isRoundedSuperellipse
+                      visualEffectView:(UIVisualEffectView*)visualEffectView
+    NS_DESIGNATED_INITIALIZER;
 
 @end
 
@@ -156,10 +158,10 @@
 - (void)blockGesture;
 
 // Get embedded view
-- (UIView*)embeddedView;
+- (nullable UIView*)embeddedView;
 
 // Sets flutterAccessibilityContainer as this view's accessibilityContainer.
-@property(nonatomic, retain) id flutterAccessibilityContainer;
+@property(nonatomic, retain, nullable) id flutterAccessibilityContainer;
 @property(nonatomic, readonly) FlutterPlatformViewGestureRecognizersBlockingPolicy blockingPolicy;
 @end
 
@@ -177,6 +179,17 @@
 @property(nonatomic, readonly) NSObject<FlutterPlatformView>* view;
 @property(nonatomic, readonly) FlutterTouchInterceptingView* touchInterceptor;
 @property(nonatomic, readonly) UIView* rootView;
+
+/// The layer that this platform view was last composited with.
+///
+/// `FlutterPlatformViewsController` composites the platform view in `presentFrame:` only if its
+/// layer in the frame differs from this one.
+///
+/// This value is nil for a new platform view. The controller also sets it to nil in the following
+/// cases, so that the platform view is composited in the next frame that includes it:
+/// * when the platform view is removed from the Flutter view
+/// * when the Flutter view changes
+@property(nonatomic, strong, nullable) FlutterPlatformViewLayer* lastCompositedLayer;
 
 @end
 
@@ -204,7 +217,7 @@
 @property(nonatomic) UIGestureRecognizer* forwardingRecognizer;
 
 - (instancetype)initWithTarget:(id)target
-                        action:(SEL)action
+                        action:(nullable SEL)action
           forwardingRecognizer:(UIGestureRecognizer*)forwardingRecognizer;
 @end
 
@@ -220,16 +233,10 @@
 // directly to the FlutterView.
 @interface ForwardingGestureRecognizer : UIGestureRecognizer <UIGestureRecognizerDelegate>
 - (instancetype)initWithTarget:(id)target
-       platformViewsController:(FlutterPlatformViewsController*)platformViewsController;
+       platformViewsController:(nullable FlutterPlatformViewsController*)platformViewsController;
 - (ForwardingGestureRecognizer*)recreateRecognizerWithTarget:(id)target;
 @end
 
-@interface PendingRRectClip : NSObject
-@property(nonatomic) CGFloat topLeftRadius;
-@property(nonatomic) CGFloat topRightRadius;
-@property(nonatomic) CGFloat bottomRightRadius;
-@property(nonatomic) CGFloat bottomLeftRadius;
-@property(nonatomic) BOOL isRoundedSuperellipse;
-@end
+NS_ASSUME_NONNULL_END
 
 #endif  // FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERPLATFORMVIEWS_INTERNAL_H_

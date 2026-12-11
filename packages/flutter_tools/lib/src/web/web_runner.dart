@@ -38,6 +38,10 @@ abstract class WebRunnerFactory {
     Map<String, Object?> platformArgs = const <String, Object?>{},
     String? target,
     UrlTunneller? urlTunneller,
-    Map<String, String> webDefines,
   });
+}
+
+/// Provides optional access to [WebRunnerFactory].
+abstract interface class WebRunnerFactoryProvider {
+  WebRunnerFactory? get webRunnerFactory;
 }

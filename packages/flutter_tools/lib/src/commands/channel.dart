@@ -6,7 +6,6 @@ import '../base/common.dart';
 import '../base/logger.dart';
 import '../base/process.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../git.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart';
@@ -14,8 +13,12 @@ import '../version.dart';
 
 import 'upgrade.dart' show precacheArtifacts;
 
-class ChannelCommand extends FlutterCommand {
-  ChannelCommand({required super.toolContext, super.verboseHelp = false}) {
+/// Dependencies required by [ChannelCommand].
+abstract interface class ChannelCommandContext
+    implements FlutterCommandContext, GitProvider, ProcessUtilsProvider {}
+
+class ChannelCommand extends FlutterCommand<ChannelCommandContext> {
+  ChannelCommand({required super.context, super.verboseHelp = false}) {
     argParser.addFlag(
       'all',
       abbr: 'a',
@@ -80,8 +83,12 @@ class ChannelCommand extends FlutterCommand {
   }
 
   Future<void> _listChannels({required bool showAll, required bool verbose}) async {
-    final ToolContext(:Cache cache, :FlutterVersion flutterVersion, :Git git, :Logger logger) =
-        toolContext;
+    final ChannelCommandContext(
+      :Cache cache,
+      :FlutterVersion flutterVersion,
+      :Git git,
+      :Logger logger,
+    ) = context;
 
     // Beware: currentBranch could contain PII. See getBranchName().
     final String currentChannel = flutterVersion.channel; // limited to known branch names
@@ -164,7 +171,12 @@ class ChannelCommand extends FlutterCommand {
   }
 
   Future<void> _switchChannel(String branchName) async {
-    final ToolContext(:Cache cache, :Git git, :Logger logger) = toolContext;
+    final ChannelCommandContext(
+      :Cache cache,
+      :FlutterVersion flutterVersion,
+      :Git git,
+      :Logger logger,
+    ) = context;
 
     logger.printStatus("Switching to flutter channel '$branchName'...");
     if (kObsoleteBranches.containsKey(branchName)) {
@@ -177,9 +189,18 @@ class ChannelCommand extends FlutterCommand {
         'This is not an official channel. For a list of available channels, try "flutter channel".',
       );
     }
-    await _checkout(branchName, git: git, cache: cache, force: boolArg('force'));
+    await _checkout(
+      branchName,
+      git: git,
+      cache: cache,
+      flutterVersion: flutterVersion,
+      force: boolArg('force'),
+    );
     if (boolArg('cache-artifacts')) {
-      await precacheArtifacts(toolContext: toolContext, workingDirectory: cache.flutterRoot);
+      await precacheArtifacts(
+        toolContext: context.toolContext,
+        workingDirectory: cache.flutterRoot,
+      );
     }
     logger.printStatus("Successfully switched to flutter channel '$branchName'.");
     logger.printStatus(
@@ -197,13 +218,14 @@ class ChannelCommand extends FlutterCommand {
     if (kObsoleteBranches.containsKey(channel)) {
       final String alternative = kObsoleteBranches[channel]!;
       logger.printStatus("Transitioning from '$channel' to '$alternative'...");
-      return _checkout(alternative, git: git, cache: cache);
+      return _checkout(alternative, git: git, cache: cache, flutterVersion: currentVersion);
     }
   }
 
   static Future<void> _checkout(
     String branchName, {
     required Cache cache,
+    required FlutterVersion flutterVersion,
     required Git git,
     bool force = false,
   }) async {
@@ -244,6 +266,10 @@ class ChannelCommand extends FlutterCommand {
         exitCode: runResult.processResult.exitCode,
       );
     } else {
+      // Delete the cached version file so subsequent tool invocations regenerate
+      // it with the new channel, even when the target branch points at the same
+      // commit as the previous branch.
+      flutterVersion.deleteVersionFile();
       // Remove the version check stamp, since it could contain out-of-date
       // information that pertains to the previous channel.
       await FlutterVersion.resetFlutterVersionFreshnessCheck(cache);

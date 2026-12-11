@@ -811,3 +811,8 @@ class XcodeProjectInfo {
     return 'XcodeProjectInfo($targets, $buildConfigurations, $schemes)';
   }
 }
+
+/// Provides access to [XcodeProjectInterpreter].
+abstract interface class XcodeProjectInterpreterProvider {
+  XcodeProjectInterpreter get xcodeProjectInterpreter;
+}

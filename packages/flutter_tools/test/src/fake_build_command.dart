@@ -9,7 +9,6 @@ import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/application_package.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/config.dart';
-import 'package:flutter_tools/src/base/context.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/os.dart';
@@ -32,12 +31,15 @@ import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import 'android_common.dart';
+import 'contexts.dart';
 import 'fake_process_manager.dart';
 import 'fakes.dart';
 
 BuildCommand createFakeBuildCommand({
+  Analytics? analytics,
   AndroidBuilder? androidBuilder,
   AndroidSdk? androidSdk,
   ApplicationPackageFactory? applicationPackageFactory,
@@ -55,7 +57,7 @@ BuildCommand createFakeBuildCommand({
   PlistParser? plistParser,
   ProcessManager? processManager,
   ProcessUtils? processUtils,
-  TemplatePathProvider? templatePathProvider,
+  TemplateLocator? templateLocator,
   TemplateRenderer? templateRenderer,
   AnsiTerminal? terminal,
   ToolContext? toolContext,
@@ -63,92 +65,20 @@ BuildCommand createFakeBuildCommand({
   Xcode? xcode,
   XcodeProjectInterpreter? xcodeProjectInterpreter,
 }) {
-  var resolvedFileSystem = fileSystem;
-  if (resolvedFileSystem == null) {
-    try {
-      resolvedFileSystem = context.get<FileSystem>();
-    } on Object {
-      // testWithoutContext or not provided.
-    }
-  }
-  final FileSystem fs = resolvedFileSystem ?? MemoryFileSystem.test();
-
-  var resolvedPlatform = platform;
-  if (resolvedPlatform == null) {
-    try {
-      resolvedPlatform = context.get<Platform>();
-    } on Object {
-      // testWithoutContext or not provided.
-    }
-  }
-  final Platform targetPlatform = resolvedPlatform ?? FakePlatform();
-
-  var resolvedFeatureFlags = featureFlags;
-  if (resolvedFeatureFlags == null) {
-    try {
-      resolvedFeatureFlags = context.get<FeatureFlags>();
-    } on Object {
-      // testWithoutContext or not provided.
-    }
-  }
-
-  var resolvedLogger = logger;
-  if (resolvedLogger == null) {
-    try {
-      resolvedLogger = context.get<Logger>();
-    } on Object {
-      // testWithoutContext or not provided.
-    }
-  }
-  final Logger targetLogger = resolvedLogger ?? BufferLogger.test();
-
-  var resolvedProcessManager = processManager;
-  if (resolvedProcessManager == null) {
-    try {
-      resolvedProcessManager = context.get<ProcessManager>();
-    } on Object {
-      // testWithoutContext or not provided.
-    }
-  }
-  final ProcessManager targetProcessManager = resolvedProcessManager ?? FakeProcessManager.any();
-
-  var resolvedOsUtils = osUtils;
-  if (resolvedOsUtils == null) {
-    try {
-      resolvedOsUtils = context.get<OperatingSystemUtils>();
-    } on Object {
-      // testWithoutContext or not provided.
-    }
-  }
-  final OperatingSystemUtils targetOsUtils = resolvedOsUtils ?? FakeOperatingSystemUtils();
-
-  var resolvedPlistParser = plistParser;
-  if (resolvedPlistParser == null) {
-    try {
-      resolvedPlistParser = context.get<PlistParser>();
-    } on Object {
-      // testWithoutContext or not provided.
-    }
-  }
-
-  var resolvedXcodeProjectInterpreter = xcodeProjectInterpreter;
-  if (resolvedXcodeProjectInterpreter == null) {
-    try {
-      resolvedXcodeProjectInterpreter = context.get<XcodeProjectInterpreter>();
-    } on Object {
-      // testWithoutContext or not provided.
-    }
-  }
-
-  final FeatureFlags targetFeatureFlags = resolvedFeatureFlags ?? TestFeatureFlags();
+  final FileSystem fs = fileSystem ?? MemoryFileSystem.test();
+  final Platform targetPlatform = platform ?? FakePlatform();
+  final Logger targetLogger = logger ?? BufferLogger.test();
+  final ProcessManager targetProcessManager = processManager ?? FakeProcessManager.any();
+  final OperatingSystemUtils targetOsUtils = osUtils ?? FakeOperatingSystemUtils();
+  final FeatureFlags targetFeatureFlags = featureFlags ?? TestFeatureFlags();
   final appleCtx = FakeAppleContext(
-    plistParser: resolvedPlistParser ?? FakePlistParser(),
+    plistParser: plistParser ?? FakePlistParser(),
     xcode: xcode ?? FakeXcode(),
-    xcodeProjectInterpreter: resolvedXcodeProjectInterpreter,
+    xcodeProjectInterpreter: xcodeProjectInterpreter,
   );
   final Cache targetCache = cache ?? FakeCache();
-  final TemplatePathProvider targetTemplatePathProvider =
-      templatePathProvider ?? TemplatePathProvider(flutterRoot: targetCache.flutterRoot);
+  final TemplateLocator targetTemplateLocator =
+      templateLocator ?? TemplateLocator(flutterRoot: targetCache.flutterRoot);
   final ToolContext targetToolContext =
       toolContext ??
       FakeToolContext(
@@ -180,16 +110,20 @@ BuildCommand createFakeBuildCommand({
     androidContext: FakeAndroidContext(androidSdk: androidSdk),
     appleContext: appleCtx,
     buildSystem: buildSystem ?? FakeBuildSystem(),
+    context: TestFlutterCommandContext(
+      analytics: analytics,
+      featureFlags: targetFeatureFlags,
+      toolContext: targetToolContext,
+    ),
     featureFlags: targetFeatureFlags,
-    templatePathProvider: targetTemplatePathProvider,
+    templateLocator: targetTemplateLocator,
     templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
-    toolContext: targetToolContext,
     verboseHelp: verboseHelp,
   );
   final ApplicationPackageFactory packageFactory =
       applicationPackageFactory ??
       FakeIOSApplicationPackageFactory(
-        templatePathProvider: targetTemplatePathProvider,
+        templateLocator: targetTemplateLocator,
         toolContext: targetToolContext,
       );
   command.applicationPackages = packageFactory;
@@ -202,9 +136,9 @@ BuildCommand createFakeBuildCommand({
 }
 
 class FakeIOSApplicationPackageFactory extends Fake implements ApplicationPackageFactory {
-  FakeIOSApplicationPackageFactory({required this.templatePathProvider, required this.toolContext});
+  FakeIOSApplicationPackageFactory({required this.templateLocator, required this.toolContext});
 
-  final TemplatePathProvider templatePathProvider;
+  final TemplateLocator templateLocator;
   final ToolContext toolContext;
 
   @override
@@ -225,7 +159,7 @@ class FakeIOSApplicationPackageFactory extends Fake implements ApplicationPackag
       project.ios,
       'com.example.test',
       'Runner',
-      templatePathProvider: templatePathProvider,
+      templateLocator: templateLocator,
       toolContext: toolContext,
     );
   }
