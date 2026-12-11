@@ -1217,6 +1217,8 @@ VkResult vkCreateFramebuffer(VkDevice device,
                              VkFramebuffer* pFramebuffer) {
   static std::atomic_uint64_t next_handle = 0x1000;
   *pFramebuffer = reinterpret_cast<VkFramebuffer>(next_handle.fetch_add(1));
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  mock_device->AddCalledFunction("vkCreateFramebuffer");
   return VK_SUCCESS;
 }
 

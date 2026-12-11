@@ -5,6 +5,8 @@
 #include "flutter/lib/gpu/render_pass.h"
 
 #include <limits>
+#include <optional>
+#include <utility>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -43,19 +45,23 @@ fml::RefPtr<Shader> MakeShaderWithUniform(impeller::ShaderStage stage) {
                       /*descriptor_set_layouts=*/{});
 }
 
-// A pass with a single color attachment, begun on [command_buffer].
-fml::RefPtr<RenderPass> MakeBegunRenderPass(CommandBuffer& command_buffer) {
+std::shared_ptr<impeller::Texture> MakeTexture(impeller::PixelFormat format) {
   impeller::TextureDescriptor desc;
   desc.size = impeller::ISize{1, 1};
-  desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+  desc.format = format;
   desc.storage_mode = impeller::StorageMode::kDevicePrivate;
   auto texture =
       std::make_shared<::testing::NiceMock<impeller::testing::MockTexture>>(
           desc);
   ON_CALL(*texture, IsValid).WillByDefault(::testing::Return(true));
   ON_CALL(*texture, GetSize).WillByDefault(::testing::Return(desc.size));
+  return texture;
+}
+
+// A pass with a single color attachment, begun on [command_buffer].
+fml::RefPtr<RenderPass> MakeBegunRenderPass(CommandBuffer& command_buffer) {
   impeller::ColorAttachment color;
-  color.texture = texture;
+  color.texture = MakeTexture(impeller::PixelFormat::kR8G8B8A8UNormInt);
   color.load_action = impeller::LoadAction::kClear;
   color.store_action = impeller::StoreAction::kStore;
 
@@ -224,6 +230,47 @@ TEST(FlutterGpuRenderPassTest, DrawsRecordPipelineStateOnlyWhenItChanges) {
 
   EXPECT_EQ(CountOps(*render_pass, RecordedOp::kSetPipelineState), 2u);
   EXPECT_EQ(CountOps(*render_pass, RecordedOp::kDraw), 3u);
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/194154:
+// every color attachment of a pipeline used to get attachment 0's format, and
+// blend state set for an index without an attachment was added to the
+// pipeline as an attachment with an unknown format.
+TEST(FlutterGpuRenderPassTest, PipelineColorAttachmentsTakeTheirOwnFormats) {
+  auto context = std::make_shared<
+      ::testing::NiceMock<impeller::testing::MockImpellerContext>>();
+  auto command_buffer = fml::MakeRefCounted<CommandBuffer>(context);
+  auto render_pass = fml::MakeRefCounted<RenderPass>();
+  for (auto [index, format] :
+       {std::pair{0u, impeller::PixelFormat::kR16G16B16A16Float},
+        std::pair{1u, impeller::PixelFormat::kR8G8B8A8UNormInt}}) {
+    impeller::ColorAttachment color;
+    color.texture = MakeTexture(format);
+    color.load_action = impeller::LoadAction::kClear;
+    color.store_action = impeller::StoreAction::kStore;
+    render_pass->GetRenderTarget().SetColorAttachment(color, index);
+  }
+  ASSERT_TRUE(render_pass->Begin(*command_buffer));
+
+  InternalFlutterGpu_RenderPass_SetColorBlendEnable(render_pass.get(), 3, true);
+  auto pipeline = MakeRenderPipeline();
+  render_pass->SetPipeline(pipeline.get());
+  ASSERT_TRUE(render_pass->Draw(3, 1, /*indexed=*/false));
+
+  std::optional<impeller::PipelineDescriptor> descriptor;
+  render_pass->GetRecordingForTesting()->ops.ForEach(
+      [&](const OpHeader& header) {
+        if (header.op == RecordedOp::kSetPipelineState) {
+          descriptor = static_cast<const SetPipelineStateOp&>(header)
+                           .state.ToDescriptor();
+        }
+      });
+  ASSERT_TRUE(descriptor.has_value());
+
+  const auto& colors = descriptor->GetColorAttachmentDescriptors();
+  ASSERT_EQ(colors.size(), 2u);
+  EXPECT_EQ(colors.at(0).format, impeller::PixelFormat::kR16G16B16A16Float);
+  EXPECT_EQ(colors.at(1).format, impeller::PixelFormat::kR8G8B8A8UNormInt);
 }
 
 // Once a pass ends its recording belongs to the replay thread, so the pass
