@@ -1610,6 +1610,53 @@ void main() async {
     expect(color, const Color(0xFF0000FF));
   });
 
+  // Regression test for https://github.com/flutter/flutter/issues/185175 .
+  group('ImageFilter.shader FlutterContentCoord and FlutterContentSize', () {
+    // filter_shader_content_coord.frag encodes FlutterContentSize() into the red and green
+    // channels and FlutterContentCoord().x into the blue channel.
+    Future<Uint8List> renderContentCoordShader(Rect contentRect) async {
+      final FragmentProgram program = await FragmentProgram.fromAsset(
+        'filter_shader_content_coord.frag.iplr',
+      );
+      final FragmentShader shader = program.fragmentShader();
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.saveLayer(null, Paint()..imageFilter = ImageFilter.shader(shader));
+      canvas.drawRect(contentRect, Paint()..color = const Color(0xFFFF0000));
+      canvas.restore();
+      final Image image = await recorder.endRecording().toImage(20, 20);
+      final ByteData data = (await image.toByteData())!;
+      image.dispose();
+      shader.dispose();
+      return data.buffer.asUint8List();
+    }
+
+    List<int> pixelAt(Uint8List rgba, int x, int y) {
+      final int offset = (y * 20 + x) * 4;
+      return rgba.sublist(offset, offset + 4);
+    }
+
+    _runImpellerTest('match FlutterFragCoord and the input size when not clipped', () async {
+      final Uint8List rgba = await renderContentCoordShader(const Rect.fromLTWH(0, 0, 20, 20));
+      final List<int> pixel = pixelAt(rgba, 10, 10);
+      expect(pixel[0], 20); // FlutterContentSize().x
+      expect(pixel[1], 20); // FlutterContentSize().y
+      expect(pixel[2], closeTo(10.5, 1)); // FlutterContentCoord().x
+      expect(pixel[3], 255);
+    });
+
+    _runImpellerTest('describe the full content when the content is clipped', () async {
+      // The content is 100px wide but only the right-most 20px are visible. That is clipped enough
+      // that the filter input texture only contains the visible 20x20 region.
+      final Uint8List rgba = await renderContentCoordShader(const Rect.fromLTWH(-80, 0, 100, 20));
+      final List<int> pixel = pixelAt(rgba, 10, 10);
+      expect(pixel[0], 100); // FlutterContentSize().x
+      expect(pixel[1], 20); // FlutterContentSize().y
+      expect(pixel[2], closeTo(90.5, 1)); // FlutterContentCoord().x
+      expect(pixel[3], 255);
+    });
+  });
+
   // For an explaination of the problem see https://github.com/flutter/flutter/issues/163302 .
   _runImpellerTest('ImageFilter.shader equality checks consider uniform values', () async {
     final FragmentProgram program = await FragmentProgram.fromAsset('filter_shader.frag.iplr');

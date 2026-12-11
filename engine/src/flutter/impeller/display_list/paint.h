@@ -6,6 +6,7 @@
 #define FLUTTER_IMPELLER_DISPLAY_LIST_PAINT_H_
 
 #include <memory>
+#include <optional>
 
 #include "display_list/dl_paint.h"
 #include "display_list/effects/dl_color_filter.h"
@@ -104,6 +105,10 @@ struct Paint {
   ///             subpass target.
   /// @param[in]  input  The contents of subpass target to wrap with paint's
   ///                    filters.
+  /// @param[in]  effect_transform  The effect transform of the filters.
+  /// @param[in]  content_rect  The bounds of the full, unclipped content of
+  ///                           the subpass, in the local coordinate space of
+  ///                           `input`. See `FilterContents::SetContentRect`.
   ///
   /// @return     The filter-wrapped contents. If there are no filters that need
   ///             to be wrapped for the current paint configuration, the
@@ -111,7 +116,8 @@ struct Paint {
   std::shared_ptr<Contents> WithFiltersForSubpassTarget(
       ContentContext& renderer,
       std::shared_ptr<Contents> input,
-      const Matrix& effect_transform = Matrix()) const;
+      const Matrix& effect_transform = Matrix(),
+      std::optional<Rect> content_rect = std::nullopt) const;
 
   /// @brief   Whether this paint has a color filter that can apply opacity
   bool HasColorFilter() const;

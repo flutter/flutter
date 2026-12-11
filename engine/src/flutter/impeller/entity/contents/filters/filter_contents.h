@@ -189,6 +189,17 @@ class FilterContents : public Contents {
   ///         is used in this case.
   virtual void SetRenderingMode(Entity::RenderingMode rendering_mode);
 
+  /// @brief  Sets the bounds of the full, unclipped content that this filter's
+  ///         input was rendered from, in the local coordinate space of the
+  ///         input.
+  ///
+  ///         The input of a filter may only contain the visible portion of
+  ///         the content when the content is clipped. This informs filters
+  ///         that care about the full extent of the content (for example,
+  ///         runtime effect filters exposing `FlutterContentCoord()`) where
+  ///         the content actually is. Filters that don't need this ignore it.
+  virtual void SetContentRect(const Rect& content_rect);
+
  private:
   /// @brief  Internal utility method for |GetLocalCoverage| that computes
   ///         the output coverage of this filter across the specified inputs,

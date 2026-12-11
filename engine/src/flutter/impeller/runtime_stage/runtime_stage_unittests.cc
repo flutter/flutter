@@ -508,6 +508,37 @@ TEST_P(RuntimeStageTest, ContainsExpectedShaderTypesNoSksl) {
   EXPECT_TRUE(stages[RuntimeStageBackend::kVulkan]);
 }
 
+// The varying backing `FlutterContentCoord()` and `FlutterContentSize()` must
+// be `flat` everywhere except GLSL ES 1.00, which doesn't support
+// interpolation qualifiers. This must match the vertex shader output in
+// impeller/entity/shaders/runtime_effect.vert.
+TEST_P(RuntimeStageTest, ContentRectVaryingIsFlatWhereSupported) {
+  auto stages_result =
+      OpenAssetAsRuntimeStage("runtime_stage_filter_content_coord.frag.iplr");
+  ABSL_ASSERT_OK(stages_result);
+  auto stages = stages_result.value();
+  auto get_source = [&stages](RuntimeStageBackend backend) -> std::string {
+    const std::shared_ptr<RuntimeStage>& stage = stages[backend];
+    if (!stage || !stage->GetCodeMapping()) {
+      return "";
+    }
+    const std::shared_ptr<fml::Mapping>& mapping = stage->GetCodeMapping();
+    return std::string(reinterpret_cast<const char*>(mapping->GetMapping()),
+                       mapping->GetSize());
+  };
+
+  std::string gles = get_source(RuntimeStageBackend::kOpenGLES);
+  EXPECT_THAT(gles, ::testing::HasSubstr("vec4 _contentRect;"));
+  EXPECT_THAT(gles, ::testing::Not(::testing::HasSubstr("flat")));
+
+  std::string gles3 = get_source(RuntimeStageBackend::kOpenGLES3);
+  EXPECT_THAT(gles3, ::testing::ContainsRegex("flat in .*vec4 _contentRect;"));
+
+  std::string metal = get_source(RuntimeStageBackend::kMetal);
+  EXPECT_THAT(metal,
+              ::testing::HasSubstr("_contentRect [[user(locn1), flat]]"));
+}
+
 TEST(ShaderKeyTest, MakeUserScopedNameProducesScopedString) {
   EXPECT_EQ(ShaderKey::MakeUserScopedName(ShaderKey::kScopeRuntimeEffect,
                                           "assets/foo.frag", "main"),
