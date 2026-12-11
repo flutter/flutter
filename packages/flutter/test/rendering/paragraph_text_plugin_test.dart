@@ -106,7 +106,6 @@ void main() {
     // The text of the render object is still the text it was given.
     expect(paragraph.text, same(span));
     expect(paragraph.textSpan, same(span));
-    expect(plugin.delegate!.textSpan, same(span));
   });
 
   test('RenderParagraph without plugins, and with a plugin that applies no attributes', () {

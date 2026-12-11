@@ -107,7 +107,7 @@ abstract class TextPlugin {
 /// One text, as one [TextPlugin] sees it.
 ///
 /// Each pair of a text and a plugin has its own delegate. Through it the
-/// plugin reads the text ([text], [textSpan]) and asks for its attributes to
+/// plugin reads the plain text ([text]) and asks for its attributes to
 /// be built again ([markNeedsAttributes]).
 ///
 /// A delegate does not expose the layout of the text or its render object.
@@ -129,7 +129,8 @@ class TextDelegate {
 
   /// The plain text of the text, as the app wrote it.
   ///
-  /// This is `toPlainText(includeSemanticsLabels: false)` of [textSpan]. An
+  /// This is `toPlainText(includeSemanticsLabels: false)` of the [InlineSpan]
+  /// of the text, without the attributes of any plugin. An
   /// inline object that is not text, such as a widget in the line, is one
   /// `U+FFFC` character ([PlaceholderSpan.placeholderCodeUnit]). A
   /// [TextSpan.semanticsLabel] is not used.
@@ -137,11 +138,6 @@ class TextDelegate {
   /// Offsets into this string are UTF-16 offsets, and they are the offsets
   /// that a [TextAttribute.range] is in.
   String get text => _host._plainText;
-
-  /// The [InlineSpan] tree of the text, as the app made it.
-  ///
-  /// The attributes of plugins are not in it.
-  InlineSpan get textSpan => _host.textSpan;
 
   /// Asks for [TextPlugin.buildAttributes] to be called for this text again.
   ///

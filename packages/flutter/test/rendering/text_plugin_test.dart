@@ -213,7 +213,7 @@ void main() {
     expect(renderObject.laidOut.toPlainText(), 'hello world');
     // Its own text is still the text of the app.
     expect(renderObject.textSpan, same(span));
-    expect(plugin.delegates.single.textSpan, same(span));
+    expect(plugin.delegates.single.text, 'hello world');
   });
 
   testWidgets('a text with no attributes is given as it is', (WidgetTester tester) async {
@@ -502,10 +502,10 @@ void main() {
     // The inline widget is one character, and the semantics label is not
     // used.
     expect(delegate.text, 'Buy \uFFFC GOOG today');
-    expect(delegate.textSpan, same(span));
     // The delegate keeps the text of the app, also after attributes are applied.
     expect(_renderObject(tester).laidOut, isNot(same(span)));
-    expect(delegate.textSpan, same(span));
+    expect(delegate.text, 'Buy \uFFFC GOOG today');
+    expect(_renderObject(tester).textSpan, same(span));
   });
 
   testWidgets('deferToEndOfFrame waits for the end of the frame, or runs right away', (
