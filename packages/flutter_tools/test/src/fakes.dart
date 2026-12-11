@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:io' as io show IOSink, ProcessSignal, Stdout, StdoutException;
+import 'dart:isolate';
 
 import 'package:dds/dds_launcher.dart';
 import 'package:file/memory.dart';
@@ -1303,6 +1304,13 @@ class FakeEmulatorManager extends Fake implements EmulatorManager {
   }
 }
 
+/// An extension isolate entrypoint that stays alive without completing the
+/// handshake, causing extension startup to time out.
+void hungExtensionEntryPoint(SendPort _) {
+  final keepAlive = ReceivePort();
+  keepAlive.listen((Object? _) {});
+}
+
 class FakeExtensionManager extends Fake implements ExtensionManager {
   @override
   void disable() {}
@@ -1312,6 +1320,12 @@ class FakeExtensionManager extends Fake implements ExtensionManager {
 
   @override
   List<ConfigurationExtension> get configurationExtensions => const <ConfigurationExtension>[];
+
+  @override
+  String? formatStartupFailureMessage(String action) => null;
+
+  @override
+  void throwIfStartupFailed(String action) {}
 }
 
 class _FakeAndroidBuilder extends Fake implements AndroidBuilder {}

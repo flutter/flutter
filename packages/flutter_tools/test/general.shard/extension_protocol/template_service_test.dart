@@ -632,5 +632,62 @@ void main() {
         );
       },
     );
+
+    test('throws ToolExit for targeted custom platform when an extension fails to start but ignores built-in platforms', () async {
+      final logger = BufferLogger.test();
+      final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+
+      final extensionManager = ExtensionManager(
+        entryPoints: const <ExtensionEntryPoint>[hungExtensionEntryPoint],
+        featureFlags: featureFlags,
+        handshakeTimeout: const Duration(seconds: 1),
+        toolContext: FakeToolContext(logger: logger),
+      );
+      addTearDown(extensionManager.dispose);
+
+      final templateManager = ExtensionTemplateManager(
+        extensionManager: extensionManager,
+        featureFlags: featureFlags,
+        fileSystem: MemoryFileSystem.test(),
+        flutterRoot: '/flutter',
+        logger: logger,
+      );
+
+      // Aggregate platform listing warns and returns empty set.
+      expect(await templateManager.getSupportedPlatforms(.app), isEmpty);
+      expect(
+        logger.warningText,
+        contains(
+          'Tool extension (package:unknown_extension) failed to start: '
+          'Handshake with tool extension isolate timed out.',
+        ),
+      );
+
+      // Built-in platforms are not blocked by unrelated extension startup failures.
+      expect(
+        await templateManager.resolvePlatformTemplate(
+          platform: 'linux',
+          templateType: .app,
+          toolParameters: const <String, Object?>{},
+        ),
+        isNull,
+      );
+
+      // Targeted custom platform surfaces startup failure via ToolExit.
+      await expectLater(
+        templateManager.resolvePlatformTemplate(
+          platform: 'custom_os',
+          templateType: .app,
+          toolParameters: const <String, Object?>{},
+        ),
+        throwsToolExit(
+          message:
+              'Unable to resolve platform template "custom_os" because one or more tool '
+              'extensions failed to start:\n'
+              '  - Tool extension (package:unknown_extension) failed to start: '
+              'Handshake with tool extension isolate timed out.',
+        ),
+      );
+    });
   });
 }

@@ -704,6 +704,12 @@ class ExtensionDevices extends PollingDeviceDiscovery {
 
   @override
   Future<List<String>> getDiagnostics() async => _diagnosticsByConnection.values.toList();
+
+  /// Throws a [ToolExit] if any tool extension failed to start during
+  /// initialization while attempting to locate a user-specified [deviceId].
+  void throwIfStartupFailed(String deviceId) {
+    _extensionManager.throwIfStartupFailed('locate device "$deviceId"');
+  }
 }
 
 /// A host-side [Device] wrapper representing a target device backed by a tool extension.
@@ -934,6 +940,7 @@ class ExtensionBackedDevice extends Device {
 
   String _formatDeviceError(String summary, Object error) {
     final String detail = switch (error) {
+      ExtensionCrashException(:final String message) ||
       ToolExtensionException(:final String message) ||
       json_rpc.RpcException(:final String message) => message.trim(),
       _ => '$error'.trim(),
@@ -1246,6 +1253,7 @@ class ExtensionEmulators extends EmulatorDiscovery {
   };
 
   static String _extractErrorDetail(Object error) => switch (error) {
+    ExtensionCrashException(:final String message) ||
     ToolExtensionException(:final String message) ||
     json_rpc.RpcException(:final String message) => message.trim(),
     _ => '$error'.trim(),
