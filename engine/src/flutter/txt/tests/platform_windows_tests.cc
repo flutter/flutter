@@ -6,6 +6,9 @@
 #include <windows.h>
 #include <wrl/client.h>
 
+#include <memory>
+#include <type_traits>
+
 #include "flutter/testing/testing.h"
 #include "gtest/gtest.h"
 #include "third_party/skia/include/core/SkCanvas.h"
@@ -22,6 +25,12 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
+struct ModuleDeleter {
+  void operator()(HMODULE module) const { FreeLibrary(module); }
+};
+using UniqueModule =
+    std::unique_ptr<std::remove_pointer_t<HMODULE>, ModuleDeleter>;
+
 // Older SDKs do not declare IDWriteFontFace7, so its IID is spelled out.
 constexpr GUID kIID_IDWriteFontFace7 = {
     0x3945b85b,
@@ -32,11 +41,14 @@ constexpr GUID kIID_IDWriteFontFace7 = {
 // Skia draws COLRv1 glyphs with IDWriteFontFace7::CreatePaintReader, which
 // only newer Windows 11 releases of DirectWrite implement.
 bool SystemDirectWriteSupportsColrV1() {
+  UniqueModule dwrite(
+      LoadLibraryExW(L"dwrite.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
+  if (!dwrite) {
+    return false;
+  }
   using DWriteCreateFactoryProc = decltype(DWriteCreateFactory)*;
-  auto create_factory =
-      reinterpret_cast<DWriteCreateFactoryProc>(GetProcAddress(
-          LoadLibraryExW(L"dwrite.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32),
-          "DWriteCreateFactory"));
+  auto create_factory = reinterpret_cast<DWriteCreateFactoryProc>(
+      GetProcAddress(dwrite.get(), "DWriteCreateFactory"));
   ComPtr<IDWriteFactory> factory;
   if (!create_factory ||
       FAILED(create_factory(DWRITE_FACTORY_TYPE_SHARED,
