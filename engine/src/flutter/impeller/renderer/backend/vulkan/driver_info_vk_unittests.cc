@@ -176,6 +176,7 @@ TEST(DriverInfoVKTest, DisabledDevices) {
   EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 620"));
   EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 630"));
   EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 640"));
+  EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 643"));
   EXPECT_TRUE(IsBadVersionTest("Adreno (TM) 650"));
 }
 
