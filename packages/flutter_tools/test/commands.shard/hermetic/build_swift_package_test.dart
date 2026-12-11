@@ -28,6 +28,7 @@ import 'package:flutter_tools/src/platform_plugins.dart';
 import 'package:flutter_tools/src/plugins.dart';
 import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/template.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:test_api/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -78,6 +79,7 @@ void main() {
     required ProcessManager processManager,
     CocoaPods? cocoaPods,
     Platform? platform,
+    FlutterVersion? flutterVersion,
   }) {
     return BuildSwiftPackage(
       analytics: FakeAnalytics(),
@@ -92,7 +94,7 @@ void main() {
           artifacts: FakeArtifacts(_engineArtifactPath),
           cache: FakeCache(fs, _flutterRoot),
           config: Config.test(),
-          flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
+          flutterVersion: flutterVersion ?? FakeFlutterVersion(engineRevision: _engineVersion),
           fs: fs,
           logger: logger,
           platform: platform ?? FakePlatform(),
@@ -195,6 +197,204 @@ void main() {
           expect(command.generateTests, isTrue);
         },
       );
+
+      group('for --remote flag', () {
+        test('throws when version is unknown', () async {
+          const frameworkVersion = '0.0.0-unknown';
+          final fs = MemoryFileSystem.test();
+          final logger = BufferLogger.test();
+          final processManager = FakeProcessManager.list([]);
+          final BuildSwiftPackage command = createCommand(
+            fs: fs,
+            logger: logger,
+            processManager: processManager,
+            flutterVersion: FakeFlutterVersion(
+              frameworkVersion: frameworkVersion,
+              engineRevision: _engineVersion,
+            ),
+          );
+
+          final Directory projectDir = fs.directory('/project')..createSync(recursive: true);
+          fs.currentDirectory = projectDir;
+          projectDir.childDirectory('ios').createSync();
+          projectDir.childFile('pubspec.yaml').createSync();
+          projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
+
+          final runner = TestFlutterCommandRunner(
+            toolContext: command.context.toolContext,
+            verboseHelp: true,
+          );
+          runner.addCommand(command);
+
+          await expectLater(
+            () => runner.run(<String>['swift-package', '--remote', '--output', '', '--no-pub']),
+            throwsToolExit(
+              message:
+                  '--remote is only supported on the beta or stable channel. '
+                  'Detected version is $frameworkVersion',
+            ),
+          );
+        });
+
+        test('throws when not on a released version', () async {
+          const frameworkVersion = '3.24.0-0.1.pre.2';
+          const gitTagVersion = GitTagVersion(
+            x: 3,
+            y: 24,
+            z: 0,
+            commits: 2,
+            hash: '',
+            gitTag: frameworkVersion,
+          );
+          final fs = MemoryFileSystem.test();
+          final logger = BufferLogger.test();
+          final processManager = FakeProcessManager.list([]);
+          final BuildSwiftPackage command = createCommand(
+            fs: fs,
+            logger: logger,
+            processManager: processManager,
+            flutterVersion: FakeFlutterVersion(
+              gitTagVersion: gitTagVersion,
+              frameworkVersion: frameworkVersion,
+              engineRevision: _engineVersion,
+            ),
+          );
+
+          final Directory projectDir = fs.directory('/project')..createSync(recursive: true);
+          fs.currentDirectory = projectDir;
+          projectDir.childDirectory('ios').createSync();
+          projectDir.childFile('pubspec.yaml').createSync();
+          projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
+
+          final runner = TestFlutterCommandRunner(
+            toolContext: command.context.toolContext,
+            verboseHelp: true,
+          );
+          runner.addCommand(command);
+
+          await expectLater(
+            () => runner.run(<String>['swift-package', '--remote', '--output', '', '--no-pub']),
+            throwsToolExit(
+              message:
+                  '--remote is only supported on the beta or stable channel. '
+                  'Detected version is $frameworkVersion',
+            ),
+          );
+        });
+
+        test('succeeds validation when on a released version', () async {
+          const gitTagVersion = GitTagVersion(
+            x: 3,
+            y: 24,
+            z: 0,
+            commits: 0,
+            hash: '',
+            gitTag: '3.24.0',
+          );
+          final fs = MemoryFileSystem.test();
+          final logger = BufferLogger.test();
+          final processManager = FakeProcessManager.list([]);
+          final BuildSwiftPackage command = createCommand(
+            fs: fs,
+            logger: logger,
+            processManager: processManager,
+            flutterVersion: FakeFlutterVersion(
+              gitTagVersion: gitTagVersion,
+              frameworkVersion: '3.24.0',
+              engineRevision: _engineVersion,
+            ),
+          );
+
+          final Directory projectDir = fs.directory('/project')..createSync(recursive: true);
+          fs.currentDirectory = projectDir;
+          projectDir.childDirectory('ios').createSync();
+          projectDir.childFile('pubspec.yaml').createSync();
+          projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
+
+          final runner = TestFlutterCommandRunner(
+            toolContext: command.context.toolContext,
+            verboseHelp: true,
+          );
+          runner.addCommand(command);
+
+          await expectLater(
+            () => runner.run(<String>['swift-package', '--remote', '--output', '', '--no-pub']),
+            throwsToolExit(message: 'Please provide a value for --output.'),
+          );
+        });
+
+        test('bypasses channel validation when --ci flag is passed', () async {
+          final fs = MemoryFileSystem.test();
+          final logger = BufferLogger.test();
+          final processManager = FakeProcessManager.list([]);
+          final BuildSwiftPackage command = createCommand(
+            fs: fs,
+            logger: logger,
+            processManager: processManager,
+            flutterVersion: FakeFlutterVersion(
+              frameworkVersion: '0.0.0-unknown',
+              engineRevision: _engineVersion,
+            ),
+          );
+
+          final Directory projectDir = fs.directory('/project')..createSync(recursive: true);
+          fs.currentDirectory = projectDir;
+          projectDir.childDirectory('ios').createSync();
+          projectDir.childFile('pubspec.yaml').createSync();
+          projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
+
+          final runner = TestFlutterCommandRunner(
+            toolContext: command.context.toolContext,
+            verboseHelp: true,
+          );
+          runner.addCommand(command);
+
+          await expectLater(
+            () => runner.run(<String>[
+              '--ci',
+              'swift-package',
+              '--remote',
+              '--output',
+              '',
+              '--no-pub',
+            ]),
+            throwsToolExit(message: 'Please provide a value for --output.'),
+          );
+        });
+
+        test('bypasses channel validation when LUCI_CI env is set', () async {
+          final fs = MemoryFileSystem.test();
+          final logger = BufferLogger.test();
+          final processManager = FakeProcessManager.list([]);
+          final BuildSwiftPackage command = createCommand(
+            fs: fs,
+            logger: logger,
+            platform: FakePlatform(environment: <String, String>{'LUCI_CI': 'True'}),
+            processManager: processManager,
+            flutterVersion: FakeFlutterVersion(
+              frameworkVersion: '0.0.0-unknown',
+              engineRevision: _engineVersion,
+            ),
+          );
+
+          final Directory projectDir = fs.directory('/project')..createSync(recursive: true);
+          fs.currentDirectory = projectDir;
+          projectDir.childDirectory('ios').createSync();
+          projectDir.childFile('pubspec.yaml').createSync();
+          projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
+
+          final runner = TestFlutterCommandRunner(
+            toolContext: command.context.toolContext,
+            verboseHelp: true,
+          );
+          runner.addCommand(command);
+
+          await expectLater(
+            () => runner.run(<String>['swift-package', '--remote', '--output', '', '--no-pub']),
+            throwsToolExit(message: 'Please provide a value for --output.'),
+          );
+        });
+      });
 
       group('for output directory', () {
         late MemoryFileSystem fs;

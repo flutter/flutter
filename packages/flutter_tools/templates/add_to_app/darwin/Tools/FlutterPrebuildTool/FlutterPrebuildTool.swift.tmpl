@@ -3,16 +3,14 @@
 import FlutterToolHelper
 import Foundation
 
-/// Executable tool that is expected to be called from a Xcode build phase for an iOS or macOS app.
+/// Executable tool that is expected to be called from a Xcode scheme pre-action.
 ///
-/// This tool is expected to run after the Flutter.framework and App.framework have been embedded
-/// in the app.
+/// This tool parses the target Flutter build mode from the build environment and updates the
+/// `FlutterPluginRegistrant` symlink within the `FlutterNativeIntegration` package to match,
+/// ensuring the correct build mode is used for Flutter artifacts during the build.
 ///
-/// This tool verifies the embedded Flutter framework is the correct build mode. Otherwise, it will
-/// re-embed and codesign the correct version of the framework when sandboxing is disabled or it
-/// will throw if sandboxing is enabled.
-///
-/// This tool also calls into the Flutter CLI to re-build and embed the App.framework if possible.
+/// If the project uses a remote Flutter framework and the symlink does not match the target build
+/// mode, this tool exits with an error and instructions to switch build modes manually.
 @main
 struct FlutterPrebuildTool {
   static func main() {

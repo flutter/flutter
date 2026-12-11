@@ -579,8 +579,6 @@ void main() {
             expectedOutput: [
               'FlutterPluginRegistrant symlink is up-to-date.',
               'Verification complete.',
-              'flutter --verbose assemble',
-              'release_unpack_${targetPlatform.name.toLowerCase()}: Starting',
             ],
           );
           expect(pluginRegistrantLink.targetSync(), './Release');
@@ -897,10 +895,6 @@ void _verifyFilesForBuildMode({
   expect(flutterFrameworkPackage, exists);
   final File flutterFrameworkManifest = flutterFrameworkPackage.childFile('Package.swift');
   expect(flutterFrameworkManifest, exists);
-  expect(
-    buildDir.childFile('.cache/$buildMode/flutter_framework_checksum.json'),
-    remote ? exists : isNot(exists),
-  );
   if (remote) {
     expect(
       flutterFrameworkManifest.readAsStringSync(),

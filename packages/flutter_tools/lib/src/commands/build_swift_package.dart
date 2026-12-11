@@ -80,7 +80,6 @@ class BuildSwiftPackage extends BuildSubCommand<FlutterCommandContext> {
       _output,
       _platformOption,
       _buildMode,
-      _static,
       _remote,
     ], verboseHelp: verboseHelp);
   }
@@ -104,11 +103,6 @@ class BuildSwiftPackage extends BuildSubCommand<FlutterCommandContext> {
     defaultsTo: <String>['debug', 'profile', 'release'],
     allowed: <String>['debug', 'profile', 'release'],
     help: 'Build modes to include.',
-  );
-
-  static const _static = FlagOptionDescriptor(
-    name: 'static',
-    help: 'Build CocoaPods plugins as static frameworks.',
   );
 
   static const _remote = FlagOptionDescriptor(
@@ -176,6 +170,7 @@ class BuildSwiftPackage extends BuildSubCommand<FlutterCommandContext> {
     await super.validateCommand();
     _validateTargetPlatform();
     _validateFeatureFlags();
+    _validateRemoteFlag();
     final Xcode? xcode = _xcode;
     if (xcode == null || !xcode.isInstalled) {
       throwToolExit(
@@ -216,6 +211,26 @@ class BuildSwiftPackage extends BuildSubCommand<FlutterCommandContext> {
         'Swift Package Manager is disabled. Ensure it is enabled in your global config ("flutter '
         'config --enable-swift-package-manager") and is not disabled in your Flutter '
         "project's pubspec.yaml.",
+      );
+    }
+  }
+
+  /// Validates the `--remote` flag is only used on the beta or stable channel.
+  ///
+  /// Throws a [ToolExit] if `--remote` is used on an unsupported channel outside of CI.
+  void _validateRemoteFlag() {
+    if (!useRemoteFlutterFramework || usingCISystem) {
+      return;
+    }
+    final FlutterVersion flutterVersion = toolContext.flutterVersion;
+    final GitTagVersion gitTagVersion = flutterVersion.gitTagVersion;
+    if (gitTagVersion.x == null ||
+        gitTagVersion.y == null ||
+        gitTagVersion.z == null ||
+        gitTagVersion.commits != 0) {
+      throwToolExit(
+        '--remote is only supported on the beta or stable channel. '
+        'Detected version is ${flutterVersion.frameworkVersion}',
       );
     }
   }
@@ -789,7 +804,7 @@ class FlutterFrameworkDependency {
         mode: mode,
       ),
     );
-    final String? engineCacheChecksum = _restoreChecksumFromCache(
+    final String? engineCacheChecksum = _restoreChecksumFromCachedFile(
       cachedChecksumFile: engineCacheChecksumFile,
       url: url,
     );
@@ -797,16 +812,16 @@ class FlutterFrameworkDependency {
       return (url: url, checksum: engineCacheChecksum);
     }
 
-    // Next, try to get the checksum from this command's cache
-    final File cachedChecksumFile = cacheDirectory
+    // Next, try to get the checksum from this command's build cache
+    final File buildCacheChecksumFile = cacheDirectory
         .childDirectory(mode.uppercaseName)
         .childFile('flutter_framework_checksum.json');
-    final String? cachedChecksum = _restoreChecksumFromCache(
-      cachedChecksumFile: cachedChecksumFile,
+    final String? buildCacheChecksum = _restoreChecksumFromCachedFile(
+      cachedChecksumFile: buildCacheChecksumFile,
       url: url,
     );
-    if (cachedChecksum != null) {
-      return (url: url, checksum: cachedChecksum);
+    if (buildCacheChecksum != null) {
+      return (url: url, checksum: buildCacheChecksum);
     }
 
     // If fails to get checksum from both caches, download and compute the checksum and save it to
@@ -817,13 +832,13 @@ class FlutterFrameworkDependency {
       artifactZip: zipFileName,
       mode: mode,
     );
-    _saveChecksumToCache(cachedChecksumFile: cachedChecksumFile, url: url, checksum: checksum);
+    _saveChecksumToCache(cachedChecksumFile: buildCacheChecksumFile, url: url, checksum: checksum);
     return (url: url, checksum: checksum);
   }
 
   /// Returns the cached checksum from [cachedChecksumFile] if the file exists and the cached URL
   /// matches [url]. Otherwise, returns null.
-  String? _restoreChecksumFromCache({required File cachedChecksumFile, required Uri url}) {
+  String? _restoreChecksumFromCachedFile({required File cachedChecksumFile, required Uri url}) {
     if (!cachedChecksumFile.existsSync()) {
       return null;
     }
