@@ -62,6 +62,7 @@ struct FlAccessibleNodePrivate {
   GPtrArray* children;
   FlutterSemanticsFlags flags;
   int32_t heading_level;
+  gchar* identifier;
 };
 
 enum { PROP_0, PROP_ENGINE, PROP_VIEW_ID, PROP_ID, PROP_LAST };
@@ -74,18 +75,21 @@ static void fl_accessible_node_component_interface_init(
     AtkComponentIface* iface);
 static void fl_accessible_node_action_interface_init(AtkActionIface* iface);
 static void fl_accessible_node_text_interface_init(AtkTextIface* iface);
+static void fl_accessible_node_image_interface_init(AtkImageIface* iface);
 
 G_DEFINE_TYPE_WITH_CODE(
     FlAccessibleNode,
     fl_accessible_node,
     ATK_TYPE_OBJECT,
-    G_ADD_PRIVATE(FlAccessibleNode)
-        G_IMPLEMENT_INTERFACE(ATK_TYPE_COMPONENT,
-                              fl_accessible_node_component_interface_init)
-            G_IMPLEMENT_INTERFACE(ATK_TYPE_ACTION,
-                                  fl_accessible_node_action_interface_init)
-                G_IMPLEMENT_INTERFACE(ATK_TYPE_TEXT,
-                                      fl_accessible_node_text_interface_init))
+    G_ADD_PRIVATE(FlAccessibleNode) G_IMPLEMENT_INTERFACE(
+        ATK_TYPE_COMPONENT,
+        fl_accessible_node_component_interface_init)
+        G_IMPLEMENT_INTERFACE(ATK_TYPE_ACTION,
+                              fl_accessible_node_action_interface_init)
+            G_IMPLEMENT_INTERFACE(ATK_TYPE_TEXT,
+                                  fl_accessible_node_text_interface_init)
+                G_IMPLEMENT_INTERFACE(ATK_TYPE_IMAGE,
+                                      fl_accessible_node_image_interface_init))
 
 // Returns TRUE if [flags] indicate this element is checkable.
 static gboolean is_checkable(FlutterSemanticsFlags flags) {
@@ -182,6 +186,7 @@ static void fl_accessible_node_dispose(GObject* object) {
   g_weak_ref_clear(&priv->engine);
   g_weak_ref_clear(&priv->parent);
   g_clear_pointer(&priv->name, g_free);
+  g_clear_pointer(&priv->identifier, g_free);
   g_clear_pointer(&priv->actions, g_ptr_array_unref);
   g_clear_pointer(&priv->children, g_ptr_array_unref);
 
@@ -276,6 +281,13 @@ static AtkAttributeSet* fl_accessible_node_get_attributes(
     level->name = g_strdup("level");
     level->value = g_strdup_printf("%d", priv->heading_level);
     attributes = g_slist_prepend(attributes, level);
+  }
+
+  if (priv->identifier != nullptr && priv->identifier[0] != '\0') {
+    AtkAttribute* id = g_new(AtkAttribute, 1);
+    id->name = g_strdup("id");
+    id->value = g_strdup(priv->identifier);
+    attributes = g_slist_prepend(attributes, id);
   }
 
   return attributes;
@@ -578,6 +590,36 @@ static void fl_accessible_node_class_init(FlAccessibleNodeClass* klass) {
                                    G_PARAM_STATIC_STRINGS)));
 }
 
+// Implements AtkImage::get_image_description.
+static const gchar* fl_accessible_node_get_image_description(AtkImage* image) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(image);
+  return priv->name;
+}
+
+// Implements AtkImage::get_image_size.
+static void fl_accessible_node_get_image_size(AtkImage* image,
+                                              gint* width,
+                                              gint* height) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(image);
+  *width = priv->width;
+  *height = priv->height;
+}
+
+// Implements AtkImage::get_image_position.
+static void fl_accessible_node_get_image_position(AtkImage* image,
+                                                  gint* x,
+                                                  gint* y,
+                                                  AtkCoordType coord_type) {
+  atk_component_get_extents(ATK_COMPONENT(image), x, y, nullptr, nullptr,
+                            coord_type);
+}
+
+static void fl_accessible_node_image_interface_init(AtkImageIface* iface) {
+  iface->get_image_description = fl_accessible_node_get_image_description;
+  iface->get_image_size = fl_accessible_node_get_image_size;
+  iface->get_image_position = fl_accessible_node_get_image_position;
+}
+
 static void fl_accessible_node_component_interface_init(
     AtkComponentIface* iface) {
   iface->get_extents = fl_accessible_node_get_extents;
@@ -874,6 +916,15 @@ void fl_accessible_node_set_heading_level(FlAccessibleNode* self,
 
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
   priv->heading_level = heading_level;
+}
+
+void fl_accessible_node_set_identifier(FlAccessibleNode* self,
+                                       const gchar* identifier) {
+  g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
+
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+  g_free(priv->identifier);
+  priv->identifier = g_strdup(identifier);
 }
 
 void fl_accessible_node_perform_action(FlAccessibleNode* self,
