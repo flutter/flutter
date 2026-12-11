@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:dds/dds.dart';
 import 'package:dwds/dwds.dart';
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/asset.dart';
 import 'package:flutter_tools/src/base/config.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
@@ -35,6 +36,7 @@ import 'package:vm_service/vm_service.dart' as vm_service;
 import '../src/common.dart';
 import '../src/fake_vm_services.dart';
 import '../src/fakes.dart' show FakeFlutterVersion, FakeStopwatchFactory, TestFeatureFlags;
+import '../src/package_config.dart';
 import '../src/test_build_system.dart';
 import 'resident_runner_helpers.dart' show fakeVM, listViews;
 import 'web_flutter_device_test_helpers.dart';
@@ -119,9 +121,11 @@ void main() {
   });
 
   (HotRunner, WebFlutterDevice) createWebHotRunner({
+    AssetBundleFactory? assetBundleFactory,
     DebuggingOptions? debuggingOptions,
     Device? device,
     Map<String, Object?> platformArgs = const <String, Object?>{},
+    String? projectRootPath,
     bool stayResident = true,
     String? target,
     WebDebugConfig? webConfig,
@@ -142,11 +146,12 @@ void main() {
       <FlutterDevice>[harness.webDevice],
       analytics: fakeAnalytics,
       applicationPackageFactory: harness.packageFactory,
-      assetBundleFactory: harness.assetBundleFactory,
+      assetBundleFactory: assetBundleFactory ?? harness.assetBundleFactory,
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       buildTargets: const BuildTargetsImpl(),
       debuggingOptions: options,
       featureFlags: TestFeatureFlags(),
+      projectRootPath: projectRootPath,
       stayResident: stayResident,
       stopwatchFactory: FakeStopwatchFactory(),
       target: target ?? fileSystem.path.join('lib', 'main.dart'),
@@ -414,6 +419,41 @@ void main() {
           await webDevice.dispose();
         }
       }
+    });
+
+    test('passes manifestPath to assetBundle when cwd is not project directory', () async {
+      fakeVmServiceHost = FakeVmServiceHost(requests: _kAttachExpectations.toList());
+      final Directory projectDir = fileSystem.currentDirectory.childDirectory('other_project')
+        ..createSync();
+      projectDir.childFile('pubspec.yaml').writeAsStringSync('name: other_project\n');
+      final File targetFile = projectDir.childDirectory('lib').childFile('main.dart')
+        ..createSync(recursive: true);
+      writePackageConfigFiles(directory: projectDir, mainLibName: 'other_project');
+      final options = DebuggingOptions.enabled(
+        BuildInfo(
+          .debug,
+          null,
+          treeShakeIcons: false,
+          packageConfigPath: projectDir
+              .childDirectory('.dart_tool')
+              .childFile('package_config.json')
+              .path,
+        ),
+      );
+      final (HotRunner runner, _) = createWebHotRunner(
+        assetBundleFactory: _FakeAssetBundleFactory(),
+        debuggingOptions: options,
+        projectRootPath: projectDir.path,
+        stayResident: false,
+        target: targetFile.path,
+      );
+
+      expect(fileSystem.currentDirectory.path, isNot(projectDir.path));
+      expect(await runner.run(), 0);
+      final assetBundle = runner.assetBundle as _FakeCapturingAssetBundle;
+      final String manifestPath = projectDir.childFile('pubspec.yaml').path;
+      expect(assetBundle.lastNeedsBuildManifestPath, manifestPath);
+      expect(assetBundle.lastBuildManifestPath, manifestPath);
     });
   });
 
@@ -947,4 +987,37 @@ class FakeResidentCompiler extends Fake implements ResidentCompiler {
   Future<CompilerOutput> reject() async => const CompilerOutput('foo.dill', 0, <Uri>[]);
   @override
   void addFileSystemRoot(String root) => addedFileSystemRoots.add(root);
+}
+
+class _FakeCapturingAssetBundle extends Fake implements AssetBundle {
+  String? lastNeedsBuildManifestPath;
+  String? lastBuildManifestPath;
+
+  @override
+  bool wasBuiltOnce() => false;
+
+  @override
+  bool needsBuild({String manifestPath = defaultManifestPath}) {
+    lastNeedsBuildManifestPath = manifestPath;
+    return true;
+  }
+
+  @override
+  Future<int> build({
+    required String packageConfigPath,
+    required TargetPlatform targetPlatform,
+    bool deferredComponentsEnabled = false,
+    String? flavor,
+    FlutterHookResult? flutterHookResult,
+    bool includeAssetsFromDevDependencies = false,
+    String manifestPath = defaultManifestPath,
+  }) async {
+    lastBuildManifestPath = manifestPath;
+    return 0;
+  }
+}
+
+class _FakeAssetBundleFactory implements AssetBundleFactory {
+  @override
+  AssetBundle createBundle() => _FakeCapturingAssetBundle();
 }
