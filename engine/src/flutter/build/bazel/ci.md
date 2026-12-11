@@ -342,7 +342,11 @@ the test for real, and so does the command from `engine/src`.
   against the CAS archive of `out/<name>`) stay what they are: a tester
   drone has the installed directory, laid out as GN lays it, and not the
   Bazel outputs, so the Bazel builds keep their tests local to the
-  builder's drone.
+  builder's drone. One global test is the Bazel build's own, since it
+  needs no build directory: the web engine's Firefox suites
+  (`linux_web_engine_test.json`'s `Linux run firefox suites under Bazel`,
+  beside felt's own run of them) are one `bazel_ci.py test` task on a
+  tester drone (above; `docs/web_tests.md`, "On CI").
 - Remote execution on a Linux bot, and no state between builds on the bot
   itself (the recipe clobbers the checkout; a named cache for Bazel's
   output root is an infra change, below). A Linux bot's builds run their

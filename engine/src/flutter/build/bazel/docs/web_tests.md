@@ -17,7 +17,8 @@ uncaught exceptions and screenshots), one suite at a time,
 bundles (set × compiler × renderer), the run configurations (browser,
 CanvasKit variant, cross-origin isolation, flags) and the suites; CI's web
 test builders compile the bundles from the prebuilt SDK and run the Chrome,
-Firefox and Safari suites.
+Firefox and Safari suites; Firefox's run under Bazel there as well ("On
+CI", below).
 
 Under Bazel (`build_defs/web/web_ui_tests.bzl`; `lib/web_ui/BUILD.bazel`),
 the same three steps are the build's. The tests import `package:ui`, never
@@ -282,6 +283,20 @@ cases and 247 skipped, 19 minutes of runs. What the suites hold today:
 `bazel query 'tests(//engine/src/flutter/lib/web_ui:tests)'`. Safari and
 Edge (other hosts) stay felt's.
 
+On CI the Firefox suites run this way too: `Linux run firefox suites under
+Bazel` of `ci/builders/linux_web_engine_test.json`, the file felt's
+`dev/generate_builder_json.dart` writes, is one task of the recipe's
+tester, `bazel_ci.py test --rbe --prebuilt-engine=web
+//engine/src/flutter/lib/web_ui:firefox_tests` (`ci.md`). It lays the
+commit's web SDK (`flutter precache --web`), compiles on the RBE workers
+and runs the tests there; the one file that fetches from the web (two
+tests) runs on the bot itself. The step takes no test bundle from the
+file's compile builds and no browser from the recipe. It runs beside
+felt's own `Linux run firefox suites`, which stays until this step has run
+on the bots. Chrome's suites and Safari's are felt's own run alone, over
+the bundles those builds compile; Chrome's send their screenshots to
+Flutter Gold from the bot, which a Bazel run does not do.
+
 ## Screenshots: compared with Flutter Gold's baselines
 
 A test's `matchGoldenFile` has felt take a screenshot (Chrome's, over the
@@ -363,8 +378,9 @@ five.
 then looks for Gold, does not reach it from a test without the network, and
 compares nothing, and the baselines are not fetched. A set that could not be
 fetched whole holds nothing, with a note in the build's output, until the
-next move of HEAD. Nothing is sent to Gold from a Bazel run: on CI the web
-engine's tests are felt's own run, which sends its screenshots as before.
+next move of HEAD. Nothing is sent to Gold from a Bazel run: on CI Chrome's
+suites, the ones that take screenshots, are felt's own run, which sends
+them as before.
 
 The screenshots are compared on a Linux host only
 (`//build_defs/web:screenshot_comparisons`). The baselines are what the
