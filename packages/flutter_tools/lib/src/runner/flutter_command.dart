@@ -968,6 +968,21 @@ abstract class FlutterCommand<C extends FlutterCommandContext> extends Command<v
         .where((string) => string.isNotEmpty);
     dartDefines.addAll(defines);
 
+    for (final define in dartDefines) {
+      if (define.contains('\n') || define.contains('\r')) {
+        final int equalsIndex = define.indexOf('=');
+        final String? key = equalsIndex > 0 ? define.substring(0, equalsIndex) : null;
+        final target = (key != null && !key.contains('\n') && !key.contains('\r'))
+            ? 'Dart define "$key"'
+            : 'Dart defines';
+        throwToolExit(
+          '$target cannot contain newline characters.\n'
+          'Consider encoding multi-line values (for example, with base64) before passing them to '
+          '--${FlutterOptions.kDartDefinesOption} or --${FlutterOptions.kDartDefineFromFileOption}.',
+        );
+      }
+    }
+
     return dartDefines;
   }
 
