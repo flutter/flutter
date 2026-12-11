@@ -20,6 +20,7 @@ import 'layer.dart';
 import 'layout_helper.dart';
 import 'object.dart';
 import 'paragraph.dart';
+import 'text_plugin.dart';
 import 'viewport_offset.dart';
 
 const double _kCaretGap = 1.0; // pixels
@@ -268,7 +269,8 @@ class RenderEditable extends RenderBox
     with
         RelayoutWhenSystemFontsChangeMixin,
         ContainerRenderObjectMixin<RenderBox, TextParentData>,
-        RenderInlineChildrenContainerDefaults
+        RenderInlineChildrenContainerDefaults,
+        TextDelegateHostMixin
     implements TextLayoutMetrics {
   /// Creates a render object that implements the visual aspects of a text field.
   ///
@@ -331,6 +333,7 @@ class RenderEditable extends RenderBox
     RenderEditablePainter? painter,
     RenderEditablePainter? foregroundPainter,
     List<RenderBox>? children,
+    List<TextPlugin>? textPlugins,
   }) : assert(maxLines == null || maxLines > 0),
        assert(minLines == null || minLines > 0),
        assert(
@@ -348,6 +351,7 @@ class RenderEditable extends RenderBox
        assert(obscuringCharacter.characters.length == 1),
        assert(cursorWidth >= 0.0),
        assert(cursorHeight == null || cursorHeight >= 0.0),
+       _text = text,
        _textPainter = TextPainter(
          text: text,
          textAlign: textAlign,
@@ -390,6 +394,7 @@ class RenderEditable extends RenderBox
     _updateForegroundPainter(foregroundPainter);
     _updatePainter(painter);
     addAll(children);
+    this.textPlugins = textPlugins;
   }
 
   /// Child render objects
@@ -771,19 +776,57 @@ class RenderEditable extends RenderBox
   /// The text to paint in the form of a tree of [InlineSpan]s.
   ///
   /// In order to get the plain text representation, use [plainText].
-  InlineSpan? get text => _textPainter.text;
+  ///
+  /// If this render object has [textPlugins], the text that is laid out and
+  /// painted is this text with the attributes of the plugins. This getter
+  /// still returns the text that was set.
+  InlineSpan? get text => _text;
+  InlineSpan? _text;
   final TextPainter _textPainter;
   AttributedString? _cachedAttributedValue;
   List<InlineSpanSemanticsInformation>? _cachedCombinedSemanticsInfos;
   set text(InlineSpan? value) {
-    if (_textPainter.text == value) {
+    if (_text == value) {
       return;
     }
-    _cachedLineBreakCount = null;
+    _text = value;
+    // If this render object has plugins, they are told about the new text,
+    // and the text with their attributes comes back through
+    // [applyAttributedTextSpan].
+    if (!updateTextDelegates()) {
+      _setPainterText(value);
+    }
+  }
+
+  @override
+  InlineSpan get textSpan => _text ?? const TextSpan(text: '');
+
+  @override
+  void applyAttributedTextSpan(InlineSpan span) => _setPainterText(span);
+
+  /// The text that is laid out and painted: [text] with the attributes of
+  /// the [textPlugins].
+  @visibleForTesting
+  InlineSpan? get debugAttributedText => _textPainter.text;
+
+  // Gives the text painter the text to lay out, which is [text] or [text]
+  // with attributes, and marks what has to be done again.
+  void _setPainterText(InlineSpan? value) {
+    final InlineSpan? old = _textPainter.text;
+    if (old == value) {
+      return;
+    }
     _textPainter.text = value;
     _cachedAttributedValue = null;
     _cachedCombinedSemanticsInfos = null;
-    markNeedsLayout();
+    // An attribute of a plugin usually changes only colors and text
+    // decorations. That needs a repaint, and no layout.
+    if (old != null && value != null && old.compareTo(value) == RenderComparison.paint) {
+      markNeedsPaint();
+    } else {
+      _cachedLineBreakCount = null;
+      markNeedsLayout();
+    }
     markNeedsSemanticsUpdate();
   }
 
