@@ -11,13 +11,13 @@ import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build.dart';
-import 'package:flutter_tools/src/context/tool_context.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/template.dart';
 
 import '../../src/android_common.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_build_command.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -102,8 +102,10 @@ void main() {
         androidContext: FakeAndroidContext(),
         appleContext: FakeAppleContext(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(fs: fs, logger: logger, processManager: processManager),
+        ),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fs, logger: logger, processManager: processManager),
       );
       try {
         await createTestCommandRunner(command)
@@ -118,8 +120,10 @@ void main() {
         androidContext: FakeAndroidContext(),
         appleContext: FakeAppleContext(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(fs: fs, logger: logger, processManager: processManager),
+        ),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fs, logger: logger, processManager: processManager),
       );
       logger.printWarning('Warning: Mild annoyance Will Robinson!');
       try {
@@ -134,8 +138,10 @@ void main() {
         androidContext: FakeAndroidContext(),
         appleContext: FakeAppleContext(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(fs: fs, logger: logger, processManager: processManager),
+        ),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fs, logger: logger, processManager: processManager),
       );
       logger.printWarning('Warning: Mild annoyance Will Robinson!');
       await expectLater(
@@ -153,8 +159,10 @@ void main() {
         androidContext: FakeAndroidContext(),
         appleContext: FakeAppleContext(),
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(fs: fs, logger: logger, processManager: processManager),
+        ),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: fs, logger: logger, processManager: processManager),
       );
       logger.printError('Error: Danger Will Robinson!');
       await expectLater(
@@ -169,9 +177,9 @@ void main() {
   });
 }
 
-class FakeBuildInfoCommand extends FlutterCommand {
-  FakeBuildInfoCommand({ToolContext? toolContext})
-    : super(toolContext: toolContext ?? FakeToolContext()) {
+class FakeBuildInfoCommand extends FlutterCommand<FlutterCommandContext> {
+  FakeBuildInfoCommand({FlutterCommandContext? context})
+    : super(context: context ?? TestFlutterCommandContext()) {
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       BuildInfoOptions.splitDebugInfo,
       BuildInfoOptions.obfuscate,
@@ -196,24 +204,20 @@ class FakeBuildCommand extends BuildCommand {
     required super.androidContext,
     required super.appleContext,
     required super.buildSystem,
+    required super.context,
     required super.templateRenderer,
-    required super.toolContext,
     AndroidBuilder? androidBuilder,
     FeatureFlags? featureFlags,
-    TemplatePathProvider? templatePathProvider,
+    TemplateLocator? templateLocator,
     bool verboseHelp = false,
   }) : super(
          androidBuilder: androidBuilder ?? FakeAndroidBuilder(),
          featureFlags: featureFlags ?? TestFeatureFlags(),
-         templatePathProvider: templatePathProvider ?? const TemplatePathProvider(flutterRoot: ''),
+         templateLocator: templateLocator ?? const TemplateLocator(flutterRoot: ''),
          verboseHelp: verboseHelp,
        ) {
     addSubcommand(
-      FakeBuildSubcommand(
-        logger: toolContext.logger,
-        toolContext: toolContext,
-        verboseHelp: verboseHelp,
-      ),
+      FakeBuildSubcommand(context: context, logger: context.logger, verboseHelp: verboseHelp),
     );
   }
 
@@ -229,12 +233,8 @@ class FakeBuildCommand extends BuildCommand {
   }
 }
 
-class FakeBuildSubcommand extends BuildSubCommand {
-  FakeBuildSubcommand({
-    required super.logger,
-    required super.toolContext,
-    required super.verboseHelp,
-  });
+class FakeBuildSubcommand extends BuildSubCommand<FlutterCommandContext> {
+  FakeBuildSubcommand({required super.context, required super.logger, required super.verboseHelp});
 
   @override
   String get description => '';

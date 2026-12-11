@@ -2120,7 +2120,7 @@ flutter:
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => null,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(config: localConfig, fs: localFs),
         ),
         assetBundleFactory: AssetBundleFactory.defaultInstance(

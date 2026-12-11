@@ -5,8 +5,10 @@
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
+import 'package:flutter_tools/src/base/bot_detector.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/update_packages.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
@@ -16,6 +18,7 @@ import 'package:pubspec_parse/pubspec_parse.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_http_client.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -292,9 +295,8 @@ void main() {
 
     test('updates packages - only runs pub get', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
         httpClientFactory: FakeHttpClient.any,
-        pub: pub,
         verboseHelp: false,
       );
       await createTestCommandRunner(command).run(<String>['update-packages']);
@@ -311,9 +313,8 @@ void main() {
 
     test('updates packages --offline passes offline flag to pub get', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
         httpClientFactory: FakeHttpClient.any,
-        pub: pub,
         verboseHelp: false,
       );
       await createTestCommandRunner(command).run(<String>['update-packages', '--offline']);
@@ -340,9 +341,8 @@ void main() {
       );
 
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
         httpClientFactory: FakeHttpClient.any,
-        pub: pub,
         verboseHelp: false,
       );
       await createTestCommandRunner(command).run(<String>['update-packages', '--force-upgrade']);
@@ -372,9 +372,8 @@ void main() {
 
     test('--cherry-pick-package', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
         httpClientFactory: FakeHttpClient.any,
-        pub: pub,
         verboseHelp: false,
       );
       await createTestCommandRunner(command)
@@ -391,9 +390,8 @@ void main() {
 
     test('--cherry-pick-package with caret', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
         httpClientFactory: FakeHttpClient.any,
-        pub: pub,
         verboseHelp: false,
       );
       await createTestCommandRunner(command)
@@ -410,9 +408,8 @@ void main() {
 
     test('--cherry-pick-package multiple', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
         httpClientFactory: FakeHttpClient.any,
-        pub: pub,
         verboseHelp: false,
       );
       await createTestCommandRunner(command)
@@ -430,9 +427,8 @@ void main() {
 
     test('--force-upgrade', () async {
       final command = UpdatePackagesCommand(
-        toolContext: toolContext,
+        context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
         httpClientFactory: FakeHttpClient.any,
-        pub: pub,
         verboseHelp: false,
       );
       await createTestCommandRunner(command).run(<String>['update-packages', '--force-upgrade']);
@@ -538,9 +534,8 @@ dependencies:
             .writeAsStringSync(flutterToolsWithWorkspacePubspecYaml);
 
         final command = UpdatePackagesCommand(
-          toolContext: toolContext,
+          context: _TestUpdatePackagesCommandContext(pub: pub, toolContext: toolContext),
           httpClientFactory: FakeHttpClient.any,
-          pub: pub,
           verboseHelp: false,
         );
         await createTestCommandRunner(command)
@@ -582,6 +577,23 @@ dependencies:
       },
     );
   });
+}
+
+class _TestUpdatePackagesCommandContext extends TestFlutterCommandContext
+    implements UpdatePackagesCommandContext {
+  _TestUpdatePackagesCommandContext({required this.pub, required super.toolContext});
+
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  final Pub pub;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
 }
 
 class _FakePub extends Fake implements Pub {

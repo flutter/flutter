@@ -827,7 +827,7 @@ void main() {
         macOSWorkflow: FakeToolDependencies().macOSWorkflow,
         mdnsVmServiceDiscovery: FakeToolDependencies().mdnsVmServiceDiscovery,
         pub: FakeToolDependencies().pub,
-        templatePathProvider: FakeToolDependencies().templatePathProvider,
+        templateLocator: FakeToolDependencies().templateLocator,
         templateRenderer: FakeTemplateRenderer(),
         toolContext: FakeToolContext(fs: fs, platform: platform),
         webContext: FakeWebContext(),

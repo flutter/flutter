@@ -47,6 +47,7 @@ impeller_component("vulkan_unittests") {
     "test/swapchain_unittests.cc",
     "test/transients_cache_vk_unittests.cc",
     "texture_vk_unittests.cc",
+    "wrapped_render_target_vk_unittests.cc",
   ]
   deps = [
     ":mock_vulkan",
@@ -153,6 +154,8 @@ impeller_component("vulkan") {
     "vma.h",
     "workarounds_vk.cc",
     "workarounds_vk.h",
+    "wrapped_render_target_vk.cc",
+    "wrapped_render_target_vk.h",
     "yuv_conversion_library_vk.cc",
     "yuv_conversion_library_vk.h",
     "yuv_conversion_vk.cc",
@@ -185,6 +188,8 @@ impeller_component("vulkan") {
     "//third_party/abseil-cpp/absl/container:flat_hash_map",
     "//third_party/abseil-cpp/absl/container:linked_hash_map",
   ]
+
+  deps = [ "//third_party/abseil-cpp/absl/strings" ]
 
   if (is_android) {
     public_deps += [ "../../../toolkit/android" ]

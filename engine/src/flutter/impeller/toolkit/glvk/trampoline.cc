@@ -5,6 +5,7 @@
 #include "impeller/toolkit/glvk/trampoline.h"
 
 #include <array>
+#include <cstring>
 
 #include "flutter/fml/closure.h"
 #include "flutter/fml/trace_event.h"
@@ -53,6 +54,18 @@ void main() {
 }
 
 )IMPELLER_SHADER";
+
+static bool SupportsNativeFenceSync(EGLDisplay display) {
+  const auto& procs = android::GetProcTable();
+  if (!procs.eglCreateSyncKHR.IsAvailable() ||
+      !procs.eglDestroySyncKHR.IsAvailable() ||
+      !procs.eglDupNativeFenceFDANDROID.IsAvailable()) {
+    return false;
+  }
+  const char* extensions = ::eglQueryString(display, EGL_EXTENSIONS);
+  return extensions != nullptr &&
+         std::strstr(extensions, "EGL_ANDROID_native_fence_sync") != nullptr;
+}
 
 Trampoline::Trampoline() {
   auto egl_display = std::make_unique<egl::Display>();
@@ -143,6 +156,9 @@ Trampoline::Trampoline() {
 
   egl_context->ClearCurrent();
 
+  supports_native_fence_sync_ =
+      SupportsNativeFenceSync(egl_display->GetHandle());
+
   gl_ = std::move(gl);
   egl_display_ = std::move(egl_display);
   egl_context_ = std::move(egl_context);
@@ -194,9 +210,42 @@ static UniqueEGLImageKHR CreateEGLImageFromAHBTexture(
   return UniqueEGLImageKHR(EGLImageKHRWithDisplay{image, display});
 }
 
+fml::UniqueFD Trampoline::CreateNativeFence() const {
+  if (!supports_native_fence_sync_) {
+    return {};
+  }
+
+  const auto& procs = android::GetProcTable();
+  const EGLDisplay display = egl_display_->GetHandle();
+
+  const EGLint attributes[] = {
+      EGL_SYNC_NATIVE_FENCE_FD_ANDROID,  //
+      EGL_NO_NATIVE_FENCE_FD_ANDROID,    //
+      EGL_NONE,                          //
+  };
+  EGLSyncKHR sync = procs.eglCreateSyncKHR(
+      display, EGL_SYNC_NATIVE_FENCE_ANDROID, attributes);
+  if (sync == EGL_NO_SYNC_KHR) {
+    return {};
+  }
+
+  // The native fence file descriptor only exists once the fence command has
+  // been flushed.
+  gl_->Flush();
+
+  const EGLint fd = procs.eglDupNativeFenceFDANDROID(display, sync);
+  procs.eglDestroySyncKHR(display, sync);
+
+  if (fd == EGL_NO_NATIVE_FENCE_FD_ANDROID) {
+    return {};
+  }
+  return fml::UniqueFD{fd};
+}
+
 bool Trampoline::BlitTextureOpenGLToVulkan(
     const GLTextureInfo& src_texture,
-    const AHBTextureSourceVK& dst_texture) const {
+    const AHBTextureSourceVK& dst_texture,
+    fml::UniqueFD* out_completion_fence) const {
   TRACE_EVENT0("impeller", __FUNCTION__);
   if (!is_valid_) {
     return false;
@@ -296,7 +345,19 @@ bool Trampoline::BlitTextureOpenGLToVulkan(
 
   gl.UseProgram(GL_NONE);
 
-  gl.Flush();
+  // Vulkan must not sample the destination texture before the blit completes.
+  // Hand the caller a fence to wait on if possible, or block until the blit is
+  // done otherwise. See https://github.com/flutter/flutter/issues/197775.
+  fml::UniqueFD completion_fence;
+  if (out_completion_fence) {
+    completion_fence = CreateNativeFence();
+  }
+  if (!completion_fence.is_valid()) {
+    gl.Finish();
+  }
+  if (out_completion_fence) {
+    *out_completion_fence = std::move(completion_fence);
+  }
 
   gl.DeleteFramebuffers(1u, &offscreen_fbo);
   gl.DeleteTextures(1u, &dst_gl_texture);

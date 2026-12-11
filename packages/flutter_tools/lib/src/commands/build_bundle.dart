@@ -18,16 +18,16 @@ import '../project.dart';
 import '../runner/flutter_command.dart';
 import 'build.dart';
 
-class BuildBundleCommand extends BuildSubCommand {
+class BuildBundleCommand extends BuildSubCommand<FlutterCommandContext> {
   BuildBundleCommand({
     required this._androidContext,
     required this.buildSystem,
     required this.featureFlags,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
     this._bundleBuilder,
-  }) : super(logger: toolContext.logger) {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
+  }) : super(logger: context.logger) {
+    final FlutterCommandContext(:Config config, :FileSystem fs) = context;
     registerOptionBundles(const <OptionBundle>[
       FilesystemOptionsBundle(),
       BuildModeOptionsBundle(defaultToRelease: false),

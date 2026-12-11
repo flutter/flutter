@@ -108,7 +108,7 @@ WebDeviceHarness createWebDeviceHarness({
     packageFactory: FlutterApplicationPackageFactory(
       androidSdkBuilder: () => null,
       plistParserBuilder: FakePlistParser.new,
-      templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+      templateLocator: const TemplateLocator(flutterRoot: ''),
       toolContext: toolContext,
     ),
     toolContext: toolContext,
