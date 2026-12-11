@@ -11,8 +11,45 @@
 #include "third_party/skia/include/codec/SkPixmapUtils.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "third_party/skia/include/core/SkImage.h"
+#include "third_party/skia/include/core/SkPixmap.h"
 
 namespace flutter {
+
+namespace {
+
+/// Decodes `generator` into its native color type and converts the result into
+/// the requested `info`.
+///
+/// Platform generators such as `SkImageGeneratorWIC` (Windows) and
+/// `SkImageGeneratorCG` (macOS) can only decode into `kN32_SkColorType`. On
+/// Windows `kN32_SkColorType` is BGRA, while callers such as the Impeller image
+/// decoder request RGBA, so a direct decode fails.
+///
+/// See https://github.com/flutter/flutter/issues/197771.
+bool GetPixelsViaNativeColorType(SkImageGenerator& generator,
+                                 const SkImageInfo& info,
+                                 void* pixels,
+                                 size_t row_bytes) {
+  const SkColorType native_color_type = generator.getInfo().colorType();
+  if (native_color_type == info.colorType() ||
+      native_color_type == kUnknown_SkColorType) {
+    return false;
+  }
+
+  const SkImageInfo native_info = info.makeColorType(native_color_type);
+  SkBitmap native_bitmap;
+  if (!native_bitmap.tryAllocPixels(native_info)) {
+    FML_DLOG(ERROR) << "Failed to allocate memory for intermediate bitmap of "
+                    << "size " << native_info.computeMinByteSize() << "B";
+    return false;
+  }
+  if (!generator.getPixels(native_bitmap.pixmap())) {
+    return false;
+  }
+  return native_bitmap.pixmap().readPixels(SkPixmap(info, pixels, row_bytes));
+}
+
+}  // namespace
 
 ImageGenerator::~ImageGenerator() = default;
 
@@ -70,7 +107,10 @@ bool BuiltinSkiaImageGenerator::GetPixels(
     size_t row_bytes,
     unsigned int frame_index,
     std::optional<unsigned int> prior_frame) {
-  return generator_->getPixels(info, pixels, row_bytes);
+  if (generator_->getPixels(info, pixels, row_bytes)) {
+    return true;
+  }
+  return GetPixelsViaNativeColorType(*generator_, info, pixels, row_bytes);
 }
 
 std::unique_ptr<ImageGenerator> BuiltinSkiaImageGenerator::MakeFromGenerator(
