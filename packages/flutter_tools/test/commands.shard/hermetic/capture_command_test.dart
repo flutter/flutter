@@ -9,7 +9,6 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
-import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/signals.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -19,18 +18,9 @@ import 'package:flutter_tools/src/project.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
-import '../../src/context.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
-import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
-
-FakeToolContext _testToolContext({FileSystem? fs, Logger? logger, Signals? signals}) =>
-    FakeToolContext(
-      fs: fs ?? MemoryFileSystem.test(),
-      logger: logger ?? BufferLogger.test(),
-      platform: FakePlatform(),
-      signals: signals,
-    );
 
 void main() {
   setUpAll(() {
@@ -38,39 +28,38 @@ void main() {
   });
 
   group('capture screenshot', () {
-    testUsingContext(
-      'takes a screenshot on connected device',
-      () async {
-        final logger = BufferLogger.test();
-        await createTestCommandRunner(CaptureCommand(toolContext: _testToolContext(logger: logger)))
-            .run(<String>['capture', 'screenshot']);
+    test('takes a screenshot on connected device', () async {
+      final logger = BufferLogger.test();
+      final testDeviceManager = _TestDeviceManager(logger: BufferLogger.test())
+        ..devices = <Device>[_CaptureDevice(id: '123', name: 'TestDevice')];
+      final commandContext = TestTargetDevicesCommandContext(
+        fs: MemoryFileSystem.test(),
+        logger: logger,
+        deviceManager: testDeviceManager,
+      );
 
-        expect(logger.statusText, contains('Screenshot written to'));
-      },
-      overrides: <Type, Generator>{
-        DeviceManager: () =>
-            _TestDeviceManager(logger: BufferLogger.test())
-              ..devices = <Device>[_CaptureDevice(id: '123', name: 'TestDevice')],
-      },
-    );
+      await createTestCommandRunner(CaptureCommand(context: commandContext))
+          .run(<String>['capture', 'screenshot']);
 
-    testUsingContext(
-      'rejects unsupported device',
-      () async {
-        await expectLater(
-          () =>
-              createTestCommandRunner(CaptureCommand(toolContext: _testToolContext()))
-                  .run(<String>['capture', 'screenshot']),
-          throwsToolExit(message: 'Screenshot not supported'),
-        );
-      },
-      overrides: <Type, Generator>{
-        DeviceManager: () => _TestDeviceManager(logger: BufferLogger.test())
-          ..devices = <Device>[
-            _CaptureDevice(id: '123', name: 'NoScreenshot', supportsScreenshot: false),
-          ],
-      },
-    );
+      expect(logger.statusText, contains('Screenshot written to'));
+    });
+
+    test('rejects unsupported device', () async {
+      final testDeviceManager = _TestDeviceManager(logger: BufferLogger.test())
+        ..devices = <Device>[
+          _CaptureDevice(id: '123', name: 'NoScreenshot', supportsScreenshot: false),
+        ];
+      final commandContext = TestTargetDevicesCommandContext(
+        fs: MemoryFileSystem.test(),
+        deviceManager: testDeviceManager,
+      );
+
+      await expectLater(
+        () => createTestCommandRunner(CaptureCommand(context: commandContext))
+            .run(<String>['capture', 'screenshot']),
+        throwsToolExit(message: 'Screenshot not supported'),
+      );
+    });
   });
 
   group('capture recording', () {
@@ -81,13 +70,17 @@ void main() {
     });
 
     for (final invalidDuration in <String>['abc', '0', '-5']) {
-      testWithoutContext(
+      test(
         'rejects invalid duration "$invalidDuration" without device lookup',
         () async {
+          final commandContext = TestTargetDevicesCommandContext(
+            fs: MemoryFileSystem.test(),
+            deviceManager: testDeviceManager,
+          );
+
           await expectLater(
-            () =>
-                createTestCommandRunner(CaptureCommand(toolContext: _testToolContext()))
-                    .run(<String>['capture', 'recording', '--duration', invalidDuration]),
+            () => createTestCommandRunner(CaptureCommand(context: commandContext))
+                .run(<String>['capture', 'recording', '--duration', invalidDuration]),
             throwsToolExit(
               message: 'Invalid duration: "$invalidDuration". Must be a positive integer.',
             ),
@@ -96,31 +89,44 @@ void main() {
       );
     }
 
-    testUsingContext('requires a connected device', () async {
+    test('requires a connected device', () async {
+      final commandContext = TestTargetDevicesCommandContext(
+        fs: MemoryFileSystem.test(),
+        deviceManager: testDeviceManager,
+      );
+
       await expectLater(
-        () =>
-            createTestCommandRunner(CaptureCommand(toolContext: _testToolContext()))
-                .run(<String>['capture', 'recording']),
+        () => createTestCommandRunner(CaptureCommand(context: commandContext))
+            .run(<String>['capture', 'recording']),
         throwsToolExit(message: 'No connected device found'),
       );
     });
 
-    testUsingContext('rejects device that does not support recording', () async {
+    test('rejects device that does not support recording', () async {
       testDeviceManager.devices = <Device>[_CaptureDevice(id: '123', name: 'NoRecord')];
+      final commandContext = TestTargetDevicesCommandContext(
+        fs: MemoryFileSystem.test(),
+        deviceManager: testDeviceManager,
+      );
+
       await expectLater(
-        () =>
-            createTestCommandRunner(CaptureCommand(toolContext: _testToolContext()))
-                .run(<String>['capture', 'recording']),
+        () => createTestCommandRunner(CaptureCommand(context: commandContext))
+            .run(<String>['capture', 'recording']),
         throwsToolExit(message: 'Screen recording not supported'),
       );
-    }, overrides: <Type, Generator>{DeviceManager: () => testDeviceManager});
+    });
 
-    testUsingContext('records video with default options', () async {
+    test('records video with default options', () async {
       final logger = BufferLogger.test();
       final device = _CaptureDevice(id: '123', name: 'TestDevice', supportsScreenRecording: true);
       testDeviceManager.devices = <Device>[device];
+      final commandContext = TestTargetDevicesCommandContext(
+        fs: MemoryFileSystem.test(),
+        logger: logger,
+        deviceManager: testDeviceManager,
+      );
 
-      await createTestCommandRunner(CaptureCommand(toolContext: _testToolContext(logger: logger)))
+      await createTestCommandRunner(CaptureCommand(context: commandContext))
           .run(<String>['capture', 'recording']);
 
       expect(logger.statusText, contains('Recording TestDevice... Press Ctrl-C to stop.'));
@@ -128,41 +134,48 @@ void main() {
       expect(device.lastRecordingDuration, isNull);
       expect(device.lastRecordingOutputFile, isNotNull);
       expect(device.lastRecordingOutputFile!.basename, 'flutter_01.mp4');
-    }, overrides: <Type, Generator>{DeviceManager: () => testDeviceManager});
+    });
 
-    testUsingContext('passes --duration and --out to device', () async {
+    test('passes --duration and --out to device', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final device = _CaptureDevice(id: '123', name: 'TestDevice', supportsScreenRecording: true);
       testDeviceManager.devices = <Device>[device];
+      final commandContext = TestTargetDevicesCommandContext(
+        fs: fs,
+        logger: logger,
+        deviceManager: testDeviceManager,
+      );
 
-      await createTestCommandRunner(
-        CaptureCommand(
-          toolContext: _testToolContext(fs: fs, logger: logger),
-        ),
-      ).run(<String>['capture', 'recording', '--duration', '5', '--out', 'custom.mp4']);
+      await createTestCommandRunner(CaptureCommand(context: commandContext))
+          .run(<String>['capture', 'recording', '--duration', '5', '--out', 'custom.mp4']);
 
       expect(logger.statusText, contains('Recording TestDevice for 5 seconds...'));
       expect(logger.statusText, contains('Recording written to custom.mp4'));
       expect(device.lastRecordingDuration, const Duration(seconds: 5));
       expect(device.lastRecordingOutputFile!.path, 'custom.mp4');
-    }, overrides: <Type, Generator>{DeviceManager: () => testDeviceManager});
+    });
 
-    testUsingContext('-d selects target device when multiple devices connected', () async {
+    test('-d selects target device when multiple devices connected', () async {
       final logger = BufferLogger.test();
       final device1 = _CaptureDevice(id: '123', name: 'Device 1', supportsScreenRecording: true);
       final device2 = _CaptureDevice(id: '456', name: 'Device 2', supportsScreenRecording: true);
       testDeviceManager.devices = <Device>[device1, device2];
+      final commandContext = TestTargetDevicesCommandContext(
+        fs: MemoryFileSystem.test(),
+        logger: logger,
+        deviceManager: testDeviceManager,
+      );
 
-      await createTestCommandRunner(CaptureCommand(toolContext: _testToolContext(logger: logger)))
+      await createTestCommandRunner(CaptureCommand(context: commandContext))
           .run(<String>['capture', 'recording', '-d', '456']);
 
       expect(logger.statusText, contains('Recording Device 2... Press Ctrl-C to stop.'));
       expect(device1.lastRecordingOutputFile, isNull);
       expect(device2.lastRecordingOutputFile, isNotNull);
-    }, overrides: <Type, Generator>{DeviceManager: () => testDeviceManager});
+    });
 
-    testUsingContext('throws ToolExit when recording file was not created', () async {
+    test('throws ToolExit when recording file was not created', () async {
       final device = _CaptureDevice(
         id: '123',
         name: 'TestDevice',
@@ -170,16 +183,19 @@ void main() {
         createOutputFileOnRecord: false,
       );
       testDeviceManager.devices = <Device>[device];
+      final commandContext = TestTargetDevicesCommandContext(
+        fs: MemoryFileSystem.test(),
+        deviceManager: testDeviceManager,
+      );
 
       await expectLater(
-        () =>
-            createTestCommandRunner(CaptureCommand(toolContext: _testToolContext()))
-                .run(<String>['capture', 'recording', '--out', 'nonexistent.mp4']),
+        () => createTestCommandRunner(CaptureCommand(context: commandContext))
+            .run(<String>['capture', 'recording', '--out', 'nonexistent.mp4']),
         throwsToolExit(message: 'Recording file was not created, ensure path is valid'),
       );
-    }, overrides: <Type, Generator>{DeviceManager: () => testDeviceManager});
+    });
 
-    testUsingContext('stops recording on SIGINT signal using signals handler', () async {
+    test('stops recording on SIGINT signal using signals handler', () async {
       final fakeSignals = _FakeSignals();
       final logger = BufferLogger.test();
       final device = _CaptureDevice(
@@ -189,11 +205,15 @@ void main() {
         completeImmediately: false,
       );
       testDeviceManager.devices = <Device>[device];
+      final commandContext = TestTargetDevicesCommandContext(
+        fs: MemoryFileSystem.test(),
+        logger: logger,
+        deviceManager: testDeviceManager,
+        signals: fakeSignals,
+      );
 
       final CommandRunner<void> runner = createTestCommandRunner(
-        CaptureCommand(
-          toolContext: _testToolContext(logger: logger, signals: fakeSignals),
-        ),
+        CaptureCommand(context: commandContext),
       );
 
       final Future<void> commandFuture = runner.run(<String>['capture', 'recording']);
@@ -210,9 +230,9 @@ void main() {
       expect(fakeSignals.handlers[ProcessSignal.sigint], hasLength(1));
       expect(fakeSignals.handlers[ProcessSignal.sigterm], hasLength(1));
       expect(logger.statusText, contains('Recording written to'));
-    }, overrides: <Type, Generator>{DeviceManager: () => testDeviceManager});
+    });
 
-    testUsingContext('throws ToolExit when recording file is empty (0 bytes)', () async {
+    test('throws ToolExit when recording file is empty (0 bytes)', () async {
       final fs = MemoryFileSystem.test();
       final device = _CaptureDevice(
         id: '123',
@@ -221,19 +241,22 @@ void main() {
         createOutputFileOnRecord: false,
       );
       testDeviceManager.devices = <Device>[device];
+      final commandContext = TestTargetDevicesCommandContext(
+        fs: fs,
+        deviceManager: testDeviceManager,
+      );
 
       final File emptyFile = fs.file('empty.mp4')..createSync();
       expect(emptyFile.lengthSync(), 0);
 
       await expectLater(
-        () =>
-            createTestCommandRunner(CaptureCommand(toolContext: _testToolContext(fs: fs)))
-                .run(<String>['capture', 'recording', '--out', emptyFile.path]),
+        () => createTestCommandRunner(CaptureCommand(context: commandContext))
+            .run(<String>['capture', 'recording', '--out', emptyFile.path]),
         throwsToolExit(message: 'Recording file was not created, ensure path is valid'),
       );
-    }, overrides: <Type, Generator>{DeviceManager: () => testDeviceManager});
+    });
 
-    testUsingContext('handles double SIGINT without re-entrancy issues', () async {
+    test('handles double SIGINT without re-entrancy issues', () async {
       final fakeSignals = _FakeSignals();
       final logger = BufferLogger.test();
       final device = _CaptureDevice(
@@ -243,11 +266,15 @@ void main() {
         completeImmediately: false,
       );
       testDeviceManager.devices = <Device>[device];
+      final commandContext = TestTargetDevicesCommandContext(
+        fs: MemoryFileSystem.test(),
+        logger: logger,
+        deviceManager: testDeviceManager,
+        signals: fakeSignals,
+      );
 
       final CommandRunner<void> runner = createTestCommandRunner(
-        CaptureCommand(
-          toolContext: _testToolContext(logger: logger, signals: fakeSignals),
-        ),
+        CaptureCommand(context: commandContext),
       );
 
       final Future<void> commandFuture = runner.run(<String>['capture', 'recording']);
@@ -259,7 +286,7 @@ void main() {
 
       expect(device.currentRecording!.stopped, isTrue);
       expect(logger.statusText, contains('Recording written to'));
-    }, overrides: <Type, Generator>{DeviceManager: () => testDeviceManager});
+    });
   });
 }
 

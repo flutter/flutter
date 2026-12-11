@@ -103,7 +103,7 @@ void main() {
   });
 
   group('Screenshot file validation', () {
-    testWithoutContext('successful in pwd', () async {
+    test('successful in pwd', () async {
       final fs = MemoryFileSystem.test();
       fs.file('test.png').createSync();
       fs.directory('sub_dir').createSync();
@@ -113,7 +113,7 @@ void main() {
       expect(() => ScreenshotCommand.checkOutput(fs.file('sub_dir/test.png'), fs), returnsNormally);
     });
 
-    testWithoutContext('failed in pwd', () async {
+    test('failed in pwd', () async {
       final fs = MemoryFileSystem.test();
       fs.directory('sub_dir').createSync();
 
@@ -141,7 +141,7 @@ void main() {
   });
 
   group('Screenshot output validation', () {
-    testWithoutContext('successful', () async {
+    test('successful', () async {
       final fs = MemoryFileSystem.test();
       fs.file('test.png').createSync();
 
@@ -151,7 +151,7 @@ void main() {
       );
     });
 
-    testWithoutContext('failed', () async {
+    test('failed', () async {
       final fs = MemoryFileSystem.test();
       fs.file('test.png').writeAsStringSync('{"jsonrpc":"2.0", "error":"something"}');
 
@@ -163,7 +163,7 @@ void main() {
       );
     });
 
-    testWithoutContext(
+    test(
       'succeeds for binary non-UTF-8 file under 1000 bytes on ErrorHandlingFileSystem',
       () {
         final fs = ErrorHandlingFileSystem(
@@ -235,7 +235,7 @@ Device 2 (mobile) • 456 • android • 1.2.3
   });
 
   group('Skia screenshot execution', () {
-    testWithoutContext('successful Skia screenshot with custom out', () async {
+    test('successful Skia screenshot with custom out', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final commandContext = TestTargetDevicesCommandContext(fs: fs, logger: logger);
@@ -281,7 +281,7 @@ Device 2 (mobile) • 456 • android • 1.2.3
       expect(logger.statusText, contains('Screenshot written to screenshot.skp (0kB).'));
     });
 
-    testWithoutContext('failed Skia screenshot when disconnected', () async {
+    test('failed Skia screenshot when disconnected', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final commandContext = TestTargetDevicesCommandContext(fs: fs, logger: logger);
@@ -316,7 +316,7 @@ Device 2 (mobile) • 456 • android • 1.2.3
       );
     });
 
-    testWithoutContext('throws ToolExit when screenshotSkp fails with RPCError', () async {
+    test('throws ToolExit when screenshotSkp fails with RPCError', () async {
       final fs = MemoryFileSystem.test();
       final logger = BufferLogger.test();
       final commandContext = TestTargetDevicesCommandContext(fs: fs, logger: logger);
