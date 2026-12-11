@@ -103,6 +103,7 @@ class _ProxyLayer extends Layer {
 
 /// A [Canvas] that forwards paint operations to both the main canvas and a
 /// screenshot canvas, so a screenshot can be recorded during normal paint.
+///
 /// Queries return the main canvas state to match the normal paint pipeline.
 class _MulticastCanvas implements Canvas {
   _MulticastCanvas({required this._main, required this._screenshot});

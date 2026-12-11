@@ -5453,6 +5453,8 @@ class _TestWidgetInspectorService extends TestWidgetInspectorService {
       final target = CustomPaint(
         size: const Size(16, 16),
         painter: _InspectorCanvasPainter((Canvas canvas, Size size) {
+          // The clip, the transform, and the custom paint each save once.
+          expect(canvas.getSaveCount(), 4);
           expect(canvas.getTransform(), Matrix4.diagonal3Values(2, 2, 1).storage);
           expect(canvas.getLocalClipBounds(), const Rect.fromLTWH(0, 0, 8, 8));
           expect(canvas.getDestinationClipBounds(), const Rect.fromLTWH(0, 0, 16, 16));
