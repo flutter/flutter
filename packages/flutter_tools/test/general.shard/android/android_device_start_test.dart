@@ -139,7 +139,7 @@ void main() {
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => androidSdk,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
       ),
       modelID: 'TestModel',
@@ -241,7 +241,7 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => androidSdk,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
         ),
         modelID: 'TestModel',
@@ -343,7 +343,7 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => androidSdk,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
         ),
         modelID: 'TestModel',
@@ -442,7 +442,7 @@ void main() {
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => androidSdk,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
       ),
       modelID: 'TestModel',
@@ -832,7 +832,7 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => androidSdk,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
         ),
         modelID: 'TestModel',
@@ -931,7 +931,7 @@ void main() {
         applicationPackageFactory: FlutterApplicationPackageFactory(
           androidSdkBuilder: () => androidSdk,
           plistParserBuilder: FakePlistParser.new,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem, processManager: processManager),
         ),
         modelID: 'TestModel',

@@ -20,15 +20,15 @@ import '../runner/flutter_command_runner.dart' show FlutterGlobalOptions;
 import 'build.dart';
 
 /// A command to build a macOS desktop target through a build shell script.
-class BuildMacosCommand extends BuildSubCommand {
+class BuildMacosCommand extends BuildSubCommand<FlutterCommandContext> {
   BuildMacosCommand({
     required this.appleContext,
     required this.buildSystem,
     required this.featureFlags,
     required this.templateRenderer,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
-  }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {
+  }) : super(logger: context.logger, outputPreferences: context.outputPreferences) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),

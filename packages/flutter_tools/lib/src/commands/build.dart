@@ -41,20 +41,20 @@ import 'build_web.dart';
 import 'build_windows.dart';
 import 'darwin_add_to_app.dart';
 
-class BuildCommand extends FlutterCommand {
+class BuildCommand extends FlutterCommand<FlutterCommandContext> {
   BuildCommand({
     required AndroidContext androidContext,
     required AppleContext appleContext,
     required BuildSystem buildSystem,
     required FeatureFlags featureFlags,
-    required TemplatePathProvider templatePathProvider,
+    required TemplateLocator templateLocator,
     required TemplateRenderer templateRenderer,
-    required ToolContext toolContext,
+    required super.context,
     AndroidBuilder? androidBuilder,
     this._extensionBuildManager,
-    bool verboseHelp = false,
-  }) : _appleContext = appleContext,
-       super(toolContext: toolContext, verboseHelp: verboseHelp) {
+    super.verboseHelp = false,
+  }) : _appleContext = appleContext {
+    final ToolContext toolContext = context.toolContext;
     final Xcode xcode = appleContext.xcode;
 
     final codesign = DarwinAddToAppCodesigning.fromContexts(
@@ -73,7 +73,7 @@ class BuildCommand extends FlutterCommand {
         androidBuilder: resolvedAndroidBuilder,
         androidContext: androidContext,
         buildSystem: buildSystem,
-        toolContext: toolContext,
+        context: context,
         verboseHelp: verboseHelp,
       ),
     );
@@ -82,7 +82,7 @@ class BuildCommand extends FlutterCommand {
         androidBuilder: resolvedAndroidBuilder,
         androidContext: androidContext,
         buildSystem: buildSystem,
-        toolContext: toolContext,
+        context: context,
         verboseHelp: verboseHelp,
       ),
     );
@@ -91,9 +91,9 @@ class BuildCommand extends FlutterCommand {
         androidBuilder: resolvedAndroidBuilder,
         androidContext: androidContext,
         buildSystem: buildSystem,
-        templatePathProvider: templatePathProvider,
+        templateLocator: templateLocator,
         templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        context: context,
         verboseHelp: verboseHelp,
       ),
     );
@@ -102,7 +102,7 @@ class BuildCommand extends FlutterCommand {
         appleContext: appleContext,
         buildSystem: buildSystem,
         templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        context: context,
         verboseHelp: verboseHelp,
       ),
     );
@@ -112,7 +112,7 @@ class BuildCommand extends FlutterCommand {
         buildSystem: buildSystem,
         codesign: codesign,
         templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        context: context,
         verboseHelp: verboseHelp,
       ),
     );
@@ -122,7 +122,7 @@ class BuildCommand extends FlutterCommand {
         buildSystem: buildSystem,
         codesign: codesign,
         templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        context: context,
         verboseHelp: verboseHelp,
       ),
     );
@@ -133,9 +133,9 @@ class BuildCommand extends FlutterCommand {
         cocoaPods: appleContext.cocoaPods,
         codesign: codesign,
         featureFlags: featureFlags,
-        templatePathProvider: templatePathProvider,
+        templateLocator: templateLocator,
         templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        context: context,
         verboseHelp: verboseHelp,
         xcode: xcode,
       ),
@@ -146,7 +146,7 @@ class BuildCommand extends FlutterCommand {
         appleContext: appleContext,
         buildSystem: buildSystem,
         templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        context: context,
         verboseHelp: verboseHelp,
       ),
     );
@@ -155,7 +155,7 @@ class BuildCommand extends FlutterCommand {
         androidContext: androidContext,
         buildSystem: buildSystem,
         featureFlags: featureFlags,
-        toolContext: toolContext,
+        context: context,
         verboseHelp: verboseHelp,
       ),
     );
@@ -163,7 +163,7 @@ class BuildCommand extends FlutterCommand {
       BuildWebCommand(
         buildSystem: buildSystem,
         featureFlags: featureFlags,
-        toolContext: toolContext,
+        context: context,
         verboseHelp: verboseHelp,
       ),
     );
@@ -173,7 +173,7 @@ class BuildCommand extends FlutterCommand {
         buildSystem: buildSystem,
         featureFlags: featureFlags,
         templateRenderer: templateRenderer,
-        toolContext: toolContext,
+        context: context,
         verboseHelp: verboseHelp,
       ),
     );
@@ -181,7 +181,7 @@ class BuildCommand extends FlutterCommand {
       BuildLinuxCommand(
         buildSystem: buildSystem,
         featureFlags: featureFlags,
-        toolContext: toolContext,
+        context: context,
         verboseHelp: verboseHelp,
       ),
     );
@@ -189,7 +189,7 @@ class BuildCommand extends FlutterCommand {
       BuildWindowsCommand(
         buildSystem: buildSystem,
         featureFlags: featureFlags,
-        toolContext: toolContext,
+        context: context,
         verboseHelp: verboseHelp,
         visualStudio: VisualStudio(toolContext: toolContext),
       ),
@@ -208,7 +208,7 @@ class BuildCommand extends FlutterCommand {
             ExtensionBuildSubCommand(
               buildManager: extensionBuildManager,
               target: target,
-              toolContext: toolContext,
+              context: context,
               verboseHelp: verboseHelp,
             ),
           );
@@ -216,7 +216,7 @@ class BuildCommand extends FlutterCommand {
           final String extensionName = extensionBuildManager.extensionNameForBuildTarget(
             target.name,
           );
-          toolContext.logger.printWarning(
+          context.logger.printWarning(
             'Skipping custom build target "${target.name}" from extension "$extensionName" because a subcommand with that name already exists.',
           );
         }
@@ -224,7 +224,7 @@ class BuildCommand extends FlutterCommand {
     }
   }
 
-  void _addSubcommand(BuildSubCommand command) {
+  void _addSubcommand(BuildSubCommand<FlutterCommandContext> command) {
     if (command.supported) {
       addSubcommand(command);
     }
@@ -249,16 +249,20 @@ class BuildCommand extends FlutterCommand {
   AppleContext get appleContext => _appleContext;
 }
 
-abstract class BuildSubCommand extends FlutterCommand with PubAndToolingCommandMixin {
+abstract class BuildSubCommand<C extends FlutterCommandContext> extends FlutterCommand<C>
+    with PubAndToolingCommandMixin<C> {
   BuildSubCommand({
     required this.logger,
     required super.verboseHelp,
     super.outputPreferences,
-    required super.toolContext,
+    required super.context,
   }) {
     requiresPubspecYaml();
     CommonOptions.fatalWarnings.addTo(argParser, verboseHelp: verboseHelp);
   }
+
+  @protected
+  ToolContext get toolContext => context.toolContext;
 
   @protected
   final Logger logger;
@@ -268,13 +272,13 @@ abstract class BuildSubCommand extends FlutterCommand with PubAndToolingCommandM
 }
 
 /// A dynamically registered `flutter build` subcommand backed by a tool extension.
-class ExtensionBuildSubCommand extends BuildSubCommand {
+class ExtensionBuildSubCommand extends BuildSubCommand<FlutterCommandContext> {
   ExtensionBuildSubCommand({
     required this._buildManager,
     required this.target,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
-  }) : super(logger: toolContext.logger) {
+  }) : super(logger: context.logger) {
     registerOptionBundle(const BuildModeOptionsBundle());
     registerOptionBundle(const CommonBuildOptionsBundle());
     registerOptionBundle(const DartCompileOptionsBundle());

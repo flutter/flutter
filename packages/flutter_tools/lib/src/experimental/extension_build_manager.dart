@@ -375,3 +375,8 @@ base class ExtensionBuildManager {
     }
   }
 }
+
+/// Provides access to [ExtensionBuildManager].
+abstract interface class ExtensionBuildManagerProvider {
+  ExtensionBuildManager get extensionBuildManager;
+}

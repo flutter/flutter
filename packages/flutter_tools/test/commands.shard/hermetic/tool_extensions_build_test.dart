@@ -26,6 +26,7 @@ import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -660,9 +661,11 @@ void main() {
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         extensionBuildManager: buildManager,
         featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: MemoryFileSystem.test(), logger: logger),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(fs: MemoryFileSystem.test(), logger: logger),
+        ),
       );
 
       final CommandRunner<void> commandRunner = createTestCommandRunner(
@@ -907,14 +910,16 @@ void main() {
           buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           extensionBuildManager: buildManager,
           featureFlags: featureFlags,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
-            artifacts: Artifacts.test(fileSystem: fs),
-            cache: cache,
-            fs: fs,
-            logger: logger,
-            processManager: FakeProcessManager.any(),
+          context: TestFlutterCommandContext(
+            toolContext: FakeToolContext(
+              artifacts: Artifacts.test(fileSystem: fs),
+              cache: cache,
+              fs: fs,
+              logger: logger,
+              processManager: FakeProcessManager.any(),
+            ),
           ),
         );
 
@@ -966,7 +971,7 @@ void main() {
         }),
         extensionBuildManager: buildManager,
         featureFlags: featureFlags,
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         xcode: null,
       );
       final CommandRunner<void> defaultRunner = createTestCommandRunner(defaultCommand);
@@ -993,7 +998,7 @@ void main() {
         }),
         extensionBuildManager: buildManager,
         featureFlags: featureFlags,
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         xcode: null,
       );
       final CommandRunner<void> customRunner = createTestCommandRunner(customCommand);
@@ -1036,12 +1041,14 @@ void main() {
         buildSystem: buildSystem,
         extensionBuildManager: buildManager,
         featureFlags: featureFlags,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          fs: fs,
-          logger: logger,
-          processManager: FakeProcessManager.any(),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            cache: Cache.test(processManager: FakeProcessManager.any()),
+            fs: fs,
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+          ),
         ),
         xcode: null,
       );
@@ -1074,7 +1081,7 @@ void main() {
       final subCommand = ExtensionBuildSubCommand(
         buildManager: fakeBuildManager,
         target: target,
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         verboseHelp: false,
       );
 
@@ -1118,7 +1125,7 @@ void main() {
       final subCommand = ExtensionBuildSubCommand(
         buildManager: buildManager,
         target: target,
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         verboseHelp: false,
       );
 
@@ -1149,7 +1156,7 @@ void main() {
         final subCommand = ExtensionBuildSubCommand(
           buildManager: buildManager,
           target: target,
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           verboseHelp: false,
         );
 
@@ -1186,14 +1193,16 @@ void main() {
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         extensionBuildManager: buildManager,
         featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          cache: cache,
-          fs: fs,
-          logger: logger,
-          processManager: FakeProcessManager.any(),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            cache: cache,
+            fs: fs,
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+          ),
         ),
       );
 
@@ -1242,12 +1251,14 @@ void main() {
         }),
         extensionBuildManager: buildManager,
         featureFlags: featureFlags,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          fs: fs,
-          logger: logger,
-          processManager: FakeProcessManager.any(),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            cache: Cache.test(processManager: FakeProcessManager.any()),
+            fs: fs,
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+          ),
         ),
         xcode: null,
       );
@@ -1309,14 +1320,16 @@ void main() {
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         extensionBuildManager: buildManager,
         featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          cache: cache,
-          fs: fs,
-          logger: logger,
-          processManager: FakeProcessManager.any(),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            cache: cache,
+            fs: fs,
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+          ),
         ),
       );
 
@@ -1384,7 +1397,7 @@ void main() {
         final subCommand = ExtensionBuildSubCommand(
           buildManager: buildManager,
           target: target,
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           verboseHelp: false,
         );
 
@@ -1537,13 +1550,15 @@ void main() {
           }),
           extensionBuildManager: buildManager,
           featureFlags: featureFlags,
-          toolContext: FakeToolContext(
-            artifacts: Artifacts.test(fileSystem: fs),
-            cache: Cache.test(processManager: FakeProcessManager.any()),
-            config: config,
-            fs: fs,
-            logger: logger,
-            processManager: FakeProcessManager.any(),
+          context: TestFlutterCommandContext(
+            toolContext: FakeToolContext(
+              artifacts: Artifacts.test(fileSystem: fs),
+              cache: Cache.test(processManager: FakeProcessManager.any()),
+              config: config,
+              fs: fs,
+              logger: logger,
+              processManager: FakeProcessManager.any(),
+            ),
           ),
           xcode: null,
         );
@@ -1685,12 +1700,14 @@ void main() {
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         extensionBuildManager: configBuildManager,
         featureFlags: featureFlags,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          fs: fs,
-          logger: logger,
-          processManager: FakeProcessManager.any(),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            cache: Cache.test(processManager: FakeProcessManager.any()),
+            fs: fs,
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+          ),
         ),
         xcode: null,
       );
