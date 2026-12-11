@@ -76,7 +76,9 @@ import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/web/chrome.dart';
 import 'package:flutter_tools/src/web/web_runner.dart';
 import 'package:flutter_tools/src/web/workflow.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:flutter_tools/src/windows/windows_workflow.dart';
+import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -1304,6 +1306,12 @@ class FakeEmulatorManager extends Fake implements EmulatorManager {
 class FakeExtensionManager extends Fake implements ExtensionManager {
   @override
   void disable() {}
+
+  @override
+  Future<void> ensureInitialized() async {}
+
+  @override
+  List<ConfigurationExtension> get configurationExtensions => const <ConfigurationExtension>[];
 }
 
 class _FakeAndroidBuilder extends Fake implements AndroidBuilder {}
@@ -1506,6 +1514,117 @@ class FakeToolDependencies extends Fake implements ToolDependencies {
   @override
   late final WindowsWorkflow windowsWorkflow =
       _windowsWorkflow ?? WindowsWorkflow(featureFlags: featureFlags, platform: _platform);
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  BotDetector get botDetector => toolContext.botDetector;
+
+  @override
+  Cache get cache => toolContext.cache;
+
+  @override
+  CocoaPods get cocoaPods => appleContext.cocoaPods;
+
+  @override
+  CocoaPodsValidator get cocoapodsValidator => appleContext.cocoapodsValidator;
+
+  @override
+  Config get config => toolContext.config;
+
+  @override
+  CustomDevicesConfig get customDevicesConfig => toolContext.customDevicesConfig;
+
+  @override
+  FileSystemUtils get fileSystemUtils => toolContext.fileSystemUtils;
+
+  @override
+  FlutterVersion get flutterVersion => toolContext.flutterVersion;
+
+  @override
+  FileSystem get fs => toolContext.fs;
+
+  @override
+  Git get git => toolContext.git;
+
+  @override
+  GradleUtils get gradleUtils => androidContext.gradleUtils;
+
+  @override
+  IOSSimulatorUtils get iosSimulatorUtils => appleContext.iosSimulatorUtils;
+
+  @override
+  IOSWorkflow get iosWorkflow => appleContext.iosWorkflow;
+
+  @override
+  LocalEngineLocator get localEngineLocator => toolContext.localEngineLocator;
+
+  @override
+  Logger get logger => toolContext.logger;
+
+  @override
+  TestCompilerNativeAssetsBuilder? get nativeAssetsBuilder => toolContext.nativeAssetsBuilder;
+
+  @override
+  OperatingSystemUtils get os => toolContext.os;
+
+  @override
+  OutputPreferences get outputPreferences => toolContext.outputPreferences;
+
+  @override
+  PersistentToolState get persistentToolState => toolContext.persistentToolState;
+
+  @override
+  Platform get platform => toolContext.platform;
+
+  @override
+  PlistParser get plistParser => appleContext.plistParser;
+
+  @override
+  PreRunValidator get preRunValidator => toolContext.preRunValidator;
+
+  @override
+  ProcessInfo get processInfo => toolContext.processInfo;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ProcessUtils get processUtils => toolContext.processUtils;
+
+  @override
+  FlutterProjectFactory get projectFactory => toolContext.projectFactory;
+
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  Signals get signals => toolContext.signals;
+
+  @override
+  Stdio get stdio => toolContext.stdio;
+
+  @override
+  SystemClock get systemClock => toolContext.systemClock;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  UserMessages get userMessages => toolContext.userMessages;
+
+  @override
+  late final VisualStudio visualStudio = VisualStudio(toolContext: toolContext);
+
+  @override
+  XCDevice get xcdevice => appleContext.xcdevice;
+
+  @override
+  Xcode get xcode => appleContext.xcode;
+
+  @override
+  XcodeProjectInterpreter get xcodeProjectInterpreter => appleContext.xcodeProjectInterpreter;
 
   Cache get _cache => toolContext.cache;
   Logger get _logger => toolContext.logger;

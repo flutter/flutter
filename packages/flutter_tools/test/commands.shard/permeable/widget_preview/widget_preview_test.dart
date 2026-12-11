@@ -41,6 +41,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../../src/common.dart';
+import '../../../src/contexts.dart';
 import '../../../src/fakes.dart';
 import '../../../src/test_build_system.dart';
 import '../../../src/test_flutter_command_runner.dart';
@@ -339,7 +340,9 @@ void main() {
   WidgetPreviewCommand createWidgetPreviewCommand({
     required Pub pub,
     required FakeToolContext toolContext,
+    Analytics? analytics,
     DeviceManager? deviceManager,
+    FeatureFlags? featureFlags,
     Future<AnalysisServer> Function()? analysisServerFactoryOverride,
     ResidentRunnerFactory? residentRunnerFactoryOverride,
   }) {
@@ -355,7 +358,11 @@ void main() {
       deviceManager: deviceManager ?? fakeDeviceManager,
       pub: pub,
       templateLocator: TemplateLocator(flutterRoot: flutterRoot),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(
+        analytics: analytics,
+        featureFlags: featureFlags,
+        toolContext: toolContext,
+      ),
       dtdServicesOverride: fakeDtdServices,
       analysisServerFactoryOverride:
           analysisServerFactoryOverride ?? () async => FakeAnalysisServer(),
@@ -371,17 +378,20 @@ void main() {
   }) async {
     final FakeToolContext toolContext = createToolContext();
     final Pub pub = createPub();
+    final FeatureFlags resolvedFeatureFlags = featureFlags ?? TestFeatureFlags(isWebEnabled: true);
     final runner = TestFlutterCommandRunner(
       analytics: fakeAnalytics,
       deviceManager: fakeDeviceManager,
-      featureFlags: featureFlags ?? TestFeatureFlags(isWebEnabled: true),
+      featureFlags: resolvedFeatureFlags,
       pub: pub,
       templateLocator: TemplateLocator(flutterRoot: flutterRoot),
       toolContext: toolContext,
     );
     runner.addCommand(
       createWidgetPreviewCommand(
+        analytics: fakeAnalytics,
         deviceManager: runner.deviceManager,
+        featureFlags: resolvedFeatureFlags,
         pub: pub,
         toolContext: toolContext,
         analysisServerFactoryOverride: analysisServerFactoryOverride,

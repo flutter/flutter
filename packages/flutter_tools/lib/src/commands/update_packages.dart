@@ -11,13 +11,15 @@ import 'package:pubspec_parse/pubspec_parse.dart';
 import 'package:yaml/yaml.dart';
 import 'package:yaml_edit/yaml_edit.dart';
 
+import '../base/bot_detector.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/net.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
+import '../base/terminal.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../dart/pub.dart';
 import '../project.dart';
 import '../runner/flutter_command.dart';
@@ -32,14 +34,22 @@ const _pubspecName = 'pubspec.yaml';
 
 typedef _ProjectDeps = ({FlutterProject project, ResolvedDependencies deps});
 
+/// Dependencies required by [UpdatePackagesCommand].
+abstract interface class UpdatePackagesCommandContext
+    implements
+        BotDetectorProvider,
+        FlutterCommandContext,
+        ProcessManagerProvider,
+        PubProvider,
+        TerminalProvider {}
+
 /// A command to update internal dependencies across Flutter packages.
-class UpdatePackagesCommand extends FlutterCommand {
+class UpdatePackagesCommand extends FlutterCommand<UpdatePackagesCommandContext> {
   UpdatePackagesCommand({
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
     @visibleForTesting this._httpClientFactory,
-    @visibleForTesting Pub? pub,
-  }) : _injectedPub = pub {
+  }) {
     argParser
       ..addFlag(
         _keyForceUpgrade,
@@ -81,7 +91,6 @@ class UpdatePackagesCommand extends FlutterCommand {
   }
 
   final HttpClientFactory? _httpClientFactory;
-  final Pub? _injectedPub;
 
   final _keyForceUpgrade = 'force-upgrade';
   final _keyUpdateHashes = 'update-hashes';
@@ -109,22 +118,17 @@ class UpdatePackagesCommand extends FlutterCommand {
   @override
   final hidden = true;
 
-  // Lazy-initialize the net utilities with values from the context.
-  late final Pub _pub = _injectedPub ?? _createPub();
-
-  Pub _createPub() {
-    return Pub(featureFlags: runner!.featureFlags, toolContext: toolContext);
-  }
+  Pub get _pub => context.pub;
 
   late final Net _net = _createNet();
 
   Net _createNet() {
-    final ToolContext(:Logger logger, :Platform platform) = toolContext;
+    final UpdatePackagesCommandContext(:Logger logger, :Platform platform) = context;
     return Net(httpClientFactory: _httpClientFactory, logger: logger, platform: platform);
   }
 
   Future<void> _downloadCoverageData() async {
-    final ToolContext(:Cache cache, :FileSystem fs, :Platform platform) = toolContext;
+    final UpdatePackagesCommandContext(:Cache cache, :FileSystem fs, :Platform platform) = context;
     final String urlBase =
         platform.environment[kFlutterStorageBaseUrl] ?? 'https://storage.googleapis.com';
     final Uri coverageUri = Uri.parse('$urlBase/flutter_infra_release/flutter/coverage/lcov.info');
@@ -143,12 +147,12 @@ class UpdatePackagesCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(
+    final UpdatePackagesCommandContext(
       :Cache cache,
       :FileSystem fs,
       :Logger logger,
       :FlutterProjectFactory projectFactory,
-    ) = toolContext;
+    ) = context;
     // Add the root directory to the list of packages, to capture the workspace
     // `pubspec.yaml`.
     final Directory rootDirectory = fs.directory(fs.path.absolute(cache.flutterRoot));
@@ -288,12 +292,12 @@ class UpdatePackagesCommand extends FlutterCommand {
     required List<FlutterProject> projects,
     List<PackageVersion>? pinned,
   }) async {
-    final ToolContext(
+    final UpdatePackagesCommandContext(
       :Cache cache,
       :FileSystem fs,
       :Logger logger,
       :FlutterProjectFactory projectFactory,
-    ) = toolContext;
+    ) = context;
     final Map<String, String> pinnedDeps;
     if (forceUpgrade) {
       logger.printStatus('Upgrading packages versions...');
@@ -474,7 +478,7 @@ class UpdatePackagesCommand extends FlutterCommand {
   }
 
   void _verifyPubspecs(List<Directory> packages) {
-    final Logger logger = toolContext.logger;
+    final Logger logger = context.logger;
     logger.printStatus('Verifying pubspecs...');
     for (final directory in packages) {
       logger.printTrace('Reading pubspec.yaml from ${directory.path}');
@@ -545,7 +549,7 @@ class UpdatePackagesCommand extends FlutterCommand {
   }
 
   void _writeHashesToPubspecs(List<Directory> packages) {
-    final Logger logger = toolContext.logger;
+    final Logger logger = context.logger;
     logger.printStatus('Writing hashes to pubspecs...');
     for (final directory in packages) {
       logger.printTrace('Reading pubspec.yaml from ${directory.path}');
