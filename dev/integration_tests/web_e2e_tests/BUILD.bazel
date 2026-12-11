@@ -1,0 +1,13 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# The web end-to-end app's project, which dev/bots' long-running web shard
+# drives in Chrome through the tool (packages/flutter_tools/BUILD.bazel's
+# long-running web tests).
+
+load("//build_defs/dart:flutter_project.bzl", "flutter_project")
+
+package(default_visibility = ["//visibility:public"])
+
+flutter_project()

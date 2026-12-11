@@ -41,3 +41,17 @@ flutter_package_tests(
     # vm_service_golden_client_test asks dart:developer for the service URI.
     vm_service = True,
 )
+
+# web_extension_test with what `flutter test --platform=chrome` reads beside
+# it -- the directory's test configuration and its two golden setups: dev/bots'
+# long-running web shard runs the file in a browser, without and with --wasm
+# (packages/flutter_tools/BUILD.bazel's long-running web tests).
+filegroup(
+    name = "web_extension_test",
+    srcs = [
+        "_goldens_io.dart",
+        "_goldens_web.dart",
+        "flutter_test_config.dart",
+        "web_extension_test.dart",
+    ],
+)
