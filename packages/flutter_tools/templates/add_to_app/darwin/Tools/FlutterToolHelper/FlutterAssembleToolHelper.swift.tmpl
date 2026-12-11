@@ -63,7 +63,6 @@ public class FlutterAssembleToolHelper {
         targetBuildMode: targetBuildMode,
         targetPlatform: targetPlatform,
         env: env,
-        useRemoteFlutterFramework: useRemoteFlutterFramework,
         fileManager: fileManager
       )
       return
@@ -73,7 +72,6 @@ public class FlutterAssembleToolHelper {
       try FlutterToolHelper.updateSymlink(
         targetBuildMode: targetBuildMode,
         integrationPackagePath: packagePath,
-        useRemoteFlutterFramework: useRemoteFlutterFramework,
         fileManager: fileManager
       )
 
@@ -92,7 +90,6 @@ public class FlutterAssembleToolHelper {
       targetBuildMode: targetBuildMode,
       targetPlatform: targetPlatform,
       env: env,
-      useRemoteFlutterFramework: useRemoteFlutterFramework,
       fileManager: fileManager,
       processManager: processManager
     )
@@ -109,7 +106,6 @@ public class FlutterAssembleToolHelper {
   ///   - targetBuildMode: The build mode the app is being built for.
   ///   - targetPlatform: The platform (iOS or macOS) the app is being built for.
   ///   - env: A dictionary of environment variables.
-  ///   - useRemoteFlutterFramework: Whether the Flutter framework is fetched from a remote URL.
   ///   - fileManager: The file manager to use for file operations.
   /// - Throws: `XcodeErrorAndExit.error` if build mode is incorrect.
   static func runInSandbox(
@@ -118,7 +114,6 @@ public class FlutterAssembleToolHelper {
     targetBuildMode: String,
     targetPlatform: FlutterPlatform,
     env: [String: String],
-    useRemoteFlutterFramework: Bool = FlutterToolHelper.useRemoteFlutterFramework,
     fileManager: FlutterToolsFileManager
   ) throws {
     if appPath != nil {
@@ -145,7 +140,7 @@ public class FlutterAssembleToolHelper {
         $0.range(of: "build mode does not match", options: .caseInsensitive)
           != nil
       })
-      if !mismatchError || useRemoteFlutterFramework {
+      if !mismatchError {
         throw XcodeErrorAndExit.error(errorMessages)
       }
       FlutterToolHelper.xcodeError(
@@ -159,7 +154,6 @@ public class FlutterAssembleToolHelper {
       try FlutterToolHelper.updateSymlink(
         targetBuildMode: targetBuildMode,
         integrationPackagePath: packagePath,
-        useRemoteFlutterFramework: useRemoteFlutterFramework,
         fileManager: fileManager
       )
       throw XcodeErrorAndExit.error(
@@ -391,7 +385,6 @@ public class FlutterAssembleToolHelper {
   ///   - targetBuildMode: The build mode the app is being built for.
   ///   - targetPlatform: The platform (iOS or macOS) the app is being built for.
   ///   - env: A dictionary of environment variables.
-  ///   - useRemoteFlutterFramework: Whether the Flutter framework is fetched from a remote URL.
   ///   - fileManager: The file manager to use for file operations.
   ///   - processManager: The process runner to use.
   /// - Throws: `XcodeErrorAndExit.error` if the verification or update fails.
@@ -400,7 +393,6 @@ public class FlutterAssembleToolHelper {
     targetBuildMode: String,
     targetPlatform: FlutterPlatform,
     env: [String: String],
-    useRemoteFlutterFramework: Bool = FlutterToolHelper.useRemoteFlutterFramework,
     fileManager: FlutterToolsFileManager,
     processManager: FlutterProcessRunner
   ) throws {
@@ -418,7 +410,6 @@ public class FlutterAssembleToolHelper {
       try FlutterToolHelper.updateSymlink(
         targetBuildMode: targetBuildMode,
         integrationPackagePath: packagePath,
-        useRemoteFlutterFramework: useRemoteFlutterFramework,
         fileManager: fileManager
       )
       // Copy and codesign

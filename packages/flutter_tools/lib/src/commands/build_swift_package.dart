@@ -218,6 +218,9 @@ class BuildSwiftPackage extends BuildSubCommand<FlutterCommandContext> {
   /// Validates the `--remote` flag is only used on the beta or stable channel.
   ///
   /// Throws a [ToolExit] if `--remote` is used on an unsupported channel outside of CI.
+  ///
+  /// Remote can only be used on beta and stable because it requires the Flutter framework to be
+  /// already code-signed.
   void _validateRemoteFlag() {
     if (!useRemoteFlutterFramework || usingCISystem) {
       return;

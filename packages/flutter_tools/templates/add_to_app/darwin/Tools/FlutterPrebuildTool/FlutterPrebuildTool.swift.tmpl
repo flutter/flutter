@@ -24,11 +24,19 @@ struct FlutterPrebuildTool {
         key: "FLUTTER_NATIVE_INTEGRATION_PACKAGE_PATH"
       )
 
-      try FlutterToolHelper.updateSymlink(
-        targetBuildMode: mode,
-        integrationPackagePath: packagePath,
-        fileManager: fileManager
-      )
+      if FlutterToolHelper.useRemoteFlutterFramework {
+        try FlutterToolHelper.verifySymlink(
+          targetBuildMode: mode,
+          integrationPackagePath: packagePath,
+          fileManager: fileManager
+        )
+      } else {
+        try FlutterToolHelper.updateSymlink(
+          targetBuildMode: mode,
+          integrationPackagePath: packagePath,
+          fileManager: fileManager
+        )
+      }
     } catch XcodeErrorAndExit.error(let errorMessages) {
       for line in errorMessages {
         FlutterToolHelper.xcodeError(message: line)
