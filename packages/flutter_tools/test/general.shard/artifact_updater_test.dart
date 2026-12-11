@@ -13,6 +13,7 @@ import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/convert.dart';
 import 'package:test/fake.dart';
 
 import '../src/common.dart';
@@ -44,6 +45,52 @@ void main() {
     expect(logger.statusText, contains('test message'));
     expect(fileSystem.file('out/test'), exists);
   });
+
+  test(
+    'ArtifactUpdater calls onExtracted with the downloaded zip archive after extracting it',
+    () async {
+      final operatingSystemUtils = FakeOperatingSystemUtils();
+      final fileSystem = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      final artifactUpdater = ArtifactUpdater(
+        fileSystem: fileSystem,
+        logger: logger,
+        operatingSystemUtils: operatingSystemUtils,
+        platform: testPlatform,
+        httpClient: FakeHttpClient.list(<FakeRequest>[
+          FakeRequest(
+            Uri.parse('http://test.zip'),
+            response: FakeResponse(body: utf8.encode('archive contents')),
+          ),
+        ]),
+        tempStorage: fileSystem.currentDirectory.childDirectory('temp')..createSync(),
+        allowedBaseUrls: <String>['http://test.zip'],
+      );
+
+      final Uri archiveUrl = Uri.parse('http://test.zip');
+      final Directory outputDir = fileSystem.currentDirectory.childDirectory('out');
+      Uri? extractedUrl;
+      String? archiveContents;
+      Directory? extractedLocation;
+      var wasExtracted = false;
+      await artifactUpdater.downloadZipArchive(
+        'test message',
+        archiveUrl,
+        outputDir,
+        onExtracted:
+            ({required Uri url, required File archive, required Directory location}) async {
+              extractedUrl = url;
+              archiveContents = archive.readAsStringSync();
+              extractedLocation = location;
+              wasExtracted = fileSystem.file('out/test').existsSync();
+            },
+      );
+      expect(extractedUrl, archiveUrl);
+      expect(archiveContents, 'archive contents');
+      expect(extractedLocation?.path, outputDir.path);
+      expect(wasExtracted, isTrue);
+    },
+  );
 
   test('ArtifactUpdater can download a zip archive and delete stale files', () async {
     final operatingSystemUtils = FakeOperatingSystemUtils();

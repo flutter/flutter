@@ -77,7 +77,12 @@ void main() {
 
     if (isLinux) {
       expect(result.stdout, contains('Extension Settings:'));
-      expect(result.stdout, contains('  Linux Custom Extension Prototype:'));
+      expect(
+        result.stdout,
+        contains(
+          '  Linux Custom Extension Prototype (package:flutter_tools_extension_linux_prototype):',
+        ),
+      );
       expect(result.stdout, contains('    enable-linux-custom-prototype:'));
     } else {
       expect(result.stdout, isNot(contains('Extension Settings:')));
@@ -123,99 +128,74 @@ void main() {
     expect(devicesResult.exitCode, 0);
   });
 
-  test('flutter create with custom template succeeds when enabled', () async {
-    final Directory projectDir = tempHome.childDirectory('custom_app');
-    if (projectDir.existsSync()) {
-      projectDir.deleteSync(recursive: true);
-    }
+  test(
+    'flutter run --use-application-binary launches prebuilt binary on extension device with engine switches and entrypoint args',
+    () async {
+      final Directory projectDir = tempHome.childDirectory('custom_app_prebuilt');
+      if (projectDir.existsSync()) {
+        projectDir.deleteSync(recursive: true);
+      }
+      projectDir.childDirectory('linux').createSync(recursive: true);
+      projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: custom_app_prebuilt
+environment:
+  sdk: ^3.0.0
+''');
 
-    final ProcessResult result = await processManager.run(
-      <String>[flutterBin, 'create', '--template=custom-linux-app', projectDir.path],
-      environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
-    );
+      final File envOutFile = projectDir.childFile('prebuilt_env.txt');
+      final File envTmpFile = projectDir.childFile('prebuilt_env.txt.tmp');
+      final File prebuiltScript = projectDir.childFile('prebuilt_app.sh')
+        ..writeAsStringSync('''
+#!/bin/sh
+trap '' TERM
+{
+  echo "ARGS=\$*"
+  echo "SWITCHES=\$FLUTTER_ENGINE_SWITCHES"
+  echo "SWITCH_1=\$FLUTTER_ENGINE_SWITCH_1"
+  echo "SWITCH_2=\$FLUTTER_ENGINE_SWITCH_2"
+} > "${envTmpFile.path}" && mv "${envTmpFile.path}" "${envOutFile.path}"
+exit 0
+''');
+      await processManager.run(<String>['chmod', '+x', prebuiltScript.path]);
 
-    if (isLinux) {
-      expect(result.exitCode, 0, reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}');
-      expect(projectDir.existsSync(), isTrue);
-      final File verificationFile = projectDir.childFile('.custom_device_extension_info');
-      expect(verificationFile.existsSync(), isTrue);
-      expect(
-        verificationFile.readAsStringSync().trim(),
-        'Custom Linux Device Extension App Template Verified',
+      final ProcessResult runResult = await processManager.run(
+        <String>[
+          flutterBin,
+          'run',
+          '-d',
+          'custom_linux_device',
+          '--release',
+          '--no-resident',
+          '--no-pub',
+          '--use-application-binary=${prebuiltScript.path}',
+          '--route=/custom-route',
+          '--dart-entrypoint-args=--custom-arg',
+        ],
+        workingDirectory: projectDir.path,
+        environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
       );
-    } else {
+
       expect(
-        result.exitCode,
-        isNot(0),
-        reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}',
+        runResult.exitCode,
+        0,
+        reason: 'stdout: ${runResult.stdout}\nstderr: ${runResult.stderr}',
       );
-      expect(result.stderr, contains('custom-linux-app'));
-      expect(projectDir.existsSync(), isFalse);
-    }
-  });
-
-  test('flutter create with custom template fails when disabled', () async {
-    final Directory projectDir = tempHome.childDirectory('custom_app_disabled');
-    if (projectDir.existsSync()) {
-      projectDir.deleteSync(recursive: true);
-    }
-
-    final ProcessResult result = await processManager.run(
-      <String>[flutterBin, 'create', '--template=custom-linux-app', projectDir.path],
-      environment: baseEnv, // disabled by default
-    );
-
-    expect(result.exitCode, isNot(0));
-    expect(result.stderr, contains('is not an allowed value for option "--template"'));
-    expect(projectDir.existsSync(), isFalse);
-  });
-
-  test('flutter create with custom template succeeds when enabled', () async {
-    final Directory projectDir = tempHome.childDirectory('custom_app');
-    if (projectDir.existsSync()) {
-      projectDir.deleteSync(recursive: true);
-    }
-
-    final ProcessResult result = await processManager.run(
-      <String>[flutterBin, 'create', '--template=custom-linux-app', projectDir.path],
-      environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
-    );
-
-    if (isLinux) {
-      expect(result.exitCode, 0, reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}');
-      expect(projectDir.existsSync(), isTrue);
-      final File verificationFile = projectDir.childFile('.custom_device_extension_info');
-      expect(verificationFile.existsSync(), isTrue);
+      final stopwatch = Stopwatch()..start();
+      while (!envOutFile.existsSync() && stopwatch.elapsed < const Duration(seconds: 10)) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
       expect(
-        verificationFile.readAsStringSync().trim(),
-        'Custom Linux Device Extension App Template Verified',
+        envOutFile.existsSync(),
+        isTrue,
+        reason: 'stdout: ${runResult.stdout}\nstderr: ${runResult.stderr}',
       );
-    } else {
-      expect(
-        result.exitCode,
-        isNot(0),
-        reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}',
-      );
-      expect(result.stderr, contains('custom-linux-app'));
-      expect(projectDir.existsSync(), isFalse);
-    }
-  });
-
-  test('flutter create with custom template fails when disabled', () async {
-    final Directory projectDir = tempHome.childDirectory('custom_app_disabled');
-    if (projectDir.existsSync()) {
-      projectDir.deleteSync(recursive: true);
-    }
-
-    final ProcessResult result = await processManager.run(
-      <String>[flutterBin, 'create', '--template=custom-linux-app', projectDir.path],
-      environment: baseEnv, // disabled by default
-    );
-
-    expect(result.exitCode, isNot(0));
-    expect(result.stderr, contains('is not an allowed value for option "--template"'));
-    expect(projectDir.existsSync(), isFalse);
-  });
+      final String captured = envOutFile.readAsStringSync();
+      expect(captured, contains('ARGS=--custom-arg'));
+      expect(captured, contains('SWITCH_1=enable-dart-profiling=true'));
+      expect(captured, contains('SWITCH_2=route=/custom-route'));
+    },
+    skip: !isLinux, // [intended] Linux prototype device only registers on Linux hosts.
+  );
 
   test(
     'flutter emulators does not expose prototype emulators or alter built-in behavior when enabled',
@@ -248,6 +228,58 @@ void main() {
         expect(enabled.stderr, contains('Unable to find any emulator sources.'));
       }
     },
+  );
+
+  test(
+    'flutter install with --use-application-binary succeeds on custom extension device when enabled',
+    () async {
+      final Directory projectDir = tempHome.childDirectory('custom_install_app');
+      if (projectDir.existsSync()) {
+        projectDir.deleteSync(recursive: true);
+      }
+      projectDir.createSync(recursive: true);
+      projectDir.childFile('pubspec.yaml').writeAsStringSync('''
+name: custom_install_app
+environment:
+  sdk: ^3.7.0-0
+''');
+      final File binaryFile = projectDir.childFile('prebuilt_bundle.bin')
+        ..writeAsStringSync('binary-payload');
+
+      final ProcessResult result = await processManager.run(
+        <String>[
+          flutterBin,
+          'install',
+          '-d',
+          'custom_linux_device',
+          '--use-application-binary=${binaryFile.path}',
+        ],
+        workingDirectory: projectDir.path,
+        environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
+      );
+
+      expect(result.exitCode, 0, reason: 'stdout: ${result.stdout}\nstderr: ${result.stderr}');
+      expect(
+        result.stdout,
+        contains('Installing prebuilt_bundle.bin to Linux Custom Extension Prototype Device...'),
+      );
+
+      final ProcessResult uninstallResult = await processManager.run(
+        <String>[flutterBin, 'install', '-d', 'custom_linux_device', '--uninstall-only'],
+        workingDirectory: projectDir.path,
+        environment: <String, String>{...baseEnv, 'FLUTTER_TOOL_EXTENSIONS': 'true'},
+      );
+      expect(
+        uninstallResult.exitCode,
+        0,
+        reason: 'stdout: ${uninstallResult.stdout}\nstderr: ${uninstallResult.stderr}',
+      );
+      expect(
+        uninstallResult.stdout,
+        contains('Uninstalling custom_install_app from Linux Custom Extension Prototype Device...'),
+      );
+    },
+    skip: !isLinux, // [intended] Prototype device extension only runs on Linux.
   );
 
   test('flutter devices -v gracefully shuts down active tool extensions on exit', () async {

@@ -18,6 +18,7 @@ import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/config.dart';
+import 'package:flutter_tools/src/experimental/config.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/version.dart';
@@ -27,6 +28,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/fakes.dart' as fakes;
@@ -61,6 +63,7 @@ void main() {
   });
 
   ConfigCommand createConfigCommand({
+    Analytics? analytics,
     Config? config,
     Logger? logger,
     Platform? platform,
@@ -80,30 +83,32 @@ void main() {
     final Logger resolvedLogger = logger ?? testLogger;
     final Platform resolvedPlatform = platform ?? FakePlatform();
     final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
+    final ProcessUtils resolvedProcessUtils =
+        processUtils ??
+        ProcessUtils(logger: resolvedLogger, processManager: resolvedProcessManager);
+    final AnsiTerminal resolvedTerminal =
+        terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform);
     return ConfigCommand(
       verboseHelp: verboseHelp,
-      featureFlags: featureFlags ?? TestFeatureFlags(),
-      extensionManager: extensionManager,
-      androidContext: FakeAndroidContext(
+      context: TestConfigCommandContext(
+        analytics: analytics ?? fakeAnalytics,
         androidSdk: androidSdk,
         androidStudio: androidStudio,
-        java: java,
-      ),
-      toolContext: FakeToolContext(
         config:
             config ??
             (fileSystem != null
                 ? Config.test(directory: resolvedFs.directory('/'))
                 : defaultConfig),
-        logger: resolvedLogger,
+        extensionManager: extensionManager ?? FakeExtensionManager(),
+        featureFlags: featureFlags ?? TestFeatureFlags(),
         flutterVersion: flutterVersion ?? fakeFlutterVersion,
-        platform: resolvedPlatform,
         fs: resolvedFs,
+        java: java,
+        logger: resolvedLogger,
+        platform: resolvedPlatform,
         processManager: resolvedProcessManager,
-        processUtils:
-            processUtils ??
-            ProcessUtils(logger: resolvedLogger, processManager: resolvedProcessManager),
-        terminal: terminal ?? AnsiTerminal(stdio: FakeStdio(), platform: resolvedPlatform),
+        processUtils: resolvedProcessUtils,
+        terminal: resolvedTerminal,
       ),
     );
   }
@@ -451,20 +456,25 @@ void main() {
         await configCommand.initializeDynamicOptions();
         final CommandRunner<void> commandRunner = createRunner(configCommand);
 
-        await commandRunner.run(<String>['config', '--my-ext-feature', '--my-ext-option=my-value']);
+        Object? lookup(String key) => ExtensionConfiguration.lookupSettingValue(
+          defaultConfig,
+          key,
+          extensionName: 'My Extension',
+        );
 
-        expect(defaultConfig.getValue('my-ext-feature'), true);
-        expect(defaultConfig.getValue('my-ext-option'), 'my-value');
+        await commandRunner.run(<String>['config', '--my-ext-feature', '--my-ext-option=my-value']);
+        expect(lookup('my-ext-feature'), true);
+        expect(lookup('my-ext-option'), 'my-value');
 
         // Test disabling flag
         await commandRunner.run(<String>['config', '--no-my-ext-feature']);
-        expect(defaultConfig.getValue('my-ext-feature'), false);
+        expect(lookup('my-ext-feature'), false);
 
         await commandRunner.run(<String>['config', '--clear-features']);
-        expect(defaultConfig.getValue('my-ext-feature'), null);
+        expect(lookup('my-ext-feature'), null);
 
         await commandRunner.run(<String>['config', '--my-ext-option=']);
-        expect(defaultConfig.getValue('my-ext-option'), null);
+        expect(lookup('my-ext-option'), null);
       },
     );
 

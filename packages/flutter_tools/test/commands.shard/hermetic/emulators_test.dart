@@ -4,6 +4,7 @@
 
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/emulators.dart';
 import 'package:flutter_tools/src/device.dart';
@@ -13,6 +14,7 @@ import 'package:flutter_tools/src/emulator.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -34,12 +36,14 @@ void main() {
 
     group('doctor validation', () {
       test('throws ToolExit if no emulator sources are available on non-macOS', () async {
-        final toolContext = FakeToolContext(logger: logger, platform: platform);
         final doctor = _FakeDoctor(canListEmulators: false);
         final command = EmulatorsCommand(
-          doctor: doctor,
-          emulatorManager: FakeEmulatorManager(),
-          toolContext: toolContext,
+          context: _TestEmulatorsCommandContext(
+            doctor: doctor,
+            emulatorManager: FakeEmulatorManager(),
+            logger: logger,
+            platform: platform,
+          ),
         );
 
         await expectLater(
@@ -54,12 +58,14 @@ void main() {
 
       test('throws ToolExit if no emulator sources are available on macOS', () async {
         final macOSPlatform = FakePlatform(operatingSystem: 'macos');
-        final toolContext = FakeToolContext(logger: logger, platform: macOSPlatform);
         final doctor = _FakeDoctor(canListEmulators: false);
         final command = EmulatorsCommand(
-          doctor: doctor,
-          emulatorManager: FakeEmulatorManager(),
-          toolContext: toolContext,
+          context: _TestEmulatorsCommandContext(
+            doctor: doctor,
+            emulatorManager: FakeEmulatorManager(),
+            logger: logger,
+            platform: macOSPlatform,
+          ),
         );
 
         await expectLater(
@@ -73,13 +79,15 @@ void main() {
       });
 
       test('proceeds when doctor reports canListEmulators is true', () async {
-        final toolContext = FakeToolContext(logger: logger, platform: platform);
         final doctor = _FakeDoctor();
         final emulatorManager = FakeEmulatorManager();
         final command = EmulatorsCommand(
-          doctor: doctor,
-          emulatorManager: emulatorManager,
-          toolContext: toolContext,
+          context: _TestEmulatorsCommandContext(
+            doctor: doctor,
+            emulatorManager: emulatorManager,
+            logger: logger,
+            platform: platform,
+          ),
         );
 
         await createTestCommandRunner(command).run(<String>['emulators']);
@@ -89,16 +97,18 @@ void main() {
       test(
         'proceeds when built-in workflows cannot list emulators but extension sources exist',
         () async {
-          final toolContext = FakeToolContext(logger: logger, platform: platform);
           final doctor = _FakeDoctor(canListEmulators: false);
           final emulatorManager = FakeEmulatorManager(
             extensionEmulatorSources: true,
             emulators: const <_FakeEmulator>[_FakeEmulator('custom_1', 'Custom Sim', 'Acme')],
           );
           final command = EmulatorsCommand(
-            doctor: doctor,
-            emulatorManager: emulatorManager,
-            toolContext: toolContext,
+            context: _TestEmulatorsCommandContext(
+              doctor: doctor,
+              emulatorManager: emulatorManager,
+              logger: logger,
+              platform: platform,
+            ),
           );
 
           await createTestCommandRunner(command).run(<String>['emulators']);
@@ -110,12 +120,14 @@ void main() {
 
     group('list emulators', () {
       test('shows message when no emulators available', () async {
-        final toolContext = FakeToolContext(logger: logger, platform: platform);
         final emulatorManager = FakeEmulatorManager();
         final command = EmulatorsCommand(
-          doctor: doctor,
-          emulatorManager: emulatorManager,
-          toolContext: toolContext,
+          context: _TestEmulatorsCommandContext(
+            doctor: doctor,
+            emulatorManager: emulatorManager,
+            logger: logger,
+            platform: platform,
+          ),
         );
 
         await createTestCommandRunner(command).run(<String>['emulators']);
@@ -132,16 +144,18 @@ void main() {
       });
 
       test('lists available emulators with header', () async {
-        final toolContext = FakeToolContext(logger: logger, platform: platform);
         const emulators = <_FakeEmulator>[
           _FakeEmulator('nexus_5', 'Nexus 5', 'Google'),
           _FakeEmulator('pixel_6', 'Pixel 6', 'Google'),
         ];
         final emulatorManager = FakeEmulatorManager(emulators: emulators);
         final command = EmulatorsCommand(
-          doctor: doctor,
-          emulatorManager: emulatorManager,
-          toolContext: toolContext,
+          context: _TestEmulatorsCommandContext(
+            doctor: doctor,
+            emulatorManager: emulatorManager,
+            logger: logger,
+            platform: platform,
+          ),
         );
 
         await createTestCommandRunner(command).run(<String>['emulators']);
@@ -160,16 +174,18 @@ void main() {
       });
 
       test('filters emulators by search query', () async {
-        final toolContext = FakeToolContext(logger: logger, platform: platform);
         const emulators = <_FakeEmulator>[
           _FakeEmulator('nexus_5', 'Nexus 5', 'Google'),
           _FakeEmulator('pixel_6', 'Pixel 6', 'Google'),
         ];
         final emulatorManager = FakeEmulatorManager(emulators: emulators);
         final command = EmulatorsCommand(
-          doctor: doctor,
-          emulatorManager: emulatorManager,
-          toolContext: toolContext,
+          context: _TestEmulatorsCommandContext(
+            doctor: doctor,
+            emulatorManager: emulatorManager,
+            logger: logger,
+            platform: platform,
+          ),
         );
 
         await createTestCommandRunner(command).run(<String>['emulators', 'pixel']);
@@ -182,12 +198,14 @@ void main() {
 
     group('launch emulator', () {
       test('prints error when no matching emulator is found', () async {
-        final toolContext = FakeToolContext(logger: logger, platform: platform);
         final emulatorManager = FakeEmulatorManager();
         final command = EmulatorsCommand(
-          doctor: doctor,
-          emulatorManager: emulatorManager,
-          toolContext: toolContext,
+          context: _TestEmulatorsCommandContext(
+            doctor: doctor,
+            emulatorManager: emulatorManager,
+            logger: logger,
+            platform: platform,
+          ),
         );
 
         await createTestCommandRunner(command).run(<String>['emulators', '--launch', 'pixel']);
@@ -196,16 +214,18 @@ void main() {
       });
 
       test('prints list when multiple emulators match', () async {
-        final toolContext = FakeToolContext(logger: logger, platform: platform);
         const emulators = <_FakeEmulator>[
           _FakeEmulator('pixel_6', 'Pixel 6', 'Google'),
           _FakeEmulator('pixel_7', 'Pixel 7', 'Google'),
         ];
         final emulatorManager = FakeEmulatorManager(emulators: emulators);
         final command = EmulatorsCommand(
-          doctor: doctor,
-          emulatorManager: emulatorManager,
-          toolContext: toolContext,
+          context: _TestEmulatorsCommandContext(
+            doctor: doctor,
+            emulatorManager: emulatorManager,
+            logger: logger,
+            platform: platform,
+          ),
         );
 
         await createTestCommandRunner(command).run(<String>['emulators', '--launch', 'pixel']);
@@ -216,7 +236,6 @@ void main() {
       });
 
       test('launches emulator when exactly one match found (warm boot)', () async {
-        final toolContext = FakeToolContext(logger: logger, platform: platform);
         var launchCount = 0;
         bool? lastColdBoot;
         final emulator = _FakeEmulator(
@@ -230,9 +249,12 @@ void main() {
         );
         final emulatorManager = FakeEmulatorManager(emulators: <_FakeEmulator>[emulator]);
         final command = EmulatorsCommand(
-          doctor: doctor,
-          emulatorManager: emulatorManager,
-          toolContext: toolContext,
+          context: _TestEmulatorsCommandContext(
+            doctor: doctor,
+            emulatorManager: emulatorManager,
+            logger: logger,
+            platform: platform,
+          ),
         );
 
         await createTestCommandRunner(command).run(<String>['emulators', '--launch', 'pixel_6']);
@@ -242,7 +264,6 @@ void main() {
       });
 
       test('launches emulator with cold boot when --cold is specified', () async {
-        final toolContext = FakeToolContext(logger: logger, platform: platform);
         var launchCount = 0;
         bool? lastColdBoot;
         final emulator = _FakeEmulator(
@@ -256,9 +277,12 @@ void main() {
         );
         final emulatorManager = FakeEmulatorManager(emulators: <_FakeEmulator>[emulator]);
         final command = EmulatorsCommand(
-          doctor: doctor,
-          emulatorManager: emulatorManager,
-          toolContext: toolContext,
+          context: _TestEmulatorsCommandContext(
+            doctor: doctor,
+            emulatorManager: emulatorManager,
+            logger: logger,
+            platform: platform,
+          ),
         );
 
         await createTestCommandRunner(command)
@@ -271,14 +295,16 @@ void main() {
 
     group('create emulator', () {
       test('creates emulator successfully without name', () async {
-        final toolContext = FakeToolContext(logger: logger, platform: platform);
         final emulatorManager = FakeEmulatorManager(
           createResult: CreateEmulatorResult('flutter_emulator', success: true),
         );
         final command = EmulatorsCommand(
-          doctor: doctor,
-          emulatorManager: emulatorManager,
-          toolContext: toolContext,
+          context: _TestEmulatorsCommandContext(
+            doctor: doctor,
+            emulatorManager: emulatorManager,
+            logger: logger,
+            platform: platform,
+          ),
         );
 
         await createTestCommandRunner(command).run(<String>['emulators', '--create']);
@@ -288,14 +314,16 @@ void main() {
       });
 
       test('creates emulator successfully with custom name', () async {
-        final toolContext = FakeToolContext(logger: logger, platform: platform);
         final emulatorManager = FakeEmulatorManager(
           createResult: CreateEmulatorResult('my_custom_emulator', success: true),
         );
         final command = EmulatorsCommand(
-          doctor: doctor,
-          emulatorManager: emulatorManager,
-          toolContext: toolContext,
+          context: _TestEmulatorsCommandContext(
+            doctor: doctor,
+            emulatorManager: emulatorManager,
+            logger: logger,
+            platform: platform,
+          ),
         );
 
         await createTestCommandRunner(command)
@@ -306,7 +334,6 @@ void main() {
       });
 
       test('prints error and additional info when creation fails', () async {
-        final toolContext = FakeToolContext(logger: logger, platform: platform);
         final emulatorManager = FakeEmulatorManager(
           createResult: CreateEmulatorResult(
             'existing_emulator',
@@ -315,9 +342,12 @@ void main() {
           ),
         );
         final command = EmulatorsCommand(
-          doctor: doctor,
-          emulatorManager: emulatorManager,
-          toolContext: toolContext,
+          context: _TestEmulatorsCommandContext(
+            doctor: doctor,
+            emulatorManager: emulatorManager,
+            logger: logger,
+            platform: platform,
+          ),
         );
 
         await createTestCommandRunner(command).run(<String>['emulators', '--create']);
@@ -338,9 +368,13 @@ void main() {
         FakeTerminal? terminal,
       }) {
         final command = EmulatorsCommand(
-          doctor: doctorOverride ?? doctor,
-          emulatorManager: emulatorManager ?? FakeEmulatorManager(),
-          toolContext: FakeToolContext(logger: logger, platform: platform, terminal: terminal),
+          context: _TestEmulatorsCommandContext(
+            doctor: doctorOverride ?? doctor,
+            emulatorManager: emulatorManager ?? FakeEmulatorManager(),
+            logger: logger,
+            platform: platform,
+            terminal: terminal,
+          ),
         );
         return createTestCommandRunner(command).run(<String>['emulators', ...args]);
       }
@@ -519,6 +553,26 @@ class _TestPromptTerminal extends FakeTerminal {
     expect(acceptedCharacters, contains(nextChoice));
     return nextChoice;
   }
+}
+
+class _TestEmulatorsCommandContext extends TestFlutterCommandContext
+    implements EmulatorsCommandContext {
+  _TestEmulatorsCommandContext({
+    required this.doctor,
+    required this.emulatorManager,
+    super.logger,
+    super.platform,
+    AnsiTerminal? terminal,
+  }) : terminal = terminal ?? FakeTerminal();
+
+  @override
+  final Doctor doctor;
+
+  @override
+  final EmulatorManager emulatorManager;
+
+  @override
+  final AnsiTerminal terminal;
 }
 
 class _FakeDoctor extends Fake implements Doctor {
