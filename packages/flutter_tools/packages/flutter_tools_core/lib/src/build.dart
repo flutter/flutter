@@ -436,26 +436,12 @@ class ExtensionBuildResult {
   /// Deserializes an [ExtensionBuildResult] from a JSON-serializable map.
   ///
   /// Throws a [FormatException] if [executableUriKey] is present and is not a
-  /// valid absolute `file:` URI.
+  /// valid non-root absolute `file:` URI.
   factory ExtensionBuildResult.fromJson(Map<String, Object?> json) {
     return ExtensionBuildResult(
       success: json.optionalField<bool>(successKey, defaultValue: false),
       errorMessage: json.nullableField<String>(errorMessageKey),
-      executableUri: _parseExecutableUri(json),
-    );
-  }
-
-  static Uri? _parseExecutableUri(Map<String, Object?> json) {
-    final String? raw = json.nullableField<String>(executableUriKey);
-    if (raw == null) {
-      return null;
-    }
-    final Uri? uri = Uri.tryParse(raw);
-    if (uri != null && uri.isValidFileUri) {
-      return uri;
-    }
-    throw const FormatException(
-      'Invalid "$executableUriKey" in ExtensionBuildResult: must be an absolute file:// URI.',
+      executableUri: json.nullableArtifactUri(executableUriKey),
     );
   }
 

@@ -1418,6 +1418,46 @@ class DebuggingOptions {
     }
     return args;
   }
+
+  /// Computes the Flutter engine command-line switches for these debugging
+  /// options (with no leading `--`, matching `FLUTTER_ENGINE_SWITCH_*`).
+  List<String> computeFlutterEngineSwitches({String? route, bool traceStartup = false}) {
+    final String dartVmFlags = dartFlags;
+    return <String>[
+      'enable-dart-profiling=true',
+      if (profileStartup) 'profile-startup=true',
+      if (traceStartup) 'trace-startup=true',
+      if (route != null) 'route=$route',
+      if (enableSoftwareRendering) 'enable-software-rendering=true',
+      if (skiaDeterministicRendering) 'skia-deterministic-rendering=true',
+      if (traceSkia) 'trace-skia=true',
+      if (traceAllowlist != null) 'trace-allowlist=$traceAllowlist',
+      if (traceSkiaAllowlist != null) 'trace-skia-allowlist=$traceSkiaAllowlist',
+      if (traceSystrace) 'trace-systrace=true',
+      if (traceToFile != null) 'trace-to-file=$traceToFile',
+      if (endlessTraceBuffer) 'endless-trace-buffer=true',
+      if (profileMicrotasks) 'profile-microtasks=true',
+      if (purgePersistentCache) 'purge-persistent-cache=true',
+      ?switch (enableImpeller) {
+        .enabled => 'enable-impeller=true',
+        .disabled => 'enable-impeller=false',
+        .platformDefault => null,
+      },
+      if (enableFlutterGpu) 'enable-flutter-gpu=true',
+      // Options only supported when there is a VM Service connection between
+      // the tool and the device, usually in debug or profile mode.
+      if (debuggingEnabled) ...<String>[
+        if (deviceVmServicePort != null) 'vm-service-port=$deviceVmServicePort',
+        if (buildInfo.isDebug) ...<String>['enable-checked-mode=true', 'verify-entry-points=true'],
+        if (startPaused) 'start-paused=true',
+        if (disableServiceAuthCodes) 'disable-service-auth-codes=true',
+        if (disableServiceOriginCheck) 'disable-service-origin-check=true',
+        if (dartVmFlags.isNotEmpty) 'dart-flags=$dartVmFlags',
+        if (useTestFonts) 'use-test-fonts=true',
+        if (verboseSystemLogs) 'verbose-logging=true',
+      ],
+    ];
+  }
 }
 
 class LaunchResult {
