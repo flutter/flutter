@@ -312,6 +312,23 @@ def _web_ui_test_artifacts_impl(ctx):
         # canvaskit/skwasm*, canvaskit/wimp*, flutter_js/).
         if path.startswith("canvaskit/") or path.startswith("flutter_js/"):
             entries[path] = file
+    if "canvaskit/canvaskit.js" not in entries:
+        # A web SDK without CanvasKit is the prebuilt engine's before the
+        # tool has laid it: bin/cache/flutter_web_sdk, which
+        # flutter_bin_cache.bzl's web_sdk globs, empty or not. That is an
+        # error of a test's build, with the command to run, and none of
+        # the analysis: a wildcard under --config=prebuilt_engine still
+        # loads in a checkout without the web SDK.
+        missing = ctx.actions.declare_directory(ctx.label.name)
+        ctx.actions.run_shell(
+            command = "echo \"$1\" >&2; exit 1",
+            arguments = ["%s: the web SDK %s has no canvaskit/canvaskit.js; with --config=prebuilt_engine, run `bin/flutter precache --web` first" % (ctx.label, ctx.attr.web_sdk.label)],
+            outputs = [missing],
+            mnemonic = "WebUiTestArtifacts",
+            progress_message = "Laying the web tests' artifacts %{label}",
+            execution_requirements = {"no-remote": "1"},
+        )
+        return [DefaultInfo(files = depset([missing]))]
     for file in ctx.files.fonts:
         entries["assets/fonts/" + file.basename] = file
     manifest_file = ctx.actions.declare_file(ctx.label.name + ".FontManifest.json")

@@ -77,6 +77,33 @@ zip_tree = rule(
     },
 )
 
+def _unpacked_zip_bundle_impl(ctx):
+    return [
+        ZipBundleInfo(entries = [
+            (file, path_under_root(file, ctx.attr.root, ctx.label))
+            for file in ctx.files.srcs
+        ]),
+        DefaultInfo(files = depset(ctx.files.srcs)),
+    ]
+
+unpacked_zip_bundle = rule(
+    implementation = _unpacked_zip_bundle_impl,
+    doc = "An archive that is at hand unpacked, as a zip_bundle's entries: the files of `srcs`, each at its " +
+          "path under `root` -- the web SDK the flutter tool unpacked into bin/cache/flutter_web_sdk, for a " +
+          "rule that lays a zip_bundle's files out (ZipBundleInfo). No archive is made of them.",
+    attrs = {
+        "srcs": attr.label_list(
+            allow_files = True,
+            mandatory = True,
+            doc = "The unpacked files (a filegroup over the directory).",
+        ),
+        "root": attr.string(
+            doc = "The directory the archive was unpacked into, relative to the files' repository root; " +
+                  "empty for the repository root itself.",
+        ),
+    },
+)
+
 def zip_bundle_from_file(name, **kwargs):
     """zip_bundle.gni's zip_bundle_from_file: the same archive, without the license file.
 
