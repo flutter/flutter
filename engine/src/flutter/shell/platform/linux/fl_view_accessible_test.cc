@@ -56,6 +56,54 @@ TEST_F(FlViewAccessibleTest, BuildTree) {
   EXPECT_EQ(atk_object_get_n_accessible_children(child2_object), 0);
 }
 
+TEST_F(FlViewAccessibleTest, HintAndTooltip) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+
+  int32_t children[] = {111, 222, 333};
+  FlutterSemanticsFlags flags = {};
+  FlutterSemanticsNode2 root_node = {.id = 0,
+                                     .label = "",
+                                     .child_count = 3,
+                                     .children_in_traversal_order = children,
+                                     .tooltip = "",
+                                     .flags2 = &flags};
+  FlutterSemanticsNode2 text_field_node = {.id = 111,
+                                           .label = "Email",
+                                           .hint = "Enter your email",
+                                           .tooltip = "Required",
+                                           .flags2 = &flags};
+  FlutterSemanticsNode2 icon_button_node = {
+      .id = 222, .label = "", .tooltip = "Delete", .flags2 = &flags};
+  FlutterSemanticsNode2 button_node = {
+      .id = 333, .label = "Save", .tooltip = "Save file", .flags2 = &flags};
+  FlutterSemanticsNode2* nodes[4] = {&root_node, &text_field_node,
+                                     &icon_button_node, &button_node};
+  FlutterSemanticsUpdate2 update = {.node_count = 4, .nodes = nodes};
+  fl_view_accessible_handle_update_semantics(accessible, &update);
+
+  AtkObject* root_object =
+      atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
+  EXPECT_STREQ(atk_object_get_description(root_object), "");
+
+  g_autoptr(AtkObject) text_field_object =
+      atk_object_ref_accessible_child(root_object, 0);
+  EXPECT_STREQ(atk_object_get_name(text_field_object), "Email");
+  EXPECT_STREQ(atk_object_get_description(text_field_object),
+               "Enter your email");
+
+  g_autoptr(AtkObject) icon_button_object =
+      atk_object_ref_accessible_child(root_object, 1);
+  EXPECT_STREQ(atk_object_get_name(icon_button_object), "Delete");
+  EXPECT_STREQ(atk_object_get_description(icon_button_object), "");
+
+  g_autoptr(AtkObject) button_object =
+      atk_object_ref_accessible_child(root_object, 2);
+  EXPECT_STREQ(atk_object_get_name(button_object), "Save");
+  EXPECT_STREQ(atk_object_get_description(button_object), "Save file");
+
+  g_object_unref(root_object);
+}
+
 TEST_F(FlViewAccessibleTest, AddRemoveChildren) {
   g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
 
