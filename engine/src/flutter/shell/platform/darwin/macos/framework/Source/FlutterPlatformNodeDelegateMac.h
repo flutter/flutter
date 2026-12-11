@@ -33,6 +33,13 @@ class FlutterPlatformNodeDelegateMac : public FlutterPlatformNodeDelegate {
   // |ui::AXPlatformNodeDelegateBase|
   const ui::AXNodeData& GetData() const override;
 
+  // |FlutterPlatformNodeDelegate|
+  //
+  // Handles |ax::mojom::Action::kSetValue|, which the framework receives as
+  // |kFlutterSemanticsActionSetText|, and defers every other action to
+  // |FlutterPlatformNodeDelegate|.
+  bool AccessibilityPerformAction(const ui::AXActionData& data) override;
+
   //---------------------------------------------------------------------------
   /// @brief      Gets the live region text of this node in UTF-8 format. This
   ///             is useful to determine the changes in between semantics
