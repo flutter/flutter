@@ -386,9 +386,18 @@ class _PagePosition extends ScrollPositionWithSingleContext implements PageMetri
       return;
     }
     final double? oldPage = page;
+    final bool preserveOverscroll = oldPage != null && outOfRange && _pageExtent != 0.0;
+    final double oldPageExtent = preserveOverscroll ? _pageExtent : 0.0;
+    final double oldInitialPageOffset = preserveOverscroll ? _initialPageOffset : 0.0;
     _viewportFraction = value;
     if (oldPage != null) {
-      forcePixels(getPixelsFromPage(oldPage));
+      // [page] clamps the pixels to the scroll extents, so convert the pixels
+      // instead when the position is overscrolled, to keep the overscroll.
+      forcePixels(
+        preserveOverscroll
+            ? _convertPixels(pixels, oldPageExtent, oldInitialPageOffset)
+            : getPixelsFromPage(oldPage),
+      );
     }
   }
 
@@ -398,7 +407,10 @@ class _PagePosition extends ScrollPositionWithSingleContext implements PageMetri
   //
   // The value is 0 if viewportFraction is less than or equal to 1, larger than 0
   // otherwise.
-  double get _initialPageOffset => math.max(0, viewportDimension * (viewportFraction - 1) / 2);
+  double get _initialPageOffset => _initialPageOffsetFor(viewportDimension);
+
+  double _initialPageOffsetFor(double viewportDimension) =>
+      math.max(0, viewportDimension * (viewportFraction - 1) / 2);
 
   // The size of a page along the scroll axis.
   double get _pageExtent => viewportDimension * viewportFraction;
@@ -449,7 +461,8 @@ class _PagePosition extends ScrollPositionWithSingleContext implements PageMetri
   double getPageFromPixels(double pixels, double viewportDimension) {
     assert(viewportDimension > 0.0);
     final double actual =
-        math.max(0.0, pixels - _initialPageOffset) / (viewportDimension * viewportFraction);
+        math.max(0.0, pixels - _initialPageOffsetFor(viewportDimension)) /
+        (viewportDimension * viewportFraction);
     final double round = actual.roundToDouble();
     if ((actual - round).abs() < precisionErrorTolerance) {
       return round;
@@ -521,6 +534,8 @@ class _PagePosition extends ScrollPositionWithSingleContext implements PageMetri
     if (viewportDimension == oldViewportDimensions) {
       return true;
     }
+    final double? oldInitialPageOffset = oldViewportDimensions != null ? _initialPageOffset : null;
+    final double? oldPageExtent = oldViewportDimensions != null ? _pageExtent : null;
     final bool result = super.applyViewportDimension(viewportDimension);
     final double? oldPixels = hasPixels ? pixels : null;
     double page;
@@ -532,7 +547,15 @@ class _PagePosition extends ScrollPositionWithSingleContext implements PageMetri
     } else {
       page = getPageFromPixels(oldPixels, oldViewportDimensions!);
     }
-    final double newPixels = getPixelsFromPage(page);
+    // Preserve leading overscroll instead of clamping it to page 0.
+    final double newPixels =
+        oldPixels != null &&
+            oldPageExtent != null &&
+            oldPageExtent != 0.0 &&
+            viewportDimension != 0.0 &&
+            oldPixels < oldInitialPageOffset!
+        ? _convertPixels(oldPixels, oldPageExtent, oldInitialPageOffset)
+        : getPixelsFromPage(page);
 
     // If the viewportDimension is zero, cache the page
     // in case the viewport is resized to be non-zero.
@@ -623,7 +646,6 @@ class _PageBallisticScrollActivity extends BallisticScrollActivity {
     if (delegate case final _PagePosition position
         when _pageExtent != 0.0 &&
             position._pageExtent != 0.0 &&
-            !position.outOfRange &&
             _minPage != null &&
             _maxPage != null) {
       final double minPage =

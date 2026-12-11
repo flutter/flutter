@@ -1028,6 +1028,75 @@ void main() {
     expect(controller.page, 5.0);
   });
 
+  testWidgets(
+    'Updating viewportFraction or resizing during an overscroll bounce keeps the overscroll',
+    (WidgetTester tester) async {
+      final controllers = <PageController>[];
+      addTearDown(() {
+        for (final controller in controllers) {
+          controller.dispose();
+        }
+      });
+      PageController createController(double viewportFraction, int initialPage) {
+        final controller = PageController(
+          viewportFraction: viewportFraction,
+          initialPage: initialPage,
+        );
+        controllers.add(controller);
+        return controller;
+      }
+
+      Widget build(PageController controller, {double width = 800.0}) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: width,
+              height: 400.0,
+              child: PageView.builder(
+                controller: controller,
+                physics: const BouncingScrollPhysics(),
+                itemCount: 12,
+                itemBuilder: (BuildContext context, int index) => Text('Page $index'),
+              ),
+            ),
+          ),
+        );
+      }
+
+      // Trailing overscroll bounce while viewportFraction grows.
+      final PageController trailingOld = createController(0.5, 11);
+      await tester.pumpWidget(build(trailingOld));
+      await tester.fling(find.byType(PageView), const Offset(-200.0, 0.0), 2000.0);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(trailingOld.position.pixels, greaterThan(trailingOld.position.maxScrollExtent));
+
+      final PageController trailingNew = createController(0.8, 11);
+      await tester.pumpWidget(build(trailingNew));
+      // The overscroll scales to the new page extent instead of snapping to 0
+      // and popping back out on the next frame.
+      expect(trailingNew.position.pixels, greaterThan(trailingNew.position.maxScrollExtent));
+      await tester.pumpAndSettle();
+      expect(trailingNew.page, 11.0);
+
+      // Leading overscroll bounce while viewport resizes.
+      await tester.pumpWidget(const SizedBox());
+      final PageController leading = createController(0.5, 0);
+      await tester.pumpWidget(build(leading));
+      await tester.fling(find.byType(PageView), const Offset(200.0, 0.0), 2000.0);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(leading.position.pixels, lessThan(leading.position.minScrollExtent));
+
+      await tester.pumpWidget(build(leading, width: 600.0));
+      expect(leading.position.pixels, lessThan(leading.position.minScrollExtent));
+      await tester.pumpAndSettle();
+      expect(leading.page, 0.0);
+    },
+  );
+
   testWidgets('PageView large viewportFraction can scroll to the last page and snap', (
     WidgetTester tester,
   ) async {
