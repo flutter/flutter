@@ -3613,8 +3613,9 @@ abstract class ParagraphBuilder {
 }
 
 base class _NativeParagraphBuilder extends NativeFieldWrapperClass1 implements ParagraphBuilder {
-  _NativeParagraphBuilder(ParagraphStyle style, {this._snapGlyphsToPixels = true})
-    : _defaultLeadingDistribution = style._leadingDistribution {
+  _NativeParagraphBuilder(ParagraphStyle style, {bool snapGlyphsToPixels = true})
+    : _snapGlyphsToPixels = snapGlyphsToPixels,
+      _defaultLeadingDistribution = style._leadingDistribution {
     List<String>? strutFontFamilies;
     final StrutStyle? strutStyle = style._strutStyle;
     final ByteData? encodedStrutStyle;

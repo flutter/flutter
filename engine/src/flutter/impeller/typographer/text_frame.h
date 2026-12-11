@@ -106,7 +106,7 @@ class TextFrame {
   Rect bounds_;
   bool has_color_ = false;
   const PathCreator path_creator_;
-  const bool snap_glyphs_to_pixels_ = true;
+  bool snap_glyphs_to_pixels_ = true;
   std::optional<bool> enable_gamma_correction_ = std::nullopt;
 };
 
