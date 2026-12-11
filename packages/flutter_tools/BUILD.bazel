@@ -19,7 +19,7 @@ load(
 )
 load("//build_defs/android:build_tools.bzl", "android_build_tools")
 load("//build_defs/dart:dart_test.bzl", "dart_package_tests", "dart_vm_kernel")
-load("//build_defs/dart:flutter_tool_test.bzl", "flutter_tool_test")
+load("//build_defs/dart:flutter_tool_test.bzl", "flutter_tool_facsimile", "flutter_tool_test")
 load("//build_defs/dart:pub.bzl", "PUB_WORKSPACE_PACKAGES", "pub_cache", "pub_package_config")
 load("//build_defs/desktop:build_tools.bzl", "linux_build_tools")
 load("//build_defs/repositories:flutter_sdk_cache.bzl", "IOS_USB_ARTIFACTS", "ios_usb_repository")
@@ -1500,4 +1500,40 @@ test_suite(
         for project, programs in _BUILD_WEB.items()
         for program in programs
     ] + [":build_forbidden_from_release"],
+)
+
+# The framework's tests in a browser (dev/bots' web_canvaskit_tests and
+# web_skwasm_tests shards): `flutter test --platform=chrome [--wasm]` in
+# packages/flutter over a batch of its test files, which the directories of
+# packages/flutter/test declare (framework_tests.bzl's framework_web_tests;
+# flutter_tool_facsimile_test). This is what those runs share: the tool's
+# facsimile with the pinned Chrome, the SDK's packages, package:flutter's
+# test configuration and the test tree's helpers.
+#
+# The test tree is laid as files, not as links: since #197712 the tool's web
+# test server takes a golden comparison only for a test file whose real path
+# -- and its flutter_test_config.dart's -- lies under the project's real
+# path (flutter_web_platform.dart's _validatedGoldenTestUri), and a runfiles
+# link resolves into the checkout.
+flutter_tool_facsimile(
+    name = "framework_web_facsimile",
+    browser = ":chrome",
+    cache = _TOOL_CACHE,
+    cache_files = _TOOL_CACHE_FILES,
+    data = _SDK_PACKAGES + _TOOL_DATA + [
+        "//packages/flutter:dart_test.yaml",
+        "//packages/flutter/test:flutter_test_config.dart",
+        "//packages/flutter/test:helpers",
+    ],
+    pub_cache = ":workspace_pub_cache",
+    runtime_package_config = ":web_shard_runtime_package_config",
+    sdk_files = _TOOL_SDK_FILES,
+    sdk_trees = {"@pub_workspace//:pubspecs": ""},
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//packages/flutter/test:__subpackages__"],
+    # pub touches the workspace's lock when it resolves a member.
+    writable = [
+        "packages/flutter/test",
+        "pubspec.lock",
+    ],
 )

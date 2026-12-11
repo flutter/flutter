@@ -11,10 +11,15 @@
 load("//build_defs/dart:flutter_assets.bzl", "flutter_test_assets")
 load("//build_defs/dart:flutter_test.bzl", "flutter_test_prelude")
 load("//build_defs/dart:pub.bzl", "pub_package_config")
+load("//packages/flutter/test:framework_tests.bzl", "framework_web_tests")
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["flutter_test_config.dart"])
+exports_files([
+    "flutter_test_config.dart",
+    # dev/bots' bazel_test reads the files the batches leave out from it.
+    "framework_tests.bzl",
+])
 
 # The packages a test of the framework reaches: package:flutter's
 # dependencies and dev dependencies (pubspec.yaml), followed through the
@@ -198,3 +203,43 @@ test_suite(
         "//packages/flutter/test/widgets:widgets_impeller",
     ],
 )
+
+# The tests in a browser (dev/bots' web_canvaskit_tests and web_skwasm_tests
+# shards; framework_tests.bzl's framework_web_tests): every directory's
+# batches, and dart/'s one file, which is web-only and this package's.
+# examples/ has none: its one test does not compile for the web.
+#
+#   bazel test --config=prebuilt_engine //packages/flutter/test:web_canvaskit_tests
+framework_web_tests(
+    name = "web",
+    tests = glob(["dart/*_test.dart"]),
+)
+
+[
+    test_suite(
+        name = "web_%s_tests" % renderer,
+        tags = ["manual"],
+        tests = [":web_" + renderer] + [
+            "//packages/flutter/test/%s:web_%s" % (directory, renderer)
+            for directory in [
+                "animation",
+                "cupertino",
+                "foundation",
+                "gestures",
+                "harness",
+                "material",
+                "painting",
+                "physics",
+                "rendering",
+                "scheduler",
+                "semantics",
+                "services",
+                "widgets",
+            ]
+        ],
+    )
+    for renderer in [
+        "canvaskit",
+        "skwasm",
+    ]
+]

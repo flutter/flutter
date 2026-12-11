@@ -9,7 +9,7 @@
 #
 #   bazel test //packages/flutter/test/scheduler:scheduler
 
-load("//packages/flutter/test:framework_tests.bzl", "framework_tests")
+load("//packages/flutter/test:framework_tests.bzl", "framework_tests", "framework_web_tests")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -27,4 +27,11 @@ filegroup(
 framework_tests(
     name = "scheduler",
     tests = glob(["*_test.dart"]),
+)
+
+# The directory's tests in a browser, in batches the tool runs
+# (../framework_tests.bzl): every test file here, the web-only ones too.
+framework_web_tests(
+    name = "web",
+    tests = glob(["**/*_test.dart"]),
 )
