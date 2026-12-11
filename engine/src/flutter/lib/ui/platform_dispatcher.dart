@@ -597,9 +597,22 @@ class PlatformDispatcher {
       logical: packet.getUint64(kStride * offset++, _kFakeHostEndian),
       character: character,
       synthesized: packet.getUint64(kStride * offset++, _kFakeHostEndian) != 0,
+      deviceType: _toKeyEventDeviceType(packet.getInt64(kStride * offset++, _kFakeHostEndian)),
     );
 
     return keyData;
+  }
+
+  // Maps the `device_type` field of a KeyDataPacket to its dart:ui enum.
+  //
+  // Out-of-range values fall back to [KeyEventDeviceType.keyboard] instead of
+  // throwing, matching what the embedder API already does for an unknown
+  // `FlutterKeyEventDeviceType` (see `MapKeyEventDeviceType` in embedder.cc).
+  static KeyEventDeviceType _toKeyEventDeviceType(int value) {
+    if (value < 0 || value >= KeyEventDeviceType.values.length) {
+      return KeyEventDeviceType.keyboard;
+    }
+    return KeyEventDeviceType.values[value];
   }
 
   /// A callback that is invoked to report the [FrameTiming] of recently

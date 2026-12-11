@@ -350,24 +350,7 @@ public class KeyEmbedderResponder implements KeyboardManager.Responder {
 
     final KeyData output = new KeyData();
 
-    switch (event.getSource()) {
-      default:
-      case InputDevice.SOURCE_KEYBOARD:
-        output.deviceType = KeyData.DeviceType.kKeyboard;
-        break;
-      case InputDevice.SOURCE_DPAD:
-        output.deviceType = KeyData.DeviceType.kDirectionalPad;
-        break;
-      case InputDevice.SOURCE_GAMEPAD:
-        output.deviceType = KeyData.DeviceType.kGamepad;
-        break;
-      case InputDevice.SOURCE_JOYSTICK:
-        output.deviceType = KeyData.DeviceType.kJoystick;
-        break;
-      case InputDevice.SOURCE_HDMI:
-        output.deviceType = KeyData.DeviceType.kHdmi;
-        break;
-    }
+    output.deviceType = deviceTypeFromSource(event.getSource());
 
     output.timestamp = event.getEventTime();
     output.type = type;
@@ -381,6 +364,46 @@ public class KeyEmbedderResponder implements KeyboardManager.Responder {
       postSyncEvent.run();
     }
     return true;
+  }
+
+  /**
+   * Returns true if {@code source} advertises {@code query}.
+   *
+   * <p>{@link InputDevice} source constants are bit masks that include their source class, so both
+   * the class bits and the source bits have to match.
+   */
+  private static boolean hasSource(int source, int query) {
+    return (source & query) == query;
+  }
+
+  /**
+   * Maps the source of a {@link KeyEvent} to the device type reported to the framework.
+   *
+   * <p>{@link KeyEvent#getSource} returns every source the originating device belongs to, not a
+   * single one, so the value has to be tested bitwise. Real devices combine sources: an Android TV
+   * remote reports {@code SOURCE_DPAD | SOURCE_KEYBOARD}, a game controller reports {@code
+   * SOURCE_GAMEPAD | SOURCE_DPAD | SOURCE_KEYBOARD}, and a touchscreen that also has buttons
+   * reports {@code SOURCE_TOUCHSCREEN | SOURCE_KEYBOARD}.
+   *
+   * <p>Because nearly every device that can send a key event also advertises {@code
+   * SOURCE_KEYBOARD}, the sources are tested from the most specific control to the least, and
+   * keyboard is the fallback. A device that advertises both a gamepad and a directional pad is
+   * reported as a gamepad, which is the more specific description of the device.
+   */
+  private static KeyData.DeviceType deviceTypeFromSource(int source) {
+    if (hasSource(source, InputDevice.SOURCE_GAMEPAD)) {
+      return KeyData.DeviceType.kGamepad;
+    }
+    if (hasSource(source, InputDevice.SOURCE_JOYSTICK)) {
+      return KeyData.DeviceType.kJoystick;
+    }
+    if (hasSource(source, InputDevice.SOURCE_DPAD)) {
+      return KeyData.DeviceType.kDirectionalPad;
+    }
+    if (hasSource(source, InputDevice.SOURCE_HDMI)) {
+      return KeyData.DeviceType.kHdmi;
+    }
+    return KeyData.DeviceType.kKeyboard;
   }
 
   private void synthesizeEvent(boolean isDown, Long logicalKey, Long physicalKey, long timestamp) {

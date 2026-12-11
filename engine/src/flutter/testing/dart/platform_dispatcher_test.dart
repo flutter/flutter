@@ -3,11 +3,58 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:test/test.dart';
 
 void main() {
+  test('PlatformDispatcher.onKeyData unpacks the device type', () async {
+    // The fixed-length head of a KeyDataPacket is the character length followed by the six fields
+    // of `KeyData`, eight bytes each. See lib/ui/window/key_data_packet.h and
+    // lib/ui/window/key_data.h for the layout and the field order.
+    ByteData buildPacket(int deviceType) {
+      final packet = ByteData(7 * 8);
+      var slot = 0;
+      void put(int value) => packet.setInt64(8 * slot++, value, Endian.little);
+      put(0); // character length
+      put(0x11); // timestamp
+      put(0); // type: down
+      put(0x22); // physical
+      put(0x33); // logical
+      put(0); // synthesized
+      put(deviceType); // device_type
+      return packet;
+    }
+
+    final events = <KeyData>[];
+    PlatformDispatcher.instance.onKeyData = (KeyData data) {
+      events.add(data);
+      return true;
+    };
+    addTearDown(() {
+      PlatformDispatcher.instance.onKeyData = null;
+    });
+
+    // The flutter/keydata channel holds a single message, so each packet has to be drained before
+    // the next one is pushed.
+    Future<KeyData> pushPacket(int deviceType) async {
+      channelBuffers.push('flutter/keydata', buildPacket(deviceType), (ByteData? _) {});
+      await Future<void>.delayed(Duration.zero);
+      expect(events, hasLength(1));
+      return events.removeAt(0);
+    }
+
+    final KeyData fromDirectionalPad = await pushPacket(1);
+    expect(fromDirectionalPad.deviceType, KeyEventDeviceType.directionalPad);
+    expect(fromDirectionalPad.physical, 0x22);
+    expect(fromDirectionalPad.logical, 0x33);
+
+    // A device type this version of dart:ui does not know about.
+    final KeyData fromFuture = await pushPacket(99);
+    expect(fromFuture.deviceType, KeyEventDeviceType.keyboard);
+  });
+
   test('ViewConstraints.tight', () {
     final tightConstraints = ViewConstraints.tight(const Size(200, 300));
     expect(tightConstraints.minWidth, 200);

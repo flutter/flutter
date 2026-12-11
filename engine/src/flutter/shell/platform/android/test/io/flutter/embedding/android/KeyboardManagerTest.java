@@ -346,6 +346,21 @@ public class KeyboardManagerTest {
     }
   }
 
+  /** Sends one down event from {@code source} and returns the device type the embedder saw. */
+  static DeviceType deviceTypeOfDownEventFrom(int source, int scanCode, int keyCode) {
+    final KeyboardTester tester = new KeyboardTester();
+    final ArrayList<CallRecord> calls = new ArrayList<>();
+
+    tester.recordEmbedderCallsTo(calls);
+    tester.respondToTextInputWith(true);
+
+    assertTrue(
+        tester.keyboardManager.handleEvent(
+            new FakeKeyEvent(ACTION_DOWN, scanCode, keyCode, 0, '\0', 0, source)));
+    assertEquals(1, calls.size());
+    return calls.get(0).keyData.deviceType;
+  }
+
   static KeyData buildKeyData(
       Type type,
       long physicalKey,
@@ -2121,5 +2136,43 @@ public class KeyboardManagerTest {
               DeviceType.kHdmi),
         });
     calls.clear();
+  }
+
+  @Test
+  public void deviceTypeFromCombinedInputSources() {
+    // A KeyEvent's source is a bit mask of every source its device belongs to, and real devices
+    // advertise more than one, so a source cannot be compared for equality. The masks below are
+    // what `adb shell dumpsys input` reports for such devices.
+
+    // An Android TV remote: a directional pad on a device that is also a keyboard. Regression test
+    // for https://github.com/flutter/flutter/issues/168886.
+    assertEquals(
+        DeviceType.kDirectionalPad,
+        deviceTypeOfDownEventFrom(
+            InputDevice.SOURCE_DPAD | InputDevice.SOURCE_KEYBOARD,
+            SCAN_ARROW_LEFT,
+            KEYCODE_DPAD_LEFT));
+
+    // A game controller: gamepad is the more specific description of the device.
+    assertEquals(
+        DeviceType.kGamepad,
+        deviceTypeOfDownEventFrom(
+            InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_DPAD | InputDevice.SOURCE_KEYBOARD,
+            SCAN_ARROW_LEFT,
+            KEYCODE_BUTTON_A));
+
+    // A joystick with buttons.
+    assertEquals(
+        DeviceType.kJoystick,
+        deviceTypeOfDownEventFrom(
+            InputDevice.SOURCE_JOYSTICK | InputDevice.SOURCE_KEYBOARD,
+            SCAN_ARROW_LEFT,
+            KEYCODE_BUTTON_A));
+
+    // A touchscreen that also reports keys is still reported as a keyboard.
+    assertEquals(
+        DeviceType.kKeyboard,
+        deviceTypeOfDownEventFrom(
+            InputDevice.SOURCE_TOUCHSCREEN | InputDevice.SOURCE_KEYBOARD, SCAN_KEY_A, KEYCODE_A));
   }
 }
