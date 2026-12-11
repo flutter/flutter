@@ -10,7 +10,6 @@ import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/signals.dart';
 import '../base/utils.dart';
-import '../context/tool_context.dart';
 import '../device.dart';
 import '../runner/flutter_command.dart';
 import 'screenshot.dart';
@@ -20,10 +19,10 @@ const String _kDuration = 'duration';
 
 /// The `flutter capture` command, which allows capturing screenshots and screen
 /// recordings from connected devices.
-class CaptureCommand extends FlutterCommand {
-  CaptureCommand({required super.toolContext}) {
-    addSubcommand(CaptureScreenshotCommand(toolContext: toolContext));
-    addSubcommand(CaptureRecordingCommand(toolContext: toolContext));
+class CaptureCommand extends FlutterCommand<TargetDevicesCommandContext> {
+  CaptureCommand({required super.context}) {
+    addSubcommand(CaptureScreenshotCommand(context: context));
+    addSubcommand(CaptureRecordingCommand(context: context));
   }
 
   @override
@@ -44,7 +43,7 @@ class CaptureCommand extends FlutterCommand {
 /// Extends [ScreenshotCommand] (which is kept as a hidden alias for backward
 /// compatibility) and only overrides visibility and aliases.
 class CaptureScreenshotCommand extends ScreenshotCommand {
-  CaptureScreenshotCommand({required super.toolContext, super.vmServiceConnector});
+  CaptureScreenshotCommand({required super.context, super.vmServiceConnector});
 
   @override
   bool get hidden => false;
@@ -55,8 +54,9 @@ class CaptureScreenshotCommand extends ScreenshotCommand {
 
 /// The `flutter capture recording` command, which records the screen of a
 /// connected device.
-class CaptureRecordingCommand extends FlutterCommand {
-  CaptureRecordingCommand({required super.toolContext}) {
+class CaptureRecordingCommand extends FlutterCommand<TargetDevicesCommandContext>
+    with TargetDevicesCommandMixin<TargetDevicesCommandContext> {
+  CaptureRecordingCommand({required super.context}) {
     argParser
       ..addOption(
         _kOut,
@@ -117,12 +117,10 @@ class CaptureRecordingCommand extends FlutterCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final ToolContext(
-      :FileSystem fs,
-      :Logger logger,
-      :FileSystemUtils fileSystemUtils,
-      :Signals signals,
-    ) = toolContext;
+    final FileSystem fs = context.fs;
+    final Logger logger = context.logger;
+    final FileSystemUtils fileSystemUtils = context.fileSystemUtils;
+    final Signals signals = context.signals;
 
     final File outputFile = argResults?.wasParsed(_kOut) == true
         ? fs.file(stringArg(_kOut))

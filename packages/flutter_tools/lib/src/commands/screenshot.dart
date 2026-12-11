@@ -157,7 +157,7 @@ class ScreenshotCommand extends FlutterCommand<TargetDevicesCommandContext>
     final Uri vmServiceUrl = Uri.parse(stringArg(_kVmServiceUrl)!);
     final FlutterVmService vmService = await _vmServiceConnector(
       vmServiceUrl,
-      device: _screenshotDevice,
+      device: device,
       flutterVersion: context.flutterVersion,
       logger: logger,
     );
