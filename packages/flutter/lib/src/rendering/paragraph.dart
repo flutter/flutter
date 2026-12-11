@@ -927,12 +927,15 @@ class RenderParagraph extends RenderBox
     if (_overflow == TextOverflow.ellipsis &&
         constraints.hasBoundedHeight &&
         painter.height > constraints.maxHeight) {
-      final List<ui.LineMetrics> lines = painter.computeLineMetrics();
-      final int fittingLines = lines
-          .takeWhile((ui.LineMetrics line) => line.baseline + line.descent <= constraints.maxHeight)
-          .length;
-      final int effectiveMaxLines = math.max(1, fittingLines);
-      if (effectiveMaxLines < lines.length) {
+      // Unlike computeLineMetrics, this does not grow with the number of lines,
+      // which for long text can cost more than the layout itself.
+      final int? effectiveMaxLines = painter.computeMaxLinesToFitHeight(constraints.maxHeight);
+      if (effectiveMaxLines != null) {
+        // Only maxLines and ellipsis change here. Neither is part of SkParagraph's
+        // shaping cache key, so this layout reuses the shaped runs of the layout
+        // above and only redoes line breaking (up to effectiveMaxLines lines) and
+        // shapes the ellipsis. See ParagraphCacheKey in
+        // https://skia.googlesource.com/skia/+/a349a315e2372969438d184bedb7b10d4057013b/modules/skparagraph/src/ParagraphCache.cpp
         painter
           ..maxLines = effectiveMaxLines
           ..ellipsis = _kEllipsis
