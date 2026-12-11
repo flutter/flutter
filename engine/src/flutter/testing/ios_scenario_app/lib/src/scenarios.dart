@@ -118,6 +118,12 @@ Map<String, _ScenarioFactory> _scenarios = <String, _ScenarioFactory>{
         foregroundId: _viewId++,
         backgroundId: _viewId++,
       ),
+  'platform_view_under_flutter_ui': (FlutterView view) =>
+      PlatformViewUnderFlutterUIScenario(view, id: _viewId++),
+  'platform_view_under_flutter_ui_reject_after_touches_ended': (FlutterView view) =>
+      PlatformViewUnderFlutterUIScenario(view, id: _viewId++, rejectUntilTouchesEnded: true),
+  'platform_view_under_flutter_ui_share_sheet': (FlutterView view) =>
+      PlatformViewUnderFlutterUIScenario(view, id: _viewId++, presentShareSheet: true),
   'platform_view_scrolling_under_widget': (FlutterView view) => PlatformViewScrollingUnderWidget(
     view,
     firstPlatformViewId: _viewId++,

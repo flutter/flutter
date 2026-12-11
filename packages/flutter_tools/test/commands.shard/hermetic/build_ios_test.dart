@@ -27,6 +27,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../general.shard/ios/xcresult_test_data.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_build_command.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -174,6 +175,7 @@ void main() {
     final FileSystem targetFileSystem = fs ?? fileSystem;
     final Platform targetPlatform = platform ?? macosPlatform;
     final BuildCommand command = createFakeBuildCommand(
+      analytics: fakeAnalytics,
       androidSdk: FakeAndroidSdk(),
       artifacts: FakeArtifacts(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
@@ -291,7 +293,7 @@ void main() {
       appleContext: FakeAppleContext(),
       buildSystem: FakeBuildSystem(),
       templateRenderer: FakeTemplateRenderer(),
-      toolContext: FakeToolContext(logger: BufferLogger.test()),
+      context: TestFlutterCommandContext(toolContext: FakeToolContext(logger: BufferLogger.test())),
       verboseHelp: false,
     ).supported;
     await expectLater(

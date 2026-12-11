@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #import <XCTest/XCTest.h>
+#import "XCUIApplication+Scenarios.h"
 
 static const NSInteger kSecondsToWaitForFlutterView = 30;
 
@@ -47,8 +48,8 @@ static int assertOneMessageAndGetSequenceNumber(NSMutableDictionary* messages, N
         performBoolSelector(XCUIDevice.sharedDevice, supportsPointerInteractionSelector);
   }
   XCTSkipUnless(supportsPointerInteraction, "Device does not support pointer interaction.");
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--pointer-events" ];
+  XCUIApplication* app =
+      [XCUIApplication scenariosApplicationWithLaunchArguments:@[ @"--pointer-events" ]];
   [app launch];
 
   NSPredicate* predicateToFindFlutterView =
@@ -154,8 +155,8 @@ static int assertOneMessageAndGetSequenceNumber(NSMutableDictionary* messages, N
         performBoolSelector(XCUIDevice.sharedDevice, supportsPointerInteractionSelector);
   }
   XCTSkipUnless(supportsPointerInteraction, "Device does not support pointer interaction.");
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--pointer-events" ];
+  XCUIApplication* app =
+      [XCUIApplication scenariosApplicationWithLaunchArguments:@[ @"--pointer-events" ]];
   [app launch];
 
   NSPredicate* predicateToFindFlutterView =
@@ -208,8 +209,8 @@ static int assertOneMessageAndGetSequenceNumber(NSMutableDictionary* messages, N
         performBoolSelector(XCUIDevice.sharedDevice, supportsPointerInteractionSelector);
   }
   XCTSkipUnless(supportsPointerInteraction, "Device does not support pointer interaction.");
-  XCUIApplication* app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"--pointer-events" ];
+  XCUIApplication* app =
+      [XCUIApplication scenariosApplicationWithLaunchArguments:@[ @"--pointer-events" ]];
   [app launch];
 
   NSPredicate* predicateToFindFlutterView =

@@ -25,16 +25,16 @@ import '../runner/flutter_command.dart';
 import '../template.dart';
 import 'build.dart';
 
-class BuildAppBundleCommand extends BuildSubCommand {
+class BuildAppBundleCommand extends BuildSubCommand<FlutterCommandContext> {
   BuildAppBundleCommand({
     required this._androidBuilder,
     required this._androidContext,
     required this._buildSystem,
-    required this._templatePathProvider,
+    required this._templateLocator,
     required this._templateRenderer,
-    required super.toolContext,
+    required super.context,
     super.verboseHelp = false,
-  }) : super(logger: toolContext.logger) {
+  }) : super(logger: context.logger) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),
@@ -74,7 +74,7 @@ class BuildAppBundleCommand extends BuildSubCommand {
   final AndroidBuilder _androidBuilder;
   final AndroidContext _androidContext;
   final BuildSystem _buildSystem;
-  final TemplatePathProvider _templatePathProvider;
+  final TemplateLocator _templateLocator;
   final TemplateRenderer _templateRenderer;
 
   /// The [AndroidBuilder] used to build the app bundle.
@@ -168,7 +168,7 @@ class BuildAppBundleCommand extends BuildSubCommand {
         !getValue(CommonOptions.debugMode)) {
       final validator = DeferredComponentsPrebuildValidator(
         project.directory,
-        templatePathProvider: _templatePathProvider,
+        templateLocator: _templateLocator,
         templateRenderer: _templateRenderer,
         toolContext: toolContext,
         title: 'Deferred components prebuild validation',
@@ -211,6 +211,7 @@ class BuildAppBundleCommand extends BuildSubCommand {
     final bool impellerEnabled = project.android.computeImpellerEnabled();
     final buildLabel = impellerEnabled ? 'manifest-impeller-enabled' : 'manifest-impeller-disabled';
     analytics.send(Event.flutterBuildInfo(label: buildLabel, buildType: 'android'));
+    analytics.send(hcppIntentBuildInfoEvent(project.android));
     return FlutterCommandResult.success();
   }
 }

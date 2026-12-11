@@ -263,6 +263,15 @@ Future<void> testMain() async {
       expect(second, same(first));
       const bounds = ui.Rect.fromLTWH(1, 2, 3, 4);
       expect(second.filterBounds(bounds), bounds);
+      // Fractional bounds round outward (floor left/top, ceil right/bottom).
+      expect(
+        second.filterBounds(const ui.Rect.fromLTRB(1.6, 1.6, 6.4, 6.4)),
+        const ui.Rect.fromLTRB(1, 1, 7, 7),
+      );
+      expect(
+        second.filterBounds(const ui.Rect.fromLTRB(-6.4, -1.6, -1.4, -0.4)),
+        const ui.Rect.fromLTRB(-7, -2, -1, 0),
+      );
 
       // The shared backend filter still draws after the wrappers are gone.
       final List<int> pixels = await _readPixels(

@@ -7,19 +7,19 @@ import 'package:flutter_tools/src/commands/generate.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 
 import '../../src/common.dart';
-import '../../src/fakes.dart';
+import '../../src/contexts.dart';
 
 void main() {
   late BufferLogger logger;
-  late FakeToolContext toolContext;
+  late TestFlutterCommandContext context;
 
   setUp(() {
     logger = BufferLogger.test();
-    toolContext = FakeToolContext(logger: logger);
+    context = TestFlutterCommandContext(logger: logger);
   });
 
   test('generate command prints deprecation error and returns fail', () async {
-    final command = GenerateCommand(toolContext: toolContext);
+    final command = GenerateCommand(context: context);
     final FlutterCommandResult result = await command.runCommand();
     expect(result.exitStatus, ExitStatus.fail);
     expect(
@@ -29,7 +29,7 @@ void main() {
   });
 
   test('generate command is hidden', () {
-    final command = GenerateCommand(toolContext: toolContext);
+    final command = GenerateCommand(context: context);
     expect(command.hidden, isTrue);
   });
 }
