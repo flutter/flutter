@@ -806,6 +806,7 @@ class ToolDependencies
           isLocalEngineBuilder: () => finalArtifacts.localEngineInfo != null,
           logger: finalLogger,
           platform: finalPlatform,
+          processManager: finalProcessManager,
           osUtils: finalOS,
           projectFactory: finalProjectFactory,
           pub: () => toolDependencies.pub,
