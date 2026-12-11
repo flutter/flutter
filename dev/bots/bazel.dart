@@ -533,6 +533,80 @@ bool bazelCoversStep(List<String> targets, Set<String>? available) {
   return targets.isNotEmpty && (available == null || targets.every(available.contains));
 }
 
+/// A numbered subshard's part of a suite whose tests are batches of files
+/// (the framework's tests in a browser,
+/// `//packages/flutter/test:web_canvaskit_tests`): every [total]th of
+/// [tests] in the order of their labels, from the [index]th (1 to [total]).
+///
+/// Without --bazel such a shard takes its slice of the files. The batches
+/// are fixed in the BUILD files, so a subshard takes whole batches, and
+/// striding through the sorted labels gives each subshard batches of every
+/// large directory rather than one directory's all.
+List<String> bazelSuiteSlice(Iterable<String> tests, {required int index, required int total}) {
+  if (total < 1 || index < 1 || index > total) {
+    throw ArgumentError('$index is not a subshard of $total.');
+  }
+  final List<String> sorted = tests.toList()..sort();
+  return <String>[for (var i = index - 1; i < sorted.length; i += total) sorted[i]];
+}
+
+/// The test files of [files] that no batch of a suite names, in the order
+/// of [files]: [files] are a step's own list, paths relative to
+/// [packageDirectory] (the project's, by its repository path:
+/// `packages/flutter`), and [batchFiles] the labels of the files the
+/// suite's batches run (`//packages/flutter/test/material:cupertino/x_test.dart`;
+/// a `bazelisk query` of the batches' `data`).
+///
+/// A batch's files are a glob of its directory's BUILD file, so a new test
+/// file of a directory is in a batch at once. The files of a new directory
+/// are in none until the directory has a BUILD file and the suites name it:
+/// those run as they do without --bazel ([BazelShard.addBatches]).
+List<String> bazelFilesWithoutBatch(
+  Iterable<String> files,
+  Iterable<String> batchFiles, {
+  required String packageDirectory,
+}) {
+  final batched = <String>{
+    for (final String label in batchFiles)
+      if (label.startsWith('//') && label.contains(':'))
+        path.posix.join(
+          label.substring(2, label.indexOf(':')),
+          label.substring(label.indexOf(':') + 1),
+        ),
+  };
+  final List<String> package = path.split(packageDirectory);
+  return <String>[
+    for (final String file in files)
+      if (!batched.contains(path.posix.joinAll(<String>[...package, ...path.split(file)]))) file,
+  ];
+}
+
+/// The test [labels] by what their golden images are sent to Flutter Gold
+/// with: each environment of [environments] (a test's, by its label; none
+/// for a test that is not there) with its labels in order, the groups in
+/// the order of their first label.
+///
+/// The images of the framework's tests in a browser go up with the browser
+/// and the renderer among their keys, which flutter_goldens' client reads
+/// from its environment (FLUTTER_TEST_BROWSER, FLUTTER_WEB_RENDERER) as it
+/// does in the process `flutter test` starts for a comparison; the VM
+/// tests' go up without.
+List<(Map<String, String>, List<String>)> bazelGoldenImageGroups(
+  Iterable<String> labels,
+  Map<String, Map<String, String>> environments,
+) {
+  final groups = <String, (Map<String, String>, List<String>)>{};
+  for (final String label in labels.toList()..sort()) {
+    final Map<String, String> environment = environments[label] ?? const <String, String>{};
+    final String key = (<String>[
+      for (final MapEntry<String, String> entry in environment.entries)
+        '${entry.key}=${entry.value}',
+    ]..sort()).join('\n');
+    groups.putIfAbsent(key, () => (environment, <String>[])).$2.add(label);
+  }
+  return groups.values.toList();
+}
+
 /// A step's test files under some suites of one package, and what runs the
 /// files the suites have no target for.
 class _CoveredFiles {
@@ -565,11 +639,31 @@ class _CoveredStep {
   final Future<void> Function() orElse;
 }
 
+/// A suite of batches and what a shard runs of it ([BazelShard.addBatches]).
+class _BatchSuite {
+  _BatchSuite(
+    this.suite,
+    this.packageDirectory,
+    this.files,
+    this.subshard,
+    this.goldenEnvironment,
+    this.orElse,
+  );
+
+  final String suite;
+  final String packageDirectory;
+  final List<String> files;
+  final (int, int)? subshard;
+  final Map<String, String> goldenEnvironment;
+  final Future<void> Function(List<String> files) orElse;
+}
+
 /// A shard's tests under Bazel: the suites and test files it runs in one
 /// `bazelisk test`, and the test files that have no Bazel target, which run
 /// as they do without --bazel.
 class BazelShard {
   final List<String> _suites = <String>[];
+  final List<_BatchSuite> _batches = <_BatchSuite>[];
   final List<_CoveredFiles> _covered = <_CoveredFiles>[];
   final List<_CoveredStep> _steps = <_CoveredStep>[];
   final List<String> _environment = <String>[];
@@ -605,6 +699,33 @@ class BazelShard {
   /// (widgets_without_creation_locations, the Impeller variants).
   void addSuites(List<String> suites) {
     _suites.addAll(suites);
+  }
+
+  /// [suite] is a suite of batches: tests that each run several of the test
+  /// [files] a step runs without --bazel, which are paths relative to
+  /// [packageDirectory] (the project's, by its repository path) -- the
+  /// framework's tests in a browser,
+  /// `//packages/flutter/test:web_canvaskit_tests`. Every batch runs, or a
+  /// numbered [subshard]'s part of them (its index and the total:
+  /// [bazelSuiteSlice]). The files no batch names
+  /// ([bazelFilesWithoutBatch]: a test directory the suite does not know
+  /// yet) run through [orElse], the step's own command -- a numbered
+  /// subshard's part of them, shared out as the batches are -- so the shard
+  /// runs the same files either way. Bazel's answers decide both, so a dry
+  /// run, which asks nothing, names the suite whole.
+  ///
+  /// [goldenEnvironment] is what the golden images of the batches are sent
+  /// to Flutter Gold with besides the run's own environment
+  /// ([bazelGoldenImageGroups]).
+  void addBatches(
+    String suite, {
+    required String packageDirectory,
+    required List<String> files,
+    required Future<void> Function(List<String> files) orElse,
+    (int, int)? subshard,
+    Map<String, String> goldenEnvironment = const <String, String>{},
+  }) {
+    _batches.add(_BatchSuite(suite, packageDirectory, files, subshard, goldenEnvironment, orElse));
   }
 
   /// [suites] (test_suite labels of one package, `//dev/bots:tests`) cover
@@ -670,6 +791,58 @@ class BazelShard {
         return;
       }
       ran.addAll(tests);
+    }
+    // What each test's golden images go to Gold with, for the batches that
+    // say so: by the test's label.
+    final goldenEnvironments = <String, Map<String, String>>{};
+    for (final _BatchSuite batches in _batches) {
+      if (dryRun) {
+        targets.add(batches.suite);
+        continue;
+      }
+      final Set<String>? tests = await _queryTests(bazelisk, <String>[batches.suite]);
+      if (tests == null) {
+        return;
+      }
+      final Set<String>? batchFiles = await _query(
+        bazelisk,
+        'labels(data, tests(${batches.suite}))',
+      );
+      if (batchFiles == null) {
+        return;
+      }
+      final List<String> without = bazelFilesWithoutBatch(
+        batches.files,
+        batchFiles,
+        packageDirectory: batches.packageDirectory,
+      );
+      List<String> part = tests.toList()..sort();
+      var remainder = without;
+      if (batches.subshard case (final int index, final int total)) {
+        part = bazelSuiteSlice(tests, index: index, total: total);
+        remainder = bazelSuiteSlice(without, index: index, total: total);
+        printProgress(
+          '${green}Subshard $index of $total runs ${part.length} of the '
+          '${tests.length} tests of ${batches.suite}$reset',
+        );
+      }
+      targets.addAll(part);
+      ran.addAll(part);
+      if (batches.goldenEnvironment.isNotEmpty) {
+        for (final test in part) {
+          goldenEnvironments[test] = batches.goldenEnvironment;
+        }
+      }
+      if (without.isNotEmpty) {
+        printProgress(
+          '$yellow${without.length} of ${batches.files.length} test files are in no batch of '
+          '${batches.suite} and run as without --bazel; ${remainder.length} of them here:$reset\n'
+          '  ${remainder.join('\n  ')}',
+        );
+        if (remainder.isNotEmpty) {
+          await batches.orElse(remainder);
+        }
+      }
     }
     if (_covered.isNotEmpty) {
       Set<String>? available;
@@ -760,7 +933,7 @@ class BazelShard {
     );
     if (!dryRun) {
       await _reportToResultDb(bazelisk, ran);
-      await _sendGoldenImages(bazelisk, ran);
+      await _sendGoldenImages(bazelisk, ran, goldenEnvironments);
     }
   }
 
@@ -774,9 +947,15 @@ class BazelShard {
   /// expectations and has nothing to send. flutter_goldens' own client does
   /// the sending
   /// (packages/flutter_goldens/bin/upload_tryjob_images.dart), with the
-  /// arguments and keys `flutter test` uploads with. A no-op unless
-  /// [goldTryjobChangelist].
-  Future<void> _sendGoldenImages(String bazelisk, Set<String> labels) async {
+  /// arguments and keys `flutter test` uploads with -- the tests of a
+  /// browser's in a sending of their own, with the browser and the renderer
+  /// in its environment ([environments], by label;
+  /// [bazelGoldenImageGroups]). A no-op unless [goldTryjobChangelist].
+  Future<void> _sendGoldenImages(
+    String bazelisk,
+    Set<String> labels,
+    Map<String, Map<String, String>> environments,
+  ) async {
     final String? changelist = goldTryjobChangelist();
     if (changelist == null) {
       return;
@@ -785,28 +964,41 @@ class BazelShard {
     if (testlogs == null) {
       return;
     }
-    final directories = <String>[
-      for (final String label in labels.toList()..sort())
-        for (final Directory directory in bazelGoldenImageDirectories(testlogs, label))
-          directory.path,
-    ];
-    if (directories.isEmpty) {
-      print('No golden image to send to Flutter Gold: no test left one.');
-      return;
+    var sent = false;
+    for (final (Map<String, String> environment, List<String> group) in bazelGoldenImageGroups(
+      labels,
+      environments,
+    )) {
+      final directories = <String>[
+        for (final String label in group)
+          for (final Directory directory in bazelGoldenImageDirectories(testlogs, label))
+            directory.path,
+      ];
+      if (directories.isEmpty) {
+        continue;
+      }
+      sent = true;
+      final String keys = <String>[
+        for (final MapEntry<String, String> entry in environment.entries)
+          '${entry.key}=${entry.value}',
+      ].join(' ');
+      printProgress(
+        '${green}Sending the golden images of ${directories.length} test run(s) to Flutter Gold '
+        '(pull request $changelist${keys.isEmpty ? '' : '; $keys'})$reset',
+      );
+      await runCommand(
+        dart,
+        <String>[
+          path.join(flutterRoot, 'packages', 'flutter_goldens', 'bin', 'upload_tryjob_images.dart'),
+          ...directories,
+        ],
+        workingDirectory: flutterRoot,
+        environment: <String, String>{'FLUTTER_ROOT': flutterRoot, ...environment},
+      );
     }
-    printProgress(
-      '${green}Sending the golden images of ${directories.length} test run(s) to Flutter Gold '
-      '(pull request $changelist)$reset',
-    );
-    await runCommand(
-      dart,
-      <String>[
-        path.join(flutterRoot, 'packages', 'flutter_goldens', 'bin', 'upload_tryjob_images.dart'),
-        ...directories,
-      ],
-      workingDirectory: flutterRoot,
-      environment: <String, String>{'FLUTTER_ROOT': flutterRoot},
-    );
+    if (!sent) {
+      print('No golden image to send to Flutter Gold: no test left one.');
+    }
   }
 
   /// The per-case results of [labels] to LUCI ResultDB, as `flutter test`'s
@@ -865,7 +1057,13 @@ class BazelShard {
 
   /// The tests of [suites], by label. Null, an error reported, when the
   /// query fails.
-  Future<Set<String>?> _queryTests(String bazelisk, List<String> suites) async {
+  Future<Set<String>?> _queryTests(String bazelisk, List<String> suites) {
+    return _query(bazelisk, 'tests(set(${suites.join(' ')}))');
+  }
+
+  /// What `bazelisk query` finds for [expression], by label. Null, an error
+  /// reported, when the query fails.
+  Future<Set<String>?> _query(String bazelisk, String expression) async {
     final CommandResult result = await runCommand(
       bazelisk,
       <String>[
@@ -874,7 +1072,7 @@ class BazelShard {
         if (isLuci) '--config=ci',
         ...bazelBotCacheOptions(build: false),
         '--output=label',
-        'tests(set(${suites.join(' ')}))',
+        expression,
       ],
       workingDirectory: flutterRoot,
       environment: bazelEnvironment(),

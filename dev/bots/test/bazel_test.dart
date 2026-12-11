@@ -9,6 +9,7 @@ import 'package:path/path.dart' as path;
 
 import '../bazel.dart';
 import '../luci_resultdb.dart';
+import '../suite_runners/run_web_tests.dart';
 import '../tool_subsharding.dart';
 import '../utils.dart';
 import 'common.dart';
@@ -102,6 +103,112 @@ void main() {
 
     test('a dry run, which queries nothing, takes the suite to have every test', () {
       expect(bazelCoversStep(platformChannel, null), isTrue);
+    });
+  });
+
+  group('bazelSuiteSlice', () {
+    // Nine batches, as a query gives them: in no order.
+    const batches = <String>[
+      '//packages/flutter/test/widgets:web_canvaskit_2',
+      '//packages/flutter/test:web_canvaskit_0',
+      '//packages/flutter/test/animation:web_canvaskit_0',
+      '//packages/flutter/test/material:web_canvaskit_1',
+      '//packages/flutter/test/widgets:web_canvaskit_0',
+      '//packages/flutter/test/material:web_canvaskit_0',
+      '//packages/flutter/test/widgets:web_canvaskit_3',
+      '//packages/flutter/test/widgets:web_canvaskit_1',
+      '//packages/flutter/test/cupertino:web_canvaskit_0',
+    ];
+
+    test('a subshard takes every nth test of the sorted labels, from its own', () {
+      expect(bazelSuiteSlice(batches, index: 1, total: 4), <String>[
+        '//packages/flutter/test/animation:web_canvaskit_0',
+        '//packages/flutter/test/widgets:web_canvaskit_0',
+        '//packages/flutter/test:web_canvaskit_0',
+      ]);
+      expect(bazelSuiteSlice(batches, index: 4, total: 4), <String>[
+        '//packages/flutter/test/material:web_canvaskit_1',
+        '//packages/flutter/test/widgets:web_canvaskit_3',
+      ]);
+    });
+
+    test('the subshards share out the suite: every test once', () {
+      for (final total in <int>[1, 2, 8, 9, 12]) {
+        final taken = <String>[
+          for (var index = 1; index <= total; index += 1)
+            ...bazelSuiteSlice(batches, index: index, total: total),
+        ];
+        expect(taken..sort(), batches.toList()..sort(), reason: '$total subshards');
+      }
+      // More subshards than tests: the last ones run nothing.
+      expect(bazelSuiteSlice(batches, index: 12, total: 12), isEmpty);
+    });
+
+    test('refuses a subshard that is not one', () {
+      expect(() => bazelSuiteSlice(batches, index: 0, total: 8), throwsArgumentError);
+      expect(() => bazelSuiteSlice(batches, index: 9, total: 8), throwsArgumentError);
+    });
+
+    test('bazelFilesWithoutBatch names the files of a directory the suite does not know', () {
+      // What a query of the batches' files prints: a file of a package, one
+      // in a directory below a package, one of the parent package.
+      const batchFiles = <String>[
+        '//packages/flutter/test/animation:curves_test.dart',
+        '//packages/flutter/test/material:cupertino/adaptive_test.dart',
+        '//packages/flutter/test:dart/browser_environment_test.dart',
+        'Loading: 0 packages loaded',
+      ];
+      expect(
+        bazelFilesWithoutBatch(
+          <String>[
+            path.join('test', 'newcomer', 'second_test.dart'),
+            path.join('test', 'animation', 'curves_test.dart'),
+            path.join('test', 'dart', 'browser_environment_test.dart'),
+            path.join('test', 'material', 'cupertino', 'adaptive_test.dart'),
+            path.join('test', 'newcomer', 'first_test.dart'),
+          ],
+          batchFiles,
+          packageDirectory: path.join('packages', 'flutter'),
+        ),
+        <String>[
+          path.join('test', 'newcomer', 'second_test.dart'),
+          path.join('test', 'newcomer', 'first_test.dart'),
+        ],
+      );
+      // The same file of another project is not that file.
+      expect(
+        bazelFilesWithoutBatch(
+          <String>[path.join('test', 'animation', 'curves_test.dart')],
+          batchFiles,
+          packageDirectory: path.join('packages', 'flutter_test'),
+        ),
+        <String>[path.join('test', 'animation', 'curves_test.dart')],
+      );
+      expect(
+        bazelFilesWithoutBatch(<String>[], batchFiles, packageDirectory: 'packages/flutter'),
+        isEmpty,
+      );
+    });
+  });
+
+  group("the framework's tests in a browser", () {
+    test('the batches leave out the files the web shards leave out', () {
+      // packages/flutter/test/framework_tests.bzl deals every test file of a
+      // directory into the batches but WEB_TEST_KNOWN_FAILURES, which is to
+      // be run_web_tests.dart's list: a file there and not here would fail
+      // its batch's compile, one here and not there would not run.
+      final String macro = File(
+        path.join('..', '..', 'packages', 'flutter', 'test', 'framework_tests.bzl'),
+      ).readAsStringSync();
+      final Match list = RegExp(
+        r'^WEB_TEST_KNOWN_FAILURES = \[\n(.*?)^\]',
+        multiLine: true,
+        dotAll: true,
+      ).firstMatch(macro)!;
+      final known = <String>[
+        for (final Match file in RegExp('"([^"]+)"').allMatches(list.group(1)!)) file.group(1)!,
+      ];
+      expect(known..sort(), WebTestsSuite.kWebTestFileKnownFailures.toList()..sort());
     });
   });
 
@@ -370,6 +477,52 @@ void main() {
         isNull,
       );
       expect(goldTryjobChangelist(<String, String>{}), isNull);
+    });
+
+    test("bazelGoldenImageGroups sends a browser's images apart, with its keys", () {
+      const web = <String, String>{
+        'FLUTTER_TEST_BROWSER': 'chrome',
+        'FLUTTER_WEB_RENDERER': 'canvaskit',
+      };
+      const wasm = <String, String>{
+        'FLUTTER_TEST_BROWSER': 'chrome',
+        'FLUTTER_WEB_RENDERER': 'skwasm',
+      };
+      final List<(Map<String, String>, List<String>)> groups = bazelGoldenImageGroups(
+        <String>[
+          '//packages/flutter/test/widgets:web_skwasm_0',
+          '//packages/flutter/test/widgets:text_test',
+          '//packages/flutter/test/material:web_canvaskit_1',
+          '//packages/flutter/test/material:web_canvaskit_0',
+          '//packages/flutter/test/material:app_bar_test',
+        ],
+        <String, Map<String, String>>{
+          '//packages/flutter/test/material:web_canvaskit_0': web,
+          '//packages/flutter/test/material:web_canvaskit_1': web,
+          '//packages/flutter/test/widgets:web_skwasm_0': wasm,
+        },
+      );
+      expect(groups, hasLength(3));
+      expect(groups[0].$1, isEmpty);
+      expect(groups[0].$2, <String>[
+        '//packages/flutter/test/material:app_bar_test',
+        '//packages/flutter/test/widgets:text_test',
+      ]);
+      expect(groups[1].$1, web);
+      expect(groups[1].$2, <String>[
+        '//packages/flutter/test/material:web_canvaskit_0',
+        '//packages/flutter/test/material:web_canvaskit_1',
+      ]);
+      expect(groups[2].$1, wasm);
+      expect(groups[2].$2, <String>['//packages/flutter/test/widgets:web_skwasm_0']);
+      // Nothing but VM tests: one sending, as it was.
+      final List<(Map<String, String>, List<String>)> plain = bazelGoldenImageGroups(<String>[
+        '//a:b',
+        '//a:a',
+      ], const <String, Map<String, String>>{});
+      expect(plain, hasLength(1));
+      expect(plain.single.$1, isEmpty);
+      expect(plain.single.$2, <String>['//a:a', '//a:b']);
     });
 
     test('bazelGoldenImageDirectories are the directories of images a target left', () {
