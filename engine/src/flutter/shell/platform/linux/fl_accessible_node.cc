@@ -400,8 +400,16 @@ static const gchar* fl_accessible_node_get_name(AtkAction* action, gint i) {
 static void fl_accessible_node_set_name_impl(FlAccessibleNode* self,
                                              const gchar* name) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+  if (g_strcmp0(priv->name, name) == 0) {
+    return;
+  }
+  // Like ATK, don't notify when the name is first set.
+  gboolean notify = priv->name != nullptr;
   g_free(priv->name);
   priv->name = g_strdup(name);
+  if (notify) {
+    g_object_notify(G_OBJECT(self), "accessible-name");
+  }
 }
 
 // Implements FlAccessibleNode::set_extents.
