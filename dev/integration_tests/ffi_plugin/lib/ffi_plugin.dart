@@ -89,7 +89,7 @@ final Future<SendPort> _helperIsolateSendPort = () async {
   // 1. A port to send messages on.
   // 2. Responses to requests we sent.
   final receivePort = ReceivePort()
-    ..listen((dynamic data) {
+    ..listen((Object? data) {
       if (data is SendPort) {
         // The helper isolate sent us the port on which we can send it requests.
         completer.complete(data);
@@ -107,7 +107,7 @@ final Future<SendPort> _helperIsolateSendPort = () async {
   // Start the helper isolate.
   await Isolate.spawn((SendPort sendPort) async {
     final helperReceivePort = ReceivePort()
-      ..listen((dynamic data) {
+      ..listen((Object? data) {
         // On the helper isolate listen to requests and respond to them.
         if (data is _SumRequest) {
           final int result = _bindings.sum_long_running(data.a, data.b);

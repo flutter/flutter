@@ -184,8 +184,9 @@ mixin CreateBase<C extends FlutterCommandContext> on FlutterCommand<C> {
       return FlutterTemplateType.app;
     }
     // Since we can't really be definitive on nearly-empty directories, err on
-    // the side of prudence and just say we don't know.
-    return null;
+    // the side of prudence and return any removed template type recorded in
+    // metadata (or null).
+    return projectMetadata.removedProjectType;
   }
 
   /// Determines the organization.

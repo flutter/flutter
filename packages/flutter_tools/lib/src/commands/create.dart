@@ -295,17 +295,10 @@ class CreateCommand extends FlutterCommand<CreateCommandContext>
     // type from the project directory.
     if (projectDir.existsSync() && projectDir.listSync().isNotEmpty) {
       detectedProjectType = determineTemplateType();
+      if (detectedProjectType is RemovedFlutterTemplateType) {
+        throwToolExit(_removedTemplateMessage(detectedProjectType));
+      }
       if (detectedProjectType == null && metadataExists) {
-        final File metadataFile = context.fs.file(
-          context.fs.path.join(projectDir.absolute.path, FlutterProjectMetadata.kFileName),
-        );
-        final RemovedFlutterTemplateType? removedType = FlutterProjectMetadata(
-          metadataFile,
-          context.logger,
-        ).removedProjectType;
-        if (removedType != null) {
-          throwToolExit(_removedTemplateMessage(removedType));
-        }
         // We can only be definitive that this is the wrong type if the .metadata file
         // exists and contains a type that we don't understand, or doesn't contain a type.
         throwToolExit(
