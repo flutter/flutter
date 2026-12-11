@@ -279,6 +279,10 @@ if (enable_ios_unittests) {
       "//flutter/shell/platform/darwin/ios/framework",
     ]
     bridge_header = "FlutterTests-Bridging-Header.h"
+    public = [
+      # Imported by the bridging header. This is defined in :ios_test_flutter.
+      "framework/Source/FlutterTouchInterceptingView+Test.h",
+    ]
     sources = [
       "framework/Source/AccessibilityFeaturesTests.swift",
       "framework/Source/ConnectionCollectionTests.swift",
@@ -288,6 +292,7 @@ if (enable_ios_unittests) {
       "framework/Source/PlatformViewMutatorTests.swift",
       "framework/Source/SplashScreenManagerTests.swift",
       "framework/Source/TaskRunnerTests.swift",
+      "framework/Source/TouchInterceptingViewTests.swift",
       "framework/Source/UIView+FirstResponderTests.swift",
       "framework/Source/VSyncClientTests.swift",
     ]
