@@ -8,6 +8,7 @@
 
 #include "display_list/dl_color.h"
 #include "flow/view_slicer.h"
+#include "flutter/fml/closure.h"
 #include "flutter/fml/synchronization/waitable_event.h"
 #include "flutter/fml/trace_event.h"
 #include "fml/make_copyable.h"
@@ -39,6 +40,7 @@ AndroidExternalViewEmbedder2::AndroidExternalViewEmbedder2(
     const AndroidContext& android_context,
     std::shared_ptr<PlatformViewAndroidJNI> jni_facade,
     std::shared_ptr<AndroidSurfaceFactory> surface_factory,
+    std::shared_ptr<SurfaceTransactionRouter> transaction_router,
     const TaskRunners& task_runners)
     : ExternalViewEmbedder(),
       android_context_(android_context),
@@ -46,7 +48,10 @@ AndroidExternalViewEmbedder2::AndroidExternalViewEmbedder2(
       surface_factory_(std::move(surface_factory)),
       surface_pool_(
           std::make_unique<SurfacePool>(/*use_new_surface_methods=*/true)),
-      task_runners_(task_runners) {}
+      transaction_router_(std::move(transaction_router)),
+      task_runners_(task_runners) {
+  FML_DCHECK(transaction_router_);
+}
 
 // |ExternalViewEmbedder|
 void AndroidExternalViewEmbedder2::PrerollCompositeEmbeddedView(
@@ -91,24 +96,71 @@ void AndroidExternalViewEmbedder2::SubmitFlutterView(
     GrDirectContext* context,
     const std::shared_ptr<impeller::AiksContext>& aiks_context,
     std::unique_ptr<SurfaceFrame> frame) {
-  TRACE_EVENT0("flutter", "AndroidExternalViewEmbedder2::SubmitFlutterView");
+  const bool frame_size_changed = last_submitted_frame_size_.has_value() &&
+                                  *last_submitted_frame_size_ != frame_size_;
+  last_submitted_frame_size_ = frame_size_;
+
+  // A frame mutates View state when it displays or hides platform views or
+  // when the FlutterView resizes; those frames must reach SurfaceFlinger
+  // together with the View hierarchy draw, which only the platform thread can
+  // arrange (AttachedSurfaceControl.applyTransactionOnDraw).
+  const bool primary_uses_java_transactions =
+      FrameHasPlatformLayers() || !views_visible_last_frame_.empty() ||
+      frame_size_changed;
+  // Direct and platform-routed transactions are applied with different apply
+  // tokens, so SurfaceFlinger does not order them against each other. Keep
+  // routing platform -> direct transitions through the platform thread until
+  // Java reports every prior platform frame committed or dropped
+  // (PlatformViewAndroid::OnPlatformFramesCommitted). For direct -> platform
+  // transitions, the posted platform task arms a non-blocking drain check on
+  // |SurfaceTransactionRouter| so Java defers View mutations and the platform
+  // transaction until all prior direct frames have committed; see
+  // |SurfaceTransactionRouter|.
+  const bool uses_java_transactions =
+      primary_uses_java_transactions ||
+      transaction_router_->HasUncommittedPlatformFrames();
+
+  TRACE_EVENT1("flutter", "AndroidExternalViewEmbedder2::SubmitFlutterView",
+               "route", uses_java_transactions ? "platform" : "direct");
+
+  // The route is read by the swapchain of every surface submitted below, so it
+  // is latched for the whole submission rather than consumed per surface.
+  const SurfaceTransactionRouter::Route route =
+      uses_java_transactions ? SurfaceTransactionRouter::Route::kPlatform
+                             : SurfaceTransactionRouter::Route::kDirect;
+  transaction_router_->SetFrameRoute(route);
+  fml::ScopedCleanupClosure restore_transaction_route(
+      [router = transaction_router_]() {
+        router->SetFrameRoute(SurfaceTransactionRouter::Route::kDirect);
+      });
 
   if (!FrameHasPlatformLayers()) {
     frame->Submit();
-    jni_facade_->sealFrameTransactions();
-    // This task must not use `this`: the embedder may be destroyed before the
-    // platform thread gets to run it.
-    task_runners_.GetPlatformTaskRunner()->PostTask(fml::MakeCopyable(
-        [jni_facade = jni_facade_, overlay_layer_state = overlay_layer_state_,
-         views_visible_last_frame = views_visible_last_frame_]() {
-          HideOverlayLayerIfNeeded(jni_facade.get(), overlay_layer_state.get());
-          for (int64_t view_id : views_visible_last_frame) {
-            jni_facade->hidePlatformView2(view_id);
-          }
+    if (uses_java_transactions) {
+      // Every path that posts a platform task calling swapTransaction() must
+      // call sealFrameTransactions() once to keep the per-frame queue paired
+      // 1:1.
+      jni_facade_->sealFrameTransactions();
+      transaction_router_->OnPlatformFrameSubmitted();
+      // This task must not use `this`: the embedder may be destroyed before the
+      // platform thread gets to run it.
+      task_runners_.GetPlatformTaskRunner()->PostTask(fml::MakeCopyable(
+          [jni_facade = jni_facade_, overlay_layer_state = overlay_layer_state_,
+           transaction_router = transaction_router_,
+           views_visible_last_frame = views_visible_last_frame_]() {
+            const bool wait_for_direct_commit =
+                transaction_router->ArmDirectDrainNotificationIfNeeded();
+            jni_facade->onBeginFrame2(wait_for_direct_commit);
+            HideOverlayLayerIfNeeded(jni_facade.get(),
+                                     overlay_layer_state.get());
+            for (int64_t view_id : views_visible_last_frame) {
+              jni_facade->hidePlatformView2(view_id);
+            }
 
-          jni_facade->swapTransaction();
-          jni_facade->onEndFrame2();
-        }));
+            jni_facade->swapTransaction();
+            jni_facade->onEndFrame2();
+          }));
+    }
     views_visible_last_frame_.clear();
     return;
   }
@@ -194,6 +246,7 @@ void AndroidExternalViewEmbedder2::SubmitFlutterView(
   // Every path that posts a platform task calling swapTransaction() must call
   // sealFrameTransactions() once to keep the per-frame queue paired 1:1.
   jni_facade_->sealFrameTransactions();
+  transaction_router_->OnPlatformFrameSubmitted();
   // This task must not use `this`: the embedder may be destroyed before the
   // platform thread gets to run it.
   task_runners_.GetPlatformTaskRunner()->PostTask(fml::MakeCopyable(
@@ -202,7 +255,11 @@ void AndroidExternalViewEmbedder2::SubmitFlutterView(
        slices = std::move(slices_),
        views_visible_last_frame = views_visible_last_frame_,
        overlay_layer_state = overlay_layer_state_,
+       transaction_router = transaction_router_,
        overlay_layer_has_content_this_frame]() mutable -> void {
+        const bool wait_for_direct_commit =
+            transaction_router->ArmDirectDrainNotificationIfNeeded();
+        jni_facade->onBeginFrame2(wait_for_direct_commit);
         if (overlay_layer_has_content_this_frame) {
           ShowOverlayLayerIfNeeded(jni_facade.get(), overlay_layer_state.get());
         } else {
@@ -313,6 +370,14 @@ void AndroidExternalViewEmbedder2::Teardown() {
 
 // |ExternalViewEmbedder|
 void AndroidExternalViewEmbedder2::DestroySurfaces() {
+  last_submitted_frame_size_ = std::nullopt;
+  // |transaction_router_| is intentionally left alone: frames deferred in
+  // PlatformViewsController2's queuedFrame are reported when detachFromView()
+  // drops them, and frames already handed to ViewRootImpl may still commit on
+  // a subsequent traversal; resetting the count could let a direct frame
+  // overtake a still-pending ViewRootImpl transaction. If ViewRootImpl is torn
+  // down without applying that transaction, the router degrades fail-safely to
+  // the platform route.
   if (!surface_pool_->HasLayers()) {
     return;
   }

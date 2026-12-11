@@ -267,7 +267,36 @@ class PlatformViewAndroidJNI {
 
   virtual void destroyOverlaySurface2() = 0;
 
+  //----------------------------------------------------------------------------
+  /// @brief      Opens the platform-thread half of a frame. Every mutation of
+  ///             the View hierarchy's SurfaceControls that the embedder issues
+  ///             through this facade (onDisplayPlatformView2,
+  ///             showOverlaySurface2, ...) must happen between this call and
+  ///             swapTransaction() so that it is applied together with the
+  ///             frame's swapchain buffers by onEndFrame2().
+  ///
+  /// @param[in]  wait_for_direct_commit  True if direct-routed swapchain
+  ///                                     transactions are still uncommitted in
+  ///                                     SurfaceFlinger and Java must defer
+  ///                                     this frame's View mutations and
+  ///                                     transaction until
+  ///                                     |onDirectTransactionsCommitted|.
+  ///
+  /// @note       Must be called from the platform thread.
+  ///
+  virtual void onBeginFrame2(bool wait_for_direct_commit) = 0;
+
   virtual void onEndFrame2() = 0;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Notifies Java that all prior direct-routed swapchain
+  ///             transactions have been committed by SurfaceFlinger, so any
+  ///             platform-routed frame deferred by |onBeginFrame2| can now
+  ///             apply its View mutations and transaction.
+  ///
+  /// @note       Must be called from the platform thread.
+  ///
+  virtual void onDirectTransactionsCommitted() = 0;
 
   virtual void onDisplayPlatformView2(int32_t view_id,
                                       int32_t x,

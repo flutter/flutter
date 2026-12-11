@@ -159,7 +159,11 @@ class PlatformViewAndroidJNIImpl final : public PlatformViewAndroidJNI {
 
   void hideOverlaySurface2() override;
 
+  void onBeginFrame2(bool wait_for_direct_commit) override;
+
   void onEndFrame2() override;
+
+  void onDirectTransactionsCommitted() override;
 
   void MaybeResizeSurfaceView(int32_t width, int32_t height) const override;
 
