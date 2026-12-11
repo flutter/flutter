@@ -56,6 +56,58 @@ TEST_F(FlViewAccessibleTest, BuildTree) {
   EXPECT_EQ(atk_object_get_n_accessible_children(child2_object), 0);
 }
 
+TEST_F(FlViewAccessibleTest, Routes) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+
+  int32_t root_children[] = {1};
+  int32_t page_children[] = {2, 3};
+  int32_t dialog_children[] = {4};
+  FlutterSemanticsFlags root_flags = {};
+  FlutterSemanticsFlags page_flags = {.scopes_route = true};
+  FlutterSemanticsFlags dialog_flags = {.scopes_route = true,
+                                        .names_route = true};
+  FlutterSemanticsFlags title_flags = {.names_route = true};
+  FlutterSemanticsNode2 root_node = {
+      .id = 0,
+      .label = "",
+      .child_count = 1,
+      .children_in_traversal_order = root_children,
+      .flags2 = &root_flags};
+  FlutterSemanticsNode2 page_node = {
+      .id = 1,
+      .label = "",
+      .child_count = 2,
+      .children_in_traversal_order = page_children,
+      .flags2 = &page_flags};
+  FlutterSemanticsNode2 dialog_node = {
+      .id = 2,
+      .label = "Alert",
+      .child_count = 1,
+      .children_in_traversal_order = dialog_children,
+      .flags2 = &dialog_flags};
+  FlutterSemanticsNode2 page_title_node = {
+      .id = 3, .label = "Settings", .flags2 = &title_flags};
+  FlutterSemanticsNode2 dialog_title_node = {
+      .id = 4, .label = "Delete file?", .flags2 = &title_flags};
+  FlutterSemanticsNode2* nodes[5] = {&root_node, &page_node, &dialog_node,
+                                     &page_title_node, &dialog_title_node};
+  FlutterSemanticsUpdate2 update = {.node_count = 5, .nodes = nodes};
+  fl_view_accessible_handle_update_semantics(accessible, &update);
+
+  g_autoptr(AtkObject) root_object =
+      atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
+  EXPECT_STREQ(atk_object_get_name(root_object), "");
+  g_autoptr(AtkObject) page_object =
+      atk_object_ref_accessible_child(root_object, 0);
+  EXPECT_EQ(atk_object_get_role(page_object), ATK_ROLE_PANEL);
+  // Named by its title, not the title of the nested dialog.
+  EXPECT_STREQ(atk_object_get_name(page_object), "Settings");
+  g_autoptr(AtkObject) dialog_object =
+      atk_object_ref_accessible_child(page_object, 0);
+  EXPECT_EQ(atk_object_get_role(dialog_object), ATK_ROLE_DIALOG);
+  EXPECT_STREQ(atk_object_get_name(dialog_object), "Alert");
+}
+
 TEST_F(FlViewAccessibleTest, AddRemoveChildren) {
   g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
 
