@@ -324,6 +324,21 @@ void main() {
       }
     }, testOn: 'linux');
 
+    test('the long-running web shard runs as its Bazel suite on Linux', () async {
+      // A dry run queries nothing and so names the suite whole, with the web
+      // SDK in bin/cache; none of the shard's own commands.
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'web_long_running_tests', 'SUBSHARD': '2_5'},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains('  precache\n  --linux\n  --web\n'));
+      expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+      expect(result.stdout, contains('  //packages/flutter_tools:web_long_running_shard\n'));
+      expect(result.stdout, isNot(contains('chromedriver')));
+      expect(result.stdout, isNot(contains('  drive\n')));
+    }, testOn: 'linux');
+
     test('tool_integration_tests under Bazel has Android in bin/cache on Linux', () async {
       final ProcessResult result = await runScript(
         <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '2_9'},

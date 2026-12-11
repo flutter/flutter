@@ -65,8 +65,24 @@ class WebTestsSuite {
 
   final List<String> flutterTestArgs;
 
+  /// The long-running web shard as a Bazel suite, on a Linux host: its tests
+  /// are parts of the shard -- this script itself, run from the tool's
+  /// facsimile without --bazel for one numbered subshard of the shard each
+  /// (the web_long_running tests of packages/flutter_tools/BUILD.bazel).
+  static const String kBazelLongRunningSuite = '//packages/flutter_tools:web_long_running_shard';
+
   /// Coarse-grained integration tests running on the Web.
   Future<void> webLongRunningTestsRunner() async {
+    if (useBazel && Platform.isLinux) {
+      // The suite's parts -- a numbered subshard's share of them, cut as the
+      // runs below are cut -- each with a chromedriver of its own (the web
+      // SDK must be in bin/cache).
+      await precacheForBazelToolTests();
+      final shard = BazelShard();
+      shard.addParts(kBazelLongRunningSuite, select: selectIndexOfTotalSubshard<String>);
+      await shard.run();
+      return;
+    }
     final String engineRealmFile = path.join(flutterRoot, 'bin', 'cache', 'engine.realm');
     // NOTE(codefu): this reading of engine.stamp is fine because it's signalling to
     // the Web framework which content-hash to download.
