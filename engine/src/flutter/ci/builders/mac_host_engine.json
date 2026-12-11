@@ -46,6 +46,12 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_debug_framework",
@@ -111,6 +117,12 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_debug",
@@ -161,6 +173,12 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_debug_gen_snapshot",
@@ -221,6 +239,12 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_profile",
@@ -269,6 +293,12 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_profile_framework",
@@ -317,6 +347,12 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_profile_gen_snapshot",
@@ -379,6 +415,12 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_release",
@@ -429,6 +471,12 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_release_framework",
@@ -479,6 +527,12 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/host_release_gen_snapshot",
@@ -545,6 +599,12 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_debug_arm64",
@@ -598,6 +658,12 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_debug_framework_arm64",
@@ -650,6 +716,12 @@
                 ]
             },
             "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_debug_gen_snapshot_arm64",
@@ -713,6 +785,12 @@
                 ]
             },
            "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_profile_arm64",
@@ -765,6 +843,12 @@
                 ]
             },
            "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_profile_framework_arm64",
@@ -817,6 +901,12 @@
                 ]
             },
            "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_profile_gen_snapshot_arm64",
@@ -883,6 +973,12 @@
                 ]
             },
            "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_release_arm64",
@@ -937,6 +1033,12 @@
                 ]
             },
            "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_release_framework_arm64",
@@ -991,6 +1093,12 @@
                 ]
             },
            "postsubmit_overrides": {
+                "drone_dimensions": [
+                    "device_os=iOS|ignore_phone|none",
+                    "os=Mac-15.7|Mac-26.6|Mac-26.7",
+                    "cpu=arm64-64-Apple_M4_Pro@60",
+                    "cpu=arm64"
+                ],
                 "gn": [
                     "--target-dir",
                     "ci/mac_release_gen_snapshot_arm64",
