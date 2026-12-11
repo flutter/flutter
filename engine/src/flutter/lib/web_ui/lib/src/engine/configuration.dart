@@ -50,6 +50,7 @@ import 'package:meta/meta.dart';
 import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 import 'dom.dart';
+import 'initialization.dart';
 
 /// The Web Engine configuration for the current application.
 ui_web.WebEngineConfiguration get configuration {
@@ -142,11 +143,10 @@ extension FlutterConfiguration on ui_web.WebEngineConfiguration {
   /// Sets [configuration] to [userConfig].
   ///
   /// This method is called by the engine initialization process, through the
-  /// [initEngineServices] method.
+  /// [initializeEngineServices] method.
   ///
   /// This method throws an AssertionError, if the configuration object has
-  /// been set to anything non-null through the [FlutterConfiguration.legacy]
-  /// constructor.
+  /// been set to anything non-null through [FlutterConfiguration.legacy].
   static void setUserConfiguration(ui_web.WebEngineConfiguration? userConfig) {
     if (userConfig == null) {
       return;
@@ -192,11 +192,8 @@ extension FlutterConfiguration on ui_web.WebEngineConfiguration {
       canvasKitForceCpuOnly: overrides.canvasKitForceCpuOnly ?? canvasKitForceCpuOnly,
       canvasKitForceMultiSurfaceRasterizer:
           overrides.canvasKitForceMultiSurfaceRasterizer ?? canvasKitForceMultiSurfaceRasterizer,
-      canvasKitMaximumSurfaces: switch (overrides.canvasKitMaximumSurfaces?.toInt()) {
-        int maximumSurfaces when maximumSurfaces < 1 => 1,
-        int maximumSurfaces => maximumSurfaces,
-        null => canvasKitMaximumSurfaces,
-      },
+      canvasKitMaximumSurfaces:
+          overrides.canvasKitMaximumSurfaces?.toInt() ?? canvasKitMaximumSurfaces,
       preferWebParagraph: overrides.preferWebParagraph ?? preferWebParagraph,
       debugShowSemanticsNodes: overrides.debugShowSemanticsNodes ?? debugShowSemanticsNodes,
       hostElement: overrides.hostElement ?? hostElement,
@@ -247,27 +244,8 @@ extension type JsFlutterConfiguration._(JSObject _) implements JSObject {
 
   /// Converts this JS configuration object to a Dart [ui_web.WebEngineConfiguration].
   ui_web.WebEngineConfiguration toDart() {
-    final result = ui_web.WebEngineConfiguration(
-      assetBase: assetBase,
-      canvasKitBaseUrl: canvasKitBaseUrl,
-      canvasKitVariant: switch (canvasKitVariant) {
-        String variant => ui_web.CanvasKitVariant.values.byName(variant),
-        null => null,
-      },
-      canvasKitForceCpuOnly: canvasKitForceCpuOnly,
-      canvasKitForceMultiSurfaceRasterizer: canvasKitForceMultiSurfaceRasterizer,
-      canvasKitMaximumSurfaces: switch (canvasKitMaximumSurfaces?.toInt()) {
-        int maximumSurfaces when maximumSurfaces < 1 => 1,
-        int maximumSurfaces => maximumSurfaces,
-        null => null,
-      },
-      preferWebParagraph: preferWebParagraph ?? false,
-      debugShowSemanticsNodes: debugShowSemanticsNodes,
-      hostElement: hostElement,
-      multiViewEnabled: multiViewEnabled ?? false,
-      nonce: nonce,
-      fontFallbackBaseUrl: fontFallbackBaseUrl,
-    );
+    final ui_web.WebEngineConfiguration result = const ui_web.WebEngineConfiguration()
+        ._withJsOverrides(this);
     FlutterConfiguration._jsConfigExpando[result] = this;
     return result;
   }
