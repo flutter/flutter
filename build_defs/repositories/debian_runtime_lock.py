@@ -33,7 +33,8 @@ immutable archive, found through its API by name and version and downloaded
 once here for its sha256.
 
 What the build sysroot lacks altogether -- Xvfb, the X server felt starts
-for Firefox, a program rather than a library -- comes from bullseye's own
+for Firefox, and xkbcomp, the keymap compiler it runs (x11-xkb-utils):
+programs rather than libraries -- comes from bullseye's own
 Packages index as snapshot.debian.org had it at `--index`'s timestamp (the
 month of the build sysroot's newest package), which gives such a package's
 version, dependencies, file and sha256; a package the sysroot has keeps
@@ -46,7 +47,8 @@ the sysroot's version.
         --binary engine/src/out/bazel-flutter-8/external/+browsers+firefox/firefox/firefox \\
         --binary engine/src/out/bazel-flutter-8/external/+browsers+firefox/firefox/libxul.so \\
         --package libgl1 ... (Mesa, which Firefox dlopens) \\
-        --index 20240901T000000Z --package xvfb --data-package xkb-data \\
+        --index 20240901T000000Z --package xvfb --package x11-xkb-utils \\
+        --data-package xkb-data \\
         --package ninja-build --package pkg-config \\
         --data-package fonts-dejavu-core --data-package fonts-liberation \\
         --data-package fontconfig-config \\

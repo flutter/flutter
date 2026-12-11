@@ -118,6 +118,15 @@ filegroup(
     ),
 )
 
+# The keymap compiler that server runs (x11-xkb-utils).
+filegroup(
+    name = "xkbcomp",
+    srcs = glob(
+        ["usr/bin/xkbcomp"],
+        allow_empty = True,
+    ),
+)
+
 # GIO's modules (glib-networking's TLS, the proxy resolvers): GLib loads
 # the directory built into it, /usr/lib/<multiarch>/gio/modules -- the
 # host's modules into the sysroot's GLib -- unless GIO_MODULE_DIR says

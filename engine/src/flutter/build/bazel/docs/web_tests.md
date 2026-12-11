@@ -180,8 +180,8 @@ that memory is in `/tmp`. Under the launcher Chrome loads 80 libraries from the
 sysroot and 8 from the host: `ld-linux`, `libc`, `libm`, `libdl`,
 `libpthread`, `librt`, `libresolv` and `libgcc_s`, by design -- the host's
 dynamic loader must match its own libc, and a library built against glibc
-2.31 runs on any newer one. What stays the host's: those eight, xkbcomp
-(below), and the configuration the sysroot's other libraries read
+2.31 runs on any newer one. What stays the host's: those eight, and the
+configuration the sysroot's other libraries read
 by absolute path (GTK's settings). Firefox's
 policies file, which felt writes beside the executable it resolves, is
 written beside the launcher's script by the rule. The label flag
@@ -230,10 +230,21 @@ unpacked). `display_launcher` writes a script named `Xvfb` that runs the
 sysroot's on the sysroot's libraries with the server's built-in fonts and
 the sysroot's keyboard data (`-fp built-ins -xkbdir`), and `web_ui_test`
 puts it first on the test's PATH (`tools`; the `_BROWSERS` entry for
-Firefox names it). One thing of X stays the host's: `xkbcomp`, the keymap
-compiler Xvfb runs at the path built into it, `/usr/bin/xkbcomp`
-(x11-xkb-utils; without it the server falls back to its pre-XKB keymap,
-with a warning). Under `--//build_defs/web:browser_libraries=//build_defs/web:host_libraries`
+Firefox names it). The keymap compiler is the build's as well
+(`--package x11-xkb-utils`: xkbcomp, and seven libraries its package's
+other programs want; 158 packages in all), by two steps. The server runs
+`xkbcomp` from the directory compiled into it, `/usr/bin`, and does not
+start without one ("Failed to activate virtual core keyboard": a machine
+without X's utilities, an RBE worker); so the script preloads a small
+object into the server (`build_defs/web/xkb_bin_directory.c`) that sets
+the variable the server keeps that directory in, `XkbBinDirectory`, which
+it exports, to a directory of the launcher's. And xkbcomp looks a
+keymap's parts up in the directory compiled into it, `/usr/share/X11/xkb`
+-- the host's data, where the host has any -- and only changes into the
+one `-xkbdir` names; so the `xkbcomp` of the launcher's directory is a
+script that runs the sysroot's xkbcomp with the sysroot's data as its
+include directory (`-I`), after a bare `-I` that drops the compiled-in
+one. Under `--//build_defs/web:browser_libraries=//build_defs/web:host_libraries`
 the script hands over to the host's Xvfb, the next on PATH. Measured on
 the same 923 tests: they pass in 1,488 s of wall time, Firefox's 377 at a
 median of 7.9 s
