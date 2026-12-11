@@ -408,7 +408,7 @@ KHRSwapchainImplVK::AcquireResult KHRSwapchainImplVK::AcquireNextDrawable() {
   }
 
   /// Record all subsequent cmd buffers as part of the current frame.
-  context.GetGPUTracer()->MarkFrameStart();
+  auto frame_scope = context.GetGPUTracer()->StartFrame();
 
   auto image = images_[index % images_.size()];
   uint32_t image_index = index;
@@ -421,7 +421,8 @@ KHRSwapchainImplVK::AcquireResult KHRSwapchainImplVK::AcquireNextDrawable() {
           return false;
         }
         return swapchain->Present(image, image_index);
-      }  // swap callback
+      },                      // swap callback
+      std::move(frame_scope)  // frame scope
       )};
 }
 
@@ -442,8 +443,6 @@ bool KHRSwapchainImplVK::Present(
 
   const auto& context = ContextVK::Cast(*context_strong);
   const auto& sync = synchronizers_[current_frame_];
-  fml::ScopedCleanupClosure mark_frame_end(
-      [&context]() { context.GetGPUTracer()->MarkFrameEnd(); });
 
   //----------------------------------------------------------------------------
   /// Transition the image to color-attachment-optimal.
