@@ -35,7 +35,7 @@ dependencies:
     path: packages/flutter_tools_extension_linux_prototype
   flutter_template_images: 5.0.0
   html: 0.15.8
-  http: 1.6.0
+  http: 1.7.0
   intl: 0.20.3
   meta: 1.19.0
   multicast_dns: 0.3.3+1
@@ -138,4 +138,4 @@ dartdoc:
   # Exclude this package from the hosted API docs.
   nodoc: true
 
-# PUBSPEC CHECKSUM: 6bt3qs
+# PUBSPEC CHECKSUM: rcp9nn
