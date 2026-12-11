@@ -1415,6 +1415,7 @@ Information about project "Runner":
       null,
     );
   });
+
   group('substituteXcodeVariables', () {
     const buildSettings = <String, String>{
       'PRODUCT_BUNDLE_IDENTIFIER': 'io.flutter.someProject',
