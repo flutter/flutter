@@ -3253,7 +3253,10 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
           final _LiveTestPointerRecord? record =
               _renderViewToPointerIdToPointerRecord[target]?[event.pointer];
           if (record != null) {
-            record.position = event.position;
+            // A cancel synthesized by cancelPointer has no position.
+            if (event is! PointerCancelEvent) {
+              record.position = event.position;
+            }
             if (!event.down) {
               record.decay = _kPointerDecay;
             }
