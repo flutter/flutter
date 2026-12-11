@@ -13,7 +13,7 @@ G_BEGIN_DECLS
 
 /**
  * fl_plugin_registrar_new:
- * @engine: (allow-none): the #FlEngine that is being plugged into.
+ * @engine: the #FlEngine that is being plugged into.
  * @view: (allow-none): the #FlView that is being plugged into or %NULL for
  * headless mode.
  * @messenger: the #FlBinaryMessenger to communicate with.
