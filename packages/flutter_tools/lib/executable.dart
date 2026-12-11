@@ -11,13 +11,16 @@ import 'src/android/android_workflow.dart';
 import 'src/asset.dart';
 import 'src/base/io.dart';
 import 'src/base/logger.dart';
+import 'src/base/net.dart';
 import 'src/base/platform.dart';
 import 'src/base/process.dart';
 import 'src/base/signals.dart';
 import 'src/base/terminal.dart';
 import 'src/base/time.dart';
+import 'src/build_info.dart';
 import 'src/build_system/build_targets.dart';
 import 'src/build_system/targets/hook_runner_native.dart' show FlutterHookRunnerNative;
+import 'src/build_system/tools/shader_compiler.dart';
 import 'src/commands/analyze.dart';
 import 'src/commands/assemble.dart';
 import 'src/commands/attach.dart';
@@ -49,10 +52,12 @@ import 'src/commands/test.dart';
 import 'src/commands/update_packages.dart';
 import 'src/commands/upgrade.dart';
 import 'src/commands/widget_preview.dart';
+import 'src/compile.dart';
 import 'src/context/android_context.dart';
 import 'src/context/apple_context.dart';
 import 'src/context/tool_context.dart';
 import 'src/context/tool_dependencies.dart';
+import 'src/device.dart';
 import 'src/experimental/extension_build_manager.dart';
 import 'src/experimental/extension_discovery.dart';
 import 'src/features.dart';
@@ -61,13 +66,14 @@ import 'src/hook_runner.dart';
 import 'src/isolated/build_targets.dart';
 import 'src/isolated/mustache_template.dart';
 import 'src/isolated/native_assets/test/native_assets.dart';
-import 'src/isolated/resident_web_runner.dart';
+import 'src/isolated/web_flutter_device.dart';
 import 'src/native_assets.dart';
+import 'src/project.dart';
 import 'src/project_validator.dart';
 import 'src/resident_runner.dart';
 import 'src/runner/flutter_command.dart';
 import 'src/runner/flutter_command_runner.dart';
-import 'src/web/web_runner.dart';
+import 'src/web/web_debug_config.dart';
 
 /// Dependencies required by [generateCommands].
 abstract interface class GenerateCommandsContext
@@ -97,8 +103,7 @@ abstract interface class GenerateCommandsContext
         PackagesCommandContext,
         TargetDevicesCommandContext,
         UpdatePackagesCommandContext,
-        UpgradeCommandContext,
-        WebRunnerFactoryProvider {}
+        UpgradeCommandContext {}
 
 /// Composition root wrapper exposing the tool and command contexts required by
 /// the `flutter` CLI entry point.
@@ -183,8 +188,34 @@ Future<void> main(List<String> args) async {
       stdio: stdio,
       templateRenderer: const MustacheTemplateRenderer(),
       terminal: terminal,
-      // The web runner is not supported in google3 because it depends on dwds.
-      webRunnerFactory: DwdsWebRunnerFactory(),
+      // Web devices are not supported in google3 because WebFlutterDevice depends on dwds.
+      webFlutterDeviceBuilder:
+          (
+            Device device, {
+            required BuildInfo buildInfo,
+            required DevelopmentShaderCompiler developmentShaderCompiler,
+            required FlutterProject flutterProject,
+            required ResidentCompiler? generator,
+            required TargetPlatform targetPlatform,
+            required ToolContext toolContext,
+            Map<String, Object?> platformArgs = const <String, Object?>{},
+            UrlTunneller? urlTunneller,
+            String? userIdentifier,
+            WebDebugConfig webConfig = const WebDebugConfig(),
+          }) => WebFlutterDevice(
+            device,
+            buildInfo: buildInfo,
+            developmentShaderCompiler: developmentShaderCompiler,
+            flutterProject: flutterProject,
+            generator: generator,
+            targetPlatform: targetPlatform,
+            templateRenderer: const MustacheTemplateRenderer(),
+            toolContext: toolContext,
+            platformArgs: platformArgs,
+            urlTunneller: urlTunneller,
+            userIdentifier: userIdentifier,
+            webConfig: webConfig,
+          ),
     ),
   );
 
@@ -274,7 +305,6 @@ List<FlutterCommand> generateCommands({
       flutterHookRunner: context.flutterHookRunner,
       hidden: !verboseHelp,
       context: context,
-      webRunnerFactory: context.webRunnerFactory,
       xcode: context.appleContext.xcode,
     ),
     DebugAdapterCommand(context: context, verboseHelp: verboseHelp),
@@ -290,7 +320,6 @@ List<FlutterCommand> generateCommands({
       flutterHookRunner: context.flutterHookRunner,
       context: context,
       verboseHelp: verboseHelp,
-      webRunnerFactory: context.webRunnerFactory,
     ),
     EmulatorsCommand(context: context, verboseHelp: verboseHelp),
     GenerateCommand(context: context),
@@ -312,7 +341,6 @@ List<FlutterCommand> generateCommands({
       devtoolsLauncher: context.devtoolsLauncher,
       flutterHookRunner: context.flutterHookRunner,
       verboseHelp: verboseHelp,
-      webRunnerFactory: context.webRunnerFactory,
     ),
     ScreenshotCommand(context: context),
     ShellCompletionCommand(context: context),

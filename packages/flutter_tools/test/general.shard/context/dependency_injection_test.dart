@@ -753,7 +753,6 @@ void main() {
       // Verify optional providers remain nullable without silent NoOp defaults.
       expect(deps.flutterHookRunner, isNull);
       expect(deps.nativeAssetsBuilder, isNull);
-      expect(deps.webRunnerFactory, isNull);
     });
 
     test('visualStudio returns a cached instance unless overridden', () async {
