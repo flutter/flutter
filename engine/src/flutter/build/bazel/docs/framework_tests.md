@@ -339,6 +339,7 @@ bazel build //packages/flutter/test/widgets:text_test_kernel   # compile only
 bazel test //packages/flutter/examples/api/test:tests //packages/flutter_test/test:tests
 bazel test //packages/flutter/test_release:tests    # -Ddart.vm.product=true
 bazel test //packages/flutter/test:web_canvaskit_tests //packages/flutter/test:web_skwasm_tests   # a Linux host: the same files in Chrome, in batches the tool runs
+bazel test //packages/flutter_tools:web_long_running_shard   # a Linux host: dev/bots' long-running web shard, its own script in fifty parts
 bazel test //packages/flutter_tools:general_shard   # dart_test: the tool's unit tests
 bazel test //packages/flutter_tools:commands_shard_hermetic //packages/flutter_tools:commands_shard_permeable
 bazel test //packages/flutter_tools:integration_shard //packages/flutter_tools:web_shard   # the tool as a process
@@ -595,6 +596,72 @@ that a material batch is the longest of its subshard. By the bots' times
 for the files, the eight subshards of `web_canvaskit_tests` would take 6
 to 16 minutes of tests with their batches run one after the other.
 
+### The long-running web shard: dev/bots' own runs, in parts
+
+dev/bots' web_long_running_tests shard builds apps for the web and runs
+them in Chrome: `flutter drive` through chromedriver
+(package:integration_test's example, the web end-to-end app, the gallery,
+hello_world), `flutter run -d chrome` watched for the app's verdict,
+profile and release builds served to a headless Chrome, a build's
+JavaScript searched for what tree shaking is to remove, a test file of
+package:integration_test in a browser -- 50 runs in a pull request's
+presubmit and one more after a merge (the run that fetches the engine's
+files from the CDN, where a presubmit's engine is not). The runs are a list
+in `dev/bots/suite_runners/run_web_tests.dart`, each with the check that
+follows the tool's command, and under Bazel they stay there:
+
+```sh
+bazelisk test --config=prebuilt_engine //packages/flutter_tools:web_long_running_shard   # every part
+bazelisk test --config=prebuilt_engine //packages/flutter_tools:web_long_running_07      # one
+```
+
+- A test is a **part** of the shard: dev/bots' script itself, run from the
+  tool's facsimile without `--bazel` for one numbered subshard of the
+  shard -- `SHARD=web_long_running_tests SUBSHARD=<part>_50`, the shard's
+  own way of cutting itself. With fifty parts a part is one run
+  (`_WEB_LONG_RUNNING_PARTS` in `packages/flutter_tools/BUILD.bazel`), and
+  whatever the list gains runs: a longer list makes the first parts two
+  runs. The suite cannot fall behind the list, and nothing of a run is
+  written a second time in a build file.
+- The script is `test.dart` compiled by the build (`//dev/bots:test_kernel`,
+  laid as `dev/bots/test.dill`): it takes the repository's root from its
+  own place, which among a test's files is the facsimile's; from source it
+  would be compiled again at every part's start, after a `pub get` (20 s
+  of a part, measured).
+- The facsimile is the tool's web tests': the pinned Chrome and its
+  chromedriver, the pub cache, the SDK's packages -- and the projects the
+  runs build, each whole (the gallery and hello_world with their driver
+  programs, integration_test's web test file with its directory's test
+  configuration).
+- Each part starts and stops a chromedriver of its own, on a port of its
+  own: 4444 + its number, by `FLUTTER_CHROMEDRIVER_PORT` (without the
+  variable the shard's chromedriver listens on 4444, `flutter drive`'s
+  default, as before), so that parts run side by side. And `flutter drive`
+  is told the browser `CHROME_EXECUTABLE` names (`--chrome-binary`), with
+  or without Bazel: chromedriver by itself takes the first Chrome it finds
+  beside itself, in the system's directories and on `PATH` -- on a bot the
+  same one, on a machine with a Chrome installed that one, whatever its
+  version. A part has a bot's `CHROME_NO_SANDBOX=true`: the Chrome
+  dev/bots starts itself, for a build it serves, takes `--no-sandbox` from
+  that variable alone.
+- Four cores and 6 GB a part (`cpu:4`, `resources:memory:6144`; the
+  gallery's debug build held 4.2 GB at its peak): two at a time
+  on a bot. Linux hosts; off the remote workers, as every test that runs
+  the tool; `manual`, the suite names them.
+
+test.dart routes the shard on a Linux host (`webLongRunningTestsRunner`):
+it asks Bazel for the suite's tests, and a numbered subshard takes its
+share of them in the order of their numbers, cut by the function that cuts
+the runs (`selectIndexOfTotalSubshard`; `bazelSuiteParts`) -- so with a
+part a run, a builder runs the runs it ran before. The parts report
+nothing to ResultDB, as the shard's runs do not.
+
+Run on a workstation on 2026-12-11, on the prebuilt engine, two parts at a
+time: 50 of 50 parts pass, the 51 runs a checkout off a bot has
+(the CDN run among them), in 25 minutes; a part takes its run's time
+and two or three seconds, 15 s to 3.7 minutes (the gallery's three runs
+the longest).
+
 ### The same tests on the prebuilt engine: `--config=prebuilt_engine`
 
 Everything above runs the tests on the engine the tree builds -- an engine
@@ -692,7 +759,7 @@ sets nothing else). On a Linux or macOS host the framework_tests shard
 (widgets, libraries, impeller, slow, misc), the tool_tests shard's general
 subshard, tool_tests_commands, web_tool_tests, tool_integration_tests and
 snippets (dev/snippets' tests), and on a Linux host build_tests,
-web_canvaskit_tests and web_skwasm_tests, run their
+web_canvaskit_tests, web_skwasm_tests and web_long_running_tests, run their
 tests under Bazel on the prebuilt engine (`dev/bots/bazel.dart`;
 `useBazel` in `utils.dart`) -- by default, so the existing `.ci.yaml` targets
 run their shards under Bazel with no `.ci.yaml` change. `--no-bazel` runs a shard through `flutter test`
@@ -713,8 +780,8 @@ bin/cache/dart-sdk/bin/dart dev/bots/test.dart --dry-run                        
 One `bazelisk test --config=prebuilt_engine --keep_going --test_output=errors
 --skip_incompatible_explicit_targets` runs a shard's targets from the
 repository root (`--config=ci` too on a bot; the other shards --
-web_long_running_tests, analyze, docs, the Android shards of their own,
-customer testing -- have no Bazel path and run as they always did). A shard's
+analyze, docs, the Android shards of their own, customer testing -- have
+no Bazel path and run as they always did). A shard's
 steps map to the suites the root `BUILD.bazel` gathers: the `flutter test`
 or `dart test` of a package to its `tests` suite, each packages/flutter test
 directory to its own, the tool's shards to theirs. Because a BUILD file
@@ -771,8 +838,8 @@ and after the run test.dart reads the files of the
 targets it ran -- cached or not, passed or not -- and posts them through
 the same `ResultDbRecorder` (`BazelShard`'s `_reportToResultDb`;
 `bazelTestResults`), a no-op off LUCI.
-Before the tool's commands, integration and web shards and the framework's
-two web shards, test.dart runs
+Before the tool's commands, integration and web shards, the framework's
+two web shards and the long-running web shard, test.dart runs
 `flutter precache --<host desktop> --web` (the sets the facsimile lays and
 the sandboxed tool cannot fetch), and before the integration shard on a
 Linux host `--android` too (the Android files' tests have the network, but
