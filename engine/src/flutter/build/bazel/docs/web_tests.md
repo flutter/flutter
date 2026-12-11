@@ -297,7 +297,13 @@ expectations are (`build_defs/repositories/gold.bzl`; `docs/framework_tests.md`,
   (`gold_keys`: the suites felt makes a client for, which leaves out
   Safari's and the fallbacks suites'). It reads `_createSkiaClient` of
   felt's run step as text, strictly, as it reads the copy step's fonts: keys
-  made another way stop the converter with what it did not find.
+  made another way stop the converter with what it did not find. A browser
+  felt takes no screenshots of has no keys either, though felt makes a
+  client for its suites: Firefox's and Edge's drivers leave
+  `Browser.supportsScreenshots` false (`dev/firefox.dart`, `dev/edge.dart`,
+  `dev/browser.dart`, read the same strict way), their `matchGoldenFile`
+  compares nothing, and Gold holds nothing under their keys. So a build of
+  Firefox's suites asks Gold nothing.
 - `@web_ui_gold` is the index. For each set of keys: the screenshots Gold
   lists under them, one request a set, each with its trace
   (`build_defs/repositories/web_ui_gold.py`, the trace as
