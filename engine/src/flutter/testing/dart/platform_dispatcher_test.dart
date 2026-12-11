@@ -27,13 +27,14 @@ void main() {
       return packet;
     }
 
+    final KeyDataCallback? originalOnKeyData = PlatformDispatcher.instance.onKeyData;
     final events = <KeyData>[];
     PlatformDispatcher.instance.onKeyData = (KeyData data) {
       events.add(data);
       return true;
     };
     addTearDown(() {
-      PlatformDispatcher.instance.onKeyData = null;
+      PlatformDispatcher.instance.onKeyData = originalOnKeyData;
     });
 
     // The flutter/keydata channel holds a single message, so each packet has to be drained before
