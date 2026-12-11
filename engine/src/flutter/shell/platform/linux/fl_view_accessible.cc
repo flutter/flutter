@@ -142,7 +142,11 @@ static void remove_unreachable_nodes(FlViewAccessible* self) {
       self->semantics_nodes_by_id,
       [](gpointer key, gpointer value, gpointer user_data) -> gboolean {
         GHashTable* reachable = static_cast<GHashTable*>(user_data);
-        return !g_hash_table_contains(reachable, value);
+        if (g_hash_table_contains(reachable, value)) {
+          return FALSE;
+        }
+        fl_accessible_node_set_defunct(FL_ACCESSIBLE_NODE(value));
+        return TRUE;
       },
       reachable);
 }

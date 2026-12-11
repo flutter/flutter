@@ -176,6 +176,15 @@ void fl_accessible_node_set_heading_level(FlAccessibleNode* node,
                                           int32_t heading_level);
 
 /**
+ * fl_accessible_node_set_defunct:
+ * @node: an #FlAccessibleNode.
+ *
+ * Marks this node as removed from the semantics tree, so assistive
+ * technologies holding a reference to it know it is no longer valid.
+ */
+void fl_accessible_node_set_defunct(FlAccessibleNode* node);
+
+/**
  * fl_accessible_node_perform_action:
  * @node: an #FlAccessibleNode.
  * @action: the action being dispatched.
