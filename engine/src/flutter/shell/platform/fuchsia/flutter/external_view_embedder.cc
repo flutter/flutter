@@ -164,7 +164,6 @@ void ExternalViewEmbedder::SubmitFlutterView(
         FML_LOG(ERROR) << "Failed to create surface for layer " << layer_id_str
                        << "; size (" << layer.second.surface_size.width()
                        << ", " << layer.second.surface_size.height() << ")";
-        FML_DCHECK(false);
         continue;
       }
 
@@ -387,7 +386,6 @@ void ExternalViewEmbedder::SubmitFlutterView(
                                    : "Background";
           FML_LOG(ERROR) << "Missing surface for layer " << layer_id_str
                          << "; skipping scene graph add of layer.";
-          FML_DCHECK(false);
         }
       }
 
