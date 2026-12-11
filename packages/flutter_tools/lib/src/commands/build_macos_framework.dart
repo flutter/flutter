@@ -40,7 +40,7 @@ class BuildMacOSFrameworkCommand extends BuildFrameworkCommand {
     required super.buildSystem,
     required super.codesign,
     required super.templateRenderer,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
   });
 

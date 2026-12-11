@@ -33,6 +33,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../integration.shard/test_utils.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -86,16 +87,18 @@ void main() {
       featureFlags: FakeFeatureFlags(),
       templateLocator: TemplateLocator(flutterRoot: getFlutterRoot()),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(
-        artifacts: FakeArtifacts(_engineArtifactPath),
-        cache: FakeCache(fs, _flutterRoot),
-        config: Config.test(),
-        flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
-        fs: fs,
-        logger: logger,
-        platform: platform ?? FakePlatform(),
-        processManager: processManager,
-        signals: FakeSignals(),
+      context: TestFlutterCommandContext(
+        toolContext: FakeToolContext(
+          artifacts: FakeArtifacts(_engineArtifactPath),
+          cache: FakeCache(fs, _flutterRoot),
+          config: Config.test(),
+          flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
+          fs: fs,
+          logger: logger,
+          platform: platform ?? FakePlatform(),
+          processManager: processManager,
+          signals: FakeSignals(),
+        ),
       ),
       verboseHelp: false,
       xcode: FakeXcode(),
@@ -115,7 +118,7 @@ void main() {
         );
 
         final runner = TestFlutterCommandRunner(
-          toolContext: command.toolContext,
+          toolContext: command.context.toolContext,
           verboseHelp: true,
         );
         runner.addCommand(command);
@@ -143,7 +146,7 @@ void main() {
         );
 
         final runner = TestFlutterCommandRunner(
-          toolContext: command.toolContext,
+          toolContext: command.context.toolContext,
           verboseHelp: true,
         );
         runner.addCommand(command);
@@ -174,7 +177,7 @@ void main() {
           );
 
           final runner = TestFlutterCommandRunner(
-            toolContext: command.toolContext,
+            toolContext: command.context.toolContext,
             verboseHelp: true,
           );
           runner.addCommand(command);
@@ -217,7 +220,7 @@ void main() {
 
           final runner = TestFlutterCommandRunner(
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: command.toolContext,
+            toolContext: command.context.toolContext,
             verboseHelp: true,
           );
           runner.addCommand(command);
@@ -258,7 +261,7 @@ void main() {
 
           final runner = TestFlutterCommandRunner(
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: command.toolContext,
+            toolContext: command.context.toolContext,
             verboseHelp: true,
           );
           runner.addCommand(command);

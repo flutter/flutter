@@ -31,12 +31,15 @@ import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import 'android_common.dart';
+import 'contexts.dart';
 import 'fake_process_manager.dart';
 import 'fakes.dart';
 
 BuildCommand createFakeBuildCommand({
+  Analytics? analytics,
   AndroidBuilder? androidBuilder,
   AndroidSdk? androidSdk,
   ApplicationPackageFactory? applicationPackageFactory,
@@ -107,10 +110,14 @@ BuildCommand createFakeBuildCommand({
     androidContext: FakeAndroidContext(androidSdk: androidSdk),
     appleContext: appleCtx,
     buildSystem: buildSystem ?? FakeBuildSystem(),
+    context: TestFlutterCommandContext(
+      analytics: analytics,
+      featureFlags: targetFeatureFlags,
+      toolContext: targetToolContext,
+    ),
     featureFlags: targetFeatureFlags,
     templateLocator: targetTemplateLocator,
     templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
-    toolContext: targetToolContext,
     verboseHelp: verboseHelp,
   );
   final ApplicationPackageFactory packageFactory =

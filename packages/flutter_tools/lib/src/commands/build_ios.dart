@@ -47,7 +47,7 @@ class BuildIOSCommand extends _BuildIOSSubCommand {
     required super.appleContext,
     required super.buildSystem,
     required super.templateRenderer,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
   }) {
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
@@ -125,7 +125,7 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
     required super.appleContext,
     required super.buildSystem,
     required super.templateRenderer,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
   }) {
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[_exportMethod, _exportOptionsPlist]);
@@ -905,14 +905,14 @@ class BuildIOSArchiveCommand extends _BuildIOSSubCommand {
   }
 }
 
-abstract class _BuildIOSSubCommand extends BuildSubCommand {
+abstract class _BuildIOSSubCommand extends BuildSubCommand<FlutterCommandContext> {
   _BuildIOSSubCommand({
     required this._appleContext,
     required this._buildSystem,
     required this._templateRenderer,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
-  }) : super(logger: toolContext.logger) {
+  }) : super(logger: context.logger) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),

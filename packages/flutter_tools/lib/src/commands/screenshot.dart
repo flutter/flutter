@@ -8,7 +8,6 @@ import 'package:vm_service/vm_service.dart' as vm_service;
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../device.dart';
 import '../runner/flutter_command.dart';
@@ -22,8 +21,9 @@ const _kDeviceType = 'device';
 const _kSkiaType = 'skia';
 
 /// The `flutter screenshot` command, which captures a screenshot from a connected device.
-class ScreenshotCommand extends FlutterCommand with TargetDevicesCommandMixin {
-  ScreenshotCommand({required super.toolContext, VMServiceConnector? vmServiceConnector})
+class ScreenshotCommand extends FlutterCommand<TargetDevicesCommandContext>
+    with TargetDevicesCommandMixin<TargetDevicesCommandContext> {
+  ScreenshotCommand({required super.context, VMServiceConnector? vmServiceConnector})
     : _vmServiceConnector = vmServiceConnector ?? connectToVmService {
     argParser.addOption(
       _kOut,
@@ -59,7 +59,7 @@ class ScreenshotCommand extends FlutterCommand with TargetDevicesCommandMixin {
 
   final VMServiceConnector _vmServiceConnector;
 
-  FileSystem get fs => toolContext.fs;
+  FileSystem get fs => context.fs;
 
   @override
   String get name => 'screenshot';
@@ -109,7 +109,7 @@ class ScreenshotCommand extends FlutterCommand with TargetDevicesCommandMixin {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final FileSystem fs = toolContext.fs;
+    final FileSystem fs = context.fs;
     File? outputFile;
     if (argResults?.wasParsed(_kOut) ?? false) {
       outputFile = fs.file(stringArg(_kOut));
@@ -127,8 +127,8 @@ class ScreenshotCommand extends FlutterCommand with TargetDevicesCommandMixin {
   }
 
   Future<void> runScreenshot(File? outputFile) async {
-    final FileSystem fs = toolContext.fs;
-    final FileSystemUtils fileSystemUtils = toolContext.fileSystemUtils;
+    final FileSystem fs = context.fs;
+    final FileSystemUtils fileSystemUtils = context.fileSystemUtils;
     outputFile ??= fileSystemUtils.getUniqueFile(fs.currentDirectory, 'flutter', 'png');
 
     try {
@@ -152,12 +152,12 @@ class ScreenshotCommand extends FlutterCommand with TargetDevicesCommandMixin {
   }
 
   Future<bool> runSkia(File? outputFile) async {
-    final ToolContext(
+    final TargetDevicesCommandContext(
       :FileSystem fs,
       :FileSystemUtils fileSystemUtils,
       :FlutterVersion flutterVersion,
       :Logger logger,
-    ) = toolContext;
+    ) = context;
     final Uri vmServiceUrl = Uri.parse(stringArg(_kVmServiceUrl)!);
     final FlutterVmService vmService = await _vmServiceConnector(
       vmServiceUrl,
@@ -209,8 +209,8 @@ class ScreenshotCommand extends FlutterCommand with TargetDevicesCommandMixin {
   }
 
   void _showOutputFileInfo(File outputFile) {
-    final FileSystem fs = toolContext.fs;
-    final Logger logger = toolContext.logger;
+    final FileSystem fs = context.fs;
+    final Logger logger = context.logger;
     final int sizeKB = outputFile.lengthSync() ~/ 1024;
     logger.printStatus('Screenshot written to ${fs.path.relative(outputFile.path)} (${sizeKB}kB).');
   }
