@@ -23,6 +23,9 @@ struct _FlViewAccessible {
   // Semantics nodes keyed by ID
   GHashTable* semantics_nodes_by_id;
 
+  // Custom actions keyed by ID, as FlutterSemanticsCustomAction2.
+  GHashTable* custom_actions_by_id;
+
   // Flag to track when root node is created.
   gboolean root_node_created;
 };
@@ -237,10 +240,16 @@ static void fl_view_accessible_component_interface_init(
   iface->get_size = fl_view_accessible_get_size;
 }
 
+static void custom_action_free(FlutterSemanticsCustomAction2* action) {
+  g_free(const_cast<gchar*>(action->label));
+  g_free(action);
+}
+
 static void fl_view_accessible_dispose(GObject* object) {
   FlViewAccessible* self = FL_VIEW_ACCESSIBLE(object);
 
   g_clear_pointer(&self->semantics_nodes_by_id, g_hash_table_unref);
+  g_clear_pointer(&self->custom_actions_by_id, g_hash_table_unref);
 
   g_weak_ref_clear(&self->engine);
 
@@ -259,6 +268,9 @@ static void fl_view_accessible_class_init(FlViewAccessibleClass* klass) {
 static void fl_view_accessible_init(FlViewAccessible* self) {
   self->semantics_nodes_by_id = g_hash_table_new_full(
       g_direct_hash, g_direct_equal, nullptr, g_object_unref);
+  self->custom_actions_by_id = g_hash_table_new_full(
+      g_direct_hash, g_direct_equal, nullptr,
+      reinterpret_cast<GDestroyNotify>(custom_action_free));
 }
 
 FlViewAccessible* fl_view_accessible_new(FlEngine* engine,
@@ -278,12 +290,40 @@ void fl_view_accessible_handle_update_semantics(
   g_autoptr(GHashTable) pending_children =
       g_hash_table_new_full(g_direct_hash, g_direct_equal, nullptr,
                             reinterpret_cast<GDestroyNotify>(fl_value_unref));
+
+  // Only new or changed custom actions are sent.
+  for (size_t i = 0; i < update->custom_action_count; i++) {
+    const FlutterSemanticsCustomAction2* action = update->custom_actions[i];
+    FlutterSemanticsCustomAction2* copy =
+        g_new0(FlutterSemanticsCustomAction2, 1);
+    copy->struct_size = sizeof(FlutterSemanticsCustomAction2);
+    copy->id = action->id;
+    copy->override_action = action->override_action;
+    copy->label = g_strdup(action->label != nullptr ? action->label : "");
+    g_hash_table_insert(self->custom_actions_by_id, GINT_TO_POINTER(copy->id),
+                        copy);
+  }
+
   for (size_t i = 0; i < update->node_count; i++) {
     FlutterSemanticsNode2* node = update->nodes[i];
     FlAccessibleNode* atk_node = get_node(self, node);
 
     fl_accessible_node_set_flags(atk_node, node->flags2);
     fl_accessible_node_set_actions(atk_node, node->actions);
+    g_autoptr(GPtrArray) custom_actions = g_ptr_array_new();
+    for (size_t j = 0; j < node->custom_accessibility_actions_count; j++) {
+      gpointer action = g_hash_table_lookup(
+          self->custom_actions_by_id,
+          GINT_TO_POINTER(node->custom_accessibility_actions[j]));
+      if (action != nullptr) {
+        g_ptr_array_add(custom_actions, action);
+      }
+    }
+    fl_accessible_node_set_custom_actions(
+        atk_node,
+        reinterpret_cast<const FlutterSemanticsCustomAction2* const*>(
+            custom_actions->pdata),
+        custom_actions->len);
     fl_accessible_node_set_name(atk_node, node->label);
     fl_accessible_node_set_extents(
         atk_node, node->rect.left + node->transform.transX,
