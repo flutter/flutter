@@ -531,9 +531,13 @@ def web_ui_test_suite(name, suite, bundle, tests, test_set, size = "large", tags
 
     The tests run with no network (`block-network`): a screenshot is compared
     with the baseline the build fetched from Flutter Gold (`gold`), or with
-    nothing where the suite has none and in the files `no_gold` names. The
-    few files that fetch from the web by design (`network`) keep it, as
-    `requires-network`.
+    nothing where the suite has none and in the files `no_gold` names. Such a
+    test takes nothing of its machine but the C library -- the browser, its
+    libraries and fonts and the X server are the build's
+    (browser_launcher.bzl) -- so it runs wherever the build runs its actions:
+    under `--config=rbe`, on a remote worker. The few files that fetch from
+    the web by design (`network`) keep the network, as `requires-network`,
+    and stay on the machine (`no-remote-exec`): a worker has none.
 
     Args:
       name: the test_suite's name (the suite's).
@@ -564,9 +568,9 @@ def web_ui_test_suite(name, suite, bundle, tests, test_set, size = "large", tags
             suite = suite,
             size = size,
             gold = None if test in no_gold else gold,
-            # A browser's test: on the machine, never a remote worker
-            # (build:rbe runs the headless tests there).
-            tags = tags + ["no-remote-exec"] + (["requires-network"] if test in network else ["block-network"]),
+            # A file that reaches the web stays on the machine; the rest
+            # run where the build's actions run, a remote worker too.
+            tags = tags + (["requires-network", "no-remote-exec"] if test in network else ["block-network"]),
             **kwargs
         )
         names.append(":" + target)

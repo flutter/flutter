@@ -73,7 +73,16 @@ those three, run by its own name. The files run in parallel
 (felt's browsers take a free debugger port now, not a constant). The tests
 run with no network (`block-network`), and compare their screenshots all the
 same: with baselines the build fetched from Flutter Gold beforehand
-("Screenshots" below). A file that declares no test on a suite's browser is
+("Screenshots" below). With no network, and nothing of its machine but the
+C library, a test runs wherever the build runs its actions: under
+`--config=rbe` on a remote worker -- a container of 2 CPUs with a 64 MB
+`/dev/shm`, no network and no X programs, which two of the launchers'
+provisions below are for -- while the few files that fetch from the web by
+design stay on the machine (`no-remote-exec`). Measured in December 2026
+from an empty remote cache, 200 jobs: Chrome's 616 tests in 3 minutes of
+wall time, their compiles included, and Firefox's 418 in 3 minutes; a
+test takes about two and a half times as long on a worker as on a
+workstation. A file that declares no test on a suite's browser is
 left out of that suite (`exclude`: semantics_test on Firefox), since a run
 of the file alone would report that no test ran.
 
@@ -256,6 +265,7 @@ and glibc's 6 from the host.
 ```sh
 bazel test //engine/src/flutter/lib/web_ui:tests                              # the suites CI runs on Chrome and on Firefox
 bazel test --config=prebuilt_engine //engine/src/flutter/lib/web_ui:tests     # the same on bin/cache's web SDK: nothing of the engine is built
+bazel test --config=prebuilt_engine --config=rbe_dev //engine/src/flutter/lib/web_ui:tests   # and the compiles and the tests on the RBE workers
 bazel test --//build_defs/web:browser_libraries=//build_defs/web:host_libraries //engine/src/flutter/lib/web_ui:tests   # the host's libraries
 bazel test //engine/src/flutter/lib/web_ui:chrome_tests                       # Chrome's alone
 bazel test //engine/src/flutter/lib/web_ui:chrome-dart2js-canvaskit-engine   # felt's suite of that name
