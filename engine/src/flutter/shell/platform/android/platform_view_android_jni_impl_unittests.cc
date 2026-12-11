@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include <cstdarg>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -574,8 +575,15 @@ TEST_F(PlatformViewAndroidJNIImplTest,
 
     EXPECT_CALL(mock_env, CallObjectMethodV(_, _, _))
         .Times(2)
-        .WillOnce([&](jobject obj, jmethodID, va_list) -> jobject {
+        .WillOnce([&](jobject obj, jmethodID, va_list args) -> jobject {
           EXPECT_EQ(obj, kFlutterJniObj);
+          if (variant == 1) {
+            va_list args_copy;
+            va_copy(args_copy, args);
+            EXPECT_EQ(va_arg(args_copy, jint), 1080);
+            EXPECT_EQ(va_arg(args_copy, jint), 2400);
+            va_end(args_copy);
+          }
           overlay_obj = tracker.AllocateNew<jobject>();
           return overlay_obj;
         })
@@ -592,7 +600,7 @@ TEST_F(PlatformViewAndroidJNIImplTest,
 
     auto metadata = (variant == 0)
                         ? android_jni.FlutterViewCreateOverlaySurface()
-                        : android_jni.createOverlaySurface2();
+                        : android_jni.createOverlaySurface2(1080, 2400);
     ASSERT_NE(metadata, nullptr);
     EXPECT_EQ(metadata->id, 42 + variant);
     EXPECT_EQ(from_surface_calls, 1);
@@ -600,6 +608,35 @@ TEST_F(PlatformViewAndroidJNIImplTest,
     EXPECT_EQ(tracker.frames.size(), 1u);
     EXPECT_EQ(tracker.ActiveCount(), 0u);
   }
+
+  // Null surface returned by FlutterOverlaySurface.getSurface() skips
+  // ANativeWindow_fromSurface and leaves zero leaked local refs.
+  from_surface_calls = 0;
+  jobject overlay_obj = nullptr;
+  EXPECT_CALL(mock_env, CallObjectMethodV(_, _, _))
+      .Times(2)
+      .WillOnce([&](jobject obj, jmethodID, va_list) -> jobject {
+        EXPECT_EQ(obj, kFlutterJniObj);
+        overlay_obj = tracker.AllocateNew<jobject>();
+        return overlay_obj;
+      })
+      .WillOnce([&](jobject obj, jmethodID, va_list) -> jobject {
+        EXPECT_EQ(obj, overlay_obj);
+        return nullptr;
+      });
+  EXPECT_CALL(mock_env, CallIntMethodV(_, _, _))
+      .WillOnce([&](jobject obj, jmethodID, va_list) -> jint {
+        EXPECT_EQ(obj, overlay_obj);
+        return 99;
+      });
+  auto null_surface_metadata = android_jni.createOverlaySurface2(1080, 2400);
+  ASSERT_NE(null_surface_metadata, nullptr);
+  EXPECT_EQ(null_surface_metadata->id, 99);
+  ASSERT_NE(null_surface_metadata->window.get(), nullptr);
+  EXPECT_FALSE(null_surface_metadata->window->IsValid());
+  EXPECT_EQ(from_surface_calls, 0);
+  EXPECT_EQ(tracker.frames.size(), 1u);
+  EXPECT_EQ(tracker.ActiveCount(), 0u);
 }
 
 TEST_F(PlatformViewAndroidJNIImplTest,
