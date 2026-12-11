@@ -323,13 +323,17 @@ void main() {
               platform: targetPlatform,
               buildSettings: [r'ENABLE_USER_SCRIPT_SANDBOXING=NO'],
               codesign: false,
-              expectedOutput: ['Verification complete.'],
+              expectFailure: true,
+              expectedOutput: [
+                'Profile is only supported for physical devices. Please use debug mode when running on a simulator.',
+              ],
+              unexpectedOutput: ['Verification complete.'],
             );
+            expect(pluginRegistrantLink.targetSync(), './Profile');
           }
 
-          // Switching from Profile back to Release defers the symlink update past
-          // CreateBuildDescription so FlutterAssembleTool updates the symlink, removes
-          // VMService.framework, and prompts a re-run if Xcode linked VMService.framework.
+          // Switching from Profile back to Release directly must fail with manual switch guidance
+          // and leave the symlink pointing at ./Profile.
           await _buildNativeProject(
             nativeProjectPath: nativeProject.path,
             nativeProjectName: nativeProjectName,
@@ -341,17 +345,25 @@ void main() {
             codesign: codesign,
             expectFailure: true,
             expectedOutput: [
-              'Deferring FlutterPluginRegistrant symlink update from ./Profile to ./Release until FlutterAssembleTool runs.',
-              'FlutterPluginRegistrant symlink updated to ./Release',
-              'was linked against VMService.framework from a previous Profile build',
-              'Please re-run the build so Xcode relinks without VMService.framework.',
+              'Due to Xcode caching, switching from Profile mode to Release must be done manually.',
+              'switch-to-release',
             ],
             unexpectedOutput: ['There is no XCFramework found', 'Verification complete.'],
           );
+          expect(pluginRegistrantLink.targetSync(), './Profile');
+
+          // Switch back to Release manually via the SwiftPM plugin, then re-run and verify
+          // VMService.framework is neither embedded nor linked.
+          final ProcessResult releasePluginResult = await processManager.run(<String>[
+            'swift',
+            'package',
+            'plugin',
+            '--allow-writing-to-package-directory',
+            'switch-to-release',
+          ], workingDirectory: buildDir.childDirectory('FlutterNativeIntegration').path);
+          expect(releasePluginResult.exitCode, 0, reason: releasePluginResult.stderr.toString());
           expect(pluginRegistrantLink.targetSync(), './Release');
 
-          // Re-running after the symlink update resolves Release/Package.swift and relinks
-          // without VMService.framework.
           await _buildNativeProject(
             nativeProjectPath: nativeProject.path,
             nativeProjectName: nativeProjectName,
@@ -821,13 +833,12 @@ void _verifyFilesForBuildMode({
         exists,
       );
     } else {
-      for (final slice in const <String>['ios-arm64', 'ios-arm64_x86_64-simulator']) {
-        final Directory iosVmService = vmServiceXcframework
-            .childDirectory(slice)
-            .childDirectory('VMService.framework');
-        expect(iosVmService.childFile('VMService'), exists);
-        expect(iosVmService.childFile('Info.plist'), exists);
-      }
+      final Directory iosVmService = vmServiceXcframework
+          .childDirectory('ios-arm64')
+          .childDirectory('VMService.framework');
+      expect(iosVmService.childFile('VMService'), exists);
+      expect(iosVmService.childFile('Info.plist'), exists);
+      expect(vmServiceXcframework.childDirectory('ios-arm64_x86_64-simulator'), isNot(exists));
     }
   }
   expect(

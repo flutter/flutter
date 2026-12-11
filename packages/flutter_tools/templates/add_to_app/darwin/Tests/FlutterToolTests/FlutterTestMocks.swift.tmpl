@@ -13,13 +13,12 @@ public class MockFlutterProcessManager: FlutterProcessRunner {
     self.fileManager = fileManager
   }
 
-  @discardableResult
   public func run(
     executableURL: URL,
     arguments: [String],
     env: [String: String]?,
     failOnError: Bool
-  ) throws -> String {
+  ) throws {
     let expectedProcess = expectedProcesses.remove(at: 0)
     #expect(executableURL.path == expectedProcess.expectedURL)
     #expect(arguments == expectedProcess.expectedArguments)
@@ -32,7 +31,6 @@ public class MockFlutterProcessManager: FlutterProcessRunner {
       let copiedItemName = URL(fileURLWithPath: sourcePath).lastPathComponent
       fileManager.filesExist["\(destinationDir)/\(copiedItemName)"] = true
     }
-    return expectedProcess.output
   }
 }
 
@@ -40,18 +38,11 @@ public class MockProcess {
   var expectedURL: String
   var expectedArguments: [String]
   var expectedEnv: [String: String]?
-  var output: String
 
-  init(
-    expectedURL: String,
-    expectedArguments: [String],
-    expectedEnv: [String: String]? = nil,
-    output: String = ""
-  ) {
+  init(expectedURL: String, expectedArguments: [String], expectedEnv: [String: String]? = nil) {
     self.expectedURL = expectedURL
     self.expectedArguments = expectedArguments
     self.expectedEnv = expectedEnv
-    self.output = output
   }
 }
 

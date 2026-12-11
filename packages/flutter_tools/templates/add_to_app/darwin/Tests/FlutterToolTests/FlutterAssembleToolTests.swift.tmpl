@@ -229,7 +229,6 @@ func runWithAssemble(
 @Test(
   arguments: [
     (FlutterPlatform.ios, "iphoneos26.2"),
-    (FlutterPlatform.ios, "iphonesimulator26.2"),
     (FlutterPlatform.macos, "macosx26.2"),
   ]
 )
@@ -286,7 +285,6 @@ func runVerifyBuildModeAndUpdateIfNeededCopiesVMServiceInProfileMode(
 @Test(
   arguments: [
     (FlutterPlatform.ios, "iphoneos26.2"),
-    (FlutterPlatform.ios, "iphonesimulator26.2"),
     (FlutterPlatform.macos, "macosx26.2"),
   ]
 )
@@ -321,7 +319,6 @@ func runVerifyBuildModeAndUpdateIfNeededNoOpInProfileModeWhenVMServiceAlreadyEmb
 @Test(
   arguments: [
     (FlutterPlatform.ios, "iphoneos26.2"),
-    (FlutterPlatform.ios, "iphonesimulator26.2"),
     (FlutterPlatform.macos, "macosx26.2"),
   ]
 )
@@ -465,7 +462,7 @@ func runInSandboxProfileToReleaseMismatchWithStaleVMServicePromptsCleanBuildFold
     sdkRoot: "iphoneos26.2",
     targetBuildMode: "Release"
   )
-  fixture.fileManager.symlinkDestinations[fixture.symlinkPath] = "./Profile"
+  fixture.fileManager.symlinkDestinations[fixture.symlinkPath] = "./Debug"
   fixture.fileManager.filesExist["\(fixture.packagePath)/./Release"] = true
   fixture.fileManager.filesExist[fixture.embeddedVmServicePath] = true
   fixture.setInfoPlists(builtProductsModes: ["Profile"], embeddedModes: ["Profile"])
@@ -486,37 +483,6 @@ func runInSandboxProfileToReleaseMismatchWithStaleVMServicePromptsCleanBuildFold
     #expect(!messages.contains("Please re-run."))
   }
   #expect(fixture.fileManager.symlinksCreated[fixture.symlinkPath] == "./Release")
-}
-
-@Test
-func runInSandboxUnexpectedVMServiceUpdatesStaleSymlinkAndPromptsCleanBuildFolder() async throws {
-  let fixture = VMServiceTestFixture(
-    targetPlatform: .ios,
-    sdkRoot: "iphonesimulator26.2",
-    targetBuildMode: "Debug"
-  )
-  fixture.fileManager.symlinkDestinations[fixture.symlinkPath] = "./Profile"
-  fixture.fileManager.filesExist["\(fixture.packagePath)/./Debug"] = true
-  fixture.fileManager.filesExist[fixture.embeddedVmServicePath] = true
-  fixture.setInfoPlists(builtProductsModes: ["debug"], embeddedModes: ["debug"])
-
-  do {
-    try FlutterAssembleToolHelper.runInSandbox(
-      appPath: nil,
-      packagePath: fixture.packagePath,
-      targetBuildMode: fixture.targetBuildMode,
-      targetPlatform: fixture.targetPlatform,
-      env: fixture.env(sandboxing: "YES"),
-      fileManager: fixture.fileManager
-    )
-    Issue.record("Expected XcodeErrorAndExit")
-  } catch let XcodeErrorAndExit.error(messages) {
-    let combined = messages.joined(separator: "\n")
-    #expect(combined.contains("Unexpected VMService.framework"))
-    #expect(combined.contains("Clean Build Folder"))
-    #expect(!messages.contains("Please re-run."))
-  }
-  #expect(fixture.fileManager.symlinksCreated[fixture.symlinkPath] == "./Debug")
 }
 
 @Test
@@ -552,199 +518,66 @@ func runInSandboxUnexpectedVMServiceWhenSymlinkAlreadyMatchesPromptsCleanBuildFo
 
 @Test(
   arguments: [
-    (FlutterPlatform.ios, "iphoneos26.2", true),
-    (FlutterPlatform.ios, "iphoneos26.2", false),
-    (FlutterPlatform.macos, "macosx26.2", true),
-    (FlutterPlatform.macos, "macosx26.2", false),
+    (FlutterPlatform.ios, "iphoneos26.2", "Release"),
+    (FlutterPlatform.ios, "iphonesimulator26.2", "Debug"),
+    (FlutterPlatform.macos, "macosx26.2", "Release"),
   ]
 )
-func runVerifyBuildModeAndUpdateIfNeededChecksOtoolForLinkedVMService(
+func runRejectsManualSwitchFromProfile(
   targetPlatform: FlutterPlatform,
   sdkRoot: String,
-  linksVmService: Bool
+  targetBuildMode: String
 ) async throws {
   let fixture = VMServiceTestFixture(
     targetPlatform: targetPlatform,
     sdkRoot: sdkRoot,
-    targetBuildMode: "Release"
+    targetBuildMode: targetBuildMode
   )
   fixture.fileManager.symlinkDestinations[fixture.symlinkPath] = "./Profile"
-  fixture.configurePackageFrameworks(includeVmService: false)
-  fixture.fileManager.filesExist[fixture.embeddedVmServicePath] = true
-  fixture.fileManager.filesExist[fixture.binaryPath] = true
-  fixture.setInfoPlists(builtProductsModes: ["Profile"], embeddedModes: ["Release"])
-  fixture.expectFrameworkRsyncs(includeVmService: false)
-  let otoolOutput =
-    linksVmService
-    ? "\(fixture.binaryPath):\n\t@rpath/VMService.framework/VMService (compatibility version 1.0.0)\n"
-    : "\(fixture.binaryPath):\n\t@rpath/App.framework/App (compatibility version 1.0.0)\n"
-  fixture.processManager.expectedProcesses.append(
-    MockProcess(
-      expectedURL: "/usr/bin/otool",
-      expectedArguments: ["-L", fixture.binaryPath],
-      output: otoolOutput
-    )
-  )
-
-  if linksVmService {
-    do {
-      try FlutterAssembleToolHelper.run(
-        targetBuildMode: fixture.targetBuildMode,
-        targetPlatform: targetPlatform,
-        env: fixture.env(includeExecutablePath: true),
-        fileManager: fixture.fileManager,
-        processManager: fixture.processManager
-      )
-      Issue.record("Expected XcodeErrorAndExit")
-    } catch let XcodeErrorAndExit.error(messages) {
-      let combined = messages.joined(separator: "\n")
-      #expect(combined.contains("VMService.framework"))
-      #expect(combined.contains("re-run"))
-    }
-  } else {
-    try FlutterAssembleToolHelper.run(
-      targetBuildMode: fixture.targetBuildMode,
-      targetPlatform: targetPlatform,
-      env: fixture.env(includeExecutablePath: true),
-      fileManager: fixture.fileManager,
-      processManager: fixture.processManager
-    )
-  }
-  #expect(fixture.processManager.expectedProcesses.isEmpty)
-  #expect(fixture.fileManager.symlinksCreated[fixture.symlinkPath] == "./Release")
-  #expect(fixture.fileManager.filesExist[fixture.embeddedVmServicePath] == false)
-}
-
-@Test(
-  arguments: [
-    (FlutterPlatform.ios, "iphoneos26.2", "ios/Flutter/ephemeral/flutter_native_integration.env", true),
-    (FlutterPlatform.ios, "iphoneos26.2", "ios/Flutter/ephemeral/flutter_native_integration.env", false),
-    (FlutterPlatform.macos, "macosx26.2", "macos/Flutter/ephemeral/flutter_native_integration.env", true),
-    (FlutterPlatform.macos, "macosx26.2", "macos/Flutter/ephemeral/flutter_native_integration.env", false),
-  ]
-)
-func runWithAssembleChecksOtoolForLinkedVMService(
-  targetPlatform: FlutterPlatform,
-  sdkRoot: String,
-  exportEnvRelativePath: String,
-  linksVmService: Bool
-) async throws {
-  let fixture = VMServiceTestFixture(
-    targetPlatform: targetPlatform,
-    sdkRoot: sdkRoot,
-    targetBuildMode: "Release"
-  )
-  let flutterAppPath = "/path/to/flutter_app"
-  let flutterRoot = "/path/to/flutter"
-  let appExportedEnvPath = "\(flutterAppPath)/\(exportEnvRelativePath)"
-  fixture.fileManager.symlinkDestinations[fixture.symlinkPath] = "./Profile"
-  fixture.fileManager.filesExist["\(fixture.packagePath)/./Release"] = true
-  fixture.fileManager.filesExist[flutterAppPath] = true
-  fixture.fileManager.filesExist[flutterRoot] = true
-  fixture.fileManager.filesExist[appExportedEnvPath] = true
-  fixture.fileManager.filesExist[fixture.binaryPath] = true
-  fixture.fileManager.fileContents[appExportedEnvPath] = [
-    Data("FLUTTER_ROOT=\(flutterRoot)\nFLUTTER_APPLICATION_PATH=\(flutterAppPath)\n".utf8)
-  ]
-  let otoolOutput =
-    linksVmService
-    ? "\(fixture.binaryPath):\n\t@rpath/VMService.framework/VMService (compatibility version 1.0.0)\n"
-    : "\(fixture.binaryPath):\n\t@rpath/App.framework/App (compatibility version 1.0.0)\n"
-  fixture.processManager.expectedProcesses.append(
-    contentsOf: [
-      MockProcess(
-        expectedURL: "\(flutterRoot)/bin/dart",
-        expectedArguments: [
-          "\(flutterRoot)/packages/flutter_tools/bin/xcode_backend.dart",
-          "build-add-to-app",
-          targetPlatform.rawValue,
-        ]
-      ),
-      MockProcess(
-        expectedURL: "/usr/bin/otool",
-        expectedArguments: ["-L", fixture.binaryPath],
-        output: otoolOutput
-      ),
-    ]
-  )
-
-  let env = fixture.env(
-    includeExecutablePath: true,
-    extra: [
-      "FLUTTER_APPLICATION_PATH": flutterAppPath,
-      "SRCROOT": "/path/to/native_app",
-    ]
-  )
-  if linksVmService {
-    do {
-      try FlutterAssembleToolHelper.run(
-        targetBuildMode: fixture.targetBuildMode,
-        targetPlatform: targetPlatform,
-        env: env,
-        fileManager: fixture.fileManager,
-        processManager: fixture.processManager
-      )
-      Issue.record("Expected XcodeErrorAndExit")
-    } catch let XcodeErrorAndExit.error(messages) {
-      let combined = messages.joined(separator: "\n")
-      #expect(combined.contains("VMService.framework"))
-      #expect(combined.contains("re-run"))
-    }
-  } else {
-    try FlutterAssembleToolHelper.run(
-      targetBuildMode: fixture.targetBuildMode,
-      targetPlatform: targetPlatform,
-      env: env,
-      fileManager: fixture.fileManager,
-      processManager: fixture.processManager
-    )
-  }
-  #expect(fixture.processManager.expectedProcesses.isEmpty)
-  #expect(fixture.fileManager.symlinksCreated[fixture.symlinkPath] == "./Release")
-}
-
-@Test
-func runChecksDebugDylibForLinkedVMService() async throws {
-  let fixture = VMServiceTestFixture(
-    targetPlatform: .ios,
-    sdkRoot: "iphonesimulator26.2",
-    targetBuildMode: "Debug"
-  )
-  let debugDylibPath = "\(fixture.binaryPath).debug.dylib"
-  fixture.fileManager.filesExist[fixture.binaryPath] = true
-  fixture.fileManager.filesExist[debugDylibPath] = true
-  fixture.setInfoPlists(builtProductsModes: ["debug"], embeddedModes: ["debug"])
-  fixture.processManager.expectedProcesses.append(
-    contentsOf: [
-      MockProcess(
-        expectedURL: "/usr/bin/otool",
-        expectedArguments: ["-L", fixture.binaryPath],
-        output: "\(fixture.binaryPath):\n\t@rpath/MyApp.debug.dylib (compatibility version 0.0.0)\n"
-      ),
-      MockProcess(
-        expectedURL: "/usr/bin/otool",
-        expectedArguments: ["-L", debugDylibPath],
-        output: "\(debugDylibPath):\n\t@rpath/VMService.framework/VMService (compatibility version 1.0.0)\n"
-      ),
-    ]
-  )
 
   do {
     try FlutterAssembleToolHelper.run(
-      targetBuildMode: fixture.targetBuildMode,
-      targetPlatform: fixture.targetPlatform,
-      env: fixture.env(includeExecutablePath: true),
+      targetBuildMode: targetBuildMode,
+      targetPlatform: targetPlatform,
+      env: fixture.env(),
       fileManager: fixture.fileManager,
       processManager: fixture.processManager
     )
     Issue.record("Expected XcodeErrorAndExit")
   } catch let XcodeErrorAndExit.error(messages) {
     let combined = messages.joined(separator: "\n")
-    #expect(combined.contains(debugDylibPath))
-    #expect(combined.contains("VMService.framework"))
-    #expect(combined.contains("re-run"))
+    #expect(
+      combined.contains(
+        "Due to Xcode caching, switching from Profile mode to \(targetBuildMode) must be done manually."
+      )
+    )
+    #expect(combined.contains("switch-to-\(targetBuildMode.lowercased())"))
   }
-  #expect(fixture.processManager.expectedProcesses.isEmpty)
+  #expect(fixture.fileManager.symlinksCreated.isEmpty)
+}
+
+@Test(arguments: ["Profile", "Release"])
+func runRejectsNonDebugOnIOSSimulator(targetBuildMode: String) async throws {
+  let fixture = VMServiceTestFixture(
+    targetPlatform: .ios,
+    sdkRoot: "iphonesimulator26.2",
+    targetBuildMode: targetBuildMode
+  )
+
+  do {
+    try FlutterAssembleToolHelper.run(
+      targetBuildMode: targetBuildMode,
+      targetPlatform: .ios,
+      env: fixture.env(),
+      fileManager: fixture.fileManager,
+      processManager: fixture.processManager
+    )
+    Issue.record("Expected XcodeErrorAndExit")
+  } catch let XcodeErrorAndExit.error(messages) {
+    let combined = messages.joined(separator: "\n")
+    #expect(combined.contains("\(targetBuildMode) is only supported for physical devices"))
+  }
+  #expect(fixture.fileManager.symlinksCreated.isEmpty)
 }
 
 @Test
@@ -1197,7 +1030,7 @@ private struct VMServiceTestFixture {
       : "Flutter.framework/Info.plist"
   }
 
-  var expectedSlice: String {
+  var expectedPlatformDir: String {
     if targetPlatform == .macos {
       return "macos-arm64_x86_64"
     }
@@ -1213,12 +1046,6 @@ private struct VMServiceTestFixture {
   var frameworksDir: String {
     targetPlatform == .macos ? "MyApp.app/Contents/Frameworks" : "MyApp.app/Frameworks"
   }
-
-  var executablePath: String {
-    targetPlatform == .macos ? "MyApp.app/Contents/MacOS/MyApp" : "MyApp.app/MyApp"
-  }
-
-  var binaryPath: String { "\(buildDir)/\(executablePath)" }
 
   var packagePath: String { "/path/to/SwiftPackages/FlutterNativeIntegration" }
 
@@ -1236,7 +1063,7 @@ private struct VMServiceTestFixture {
       let xcframeworkPath = "\(packagePath)/\(targetBuildMode)/Frameworks/\(name).xcframework"
       fileManager.filesExist[xcframeworkPath] = true
       fileManager.filesInDirectory[xcframeworkPath] = [
-        URL(fileURLWithPath: "\(xcframeworkPath)/\(expectedSlice)")
+        URL(fileURLWithPath: "\(xcframeworkPath)/\(expectedPlatformDir)")
       ]
     }
   }
@@ -1272,7 +1099,7 @@ private struct VMServiceTestFixture {
             "-av", "--delete", "--filter", "- .DS_Store/",
           ] + extraArgs + [
             "--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r",
-            "\(xcframeworkPath)/\(expectedSlice)/\(name).framework",
+            "\(xcframeworkPath)/\(expectedPlatformDir)/\(name).framework",
             "\(buildDir)/\(frameworksDir)",
           ]
         )
@@ -1280,12 +1107,8 @@ private struct VMServiceTestFixture {
     }
   }
 
-  func env(
-    sandboxing: String = "NO",
-    includeExecutablePath: Bool = false,
-    extra: [String: String] = [:]
-  ) -> [String: String] {
-    var base: [String: String] = [
+  func env(sandboxing: String = "NO") -> [String: String] {
+    return [
       "SDKROOT": sdkRoot,
       "BUILT_PRODUCTS_DIR": buildDir,
       "TARGET_BUILD_DIR": buildDir,
@@ -1293,12 +1116,5 @@ private struct VMServiceTestFixture {
       "ENABLE_USER_SCRIPT_SANDBOXING": sandboxing,
       "FLUTTER_NATIVE_INTEGRATION_PACKAGE_PATH": packagePath,
     ]
-    if includeExecutablePath {
-      base["EXECUTABLE_PATH"] = executablePath
-    }
-    for (key, value) in extra {
-      base[key] = value
-    }
-    return base
   }
 }

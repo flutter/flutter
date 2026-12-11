@@ -1183,7 +1183,7 @@ class AppFrameworkAndNativeAssetsDependencies {
           '$_appBinaryName.framework',
         );
         appFrameworks.add(appFramework);
-        if (buildInfo.isProfile) {
+        if (buildInfo.isProfile && sdk.sdkType != EnvironmentType.simulator) {
           final Directory vmServiceFramework = outputBuildDirectory.childDirectory(
             '$_vmServiceBinaryName.framework',
           );
@@ -1202,7 +1202,7 @@ class AppFrameworkAndNativeAssetsDependencies {
         buildMode: buildInfo.mode,
       );
 
-      if (buildInfo.isProfile) {
+      if (buildInfo.isProfile && vmServiceFrameworks.isNotEmpty) {
         await _produceXCFramework(
           frameworks: vmServiceFrameworks,
           frameworkBinaryName: _vmServiceBinaryName,

@@ -1335,9 +1335,6 @@ let package = Package(
         generatedAppSimulatorFramework.childFile('flutter_assets/NativeAssetsManifest.json')
           ..createSync(recursive: true)
           ..writeAsStringSync('{"native-assets":{}}');
-        final Directory generatedVmServiceSimulatorFramework = cacheDirectory.childDirectory(
-          'Profile/iphonesimulator/VMService.framework',
-        )..createSync(recursive: true);
         final Directory generatedReleaseAppFramework = cacheDirectory.childDirectory(
           'Release/iphoneos/App.framework',
         )..createSync(recursive: true);
@@ -1382,8 +1379,6 @@ let package = Package(
               '-create-xcframework',
               '-framework',
               generatedVmServiceFramework.path,
-              '-framework',
-              generatedVmServiceSimulatorFramework.path,
               '-output',
               '$profileFrameworksDirectoryPath/VMService.xcframework',
             ],

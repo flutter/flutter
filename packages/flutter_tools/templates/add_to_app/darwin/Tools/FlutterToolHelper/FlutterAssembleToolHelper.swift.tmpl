@@ -39,6 +39,13 @@ public class FlutterAssembleToolHelper {
       env: env,
       key: "FLUTTER_NATIVE_INTEGRATION_PACKAGE_PATH"
     )
+    try FlutterToolHelper.validateBuildMode(
+      targetBuildMode: targetBuildMode,
+      targetPlatform: targetPlatform,
+      integrationPackagePath: packagePath,
+      env: env,
+      fileManager: fileManager
+    )
 
     if sandboxing == "YES" {
       try runInSandbox(
@@ -65,27 +72,17 @@ public class FlutterAssembleToolHelper {
         fileManager: fileManager,
         processManager: processManager
       )
-    } else {
-      try verifyBuildModeAndUpdateIfNeeded(
-        packagePath: packagePath,
-        targetBuildMode: targetBuildMode,
-        targetPlatform: targetPlatform,
-        env: env,
-        fileManager: fileManager,
-        processManager: processManager
-      )
+      return
     }
-    try verifyVmServiceNotLinked(
+
+    try verifyBuildModeAndUpdateIfNeeded(
+      packagePath: packagePath,
       targetBuildMode: targetBuildMode,
+      targetPlatform: targetPlatform,
       env: env,
       fileManager: fileManager,
       processManager: processManager
     )
-    if appPath == nil {
-      FlutterToolHelper.xcodeNote(
-        message: "Verification complete."
-      )
-    }
   }
 
   /// Verify the Flutter framework build mode, throwing guided error if the build mode is incorrect.
@@ -129,18 +126,6 @@ public class FlutterAssembleToolHelper {
         fileManager: fileManager
       )
     } catch XcodeErrorAndExit.error(let errorMessages) {
-      // On iOS Simulator, Debug and Profile both use a debug Flutter.framework, so switching
-      // Profile -> Debug only fails here while the symlink may still point at ./Profile.
-      if errorMessages.contains(where: {
-        $0.contains("Unexpected VMService.framework")
-      }) {
-        try FlutterToolHelper.updateSymlink(
-          targetBuildMode: targetBuildMode,
-          integrationPackagePath: packagePath,
-          fileManager: fileManager
-        )
-        throw XcodeErrorAndExit.error(errorMessages)
-      }
       let mismatchError = errorMessages.contains(where: {
         $0.range(of: "build mode does not match", options: .caseInsensitive)
           != nil
@@ -179,15 +164,12 @@ public class FlutterAssembleToolHelper {
           "To avoid this error when switching build modes, you can set ENABLE_USER_SCRIPT_SANDBOXING=NO.",
           "Or you can complete one of the following actions before building:",
         ]
-          + pluginInstructions(
+          + FlutterToolHelper.pluginInstructions(
             targetBuildMode: targetBuildMode,
             packagePath: packagePath
           )
       )
     }
-    FlutterToolHelper.xcodeNote(
-      message: "Verification complete."
-    )
   }
 
   /// Verifies that the Flutter framework has the correct build mode.
@@ -248,6 +230,10 @@ public class FlutterAssembleToolHelper {
       targetBuildMode: targetBuildMode,
       fileManager: fileManager
     )
+
+    FlutterToolHelper.xcodeNote(
+      message: "Verification complete."
+    )
   }
 
   /// Verifies that `VMService.framework` is embedded if and only if building in Profile mode.
@@ -277,7 +263,7 @@ public class FlutterAssembleToolHelper {
           "Expected VMService.framework to be embedded for \(targetBuildMode) at \(embeddedVmServiceFrameworkPath).",
           "Please complete one of the following:",
         ]
-          + pluginInstructions(
+          + FlutterToolHelper.pluginInstructions(
             targetBuildMode: targetBuildMode,
             packagePath: packagePath
           )
@@ -346,23 +332,12 @@ public class FlutterAssembleToolHelper {
           "Expected \(targetBuildMode) but found \(actualBuildMode) for \(frameworkInfoPlistURL.path).",
           "Please complete one of the following:",
         ]
-          + pluginInstructions(
+          + FlutterToolHelper.pluginInstructions(
             targetBuildMode: targetBuildMode,
             packagePath: packagePath
           )
       )
     }
-  }
-
-  private static func pluginInstructions(targetBuildMode: String, packagePath: String) -> [String] {
-    return [
-      "   1) Right click on FlutterNativeIntegration in Xcode's Project Navigator and select "
-        + "\"Switch to \(targetBuildMode) Mode\".",
-      "   or",
-      "   2) Run the following in a terminal:",
-      "       cd \(packagePath)",
-      "       swift package plugin --allow-writing-to-package-directory switch-to-\(targetBuildMode.lowercased())",
-    ]
   }
 
   /// Determines the path to the framework's Info.plist.
@@ -541,49 +516,6 @@ public class FlutterAssembleToolHelper {
         env: env,
         fileManager: fileManager
       )
-    }
-  }
-
-  /// Verifies that the built app executable (and any Xcode 16+ `.debug.dylib`) is not linked
-  /// against `VMService.framework` in non-Profile builds.
-  ///
-  /// When switching from Profile to Debug or Release, Xcode resolves SwiftPM package dependencies
-  /// before running build phase scripts, so the app binary may still contain an `LC_LOAD_DYLIB`
-  /// entry for `VMService.framework` even after `VMService.framework` is removed from the app
-  /// bundle.
-  private static func verifyVmServiceNotLinked(
-    targetBuildMode: String,
-    env: [String: String],
-    fileManager: FlutterToolsFileManager,
-    processManager: FlutterProcessRunner
-  ) throws {
-    guard targetBuildMode.lowercased() != "profile",
-      let executablePath = env["EXECUTABLE_PATH"],
-      !executablePath.isEmpty
-    else {
-      return
-    }
-    let targetBuildDir = try FlutterToolHelper.findOrExit(
-      env: env,
-      key: "TARGET_BUILD_DIR"
-    )
-    let binaryPath = "\(targetBuildDir)/\(executablePath)"
-    for candidatePath in [binaryPath, "\(binaryPath).debug.dylib"] {
-      guard fileManager.fileExists(atPath: candidatePath) else {
-        continue
-      }
-      let output = try processManager.run(
-        executableURL: URL(fileURLWithPath: "/usr/bin/otool"),
-        arguments: ["-L", candidatePath],
-        env: nil,
-        failOnError: true
-      )
-      if output.contains("VMService.framework") {
-        throw XcodeErrorAndExit.error([
-          "The app binary at \(candidatePath) was linked against VMService.framework from a previous Profile build.",
-          "Please re-run the build so Xcode relinks without VMService.framework.",
-        ])
-      }
     }
   }
 
