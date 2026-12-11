@@ -407,9 +407,10 @@ Future<int> _builderOutputs(
 
 /// Writes (or, with [check], compares) lib/web_ui/felt_config.bzl from
 /// lib/web_ui/test/felt_config.yaml, the test fonts of felt's copy step
-/// (dev/steps/copy_artifacts_step.dart) and the keys felt's run step gives
-/// its Skia Gold client (dev/steps/run_suite_step.dart); returns the number
-/// of failures.
+/// (dev/steps/copy_artifacts_step.dart), the keys felt's run step gives
+/// its Skia Gold client (dev/steps/run_suite_step.dart) and whether a browser's
+/// driver takes screenshots (dev/browser.dart, dev/firefox.dart,
+/// dev/edge.dart); returns the number of failures.
 Future<int> _feltOutputs(String root, {required String? buildifier, required bool check}) async {
   final String webUiDir = p.join(root, 'flutter/lib/web_ui');
   final yaml = File(p.join(webUiDir, 'test/felt_config.yaml'));
@@ -439,6 +440,24 @@ Future<int> _feltOutputs(String root, {required String? buildifier, required boo
     );
     return 1;
   }
+  final browserBase = File(p.join(webUiDir, 'dev/browser.dart'));
+  try {
+    FeltConfig.checkScreenshots(
+      base: browserBase.readAsStringSync(),
+      drivers: <String, String>{
+        for (final String browser in FeltConfig.noScreenshotBrowsers)
+          browser: File(p.join(webUiDir, 'dev/$browser.dart')).readAsStringSync(),
+      },
+    );
+  } on FormatException catch (e) {
+    stderr.writeln(
+      'error: ${p.relative(p.dirname(browserBase.path), from: root)}: ${e.message} '
+      '(felt_config.bzl gives the suites of a browser felt takes no screenshots of no gold_keys, '
+      'and build_defs/repositories/gold.bzl then fetches no baselines for them; '
+      "tools/gn_to_bazel's lib/src/felt_config.dart reads the drivers)",
+    );
+    return 1;
+  }
   String content;
   try {
     content = FeltConfig.parse(yaml.readAsStringSync(), testFonts: testFonts).toStarlark();
@@ -453,8 +472,9 @@ Future<int> _feltOutputs(String root, {required String? buildifier, required boo
     if (!bzl.existsSync() || bzl.readAsStringSync() != content) {
       stderr.writeln(
         '$relative is out of date with respect to flutter/lib/web_ui/test/felt_config.yaml, '
-        'flutter/lib/web_ui/dev/steps/copy_artifacts_step.dart or '
-        'flutter/lib/web_ui/dev/steps/run_suite_step.dart; rerun tools/gn_to_bazel',
+        'flutter/lib/web_ui/dev/steps/copy_artifacts_step.dart, '
+        "flutter/lib/web_ui/dev/steps/run_suite_step.dart or the browsers' drivers; "
+        'rerun tools/gn_to_bazel',
       );
       return 1;
     }
@@ -464,7 +484,7 @@ Future<int> _feltOutputs(String root, {required String? buildifier, required boo
   stdout.writeln(
     'flutter/lib/web_ui/test/felt_config.yaml, '
     'flutter/lib/web_ui/dev/steps/copy_artifacts_step.dart, '
-    'flutter/lib/web_ui/dev/steps/run_suite_step.dart -> $relative',
+    "flutter/lib/web_ui/dev/steps/run_suite_step.dart, the browsers' drivers -> $relative",
   );
   return 0;
 }

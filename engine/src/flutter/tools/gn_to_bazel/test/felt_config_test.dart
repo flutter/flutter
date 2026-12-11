@@ -500,14 +500,10 @@ class RunSuiteStep implements PipelineStep {
         'Renderer': 'canvaskit',
         'WebParagraph': 'true',
       });
-      // Every browser's baselines are Linux's.
-      expect(config.goldKeys('firefox-skwasm'), <String, String>{
-        'Platform': 'linux',
-        'Browser': 'firefox',
-        'Wasm': 'true',
-        'Renderer': 'skwasm_st',
-        'CanvasKitVariant': 'full',
-      });
+      // A browser felt takes no screenshots of has no keys, though felt makes
+      // a client for its suites.
+      expect(FeltConfig.noScreenshotBrowsers, <String>{'firefox', 'edge'});
+      expect(config.goldKeys('firefox-skwasm'), isNull);
       // No client: Safari, and a bundle of several compile configurations.
       expect(config.goldKeys('safari-canvaskit'), isNull);
       expect(config.goldKeys('chrome-fallbacks'), isNull);
@@ -644,6 +640,101 @@ class RunSuiteStep implements PipelineStep {
       expect(config.goldKeys('chrome-dart2js-webparagraph-ui')!['WebParagraph'], 'true');
       expect(config.goldKeys('safari-dart2js-canvaskit-ui'), isNull);
       expect(config.goldKeys('chrome-fallbacks'), isNull);
+    });
+  });
+
+  group('FeltConfig.checkScreenshots', () {
+    // felt's browser drivers, as far as screenshots go (dev/browser.dart,
+    // dev/firefox.dart, dev/edge.dart).
+    const base = '''
+abstract class Browser {
+  /// Returns whether this browser supports taking screenshots
+  bool get supportsScreenshots => false;
+
+  Future<Image> captureScreenshot(math.Rectangle<num> region) =>
+      throw Exception('This browser does not support screenshots');
+}
+''';
+    const firefox = '''
+class Firefox extends Browser {
+  factory Firefox(Uri url, BrowserInstallation installation, {bool debug = false}) {}
+}
+''';
+    const edge = '''
+class Edge extends Browser {
+  factory Edge(Uri url) {}
+}
+''';
+    const drivers = <String, String>{'firefox': firefox, 'edge': edge};
+
+    void refused(String message, {String base = base, Map<String, String> drivers = drivers}) {
+      expect(
+        () => FeltConfig.checkScreenshots(base: base, drivers: drivers),
+        throwsA(
+          isA<FormatException>().having((FormatException e) => e.message, 'message', message),
+        ),
+        reason: message,
+      );
+    }
+
+    test('drivers that leave the base class to say no are accepted', () {
+      FeltConfig.checkScreenshots(base: base, drivers: drivers);
+    });
+
+    test('a base class that says anything else is refused', () {
+      refused(
+        'Browser no longer says `bool get supportsScreenshots => false;`',
+        base: base.replaceFirst('=> false;', '=> true;'),
+      );
+      refused(
+        'Browser no longer says `bool get supportsScreenshots => false;`',
+        base: base.replaceFirst('supportsScreenshots', 'takesScreenshots'),
+      );
+    });
+
+    test('a driver that begins to say whether it takes screenshots is refused, by name', () {
+      refused(
+        "firefox's driver now says whether it takes screenshots (supportsScreenshots)",
+        drivers: <String, String>{
+          ...drivers,
+          'firefox': firefox.replaceFirst(
+            'factory Firefox',
+            '@override\n  bool get supportsScreenshots => Platform.isLinux;\n\n  factory Firefox',
+          ),
+        },
+      );
+      refused(
+        "edge's driver no longer has a class that extends Browser",
+        drivers: <String, String>{
+          ...drivers,
+          'edge': edge.replaceFirst('extends Browser', 'extends WebDriverBrowser'),
+        },
+      );
+      refused('there is no driver for edge', drivers: <String, String>{'firefox': firefox});
+    });
+
+    test("reads the engine's own drivers, and its Firefox suites have no keys", () {
+      final String dev = p.normalize(
+        p.join(Directory.current.path, '..', '..', 'lib', 'web_ui', 'dev'),
+      );
+      FeltConfig.checkScreenshots(
+        base: File(p.join(dev, 'browser.dart')).readAsStringSync(),
+        drivers: <String, String>{
+          for (final String browser in FeltConfig.noScreenshotBrowsers)
+            browser: File(p.join(dev, '$browser.dart')).readAsStringSync(),
+        },
+      );
+      final config = FeltConfig.parse(
+        File(p.join(dev, '..', 'test', 'felt_config.yaml')).readAsStringSync(),
+      );
+      final firefoxSuites = <String>[
+        for (final MapEntry<String, FeltTestSuite> suite in config.testSuites.entries)
+          if (config.runConfigs[suite.value.runConfig]!.browser == 'firefox') suite.key,
+      ];
+      expect(firefoxSuites, isNotEmpty);
+      for (final suite in firefoxSuites) {
+        expect(config.goldKeys(suite), isNull, reason: suite);
+      }
     });
   });
 
