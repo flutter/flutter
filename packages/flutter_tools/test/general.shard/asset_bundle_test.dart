@@ -369,7 +369,8 @@ flutter:
       expect(bundle.needsBuild(), false);
 
       // Only the declaration changes. The asset still exists on disk.
-      final DateTime modifiedTime = pubspec.lastModifiedSync().add(const Duration(hours: 1));
+      final DateTime originalModifiedTime = pubspec.lastModifiedSync();
+      final DateTime modifiedTime = originalModifiedTime.add(const Duration(hours: 1));
       pubspec
         ..writeAsStringSync('name: my_app')
         ..setLastModifiedSync(modifiedTime);
@@ -384,8 +385,8 @@ flutter:
         bundle.entries.keys,
         unorderedEquals(<String>['AssetManifest.bin', 'FontManifest.json', 'NOTICES.Z']),
       );
-      // Restore real time after simulating the pubspec edit.
-      pubspec.setLastModifiedSync(DateTime.fromMillisecondsSinceEpoch(0));
+      // Restore the original mtime so needsBuild() checks the directory removal.
+      pubspec.setLastModifiedSync(originalModifiedTime);
       testFileSystem
           .directory(testFileSystem.path.join('assets', 'foo'))
           .deleteSync(recursive: true);

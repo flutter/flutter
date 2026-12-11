@@ -253,7 +253,7 @@ class ManifestAssetBundle implements AssetBundle {
 
   // Exact filenames from the app's wildcard declarations, before platform
   // filtering. A case-only rename can preserve both mtime and old-path lookup.
-  Map<String, Set<String>> _wildcardDirectories = <String, Set<String>>{};
+  var _wildcardDirectories = <String, Set<String>>{};
 
   // HotRunner builds the same bundle once for each target before syncing it.
   final _fileKeysByTarget = <TargetPlatform, Set<String>>{};
@@ -296,7 +296,6 @@ class ManifestAssetBundle implements AssetBundle {
       return true;
     }
 
-    final listedFiles = <String>{};
     for (final MapEntry(key: directoryPath, value: filenames) in _wildcardDirectories.entries) {
       final Directory directory = _fileSystem.directory(directoryPath);
       if (!directory.existsSync()) {
@@ -308,7 +307,6 @@ class ManifestAssetBundle implements AssetBundle {
             file.statSync().modified.isAfter(lastBuildTimestamp)) {
           return true;
         }
-        listedFiles.add(file.path);
         fileCount++;
       }
       if (fileCount != filenames.length) {
@@ -316,12 +314,9 @@ class ManifestAssetBundle implements AssetBundle {
       }
     }
 
-    // Wildcard listings above already accounted for their immediate files.
     return entries.values.any((AssetBundleEntry entry) {
       final DevFSContent content = entry.content;
-      return content is DevFSFileContent &&
-          !listedFiles.contains(content.file.path) &&
-          !content.file.existsSync();
+      return content is DevFSFileContent && !content.file.existsSync();
     });
   }
 
@@ -1266,6 +1261,8 @@ class ManifestAssetBundle implements AssetBundle {
         transformers: transformers,
       );
       if (packageAsset == null) {
+        // Keep this missing directory so needsBuild() retries and the build
+        // adds the wildcard depfile sentinel to keep Gradle rerunning the task.
         wildcardDirectories?[localDirectoryPath] = <String>{};
         return;
       }
