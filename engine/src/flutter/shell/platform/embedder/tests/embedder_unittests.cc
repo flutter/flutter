@@ -3471,7 +3471,7 @@ TEST_F(EmbedderTest, KeyDataIsCorrectlySerialized) {
       .logical = 0x00000000061,
       .character = "A",
       .synthesized = false,
-      .device_type = kFlutterKeyEventDeviceTypeKeyboard,
+      .device_type = kFlutterKeyEventDeviceTypeDirectionalPad,
   };
   platform_task_runner->PostTask([&]() {
     FlutterEngineSendKeyEvent(engine.get(), &down_event_upper_a, nullptr,
@@ -3511,7 +3511,7 @@ TEST_F(EmbedderTest, KeyDataIsCorrectlySerialized) {
       .logical = 0x00000000063,
       .character = nullptr,
       .synthesized = true,
-      .device_type = kFlutterKeyEventDeviceTypeKeyboard,
+      .device_type = kFlutterKeyEventDeviceTypeHdmi,
   };
   platform_task_runner->PostTask([&]() {
     FlutterEngineSendKeyEvent(engine.get(), &up_event, nullptr, nullptr);
