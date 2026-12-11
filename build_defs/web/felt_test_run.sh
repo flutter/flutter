@@ -35,6 +35,15 @@
 # Gold, does not reach it from a test without the network, and compares
 # nothing.
 #
+# The screenshots recorded instead: with WEB_UI_SCREENSHOT_RECORDS felt
+# compares none. It writes each one, with the parameters of its comparison
+# (`<name>.png` and `<name>.png.json`), to the test's outputs under
+# screenshots/ and passes, as it does on a bot, where it sends each one to
+# Gold on the spot (--record-screenshots; with --offline, under which felt
+# makes its Skia Gold client without looking for Gold). What sends them to
+# Flutter Gold afterwards reads them there (lib/web_ui's
+# dev/send_screenshots.dart).
+#
 # Usage, from the runfiles' main directory, where Bazel starts a test:
 #   felt_test_run.sh <dart> <package> <web tests> <bundle> <suite> [felt's arguments...]
 #     dart:      the Dart VM, by absolute path
@@ -121,6 +130,9 @@ link_entries "$(dirname "$runfiles")" "$tree"
 
 cd "$main/$package"
 felt=("$dart" --packages="$main/$package/.dart_tool/package_config.json" dev/felt.dill test --run --suite="$suite")
+if [[ -n "${WEB_UI_SCREENSHOT_RECORDS:-}" ]]; then
+  exec "${felt[@]}" --offline --record-screenshots="${TEST_UNDECLARED_OUTPUTS_DIR:-$temporary}/screenshots" "$@"
+fi
 gold="${WEB_UI_GOLD_BASELINES:-}"
 if [[ -z "$gold" ]]; then
   exec "${felt[@]}" "$@"
