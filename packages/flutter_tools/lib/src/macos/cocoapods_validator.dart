@@ -80,3 +80,8 @@ class CocoaPodsValidator extends DoctorValidator {
     return ValidationResult(status, messages);
   }
 }
+
+/// Provides access to [CocoaPodsValidator].
+abstract interface class CocoaPodsValidatorProvider {
+  CocoaPodsValidator get cocoapodsValidator;
+}

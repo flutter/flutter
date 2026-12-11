@@ -14,6 +14,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/android_common.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -70,7 +71,7 @@ flutter:
       androidBuilder: FakeAndroidBuilder(),
       androidContext: androidContext,
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
     );
 
     expect(
@@ -95,7 +96,7 @@ flutter:
       androidBuilder: FakeAndroidBuilder(),
       androidContext: androidContext,
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(analytics: fakeAnalytics, toolContext: toolContext),
     );
 
     await createTestCommandRunner(command, fakeAnalytics).run(const <String>['aar', '--no-pub']);
@@ -125,7 +126,7 @@ flutter:
       androidBuilder: FakeAndroidBuilder(),
       androidContext: FakeAndroidContext(),
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
     );
 
     expect(

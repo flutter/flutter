@@ -12,6 +12,7 @@ import 'package:flutter_tools/src/ios/code_signing.dart';
 import 'package:flutter_tools/src/project.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fakes.dart';
 
 void main() {
@@ -28,7 +29,9 @@ void main() {
         appleContext: FakeAppleContext(),
         buildSystem: FakeBuildSystem(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(logger: BufferLogger.test()),
+        ),
         verboseHelp: false,
       );
 
@@ -53,7 +56,9 @@ void main() {
         appleContext: FakeAppleContext(),
         buildSystem: FakeBuildSystem(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(logger: BufferLogger.test()),
+        ),
         verboseHelp: false,
       );
 
@@ -85,7 +90,9 @@ void main() {
         appleContext: FakeAppleContext(),
         buildSystem: FakeBuildSystem(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(logger: BufferLogger.test()),
+        ),
         verboseHelp: false,
       );
 
@@ -108,7 +115,9 @@ void main() {
         appleContext: FakeAppleContext(),
         buildSystem: FakeBuildSystem(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(logger: BufferLogger.test()),
+        ),
         verboseHelp: false,
       );
 
@@ -132,7 +141,9 @@ void main() {
         appleContext: FakeAppleContext(),
         buildSystem: FakeBuildSystem(),
         templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(logger: BufferLogger.test()),
+        ),
         verboseHelp: false,
       );
 

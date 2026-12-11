@@ -21,6 +21,7 @@ import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
@@ -260,10 +261,16 @@ void main() {
         terminal: terminal,
       );
       final command = ConfigCommand(
-        androidContext: FakeAndroidContext(),
-        extensionManager: activeManager,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
+        context: TestConfigCommandContext(
+          config: hostConfig,
+          extensionManager: activeManager,
+          featureFlags: featureFlags,
+          fs: fs,
+          logger: logger,
+          platform: platform,
+          stdio: stdio,
+          terminal: terminal,
+        ),
       );
       return TestFlutterCommandRunner(
         extensionManager: activeManager,
@@ -281,10 +288,13 @@ void main() {
       );
 
       final command = ConfigCommand(
-        androidContext: FakeAndroidContext(),
-        extensionManager: manager,
-        featureFlags: featureFlags,
-        toolContext: FakeToolContext(config: hostConfig, fs: fs, logger: logger),
+        context: TestConfigCommandContext(
+          config: hostConfig,
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          fs: fs,
+          logger: logger,
+        ),
       );
       createTestCommandRunner(command, null, null, featureFlags);
       await command.initializeDynamicOptions();

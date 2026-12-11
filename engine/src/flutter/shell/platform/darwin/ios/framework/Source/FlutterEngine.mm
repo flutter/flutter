@@ -42,6 +42,7 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/platform_message_response_darwin.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/vsync_waiter_ios.h"
 #import "flutter/shell/platform/darwin/ios/platform_view_ios.h"
+#include "flutter/shell/platform/darwin/ios/pointer_event_conversion.h"
 
 FLUTTER_ASSERT_ARC
 
@@ -386,6 +387,16 @@ NSString* const kFlutterApplicationRegistrarKey = @"io.flutter.flutter.applicati
   if (vsync_waiter_ios) {
     vsync_waiter_ios->SetDispatchingEvent(false);
   }
+}
+
+- (void)dispatchPointerEvents:(const FlutterIOSPointerEvent*)events count:(size_t)count {
+  FML_DCHECK(events != nullptr || count == 0);
+  if (events == nullptr || count == 0) {
+    return;
+  }
+  // Do not inline: test fakes intercept this call.
+  [self
+      dispatchPointerDataPacket:flutter::ConvertIOSPointerEventsToPointerDataPacket(events, count)];
 }
 
 - (BOOL)platformViewShouldAcceptTouchAtTouchBeganLocation:(flutter::PointData)location
@@ -1522,37 +1533,11 @@ NSString* const kFlutterApplicationRegistrarKey = @"io.flutter.flutter.applicati
 
   configuration.SetEngineId(result.engineIdentifier);
 
-  fml::WeakPtr<flutter::PlatformView> platform_view = self.shell.GetPlatformView();
-  FML_DCHECK(platform_view);
-  // Static-cast safe since this class always creates PlatformViewIOS instances.
-  flutter::PlatformViewIOS* ios_platform_view =
-      static_cast<flutter::PlatformViewIOS*>(platform_view.get());
-  std::shared_ptr<flutter::IOSContext> context = ios_platform_view->GetIosContext();
-  FML_DCHECK(context);
+  std::unique_ptr<flutter::Shell> shell =
+      [result.backend spawnShellFromBackend:self.backend
+                           runConfiguration:std::move(configuration)
+                               initialRoute:initialRoute];
 
-  // Lambda captures by pointers to ObjC objects are fine here because the
-  // create call is synchronous.
-  flutter::Shell::CreateCallback<flutter::PlatformView> on_create_platform_view =
-      [result, context](flutter::Shell& shell) {
-        [result recreatePlatformViewsController];
-        result.platformViewsController.taskRunner = [[FlutterFMLTaskRunner alloc]
-            initWithTaskRunner:shell.GetTaskRunners().GetPlatformTaskRunner()];
-        return std::make_unique<flutter::PlatformViewIOS>(
-            shell, context, result.platformViewsController, shell.GetTaskRunners());
-      };
-
-  flutter::Shell::CreateCallback<flutter::Rasterizer> on_create_rasterizer =
-      [](flutter::Shell& shell) { return std::make_unique<flutter::Rasterizer>(shell); };
-
-  std::string cppInitialRoute;
-  if (initialRoute) {
-    cppInitialRoute = [initialRoute UTF8String];
-  }
-
-  std::unique_ptr<flutter::Shell> shell = self.shell.Spawn(
-      std::move(configuration), cppInitialRoute, on_create_platform_view, on_create_rasterizer);
-
-  [result.backend inheritThreadHostFromShell:self.backend];
   result->_isGpuDisabled = _isGpuDisabled;
   [result setUpShell:std::move(shell) withVMServicePublication:NO];
   return result;
