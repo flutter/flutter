@@ -29,12 +29,11 @@ final class TouchInterceptingView: UIView {
 
   /// The recognizer that delays touches from reaching the embedded view until the framework
   /// accepts or rejects the gesture.
-  ///
-  /// This is nil only for views created with `init(frame:)`, which is used by tests.
-  private var delayingRecognizer: DelayingGestureRecognizer?
+  private let delayingRecognizer: DelayingGestureRecognizer
 
   /// Creates a view that wraps `embeddedView` and handles its gestures according to
   /// `blockingPolicy`.
+  @objc(initWithEmbeddedView:platformViewsController:gestureRecognizersBlockingPolicy:)
   init(
     embeddedView: UIView, platformViewsController: PlatformViewsController,
     gestureRecognizersBlockingPolicy blockingPolicy:
@@ -44,17 +43,14 @@ final class TouchInterceptingView: UIView {
     self.platformViewsController = platformViewsController
     self.flutterViewController = platformViewsController.flutterViewController
     self.blockingPolicy = blockingPolicy
+    let forwardingRecognizer = ForwardingGestureRecognizer(
+      platformViewsController: platformViewsController)
+    delayingRecognizer = DelayingGestureRecognizer(forwardingRecognizer: forwardingRecognizer)
     super.init(frame: embeddedView.frame)
 
     isMultipleTouchEnabled = true
     embeddedView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     addSubview(embeddedView)
-
-    let forwardingRecognizer = ForwardingGestureRecognizer(
-      target: self, platformViewsController: platformViewsController)
-    let delayingRecognizer = DelayingGestureRecognizer(
-      target: self, forwardingRecognizer: forwardingRecognizer)
-    self.delayingRecognizer = delayingRecognizer
 
     // For hit test, don't block gestures using delaying recognizer. However, we still forward
     // touches so Flutter can process it in its gesture arena (e.g. dismiss a drop-down menu when
@@ -63,12 +59,6 @@ final class TouchInterceptingView: UIView {
       addGestureRecognizer(delayingRecognizer)
     }
     addGestureRecognizer(forwardingRecognizer)
-  }
-
-  /// Creates a view with no embedded view or gesture recognizers, for tests.
-  override init(frame: CGRect) {
-    blockingPolicy = FlutterPlatformViewGestureRecognizersBlockingPolicyEager
-    super.init(frame: frame)
   }
 
   required init?(coder: NSCoder) {
@@ -82,12 +72,8 @@ final class TouchInterceptingView: UIView {
   /// touches. Recreating the recognizer resets its state.
   /// See: https://github.com/flutter/flutter/issues/136244
   func forceResetForwardingGestureRecognizerState() {
-    guard let delayingRecognizer else {
-      return
-    }
     let oldForwardingRecognizer = delayingRecognizer.forwardingRecognizer
-    guard let newForwardingRecognizer = oldForwardingRecognizer.recreateRecognizer(withTarget: self)
-    else {
+    guard let newForwardingRecognizer = oldForwardingRecognizer.recreateRecognizer() else {
       return
     }
     delayingRecognizer.forwardingRecognizer = newForwardingRecognizer
@@ -97,7 +83,7 @@ final class TouchInterceptingView: UIView {
 
   /// Stops delaying any active touch sequence, and lets it reach the embedded view.
   func releaseGesture() {
-    delayingRecognizer?.state = .failed
+    delayingRecognizer.state = .failed
   }
 
   /// Prevents the touch sequence from ever reaching the embedded view.
@@ -108,12 +94,9 @@ final class TouchInterceptingView: UIView {
       break
     case FlutterPlatformViewGestureRecognizersBlockingPolicyEager:
       // We block all other gesture recognizers immediately in this policy.
-      delayingRecognizer?.state = .ended
+      delayingRecognizer.state = .ended
       applyWebViewWorkarounds()
     case FlutterPlatformViewGestureRecognizersBlockingPolicyWaitUntilTouchesEnded:
-      guard let delayingRecognizer else {
-        break
-      }
       if delayingRecognizer.touchesEndedWithoutBlocking {
         // If `touchesEnded` of the delaying recognizer has already been called, set its state to
         // ended as soon as possible.
@@ -160,7 +143,7 @@ final class TouchInterceptingView: UIView {
       // The 1P web view plugin provides a WKWebView itself as the platform view. However, some 3P
       // plugins provide wrappers of WKWebView instead, and AdMob banner has a WKWebView at depth
       // 7. So we perform DFS to search the view hierarchy.
-      if let delayingRecognizer, containsWebView(embeddedView) {
+      if containsWebView(embeddedView) {
         removeGestureRecognizer(delayingRecognizer)
         addGestureRecognizer(delayingRecognizer)
       }
@@ -269,9 +252,10 @@ final class DelayingGestureRecognizer: UIGestureRecognizer, UIGestureRecognizerD
   /// requires to fail.
   var forwardingRecognizer: ForwardingGestureRecognizer
 
-  init(target: Any?, forwardingRecognizer: ForwardingGestureRecognizer) {
+  init(forwardingRecognizer: ForwardingGestureRecognizer) {
     self.forwardingRecognizer = forwardingRecognizer
-    super.init(target: target, action: nil)
+    // This recognizer never sends an action, so it needs no target.
+    super.init(target: nil, action: nil)
     delaysTouchesBegan = true
     delaysTouchesEnded = true
     delegate = self
@@ -342,20 +326,20 @@ final class ForwardingGestureRecognizer: UIGestureRecognizer, UIGestureRecognize
   /// `touchesBegan` have ended or been cancelled.
   private var flutterViewController: (UIViewController & FlutterViewResponder)?
 
-  init(target: Any?, platformViewsController: PlatformViewsController) {
+  init(platformViewsController: PlatformViewsController) {
     self.platformViewsController = platformViewsController
-    super.init(target: target, action: nil)
+    // This recognizer never sends an action, so it needs no target.
+    super.init(target: nil, action: nil)
     delegate = self
   }
 
-  /// Returns a new recognizer with `target` and the same platform views controller, or nil if the
-  /// platform views controller has been deallocated.
-  func recreateRecognizer(withTarget target: Any?) -> ForwardingGestureRecognizer? {
+  /// Returns a new recognizer with the same platform views controller, or nil if the platform
+  /// views controller has been deallocated.
+  func recreateRecognizer() -> ForwardingGestureRecognizer? {
     guard let platformViewsController else {
       return nil
     }
-    return ForwardingGestureRecognizer(
-      target: target, platformViewsController: platformViewsController)
+    return ForwardingGestureRecognizer(platformViewsController: platformViewsController)
   }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {

@@ -5269,7 +5269,12 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 }
 
 - (void)testFlutterTouchInterceptingViewLinksToAccessibilityContainer {
-  FlutterTouchInterceptingView* touchInterceptorView = [[FlutterTouchInterceptingView alloc] init];
+  FlutterPlatformViewsController* platformViewsController =
+      [[FlutterPlatformViewsController alloc] init];
+  FlutterTouchInterceptingView* touchInterceptorView = [[FlutterTouchInterceptingView alloc]
+                  initWithEmbeddedView:[[UIView alloc] init]
+               platformViewsController:platformViewsController
+      gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
   NSObject* container = [[NSObject alloc] init];
   [touchInterceptorView setFlutterAccessibilityContainer:container];
   XCTAssertEqualObjects([touchInterceptorView accessibilityContainer], container);
