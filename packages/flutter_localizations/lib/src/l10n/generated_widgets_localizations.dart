@@ -1060,12 +1060,6 @@ class WidgetsLocalizationEnCa extends WidgetsLocalizationEn {
   ///
   /// For details on the meaning of the arguments, see [GlobalWidgetsLocalizations].
   const WidgetsLocalizationEnCa();
-
-  @override
-  String get reorderItemLeft => 'Move to the left';
-
-  @override
-  String get reorderItemRight => 'Move to the right';
 }
 
 /// The translations for English, as used in the United Kingdom (`en_GB`).
@@ -1392,18 +1386,6 @@ class WidgetsLocalizationEsEs extends WidgetsLocalizationEs {
   ///
   /// For details on the meaning of the arguments, see [GlobalWidgetsLocalizations].
   const WidgetsLocalizationEsEs();
-
-  @override
-  String get reorderItemToStart => 'Mover al inicio';
-
-  @override
-  String get searchResultsFound => 'Se encontraron resultados de la búsqueda';
-
-  @override
-  String get noResultsFound => 'No se encontraron resultados';
-
-  @override
-  String get radioButtonUnselectedLabel => 'Sin seleccionar';
 }
 
 /// The translations for Spanish Castilian, as used in Guatemala (`es_GT`).
