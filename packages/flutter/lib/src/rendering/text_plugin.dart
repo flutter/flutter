@@ -6,6 +6,7 @@
 /// @docImport 'paragraph.dart';
 library;
 
+import 'package:flutter/animation.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -214,6 +215,34 @@ class TextDelegate {
     }());
     _host._scheduleAttributes();
   }
+
+  /// Scrolls the enclosing viewports so that [range] of [text] is visible.
+  ///
+  /// The rectangle of the range is computed from the layout of the text, and
+  /// every enclosing viewport is asked to reveal it
+  /// ([RenderObject.showOnScreen]), as for a text field that gets the focus.
+  /// A range that wraps is revealed as the union of its boxes. So a range in
+  /// a text that is longer than the screen is revealed, and not the start of
+  /// the text.
+  ///
+  /// The plugin does not get the rectangle. A plugin has no access to the
+  /// layout of a text.
+  ///
+  /// Call this from an event handler, such as the handler of a "next match"
+  /// button, and not from [TextPlugin.didAddText], [TextPlugin.didUpdateText]
+  /// or [TextPlugin.buildAttributes]: the text has to have a layout. For a
+  /// text that is not in the tree any more or has no layout yet, this does
+  /// nothing.
+  void ensureVisible(
+    TextRange range, {
+    Duration duration = Duration.zero,
+    Curve curve = Curves.ease,
+  }) {
+    if (!_host.attached || !_host.hasSize) {
+      return;
+    }
+    _host.showOnScreen(rect: _host._rectForRange(range), duration: duration, curve: curve);
+  }
 }
 
 // Whether a plugin is building its attributes right now, for any text.
@@ -250,6 +279,24 @@ mixin TextDelegateHostMixin on RenderBox {
   /// as needing paint or layout.
   @protected
   void applyAttributedTextSpan(InlineSpan span);
+
+  /// The boxes of [selection] in the text that is laid out, in the
+  /// coordinates of this render object.
+  ///
+  /// [TextDelegate.ensureVisible] uses them to reveal a range of the text.
+  List<TextBox> getBoxesForSelection(TextSelection selection);
+
+  // The rectangle that encloses [range], or null if the range has no boxes.
+  Rect? _rectForRange(TextRange range) {
+    final List<TextBox> boxes = getBoxesForSelection(
+      TextSelection(baseOffset: range.start, extentOffset: range.end),
+    );
+    Rect? rect;
+    for (final box in boxes) {
+      rect = rect?.expandToInclude(box.toRect()) ?? box.toRect();
+    }
+    return rect;
+  }
 
   /// The plugins that are given the text of this render object, in the order
   /// in which their attributes are applied.

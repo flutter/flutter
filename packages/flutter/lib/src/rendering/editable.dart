@@ -1300,6 +1300,7 @@ class RenderEditable extends RenderBox
   /// the closest position to a given point.
   ///
   /// See [TextPainter.getBoxesForSelection] for more details.
+  @override
   List<TextBox> getBoxesForSelection(TextSelection selection) {
     _computeTextMetricsIfNeeded();
     return _textPainter

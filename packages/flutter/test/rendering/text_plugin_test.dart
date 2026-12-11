@@ -38,6 +38,9 @@ class _RenderTestText extends RenderBox with TextDelegateHostMixin {
   TextDirection get textDirection => _textDirection;
 
   @override
+  List<TextBox> getBoxesForSelection(TextSelection selection) => const <TextBox>[];
+
+  @override
   void applyAttributedTextSpan(InlineSpan span) {
     applied.add(span);
     laidOut = span;
