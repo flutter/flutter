@@ -1307,7 +1307,11 @@ class FakeExtensionManager extends Fake implements ExtensionManager {
   void disable() {}
 
   @override
-  Future<void> ensureInitialized() async {}
+  Future<void> ensureInitialized({
+    bool includeWorkspaceMembers = false,
+    Set<String>? requiredServices,
+    Directory? startDir,
+  }) async {}
 
   @override
   List<ConfigurationExtension> get configurationExtensions => const <ConfigurationExtension>[];

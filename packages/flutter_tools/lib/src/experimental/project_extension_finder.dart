@@ -91,6 +91,11 @@ class ProjectExtensionFinder {
   final FileSystem _fileSystem;
   final Logger _logger;
 
+  /// Resolves and normalizes the search directory path for [startDirectory],
+  /// defaulting to the file system's current directory when `null`.
+  String resolveSearchPath([Directory? startDirectory]) =>
+      _fileSystem.path.canonicalize((startDirectory ?? _fileSystem.currentDirectory).absolute.path);
+
   /// Discovers tool extensions starting from [startDirectory] (if null, falls back to
   /// `fileSystem.currentDirectory`), sorted deterministically by package name.
   ///

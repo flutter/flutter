@@ -126,7 +126,10 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
     }
     if (featureFlags.isToolExtensionsEnabled) {
       final ExtensionManager extensionManager = context.extensionManager;
-      await extensionManager.ensureInitialized();
+      await extensionManager.ensureInitialized(
+        includeWorkspaceMembers: true,
+        requiredServices: const <String>{ConfigurationExtension.serviceNamespace},
+      );
       final List<ConfigurationExtension> extensions = extensionManager.configurationExtensions;
       if (extensions.isNotEmpty) {
         final config = ExtensionConfiguration(extensions: extensions, logger: context.logger);

@@ -617,7 +617,10 @@ class ExtensionDevices extends PollingDeviceDiscovery {
     bool forWirelessDiscovery = false,
   }) async {
     _logger.printTrace('ExtensionDevices polling active tool extension devices...');
-    await _extensionManager.ensureInitialized();
+    await _extensionManager.ensureInitialized(
+      includeWorkspaceMembers: true,
+      requiredServices: const <String>{DeviceService.serviceNamespace},
+    );
     final List<DeviceService> deviceServices = _extensionManager.deviceExtensions;
     if (deviceServices.isEmpty) {
       _logger.printTrace('ExtensionDevices found 0 active device extensions.');
@@ -1265,7 +1268,10 @@ class ExtensionEmulators extends EmulatorDiscovery {
 
   Future<List<Emulator>> _queryEmulators() async {
     _logger.printTrace('ExtensionEmulators querying active tool extension emulators...');
-    await _extensionManager.ensureInitialized();
+    await _extensionManager.ensureInitialized(
+      includeWorkspaceMembers: true,
+      requiredServices: const <String>{DeviceService.serviceNamespace},
+    );
     final List<DeviceService> deviceServices = _sortedDeviceServices();
     if (deviceServices.isEmpty) {
       _logger.printTrace('ExtensionEmulators found 0 active device extensions.');
@@ -1347,7 +1353,10 @@ class ExtensionEmulators extends EmulatorDiscovery {
       _createProvidersFuture ??= _loadCreateProviders();
 
   Future<Map<String, DeviceService>> _loadCreateProviders() async {
-    await _extensionManager.ensureInitialized();
+    await _extensionManager.ensureInitialized(
+      includeWorkspaceMembers: true,
+      requiredServices: const <String>{DeviceService.serviceNamespace},
+    );
     final List<DeviceService> deviceServices = _sortedDeviceServices();
     if (deviceServices.isEmpty) {
       return const <String, DeviceService>{};
