@@ -171,7 +171,12 @@ browser: the browser process alone, so that felt's Dart VM keeps the
 host's libraries (the Xvfb it starts has a launcher of its own, below).
 `web_ui_test` and
 `dart_test` take the launcher as their `browser` (flutter_tools' web shard
-also wraps chromedriver). Under it Chrome loads 80 libraries from the
+also wraps chromedriver). Where `/dev/shm` holds less than 1 GiB -- a
+container's default is 64 MB -- the web engine's Chrome launcher adds
+`--disable-dev-shm-usage` (`small_shm_arguments`): Chrome keeps the memory
+its processes share there, the image tests' pictures outgrow 64 MB, and
+the tab then dies with the rest of its file not completed; with the flag
+that memory is in `/tmp`. Under the launcher Chrome loads 80 libraries from the
 sysroot and 8 from the host: `ld-linux`, `libc`, `libm`, `libdl`,
 `libpthread`, `librt`, `libresolv` and `libgcc_s`, by design -- the host's
 dynamic loader must match its own libc, and a library built against glibc
