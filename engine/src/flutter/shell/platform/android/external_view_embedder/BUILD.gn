@@ -45,6 +45,7 @@ executable("android_external_view_embedder_unittests") {
   sources = [
     "external_view_embedder_unittests.cc",
     "surface_pool_unittests.cc",
+    "surface_transaction_router_unittests.cc",
   ]
 
   deps = [

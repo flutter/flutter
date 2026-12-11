@@ -31,6 +31,7 @@ import io.flutter.embedding.engine.renderer.FlutterUiResizeListener;
 import io.flutter.embedding.engine.systemchannels.LocalizationChannel;
 import io.flutter.plugin.localization.LocalizationPlugin;
 import io.flutter.plugin.platform.PlatformViewsController;
+import io.flutter.plugin.platform.PlatformViewsController2;
 import java.nio.ByteBuffer;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -265,6 +266,51 @@ public class FlutterJNITest {
 
     // --- Verify Results ---
     verify(platformViewsController, times(1)).onEndFrame();
+  }
+
+  @Test
+  @Config(minSdk = API_LEVELS.API_34)
+  public void beginFrame2_callsPlatformViewsController2() {
+    PlatformViewsController2 platformViewsController2 = mock(PlatformViewsController2.class);
+
+    FlutterJNI flutterJNI = new FlutterJNI();
+    flutterJNI.setPlatformViewsController2(platformViewsController2);
+
+    flutterJNI.beginFrame2(false);
+    flutterJNI.beginFrame2(true);
+
+    verify(platformViewsController2, times(1)).onBeginFrame(false);
+    verify(platformViewsController2, times(1)).onBeginFrame(true);
+  }
+
+  @Test
+  @Config(minSdk = API_LEVELS.API_34)
+  public void onDirectTransactionsCommitted_callsPlatformViewsController2AndNoOpsWhenNull() {
+    FlutterJNI withoutController = new FlutterJNI();
+    withoutController.onDirectTransactionsCommitted();
+
+    PlatformViewsController2 platformViewsController2 = mock(PlatformViewsController2.class);
+    FlutterJNI flutterJNI = new FlutterJNI();
+    flutterJNI.setPlatformViewsController2(platformViewsController2);
+
+    flutterJNI.onDirectTransactionsCommitted();
+
+    verify(platformViewsController2, times(1)).onDirectTransactionsCommitted();
+  }
+
+  @Test
+  public void onEndFrameTransactionCommitted_noOpsWhenDetachedOrNonPositive() {
+    FlutterJNI detachedJNI = new FlutterJNI();
+    // Should not throw or attempt to call native when detached.
+    detachedJNI.onEndFrameTransactionCommitted(1);
+    detachedJNI.onEndFrameTransactionCommitted(0);
+    detachedJNI.onEndFrameTransactionCommitted(-1);
+
+    // Non-positive counts must also no-op even when attached (otherwise calling the unlinked
+    // native method under Robolectric would throw UnsatisfiedLinkError).
+    FlutterJNITester attachedJNI = new FlutterJNITester(true);
+    attachedJNI.onEndFrameTransactionCommitted(0);
+    attachedJNI.onEndFrameTransactionCommitted(-2);
   }
 
   @Test
