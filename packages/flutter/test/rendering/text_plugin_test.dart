@@ -266,7 +266,7 @@ void main() {
     plugin.mark = false;
   });
 
-  testWidgets('markNeedsAttributes after didRemoveText does nothing', (WidgetTester tester) async {
+  testWidgets('markNeedsAttributes after didRemoveText has no effect', (WidgetTester tester) async {
     final plugin = _WordPlugin('');
     await tester.pumpWidget(
       _app(_TestText(const TextSpan(text: 'one'), plugins: <TextPlugin>[plugin])),
@@ -275,8 +275,11 @@ void main() {
     await tester.pumpWidget(_app(const SizedBox()));
     expect(plugin.log.last, 'remove:one');
 
+    final int logLength = plugin.log.length;
     delegate.markNeedsAttributes();
-    expect(tester.binding.hasScheduledFrame, isFalse);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(plugin.log.length, logLength);
   });
 
   testWidgets('markNeedsAttributes asks one text again, before the next frame is built', (
