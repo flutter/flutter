@@ -19,6 +19,9 @@ filegroup(
 exports_files([
     "lib/src/material/shaders/ink_sparkle.frag",
     "lib/src/widgets/shaders/stretch_effect.frag",
+    # `flutter test` reads it in the package's directory (the tests in a
+    # browser: //packages/flutter_tools:framework_web_facsimile).
+    "dart_test.yaml",
     # The tests run from the package's directory (framework_tests.bzl).
     "pubspec.yaml",
     # dev/tools' tests of the engine-version scripts copy it into a temporary
