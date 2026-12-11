@@ -338,9 +338,17 @@ class BuildDirectoryTest(unittest.TestCase):
       self.assertEqual(
           bazel_ci.build_options(self.engine_src, rbe=True)[:len(developer_rbe)], developer_rbe
       )
+    # The Bazel commands' own TMPDIR, and so their local actions', is beside
+    # the output root and not around it: the sandbox makes an action's
+    # TMPDIR writable, and the task's holds the output root.
     self.assertEqual(
-        description['environment'], {'BAZELISK_HOME': '/b/s/w/ir/tmp/t/bazel_ci/bazelisk'}
+        description['environment'], {
+            'BAZELISK_HOME': '/b/s/w/ir/tmp/t/bazel_ci/bazelisk',
+            'TMPDIR': '/b/s/w/ir/tmp/t/bazel_ci/tmp',
+        }
     )
+    output_root = description['startup_options'][0].split('=', 1)[1]
+    self.assertFalse(output_root.startswith(description['environment']['TMPDIR'] + '/'))
     # The sandboxes go to the tmpfs when it is there and large enough.
     with unittest.mock.patch.object(bazel_ci.os.path, 'isdir', return_value=True), \
         unittest.mock.patch.object(bazel_ci.shutil, 'disk_usage') as usage:
@@ -917,6 +925,32 @@ class TestLabelsTest(unittest.TestCase):
     )
     self.assertEqual(run.call_args.kwargs['cwd'], self.repo)
     self.assertEqual(run.call_args.kwargs['env']['BAZELISK_HOME'], os.path.join(home, 'bazelisk'))
+
+  def test_a_bots_commands_get_a_tmpdir_beside_the_output_root(self):
+    task = os.path.join(self.tmp.name, 'task')
+    os.makedirs(task)
+    environ = {'LUCI_CONTEXT': self.context('flutter:try'), 'TMPDIR': task}
+    with unittest.mock.patch.dict(os.environ, environ):
+      os.environ.pop('BAZEL_CI_HOME', None)
+      status, run = self.run_test_labels([0])
+      # The script's own TMPDIR is the task's still.
+      self.assertEqual(os.environ['TMPDIR'], task)
+    self.assertEqual(status, 0)
+    command, environment = run.call_args.args[0], run.call_args.kwargs['env']
+    actions_tmp = os.path.join(task, 'bazel_ci', 'tmp')
+    self.assertEqual(environment['TMPDIR'], actions_tmp)
+    # Made before Bazel runs; the output root is its sibling, not inside it.
+    self.assertTrue(os.path.isdir(actions_tmp))
+    self.assertIn('--output_user_root=' + os.path.join(task, 'bazel_ci', 'output'), command)
+
+  def test_off_a_bot_the_temporary_directory_is_left_alone(self):
+    with unittest.mock.patch.dict(os.environ, {'TMPDIR': self.tmp.name}):
+      os.environ.pop('LUCI_CONTEXT', None)
+      os.environ.pop('BAZEL_CI_HOME', None)
+      status, run = self.run_test_labels([0])
+      self.assertNotIn('TMPDIR', bazel_ci.bazel_environment(self.engine_src))
+    self.assertEqual(status, 0)
+    self.assertEqual(run.call_args.kwargs['env']['TMPDIR'], self.tmp.name)
 
   def test_rbe_and_the_prebuilt_engine_are_asked_for_by_name(self):
     with unittest.mock.patch.dict(os.environ):
