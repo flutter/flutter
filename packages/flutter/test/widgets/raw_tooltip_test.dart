@@ -1445,6 +1445,8 @@ void main() {
                           FadeTransition(opacity: animation, child: const Text('B')),
                       touchDelay: const Duration(seconds: 50),
                       semanticsTooltip: 'B',
+                      // Keep the overlay in the semantics tree to check where it is placed.
+                      excludeOverlayFromSemantics: false,
                       child: const Text('child'),
                     ),
                     const Text('after'),
@@ -1545,12 +1547,7 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
 
-    // The tooltip is fully shown.
-    expect(find.text(tooltipText), findsOneWidget);
-    final FadeTransition fade = tester.widget(
-      find.ancestor(of: find.text(tooltipText), matching: find.byType(FadeTransition)).first,
-    );
-    expect(fade.opacity.value, 1.0);
+    _expectTooltipFullyShown(tester, tooltipText);
 
     // The message is exposed once, as the tooltip of the target.
     expect(
@@ -1558,6 +1555,62 @@ void main() {
       hasLength(1),
     );
     // The overlay does not repeat it as a label.
+    expect(semantics, isNot(includesNodeWith(label: tooltipText)));
+
+    semantics.dispose();
+  });
+
+  testWidgets('RawTooltip overlay does not repeat semanticsTooltip by default', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/196492.
+    // This is the shape of the RawTooltip API example: the overlay can be hit
+    // tested and shows the same text as semanticsTooltip.
+    final semantics = SemanticsTester(tester);
+    final tooltipKey = GlobalKey<RawTooltipState>();
+    late final OverlayEntry entry;
+    addTearDown(
+      () => entry
+        ..remove()
+        ..dispose(),
+    );
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay(
+          initialEntries: <OverlayEntry>[
+            entry = OverlayEntry(
+              builder: (BuildContext context) {
+                return Center(
+                  child: RawTooltip(
+                    key: tooltipKey,
+                    semanticsTooltip: tooltipText,
+                    tooltipBuilder: (BuildContext context, Animation<double> animation) =>
+                        FadeTransition(opacity: animation, child: const Text(tooltipText)),
+                    child: const SizedBox(width: 10.0, height: 10.0),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+
+    tooltipKey.currentState!.ensureTooltipVisible();
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    _expectTooltipFullyShown(tester, tooltipText);
+    final IgnorePointer ignorePointer = tester.widget(
+      find.ancestor(of: find.text(tooltipText), matching: find.byType(IgnorePointer)).first,
+    );
+    expect(ignorePointer.ignoring, isFalse);
+    expect(
+      semantics.nodesWith().where((SemanticsNode node) => node.tooltip == tooltipText),
+      hasLength(1),
+    );
     expect(semantics, isNot(includesNodeWith(label: tooltipText)));
 
     semantics.dispose();
@@ -1604,12 +1657,7 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
 
-    // The tooltip is fully shown.
-    expect(find.text(tooltipText), findsOneWidget);
-    final FadeTransition fade = tester.widget(
-      find.ancestor(of: find.text(tooltipText), matching: find.byType(FadeTransition)).first,
-    );
-    expect(fade.opacity.value, 1.0);
+    _expectTooltipFullyShown(tester, tooltipText);
 
     // Nothing else exposes the message, so the overlay keeps its semantics.
     expect(semantics, includesNodeWith(label: tooltipText));
@@ -3508,6 +3556,15 @@ Future<void> _testGestureLongPress(WidgetTester tester, Finder tooltip) async {
 Future<void> _testGestureTap(WidgetTester tester, Finder tooltip) async {
   await tester.tap(tooltip);
   await tester.pump(const Duration(milliseconds: 10));
+}
+
+// Checks that the tooltip showing [message] is on screen and fully faded in.
+void _expectTooltipFullyShown(WidgetTester tester, String message) {
+  expect(find.text(message), findsOneWidget);
+  final FadeTransition fade = tester.widget(
+    find.ancestor(of: find.text(message), matching: find.byType(FadeTransition)).first,
+  );
+  expect(fade.opacity.value, 1.0);
 }
 
 SemanticsNode _findDebugSemantics(RenderObject object) {

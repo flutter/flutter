@@ -222,6 +222,16 @@ class Tooltip extends StatefulWidget {
   /// [Tooltip.message] if non-null, or the plain text value of
   /// [Tooltip.richMessage] otherwise. Set this property to true if the app is
   /// going to provide its own custom semantics label.
+  ///
+  /// If this is null, [TooltipThemeData.excludeFromSemantics] is used. If that
+  /// is also null, the default value is false.
+  ///
+  /// When the message is included, the tooltip's overlay is left out of the
+  /// semantics tree while it shows, so the message is not read twice. The
+  /// exception is a [richMessage] with a tappable span or a [WidgetSpan]: its
+  /// overlay stays in the semantics tree so assistive technologies can reach
+  /// that content. When the message is excluded, the overlay always stays in
+  /// the semantics tree.
   final bool? excludeFromSemantics;
 
   /// The widget below this widget in the tree.
@@ -299,10 +309,6 @@ class Tooltip extends StatefulWidget {
   ///
   /// If no value is passed, pointer events are ignored unless the tooltip has a
   /// [richMessage] instead of a [message].
-  ///
-  /// If this is true and [excludeFromSemantics] is not true, the tooltip's
-  /// overlay is left out of the semantics tree, and the message is exposed
-  /// only as the semantics tooltip of [child].
   ///
   /// See also:
   ///
@@ -412,6 +418,18 @@ class TooltipState extends State<Tooltip> with SingleTickerProviderStateMixin {
   /// This value will either come from [Tooltip.message] or
   /// [Tooltip.richMessage].
   String get _tooltipMessage => widget.message ?? widget.richMessage!.toPlainText();
+
+  // Whether the overlay holds content that assistive technologies may need
+  // beyond the plain text in _tooltipMessage: a tappable span, or a WidgetSpan,
+  // which can contain any widget.
+  bool get _overlayHasMoreThanMessage {
+    var found = false;
+    widget.richMessage?.visitChildren((InlineSpan span) {
+      found = span is PlaceholderSpan || (span is TextSpan && span.recognizer != null);
+      return !found;
+    });
+    return found;
+  }
 
   /// {@macro flutter.widgets.RawTooltipState.ensureTooltipVisible}
   bool ensureTooltipVisible() {
@@ -557,6 +575,7 @@ class TooltipState extends State<Tooltip> with SingleTickerProviderStateMixin {
         dismissDelay: widget.exitDuration ?? _tooltipTheme.exitDuration ?? _defaultExitDuration,
         positionDelegate: _getDefaultPositionDelegate,
         ignorePointer: widget.ignorePointer ?? widget.message != null,
+        excludeOverlayFromSemantics: !_overlayHasMoreThanMessage,
         child: effectiveChild,
       );
     }

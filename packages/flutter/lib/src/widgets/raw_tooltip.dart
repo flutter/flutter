@@ -256,6 +256,7 @@ class RawTooltip extends StatefulWidget {
     this.animationStyle = _kDefaultAnimationStyle,
     this.positionDelegate,
     this.ignorePointer = false,
+    this.excludeOverlayFromSemantics = true,
     required this.child,
   });
 
@@ -268,9 +269,9 @@ class RawTooltip extends StatefulWidget {
   /// assistive technologies. If the tooltip should not have a semantic
   /// description, this property must be explicitly set to null.
   ///
-  /// If this is non-empty and [ignorePointer] is true, the widget built by
-  /// [tooltipBuilder] is excluded from the semantics tree, so that the message
-  /// is not announced twice.
+  /// If this is non-empty, the widget built by [tooltipBuilder] is left out of
+  /// the semantics tree by default, so that the message is not read twice. See
+  /// [excludeOverlayFromSemantics].
   final String? semanticsTooltip;
 
   /// Builds the widget that will be displayed in the tooltip's overlay.
@@ -467,10 +468,6 @@ class RawTooltip extends StatefulWidget {
 
   /// Whether the tooltip should be invisible to hit testing.
   ///
-  /// If this is true and [semanticsTooltip] is non-empty, the widget built by
-  /// [tooltipBuilder] is also excluded from the semantics tree, because the
-  /// message is already exposed through [semanticsTooltip].
-  ///
   /// Defaults to false.
   ///
   /// See also:
@@ -478,6 +475,24 @@ class RawTooltip extends StatefulWidget {
   /// * [IgnorePointer], for more information about how pointer events are
   /// handled or ignored.
   final bool ignorePointer;
+
+  /// Whether the widget built by [tooltipBuilder] is left out of the semantics
+  /// tree when [semanticsTooltip] is non-empty.
+  ///
+  /// A non-empty [semanticsTooltip] already exposes the message on [child]. By
+  /// default the overlay is treated as a visual copy of that message and is
+  /// excluded from the semantics tree, so screen readers do not read the
+  /// message twice.
+  ///
+  /// Set this to false if the overlay holds content that assistive
+  /// technologies need beyond [semanticsTooltip], such as a link or a button.
+  /// [RawTooltip] does not inspect the overlay to find out.
+  ///
+  /// If [semanticsTooltip] is null, the overlay always stays in the semantics
+  /// tree, because nothing else exposes its content.
+  ///
+  /// Defaults to true.
+  final bool excludeOverlayFromSemantics;
 
   /// The widget below this widget in the tree.
   ///
@@ -548,6 +563,13 @@ class RawTooltip extends StatefulWidget {
         'animationStyle',
         animationStyle,
         defaultValue: _kDefaultAnimationStyle,
+      ),
+    );
+    properties.add(
+      FlagProperty(
+        'excludeOverlayFromSemantics',
+        value: excludeOverlayFromSemantics,
+        ifFalse: 'overlay included in semantics',
       ),
     );
   }
@@ -891,13 +913,16 @@ class RawTooltipState extends State<RawTooltip> with SingleTickerProviderStateMi
       layoutInfo.childSize.center(Offset.zero),
     );
 
-    // The overlay child is a semantics traversal child of the tooltip's child,
-    // so its content is read as part of that child. When the message is
-    // already on the child as a semantics tooltip and the overlay cannot be
-    // interacted with, the overlay is only a visual copy of the message, so
-    // keep it out of the semantics tree to avoid reading the message twice.
+    // The overlay child is placed under the tooltip's child in semantics
+    // traversal order, and on the web its text also becomes part of the
+    // child's accessible name. When the message is already on the child as a
+    // semantics tooltip, leave the overlay out unless the caller says it holds
+    // more than the message. An empty semanticsTooltip never gets here, because
+    // build returns the child alone.
+    // TODO(darrellchee): https://github.com/flutter/flutter/issues/161630
+    // Revisit this exclusion if the overlay gets a tooltip semantics role.
     final bool excludeOverlayFromSemantics =
-        widget.ignorePointer && (widget.semanticsTooltip?.isNotEmpty ?? false);
+        widget.excludeOverlayFromSemantics && widget.semanticsTooltip != null;
 
     // Keep the tooltip visible while the overlay child is hovered.
     final Widget tooltip = IgnorePointer(
