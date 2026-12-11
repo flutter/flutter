@@ -15,6 +15,7 @@
 #include <android/trace.h>
 
 #include <functional>
+#include <vector>
 
 #include "flutter/fml/logging.h"
 #include "flutter/fml/native_library.h"
@@ -70,6 +71,9 @@ ASurfaceTransaction* ASurfaceTransaction_fromJava(JNIEnv* env,
   INVOKE(ASurfaceTransactionStats_getPreviousReleaseFenceFd, 29)   \
   INVOKE(ASurfaceTransaction_fromJava, 34)                         \
   INVOKE(ATrace_isEnabled, 23)                                     \
+  INVOKE(eglCreateSyncKHR, 0)                                      \
+  INVOKE(eglDestroySyncKHR, 0)                                     \
+  INVOKE(eglDupNativeFenceFDANDROID, 0)                            \
   INVOKE(eglGetNativeClientBufferANDROID, 0)
 // clang-format on
 

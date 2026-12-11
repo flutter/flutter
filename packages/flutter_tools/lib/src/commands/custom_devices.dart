@@ -13,9 +13,12 @@ import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/os.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/terminal.dart';
-import '../context/tool_context.dart';
+import '../build_system/build_system.dart';
+import '../build_system/build_targets.dart';
 import '../convert.dart';
 import '../custom_devices/custom_device.dart';
 import '../custom_devices/custom_device_config.dart';
@@ -25,27 +28,28 @@ import '../features.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart';
 
-class CustomDevicesCommand extends FlutterCommand {
-  CustomDevicesCommand({required FeatureFlags featureFlags, required ToolContext toolContext})
-    : _featureFlags = featureFlags,
-      super(toolContext: toolContext) {
-    addSubcommand(CustomDevicesListCommand(featureFlags: featureFlags, toolContext: toolContext));
-    addSubcommand(CustomDevicesResetCommand(featureFlags: featureFlags, toolContext: toolContext));
-    addSubcommand(CustomDevicesAddCommand(featureFlags: featureFlags, toolContext: toolContext));
-    addSubcommand(CustomDevicesDeleteCommand(featureFlags: featureFlags, toolContext: toolContext));
+/// Dependencies required by [CustomDevicesCommand] and its subcommands.
+abstract interface class CustomDevicesCommandContext
+    implements
+        CustomDevicesConfigProvider,
+        FlutterCommandContext,
+        ProcessManagerProvider,
+        TerminalProvider {}
+
+class CustomDevicesCommand extends FlutterCommand<CustomDevicesCommandContext> {
+  CustomDevicesCommand({required super.context}) {
+    addSubcommand(CustomDevicesListCommand(context: context));
+    addSubcommand(CustomDevicesResetCommand(context: context));
+    addSubcommand(CustomDevicesAddCommand(context: context));
+    addSubcommand(CustomDevicesDeleteCommand(context: context));
   }
-
-  final FeatureFlags _featureFlags;
-
-  @override
-  ToolContext get toolContext => super.toolContext!;
 
   @override
   String get description {
     String configFileLine;
-    if (_featureFlags.areCustomDevicesEnabled) {
+    if (context.featureFlags.areCustomDevicesEnabled) {
       configFileLine =
-          '\nMakes changes to the config file at "${toolContext.customDevicesConfig.configPath}".\n';
+          '\nMakes changes to the config file at "${context.customDevicesConfig.configPath}".\n';
     } else {
       configFileLine = '';
     }
@@ -77,21 +81,18 @@ Requires the custom devices feature to be enabled. You can enable it using "flut
 /// This class is meant to provide some commonly used utility functions
 /// to the subcommands, like backing up the config file & checking if the
 /// feature is enabled.
-abstract class CustomDevicesCommandBase extends FlutterCommand {
-  CustomDevicesCommandBase({required this.featureFlags, required ToolContext super.toolContext});
-
-  @override
-  ToolContext get toolContext => super.toolContext!;
+abstract class CustomDevicesCommandBase extends FlutterCommand<CustomDevicesCommandContext> {
+  CustomDevicesCommandBase({required super.context});
 
   @protected
-  CustomDevicesConfig get customDevicesConfig => toolContext.customDevicesConfig;
+  CustomDevicesConfig get customDevicesConfig => context.customDevicesConfig;
   @protected
-  final FeatureFlags featureFlags;
+  FeatureFlags get featureFlags => context.featureFlags;
 
   @protected
-  FileSystem get fileSystem => toolContext.fs;
+  FileSystem get fileSystem => context.fs;
   @protected
-  Logger get logger => toolContext.logger;
+  Logger get logger => context.logger;
 
   /// The path to the (potentially non-existing) backup of the config file.
   @protected
@@ -125,7 +126,7 @@ abstract class CustomDevicesCommandBase extends FlutterCommand {
 }
 
 class CustomDevicesListCommand extends CustomDevicesCommandBase {
-  CustomDevicesListCommand({required super.featureFlags, required super.toolContext});
+  CustomDevicesListCommand({required super.context});
 
   @override
   String get description => '''
@@ -165,7 +166,7 @@ List the currently configured custom devices, both enabled and disabled, reachab
 }
 
 class CustomDevicesResetCommand extends CustomDevicesCommandBase {
-  CustomDevicesResetCommand({required super.featureFlags, required super.toolContext});
+  CustomDevicesResetCommand({required super.context});
 
   @override
   String get description => '''
@@ -198,7 +199,7 @@ If a file already exists at the backup location, it will be overwritten.
 }
 
 class CustomDevicesAddCommand extends CustomDevicesCommandBase {
-  CustomDevicesAddCommand({required super.featureFlags, required super.toolContext}) {
+  CustomDevicesAddCommand({required super.context}) {
     argParser.addFlag(
       _kCheck,
       help:
@@ -266,8 +267,18 @@ class CustomDevicesAddCommand extends CustomDevicesCommandBase {
   /// Check this config by executing some of the commands, see if they run
   /// fine.
   Future<bool> _checkConfigWithLogging(CustomDeviceConfig config) async {
-    final ProcessManager pm = toolContext.processManager;
-    final device = CustomDevice(config: config, logger: logger, processManager: pm);
+    final device = CustomDevice(
+      config: config,
+      analytics: analytics,
+      buildSystem: FlutterBuildSystem(
+        fileSystem: fileSystem,
+        logger: logger,
+        platform: context.platform,
+      ),
+      buildTargets: const NoOpBuildTargets(),
+      featureFlags: featureFlags,
+      toolContext: context.toolContext,
+    );
 
     var result = true;
 
@@ -309,17 +320,22 @@ class CustomDevicesAddCommand extends CustomDevicesCommandBase {
     }
 
     if (config.usesPortForwarding) {
+      final CustomDevicesCommandContext(
+        :Logger logger,
+        :OperatingSystemUtils os,
+        :ProcessManager processManager,
+      ) = context;
       final portForwarder = CustomDevicePortForwarder(
         deviceName: device.displayName,
         forwardPortCommand: config.forwardPortCommand!,
         forwardPortSuccessRegex: config.forwardPortSuccessRegex!,
-        processManager: pm,
+        processManager: processManager,
         logger: logger,
       );
 
       try {
         // find a random port we can forward
-        final int port = await toolContext.os.findFreePort();
+        final int port = await os.findFreePort();
 
         final ForwardedPort? forwardedPort = await portForwarder.tryForward(port, port);
         if (forwardedPort == null) {
@@ -467,7 +483,7 @@ class CustomDevicesAddCommand extends CustomDevicesCommandBase {
     // So instead, we add the keystrokes stream events to a new single-subscription
     // stream and listen to that instead.
     final nonClosingKeystrokes = StreamController<String>();
-    final Terminal terminal = toolContext.terminal;
+    final Terminal terminal = context.terminal;
     final StreamSubscription<String> keystrokesSubscription = terminal.keystrokes.listen(
       (String s) => nonClosingKeystrokes.add(s.trim()),
       cancelOnError: true,
@@ -613,7 +629,7 @@ class CustomDevicesAddCommand extends CustomDevicesCommandBase {
           : null,
     );
 
-    final Platform platform = toolContext.platform;
+    final Platform platform = context.platform;
     if (platform.isWindows) {
       config = config.copyWith(
         pingCommand: <String>['ping', if (ipv6) '-6', '-n', '1', '-w', '500', targetStr],
@@ -659,7 +675,7 @@ class CustomDevicesAddCommand extends CustomDevicesCommandBase {
 }
 
 class CustomDevicesDeleteCommand extends CustomDevicesCommandBase {
-  CustomDevicesDeleteCommand({required super.featureFlags, required super.toolContext});
+  CustomDevicesDeleteCommand({required super.context});
 
   @override
   String get description => '''

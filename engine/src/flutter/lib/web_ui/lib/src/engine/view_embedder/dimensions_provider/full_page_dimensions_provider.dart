@@ -80,52 +80,75 @@ class FullPageDimensionsProvider extends DimensionsProvider {
 
   @override
   ui.Size computePhysicalSize() {
-    late double windowInnerWidth;
-    late double windowInnerHeight;
-    final DomVisualViewport? viewport = domWindow.visualViewport;
-    final double devicePixelRatio = EngineFlutterDisplay.instance.devicePixelRatio;
+    // The size has to be read before the device pixel ratio. Reading the size
+    // flushes any pending layout, and that layout can change
+    // `visualViewport.scale`, which the device pixel ratio includes. Reading
+    // the ratio first would scale the new size by the old ratio, while
+    // `computeKeyboardInsets` uses the new one, so the difference would be
+    // reported as a (possibly negative) keyboard inset. Chrome's mobile
+    // emulation does this when the engine adds its viewport meta tag to a page
+    // that had none. See https://github.com/flutter/flutter/issues/196861.
+    final ui.Size logicalSize = _computeLogicalSize();
+    return logicalSize * EngineFlutterDisplay.instance.devicePixelRatio;
+  }
 
-    if (viewport != null) {
-      if (ui_web.browser.operatingSystem == ui_web.OperatingSystem.iOs) {
-        /// Chrome on iOS reports incorrect viewport.height when app
-        /// starts in portrait orientation and the phone is rotated to
-        /// landscape.
-        ///
-        /// We instead use documentElement clientWidth/Height to read
-        /// accurate physical size. VisualViewport api is only used during
-        /// text editing to make sure inset is correctly reported to
-        /// framework.
-        final double docWidth = domDocument.documentElement!.clientWidth;
-        final double docHeight = domDocument.documentElement!.clientHeight;
-        windowInnerWidth = docWidth * devicePixelRatio;
-        windowInnerHeight = docHeight * devicePixelRatio;
-      } else {
-        windowInnerWidth = viewport.width! * devicePixelRatio;
-        windowInnerHeight = viewport.height! * devicePixelRatio;
-      }
-    } else {
-      windowInnerWidth = domWindow.innerWidth! * devicePixelRatio;
-      windowInnerHeight = domWindow.innerHeight! * devicePixelRatio;
+  /// The size of the view, in CSS pixels.
+  ui.Size _computeLogicalSize() {
+    final DomVisualViewport? viewport = domWindow.visualViewport;
+    if (viewport == null) {
+      return ui.Size(domWindow.innerWidth!, domWindow.innerHeight!);
     }
-    return ui.Size(windowInnerWidth, windowInnerHeight);
+    if (ui_web.browser.operatingSystem == ui_web.OperatingSystem.iOs) {
+      // Chrome on iOS reports incorrect viewport.height when app
+      // starts in portrait orientation and the phone is rotated to
+      // landscape, so the size is read from documentElement instead. See
+      // `_iOSHeight` for when the height comes from the visual viewport.
+      return ui.Size(domDocument.documentElement!.clientWidth, _iOSHeight(viewport));
+    }
+    return ui.Size(viewport.width!, viewport.height!);
+  }
+
+  /// The view height on iOS, in CSS pixels.
+  ///
+  /// This is normally `documentElement.clientHeight`. When the page scrolls,
+  /// iOS collapses the browser toolbar and the visible area grows, but
+  /// `clientHeight` keeps the toolbar-expanded height. In that case the view
+  /// uses `visualViewport.height` once it is at least a pixel taller, but only
+  /// while the visual viewport has the same width as the document, so a stale
+  /// value from the previous orientation during a rotation is ignored.
+  ///
+  /// The view never shrinks below `clientHeight`. A visual viewport that is
+  /// too short, as Chrome on iOS reports after rotating, or one that the
+  /// on-screen keyboard shrinks, keeps the `clientHeight` view, and the
+  /// keyboard is reported as an inset.
+  double _iOSHeight(DomVisualViewport viewport) {
+    final DomElement documentElement = domDocument.documentElement!;
+    final double docWidth = documentElement.clientWidth;
+    final double docHeight = documentElement.clientHeight;
+    final double viewportHeight = viewport.height!;
+    final bool sameOrientation = (viewport.width! - docWidth).abs() < 1;
+    return sameOrientation && viewportHeight - docHeight >= 1 ? viewportHeight : docHeight;
   }
 
   @override
   ViewPadding computeKeyboardInsets(double physicalHeight, bool isEditingOnMobile) {
-    final double devicePixelRatio = EngineFlutterDisplay.instance.devicePixelRatio;
     final DomVisualViewport? viewport = domWindow.visualViewport;
-    late double windowInnerHeight;
+    final double logicalHeight;
 
     if (viewport != null) {
       if (ui_web.browser.operatingSystem == ui_web.OperatingSystem.iOs && !isEditingOnMobile) {
-        windowInnerHeight = domDocument.documentElement!.clientHeight * devicePixelRatio;
+        // Must match computePhysicalSize, or the difference would be reported
+        // as an open keyboard.
+        logicalHeight = _iOSHeight(viewport);
       } else {
-        windowInnerHeight = viewport.height! * devicePixelRatio;
+        logicalHeight = viewport.height!;
       }
     } else {
-      windowInnerHeight = domWindow.innerHeight! * devicePixelRatio;
+      logicalHeight = domWindow.innerHeight!;
     }
-    final double bottomPadding = physicalHeight - windowInnerHeight;
+    // Read after the height, for the same reason as in computePhysicalSize.
+    final double devicePixelRatio = EngineFlutterDisplay.instance.devicePixelRatio;
+    final double bottomPadding = physicalHeight - logicalHeight * devicePixelRatio;
 
     return ViewPadding(bottom: bottomPadding, left: 0, right: 0, top: 0);
   }

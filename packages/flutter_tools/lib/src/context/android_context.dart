@@ -7,24 +7,36 @@ import '../android/android_studio.dart';
 import '../android/gradle_utils.dart';
 import '../android/java.dart';
 
+/// Temporary provider for [AndroidContext] during the composable context
+/// migration (https://github.com/flutter/flutter/issues/197621).
+abstract interface class AndroidContextProvider {
+  AndroidContext get androidContext;
+}
+
 /// Holds Android-specific dependencies.
-class AndroidContext {
+class AndroidContext implements AndroidSdkLocator {
   AndroidContext({
-    required this.androidSdk,
-    required this.androidStudio,
-    required this.gradleUtils,
-    required this.java,
+    required this._androidSdkBuilder,
+    required this._androidStudioBuilder,
+    required this._gradleUtilsBuilder,
+    required this._javaBuilder,
   });
 
   /// Discovers, validates, and manages the local Android SDK and platform tools.
-  final AndroidSdk? androidSdk;
+  @override
+  late final AndroidSdk? androidSdk = _androidSdkBuilder();
 
   /// Discovers and inspects local Android Studio installations and embedded JDK paths.
-  final AndroidStudio? androidStudio;
+  late final AndroidStudio? androidStudio = _androidStudioBuilder();
 
   /// Utility helpers for interacting with Gradle builds and resolving project configs.
-  final GradleUtils gradleUtils;
+  late final GradleUtils gradleUtils = _gradleUtilsBuilder();
 
   /// Discovers and validates the active Java Development Kit (JDK) binary.
-  final Java? java;
+  late final Java? java = _javaBuilder();
+
+  final AndroidSdk? Function() _androidSdkBuilder;
+  final AndroidStudio? Function() _androidStudioBuilder;
+  final GradleUtils Function() _gradleUtilsBuilder;
+  final Java? Function() _javaBuilder;
 }

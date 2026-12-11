@@ -16,9 +16,7 @@ import '../base/platform.dart';
 import '../base/template.dart';
 import '../base/utils.dart';
 import '../cache.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
-import '../experimental/templates.dart';
 import '../flutter_project_metadata.dart';
 import '../isolated/mustache_template.dart';
 import '../project.dart';
@@ -28,26 +26,20 @@ import '../version.dart';
 
 const _kAvailablePlatforms = <String>['ios', 'android', 'windows', 'linux', 'macos', 'web'];
 
-/// A list of all possible create platforms, even those that may not be enabled
-/// with the current config.
-const kAllCreatePlatforms = <String>[
-  'ios',
-  'android',
-  'windows',
-  'linux',
-  'macos',
-  'web',
-  'darwin',
-];
-
 const _kDefaultPlatformArgumentHelp =
     '(required) The platforms supported by this project. '
     'Platform folders (e.g. android/) will be generated in the target project. '
     'Adding desktop platforms requires the corresponding desktop config setting to be enabled.';
 
+/// Strip the `-<commits>` count suffix from untagged pre-release versions (e.g.
+/// `3.28.0-1.0.pre-42` -> `3.28.0-1.0.pre`) because `pub_semver` compares
+/// alphanumeric pre-release identifiers lexicographically (`pre-100` < `pre-42`).
+final _kPreReleaseCommitSuffix = RegExp(r'\.pre-\d+$');
+
 /// Common behavior for `flutter create` and `flutter widget-preview start` commands.
-mixin CreateBase on FlutterCommand {
-  ToolContext get _context => toolContext!;
+mixin CreateBase<C extends FlutterCommandContext> on FlutterCommand<C> {
+  @protected
+  TemplateLocator get templateLocator;
 
   @protected
   TemplateRenderer get templateRenderer => const MustacheTemplateRenderer();
@@ -66,8 +58,7 @@ mixin CreateBase on FlutterCommand {
   @visibleForTesting
   Directory get projectDir {
     final String argProjectDir = argResults!.rest.first;
-    final Platform platform = _context.platform;
-    final FileSystem fs = _context.fs;
+    final FlutterCommandContext(:FileSystem fs, :Platform platform) = context;
     if (platform.isWindows && kWindowsDrivePattern.hasMatch(argProjectDir)) {
       throwToolExit(
         'You attempted to create a flutter project at the path "$argProjectDir", which is the name of a drive. This '
@@ -82,7 +73,7 @@ mixin CreateBase on FlutterCommand {
   /// The normalized absolute path of [projectDir].
   @protected
   String get projectDirPath {
-    final FileSystem fs = _context.fs;
+    final FileSystem fs = context.fs;
     return fs.path.normalize(projectDir.absolute.path);
   }
 
@@ -155,7 +146,7 @@ mixin CreateBase on FlutterCommand {
 
   /// Gets the flutter root directory.
   @protected
-  String get flutterRoot => Cache.flutterRoot!;
+  String get flutterRoot => context.cache.flutterRoot;
 
   /// Determines the project type in an existing flutter project.
   ///
@@ -168,18 +159,11 @@ mixin CreateBase on FlutterCommand {
   /// Throws assertion if [projectDir] does not exist or empty.
   /// Returns null if no project type can be determined.
   @protected
-  ParsedFlutterTemplateType? determineTemplateType({
-    required ExtensionTemplateManager? extensionTemplateManager,
-  }) {
+  ParsedFlutterTemplateType? determineTemplateType() {
     assert(projectDir.existsSync() && projectDir.listSync().isNotEmpty);
-    final FileSystem fs = _context.fs;
-    final Logger logger = _context.logger;
+    final FlutterCommandContext(:FileSystem fs, :Logger logger) = context;
     final File metadataFile = fs.file(fs.path.join(projectDir.absolute.path, '.metadata'));
-    final projectMetadata = FlutterProjectMetadata(
-      metadataFile,
-      logger,
-      extensionTemplateManager: extensionTemplateManager,
-    );
+    final projectMetadata = FlutterProjectMetadata(metadataFile, logger);
     final ParsedFlutterTemplateType? projectType = projectMetadata.projectType;
     if (projectType != null) {
       return projectType;
@@ -213,7 +197,7 @@ mixin CreateBase on FlutterCommand {
     String? organization = stringArg('org');
     if (!argResults!.wasParsed('org')) {
       if (projectDir.existsSync() && projectDir.listSync().isNotEmpty) {
-        final FlutterProject project = _context.projectFactory.fromDirectory(projectDir);
+        final FlutterProject project = context.projectFactory.fromDirectory(projectDir);
         final Set<String> existingOrganizations = await project.organizationNames;
         if (existingOrganizations.length == 1) {
           organization = existingOrganizations.first;
@@ -234,7 +218,7 @@ mixin CreateBase on FlutterCommand {
   /// Throws with exit 2 if the project directory is illegal.
   @protected
   void validateProjectDir({bool overwrite = false}) {
-    final FileSystem fs = _context.fs;
+    final FileSystem fs = context.fs;
     if (fs.path.isWithin(flutterRoot, projectDirPath)) {
       // Make exception for dev and examples to facilitate example project development.
       final String examplesDirectory = fs.path.join(flutterRoot, 'examples');
@@ -306,7 +290,7 @@ mixin CreateBase on FlutterCommand {
     String? projectName = stringArg('project-name');
 
     if (projectName == null) {
-      final FileSystem fs = _context.fs;
+      final FileSystem fs = context.fs;
       final File pubspec = fs.directory(projectDirPath).childFile('pubspec.yaml');
 
       if (pubspec.existsSync()) {
@@ -359,6 +343,7 @@ mixin CreateBase on FlutterCommand {
     bool withSwiftPackageManager = false,
     bool withFfiPluginHook = false,
     bool withFfiPackage = false,
+    bool withPackage = false,
     bool withEmptyMain = false,
     bool ios = false,
     bool android = false,
@@ -369,7 +354,7 @@ mixin CreateBase on FlutterCommand {
     bool darwin = false,
     bool implementationTests = false,
   }) {
-    final FlutterVersion flutterVersion = _context.flutterVersion;
+    final FlutterVersion flutterVersion = context.flutterVersion;
     final String projectNameUpperCamelCase = _createPluginClassName(projectName);
     final pluginClass = projectNameUpperCamelCase.endsWith('Plugin')
         ? projectNameUpperCamelCase
@@ -384,6 +369,11 @@ mixin CreateBase on FlutterCommand {
     // Linux uses the same scheme as the Android identifier.
     // https://developer.gnome.org/gio/stable/GApplication.html#g-application-id-is-valid
     final linuxIdentifier = androidIdentifier;
+
+    final String frameworkVersion = flutterVersion.frameworkVersion;
+    final String? flutterSdkVersionBounds = frameworkVersion == kUnknownFrameworkVersion
+        ? null
+        : '>=${frameworkVersion.replaceFirst(_kPreReleaseCommitSuffix, '.pre')}';
 
     return <String, Object?>{
       'organization': organization,
@@ -413,7 +403,9 @@ mixin CreateBase on FlutterCommand {
       'withFfiPluginHook': withFfiPluginHook,
       'withPlatformChannelPluginHook': withPlatformChannelPluginHook,
       'withSwiftPackageManager': withSwiftPackageManager,
-      'withPluginHook': withFfiPluginHook || withFfiPackage || withPlatformChannelPluginHook,
+      'withPluginHook':
+          withFfiPluginHook || withFfiPackage || withPlatformChannelPluginHook || withPackage,
+      'withPackage': withPackage,
       'withEmptyMain': withEmptyMain,
       'withJava': androidLanguage == 'java',
       'androidLanguage': androidLanguage,
@@ -431,6 +423,7 @@ mixin CreateBase on FlutterCommand {
       'windows': windows,
       'year': DateTime.now().year,
       'dartSdkVersionBounds': dartSdkVersionBounds,
+      'flutterSdkVersionBounds': flutterSdkVersionBounds,
       'implementationTests': implementationTests,
       'agpVersion': agpVersion,
       'agpVersionForModule': gradle.templateAndroidGradlePluginVersionForModule,
@@ -451,22 +444,22 @@ mixin CreateBase on FlutterCommand {
   Future<int> renderTemplate(
     String templateName,
     Directory directory,
-    Map<String, Object?> context, {
+    Map<String, Object?> templateContext, {
     bool overwrite = false,
     bool printStatusWhenWriting = true,
   }) async {
-    final FileSystem fs = _context.fs;
-    final Logger logger = _context.logger;
+    final FlutterCommandContext(:FileSystem fs, :Logger logger) = context;
     final Template template = await Template.fromName(
       templateName,
       fileSystem: fs,
       logger: logger,
+      templateLocator: templateLocator,
       templateRenderer: templateRenderer,
       templateManifest: _templateManifest,
     );
     return template.render(
       directory,
-      context,
+      templateContext,
       overwriteExisting: overwrite,
       printStatusWhenWriting: printStatusWhenWriting,
     );
@@ -481,23 +474,23 @@ mixin CreateBase on FlutterCommand {
   Future<int> renderMerged(
     List<String> names,
     Directory directory,
-    Map<String, Object?> context, {
+    Map<String, Object?> templateContext, {
     bool overwrite = false,
     bool printStatusWhenWriting = true,
   }) async {
-    final FileSystem fs = _context.fs;
-    final Logger logger = _context.logger;
+    final FlutterCommandContext(:FileSystem fs, :Logger logger) = context;
     final Template template = await Template.merged(
       names,
       directory,
       fileSystem: fs,
       logger: logger,
+      templateLocator: templateLocator,
       templateRenderer: templateRenderer,
       templateManifest: _templateManifest,
     );
     return template.render(
       directory,
-      context,
+      templateContext,
       overwriteExisting: overwrite,
       printStatusWhenWriting: printStatusWhenWriting,
     );
@@ -517,6 +510,13 @@ mixin CreateBase on FlutterCommand {
     bool generateMetadata = true,
     FlutterTemplateType? projectType,
   }) async {
+    final FlutterCommandContext(
+      :Cache cache,
+      :FileSystem fs,
+      :FlutterVersion flutterVersion,
+      :Logger logger,
+      :FlutterProjectFactory projectFactory,
+    ) = context;
     var generatedCount = 0;
     generatedCount += await renderMerged(
       <String>[...templateNames],
@@ -525,8 +525,8 @@ mixin CreateBase on FlutterCommand {
       overwrite: overwrite,
       printStatusWhenWriting: printStatusWhenWriting,
     );
-    _context.projectFactory.invalidate(directory);
-    final FlutterProject project = _context.projectFactory.fromDirectory(directory);
+    projectFactory.invalidate(directory);
+    final FlutterProject project = projectFactory.fromDirectory(directory);
     if (templateContext['android'] == true) {
       generatedCount += _injectGradleWrapper(project);
     }
@@ -541,7 +541,7 @@ mixin CreateBase on FlutterCommand {
 
     final platformsForMigrateConfig = <SupportedPlatform>[SupportedPlatform.root];
     if (androidPlatform) {
-      gradle.updateLocalProperties(project: project, requireAndroidSdk: false);
+      gradle.updateLocalProperties(project: project, requireAndroidSdk: false, cache: cache);
       platformsForMigrateConfig.add(SupportedPlatform.android);
     }
     if (iosPlatform) {
@@ -571,7 +571,6 @@ mixin CreateBase on FlutterCommand {
       platformsForMigrateConfig.add(SupportedPlatform.fuchsia);
     }
     if (generateMetadata) {
-      final ToolContext(:FileSystem fs, :FlutterVersion flutterVersion, :Logger logger) = _context;
       final File metadataFile = fs.file(fs.path.join(projectDir.absolute.path, '.metadata'));
       // Seed the migrate config with the platforms already tracked in an
       // existing .metadata file. Re-running `flutter create --platforms` must
@@ -582,11 +581,7 @@ mixin CreateBase on FlutterCommand {
       var migrateConfig = MigrateConfig();
       if (metadataFile.existsSync()) {
         try {
-          migrateConfig = FlutterProjectMetadata(
-            metadataFile,
-            logger,
-            extensionTemplateManager: null,
-          ).migrateConfig;
+          migrateConfig = FlutterProjectMetadata(metadataFile, logger).migrateConfig;
         } on Exception catch (error) {
           logger.printTrace('Failed to parse existing .metadata file: $error');
         }
@@ -598,7 +593,6 @@ mixin CreateBase on FlutterCommand {
         versionChannel: flutterVersion.getBranchName(), // may contain PII
         projectType: projectType,
         migrateConfig: migrateConfig,
-        extensionTemplateManager: null,
         logger: logger,
       );
       metadata.populate(
@@ -677,9 +671,9 @@ mixin CreateBase on FlutterCommand {
 
   late final Set<Uri> _templateManifest = _computeTemplateManifest();
   Set<Uri> _computeTemplateManifest() {
-    final FileSystem fs = _context.fs;
+    final FlutterCommandContext(:Cache cache, :FileSystem fs) = context;
     final String flutterToolsAbsolutePath = fs.path.join(
-      Cache.flutterRoot!,
+      cache.flutterRoot,
       'packages',
       'flutter_tools',
     );
@@ -708,8 +702,7 @@ mixin CreateBase on FlutterCommand {
 
   int _injectGradleWrapper(FlutterProject project) {
     var filesCreated = 0;
-    final Cache cache = _context.cache;
-    final OperatingSystemUtils os = _context.os;
+    final FlutterCommandContext(:Cache cache, :OperatingSystemUtils os) = context;
     copyDirectory(
       cache.getArtifactDirectory('gradle_wrapper'),
       project.android.hostAppGradleRoot,

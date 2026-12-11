@@ -307,20 +307,30 @@ File getGradleWrapperFile(Directory directory) {
       .childFile(gradleWrapperPropertiesFilename);
 }
 
+// Matches the file name of a Gradle distribution, for example
+// 'gradle-7.4.2-all.zip', 'gradle-8.1-rc-3-bin.zip',
+// 'gradle-9.6-20261201000000+0000-bin.zip' or the Maven-style
+// 'gradle-bin-7.4.zip'. Only the last path segment is considered, because
+// hosts and directories (mirrors, GitHub releases) can contain hyphens and
+// version-like text.
+final _gradleDistributionFileNameRegex = RegExp(
+  r'(?:^|[/\\]|=\s*)gradle-(?:bin-|all-)?(\d+(?:\.\d+){1,2})(?:-[^/\\?#]*)?\.zip(?:[?#].*)?$',
+);
+
 /// Parses the gradle wrapper distribution url to return a string containing
 /// the version number.
 ///
 /// Expected input is of the form '...gradle-7.4.2-all.zip', and the output
-/// would be of the form '7.4.2'.
+/// would be of the form '7.4.2'. Pre-release qualifiers are dropped, so
+/// '...gradle-8.1-rc-3-all.zip' returns '8.1'.
+///
+/// Returns `null` if [distributionUrl] is `null` or its file name is not a
+/// recognized Gradle distribution file name.
 String? parseGradleVersionFromDistributionUrl(String? distributionUrl) {
   if (distributionUrl == null) {
     return null;
   }
-  final List<String> zipParts = distributionUrl.split('-');
-  if (zipParts.length < 2) {
-    return null;
-  }
-  return zipParts[1];
+  return _gradleDistributionFileNameRegex.firstMatch(distributionUrl.trim())?.group(1);
 }
 
 /// Returns the gradle-wrapper.properties value from the passed in [directory].
@@ -413,8 +423,9 @@ OS:           Mac OS X 13.2.1 aarch64
 Future<String?> getKgpVersion(
   Directory androidDirectory,
   Logger logger,
-  ProcessManager processManager,
-) async {
+  ProcessManager processManager, {
+  Platform platform = const LocalPlatform(),
+}) async {
   // Maintainers of the kotlin dsl and the kotlin gradle plugin are different.
   //
   // Android Docs refer to the kotlin gradle plugin with either the full name or KGP.
@@ -428,9 +439,10 @@ Future<String?> getKgpVersion(
   // Instead the kgpVersion task is a custom flutter task dynamically added that can
   // print the kgp version if gradle can run successfully.
 
-  if (processManager.canRun('./gradlew', workingDirectory: androidDirectory.path)) {
+  final String gradlew = androidDirectory.childFile(getGradlewFileName(platform)).path;
+  if (processManager.canRun(gradlew, workingDirectory: androidDirectory.path)) {
     final ProcessResult command = await processManager.run(<String>[
-      './gradlew',
+      gradlew,
       'kgpVersion',
       '-q',
     ], workingDirectory: androidDirectory.path);
@@ -824,7 +836,7 @@ bool validateGradleAndAgp(Logger logger, {required String? gradleV, required Str
     return isWithinVersionRange(gradleV, min: '9.3.1', max: maxKnownAndSupportedGradleVersion);
   }
   if (isWithinVersionRange(agpV, min: '9.2.0', max: '9.2.99')) {
-    return isWithinVersionRange(gradleV, min: '9.3.1', max: maxKnownAndSupportedGradleVersion);
+    return isWithinVersionRange(gradleV, min: '9.4.1', max: maxKnownAndSupportedGradleVersion);
   }
   if (isWithinVersionRange(agpV, min: '9.3.0', max: '9.3.99')) {
     return isWithinVersionRange(gradleV, min: '9.5.0', max: maxKnownAndSupportedGradleVersion);
@@ -1142,7 +1154,7 @@ String getGradleVersionFor(String agpV) {
     GradleForAgp(agpMin: '8.13.0', agpMax: '8.13.99', minRequiredGradle: '8.14'),
     GradleForAgp(agpMin: '9.0', agpMax: '9.0.99', minRequiredGradle: '9.1.0'),
     GradleForAgp(agpMin: '9.1.0', agpMax: '9.1.99', minRequiredGradle: '9.3.1'),
-    GradleForAgp(agpMin: '9.2.0', agpMax: '9.2.99', minRequiredGradle: '9.3.1'),
+    GradleForAgp(agpMin: '9.2.0', agpMax: '9.2.99', minRequiredGradle: '9.4.1'),
     GradleForAgp(agpMin: '9.3.0', agpMax: '9.3.99', minRequiredGradle: '9.5.0'),
     // Assume if AGP is newer than this code knows about return the highest gradle
     // version we know about.
@@ -1169,6 +1181,7 @@ String getGradleVersionFor(String agpV) {
 /// If [requireAndroidSdk] is true (the default) and no Android SDK is found,
 /// this will fail with a [ToolExit].
 void updateLocalProperties({
+  required Cache cache,
   required FlutterProject project,
   Analytics? analytics,
   AndroidSdk? androidSdk,
@@ -1214,7 +1227,7 @@ void updateLocalProperties({
     changeIfNecessary('sdk.dir', fsUtils.escapePath(androidSdk.directory.path));
   }
 
-  changeIfNecessary('flutter.sdk', fsUtils.escapePath(Cache.flutterRoot!));
+  changeIfNecessary('flutter.sdk', fsUtils.escapePath(cache.flutterRoot));
   if (buildInfo != null) {
     changeIfNecessary('flutter.buildMode', buildInfo.modeName);
     final String? buildName = validatedBuildNameForPlatform(
@@ -1431,3 +1444,8 @@ var _javaAgpCompatList = const <JavaAgpCompat>[
     agpMax: '4.2',
   ),
 ];
+
+/// Provides access to [GradleUtils].
+abstract interface class GradleUtilsProvider {
+  GradleUtils get gradleUtils;
+}

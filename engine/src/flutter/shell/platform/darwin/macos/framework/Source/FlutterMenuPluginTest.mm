@@ -27,6 +27,7 @@
 @implementation FakePluginRegistrar
 
 // Synthesize properties declared in FlutterPluginRegistrar protocol.
+@synthesize engineIdentifier;
 @synthesize messenger;
 @synthesize textures;
 @synthesize view;
@@ -64,6 +65,10 @@
 }
 
 - (NSViewController*)viewController {
+  return nil;
+}
+
+- (nullable NSView*)viewForIdentifier:(FlutterViewIdentifier)viewIdentifier {
   return nil;
 }
 @end

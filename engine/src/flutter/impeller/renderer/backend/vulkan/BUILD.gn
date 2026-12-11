@@ -34,6 +34,7 @@ impeller_component("vulkan_unittests") {
     "fence_waiter_vk_unittests.cc",
     "formats_vk_unittests.cc",
     "pipeline_cache_data_vk_unittests.cc",
+    "pipeline_cache_vk_unittests.cc",
     "render_pass_builder_vk_unittests.cc",
     "render_pass_cache_unittests.cc",
     "render_pass_vk_unittests.cc",
@@ -44,7 +45,9 @@ impeller_component("vulkan_unittests") {
     "test/pipeline_compile_queue_vulkan_unittests.cc",
     "test/sampler_library_vk_unittests.cc",
     "test/swapchain_unittests.cc",
+    "test/transients_cache_vk_unittests.cc",
     "texture_vk_unittests.cc",
+    "wrapped_render_target_vk_unittests.cc",
   ]
   deps = [
     ":mock_vulkan",
@@ -134,10 +137,14 @@ impeller_component("vulkan") {
     "swapchain/swapchain_transients_vk.h",
     "swapchain/swapchain_vk.cc",
     "swapchain/swapchain_vk.h",
+    "swapchain/transients_cache_vk.cc",
+    "swapchain/transients_cache_vk.h",
     "texture_source_vk.cc",
     "texture_source_vk.h",
     "texture_vk.cc",
     "texture_vk.h",
+    "texture_wrapper_vk.cc",
+    "texture_wrapper_vk.h",
     "tracked_objects_vk.cc",
     "tracked_objects_vk.h",
     "vertex_descriptor_vk.cc",
@@ -147,6 +154,8 @@ impeller_component("vulkan") {
     "vma.h",
     "workarounds_vk.cc",
     "workarounds_vk.h",
+    "wrapped_render_target_vk.cc",
+    "wrapped_render_target_vk.h",
     "yuv_conversion_library_vk.cc",
     "yuv_conversion_library_vk.h",
     "yuv_conversion_vk.cc",
@@ -176,7 +185,11 @@ impeller_component("vulkan") {
     "//flutter/fml",
     "//flutter/third_party/vulkan-deps/vulkan-headers/src:vulkan_headers",
     "//flutter/third_party/vulkan_memory_allocator",
+    "//third_party/abseil-cpp/absl/container:flat_hash_map",
+    "//third_party/abseil-cpp/absl/container:linked_hash_map",
   ]
+
+  deps = [ "//third_party/abseil-cpp/absl/strings" ]
 
   if (is_android) {
     public_deps += [ "../../../toolkit/android" ]

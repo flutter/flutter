@@ -1794,6 +1794,41 @@ void main() {
     );
   });
 
+  testWidgets('Text forwards hyphens to RenderParagraph', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Text('hy\u00ADphenation', hyphens: Hyphens.hidden),
+      ),
+    );
+    final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(find.byType(RichText));
+    expect(paragraph.hyphens, Hyphens.hidden);
+  });
+
+  testWidgets('Text defaults hyphens to Hyphens.manual', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const Directionality(textDirection: TextDirection.ltr, child: Text('hy\u00ADphenation')),
+    );
+    final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(find.byType(RichText));
+    expect(paragraph.hyphens, Hyphens.manual);
+  });
+
+  testWidgets('Selectable Text forwards hyphens to RenderParagraph', (WidgetTester tester) async {
+    final focusNode = FocusNode();
+    addTearDown(focusNode.dispose);
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: SelectableRegion(
+          selectionControls: EmptyTextSelectionControls(),
+          focusNode: focusNode,
+          child: const Text('hy\u00ADphenation', hyphens: Hyphens.hidden),
+        ),
+      ),
+    );
+    final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(find.byType(RichText));
+    expect(paragraph.hyphens, Hyphens.hidden);
+  });
+
   testWidgets('Mouse hovering over selectable Text uses default selection style mouse cursor', (
     WidgetTester tester,
   ) async {
@@ -1862,6 +1897,77 @@ void main() {
       ),
     );
     expect(tester.getSize(find.byType(Text)), Size.zero);
+  });
+
+  testWidgets('Text clips the semantics rect of an overflowing inline widget', (
+    WidgetTester tester,
+  ) async {
+    Widget buildText(TextOverflow overflow) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 100,
+            height: 100,
+            child: Text.rich(
+              TextSpan(
+                children: <InlineSpan>[
+                  const WidgetSpan(child: SizedBox(width: 100, height: 50)),
+                  WidgetSpan(
+                    child: Semantics(
+                      label: 'target',
+                      container: true,
+                      child: const SizedBox(width: 100, height: 100),
+                    ),
+                  ),
+                ],
+              ),
+              overflow: overflow,
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Only the top half of the target is inside the clip.
+    await tester.pumpWidget(buildText(TextOverflow.clip));
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('target')).rect,
+      const Rect.fromLTRB(0, 0, 100, 50),
+    );
+
+    // Without clipping, the whole target is visible.
+    await tester.pumpWidget(buildText(TextOverflow.visible));
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('target')).rect,
+      const Rect.fromLTRB(0, 0, 100, 100),
+    );
+  });
+
+  testWidgets('Text does not report a paint clip when its child does not overflow', (
+    WidgetTester tester,
+  ) async {
+    const childKey = Key('child');
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 100,
+            height: 100,
+            child: Text.rich(
+              WidgetSpan(child: SizedBox(key: childKey, width: 100, height: 100)),
+              overflow: TextOverflow.clip,
+            ),
+          ),
+        ),
+      ),
+    );
+    final RenderParagraph renderObject = tester.renderObject<RenderParagraph>(find.byType(Text));
+    final RenderObject child = tester.renderObject(find.byKey(childKey));
+    expect(renderObject.describeApproximatePaintClip(child), isNull);
   });
 }
 

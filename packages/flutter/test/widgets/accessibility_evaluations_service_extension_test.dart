@@ -14,7 +14,7 @@ class AccessibilityEvaluationTestBinding extends AutomatedTestWidgetsFlutterBind
     return _instance ??= AccessibilityEvaluationTestBinding();
   }
 
-  final Map<String, ServiceExtensionCallback> extensions = .new();
+  final Map<String, ServiceExtensionCallback> extensions = {};
 
   @override
   @protected
@@ -56,7 +56,7 @@ void main() {
 
       // Run MinimumTapTargetEvaluation
       final Map<String, Object?> tapTargetResult = await _runEvaluation(tester, <String, String>{
-        'type': 'MinimumTapTargetEvaluation',
+        'type': AccessibilityEvaluationType.minimumTapTarget.name,
         'targetSize': '48.0',
       });
 
@@ -91,15 +91,16 @@ void main() {
       );
 
       // Run LabeledTapTargetEvaluation
-      final Map<String, Object?> labeledResult = await _runEvaluation(tester, <String, String>{
-        'type': 'LabeledTapTargetEvaluation',
-      });
+      final Map<String, Object?> labeledTapTargetResult = await _runEvaluation(
+        tester,
+        <String, String>{'type': AccessibilityEvaluationType.labeledTapTarget.name},
+      );
 
-      expect(labeledResult.keys, contains('result'));
-      final labeledViolations = labeledResult['result']! as List<Object?>;
-      expect(labeledViolations, isNotEmpty);
+      expect(labeledTapTargetResult.keys, contains('result'));
+      final labeledTapTargetViolations = labeledTapTargetResult['result']! as List<Object?>;
+      expect(labeledTapTargetViolations, isNotEmpty);
       expect(
-        labeledViolations.any(
+        labeledTapTargetViolations.any(
           (Object? v) => (v! as Map<String, Object?>)['message'].toString().contains(
             'expected tappable node to have semantic label',
           ),
@@ -138,7 +139,7 @@ void main() {
 
       // Run MinimumTextContrastEvaluation
       final Map<String, Object?> contrastResult = await _runEvaluation(tester, <String, String>{
-        'type': 'MinimumTextContrastEvaluation',
+        'type': AccessibilityEvaluationType.minimumTextContrast.name,
         'minNormalTextContrastRatio': '4.5',
         'minLargeTextContrastRatio': '3.0',
       });
@@ -178,20 +179,21 @@ void main() {
 
     // Run MinimumTapTargetEvaluation
     final Map<String, Object?> tapTargetResult = await _runEvaluation(tester, <String, String>{
-      'type': 'MinimumTapTargetEvaluation',
+      'type': AccessibilityEvaluationType.minimumTapTarget.name,
       'targetSize': '48.0',
     });
     expect(tapTargetResult['result'], isEmpty);
 
     // Run LabeledTapTargetEvaluation
-    final Map<String, Object?> labeledResult = await _runEvaluation(tester, <String, String>{
-      'type': 'LabeledTapTargetEvaluation',
-    });
-    expect(labeledResult['result'], isEmpty);
+    final Map<String, Object?> labeledTapTargetResult = await _runEvaluation(
+      tester,
+      <String, String>{'type': AccessibilityEvaluationType.labeledTapTarget.name},
+    );
+    expect(labeledTapTargetResult['result'], isEmpty);
 
     // Run MinimumTextContrastEvaluation
     final Map<String, Object?> contrastResult = await _runEvaluation(tester, <String, String>{
-      'type': 'MinimumTextContrastEvaluation',
+      'type': AccessibilityEvaluationType.minimumTextContrast.name,
       'minNormalTextContrastRatio': '4.5',
       'minLargeTextContrastRatio': '3.0',
     });
@@ -219,7 +221,7 @@ void main() {
 
     // Run MinimumTapTargetEvaluation with default size - should pass (no violations)
     final Map<String, Object?> defaultResult = await _runEvaluation(tester, <String, String>{
-      'type': 'MinimumTapTargetEvaluation',
+      'type': AccessibilityEvaluationType.minimumTapTarget.name,
       'targetSize': '48.0',
     });
 
@@ -227,7 +229,7 @@ void main() {
 
     // Run MinimumTapTargetEvaluation with custom size 50 - should fail (violations)
     final Map<String, Object?> customResult = await _runEvaluation(tester, <String, String>{
-      'type': 'MinimumTapTargetEvaluation',
+      'type': AccessibilityEvaluationType.minimumTapTarget.name,
       'targetSize': '50.0',
     });
 
@@ -238,6 +240,55 @@ void main() {
       violations[0]['message'].toString(),
       contains('expected tap target size of at least Size(50.0, 50.0)'),
     );
+
+    handle.dispose();
+  });
+
+  testWidgets('accessibilityEvaluations service extension honors contrast ratio parameters', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+
+    Future<List<Object?>> violations(String normalRatio, String largeRatio) async {
+      final Map<String, Object?> result = await _runEvaluation(tester, <String, String>{
+        'type': AccessibilityEvaluationType.minimumTextContrast.name,
+        'minNormalTextContrastRatio': normalRatio,
+        'minLargeTextContrastRatio': largeRatio,
+      });
+      return result['result']! as List<Object?>;
+    }
+
+    Widget text(Color color, double fontSize, {FontWeight? fontWeight}) {
+      return TestWidgetsApp(
+        home: ColoredBox(
+          color: const Color(0xFFFFFFFF),
+          child: Center(
+            child: Text(
+              'text',
+              style: TextStyle(color: color, fontSize: fontSize, fontWeight: fontWeight),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Normal text with a contrast ratio of 4.54 only uses the normal ratio.
+    await tester.pumpWidget(text(const Color(0xFF767676), 14));
+    expect(await violations('4.5', '3.0'), isEmpty);
+    expect(await violations('7.0', '3.0'), hasLength(1));
+    expect(await violations('4.5', '9.0'), isEmpty);
+
+    // Large text with a contrast ratio of 3.03 only uses the large ratio.
+    await tester.pumpWidget(text(const Color(0xFF949494), 18));
+    expect(await violations('4.5', '3.0'), isEmpty);
+    expect(await violations('4.5', '4.0'), hasLength(1));
+    expect(await violations('9.0', '3.0'), isEmpty);
+
+    // Bold 14px text is also treated as large text.
+    await tester.pumpWidget(text(const Color(0xFF949494), 14, fontWeight: FontWeight.bold));
+    expect(await violations('4.5', '3.0'), isEmpty);
+    expect(await violations('4.5', '4.0'), hasLength(1));
+    expect(await violations('9.0', '3.0'), isEmpty);
 
     handle.dispose();
   });
@@ -294,7 +345,9 @@ void main() {
 
       expect(
         () async {
-          await _runEvaluation(tester, <String, String>{'type': 'MinimumTextContrastEvaluation'});
+          await _runEvaluation(tester, <String, String>{
+            'type': AccessibilityEvaluationType.minimumTextContrast.name,
+          });
         },
         throwsA(
           isA<Exception>().having(
@@ -317,7 +370,7 @@ void main() {
 
       expect(() async {
         await _runEvaluation(tester, <String, String>{
-          'type': 'MinimumTextContrastEvaluation',
+          'type': AccessibilityEvaluationType.minimumTextContrast.name,
           'minNormalTextContrastRatio': 'foo',
           'minLargeTextContrastRatio': '3.0',
         });
@@ -335,7 +388,9 @@ void main() {
 
       expect(
         () async {
-          await _runEvaluation(tester, <String, String>{'type': 'MinimumTapTargetEvaluation'});
+          await _runEvaluation(tester, <String, String>{
+            'type': AccessibilityEvaluationType.minimumTapTarget.name,
+          });
         },
         throwsA(
           isA<Exception>().having(
@@ -358,7 +413,7 @@ void main() {
 
       expect(() async {
         await _runEvaluation(tester, <String, String>{
-          'type': 'MinimumTapTargetEvaluation',
+          'type': AccessibilityEvaluationType.minimumTapTarget.name,
           'targetSize': 'foo',
         });
       }, throwsA(isA<FormatException>()));

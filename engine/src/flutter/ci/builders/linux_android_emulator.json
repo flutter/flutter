@@ -15,18 +15,17 @@
                 "--android-cpu=x64",
                 "--no-lto",
                 "--rbe",
-                "--no-goma",
                 "--target-dir",
                 "ci/android_emulator_debug_x64"
             ],
             "dependencies": [
                 {
                     "dependency": "goldctl",
-                    "version": "git_revision:720a542f6fe4f92922c3b8f0fdcc4d2ac6bb83cd"
+                    "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"
                 },
                 {
                     "dependency": "open_jdk",
-                    "version": "version:21"
+                    "version": "version:25.0.2"
                 }
             ],
             "name": "ci/android_emulator_debug_x64",

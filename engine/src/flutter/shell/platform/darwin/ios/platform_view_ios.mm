@@ -14,6 +14,7 @@
 #include "flutter/shell/common/shell_io_manager.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
 #import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewController_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/vsync_waiter_ios.h"
 
@@ -113,12 +114,6 @@ void PlatformViewIOS::attachView(FlutterView* previousView) {
   }
 }
 
-PointerDataDispatcherMaker PlatformViewIOS::GetDispatcherMaker() {
-  return [](DefaultPointerDataDispatcher::Delegate& delegate) {
-    return std::make_unique<SmoothPointerDataDispatcher>(delegate);
-  };
-}
-
 void PlatformViewIOS::RegisterExternalTexture(int64_t texture_id,
                                               NSObject<FlutterTexture>* texture) {
   RegisterTexture(ios_context_->CreateExternalTexture(texture_id, texture));
@@ -138,7 +133,8 @@ std::unique_ptr<Surface> PlatformViewIOS::CreateRenderingSurface() {
 
 // |PlatformView|
 std::shared_ptr<ExternalViewEmbedder> PlatformViewIOS::CreateExternalViewEmbedder() {
-  return std::make_shared<IOSExternalViewEmbedder>(platform_views_controller_, ios_context_);
+  return std::make_shared<IOSExternalViewEmbedder>(platform_views_controller_, ios_context_,
+                                                   task_runners_.GetRasterTaskRunner());
 }
 
 // |PlatformView|

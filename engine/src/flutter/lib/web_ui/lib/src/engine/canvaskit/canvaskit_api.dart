@@ -136,6 +136,9 @@ extension type CanvasKit(JSObject _) implements JSObject {
     DomOffscreenCanvas canvas,
     SkWebGLContextOptions options,
   );
+
+  /// Deletes the Emscripten WebGL context registered for [glContext].
+  external void deleteContext(double glContext);
   external SkGrContext? MakeGrContext(double glContext);
   external SkSurface? MakeOnScreenGLSurface(
     SkGrContext grContext,
@@ -148,10 +151,10 @@ extension type CanvasKit(JSObject _) implements JSObject {
 
   external SkSurface? MakeRenderTarget(SkGrContext grContext, int width, int height);
 
-  external SkSurface MakeSWCanvasSurface(DomHTMLCanvasElement canvas);
+  external SkSurface? MakeSWCanvasSurface(DomHTMLCanvasElement canvas);
 
   @JS('MakeSWCanvasSurface')
-  external SkSurface MakeOffscreenSWCanvasSurface(DomOffscreenCanvas canvas);
+  external SkSurface? MakeOffscreenSWCanvasSurface(DomOffscreenCanvas canvas);
 
   /// Creates an image from decoded pixels represented as a list of bytes.
   ///
@@ -227,7 +230,9 @@ extension type SkSurface(JSObject _) implements JSObject {
   external double width();
   external double height();
   external void dispose();
-  external SkImage makeImageSnapshot();
+
+  /// Returns `null` if Skia fails to create the snapshot.
+  external SkImage? makeImageSnapshot();
 }
 
 extension type SkGrContext(JSObject _) implements JSObject {
@@ -1534,16 +1539,6 @@ Float32List toFlatSkPoints(List<ui.Offset> points) {
   return result;
 }
 
-/// Converts a list of [ui.Color] into a flat list of ints.
-Uint32List toFlatColors(List<ui.Color> colors) {
-  final int len = colors.length;
-  final result = Uint32List(len);
-  for (var i = 0; i < len; i++) {
-    result[i] = colors[i].value;
-  }
-  return result;
-}
-
 Uint16List toUint16List(List<int> ints) {
   final int len = ints.length;
   final result = Uint16List(len);
@@ -1929,6 +1924,8 @@ extension type SkParagraphStyleProperties._(JSObject _) implements JSObject {
   external set strutStyle(SkStrutStyleProperties? strutStyle);
   external set replaceTabCharacters(bool? bool);
   external set applyRoundingHack(bool applyRoundingHack);
+  external set renderSoftHyphens(bool renderSoftHyphens);
+  external set softHyphenString(String? softHyphenString);
 }
 
 extension type SkTextStyle(JSObject _) implements JSObject {}
@@ -2105,7 +2102,9 @@ extension type SkFontVariation._(JSObject _) implements JSObject {
 
 extension type SkTypeface(JSObject _) implements JSObject {
   /// Returns the family name of the typeface.
-  external String? getFamilyName();
+  external String getFamilyName();
+
+  external void delete();
 }
 
 @JS('window.flutterCanvasKit.Font')
@@ -2386,20 +2385,28 @@ extension type SkPartialImageInfo._(JSObject _) implements JSObject {
 }
 
 @JS('window.flutterCanvasKit.RuntimeEffect')
-extension type SkRuntimeEffect(JSObject _) implements JSObject {
-  @JS('makeShader')
-  external SkShader? _makeShader(JSAny uniforms);
-  SkShader? makeShader(SkFloat32List uniforms) => _makeShader(uniforms.toJSAnyShallow);
+extension type SkRuntimeEffect(JSObject _) implements SkDeletable {
+  external SkShader? makeShader(JSFloat32Array uniforms);
 
   @JS('makeShaderWithChildren')
-  external SkShader? _makeShaderWithChildren(JSAny uniforms, JSAny children);
-  SkShader? makeShaderWithChildren(SkFloat32List uniforms, List<Object?> children) =>
-      _makeShaderWithChildren(uniforms.toJSAnyShallow, children.toJSAnyShallow);
+  external SkShader? _makeShaderWithChildren(JSFloat32Array uniforms, JSAny children);
+  SkShader? makeShaderWithChildren(JSFloat32Array uniforms, List<Object?> children) =>
+      _makeShaderWithChildren(uniforms, children.toJSAnyShallow);
 }
 
 @JS('window.flutterCanvasKit.RuntimeEffect.Make')
-external SkRuntimeEffect? _MakeRuntimeEffect(String program);
-SkRuntimeEffect? MakeRuntimeEffect(String program) => _MakeRuntimeEffect(program);
+external SkRuntimeEffect? _MakeRuntimeEffect(String program, [JSFunction? onError]);
+
+/// Compiles [program] into a runtime effect, or returns null if it does not
+/// compile.
+///
+/// If the compilation fails, [onError] is called with the compiler error.
+SkRuntimeEffect? MakeRuntimeEffect(String program, {void Function(String error)? onError}) {
+  if (onError == null) {
+    return _MakeRuntimeEffect(program);
+  }
+  return _MakeRuntimeEffect(program, ((JSString error) => onError(error.toDart)).toJS);
+}
 
 const String _kFullCanvasKitJsFileName = 'canvaskit.js';
 const String _kChromiumCanvasKitJsFileName = 'chromium/canvaskit.js';
@@ -2435,7 +2442,7 @@ String canvasKitWasmModuleUrl(String file, String canvasKitBase) => canvasKitBas
 /// Download and initialize the CanvasKit module.
 ///
 /// Downloads the CanvasKit JavaScript, then calls `CanvasKitInit` to download
-/// and intialize the CanvasKit wasm.
+/// and initialize the CanvasKit wasm.
 Future<CanvasKit> downloadCanvasKit() async {
   final CanvasKitModule canvasKitModule = await _downloadOneOf(_canvasKitJsUrls);
 

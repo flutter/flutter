@@ -5,6 +5,7 @@
 /// @docImport 'dart:ui';
 ///
 /// @docImport 'package:flutter/widgets.dart';
+/// @docImport 'package:flutter/widgets.dart' as widgets;
 ///
 /// @docImport 'box.dart';
 /// @docImport 'paragraph.dart';
@@ -1407,9 +1408,6 @@ base class PipelineOwner with DiagnosticableTreeMixin {
     } else if (_semanticsOwner != null) {
       _semanticsOwner?.dispose();
       _semanticsOwner = null;
-      // Deferred updates would otherwise retain their render objects until
-      // this owner is disposed; re-enabling semantics rebuilds from scratch.
-      _deferredNodesNeedingSemanticsGeometryUpdate.clear();
       onSemanticsOwnerDisposed?.call();
     }
   }
@@ -1438,15 +1436,6 @@ base class PipelineOwner with DiagnosticableTreeMixin {
   /// Compare to [_nodesNeedingSemanticsUpdate], which tracks semantics boundaries of dirty nodes,
   /// this set only tracks the dirty nodes that need their semantics geometry updated directly.
   final Set<RenderObject> _nodesNeedingSemanticsGeometryUpdate = <RenderObject>{};
-
-  /// Nodes whose geometry update was skipped by [flushSemantics] because they
-  /// were not part of the semantics tree at the time, e.g. their branch was
-  /// blocked by [BlockSemantics].
-  ///
-  /// A blocked node can still move, so the update is retried on every flush
-  /// instead of dropped; otherwise the node would rejoin the tree with stale
-  /// geometry.
-  final Set<RenderObject> _deferredNodesNeedingSemanticsGeometryUpdate = <RenderObject>{};
 
   /// Update the semantics for render objects marked as needing a semantics
   /// update.
@@ -1519,14 +1508,6 @@ base class PipelineOwner with DiagnosticableTreeMixin {
       // It is possible the updateChildren above caused some nodes to be added
       // to _nodesNeedingSemanticsGeometryUpdate. Therefore, we need to
       // process them here.
-      //
-      // Deferred geometry updates are retried as well; if their branch
-      // rejoined the tree in the updateChildren phase above, they can now be
-      // applied.
-      if (_deferredNodesNeedingSemanticsGeometryUpdate.isNotEmpty) {
-        _nodesNeedingSemanticsGeometryUpdate.addAll(_deferredNodesNeedingSemanticsGeometryUpdate);
-        _deferredNodesNeedingSemanticsGeometryUpdate.clear();
-      }
       final nodesToProcessGeometry = <RenderObject>[];
       for (final RenderObject object in _nodesNeedingSemanticsGeometryUpdate) {
         if (object._needsLayout || object.owner != this) {
@@ -1537,8 +1518,9 @@ base class PipelineOwner with DiagnosticableTreeMixin {
         if (object._semantics.parentDataDirty) {
           // Not part of the semantics tree right now (e.g. blocked by
           // BlockSemantics), but the node may still move. Defer the update
-          // until the branch rejoins instead of dropping it.
-          _deferredNodesNeedingSemanticsGeometryUpdate.add(object);
+          // until _didUpdateParentData reconnects the node, without retaining
+          // or retrying it in this owner's work queue on every frame.
+          object._semantics._geometryUpdateDeferred = true;
           continue;
         }
         nodesToProcessGeometry.add(object);
@@ -1567,32 +1549,7 @@ base class PipelineOwner with DiagnosticableTreeMixin {
           continue;
         }
 
-        if (!node._semantics.contributesToSemanticsTree) {
-          // This node merely presents its subtree in the mergeup, so we need to clear
-          // the geometry for all the semantics nodes in the mergeup.
-          for (final _RenderObjectSemantics child
-              in node._semantics.mergeUp.whereType<_RenderObjectSemantics>()) {
-            if (child.shouldFormSemanticsNode) {
-              child.geometry = null;
-            } else {
-              // Even though this node does not form a semantics node, it still
-              // represents a group of render objects in the subtree, where a node that
-              // forms a semantics node is in its _children.
-              for (final _RenderObjectSemantics nodeInSubtree in child._children) {
-                assert(nodeInSubtree.shouldFormSemanticsNode);
-                nodeInSubtree.geometry = null;
-              }
-            }
-          }
-          continue;
-        }
-        // If we reach here, this node either forms a node but not a relayout boundary,
-        // or it does not form a node but still contributes to the semantics tree.
-        // In both cases, we need to clear the geometry for all the semantics nodes in
-        // the subtree.
-        for (final _RenderObjectSemantics child in node._semantics._children) {
-          child.geometry = null;
-        }
+        node._semantics._clearImmediateChildrenGeometry();
       }
 
       // Used to invalidate the [_RenderObjectSemantics.firstAncestorNodeWithCleanGeometry] cache.
@@ -1644,15 +1601,14 @@ base class PipelineOwner with DiagnosticableTreeMixin {
             final _RenderObjectSemantics? parentInSemanticsTree =
                 node._semantics.parentInSemanticsTree;
             if (parentInSemanticsTree != null) {
-              if (!parentInSemanticsTree.geometryDirty) {
-                targets.add(parentInSemanticsTree);
-              } else {
-                final _RenderObjectSemantics? firstAncestorNodeWithCleanGeometry =
-                    parentInSemanticsTree.firstAncestorNodeWithCleanGeometry;
-                // firstAncestorNodeWithCleanGeometry can be null if this is a blocked branch.
-                if (firstAncestorNodeWithCleanGeometry != null) {
-                  targets.add(firstAncestorNodeWithCleanGeometry);
-                }
+              // This is the parent itself when its geometry is clean. The cache
+              // may be left over from an earlier flush, so compute it first.
+              parentInSemanticsTree.computeAncestorInfo(treeShapeToken);
+              final _RenderObjectSemantics? firstAncestorNodeWithCleanGeometry =
+                  parentInSemanticsTree.firstAncestorNodeWithCleanGeometry;
+              // firstAncestorNodeWithCleanGeometry can be null if this is a blocked branch.
+              if (firstAncestorNodeWithCleanGeometry != null) {
+                targets.add(firstAncestorNodeWithCleanGeometry);
               }
             }
           }
@@ -1849,7 +1805,6 @@ base class PipelineOwner with DiagnosticableTreeMixin {
     _nodesNeedingCompositingBitsUpdate.clear();
     _nodesNeedingPaint.clear();
     _nodesNeedingSemanticsUpdate.clear();
-    _deferredNodesNeedingSemanticsGeometryUpdate.clear();
   }
 }
 
@@ -2535,7 +2490,8 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
       _needsPaint = false;
       markNeedsPaint();
     }
-    if (_semantics.configProvider.effective.isSemanticBoundary &&
+    if (owner._semanticsOwner != null &&
+        _semantics.configProvider.effective.isSemanticBoundary &&
         (_semantics.parentDataDirty || !_semantics.built)) {
       markNeedsSemanticsUpdate();
     }
@@ -5547,19 +5503,19 @@ typedef _MergeUpAndSiblingMergeGroups = (
 ///
 /// Merge all fragments from [mergeUp] and decide which [_RenderObjectSemantics]
 /// should form a node, i.e. [shouldFormSemanticsNode] is true. Stores the
-/// [_RenderObjectSemantics] that should form a node into [_children].
+/// [_RenderObjectSemantics] that should form a node into [_childrenInSemanticsTree].
 ///
-/// At this point, walking the [_children] forms a tree
+/// At this point, walking the [_childrenInSemanticsTree] forms a tree
 /// that exactly resemble the resulting semantics node tree.
 ///
 /// ### Phase 3
 ///
-/// Walks the [_children] and calculate their
+/// Walks the [_childrenInSemanticsTree] and calculate their
 /// [_SemanticsGeometry] based on renderObject relationship.
 ///
 /// ### Phase 4
 ///
-/// Walks the [_children] and produce semantics node for
+/// Walks the [_childrenInSemanticsTree] and produce semantics node for
 /// each [_RenderObjectSemantics] plus the sibling nodes.
 ///
 /// Phase 2, 3, 4 each depends on previous step to finished updating the
@@ -5617,7 +5573,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
 
   /// A list to store immediate child [_RenderObjectSemantics]s that will form
   /// semantics nodes.
-  final List<_RenderObjectSemantics> _children = <_RenderObjectSemantics>[];
+  final List<_RenderObjectSemantics> _childrenInSemanticsTree = <_RenderObjectSemantics>[];
 
   /// Merge groups that will form additional sibling nodes.
   final List<List<_SemanticsFragment>> siblingMergeGroups = <List<_SemanticsFragment>>[];
@@ -5626,6 +5582,13 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
 
   _SemanticsParentData? parentData;
   _SemanticsGeometry? geometry;
+
+  /// Whether a geometry update was deferred because [parentDataDirty] was true.
+  ///
+  /// [_didUpdateParentData] requeues the update when parent data is restored.
+  /// This also applies to render objects that transform or clip their children
+  /// without forming semantics nodes themselves.
+  bool _geometryUpdateDeferred = false;
 
   final _SemanticsConfigurationProvider configProvider;
 
@@ -5761,7 +5724,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
 
   static void debugCheckForBuilds(_RenderObjectSemantics node) {
     assert(node.built);
-    node._children.forEach(debugCheckForBuilds);
+    node._childrenInSemanticsTree.forEach(debugCheckForBuilds);
   }
 
   /// Whether this render object semantics will block other render object
@@ -5816,7 +5779,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
 
   /// Updates the [parentData] for the [_RenderObjectSemantics]s in the
   /// rendering subtree and forms a [_RenderObjectSemantics] tree where children
-  /// are stored in [_children].
+  /// are stored in [_childrenInSemanticsTree].
   ///
   /// This method does the phase 1 and 2 of the four phases documented on
   /// [_RenderObjectSemantics].
@@ -5832,7 +5795,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   /// Merge all fragments from [mergeUp] and decide which [_RenderObjectSemantics]
   /// should form a node. i.e. [shouldFormSemanticsNode] is true. Stores the
   /// [_RenderObjectSemantics] that should form a node with elevation adjustments
-  /// into [_children].
+  /// into [_childrenInSemanticsTree].
   void updateChildren() {
     assert(parentData != null || isRoot, 'parent data can only be null for root rendering object');
     configProvider.reset();
@@ -5879,8 +5842,8 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     siblingMergeGroups.addAll(result.$2);
 
     // Construct tree for nodes that will form semantics nodes.
-    final Set<_RenderObjectSemantics> oldChildren = _children.toSet();
-    _children.clear();
+    final Set<_RenderObjectSemantics> oldChildren = _childrenInSemanticsTree.toSet();
+    _childrenInSemanticsTree.clear();
     if (!contributesToSemanticsTree) {
       return;
     }
@@ -5899,7 +5862,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
         in result.$1.whereType<_RenderObjectSemantics>()) {
       assert(childSemantics.contributesToSemanticsTree);
       if (childSemantics.shouldFormSemanticsNode) {
-        for (final _RenderObjectSemantics child in childSemantics._children) {
+        for (final _RenderObjectSemantics child in childSemantics._childrenInSemanticsTree) {
           child.parentInSemanticsTree = childSemantics;
         }
         // In general geometry is only dirty during the first build or markNeedsLayout.
@@ -5922,15 +5885,15 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
         // in the semantics tree. We will run into this situation where C's geometry
         // is dirty but it is not in the _nodesNeedingSemanticsGeometryUpdate.
         //
-        // A node that moved while its branch was blocked has stale, not
-        // dirty, geometry, so this check misses it. That case is covered by
-        // PipelineOwner._deferredNodesNeedingSemanticsGeometryUpdate.
+        // _didUpdateParentData also requeues deferred geometry updates for
+        // render objects that do not form semantics nodes, whose transforms
+        // or clips may affect their children's geometry.
         if (childSemantics.geometryDirty) {
           renderObject.owner!._nodesNeedingSemanticsGeometryUpdate.add(childSemantics.renderObject);
         }
-        _children.add(childSemantics);
+        _childrenInSemanticsTree.add(childSemantics);
       } else {
-        _children.addAll(childSemantics._children);
+        _childrenInSemanticsTree.addAll(childSemantics._childrenInSemanticsTree);
         siblingMergeGroups.addAll(childSemantics.siblingMergeGroups);
       }
     }
@@ -5938,11 +5901,11 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     // Otherwise, we won't know if this node shouldFormSemanticsNode until the parent
     // of this node determines it.
     if (isRoot || configProvider.effective.isSemanticBoundary) {
-      for (final _RenderObjectSemantics child in _children) {
+      for (final _RenderObjectSemantics child in _childrenInSemanticsTree) {
         child.parentInSemanticsTree = this;
       }
     }
-    oldChildren.removeAll(_children);
+    oldChildren.removeAll(_childrenInSemanticsTree);
     for (final removedChild in oldChildren) {
       if (removedChild.parentInSemanticsTree == this) {
         removedChild.parentInSemanticsTree = null;
@@ -6130,6 +6093,10 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     parentData = newParentData;
     if (wasParentDataDirty) {
       geometry = null;
+      if (_geometryUpdateDeferred) {
+        _geometryUpdateDeferred = false;
+        renderObject.owner!._nodesNeedingSemanticsGeometryUpdate.add(renderObject);
+      }
     }
     updateChildren();
   }
@@ -6142,7 +6109,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   }
 
   /// Updates the [geometry] for this [_RenderObjectSemantics]s and the dirty
-  /// children's subtree in [_children].
+  /// children's subtree in [_childrenInSemanticsTree].
   ///
   /// This method does the phase 3 of the four phases documented on
   /// [_RenderObjectSemantics].
@@ -6164,7 +6131,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   void _updateChildGeometry({bool onlyDirtyChildren = false}) {
     assert(geometry != null);
     final _SemanticsGeometry parentGeometry = geometry!;
-    for (final _RenderObjectSemantics child in _children) {
+    for (final _RenderObjectSemantics child in _childrenInSemanticsTree) {
       if (onlyDirtyChildren && !child.geometryDirty) {
         continue;
       }
@@ -6177,15 +6144,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
       );
       child._updateGeometry(newGeometry: childGeometry);
     }
-    for (final _RenderObjectSemantics explicitSiblingChild
-        in siblingMergeGroups
-            .expand<_SemanticsFragment>((List<_SemanticsFragment> group) => group)
-            .whereType<_RenderObjectSemantics>()
-            .expand(
-              (_RenderObjectSemantics siblingChild) => siblingChild.shouldFormSemanticsNode
-                  ? <_RenderObjectSemantics>[siblingChild]
-                  : siblingChild._children,
-            )) {
+    for (final _RenderObjectSemantics explicitSiblingChild in _getExplicitSiblingChildren()) {
       if (onlyDirtyChildren && !explicitSiblingChild.geometryDirty) {
         continue;
       }
@@ -6197,6 +6156,58 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
         child: explicitSiblingChild,
       );
       explicitSiblingChild._updateGeometry(newGeometry: childGeometry);
+    }
+  }
+
+  Iterable<_RenderObjectSemantics> _getExplicitSiblingChildren() {
+    return siblingMergeGroups
+        .expand<_SemanticsFragment>((List<_SemanticsFragment> group) => group)
+        .whereType<_RenderObjectSemantics>()
+        .expand(
+          (_RenderObjectSemantics siblingChild) => siblingChild.shouldFormSemanticsNode
+              ? <_RenderObjectSemantics>[siblingChild]
+              : siblingChild._childrenInSemanticsTree,
+        );
+  }
+
+  /// Clears the geometry of all immediate child semantics nodes, including any
+  /// explicit sibling children in sibling merge groups.
+  ///
+  /// This is called during [PipelineOwner.flushSemantics] when this render
+  /// object's geometry (such as size, transform, or clip) changes.
+  ///
+  /// Changes to a render object's geometry only affect the relative positions of
+  /// the immediate semantics-forming children directly beneath it. Descendants
+  /// further down the tree have geometries positioned relative to their
+  /// respective parent semantics node, so their geometries remain valid and do
+  /// not need to be cleared.
+  void _clearImmediateChildrenGeometry() {
+    if (!contributesToSemanticsTree) {
+      // This node merely presents its subtree in the mergeup, so we need to clear
+      // the geometry for all the semantics nodes in the mergeup.
+      for (final _RenderObjectSemantics child in mergeUp.whereType<_RenderObjectSemantics>()) {
+        if (child.shouldFormSemanticsNode) {
+          child.geometry = null;
+        } else {
+          // Even though this child does not form a semantics node, it still
+          // represents a group of render objects in the subtree, where a node that
+          // forms a semantics node is in its _childrenInSemanticsTree.
+          for (final _RenderObjectSemantics nodeInSubtree in child._childrenInSemanticsTree) {
+            assert(nodeInSubtree.shouldFormSemanticsNode);
+            nodeInSubtree.geometry = null;
+          }
+        }
+      }
+    } else {
+      // There won't be mergup for this node. So just clearing its _childrenInSemanticsTree
+      // geometry should be enough.
+      for (final _RenderObjectSemantics child in _childrenInSemanticsTree) {
+        child.geometry = null;
+      }
+    }
+    // Sibling merge groups may also contribute explicit semantics nodes.
+    for (final _RenderObjectSemantics child in _getExplicitSiblingChildren()) {
+      child.geometry = null;
     }
   }
 
@@ -6285,7 +6296,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   /// Builds the semantics subtree under the [cachedSemanticsNode].
   void _buildSemanticsSubtree({required Set<int> usedSemanticsIds}) {
     final children = <SemanticsNode>[];
-    for (final _RenderObjectSemantics child in _children) {
+    for (final _RenderObjectSemantics child in _childrenInSemanticsTree) {
       if (child.parentDataDirty) {
         continue;
       }
@@ -6388,7 +6399,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
             assert(fragment.configToMergeUp == null);
             continue;
           }
-          explicitChildren.addAll(fragment._children);
+          explicitChildren.addAll(fragment._childrenInSemanticsTree);
         }
         if (fragment.configToMergeUp != null) {
           fragment.mergesToSibling = true;
@@ -6587,9 +6598,13 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   }
 
   void _marksConflictsInMergeGroup(List<_SemanticsFragment> mergeGroup, {bool isMergeUp = false}) {
+    final wasConflicting = <_RenderObjectSemantics>{};
     final hasSiblingConflict = <_SemanticsFragment>{};
     for (var i = 0; i < mergeGroup.length; i += 1) {
       final _SemanticsFragment fragment = mergeGroup[i];
+      if (fragment is _RenderObjectSemantics && fragment._hasSiblingConflict) {
+        wasConflicting.add(fragment);
+      }
       // Remove old value
       fragment.markSiblingConfigurationConflict(false);
       if (fragment.configToMergeUp == null) {
@@ -6607,8 +6622,18 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
         }
       }
     }
+    // A sibling conflict feeds shouldFormSemanticsNode, so gaining or losing one
+    // changes whether the fragment produces a semantics node of its own. What it
+    // has cached is stale until it is rebuilt.
     for (final fragment in hasSiblingConflict) {
       fragment.markSiblingConfigurationConflict(true);
+      if (fragment is _RenderObjectSemantics && !wasConflicting.remove(fragment)) {
+        fragment.markNeedsBuild();
+      }
+    }
+    // Whatever is left in wasConflicting stopped conflicting in this pass.
+    for (final fragment in wasConflicting) {
+      fragment.markNeedsBuild();
     }
   }
 
@@ -6618,18 +6643,19 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     cachedSemanticsNode = null;
     parentData = null;
     geometry = null;
+    _geometryUpdateDeferred = false;
     _blocksPreviousSibling = null;
     _containsIncompleteFragment = false;
     mergeUp.clear();
     siblingMergeGroups.clear();
-    _children.clear();
+    _childrenInSemanticsTree.clear();
     semanticsNodes.clear();
     configProvider.clear();
   }
 
   @override
   List<DiagnosticsNode> debugDescribeChildren() {
-    return _children
+    return _childrenInSemanticsTree
         .map<DiagnosticsNode>((_RenderObjectSemantics child) => child.toDiagnosticsNode())
         .toList();
   }

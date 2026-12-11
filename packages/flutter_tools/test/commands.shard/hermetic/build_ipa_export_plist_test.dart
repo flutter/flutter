@@ -12,6 +12,7 @@ import 'package:flutter_tools/src/ios/code_signing.dart';
 import 'package:flutter_tools/src/project.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fakes.dart';
 
 void main() {
@@ -27,7 +28,10 @@ void main() {
       final command = BuildIOSArchiveCommand(
         appleContext: FakeAppleContext(),
         buildSystem: FakeBuildSystem(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        templateRenderer: FakeTemplateRenderer(),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(logger: BufferLogger.test()),
+        ),
         verboseHelp: false,
       );
 
@@ -51,7 +55,10 @@ void main() {
       final command = BuildIOSArchiveCommand(
         appleContext: FakeAppleContext(),
         buildSystem: FakeBuildSystem(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        templateRenderer: FakeTemplateRenderer(),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(logger: BufferLogger.test()),
+        ),
         verboseHelp: false,
       );
 
@@ -82,7 +89,10 @@ void main() {
       final command = BuildIOSArchiveCommand(
         appleContext: FakeAppleContext(),
         buildSystem: FakeBuildSystem(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        templateRenderer: FakeTemplateRenderer(),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(logger: BufferLogger.test()),
+        ),
         verboseHelp: false,
       );
 
@@ -104,7 +114,10 @@ void main() {
       final command = BuildIOSArchiveCommand(
         appleContext: FakeAppleContext(),
         buildSystem: FakeBuildSystem(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        templateRenderer: FakeTemplateRenderer(),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(logger: BufferLogger.test()),
+        ),
         verboseHelp: false,
       );
 
@@ -127,7 +140,10 @@ void main() {
       final command = BuildIOSArchiveCommand(
         appleContext: FakeAppleContext(),
         buildSystem: FakeBuildSystem(),
-        toolContext: FakeToolContext(logger: BufferLogger.test()),
+        templateRenderer: FakeTemplateRenderer(),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(logger: BufferLogger.test()),
+        ),
         verboseHelp: false,
       );
 
