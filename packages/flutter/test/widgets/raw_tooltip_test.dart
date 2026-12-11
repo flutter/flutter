@@ -1504,6 +1504,119 @@ void main() {
     semantics.dispose();
   }, skip: kIsWeb); // [intended] the web traversal order by using ARIA-OWNS.
 
+  testWidgets('RawTooltip overlay does not repeat semanticsTooltip in the semantics tree', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/196492.
+    final semantics = SemanticsTester(tester);
+    final tooltipKey = GlobalKey<RawTooltipState>();
+    late final OverlayEntry entry;
+    addTearDown(
+      () => entry
+        ..remove()
+        ..dispose(),
+    );
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay(
+          initialEntries: <OverlayEntry>[
+            entry = OverlayEntry(
+              builder: (BuildContext context) {
+                return Center(
+                  child: RawTooltip(
+                    key: tooltipKey,
+                    semanticsTooltip: tooltipText,
+                    ignorePointer: true,
+                    tooltipBuilder: (BuildContext context, Animation<double> animation) =>
+                        FadeTransition(opacity: animation, child: const Text(tooltipText)),
+                    child: const SizedBox(width: 10.0, height: 10.0),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+
+    tooltipKey.currentState!.ensureTooltipVisible();
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    // The tooltip is fully shown.
+    expect(find.text(tooltipText), findsOneWidget);
+    final FadeTransition fade = tester.widget(
+      find.ancestor(of: find.text(tooltipText), matching: find.byType(FadeTransition)).first,
+    );
+    expect(fade.opacity.value, 1.0);
+
+    // The message is exposed once, as the tooltip of the target.
+    expect(
+      semantics.nodesWith().where((SemanticsNode node) => node.tooltip == tooltipText),
+      hasLength(1),
+    );
+    // The overlay does not repeat it as a label.
+    expect(semantics, isNot(includesNodeWith(label: tooltipText)));
+
+    semantics.dispose();
+  });
+
+  testWidgets('RawTooltip overlay keeps its semantics when semanticsTooltip is null', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/196492.
+    final semantics = SemanticsTester(tester);
+    final tooltipKey = GlobalKey<RawTooltipState>();
+    late final OverlayEntry entry;
+    addTearDown(
+      () => entry
+        ..remove()
+        ..dispose(),
+    );
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay(
+          initialEntries: <OverlayEntry>[
+            entry = OverlayEntry(
+              builder: (BuildContext context) {
+                return Center(
+                  child: RawTooltip(
+                    key: tooltipKey,
+                    semanticsTooltip: null,
+                    ignorePointer: true,
+                    tooltipBuilder: (BuildContext context, Animation<double> animation) =>
+                        FadeTransition(opacity: animation, child: const Text(tooltipText)),
+                    child: const SizedBox(width: 10.0, height: 10.0),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+
+    tooltipKey.currentState!.ensureTooltipVisible();
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    // The tooltip is fully shown.
+    expect(find.text(tooltipText), findsOneWidget);
+    final FadeTransition fade = tester.widget(
+      find.ancestor(of: find.text(tooltipText), matching: find.byType(FadeTransition)).first,
+    );
+    expect(fade.opacity.value, 1.0);
+
+    // Nothing else exposes the message, so the overlay keeps its semantics.
+    expect(semantics, includesNodeWith(label: tooltipText));
+
+    semantics.dispose();
+  });
+
   testWidgets('Haptic feedback', (WidgetTester tester) async {
     final feedback = FeedbackTester();
     await tester.pumpWidget(

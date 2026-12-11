@@ -300,6 +300,10 @@ class Tooltip extends StatefulWidget {
   /// If no value is passed, pointer events are ignored unless the tooltip has a
   /// [richMessage] instead of a [message].
   ///
+  /// If this is true and [excludeFromSemantics] is not true, the tooltip's
+  /// overlay is left out of the semantics tree, and the message is exposed
+  /// only as the semantics tooltip of [child].
+  ///
   /// See also:
   ///
   /// * [IgnorePointer], for more information about how pointer events are

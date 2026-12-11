@@ -12,6 +12,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../widgets/semantics_tester.dart';
+
 const String tooltipText = 'TIP';
 
 Finder _findTooltipContainer(String tooltipText) {
@@ -1773,6 +1775,145 @@ void main() {
     expect(ignorePointer.ignoring, isTrue);
 
     await gesture.removePointer();
+  });
+
+  testWidgets(
+    'IconButton tooltip message is not repeated in the semantics tree while the tooltip is visible',
+    (WidgetTester tester) async {
+      // Regression test for https://github.com/flutter/flutter/issues/196492.
+      final semantics = SemanticsTester(tester);
+      const tooltipMessage = 'New group';
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: IconButton(
+                tooltip: tooltipMessage,
+                onPressed: () {},
+                icon: const Icon(Icons.add),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer();
+      await gesture.moveTo(tester.getCenter(find.byType(IconButton)));
+      await tester.pumpAndSettle();
+
+      // The tooltip is fully shown.
+      expect(find.text(tooltipMessage), findsOneWidget);
+      final FadeTransition fade = tester.widget(
+        find.ancestor(of: find.text(tooltipMessage), matching: find.byType(FadeTransition)).first,
+      );
+      expect(fade.opacity.value, 1.0);
+
+      // The button still carries the message as its tooltip.
+      final Iterable<SemanticsNode> buttons = semantics.nodesWith().where(
+        (SemanticsNode node) => node.flagsCollection.isButton,
+      );
+      expect(buttons, hasLength(1));
+      expect(buttons.single.tooltip, tooltipMessage);
+      // The overlay does not add the message a second time.
+      expect(semantics, isNot(includesNodeWith(label: tooltipMessage)));
+
+      semantics.dispose();
+    },
+  );
+
+  testWidgets(
+    'Tooltip around a labelled button does not add its message as extra text while visible',
+    (WidgetTester tester) async {
+      // Regression test for https://github.com/flutter/flutter/issues/196492.
+      final semantics = SemanticsTester(tester);
+      const tooltipMessage = 'Delete the item';
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: Tooltip(
+                message: tooltipMessage,
+                child: FilledButton(onPressed: () {}, child: const Text('Delete')),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer();
+      await gesture.moveTo(tester.getCenter(find.byType(FilledButton)));
+      await tester.pumpAndSettle();
+
+      // The tooltip is fully shown.
+      expect(find.text(tooltipMessage), findsOneWidget);
+      final FadeTransition fade = tester.widget(
+        find.ancestor(of: find.text(tooltipMessage), matching: find.byType(FadeTransition)).first,
+      );
+      expect(fade.opacity.value, 1.0);
+
+      // The button keeps its own label.
+      final Iterable<SemanticsNode> buttons = semantics.nodesWith().where(
+        (SemanticsNode node) => node.flagsCollection.isButton,
+      );
+      expect(buttons, hasLength(1));
+      expect(buttons.single.label, 'Delete');
+      // The overlay does not add the message as extra text.
+      expect(semantics, isNot(includesNodeWith(label: tooltipMessage)));
+
+      semantics.dispose();
+    },
+  );
+
+  testWidgets('Tooltip with an interactive richMessage keeps its overlay in the semantics tree', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/196492.
+    final semantics = SemanticsTester(tester);
+    final recognizer = TapGestureRecognizer()..onTap = () {};
+    addTearDown(recognizer.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Tooltip(
+              richMessage: TextSpan(
+                text: 'Read ',
+                children: <InlineSpan>[TextSpan(text: 'the docs', recognizer: recognizer)],
+              ),
+              child: ElevatedButton(onPressed: () {}, child: const Text('Hover me')),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(gesture.removePointer);
+    await gesture.addPointer();
+    await gesture.moveTo(tester.getCenter(find.text('Hover me')));
+    await tester.pumpAndSettle();
+
+    // The tooltip is fully shown.
+    expect(find.text('Read the docs'), findsOneWidget);
+    final FadeTransition fade = tester.widget(
+      find.ancestor(of: find.text('Read the docs'), matching: find.byType(FadeTransition)).first,
+    );
+    expect(fade.opacity.value, 1.0);
+
+    // The tappable span in the overlay stays reachable by assistive technologies.
+    expect(
+      semantics,
+      includesNodeWith(label: 'the docs', actions: <SemanticsAction>[SemanticsAction.tap]),
+    );
+
+    semantics.dispose();
   });
 
   testWidgets('Tooltip should pass its default text style down to widget spans', (

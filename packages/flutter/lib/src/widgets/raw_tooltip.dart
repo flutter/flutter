@@ -267,6 +267,10 @@ class RawTooltip extends StatefulWidget {
   /// Providing a non-empty string adds a [Semantics] tooltip string for
   /// assistive technologies. If the tooltip should not have a semantic
   /// description, this property must be explicitly set to null.
+  ///
+  /// If this is non-empty and [ignorePointer] is true, the widget built by
+  /// [tooltipBuilder] is excluded from the semantics tree, so that the message
+  /// is not announced twice.
   final String? semanticsTooltip;
 
   /// Builds the widget that will be displayed in the tooltip's overlay.
@@ -462,6 +466,10 @@ class RawTooltip extends StatefulWidget {
   final TooltipPositionDelegate? positionDelegate;
 
   /// Whether the tooltip should be invisible to hit testing.
+  ///
+  /// If this is true and [semanticsTooltip] is non-empty, the widget built by
+  /// [tooltipBuilder] is also excluded from the semantics tree, because the
+  /// message is already exposed through [semanticsTooltip].
   ///
   /// Defaults to false.
   ///
@@ -883,13 +891,24 @@ class RawTooltipState extends State<RawTooltip> with SingleTickerProviderStateMi
       layoutInfo.childSize.center(Offset.zero),
     );
 
+    // The overlay child is a semantics traversal child of the tooltip's child,
+    // so its content is read as part of that child. When the message is
+    // already on the child as a semantics tooltip and the overlay cannot be
+    // interacted with, the overlay is only a visual copy of the message, so
+    // keep it out of the semantics tree to avoid reading the message twice.
+    final bool excludeOverlayFromSemantics =
+        widget.ignorePointer && (widget.semanticsTooltip?.isNotEmpty ?? false);
+
     // Keep the tooltip visible while the overlay child is hovered.
     final Widget tooltip = IgnorePointer(
       ignoring: widget.ignorePointer,
       child: _ExclusiveMouseRegion(
         onEnter: _handleMouseEnter,
         onExit: _handleMouseExit,
-        child: widget.tooltipBuilder(context, _overlayAnimation),
+        child: ExcludeSemantics(
+          excluding: excludeOverlayFromSemantics,
+          child: widget.tooltipBuilder(context, _overlayAnimation),
+        ),
       ),
     );
 
