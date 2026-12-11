@@ -258,7 +258,6 @@ class TextureSourceVK {
     uint32_t slice = 0;
     std::vector<CachedRenderPass> render_passes;
     std::vector<CachedFramebuffer> framebuffers;
-    FramebufferAndRenderPass last;
   };
 
   const CachedFrameDataEntry* FindFrameData(SampleCount sample_count,

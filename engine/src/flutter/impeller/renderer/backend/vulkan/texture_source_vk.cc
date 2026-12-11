@@ -149,8 +149,6 @@ void TextureSourceVK::SetCachedFrameData(
     entry->mip_level = mip_level;
     entry->slice = slice;
   }
-  entry->last = data;
-
   if (data.render_pass) {
     StoreMostRecent(
         entry->render_passes,
@@ -207,9 +205,20 @@ FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
     SampleCount sample_count,
     uint32_t mip_level,
     uint32_t slice) const {
+  FramebufferAndRenderPass result;
   const CachedFrameDataEntry* entry =
       FindFrameData(sample_count, mip_level, slice);
-  return entry ? entry->last : FramebufferAndRenderPass{};
+  if (!entry) {
+    return result;
+  }
+  // The newest entries are at the back.
+  if (!entry->framebuffers.empty()) {
+    result.framebuffer = entry->framebuffers.back().framebuffer;
+  }
+  if (!entry->render_passes.empty()) {
+    result.render_pass = entry->render_passes.back().render_pass;
+  }
+  return result;
 }
 
 }  // namespace impeller
