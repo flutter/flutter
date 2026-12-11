@@ -1227,6 +1227,7 @@ void main() {
       expect(geometry2.status, SelectionStatus.uncollapsed);
     });
 
+    // Regression test for https://github.com/flutter/flutter/issues/197962.
     test('keeps the selection when the text changes but the plain text does not', () async {
       final registrar = TestSelectionRegistrar();
       final paragraph = RenderParagraph(
@@ -1243,12 +1244,17 @@ void main() {
         TextSelection(baseOffset: 4, extentOffset: 7),
       ]);
       final Rect boxBefore = selectable.boundingBoxes.single;
+      final SelectionGeometry geometryBefore = selectable.value;
+      var geometryNotifications = 0;
+      selectable.addListener(() {
+        geometryNotifications += 1;
+      });
 
-      // The same characters in three spans, one with a larger font: a layout
-      // change.
+      // The same characters in three spans, with larger fonts: a layout
+      // change that also shifts the selected "are" to the right.
       paragraph.text = const TextSpan(
         children: <InlineSpan>[
-          TextSpan(text: 'how '),
+          TextSpan(text: 'how ', style: TextStyle(fontSize: 30)),
           TextSpan(text: 'are', style: TextStyle(fontSize: 20)),
           TextSpan(text: ' you'),
         ],
@@ -1264,10 +1270,42 @@ void main() {
       final List<Rect> boxesAfter = selectable.boundingBoxes;
       expect(boxesAfter, hasLength(3));
       expect(boxesAfter[1].height, greaterThan(boxBefore.height));
+      // The selection geometry is updated and listeners are notified.
+      expect(geometryNotifications, 1);
+      final SelectionGeometry geometryAfter = selectable.value;
+      expect(
+        geometryAfter.startSelectionPoint!.localPosition.dx,
+        greaterThan(geometryBefore.startSelectionPoint!.localPosition.dx),
+      );
+      expect(
+        geometryAfter.endSelectionPoint!.localPosition.dx,
+        greaterThan(geometryBefore.endSelectionPoint!.localPosition.dx),
+      );
+      expect(
+        geometryAfter.selectionRects.single.height,
+        greaterThan(geometryBefore.selectionRects.single.height),
+      );
 
-      // Different characters: the selectable is replaced and the selection is
-      // gone, as before.
-      paragraph.text = const TextSpan(text: 'how is you');
+      // Changing semanticsLabel along with a layout change still keeps the
+      // selection because plain text comparison ignores semantics labels.
+      paragraph.text = const TextSpan(
+        children: <InlineSpan>[
+          TextSpan(text: 'how ', semanticsLabel: 'greeting', style: TextStyle(fontSize: 24)),
+          TextSpan(text: 'are', style: TextStyle(fontSize: 20)),
+          TextSpan(text: ' you'),
+        ],
+      );
+      pumpFrame();
+
+      expect(registrar.selectables.single, same(selectable));
+      expect(paragraph.selections, const <TextSelection>[
+        TextSelection(baseOffset: 4, extentOffset: 7),
+      ]);
+      expect(geometryNotifications, 2);
+
+      // Different characters of the same length: the selectable is replaced
+      // and the selection is gone, as before.
+      paragraph.text = const TextSpan(text: 'how ere you');
       pumpFrame();
 
       expect(registrar.selectables.single, isNot(same(selectable)));

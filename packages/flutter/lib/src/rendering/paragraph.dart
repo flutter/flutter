@@ -23,6 +23,7 @@ import 'dart:ui'
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
@@ -417,6 +418,8 @@ class RenderParagraph extends RenderBox
 
   List<InlineSpanSemanticsInformation>? _cachedCombinedSemanticsInfos;
 
+  String get _plainText => _textPainter.plainText;
+
   /// The text to display.
   InlineSpan get text => _textPainter.text!;
 
@@ -438,18 +441,17 @@ class RenderParagraph extends RenderBox
         // The selectable fragments are made from the plain text only. If the
         // plain text is the same, for example because only a font size
         // changed or a span was split in two, the fragments are kept, and the
-        // selection of the user with them. They are told about the new layout
-        // in performLayout.
-        final bool keepSelectableFragments =
-            _lastSelectableFragments != null &&
-            _textPainter.text!.toPlainText(includeSemanticsLabels: false) ==
-                value.toPlainText(includeSemanticsLabels: false);
+        // selection of the user with them. Their geometry is updated in
+        // performLayout.
+        final String? oldPlainText = _lastSelectableFragments != null ? _plainText : null;
         _textPainter.text = value;
         _overflowShader = null;
         _cachedAttributedLabels = null;
         _cachedCombinedSemanticsInfos = null;
         markNeedsLayout();
-        if (!keepSelectableFragments) {
+        final bool shouldUpdateSelectableFragments =
+            oldPlainText != null && oldPlainText != _plainText;
+        if (shouldUpdateSelectableFragments) {
           _removeSelectionRegistrarSubscription();
           _disposeSelectableFragments();
           _updateSelectionRegistrarSubscription();
@@ -518,7 +520,7 @@ class RenderParagraph extends RenderBox
   }
 
   List<_SelectableFragment> _getSelectableFragments() {
-    final String plainText = text.toPlainText(includeSemanticsLabels: false);
+    final String plainText = _plainText;
     final result = <_SelectableFragment>[];
     var start = 0;
     while (start < plainText.length) {
@@ -569,7 +571,7 @@ class RenderParagraph extends RenderBox
   @override
   void markNeedsLayout() {
     _lastSelectableFragments?.forEach(
-      (_SelectableFragment element) => element.didChangeParagraphLayout(),
+      (_SelectableFragment element) => element.didInvalidateParagraphLayout(),
     );
     super.markNeedsLayout();
   }
@@ -808,7 +810,10 @@ class RenderParagraph extends RenderBox
   }
 
   Offset _getOffsetForPosition(TextPosition position) {
-    return getOffsetForCaret(position, Rect.zero) + Offset(0, getFullHeightForCaret(position));
+    assert(!debugNeedsLayout || debugDoingThisLayout);
+    _layoutTextWithConstraints(constraints);
+    return _textPainter.getOffsetForCaret(position, Rect.zero) +
+        Offset(0, _textPainter.getFullHeightForCaret(position, Rect.zero));
   }
 
   @override
@@ -981,9 +986,6 @@ class RenderParagraph extends RenderBox
 
   @override
   void performLayout() {
-    _lastSelectableFragments?.forEach(
-      (_SelectableFragment element) => element.didChangeParagraphLayout(),
-    );
     final BoxConstraints constraints = this.constraints;
     _placeholderDimensions = layoutInlineChildren(
       constraints.maxWidth,
@@ -1046,6 +1048,9 @@ class RenderParagraph extends RenderBox
       _needsClipping = false;
       _overflowShader = null;
     }
+    _lastSelectableFragments?.forEach(
+      (_SelectableFragment element) => element.didChangeParagraphLayout(),
+    );
   }
 
   @override
@@ -1562,15 +1567,31 @@ class _SelectableFragment
   @override
   SelectionGeometry get value => _selectionGeometry;
   late SelectionGeometry _selectionGeometry;
+  bool _scheduledGeometryNotification = false;
 
-  void _updateSelectionGeometry() {
+  void _updateSelectionGeometry({bool notifyAfterLayout = false}) {
     final SelectionGeometry newValue = _getSelectionGeometry();
 
     if (_selectionGeometry == newValue) {
       return;
     }
     _selectionGeometry = newValue;
-    notifyListeners();
+    if (notifyAfterLayout &&
+        SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      if (!_scheduledGeometryNotification) {
+        _scheduledGeometryNotification = true;
+        SchedulerBinding.instance.addPostFrameCallback((Duration timeStamp) {
+          if (!_scheduledGeometryNotification) {
+            return;
+          }
+          _scheduledGeometryNotification = false;
+          notifyListeners();
+        }, debugLabel: 'RenderParagraph.notifySelectionGeometry');
+      }
+    } else {
+      _scheduledGeometryNotification = false;
+      notifyListeners();
+    }
   }
 
   SelectionGeometry _getSelectionGeometry() {
@@ -1590,7 +1611,7 @@ class _SelectableFragment
     final flipHandles = isReversed != (TextDirection.rtl == paragraph.textDirection);
     final selection = TextSelection(baseOffset: selectionStart, extentOffset: selectionEnd);
     final selectionRects = <Rect>[];
-    for (final TextBox textBox in paragraph.getBoxesForSelection(selection)) {
+    for (final TextBox textBox in paragraph._textPainter.getBoxesForSelection(selection)) {
       selectionRects.add(textBox.toRect());
     }
     final selectionCollapsed = selectionStart == selectionEnd;
@@ -3636,9 +3657,20 @@ class _SelectableFragment
     return _cachedRect!;
   }
 
-  void didChangeParagraphLayout() {
+  void didInvalidateParagraphLayout() {
     _cachedRect = null;
     _cachedBoundingBoxes = null;
+  }
+
+  void didChangeParagraphLayout() {
+    didInvalidateParagraphLayout();
+    _updateSelectionGeometry(notifyAfterLayout: true);
+  }
+
+  @override
+  void dispose() {
+    _scheduledGeometryNotification = false;
+    super.dispose();
   }
 
   @override
