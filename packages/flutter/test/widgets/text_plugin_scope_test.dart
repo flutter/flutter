@@ -54,6 +54,10 @@ class _OtherWordPlugin extends _WordPlugin {
   _OtherWordPlugin(super.word, {super.color});
 }
 
+class _SubclassOfOtherWordPlugin extends _OtherWordPlugin {
+  _SubclassOfOtherWordPlugin(super.word);
+}
+
 RenderParagraph _paragraph(WidgetTester tester, String text) {
   return tester.renderObject<RenderParagraph>(
     find.byWidgetPredicate(
@@ -212,6 +216,29 @@ void main() {
     expect(plugin.log, <String>['add:hello']);
   });
 
+  testWidgets('exclude removes plugins of the exact type only', (WidgetTester tester) async {
+    final word = _WordPlugin('a');
+    final other = _OtherWordPlugin('b');
+    final subclass = _SubclassOfOtherWordPlugin('c');
+    await tester.pumpWidget(
+      _app(
+        TextPluginScope(
+          plugins: <TextPlugin>[word, other, subclass],
+          child: const Column(
+            children: <Widget>[
+              Text('all'),
+              TextPluginScope.exclude(types: <Type>{_OtherWordPlugin}, child: Text('excluded')),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(_pluginsOf(tester, 'all'), <TextPlugin>[word, other, subclass]);
+    // The subclass of the excluded type stays.
+    expect(_pluginsOf(tester, 'excluded'), <TextPlugin>[word, subclass]);
+    expect(other.texts, <String>['all']);
+  });
+
   testWidgets('none removes every plugin, and a scope below it starts again', (
     WidgetTester tester,
   ) async {
@@ -294,7 +321,7 @@ void main() {
     expect(_highlighted(tester, 'hello world'), isEmpty);
   });
 
-  testWidgets('a text that loses its plugins is removed from them, and keeps its state', (
+  testWidgets('a text that loses its scope is removed from the plugins, and keeps its state', (
     WidgetTester tester,
   ) async {
     final plugin = _WordPlugin('hello');
@@ -306,8 +333,8 @@ void main() {
           plugins: <TextPlugin>[plugin],
           // The same widget type in both cases, so the text below is kept.
           child: withPlugins
-              ? TextPluginScope(plugins: const <TextPlugin>[], child: text)
-              : TextPluginScope.none(child: text),
+              ? TextPluginScope.exclude(types: const <Type>{}, child: text)
+              : TextPluginScope.exclude(types: const <Type>{_WordPlugin}, child: text),
         ),
       );
     }
