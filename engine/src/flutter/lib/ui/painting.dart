@@ -6278,8 +6278,9 @@ base class FragmentShader extends Shader {
 
     final elements = List<T>.generate(numElements, (i) {
       final slots = List<UniformFloatSlot>.generate(
-        info.size,
-        (j) => UniformFloatSlot._(this, name, j, info.index + i * elementSize + j),
+        elementSize,
+        (j) =>
+            UniformFloatSlot._(this, name, i * elementSize + j, info.index + i * elementSize + j),
       );
       _slots.addAll(slots.map((slot) => WeakReference<UniformFloatSlot>(slot)));
       return elementFactory(slots);
