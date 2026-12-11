@@ -134,3 +134,36 @@ func updateSymlinkThrowsIfNewLinkDoesNotExist() async throws {
     )
   }
 }
+
+@Test
+func verifySymlinkMatches() async throws {
+  let fileManager = MockFileManager()
+
+  try FlutterToolHelper.verifySymlink(
+    targetBuildMode: "Release",
+    integrationPackagePath: "/path/to/SwiftPackages/FlutterNativeIntegration",
+    fileManager: fileManager
+  )
+
+  #expect(fileManager.filesRemoved.count == 0)
+  #expect(fileManager.symlinksCreated.count == 0)
+}
+
+@Test
+func verifySymlinkThrowsWhenMismatch() async throws {
+  let fileManager = MockFileManager()
+
+  let targetBuildMode = "Debug"
+  let flutterNativeIntegrationPath = "/path/to/SwiftPackages/FlutterNativeIntegration"
+
+  #expect(throws: XcodeErrorAndExit.self) {
+    try FlutterToolHelper.verifySymlink(
+      targetBuildMode: targetBuildMode,
+      integrationPackagePath: flutterNativeIntegrationPath,
+      fileManager: fileManager
+    )
+  }
+
+  #expect(fileManager.filesRemoved.count == 0)
+  #expect(fileManager.symlinksCreated.count == 0)
+}

@@ -37,6 +37,7 @@ func runInSandboxSuccessWhenBuildModeCorrect() async throws {
       "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
       "FLUTTER_NATIVE_INTEGRATION_PACKAGE_PATH": flutterPackagePath,
     ],
+    useRemoteFlutterFramework: false,
     fileManager: fileManager,
     processManager: processManager
   )
@@ -125,6 +126,7 @@ func runWithAssemble(
       "FLUTTER_NATIVE_INTEGRATION_PACKAGE_PATH": flutterPackagePath,
       "FLUTTER_APPLICATION_PATH": flutterAppPath, "SRCROOT": xcodeAppPath,
     ],
+    useRemoteFlutterFramework: false,
     fileManager: fileManager,
     processManager: processManager
   )
@@ -216,6 +218,7 @@ func runWithAssemble(
       "ENABLE_USER_SCRIPT_SANDBOXING": "NO",
       "FLUTTER_NATIVE_INTEGRATION_PACKAGE_PATH": flutterPackagePath,
     ],
+    useRemoteFlutterFramework: false,
     fileManager: fileManager,
     processManager: processManager
   )
@@ -224,6 +227,126 @@ func runWithAssemble(
     fileManager.symlinksCreated["\(flutterPackagePath)/FlutterPluginRegistrant"]
       == "./\(targetBuildMode)"
   )
+}
+
+@Test(
+  "Run with remote Flutter framework succeeds when build mode matches",
+  arguments: [
+    [
+      "ENABLE_USER_SCRIPT_SANDBOXING": "NO",
+      "FLUTTER_APPLICATION_PATH": "/path/to/flutter_app",
+    ],
+    ["ENABLE_USER_SCRIPT_SANDBOXING": "NO"],
+    ["ENABLE_USER_SCRIPT_SANDBOXING": "YES"],
+    [:],
+  ]
+)
+func runVerifyBuildModeSuccessWhenRemote(extraEnv: [String: String]) async throws {
+  let fileManager = MockFileManager()
+  let processManager = MockFlutterProcessManager()
+  let targetBuildMode = "Debug"
+  let targetPlatform = FlutterPlatform.ios
+  let buildDir = "/Build/Products/\(targetBuildMode)-iphoneos"
+  let frameworksDir = "MyApp.app/Frameworks"
+  let flutterPackagePath = "/path/to/SwiftPackages/FlutterNativeIntegration"
+
+  fileManager.filesExist["\(flutterPackagePath)/./\(targetBuildMode)"] = true
+  fileManager.filesExist["/path/to/flutter_app"] = true
+  let plistContent = plistContentFor(buildMode: targetBuildMode)
+  fileManager.fileContents["\(buildDir)/Flutter.framework/Info.plist"] = [
+    Data(plistContent.utf8)
+  ]
+  fileManager.fileContents[
+    "\(buildDir)/\(frameworksDir)/Flutter.framework/Info.plist"
+  ] = [
+    Data(plistContent.utf8)
+  ]
+
+  var env: [String: String] = [
+    "SDKROOT": "iphoneos26.2",
+    "BUILT_PRODUCTS_DIR": buildDir,
+    "TARGET_BUILD_DIR": buildDir,
+    "FRAMEWORKS_FOLDER_PATH": frameworksDir,
+    "FLUTTER_NATIVE_INTEGRATION_PACKAGE_PATH": flutterPackagePath,
+  ]
+  env.merge(extraEnv) { (_, new) in new }
+
+  try FlutterAssembleToolHelper.run(
+    targetBuildMode: targetBuildMode,
+    targetPlatform: targetPlatform,
+    env: env,
+    useRemoteFlutterFramework: true,
+    fileManager: fileManager,
+    processManager: processManager
+  )
+  #expect(fileManager.symlinksCreated.count == 0)
+}
+
+@Test(
+  "Run with remote Flutter framework throws when build mode does not match",
+  arguments: [
+    [
+      "ENABLE_USER_SCRIPT_SANDBOXING": "NO",
+      "FLUTTER_APPLICATION_PATH": "/path/to/flutter_app",
+    ],
+    ["ENABLE_USER_SCRIPT_SANDBOXING": "NO"],
+    ["ENABLE_USER_SCRIPT_SANDBOXING": "YES"],
+    [:],
+  ]
+)
+func runVerifyBuildModeThrowsWhenRemote(extraEnv: [String: String]) async throws {
+  let fileManager = MockFileManager()
+  let processManager = MockFlutterProcessManager()
+  let targetBuildMode = "Debug"
+  let currentBuildMode = "Release"
+  let targetPlatform = FlutterPlatform.ios
+  let buildDir = "/Build/Products/\(targetBuildMode)-iphoneos"
+  let frameworksDir = "MyApp.app/Frameworks"
+  let flutterPackagePath = "/path/to/SwiftPackages/FlutterNativeIntegration"
+
+  fileManager.filesExist["\(flutterPackagePath)/./\(targetBuildMode)"] = true
+  fileManager.filesExist["/path/to/flutter_app"] = true
+  let plistContent = plistContentFor(buildMode: currentBuildMode)
+  fileManager.fileContents["\(buildDir)/Flutter.framework/Info.plist"] = [
+    Data(plistContent.utf8)
+  ]
+  fileManager.fileContents[
+    "\(buildDir)/\(frameworksDir)/Flutter.framework/Info.plist"
+  ] = [
+    Data(plistContent.utf8)
+  ]
+
+  var env: [String: String] = [
+    "SDKROOT": "iphoneos26.2",
+    "BUILT_PRODUCTS_DIR": buildDir,
+    "TARGET_BUILD_DIR": buildDir,
+    "FRAMEWORKS_FOLDER_PATH": frameworksDir,
+    "FLUTTER_NATIVE_INTEGRATION_PACKAGE_PATH": flutterPackagePath,
+  ]
+  env.merge(extraEnv) { (_, new) in new }
+
+  let expectedError = XcodeErrorAndExit.error(
+    [
+      "The Flutter framework's build mode does not match the currently targeted build mode.",
+      "Expected \(targetBuildMode) but found \(currentBuildMode) for \(buildDir)/Flutter.framework/Info.plist.",
+      "Please complete one of the following:",
+    ]
+      + FlutterToolHelper.pluginInstructions(
+        targetBuildMode: targetBuildMode,
+        packagePath: flutterPackagePath
+      )
+  )
+  #expect(throws: expectedError) {
+    try FlutterAssembleToolHelper.run(
+      targetBuildMode: targetBuildMode,
+      targetPlatform: targetPlatform,
+      env: env,
+      useRemoteFlutterFramework: true,
+      fileManager: fileManager,
+      processManager: processManager
+    )
+  }
+  #expect(fileManager.symlinksCreated.count == 0)
 }
 
 @Test

@@ -20,6 +20,7 @@ public class FlutterAssembleToolHelper {
   ///   - targetBuildMode: The build mode the app is being built for.
   ///   - targetPlatform: The platform (iOS or macOS) the app is being built for.
   ///   - env: A dictionary of environment variables.
+  ///   - useRemoteFlutterFramework: Whether the Flutter framework is fetched from a remote URL.
   ///   - fileManager: The file manager to use for file operations.
   ///   - processManager: The process runner to use.
   /// - Throws: `XcodeErrorAndExit.error` on failure.
@@ -27,18 +28,33 @@ public class FlutterAssembleToolHelper {
     targetBuildMode: String,
     targetPlatform: FlutterPlatform,
     env: [String: String],
+    useRemoteFlutterFramework: Bool = FlutterToolHelper.useRemoteFlutterFramework,
     fileManager: FlutterToolsFileManager,
     processManager: FlutterProcessRunner
   ) throws {
+    let packagePath = try FlutterToolHelper.findOrExit(
+      env: env,
+      key: "FLUTTER_NATIVE_INTEGRATION_PACKAGE_PATH"
+    )
+
+    // Using a remote Flutter framework is incompatible with "flutter assemble" so simply verify
+    // the build mode is correct and then return.
+    if useRemoteFlutterFramework {
+      try verifyFlutterFrameworkBuildMode(
+        packagePath: packagePath,
+        targetBuildMode: targetBuildMode,
+        targetPlatform: targetPlatform,
+        env: env,
+        fileManager: fileManager
+      )
+      return
+    }
+
     let sandboxing = try FlutterToolHelper.findOrExit(
       env: env,
       key: "ENABLE_USER_SCRIPT_SANDBOXING"
     )
     let appPath = try flutterApplicationPath(env: env, fileManager: fileManager)
-    let packagePath = try FlutterToolHelper.findOrExit(
-      env: env,
-      key: "FLUTTER_NATIVE_INTEGRATION_PACKAGE_PATH"
-    )
 
     if sandboxing == "YES" {
       try runInSandbox(
@@ -58,6 +74,7 @@ public class FlutterAssembleToolHelper {
         integrationPackagePath: packagePath,
         fileManager: fileManager
       )
+
       try assemble(
         appPath: appPath,
         targetPlatform: targetPlatform,
@@ -145,7 +162,7 @@ public class FlutterAssembleToolHelper {
           "To avoid this error when switching build modes, you can set ENABLE_USER_SCRIPT_SANDBOXING=NO.",
           "Or you can complete one of the following actions before building:",
         ]
-          + pluginInstructions(
+          + FlutterToolHelper.pluginInstructions(
             targetBuildMode: targetBuildMode,
             packagePath: packagePath
           )
@@ -260,23 +277,12 @@ public class FlutterAssembleToolHelper {
           "Expected \(targetBuildMode) but found \(actualBuildMode) for \(frameworkInfoPlistURL.path).",
           "Please complete one of the following:",
         ]
-          + pluginInstructions(
+          + FlutterToolHelper.pluginInstructions(
             targetBuildMode: targetBuildMode,
             packagePath: packagePath
           )
       )
     }
-  }
-
-  private static func pluginInstructions(targetBuildMode: String, packagePath: String) -> [String] {
-    return [
-      "   1) Right click on FlutterNativeIntegration in Xcode's Project Navigator and select "
-        + "\"Switch to \(targetBuildMode) Mode\".",
-      "   or",
-      "   2) Run the following in a terminal:",
-      "       cd \(packagePath)",
-      "       swift package plugin --allow-writing-to-package-directory switch-to-\(targetBuildMode.lowercased())",
-    ]
   }
 
   /// Determines the path to the framework's Info.plist.

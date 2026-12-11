@@ -4,6 +4,9 @@ import Foundation
 
 /// A helper class for Flutter tools and plugins.
 public class FlutterToolHelper {
+  /// Whether the project is configured to use a remote Flutter framework.
+  public static let useRemoteFlutterFramework = {{useRemoteFlutterFramework}}
+
   /// Parses the Flutter build mode from the environment variables.
   ///
   /// - Parameter env: A dictionary of environment variables.
@@ -139,6 +142,63 @@ public class FlutterToolHelper {
         "Failed to update symlink: \(error.localizedDescription)"
       ])
     }
+  }
+
+  /// Verifies the `FlutterPluginRegistrant` symbolic link within the `FlutterNativeIntegration`
+  /// package matches `targetBuildMode`.
+  ///
+  /// Remote Flutter framework configurations must be switched manually, so this throws an error
+  /// with instructions when the symlink does not match.
+  ///
+  /// - Parameters:
+  ///   - targetBuildMode: The build mode the app is being built for and the expected link target.
+  ///   - integrationPackagePath: The path to the FlutterNativeIntegration.
+  ///   - fileManager: The file manager to use for file operations.
+  /// - Throws: `XcodeErrorAndExit.error` if the symlink does not match `targetBuildMode`.
+  public static func verifySymlink(
+    targetBuildMode: String,
+    integrationPackagePath: String,
+    fileManager: FlutterToolsFileManager
+  ) throws {
+    let currentLinkName = "FlutterPluginRegistrant"
+    let expectedLinkTarget = "./\(targetBuildMode)"
+
+    let currentLinkPath = "\(integrationPackagePath)/\(currentLinkName)"
+    let currentLinkTarget = try? fileManager.destinationOfSymbolicLink(
+      atPath: currentLinkPath
+    )
+    if currentLinkTarget == expectedLinkTarget {
+      FlutterToolHelper.xcodeNote(
+        message: "\(currentLinkName) symlink is up-to-date."
+      )
+      return
+    }
+
+    let currentBuildMode = currentLinkTarget.map {
+      URL(fileURLWithPath: $0).lastPathComponent
+    } ?? "unknown"
+    throw XcodeErrorAndExit.error(
+      [
+        "The target build mode is set to \(targetBuildMode), but Flutter packages are set to \(currentBuildMode).",
+        "This project uses a remote Flutter framework and requires the build mode to be switched manually. Please complete one of the following:",
+      ]
+        + pluginInstructions(
+          targetBuildMode: targetBuildMode,
+          packagePath: integrationPackagePath
+        )
+    )
+  }
+
+  /// Returns instructions for manually switching the Flutter build mode using the Swift package plugin.
+  public static func pluginInstructions(targetBuildMode: String, packagePath: String) -> [String] {
+    return [
+      "   1) Right click on FlutterNativeIntegration in Xcode's Project Navigator and select "
+        + "\"Switch to \(targetBuildMode) Mode\".",
+      "   or",
+      "   2) Run the following in a terminal:",
+      "       cd \(packagePath)",
+      "       swift package plugin --allow-writing-to-package-directory switch-to-\(targetBuildMode.lowercased())",
+    ]
   }
 
   /// Finds a value for a key in the environment variables or throws an error.
