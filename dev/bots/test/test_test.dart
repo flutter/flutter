@@ -284,6 +284,46 @@ void main() {
       expect(result.stdout, isNot(contains('//packages/flutter_tools:commands_shard_hermetic')));
     }, testOn: 'posix');
 
+    test("the web shards run the framework's batches under Bazel on Linux", () async {
+      for (final (String shard, String suite, String flag) in <(String, String, String)>[
+        ('web_canvaskit_tests', '//packages/flutter/test:web_canvaskit_tests', ''),
+        ('web_skwasm_tests', '//packages/flutter/test:web_skwasm_tests', '  --wasm\n'),
+      ]) {
+        // A numbered subshard: the suite (a dry run queries nothing and so
+        // names it whole), with the web SDK in bin/cache; no `flutter test`
+        // over the package's files.
+        ProcessResult result = await runScript(
+          <String, String>{'SHARD': shard, 'SUBSHARD': '3_8'},
+          <String>['--dry-run', '--bazel'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, contains('  precache\n  --linux\n  --web\n'));
+        expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+        expect(result.stdout, contains('  $suite\n'));
+        expect(result.stdout, isNot(contains('  --platform=chrome\n')));
+
+        // The last subshard also runs the two packages' web tests, as it
+        // does without --bazel.
+        result = await runScript(
+          <String, String>{'SHARD': shard, 'SUBSHARD': '8_8'},
+          <String>['--dry-run', '--bazel'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, contains('  $suite\n'));
+        expect(result.stdout, contains('  --platform=chrome\n$flag'));
+        expect(result.stdout, contains(path.join('packages', 'flutter_web_plugins')));
+
+        // Without --bazel: the tool over the subshard's slice of the files.
+        result = await runScript(
+          <String, String>{'SHARD': shard, 'SUBSHARD': '3_8'},
+          <String>['--dry-run', '--no-bazel'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, isNot(contains('bazelisk')));
+        expect(result.stdout, contains('  --platform=chrome\n$flag'));
+      }
+    }, testOn: 'linux');
+
     test('tool_integration_tests under Bazel has Android in bin/cache on Linux', () async {
       final ProcessResult result = await runScript(
         <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '2_9'},

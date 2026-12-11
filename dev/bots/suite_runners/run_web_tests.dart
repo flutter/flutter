@@ -21,6 +21,7 @@ import 'dart:math' as math;
 import 'package:file/local.dart';
 import 'package:path/path.dart' as path;
 
+import '../bazel.dart';
 import '../browser.dart';
 import '../run_command.dart';
 import '../utils.dart';
@@ -520,6 +521,13 @@ class WebTestsSuite {
     }
   }
 
+  /// The framework's tests in a browser as Bazel suites of batches, the
+  /// tool's own run each (packages/flutter/test/framework_tests.bzl's
+  /// framework_web_tests): [_runWebUnitTests]' files without and with
+  /// `--wasm`, on a Linux host.
+  static const String kBazelCanvasKitSuite = '//packages/flutter/test:web_canvaskit_tests';
+  static const String kBazelSkwasmSuite = '//packages/flutter/test:web_skwasm_tests';
+
   Future<void> _runWebUnitTests({required bool useWasm}) async {
     final flutterPackageDirectory = Directory(path.join(flutterRoot, 'packages', 'flutter'));
     final flutterPackageTestDirectory = Directory(path.join(flutterPackageDirectory.path, 'test'));
@@ -551,6 +559,7 @@ class WebTestsSuite {
     final String? subshardName = Platform.environment[kSubshardKey];
     var isLastShard = true;
     var testsToRun = allTests;
+    (int, int)? subshard;
 
     if (subshardName != null) {
       final Pattern indexTotalPattern = RegExp(r'^(\d+)_(\d+)$');
@@ -567,9 +576,35 @@ class WebTestsSuite {
       final int total = int.parse(match.group(2)!);
       isLastShard = index == total;
       testsToRun = selectIndexOfTotalSubshard<String>(allTests);
+      subshard = (index, total);
     }
 
-    await _runFlutterWebTest(flutterPackageDirectory.path, testsToRun, useWasm);
+    if (useBazel && Platform.isLinux) {
+      // The same files as batches the BUILD files fix, each the tool's own
+      // run from the cache's facsimile (the web SDK must be in bin/cache):
+      // a numbered subshard takes its part of the batches, where it takes a
+      // slice of the files otherwise. A file that is in no batch -- a new
+      // test directory's -- runs as below. The batches' golden images go to
+      // Flutter Gold with the keys the tool's comparisons send them with.
+      await precacheForBazelToolTests();
+      final shard = BazelShard();
+      shard.addBatches(
+        useWasm ? kBazelSkwasmSuite : kBazelCanvasKitSuite,
+        packageDirectory: path.join('packages', 'flutter'),
+        files: allTests,
+        subshard: subshard,
+        goldenEnvironment: <String, String>{
+          'FLUTTER_TEST_BROWSER': 'chrome',
+          'FLUTTER_WEB_RENDERER': useWasm ? 'skwasm' : 'canvaskit',
+        },
+        orElse: (List<String> files) {
+          return _runFlutterWebTest(flutterPackageDirectory.path, files, useWasm);
+        },
+      );
+      await shard.run();
+    } else {
+      await _runFlutterWebTest(flutterPackageDirectory.path, testsToRun, useWasm);
+    }
 
     // The last shard also runs the flutter_web_plugins and flutter_driver tests.
     if (isLastShard) {
