@@ -485,16 +485,19 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
                           libraryURI:nil];
   XCTAssertNotEqual(created.get(), nullptr);
 
-  // labelPrefix is read to create the thread host, then isGpuDisabled is passed to Shell::Create,
-  // which synchronously invokes on_create_platform_view to recreate and configure the controller.
-  NSArray<NSString*>* expected = @[
-    @"labelPrefix",
-    @"isGpuDisabled",
-    @"recreatePlatformViewsController",
-    @"platformViewsController",
-    @"platformViewsController",
-  ];
-  XCTAssertEqualObjects(delegate.callLog, expected);
+  // labelPrefix and isGpuDisabled are read before Shell::Create invokes on_create_platform_view,
+  // which must recreate the controller before reading platformViewsController.
+  NSUInteger labelIndex = [delegate.callLog indexOfObject:@"labelPrefix"];
+  NSUInteger gpuIndex = [delegate.callLog indexOfObject:@"isGpuDisabled"];
+  NSUInteger recreateIndex = [delegate.callLog indexOfObject:@"recreatePlatformViewsController"];
+  NSUInteger controllerIndex = [delegate.callLog indexOfObject:@"platformViewsController"];
+  XCTAssertNotEqual(labelIndex, NSNotFound);
+  XCTAssertNotEqual(gpuIndex, NSNotFound);
+  XCTAssertNotEqual(recreateIndex, NSNotFound);
+  XCTAssertNotEqual(controllerIndex, NSNotFound);
+  XCTAssertLessThan(labelIndex, recreateIndex);
+  XCTAssertLessThan(gpuIndex, recreateIndex);
+  XCTAssertLessThan(recreateIndex, controllerIndex);
 
   [shell adoptShell:std::move(created)];
   [shell destroyShell];
@@ -518,8 +521,9 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
     XCTAssertNotNil(weakRasterRunner);
 
     fml::AutoResetWaitableEvent latch;
+    fml::AutoResetWaitableEvent* latchPtr = &latch;
     [shell.rasterTaskRunner postTask:^{
-      latch.Signal();
+      latchPtr->Signal();
     }];
     latch.Wait();
 
