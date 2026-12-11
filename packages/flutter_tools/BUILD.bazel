@@ -1504,6 +1504,102 @@ test_suite(
     ] + [":build_forbidden_from_release"],
 )
 
+# The long-running web shard: dev/bots' web_long_running_tests shard on a
+# Linux host (run_web_tests.dart's webLongRunningTestsRunner) -- apps built
+# for the web and run in Chrome: `flutter drive` through chromedriver
+# (package:integration_test's example, the web end-to-end app, the gallery,
+# hello_world), `flutter run -d chrome` watched for the app's verdict,
+# profile and release builds served to a headless Chrome, a build's
+# JavaScript searched for what tree shaking is to remove, a test file of
+# package:integration_test in a browser.
+#
+# The shard's runs are a list in dev/bots, each with the check that follows
+# the tool's command, and they stay there. A test here is dev/bots' script
+# itself -- compiled by the build (//dev/bots:test_kernel) -- run from the
+# tool's facsimile, without --bazel, for one numbered subshard of the
+# shard: `SUBSHARD=<part>_<parts>`, the way the shard is cut for its
+# builders. So the suite runs what the list holds, whatever is added to
+# it. With as many parts as the list has runs in a pull request's presubmit
+# a part is one run, and a numbered subshard of the suite's parts is that
+# subshard's own runs; a longer list makes the first parts two runs (after
+# a merge it has one more: the run that fetches the engine's files from the
+# CDN, where a presubmit's engine is not).
+#
+# Each part starts and stops a chromedriver of its own, on a port of its
+# own (FLUTTER_CHROMEDRIVER_PORT, run_web_tests.dart: the shard's is 4444,
+# and parts run side by side), and its `flutter drive` names the facsimile's
+# Chrome (CHROME_EXECUTABLE) to it: chromedriver would take a Chrome of the
+# host's first.
+_WEB_LONG_RUNNING_PARTS = 50
+
+# The parts' names by their numbers, in two digits: they sort as they count.
+_WEB_LONG_RUNNING_NAMES = {
+    part + 1: "web_long_running_" + ("0%d" % (part + 1))[-2:]
+    for part in range(_WEB_LONG_RUNNING_PARTS)
+}
+
+[
+    flutter_tool_test(
+        name = name,
+        size = "enormous",
+        browser = ":chrome",
+        # `flutter drive` connects to the `chromedriver` dev/bots starts by
+        # name.
+        browser_driver = ":chromedriver",
+        cache = _TOOL_CACHE,
+        cache_files = _TOOL_CACHE_FILES,
+        # CHROME_NO_SANDBOX, as a bot's task has it and the web engine's
+        # tests here do: the Chrome dev/bots starts itself, for a build it
+        # serves, takes --no-sandbox from this variable alone (the tool's
+        # own always get it), and Chrome's sandbox does not start inside
+        # every sandbox a test runs in.
+        commands = [
+            "CHROME_NO_SANDBOX=true FLUTTER_CHROMEDRIVER_PORT=%d " % (4444 + part) +
+            "SHARD=web_long_running_tests SUBSHARD=%d_%d " % (part, _WEB_LONG_RUNNING_PARTS) +
+            "dart \"$root/dev/bots/test.dill\" --no-bazel",
+        ],
+        # The script, and the projects its runs build and drive.
+        data = _SDK_PACKAGES + _TOOL_DATA + [
+            "//dev/bots:test_kernel",
+            "//dev/integration_tests/flutter_gallery:project",
+            "//dev/integration_tests/flutter_gallery:test_driver",
+            "//dev/integration_tests/web:project",
+            "//dev/integration_tests/web_e2e_tests:project",
+            "//examples/hello_world:project",
+            "//examples/hello_world:test_driver",
+            "//packages/integration_test/example:project",
+            "//packages/integration_test/test:web_extension_test",
+        ],
+        # The script names every project from the repository's root.
+        project = ".",
+        pub_cache = ":workspace_pub_cache",
+        runtime_package_config = ":web_shard_runtime_package_config",
+        sdk_files = _TOOL_SDK_FILES,
+        sdk_trees = {"@pub_workspace//:pubspecs": ""},
+        # The tool, a compile for the web, chromedriver and a browser at
+        # once: four cores, and the memory by which Bazel decides how many
+        # run together (the largest part, the gallery's debug build, held
+        # 4.2 GB at its peak here). Off the remote workers, as every test
+        # that runs the tool. Manual: the suite names them.
+        tags = [
+            "cpu:4",
+            "manual",
+            "no-remote-exec",
+            "resources:memory:6144",
+        ],
+        target_compatible_with = ["@platforms//os:linux"],
+        # pub touches the workspace's lock when it resolves a member.
+        writable = ["pubspec.lock"],
+    )
+    for part, name in _WEB_LONG_RUNNING_NAMES.items()
+]
+
+test_suite(
+    name = "web_long_running_shard",
+    tags = ["manual"],
+    tests = [":" + name for name in _WEB_LONG_RUNNING_NAMES.values()],
+)
+
 # The framework's tests in a browser (dev/bots' web_canvaskit_tests and
 # web_skwasm_tests shards): `flutter test --platform=chrome [--wasm]` in
 # packages/flutter over a batch of its test files, which the directories of

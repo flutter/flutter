@@ -10,7 +10,8 @@
 #   bazel test //dev/bots:tests
 
 load("@host_platform//:host.bzl", "HOST_DART_SDK", "HOST_OS")
-load("//build_defs/dart:dart_test.bzl", "dart_package_tests")
+load("//build_defs/dart:dart_test.bzl", "dart_package_tests", "dart_vm_kernel")
+load("//build_defs/dart:pub.bzl", "pub_package_config")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -27,6 +28,30 @@ filegroup(
         "prepare_package/**",
         "suite_runners/**",
     ]) + ["pubspec.yaml"],
+)
+
+# test.dart compiled for the VM, as dev/bots/test.dill: what a Bazel test
+# that is a shard's own run starts, from the tool's facsimile (the
+# long-running web tests of packages/flutter_tools/BUILD.bazel). The script
+# takes the repository's root from its own place, two directories up, and
+# the kernel's place among a test's files gives it the facsimile's; a `dart
+# test.dart` there would compile the script and all it imports at every
+# start, and need pub to resolve the workspace first.
+pub_package_config(
+    name = "test_package_config",
+    out = "test_package_config.json",
+    packages = {
+        ":sources": "tests_on_bots",
+        "//dev/devicelab:sources": "flutter_devicelab",
+    },
+    roots = ["tests_on_bots"],
+)
+
+dart_vm_kernel(
+    name = "test_kernel",
+    out = "test.dill",
+    main = "test.dart",
+    package_config = ":test_package_config",
 )
 
 # Four of the sixteen are tests of the repository rather than of the
