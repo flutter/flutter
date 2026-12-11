@@ -24,8 +24,11 @@ import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/analyze.dart';
+import 'package:flutter_tools/src/commands/assemble.dart';
+import 'package:flutter_tools/src/commands/build.dart';
 import 'package:flutter_tools/src/commands/config.dart';
 import 'package:flutter_tools/src/commands/create.dart';
 import 'package:flutter_tools/src/commands/devices.dart';
@@ -40,6 +43,7 @@ import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
+import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
@@ -48,6 +52,7 @@ import 'package:flutter_tools/src/ios/ios_workflow.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/simulators.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/cocoapods_validator.dart';
@@ -64,8 +69,10 @@ import 'package:flutter_tools/src/runner/flutter_command_runner.dart';
 import 'package:flutter_tools/src/runner/local_engine.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import 'android_common.dart';
 import 'fake_process_manager.dart';
 import 'fakes.dart';
 import 'throwing_pub.dart';
@@ -1432,4 +1439,228 @@ class TestUpgradeCommandContext extends TestFlutterCommandContext implements Upg
 
   @override
   late final Pub pub = _pub ?? const ThrowingPub();
+}
+
+/// Shared strict test context for [AssembleCommand].
+class TestAssembleCommandContext extends TestFlutterCommandContext
+    implements AssembleCommandContext {
+  TestAssembleCommandContext({
+    AndroidSdk? androidSdk,
+    AndroidSdkLocator? androidSdkLocator,
+    this._artifacts,
+    this._buildSystem,
+    this._extensionBuildManager,
+    this._processManager,
+    this._visualStudio,
+    this._xcode,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.config,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.toolContext,
+    super.userMessages,
+  }) : assert(
+         androidSdk == null || androidSdkLocator == null,
+         'Cannot provide both androidSdk and androidSdkLocator.',
+       ),
+       _androidSdk = androidSdk,
+       _androidSdkLocator = androidSdkLocator;
+
+  final AndroidSdk? _androidSdk;
+  final AndroidSdkLocator? _androidSdkLocator;
+  final Artifacts? _artifacts;
+  final BuildSystem? _buildSystem;
+  final ExtensionBuildManager? _extensionBuildManager;
+  final ProcessManager? _processManager;
+  final VisualStudio? _visualStudio;
+  final Xcode? _xcode;
+
+  @override
+  late final AndroidSdkLocator androidSdkLocator =
+      _androidSdkLocator ??
+      (_androidSdk != null
+          ? AndroidSdkLocator.fixed(_androidSdk)
+          : _androidContext != null
+          ? AndroidSdkLocator(() => _androidContext.androidSdk)
+          : const AndroidSdkLocator.fixed(null));
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? _toolContext?.artifacts ?? Artifacts.test();
+
+  @override
+  late final BuildSystem buildSystem = _buildSystem ?? FakeBuildSystem();
+
+  @override
+  late final ExtensionBuildManager extensionBuildManager =
+      _extensionBuildManager ??
+      ExtensionBuildManager(
+        extensionManager: FakeExtensionManager(),
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+
+  @override
+  late final ProcessManager processManager =
+      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final VisualStudio visualStudio = _visualStudio ?? VisualStudio(toolContext: toolContext);
+
+  @override
+  late final Xcode xcode = _xcode ?? _appleContext?.xcode ?? FakeXcode();
+}
+
+/// Shared strict test context for [BuildCommand] and all of its subcommands.
+class TestBuildCommandContext extends TestPubAndToolingCommandContext
+    implements BuildCommandContext {
+  TestBuildCommandContext({
+    this._androidBuilder,
+    AndroidSdk? androidSdk,
+    AndroidSdkLocator? androidSdkLocator,
+    this._applicationPackageFactory,
+    this._artifacts,
+    this._botDetector,
+    this._buildSystem,
+    this._buildTargets,
+    this._extensionBuildManager,
+    this._processManager,
+    this._processUtils,
+    this._terminal,
+    this._visualStudio,
+    this._xcode,
+    this._xcodeProjectInterpreter,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.cocoaPods,
+    super.config,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.gradleUtils,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.plistParser,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.pub,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.templateLocator,
+    super.templateRenderer,
+    super.toolContext,
+    super.userMessages,
+  }) : assert(
+         androidSdk == null || androidSdkLocator == null,
+         'Cannot provide both androidSdk and androidSdkLocator.',
+       ),
+       _androidSdk = androidSdk,
+       _androidSdkLocator = androidSdkLocator;
+
+  final AndroidBuilder? _androidBuilder;
+  final AndroidSdk? _androidSdk;
+  final AndroidSdkLocator? _androidSdkLocator;
+  final ApplicationPackageFactory? _applicationPackageFactory;
+  final Artifacts? _artifacts;
+  final BotDetector? _botDetector;
+  final BuildSystem? _buildSystem;
+  final BuildTargets? _buildTargets;
+  final ExtensionBuildManager? _extensionBuildManager;
+  final ProcessManager? _processManager;
+  final ProcessUtils? _processUtils;
+  final AnsiTerminal? _terminal;
+  final VisualStudio? _visualStudio;
+  final Xcode? _xcode;
+  final XcodeProjectInterpreter? _xcodeProjectInterpreter;
+
+  @override
+  late final AndroidBuilder androidBuilder = _androidBuilder ?? FakeAndroidBuilder();
+
+  @override
+  late final AndroidSdkLocator androidSdkLocator =
+      _androidSdkLocator ??
+      (_androidSdk != null
+          ? AndroidSdkLocator.fixed(_androidSdk)
+          : _androidContext != null
+          ? AndroidSdkLocator(() => _androidContext.androidSdk)
+          : const AndroidSdkLocator.fixed(null));
+
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory =
+      _applicationPackageFactory ??
+      FlutterApplicationPackageFactory(
+        androidSdkBuilder: () => androidContext.androidSdk,
+        plistParserBuilder: () => plistParser,
+        templateLocator: templateLocator,
+        toolContext: toolContext,
+      );
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? _toolContext?.artifacts ?? Artifacts.test();
+
+  @override
+  late final BotDetector botDetector =
+      _botDetector ?? _toolContext?.botDetector ?? const FakeBotDetector(false);
+
+  @override
+  late final BuildSystem buildSystem = _buildSystem ?? FakeBuildSystem();
+
+  @override
+  late final BuildTargets buildTargets = _buildTargets ?? const BuildTargetsImpl();
+
+  @override
+  late final ExtensionBuildManager extensionBuildManager =
+      _extensionBuildManager ??
+      ExtensionBuildManager(
+        extensionManager: FakeExtensionManager(),
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+
+  @override
+  late final ProcessManager processManager =
+      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final ProcessUtils processUtils =
+      _processUtils ??
+      _toolContext?.processUtils ??
+      ProcessUtils(processManager: processManager, logger: logger);
+
+  @override
+  late final AnsiTerminal terminal =
+      _terminal ?? _toolContext?.terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
+
+  @override
+  late final VisualStudio visualStudio = _visualStudio ?? VisualStudio(toolContext: toolContext);
+
+  @override
+  late final Xcode xcode = _xcode ?? _appleContext?.xcode ?? FakeXcode();
+
+  @override
+  late final XcodeProjectInterpreter xcodeProjectInterpreter =
+      _xcodeProjectInterpreter ??
+      _appleContext?.xcodeProjectInterpreter ??
+      FakeXcodeProjectInterpreter();
 }
