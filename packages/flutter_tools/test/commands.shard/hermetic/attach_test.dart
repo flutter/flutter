@@ -51,6 +51,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fake_http_client.dart';
 import '../../src/fake_process_manager.dart' hide VoidCallback;
@@ -207,7 +208,7 @@ void main() {
             buildTargets: const BuildTargetsImpl(),
             devtoolsLauncher: FakeDevtoolsLauncher(),
             xcode: null,
-            toolContext: createToolContext(),
+            context: TestFlutterCommandContext(toolContext: createToolContext()),
             hotRunnerFactory: hotRunnerFactory,
           ),
         ).run(<String>['attach']);
@@ -277,7 +278,7 @@ void main() {
             buildTargets: const BuildTargetsImpl(),
             devtoolsLauncher: FakeDevtoolsLauncher(),
             xcode: null,
-            toolContext: createToolContext(),
+            context: TestFlutterCommandContext(toolContext: createToolContext()),
             hotRunnerFactory: hotRunnerFactory,
           ),
         ).run(<String>['attach']);
@@ -351,7 +352,9 @@ void main() {
             buildTargets: const BuildTargetsImpl(),
             devtoolsLauncher: FakeDevtoolsLauncher(),
             xcode: null,
-            toolContext: createToolContext(processManager: FakeProcessManager.empty()),
+            context: TestFlutterCommandContext(
+              toolContext: createToolContext(processManager: FakeProcessManager.empty()),
+            ),
             hotRunnerFactory: hotRunnerFactory,
           ),
         ).run(<String>[
@@ -424,7 +427,7 @@ void main() {
             buildTargets: const BuildTargetsImpl(),
             devtoolsLauncher: FakeDevtoolsLauncher(),
             xcode: null,
-            toolContext: createToolContext(),
+            context: TestFlutterCommandContext(toolContext: createToolContext()),
             hotRunnerFactory: hotRunnerFactory,
           ),
         ).run(<String>['attach']);
@@ -503,7 +506,7 @@ void main() {
             buildTargets: const BuildTargetsImpl(),
             devtoolsLauncher: FakeDevtoolsLauncher(),
             xcode: null,
-            toolContext: createToolContext(),
+            context: TestFlutterCommandContext(toolContext: createToolContext()),
             hotRunnerFactory: hotRunnerFactory,
           ),
         ).run(<String>['attach']);
@@ -591,7 +594,7 @@ void main() {
             buildTargets: const BuildTargetsImpl(),
             devtoolsLauncher: FakeDevtoolsLauncher(),
             xcode: null,
-            toolContext: createToolContext(),
+            context: TestFlutterCommandContext(toolContext: createToolContext()),
             hotRunnerFactory: hotRunnerFactory,
           ),
         ).run(<String>['attach', '--debug-port', '123']);
@@ -679,7 +682,7 @@ void main() {
             buildTargets: const BuildTargetsImpl(),
             devtoolsLauncher: FakeDevtoolsLauncher(),
             xcode: null,
-            toolContext: createToolContext(),
+            context: TestFlutterCommandContext(toolContext: createToolContext()),
             hotRunnerFactory: hotRunnerFactory,
           ),
         ).run(<String>['attach', '--debug-url', 'https://0.0.0.0:123']);
@@ -718,7 +721,7 @@ void main() {
             buildTargets: const BuildTargetsImpl(),
             devtoolsLauncher: FakeDevtoolsLauncher(),
             xcode: null,
-            toolContext: createToolContext(),
+            context: TestFlutterCommandContext(toolContext: createToolContext()),
           ),
         ).run(<String>['attach']);
         await completer.future;
@@ -750,7 +753,7 @@ void main() {
               buildTargets: const BuildTargetsImpl(),
               devtoolsLauncher: FakeDevtoolsLauncher(),
               xcode: null,
-              toolContext: createToolContext(),
+              context: TestFlutterCommandContext(toolContext: createToolContext()),
             ),
           ).run(<String>['attach']),
           throwsToolExit(),
@@ -786,7 +789,7 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: createToolContext(),
+          context: TestFlutterCommandContext(toolContext: createToolContext()),
           xcode: null,
           hotRunnerFactory: hotRunnerFactory,
         );
@@ -826,7 +829,7 @@ void main() {
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
           xcode: null,
-          toolContext: createToolContext(),
+          context: TestFlutterCommandContext(toolContext: createToolContext()),
         );
         await expectLater(
           createCommandRunner(command).run(<String>['attach', '--ipv6']),
@@ -885,7 +888,7 @@ void main() {
             buildTargets: const BuildTargetsImpl(),
             devtoolsLauncher: FakeDevtoolsLauncher(),
             xcode: null,
-            toolContext: createToolContext(),
+            context: TestFlutterCommandContext(toolContext: createToolContext()),
             hotRunnerFactory: hotRunnerFactory,
           ),
         ).run(<String>['attach', '--ipv6']);
@@ -915,7 +918,7 @@ void main() {
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
           xcode: null,
-          toolContext: createToolContext(),
+          context: TestFlutterCommandContext(toolContext: createToolContext()),
         );
         await expectLater(
           createCommandRunner(command).run(<String>['attach', '--vm-service-port', '100']),
@@ -962,7 +965,7 @@ void main() {
             buildTargets: const BuildTargetsImpl(),
             devtoolsLauncher: FakeDevtoolsLauncher(),
             xcode: null,
-            toolContext: createToolContext(),
+            context: TestFlutterCommandContext(toolContext: createToolContext()),
           ),
         ).run(<String>['attach', '--debug-port', '$devicePort']);
         await completer.future;
@@ -997,7 +1000,7 @@ void main() {
             buildTargets: const BuildTargetsImpl(),
             devtoolsLauncher: FakeDevtoolsLauncher(),
             xcode: null,
-            toolContext: createToolContext(),
+            context: TestFlutterCommandContext(toolContext: createToolContext()),
           ),
         ).run(<String>['attach', '--debug-port', '$devicePort', '--ipv6']);
         await completer.future;
@@ -1033,7 +1036,7 @@ void main() {
                 buildTargets: const BuildTargetsImpl(),
                 devtoolsLauncher: FakeDevtoolsLauncher(),
                 xcode: null,
-                toolContext: createToolContext(),
+                context: TestFlutterCommandContext(toolContext: createToolContext()),
               ),
             ).run(<String>[
               'attach',
@@ -1074,7 +1077,7 @@ void main() {
                 buildTargets: const BuildTargetsImpl(),
                 devtoolsLauncher: FakeDevtoolsLauncher(),
                 xcode: null,
-                toolContext: createToolContext(),
+                context: TestFlutterCommandContext(toolContext: createToolContext()),
               ),
             ).run(<String>[
               'attach',
@@ -1136,7 +1139,7 @@ void main() {
             devtoolsLauncher: FakeDevtoolsLauncher(),
             hotRunnerFactory: hotRunnerFactory,
             httpClientFactory: httpClientFactory,
-            toolContext: createToolContext(),
+            context: TestFlutterCommandContext(toolContext: createToolContext()),
             xcode: null,
           ),
         ).run(<String>['attach', ...args]);
@@ -1289,7 +1292,9 @@ void main() {
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
         xcode: null,
-        toolContext: createToolContext(loggerOverride: bufferLogger),
+        context: TestFlutterCommandContext(
+          toolContext: createToolContext(loggerOverride: bufferLogger),
+        ),
       );
       await expectLater(createCommandRunner(command).run(<String>['attach']), throwsToolExit());
       expect(bufferLogger.statusText, containsIgnoringWhitespace('No supported devices connected'));
@@ -1306,7 +1311,7 @@ void main() {
             buildTargets: const BuildTargetsImpl(),
             devtoolsLauncher: FakeDevtoolsLauncher(),
             xcode: null,
-            toolContext: createToolContext(),
+            context: TestFlutterCommandContext(toolContext: createToolContext()),
           ),
         ).run(<String>['attach', '--device-user', '10']),
         throwsToolExit(message: '--device-user is only supported for Android'),
@@ -1322,7 +1327,9 @@ void main() {
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
         xcode: null,
-        toolContext: createToolContext(loggerOverride: bufferLogger),
+        context: TestFlutterCommandContext(
+          toolContext: createToolContext(loggerOverride: bufferLogger),
+        ),
       );
       testDeviceManager.devices = <Device>[
         FakeAndroidDevice(id: 'xx1'),
@@ -1363,7 +1370,7 @@ void main() {
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: createToolContext(),
+        context: TestFlutterCommandContext(toolContext: createToolContext()),
         xcode: null,
         hotRunnerFactory: hotRunnerFactory,
       );
@@ -1401,7 +1408,7 @@ void main() {
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: createToolContext(),
+        context: TestFlutterCommandContext(toolContext: createToolContext()),
         xcode: null,
         hotRunnerFactory: hotRunnerFactory,
       );
@@ -1439,7 +1446,7 @@ void main() {
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: createToolContext(),
+        context: TestFlutterCommandContext(toolContext: createToolContext()),
         xcode: null,
         hotRunnerFactory: hotRunnerFactory,
       );
@@ -1478,7 +1485,7 @@ void main() {
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: createToolContext(),
+        context: TestFlutterCommandContext(toolContext: createToolContext()),
         xcode: null,
         hotRunnerFactory: hotRunnerFactory,
       );
@@ -1520,7 +1527,7 @@ void main() {
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: createToolContext(),
+          context: TestFlutterCommandContext(toolContext: createToolContext()),
           xcode: null,
           hotRunnerFactory: hotRunnerFactory,
         );
@@ -1549,7 +1556,9 @@ void main() {
               buildTargets: const BuildTargetsImpl(),
               devtoolsLauncher: FakeDevtoolsLauncher(),
               xcode: null,
-              toolContext: createToolContext(loggerOverride: logger),
+              context: TestFlutterCommandContext(
+                toolContext: createToolContext(loggerOverride: logger),
+              ),
             ),
           ).run(<String>['attach']);
 
@@ -1574,7 +1583,7 @@ void main() {
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
         xcode: null,
-        toolContext: createToolContext(),
+        context: TestFlutterCommandContext(toolContext: createToolContext()),
       );
 
       final visibleByDefault = <String>{
@@ -1639,7 +1648,7 @@ void main() {
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
         xcode: null,
-        toolContext: createToolContext(),
+        context: TestFlutterCommandContext(toolContext: createToolContext()),
         verboseHelp: true,
       );
       final hiddenInVerboseMode = <String>{
@@ -1675,7 +1684,7 @@ void main() {
           devtoolsLauncher: FakeDevtoolsLauncher(),
           hotRunnerFactory: hotRunnerFactory,
           residentCompilerFactory: customCompilerFactory,
-          toolContext: createToolContext(),
+          context: TestFlutterCommandContext(toolContext: createToolContext()),
           xcode: null,
         );
         await createCommandRunner(command).run(<String>['attach']);
@@ -1733,7 +1742,9 @@ void main() {
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
         hotRunnerFactory: hotRunnerFactory,
-        toolContext: createToolContext(processManager: FakeProcessManager.any()),
+        context: TestFlutterCommandContext(
+          toolContext: createToolContext(processManager: FakeProcessManager.any()),
+        ),
         xcode: null,
       );
 
@@ -2411,7 +2422,7 @@ class _TestAttachCommand extends AttachCommand {
     required super.buildSystem,
     required super.buildTargets,
     required super.devtoolsLauncher,
-    required super.toolContext,
+    required super.context,
     required super.xcode,
     required this.residentCompilerFactory,
     super.hotRunnerFactory,

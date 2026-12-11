@@ -44,7 +44,7 @@ import '../../src/fakes.dart';
 
 const kCustomBugInstructions = 'These are instructions to report with a custom bug tracker.';
 
-Future<ToolDependencies> _bootstrapForTest({
+Future<ExecutableToolDependencies> _bootstrapForTest({
   required FileSystem fs,
   Analytics? analytics,
   AndroidSdk? androidSdk,
@@ -67,7 +67,7 @@ Future<ToolDependencies> _bootstrapForTest({
   UserMessages? userMessages,
   XCDevice? xcdevice,
   Xcode? xcode,
-}) {
+}) async {
   final Platform resolvedPlatform =
       platform ?? FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/sdk', 'HOME': '/'});
   final ProcessManager resolvedProcessManager = processManager ?? FakeProcessManager.any();
@@ -79,41 +79,43 @@ Future<ToolDependencies> _bootstrapForTest({
       logger ??
       BufferLogger(terminal: resolvedTerminal, outputPreferences: resolvedOutputPreferences);
   final Directory configDir = fs.systemTempDirectory.createTempSync('flutter_config_dir_test.');
-  return ToolDependencies.bootstrap(
-    analytics: analytics ?? const NoOpAnalytics(),
-    androidSdk: androidSdk,
-    artifacts: artifacts,
-    botDetector: botDetector ?? const FakeBotDetector(true),
-    cache: cache,
-    config: Config.test(
-      name: Config.kFlutterSettings,
-      directory: configDir,
+  return ExecutableToolDependencies(
+    await ToolDependencies.bootstrap(
+      analytics: analytics ?? const NoOpAnalytics(),
+      androidSdk: androidSdk,
+      artifacts: artifacts,
+      botDetector: botDetector ?? const FakeBotDetector(true),
+      cache: cache,
+      config: Config.test(
+        name: Config.kFlutterSettings,
+        directory: configDir,
+        logger: resolvedLogger,
+      ),
+      crashReporter: crashReporter ?? const NoopCrashReporter(),
+      deviceManager: deviceManager,
+      enablePreRunValidator: enablePreRunValidator,
+      featureFlags: featureFlags,
+      flutterHookRunner: flutterHookRunner,
+      flutterVersion: FakeFlutterVersion(),
+      fs: fs,
+      httpClientFactory: FakeHttpClient.any,
+      iosSimulatorUtils: const NoopIOSSimulatorUtils(),
       logger: resolvedLogger,
+      outputPreferences: resolvedOutputPreferences,
+      persistentToolState: PersistentToolState.test(directory: configDir, logger: resolvedLogger),
+      platform: resolvedPlatform,
+      plistParser: plistParser ?? FakePlistParser(),
+      processManager: resolvedProcessManager,
+      shutdownHooks: shutdownHooks,
+      signals: FakeSignals(),
+      stdio: resolvedStdio,
+      templateRenderer: FakeTemplateRenderer(),
+      terminal: resolvedTerminal,
+      userMessages: userMessages ?? UserMessages(),
+      xcdevice: xcdevice,
+      xcode: xcode,
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
     ),
-    crashReporter: crashReporter ?? const NoopCrashReporter(),
-    deviceManager: deviceManager,
-    enablePreRunValidator: enablePreRunValidator,
-    featureFlags: featureFlags,
-    flutterHookRunner: flutterHookRunner,
-    flutterVersion: FakeFlutterVersion(),
-    fs: fs,
-    httpClientFactory: FakeHttpClient.any,
-    iosSimulatorUtils: const NoopIOSSimulatorUtils(),
-    logger: resolvedLogger,
-    outputPreferences: resolvedOutputPreferences,
-    persistentToolState: PersistentToolState.test(directory: configDir, logger: resolvedLogger),
-    platform: resolvedPlatform,
-    plistParser: plistParser ?? FakePlistParser(),
-    processManager: resolvedProcessManager,
-    shutdownHooks: shutdownHooks,
-    signals: FakeSignals(),
-    stdio: resolvedStdio,
-    templateRenderer: FakeTemplateRenderer(),
-    terminal: resolvedTerminal,
-    userMessages: userMessages ?? UserMessages(),
-    xcdevice: xcdevice,
-    xcode: xcode,
-    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
   );
 }
 
@@ -157,7 +159,7 @@ void main() {
 
     test('error handling crash report (synchronous crash)', () async {
       final completer = Completer<void>();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         artifacts: Artifacts.test(),
         fs: fileSystem,
@@ -173,13 +175,11 @@ void main() {
             unawaited(
               runner.run(
                 <String>['crash'],
-                (ToolDependencies toolDependencies) => <FlutterCommand>[
-                  CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
-                ],
+                () => <FlutterCommand>[CrashingFlutterCommand(context: toolDependencies)],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
                 reportCrashes: true,
-                toolDependencies: toolDependencies,
+                context: toolDependencies,
               ),
             );
             return null;
@@ -211,7 +211,7 @@ void main() {
           .createSync(recursive: true);
 
       final completer = Completer<void>();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         artifacts: Artifacts.test(),
         fs: fileSystem,
@@ -229,13 +229,11 @@ void main() {
                   '--local-engine-src-path=./engine/src',
                   'crash',
                 ],
-                (ToolDependencies toolDependencies) => <FlutterCommand>[
-                  CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
-                ],
+                () => <FlutterCommand>[CrashingFlutterCommand(context: toolDependencies)],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
                 reportCrashes: true,
-                toolDependencies: toolDependencies,
+                context: toolDependencies,
               ),
             );
             return null;
@@ -271,7 +269,7 @@ void main() {
       // Exiting is faked out to throw, so catch that rather than the runner
       // being able to return.
       final completer = Completer<void>();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         fs: fileSystem,
         platform: FakePlatform(
@@ -289,15 +287,13 @@ void main() {
                   '--local-engine-src-path=./engine/src',
                   'record',
                 ],
-                (ToolDependencies toolDependencies) {
-                  final command = ArtifactsRecordingFlutterCommand(
-                    toolContext: toolDependencies.toolContext,
-                  );
+                () {
+                  final command = ArtifactsRecordingFlutterCommand(context: toolDependencies);
                   ranCommands.add(command);
                   return <FlutterCommand>[command];
                 },
                 flutterVersion: '[user-branch]/',
-                toolDependencies: toolDependencies,
+                context: toolDependencies,
               ),
             );
             return null;
@@ -317,7 +313,7 @@ void main() {
 
     test('error handling crash report (bot)', () async {
       final completer = Completer<void>();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         artifacts: Artifacts.test(),
         botDetector: const FakeBotDetector(true),
@@ -335,12 +331,10 @@ void main() {
             unawaited(
               runner.run(
                 <String>['crash'],
-                (ToolDependencies toolDependencies) => <FlutterCommand>[
-                  CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
-                ],
+                () => <FlutterCommand>[CrashingFlutterCommand(context: toolDependencies)],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
-                toolDependencies: toolDependencies,
+                context: toolDependencies,
               ),
             );
             return null;
@@ -376,7 +370,7 @@ void main() {
     final commandCompleter = Completer<void>();
     test('error handling crash report (asynchronous crash)', () async {
       final completer = Completer<void>();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         artifacts: Artifacts.test(),
         crashReporter: WaitingCrashReporter(commandCompleter.future),
         fs: fileSystem,
@@ -392,17 +386,17 @@ void main() {
             unawaited(
               runner.run(
                 <String>['crash'],
-                (ToolDependencies toolDependencies) => <FlutterCommand>[
+                () => <FlutterCommand>[
                   CrashingFlutterCommand(
                     asyncCrash: true,
                     completer: commandCompleter,
-                    toolContext: toolDependencies.toolContext,
+                    context: toolDependencies,
                   ),
                 ],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
                 reportCrashes: true,
-                toolDependencies: toolDependencies,
+                context: toolDependencies,
               ),
             );
             return null;
@@ -425,7 +419,7 @@ void main() {
       final exitCompleter = Completer<void>();
       final crashReportComplete = Completer<void>();
       final crashReporter = WaitingCrashReporter(crashReportComplete.future);
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         artifacts: Artifacts.test(),
         crashReporter: crashReporter,
@@ -435,20 +429,18 @@ void main() {
           environment: <String, String>{'FLUTTER_ANALYTICS_LOG_FILE': 'test', 'FLUTTER_ROOT': '/'},
         ),
       );
-      final command = MultipleExceptionCrashingFlutterCommand(
-        toolContext: toolDependencies.toolContext,
-      );
+      final command = MultipleExceptionCrashingFlutterCommand(context: toolDependencies);
       unawaited(
         runZonedGuarded<Future<void>?>(
           () {
             unawaited(
               runner.run(
                 <String>['crash'],
-                (ToolDependencies _) => <FlutterCommand>[command],
+                () => <FlutterCommand>[command],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
                 reportCrashes: true,
-                toolDependencies: toolDependencies,
+                context: toolDependencies,
               ),
             );
             return null;
@@ -499,7 +491,7 @@ void main() {
       final completer = Completer<void>();
       final crashReporter = WaitingCrashReporter(Future<void>.value());
       final logger = BufferLogger.test();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         artifacts: Artifacts.test(),
         cache: Cache.test(
           rootOverride: fileSystem.directory('/path/to/flutter'),
@@ -524,13 +516,11 @@ void main() {
             unawaited(
               runner.run(
                 <String>['crash'],
-                (ToolDependencies toolDependencies) => <FlutterCommand>[
-                  CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
-                ],
+                () => <FlutterCommand>[CrashingFlutterCommand(context: toolDependencies)],
                 // This flutterVersion disables crash reporting.
                 flutterVersion: '[user-branch]/',
                 reportCrashes: true,
-                toolDependencies: toolDependencies,
+                context: toolDependencies,
               ),
             );
             return null;
@@ -613,7 +603,7 @@ void main() {
         final completer = Completer<void>();
         final crashReporter = WaitingCrashReporter(Future<void>.value());
         final logger = BufferLogger.test();
-        final ToolDependencies toolDependencies = await _bootstrapForTest(
+        final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
           artifacts: Artifacts.test(),
           cache: Cache.test(
             rootOverride: fileSystem.directory('/path/to/flutter'),
@@ -641,13 +631,11 @@ void main() {
               unawaited(
                 runner.run(
                   <String>['crash'],
-                  (ToolDependencies toolDependencies) => <FlutterCommand>[
-                    CrashingFlutterCommand(toolContext: toolDependencies.toolContext),
-                  ],
+                  () => <FlutterCommand>[CrashingFlutterCommand(context: toolDependencies)],
                   // This flutterVersion disables crash reporting.
                   flutterVersion: '[user-branch]/',
                   reportCrashes: true,
-                  toolDependencies: toolDependencies,
+                  context: toolDependencies,
                 ),
               );
               return null;
@@ -705,7 +693,7 @@ void main() {
 
     test("catches ProcessException calling git because it's not available", () async {
       final logger = BufferLogger.test();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         artifacts: Artifacts.test(),
         fs: fs,
         logger: logger,
@@ -713,13 +701,11 @@ void main() {
       );
       await runner.run(
         <String>[_GitNotFoundFlutterCommand.commandName],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[
-          _GitNotFoundFlutterCommand(toolContext: toolDependencies.toolContext),
-        ],
+        () => <FlutterCommand>[_GitNotFoundFlutterCommand(context: toolDependencies)],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
         reportCrashes: false,
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(
@@ -734,7 +720,7 @@ void main() {
 
     test('handles ProcessException calling git when ProcessManager.canRun fails', () async {
       final logger = BufferLogger.test();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         artifacts: Artifacts.test(),
         fs: fs,
         logger: logger,
@@ -742,13 +728,11 @@ void main() {
       );
       await runner.run(
         <String>[_GitNotFoundFlutterCommand.commandName],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[
-          _GitNotFoundFlutterCommand(toolContext: toolDependencies.toolContext),
-        ],
+        () => <FlutterCommand>[_GitNotFoundFlutterCommand(context: toolDependencies)],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
         reportCrashes: false,
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(
@@ -763,17 +747,17 @@ void main() {
 
     test('do not print welcome on bots', () async {
       final logger = BufferLogger.test();
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         botDetector: const FakeBotDetector(true),
         fs: fs,
         logger: logger,
       );
       await runner.run(
         <String>['--version', '--machine'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
+        () => <FlutterCommand>[],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(logger.traceText, isNot(contains('Showed analytics consent message.')));
@@ -802,7 +786,7 @@ void main() {
         widgetPreviews: false,
         windows: platform.isWindows,
       );
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         botDetector: const FakeBotDetector(true),
         cache: FakeCache(fs: fs, logger: logger),
         fs: fs,
@@ -814,16 +798,10 @@ void main() {
       );
       await runner.run(
         <String>['devices', '--machine'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[
-          DevicesCommand(
-            deviceManager: toolDependencies.deviceManager,
-            doctor: toolDependencies.doctor,
-            toolContext: toolDependencies.toolContext,
-          ),
-        ],
+        () => <FlutterCommand>[DevicesCommand(context: toolDependencies)],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
       expect(stdio.writtenToStdout.join(), isNot(contains('Downloading')));
       expect(stdio.writtenToStderr.join(), isNot(contains('Downloading')));
@@ -858,7 +836,7 @@ void main() {
         widgetPreviews: false,
         windows: platform.isWindows,
       );
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: analytics,
         botDetector: const FakeBotDetector(false),
         fs: fs,
@@ -870,10 +848,10 @@ void main() {
       );
       await runner.run(
         <String>['--version', '--machine'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
+        () => <FlutterCommand>[],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(stdio.writtenToStdout.join(), isNot(contains(analytics.getConsentMessage)));
@@ -882,18 +860,16 @@ void main() {
 
     test('binds bootstrapped DeviceManager into runner for command execution', () async {
       late final _DeviceManagerRecordingFlutterCommand command;
-      final ToolDependencies toolDependencies = await _bootstrapForTest(fs: fs);
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(fs: fs);
       await runner.run(
         <String>[_DeviceManagerRecordingFlutterCommand.commandName],
-        (ToolDependencies toolDependencies) {
-          command = _DeviceManagerRecordingFlutterCommand(
-            toolContext: toolDependencies.toolContext,
-          );
+        () {
+          command = _DeviceManagerRecordingFlutterCommand(context: toolDependencies);
           return <FlutterCommand>[command];
         },
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(toolDependencies.deviceManager, isA<FlutterDeviceManager>());
@@ -905,7 +881,7 @@ void main() {
       fs.directory('/opt/android-studio/jbr/bin').createSync(recursive: true);
       final strictProcessManager = FakeProcessManager.empty();
       late final _DeviceManagerRecordingFlutterCommand command;
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         fs: fs,
         platform: FakePlatform(
           environment: <String, String>{'FLUTTER_ROOT': '/sdk', 'HOME': '/home/user'},
@@ -914,22 +890,16 @@ void main() {
       );
       final int exitCode = await runner.run(
         <String>[_DeviceManagerRecordingFlutterCommand.commandName],
-        (ToolDependencies toolDependencies) {
-          command = _DeviceManagerRecordingFlutterCommand(
-            toolContext: toolDependencies.toolContext,
-          );
+        () {
+          command = _DeviceManagerRecordingFlutterCommand(context: toolDependencies);
           return <FlutterCommand>[
-            ...generateCommands(
-              toolDependencies: toolDependencies,
-              verbose: false,
-              verboseHelp: false,
-            ),
+            ...generateCommands(context: toolDependencies, verbose: false, verboseHelp: false),
             command,
           ];
         },
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(exitCode, 0);
@@ -955,29 +925,23 @@ void main() {
     test('does not eagerly evaluate XCDevice during bootstrap or generateCommands', () async {
       final shutdownHooks = ShutdownHooks();
       late final _DeviceManagerRecordingFlutterCommand command;
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         fs: fs,
         shutdownHooks: shutdownHooks,
       );
       final int hooksAfterBootstrap = shutdownHooks.registeredHooks.length;
       final int exitCode = await runner.run(
         <String>[_DeviceManagerRecordingFlutterCommand.commandName],
-        (ToolDependencies toolDependencies) {
-          command = _DeviceManagerRecordingFlutterCommand(
-            toolContext: toolDependencies.toolContext,
-          );
+        () {
+          command = _DeviceManagerRecordingFlutterCommand(context: toolDependencies);
           return <FlutterCommand>[
-            ...generateCommands(
-              toolDependencies: toolDependencies,
-              verbose: false,
-              verboseHelp: false,
-            ),
+            ...generateCommands(context: toolDependencies, verbose: false, verboseHelp: false),
             command,
           ];
         },
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(exitCode, 0);
@@ -990,7 +954,7 @@ void main() {
     });
 
     test('applies FeatureFlags to AnsiTerminal and honors enablePreRunValidator', () async {
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         deviceManager: FakeDeviceManager(),
         enablePreRunValidator: true,
         featureFlags: TestFeatureFlags(),
@@ -998,11 +962,9 @@ void main() {
       );
       final int exitCode = await runner.run(
         <String>[_DeviceManagerRecordingFlutterCommand.commandName],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[
-          _DeviceManagerRecordingFlutterCommand(toolContext: toolDependencies.toolContext),
-        ],
+        () => <FlutterCommand>[_DeviceManagerRecordingFlutterCommand(context: toolDependencies)],
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       final ToolContext(:Logger logger, :AnsiTerminal terminal) = toolDependencies.toolContext;
@@ -1033,7 +995,7 @@ void main() {
 
       expect(fakeAnalytics.telemetryEnabled, true);
 
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         fs: fs,
         // Don't inherit DASH__SUPPRESS_ANALYTICS from the test runner's
@@ -1042,10 +1004,10 @@ void main() {
       );
       await runner.run(
         <String>['--disable-analytics'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
+        () => <FlutterCommand>[],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(fakeAnalytics.telemetryEnabled, false);
@@ -1056,28 +1018,28 @@ void main() {
 
       expect(fakeAnalytics.telemetryEnabled, true);
 
-      final ToolDependencies firstDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies firstDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         fs: fs,
         platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/sdk', 'HOME': '/'}),
       );
       await runner.run(
         <String>['--disable-analytics'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
-        toolDependencies: firstDependencies,
+        () => <FlutterCommand>[],
+        context: firstDependencies,
       );
 
       expect(fakeAnalytics.telemetryEnabled, false);
 
-      final ToolDependencies secondDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies secondDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         fs: fs,
         platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/sdk', 'HOME': '/'}),
       );
       await runner.run(
         <String>['--enable-analytics'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
-        toolDependencies: secondDependencies,
+        () => <FlutterCommand>[],
+        context: secondDependencies,
       );
 
       expect(fakeAnalytics.telemetryEnabled, true);
@@ -1089,7 +1051,7 @@ void main() {
         setExitFunctionForTests((int exitCode) {});
         await fakeAnalytics.setTelemetry(true);
 
-        final ToolDependencies firstDependencies = await _bootstrapForTest(
+        final ExecutableToolDependencies firstDependencies = await _bootstrapForTest(
           analytics: fakeAnalytics,
           fs: fs,
           platform: FakePlatform(
@@ -1098,15 +1060,15 @@ void main() {
         );
         await runner.run(
           <String>['--disable-analytics'],
-          (ToolDependencies toolDependencies) => <FlutterCommand>[],
-          toolDependencies: firstDependencies,
+          () => <FlutterCommand>[],
+          context: firstDependencies,
         );
 
         expect(fakeAnalytics.sentEvents, <Event>[Event.analyticsCollectionEnabled(status: false)]);
 
         fakeAnalytics.sentEvents.clear();
         expect(fakeAnalytics.telemetryEnabled, false);
-        final ToolDependencies secondDependencies = await _bootstrapForTest(
+        final ExecutableToolDependencies secondDependencies = await _bootstrapForTest(
           analytics: fakeAnalytics,
           fs: fs,
           platform: FakePlatform(
@@ -1115,8 +1077,8 @@ void main() {
         );
         await runner.run(
           <String>['--enable-analytics'],
-          (ToolDependencies toolDependencies) => <FlutterCommand>[],
-          toolDependencies: secondDependencies,
+          () => <FlutterCommand>[],
+          context: secondDependencies,
         );
 
         expect(fakeAnalytics.sentEvents, <Event>[Event.analyticsCollectionEnabled(status: true)]);
@@ -1127,29 +1089,29 @@ void main() {
       setExitFunctionForTests((int exitCode) {});
 
       await fakeAnalytics.setTelemetry(false);
-      final ToolDependencies firstDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies firstDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         fs: fs,
         platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/sdk', 'HOME': '/'}),
       );
       await runner.run(
         <String>['--disable-analytics'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
-        toolDependencies: firstDependencies,
+        () => <FlutterCommand>[],
+        context: firstDependencies,
       );
 
       expect(fakeAnalytics.sentEvents, isEmpty);
 
       await fakeAnalytics.setTelemetry(true);
-      final ToolDependencies secondDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies secondDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         fs: fs,
         platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/sdk', 'HOME': '/'}),
       );
       await runner.run(
         <String>['--enable-analytics'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
-        toolDependencies: secondDependencies,
+        () => <FlutterCommand>[],
+        context: secondDependencies,
       );
 
       expect(fakeAnalytics.sentEvents, isEmpty);
@@ -1160,17 +1122,17 @@ void main() {
 
       expect(fakeAnalytics.telemetryEnabled, true);
 
-      final ToolDependencies toolDependencies = await _bootstrapForTest(
+      final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
         analytics: fakeAnalytics,
         fs: fs,
         platform: FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/sdk', 'HOME': '/'}),
       );
       final int exitCode = await runner.run(
         <String>['--disable-analytics', '--enable-analytics'],
-        (ToolDependencies toolDependencies) => <FlutterCommand>[],
+        () => <FlutterCommand>[],
         // This flutterVersion disables crash reporting.
         flutterVersion: '[user-branch]/',
-        toolDependencies: toolDependencies,
+        context: toolDependencies,
       );
 
       expect(exitCode, 1, reason: 'Should return 1 due to conflicting options for telemetry');
@@ -1190,7 +1152,7 @@ void main() {
           await fakeAnalytics.setTelemetry(!enable);
 
           final logger = BufferLogger.test();
-          final ToolDependencies toolDependencies = await _bootstrapForTest(
+          final ExecutableToolDependencies toolDependencies = await _bootstrapForTest(
             analytics: fakeAnalytics,
             fs: fs,
             logger: logger,
@@ -1204,10 +1166,10 @@ void main() {
           );
           await runner.run(
             <String>[flag],
-            (ToolDependencies toolDependencies) => <FlutterCommand>[],
+            () => <FlutterCommand>[],
             // This flutterVersion disables crash reporting.
             flutterVersion: '[user-branch]/',
-            toolDependencies: toolDependencies,
+            context: toolDependencies,
           );
 
           expect(fakeAnalytics.telemetryEnabled, !enable);
@@ -1220,8 +1182,8 @@ void main() {
   });
 }
 
-class ArtifactsRecordingFlutterCommand extends FlutterCommand {
-  ArtifactsRecordingFlutterCommand({required super.toolContext});
+class ArtifactsRecordingFlutterCommand extends FlutterCommand<FlutterCommandContext> {
+  ArtifactsRecordingFlutterCommand({required super.context});
 
   Artifacts? artifacts;
   bool ran = false;
@@ -1235,13 +1197,13 @@ class ArtifactsRecordingFlutterCommand extends FlutterCommand {
   @override
   Future<FlutterCommandResult> runCommand() async {
     ran = true;
-    artifacts = toolContext.artifacts;
+    artifacts = context.toolContext.artifacts;
     return FlutterCommandResult.success();
   }
 }
 
-class _DeviceManagerRecordingFlutterCommand extends FlutterCommand {
-  _DeviceManagerRecordingFlutterCommand({required super.toolContext});
+class _DeviceManagerRecordingFlutterCommand extends FlutterCommand<FlutterCommandContext> {
+  _DeviceManagerRecordingFlutterCommand({required super.context});
 
   static const commandName = 'record-device-manager';
 
@@ -1260,8 +1222,8 @@ class _DeviceManagerRecordingFlutterCommand extends FlutterCommand {
   }
 }
 
-class CrashingFlutterCommand extends FlutterCommand {
-  CrashingFlutterCommand({required super.toolContext, this._asyncCrash = false, this._completer});
+class CrashingFlutterCommand extends FlutterCommand<FlutterCommandContext> {
+  CrashingFlutterCommand({required super.context, this._asyncCrash = false, this._completer});
 
   final bool _asyncCrash;
   final Completer<void>? _completer;
@@ -1292,8 +1254,8 @@ class CrashingFlutterCommand extends FlutterCommand {
   }
 }
 
-class MultipleExceptionCrashingFlutterCommand extends FlutterCommand {
-  MultipleExceptionCrashingFlutterCommand({required super.toolContext});
+class MultipleExceptionCrashingFlutterCommand extends FlutterCommand<FlutterCommandContext> {
+  MultipleExceptionCrashingFlutterCommand({required super.context});
 
   static const _targetExceptionCount = 5;
 
@@ -1326,8 +1288,8 @@ class MultipleExceptionCrashingFlutterCommand extends FlutterCommand {
   }
 }
 
-class _GitNotFoundFlutterCommand extends FlutterCommand {
-  _GitNotFoundFlutterCommand({required super.toolContext});
+class _GitNotFoundFlutterCommand extends FlutterCommand<FlutterCommandContext> {
+  _GitNotFoundFlutterCommand({required super.context});
 
   static const commandName = 'git-not-found';
 

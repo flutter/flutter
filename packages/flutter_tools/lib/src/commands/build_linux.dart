@@ -19,14 +19,14 @@ import '../runner/flutter_command.dart';
 import 'build.dart';
 
 /// A command to build a linux desktop target through a build shell script.
-class BuildLinuxCommand extends BuildSubCommand {
+class BuildLinuxCommand extends BuildSubCommand<FlutterCommandContext> {
   BuildLinuxCommand({
     required this.buildSystem,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
     required this._featureFlags,
-  }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {
-    final OperatingSystemUtils os = toolContext.os;
+  }) : super(logger: context.logger, outputPreferences: context.outputPreferences) {
+    final OperatingSystemUtils os = context.os;
     final TargetPlatform defaultTargetPlatform = switch (os.hostPlatform) {
       HostPlatform.linux_arm64 => TargetPlatform.linux_arm64,
       HostPlatform.linux_riscv64 => TargetPlatform.linux_riscv64,

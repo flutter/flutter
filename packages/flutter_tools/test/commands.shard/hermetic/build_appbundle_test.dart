@@ -24,6 +24,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/android_common.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -98,7 +99,7 @@ flutter:
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       templateLocator: const TemplateLocator(flutterRoot: ''),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
     );
     expect(command.aliases, contains('aab'));
   });
@@ -112,7 +113,7 @@ flutter:
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       templateLocator: const TemplateLocator(flutterRoot: ''),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
     );
 
     expect(
@@ -145,7 +146,7 @@ flutter:
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       templateLocator: const TemplateLocator(flutterRoot: ''),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(analytics: fakeAnalytics, toolContext: toolContext),
     );
 
     await createTestCommandRunner(
@@ -168,7 +169,10 @@ flutter:
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       templateLocator: const TemplateLocator(flutterRoot: ''),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(
+        featureFlags: TestFeatureFlags(isHcppEnabled: true),
+        toolContext: toolContext,
+      ),
     );
 
     final CommandRunner<void> runner = TestFlutterCommandRunner(
@@ -215,7 +219,7 @@ flutter:
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       templateLocator: const TemplateLocator(flutterRoot: ''),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
     );
 
     await createTestCommandRunner(command).run(const <String>[
@@ -267,7 +271,11 @@ flutter:
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         templateLocator: const TemplateLocator(flutterRoot: ''),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(
+          analytics: fakeAnalytics,
+          featureFlags: featureFlags ?? TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
       );
       final CommandRunner<void> runner = TestFlutterCommandRunner(
         analytics: fakeAnalytics,

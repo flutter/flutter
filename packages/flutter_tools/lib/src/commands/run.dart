@@ -43,17 +43,19 @@ import '../web/web_options.dart';
 import 'daemon.dart';
 
 /// Shared logic between `flutter run` and `flutter drive` commands.
-abstract class RunCommandBase extends FlutterCommand
-    with PubAndToolingCommandMixin, TargetDevicesCommandMixin, DeviceBasedDevelopmentArtifacts {
+abstract class RunCommandBase<C extends FlutterCommandContext> extends FlutterCommand<C>
+    with
+        PubAndToolingCommandMixin<C>,
+        TargetDevicesCommandMixin<C>,
+        DeviceBasedDevelopmentArtifacts<C> {
   RunCommandBase({
     required this.assetBundleFactory,
     required this.buildSystem,
     required this.buildTargets,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
     super.applicationPackages,
     super.outputPreferences,
-    super.deviceManager,
   }) {
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(defaultToRelease: false),
@@ -105,6 +107,9 @@ abstract class RunCommandBase extends FlutterCommand
       DebuggingOptionDescriptors.iosProfileDebugger,
     ], verboseHelp: verboseHelp);
   }
+
+  @protected
+  ToolContext get toolContext => context.toolContext;
 
   late final _startPaused = FlagOptionDescriptor(
     name: 'start-paused',
@@ -339,21 +344,21 @@ abstract class RunCommandBase extends FlutterCommand
   }
 }
 
-class RunCommand extends RunCommandBase {
+class RunCommand extends RunCommandBase<FlutterCommandContext> {
   RunCommand({
     required this.appleContext,
     required super.assetBundleFactory,
     required super.buildSystem,
     required super.buildTargets,
     required this._devtoolsLauncher,
-    required super.toolContext,
+    required super.context,
     this._androidContext,
     this._androidWorkflow,
     super.applicationPackages,
     this.deviceManager,
     this._flutterHookRunner,
     super.verboseHelp = false,
-  }) : super(deviceManager: deviceManager) {
+  }) {
     requiresPubspecYaml();
     registerOptionBundles(const <OptionBundle>[
       FilesystemOptionsBundle(),
