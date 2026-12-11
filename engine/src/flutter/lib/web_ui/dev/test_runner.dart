@@ -94,6 +94,13 @@ class TestCommand extends Command<bool> with ArgUtils<bool> {
         'refresh-goldens',
         help: 'Force re-downloading baseline goldens from Skia Gold even if cached.',
       )
+      ..addOption(
+        'record-screenshots',
+        help:
+            'A directory to write each screenshot to, with the parameters of '
+            'its comparison, instead of comparing it or sending it to Skia '
+            'Gold, for a later step to send.',
+      )
       ..addMultiOption('browser', help: 'Filter test suites by browser.')
       ..addMultiOption('compiler', help: 'Filter test suites by compiler.')
       ..addMultiOption('renderer', help: 'Filter test suites by renderer.')
@@ -155,6 +162,13 @@ class TestCommand extends Command<bool> with ArgUtils<bool> {
 
   /// When running screenshot tests, force re-downloading baseline goldens.
   bool get refreshGoldens => boolArg('refresh-goldens');
+
+  /// When running screenshot tests, the directory to write each screenshot
+  /// to with the parameters of its comparison, instead of comparing it.
+  io.Directory? get screenshotRecords {
+    final recordsPath = argResults!['record-screenshots'] as String?;
+    return recordsPath == null ? null : io.Directory(recordsPath);
+  }
 
   /// Path to a CanvasKit build. Overrides the default CanvasKit.
   String? get overridePathToCanvasKit => argResults!['canvaskit-path'] as String?;
@@ -413,6 +427,7 @@ class TestCommand extends Command<bool> with ArgUtils<bool> {
               useDwarf: boolArg('dwarf'),
               isOffline: isOffline,
               refreshGoldens: refreshGoldens,
+              screenshotRecords: screenshotRecords,
             ),
       ],
     );
