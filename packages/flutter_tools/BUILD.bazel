@@ -210,13 +210,15 @@ write_file(
         "#!/bin/bash",
         "# bin/flutter of the tests' SDK facsimile: the tool as Bazel compiled it",
         "# (packages/flutter_tools/BUILD.bazel), run as bin/internal/shared.sh runs",
-        "# the snapshot it builds -- after the bootstrap hook shared.sh honours.",
+        "# the snapshot it builds -- after the bootstrap hook shared.sh honours,",
+        "# and with FLUTTER_TOOL_ARGS' arguments for the VM, unquoted as there:",
+        "# they may be several (dev/bots asks for the tool's asserts with it).",
         "set -e",
         "root=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")/..\" && pwd)\"",
         "if [ -f \"$root/bin/internal/bootstrap.sh\" ]; then source \"$root/bin/internal/bootstrap.sh\"; fi",
         "exec \"$root/bin/cache/dart-sdk/bin/dart\" --disable-dart-dev " +
         "--packages=\"$root/packages/flutter_tools/.dart_tool/package_config.json\" " +
-        "\"$root/bin/cache/flutter_tools.snapshot\" \"$@\"",
+        "${FLUTTER_TOOL_ARGS:-} \"$root/bin/cache/flutter_tools.snapshot\" \"$@\"",
         "",
     ],
     is_executable = True,
