@@ -23,13 +23,13 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
   FlutterApplicationPackageFactory({
     required this._androidSdkBuilder,
     required this._plistParserBuilder,
-    required this._templatePathProvider,
+    required this._templateLocator,
     required this._toolContext,
   });
 
   final AndroidSdk? Function() _androidSdkBuilder;
   final PlistParser Function() _plistParserBuilder;
-  final TemplatePathProvider _templatePathProvider;
+  final TemplateLocator _templateLocator;
   final ToolContext _toolContext;
 
   late final AndroidSdk? _androidSdk = _androidSdkBuilder();
@@ -66,7 +66,7 @@ class FlutterApplicationPackageFactory extends ApplicationPackageFactory {
             ? await IOSApp.fromIosProject(
                 _currentProject().ios,
                 buildInfo,
-                templatePathProvider: _templatePathProvider,
+                templateLocator: _templateLocator,
                 toolContext: _toolContext,
               )
             : IOSApp.fromPrebuiltApp(

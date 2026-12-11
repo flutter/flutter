@@ -35,6 +35,8 @@ Trigger this skill by providing a merged PR number or URL and optionally the tar
    <DART_EXECUTABLE> .agents/skills/flutter-cherry-pick/scripts/flutter_cp.dart --pr <ORIGINAL_PR> --channel <CHANNEL> --action start
    ```
 2. **Evaluate Script Output:**
+   * The script requests reviews on the CP PR from the original PR's author and approvers (skipping you and bots). If it prints `WARNING: Could not request reviews`, mention those people on the CP PR instead.
+   * A manual CP PR starts with the cherry-pick template as its body, with the original PR number filled in, so it isn't closed for an empty description. You still fill in the template in Phase 4.
    * **Exit Code 0 (Success):**
      - The output will end with `SUCCESS:AUTOMATED:<CP_PR>` or `SUCCESS:MANUAL:<CP_PR>`.
      - Extract the `<CP_PR>` number.
@@ -68,7 +70,10 @@ Trigger this skill by providing a merged PR number or URL and optionally the tar
 
 ### Phase 4: Fill Template and Apply
 1. **Retrieve Template:**
-   - Read the local cherry-pick template (located at `[PULL_REQUEST_CP_TEMPLATE](../../../.github/PR_TEMPLATE/PULL_REQUEST_CP_TEMPLATE.md)` relative to this skill).
+   - Fetch the latest cherry-pick template from `master` (release branches can have an outdated copy without `<ORIGINAL_PR_NUMBER>`):
+     ```bash
+     gh api repos/flutter/flutter/contents/.github/PR_TEMPLATE/PULL_REQUEST_CP_TEMPLATE.md -H "Accept: application/vnd.github.raw"
+     ```
 2. **Gather Context:**
    - Parse the original PR description for linked issues (e.g., "Fixes #187322", "Closes #123").
    - If found, fetch the issue details: `gh issue view <ISSUE_NUMBER> --json title,body`.
@@ -77,6 +82,7 @@ Trigger this skill by providing a merged PR number or URL and optionally the tar
 3. **Draft the Template:**
    - Fill in the retrieved template fields using LLM reasoning based on the issue and original PR context.
    - Replace `<ORIGINAL_PR_NUMBER>` with the actual original PR number so the cherry-pick PR links to the original PR.
+   - For a manual cherry-pick, leave out the template's "This pull request is created by [automatic cherry pick workflow]" line, because no workflow created the PR.
    - If conflicts were resolved, clearly document them in the PR description (e.g., in the "Description" or "Changelog" section), explaining what was resolved and how.
    - Keep the Markdown structure of the template intact.
    - **CRITICAL:** Remove any instructional text or guidelines within the sections (e.g., "What is the impact...", "Explain this cherry pick...") when replacing them with your responses. Do NOT remove explanations around checkboxes or selection items (e.g., "What is the risk level...", "Are you confident...").

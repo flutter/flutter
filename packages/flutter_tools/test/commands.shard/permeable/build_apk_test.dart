@@ -27,6 +27,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/android_common.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart'
     show
@@ -1142,7 +1143,11 @@ Future<BuildApkCommand> runBuildApkCommand(
         ),
     androidContext: androidContext,
     buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-    toolContext: toolContext,
+    context: TestFlutterCommandContext(
+      analytics: resolvedAnalytics,
+      featureFlags: featureFlags,
+      toolContext: toolContext,
+    ),
   );
   final CommandRunner<void> runner = createTestCommandRunner(
     command,

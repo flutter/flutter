@@ -198,11 +198,64 @@ class _BrowserEngineCodec extends EngineCodec {
   }
 }
 
+/// Holds the [ImageSource] and lazily cached backend image reference for
+/// [_StaticEngineCodec] without referencing the codec itself, avoiding
+/// [DomFinalizationRegistry] retain cycles.
+class _StaticCodecState implements EngineImageReferrer {
+  _StaticCodecState(this._source) {
+    assert(() {
+      _debugStackTrace = StackTrace.current;
+      return true;
+    }());
+  }
+
+  final ImageSource _source;
+  CountedRef<EngineImageReferrer, BackendImage>? _cachedBox;
+  // Retained so ui.Image.onDispose receives the original handle if all frames
+  // are disposed before this codec.
+  EngineImage? _firstFrame;
+
+  @override
+  ui.Image? get trackedImage => _firstFrame;
+
+  @override
+  StackTrace get debugStackTrace => _debugStackTrace;
+  late StackTrace _debugStackTrace;
+
+  EngineImage nextFrame() {
+    final CountedRef<EngineImageReferrer, BackendImage>? cachedBox = _cachedBox;
+    if (cachedBox != null) {
+      return EngineImage.cloneOf(cachedBox, _source.width, _source.height, imageSource: _source);
+    }
+    // Create the backend image once so multi-threaded Skwasm transfers the
+    // texture source at most once and single-threaded Skwasm does not close
+    // it when an earlier frame handle is disposed while this codec is alive.
+    final BackendImage backendImage = renderer.createImageFromImageSource(_source);
+    final image = EngineImage(backendImage, _source.width, _source.height, imageSource: _source);
+    image.box.ref(this);
+    _cachedBox = image.box;
+    _firstFrame = image;
+    return image;
+  }
+
+  void dispose() {
+    final CountedRef<EngineImageReferrer, BackendImage>? cachedBox = _cachedBox;
+    _cachedBox = null;
+    try {
+      cachedBox?.unref(this);
+    } finally {
+      _firstFrame = null;
+      _source.release();
+    }
+  }
+}
+
 /// An [EngineCodec] that wraps a single static [ImageSource].
 ///
 /// This codec is optimized for static images. Since static images do not animate,
 /// [frameCount] is always 1, and the single frame is resolved synchronously
-/// by querying the backend factory.
+/// by querying the backend factory once and sharing the resulting backend image
+/// across any subsequent [getNextFrame] calls.
 class _StaticEngineCodec extends EngineCodec {
   _StaticEngineCodec(
     ImageSource staticImageSource, {
@@ -214,20 +267,15 @@ class _StaticEngineCodec extends EngineCodec {
     // This guarantees that the native image data (such as an ImageBitmap) remains
     // alive in memory until this codec is disposed or garbage-collected.
     staticImageSource.retain();
-    _ref = UniqueRef<ImageSource>(
+    _ref = UniqueRef<_StaticCodecState>(
       this,
-      staticImageSource,
+      _StaticCodecState(staticImageSource),
       'StaticCodec',
-      onDispose: _releaseSource,
+      onDispose: (_StaticCodecState state) => state.dispose(),
     );
   }
 
-  /// Releases [source] without capturing `this` in [UniqueRef]'s disposal closure.
-  static void _releaseSource(ImageSource source) {
-    source.release();
-  }
-
-  late final UniqueRef<ImageSource> _ref;
+  late final UniqueRef<_StaticCodecState> _ref;
   final int? targetWidth;
   final int? targetHeight;
   final bool allowUpscaling;
@@ -245,8 +293,7 @@ class _StaticEngineCodec extends EngineCodec {
       return;
     }
     _disposed = true;
-    // Release our reference to the image source. If the reference count drops to 0,
-    // the native resources (like the ImageBitmap) will be closed and freed.
+    // Release our reference to the cached backend image and image source.
     _ref.dispose();
   }
 
@@ -255,17 +302,9 @@ class _StaticEngineCodec extends EngineCodec {
     if (_disposed) {
       return Future<ui.FrameInfo>.error(StateError('Cannot call getNextFrame() after dispose()'));
     }
-    final ImageSource source = _ref.nativeObject;
-    // Synchronously instruct the backend renderer to convert the normalized
-    // DOM asset into a backend-specific representation (e.g., uploading to a GPU texture).
-    final BackendImage backendImage = renderer.createImageFromImageSource(source);
-    final ui.Image image = EngineImage(
-      backendImage,
-      source.width,
-      source.height,
-      imageSource: source,
+    return Future<ui.FrameInfo>.value(
+      AnimatedImageFrameInfo(Duration.zero, _ref.nativeObject.nextFrame()),
     );
-    return Future<ui.FrameInfo>.value(AnimatedImageFrameInfo(Duration.zero, image));
   }
 }
 

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 
+#include "flutter/fml/trace_event.h"
 #include "impeller/base/validation.h"
 #include "impeller/core/buffer_view.h"
 #include "impeller/core/device_buffer.h"
@@ -165,13 +166,15 @@ SharedHandleVK<vk::RenderPass> RenderPassVK::CreateVKRenderPass(
 
   context.SetDebugName(pass.get(), debug_label_.c_str());
 
-  return MakeSharedVK(std::move(pass));
+  return MakeSharedVK(std::move(pass), context.GetDeviceHolder());
 }
 
 RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
                            const RenderTarget& target,
                            std::shared_ptr<CommandBufferVK> command_buffer)
     : RenderPass(context, target), command_buffer_(std::move(command_buffer)) {
+  TRACE_EVENT0("impeller", "RenderPassVK::RenderPassVK");
+
   // A Vulkan render pass and its cached framebuffer hang off color attachment
   // zero, so a target without one (or with mismatched attachments) is
   // rejected here, as the Metal backend does.
@@ -378,7 +381,7 @@ SharedHandleVK<vk::Framebuffer> RenderPassVK::CreateVKFramebuffer(
     return {};
   }
 
-  return MakeSharedVK(std::move(framebuffer));
+  return MakeSharedVK(std::move(framebuffer), context.GetDeviceHolder());
 }
 
 // |RenderPass|
@@ -387,7 +390,7 @@ void RenderPassVK::SetPipeline(PipelineRef pipeline) {
   if (!pipeline_) {
     return;
   }
-  context_->GetPipelineLibrary()->LogPipelineUsage(pipeline->GetDescriptor());
+  CountPipelineUse(pipeline);
 
   pipeline_uses_input_attachments_ =
       pipeline_->GetDescriptor().GetVertexDescriptor()->UsesInputAttachments();
@@ -575,8 +578,11 @@ absl::Status RenderPassVK::Draw() {
   }
   const auto descriptor_set = descriptor_result.value();
   const auto pipeline_layout = pipeline_vk.GetPipelineLayout();
-  command_buffer_vk_.bindPipeline(vk::PipelineBindPoint::eGraphics,
-                                  pipeline_vk.GetPipeline());
+  if (const vk::Pipeline pipeline = pipeline_vk.GetPipeline();
+      pipeline != bound_pipeline_) {
+    command_buffer_vk_.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
+    bound_pipeline_ = pipeline;
+  }
 
   for (auto i = 0u; i < descriptor_write_offset_; i++) {
     write_workspace_[i].dstSet = descriptor_set;

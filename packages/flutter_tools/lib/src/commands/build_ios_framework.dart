@@ -33,15 +33,15 @@ import '../version.dart';
 import 'build.dart';
 import 'darwin_add_to_app.dart';
 
-abstract class BuildFrameworkCommand extends BuildSubCommand {
+abstract class BuildFrameworkCommand extends BuildSubCommand<FlutterCommandContext> {
   BuildFrameworkCommand({
     required this._appleContext,
     required this._buildSystem,
     required this.codesign,
     required this.templateRenderer,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
-  }) : super(logger: toolContext.logger) {
+  }) : super(logger: context.logger) {
     registerOptionBundle(const DarwinAddToAppOptionsBundle());
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       debugMode,
@@ -464,7 +464,7 @@ class BuildIOSFrameworkCommand extends BuildFrameworkCommand {
     required super.buildSystem,
     required super.codesign,
     required super.templateRenderer,
-    required super.toolContext,
+    required super.context,
     required super.verboseHelp,
   }) {
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
@@ -839,9 +839,9 @@ end
 
     try {
       for (final EnvironmentType sdkType in EnvironmentType.values) {
-        final Directory outputBuildDirectory = switch (sdkType) {
-          EnvironmentType.physical => iPhoneBuildOutput,
-          EnvironmentType.simulator => simulatorBuildOutput,
+        final (Directory outputBuildDirectory, XcodeSdk sdk) = switch (sdkType) {
+          EnvironmentType.physical => (iPhoneBuildOutput, XcodeSdk.IPhoneOS),
+          EnvironmentType.simulator => (simulatorBuildOutput, XcodeSdk.IPhoneSimulator),
         };
         frameworks.add(outputBuildDirectory.childDirectory(appFrameworkName));
         final environment = Environment(
@@ -858,7 +858,7 @@ end
               sdkType,
               artifacts,
             ).map((CpuArch e) => e.darwinArchName).join(' '),
-            kSdkRoot: await xcode.sdkLocation(sdkType),
+            kSdkRoot: await xcode.sdkLocation(sdk),
             ...buildInfo.toBuildSystemEnvironment(),
           },
           artifacts: artifacts,
