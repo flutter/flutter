@@ -225,6 +225,18 @@ for the dimension. E.g. assuming the pool of bots have Ubuntu and Debian bots
 a dimension of `"os": "Debian|Ubuntu"` will resolve to use bots running either
 Debian or Ubuntu.
 
+A dimension value may include an optional `@<seconds>` expiration suffix (a
+positive multiple of 60). Repeating a key creates LUCI Swarming task slices.
+This lets a build target a fast-lane pool first and fall back to a slower,
+broader pool instead of queueing indefinitely.
+
+During the expiration window, Buildbucket requires both the expiring dimension
+and any non-expiring dimensions (logical AND). After the timer expires (or
+immediately if no alive bots match), Swarming drops the expired dimension and
+falls back to the remaining dimensions. For example,
+`"cpu=arm64-64-Apple_M4_Pro@60"` paired with `"cpu=arm64"` waits up to 60
+seconds for an M4 Pro bot before falling back to any `arm64` bot.
+
 #### Gclient\_variables
 
 A dictionary with variables passed to gclient during a gclient sync operation.
