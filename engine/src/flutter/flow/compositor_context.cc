@@ -38,6 +38,12 @@ std::optional<DlRect> FrameDamage::ComputeClipRect(
     damage_ =
         context.ComputeDamage(additional_damage_, horizontal_clip_alignment_,
                               vertical_clip_alignment_);
+    if (context.has_platform_view()) {
+      // Platform views are composited apart from the layer tree, which
+      // partial repaint does not account for.
+      Reset();
+      return std::nullopt;
+    }
     return DlRect::Make(damage_->buffer_damage);
   }
   return std::nullopt;
