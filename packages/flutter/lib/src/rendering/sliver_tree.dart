@@ -219,7 +219,6 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
     }
     var position = 0.0;
     var index = 0;
-    var totalAnimationOffset = 0.0;
     double? itemExtent;
     final int? childCount = childManager.estimatedChildCount;
     while (position < scrollOffset) {
@@ -231,6 +230,7 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
       if (itemExtent == null) {
         break;
       }
+      var animationOffset = 0.0;
       if (_animationLeadingIndices.keys.contains(index)) {
         final UniqueKey animationKey = _animationLeadingIndices[index]!;
         if (_animationOffsets[animationKey] == null) {
@@ -238,11 +238,12 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
           // lifetime of the animation.
           _computeAnimationOffsetFor(animationKey, position);
         }
-        // We add the offset accounting for the animation value.
-        totalAnimationOffset +=
+        // The rows after this one are shifted up by the remaining animation
+        // offset. Like indexToLayoutOffset, subtract each offset only once.
+        animationOffset =
             _animationOffsets[animationKey]! * (1 - _activeAnimations[animationKey]!.value);
       }
-      position += itemExtent - totalAnimationOffset;
+      position += itemExtent - animationOffset;
       ++index;
     }
     return index - 1;

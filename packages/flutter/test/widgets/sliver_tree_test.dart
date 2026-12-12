@@ -1112,4 +1112,68 @@ void main() {
       expect(clipTops, isNot(contains(0.0)));
     });
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/197726.
+  testWidgets('Animating node does not build rows beyond the cache extent', (
+    WidgetTester tester,
+  ) async {
+    const rowExtent = 40.0;
+    const animationDuration = Duration(seconds: 1);
+    final controller = TreeSliverController();
+    final parent = TreeSliverNode<String>(
+      'Parent',
+      children: <TreeSliverNode<String>>[
+        for (int i = 0; i < 4; i++) TreeSliverNode<String>('Child $i'),
+      ],
+    );
+    final tree = <TreeSliverNode<String>>[
+      parent,
+      for (int i = 1; i < 200; i++) TreeSliverNode<String>('Row $i'),
+    ];
+    var maxBuiltRow = 0;
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CustomScrollView(
+          slivers: <Widget>[
+            TreeSliver<String>(
+              tree: tree,
+              controller: controller,
+              treeRowExtentBuilder: (_, _) => rowExtent,
+              toggleAnimationStyle: const AnimationStyle(
+                curve: Curves.linear,
+                duration: animationDuration,
+              ),
+              treeNodeBuilder:
+                  (
+                    BuildContext context,
+                    TreeSliverNode<Object?> node,
+                    AnimationStyle animationStyle,
+                  ) {
+                    final label = node.content! as String;
+                    if (label.startsWith('Row ')) {
+                      final int row = int.parse(label.substring(4));
+                      if (row > maxBuiltRow) {
+                        maxBuiltRow = row;
+                      }
+                    }
+                    return TreeSliver.defaultTreeNodeBuilder(context, node, animationStyle);
+                  },
+            ),
+          ],
+        ),
+      ),
+    );
+    // The 600px viewport plus the default 250px cache extent hold about 22 rows.
+    expect(maxBuiltRow, lessThan(30));
+
+    controller.toggleNode(parent);
+    await tester.pump();
+    await tester.pump(animationDuration ~/ 2); // Mid-animation.
+    expect(maxBuiltRow, lessThan(30));
+
+    await tester.pumpAndSettle();
+    expect(maxBuiltRow, lessThan(30));
+  });
 }
