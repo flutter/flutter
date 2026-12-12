@@ -1,0 +1,74 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//flutter/impeller/tools/args.gni")
+import("//flutter/impeller/tools/compiler.gni")
+import("//flutter/impeller/tools/embed_blob.gni")
+import("//flutter/impeller/tools/shader_archive.gni")
+
+# Compiles the given shaders to HLSL (Shader Model 5.0) source for the Direct3D
+# 11 backend, packs them into a shader archive, and embeds that archive in a
+# C++ translation unit.
+#
+# Generates `$target_gen_dir/d3d11/<name>_shaders_d3d11.h` (and `.cc`) that
+# exposes `impeller_<name>_shaders_d3d11_data` and
+# `impeller_<name>_shaders_d3d11_length`.
+#
+# Compute shaders are not supported and are filtered out.
+template("impeller_shaders_d3d11") {
+  assert(defined(invoker.shaders), "Impeller shaders must be specified.")
+  assert(defined(invoker.name), "Name of the shader library must be specified.")
+
+  shaders_base_name = string_join("",
+                                  [
+                                    invoker.name,
+                                    "_shaders_d3d11",
+                                  ])
+  impellerc_d3d11 = "impellerc_$target_name"
+
+  impellerc(impellerc_d3d11) {
+    mnemonic = "IMPELLERC_D3D11"
+    shaders = filter_exclude(invoker.shaders, [ "*.comp" ])
+    sl_file_extension = "hlsl"
+
+    # Always use a subdirectory so that the intermediates (SPIR-V, depfiles)
+    # don't collide with those of the other backends.
+    intermediates_subdir = "d3d11"
+    shader_target_flags = [ "--d3d11" ]
+
+    defines = [ "IMPELLER_TARGET_D3D11" ]
+
+    if (defined(invoker.entry_point_prefix)) {
+      entry_point_prefix = invoker.entry_point_prefix
+    }
+  }
+
+  d3d11_shaders =
+      filter_include(get_target_outputs(":$impellerc_d3d11"), [ "*.hlsl" ])
+
+  d3d11_lib = "genlib_$target_name"
+
+  shader_archive(d3d11_lib) {
+    shaders = d3d11_shaders
+    deps = [ ":$impellerc_d3d11" ]
+    if (defined(invoker.entry_point_prefix)) {
+      entry_point_prefix = invoker.entry_point_prefix
+    }
+  }
+
+  embed_d3d11_lib = "embed_$target_name"
+
+  embed_blob(embed_d3d11_lib) {
+    d3d11_library_files = get_target_outputs(":$d3d11_lib")
+    symbol_name = shaders_base_name
+    blob = d3d11_library_files[0]
+    hdr = "$target_gen_dir/d3d11/$shaders_base_name.h"
+    cc = "$target_gen_dir/d3d11/$shaders_base_name.cc"
+    deps = [ ":$d3d11_lib" ]
+  }
+
+  group(target_name) {
+    public_deps = [ ":$embed_d3d11_lib" ]
+  }
+}

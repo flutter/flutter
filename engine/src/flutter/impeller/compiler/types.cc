@@ -73,6 +73,8 @@ std::string TargetPlatformToString(TargetPlatform platform) {
       return "OpenGLDesktop";
     case TargetPlatform::kVulkan:
       return "Vulkan";
+    case TargetPlatform::kD3D11:
+      return "D3D11";
     case TargetPlatform::kRuntimeStageMetal:
       return "RuntimeStageMetal";
     case TargetPlatform::kRuntimeStageGLES:
@@ -195,6 +197,7 @@ spirv_cross::CompilerMSL::Options::Platform TargetPlatformToMSLPlatform(
     case TargetPlatform::kRuntimeStageGLES3:
     case TargetPlatform::kRuntimeStageVulkan:
     case TargetPlatform::kVulkan:
+    case TargetPlatform::kD3D11:
     case TargetPlatform::kUnknown:
       return spirv_cross::CompilerMSL::Options::Platform::macOS;
   }
@@ -232,6 +235,8 @@ std::string TargetPlatformSLExtension(TargetPlatform platform) {
     case TargetPlatform::kVulkan:
     case TargetPlatform::kRuntimeStageVulkan:
       return "vk.spirv";
+    case TargetPlatform::kD3D11:
+      return "hlsl";
   }
   FML_UNREACHABLE();
 }
@@ -250,6 +255,7 @@ bool TargetPlatformIsOpenGL(TargetPlatform platform) {
     case TargetPlatform::kUnknown:
     case TargetPlatform::kSkSL:
     case TargetPlatform::kVulkan:
+    case TargetPlatform::kD3D11:
       return false;
   }
   FML_UNREACHABLE();
@@ -269,6 +275,7 @@ bool TargetPlatformIsMetal(TargetPlatform platform) {
     case TargetPlatform::kRuntimeStageGLES3:
     case TargetPlatform::kRuntimeStageVulkan:
     case TargetPlatform::kVulkan:
+    case TargetPlatform::kD3D11:
       return false;
   }
   FML_UNREACHABLE();
@@ -288,9 +295,14 @@ bool TargetPlatformIsVulkan(TargetPlatform platform) {
     case TargetPlatform::kOpenGLDesktop:
     case TargetPlatform::kRuntimeStageGLES:
     case TargetPlatform::kRuntimeStageGLES3:
+    case TargetPlatform::kD3D11:
       return false;
   }
   FML_UNREACHABLE();
+}
+
+bool TargetPlatformIsD3D11(TargetPlatform platform) {
+  return platform == TargetPlatform::kD3D11;
 }
 
 }  // namespace compiler
