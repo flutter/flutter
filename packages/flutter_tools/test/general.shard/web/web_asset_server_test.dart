@@ -835,6 +835,49 @@ void main() {
       expect(await response.readAsString(), 'custom dir asset');
     });
 
+    test('serves empty asset files', () async {
+      fileSystem.file('web/empty.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('');
+
+      final WebAssetServer server = await WebAssetServer.start(
+        null,
+        null,
+        BuildInfo.debug,
+        false,
+        const DartDevelopmentServiceConfiguration(enable: false),
+        Uri.base,
+        null,
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(),
+          config: Config.test(),
+          fs: fileSystem,
+          flutterVersion: FakeFlutterVersion(),
+          logger: BufferLogger.test(),
+          platform: platform,
+        ),
+        webConfig: const WebDebugConfig(
+          useSseForDebugBackend: false,
+          useSseForDebugProxy: false,
+          useSseForInjectedClient: false,
+        ),
+        useLocalCanvasKit: false,
+        testMode: true,
+      );
+
+      try {
+        final Response response = await server.handleRequest(
+          Request('GET', Uri.parse('http://localhost:8080/empty.txt')),
+        );
+        expect(response.statusCode, HttpStatus.ok);
+        expect(response.headers[HttpHeaders.contentLengthHeader], '0');
+        expect(response.headers[HttpHeaders.contentTypeHeader], 'text/plain');
+        expect(await response.readAsString(), '');
+      } finally {
+        await server.dispose();
+      }
+    });
+
     group('on Windows', () {
       late FileSystem windowsFileSystem;
       late Platform windowsPlatform;
