@@ -218,6 +218,8 @@ class Form extends StatefulWidget {
   /// text.
   ///
   /// {@macro flutter.widgets.FormField.autovalidateMode}
+  ///
+  /// Fields whose [FormField.enabled] is false are not auto validated.
   final AutovalidateMode autovalidateMode;
 
   void _callPopInvoked(bool didPop, Object? result) {
@@ -279,14 +281,14 @@ class FormState extends State<Form> {
 
     switch (widget.autovalidateMode) {
       case AutovalidateMode.always:
-        _validate(View.of(context));
+        _validate(View.of(context), skipDisabledFields: true);
       case AutovalidateMode.onUserInteraction:
         if (_hasInteractedByUser) {
-          _validate(View.of(context));
+          _validate(View.of(context), skipDisabledFields: true);
         }
       case AutovalidateMode.onUserInteractionIfError:
         if (_hasInteractedByUser && hasError) {
-          _validate(View.of(context));
+          _validate(View.of(context), skipDisabledFields: true);
         }
       case AutovalidateMode.onUnfocus:
       case AutovalidateMode.disabled:
@@ -352,6 +354,9 @@ class FormState extends State<Form> {
   /// Validates every [FormField] that is a descendant of this [Form], and
   /// returns true if there are no errors.
   ///
+  /// Fields whose [FormField.enabled] is false are validated too. Only auto
+  /// validation skips them.
+  ///
   /// The form will rebuild to report the results.
   ///
   /// See also:
@@ -368,6 +373,9 @@ class FormState extends State<Form> {
   ///
   /// This method can be useful to highlight field(s) with errors.
   ///
+  /// Fields whose [FormField.enabled] is false are validated too. Only auto
+  /// validation skips them.
+  ///
   /// The form will rebuild to report the results.
   ///
   /// See also:
@@ -377,16 +385,23 @@ class FormState extends State<Form> {
     final invalidFields = <FormFieldState<Object?>>{};
     _hasInteractedByUser = true;
     _forceRebuild();
-    _validate(View.of(context), invalidFields);
+    _validate(View.of(context), invalidFields: invalidFields);
     return invalidFields;
   }
 
-  bool _validate(FlutterView view, [Set<FormFieldState<Object?>>? invalidFields]) {
+  bool _validate(
+    FlutterView view, {
+    bool skipDisabledFields = false,
+    Set<FormFieldState<Object?>>? invalidFields,
+  }) {
     var hasError = false;
     var errorMessage = '';
     final validateOnFocusChange = widget.autovalidateMode == AutovalidateMode.onUnfocus;
 
     for (final FormFieldState<dynamic> field in _fields) {
+      if (skipDisabledFields && !field.widget.enabled) {
+        continue;
+      }
       final bool hasFocus = field._focusNode.hasFocus;
 
       if (!validateOnFocusChange || !hasFocus || (validateOnFocusChange && hasFocus)) {
@@ -597,7 +612,11 @@ class FormField<T> extends StatefulWidget {
   ///
   /// Defaults to true. If [autovalidateMode] is not [AutovalidateMode.disabled],
   /// the field will be auto validated. Likewise, if this field is false, the widget
-  /// will not be validated regardless of [autovalidateMode].
+  /// will not be auto validated regardless of [autovalidateMode] or the
+  /// enclosing [Form.autovalidateMode].
+  ///
+  /// A disabled field is still validated when [FormFieldState.validate],
+  /// [FormState.validate] or [FormState.validateGranularly] is called.
   final bool enabled;
 
   /// Used to enable/disable this form field auto validation and update its

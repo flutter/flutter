@@ -1800,6 +1800,69 @@ void main() {
     expect(find.text(errorText('bar')), findsOneWidget);
   });
 
+  for (final mode in <AutovalidateMode>[
+    AutovalidateMode.always,
+    AutovalidateMode.onUserInteraction,
+  ]) {
+    testWidgets("Form's $mode does not validate a disabled field", (WidgetTester tester) async {
+      final fieldKey = GlobalKey<FormFieldState<String>>();
+      String errorText(String? value) => '$value/error';
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: Form(
+              autovalidateMode: mode,
+              child: Material(
+                child: Column(
+                  children: <Widget>[
+                    TextFormField(key: fieldKey, initialValue: 'foo', validator: errorText),
+                    TextFormField(enabled: false, initialValue: 'bar', validator: errorText),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      fieldKey.currentState!.didChange('baz');
+      await tester.pump();
+
+      expect(find.text(errorText('baz')), findsOneWidget);
+      expect(find.text(errorText('bar')), findsNothing);
+    });
+  }
+
+  testWidgets('FormState.validate still validates a disabled field', (WidgetTester tester) async {
+    final formKey = GlobalKey<FormState>();
+    String errorText(String? value) => '$value/error';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: Form(
+            key: formKey,
+            autovalidateMode: AutovalidateMode.always,
+            child: Material(
+              child: TextFormField(enabled: false, initialValue: 'foo', validator: errorText),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text(errorText('foo')), findsNothing);
+
+    expect(formKey.currentState!.validate(), isFalse);
+    expect(formKey.currentState!.validateGranularly(), hasLength(1));
+    await tester.pump();
+
+    expect(find.text(errorText('foo')), findsOneWidget);
+  });
+
   testWidgets('AutovalidateMode.onUnfocus should validate all fields manually with FormState', (
     WidgetTester tester,
   ) async {
