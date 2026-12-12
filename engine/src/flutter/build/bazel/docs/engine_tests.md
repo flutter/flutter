@@ -402,9 +402,9 @@ name -- GN's build directory name for the mode -- substituted for
 (the checkout's `third_party/gradle`, JDK 25 as `JAVA_HOME`, the SDK as
 `ANDROID_HOME`) over the build directory's `flutter.jar`: an
 `com.android.library` module whose only sources are the tests
-(`shell/platform/android/test/`, 96 files, 87 test classes), with AGP 9.3.1
+(`shell/platform/android/test/`, 97 files, 88 test classes), with AGP 9.3.1
 and the test dependencies -- Robolectric 4.17, JUnit 4, androidx.test,
-Mockito 5.20 as a `-javaagent`, Play Core, ICU4J -- resolved from Maven at
+Mockito 5.20 as a `-javaagent`, Play Feature Delivery, ICU4J -- resolved from Maven at
 run time, and `robolectric.properties` naming SDK 37 and a shadow. On the
 Bazel-built `flutter.jar` that flow passes all 1,565 tests (87 classes, 3
 skipped; one Gradle executor died of SIGABRT between classes at four forks
@@ -416,14 +416,19 @@ rules_java or rules_jvm_external -- neither is a direct dependency of the
 root module -- and the JDK is the engine's `@openjdk` 25, the one
 CI's Gradle runs with. `android_tests.artifacts` is the closure Gradle
 resolves for the test runtime (`gradle dependencies --configuration
-debugUnitTestRuntimeClasspath`, 88 coordinates at the versions its
+debugUnitTestRuntimeClasspath`, 91 coordinates at the versions its
 conflict resolution chose) plus Robolectric's fourteen
 `android-all-instrumented` jars for SDK 24 through 37 -- a
 `@Config(minSdk, maxSdk)` test runs once per SDK in its range, as Gradle's
 `[34]`, `[35]` suffixes show, and Robolectric would otherwise download
 each at first use; `maven_lock.py` pins each file (the `.aar` or the
 `.jar`, maven.google.com first, Maven Central second) by sha256 into
-`maven.lock.bzl` (99 files; the three BOMs have none), and `maven.bzl`'s
+`maven.lock.bzl` (102 files; the three BOMs have none) -- with the two
+files the closure was resolved from, `test_runner/build.gradle` and
+`tools/androidx/files.json`, as they were that day, so that
+`maven_lock.py --check` (a line of `ci/check_generated_bazel_files.sh`)
+fails once a roll has changed either and the list has not followed, as
+Play Core's replacement by Play Feature Delivery once left it -- and `maven.bzl`'s
 `maven_artifacts` repository rule fetches them into
 `@maven_android_tests` (2.2 GB, the android-all jars most of it; AARs
 unpacked, `classes.jar` and `res/` apart; the android-all jars in one
@@ -432,12 +437,14 @@ from Google's copy of it on Cloud Storage first
 (`maven-central.storage-download.googleapis.com`), since repo1.maven.org
 limits requests by address and the bots, each fetching the set afresh,
 share theirs (429s on a linux_unopt drone). `robolectric.bzl` then:
-`java_classes` compiles the 96 files with `@openjdk`'s javac into one jar
+`java_classes` compiles the 97 files with `@openjdk`'s javac into one jar
 (`--release 17`; `android.jar` first on the class path rather than the
 boot class path, which javac refuses past release 8 -- what AGP does for
 a Java 17 module); `android_test_apk` gives Robolectric what AGP's unit
 tests give it, the manifest merged (the module's namespace as its
-`package`, `<uses-sdk>` 24/37) and linked by the SDK's aapt2 into a
+`package`, `<uses-sdk>` 24/37, and the merger's `tools:node="remove"`
+carried out: `test_manifest.py`; no library's manifest is merged, so an
+entry marked for removal takes itself away) and linked by the SDK's aapt2 into a
 resource APK; `robolectric_test` runs one class with `@openjdk`'s java --
 JUnit's console runner, the `--add-opens` set and `-Xmx8g` from
 `build.gradle`, Mockito's agent, `robolectric.offline` over the

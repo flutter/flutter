@@ -2,8 +2,22 @@
 """The Maven artifacts of the Android embedding's Java tests, pinned.
 
 Each entry is the artifact's packaging (aar or jar), its file's URL and the
-file's sha256 (maven.bzl's maven_artifacts fetches them).
+file's sha256 (maven.bzl's maven_artifacts fetches them). SOURCES are the
+files the list was resolved from, each with its sha256 on that day, and
+WITHOUT_FILES the list's coordinates that have no file (BOMs): what
+maven_lock.py --check reads.
 """
+
+SOURCES = {
+    "../../engine/src/flutter/shell/platform/android/test_runner/build.gradle": "ed2d3ab8c89ad276fee4b0b65d2111f2ca5ca5fddfdbb95a259db9392a196c9d",
+    "../../engine/src/flutter/tools/androidx/files.json": "5dd4ac59e8b1e9acc364c3028793e07309efc5fb3c4b550f098146180d61e4d1",
+}
+
+WITHOUT_FILES = [
+    "org.bouncycastle:bc-jdk18on-bom:1.85",
+    "org.jetbrains.kotlin:kotlin-stdlib-common:2.2.10",
+    "org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.7.1",
+]
 
 MAVEN_ARTIFACTS = {
     "androidx.activity:activity:1.8.1": {
@@ -211,10 +225,25 @@ MAVEN_ARTIFACTS = {
         "sha256": "b03b4d113a9fef79400ae854c17757c2915725e6ffd1d61116eadaeb5613374a",
         "url": "https://repo1.maven.org/maven2/com/getkeepsafe/relinker/relinker/1.4.5/relinker-1.4.5.aar",
     },
-    "com.google.android.play:core:1.8.0": {
+    "com.google.android.gms:play-services-basement:18.1.0": {
         "packaging": "aar",
-        "sha256": "440cbfe5b5e68a989d3f18cf1318b110353620ddbed07621775e3518fd0c000a",
-        "url": "https://maven.google.com/com/google/android/play/core/1.8.0/core-1.8.0.aar",
+        "sha256": "03ba15f386cf260bde72fc4010fb89a820c47d51ce63bc09297eabe6cce09bdd",
+        "url": "https://maven.google.com/com/google/android/gms/play-services-basement/18.1.0/play-services-basement-18.1.0.aar",
+    },
+    "com.google.android.gms:play-services-tasks:18.0.2": {
+        "packaging": "aar",
+        "sha256": "03465cf53680da23d3d4a3995c0329b7f73b211d38791ecb36e591febb896664",
+        "url": "https://maven.google.com/com/google/android/gms/play-services-tasks/18.0.2/play-services-tasks-18.0.2.aar",
+    },
+    "com.google.android.play:core-common:2.0.3": {
+        "packaging": "aar",
+        "sha256": "4303255f152c59b954919bb471d14ee5fed2df783565dea8528b08083ba7342b",
+        "url": "https://maven.google.com/com/google/android/play/core-common/2.0.3/core-common-2.0.3.aar",
+    },
+    "com.google.android.play:feature-delivery:2.1.0": {
+        "packaging": "aar",
+        "sha256": "085bd4632ccf96ceafcbfb10219ae57d604c5f680a2ea3bf860fe2b289afe5ad",
+        "url": "https://maven.google.com/com/google/android/play/feature-delivery/2.1.0/feature-delivery-2.1.0.aar",
     },
     "com.google.auto.value:auto-value-annotations:1.11.1": {
         "packaging": "jar",

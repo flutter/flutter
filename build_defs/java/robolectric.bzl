@@ -106,20 +106,26 @@ AndroidTestApkInfo = provider(
 def _android_test_apk_impl(ctx):
     # The merged manifest: the source file with the module's namespace as its
     # package and the SDK levels AGP adds (the source file has neither;
-    # Robolectric reads both).
+    # Robolectric reads both), and with the merger's instructions carried
+    # out -- an entry marked `tools:node="remove"` leaves, as do the other
+    # `tools:` attributes (test_manifest.py).
     manifest = ctx.actions.declare_file(ctx.label.name + "/AndroidManifest.xml")
     args = ctx.actions.args()
-    args.add(ctx.file.manifest)
-    args.add(manifest)
-    args.add(ctx.attr.namespace)
-    args.add(ctx.attr.min_sdk)
-    args.add(ctx.attr.target_sdk)
-    ctx.actions.run_shell(
-        outputs = [manifest],
-        inputs = [ctx.file.manifest],
-        command = 'sed -e "s|<manifest |<manifest package=\\"$3\\" |" ' +
-                  '-e "s|<application>|<uses-sdk android:minSdkVersion=\\"$4\\" android:targetSdkVersion=\\"$5\\" />\\n  <application>|" "$1" > "$2"',
+    args.add(ctx.file._manifest_script)
+    args.add("--manifest", ctx.file.manifest)
+    args.add("--output", manifest)
+    args.add("--package", ctx.attr.namespace)
+    args.add("--min-sdk", ctx.attr.min_sdk)
+    args.add("--target-sdk", ctx.attr.target_sdk)
+    ctx.actions.run(
+        executable = ctx.executable._python,
         arguments = [args],
+        inputs = depset(
+            [ctx.file._manifest_script, ctx.file.manifest],
+            transitive = [ctx.attr._python_runtime[DefaultInfo].files],
+        ),
+        outputs = [manifest],
+        env = {"PYTHONDONTWRITEBYTECODE": "1"},
         mnemonic = "AndroidTestManifest",
     )
 
@@ -197,6 +203,14 @@ android_test_apk = rule(
         "javac": attr.label(default = "@openjdk//:bin/javac", executable = True, cfg = "exec", allow_single_file = True),
         "jar": attr.label(default = "@openjdk//:bin/jar", executable = True, cfg = "exec", allow_single_file = True),
         "_jdk": attr.label(default = "@openjdk//:runtime"),
+        "_manifest_script": attr.label(default = "//build_defs/java:test_manifest.py", allow_single_file = True),
+        "_python": attr.label(
+            default = "@cpython3//:bin/python3",
+            executable = True,
+            cfg = "exec",
+            allow_single_file = True,
+        ),
+        "_python_runtime": attr.label(default = "@cpython3//:runtime"),
     },
 )
 
