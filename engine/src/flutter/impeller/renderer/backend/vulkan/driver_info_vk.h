@@ -43,6 +43,7 @@ enum class AdrenoGPU {
   kAdreno642L,
   kAdreno642,
   kAdreno643L,
+  kAdreno643,
   kAdreno644,
   kAdreno650,
   kAdreno660,
