@@ -1,12 +1,12 @@
 {
-  "reorderItemToStart": "Mover al inicio",
+  "reorderItemToStart": "Mover al principio",
   "reorderItemToEnd": "Mover al final",
   "reorderItemUp": "Mover hacia arriba",
   "reorderItemDown": "Mover hacia abajo",
   "reorderItemLeft": "Mover hacia la izquierda",
   "reorderItemRight": "Mover hacia la derecha",
-  "searchResultsFound": "Se encontraron resultados de la búsqueda",
-  "noResultsFound": "No se encontraron resultados",
+  "searchResultsFound": "Resultados de búsqueda obtenidos",
+  "noResultsFound": "No se han encontrado resultados",
   "copyButtonLabel": "Copiar",
   "cutButtonLabel": "Cortar",
   "lookUpButtonLabel": "Consultar",
@@ -14,5 +14,5 @@
   "shareButtonLabel": "Compartir",
   "pasteButtonLabel": "Pegar",
   "selectAllButtonLabel": "Seleccionar todo",
-  "radioButtonUnselectedLabel": "Sin seleccionar"
+  "radioButtonUnselectedLabel": "No seleccionado"
 }
