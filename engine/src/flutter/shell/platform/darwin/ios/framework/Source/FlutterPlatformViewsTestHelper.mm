@@ -30,14 +30,13 @@ FlutterFMLTaskRunners* CreateTestTaskRunners(NSString* label) {
 }
 
 FlutterPlatformViewsController* CreateTestPlatformViewsController(NSString* label) {
-  FlutterPlatformViewsController* controller = [[FlutterPlatformViewsController alloc] init];
-  controller.taskRunner = GetDefaultTaskRunner();
-  return controller;
+  return [[FlutterPlatformViewsController alloc] init];
 }
 
 std::unique_ptr<ExternalViewEmbedder> CreateTestExternalViewEmbedder(
     FlutterPlatformViewsController* controller) {
   return std::make_unique<IOSExternalViewEmbedder>(controller, std::make_shared<FakeIOSContext>(),
+                                                   GetCurrentThreadTaskRunner(),
                                                    GetCurrentThreadTaskRunner());
 }
 
