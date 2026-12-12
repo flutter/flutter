@@ -4021,7 +4021,7 @@ class RenderSemanticsGestureHandler extends RenderProxyBoxWithHitTestBehavior {
   });
 
   /// The default value for [scrollFactor].
-  static const double kScrollFactor = 0.8;
+  static const double kScrollFactor = 1.0;
 
   /// If non-null, the set of actions to allow. Other actions will be omitted,
   /// even if their callback is provided.
