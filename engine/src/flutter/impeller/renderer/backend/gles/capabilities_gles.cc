@@ -246,9 +246,11 @@ CapabilitiesGLES::CapabilitiesGLES(const ProcTableGLES& gl) {
   // https://github.com/flutter/flutter/issues/192915
   needs_separate_uniform_buffers_ = HasPrefix(desc->GetRenderer(), "SVGA3D");
   // SwiftShader's OpenGL ES reads far outside the color stop arrays of the
-  // uniform gradient shaders and crashes.
+  // uniform gradient shaders and crashes. ANGLE on SwiftShader's Vulkan is
+  // not affected.
   // https://github.com/flutter/flutter/issues/197912
   needs_texture_gradients_ =
+      !is_angle_ &&
       desc->GetRenderer().find("SwiftShader") != std::string::npos;
 
   // ETC2 and EAC are mandatory in OpenGL ES 3.0. BC and ASTC are gated behind

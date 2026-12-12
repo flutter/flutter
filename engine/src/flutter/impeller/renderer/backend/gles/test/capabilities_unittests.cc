@@ -52,6 +52,17 @@ TEST(CapabilitiesGLES, NoTextureGradientsOnOtherRenderers) {
   EXPECT_FALSE(capabilities->NeedsTextureGradients());
 }
 
+TEST(CapabilitiesGLES, NoTextureGradientsOnANGLEOverSwiftShaderVulkan) {
+  auto mock_gles = MockGLES::Init(
+      std::nullopt, "OpenGL ES 3.0 (OpenGL ES 3.0.0 (ANGLE 2.1.0))",
+      kMockResolverGLES,
+      "Android Emulator OpenGL ES Translator (ANGLE (Google, Vulkan 1.2.0 "
+      "(SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader "
+      "driver-5.0.0))");
+  auto capabilities = mock_gles->GetProcTable().GetCapabilities();
+  EXPECT_FALSE(capabilities->NeedsTextureGradients());
+}
+
 TEST(CapabilitiesGLES, SupportsDecalSamplerAddressMode) {
   auto const extensions = std::vector<const char*>{
       "GL_KHR_debug",                 //
