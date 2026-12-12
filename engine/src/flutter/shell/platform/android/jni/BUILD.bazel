@@ -47,7 +47,10 @@ cc_library(
     name = "mock_jni_env",
     testonly = True,
     hdrs = ["mock_jni_env.h"],
-    deps = ["//engine/src/flutter:config"],
+    deps = [
+        "//engine/src/flutter:config",
+        "//engine/src/flutter/fml",
+    ],
 )
 
 flutter_test_fixtures(
