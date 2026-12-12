@@ -606,6 +606,39 @@ void main() async {
         await _expectShaderRendersBarcode(shader, cpuColors);
       });
 
+      test('getUniformVec4Array maps components and updates elements independently', () async {
+        const List<Color> initialColors = <Color>[
+          Color.fromARGB(51, 11, 22, 96),
+          Color.fromARGB(77, 67, 42, 12),
+        ];
+        final FragmentShader shader = shaderMap[UniformArray<UniformVec4Slot>]!;
+        shader.getUniformVec2('u_size').set(2, 2);
+        final UniformArray<UniformVec4Slot> colors = shader.getUniformVec4Array('color_array');
+        expect(colors.length, equals(2));
+
+        colors[0].set(
+          initialColors[0].r,
+          initialColors[0].g,
+          initialColors[0].b,
+          initialColors[0].a,
+        );
+        colors[1].set(
+          initialColors[1].r,
+          initialColors[1].g,
+          initialColors[1].b,
+          initialColors[1].a,
+        );
+        await _expectShaderRendersBarcode(shader, initialColors);
+
+        const Color updatedSecond = Color.fromARGB(180, 120, 45, 210);
+        colors[1].set(updatedSecond.r, updatedSecond.g, updatedSecond.b, updatedSecond.a);
+        await _expectShaderRendersBarcode(shader, <Color>[initialColors[0], updatedSecond]);
+
+        const Color updatedFirst = Color.fromARGB(210, 200, 15, 90);
+        colors[0].set(updatedFirst.r, updatedFirst.g, updatedFirst.b, updatedFirst.a);
+        await _expectShaderRendersBarcode(shader, <Color>[updatedFirst, updatedSecond]);
+      });
+
       test('wrong datatype', () async {
         final FragmentShader shader = shaderMap[UniformVec3Slot]!;
         expect(
@@ -1214,6 +1247,22 @@ void main() async {
           colorOffset += 4;
         }
         await _expectShaderRendersBarcode(shader, cpuColors);
+      });
+
+      test('uniform array slots have sequential indices across consecutive elements', () async {
+        final FragmentShader shader = program.fragmentShader();
+        final UniformArray<UniformFloatSlot> floatArray = shader.getUniformFloatArray(
+          'uFloatArray',
+        );
+        expect(floatArray.length, equals(10));
+        for (var i = 0; i < floatArray.length; ++i) {
+          expect(floatArray[i].index, equals(i));
+          expect(floatArray[i].shaderIndex, equals(39 + i));
+        }
+
+        final UniformArray<UniformVec4Slot> vec4Array = shader.getUniformVec4Array('uVec4Array');
+        expect(vec4Array.length, equals(10));
+        shader.dispose();
       });
     });
   });
