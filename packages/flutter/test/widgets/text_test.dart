@@ -173,6 +173,23 @@ void main() {
     },
   );
 
+  testWidgets('Text.rich textSpan stays on one line in the element tree dump', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/39753.
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Text.rich(TextSpan(text: 'test')),
+      ),
+    );
+
+    final String textLine = tester.element(find.byType(Text)).toStringDeep().split('\n').first;
+    expect(textLine, startsWith('Text('));
+    expect(textLine, contains('textSpan: TextSpan'));
+    expect(textLine, isNot(contains('═')));
+  });
+
   testWidgets('Text respects media query', (WidgetTester tester) async {
     await tester.pumpWidget(
       MediaQuery.withClampedTextScaling(

@@ -1336,6 +1336,13 @@ class TextTreeRenderer {
             builder.write('\n');
           }
         }
+      } else if (!config.lineBreakProperties &&
+          property.style != DiagnosticsTreeStyle.errorProperty) {
+        // The parent lays out its properties on a single line, so a property
+        // that would otherwise render as a multi-line tree (for example a
+        // [TextSpan] using [DiagnosticsTreeStyle.transition]) is shown in its
+        // compact single-line form instead of breaking the parent's layout.
+        builder.write(property.toString(parentConfiguration: config));
       } else {
         final String propertyRender = render(
           property,
