@@ -996,6 +996,31 @@ void main() {
       expect(lldbProcess.signals, contains(io.ProcessSignal.sigterm));
       logForwarder.addLog('hello world');
     });
+
+    test('can forward logs to new listeners after exit', () async {
+      final firstExitCompleter = Completer<void>();
+      final logForwarder = IOSCoreDeviceLogForwarder();
+      final firstProcess = FakeProcess();
+      logForwarder.launchProcess = firstProcess;
+
+      final firstLogs = <String>[];
+      final StreamSubscription<String> firstSub = logForwarder.logLines.listen(
+        firstLogs.add,
+        onDone: firstExitCompleter.complete,
+      );
+      logForwarder.addLog('first launch');
+      await logForwarder.exit();
+      await firstExitCompleter.future;
+      await firstSub.cancel();
+      expect(firstLogs, <String>['first launch']);
+
+      final Future<void> secondLogExpectation = expectLater(
+        logForwarder.logLines,
+        emits('second launch'),
+      );
+      logForwarder.addLog('second launch');
+      await secondLogExpectation;
+    });
   });
 
   group('Xcode when devicectl is not installed', () {
@@ -2280,6 +2305,75 @@ Waiting for the application to terminate...
 '''),
         );
         expect(result, isTrue);
+      });
+
+      test('delayed exit of previous launch process does not stop a subsequent launch', () async {
+        final firstExitCompleter = Completer<void>();
+        final secondExitCompleter = Completer<void>();
+        final launchCommand = <String>[
+          ..._interactiveModeArgs,
+          'xcrun',
+          'devicectl',
+          'device',
+          'process',
+          'launch',
+          '--device',
+          deviceId,
+          '--terminate-existing',
+          '--start-stopped',
+          '--console',
+          '--environment-variables',
+          '{"OS_ACTIVITY_DT_MODE": "enable"}',
+          bundleId,
+        ];
+        fakeProcessManager.addCommands(<FakeCommand>[
+          FakeCommand(
+            command: launchCommand,
+            stdout: 'Waiting for the application to terminate...\n',
+            completer: firstExitCompleter,
+          ),
+          FakeCommand(
+            command: launchCommand,
+            stdout: 'Waiting for the application to terminate...\n',
+            completer: secondExitCompleter,
+          ),
+        ]);
+
+        final logForwarder = IOSCoreDeviceLogForwarder();
+        final shutdownHooks = FakeShutdownHooks();
+
+        expect(
+          await deviceControl.launchAppAndStreamLogs(
+            deviceId: deviceId,
+            bundleId: bundleId,
+            coreDeviceLogForwarder: logForwarder,
+            startStopped: true,
+            shutdownHooks: shutdownHooks,
+          ),
+          isTrue,
+        );
+        await logForwarder.exit();
+
+        expect(
+          await deviceControl.launchAppAndStreamLogs(
+            deviceId: deviceId,
+            bundleId: bundleId,
+            coreDeviceLogForwarder: logForwarder,
+            startStopped: true,
+            shutdownHooks: shutdownHooks,
+          ),
+          isTrue,
+        );
+        expect(logForwarder.isRunning, isTrue);
+
+        // Simulate the first launch process finishing after the second launch started.
+        firstExitCompleter.complete();
+        await pumpEventQueue();
+
+        expect(logForwarder.isRunning, isTrue);
+        secondExitCompleter.complete();
+        await pumpEventQueue();
+        expect(fakeProcessManager, hasNoRemainingExpectations);
       });
 
       test('devicectl fails launch with an error', () async {
