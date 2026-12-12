@@ -35,6 +35,11 @@ int main() {
     expect(ninja.targets.length, equals(1));
     expect(ninja.targets[0], equals('ninja_target'));
 
+    final PostsubmitOverrides postsubmit = globalBuild.postsubmitOverrides;
+    expect(postsubmit.valid, isTrue);
+    expect(postsubmit.gn, equals(<String>['--gn-arg', '--no-rbe']));
+    expect(postsubmit.droneDimensions, equals(<String>['os=Linux', 'cpu=x86-64@60', 'cpu=x86']));
+
     expect(globalBuild.archives.length, equals(1));
     final BuildArchive buildArchive = globalBuild.archives[0];
     expect(buildArchive.name, equals('build_name'));
@@ -299,6 +304,120 @@ int main() {
       buildConfig.tests[0].tasks[0].errors![0],
       contains('For field "name", expected type: string, actual type: int.'),
     );
+  });
+
+  test('PostsubmitOverrides flags invalid input types', () {
+    const invalidMapInput = '''
+{
+  "builds": [
+    {
+      "postsubmit_overrides": 5
+    }
+  ],
+  "generators": {},
+  "tests": []
+}
+''';
+    final buildConfig = BuilderConfig.fromJson(
+      path: 'linux_test_config',
+      map: convert.jsonDecode(invalidMapInput) as Map<String, Object?>,
+    );
+    expect(buildConfig.builds[0].valid, isFalse);
+    expect(
+      buildConfig.builds[0].errors![0],
+      equals('For field "postsubmit_overrides", expected type: map, actual type: int.'),
+    );
+
+    const invalidFieldInput = '''
+{
+  "builds": [
+    {
+      "postsubmit_overrides": {
+        "drone_dimensions": 5
+      }
+    }
+  ],
+  "generators": {},
+  "tests": []
+}
+''';
+    final fieldConfig = BuilderConfig.fromJson(
+      path: 'linux_test_config',
+      map: convert.jsonDecode(invalidFieldInput) as Map<String, Object?>,
+    );
+    expect(fieldConfig.builds[0].valid, isTrue);
+    expect(fieldConfig.builds[0].postsubmitOverrides.valid, isFalse);
+    expect(
+      fieldConfig.builds[0].postsubmitOverrides.errors![0],
+      equals('For field "drone_dimensions", expected type: list, actual type: int.'),
+    );
+  });
+
+  test('Malformed drone_dimensions are flagged in Build, PostsubmitOverrides, and GlobalTest', () {
+    const malformedDimensions = <String>[
+      'no_equals',
+      '=empty_key',
+      'cpu=',
+      'cpu=@60',
+      'cpu=arm64@abc',
+      'cpu=arm64@0',
+      'cpu=arm64@-60',
+      'cpu=arm64@30',
+    ];
+    const expectedMessage =
+        'valid strings are key=value[@expiration_secs] '
+        '(where expiration seconds is a positive multiple of 60).';
+
+    for (final badDim in malformedDimensions) {
+      final buildConfig = BuilderConfig.fromJson(
+        path: 'test_config',
+        map: <String, Object?>{
+          'builds': <Object?>[
+            <String, Object?>{
+              'name': 'ci/test',
+              'drone_dimensions': <String>[badDim],
+            },
+          ],
+        },
+      );
+      expect(buildConfig.builds[0].valid, isFalse, reason: 'Build should reject $badDim');
+      expect(buildConfig.builds[0].errors!.first, contains(expectedMessage));
+
+      final overrideConfig = BuilderConfig.fromJson(
+        path: 'test_config',
+        map: <String, Object?>{
+          'builds': <Object?>[
+            <String, Object?>{
+              'name': 'ci/test',
+              'postsubmit_overrides': <String, Object?>{
+                'drone_dimensions': <String>[badDim],
+              },
+            },
+          ],
+        },
+      );
+      expect(
+        overrideConfig.builds[0].postsubmitOverrides.valid,
+        isFalse,
+        reason: 'PostsubmitOverrides should reject $badDim',
+      );
+      expect(overrideConfig.builds[0].postsubmitOverrides.errors!.first, contains(expectedMessage));
+      expect(overrideConfig.check('test_config'), isNotEmpty);
+
+      final globalTestConfig = BuilderConfig.fromJson(
+        path: 'test_config',
+        map: <String, Object?>{
+          'tests': <Object?>[
+            <String, Object?>{
+              'name': 'global test',
+              'drone_dimensions': <String>[badDim],
+            },
+          ],
+        },
+      );
+      expect(globalTestConfig.tests[0].valid, isFalse, reason: 'GlobalTest should reject $badDim');
+      expect(globalTestConfig.tests[0].errors!.first, contains(expectedMessage));
+    }
   });
   return 0;
 }
