@@ -1,5 +1,6 @@
 package io.flutter.plugin.editing;
 
+import static io.flutter.Build.API_LEVELS;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -9,11 +10,13 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import android.content.ClipDescription;
@@ -28,6 +31,7 @@ import android.text.Selection;
 import android.text.SpannableStringBuilder;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.inputmethod.CursorAnchorInfo;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.ExtractedText;
@@ -35,6 +39,7 @@ import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputContentInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.view.inputmethod.TextAttribute;
 import androidx.core.view.inputmethod.InputConnectionCompat;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -48,6 +53,7 @@ import io.flutter.embedding.engine.systemchannels.TextInputChannel;
 import io.flutter.plugin.common.JSONMethodCodec;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.util.FakeKeyEvent;
+import io.flutter.view.AccessibilityBridge;
 import java.io.ByteArrayInputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
@@ -57,6 +63,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.robolectric.annotation.Config;
@@ -1326,6 +1333,445 @@ public class InputConnectionAdaptorTest {
         editable,
         null,
         mockFlutterJNI);
+  }
+
+  private static InputConnectionAdaptor sampleInputConnectionAdaptorWithView(
+      View view, ListenableEditingState editable) {
+    if (view.getContext() == null) {
+      when(view.getContext()).thenReturn(ApplicationProvider.getApplicationContext());
+    }
+    TextInputChannel textInputChannel = mock(TextInputChannel.class);
+    ScribeChannel scribeChannel = mock(ScribeChannel.class);
+    FlutterJNI mockFlutterJNI = mock(FlutterJNI.class);
+    return new InputConnectionAdaptor(
+        view,
+        0,
+        textInputChannel,
+        scribeChannel,
+        mock(KeyboardManager.class),
+        editable,
+        null,
+        mockFlutterJNI);
+  }
+
+  private static TextAttribute textAttribute(boolean suggestionSelected) {
+    return new TextAttribute.Builder().setTextSuggestionSelected(suggestionSelected).build();
+  }
+
+  private static AccessibilityBridge mockBridgeFor(View view) {
+    AccessibilityBridge mockBridge = mock(AccessibilityBridge.class);
+    when(view.getAccessibilityNodeProvider()).thenReturn(mockBridge);
+    return mockBridge;
+  }
+
+  @Test
+  public void commitText_withTextAttribute_recordsCommittedByImeOnce() {
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    adaptor.commitText("hello", 1, textAttribute(false));
+
+    verify(mockBridge)
+        .addImeTextChange("hello", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, 0, 5);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void commitText_withNullTextAttribute_recordsCommittedByIme() {
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    adaptor.commitText("hello", 1, null);
+
+    verify(mockBridge)
+        .addImeTextChange("hello", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, 0, 5);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void commitText_withoutTextAttribute_recordsCommittedByIme() {
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    adaptor.commitText("hello", 1);
+
+    verify(mockBridge)
+        .addImeTextChange("hello", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, 0, 5);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void commitText_withEmptyTextAndNothingToReplace_doesNotRecordTextChanges() {
+    // A platform EditText sends no TYPE_VIEW_TEXT_CHANGED because the text does not change.
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(5, 5, "hello"));
+
+    adaptor.commitText("", 1);
+
+    verify(mockBridge, never()).addImeTextChange(anyString(), anyInt(), anyInt(), anyInt());
+  }
+
+  @Test
+  public void commitText_withEmptyTextAndSelection_recordsCommittedByIme() {
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 5, "hello"));
+
+    adaptor.commitText("", 1);
+
+    verify(mockBridge)
+        .addImeTextChange("", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, 0, 0);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void commitTextAndSetComposingText_recordTheReplacedRange() {
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(3, 3, "これは"));
+
+    adaptor.setComposingText("漢字", 1);
+    adaptor.commitText("漢字", 1);
+
+    InOrder inOrder = inOrder(mockBridge);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange("これは漢字", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION, 3, 2);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange("これは漢字", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, 3, 2);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void setComposingText_withTextAttribute_recordsInCompositionOnce() {
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    adaptor.setComposingText("test", 1, textAttribute(false));
+
+    verify(mockBridge)
+        .addImeTextChange("test", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION, 0, 4);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void setComposingText_withSuggestionSelected_recordsSuggestionSelectedInComposition() {
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    adaptor.setComposingText("漢字", 1, textAttribute(true));
+
+    verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+            0,
+            2);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void setComposingText_withoutTextAttribute_keepsSuggestionSelected() {
+    // A platform EditText only changes whether a suggestion is selected when the IME passes a
+    // TextAttribute, and resets it at the end of a commit.
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    adaptor.setComposingText("漢字", 1, textAttribute(true));
+    adaptor.setComposingText("漢字の", 1);
+
+    InOrder inOrder = inOrder(mockBridge);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+            0,
+            2);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字の",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+            0,
+            3);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void setComposingText_afterCommit_doesNotKeepSuggestionSelected() {
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    adaptor.setComposingText("漢字", 1, textAttribute(true));
+    adaptor.commitText("漢字", 1);
+    adaptor.setComposingText("の", 1);
+
+    InOrder inOrder = inOrder(mockBridge);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+            0,
+            2);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+            0,
+            2);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange("漢字の", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION, 2, 1);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void commitText_afterFinishComposingText_keepsSuggestionSelected() {
+    // A platform EditText does not reset whether a suggestion is selected in finishComposingText.
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    adaptor.setComposingText("漢字", 1, textAttribute(true));
+    adaptor.finishComposingText();
+    adaptor.commitText("の", 1);
+
+    InOrder inOrder = inOrder(mockBridge);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+            0,
+            2);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字の",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+            2,
+            1);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void commitText_withoutTextAttribute_keepsSuggestionSelectedFromComposingText() {
+    // Gboard composes with setComposingText(..., TextAttribute) and commits with the 2-arg
+    // commitText. A platform EditText reports that commit as COMMITTED |
+    // AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME.
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    adaptor.setComposingText("漢字", 1, textAttribute(true));
+    adaptor.commitText("漢字", 1);
+
+    InOrder inOrder = inOrder(mockBridge);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+            0,
+            2);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+            0,
+            2);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void commitText_withNullTextAttribute_keepsSuggestionSelectedFromComposingText() {
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    adaptor.setComposingText("漢字", 1, textAttribute(true));
+    adaptor.commitText("漢字", 1, null);
+
+    InOrder inOrder = inOrder(mockBridge);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+            0,
+            2);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+            0,
+            2);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void commitText_withTextAttribute_usesItsSuggestionSelectedValue() {
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    adaptor.setComposingText("漢字", 1, textAttribute(true));
+    adaptor.commitText("漢字", 1, textAttribute(false));
+
+    InOrder inOrder = inOrder(mockBridge);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange(
+            "漢字",
+            AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION
+                | AccessibilityEvent.TEXT_CHANGE_TYPE_CONVERSION_SUGGESTION_SELECTED_BY_IME,
+            0,
+            2);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange("漢字", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, 0, 2);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void setComposingText_withoutTextAttribute_recordsInComposition() {
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    adaptor.setComposingText("ねこ", 1);
+
+    verify(mockBridge)
+        .addImeTextChange("ねこ", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION, 0, 2);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void setComposingText_withEmptyText_recordsNoTypes() {
+    // Empty composing text deletes the composing text. A platform EditText does not report this as
+    // a commit.
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    adaptor.setComposingText("か", 1);
+    adaptor.setComposingText("", 1, textAttribute(false));
+
+    InOrder inOrder = inOrder(mockBridge);
+    inOrder
+        .verify(mockBridge)
+        .addImeTextChange("か", AccessibilityEvent.TEXT_CHANGE_TYPE_IN_COMPOSITION, 0, 1);
+    inOrder.verify(mockBridge).addImeTextChange("", 0, 0, 0);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void setComposingText_withEmptyTextAndNothingToReplace_doesNotRecordTextChanges() {
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, "initial"));
+
+    adaptor.setComposingText("", 1, textAttribute(false));
+
+    verify(mockBridge, never()).addImeTextChange(anyString(), anyInt(), anyInt(), anyInt());
+  }
+
+  @Test
+  public void commitText_afterSelectedSuggestionComposingRegion_recordsOnlyCommittedByIme() {
+    // A platform EditText on Android 17 does not carry a selected-suggestion TextAttribute from
+    // setComposingRegion into a following commit without a TextAttribute.
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(2, 2, "漢字"));
+
+    adaptor.setComposingRegion(0, 2, textAttribute(true));
+    adaptor.commitText("漢字", 1);
+
+    verify(mockBridge)
+        .addImeTextChange("漢字", AccessibilityEvent.TEXT_CHANGE_TYPE_COMMITTED_BY_IME, 0, 2);
+    verifyNoMoreInteractions(mockBridge);
+  }
+
+  @Test
+  public void setComposingRegionAndFinishComposingText_doNotRecordTextChanges() {
+    // A platform EditText sends no TYPE_VIEW_TEXT_CHANGED for these calls because the text does
+    // not change.
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, "hello"));
+
+    adaptor.setComposingRegion(0, 5, textAttribute(false));
+    adaptor.finishComposingText();
+
+    verify(mockBridge, never()).addImeTextChange(anyString(), anyInt(), anyInt(), anyInt());
+  }
+
+  @Test
+  public void commitText_withAccessibilityDisabled_doesNotThrow() {
+    View mockView = mock(View.class);
+    when(mockView.getAccessibilityNodeProvider()).thenReturn(null);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    assertTrue(adaptor.commitText("hello", 1, textAttribute(false)));
+  }
+
+  @Test
+  @Config(sdk = API_LEVELS.API_36)
+  public void commitText_preApi37_doesNotRecordTextChanges() {
+    View mockView = mock(View.class);
+    AccessibilityBridge mockBridge = mockBridgeFor(mockView);
+    InputConnectionAdaptor adaptor =
+        sampleInputConnectionAdaptorWithView(mockView, sampleEditable(0, 0, ""));
+
+    adaptor.commitText("hello", 1, new TextAttribute.Builder().build());
+    adaptor.setComposingText("hi", 1);
+
+    verify(mockBridge, never()).addImeTextChange(anyString(), anyInt(), anyInt(), anyInt());
   }
 
   private static class Emoji {
