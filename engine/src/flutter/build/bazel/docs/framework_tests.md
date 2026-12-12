@@ -34,7 +34,10 @@ when a tree asks (`vm_service`: a prebuilt `flutter_tester` then gets the
 service's kernel beside it, `vmservice_snapshot.dill`, which the engine
 looks for in the executable's directory -- a tester built from the tree
 brings it as runfiles, and on a remote worker a test has only the files it
-names), Impeller rendering when a tree asks
+names), the VM's profiler on (`--enable-dart-profiling`, which the tool
+passes to every test: a test that traces allocations through the VM
+service crashes a VM whose profiler is off), Impeller rendering when a
+tree asks
 (`impeller`), `block-network` by default (a golden comparison cannot ask
 Skia Gold; "Golden files" below says what it compares with). Three macros
 give a tree in one call: `flutter_tests` (one kernel and one run per file,
