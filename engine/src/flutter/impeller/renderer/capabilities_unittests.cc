@@ -121,6 +121,21 @@ TEST(CapabilitiesTest, SupportsFloat16Formats) {
   EXPECT_TRUE(mutated->SupportsFloat16Formats());
 }
 
+TEST(CapabilitiesTest, SupportsNorm16Sampling) {
+  auto defaults = CapabilitiesBuilder().Build();
+  EXPECT_FALSE(defaults->SupportsNorm16Sampling());
+  EXPECT_FALSE(
+      defaults->SupportsNorm16LinearFiltering(PixelFormat::kR16UNormInt));
+
+  // Gated independently of the half-float formats.
+  auto mutated = CapabilitiesBuilder().SetSupportsNorm16Sampling(true).Build();
+  EXPECT_TRUE(mutated->SupportsNorm16Sampling());
+  EXPECT_TRUE(
+      mutated->SupportsNorm16LinearFiltering(PixelFormat::kR16UNormInt));
+  EXPECT_FALSE(mutated->SupportsNorm16LinearFiltering(PixelFormat::kR16Float));
+  EXPECT_FALSE(mutated->SupportsFloat16Formats());
+}
+
 TEST(CapabilitiesTest, MinUniformAlignment) {
   auto defaults = CapabilitiesBuilder().Build();
   EXPECT_EQ(defaults->GetMinimumUniformAlignment(), 256u);
