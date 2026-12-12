@@ -802,6 +802,301 @@ void main() {
     expect(tester.getTopLeft(find.text('Hawaii')), const Offset(-(4 - 1) * 800 / 2, 0));
   });
 
+  testWidgets('Updating viewportFraction during a fling settles on the expected page', (
+    WidgetTester tester,
+  ) async {
+    // Regression test for https://github.com/flutter/flutter/issues/178437
+    Widget build(PageController controller) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: PageView.builder(
+          controller: controller,
+          // No itemCount, so the scroll extents do not change with the
+          // viewportFraction.
+          itemBuilder: (BuildContext context, int index) => Text('Page $index'),
+        ),
+      );
+    }
+
+    final oldController = PageController(viewportFraction: 0.5, initialPage: 10);
+    addTearDown(oldController.dispose);
+    await tester.pumpWidget(build(oldController));
+
+    await tester.fling(find.byType(PageView), const Offset(-100.0, 0.0), 1000.0);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final double pageBeforeUpdate = oldController.page!;
+    expect(pageBeforeUpdate, greaterThan(10.0));
+    expect(pageBeforeUpdate, lessThan(11.0));
+
+    final newController = PageController(viewportFraction: 0.8, initialPage: 10);
+    addTearDown(newController.dispose);
+    await tester.pumpWidget(build(newController));
+    await tester.pump(const Duration(milliseconds: 16));
+
+    // The fling continues from the same page instead of jumping to a page
+    // computed with the old viewportFraction.
+    expect(newController.page, greaterThanOrEqualTo(pageBeforeUpdate));
+    expect(newController.page, lessThan(11.0));
+
+    await tester.pumpAndSettle();
+    expect(newController.page, 11.0);
+  });
+
+  for (final physics in const <ScrollPhysics>[ClampingScrollPhysics(), BouncingScrollPhysics()]) {
+    testWidgets('Growing viewportFraction during a fling near the end settles on the expected page '
+        'and keeps ignoring taps on children with ${physics.runtimeType}', (
+      WidgetTester tester,
+    ) async {
+      var tapCount = 0;
+      Widget build(PageController controller) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: PageView.builder(
+            controller: controller,
+            physics: physics,
+            itemCount: 20,
+            itemBuilder: (BuildContext context, int index) {
+              return GestureDetector(onTap: () => tapCount++, child: Text('Page $index'));
+            },
+          ),
+        );
+      }
+
+      final controllers = <PageController>[];
+      addTearDown(() {
+        for (final controller in controllers) {
+          controller.dispose();
+        }
+      });
+      PageController createController(double viewportFraction) {
+        final controller = PageController(viewportFraction: viewportFraction, initialPage: 15);
+        controllers.add(controller);
+        return controller;
+      }
+
+      Future<ScrollPosition> flingAndGrowViewportFraction() async {
+        await tester.pumpWidget(build(createController(0.5)));
+        await tester.fling(find.byType(PageView), const Offset(-100.0, 0.0), 1000.0);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        final PageController newController = createController(0.8);
+        await tester.pumpWidget(build(newController));
+        await tester.pump(const Duration(milliseconds: 16));
+        return newController.position;
+      }
+
+      ScrollPosition position = await flingAndGrowViewportFraction();
+      expect(position.activity!.shouldIgnorePointer, isTrue);
+      await tester.pumpAndSettle();
+      expect(controllers.last.page, 16.0);
+
+      // Start over in a new PageView, and tap a child while the fling continues.
+      await tester.pumpWidget(const SizedBox());
+      position = await flingAndGrowViewportFraction();
+      expect(position.activity!.shouldIgnorePointer, isTrue);
+      await tester.tapAt(tester.getCenter(find.byType(PageView)));
+      await tester.pumpAndSettle();
+      expect(tapCount, 0);
+    });
+  }
+
+  testWidgets('Shrinking viewportFraction at the end of a fling without page snapping', (
+    WidgetTester tester,
+  ) async {
+    var scrollEndCount = 0;
+    Widget build(PageController controller) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            return NotificationListener<ScrollEndNotification>(
+              onNotification: (ScrollEndNotification notification) {
+                setState(() => scrollEndCount++);
+                return false;
+              },
+              child: PageView.builder(
+                controller: controller,
+                pageSnapping: false,
+                itemCount: 20,
+                itemBuilder: (BuildContext context, int index) => Text('Page $index'),
+              ),
+            );
+          },
+        ),
+      );
+    }
+
+    final oldController = PageController(viewportFraction: 0.8, initialPage: 15);
+    addTearDown(oldController.dispose);
+    await tester.pumpWidget(build(oldController));
+    await tester.fling(find.byType(PageView), const Offset(-100.0, 0.0), 1000.0);
+    await tester.pump();
+
+    // Wait until shrinking the viewportFraction from 0.8 to 0.5 scales the
+    // velocity of the fling below the velocity tolerance.
+    final ScrollPosition position = oldController.position;
+    final double tolerance = position.physics.toleranceFor(position).velocity;
+    while (position.activity!.velocity.abs() >= tolerance / 0.5 * 0.8) {
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+    expect(position.activity!.velocity.abs(), greaterThan(tolerance));
+
+    final newController = PageController(viewportFraction: 0.5, initialPage: 15);
+    addTearDown(newController.dispose);
+    await tester.pumpWidget(build(newController));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(scrollEndCount, 1);
+  });
+
+  testWidgets('Updating viewportFraction during animateToPage settles on the target page', (
+    WidgetTester tester,
+  ) async {
+    Widget build(PageController controller) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: PageView.builder(
+          controller: controller,
+          itemCount: 20,
+          itemBuilder: (BuildContext context, int index) => Text('Page $index'),
+        ),
+      );
+    }
+
+    final oldController = PageController(viewportFraction: 0.5);
+    addTearDown(oldController.dispose);
+    await tester.pumpWidget(build(oldController));
+
+    unawaited(
+      oldController.animateToPage(
+        5,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.linear,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final newController = PageController(viewportFraction: 0.8);
+    addTearDown(newController.dispose);
+    await tester.pumpWidget(build(newController));
+    await tester.pumpAndSettle();
+
+    expect(newController.page, 5.0);
+  });
+
+  testWidgets('Resizing the viewport during animateToPage settles on the target page', (
+    WidgetTester tester,
+  ) async {
+    final controller = PageController(viewportFraction: 0.5);
+    addTearDown(controller.dispose);
+    Widget build(double width) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: width,
+            height: 600.0,
+            child: PageView.builder(
+              controller: controller,
+              itemCount: 20,
+              itemBuilder: (BuildContext context, int index) => Text('Page $index'),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build(800.0));
+
+    unawaited(
+      controller.animateToPage(
+        5,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.linear,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await tester.pumpWidget(build(400.0));
+    await tester.pumpAndSettle();
+
+    expect(controller.page, 5.0);
+  });
+
+  testWidgets(
+    'Updating viewportFraction or resizing during an overscroll bounce keeps the overscroll',
+    (WidgetTester tester) async {
+      final controllers = <PageController>[];
+      addTearDown(() {
+        for (final controller in controllers) {
+          controller.dispose();
+        }
+      });
+      PageController createController(double viewportFraction, int initialPage) {
+        final controller = PageController(
+          viewportFraction: viewportFraction,
+          initialPage: initialPage,
+        );
+        controllers.add(controller);
+        return controller;
+      }
+
+      Widget build(PageController controller, {double width = 800.0}) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: width,
+              height: 400.0,
+              child: PageView.builder(
+                controller: controller,
+                physics: const BouncingScrollPhysics(),
+                itemCount: 12,
+                itemBuilder: (BuildContext context, int index) => Text('Page $index'),
+              ),
+            ),
+          ),
+        );
+      }
+
+      // Trailing overscroll bounce while viewportFraction grows.
+      final PageController trailingOld = createController(0.5, 11);
+      await tester.pumpWidget(build(trailingOld));
+      await tester.fling(find.byType(PageView), const Offset(-200.0, 0.0), 2000.0);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(trailingOld.position.pixels, greaterThan(trailingOld.position.maxScrollExtent));
+
+      final PageController trailingNew = createController(0.8, 11);
+      await tester.pumpWidget(build(trailingNew));
+      // The overscroll scales to the new page extent instead of snapping to 0
+      // and popping back out on the next frame.
+      expect(trailingNew.position.pixels, greaterThan(trailingNew.position.maxScrollExtent));
+      await tester.pumpAndSettle();
+      expect(trailingNew.page, 11.0);
+
+      // Leading overscroll bounce while viewport resizes.
+      await tester.pumpWidget(const SizedBox());
+      final PageController leading = createController(0.5, 0);
+      await tester.pumpWidget(build(leading));
+      await tester.fling(find.byType(PageView), const Offset(200.0, 0.0), 2000.0);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(leading.position.pixels, lessThan(leading.position.minScrollExtent));
+
+      await tester.pumpWidget(build(leading, width: 600.0));
+      expect(leading.position.pixels, lessThan(leading.position.minScrollExtent));
+      await tester.pumpAndSettle();
+      expect(leading.page, 0.0);
+    },
+  );
+
   testWidgets('PageView large viewportFraction can scroll to the last page and snap', (
     WidgetTester tester,
   ) async {
