@@ -2633,6 +2633,27 @@ gn_copy(
     }),
 )
 
+gn_copy(
+    name = "copy_vmservice_dill",
+    srcs = ["//engine/src/flutter/shell/vmservice:vmservice_snapshot.dill"],
+    outputs = ["$root_out_dir/FlutterEmbedder.framework/Versions/A/Resources/vmservice_snapshot.dill"],
+    target_compatible_with = select({
+        ":when_is_mac_and_not_embedder_for_target_and_flutter_runtime_mode_debug": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = ["//engine/src/flutter/shell/vmservice:vmservice_snapshot_dill"],
+)
+
+# `is_mac && !embedder_for_target && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_is_mac_and_not_embedder_for_target_and_flutter_runtime_mode_debug",
+    match_all = [
+        "@platforms//os:macos",
+        "//engine/src/flutter/build/bazel:embedder_for_target_disabled",
+        "//engine/src/flutter/common:runtime_mode_debug",
+    ],
+)
+
 gn_action(
     name = "copy_info_plist",
     srcs = ["assets/EmbedderInfo.plist"],
@@ -2719,7 +2740,12 @@ framework_symlinks(
         ":copy_icu",
         ":copy_info_plist",
         ":copy_module_map",
-    ],
+    ] + select({
+        "//engine/src/flutter/common:runtime_mode_debug": [
+            ":copy_vmservice_dill",  # flutter_runtime_mode == "debug"
+        ],
+        "//conditions:default": [],
+    }),
 )
 
 filegroup(
@@ -2753,6 +2779,11 @@ cc_library(
             ":flutter_embedder_framework",  # build_embedder_api && is_mac && !embedder_for_target
         ],
         "//conditions:default": [],
+    }) + select({
+        ":when_is_host_toolchain_or_embedder_for_target_and_flutter_runtime_mode_profile": [
+            "//engine/src/flutter/shell/vmservice:vmservice_snapshot",  # build_embedder_api && !is_fuchsia && !is_qnx && !(flutter_runtime_mode == "debug") && flutter_runtime_mode == "profile"
+        ],
+        "//conditions:default": [],
     }),
     linkstatic = True,
     deps = select({
@@ -2761,6 +2792,11 @@ cc_library(
         ],
         "//engine/src/flutter/build/bazel:embedder_for_target_enabled": [
             ":flutter_engine_library",  # build_embedder_api
+        ],
+        "//conditions:default": [],
+    }) + select({
+        ":when_is_host_toolchain_or_embedder_for_target_and_flutter_runtime_mode_debug": [
+            "//engine/src/flutter/shell/vmservice:vmservice_snapshot_dill",  # build_embedder_api && !is_fuchsia && !is_qnx && flutter_runtime_mode == "debug"
         ],
         "//conditions:default": [],
     }),
@@ -2798,7 +2834,10 @@ zip_bundle(
     files = {
         "flutter_embedder.h": ":copy_headers",
         "libflutter_engine.so": ":flutter_engine_library",
-    },
+    } | select({
+        "//engine/src/flutter/common:runtime_mode_debug": {"vmservice_snapshot.dill": "//engine/src/flutter/shell/vmservice:vmservice_snapshot.dill"},
+        "//conditions:default": {},
+    }),
     output = select({
         "//engine/src/flutter/common:platform_android_arm": "android-arm/android-arm-embedder.zip",
         "//engine/src/flutter/common:platform_android_arm64": "android-arm64/android-arm64-embedder.zip",
@@ -2817,11 +2856,19 @@ zip_bundle(
     sources = {
         "flutter_embedder.h": "flutter_embedder.h",
         "libflutter_engine.so": "libflutter_engine.so",
-    },
+    } | select({
+        "//engine/src/flutter/common:runtime_mode_debug": {"vmservice_snapshot.dill": "vmservice_snapshot.dill"},
+        "//conditions:default": {},
+    }),
     deps = [
         ":copy_headers",
         ":flutter_engine_library",
-    ],
+    ] + select({
+        "//engine/src/flutter/common:runtime_mode_debug": [
+            "//engine/src/flutter/shell/vmservice:vmservice_snapshot_dill",  # !is_fuchsia && !is_qnx && (flutter_runtime_mode == "debug")
+        ],
+        "//conditions:default": [],
+    }),
 )
 
 # `impeller_enable_metal || impeller_enable_opengles || impeller_enable_vulkan`, for the select()s of this file.
@@ -3092,5 +3139,23 @@ selects.config_setting_group(
         "//engine/src/flutter/build/bazel:host_toolchain",
         "@platforms//os:macos",
         "//engine/src/flutter/build/bazel:embedder_for_target_disabled",
+    ],
+)
+
+# `(is_host_toolchain || embedder_for_target) && flutter_runtime_mode == "profile"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_is_host_toolchain_or_embedder_for_target_and_flutter_runtime_mode_profile",
+    match_all = [
+        ":when_is_host_toolchain_or_embedder_for_target",
+        "//engine/src/flutter/common:runtime_mode_profile",
+    ],
+)
+
+# `(is_host_toolchain || embedder_for_target) && flutter_runtime_mode == "debug"`, for the select()s of this file.
+selects.config_setting_group(
+    name = "when_is_host_toolchain_or_embedder_for_target_and_flutter_runtime_mode_debug",
+    match_all = [
+        ":when_is_host_toolchain_or_embedder_for_target",
+        "//engine/src/flutter/common:runtime_mode_debug",
     ],
 )

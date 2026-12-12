@@ -703,9 +703,9 @@ PUB_HOSTED = {
         ],
     ),
     "html": struct(
-        version = "0.15.7",
-        sha256 = "43b67b8f43321ab066817dfac5619596c98bb1b61624e77203bb4351785f9699",
-        url = "https://pub.dev/api/archives/html-0.15.7.tar.gz",
+        version = "0.15.8",
+        sha256 = "14b94413ed6af755e3df5780fb148bb3280e2062fbe68864a9b7ca5f88bc89c8",
+        url = "https://pub.dev/api/archives/html-0.15.8.tar.gz",
         deps = [
             "csslib",
             "source_span",
@@ -948,9 +948,9 @@ PUB_HOSTED = {
         deps = [],
     ),
     "native_stack_traces": struct(
-        version = "0.6.1",
-        sha256 = "d34cf916db87b14d39465b3e3b4b4a8ee1f304bde6ed7605571e34802e3d6a11",
-        url = "https://pub.dev/api/archives/native_stack_traces-0.6.1.tar.gz",
+        version = "0.7.3",
+        sha256 = "12d2da106f2466c29983ff3dab24299550585c03950dde8068d6c17c07351c34",
+        url = "https://pub.dev/api/archives/native_stack_traces-0.7.3.tar.gz",
         deps = [
             "args",
             "path",
@@ -2637,16 +2637,6 @@ PUB_WORKSPACE = {
             "test",
         ],
     ),
-    "gen_defaults": struct(
-        path = "dev/tools/gen_defaults",
-        deps = [
-            "args",
-        ],
-        dev_deps = [
-            "path",
-            "test",
-        ],
-    ),
     "gen_keycodes": struct(
         path = "dev/tools/gen_keycodes",
         deps = [
@@ -2798,6 +2788,18 @@ PUB_WORKSPACE = {
         ],
         dev_deps = [
             "ffigen",
+            "test",
+        ],
+    ),
+    "linux_semantics_testing": struct(
+        path = "dev/integration_tests/linux_semantics_testing",
+        deps = [
+            "flutter",
+            "flutter_driver",
+            "material_ui",
+        ],
+        dev_deps = [
+            "meta",
             "test",
         ],
     ),
