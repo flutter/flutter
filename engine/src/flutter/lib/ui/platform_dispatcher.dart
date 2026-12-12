@@ -576,6 +576,9 @@ class PlatformDispatcher {
   //
   //  * key_data.h (kKeyDataFieldCount)
   //  * KeyData.java (KeyData.FIELD_COUNT)
+  //
+  // The fields themselves are read in `_unpackKeyData` below, which asserts that it consumed all
+  // of them.
   static const int _kKeyDataFieldCount = 6;
 
   // The packet structure is described in `key_data_packet.h`.
@@ -597,9 +600,35 @@ class PlatformDispatcher {
       logical: packet.getUint64(kStride * offset++, _kFakeHostEndian),
       character: character,
       synthesized: packet.getUint64(kStride * offset++, _kFakeHostEndian) != 0,
+      deviceType: _toKeyEventDeviceType(packet.getInt64(kStride * offset++, _kFakeHostEndian)),
+    );
+
+    // Every fixed-length field has to be consumed. Reading fewer leaves the ones that follow at
+    // their Dart defaults with nothing to show for it, which is how `device_type` went unread.
+    assert(
+      offset == _kKeyDataFieldCount + 1,
+      'Unpacked $offset of ${_kKeyDataFieldCount + 1} fixed-length fields.',
     );
 
     return keyData;
+  }
+
+  /// Maps the `device_type` field of a KeyDataPacket to its dart:ui enum.
+  ///
+  /// Every producer in the tree writes a value this enum knows: the embedder
+  /// API clamps an unknown `FlutterKeyEventDeviceType` in
+  /// `MapKeyEventDeviceType` (embedder.cc) before the packet is built, and the
+  /// Android embedder writes a closed Java enum. A value outside the range
+  /// therefore means the packet and this unpacker disagree about the layout, so
+  /// it asserts. Release builds fall back to [KeyEventDeviceType.keyboard]
+  /// rather than throwing, since a `RangeError` raised here would take down key
+  /// handling for the whole application.
+  static KeyEventDeviceType _toKeyEventDeviceType(int value) {
+    if (value < 0 || value >= KeyEventDeviceType.values.length) {
+      assert(false, 'Unknown KeyData device type $value; KeyDataPacket layout mismatch?');
+      return KeyEventDeviceType.keyboard;
+    }
+    return KeyEventDeviceType.values[value];
   }
 
   /// A callback that is invoked to report the [FrameTiming] of recently

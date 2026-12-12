@@ -268,7 +268,7 @@ static void synthesize_simple_event(FlKeyEmbedderResponder* self,
                                     uint64_t physical,
                                     uint64_t logical,
                                     double timestamp) {
-  FlutterKeyEvent out_event;
+  FlutterKeyEvent out_event = {};
   out_event.struct_size = sizeof(out_event);
   out_event.timestamp = timestamp;
   out_event.type = type;
@@ -276,6 +276,7 @@ static void synthesize_simple_event(FlKeyEmbedderResponder* self,
   out_event.logical = logical;
   out_event.character = nullptr;
   out_event.synthesized = true;
+  out_event.device_type = kFlutterKeyEventDeviceTypeKeyboard;
   self->sent_any_events = true;
   g_autoptr(FlEngine) engine = FL_ENGINE(g_weak_ref_get(&self->engine));
   if (engine != nullptr) {
@@ -664,7 +665,7 @@ static void fl_key_embedder_responder_handle_event_impl(
   const uint64_t last_logical_record =
       lookup_hash_table(self->pressing_records, physical_key);
 
-  FlutterKeyEvent out_event;
+  FlutterKeyEvent out_event = {};
   out_event.struct_size = sizeof(out_event);
   out_event.timestamp = timestamp;
   out_event.physical = physical_key;
@@ -672,6 +673,7 @@ static void fl_key_embedder_responder_handle_event_impl(
       last_logical_record != 0 ? last_logical_record : logical_key;
   out_event.character = nullptr;
   out_event.synthesized = false;
+  out_event.device_type = kFlutterKeyEventDeviceTypeKeyboard;
 
   g_autofree char* character_to_free = nullptr;
   if (is_down_event) {
