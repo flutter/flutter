@@ -236,6 +236,16 @@ Future<void> testMain() async {
         null,
       ),
       (
+        'drawImageNine with a disposed image',
+        (ui.Canvas canvas) => canvas.drawImageNine(
+          disposedImage,
+          const ui.Rect.fromLTRB(0.6, 0.6, 3.4, 3.4),
+          const ui.Rect.fromLTRB(0, 0, 8, 8),
+          paint,
+        ),
+        null,
+      ),
+      (
         'drawParagraph with a disposed paragraph',
         (ui.Canvas canvas) => canvas.drawParagraph(disposedParagraph, ui.Offset.zero),
         null,

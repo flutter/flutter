@@ -180,6 +180,47 @@ const float kFloatCompareEpsilon = 0.001;
 
 @end
 
+// A factory that decodes creation params with the standard message codec, and records them.
+@interface FlutterPlatformViewsTestCodecFlutterPlatformFactory
+    : NSObject <FlutterPlatformViewFactory>
+@property(nonatomic, strong) id lastCreationParams;
+@end
+
+@implementation FlutterPlatformViewsTestCodecFlutterPlatformFactory
+- (NSObject<FlutterPlatformView>*)createWithFrame:(CGRect)frame
+                                   viewIdentifier:(int64_t)viewId
+                                        arguments:(id _Nullable)args {
+  self.lastCreationParams = args;
+  return [[FlutterPlatformViewsTestMockFlutterPlatformView alloc] init];
+}
+
+- (NSObject<FlutterMessageCodec>*)createArgsCodec {
+  return [FlutterStandardMessageCodec sharedInstance];
+}
+@end
+
+// A platform view whose `view` is nil, which plugins aren't supposed to return.
+@interface FlutterPlatformViewsTestNilViewFlutterPlatformView : NSObject <FlutterPlatformView>
+@end
+
+@implementation FlutterPlatformViewsTestNilViewFlutterPlatformView
+- (UIView*)view {
+  return nil;
+}
+@end
+
+@interface FlutterPlatformViewsTestNilViewFlutterPlatformFactory
+    : NSObject <FlutterPlatformViewFactory>
+@end
+
+@implementation FlutterPlatformViewsTestNilViewFlutterPlatformFactory
+- (NSObject<FlutterPlatformView>*)createWithFrame:(CGRect)frame
+                                   viewIdentifier:(int64_t)viewId
+                                        arguments:(id _Nullable)args {
+  return [[FlutterPlatformViewsTestNilViewFlutterPlatformView alloc] init];
+}
+@end
+
 @interface FlutterPlatformViewsTestMockWrapperWebView : NSObject <FlutterPlatformView>
 @property(nonatomic, strong) UIView* view;
 @property(nonatomic, assign) BOOL viewCreated;
@@ -429,6 +470,11 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   XCTAssertTrue([childClippingView pointInside:CGPointMake(199, 100) withEvent:nil]);
   XCTAssertTrue([childClippingView pointInside:CGPointMake(100, 199) withEvent:nil]);
   XCTAssertTrue([childClippingView pointInside:CGPointMake(199, 199) withEvent:nil]);
+
+  // The clipping view never takes a touch itself.
+  XCTAssertEqual([childClippingView hitTest:CGPointMake(150, 150) withEvent:nil], childView);
+  childView.userInteractionEnabled = NO;
+  XCTAssertNil([childClippingView hitTest:CGPointMake(150, 150) withEvent:nil]);
 }
 
 - (void)testReleasesBackdropFilterSubviewsOnChildClippingViewDealloc {
@@ -534,8 +580,14 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 
   // The visual effect view shouldn't swallow touches.
   // See: https://github.com/flutter/flutter/issues/191203
-  UIView* hitView = [childClippingView hitTest:CGPointMake(5, 5) withEvent:nil];
-  XCTAssertEqual(hitView, gMockPlatformView.superview);
+  FlutterViewController* mockFlutterViewController = OCMClassMock([FlutterViewController class]);
+  flutterPlatformViewsController.flutterViewController = mockFlutterViewController;
+  XCTAssertNil([childClippingView hitTest:CGPointMake(5, 5) withEvent:nil]);
+
+  OCMStub([mockFlutterViewController platformViewShouldAcceptTouchAtTouchBeganLocation:CGPointZero])
+      .ignoringNonObjectArgs()
+      .andReturn(YES);
+  XCTAssertEqual([childClippingView hitTest:CGPointMake(5, 5) withEvent:nil], gMockPlatformView);
 }
 
 - (void)testApplyBackdropFilterWithCorrectFrame {
@@ -3682,9 +3734,59 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   OCMStub([mockFlutterViewController
               platformViewShouldAcceptTouchAtTouchBeganLocation:touchBeganLocation])
       .andReturn(NO);
-  UIView* hitTestResult = [touchInterceptorView hitTest:touchBeganLocation withEvent:mockEvent];
-  // HitTest returning the touch interceptor view means platform view will not receive touch events.
-  XCTAssert(hitTestResult == touchInterceptorView);
+
+  // The touch goes to whatever is behind the platform view, as if the platform view were not there.
+  UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+  UIView* viewBehindPlatformView = [[UIView alloc] initWithFrame:flutterView.bounds];
+  [flutterView addSubview:viewBehindPlatformView];
+  UIView* clippingView = touchInterceptorView.superview;
+  clippingView.frame = flutterView.bounds;
+  [flutterView addSubview:clippingView];
+  XCTAssertEqual([flutterView hitTest:touchBeganLocation withEvent:mockEvent],
+                 viewBehindPlatformView);
+
+  [viewBehindPlatformView removeFromSuperview];
+  XCTAssertEqual([flutterView hitTest:touchBeganLocation withEvent:mockEvent], flutterView);
+}
+
+- (void)testBlockGestureUnderWaitUntilTouchesEndedPolicyOnlyBlocksATouchInProgress {
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      CreateTestPlatformViewsController(self.name);
+  FlutterPlatformViewsTestMockFlutterPlatformFactory* factory =
+      [[FlutterPlatformViewsTestMockFlutterPlatformFactory alloc] init];
+  [flutterPlatformViewsController registerViewFactory:factory
+                                               withId:@"MockFlutterPlatformView"
+                     gestureRecognizersBlockingPolicy:
+                         FlutterPlatformViewGestureRecognizersBlockingPolicyWaitUntilTouchesEnded];
+  FlutterResult result = ^(id result) {
+  };
+  [flutterPlatformViewsController
+      onMethodCall:[FlutterMethodCall
+                       methodCallWithMethodName:@"create"
+                                      arguments:@{
+                                        @"id" : @2,
+                                        @"viewType" : @"MockFlutterPlatformView",
+                                        @"gestureBlockingPolicy" : @"waitUntilTouchesEnded"
+                                      }]
+            result:result];
+
+  XCTAssertNotNil(gMockPlatformView);
+
+  FlutterTouchInterceptingView* touchInterceptorView = FindTouchInterceptingView(gMockPlatformView);
+  FlutterDelayingGestureRecognizer* delayingRecognizer =
+      (FlutterDelayingGestureRecognizer*)touchInterceptorView.gestureRecognizers[0];
+  XCTAssert([delayingRecognizer isKindOfClass:[FlutterDelayingGestureRecognizer class]]);
+
+  // The framework also rejects touches that the platform view never received, such as a touch on
+  // Flutter UI that covers it. Those must not block the next touch on the platform view.
+  [touchInterceptorView blockGesture];
+  XCTAssertFalse(delayingRecognizer.shouldEndInNextTouchesEnded);
+
+  id mockDelayingRecognizer = OCMPartialMock(delayingRecognizer);
+  OCMStub([mockDelayingRecognizer numberOfTouches]).andReturn((NSUInteger)1);
+  [touchInterceptorView blockGesture];
+  XCTAssertTrue(delayingRecognizer.shouldEndInNextTouchesEnded);
+  [mockDelayingRecognizer stopMocking];
 }
 
 - (void)testFlutterPlatformViewGestureBlockingPolicy_PolicyMappingIsCorrect {
@@ -3810,6 +3912,9 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   flutter::MutatorsStack stack;
   flutter::DlMatrix finalMatrix;
 
+  // `SubmitFrame` presents the frame even when there is no Flutter view, and converts it to points
+  // using the frame's device pixel ratio.
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
   auto embeddedViewParams_1 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
 
@@ -3818,19 +3923,17 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 
   // A frame whose encode fails is not submitted.
   auto encode_failed_frame_submitted = std::make_shared<bool>(false);
-  flutter::SurfaceFrame::FramebufferInfo framebuffer_info;
-  auto mock_surface = std::make_unique<flutter::SurfaceFrame>(
-      nullptr, framebuffer_info,
+  auto mock_surface = CreateTestSurfaceFrame(
       [](const flutter::SurfaceFrame& surface_frame, flutter::DlCanvas* canvas) { return false; },
       [encode_failed_frame_submitted](const flutter::SurfaceFrame& surface_frame) {
         *encode_failed_frame_submitted = true;
         return true;
-      },
-      /*frame_size=*/flutter::DlISize(800, 600));
+      });
   embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
                               std::move(mock_surface));
   XCTAssertFalse(*encode_failed_frame_submitted);
 
+  embedder->PrepareFlutterView(flutter::DlISize(300, 300), [UIScreen mainScreen].scale);
   auto embeddedViewParams_2 =
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(300, 300), stack);
   CompositeView(flutterPlatformViewsController, 2, *embeddedViewParams_2);
@@ -3838,14 +3941,12 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 
   // A frame whose encode succeeds is submitted.
   auto encode_succeeded_frame_submitted = std::make_shared<bool>(false);
-  auto mock_surface_submit_true = std::make_unique<flutter::SurfaceFrame>(
-      nullptr, framebuffer_info,
+  auto mock_surface_submit_true = CreateTestSurfaceFrame(
       [](const flutter::SurfaceFrame& surface_frame, flutter::DlCanvas* canvas) { return true; },
       [encode_succeeded_frame_submitted](const flutter::SurfaceFrame& surface_frame) {
         *encode_succeeded_frame_submitted = true;
         return true;
-      },
-      /*frame_size=*/flutter::DlISize(800, 600));
+      });
   embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
                               std::move(mock_surface_submit_true));
   XCTAssertTrue(*encode_succeeded_frame_submitted);
@@ -4127,38 +4228,6 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   CGColorSpaceRelease(colorSpace);
   // Get the alpha from the pixel that we just rendered.
   return pixel[3];
-}
-
-- (void)testHasFirstResponderInViewHierarchySubtree_viewItselfBecomesFirstResponder {
-  // For view to become the first responder, it must be a descendant of a UIWindow
-  UIWindow* window = [[UIWindow alloc] init];
-  UITextField* textField = [[UITextField alloc] init];
-  [window addSubview:textField];
-
-  [textField becomeFirstResponder];
-  XCTAssertTrue(textField.isFirstResponder);
-  XCTAssertTrue(textField.flt_hasFirstResponderInViewHierarchySubtree);
-  [textField resignFirstResponder];
-  XCTAssertFalse(textField.isFirstResponder);
-  XCTAssertFalse(textField.flt_hasFirstResponderInViewHierarchySubtree);
-}
-
-- (void)testHasFirstResponderInViewHierarchySubtree_descendantViewBecomesFirstResponder {
-  // For view to become the first responder, it must be a descendant of a UIWindow
-  UIWindow* window = [[UIWindow alloc] init];
-  UIView* view = [[UIView alloc] init];
-  UIView* childView = [[UIView alloc] init];
-  UITextField* textField = [[UITextField alloc] init];
-  [window addSubview:view];
-  [view addSubview:childView];
-  [childView addSubview:textField];
-
-  [textField becomeFirstResponder];
-  XCTAssertTrue(textField.isFirstResponder);
-  XCTAssertTrue(view.flt_hasFirstResponderInViewHierarchySubtree);
-  [textField resignFirstResponder];
-  XCTAssertFalse(textField.isFirstResponder);
-  XCTAssertFalse(view.flt_hasFirstResponderInViewHierarchySubtree);
 }
 
 - (void)testFlutterClippingMaskViewPoolReuseViewsAfterRecycle {
@@ -5045,7 +5114,7 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   XCTAssertNotNil([flutterPlatformViewsController platformViewForId:0]);
 }
 
-- (void)testNilPlatformViewDoesntCrash {
+- (void)testCreateFailsWhenFactoryReturnsNil {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
@@ -5056,7 +5125,9 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
                    registerViewFactory:factory
                                 withId:@"MockFlutterPlatformView"
       gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
+  __block id createResult = nil;
   FlutterResult result = ^(id result) {
+    createResult = result;
   };
   [flutterPlatformViewsController
       onMethodCall:[FlutterMethodCall methodCallWithMethodName:@"create"
@@ -5066,6 +5137,12 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
                                                        @"gestureBlockingPolicy" : @"eager"
                                                      }]
             result:result];
+
+  // Verify that `create` reports an error, and doesn't create a platform view.
+  XCTAssertTrue([createResult isKindOfClass:[FlutterError class]]);
+  XCTAssertEqualObjects(((FlutterError*)createResult).code, @"invalid_platform_view");
+  XCTAssertNil([flutterPlatformViewsController flutterTouchInterceptingViewForId:2]);
+
   UIView* flutterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
   flutterPlatformViewsController.flutterView = flutterView;
 
@@ -5086,11 +5163,108 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
 
   embedder->PrerollCompositeEmbeddedView(2, std::move(embeddedViewParams));
 
+  // Verify that a frame that includes the view that failed to be created doesn't crash, and doesn't
+  // add any views to the Flutter view.
   auto mock_surface = CreateTestSurfaceFrame();
   embedder->SubmitFlutterView(flutter::kFlutterImplicitViewId, nullptr, nullptr,
                               std::move(mock_surface));
 
-  XCTAssertEqual(flutterView.subviews.count, 1u);
+  XCTAssertEqual(flutterView.subviews.count, 0u);
+}
+
+- (void)testCreateFailsWhenPlatformViewReturnsNilView {
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      CreateTestPlatformViewsController(self.name);
+  FlutterPlatformViewsTestNilViewFlutterPlatformFactory* factory =
+      [[FlutterPlatformViewsTestNilViewFlutterPlatformFactory alloc] init];
+  [flutterPlatformViewsController
+                   registerViewFactory:factory
+                                withId:@"MockFlutterPlatformView"
+      gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
+  __block id createResult = nil;
+  FlutterResult result = ^(id result) {
+    createResult = result;
+  };
+  [flutterPlatformViewsController
+      onMethodCall:[FlutterMethodCall methodCallWithMethodName:@"create"
+                                                     arguments:@{
+                                                       @"id" : @2,
+                                                       @"viewType" : @"MockFlutterPlatformView",
+                                                       @"gestureBlockingPolicy" : @"eager"
+                                                     }]
+            result:result];
+
+  // Verify that `create` reports an error, and doesn't create a platform view.
+  XCTAssertTrue([createResult isKindOfClass:[FlutterError class]]);
+  XCTAssertEqualObjects(((FlutterError*)createResult).code, @"invalid_platform_view");
+  XCTAssertNil([flutterPlatformViewsController flutterTouchInterceptingViewForId:2]);
+}
+
+- (void)testCreateDecodesCreationParams {
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      CreateTestPlatformViewsController(self.name);
+  FlutterPlatformViewsTestCodecFlutterPlatformFactory* factory =
+      [[FlutterPlatformViewsTestCodecFlutterPlatformFactory alloc] init];
+  [flutterPlatformViewsController
+                   registerViewFactory:factory
+                                withId:@"MockFlutterPlatformView"
+      gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
+  __block id createResult = @"not called";
+  FlutterResult result = ^(id result) {
+    createResult = result;
+  };
+  NSData* encodedParams = [[FlutterStandardMessageCodec sharedInstance] encode:@{@"key" : @42}];
+  FlutterStandardTypedData* params = [FlutterStandardTypedData typedDataWithBytes:encodedParams];
+  [flutterPlatformViewsController
+      onMethodCall:[FlutterMethodCall methodCallWithMethodName:@"create"
+                                                     arguments:@{
+                                                       @"id" : @2,
+                                                       @"viewType" : @"MockFlutterPlatformView",
+                                                       @"gestureBlockingPolicy" : @"eager",
+                                                       @"params" : params
+                                                     }]
+            result:result];
+
+  // Verify that the factory receives the decoded creation params.
+  XCTAssertNil(createResult);
+  XCTAssertEqualObjects(factory.lastCreationParams, @{@"key" : @42});
+  XCTAssertNotNil([flutterPlatformViewsController flutterTouchInterceptingViewForId:2]);
+}
+
+- (void)testCreateFailsWhenCreationParamsAreNotTypedData {
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      CreateTestPlatformViewsController(self.name);
+  FlutterPlatformViewsTestCodecFlutterPlatformFactory* factory =
+      [[FlutterPlatformViewsTestCodecFlutterPlatformFactory alloc] init];
+  [flutterPlatformViewsController
+                   registerViewFactory:factory
+                                withId:@"MockFlutterPlatformView"
+      gestureRecognizersBlockingPolicy:FlutterPlatformViewGestureRecognizersBlockingPolicyEager];
+
+  // An explicit Dart null arrives as NSNull. Neither it nor a string can be decoded by the codec.
+  NSArray* invalidParams = @[ [NSNull null], @"not typed data" ];
+  int64_t viewId = 2;
+  for (id params in invalidParams) {
+    __block id createResult = nil;
+    FlutterResult result = ^(id result) {
+      createResult = result;
+    };
+    [flutterPlatformViewsController
+        onMethodCall:[FlutterMethodCall methodCallWithMethodName:@"create"
+                                                       arguments:@{
+                                                         @"id" : @(viewId),
+                                                         @"viewType" : @"MockFlutterPlatformView",
+                                                         @"gestureBlockingPolicy" : @"eager",
+                                                         @"params" : params
+                                                       }]
+              result:result];
+
+    // Verify that `create` reports an error, and doesn't create a platform view.
+    XCTAssertTrue([createResult isKindOfClass:[FlutterError class]], @"params: %@", params);
+    XCTAssertEqualObjects(((FlutterError*)createResult).code, @"invalid_creation_params");
+    XCTAssertNil([flutterPlatformViewsController flutterTouchInterceptingViewForId:viewId]);
+    viewId++;
+  }
 }
 
 - (void)testFlutterTouchInterceptingViewLinksToAccessibilityContainer {
@@ -5506,6 +5680,76 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   [self waitForExpectations:@[ drained ] timeout:30];
 }
 
+- (void)testOverlayContentsScaleFollowsDevicePixelRatio {
+  FlutterEngine* engine = [self createRunningEngine];
+  FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      [self createOverlayTestControllerWithFlutterView:flutterView];
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
+                                                         engine.platformView->GetIosContext(),
+                                                         GetCurrentThreadTaskRunner());
+
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  CALayer* overlayLayer = OverlayLayerForClippingView(
+      FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]"));
+  XCTAssertNotNil(overlayLayer);
+  XCTAssertEqual(overlayLayer.contentsScale, 2.0);
+
+  // Verify that when the device pixel ratio changes, the same overlay layer is displayed at the new
+  // scale, without animating.
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:3.0
+                          paintOverlay:YES];
+  XCTAssertEqual(OverlayLayerForClippingView(
+                     FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]")),
+                 overlayLayer);
+  XCTAssertEqual(overlayLayer.contentsScale, 3.0);
+  XCTAssertEqual(overlayLayer.rasterizationScale, 3.0);
+  XCTAssertNil(overlayLayer.animationKeys);
+}
+
+- (void)testSubmitFrameWithoutFlutterViewCompositesOnceFlutterViewIsSet {
+  FlutterEngine* engine = [self createRunningEngine];
+  FlutterView* flutterView = CreateOverlayTestFlutterView(engine);
+  FlutterPlatformViewsController* flutterPlatformViewsController =
+      [self createOverlayTestControllerWithFlutterView:nil];
+  std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
+      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
+                                                         engine.platformView->GetIosContext(),
+                                                         GetCurrentThreadTaskRunner());
+
+  // Submit a frame that needs an overlay while there is no Flutter view.
+  // Verify that neither the platform view nor the overlay is added to `flutterView`.
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  FlutterTouchInterceptingView* touchInterceptor = FindTouchInterceptingView(gMockPlatformView);
+  XCTAssertNotNil(touchInterceptor);
+  XCTAssertFalse([touchInterceptor isDescendantOfView:flutterView]);
+  XCTAssertNil(FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]"));
+
+  // compositeLayer: resets the interceptor's alpha to 1.
+  // Set it to a different value so we can detect whether the view was recomposited below.
+  touchInterceptor.alpha = 0.5;
+
+  // Verify that once the Flutter view is set, the next frame composites the platform view, even
+  // when its params are identical, and adds it and the overlay to the Flutter view.
+  flutterPlatformViewsController.flutterView = flutterView;
+  [self submitOverlayFrameWithEmbedder:embedder.get()
+                           flutterView:flutterView
+                      devicePixelRatio:2.0
+                          paintOverlay:YES];
+  XCTAssertEqual(touchInterceptor.alpha, 1.0);
+  XCTAssertTrue([touchInterceptor isDescendantOfView:flutterView]);
+  XCTAssertNotNil(FindSubviewWithIdentifier(flutterView, @"platform_view[0].overlay[0]"));
+}
+
 - (void)testFlutterPlatformViewControllerSubmitFramePreservingFrameDamage {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       CreateTestPlatformViewsController(self.name);
@@ -5552,17 +5796,13 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
       std::make_unique<flutter::EmbeddedViewParams>(finalMatrix, flutter::DlSize(500, 500), stack);
   embedder->PrerollCompositeEmbeddedView(1, std::move(embeddedViewParams2));
 
-  flutter::SurfaceFrame::FramebufferInfo framebuffer_info;
   std::optional<flutter::SurfaceFrame::SubmitInfo> submit_info;
-  auto mock_surface = std::make_unique<flutter::SurfaceFrame>(
-      nullptr, framebuffer_info,
+  auto mock_surface = CreateTestSurfaceFrame(
       [](const flutter::SurfaceFrame& surface_frame, flutter::DlCanvas* canvas) { return true; },
       [&](const flutter::SurfaceFrame& surface_frame) {
         submit_info = surface_frame.submit_info();
         return true;
-      },
-      /*frame_size=*/flutter::DlISize(800, 600), nullptr,
-      /*display_list_fallback=*/true);
+      });
   mock_surface->set_submit_info({
       .frame_damage = flutter::DlIRect::MakeWH(800, 600),
       .buffer_damage = flutter::DlIRect::MakeWH(400, 600),

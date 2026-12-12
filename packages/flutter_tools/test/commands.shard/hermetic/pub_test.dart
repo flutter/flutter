@@ -18,8 +18,8 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart' hide FakeProcess;
 import '../../src/package_config.dart';
 import '../../src/test_build_system.dart';
 import '../../src/test_flutter_command_runner.dart';
@@ -54,28 +54,24 @@ void main() {
   PackagesGetCommand createPackagesGetCommand(
     String commandName,
     String description,
-    PubContext context,
+    PubContext pubContext,
   ) {
-    final toolContext = FakeToolContext(
+    final commandContext = TestPackagesCommandContext(
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       fs: fileSystem,
       logger: logger,
       processManager: processManager,
     );
-    return PackagesGetCommand(
-      commandName,
-      description,
-      context,
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
-    );
+    return PackagesGetCommand(commandName, description, pubContext, context: commandContext);
   }
 
   test('pub shows help', () async {
-    final toolContext = FakeToolContext(fs: fileSystem, logger: logger);
-    final command = PackagesCommand(
+    final commandContext = TestPackagesCommandContext(
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
+      fs: fileSystem,
+      logger: logger,
     );
+    final command = PackagesCommand(context: commandContext);
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['pub']);
 
@@ -261,22 +257,47 @@ void main() {
   });
 
   test('packages forward command forwards command name and arguments to pub', () async {
-    final toolContext = FakeToolContext(
+    final commandContext = TestPackagesCommandContext(
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       fs: fileSystem,
       logger: logger,
       processManager: processManager,
     );
     fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: my_app');
-    final command = PackagesCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      toolContext: toolContext,
-    );
+    final command = PackagesCommand(context: commandContext);
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['pub', 'outdated', '--json']);
     expect(
       processManager.lastCommand,
       containsAllInOrder(<String>['pub', '--suppress-analytics', 'outdated', '--json']),
     );
+    expect(processManager.lastStartMode, io.ProcessStartMode.inheritStdio);
+  });
+
+  test('interactive pub subcommands inherit stdio', () async {
+    final commandContext = TestPackagesCommandContext(
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+      fs: fileSystem,
+      logger: logger,
+      processManager: processManager,
+    );
+    fileSystem.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('name: my_app');
+    final command = PackagesCommand(context: commandContext);
+    final CommandRunner<void> runner = createTestCommandRunner(command);
+
+    for (final args in const <List<String>>[
+      <String>['pub', 'cache', 'clean'],
+      <String>['pub', 'pub', 'cache', 'clean'],
+      <String>['pub', 'get'],
+    ]) {
+      processManager.lastStartMode = null;
+      await runner.run(args);
+      expect(
+        processManager.lastStartMode,
+        io.ProcessStartMode.inheritStdio,
+        reason: 'Expected "${args.join(' ')}" to inherit stdio.',
+      );
+    }
   });
 }
 
@@ -285,6 +306,7 @@ class _PubTestProcessManager extends Fake implements ProcessManager {
 
   final FileSystem fileSystem;
   List<String>? lastCommand;
+  io.ProcessStartMode? lastStartMode;
 
   @override
   bool canRun(Object? executable, {String? workingDirectory}) => true;
@@ -300,6 +322,7 @@ class _PubTestProcessManager extends Fake implements ProcessManager {
   }) async {
     final stringCommand = <String>[for (final e in command) e.toString()];
     lastCommand = stringCommand;
+    lastStartMode = mode;
     String? dir;
     const directoryFlagPrefix = '--directory=';
     for (final (index, arg) in stringCommand.indexed) {

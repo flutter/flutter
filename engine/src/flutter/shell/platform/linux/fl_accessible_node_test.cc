@@ -184,6 +184,47 @@ TEST_F(FlAccessibleNodeTest, SelectedFlags) {
   g_object_unref(state3);
 }
 
+// Checks the Flutter expanded flag is mapped to ATK flags.
+TEST_F(FlAccessibleNodeTest, ExpandedFlags) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  FlutterSemanticsFlags flags1 = {};
+  flags1.is_expanded = kFlutterTristateNone;
+  fl_accessible_node_set_flags(node, &flags1);
+  AtkStateSet* state1 = atk_object_ref_state_set(ATK_OBJECT(node));
+  EXPECT_FALSE(atk_state_set_contains_state(state1, ATK_STATE_EXPANDABLE));
+  EXPECT_FALSE(atk_state_set_contains_state(state1, ATK_STATE_EXPANDED));
+  g_object_unref(state1);
+
+  FlutterSemanticsFlags flags2 = {};
+  flags2.is_expanded = kFlutterTristateFalse;
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_EXPANDABLE, TRUE));
+  fl_accessible_node_set_flags(node, &flags2);
+  AtkStateSet* state2 = atk_object_ref_state_set(ATK_OBJECT(node));
+  EXPECT_TRUE(atk_state_set_contains_state(state2, ATK_STATE_EXPANDABLE));
+  EXPECT_FALSE(atk_state_set_contains_state(state2, ATK_STATE_EXPANDED));
+  g_object_unref(state2);
+
+  FlutterSemanticsFlags flags3 = {};
+  flags3.is_expanded = kFlutterTristateTrue;
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_EXPANDED, TRUE));
+  fl_accessible_node_set_flags(node, &flags3);
+  AtkStateSet* state3 = atk_object_ref_state_set(ATK_OBJECT(node));
+  EXPECT_TRUE(atk_state_set_contains_state(state3, ATK_STATE_EXPANDABLE));
+  EXPECT_TRUE(atk_state_set_contains_state(state3, ATK_STATE_EXPANDED));
+  g_object_unref(state3);
+
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_EXPANDED, FALSE));
+  fl_accessible_node_set_flags(node, &flags2);
+  AtkStateSet* state4 = atk_object_ref_state_set(ATK_OBJECT(node));
+  EXPECT_TRUE(atk_state_set_contains_state(state4, ATK_STATE_EXPANDABLE));
+  EXPECT_FALSE(atk_state_set_contains_state(state4, ATK_STATE_EXPANDED));
+  g_object_unref(state4);
+}
+
 // Checks the Flutter enabled flag is mapped to ATK flags.
 TEST_F(FlAccessibleNodeTest, EnabledFlags) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
@@ -468,4 +509,19 @@ TEST_F(FlAccessibleNodeTest, SurvivesParentDestruction) {
   gint x = 0, y = 0, width = 0, height = 0;
   atk_component_get_extents(ATK_COMPONENT(child), &x, &y, &width, &height,
                             ATK_XY_SCREEN);
+}
+
+TEST_F(FlAccessibleNodeTest, ParentCoordinatesDoNotAddAncestorOrigin) {
+  g_autoptr(FlAccessibleNode) parent = fl_accessible_node_new(engine, 456, 0);
+  g_autoptr(FlAccessibleNode) child = fl_accessible_node_new(engine, 456, 1);
+  fl_accessible_node_set_extents(parent, 70, 90, 300, 200);
+  fl_accessible_node_set_extents(child, 11, 13, 60, 40);
+  fl_accessible_node_set_parent(child, ATK_OBJECT(parent), 0);
+  gint x, y, width, height;
+  atk_component_get_extents(ATK_COMPONENT(child), &x, &y, &width, &height,
+                            ATK_XY_PARENT);
+  EXPECT_EQ(x, 11);
+  EXPECT_EQ(y, 13);
+  EXPECT_EQ(width, 60);
+  EXPECT_EQ(height, 40);
 }

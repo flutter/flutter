@@ -80,6 +80,31 @@ TEST_F(FlViewTest, PresentLayersAfterDestroy) {
   g_object_unref(view);
 }
 
+TEST_F(FlViewTest, RendererOutlivesDestroy) {
+  FlView* view = fl_view_new(project);
+  g_object_ref_sink(view);
+
+  // The renderer is inside an event box in the view.
+  g_autoptr(GList) view_children =
+      gtk_container_get_children(GTK_CONTAINER(view));
+  ASSERT_NE(view_children, nullptr);
+  g_autoptr(GList) event_box_children =
+      gtk_container_get_children(GTK_CONTAINER(view_children->data));
+  ASSERT_NE(event_box_children, nullptr);
+  gboolean renderer_finalized = FALSE;
+  g_object_set_data_full(
+      G_OBJECT(event_box_children->data), "finalized", &renderer_finalized,
+      [](gpointer data) { *static_cast<gboolean*>(data) = TRUE; });
+
+  // The raster thread may still be presenting to a destroyed view, so the
+  // renderer needs to remain until the view is finalized.
+  fl_gtk_widget_destroy(GTK_WIDGET(view));
+  EXPECT_FALSE(renderer_finalized);
+
+  g_object_unref(view);
+  EXPECT_TRUE(renderer_finalized);
+}
+
 // FIXME(robert-ancell): Disabling this test as it requires the FlView
 // to be realized to work after some refactoring. This is proving to be
 // very difficult to mock. Following PRs will change this code so enable the
@@ -295,7 +320,6 @@ TEST_F(FlViewTest, DestroyViewWithSeparateEngine) {
   FlOpenGLManager* opengl_manager = fl_engine_get_opengl_manager(engine1);
   EXPECT_TRUE(fl_opengl_manager_make_current(opengl_manager));
   EXPECT_TRUE(fl_opengl_manager_make_resource_current(opengl_manager));
-  EXPECT_TRUE(fl_opengl_manager_make_platform_current(opengl_manager));
   EXPECT_TRUE(fl_opengl_manager_clear_current(opengl_manager));
 
   fl_gtk_widget_destroy(GTK_WIDGET(view1));

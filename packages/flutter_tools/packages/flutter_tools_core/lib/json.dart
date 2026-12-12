@@ -5,4 +5,5 @@
 /// JSON parsing and validation utilities for Flutter tool extensions.
 library json;
 
-export 'src/json_utils.dart';
+export 'src/json_utils.dart'
+    show ExtensionJsonParsing, ExtensionUriValidation, tryParseToolExtensionRpcError;

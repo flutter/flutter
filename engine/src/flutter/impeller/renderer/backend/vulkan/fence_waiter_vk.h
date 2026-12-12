@@ -44,6 +44,7 @@ class FenceWaiterVK {
 
   std::weak_ptr<DeviceHolderVK> device_holder_;
   std::unique_ptr<std::thread> waiter_thread_;
+  std::mutex join_mutex_;
   std::mutex wait_set_mutex_;
   std::condition_variable wait_set_cv_;
   WaitSet wait_set_;
