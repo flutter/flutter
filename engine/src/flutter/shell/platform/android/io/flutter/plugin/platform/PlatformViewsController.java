@@ -123,6 +123,10 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
   // Map of unique IDs to views that render overlay layers.
   private final SparseArray<PlatformOverlayView> overlayLayerViews;
 
+  // Destroyed overlay views awaiting deferred removal from flutterView outside
+  // dispatchDetachedFromWindow() (see https://github.com/flutter/flutter/issues/97679).
+  private final List<PlatformOverlayView> overlayLayerViewsPendingRemoval;
+
   // The platform view wrappers that are appended to FlutterView.
   //
   // These platform views use a TextureLayer in the framework. This is different than
@@ -581,7 +585,7 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
 
   // Throws an exception if HC++ is enabled, as HC mode can not work in combination with HC++.
   private void throwIfHCPPEnabled() {
-    if (flutterJNI.IsSurfaceControlEnabled()) {
+    if (flutterJNI != null && flutterJNI.IsSurfaceControlEnabled()) {
       throw new IllegalStateException(
           "Trying to create a Hybrid Composition view with HC++ enabled.");
     }
@@ -803,6 +807,7 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
     accessibilityEventsDelegate = new AccessibilityEventsDelegate();
     contextToEmbeddedView = new HashMap<>();
     overlayLayerViews = new SparseArray<>();
+    overlayLayerViewsPendingRemoval = new ArrayList<>();
     currentFrameUsedOverlayLayerIds = new HashSet<>();
     currentFrameUsedPlatformViewIds = new HashSet<>();
     viewWrappers = new SparseArray<>();
@@ -903,15 +908,17 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
    * fragment needs to be displayed, a new Flutter view is created, so attachToView is called again.
    */
   public void detachFromView() {
-    // Remove wrapper for platform views that use GL texture.
-    for (int index = 0; index < viewWrappers.size(); index++) {
-      final PlatformViewWrapper view = viewWrappers.valueAt(index);
-      flutterView.removeView(view);
-    }
-    // Remove wrapper for platform views that are composed at the view hierarchy level.
-    for (int index = 0; index < platformViewParent.size(); index++) {
-      final FlutterMutatorView view = platformViewParent.valueAt(index);
-      flutterView.removeView(view);
+    if (flutterView != null) {
+      // Remove wrapper for platform views that use GL texture.
+      for (int index = 0; index < viewWrappers.size(); index++) {
+        final PlatformViewWrapper view = viewWrappers.valueAt(index);
+        flutterView.removeView(view);
+      }
+      // Remove wrapper for platform views that are composed at the view hierarchy level.
+      for (int index = 0; index < platformViewParent.size(); index++) {
+        final FlutterMutatorView view = platformViewParent.valueAt(index);
+        flutterView.removeView(view);
+      }
     }
 
     destroyOverlaySurfaces();
@@ -1169,7 +1176,9 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
   }
 
   private void initializeRootImageViewIfNeeded() {
-    if (synchronizeToNativeViewHierarchy && !flutterViewConvertedToImageView) {
+    if (flutterView != null
+        && synchronizeToNativeViewHierarchy
+        && !flutterViewConvertedToImageView) {
       flutterView.convertToImageView();
       flutterViewConvertedToImageView = true;
     }
@@ -1184,7 +1193,7 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
   @VisibleForTesting
   boolean initializePlatformViewIfNeeded(int viewId) {
     final PlatformView platformView = platformViews.get(viewId);
-    if (platformView == null) {
+    if (platformView == null || flutterView == null) {
       return false;
     }
     if (platformViewParent.get(viewId) != null) {
@@ -1255,6 +1264,9 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
       int viewWidth,
       int viewHeight,
       @NonNull FlutterMutatorsStack mutatorsStack) {
+    if (flutterView == null) {
+      return;
+    }
     initializeRootImageViewIfNeeded();
     if (!initializePlatformViewIfNeeded(viewId)) {
       return;
@@ -1289,6 +1301,9 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
     if (overlayLayerViews.get(id) == null) {
       throw new IllegalStateException("The overlay surface (id:" + id + ") doesn't exist");
     }
+    if (flutterView == null) {
+      return;
+    }
     initializeRootImageViewIfNeeded();
 
     final PlatformOverlayView overlayView = overlayLayerViews.get(id);
@@ -1316,6 +1331,9 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
    * <p>This member is not intended for public use, and is only visible for testing.
    */
   public void onEndFrame() {
+    if (flutterView == null) {
+      return;
+    }
     // If there are no platform views in the current frame,
     // then revert the image view surface and use the previous surface.
     //
@@ -1344,6 +1362,17 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
   }
 
   private void finishFrame(boolean isFrameRenderedUsingImageReaders) {
+    if (flutterView == null) {
+      return;
+    }
+    if (!overlayLayerViewsPendingRemoval.isEmpty()) {
+      for (int i = 0; i < overlayLayerViewsPendingRemoval.size(); i++) {
+        final PlatformOverlayView overlayView = overlayLayerViewsPendingRemoval.get(i);
+        overlayView.setVisibility(View.GONE);
+        flutterView.removeView(overlayView);
+      }
+      overlayLayerViewsPendingRemoval.clear();
+    }
     for (int i = 0; i < overlayLayerViews.size(); i++) {
       final int overlayId = overlayLayerViews.keyAt(i);
       final PlatformOverlayView overlayView = overlayLayerViews.valueAt(i);
@@ -1439,18 +1468,26 @@ public class PlatformViewsController implements PlatformViewsAccessibilityDelega
       // be called while the Android framework is iterating over the array of views.
       // See ViewGroup#dispatchDetachedFromWindow(), and
       // https://github.com/flutter/flutter/issues/97679.
+      overlayLayerViewsPendingRemoval.add(overlayView);
     }
+    overlayLayerViews.clear();
   }
 
   private void removeOverlaySurfaces() {
     if (flutterView == null) {
       Log.e(TAG, "removeOverlaySurfaces called while flutter view is null");
+      overlayLayerViews.clear();
+      overlayLayerViewsPendingRemoval.clear();
       return;
     }
     for (int viewId = 0; viewId < overlayLayerViews.size(); viewId++) {
       flutterView.removeView(overlayLayerViews.valueAt(viewId));
     }
+    for (int i = 0; i < overlayLayerViewsPendingRemoval.size(); i++) {
+      flutterView.removeView(overlayLayerViewsPendingRemoval.get(i));
+    }
     overlayLayerViews.clear();
+    overlayLayerViewsPendingRemoval.clear();
   }
 
   @VisibleForTesting
