@@ -73,6 +73,7 @@ cc_library(
     srcs = [
         "allocator_unittests.cc",
         "buffer_view_unittests.cc",
+        "gpu_submission_tracker_unittests.cc",
         "sampler_descriptor_unittests.cc",
         "shader_types_unittests.cc",
     ],

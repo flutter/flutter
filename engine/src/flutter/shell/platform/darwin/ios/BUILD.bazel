@@ -565,15 +565,22 @@ flutter_swift_library(
     testonly = True,
     srcs = [
         "framework/Source/AccessibilityFeaturesTests.swift",
+        "framework/Source/ClippingMaskViewTests.swift",
         "framework/Source/ConnectionCollectionTests.swift",
         "framework/Source/DisplayLinkManagerTests.swift",
         "framework/Source/FakeUIPressProxy.swift",
         "framework/Source/LaunchEngineTests.swift",
         "framework/Source/PlatformViewMutatorTests.swift",
+        "framework/Source/PlatformViewsControllerTests.swift",
         "framework/Source/SplashScreenManagerTests.swift",
         "framework/Source/TaskRunnerTests.swift",
+        "framework/Source/TouchInterceptingViewTests.swift",
         "framework/Source/UIView+FirstResponderTests.swift",
         "framework/Source/VSyncClientTests.swift",
+    ],
+    hdrs = [
+        # Imported by the bridging header. This is defined in :ios_test_flutter.
+        "framework/Source/FlutterTouchInterceptingView+Test.h",
     ],
     bridge_header = "FlutterTests-Bridging-Header.h",
     includes = [
