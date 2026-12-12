@@ -1241,6 +1241,35 @@ void main() {
     expect(context.clipBehavior, equals(Clip.antiAlias));
   });
 
+  // Regression test for https://github.com/flutter/flutter/issues/152614.
+  testWidgets('PageView passes clipBehavior to the overscroll indicator', (
+    WidgetTester tester,
+  ) async {
+    final recordedDetails = <ScrollableDetails>[];
+    final behavior = _RecordingScrollBehavior(recordedDetails);
+
+    Widget buildPageView({Clip? clipBehavior}) {
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: ScrollConfiguration(
+          behavior: behavior,
+          child: clipBehavior == null
+              ? PageView(children: <Widget>[Container(height: 2000.0)])
+              : PageView(clipBehavior: clipBehavior, children: <Widget>[Container(height: 2000.0)]),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildPageView());
+    expect(recordedDetails.last.decorationClipBehavior, Clip.hardEdge);
+
+    await tester.pumpWidget(buildPageView(clipBehavior: Clip.none));
+    expect(recordedDetails.last.decorationClipBehavior, Clip.none);
+
+    await tester.pumpWidget(buildPageView(clipBehavior: Clip.antiAlias));
+    expect(recordedDetails.last.decorationClipBehavior, Clip.antiAlias);
+  });
+
   testWidgets('PageView.padEnds tests', (WidgetTester tester) async {
     Finder viewportFinder() => find.byType(SliverFillViewport, skipOffstage: false);
 
@@ -1978,4 +2007,16 @@ void main() {
       expect(identical(initialPhysics, currentPhysics), isTrue);
     },
   );
+}
+
+class _RecordingScrollBehavior extends ScrollBehavior {
+  const _RecordingScrollBehavior(this.recordedDetails);
+
+  final List<ScrollableDetails> recordedDetails;
+
+  @override
+  Widget buildOverscrollIndicator(BuildContext context, Widget child, ScrollableDetails details) {
+    recordedDetails.add(details);
+    return child;
+  }
 }
