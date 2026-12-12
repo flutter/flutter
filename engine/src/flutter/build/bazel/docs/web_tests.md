@@ -57,7 +57,7 @@ tree is links into other trees; so `build_defs/web/felt_test_run.sh` starts
 felt from a tree it makes under the test's temporary directory: directories
 of links to the runfiles' entries, in which the bundle and the artifacts are
 links to their real directories (each is one directory of the build) and
-the package's `lib/` and `test/` are copies (7.5 MB: dom_http_fetch_test
+the package's `lib/` and `test/` are copies (7.6 MB: dom_http_fetch_test
 fetches a file of `lib/`, other tests their fixtures), with a `.dart_tool`
 of its own, so that what felt writes there stays out of the runfiles.
 One test target per file and suite, `<suite>/<file>`, a `test_suite` per
