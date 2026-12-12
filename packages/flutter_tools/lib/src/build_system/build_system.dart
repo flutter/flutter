@@ -955,6 +955,14 @@ void _deleteStaleOutputs({
     if (currentOutputs.containsKey(previousOutput)) {
       continue;
     }
+    // A previous file can become a directory containing current outputs when
+    // switching configurations. Keep it along with the new files inside it.
+    if (fileSystem.isDirectorySync(previousOutput) &&
+        currentOutputs.keys.any(
+          (String output) => fileSystem.path.isWithin(previousOutput, output),
+        )) {
+      continue;
+    }
     final File previousFile = fileSystem.file(previousOutput);
     if (preservedOutputFilePaths.contains(previousFile.path) ||
         fileSystem.path.isWithin(

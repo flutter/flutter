@@ -835,6 +835,116 @@ void main() {
       expect(await response.readAsString(), 'custom dir asset');
     });
 
+    test('does not expose reserved files through normalized or encoded paths', () async {
+      fileSystem.file('HostArtifact.flutterJsDirectory/flutter.js')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('// loader');
+      fileSystem.file('web/index.html')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('hello');
+      fileSystem.file('web/flavors/staging/robots.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('staging');
+
+      final WebAssetServer server = await WebAssetServer.start(
+        null,
+        null,
+        BuildInfo.debug,
+        false,
+        const DartDevelopmentServiceConfiguration(enable: false),
+        Uri.base,
+        null,
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(),
+          config: Config.test(),
+          fs: fileSystem,
+          flutterVersion: FakeFlutterVersion(),
+          logger: BufferLogger.test(),
+          platform: platform,
+        ),
+        webConfig: const WebDebugConfig(
+          useSseForDebugBackend: false,
+          useSseForDebugProxy: false,
+          useSseForInjectedClient: false,
+        ),
+        useLocalCanvasKit: false,
+        testMode: true,
+      );
+
+      for (final path in <String>[
+        'flavors/staging/robots.txt',
+        './flavors/staging/robots.txt',
+        'foo/../flavors/staging/robots.txt',
+        '%66lavors/staging/robots.txt',
+        'FLAVORS/staging/robots.txt',
+        'flavors/client-route',
+      ]) {
+        final Response response = await server.handleRequest(
+          Request('GET', Uri.parse('http://localhost:8080/$path')),
+        );
+        expect(response.statusCode, HttpStatus.ok, reason: path);
+        expect(await response.readAsString(), contains('hello'), reason: path);
+      }
+    });
+
+    test('serves the flavor version of a web resource at the shared path', () async {
+      fileSystem.file('web/index.html')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('hello');
+      fileSystem.file('web/robots.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('shared');
+      fileSystem.file('web/flavors/staging/robots.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('staging');
+
+      fileSystem.file('web/flavors/staging/flavors/public.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('public');
+
+      final WebAssetServer server = await WebAssetServer.start(
+        null,
+        null,
+        const BuildInfo(
+          BuildMode.debug,
+          'staging',
+          trackWidgetCreation: true,
+          treeShakeIcons: false,
+          packageConfigPath: '.dart_tool/package_config.json',
+        ),
+        false,
+        const DartDevelopmentServiceConfiguration(enable: false),
+        Uri.base,
+        null,
+        toolContext: FakeToolContext(
+          artifacts: Artifacts.test(),
+          config: Config.test(),
+          fs: fileSystem,
+          flutterVersion: FakeFlutterVersion(),
+          logger: BufferLogger.test(),
+          platform: platform,
+        ),
+        webConfig: const WebDebugConfig(
+          useSseForDebugBackend: false,
+          useSseForDebugProxy: false,
+          useSseForInjectedClient: false,
+        ),
+        useLocalCanvasKit: false,
+        testMode: true,
+      );
+
+      final Response response = await server.handleRequest(
+        Request('GET', Uri.parse('http://localhost:8080/robots.txt')),
+      );
+      expect(response.statusCode, HttpStatus.ok);
+      expect(await response.readAsString(), 'staging');
+      final Response nested = await server.handleRequest(
+        Request('GET', Uri.parse('http://localhost:8080/flavors/public.txt')),
+      );
+      expect(nested.statusCode, HttpStatus.ok);
+      expect(await nested.readAsString(), 'public');
+    });
+
     group('on Windows', () {
       late FileSystem windowsFileSystem;
       late Platform windowsPlatform;

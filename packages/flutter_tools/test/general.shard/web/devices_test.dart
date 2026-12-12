@@ -164,6 +164,7 @@ void main() {
 
   test('Server defaults', () async {
     final device = WebServerDevice(logger: BufferLogger.test());
+    expect(device.supportsFlavors, isTrue);
 
     expect(device.name, 'Web Server');
     expect(device.id, 'web-server');

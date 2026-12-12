@@ -2414,7 +2414,7 @@ flutter:
       );
     });
 
-    test('passes manifestPath to assetBundle when cwd is not project directory', () async {
+    test('passes project manifest and flavor to assetBundle outside project cwd', () async {
       final Directory projectDir = fileSystem.directory('/other_project')..createSync();
       projectDir.childFile('pubspec.yaml').writeAsStringSync('name: other_project\n');
       projectDir.childFile('lib/main.dart').createSync(recursive: true);
@@ -2434,7 +2434,7 @@ flutter:
         debuggingOptions: DebuggingOptions.enabled(
           BuildInfo(
             .debug,
-            null,
+            'staging',
             treeShakeIcons: false,
             packageConfigPath: projectDir
                 .childDirectory('.dart_tool')
@@ -2461,6 +2461,7 @@ flutter:
       final fakeAssetBundle = residentWebRunner.assetBundle as FakeCapturingAssetBundle;
       expect(fakeAssetBundle.lastNeedsBuildManifestPath, project.pubspecFile.path);
       expect(fakeAssetBundle.lastBuildManifestPath, project.pubspecFile.path);
+      expect(fakeAssetBundle.lastBuildFlavor, 'staging');
     });
   });
 }
@@ -2878,6 +2879,7 @@ class FakeShaderCompiler implements DevelopmentShaderCompiler {
 class FakeCapturingAssetBundle extends Fake implements AssetBundle {
   String? lastNeedsBuildManifestPath;
   String? lastBuildManifestPath;
+  String? lastBuildFlavor;
 
   @override
   bool wasBuiltOnce() => false;
@@ -2899,6 +2901,7 @@ class FakeCapturingAssetBundle extends Fake implements AssetBundle {
     bool includeAssetsFromDevDependencies = false,
   }) async {
     lastBuildManifestPath = manifestPath;
+    lastBuildFlavor = flavor;
     return 0;
   }
 }

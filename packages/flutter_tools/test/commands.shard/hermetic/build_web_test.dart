@@ -141,6 +141,62 @@ void main() {
     expect(logger.statusText, contains('✓ Built ${buildDir.path}'));
   });
 
+  test('passes --flavor into the web build environment and validates its index', () async {
+    var builds = 0;
+    final TestWebBuildCommand command = createBuildCommand(
+      buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+        Target target,
+        Environment environment,
+      ) {
+        builds += 1;
+        expect(environment.defines[kFlavor], 'staging');
+        expect(environment.defines.containsKey('FLAVOR'), isFalse);
+      }),
+    );
+    setupFileSystemForEndToEndTest(fileSystem);
+    final File index = fileSystem.file('web/flavors/staging/index.html')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        r'<base href="$FLUTTER_BASE_HREF"><script src="flutter_bootstrap.js"></script>',
+      );
+    final CommandRunner<void> runner = createTestCommandRunner(command);
+    await runner.run(<String>[
+      'build',
+      'web',
+      '--no-pub',
+      '--flavor',
+      'staging',
+      '--web-content-hash',
+    ]);
+    expect(builds, 1);
+    index.writeAsStringSync('<script src="main.dart.js"></script>');
+    await expectLater(
+      runner.run(<String>['build', 'web', '--no-pub', '--flavor', 'staging', '--web-content-hash']),
+      throwsToolExit(message: 'web/flavors/staging/index.html contains'),
+    );
+    expect(builds, 1);
+    index.writeAsStringSync('<script src="flutter_bootstrap.js"></script>');
+    final File bootstrap = fileSystem.file('web/flavors/staging/flutter_bootstrap.js')
+      ..writeAsStringSync('loadEntrypoint()');
+    await expectLater(
+      runner.run(<String>['build', 'web', '--no-pub', '--flavor', 'staging', '--web-content-hash']),
+      throwsToolExit(message: 'web/flavors/staging/flutter_bootstrap.js contains'),
+    );
+    bootstrap.deleteSync();
+    await expectLater(
+      runner.run(<String>[
+        'build',
+        'web',
+        '--no-pub',
+        '--flavor',
+        'staging',
+        '--base-href',
+        '/app/',
+      ]),
+      throwsToolExit(message: 'web/flavors/staging/index.html'),
+    );
+  });
+
   test('Passes --web-define values to environment defines with prefix', () async {
     final TestWebBuildCommand buildCommand = createBuildCommand(
       buildSystem: TestBuildSystem.all(BuildResult(success: true), (
@@ -1080,6 +1136,7 @@ void main() {
     expectVisible('wasm');
     expectVisible('strip-wasm');
     expectVisible('base-href');
+    expectVisible('flavor');
   });
 
   test('flutter build web option visibility with verboseHelp', () async {
