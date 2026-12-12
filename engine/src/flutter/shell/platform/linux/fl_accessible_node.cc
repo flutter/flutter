@@ -109,6 +109,21 @@ static gboolean is_focused(FlutterSemanticsFlags flags) {
   return flags.is_focused == kFlutterTristateTrue;
 }
 
+// Returns TRUE if [flags] indicate this element requires input.
+static gboolean is_required(FlutterSemanticsFlags flags) {
+  return flags.is_required == kFlutterTristateTrue;
+}
+
+// Returns TRUE if [flags] indicate this element is a multi-line text field.
+static gboolean is_multi_line(FlutterSemanticsFlags flags) {
+  return flags.is_text_field && flags.is_multiline;
+}
+
+// Returns TRUE if [flags] indicate this element is a single-line text field.
+static gboolean is_single_line(FlutterSemanticsFlags flags) {
+  return flags.is_text_field && !flags.is_multiline;
+}
+
 // Returns TRUE if [flags] indicate this element is selected.
 static gboolean is_selected(FlutterSemanticsFlags flags) {
   return flags.is_selected == kFlutterTristateTrue;
@@ -327,6 +342,15 @@ static AtkStateSet* fl_accessible_node_ref_state_set(AtkObject* accessible) {
   if (priv->flags.is_text_field) {
     atk_state_set_add_state(state_set, ATK_STATE_EDITABLE);
   }
+  if (is_required(priv->flags)) {
+    atk_state_set_add_state(state_set, ATK_STATE_REQUIRED);
+  }
+  if (is_multi_line(priv->flags)) {
+    atk_state_set_add_state(state_set, ATK_STATE_MULTI_LINE);
+  }
+  if (is_single_line(priv->flags)) {
+    atk_state_set_add_state(state_set, ATK_STATE_SINGLE_LINE);
+  }
 
   return state_set;
 }
@@ -480,6 +504,18 @@ static void fl_accessible_node_set_flags_impl(FlAccessibleNode* self,
   if (flag_changed(old_flags.is_text_field, flags->is_text_field)) {
     atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_EDITABLE,
                                    flags->is_text_field);
+  }
+  if (flag_changed(is_required(old_flags), is_required(priv->flags))) {
+    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_REQUIRED,
+                                   is_required(priv->flags));
+  }
+  if (flag_changed(is_multi_line(old_flags), is_multi_line(priv->flags))) {
+    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_MULTI_LINE,
+                                   is_multi_line(priv->flags));
+  }
+  if (flag_changed(is_single_line(old_flags), is_single_line(priv->flags))) {
+    atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_SINGLE_LINE,
+                                   is_single_line(priv->flags));
   }
 }
 

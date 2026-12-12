@@ -341,9 +341,46 @@ TEST_F(FlAccessibleNodeTest, TextFieldFlags) {
   flags2.is_text_field = true;
   EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
                             ::testing::_, ATK_STATE_EDITABLE, TRUE));
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_SINGLE_LINE, TRUE));
   fl_accessible_node_set_flags(node, &flags2);
   AtkStateSet* state2 = atk_object_ref_state_set(ATK_OBJECT(node));
   EXPECT_TRUE(atk_state_set_contains_state(state2, ATK_STATE_EDITABLE));
+  EXPECT_TRUE(atk_state_set_contains_state(state2, ATK_STATE_SINGLE_LINE));
+  EXPECT_FALSE(atk_state_set_contains_state(state2, ATK_STATE_MULTI_LINE));
+  g_object_unref(state2);
+
+  FlutterSemanticsFlags flags3 = {};
+  flags3.is_text_field = true;
+  flags3.is_multiline = true;
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_SINGLE_LINE, FALSE));
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_MULTI_LINE, TRUE));
+  fl_accessible_node_set_flags(node, &flags3);
+  AtkStateSet* state3 = atk_object_ref_state_set(ATK_OBJECT(node));
+  EXPECT_FALSE(atk_state_set_contains_state(state3, ATK_STATE_SINGLE_LINE));
+  EXPECT_TRUE(atk_state_set_contains_state(state3, ATK_STATE_MULTI_LINE));
+  g_object_unref(state3);
+}
+
+TEST_F(FlAccessibleNodeTest, RequiredFlags) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  FlutterSemanticsFlags flags1 = {};
+  flags1.is_required = kFlutterTristateFalse;
+  fl_accessible_node_set_flags(node, &flags1);
+  AtkStateSet* state1 = atk_object_ref_state_set(ATK_OBJECT(node));
+  EXPECT_FALSE(atk_state_set_contains_state(state1, ATK_STATE_REQUIRED));
+  g_object_unref(state1);
+
+  FlutterSemanticsFlags flags2 = {};
+  flags2.is_required = kFlutterTristateTrue;
+  EXPECT_CALL(mock_gtk, atk_object_notify_state_change(
+                            ::testing::_, ATK_STATE_REQUIRED, TRUE));
+  fl_accessible_node_set_flags(node, &flags2);
+  AtkStateSet* state2 = atk_object_ref_state_set(ATK_OBJECT(node));
+  EXPECT_TRUE(atk_state_set_contains_state(state2, ATK_STATE_REQUIRED));
   g_object_unref(state2);
 }
 
