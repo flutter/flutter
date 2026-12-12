@@ -1030,6 +1030,302 @@ class MockPlatformViewDelegate : public PlatformView::Delegate {
   XCTAssertEqual(inputView.inlinePredictionType, UITextInlinePredictionTypeNo);
 }
 
+// The keyboard languages in the tests below are `primaryLanguage` values reported by
+// real iOS keyboards.
+- (UITextInputMode*)mockInputModeWithLanguage:(NSString*)language {
+  id inputMode = OCMClassMock([UITextInputMode class]);
+  OCMStub([inputMode primaryLanguage]).andReturn(language);
+  return inputMode;
+}
+
+- (void)testTextInputModeFallsBackToSuperWithoutHintLocales {
+  UITextInputMode* koMode = [self mockInputModeWithLanguage:@"ko-KR"];
+  id mockInputModeClass = OCMClassMock([UITextInputMode class]);
+  OCMStub(ClassMethod([mockInputModeClass activeInputModes])).andReturn(@[ koMode ]);
+
+  FlutterTextInputView* inputView = [[FlutterTextInputView alloc] initWithOwner:textInputPlugin];
+  NSMutableDictionary* config = self.mutableTemplateCopy;
+  // The template has no hintLocales.
+  [inputView configureWithDictionary:config];
+  UITextInputMode* superInputMode = inputView.textInputMode;
+  XCTAssertNotEqual(superInputMode, koMode);
+
+  [config setValue:@[ @"ko-KR" ] forKey:@"hintLocales"];
+  [inputView configureWithDictionary:config];
+  XCTAssertEqual(inputView.textInputMode, koMode);
+
+  [config setValue:[NSNull null] forKey:@"hintLocales"];
+  [inputView configureWithDictionary:config];
+  XCTAssertEqual(inputView.textInputMode, superInputMode);
+
+  [config setValue:@[] forKey:@"hintLocales"];
+  [inputView configureWithDictionary:config];
+  XCTAssertEqual(inputView.textInputMode, superInputMode);
+
+  [config setValue:@"ko-KR" forKey:@"hintLocales"];
+  [inputView configureWithDictionary:config];
+  XCTAssertEqual(inputView.textInputMode, superInputMode);
+
+  [mockInputModeClass stopMocking];
+}
+
+// Returns the index in `keyboardLanguages` of the keyboard selected for `hintLocales`, or
+// NSNotFound when none of them is selected. An NSNull language makes a keyboard whose
+// primaryLanguage is nil. `hintLocales` may hold non-string elements, as platform channel
+// data can.
+- (NSUInteger)selectedKeyboardIndexForHintLocales:(NSArray*)hintLocales
+                                        keyboards:(NSArray*)keyboardLanguages {
+  NSMutableArray<UITextInputMode*>* keyboards = [NSMutableArray array];
+  for (id language in keyboardLanguages) {
+    [keyboards
+        addObject:[self mockInputModeWithLanguage:language == [NSNull null] ? nil : language]];
+  }
+  id mockInputModeClass = OCMClassMock([UITextInputMode class]);
+  OCMStub(ClassMethod([mockInputModeClass activeInputModes])).andReturn(keyboards);
+
+  FlutterTextInputView* inputView = [[FlutterTextInputView alloc] initWithOwner:textInputPlugin];
+  NSMutableDictionary* config = self.mutableTemplateCopy;
+  [config setValue:hintLocales forKey:@"hintLocales"];
+  [inputView configureWithDictionary:config];
+  NSUInteger index = [keyboards indexOfObjectIdenticalTo:inputView.textInputMode];
+
+  [mockInputModeClass stopMocking];
+  return index;
+}
+
+- (void)testTextInputModeExactMatch {
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"ko-KR" ]
+                                                  keyboards:@[ @"en-US", @"ko-KR" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"en-US" ]
+                                                  keyboards:@[ @"en-GB", @"en-US" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"en-GB" ]
+                                                  keyboards:@[ @"en-US", @"en-GB" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"zh-Hant" ]
+                                                  keyboards:@[ @"zh-Hans", @"zh-Hant" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"zh-Hans" ]
+                                                  keyboards:@[ @"zh-Hant", @"zh-Hans" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"sr-Latn" ]
+                                                  keyboards:@[ @"sr", @"sr-Latn" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"fa-AF" ]
+                                                  keyboards:@[ @"fa", @"fa-AF" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"es-419" ]
+                                                  keyboards:@[ @"es-ES", @"es-MX", @"es-419" ]]),
+                 2ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"yue-Hant" ]
+                                                  keyboards:@[ @"zh-Hant", @"yue-Hant" ]]),
+                 1ul);
+  XCTAssertEqual(
+      ([self selectedKeyboardIndexForHintLocales:@[ @"af" ] keyboards:@[ @"en-US", @"af" ]]), 1ul);
+}
+
+- (void)testTextInputModeMatchesUnspecifiedParts {
+  // Region not specified.
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"ko" ]
+                                                  keyboards:@[ @"en-US", @"ko-KR" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"fil" ]
+                                                  keyboards:@[ @"en-US", @"fil-PH" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"en" ]
+                                                  keyboards:@[ @"en-GB", @"en-US" ]]),
+                 0ul);
+  // Script not specified.
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"yue" ]
+                                                  keyboards:@[ @"zh-Hant", @"yue-Hant" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"doi" ]
+                                                  keyboards:@[ @"en-US", @"doi-Deva" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"zh" ]
+                                                  keyboards:@[ @"zh-Hant", @"zh-Hans" ]]),
+                 0ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"fil" ]
+                                                  keyboards:@[ @"fil-Tglg", @"fil-PH" ]]),
+                 0ul);
+}
+
+- (void)testTextInputModePrefersExactMatch {
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"sr" ]
+                                                  keyboards:@[ @"sr-Latn", @"sr" ]]),
+                 1ul);
+  XCTAssertEqual(
+      ([self selectedKeyboardIndexForHintLocales:@[ @"fa" ] keyboards:@[ @"fa-AF", @"fa" ]]), 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"pa" ]
+                                                  keyboards:@[ @"pa-Latn", @"pa" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"hi" ]
+                                                  keyboards:@[ @"hi-Latn", @"hi" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"uz" ]
+                                                  keyboards:@[ @"uz-Cyrl", @"uz-Arab", @"uz" ]]),
+                 2ul);
+}
+
+- (void)testTextInputModeRequiresSpecifiedParts {
+  // Different region.
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"en-US" ] keyboards:@[ @"en-GB" ]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"en-AU" ]
+                                                  keyboards:@[ @"en-US", @"en-GB" ]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"es-AR" ]
+                                                  keyboards:@[ @"es-ES", @"es-419" ]]),
+                 (NSUInteger)NSNotFound);
+  // Different script.
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"zh-Hant" ]
+                                                  keyboards:@[ @"zh-Hans" ]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"zh-Hans" ]
+                                                  keyboards:@[ @"zh-Hant" ]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"uz-Cyrl" ]
+                                                  keyboards:@[ @"uz-Arab" ]]),
+                 (NSUInteger)NSNotFound);
+  // The keyboard has no region.
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"af-ZA" ] keyboards:@[ @"af" ]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"zh-TW" ]
+                                                  keyboards:@[ @"zh-Hans", @"zh-Hant" ]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"zh-Hant-TW" ]
+                                                  keyboards:@[ @"zh-Hant" ]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"sr-RS" ]
+                                                  keyboards:@[ @"sr-Latn", @"sr" ]]),
+                 (NSUInteger)NSNotFound);
+  // The keyboard has no script.
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"sr-Latn" ] keyboards:@[ @"sr" ]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"sr-Cyrl" ]
+                                                  keyboards:@[ @"sr-Latn", @"sr" ]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"ko-Kore" ]
+                                                  keyboards:@[ @"ko-KR" ]]),
+                 (NSUInteger)NSNotFound);
+  // Different language.
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"zh-Hant" ]
+                                                  keyboards:@[ @"yue-Hant" ]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"ar" ] keyboards:@[ @"ars" ]]),
+                 (NSUInteger)NSNotFound);
+}
+
+- (void)testTextInputModeIgnoresCaseAndSeparator {
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"KO-kr" ]
+                                                  keyboards:@[ @"en-US", @"ko-KR" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"ko_KR" ]
+                                                  keyboards:@[ @"en-US", @"ko-KR" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"zh_Hant" ]
+                                                  keyboards:@[ @"zh-Hans", @"zh-Hant" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"ZH-HANT" ]
+                                                  keyboards:@[ @"zh-Hans", @"zh-Hant" ]]),
+                 1ul);
+  // An exact match ignores case too.
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"SR" ]
+                                                  keyboards:@[ @"sr-Latn", @"sr" ]]),
+                 1ul);
+}
+
+- (void)testTextInputModeFollowsHintOrder {
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"ja-JP", @"ko-KR" ]
+                                                  keyboards:@[ @"ko-KR", @"ja-JP" ]]),
+                 1ul);
+  // The first hint has no keyboard.
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"fr-FR", @"ko-KR" ]
+                                                  keyboards:@[ @"en-US", @"ko-KR" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"zh-Hant", @"ja-JP" ]
+                                                  keyboards:@[ @"zh-Hans", @"ja-JP" ]]),
+                 1ul);
+  // The first hint is not a locale.
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"", @"ko-KR" ]
+                                                  keyboards:@[ @"en-US", @"ko-KR" ]]),
+                 1ul);
+  // A match for an earlier hint wins over an exact match for a later hint.
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"en", @"en-GB" ]
+                                                  keyboards:@[ @"en-US", @"en-GB" ]]),
+                 0ul);
+}
+
+- (void)testTextInputModePicksFirstMatchingKeyboardInUserOrder {
+  // Japanese Kana and Romaji both report "ja-JP".
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"ja-JP" ]
+                                                  keyboards:@[ @"ko-KR", @"ja-JP", @"ja-JP" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"ja" ]
+                                                  keyboards:@[ @"ko-KR", @"ja-JP", @"ja-JP" ]]),
+                 1ul);
+  // Chinese Pinyin and Handwriting both report "zh-Hans".
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"zh-Hans" ]
+                                                  keyboards:@[ @"zh-Hans", @"zh-Hans" ]]),
+                 0ul);
+  // Vietnamese Telex and VNI both report "vi-VN".
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"vi" ]
+                                                  keyboards:@[ @"en-US", @"vi-VN", @"vi-VN" ]]),
+                 1ul);
+}
+
+- (void)testTextInputModeSkipsKeyboardsWithoutLanguage {
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"ko-KR" ]
+                                                  keyboards:@[ [NSNull null], @"ko-KR" ]]),
+                 1ul);
+  // The Emoji keyboard reports "emoji", and the multilingual handwriting keyboard reports
+  // "intl-hwr".
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"ko-KR" ]
+                                                  keyboards:@[ @"emoji", @"intl-hwr", @"ko-KR" ]]),
+                 2ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"en" ]
+                                                  keyboards:@[ @"emoji", @"intl-hwr", @"en-US" ]]),
+                 2ul);
+}
+
+- (void)testTextInputModeFallsBackToSuperWhenNoKeyboardMatches {
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"ja-JP" ]
+                                                  keyboards:@[ @"ko-KR", @"en-US" ]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"ja-JP", @"fr-FR" ]
+                                                  keyboards:@[ @"ko-KR", @"en-US" ]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"ja-JP" ] keyboards:@[]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(
+      ([self selectedKeyboardIndexForHintLocales:@[ @"ja-JP" ]
+                                       keyboards:@[ @"emoji", @"intl-hwr", [NSNull null] ]]),
+      (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"" ] keyboards:@[ @"en-US" ]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"und" ] keyboards:@[ @"en-US" ]]),
+                 (NSUInteger)NSNotFound);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @"invalid tag" ]
+                                                  keyboards:@[ @"en-US" ]]),
+                 (NSUInteger)NSNotFound);
+}
+
+- (void)testTextInputModeSkipsNonStringHintLocales {
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ [NSNull null], @"ko-KR" ]
+                                                  keyboards:@[ @"en-US", @"ko-KR" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @42, @"ko-KR" ]
+                                                  keyboards:@[ @"en-US", @"ko-KR" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ @[ @"ja-JP" ], @{}, @"ko-KR" ]
+                                                  keyboards:@[ @"ja-JP", @"ko-KR" ]]),
+                 1ul);
+  XCTAssertEqual(([self selectedKeyboardIndexForHintLocales:@[ [NSNull null], @42 ]
+                                                  keyboards:@[ @"en-US" ]]),
+                 (NSUInteger)NSNotFound);
+}
+
 - (void)testReplaceTestLocalAdjustSelectionAndMarkedTextRange {
   FlutterTextInputView* inputView = [[FlutterTextInputView alloc] initWithOwner:textInputPlugin];
   [inputView setMarkedText:@"test text" selectedRange:NSMakeRange(0, 5)];

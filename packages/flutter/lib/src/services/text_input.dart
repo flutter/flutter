@@ -722,7 +722,7 @@ class TextInputConfiguration {
   ///
   /// Defaults to null, which indicates no preference in keyboard language.
   ///
-  /// This setting is only honored on Android devices running API 24 and above.
+  /// This setting is honored on iOS, and on Android devices running API 24 and above.
   ///
   /// See also:
   ///

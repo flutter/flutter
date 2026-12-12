@@ -81,6 +81,7 @@ static NSString* const kAutofillHints = @"hints";
 
 static NSString* const kAutocorrectionType = @"autocorrect";
 static NSString* const kEnableInlinePrediction = @"enableInlinePrediction";
+static NSString* const kHintLocales = @"hintLocales";
 
 #pragma mark - Static Functions
 
@@ -95,6 +96,19 @@ static BOOL IsEmoji(NSString* text, NSRange charRange) {
                                range:charRange
                       remainingRange:NULL];
   return gotCodePoint && u_hasBinaryProperty(codePoint, UCHAR_EMOJI);
+}
+
+// Determine if the `component` of two locale components dictionaries is the same,
+// ignoring case. A missing component is the same only as another missing component.
+static BOOL HasSameLocaleComponent(NSDictionary<NSString*, NSString*>* components,
+                                   NSDictionary<NSString*, NSString*>* otherComponents,
+                                   NSString* component) {
+  NSString* value = components[component];
+  NSString* otherValue = otherComponents[component];
+  if (!value || !otherValue) {
+    return !value && !otherValue;
+  }
+  return [value caseInsensitiveCompare:otherValue] == NSOrderedSame;
 }
 
 // "TextInputType.none" is a made-up input type that's typically
@@ -793,6 +807,7 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 @interface FlutterTextInputView ()
 @property(nonatomic, readonly, weak) FlutterTextInputPlugin* textInputPlugin;
 @property(nonatomic, copy) NSString* autofillId;
+@property(nonatomic, copy) NSArray<NSString*>* hintLocales;
 @property(nonatomic, readonly) CATransform3D editableTransform;
 @property(nonatomic, assign) CGRect markedRect;
 // Disables the cursor from dismissing when firstResponder is resigned
@@ -1124,6 +1139,18 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
   // The input field needs to be visible for the system autofill
   // to find it.
   self.isVisibleToAutofill = autofill || _secureTextEntry;
+  // Platform channel data is dynamic, so only the string elements are kept.
+  NSMutableArray<NSString*>* hintLocales = nil;
+  id hintLocalesValue = configuration[kHintLocales];
+  if ([hintLocalesValue isKindOfClass:[NSArray class]]) {
+    hintLocales = [NSMutableArray array];
+    for (id hintLocale in hintLocalesValue) {
+      if ([hintLocale isKindOfClass:[NSString class]]) {
+        [hintLocales addObject:hintLocale];
+      }
+    }
+  }
+  self.hintLocales = hintLocales;
 
   if (@available(iOS 17.0, *)) {
     // iOS 17+ inline prediction. Only enabled when explicitly set to true;
@@ -1138,6 +1165,47 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 
 - (UITextContentType)textContentType {
   return _textContentType;
+}
+
+// Returns the active keyboard that matches the first possible locale in `hintLocales`.
+//
+// A keyboard matches a hint locale when it has the same language, and the same script
+// and region where the hint locale specifies them. A keyboard that has the same language,
+// script and region is preferred. Otherwise, the one listed first in the user's keyboard
+// settings is returned.
+- (UITextInputMode*)textInputMode {
+  NSArray<UITextInputMode*>* activeInputModes = [UITextInputMode activeInputModes];
+  for (NSString* hintLocale in self.hintLocales) {
+    NSDictionary<NSString*, NSString*>* hint = [NSLocale componentsFromLocaleIdentifier:hintLocale];
+    if (!hint[NSLocaleLanguageCode]) {
+      continue;
+    }
+    UITextInputMode* firstMatch = nil;
+    for (UITextInputMode* inputMode in activeInputModes) {
+      if (!inputMode.primaryLanguage) {
+        continue;
+      }
+      NSDictionary<NSString*, NSString*>* keyboard =
+          [NSLocale componentsFromLocaleIdentifier:inputMode.primaryLanguage];
+      BOOL hasSameScript = HasSameLocaleComponent(hint, keyboard, NSLocaleScriptCode);
+      BOOL hasSameRegion = HasSameLocaleComponent(hint, keyboard, NSLocaleCountryCode);
+      if (!HasSameLocaleComponent(hint, keyboard, NSLocaleLanguageCode) ||
+          (hint[NSLocaleScriptCode] && !hasSameScript) ||
+          (hint[NSLocaleCountryCode] && !hasSameRegion)) {
+        continue;
+      }
+      if (hasSameScript && hasSameRegion) {
+        return inputMode;
+      }
+      if (!firstMatch) {
+        firstMatch = inputMode;
+      }
+    }
+    if (firstMatch) {
+      return firstMatch;
+    }
+  }
+  return [super textInputMode];
 }
 
 // Prevent UIKit from showing selection handles or highlights. This is needed
