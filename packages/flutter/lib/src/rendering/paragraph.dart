@@ -341,6 +341,7 @@ class RenderParagraph extends RenderBox
     required TextDirection textDirection,
     this._softWrap = true,
     TextOverflow overflow = TextOverflow.clip,
+    this._ellipsizeAtMaxHeight = false,
     @Deprecated(
       'Use textScaler instead. '
       'Use of textScaleFactor was deprecated in preparation for the upcoming nonlinear text scaling support. '
@@ -635,6 +636,35 @@ class RenderParagraph extends RenderBox
     markNeedsLayout();
   }
 
+  /// {@template flutter.rendering.RenderParagraph.ellipsizeAtMaxHeight}
+  /// Whether an ellipsis is placed at the last line that fits the incoming
+  /// height constraints.
+  ///
+  /// This only has an effect when [overflow] is [TextOverflow.ellipsis] and
+  /// [softWrap] is true. In that case, if this is true, the text is laid out
+  /// with the incoming maximum height as a limit: only the lines that fit
+  /// within it are kept (always at least one line), and the last of them ends
+  /// with the ellipsis if more text follows. If [maxLines] is also set, the
+  /// ellipsis is placed at whichever limit comes first.
+  ///
+  /// If this is false (the default), the incoming maximum height does not
+  /// affect the lines: with [maxLines] set, the ellipsis is placed at the last
+  /// allowed line, and with [maxLines] null, the text is ellipsized as soon as
+  /// it exceeds the width, so it keeps a single line.
+  ///
+  /// With an unbounded incoming height, this has no effect.
+  /// {@endtemplate}
+  bool get ellipsizeAtMaxHeight => _ellipsizeAtMaxHeight;
+  bool _ellipsizeAtMaxHeight;
+
+  set ellipsizeAtMaxHeight(bool value) {
+    if (_ellipsizeAtMaxHeight == value) {
+      return;
+    }
+    _ellipsizeAtMaxHeight = value;
+    markNeedsLayout();
+  }
+
   /// Deprecated. Will be removed in a future version of Flutter. Use
   /// [textScaler] instead.
   ///
@@ -913,10 +943,25 @@ class RenderParagraph extends RenderBox
     return softWrap || overflow == TextOverflow.ellipsis ? maxWidth : double.infinity;
   }
 
+  // With ellipsizeAtMaxHeight, an ellipsized text is ellipsized at the last
+  // line that fits the height constraints (or at the last of maxLines, if that
+  // comes first). Other overflows keep laying out the lines that do not fit, so
+  // they can be clipped or faded, and text that does not soft wrap keeps one
+  // line.
+  double _adjustMaxHeight(double maxHeight) {
+    return ellipsizeAtMaxHeight && softWrap && overflow == TextOverflow.ellipsis
+        ? maxHeight
+        : double.infinity;
+  }
+
   void _layoutTextWithConstraints(BoxConstraints constraints) {
     _textPainter
       ..setPlaceholderDimensions(_placeholderDimensions)
-      ..layout(minWidth: constraints.minWidth, maxWidth: _adjustMaxWidth(constraints.maxWidth));
+      ..layout(
+        minWidth: constraints.minWidth,
+        maxWidth: _adjustMaxWidth(constraints.maxWidth),
+        maxHeight: _adjustMaxHeight(constraints.maxHeight),
+      );
   }
 
   @override
@@ -934,6 +979,7 @@ class RenderParagraph extends RenderBox
               ..layout(
                 minWidth: constraints.minWidth,
                 maxWidth: _adjustMaxWidth(constraints.maxWidth),
+                maxHeight: _adjustMaxHeight(constraints.maxHeight),
               ))
             .size;
     return constraints.constrain(size);
@@ -964,7 +1010,11 @@ class RenderParagraph extends RenderBox
           ChildLayoutHelper.getDryBaseline,
         ),
       )
-      ..layout(minWidth: constraints.minWidth, maxWidth: _adjustMaxWidth(constraints.maxWidth));
+      ..layout(
+        minWidth: constraints.minWidth,
+        maxWidth: _adjustMaxWidth(constraints.maxWidth),
+        maxHeight: _adjustMaxHeight(constraints.maxHeight),
+      );
     return _textIntrinsics.computeDistanceToActualBaseline(TextBaseline.alphabetic);
   }
 
@@ -1514,6 +1564,13 @@ class RenderParagraph extends RenderBox
       ),
     );
     properties.add(EnumProperty<TextOverflow>('overflow', overflow));
+    properties.add(
+      FlagProperty(
+        'ellipsizeAtMaxHeight',
+        value: ellipsizeAtMaxHeight,
+        ifTrue: 'ellipsize at max height',
+      ),
+    );
     properties.add(
       DiagnosticsProperty<TextScaler>('textScaler', textScaler, defaultValue: TextScaler.noScaling),
     );

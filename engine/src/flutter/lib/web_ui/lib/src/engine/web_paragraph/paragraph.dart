@@ -1081,6 +1081,8 @@ class WebParagraph implements ui.Paragraph {
 
   @override
   void layout(ui.ParagraphConstraints constraints) {
+    // TODO(jlavrova): Support constraints.maxHeight, which only the Skia based
+    // paragraphs implement for now: https://github.com/flutter/flutter/issues/167466
     _layout.performLayout(constraints.width);
     WebParagraphDebug.apiTrace(
       'layout("$text", ${constraints.width.toStringAsFixed(4)}}): '

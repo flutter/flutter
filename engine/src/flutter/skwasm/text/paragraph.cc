@@ -53,8 +53,9 @@ SKWASM_EXPORT bool paragraph_getDidExceedMaxLines(
 }
 
 SKWASM_EXPORT void paragraph_layout(Skwasm::Paragraph* paragraph,
-                                    SkScalar width) {
-  paragraph->skia_paragraph->layout(width);
+                                    SkScalar width,
+                                    SkScalar maxHeight) {
+  paragraph->skia_paragraph->layout(width, maxHeight);
 }
 
 SKWASM_EXPORT int32_t
