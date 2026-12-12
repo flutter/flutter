@@ -193,4 +193,132 @@ void main() {
 
     expect(borderWithRadius.borderRadius, const BorderRadius.all(Radius.circular(8.0)));
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/168801.
+  test('TableBorder without a left side paints rounded corners', () {
+    const side = BorderSide(color: Color(0xFF9E9E9E));
+    const border = TableBorder(
+      right: side,
+      top: side,
+      bottom: side,
+      verticalInside: side,
+      horizontalInside: side,
+      borderRadius: BorderRadius.only(
+        topRight: Radius.circular(16.0),
+        bottomRight: Radius.circular(16.0),
+      ),
+    );
+    const rect = Rect.fromLTWH(0.0, 0.0, 300.0, 200.0);
+
+    expect(
+      (Canvas canvas) => border.paint(
+        canvas,
+        rect,
+        rows: const <double>[50.0, 100.0, 150.0],
+        columns: const <double>[100.0, 200.0],
+      ),
+      paints
+        ..path(color: side.color)
+        ..path(color: side.color)
+        ..drrect(
+          color: side.color,
+          outer: RRect.fromRectAndCorners(
+            rect,
+            topRight: const Radius.circular(16.0),
+            bottomRight: const Radius.circular(16.0),
+          ),
+          inner: RRect.fromLTRBAndCorners(
+            0.0,
+            1.0,
+            299.0,
+            199.0,
+            topRight: const Radius.circular(15.0),
+            bottomRight: const Radius.circular(15.0),
+          ),
+        ),
+    );
+  });
+
+  test('TableBorder with non-uniform widths and a shared color paints rounded corners', () {
+    const color = Color(0xFF0000FF);
+    const border = TableBorder(
+      top: BorderSide(width: 4.0, color: color),
+      right: BorderSide(color: color),
+      bottom: BorderSide(width: 2.0, color: color),
+      left: BorderSide(width: 3.0, color: color),
+      borderRadius: BorderRadius.all(Radius.circular(8.0)),
+    );
+    const rect = Rect.fromLTWH(0.0, 0.0, 100.0, 50.0);
+
+    expect(
+      (Canvas canvas) =>
+          border.paint(canvas, rect, rows: const <double>[], columns: const <double>[]),
+      paints..drrect(
+        color: color,
+        outer: RRect.fromRectAndRadius(rect, const Radius.circular(8.0)),
+        inner: RRect.fromLTRBAndCorners(
+          3.0,
+          4.0,
+          99.0,
+          48.0,
+          topLeft: const Radius.elliptical(5.0, 4.0),
+          topRight: const Radius.elliptical(7.0, 4.0),
+          bottomRight: const Radius.elliptical(7.0, 6.0),
+          bottomLeft: const Radius.elliptical(5.0, 6.0),
+        ),
+      ),
+    );
+  });
+
+  test('TableBorder with uniform sides paints rounded corners', () {
+    final border = TableBorder.all(
+      color: const Color(0xFF00FF00),
+      width: 2.0,
+      borderRadius: const BorderRadius.all(Radius.circular(8.0)),
+    );
+    const rect = Rect.fromLTWH(0.0, 0.0, 100.0, 50.0);
+
+    expect(
+      (Canvas canvas) =>
+          border.paint(canvas, rect, rows: const <double>[], columns: const <double>[]),
+      paints..drrect(
+        color: const Color(0xFF00FF00),
+        outer: RRect.fromRectAndRadius(rect, const Radius.circular(8.0)),
+        inner: RRect.fromLTRBR(2.0, 2.0, 98.0, 48.0, const Radius.circular(6.0)),
+      ),
+    );
+  });
+
+  test('TableBorder with differing outer colors ignores borderRadius', () {
+    const border = TableBorder(
+      top: BorderSide(color: Color(0xFF0000FF)),
+      right: BorderSide(color: Color(0xFF00FF00)),
+      bottom: BorderSide(color: Color(0xFF0000FF)),
+      left: BorderSide(color: Color(0xFF0000FF)),
+      borderRadius: BorderRadius.all(Radius.circular(8.0)),
+    );
+    void paintBorder(Canvas canvas) => border.paint(
+      canvas,
+      const Rect.fromLTWH(0.0, 0.0, 100.0, 50.0),
+      rows: const <double>[],
+      columns: const <double>[],
+    );
+
+    expect(paintBorder, paintsExactlyCountTimes(#drawDRRect, 0));
+    expect(paintBorder, paintsExactlyCountTimes(#drawPath, 4));
+  });
+
+  test('TableBorder.scale preserves borderRadius', () {
+    const radius = BorderRadius.all(Radius.circular(8.0));
+    final border = TableBorder.all(borderRadius: radius);
+
+    expect(border.scale(2.0), TableBorder.all(width: 2.0, borderRadius: radius));
+  });
+
+  test('TableBorder.lerp interpolates borderRadius', () {
+    final a = TableBorder.all(borderRadius: const BorderRadius.all(Radius.circular(4.0)));
+    final b = TableBorder.all(borderRadius: const BorderRadius.all(Radius.circular(8.0)));
+
+    expect(TableBorder.lerp(a, b, 0.5)!.borderRadius, const BorderRadius.all(Radius.circular(6.0)));
+  });
 }
