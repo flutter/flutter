@@ -1591,6 +1591,7 @@ class WebTemplatedFiles extends Target {
         : buildDescriptions;
     final buildConfig = <String, Object>{
       'engineRevision': engineRevision,
+      'localCanvasKitBaseUrl': ?environment.defines[kLocalCanvasKitBaseUrl],
       'wasmHashes': _computeWasmHashes(environment),
       'builds': descriptions,
       if (environment.defines[kUseLocalCanvasKitFlag] == 'true') 'useLocalCanvasKit': true,
@@ -1776,20 +1777,29 @@ class WebBuiltInAssets extends Target {
   List<Source> get outputs => <Source>[
     const Source.pattern('{BUILD_DIR}/flutter.js'),
     const Source.pattern('{BUILD_DIR}/flutter.js.map'),
-    for (final File file in _canvasKitFiles)
-      Source.pattern('{BUILD_DIR}/canvaskit/${_filePathRelativeToCanvasKitDirectory(file)}'),
+    Source.fromEnvironment((Environment environment) {
+      final String baseUrl = environment.defines[kLocalCanvasKitBaseUrl] ?? 'canvaskit';
+      return <Source>[
+        for (final File file in _canvasKitFiles)
+          Source.pattern('{OUTPUT_DIR}/$baseUrl/${_filePathRelativeToCanvasKitDirectory(file)}'),
+      ];
+    }),
   ];
 
   @override
   Future<void> build(Environment environment) async {
+    final String baseUrl = environment.defines[kLocalCanvasKitBaseUrl] ?? 'canvaskit';
     for (final File file in _canvasKitFiles) {
       final String relativePath = _filePathRelativeToCanvasKitDirectory(file);
-      final String targetPath = fileSystem.path.join(
-        environment.outputDir.path,
-        'canvaskit',
-        relativePath,
+      final File targetFile = fileSystem.file(
+        fileSystem.path.joinAll(<String>[
+          environment.outputDir.path,
+          ...baseUrl.split('/'),
+          relativePath,
+        ]),
       );
-      file.copySync(targetPath);
+      targetFile.parent.createSync(recursive: true);
+      file.copySync(targetFile.path);
     }
 
     // Write the Flutter loader and its source map.
@@ -1867,6 +1877,7 @@ class WebServiceWorker extends Target {
       outputDir,
       enabled: webContentHash,
       useLocalCanvasKit: environment.defines[kUseLocalCanvasKitFlag] == 'true',
+      localCanvasKitBaseUrl: environment.defines[kLocalCanvasKitBaseUrl],
     );
     final File userServiceWorker = environment.resolvedProjectDir
         .childDirectory('web')
