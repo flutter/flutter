@@ -1005,6 +1005,11 @@ abstract class ScrollPosition extends ViewportOffset with ScrollMetrics {
   ScrollActivity? get activity => _activity;
   ScrollActivity? _activity;
 
+  /// Whether this scroll position is held or being dragged.
+  @internal
+  bool get hasActiveUserScroll =>
+      _activity is HoldScrollActivity || _activity is DragScrollActivity;
+
   /// Change the current [activity], disposing of the old one and
   /// sending scroll notifications as necessary.
   ///
