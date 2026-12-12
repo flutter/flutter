@@ -9,7 +9,7 @@ library;
 
 import 'dart:ui'
     as ui
-    show AccessibilityFeatures, Rect, SemanticsActionEvent, SemanticsUpdateBuilder;
+    show AccessibilityFeatures, Rect, SemanticsAction, SemanticsActionEvent, SemanticsUpdateBuilder;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -98,7 +98,10 @@ mixin SemanticsBinding on BindingBase {
 
   /// Adds a listener that is called for every [ui.SemanticsActionEvent] received.
   ///
-  /// The listeners are called before [performSemanticsAction] is invoked.
+  /// The listeners are called before [performSemanticsAction] is invoked. An
+  /// exception thrown by a listener is reported to [FlutterError.onError] and
+  /// does not prevent the other listeners or [performSemanticsAction] from
+  /// running.
   ///
   /// To remove the listener, call [removeSemanticsActionListener].
   void addSemanticsActionListener(ValueSetter<ui.SemanticsActionEvent> listener) {
@@ -179,10 +182,49 @@ mixin SemanticsBinding on BindingBase {
         .toList(growable: false);
     for (final listener in localListeners) {
       if (_semanticsActionListeners.contains(listener)) {
-        listener(decodedAction);
+        try {
+          listener(decodedAction);
+        } catch (exception, stack) {
+          _reportSemanticsActionError(
+            exception,
+            stack,
+            decodedAction,
+            'while dispatching a semantics action to a listener',
+          );
+        }
       }
     }
-    performSemanticsAction(decodedAction);
+    try {
+      performSemanticsAction(decodedAction);
+    } catch (exception, stack) {
+      _reportSemanticsActionError(
+        exception,
+        stack,
+        decodedAction,
+        'while performing a semantics action',
+      );
+    }
+  }
+
+  void _reportSemanticsActionError(
+    Object exception,
+    StackTrace stack,
+    ui.SemanticsActionEvent action,
+    String context,
+  ) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: exception,
+        stack: stack,
+        library: 'semantics library',
+        context: ErrorDescription(context),
+        informationCollector: () => <DiagnosticsNode>[
+          DiagnosticsProperty<ui.SemanticsAction>('action', action.type),
+          IntProperty('node id', action.nodeId),
+          IntProperty('view id', action.viewId),
+        ],
+      ),
+    );
   }
 
   void _handleFrameworkSemanticsEnabledChanged() {
