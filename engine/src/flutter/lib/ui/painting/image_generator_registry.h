@@ -6,8 +6,10 @@
 #define FLUTTER_LIB_UI_PAINTING_IMAGE_GENERATOR_REGISTRY_H_
 
 #include <functional>
+#include <memory>
 #include <set>
 
+#include "flutter/fml/macros.h"
 #include "flutter/fml/mapping.h"
 #include "flutter/fml/memory/weak_ptr.h"
 #include "flutter/lib/ui/painting/image_generator.h"
@@ -58,9 +60,19 @@ class ImageGeneratorRegistry {
   std::shared_ptr<ImageGenerator> CreateCompatibleGenerator(
       const sk_sp<SkData>& buffer);
 
+  /// @brief      Creates a copy of this registry containing the same registered
+  ///             factories, priority ordering, and registration sequence state,
+  ///             with a new weak pointer factory affine to the current task
+  ///             runner. Must be called on the UI thread.
+  /// @return     A newly allocated `ImageGeneratorRegistry` with the same
+  ///             registered factories.
+  std::unique_ptr<ImageGeneratorRegistry> Clone() const;
+
   fml::TaskRunnerAffineWeakPtr<ImageGeneratorRegistry> GetWeakPtr() const;
 
  private:
+  struct CloneTag {};
+
   struct PrioritizedFactory {
     ImageGeneratorFactory callback;
 
@@ -83,9 +95,14 @@ class ImageGeneratorRegistry {
   };
 
   using FactorySet = std::set<PrioritizedFactory, Compare>;
+
+  ImageGeneratorRegistry(CloneTag, const ImageGeneratorRegistry& other);
+
   FactorySet image_generator_factories_;
   size_t nonce_ = 0;
   fml::TaskRunnerAffineWeakPtrFactory<ImageGeneratorRegistry> weak_factory_;
+
+  FML_DISALLOW_COPY_AND_ASSIGN(ImageGeneratorRegistry);
 };
 
 }  // namespace flutter

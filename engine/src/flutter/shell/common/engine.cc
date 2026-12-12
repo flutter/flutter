@@ -42,7 +42,8 @@ Engine::Engine(
     const fml::WeakPtr<IOManager>& io_manager,
     const std::shared_ptr<FontCollection>& font_collection,
     std::unique_ptr<RuntimeController> runtime_controller,
-    const std::shared_ptr<fml::SyncSwitch>& gpu_disabled_switch)
+    const std::shared_ptr<fml::SyncSwitch>& gpu_disabled_switch,
+    std::unique_ptr<ImageGeneratorRegistry> image_generator_registry)
     : delegate_(delegate),
       settings_(settings),
       animator_(std::move(animator)),
@@ -53,6 +54,10 @@ Engine::Engine(
                                         image_decoder_task_runner,
                                         io_manager,
                                         gpu_disabled_switch)),
+      image_generator_registry_(
+          image_generator_registry
+              ? std::move(image_generator_registry)
+              : std::make_unique<ImageGeneratorRegistry>()),
       task_runners_(task_runners),
       weak_factory_(this) {}
 
@@ -88,14 +93,14 @@ Engine::Engine(Delegate& delegate,
       settings_.isolate_shutdown_callback,   // isolate shutdown callback
       settings_.persistent_isolate_data,     // persistent isolate data
       UIDartState::Context{
-          task_runners_,                           // task runners
-          std::move(snapshot_delegate),            // snapshot delegate
-          std::move(io_manager),                   // io manager
-          unref_queue,                             // Skia unref queue
-          image_decoder_->GetWeakPtr(),            // image decoder
-          image_generator_registry_.GetWeakPtr(),  // image generator registry
-          settings_.advisory_script_uri,           // advisory script uri
-          settings_.advisory_script_entrypoint,    // advisory script entrypoint
+          task_runners_,                            // task runners
+          std::move(snapshot_delegate),             // snapshot delegate
+          std::move(io_manager),                    // io manager
+          unref_queue,                              // Skia unref queue
+          image_decoder_->GetWeakPtr(),             // image decoder
+          image_generator_registry_->GetWeakPtr(),  // image generator registry
+          settings_.advisory_script_uri,            // advisory script uri
+          settings_.advisory_script_entrypoint,  // advisory script entrypoint
           settings_
               .skia_deterministic_rendering_on_cpu,  // deterministic rendering
           vm.GetConcurrentWorkerTaskRunner(),        // concurrent task runner
@@ -123,7 +128,8 @@ std::unique_ptr<Engine> Engine::Spawn(
       /*io_manager=*/io_manager,
       /*font_collection=*/font_collection_,
       /*runtime_controller=*/nullptr,
-      /*gpu_disabled_switch=*/gpu_disabled_switch);
+      /*gpu_disabled_switch=*/gpu_disabled_switch,
+      /*image_generator_registry=*/image_generator_registry_->Clone());
   result->runtime_controller_ = runtime_controller_->Spawn(
       /*p_client=*/*result,
       /*advisory_script_uri=*/settings.advisory_script_uri,
@@ -167,7 +173,7 @@ fml::TaskRunnerAffineWeakPtr<ImageDecoder> Engine::GetImageDecoderWeakPtr() {
 
 fml::TaskRunnerAffineWeakPtr<ImageGeneratorRegistry>
 Engine::GetImageGeneratorRegistry() {
-  return image_generator_registry_.GetWeakPtr();
+  return image_generator_registry_->GetWeakPtr();
 }
 
 bool Engine::UpdateAssetManager(

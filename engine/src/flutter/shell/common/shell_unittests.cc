@@ -2493,6 +2493,188 @@ TEST_F(ShellTest, CanRegisterImageDecoders) {
   DestroyShell(std::move(shell));
 }
 
+TEST_F(ShellTest, SpawnedShellInheritsRegisteredImageDecoders) {
+  fml::AutoResetWaitableEvent latch;
+  int decoded_width = 0;
+  int decoded_height = 0;
+  AddFfiNativeCallback("NotifyWidthHeight",
+                       CREATE_FFI_LAMBDA([&](int width, int height) {
+                         decoded_width = width;
+                         decoded_height = height;
+                         latch.Signal();
+                       }));
+
+  auto create_platform_view = [](Shell& shell) {
+    return std::make_unique<PlatformView>(shell, shell.GetTaskRunners());
+  };
+
+  auto settings = CreateSettingsForFixture();
+  auto parent_configuration = RunConfiguration::InferFromSettings(settings);
+  ASSERT_TRUE(parent_configuration.IsValid());
+  parent_configuration.SetEntrypoint("emptyMain");
+
+  std::unique_ptr<Shell> parent_shell = CreateShell({
+      .settings = settings,
+      .platform_view_create_callback = create_platform_view,
+  });
+  ASSERT_NE(parent_shell.get(), nullptr);
+
+  RunEngine(parent_shell.get(), std::move(parent_configuration));
+
+  std::unique_ptr<Shell> child_shell;
+  PostSync(parent_shell->GetTaskRunners().GetPlatformTaskRunner(),
+           [&parent_shell, &settings, &child_shell, &create_platform_view]() {
+             // Register a negative-priority fallback decoder (matching
+             // Android's platform decoder registration) and immediately spawn
+             // without an intermediate UI sync to verify UI FIFO ordering
+             // before the spawned engine runs.
+             parent_shell->RegisterImageDecoder(
+                 [](const sk_sp<SkData>& buffer) {
+                   return std::make_unique<SinglePixelImageGenerator>();
+                 },
+                 -1);
+
+             auto child_configuration =
+                 RunConfiguration::InferFromSettings(settings);
+             ASSERT_TRUE(child_configuration.IsValid());
+             child_configuration.SetEntrypoint(
+                 "canDecodeWithRegisteredImageDecoder");
+             child_shell = parent_shell->Spawn(
+                 std::move(child_configuration), /*initial_route=*/"",
+                 create_platform_view, [](Shell& shell) {
+                   return std::make_unique<Rasterizer>(shell);
+                 });
+           });
+  EXPECT_NE(child_shell.get(), nullptr);
+  if (child_shell) {
+    latch.Wait();
+    EXPECT_EQ(decoded_width, 1);
+    EXPECT_EQ(decoded_height, 1);
+  }
+
+  // Destroy the parent shell, then verify the child still retains the
+  // inherited decoder and propagates it to a grandchild shell.
+  DestroyShell(std::move(parent_shell));
+
+  if (child_shell) {
+    decoded_width = 0;
+    decoded_height = 0;
+    std::unique_ptr<Shell> grandchild_shell;
+    PostSync(
+        child_shell->GetTaskRunners().GetPlatformTaskRunner(),
+        [&child_shell, &settings, &grandchild_shell, &create_platform_view]() {
+          auto grandchild_configuration =
+              RunConfiguration::InferFromSettings(settings);
+          ASSERT_TRUE(grandchild_configuration.IsValid());
+          grandchild_configuration.SetEntrypoint(
+              "canDecodeWithRegisteredImageDecoder");
+          grandchild_shell = child_shell->Spawn(
+              std::move(grandchild_configuration), /*initial_route=*/"",
+              create_platform_view,
+              [](Shell& shell) { return std::make_unique<Rasterizer>(shell); });
+        });
+    EXPECT_NE(grandchild_shell.get(), nullptr);
+    if (grandchild_shell) {
+      latch.Wait();
+      EXPECT_EQ(decoded_width, 1);
+      EXPECT_EQ(decoded_height, 1);
+      DestroyShell(std::move(grandchild_shell));
+    }
+    DestroyShell(std::move(child_shell));
+  }
+}
+
+TEST_F(ShellTest, SpawnedShellImageDecodersAreIsolatedFromParent) {
+  auto create_platform_view = [](Shell& shell) {
+    return std::make_unique<PlatformView>(shell, shell.GetTaskRunners());
+  };
+
+  auto settings = CreateSettingsForFixture();
+  auto parent_configuration = RunConfiguration::InferFromSettings(settings);
+  ASSERT_TRUE(parent_configuration.IsValid());
+  parent_configuration.SetEntrypoint("emptyMain");
+
+  std::unique_ptr<Shell> parent_shell = CreateShell({
+      .settings = settings,
+      .platform_view_create_callback = create_platform_view,
+  });
+  ASSERT_NE(parent_shell.get(), nullptr);
+
+  RunEngine(parent_shell.get(), std::move(parent_configuration));
+
+  std::unique_ptr<Shell> child_shell;
+  PostSync(
+      parent_shell->GetTaskRunners().GetPlatformTaskRunner(),
+      [&parent_shell, &settings, &child_shell, &create_platform_view]() {
+        auto child_configuration =
+            RunConfiguration::InferFromSettings(settings);
+        ASSERT_TRUE(child_configuration.IsValid());
+        child_configuration.SetEntrypoint("emptyMain");
+        child_shell = parent_shell->Spawn(
+            std::move(child_configuration), /*initial_route=*/"",
+            create_platform_view,
+            [](Shell& shell) { return std::make_unique<Rasterizer>(shell); });
+        ASSERT_NE(child_shell.get(), nullptr);
+        // Register distinct post-spawn decoders on child and parent to
+        // verify bidirectional isolation.
+        child_shell->RegisterImageDecoder(
+            [](const sk_sp<SkData>& buffer) -> std::shared_ptr<ImageGenerator> {
+              if (buffer && buffer->size() == 1) {
+                return std::make_unique<SinglePixelImageGenerator>();
+              }
+              return nullptr;
+            },
+            -1);
+        parent_shell->RegisterImageDecoder(
+            [](const sk_sp<SkData>& buffer) -> std::shared_ptr<ImageGenerator> {
+              if (buffer && buffer->size() == 2) {
+                return std::make_unique<SinglePixelImageGenerator>();
+              }
+              return nullptr;
+            },
+            -1);
+      });
+  EXPECT_NE(child_shell.get(), nullptr);
+  if (child_shell) {
+    PostSync(parent_shell->GetTaskRunners().GetUITaskRunner(),
+             [&parent_shell, &child_shell]() {
+               sk_sp<SkData> one_byte = SkData::MakeWithCopy("a", 1);
+               sk_sp<SkData> two_bytes = SkData::MakeWithCopy("ab", 2);
+
+               auto parent_for_child_payload =
+                   parent_shell->GetEngine()
+                       ->GetImageGeneratorRegistry()
+                       ->CreateCompatibleGenerator(one_byte);
+               EXPECT_EQ(parent_for_child_payload, nullptr);
+
+               auto child_for_child_payload =
+                   child_shell->GetEngine()
+                       ->GetImageGeneratorRegistry()
+                       ->CreateCompatibleGenerator(one_byte);
+               ASSERT_NE(child_for_child_payload, nullptr);
+               EXPECT_EQ(child_for_child_payload->GetInfo().width(), 1);
+               EXPECT_EQ(child_for_child_payload->GetInfo().height(), 1);
+
+               auto child_for_parent_payload =
+                   child_shell->GetEngine()
+                       ->GetImageGeneratorRegistry()
+                       ->CreateCompatibleGenerator(two_bytes);
+               EXPECT_EQ(child_for_parent_payload, nullptr);
+
+               auto parent_for_parent_payload =
+                   parent_shell->GetEngine()
+                       ->GetImageGeneratorRegistry()
+                       ->CreateCompatibleGenerator(two_bytes);
+               ASSERT_NE(parent_for_parent_payload, nullptr);
+               EXPECT_EQ(parent_for_parent_payload->GetInfo().width(), 1);
+               EXPECT_EQ(parent_for_parent_payload->GetInfo().height(), 1);
+             });
+
+    DestroyShell(std::move(child_shell));
+  }
+  DestroyShell(std::move(parent_shell));
+}
+
 TEST_F(ShellTest, OnServiceProtocolGetSkSLsWorks) {
   fml::ScopedTemporaryDirectory base_dir;
   ASSERT_TRUE(base_dir.fd().is_valid());

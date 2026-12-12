@@ -219,6 +219,27 @@ void canRegisterImageDecoders() {
   );
 }
 
+@pragma('vm:entry-point')
+Future<void> canDecodeWithRegisteredImageDecoder() async {
+  int width = -1;
+  int height = -1;
+  Codec? codec;
+  Image? image;
+  try {
+    codec = await instantiateImageCodec(Uint8List(1));
+    final FrameInfo frame = await codec.getNextFrame();
+    image = frame.image;
+    width = image.width;
+    height = image.height;
+  } catch (_) {
+    // Report (-1, -1) on decode failure so the test fails immediately.
+  } finally {
+    image?.dispose();
+    codec?.dispose();
+  }
+  notifyWidthHeight(width, height);
+}
+
 @Native<Void Function(Handle)>(symbol: 'NotifyLocalTime')
 external void notifyLocalTime(String string);
 
