@@ -15,6 +15,7 @@ dependencies:
   flutter_test:
     sdk: flutter
   path: any
+  test_api: any
   vm_service: any
 
 
@@ -32,4 +33,4 @@ flutter:
       ios:
         pluginClass: IntegrationTestPlugin
 
-# PUBSPEC CHECKSUM: 768bse
+# PUBSPEC CHECKSUM: ad0vag
