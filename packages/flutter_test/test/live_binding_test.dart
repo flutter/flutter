@@ -395,20 +395,23 @@ void main() {
       final Offset position = tester.getCenter(find.text('Target'));
       final TestGesture gesture = await tester.startGesture(position, pointer: pointer);
 
-      // A device event for a test pointer is still a device event.
+      // A device event for the ID of a test pointer reaches neither the
+      // framework nor the device event dispatcher, since the device did not
+      // put that pointer down.
       binding.handlePointerEvent(const PointerMoveEvent(pointer: pointer));
-      expect(dispatcher.events.single, isA<PointerMoveEvent>());
+      expect(dispatcher.events, isEmpty);
+      expect(tapCancelCount, 0);
 
       binding.cancelPointer(pointer);
       await tester.pump();
 
       expect(tapCancelCount, 1);
-      expect(dispatcher.events, hasLength(1));
+      expect(dispatcher.events, isEmpty);
 
       await gesture.up();
       await tester.tap(find.text('Target'));
       expect(tapCount, 1);
-      expect(dispatcher.events, hasLength(1));
+      expect(dispatcher.events, isEmpty);
     });
 
     testWidgets('keeps routing the cancel of a device pointer to the device', (
@@ -437,6 +440,35 @@ void main() {
       await gesture.up();
       expect(tapCount, 1);
       expect(dispatcher.events, hasLength(2));
+    });
+
+    testWidgets('keeps device pointers apart from test pointers with the same ID', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/121269
+      final dispatcher = _RecordingDispatcher();
+      final HitTestDispatcher? previousDispatcher = binding.deviceEventDispatcher;
+      addTearDown(() => binding.deviceEventDispatcher = previousDispatcher);
+      binding.deviceEventDispatcher = dispatcher;
+      await tester.pumpWidget(buildTarget());
+
+      const pointer = 27;
+      final Offset position = tester.getCenter(find.text('Target'));
+      final TestGesture gesture = await tester.startGesture(position, pointer: pointer);
+
+      // A device pointer that goes down and up with the same ID as the test
+      // pointer is only dispatched to the device event dispatcher.
+      binding.handlePointerEvent(PointerDownEvent(pointer: pointer, position: position));
+      binding.handlePointerEvent(PointerUpEvent(pointer: pointer, position: position));
+      expect(dispatcher.events, hasLength(2));
+      expect(dispatcher.events.first, isA<PointerDownEvent>());
+      expect(dispatcher.events.last, isA<PointerUpEvent>());
+      expect(tapCount, 0);
+
+      // The test pointer is not affected by the device pointer.
+      await gesture.up();
+      expect(tapCount, 1);
+      expect(tapCancelCount, 0);
     });
 
     testWidgets('routes the cancel of a test pan/zoom pointer to the framework', (

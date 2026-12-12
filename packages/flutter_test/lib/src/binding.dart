@@ -3214,9 +3214,10 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
       return;
     }
 
-    // Device events that are dropped never reach GestureBinding, so they must
-    // not change which pointers are tracked as test pointers.
-    if (isDeviceEvent && !shouldPropagateDevicePointerEvents && deviceEventDispatcher == null) {
+    // Device events that are not propagated never reach GestureBinding, so
+    // they must not change which pointers are tracked as test pointers.
+    if (isDeviceEvent && !shouldPropagateDevicePointerEvents) {
+      _dispatchDeviceEvent(event);
       return;
     }
 
@@ -3272,43 +3273,53 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
         }
         super.handlePointerEvent(event);
       case TestBindingEventSource.device:
-        if (shouldPropagateDevicePointerEvents) {
-          super.handlePointerEvent(event);
-          break;
-        }
-        if (deviceEventDispatcher != null) {
-          // The pointer events received with this source has a global position
-          // (see [handlePointerEventForSource]). Transform it to the local
-          // coordinate space used by the testing widgets.
-          final RenderView renderView = renderViews.firstWhere(
-            (RenderView r) => r.flutterView.viewId == event.viewId,
-          );
-          final PointerEvent localEvent = event.copyWith(
-            position: globalToLocal(event.position, renderView),
-          );
-          withPointerEventSource(
-            TestBindingEventSource.device,
-            () => super.handlePointerEvent(localEvent),
-          );
-        }
+        assert(shouldPropagateDevicePointerEvents);
+        super.handlePointerEvent(event);
     }
   }
 
-  @override
-  void dispatchEvent(PointerEvent event, HitTestResult? hitTestResult) {
-    switch (pointerEventSource) {
-      case TestBindingEventSource.test:
-        super.dispatchEvent(event, hitTestResult);
-      case TestBindingEventSource.device:
-        assert(hitTestResult != null || event is PointerAddedEvent || event is PointerRemovedEvent);
-        if (shouldPropagateDevicePointerEvents) {
-          super.dispatchEvent(event, hitTestResult);
-          break;
-        }
-        assert(deviceEventDispatcher != null);
-        if (hitTestResult != null) {
-          deviceEventDispatcher!.dispatchEvent(event, hitTestResult);
-        }
+  // The hit test results of the device pointers that are currently down and
+  // that are not propagated to the framework, keyed by pointer ID.
+  //
+  // They are kept apart from the hit tests of GestureBinding, so that a device
+  // pointer never shares a hit test with a test pointer that has the same ID.
+  final Map<int, HitTestResult> _deviceHitTests = <int, HitTestResult>{};
+
+  // Forwards a device event that is not propagated to the framework to the
+  // deviceEventDispatcher, if any, hit testing it the way GestureBinding would.
+  void _dispatchDeviceEvent(PointerEvent event) {
+    final HitTestDispatcher? dispatcher = deviceEventDispatcher;
+    if (dispatcher == null) {
+      return;
+    }
+    // The pointer events received with this source has a global position
+    // (see [handlePointerEventForSource]). Transform it to the local
+    // coordinate space used by the testing widgets.
+    final RenderView renderView = renderViews.firstWhere(
+      (RenderView r) => r.flutterView.viewId == event.viewId,
+    );
+    final PointerEvent localEvent = event.copyWith(
+      position: globalToLocal(event.position, renderView),
+    );
+    HitTestResult? hitTestResult;
+    if (localEvent is PointerDownEvent ||
+        localEvent is PointerSignalEvent ||
+        localEvent is PointerHoverEvent ||
+        localEvent is PointerPanZoomStartEvent) {
+      hitTestResult = HitTestResult();
+      hitTestInView(hitTestResult, localEvent.position, localEvent.viewId);
+      if (localEvent is PointerDownEvent || localEvent is PointerPanZoomStartEvent) {
+        _deviceHitTests[localEvent.pointer] = hitTestResult;
+      }
+    } else if (localEvent is PointerUpEvent ||
+        localEvent is PointerCancelEvent ||
+        localEvent is PointerPanZoomEndEvent) {
+      hitTestResult = _deviceHitTests.remove(localEvent.pointer);
+    } else if (localEvent.down || localEvent is PointerPanZoomUpdateEvent) {
+      hitTestResult = _deviceHitTests[localEvent.pointer];
+    }
+    if (hitTestResult != null) {
+      dispatcher.dispatchEvent(localEvent, hitTestResult);
     }
   }
 
@@ -3400,6 +3411,7 @@ class LiveTestWidgetsFlutterBinding extends TestWidgetsFlutterBinding {
   void postTest() {
     _testSourcedPointers.clear();
     _pendingTestPointerCancels.clear();
+    _deviceHitTests.clear();
     super.postTest();
     assert(!_expectingFrame);
     assert(_pendingFrame == null);
