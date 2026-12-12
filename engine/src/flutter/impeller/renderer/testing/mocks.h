@@ -250,6 +250,11 @@ class MockImpellerContext : public Context {
               (),
               (const, override));
 
+  MOCK_METHOD(std::shared_ptr<CompletionFence>,
+              CreateCompletionFence,
+              (),
+              (const, override));
+
   MOCK_METHOD(void,
               TrackPendingImageUpload,
               (const std::shared_ptr<CommandBufferSchedulingReceipt>& receipt),
@@ -311,6 +316,7 @@ class MockCapabilities : public Capabilities {
               SupportsVertexFormat,
               (VertexAttributeFormat),
               (const override));
+  MOCK_METHOD(bool, SupportsFloat16Formats, (), (const override));
   MOCK_METHOD(PixelFormat, GetDefaultColorFormat, (), (const, override));
   MOCK_METHOD(PixelFormat, GetDefaultStencilFormat, (), (const, override));
   MOCK_METHOD(PixelFormat, GetDefaultDepthStencilFormat, (), (const, override));

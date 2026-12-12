@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_builder.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
@@ -21,22 +20,25 @@ import 'package:flutter_tools/src/build_system/build_system.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/commands/build.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
+import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/application_package.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/macos/xcode.dart';
 import 'package:flutter_tools/src/project.dart';
-import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
 import 'package:test/fake.dart';
+import 'package:unified_analytics/unified_analytics.dart';
 
 import 'android_common.dart';
+import 'contexts.dart';
 import 'fake_process_manager.dart';
 import 'fakes.dart';
 
 BuildCommand createFakeBuildCommand({
+  Analytics? analytics,
   AndroidBuilder? androidBuilder,
   AndroidSdk? androidSdk,
   ApplicationPackageFactory? applicationPackageFactory,
@@ -44,6 +46,7 @@ BuildCommand createFakeBuildCommand({
   BuildSystem? buildSystem,
   Cache? cache,
   Config? config,
+  ExtensionBuildManager? extensionBuildManager,
   FeatureFlags? featureFlags,
   FileSystem? fileSystem,
   FileSystemUtils? fileSystemUtils,
@@ -54,7 +57,7 @@ BuildCommand createFakeBuildCommand({
   PlistParser? plistParser,
   ProcessManager? processManager,
   ProcessUtils? processUtils,
-  TemplatePathProvider? templatePathProvider,
+  TemplateLocator? templateLocator,
   TemplateRenderer? templateRenderer,
   AnsiTerminal? terminal,
   ToolContext? toolContext,
@@ -74,8 +77,8 @@ BuildCommand createFakeBuildCommand({
     xcodeProjectInterpreter: xcodeProjectInterpreter,
   );
   final Cache targetCache = cache ?? FakeCache();
-  final TemplatePathProvider targetTemplatePathProvider =
-      templatePathProvider ?? TemplatePathProvider(flutterRoot: targetCache.flutterRoot);
+  final TemplateLocator targetTemplateLocator =
+      templateLocator ?? TemplateLocator(flutterRoot: targetCache.flutterRoot);
   final ToolContext targetToolContext =
       toolContext ??
       FakeToolContext(
@@ -102,36 +105,36 @@ BuildCommand createFakeBuildCommand({
         ),
         terminal: terminal ?? FakeTerminal(),
       );
-  final command = BuildCommand(
-    androidBuilder: androidBuilder ?? FakeAndroidBuilder(),
-    androidContext: FakeAndroidContext(androidSdk: androidSdk),
-    appleContext: appleCtx,
-    buildSystem: buildSystem ?? FakeBuildSystem(),
-    featureFlags: targetFeatureFlags,
-    templatePathProvider: targetTemplatePathProvider,
-    templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
-    toolContext: targetToolContext,
-    verboseHelp: verboseHelp,
-  );
   final ApplicationPackageFactory packageFactory =
       applicationPackageFactory ??
       FakeIOSApplicationPackageFactory(
-        templatePathProvider: targetTemplatePathProvider,
+        templateLocator: targetTemplateLocator,
         toolContext: targetToolContext,
       );
-  command.applicationPackages = packageFactory;
-  for (final Command<void> subcommand in command.subcommands.values) {
-    if (subcommand is FlutterCommand) {
-      subcommand.applicationPackages = packageFactory;
-    }
-  }
-  return command;
+  final context = TestBuildCommandContext(
+    analytics: analytics,
+    androidBuilder: androidBuilder ?? FakeAndroidBuilder(),
+    androidContext: FakeAndroidContext(androidSdk: androidSdk),
+    androidSdk: androidSdk,
+    appleContext: appleCtx,
+    applicationPackageFactory: packageFactory,
+    buildSystem: buildSystem ?? FakeBuildSystem(),
+    extensionBuildManager: extensionBuildManager,
+    featureFlags: targetFeatureFlags,
+    fileSystemUtils: fileSystemUtils,
+    processUtils: processUtils,
+    templateLocator: targetTemplateLocator,
+    templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
+    terminal: terminal,
+    toolContext: targetToolContext,
+  );
+  return BuildCommand(context: context, verboseHelp: verboseHelp);
 }
 
 class FakeIOSApplicationPackageFactory extends Fake implements ApplicationPackageFactory {
-  FakeIOSApplicationPackageFactory({required this.templatePathProvider, required this.toolContext});
+  FakeIOSApplicationPackageFactory({required this.templateLocator, required this.toolContext});
 
-  final TemplatePathProvider templatePathProvider;
+  final TemplateLocator templateLocator;
   final ToolContext toolContext;
 
   @override
@@ -152,7 +155,7 @@ class FakeIOSApplicationPackageFactory extends Fake implements ApplicationPackag
       project.ios,
       'com.example.test',
       'Runner',
-      templatePathProvider: templatePathProvider,
+      templateLocator: templateLocator,
       toolContext: toolContext,
     );
   }

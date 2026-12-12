@@ -56,14 +56,14 @@ const protocolVersion = '0.6.1';
 ///
 /// It can be shutdown with a `daemon.shutdown` command (or by killing the
 /// process).
-class DaemonCommand extends FlutterCommand {
+class DaemonCommand extends FlutterCommand<FlutterCommandContext> {
   DaemonCommand({
     required this._androidContext,
     required this._assetBundleFactory,
     required this._buildSystem,
     required this._buildTargets,
     required this._devtoolsLauncher,
-    required super.toolContext,
+    required super.context,
     required this._xcode,
     this._androidWorkflow,
     super.applicationPackages,
@@ -79,6 +79,8 @@ class DaemonCommand extends FlutterCommand {
       valueHelp: 'port',
     );
   }
+
+  ToolContext get toolContext => context.toolContext;
 
   final AndroidContext _androidContext;
   final AssetBundleFactory _assetBundleFactory;
@@ -939,11 +941,12 @@ class AppDomain extends Domain {
     fs.currentDirectory = fs.directory(projectDirectory);
     final FlutterProject flutterProject = projectFactory.fromDirectory(fs.currentDirectory);
 
-    final FlutterDevice flutterDevice = await FlutterDevice.create(
-      device,
-      toolContext: toolContext,
+    final FlutterDevice flutterDevice = await device.createFlutterDevice(
       buildInfo: options.buildInfo,
-      target: target,
+      debuggingOptions: options,
+      flutterProject: flutterProject,
+      toolContext: toolContext,
+      urlTunneller: daemon.daemonDomain.exposeUrl,
       userIdentifier: userIdentifier,
     );
 

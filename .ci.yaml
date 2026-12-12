@@ -443,7 +443,7 @@ targets:
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
           {"dependency": "ninja", "version": "version:1.9.0"},
@@ -462,7 +462,7 @@ targets:
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
           {"dependency": "ninja", "version": "version:1.9.0"},
@@ -481,7 +481,7 @@ targets:
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
           {"dependency": "ninja", "version": "version:1.9.0"},
@@ -500,7 +500,7 @@ targets:
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
           {"dependency": "ninja", "version": "version:1.9.0"},
@@ -519,7 +519,7 @@ targets:
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
           {"dependency": "ninja", "version": "version:1.9.0"},
@@ -821,7 +821,7 @@ targets:
     properties:
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: framework_tests
       subshard: libraries
@@ -880,7 +880,7 @@ targets:
     properties:
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
           {"dependency": "ninja", "version": "version:1.9.0"}
@@ -911,7 +911,7 @@ targets:
     properties:
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: framework_tests
       subshard: widgets
@@ -1470,7 +1470,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "ninja", "version": "version:1.9.0"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
@@ -1498,7 +1498,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "ninja", "version": "version:1.9.0"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
@@ -1526,7 +1526,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "ninja", "version": "version:1.9.0"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
@@ -1554,7 +1554,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "ninja", "version": "version:1.9.0"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
@@ -1582,7 +1582,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "ninja", "version": "version:1.9.0"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
@@ -1610,7 +1610,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "ninja", "version": "version:1.9.0"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
@@ -1638,7 +1638,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "ninja", "version": "version:1.9.0"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
@@ -1666,7 +1666,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "ninja", "version": "version:1.9.0"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
@@ -1694,7 +1694,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "ninja", "version": "version:1.9.0"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
@@ -1725,7 +1725,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:baklava_v1"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "ninja", "version": "version:1.9.0"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
@@ -1752,7 +1752,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
           {"dependency": "cmake", "version": "build_id:8787856497187628321"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "ninja", "version": "version:1.9.0"},
           {"dependency": "open_jdk", "version": "version:17"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
@@ -1901,7 +1901,7 @@ targets:
          ["framework", "hostonly", "shard", "linux"]
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
 
   - name: Linux_android_emu_vulkan_stable android_engine_hcpp_tests
@@ -1913,7 +1913,7 @@ targets:
          ["framework", "hostonly", "shard", "linux"]
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
 
   - name: Linux_android_emu android_engine_opengles_tests
@@ -1926,7 +1926,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
 
@@ -1939,7 +1939,7 @@ targets:
          ["framework", "hostonly", "shard", "linux"]
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
 
   - name: Linux_android_emu android_hardware_smoke_opengles_tests
@@ -1952,7 +1952,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
 
@@ -1967,7 +1967,7 @@ targets:
          ["framework", "hostonly", "shard", "linux"]
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
 
   - name: Linux_android_emu android_hardware_smoke_opengles_instrumented_tests
@@ -1982,7 +1982,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
 
@@ -2072,7 +2072,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_long_running_tests
       subshard: "1_5"
@@ -2093,7 +2093,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_long_running_tests
       subshard: "2_5"
@@ -2114,7 +2114,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_long_running_tests
       subshard: "3_5"
@@ -2135,7 +2135,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_long_running_tests
       subshard: "4_5"
@@ -2156,7 +2156,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_long_running_tests
       subshard: "5_5"
@@ -2177,7 +2177,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_canvaskit_tests
       subshard: "1_8"
@@ -2199,7 +2199,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_canvaskit_tests
       subshard: "2_8"
@@ -2221,7 +2221,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_canvaskit_tests
       subshard: "3_8"
@@ -2243,7 +2243,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_canvaskit_tests
       subshard: "4_8"
@@ -2265,7 +2265,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_canvaskit_tests
       subshard: "5_8"
@@ -2287,7 +2287,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_canvaskit_tests
       subshard: "6_8"
@@ -2309,7 +2309,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_canvaskit_tests
       subshard: "7_8"
@@ -2331,7 +2331,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_canvaskit_tests
       subshard: "8_8"
@@ -2353,7 +2353,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_skwasm_tests
       subshard: "1_2"
@@ -2375,7 +2375,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_skwasm_tests
       subshard: "2_2"
@@ -2398,7 +2398,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_tool_tests
       subshard: "1_1"
@@ -3940,7 +3940,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: build_tests
@@ -3958,7 +3958,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: build_tests
@@ -3976,7 +3976,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: build_tests
@@ -3994,7 +3994,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: build_tests
@@ -4012,7 +4012,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: build_tests
@@ -4166,7 +4166,7 @@ targets:
       cpu: arm64 # https://github.com/flutter/flutter/issues/119880
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: framework_tests
       subshard: libraries
@@ -4195,7 +4195,7 @@ targets:
       cpu: arm64 # https://github.com/flutter/flutter/issues/119880
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: framework_tests
       subshard: impeller
@@ -4222,7 +4222,7 @@ targets:
     properties:
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"}
         ]
       shard: framework_tests
@@ -4253,7 +4253,7 @@ targets:
       cpu: arm64 # https://github.com/flutter/flutter/issues/119880
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: framework_tests
       subshard: widgets
@@ -4650,7 +4650,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: tool_integration_tests
@@ -4677,7 +4677,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: tool_integration_tests
@@ -4704,7 +4704,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: tool_integration_tests
@@ -4731,7 +4731,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: tool_integration_tests
@@ -4758,7 +4758,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: tool_integration_tests
@@ -4785,7 +4785,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: tool_integration_tests
@@ -4812,7 +4812,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: tool_integration_tests
@@ -4839,7 +4839,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: tool_integration_tests
@@ -4866,7 +4866,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: tool_integration_tests
@@ -4893,7 +4893,7 @@ targets:
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
           {"dependency": "ruby", "version": "ruby_3.1-pod_1.13"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
       shard: tool_integration_tests
@@ -5002,7 +5002,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_tool_tests
       subshard: "1_2"
@@ -5023,7 +5023,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_tool_tests
       subshard: "2_2"
@@ -5824,7 +5824,7 @@ targets:
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -5842,7 +5842,7 @@ targets:
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -5860,7 +5860,7 @@ targets:
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -5878,7 +5878,7 @@ targets:
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -5896,7 +5896,7 @@ targets:
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -5914,7 +5914,7 @@ targets:
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -5932,7 +5932,7 @@ targets:
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -5950,7 +5950,7 @@ targets:
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -5968,7 +5968,7 @@ targets:
         [
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -5994,7 +5994,7 @@ targets:
     properties:
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: framework_tests
       subshard: libraries
@@ -6022,7 +6022,7 @@ targets:
       test_timeout_secs: "3600" # 1 hour
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: framework_tests
       subshard: libraries
@@ -6051,7 +6051,7 @@ targets:
     properties:
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"}
         ]
       shard: framework_tests
@@ -6081,7 +6081,7 @@ targets:
       test_timeout_secs: "3600" # 1 hour
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"}
         ]
       shard: framework_tests
@@ -6111,7 +6111,7 @@ targets:
     properties:
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: framework_tests
       subshard: widgets
@@ -6139,7 +6139,7 @@ targets:
       test_timeout_secs: "3600" # 1 hour
       dependencies: >-
         [
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: framework_tests
       subshard: widgets
@@ -6534,7 +6534,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6560,7 +6560,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6586,7 +6586,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6612,7 +6612,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6638,7 +6638,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6664,7 +6664,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6690,7 +6690,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6716,7 +6716,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6742,7 +6742,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6768,7 +6768,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6794,7 +6794,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6820,7 +6820,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6846,7 +6846,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6872,7 +6872,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6898,7 +6898,7 @@ targets:
           {"dependency": "android_sdk", "version": "version:37v2"},
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
           {"dependency": "open_jdk", "version": "version:25.0.2"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"},
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"},
           {"dependency": "vs_build", "version": "version:vs2019"},
           {"dependency": "gradle_dists", "version": "8.4-bin:8.14-bin:9.3.1-bin:9.5.0-bin:9.5.0-all"}
         ]
@@ -6992,7 +6992,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_tool_tests
       subshard: "1_2"
@@ -7013,7 +7013,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "chrome_and_driver", "version": "version:145.0.7632.117"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       shard: web_tool_tests
       subshard: "2_2"
@@ -7167,7 +7167,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "vs_build", "version": "version:vs2019"},
-          {"dependency": "goldctl", "version": "git_revision:7f66c9b9efb2826e72c61bb2f50cdc20b635dea7"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       task_name: windows_engine_integration_golden_test
 
@@ -7181,7 +7181,7 @@ targets:
       dependencies: >-
         [
           {"dependency": "vs_build", "version": "version:vs2019"},
-          {"dependency": "goldctl", "version": "git_revision:c845c41b9b81bfcb11f2f0ab17b5b2386d634c31"}
+          {"dependency": "goldctl", "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"}
         ]
       task_name: windows_engine_integration_golden_test_feature_level_10_0
 
@@ -7498,7 +7498,6 @@ targets:
   - name: Linux windowing_test
     recipe: devicelab/devicelab_drone
     presubmit: true
-    bringup: true
     timeout: 60
     properties:
       xvfb: "1"
@@ -7511,6 +7510,23 @@ targets:
       tags: >
         ["devicelab", "hostonly", "linux"]
       task_name: windowing_test_linux
+
+  - name: Linux linux_semantics_test
+    recipe: devicelab/devicelab_drone
+    presubmit: true
+    bringup: true
+    timeout: 60
+    properties:
+      xvfb: "1"
+      dependencies: >-
+        [
+          {"dependency": "clang", "version": "git_revision:5d5aba78dbbee75508f01bcaa69aedb2ab79065a"},
+          {"dependency": "cmake", "version": "build_id:8787856497187628321"},
+          {"dependency": "ninja", "version": "version:1.9.0"}
+        ]
+      tags: >
+        ["devicelab", "hostonly", "linux"]
+      task_name: linux_semantics_test
 
   - name: Mac windowing_test
     recipe: devicelab/devicelab_drone

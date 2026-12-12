@@ -169,3 +169,8 @@ class LocalSignals implements Signals {
 
   bool _shouldExitFor(ProcessSignal signal) => exitSignals.contains(signal);
 }
+
+/// Provides access to [Signals].
+abstract interface class SignalsProvider {
+  Signals get signals;
+}

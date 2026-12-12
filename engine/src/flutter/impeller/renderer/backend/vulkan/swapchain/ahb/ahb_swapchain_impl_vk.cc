@@ -11,6 +11,7 @@
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/ahb_formats.h"
 #include "impeller/renderer/backend/vulkan/swapchain/ahb/external_semaphore_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/surface_vk.h"
+#include "impeller/renderer/backend/vulkan/swapchain/swapchain_vk.h"
 #include "impeller/toolkit/android/surface_transaction.h"
 #include "impeller/toolkit/android/surface_transaction_stats.h"
 
@@ -30,42 +31,22 @@ static TextureDescriptor ToSwapchainTextureDescriptor(
   return desc;
 }
 
-AHBFrameSynchronizerVK::AHBFrameSynchronizerVK(const vk::Device& device) {
-  auto acquire_res = device.createFenceUnique({});
-  if (acquire_res.result != vk::Result::eSuccess) {
-    VALIDATION_LOG << "Could not create synchronizer.";
-    return;
-  }
-  acquire = std::move(acquire_res.value);
-  is_valid = true;
-}
+AHBFrameSynchronizerVK::AHBFrameSynchronizerVK() = default;
 
 AHBFrameSynchronizerVK::~AHBFrameSynchronizerVK() = default;
 
-bool AHBFrameSynchronizerVK::IsValid() const {
-  return is_valid;
+void AHBFrameSynchronizerVK::ResetOnscreenState() {
+  has_onscreen = false;
+  final_cmd_buffer.reset();
+  pending_submission.Complete();
 }
 
-bool AHBFrameSynchronizerVK::WaitForFence(const vk::Device& device) {
-  if (!acquire_fence_pending) {
-    return true;
+void AHBFrameSynchronizerVK::WaitForFence() {
+  if (pending_frame_completion) {
+    pending_frame_completion->Wait();
+    pending_frame_completion.reset();
   }
-  if (auto result = device.waitForFences(
-          *acquire,                             // fence
-          true,                                 // wait all
-          std::numeric_limits<uint64_t>::max()  // timeout (ns)
-      );
-      result != vk::Result::eSuccess) {
-    VALIDATION_LOG << "Fence wait failed: " << vk::to_string(result);
-    return false;
-  }
-  acquire_fence_pending = false;
-  if (auto result = device.resetFences(*acquire);
-      result != vk::Result::eSuccess) {
-    VALIDATION_LOG << "Could not reset fence: " << vk::to_string(result);
-    return false;
-  }
-  return true;
+  ResetOnscreenState();
 }
 
 std::shared_ptr<AHBSwapchainImplVK> AHBSwapchainImplVK::Create(
@@ -94,13 +75,8 @@ AHBSwapchainImplVK::AHBSwapchainImplVK(
   transients_ = std::make_shared<SwapchainTransientsVK>(
       context, ToSwapchainTextureDescriptor(desc_), enable_msaa);
 
-  for (auto i = 0u; i < kMaxPendingPresents; i++) {
-    auto sync = std::make_unique<AHBFrameSynchronizerVK>(
-        ContextVK::Cast(*context.lock()).GetDeviceHolder()->GetDevice());
-    if (!sync->IsValid()) {
-      return;
-    }
-    frame_data_.push_back(std::move(sync));
+  for (auto i = 0u; i < kMaxFramesInFlight; i++) {
+    frame_data_.push_back(std::make_unique<AHBFrameSynchronizerVK>());
   }
 
   auto control = surface_control_.lock();
@@ -143,12 +119,20 @@ std::unique_ptr<Surface> AHBSwapchainImplVK::AcquireNextDrawable() {
     return nullptr;
   }
 
-  frame_index_ = (frame_index_ + 1) % kMaxPendingPresents;
-
-  if (!frame_data_[frame_index_]->WaitForFence(
-          ContextVK::Cast(*context).GetDevice())) {
+  // If too many presents are still waiting for their transaction to complete
+  // (e.g. the display is off), skip the frame instead of allocating another
+  // image.
+  const uint64_t last_present_id = next_present_id_ - 1;
+  const uint64_t outstanding_presents =
+      last_present_id -
+      last_completed_present_id_.load(std::memory_order_relaxed);
+  if (outstanding_presents >= kMaxOutstandingPresents) {
     return nullptr;
   }
+
+  frame_index_ = (frame_index_ + 1) % kMaxFramesInFlight;
+
+  frame_data_[frame_index_]->WaitForFence();
 
   if (!is_valid_) {
     return nullptr;
@@ -168,21 +152,18 @@ std::unique_ptr<Surface> AHBSwapchainImplVK::AcquireNextDrawable() {
     return nullptr;
   }
 
-#if IMPELLER_DEBUG
-  if (context) {
-    ContextVK::Cast(*context).GetGPUTracer()->MarkFrameStart();
-  }
-#endif  // IMPELLER_DEBUG
+  ContextVK::Cast(*context).GetGPUTracer()->MarkFrameStart();
 
+  size_t frame_index = frame_index_;
   auto surface = SurfaceVK::WrapSwapchainImage(
       transients_, pool_entry.texture,
-      [weak = weak_from_this(), texture = pool_entry.texture]() {
+      [weak = weak_from_this(), texture = pool_entry.texture, frame_index]() {
         auto thiz = weak.lock();
         if (!thiz) {
           VALIDATION_LOG << "Swapchain died before image could be presented.";
           return false;
         }
-        return thiz->Present(texture);
+        return thiz->Present(texture, frame_index);
       });
 
   if (!surface) {
@@ -193,13 +174,20 @@ std::unique_ptr<Surface> AHBSwapchainImplVK::AcquireNextDrawable() {
 }
 
 bool AHBSwapchainImplVK::Present(
-    const std::shared_ptr<AHBTextureSourceVK>& texture) {
+    const std::shared_ptr<AHBTextureSourceVK>& texture,
+    size_t frame_index) {
   fml::ScopedCleanupClosure mark_frame_end([&transients = transients_]() {
     auto context = transients->GetContext().lock();
     if (context) {
       ContextVK::Cast(*context).GetGPUTracer()->MarkFrameEnd();
     }
   });
+  if (frame_index >= frame_data_.size()) {
+    return false;
+  }
+  auto& sync = frame_data_[frame_index];
+  fml::ScopedCleanupClosure cancel_pending(
+      [&sync]() { sync->ResetOnscreenState(); });
 
   auto control = surface_control_.lock();
   if (!control || !control->IsValid()) {
@@ -212,12 +200,13 @@ bool AHBSwapchainImplVK::Present(
     return false;
   }
 
-  auto present_ready = SubmitSignalForPresentReady(texture);
+  auto present_ready = SubmitSignalForPresentReady(texture, frame_index);
 
   if (!present_ready) {
     VALIDATION_LOG << "Could not submit completion signal.";
     return false;
   }
+  cancel_pending.Release();
 
   android::SurfaceTransaction transaction =
       (cb_) ? cb_() : impeller::android::SurfaceTransaction();
@@ -242,12 +231,21 @@ bool AHBSwapchainImplVK::Present(
 
 void AHBSwapchainImplVK::AddFinalCommandBuffer(
     std::shared_ptr<CommandBuffer> cmd_buffer) {
-  frame_data_[frame_index_]->final_cmd_buffer = std::move(cmd_buffer);
+  auto& sync = frame_data_[frame_index_];
+  sync->final_cmd_buffer = std::move(cmd_buffer);
+  sync->has_onscreen = true;
+  // Record before RenderToTarget calls HostBuffer::Reset(), which runs before
+  // Present().
+  if (auto context = transients_->GetContext().lock()) {
+    sync->pending_submission = PendingGpuSubmission(
+        ContextVK::Cast(*context).GetMutableSubmissionTracker());
+  }
 }
 
 std::shared_ptr<ExternalSemaphoreVK>
 AHBSwapchainImplVK::SubmitSignalForPresentReady(
-    const std::shared_ptr<AHBTextureSourceVK>& texture) const {
+    const std::shared_ptr<AHBTextureSourceVK>& texture,
+    size_t frame_index) const {
   auto context = transients_->GetContext().lock();
   if (!context) {
     return nullptr;
@@ -258,11 +256,12 @@ AHBSwapchainImplVK::SubmitSignalForPresentReady(
     return nullptr;
   }
 
-  auto& sync = frame_data_[frame_index_];
-  auto command_buffer = sync->final_cmd_buffer;
-  if (!command_buffer) {
+  auto& sync = frame_data_[frame_index];
+  if (!sync->has_onscreen || !sync->final_cmd_buffer) {
     return nullptr;
   }
+  sync->has_onscreen = false;
+  auto command_buffer = sync->final_cmd_buffer;
   CommandBufferVK& command_buffer_vk = CommandBufferVK::Cast(*command_buffer);
   const auto command_encoder_vk = command_buffer_vk.GetCommandBuffer();
   if (!command_buffer_vk.EndCommandBuffer()) {
@@ -282,12 +281,15 @@ AHBSwapchainImplVK::SubmitSignalForPresentReady(
   submit_info.setPSignalSemaphores(&sync->present_ready->GetHandle());
   submit_info.setSignalSemaphoreCount(1);
 
-  auto result = ContextVK::Cast(*context).GetGraphicsQueue()->Submit(
-      submit_info, *sync->acquire);
-  if (result != vk::Result::eSuccess) {
+  const auto& context_vk = ContextVK::Cast(*context);
+  auto completion_event = SubmitSwapchainCommandBuffer(
+      context_vk, submit_info, std::move(sync->pending_submission));
+  if (!completion_event) {
     return nullptr;
   }
-  sync->acquire_fence_pending = true;
+  sync->pending_frame_completion = std::move(completion_event);
+  context_vk.GetGPUTracer()->ReleaseCommandBufferOnFence(context_vk,
+                                                         command_buffer_vk);
   return present_ready;
 }
 
@@ -388,8 +390,8 @@ void AHBSwapchainImplVK::OnTextureUpdatedOnSurfaceControl(
   // monotonic present ID so a superseded callback recycles its own dropped
   // texture directly instead of displacing the currently displayed texture.
   Lock lock(currently_displayed_texture_mutex_);
-  if (present_id > last_completed_present_id_) {
-    last_completed_present_id_ = present_id;
+  if (present_id > last_completed_present_id_.load(std::memory_order_relaxed)) {
+    last_completed_present_id_.store(present_id, std::memory_order_relaxed);
     auto old_texture = currently_displayed_texture_;
     currently_displayed_texture_ = std::move(texture);
     pool_->Push(std::move(old_texture), std::move(render_ready_fence));
