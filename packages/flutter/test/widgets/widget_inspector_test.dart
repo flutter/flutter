@@ -5362,6 +5362,126 @@ class _TestWidgetInspectorService extends TestWidgetInspectorService {
       skip: impellerEnabled,
     );
 
+    for (final restoreToInitial in <bool>[false, true]) {
+      testWidgets('Inspector screenshot supports Canvas.restoreToCount '
+          '(${restoreToInitial ? 'initial state' : 'different save depths'})', (
+        WidgetTester tester,
+      ) async {
+        final target = _RestoreToCountWidget(restoreToInitial: restoreToInitial);
+        await tester.pumpWidget(
+          Center(
+            child: RepaintBoundary(
+              child: SizedBox(
+                width: 12,
+                height: 4,
+                // The clip saves the main canvas before screenshot recording starts.
+                child: ClipRect(child: target),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+
+        final ui.Image? image = await service.screenshot(
+          tester.renderObject(find.byWidget(target)),
+          width: 12,
+          height: 4,
+        );
+        expect(image, isNotNull);
+        addTearDown(image!.dispose);
+        expect(image.width, 12);
+        expect(image.height, 4);
+        final ByteData? pixels = await tester.runAsync<ByteData?>(image.toByteData);
+        expect(pixels, isNotNull);
+        // A count above the current depth preserves the translation.
+        expect(pixels!.getUint32((image.width + 9) * 4), 0xFF0000FF);
+        // Restoring the saved state removes the translation.
+        expect(pixels.getUint32((image.width + 1) * 4), 0x00FF00FF);
+      });
+    }
+
+    testWidgets('Inspector screenshot clips and draws rounded superellipses', (
+      WidgetTester tester,
+    ) async {
+      final target = CustomPaint(
+        size: const Size(16, 16),
+        painter: _InspectorCanvasPainter((Canvas canvas, Size size) {
+          canvas.clipRSuperellipse(
+            RSuperellipse.fromRectAndRadius(
+              const Rect.fromLTWH(0, 0, 12, 12),
+              const Radius.circular(4),
+            ),
+            doAntiAlias: false,
+          );
+          canvas.drawRSuperellipse(
+            RSuperellipse.fromRectAndRadius(
+              const Rect.fromLTWH(4, 4, 12, 12),
+              const Radius.circular(4),
+            ),
+            Paint()..color = const Color(0xFFFF0000),
+          );
+        }),
+      );
+      final boundary = RepaintBoundary(child: target);
+      await tester.pumpWidget(Center(child: boundary));
+
+      final ui.Image? screenshot = await service.screenshot(
+        tester.renderObject(find.byWidget(target)),
+        width: 16,
+        height: 16,
+      );
+      expect(screenshot, isNotNull);
+      addTearDown(screenshot!.dispose);
+      final RenderRepaintBoundary renderBoundary = tester.renderObject(find.byWidget(boundary));
+      final ui.Image? regularImage = await tester.runAsync(renderBoundary.toImage);
+      expect(regularImage, isNotNull);
+      addTearDown(regularImage!.dispose);
+
+      for (final image in <ui.Image>[screenshot, regularImage]) {
+        final ByteData? pixels = await tester.runAsync<ByteData?>(image.toByteData);
+        expect(pixels, isNotNull);
+        expect(pixels!.getUint32((8 * image.width + 2) * 4), 0);
+        expect(pixels.getUint32((8 * image.width + 8) * 4), 0xFF0000FF);
+        expect(pixels.getUint32((8 * image.width + 14) * 4), 0);
+      }
+    });
+
+    testWidgets('Inspector screenshot uses the regular paint transform and clip bounds', (
+      WidgetTester tester,
+    ) async {
+      var paintCount = 0;
+      final target = CustomPaint(
+        size: const Size(16, 16),
+        painter: _InspectorCanvasPainter((Canvas canvas, Size size) {
+          // The clip, the transform, and the custom paint each save once.
+          expect(canvas.getSaveCount(), 4);
+          expect(canvas.getTransform(), Matrix4.diagonal3Values(2, 2, 1).storage);
+          expect(canvas.getLocalClipBounds(), const Rect.fromLTWH(0, 0, 8, 8));
+          expect(canvas.getDestinationClipBounds(), const Rect.fromLTWH(0, 0, 16, 16));
+          paintCount += 1;
+        }),
+      );
+      await tester.pumpWidget(
+        Center(
+          child: RepaintBoundary(
+            child: ClipRect(
+              child: Transform.scale(scale: 2, alignment: Alignment.topLeft, child: target),
+            ),
+          ),
+        ),
+      );
+      expect(paintCount, 1);
+
+      final ui.Image? screenshot = await service.screenshot(
+        tester.renderObject(find.byWidget(target)),
+        width: 16,
+        height: 16,
+      );
+      expect(screenshot, isNotNull);
+      addTearDown(screenshot!.dispose);
+      expect(paintCount, 2);
+    });
+
     group('layout explorer', () {
       const group = 'test-group';
 
@@ -6406,6 +6526,53 @@ void _addToKnownLocationsMap({
       );
     }
   });
+}
+
+class _InspectorCanvasPainter extends CustomPainter {
+  const _InspectorCanvasPainter(this.onPaint);
+
+  final void Function(Canvas, Size) onPaint;
+
+  @override
+  void paint(Canvas canvas, Size size) => onPaint(canvas, size);
+
+  @override
+  bool shouldRepaint(_InspectorCanvasPainter oldDelegate) => onPaint != oldDelegate.onPaint;
+}
+
+class _RestoreToCountWidget extends LeafRenderObjectWidget {
+  const _RestoreToCountWidget({required this.restoreToInitial});
+
+  final bool restoreToInitial;
+
+  @override
+  _RenderRestoreToCount createRenderObject(BuildContext context) =>
+      _RenderRestoreToCount(restoreToInitial: restoreToInitial);
+}
+
+class _RenderRestoreToCount extends RenderBox {
+  _RenderRestoreToCount({required this.restoreToInitial});
+
+  final bool restoreToInitial;
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.smallest;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final Canvas canvas = context.canvas;
+    final int saveCount = canvas.getSaveCount();
+    final Rect rect = offset & const Size(4, 4);
+    canvas.save();
+    canvas.translate(8, 0);
+    canvas.restoreToCount(saveCount + 2);
+    canvas.drawRect(rect, Paint()..color = const Color(0xFFFF0000));
+    canvas.restoreToCount(restoreToInitial ? 0 : saveCount);
+    canvas.drawRect(rect, Paint()..color = const Color(0xFF00FF00));
+  }
 }
 
 extension WidgetInspectorServiceExtension on WidgetInspectorService {
