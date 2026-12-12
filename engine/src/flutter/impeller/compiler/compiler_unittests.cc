@@ -182,6 +182,66 @@ TEST(CompilerTest, YFlipInjectionForGLESVertexShaders) {
       << mtl_vert;
 }
 
+TEST(CompilerTest, D3D11EmitsHLSLWithPredictableResourceNames) {
+  auto compile = [](const char* fixture_name, SourceType type) -> std::string {
+    std::shared_ptr<fml::Mapping> fixture =
+        flutter::testing::OpenFixtureAsMapping(fixture_name);
+    FML_CHECK(fixture);
+
+    SourceOptions options(fixture_name, type);
+    options.source_language = SourceLanguage::kGLSL;
+    options.target_platform = TargetPlatform::kD3D11;
+    options.working_directory = std::make_shared<fml::UniqueFD>(
+        flutter::testing::OpenFixturesDirectory());
+    options.entry_point_name = "main";
+
+    Reflector::Options reflector_options;
+    reflector_options.target_platform = TargetPlatform::kD3D11;
+    reflector_options.header_file_name = "d3d11_names.h";
+    reflector_options.shader_name = "shader";
+
+    Compiler compiler(fixture, options, reflector_options);
+    if (!compiler.IsValid()) {
+      return "";
+    }
+    auto sl = compiler.GetSLShaderSource();
+    if (!sl || !sl->GetMapping()) {
+      return "";
+    }
+    return std::string(reinterpret_cast<const char*>(sl->GetMapping()),
+                       sl->GetSize());
+  };
+
+  const std::string vert = compile("sample.vert", SourceType::kVertexShader);
+  ASSERT_FALSE(vert.empty());
+  // Uniform blocks are named after the block type and use explicit offsets.
+  EXPECT_NE(vert.find("cbuffer UniformBufferObject"), std::string::npos)
+      << vert;
+  EXPECT_NE(vert.find("packoffset(c0)"), std::string::npos) << vert;
+  // Column-major GLSL matrices map to row_major HLSL matrices.
+  EXPECT_NE(vert.find("row_major float4x4"), std::string::npos) << vert;
+  // Combined image samplers are split into a texture and a sampler state.
+  EXPECT_NE(vert.find("Texture2D<float4> world"), std::string::npos) << vert;
+  EXPECT_NE(vert.find("SamplerState _world_sampler"), std::string::npos)
+      << vert;
+  // Vertex inputs use TEXCOORD<location>.
+  EXPECT_NE(vert.find(": TEXCOORD0"), std::string::npos) << vert;
+  EXPECT_NE(vert.find(": SV_Position"), std::string::npos) << vert;
+  // Entry point is always `main`.
+  EXPECT_NE(vert.find(" main("), std::string::npos) << vert;
+  // Register assignment is left to the D3D compiler.
+  EXPECT_EQ(vert.find("register("), std::string::npos) << vert;
+  // No clip space fixups.
+  EXPECT_EQ(vert.find("gl_Position.z = "), std::string::npos) << vert;
+  EXPECT_EQ(vert.find("gl_Position.y = -"), std::string::npos) << vert;
+
+  const std::string frag = compile("sample.frag", SourceType::kFragmentShader);
+  ASSERT_FALSE(frag.empty());
+  EXPECT_NE(frag.find("cbuffer FragInfo"), std::string::npos) << frag;
+  EXPECT_NE(frag.find(": SV_Target0"), std::string::npos) << frag;
+  EXPECT_NE(frag.find(" main("), std::string::npos) << frag;
+}
+
 TEST(CompilerTest, YFlipInjectionHandlesEarlyReturnsInGLESVertexShader) {
   // `y_flip_early_return.vert` has an early `return` before main's implicit
   // exit; the wrap-main injection must flip on both paths.
