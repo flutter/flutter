@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:ui' show SemanticsHitTestBehavior;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/src/foundation/constants.dart';
 import 'package:flutter/widgets.dart';
@@ -3520,6 +3522,127 @@ void main() {
         expect(find.text('overlay child'), findsNothing);
       }
     });
+
+    List<SemanticsNode> collectTraversalChildren(WidgetTester tester) {
+      final result = <SemanticsNode>[];
+      void visit(SemanticsNode node) {
+        if (node.traversalChildIdentifier != null) {
+          result.add(node);
+        }
+        node.visitChildren((SemanticsNode child) {
+          visit(child);
+          return true;
+        });
+      }
+
+      visit(tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!);
+      return result;
+    }
+
+    // Regression test for https://github.com/flutter/flutter/issues/197880.
+    testWidgets('empty overlay child wrapper has transparent semantics hitTestBehavior', (
+      WidgetTester tester,
+    ) async {
+      final semantics = SemanticsTester(tester);
+      final controller = OverlayPortalController()..show();
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Overlay.wrap(
+            child: OverlayPortal(
+              controller: controller,
+              overlayChildBuilder: (BuildContext context) => const SizedBox.shrink(),
+              child: const Text('anchor'),
+            ),
+          ),
+        ),
+      );
+
+      final SemanticsNode wrapper = collectTraversalChildren(tester).single;
+      expect(wrapper.hasChildren, isFalse);
+      expect(wrapper.getSemanticsData().hitTestBehavior, SemanticsHitTestBehavior.transparent);
+
+      semantics.dispose();
+    });
+
+    // Regression test for https://github.com/flutter/flutter/issues/197880.
+    testWidgets(
+      'empty overlayChildLayoutBuilder wrapper has transparent semantics hitTestBehavior',
+      (WidgetTester tester) async {
+        final semantics = SemanticsTester(tester);
+        final controller = OverlayPortalController()..show();
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Overlay.wrap(
+              child: OverlayPortal.overlayChildLayoutBuilder(
+                controller: controller,
+                overlayChildBuilder: (BuildContext context, OverlayChildLayoutInfo info) =>
+                    const SizedBox.shrink(),
+                child: const Text('anchor'),
+              ),
+            ),
+          ),
+        );
+
+        final SemanticsNode wrapper = collectTraversalChildren(tester).single;
+        expect(wrapper.hasChildren, isFalse);
+        expect(wrapper.getSemanticsData().hitTestBehavior, SemanticsHitTestBehavior.transparent);
+
+        semantics.dispose();
+      },
+    );
+
+    testWidgets(
+      'overlay child wrapper stays transparent while overlay children keep their hitTestBehavior',
+      (WidgetTester tester) async {
+        final semantics = SemanticsTester(tester);
+        final controller = OverlayPortalController()..show();
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Overlay.wrap(
+              child: OverlayPortal(
+                controller: controller,
+                overlayChildBuilder: (BuildContext context) => Positioned(
+                  left: 10,
+                  top: 10,
+                  child: Column(
+                    children: <Widget>[
+                      const Text('tooltip'),
+                      Semantics(
+                        hitTestBehavior: SemanticsHitTestBehavior.opaque,
+                        child: const Text('opaque'),
+                      ),
+                    ],
+                  ),
+                ),
+                child: const Text('anchor'),
+              ),
+            ),
+          ),
+        );
+
+        final SemanticsNode wrapper = collectTraversalChildren(tester).single;
+        expect(wrapper.getSemanticsData().hitTestBehavior, SemanticsHitTestBehavior.transparent);
+
+        final SemanticsNode tooltipNode = semantics.nodesWith(label: 'tooltip').single;
+        expect(tooltipNode.parent, wrapper);
+        expect(tooltipNode.getSemanticsData().hitTestBehavior, SemanticsHitTestBehavior.defer);
+
+        final SemanticsNode opaqueChild = semantics.nodesWith(label: 'opaque').single;
+        expect(opaqueChild.parent!.parent, wrapper);
+        expect(
+          opaqueChild.parent!.getSemanticsData().hitTestBehavior,
+          SemanticsHitTestBehavior.opaque,
+        );
+
+        semantics.dispose();
+      },
+    );
   });
 
   testWidgets(

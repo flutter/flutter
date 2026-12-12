@@ -17,6 +17,7 @@
 library;
 
 import 'dart:collection';
+import 'dart:ui' as ui show SemanticsHitTestBehavior;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -2742,6 +2743,11 @@ final class _RenderDeferredLayoutBox extends RenderProxyBox
     super.describeSemanticsConfiguration(config);
     if (childIdentifier != null) {
       config.traversalChildIdentifier = childIdentifier;
+      // This full-overlay wrapper delegates all hit testing to its child.
+      // Marking it transparent prevents an empty overlay child from turning it
+      // into a full-screen leaf semantics node that intercepts pointer events
+      // on web.
+      config.hitTestBehavior = ui.SemanticsHitTestBehavior.transparent;
     }
   }
 
