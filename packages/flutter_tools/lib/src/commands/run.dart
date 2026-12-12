@@ -22,6 +22,7 @@ import '../base/time.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
+import '../compile.dart' show ResidentCompilerFactory;
 import '../context/android_context.dart';
 import '../context/apple_context.dart';
 import '../context/tool_context.dart';
@@ -43,7 +44,8 @@ import '../web/web_runner.dart';
 import 'daemon.dart';
 
 /// Shared logic between `flutter run` and `flutter drive` commands.
-abstract class RunCommandBase extends FlutterCommand with DeviceBasedDevelopmentArtifacts {
+abstract class RunCommandBase extends FlutterCommand
+    with PubAndToolingCommandMixin, TargetDevicesCommandMixin, DeviceBasedDevelopmentArtifacts {
   RunCommandBase({
     required this.assetBundleFactory,
     required this.buildSystem,
@@ -596,6 +598,10 @@ class RunCommand extends RunCommandBase {
   bool get stayResident => getValue(_resident);
   bool get awaitFirstFrameWhenTracing => getValue(_awaitFirstFrameWhenTracing);
 
+  /// Factory used to construct the resident compiler for each target device.
+  @protected
+  ResidentCompilerFactory get residentCompilerFactory => const ResidentCompilerFactory();
+
   @override
   Future<void> validateCommand() async {
     if (runningWithPrebuiltApplication) {
@@ -836,12 +842,16 @@ class RunCommand extends RunCommandBase {
       }
     }
 
+    final DebuggingOptions debuggingOptions = await createDebuggingOptions(
+      webDevServerConfig: webDevServerConfig,
+    );
     final flutterDevices = <FlutterDevice>[
       for (final Device device in devices!)
-        await FlutterDevice.create(
-          device,
+        await device.createFlutterDevice(
           buildInfo: buildInfo,
-          target: targetFile,
+          debuggingOptions: debuggingOptions,
+          flutterProject: project,
+          residentCompilerFactory: residentCompilerFactory,
           toolContext: toolContext,
           userIdentifier: userIdentifier,
         ),

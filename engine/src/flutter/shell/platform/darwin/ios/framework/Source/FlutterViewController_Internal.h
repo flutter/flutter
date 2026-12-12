@@ -10,14 +10,11 @@
 #import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterKeySecondaryResponder.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterKeyboardManager.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterRestorationPlugin.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTextInputPlugin.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterViewResponder.h"
 
-namespace flutter {
-class PlatformViewsController;
-}
+@class FlutterPlatformViewsController;
 
 FLUTTER_DARWIN_EXPORT
 // NOLINTNEXTLINE(readability-identifier-naming)
@@ -47,6 +44,18 @@ extern NSNotificationName const FlutterViewControllerShowHomeIndicator;
  *        of the app project is `false`.
  */
 @property(nonatomic, assign, readwrite) BOOL prefersStatusBarHidden;
+
+/**
+ * @brief How much of the top safe area inset the status bar accounts for, sampled on
+ *        iOS 26.0/26.0.1 while the status bar is visible.
+ *
+ *        On iOS 26.0 and 26.0.1, UIKit no longer reduces safeAreaInsets.top when the status
+ *        bar is hidden. |setViewportMetricsPaddings| subtracts this value to correct the
+ *        stale inset. It is 0 where the status bar is not the sole contributor to the inset,
+ *        such as on notch/Dynamic Island devices. Unused on iOS 26.1+, where UIKit updates
+ *        safeAreaInsets.top correctly again. Exposed for unit testing.
+ */
+@property(nonatomic, assign, readwrite) CGFloat statusBarInset;
 
 @property(nonatomic, readonly) FlutterPlatformViewsController* platformViewsController;
 
