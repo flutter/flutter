@@ -137,7 +137,8 @@ size_t TextContents::ComputeVertexData(
                                                 Point{0, 1}, Point{1, 1}};
 
   ISize atlas_size = atlas->GetTexture()->GetSize();
-  bool is_translation_scale = entity_offset_transform.IsTranslationScaleOnly();
+  const bool snap_to_pixels = frame->ShouldSnapGlyphsToPixels() &&
+                              entity_offset_transform.IsTranslationScaleOnly();
   Matrix basis_transform = entity_offset_transform.Basis();
 
   VS::PerVertexData vtx;
@@ -173,7 +174,7 @@ size_t TextContents::ComputeVertexData(
 
     // Adjust glyph position based on the subpixel rounding used by the font.
     //
-    // This value is really only used in the is_translation_scale case below,
+    // This value is really only used in the snap_to_pixels case below,
     // but that usage appears inside a pair of nested loops so we compute it
     // once here for the common case for use many times below.
     // For the other case, this is a fairly quick computation if we are
@@ -225,7 +226,7 @@ size_t TextContents::ComputeVertexData(
 
       for (const Point& point : unit_points) {
         Point position;
-        if (is_translation_scale) {
+        if (snap_to_pixels) {
           Point unrounded_glyph_position =
               // This is for RTL text.
               unscaled_basis * frame_bounds.glyph_bounds.GetLeftTop() +
@@ -317,7 +318,6 @@ bool TextContents::Render(const ContentContext& renderer,
   frame_info.mvp =
       Entity::GetShaderTransform(entity.GetShaderClipDepth(), pass, Matrix());
   const Matrix& entity_transform = entity.GetTransform();
-  bool is_translation_scale = entity_transform.IsTranslationScaleOnly();
 
   VS::BindFrameInfo(
       pass, renderer.GetTransientsDataBuffer().EmplaceUniform(frame_info));
@@ -341,7 +341,8 @@ bool TextContents::Render(const ContentContext& renderer,
       pass, renderer.GetTransientsDataBuffer().EmplaceUniform(frag_info));
 
   SamplerDescriptor sampler_desc;
-  if (is_translation_scale) {
+  if (frame_->ShouldSnapGlyphsToPixels() &&
+      entity_transform.IsTranslationScaleOnly()) {
     // When the transform is translation+scale only, we normally use nearest-
     // neighbor sampling for pixel-perfect text. However, if the X and Y
     // scales differ significantly (non-uniform / anisotropic scaling, e.g.
@@ -367,10 +368,12 @@ bool TextContents::Render(const ContentContext& renderer,
     }
   } else {
     // Currently, we only propagate the scale of the transform to the atlas
-    // renderer, so if the transform has more than just a translation, we turn
-    // on linear sampling to prevent crunchiness caused by the pixel grid not
-    // being perfectly aligned.
-    // The downside is that this slightly over-blurs rotated/skewed text.
+    // renderer. When the transform is not translation+scale only (e.g.
+    // rotation or skew), or when glyph pixel snapping is disabled, unsnapped
+    // quads can fall between texels. Turn on linear sampling to prevent
+    // crunchiness and smoothly interpolate coverage as glyphs move across the
+    // pixel grid.
+    // The downside is that this slightly over-blurs text.
     sampler_desc.min_filter = MinMagFilter::kLinear;
     sampler_desc.mag_filter = MinMagFilter::kLinear;
   }

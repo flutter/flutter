@@ -12,7 +12,6 @@
 #include "fml/logging.h"
 #include "impeller/typographer/backends/skia/text_frame_skia.h"
 #include "third_party/skia/include/core/SkMatrix.h"
-#include "third_party/skia/src/core/SkTextBlobPriv.h"  // nogncheck
 
 #ifdef IMPELLER_SUPPORTS_RENDERING
 #include "impeller/display_list/dl_text_impeller.h"
@@ -33,6 +32,18 @@ txt::FontStyle GetTxtFontStyle(SkFontStyle::Slant font_slant) {
              : txt::FontStyle::italic;
 }
 
+std::shared_ptr<DlText> MakeDlText(const sk_sp<SkTextBlob>& blob,
+                                   bool impeller_enabled,
+                                   bool snap_glyphs_to_pixels) {
+#ifdef IMPELLER_SUPPORTS_RENDERING
+  if (impeller_enabled) {
+    return DlTextImpeller::Make(
+        impeller::MakeTextFrameFromTextBlobSkia(blob, snap_glyphs_to_pixels));
+  }
+#endif
+  return DlTextSkia::Make(blob);
+}
+
 class DisplayListParagraphPainter : public skt::ParagraphPainter {
  public:
   //----------------------------------------------------------------------------
@@ -40,9 +51,9 @@ class DisplayListParagraphPainter : public skt::ParagraphPainter {
   ///
   /// @param      builder  The display list builder.
   /// @param[in]  dl_paints The paints referenced by ID in the `drawX` methods.
-  /// @param[in]  draw_path_effect  If true, draw path effects directly by
-  ///                               drawing multiple lines instead of providing
-  //                                a path effect to the paint.
+  /// @param[in]  impeller_enabled  Whether to record text for Impeller.
+  /// @param[in]  snap_glyphs_to_pixels  Whether Impeller may align glyphs to
+  ///                                    physical pixels.
   ///
   /// @note       Impeller does not (and will not) support path effects, but the
   ///             Skia backend does. That means that if we want to draw dashed
@@ -54,10 +65,12 @@ class DisplayListParagraphPainter : public skt::ParagraphPainter {
   ///             decision (i.e. with `#ifdef`) instead of a runtime option.
   DisplayListParagraphPainter(DisplayListBuilder* builder,
                               const std::vector<DlPaint>& dl_paints,
-                              bool impeller_enabled)
+                              bool impeller_enabled,
+                              bool snap_glyphs_to_pixels)
       : builder_(builder),
         dl_paints_(dl_paints),
-        impeller_enabled_(impeller_enabled) {}
+        impeller_enabled_(impeller_enabled),
+        snap_glyphs_to_pixels_(snap_glyphs_to_pixels) {}
 
   void drawTextBlob(const sk_sp<SkTextBlob>& blob,
                     SkScalar x,
@@ -70,32 +83,21 @@ class DisplayListParagraphPainter : public skt::ParagraphPainter {
     FML_DCHECK(paint_id < dl_paints_.size());
 
 #ifdef IMPELLER_SUPPORTS_RENDERING
-    if (impeller_enabled_) {
-      SkTextBlobRunIterator run(blob.get());
-      if (ShouldRenderAsPath(dl_paints_[paint_id])) {
-        SkPath path = skia::textlayout::Paragraph::GetPath(blob.get());
-        // If there is no path, this is an emoji and should be drawn as is,
-        // ignoring the color source.
-        if (path.isEmpty()) {
-          builder_->DrawText(DlTextImpeller::Make(
-                                 impeller::MakeTextFrameFromTextBlobSkia(blob)),
-                             x, y, dl_paints_[paint_id]);
-
-          return;
-        }
-
+    if (impeller_enabled_ && ShouldRenderAsPath(dl_paints_[paint_id])) {
+      SkPath path = skia::textlayout::Paragraph::GetPath(blob.get());
+      // If there is no path, this is an emoji and should be drawn as is,
+      // ignoring the color source.
+      if (!path.isEmpty()) {
         auto transformed = path.makeTransform(SkMatrix::Translate(
             x + blob->bounds().left(), y + blob->bounds().top()));
         builder_->DrawPath(DlPath(transformed), dl_paints_[paint_id]);
         return;
       }
-      builder_->DrawText(
-          DlTextImpeller::Make(impeller::MakeTextFrameFromTextBlobSkia(blob)),
-          x, y, dl_paints_[paint_id]);
-      return;
     }
 #endif  // IMPELLER_SUPPORTS_RENDERING
-    builder_->DrawText(DlTextSkia::Make(blob), x, y, dl_paints_[paint_id]);
+    builder_->DrawText(
+        MakeDlText(blob, impeller_enabled_, snap_glyphs_to_pixels_), x, y,
+        dl_paints_[paint_id]);
   }
 
   void drawTextShadow(const sk_sp<SkTextBlob>& blob,
@@ -112,18 +114,9 @@ class DisplayListParagraphPainter : public skt::ParagraphPainter {
       DlBlurMaskFilter filter(DlBlurStyle::kNormal, blur_sigma, false);
       paint.setMaskFilter(&filter);
     }
-    std::shared_ptr<DlText> text;
-#if IMPELLER_SUPPORTS_RENDERING
-    if (impeller_enabled_) {
-      text =
-          DlTextImpeller::Make(impeller::MakeTextFrameFromTextBlobSkia(blob));
-    } else {
-      text = DlTextSkia::Make(blob);
-    }
-#else
-    text = DlTextSkia::Make(blob);
-#endif
-    builder_->DrawText(text, x, y, paint);
+    builder_->DrawText(
+        MakeDlText(blob, impeller_enabled_, snap_glyphs_to_pixels_), x, y,
+        paint);
   }
 
   void drawRect(const SkRect& rect, const SkPaintOrID& paint) override {
@@ -202,16 +195,19 @@ class DisplayListParagraphPainter : public skt::ParagraphPainter {
   DisplayListBuilder* builder_;
   const std::vector<DlPaint>& dl_paints_;
   const bool impeller_enabled_;
+  const bool snap_glyphs_to_pixels_;
 };
 
 }  // anonymous namespace
 
 ParagraphSkia::ParagraphSkia(std::unique_ptr<skt::Paragraph> paragraph,
                              std::vector<flutter::DlPaint>&& dl_paints,
-                             bool impeller_enabled)
+                             bool impeller_enabled,
+                             bool snap_glyphs_to_pixels)
     : paragraph_(std::move(paragraph)),
       dl_paints_(dl_paints),
-      impeller_enabled_(impeller_enabled) {}
+      impeller_enabled_(impeller_enabled),
+      snap_glyphs_to_pixels_(snap_glyphs_to_pixels) {}
 
 double ParagraphSkia::GetMaxWidth() {
   return SkScalarToDouble(paragraph_->getMaxWidth());
@@ -298,7 +294,8 @@ void ParagraphSkia::Layout(double width) {
 }
 
 bool ParagraphSkia::Paint(DisplayListBuilder* builder, double x, double y) {
-  DisplayListParagraphPainter painter(builder, dl_paints_, impeller_enabled_);
+  DisplayListParagraphPainter painter(builder, dl_paints_, impeller_enabled_,
+                                      snap_glyphs_to_pixels_);
   paragraph_->paint(&painter, x, y);
   return true;
 }

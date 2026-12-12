@@ -31,7 +31,8 @@ class TextFrame {
   TextFrame(std::vector<TextRun>& runs,
             Rect bounds,
             bool has_color,
-            const PathCreator& path_creator = {});
+            const PathCreator& path_creator = {},
+            bool snap_glyphs_to_pixels = true);
 
   ~TextFrame();
 
@@ -76,6 +77,8 @@ class TextFrame {
   ///             be considered as part of the cache key.
   bool HasColor() const;
 
+  bool ShouldSnapGlyphsToPixels() const { return snap_glyphs_to_pixels_; }
+
   //----------------------------------------------------------------------------
   /// @brief      The type of atlas this run should be place in.
   ///
@@ -103,6 +106,7 @@ class TextFrame {
   Rect bounds_;
   bool has_color_ = false;
   const PathCreator path_creator_;
+  bool snap_glyphs_to_pixels_ = true;
   std::optional<bool> enable_gamma_correction_ = std::nullopt;
 };
 

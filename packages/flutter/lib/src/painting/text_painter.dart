@@ -642,6 +642,7 @@ class TextPainter {
     this._textWidthBasis = TextWidthBasis.parent,
     this._textHeightBehavior,
     this._hyphens = Hyphens.manual,
+    this._snapGlyphsToPixels = true,
   }) : assert(text == null || text.debugAssertIsValid()),
        assert(maxLines == null || maxLines > 0),
        assert(
@@ -1077,6 +1078,24 @@ class TextPainter {
     markNeedsLayout();
   }
 
+  /// {@template flutter.painting.textPainter.snapGlyphsToPixels}
+  /// Whether Impeller snaps axis-aligned glyphs to physical pixels.
+  ///
+  /// Defaults to true to keep text sharp. Set this to false to allow glyphs to
+  /// move smoothly between pixels during translation or scale animations. Text
+  /// may appear softer at fractional positions. This affects only painting and
+  /// is ignored by renderers other than Impeller.
+  /// {@endtemplate}
+  bool get snapGlyphsToPixels => _snapGlyphsToPixels;
+  bool _snapGlyphsToPixels;
+  set snapGlyphsToPixels(bool value) {
+    if (_snapGlyphsToPixels == value) {
+      return;
+    }
+    _snapGlyphsToPixels = value;
+    _rebuildParagraphForPaint = true;
+  }
+
   /// An ordered list of [TextBox]es that bound the positions of the placeholders
   /// in the paragraph.
   ///
@@ -1246,7 +1265,10 @@ class TextPainter {
   // Creates a ui.Paragraph using the current configurations in this class and
   // assign it to _paragraph.
   ui.Paragraph _createParagraph(InlineSpan text) {
-    final builder = ui.ParagraphBuilder(_createParagraphStyle());
+    final builder = ui.ParagraphBuilder(
+      _createParagraphStyle(),
+      snapGlyphsToPixels: snapGlyphsToPixels,
+    );
     text.build(builder, textScaler: textScaler, dimensions: _placeholderDimensions);
     assert(() {
       _debugMarkNeedsLayoutCallStack = null;
