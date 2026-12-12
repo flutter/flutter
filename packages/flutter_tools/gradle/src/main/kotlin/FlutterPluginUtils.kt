@@ -784,9 +784,9 @@ object FlutterPluginUtils {
             }
         }
 
-        // Wire the task to run before compilation.
-        project.tasks.named("preBuild").configure {
-            dependsOn(validateTask)
+        // Wire the task to run before each variant builds.
+        androidComponents.onVariants { variant ->
+            variant.lifecycleTasks.registerPreBuild(validateTask)
         }
     }
 

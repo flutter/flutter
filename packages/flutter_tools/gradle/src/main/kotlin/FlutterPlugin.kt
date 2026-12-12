@@ -749,8 +749,12 @@ class FlutterPlugin : Plugin<Project> {
                     buildMode.set(flutterBuildModeFor(variant))
                     destinationDir.set(project.layout.buildDirectory.dir("outputs/flutter-apk"))
                 }
-            // The variant API has no provider for the assemble task, so match it by name.
-            // `configureEach` realizes no tasks; `tasks.named(Spec)` is @Incubating in our API.
+            // The variant API has no hook for tasks that must finish before `assemble<Variant>`
+            // completes. `SingleArtifact.APK` + `toListenTo` wires `finalizedBy` onto the APK
+            // producer instead of `assemble<Variant>.dependsOn`, which races with user tasks
+            // hooking `assemble<Variant>` (`doLast`, `dependsOn`, `finalizedBy`) under
+            // `--configuration-cache` parallel execution. `configureEach` realizes no tasks;
+            // `tasks.named(Spec)` and `variant.computeTaskName` are @Incubating in our API.
             val assembleTaskName = "assemble${FlutterPluginUtils.capitalize(variant.name)}"
             project.tasks.configureEach {
                 if (name == assembleTaskName) {
