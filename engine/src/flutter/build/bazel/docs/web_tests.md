@@ -388,6 +388,16 @@ ran with felt's client (the fallbacks suites' five have none), every
 screenshot Chrome took had a baseline, and all matched theirs but those
 five.
 
+A change of rendering that has landed fails these comparisons, as it fails
+`felt test` on a developer's machine, until its images are accepted in
+Gold: the bots have sent the new images, and each trace's latest positive
+one is still the old. Gold's by-blame view lists such untriaged images with
+the commits that brought them, and a failing test's `actual.png` is one of
+them -- an image's digest in Gold is the MD5 of its pixels as 8-bit RGBA.
+The comparisons pass again at the first move of HEAD after the triage.
+(Seen in December 2026 with three `drawImageNine` screenshots of
+`image_golden_test`, the day their rendering changed.)
+
 `--no//build_defs/dart:golden_comparisons` turns the comparisons off: felt
 then looks for Gold, does not reach it from a test without the network, and
 compares nothing, and the baselines are not fetched. A set that could not be
