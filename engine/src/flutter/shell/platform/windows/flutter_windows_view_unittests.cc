@@ -1135,6 +1135,54 @@ TEST(FlutterWindowsViewTest, WindowResizeRace) {
   view->OnFramePresented();
 }
 
+// A resize can time out before a frame of the new size arrives, for example
+// when the window is resized before its view has any content. If the window
+// then returns to the surface's size, frames of that size must be presentable.
+// Regression test for: https://github.com/flutter/flutter/issues/186948
+TEST(FlutterWindowsViewTest, WindowResizeBackToSurfaceSizeAfterTimeout) {
+  auto windows_proc_table = std::make_shared<NiceMock<MockWindowsProcTable>>();
+  std::unique_ptr<FlutterWindowsEngine> engine =
+      GetTestEngine(windows_proc_table);
+
+  EngineModifier engine_modifier(engine.get());
+  engine_modifier.embedder_api().PostRenderThreadTask = MOCK_ENGINE_PROC(
+      PostRenderThreadTask,
+      ([](auto engine, VoidCallback callback, void* user_data) {
+        callback(user_data);
+        return kSuccess;
+      }));
+
+  auto egl_manager = std::make_unique<egl::MockManager>();
+  auto surface = std::make_unique<egl::MockWindowSurface>(100, 100);
+
+  // The surface already has the final size, so it is never recreated.
+  EXPECT_CALL(*egl_manager.get(), CreateWindowSurface).Times(0);
+  EXPECT_CALL(*surface.get(), IsValid).WillRepeatedly(Return(true));
+  EXPECT_CALL(*surface.get(), Destroy).WillOnce(Return(true));
+
+  std::unique_ptr<FlutterWindowsView> view =
+      engine->CreateView(std::make_unique<NiceMock<MockWindowBindingHandler>>(),
+                         /*is_sized_to_content=*/false, BoxConstraints(),
+                         /*allow_implicit_view=*/true);
+
+  ViewModifier view_modifier{view.get()};
+  engine_modifier.SetEGLManager(std::move(egl_manager));
+  view_modifier.SetSurface(std::move(surface));
+
+  // No frame arrives, so this resize times out and stays pending.
+  EXPECT_FALSE(view->OnWindowSizeChanged(500, 500));
+
+  // The window returns to the surface's size before any frame is generated.
+  EXPECT_TRUE(view->OnWindowSizeChanged(100, 100));
+
+  // A frame of the abandoned size is still rejected.
+  EXPECT_FALSE(view->OnFrameGenerated(500, 500));
+
+  // A frame of the current size completes the resize.
+  EXPECT_TRUE(view->OnFrameGenerated(100, 100));
+  view->OnFramePresented();
+}
+
 // Window resize should succeed even if the render surface could not be created
 // even though EGL initialized successfully.
 TEST(FlutterWindowsViewTest, WindowResizeInvalidSurface) {
