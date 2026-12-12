@@ -927,6 +927,121 @@ name: my_app
     );
   });
 
+  group('Hot reload with --start-paused', () {
+    // With --start-paused, DWDS pauses the app at the end of a hot reload and
+    // finishes the reload only once the app is resumed.
+    // https://github.com/flutter/flutter/issues/189432
+    Future<void> hotReload({
+      required bool pause,
+      FakeVmServiceRequest? resume,
+      bool webServerDevice = false,
+      int expectedCode = 0,
+      bool expectedFatal = false,
+    }) async {
+      final logger = BufferLogger.test();
+      final residentWebRunner = setUpResidentRunner(
+        flutterDevice,
+        logger: logger,
+        systemClock: SystemClock.fixed(DateTime(2001)),
+        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug, startPaused: true),
+      ) as ResidentWebRunner;
+      fakeVmServiceHost = FakeVmServiceHost(
+        requests: <VmServiceExpectation>[
+          ...kStartPausedAndAttachExpectations,
+          FakeVmServiceRequest(method: 'getVM', jsonResponse: fakeVM.toJson()),
+          const FakeVmServiceRequest(
+            method: kReloadSourcesServiceName,
+            args: <String, Object>{'isolateId': '1'},
+            jsonResponse: <String, Object>{'type': 'ReloadReport', 'success': true},
+          ),
+          ?resume,
+          if (expectedCode == 0)
+            const FakeVmServiceRequest(
+              method: 'ext.flutter.reassemble',
+              jsonResponse: <String, Object>{'type': 'ReloadReport', 'success': true},
+            ),
+        ],
+      );
+      setupMocks();
+      final chromiumLauncher = TestChromiumLauncher();
+      chromiumLauncher.setInstance(
+        Chromium(
+          1,
+          chromeConnection,
+          chromiumLauncher: chromiumLauncher,
+          process: FakeProcess(),
+          logger: logger,
+        ),
+      );
+      flutterDevice.device = webServerDevice
+          ? WebServerDevice(logger: logger)
+          : GoogleChromeDevice(
+              fileSystem: fileSystem,
+              chromiumLauncher: chromiumLauncher,
+              logger: BufferLogger.test(),
+              platform: FakePlatform(),
+              processManager: FakeProcessManager.any(),
+            );
+      webDevFS.report = UpdateFSReport(success: true);
+      final connectionInfoCompleter = Completer<DebugConnectionInfo>();
+      unawaited(residentWebRunner.run(connectionInfoCompleter: connectionInfoCompleter));
+      await connectionInfoCompleter.future;
+
+      final OperationResult result = await residentWebRunner.restart(pause: pause);
+
+      expect(result.code, expectedCode);
+      expect(result.fatal, expectedFatal);
+      if (expectedCode == 0) {
+        expect(logger.statusText, contains('Reloaded application in'));
+      }
+      expect(fakeVmServiceHost.hasRemainingExpectations, isFalse);
+    }
+
+    const resumeRequest = FakeVmServiceRequest(
+      method: 'resume',
+      args: <String, Object>{'isolateId': '1'},
+      jsonResponse: <String, Object>{'type': 'Success'},
+    );
+
+    test('resumes the app unless the caller asks to pause', () async {
+      await hotReload(pause: false, resume: resumeRequest);
+    });
+
+    test('leaves the app paused when the caller asks to pause', () async {
+      await hotReload(pause: true);
+    });
+
+    test('completes if another client resumed the app first', () async {
+      await hotReload(
+        pause: false,
+        resume: FakeVmServiceRequest(
+          method: 'resume',
+          args: const <String, Object>{'isolateId': '1'},
+          error: FakeRPCError(code: vm_service.RPCErrorKind.kIsolateMustBePaused.code),
+        ),
+      );
+    });
+
+    test('fails instead of hanging if resuming the app fails', () async {
+      await hotReload(
+        pause: false,
+        resume: FakeVmServiceRequest(
+          method: 'resume',
+          args: const <String, Object>{'isolateId': '1'},
+          error: FakeRPCError(code: vm_service.RPCErrorKind.kInternalError.code),
+        ),
+        expectedCode: 1,
+        expectedFatal: true,
+      );
+    });
+
+    test('does not resume the app over the DWDS WebSocket connection', () async {
+      // DWDS does not pause after a hot reload over its WebSocket connection,
+      // where resuming would run main() if the debugger has not done so yet.
+      await hotReload(pause: false, webServerDevice: true);
+    });
+  });
+
   test('Can hot reload and evict dirty assets/shaders', () async {
     final logger = BufferLogger.test();
     final ResidentRunner residentWebRunner = setUpResidentRunner(
