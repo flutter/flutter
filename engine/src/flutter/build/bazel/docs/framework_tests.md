@@ -364,8 +364,8 @@ tracing_tests', stocks', vitool's, integration_ui's, the gallery's (16 files,
 multiple_windows' (a package outside the pub workspace: its dependencies
 named as `roots`, since the lock's tables do not know them) -- every
 `flutter test` tree of the framework_tests shard a Linux host runs -- plus
-the Impeller, no-tracking and release/profile runs (together 1,659 test
-files in the 2,050 tests of `//:framework_tests`, by query on 2026-12-10;
+the Impeller, no-tracking and release/profile runs (together 1,661 test
+files in the 2,052 tests of `//:framework_tests`, by query on 2026-12-11;
 the cases were last summed in October, 22,676 over the 1,644 files of
 then),
 flutter_tools' general shard (280 files) and commands shard (the hermetic
@@ -377,7 +377,7 @@ shard (25, with the network; one file is macOS's), its web shard
 without a signing identity, 7 whole with one -- "The recipe's universal
 Apple archives"),
 and the pure-Dart trees (dev/bots, devicelab, packages_autoroller,
-flutter_analyzer_plugin, snippets, gen_defaults, gen_keycodes,
+flutter_analyzer_plugin, snippets, gen_keycodes,
 fuchsia_remote_debug_protocol). Left out by name: web-only files (the
 batches in a browser run them: "The framework's tests in a browser"); on a
 Linux host the one macOS-only file (`@TestOn`, which a BUILD file cannot
