@@ -267,6 +267,11 @@ abstract class FocusTraversalPolicy with Diagnosticable {
       }
     }
     final bool nodeHadPrimaryFocus = node.hasPrimaryFocus;
+    final FocusScopeNode? nearestScope = node.nearestScope;
+    final _TraversalScan? replay = nearestScope == null ? null : _traversalScans[nearestScope];
+    if (replay?._dispatching == true) {
+      replay!._expected = node;
+    }
     requestFocusCallback(
       node,
       alignmentPolicy: alignmentPolicy,
@@ -625,7 +630,7 @@ abstract class FocusTraversalPolicy with Diagnosticable {
   bool _moveFocus(FocusNode currentNode, {required bool forward, bool allowScroll = true}) {
     final FocusScopeNode nearestScope = currentNode.nearestScope!;
     final _TraversalScan? scan = _traversalScans[nearestScope];
-    if (scan != null) {
+    if (scan != null && !scan._dispatching) {
       if (nearestScope.traversalEdgeBehavior == TraversalEdgeBehavior.stop ||
           nearestScope.traversalEdgeBehavior == TraversalEdgeBehavior.leaveFlutterView) {
         scan.cancel();
@@ -634,12 +639,15 @@ abstract class FocusTraversalPolicy with Diagnosticable {
         }
         return false;
       }
-      if (identical(scan.policy, this) && scan.forward == forward && scan.isPending(currentNode)) {
-        return true;
-      }
-      if (scan.forward == forward && scan.isValid) {
-        scan.advance();
-        return true;
+      if (scan.isPending(currentNode) || scan.isValid) {
+        if (!scan._awaitingFrame && !scan._finishing) {
+          if (scan.forward == forward) {
+            scan.advance();
+            return true;
+          }
+        } else {
+          return scan.enqueue(forward);
+        }
       }
       scan.cancel();
     }
@@ -866,6 +874,7 @@ abstract class FocusTraversalPolicy with Diagnosticable {
       group: FocusTraversalGroup._getGroupNode(focusedChild),
       scopePolicy: FocusTraversalGroup.maybeOfNode(scope),
       origin: focusedChild,
+      originOrder: this is OrderedTraversalPolicy ? FocusTraversalOrder.maybeOf(context) : null,
       fallback: fallback,
       externalOrder: <WeakReference<FocusNode>>[
         for (final FocusNode node in sortedNodes)
@@ -894,6 +903,7 @@ class _TraversalScan {
     required this.group,
     required this.scopePolicy,
     required FocusNode origin,
+    required this.originOrder,
     required FocusNode? fallback,
     required this.externalOrder,
     required ScrollableState scrollable,
@@ -922,6 +932,7 @@ class _TraversalScan {
   final WeakReference<ScrollPosition> position;
   final WeakReference<RenderAbstractViewport> viewport;
   final WeakReference<FocusNode> origin;
+  final FocusOrder? originOrder;
   final WeakReference<FocusNode>? fallback;
   final List<WeakReference<FocusNode>> externalOrder;
   final bool forward;
@@ -935,6 +946,11 @@ class _TraversalScan {
   var _awaitingFrame = false;
   var _remaining = 0;
   var _jumpNotifications = 0;
+  static const int _queueLimit = 32;
+  final List<bool> _queued = <bool>[];
+  bool _finishing = false;
+  bool _dispatching = false;
+  FocusNode? _expected;
 
   bool isPending(FocusNode node) =>
       _active && identical(origin.target, node) && node.hasPrimaryFocus;
@@ -944,7 +960,7 @@ class _TraversalScan {
     final ScrollPosition? currentPosition = position.target;
     return _active &&
         scope.context?.mounted == true &&
-        scope.hasPrimaryFocus &&
+        (scope.hasPrimaryFocus || (_finishing && (_expected?.hasFocus ?? false))) &&
         state != null &&
         state.mounted &&
         currentPosition != null &&
@@ -971,9 +987,69 @@ class _TraversalScan {
   }
 
   void _focusChanged() {
-    if (!scope.hasPrimaryFocus) {
+    if (!scope.hasPrimaryFocus && !(_finishing && (_expected?.hasFocus ?? false))) {
       cancel();
     }
+  }
+
+  bool enqueue(bool direction) {
+    if (_queued.length >= _queueLimit) {
+      return false;
+    }
+    _queued.add(direction);
+    return true;
+  }
+
+  void _finish(FocusNode target) {
+    _finishing = true;
+    _expected = target;
+    _jumping = true;
+    _jumpNotifications = 0;
+    policy._requestTabTraversalFocus(
+      target,
+      alignmentPolicy: forward
+          ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+          : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      forward: forward,
+    );
+    _jumping = false;
+    _scheduleReplay();
+  }
+
+  void _scheduleReplay() {
+    SchedulerBinding.instance.addPostFrameCallback((Duration timeStamp) {
+      if (!isValid || !(_expected?.hasFocus ?? false)) {
+        cancel();
+        return;
+      }
+      if (_queued.isEmpty) {
+        cancel();
+        return;
+      }
+      final bool direction = _queued.removeAt(0);
+      final FocusNode current = FocusManager.instance.primaryFocus!;
+      _expected = null;
+      _dispatching = true;
+      _jumping = true;
+      _jumpNotifications = 0;
+      final bool moved = direction ? current.nextFocus() : current.previousFocus();
+      _jumping = false;
+      _dispatching = false;
+      final _TraversalScan? next = FocusTraversalPolicy._traversalScans[scope];
+      if (!identical(next, this)) {
+        if (_active && next != null) {
+          next._queued.addAll(_queued);
+        }
+        cancel();
+        return;
+      }
+      if (!moved || !_active || _expected == null) {
+        cancel();
+        return;
+      }
+      _scheduleReplay();
+    }, debugLabel: 'FocusTraversalPolicy.replayScan');
+    SchedulerBinding.instance.ensureVisualUpdate();
   }
 
   void _positionChanged() {
@@ -1064,21 +1140,57 @@ class _TraversalScan {
       candidates.add(representative);
     }
     if (candidates.isNotEmpty) {
+      if (!_externalOrderUnchanged(state)) {
+        cancel();
+        return;
+      }
+      final FocusNode? original = origin.target;
+      final FocusNode? outside = fallback?.target;
+      final Set<FocusNode> candidateSet = candidates.toSet();
+      if (original?.context?.mounted == true && original!.enclosingScope == scope) {
+        candidateSet.add(original);
+      }
+      if (outside?.context?.mounted == true &&
+          outside!.canRequestFocus &&
+          !outside.skipTraversal &&
+          outside.enclosingScope == scope) {
+        candidateSet.add(outside);
+      }
       final List<FocusNode> sorted = FocusTraversalPolicy._sortAllDescendants(
         scope,
         scope,
-        candidates: candidates.toSet(),
+        candidates: candidateSet,
       );
-      if (sorted.isNotEmpty) {
-        final FocusNode target = forward ? sorted.first : sorted.last;
-        cancel();
-        policy._requestTabTraversalFocus(
-          target,
-          alignmentPolicy: forward
-              ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
-              : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-          forward: forward,
-        );
+      final int originIndex = original == null ? -1 : sorted.indexOf(original);
+      final Iterable<FocusNode> ordered = forward ? sorted : sorted.reversed;
+      final Iterable<FocusNode> eligible = ordered.where((FocusNode node) {
+        if (identical(node, original)) {
+          return false;
+        }
+        if (originIndex >= 0) {
+          final int index = sorted.indexOf(node);
+          return forward ? index > originIndex : index < originIndex;
+        }
+        if (policy is OrderedTraversalPolicy &&
+            identical(FocusTraversalGroup._getGroupNode(node), group)) {
+          final FocusOrder? order = FocusTraversalOrder.maybeOf(node.context!);
+          if (originOrder != null &&
+              order != null &&
+              originOrder.runtimeType == order.runtimeType) {
+            final int comparison = order.compareTo(originOrder!);
+            return forward ? comparison >= 0 : comparison <= 0;
+          }
+          if (originOrder == null && order != null) {
+            return !forward;
+          }
+          if (originOrder != null && order == null) {
+            return forward;
+          }
+        }
+        return true;
+      });
+      if (eligible.isNotEmpty) {
+        _finish(eligible.first);
         return;
       }
     }
@@ -1097,14 +1209,7 @@ class _TraversalScan {
           next!.canRequestFocus &&
           !next.skipTraversal &&
           identical(next.enclosingScope, scope)) {
-        cancel();
-        policy._requestTabTraversalFocus(
-          next,
-          alignmentPolicy: forward
-              ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
-              : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-          forward: forward,
-        );
+        _finish(next);
         return;
       }
       if (scope.traversalEdgeBehavior == TraversalEdgeBehavior.parentScope) {
@@ -1129,8 +1234,18 @@ class _TraversalScan {
         if (isValid &&
             identical(state.position, currentPosition) &&
             (currentPosition.pixels - initialOffset).abs() <= precisionErrorTolerance) {
-          cancel();
-          policy._moveFocus(scope, forward: forward, allowScroll: false);
+          _finishing = true;
+          _dispatching = true;
+          _jumping = true;
+          _jumpNotifications = 0;
+          final bool moved = policy._moveFocus(scope, forward: forward, allowScroll: false);
+          _jumping = false;
+          _dispatching = false;
+          if (_active && moved && _expected != null) {
+            _scheduleReplay();
+          } else {
+            cancel();
+          }
         } else {
           cancel();
         }

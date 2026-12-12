@@ -2205,6 +2205,213 @@ void main() {
       expect(nodes[2].hasPrimaryFocus, isTrue);
     });
 
+    for (final (bool externalFallback, bool sparse) in <(bool, bool)>[
+      (false, false),
+      (false, true),
+      (true, false),
+      (true, true),
+    ]) {
+      testWidgets(
+        'Sparse ordered scan respects origin and fallback, external=$externalFallback sparse=$sparse',
+        (WidgetTester tester) async {
+          final origin = FocusNode();
+          final earlier = FocusNode();
+          final later = FocusNode();
+          final fallback = FocusNode();
+          for (final node in <FocusNode>[origin, earlier, later, fallback]) {
+            addTearDown(node.dispose);
+          }
+          await tester.pumpWidget(
+            TestWidgetsApp(
+              home: FocusTraversalGroup(
+                policy: OrderedTraversalPolicy(),
+                child: FocusScope(
+                  child: Column(
+                    children: <Widget>[
+                      SizedBox(
+                        height: 300,
+                        child: ListView.builder(
+                          cacheExtent: 0,
+                          itemExtent: 100,
+                          itemCount: 8,
+                          itemBuilder: (BuildContext context, int index) {
+                            final FocusNode? node = index == 2
+                                ? origin
+                                : index == (sparse ? 5 : 3)
+                                ? earlier
+                                : index == (sparse ? 6 : 4)
+                                ? later
+                                : null;
+                            if (node == null) {
+                              return const SizedBox.expand();
+                            }
+                            final double order = identical(node, origin)
+                                ? 10
+                                : identical(node, earlier)
+                                ? (externalFallback ? 100 : 1)
+                                : 20;
+                            return FocusTraversalOrder(
+                              order: NumericFocusOrder(order),
+                              child: Focus(focusNode: node, child: const SizedBox.expand()),
+                            );
+                          },
+                        ),
+                      ),
+                      if (externalFallback)
+                        FocusTraversalOrder(
+                          order: const NumericFocusOrder(11),
+                          child: Focus(focusNode: fallback, child: const SizedBox(height: 50)),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          origin.requestFocus();
+          await tester.pump();
+          expect(origin.nextFocus(), isTrue);
+          await tester.pumpAndSettle();
+          expect((externalFallback ? fallback : later).hasPrimaryFocus, isTrue);
+        },
+      );
+    }
+
+    testWidgets('Pending sparse scan replays repeated Tab actions', (WidgetTester tester) async {
+      final nodes = List<FocusNode>.generate(3, (_) => FocusNode());
+      for (final node in nodes) {
+        addTearDown(node.dispose);
+      }
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Center(
+            child: SizedBox(
+              height: 300,
+              child: ListView.builder(
+                cacheExtent: 0,
+                itemExtent: 100,
+                itemCount: 8,
+                itemBuilder: (BuildContext context, int index) => index >= 2 && index <= 4
+                    ? Focus(focusNode: nodes[index - 2], child: const SizedBox.expand())
+                    : const SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+      );
+      nodes[0].requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(nodes[2].hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('Queued sparse traversal stays bounded on an infinite list', (
+      WidgetTester tester,
+    ) async {
+      final node = FocusNode();
+      final scope = FocusScopeNode();
+      addTearDown(node.dispose);
+      addTearDown(scope.dispose);
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: FocusScope(
+            node: scope,
+            child: Center(
+              child: SizedBox(
+                height: 300,
+                child: ListView.builder(
+                  cacheExtent: 0,
+                  itemExtent: 100,
+                  itemBuilder: (BuildContext context, int index) => index == 2
+                      ? Focus(focusNode: node, child: const SizedBox.expand())
+                      : const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      node.requestFocus();
+      await tester.pump();
+      expect(node.nextFocus(), isTrue);
+      for (var i = 0; i < 32; i++) {
+        expect(node.nextFocus(), isTrue);
+      }
+      expect(node.nextFocus(), isFalse);
+      await tester.pumpAndSettle();
+      expect(scope.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('Queued reverse traversal returns to the original item', (
+      WidgetTester tester,
+    ) async {
+      final nodes = List<FocusNode>.generate(2, (_) => FocusNode());
+      for (final node in nodes) {
+        addTearDown(node.dispose);
+      }
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Center(
+            child: SizedBox(
+              height: 300,
+              child: ListView.builder(
+                cacheExtent: 0,
+                itemExtent: 100,
+                itemCount: 8,
+                itemBuilder: (BuildContext context, int index) => index == 2 || index == 3
+                    ? Focus(focusNode: nodes[index - 2], child: const SizedBox.expand())
+                    : const SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+      );
+      nodes[0].requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(nodes[0].hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('Queued traversal survives a second sparse scan', (WidgetTester tester) async {
+      final nodes = List<FocusNode>.generate(4, (_) => FocusNode());
+      for (final node in nodes) {
+        addTearDown(node.dispose);
+      }
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Center(
+            child: SizedBox(
+              height: 300,
+              child: ListView.builder(
+                cacheExtent: 0,
+                itemExtent: 100,
+                itemCount: 12,
+                itemBuilder: (BuildContext context, int index) {
+                  final int node = <int>[2, 4, 7, 8].indexOf(index);
+                  return node < 0
+                      ? const SizedBox.expand()
+                      : Focus(focusNode: nodes[node], child: const SizedBox.expand());
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      nodes[0].requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(nodes[3].hasPrimaryFocus, isTrue);
+    });
+
     testWidgets('Backward traversal crosses multiple screens without focusable items', (
       WidgetTester tester,
     ) async {
@@ -2286,7 +2493,6 @@ void main() {
         await tester.pump();
         if (direct) {
           expect(first.nextFocus(), isTrue);
-          expect(first.nextFocus(), isTrue);
         } else {
           await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         }
@@ -2350,6 +2556,7 @@ void main() {
         first.requestFocus();
         await tester.pump();
         expect(first.nextFocus(), isTrue);
+        expect(first.nextFocus(), isTrue);
         if (changeFocus) {
           outside.requestFocus();
         } else {
@@ -2409,6 +2616,7 @@ void main() {
       first.requestFocus();
       await tester.pump();
       expect(first.nextFocus(), isTrue);
+      expect(first.nextFocus(), isTrue);
       await tester.pumpWidget(buildList(ReadingOrderTraversalPolicy()));
       await tester.pumpAndSettle();
       expect(target.hasFocus, isFalse);
@@ -2447,6 +2655,7 @@ void main() {
       await tester.pumpWidget(buildApp(true));
       first.requestFocus();
       await tester.pump();
+      expect(first.nextFocus(), isTrue);
       expect(first.nextFocus(), isTrue);
       await tester.pumpWidget(buildApp(false));
       await tester.pumpAndSettle();
@@ -2494,6 +2703,7 @@ void main() {
       );
       first.requestFocus();
       await tester.pump();
+      expect(first.nextFocus(), isTrue);
       expect(first.nextFocus(), isTrue);
       await tester.pumpAndSettle();
       expect(innerScope.parent, isNull);
@@ -2633,6 +2843,60 @@ void main() {
       expect(scope.hasPrimaryFocus, isTrue);
       expect(origin.hasFocus, isFalse);
       await gesture.up();
+    });
+
+    testWidgets('Traversal queued during offset restoration is replayed', (
+      WidgetTester tester,
+    ) async {
+      final scope = FocusScopeNode();
+      final before = FocusNode();
+      final origin = FocusNode();
+      final controller = ScrollController();
+      addTearDown(scope.dispose);
+      addTearDown(before.dispose);
+      addTearDown(origin.dispose);
+      addTearDown(controller.dispose);
+      var queued = false;
+      controller.addListener(() {
+        if (!queued && controller.offset == 0 && scope.hasPrimaryFocus) {
+          queued = true;
+          expect(scope.nextFocus(), isTrue);
+        }
+      });
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: FocusScope(
+            node: scope,
+            child: Center(
+              child: SizedBox(
+                height: 300,
+                child: ListView.builder(
+                  controller: controller,
+                  cacheExtent: 0,
+                  itemExtent: 100,
+                  itemCount: 12,
+                  itemBuilder: (BuildContext context, int index) {
+                    final FocusNode? node = index == 0
+                        ? before
+                        : index == 2
+                        ? origin
+                        : null;
+                    return node == null
+                        ? const SizedBox.expand()
+                        : Focus(focusNode: node, child: const SizedBox.expand());
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      origin.requestFocus();
+      await tester.pump();
+      expect(origin.nextFocus(), isTrue);
+      await tester.pumpAndSettle();
+      expect(queued, isTrue);
+      expect(origin.hasPrimaryFocus, isTrue);
     });
 
     testWidgets('Sparse traversal restores focus at the finite edge', (WidgetTester tester) async {
