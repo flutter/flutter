@@ -445,6 +445,8 @@ class SelectableRegionState extends State<SelectableRegion>
   FocusNode get _focusNode =>
       widget.focusNode ?? (_localFocusNode ??= FocusNode(debugLabel: 'SelectableRegion'));
 
+  final FocusScopeNode _toolbarFocusNode = FocusScopeNode(debugLabel: 'SelectableRegionToolbar');
+
   /// Notifies its listeners when the selection state in this [SelectableRegion] changes.
   final _SelectableRegionSelectionStatusNotifier _selectionStatusNotifier =
       _SelectableRegionSelectionStatusNotifier._();
@@ -458,6 +460,7 @@ class SelectableRegionState extends State<SelectableRegion>
   void initState() {
     super.initState();
     _focusNode.addListener(_handleFocusChanged);
+    _toolbarFocusNode.addListener(_handleFocusChanged);
     _initMouseGestureRecognizer();
     _initTouchGestureRecognizer();
     // Right clicks.
@@ -529,7 +532,8 @@ class SelectableRegionState extends State<SelectableRegion>
   }
 
   void _handleFocusChanged() {
-    if (!_focusNode.hasFocus) {
+    final bool hasFocus = _focusNode.hasFocus || _toolbarFocusNode.hasFocus;
+    if (!hasFocus) {
       if (kIsWeb) {
         // Detach regardless of the current (dynamic) _webContextMenuEnabled
         // value: the browser context menu may have been disabled after this
@@ -549,7 +553,7 @@ class SelectableRegionState extends State<SelectableRegion>
         _selectionStatusNotifier.value = SelectableRegionSelectionStatus.changing;
         _finalizeSelectableRegionStatus();
       }
-    } else if (_webContextMenuEnabled) {
+    } else if (_webContextMenuEnabled && _focusNode.hasFocus) {
       PlatformSelectableRegionContextMenu.attach(_selectionDelegate);
     }
   }
@@ -1394,7 +1398,10 @@ class SelectableRegionState extends State<SelectableRegion>
     _selectionOverlay!.showToolbar(
       context: context,
       contextMenuBuilder: (BuildContext context) {
-        return widget.contextMenuBuilder!(context, this);
+        return FocusScope.withExternalFocusNode(
+          focusScopeNode: _toolbarFocusNode,
+          child: widget.contextMenuBuilder!(context, this),
+        );
       },
     );
     return true;
@@ -1838,6 +1845,9 @@ class SelectableRegionState extends State<SelectableRegion>
 
   @override
   void hideToolbar([bool hideHandles = true]) {
+    if (_toolbarFocusNode.hasFocus && _selectionDelegate.value.hasSelection) {
+      _focusNode.requestFocus();
+    }
     _selectionOverlay?.hideToolbar();
     if (hideHandles) {
       _selectionOverlay?.hideHandles();
@@ -1956,6 +1966,8 @@ class SelectableRegionState extends State<SelectableRegion>
     widget.focusNode?.removeListener(_handleFocusChanged);
     _localFocusNode?.removeListener(_handleFocusChanged);
     _localFocusNode?.dispose();
+    _toolbarFocusNode.removeListener(_handleFocusChanged);
+    _toolbarFocusNode.dispose();
     super.dispose();
   }
 
@@ -1982,6 +1994,7 @@ class SelectableRegionState extends State<SelectableRegion>
         // the region on non-web platforms.
         if (kIsWeb) {
           _focusNode.unfocus();
+          _toolbarFocusNode.unfocus();
         }
       },
       child: CompositedTransformTarget(
