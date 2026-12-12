@@ -365,6 +365,7 @@ class RenderParagraph extends RenderBox
          'textScaleFactor is deprecated and cannot be specified when textScaler is specified.',
        ),
        _overflow = overflow,
+       _maxLines = maxLines,
        _textPainter = TextPainter(
          text: text,
          textAlign: textAlign,
@@ -389,6 +390,9 @@ class RenderParagraph extends RenderBox
   );
 
   final TextPainter _textPainter;
+  int? _maxLines;
+  String? get _effectiveEllipsis =>
+      _overflow == TextOverflow.ellipsis && !(_maxLines == null && softWrap) ? _kEllipsis : null;
 
   // Currently, computing min/max intrinsic width/height will destroy state
   // inside the painter. Instead of calling _layout again to get back the correct
@@ -404,8 +408,8 @@ class RenderParagraph extends RenderBox
       ..textAlign = _textPainter.textAlign
       ..textDirection = _textPainter.textDirection
       ..textScaler = _textPainter.textScaler
-      ..maxLines = _textPainter.maxLines
-      ..ellipsis = _textPainter.ellipsis
+      ..maxLines = _maxLines
+      ..ellipsis = _effectiveEllipsis
       ..locale = _textPainter.locale
       ..strutStyle = _textPainter.strutStyle
       ..textWidthBasis = _textPainter.textWidthBasis
@@ -692,15 +696,16 @@ class RenderParagraph extends RenderBox
   /// An optional maximum number of lines for the text to span, wrapping if
   /// necessary. If the text exceeds the given number of lines, it will be
   /// truncated according to [overflow] and [softWrap].
-  int? get maxLines => _textPainter.maxLines;
+  int? get maxLines => _maxLines;
 
   /// The value may be null. If it is not null, then it must be greater than
   /// zero.
   set maxLines(int? value) {
     assert(value == null || value > 0);
-    if (_textPainter.maxLines == value) {
+    if (_maxLines == value) {
       return;
     }
+    _maxLines = value;
     _textPainter.maxLines = value;
     _overflowShader = null;
     markNeedsLayout();
@@ -913,30 +918,54 @@ class RenderParagraph extends RenderBox
     return softWrap || overflow == TextOverflow.ellipsis ? maxWidth : double.infinity;
   }
 
+  /// Lays out the [painter] with the given [constraints], and truncates the text
+  /// with an ellipsis if it overflows the bounded height.
+  void _layoutTextPainter(TextPainter painter, BoxConstraints constraints) {
+    final double maxWidth = _adjustMaxWidth(constraints.maxWidth);
+    painter.layout(minWidth: constraints.minWidth, maxWidth: maxWidth);
+
+    if (_overflow == TextOverflow.ellipsis &&
+        constraints.hasBoundedHeight &&
+        painter.height > constraints.maxHeight) {
+      // Unlike computeLineMetrics, this does not grow with the number of lines,
+      // which for long text can cost more than the layout itself.
+      final int? effectiveMaxLines = painter.computeMaxLinesToFitHeight(constraints.maxHeight);
+      if (effectiveMaxLines != null) {
+        // Only maxLines and ellipsis change here. Neither is part of SkParagraph's
+        // shaping cache key, so this layout reuses the shaped runs of the layout
+        // above and only redoes line breaking (up to effectiveMaxLines lines) and
+        // shapes the ellipsis. See ParagraphCacheKey in
+        // https://skia.googlesource.com/skia/+/a349a315e2372969438d184bedb7b10d4057013b/modules/skparagraph/src/ParagraphCache.cpp
+        painter
+          ..maxLines = effectiveMaxLines
+          ..ellipsis = _kEllipsis
+          ..layout(minWidth: constraints.minWidth, maxWidth: maxWidth);
+      }
+    }
+  }
+
   void _layoutTextWithConstraints(BoxConstraints constraints) {
-    _textPainter
-      ..setPlaceholderDimensions(_placeholderDimensions)
-      ..layout(minWidth: constraints.minWidth, maxWidth: _adjustMaxWidth(constraints.maxWidth));
+    _textPainter.setPlaceholderDimensions(_placeholderDimensions);
+    _layoutTextPainter(_textPainter, constraints);
   }
 
   @override
   @protected
   Size computeDryLayout(covariant BoxConstraints constraints) {
-    final Size size =
-        (_textIntrinsics
-              ..setPlaceholderDimensions(
-                layoutInlineChildren(
-                  constraints.maxWidth,
-                  ChildLayoutHelper.dryLayoutChild,
-                  ChildLayoutHelper.getDryBaseline,
-                ),
-              )
-              ..layout(
-                minWidth: constraints.minWidth,
-                maxWidth: _adjustMaxWidth(constraints.maxWidth),
-              ))
-            .size;
-    return constraints.constrain(size);
+    final TextPainter painter = _textIntrinsics
+      ..setPlaceholderDimensions(
+        layoutInlineChildren(
+          constraints.maxWidth,
+          ChildLayoutHelper.dryLayoutChild,
+          ChildLayoutHelper.getDryBaseline,
+        ),
+      );
+    _layoutTextPainter(painter, constraints);
+    final Size size = constraints.constrain(painter.size);
+    painter
+      ..maxLines = _maxLines
+      ..ellipsis = _effectiveEllipsis;
+    return size;
   }
 
   @override
@@ -979,6 +1008,9 @@ class RenderParagraph extends RenderBox
       ChildLayoutHelper.layoutChild,
       ChildLayoutHelper.getBaseline,
     );
+    _textPainter
+      ..maxLines = _maxLines
+      ..ellipsis = _effectiveEllipsis;
     _layoutTextWithConstraints(constraints);
     positionInlineChildren(_textPainter.inlinePlaceholderBoxes!);
 

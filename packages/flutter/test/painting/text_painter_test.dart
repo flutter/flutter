@@ -1597,6 +1597,43 @@ void main() {
     painter.dispose();
   });
 
+  test('TextPainter computeMaxLinesToFitHeight matches computeLineMetrics', () {
+    final painter = TextPainter(
+      textDirection: TextDirection.ltr,
+      text: const TextSpan(
+        text: 'a\nb\n',
+        style: TextStyle(fontSize: 10.0),
+        children: <InlineSpan>[
+          TextSpan(text: 'c\n', style: TextStyle(fontSize: 30.0)),
+          TextSpan(text: 'd\ne'),
+        ],
+      ),
+    )..layout();
+    final List<ui.LineMetrics> lines = painter.computeLineMetrics();
+    expect(lines, hasLength(5));
+
+    for (var maxHeight = 0.0; maxHeight <= painter.height + 10; maxHeight += 0.5) {
+      final int fitting = lines
+          .takeWhile((ui.LineMetrics line) => line.baseline + line.descent <= maxHeight)
+          .length;
+      final maxLines = fitting > 1 ? fitting : 1;
+      expect(
+        painter.computeMaxLinesToFitHeight(maxHeight),
+        maxLines < lines.length ? maxLines : null,
+        reason: 'maxHeight: $maxHeight',
+      );
+    }
+    painter.dispose();
+
+    // A single line is never truncated, even if it does not fit.
+    final singleLine = TextPainter(
+      textDirection: TextDirection.ltr,
+      text: const TextSpan(text: 'a', style: TextStyle(fontSize: 10.0)),
+    )..layout();
+    expect(singleLine.computeMaxLinesToFitHeight(1), isNull);
+    singleLine.dispose();
+  });
+
   test('TextPainter throws with stack trace when accessing text layout', () {
     final painter = TextPainter()
       ..text = const TextSpan(text: 'TEXT')
