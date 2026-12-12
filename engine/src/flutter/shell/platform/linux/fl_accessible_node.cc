@@ -62,6 +62,7 @@ struct FlAccessibleNodePrivate {
   GPtrArray* children;
   FlutterSemanticsFlags flags;
   int32_t heading_level;
+  gboolean defunct;
 };
 
 enum { PROP_0, PROP_ENGINE, PROP_VIEW_ID, PROP_ID, PROP_LAST };
@@ -286,6 +287,11 @@ static AtkStateSet* fl_accessible_node_ref_state_set(AtkObject* accessible) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(accessible);
 
   AtkStateSet* state_set = atk_state_set_new();
+
+  if (priv->defunct) {
+    atk_state_set_add_state(state_set, ATK_STATE_DEFUNCT);
+    return state_set;
+  }
 
   if (!priv->flags.is_obscured) {
     atk_state_set_add_state(state_set, ATK_STATE_SHOWING);
@@ -874,6 +880,17 @@ void fl_accessible_node_set_heading_level(FlAccessibleNode* self,
 
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
   priv->heading_level = heading_level;
+}
+
+void fl_accessible_node_set_defunct(FlAccessibleNode* self) {
+  g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
+
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+  if (priv->defunct) {
+    return;
+  }
+  priv->defunct = TRUE;
+  atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_DEFUNCT, TRUE);
 }
 
 void fl_accessible_node_perform_action(FlAccessibleNode* self,
