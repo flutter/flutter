@@ -56,6 +56,36 @@ TEST_F(FlViewAccessibleTest, BuildTree) {
   EXPECT_EQ(atk_object_get_n_accessible_children(child2_object), 0);
 }
 
+TEST_F(FlViewAccessibleTest, Slider) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+
+  int32_t children[] = {111};
+  FlutterSemanticsFlags root_flags = {};
+  FlutterSemanticsFlags slider_flags = {.is_slider = true};
+  FlutterSemanticsNode2 root_node = {.id = 0,
+                                     .child_count = 1,
+                                     .children_in_traversal_order = children,
+                                     .flags2 = &root_flags};
+  FlutterSemanticsNode2 slider_node = {
+      .id = 111, .value = "25%", .flags2 = &slider_flags};
+  FlutterSemanticsNode2* nodes[2] = {&root_node, &slider_node};
+  FlutterSemanticsUpdate2 update = {.node_count = 2, .nodes = nodes};
+  fl_view_accessible_handle_update_semantics(accessible, &update);
+
+  AtkObject* root_object =
+      atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
+  EXPECT_FALSE(ATK_IS_VALUE(root_object));
+
+  AtkObject* slider_object = atk_object_ref_accessible_child(root_object, 0);
+  EXPECT_EQ(atk_object_get_role(slider_object), ATK_ROLE_SLIDER);
+  ASSERT_TRUE(ATK_IS_VALUE(slider_object));
+  gdouble value;
+  g_autofree gchar* text = nullptr;
+  atk_value_get_value_and_text(ATK_VALUE(slider_object), &value, &text);
+  EXPECT_EQ(value, 25);
+  EXPECT_STREQ(text, "25%");
+}
+
 TEST_F(FlViewAccessibleTest, AddRemoveChildren) {
   g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
 
