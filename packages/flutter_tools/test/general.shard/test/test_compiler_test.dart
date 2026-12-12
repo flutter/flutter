@@ -67,6 +67,26 @@ name: foo
     );
   });
 
+  test('TestCompiler moves the compiled dill instead of copying it', () async {
+    residentCompiler.compilerOutput = const CompilerOutput('abc.dill', 0, <Uri>[]);
+    residentCompiler.outputContents = 'kernel';
+    final testCompiler = FakeTestCompiler(
+      debugBuild,
+      FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
+      residentCompiler,
+    );
+
+    final Uri input = Uri.parse('test/foo.dart');
+    expect(
+      await testCompiler.compile(input),
+      TestCompilerComplete(outputPath: 'test/foo.dart.dill', mainUri: input),
+    );
+    expect(fileSystem.file('test/foo.dart.dill').readAsStringSync(), 'kernel');
+    expect(fileSystem.file(testCompiler.testFilePath).readAsStringSync(), 'kernel');
+    // Only one copy of the compiled kernel is left next to the test.
+    expect(fileSystem.file('abc.dill'), isNot(exists));
+  });
+
   test(
     'TestCompiler does not try to cache the dill file when precompiled dill is passed',
     () async {
@@ -469,6 +489,7 @@ class FakeResidentCompiler extends Fake implements ResidentCompiler {
   final FileSystem? fileSystem;
 
   CompilerOutput? compilerOutput;
+  String outputContents = '';
   bool didShutdown = false;
   Exception? shutdownError;
   final invalidatedFilesPerCall = <List<Uri>>[];
@@ -489,7 +510,9 @@ class FakeResidentCompiler extends Fake implements ResidentCompiler {
   }) async {
     invalidatedFilesPerCall.add(invalidatedFiles ?? <Uri>[]);
     if (compilerOutput != null) {
-      fileSystem!.file(compilerOutput!.outputFilename).createSync(recursive: true);
+      fileSystem!.file(compilerOutput!.outputFilename)
+        ..createSync(recursive: true)
+        ..writeAsStringSync(outputContents);
     }
     return compilerOutput;
   }
