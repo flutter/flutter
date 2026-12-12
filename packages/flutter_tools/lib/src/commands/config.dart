@@ -51,6 +51,7 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
   final _acceptedExtensionFlags = <({String extensionName, FeatureFlag flag})>[];
   final _acceptedExtensionOptions =
       <({String extensionName, ConfigOption option, List<String> aliases})>[];
+  final _acceptedExtensionActions = <({ConfigAction action, ExtensionSettingsGroup group})>[];
 
   @override
   ArgParser createBaseArgParser() {
@@ -148,6 +149,7 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
     final Logger logger = context.logger;
     _acceptedExtensionFlags.clear();
     _acceptedExtensionOptions.clear();
+    _acceptedExtensionActions.clear();
     // Maps registered option/alias names to their owning extension identifier,
     // or `null` for built-in ConfigCommand / global FlutterCommandRunner options
     // and reserved settings keys.
@@ -159,12 +161,13 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
       ])
         for (final String name in <String>[option.name, ...option.aliases]) name: null,
     };
-    for (final ExtensionSettingsGroup(:extensionName, :displayTitle, :featureFlags, :configOptions)
+    for (final ExtensionSettingsGroup group
         in _extensionSettingsGroups ?? const <ExtensionSettingsGroup>[]) {
+      final String extensionName = group.extensionName;
       var addedSeparator = false;
       void ensureSeparator() {
         if (!addedSeparator) {
-          dynamicParser.addSeparator(displayTitle);
+          dynamicParser.addSeparator(group.displayTitle);
           addedSeparator = true;
         }
       }
@@ -188,19 +191,25 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
         return false;
       }
 
-      for (final flag in featureFlags) {
+      List<String> claimAliases(String kind, String parentName, List<String> aliases) => <String>[
+        for (final String alias in aliases)
+          if (claimName(kind, alias, aliasFor: parentName)) alias,
+      ];
+
+      for (final FeatureFlag flag in group.featureFlags) {
         if (claimName('feature flag', flag.name)) {
           ensureSeparator();
           dynamicParser.addFlag(flag.name, help: flag.help, defaultsTo: flag.enabledByDefault);
           _acceptedExtensionFlags.add((extensionName: extensionName, flag: flag));
         }
       }
-      for (final option in configOptions) {
+      for (final ConfigOption option in group.configOptions) {
         if (claimName('config option', option.name)) {
-          final availableAliases = <String>[
-            for (final String alias in option.aliases)
-              if (claimName('config option', alias, aliasFor: option.name)) alias,
-          ];
+          final List<String> availableAliases = claimAliases(
+            'config option',
+            option.name,
+            option.aliases,
+          );
           ensureSeparator();
           dynamicParser.addOption(
             option.name,
@@ -213,6 +222,23 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
             option: option,
             aliases: availableAliases,
           ));
+        }
+      }
+      for (final ConfigAction action in group.configActions) {
+        if (claimName('config action', action.name)) {
+          final List<String> availableAliases = claimAliases(
+            'config action',
+            action.name,
+            action.aliases,
+          );
+          ensureSeparator();
+          dynamicParser.addFlag(
+            action.name,
+            help: action.help,
+            aliases: availableAliases,
+            negatable: false,
+          );
+          _acceptedExtensionActions.add((action: action, group: group));
         }
       }
     }
@@ -387,24 +413,38 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
     for (final (:String extensionName, :ConfigOption option, :List<String> aliases)
         in _acceptedExtensionOptions) {
       if (argResults!.wasParsed(option.name)) {
-        final String? keyValue = stringArg(option.name);
-        if (keyValue == null || keyValue.isEmpty) {
-          ExtensionConfiguration.removeSettingValue(
-            config,
-            option.name,
-            extensionName: extensionName,
-            aliases: aliases,
+        _updateExtensionSetting(
+          option.name,
+          stringArg(option.name),
+          extensionName: extensionName,
+          aliases: aliases,
+        );
+      }
+    }
+    for (final (:ConfigAction action, :ExtensionSettingsGroup group) in _acceptedExtensionActions) {
+      if (argResults!.wasParsed(action.name)) {
+        final aliasesByOptionName = <String, List<String>>{
+          for (final (:String extensionName, :ConfigOption option, :List<String> aliases)
+              in _acceptedExtensionOptions)
+            if (extensionName == group.extensionName) option.name: aliases,
+        };
+        try {
+          final Map<String, String?> updates = await ExtensionConfiguration.runConfigAction(
+            action: action,
+            aliasesByOptionName: aliasesByOptionName,
+            config: config,
+            group: group,
           );
-          logger.printStatus('Removing "${option.name}" value.');
-        } else {
-          ExtensionConfiguration.setSettingValue(
-            config,
-            option.name,
-            keyValue,
-            extensionName: extensionName,
-            aliases: aliases,
-          );
-          logger.printStatus('Setting "${option.name}" value to "$keyValue".');
+          for (final MapEntry(:key, :value) in updates.entries) {
+            _updateExtensionSetting(
+              key,
+              value,
+              extensionName: group.extensionName,
+              aliases: aliasesByOptionName[key] ?? const <String>[],
+            );
+          }
+        } on ToolExtensionException catch (error) {
+          throwToolExit(error.message);
         }
       }
     }
@@ -455,6 +495,33 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
     }
   }
 
+  void _updateExtensionSetting(
+    String keyName,
+    String? keyValue, {
+    required String extensionName,
+    List<String> aliases = const <String>[],
+  }) {
+    final ConfigCommandContext(:Config config, :Logger logger) = context;
+    if (keyValue == null || keyValue.isEmpty) {
+      ExtensionConfiguration.removeSettingValue(
+        config,
+        keyName,
+        extensionName: extensionName,
+        aliases: aliases,
+      );
+      logger.printStatus('Removing "$keyName" value.');
+    } else {
+      ExtensionConfiguration.setSettingValue(
+        config,
+        keyName,
+        keyValue,
+        extensionName: extensionName,
+        aliases: aliases,
+      );
+      logger.printStatus('Setting "$keyName" value to "$keyValue".');
+    }
+  }
+
   /// List all config settings. for feature flags, include whether they are available.
   Future<String> get settingsText async {
     final Config config = context.config;
@@ -496,6 +563,7 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
             :extensionName,
             :featureFlags,
             :configOptions,
+            :actionOnlySettingsKeys,
             :hasDisplayableSettings,
           )
           in groups) {
@@ -522,6 +590,16 @@ class ConfigCommand extends FlutterCommand<ConfigCommandContext>
               ) ??
               '(Not set)';
           buffer.writeln('    ${option.name}: $val');
+        }
+        for (final key in actionOnlySettingsKeys) {
+          final Object val =
+              ExtensionConfiguration.lookupSettingValue(
+                config,
+                key,
+                extensionName: extensionName,
+              ) ??
+              '(Not set)';
+          buffer.writeln('    $key: $val');
         }
       }
     }

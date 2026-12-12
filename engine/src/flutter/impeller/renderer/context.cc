@@ -56,6 +56,10 @@ bool Context::AddTrackingFence(const std::shared_ptr<Texture>& texture) const {
   return false;
 }
 
+std::shared_ptr<CompletionFence> Context::CreateCompletionFence() const {
+  return nullptr;
+}
+
 bool Context::SubmitOnscreen(std::shared_ptr<CommandBuffer> cmd_buffer) {
   return EnqueueCommandBuffer(std::move(cmd_buffer));
 }
