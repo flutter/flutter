@@ -15,6 +15,10 @@ typedef BrowserFinder = String Function(Platform, FileSystem, ProcessManager);
 /// Default timeout for each stage of [terminateProcess].
 const kBrowserProcessCloseTimeout = Duration(seconds: 5);
 
+/// Shorter per-stage timeout for [terminateProcess] on launch-cancellation
+/// paths and ephemeral helper processes (such as Xvfb).
+const kCancelProcessCloseTimeout = Duration(seconds: 1);
+
 /// Terminates [process] by sending `SIGTERM` (after [initialGracePeriod] if it
 /// has not already exited) and escalating to `SIGKILL` if it does not exit
 /// within [timeout].

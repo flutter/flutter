@@ -78,6 +78,7 @@ class TestExecutionSpecification {
     this.coverageDirectory,
     this.web = false,
     this.webRuntime,
+    this.webHeadless = true,
     this.randomSeed,
     this.reporter,
     this.fileReporter,
@@ -108,6 +109,9 @@ class TestExecutionSpecification {
 
   /// The target browser runtime when [web] is `true`, defaulting to Chrome.
   final Runtime? webRuntime;
+
+  /// Whether to launch the web browser in headless mode when [web] is `true`.
+  final bool webHeadless;
   final String? randomSeed;
   final String? reporter;
   final String? fileReporter;
@@ -217,15 +221,22 @@ interface class FlutterTestRunner {
       // See: https://github.com/flutter/flutter/pull/65984.
       final Directory tempBuildDir = fs.systemTempDirectory.createTempSync('flutter_test.');
       FlutterWebPlatform? webPlatform;
-      _toolContext.shutdownHooks.addShutdownHook(() async {
-        await webPlatform?.close();
-        ErrorHandlingFileSystem.deleteIfExistsOrLog(
-          tempBuildDir,
-          recursive: true,
-          logger: logger,
-          description: 'temporary web test build directory',
-        );
-      });
+      Future<void>? cleanupFuture;
+      Future<void> cleanup() {
+        return cleanupFuture ??= () async {
+          final platformToClose = webPlatform;
+          webPlatform = null;
+          await platformToClose?.close();
+          ErrorHandlingFileSystem.deleteIfExistsOrLog(
+            tempBuildDir,
+            recursive: true,
+            logger: logger,
+            description: 'temporary web test build directory',
+          );
+        }();
+      }
+
+      _toolContext.shutdownHooks.addShutdownHook(cleanup);
       try {
         final WebTestCompiler compiler =
             _webTestCompiler ?? WebTestCompiler(analytics: _analytics, toolContext: _toolContext);
@@ -246,14 +257,7 @@ interface class FlutterTestRunner {
           ..add('--')
           ..addAll(testFiles.map((Uri uri) => uri.toString()));
         final WebTestBrowserLauncher browserLauncher = switch (runtime) {
-          Runtime.firefox => FirefoxLauncher(
-            fileSystem: fs,
-            platform: platform,
-            processManager: processManager,
-            logger: logger,
-            isRunningOnBot: _toolContext.botDetector.isRunningOnBot,
-          ),
-          _ => ChromiumLauncher(
+          Runtime.chrome => ChromiumLauncher(
             fileSystem: fs,
             platform: platform,
             processManager: processManager,
@@ -261,6 +265,14 @@ interface class FlutterTestRunner {
             browserFinder: findChromeExecutable,
             logger: logger,
           ),
+          Runtime.firefox => FirefoxLauncher(
+            fileSystem: fs,
+            platform: platform,
+            processManager: processManager,
+            logger: logger,
+            isRunningOnBot: _toolContext.botDetector.isRunningOnBot,
+          ),
+          _ => throw UnsupportedError('Unsupported web test runtime: ${runtime.name}.'),
         };
         testWrapper.registerPlatformPlugin(<Runtime>[runtime], () async {
           return webPlatform = await FlutterWebPlatform.start(
@@ -269,7 +281,7 @@ interface class FlutterTestRunner {
             buildInfo: debuggingOptions.buildInfo,
             browserLauncher: browserLauncher,
             runtime: runtime,
-            headless: debuggingOptions.webConfig.runHeadless,
+            headless: spec.webHeadless,
             webBrowserFlags: debuggingOptions.webConfig.browserFlags,
             crossOriginIsolation: debuggingOptions.webConfig.crossOriginIsolation,
             flutterProject: flutterProject,
@@ -289,13 +301,7 @@ interface class FlutterTestRunner {
         await testWrapper.main(testArgs);
         return exitCode;
       } finally {
-        await webPlatform?.close();
-        ErrorHandlingFileSystem.deleteIfExistsOrLog(
-          tempBuildDir,
-          recursive: true,
-          logger: logger,
-          description: 'temporary web test build directory',
-        );
+        await cleanup();
       }
     }
 

@@ -138,6 +138,7 @@ class _XvfbSession {
           process,
           logger: _logger,
           name: _kXvfbExecutable,
+          timeout: kCancelProcessCloseTimeout,
           warnOnTimeout: false,
         );
       } finally {
@@ -186,6 +187,10 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
           canceled = true;
         }),
       );
+      await Future<void>.value();
+      if (canceled) {
+        throw StateError('Firefox launch canceled before starting $_kXvfbExecutable.');
+      }
     }
     if (!_canRunExecutable(_kXvfbExecutable)) {
       throwToolExit(
@@ -193,9 +198,6 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
         'is unset and $_kXvfbExecutable could not be found. Install $_kXvfbExecutable '
         'or run under xvfb-run.',
       );
-    }
-    if (canceled) {
-      throw StateError('Firefox launch canceled before starting $_kXvfbExecutable.');
     }
 
     const xvfbArgs = <String>[
@@ -217,18 +219,7 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
     StreamSubscription<String>? stderrSubscription;
     final stderrBuffer = StringBuffer();
     final displayCompleter = Completer<int>();
-
-    if (cancel != null) {
-      unawaited(
-        cancel.then<void>((_) {
-          if (!displayCompleter.isCompleted) {
-            displayCompleter.completeError(
-              StateError('Firefox launch canceled while starting $_kXvfbExecutable.'),
-            );
-          }
-        }),
-      );
-    }
+    displayCompleter.future.ignore();
 
     Future<void> cleanupFailedStart() async {
       if (process != null) {
@@ -236,6 +227,7 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
           process,
           logger: _logger,
           name: _kXvfbExecutable,
+          timeout: kCancelProcessCloseTimeout,
           warnOnTimeout: false,
         );
       }
@@ -291,6 +283,17 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
               }
             },
           );
+      if (cancel != null) {
+        unawaited(
+          cancel.then<void>((_) {
+            if (!displayCompleter.isCompleted) {
+              displayCompleter.completeError(
+                StateError('Firefox launch canceled while starting $_kXvfbExecutable.'),
+              );
+            }
+          }),
+        );
+      }
       final int displayNumber = await displayCompleter.future.timeout(_kXvfbStartTimeout);
       return _XvfbSession(
         display: ':$displayNumber',
@@ -331,6 +334,10 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
           canceled = true;
         }),
       );
+      await Future<void>.value();
+      if (canceled) {
+        throw StateError('Firefox launch canceled.');
+      }
     }
 
     final String firefoxExecutable = findExecutable();
@@ -415,10 +422,17 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
       }
       throwToolExit('Failed to launch Firefox at "$firefoxExecutable": $error');
     } on Object {
-      if (process != null) {
-        await terminateProcess(process, logger: _logger, name: 'Firefox', warnOnTimeout: false);
-      }
-      await xvfbSession?.close();
+      await Future.wait<void>(<Future<void>>[
+        if (process != null)
+          terminateProcess(
+            process,
+            logger: _logger,
+            name: 'Firefox',
+            timeout: kCancelProcessCloseTimeout,
+            warnOnTimeout: false,
+          ),
+        ?xvfbSession?.close(),
+      ]);
       if (profileDir != null) {
         _deleteProfileDirectory(profileDir, _logger);
       }

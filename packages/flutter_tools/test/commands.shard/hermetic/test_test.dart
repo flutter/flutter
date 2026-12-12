@@ -2403,8 +2403,8 @@ resolution: workspace
         expect(await testCommand.requiredArtifacts, <DevelopmentArtifact>[DevelopmentArtifact.web]);
         expect(testRunner.lastExecutionSpec!.web, isTrue);
         expect(testRunner.lastExecutionSpec!.webRuntime, Runtime.firefox);
+        expect(testRunner.lastExecutionSpec!.webHeadless, isFalse);
         expect(testRunner.lastDebuggingOptionsValue.webConfig.renderer, WebRendererMode.skwasm);
-        expect(testRunner.lastDebuggingOptionsValue.webConfig.runHeadless, isFalse);
         expect(testRunner.lastDebuggingOptionsValue.webConfig.browserFlags, <String>['-devtools']);
       },
     );
@@ -2432,6 +2432,7 @@ resolution: workspace
         '--web-browser-flag=--enable-features=A,B',
       ]);
 
+      expect(testRunner.lastExecutionSpec!.webHeadless, isTrue);
       expect(testRunner.lastDebuggingOptionsValue.webConfig.browserFlags, <String>[
         '--window-size=1024,768',
         '--enable-features=A,B',

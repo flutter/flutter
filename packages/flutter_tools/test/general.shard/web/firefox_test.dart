@@ -595,6 +595,95 @@ void main() {
       },
     );
 
+    test(
+      'pre-completed cancel aborts before spawning Xvfb and leaks no uncaught zone errors',
+      () async {
+        final platform = FakePlatform(
+          environment: <String, String>{kFirefoxEnvironment: '/opt/firefox/firefox'},
+        );
+        final launcher = FirefoxLauncher(
+          fileSystem: fileSystem,
+          platform: platform,
+          processManager: processManager,
+          logger: logger,
+        );
+        final uncaughtErrors = <Object>[];
+        Object? caughtError;
+        await runZonedGuarded(
+          () async {
+            try {
+              await launcher.launch(
+                'http://localhost:8080/index.html',
+                headless: true,
+                cancel: Future<void>.value(),
+              );
+            } on Object catch (error) {
+              caughtError = error;
+            }
+            await pumpEventQueue();
+          },
+          (Object error, StackTrace stackTrace) {
+            uncaughtErrors.add(error);
+          },
+        );
+
+        expect(caughtError, isA<StateError>());
+        expect(uncaughtErrors, isEmpty);
+        expect(processManager, hasNoRemainingExpectations);
+      },
+    );
+
+    test('cancel completing while _processManager.start(xvfbArgs) runs terminates Xvfb with no uncaught errors', () async {
+      final _StreamingProcess xvfbProcess = _createXvfbProcess(pid: 1005);
+      final cancelCompleter = Completer<void>();
+      final platform = FakePlatform(
+        environment: <String, String>{kFirefoxEnvironment: '/opt/firefox/firefox'},
+      );
+      processManager.addCommand(
+        FakeCommand(
+          command: _kXvfbCommand,
+          process: xvfbProcess,
+          onRun: (_) {
+            cancelCompleter.complete();
+          },
+        ),
+      );
+      final launcher = FirefoxLauncher(
+        fileSystem: fileSystem,
+        platform: platform,
+        processManager: processManager,
+        logger: logger,
+      );
+      final uncaughtErrors = <Object>[];
+      Object? caughtError;
+      await runZonedGuarded(
+        () async {
+          try {
+            await launcher.launch(
+              'http://localhost:8080/index.html',
+              headless: true,
+              cancel: cancelCompleter.future,
+            );
+          } on Object catch (error) {
+            caughtError = error;
+          }
+          await pumpEventQueue();
+        },
+        (Object error, StackTrace stackTrace) {
+          uncaughtErrors.add(error);
+        },
+      );
+
+      expect(caughtError, isA<StateError>());
+      expect(uncaughtErrors, isEmpty);
+      expect(xvfbProcess.killedSignals, contains(io.ProcessSignal.sigterm));
+      expect(processManager, hasNoRemainingExpectations);
+      // stdout/stderr were never subscribed because launch aborted right after
+      // start(); avoid awaiting close() on unlistened StreamControllers.
+      unawaited(xvfbProcess.stdoutController.close());
+      unawaited(xvfbProcess.stderrController.close());
+    });
+
     test('throws ToolExit when DISPLAY is unset on headless Linux and Xvfb is missing', () async {
       final platform = FakePlatform(
         environment: <String, String>{kFirefoxEnvironment: '/opt/firefox/firefox'},
@@ -1075,10 +1164,9 @@ void main() {
           webTestQueryTwo.toString(),
         ]),
       );
-      expect(
-        (testWrapper.createdPlatform! as FlutterWebPlatform).browserLauncher,
-        isA<FirefoxLauncher>(),
-      );
+      final createdFirefoxPlatform = testWrapper.createdPlatform! as FlutterWebPlatform;
+      expect(createdFirefoxPlatform.browserLauncher, isA<FirefoxLauncher>());
+      expect(createdFirefoxPlatform.headless, isTrue);
       // Finally block closed webPlatform and deleted tempBuildDir.
       expect(server.closed, isTrue);
       expect(fs.directory(compiler.lastTestOutputDir), isNot(exists));
@@ -1114,28 +1202,46 @@ void main() {
             flutterProject: FlutterProject.fromDirectoryTest(projectDir),
             web: true,
             webRuntime: Runtime.chrome,
+            webHeadless: false,
           ),
         ),
         throwsStateError,
       );
       expect(failingWrapper.lastArgs, contains('--platform=chrome'));
       expect(failingWrapper.lastArgs, isNot(contains('--compiler=dart2wasm')));
-      expect(
-        (failingWrapper.createdPlatform! as FlutterWebPlatform).browserLauncher,
-        isA<ChromiumLauncher>(),
-      );
+      final createdChromePlatform = failingWrapper.createdPlatform! as FlutterWebPlatform;
+      expect(createdChromePlatform.browserLauncher, isA<ChromiumLauncher>());
+      expect(createdChromePlatform.headless, isFalse);
       expect(chromeServer.closed, isTrue);
       expect(fs.directory(chromeCompiler.lastTestOutputDir), isNot(exists));
+
+      // Unsupported runtimes fail loudly instead of silently falling back to Chrome.
+      await expectLater(
+        () => chromeRunner.runTests(
+          _RecordingTestWrapper(),
+          <Uri>[webTest.uri],
+          TestExecutionSpecification(
+            debuggingOptions: DebuggingOptions.enabled(buildInfo),
+            buildInfo: buildInfo,
+            flutterProject: FlutterProject.fromDirectoryTest(projectDir),
+            web: true,
+            webRuntime: Runtime.safari,
+          ),
+        ),
+        throwsUnsupportedError,
+      );
     });
 
     test('FlutterTestRunner.runTests does not mask exit code or test error when Windows temp build dir deletion fails', () async {
       overrideWindowsRetryBackoffs = const <Duration>[];
       addTearDown(() => overrideWindowsRetryBackoffs = null);
 
+      var deleteAttempts = 0;
       final delegateFs = MemoryFileSystem.test(
         style: FileSystemStyle.windows,
         opHandle: (String context, FileSystemOp operation) {
           if (operation == FileSystemOp.delete && context.contains('flutter_test.')) {
+            deleteAttempts++;
             throw FileSystemException(
               'Sharing violation',
               context,
@@ -1187,7 +1293,10 @@ void main() {
           webRuntime: Runtime.firefox,
         ),
       );
-      await shutdownHooks.runShutdownHooks(logger);
+      for (final FutureOr<void> Function() hook in shutdownHooks.registeredHooks) {
+        await hook();
+      }
+      expect(deleteAttempts, 1);
       expect(logger.traceText, contains('Failed to delete temporary web test build directory'));
 
       // Also ensure a test failure is not masked by ToolExit from finally cleanup.

@@ -259,6 +259,10 @@ class FlutterWebPlatform extends PlatformPlugin {
 
   final Runtime _runtime;
   final bool _headless;
+
+  /// Whether the target web browser is launched in headless mode.
+  @visibleForTesting
+  bool get headless => _headless;
   final List<String> _webBrowserFlags;
   Logger get _logger => _toolContext.logger;
   Artifacts get _artifacts => _toolContext.artifacts;
@@ -286,8 +290,12 @@ class FlutterWebPlatform extends PlatformPlugin {
 
   /// Maximum time [close] waits for an in-flight browser launch to cancel and
   /// clean up before returning.
+  ///
+  /// Exceeds a full `SIGTERM -> SIGKILL` [kBrowserProcessCloseTimeout] browser
+  /// shutdown cycle plus ephemeral helper cleanup so [close] does not cut off
+  /// `SIGKILL` escalation or profile deletion when a browser ignores `SIGTERM`.
   @visibleForTesting
-  static const kInFlightLaunchCloseTimeout = Duration(seconds: 5);
+  static const kInFlightLaunchCloseTimeout = Duration(seconds: 15);
   var _loggedNonChromeGoldenNote = false;
   late final TestGoldenComparator _testGoldenComparator;
 
@@ -655,6 +663,7 @@ window.\$dartLoader.loader.nextAttempt();
     } else {
       return shelf.Response.ok('Request must contain bytes in the body.');
     }
+    // Skia Gold currently maintains baselines for Chrome only.
     if (_runtime != Runtime.chrome &&
         !_loggedNonChromeGoldenNote &&
         _config.reporter != 'json' &&
@@ -979,7 +988,7 @@ window.\$dartLoader.loader.nextAttempt();
     _logger.printTrace('Serving tests at $hostUrl');
 
     final effectiveBrowserFlags = <String>[
-      if (browser == Runtime.chrome) ...<String>[
+      if (browser.isBlink) ...<String>[
         // Enforce high-DPI (3x) device scale factor and standard window size
         // to standardize rendering across platforms and match CI golden baselines.
         '--force-device-scale-factor=3',

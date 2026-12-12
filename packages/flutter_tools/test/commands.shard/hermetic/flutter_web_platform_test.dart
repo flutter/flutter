@@ -1887,10 +1887,48 @@ void main() {
 
         var closed = false;
         webPlatform.close().then((_) => closed = true);
-        time.elapse(const Duration(seconds: 4));
+        time.elapse(const Duration(seconds: 14));
         expect(closed, isFalse);
 
         time.elapse(const Duration(seconds: 2));
+        expect(closed, isTrue);
+      });
+    });
+
+    test('FlutterWebPlatform.close waits past 5s for SIGTERM-ignoring browser teardown before returning', () {
+      FakeAsync().run((FakeAsync time) {
+        final closeGate = Completer<void>();
+        final browser = _CloseTrackingBrowser(closeCompleter: closeGate);
+        late FlutterWebPlatform webPlatform;
+        startNonBlinkPlatform(
+          fs: MemoryFileSystem.test(),
+          runtime: Runtime.firefox,
+          launcher: _FixedBrowserLauncher(browser),
+          crossOriginIsolation: false,
+          webRenderer: WebRendererMode.canvaskit,
+        ).then((record) => webPlatform = record.webPlatform);
+        time.flushMicrotasks();
+
+        unawaited(
+          webPlatform
+              .load(
+                'test/widgets/basic_test.dart',
+                SuitePlatform(Runtime.firefox),
+                SuiteConfiguration.empty,
+                Object(),
+              )
+              .then<void>((_) {}, onError: (_) {}),
+        );
+        time.flushMicrotasks();
+
+        var closed = false;
+        webPlatform.close().then((_) => closed = true);
+        time.elapse(const Duration(seconds: 6));
+        expect(browser.closed, isTrue);
+        expect(closed, isFalse);
+
+        closeGate.complete();
+        time.flushMicrotasks();
         expect(closed, isTrue);
       });
     });

@@ -2759,7 +2759,7 @@ class TestChromiumLauncher implements ChromiumLauncher {
   }
 
   @override
-  Future<Chromium> connect(Chromium chrome, bool skipCheck) {
+  Future<Chromium> connect(Chromium chrome, bool skipCheck, {Future<void>? cancel}) {
     return currentCompleter.future;
   }
 }
