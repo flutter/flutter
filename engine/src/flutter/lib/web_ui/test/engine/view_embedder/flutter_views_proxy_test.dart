@@ -11,6 +11,8 @@ import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
 import 'package:ui/ui_web/src/ui_web.dart';
 
+import '../../common/matchers.dart';
+
 void main() {
   internalBootstrapBrowserTest(() => doTests);
 }
@@ -25,8 +27,8 @@ Future<void> doTests() async {
     late int viewId;
     late DomElement hostElement;
 
-    int registerViewWithOptions(JsFlutterViewOptions options) {
-      viewManager.registerView(view, jsViewOptions: options);
+    int registerViewWithOptions(FlutterViewOptions options) {
+      viewManager.registerView(view, viewOptions: options);
       return viewId;
     }
 
@@ -47,7 +49,7 @@ Future<void> doTests() async {
       });
 
       test('can retrieve hostElement for a known view', () {
-        final int viewId = registerViewWithOptions(JsFlutterViewOptions(hostElement: hostElement));
+        final int viewId = registerViewWithOptions(FlutterViewOptions(hostElement: hostElement));
 
         final JSAny? element = views.getHostElement(viewId);
 
@@ -82,13 +84,13 @@ Future<void> doTests() async {
 
     group('getInitialData', () {
       test('null when viewId is unknown', () {
-        final JSAny? element = views.getInitialData(33930);
+        final Object? element = views.getInitialData(33930);
         expect(element, isNull);
       });
 
       test('can retrieve initialData for a known view', () {
         final int viewId = registerViewWithOptions(
-          JsFlutterViewOptions(
+          FlutterViewOptions(
             hostElement: hostElement,
             initialData: InitialData(
               someInt: 42,
@@ -104,6 +106,60 @@ Future<void> doTests() async {
         expect(element!.someInt, 42);
         expect(element.someString, 'A String');
         expect(element.decimals, <double>[math.pi, math.e]);
+      });
+    });
+
+    group('addView and removeView', () {
+      test('can add and remove a view', () {
+        debugOverrideJsConfiguration(JsFlutterConfiguration(multiViewEnabled: true));
+        addTearDown(() => debugOverrideJsConfiguration(null));
+
+        final DomElement host = createDomElement('div');
+        final JSAny initialData = <String, Object?>{'key': 'value'}.jsify()!;
+        final options = FlutterViewOptions(
+          hostElement: host,
+          viewConstraints: const FlutterViewConstraints(
+            minWidth: 100.0,
+            maxWidth: 500.0,
+            minHeight: 100.0,
+            maxHeight: 500.0,
+          ),
+          initialData: initialData,
+        );
+        final int viewId = views.addView(options);
+        final EngineFlutterView? registeredView = viewManager[viewId];
+        expect(registeredView, isNotNull);
+        expect(views.getHostElement(viewId), host);
+        expect(views.getInitialData(viewId), initialData);
+        expect(
+          registeredView!.physicalConstraints,
+          const ViewConstraints(
+                minWidth: 100.0,
+                maxWidth: 500.0,
+                minHeight: 100.0,
+                maxHeight: 500.0,
+              ) *
+              registeredView.devicePixelRatio,
+        );
+
+        expect(views.removeView(viewId), options);
+        expect(viewManager[viewId], isNull);
+      });
+
+      test('removeView is a no-op for an unknown viewId', () {
+        debugOverrideJsConfiguration(JsFlutterConfiguration(multiViewEnabled: true));
+        addTearDown(() => debugOverrideJsConfiguration(null));
+
+        expect(views.removeView(999999), isNull);
+      });
+
+      test('asserts when multiView is not enabled', () {
+        debugOverrideJsConfiguration(JsFlutterConfiguration(multiViewEnabled: false));
+        addTearDown(() => debugOverrideJsConfiguration(null));
+
+        final DomElement host = createDomElement('div');
+        expect(() => views.addView(FlutterViewOptions(hostElement: host)), throwsAssertionError);
+        expect(() => views.removeView(0), throwsAssertionError);
       });
     });
   });

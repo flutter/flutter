@@ -122,7 +122,7 @@ void debugResetEngineInitializationState() {
 ///    puts UI elements on the page.
 Future<void> initializeEngineServices({
   ui_web.AssetManager? assetManager,
-  JsFlutterConfiguration? jsConfiguration,
+  ui_web.WebEngineConfiguration? engineConfiguration,
 }) async {
   if (_initializationState != DebugEngineInitializationState.uninitialized) {
     assert(() {
@@ -136,8 +136,8 @@ Future<void> initializeEngineServices({
   }
   _initializationState = DebugEngineInitializationState.initializingServices;
 
-  // Store `jsConfiguration` so user settings are available to the engine.
-  configuration.setUserConfiguration(jsConfiguration);
+  // Store `configuration` so user settings are available to the engine.
+  FlutterConfiguration.setUserConfiguration(engineConfiguration);
 
   // Called by the Web runtime just before hot restarting the app.
   //
@@ -159,8 +159,8 @@ Future<void> initializeEngineServices({
     Profiler.ensureInitialized();
   }
 
-  assetManager ??= ui_web.AssetManager(assetBase: configuration.assetBase);
-  _setAssetManager(assetManager);
+  assetManager ??= _assetManager ?? ui_web.AssetManager(assetBase: configuration.assetBase);
+  setAssetManager(assetManager);
 
   Future<void> initializeRendererCallback() async => renderer.initialize();
   await Future.wait<void>(<Future<void>>[
@@ -200,22 +200,25 @@ Future<void> initializeEngineUi() async {
   ensureMetaTag('generator', 'Flutter');
 
   if (!configuration.multiViewEnabled) {
-    ensureImplicitViewInitialized(hostElement: configuration.hostElement);
+    ensureImplicitViewInitialized(hostElement: configuration.hostDomElement);
   }
   _initializationState = DebugEngineInitializationState.initialized;
 }
 
-ui_web.AssetManager get engineAssetManager => _debugAssetManager ?? _assetManager!;
+ui_web.AssetManager get engineAssetManager => _assetManager!;
 ui_web.AssetManager? _assetManager;
-ui_web.AssetManager? _debugAssetManager;
 
-set debugOnlyAssetManager(ui_web.AssetManager? manager) => _debugAssetManager = manager;
-
-void _setAssetManager(ui_web.AssetManager assetManager) {
-  if (assetManager == _assetManager) {
+/// Sets the [ui_web.AssetManager] used by the Flutter Engine.
+///
+/// If [assetManager] is omitted, a default [ui_web.AssetManager] is used.
+void setAssetManager([ui_web.AssetManager? assetManager]) {
+  if (_assetManager == null) {
+    _assetManager = assetManager ?? ui_web.AssetManager();
     return;
   }
-
+  if (assetManager == null || assetManager == _assetManager) {
+    return;
+  }
   _assetManager = assetManager;
 }
 
@@ -373,7 +376,7 @@ Future<void> _downloadAssetFonts() async {
     );
   }
 
-  if (_debugAssetManager != null || _assetManager != null) {
+  if (_assetManager != null) {
     await renderer.fontCollection.loadAssetFonts(await fetchFontManifest(ui_web.assetManager));
   }
 }

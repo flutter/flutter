@@ -47,51 +47,30 @@ library configuration;
 import 'dart:js_interop';
 
 import 'package:meta/meta.dart';
+import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 import 'dom.dart';
-
-enum CanvasKitVariant {
-  /// The appropriate variant is chosen based on the browser.
-  ///
-  /// This is the default variant.
-  auto,
-
-  /// The full variant that can be used in any browser.
-  full,
-
-  /// The variant that is optimized for Chromium browsers.
-  ///
-  /// WARNING: In most cases, you should use [auto] instead of this variant. Using
-  /// this variant in a non-Chromium browser will result in a broken app.
-  chromium,
-}
+import 'initialization.dart';
 
 /// The Web Engine configuration for the current application.
-FlutterConfiguration get configuration {
+ui_web.WebEngineConfiguration get configuration {
   if (_debugConfiguration != null) {
     return _debugConfiguration!;
   }
   return _configuration ??= FlutterConfiguration.legacy(_jsConfiguration);
 }
 
-FlutterConfiguration? _configuration;
+ui_web.WebEngineConfiguration? _configuration;
 
-FlutterConfiguration? _debugConfiguration;
+ui_web.WebEngineConfiguration? _debugConfiguration;
 
-/// Overrides the initial test configuration with new values coming from `newConfig`.
+/// Overrides the active configuration with new values coming from `newConfig`.
 ///
-/// The initial test configuration (AKA `_jsConfiguration`) is set in the
-/// `test_platform.dart` file. See: `window.flutterConfiguration` in `_testBootstrapHandler`.
+/// Subsequent calls to this method layer `newConfig` on top of the active
+/// [configuration].
 ///
-/// The result of calling this method each time is:
-///
-///     [configuration] = _jsConfiguration + newConfig
-///
-/// Subsequent calls to this method don't *add* more to an already overridden
-/// configuration; this method always starts from an original `_jsConfiguration`,
-/// and adds `newConfig` to it.
-///
-/// If `newConfig` is null, [configuration] resets to the initial `_jsConfiguration`.
+/// If `newConfig` is null, [configuration] resets to the underlying
+/// configuration (without debug overrides).
 ///
 /// This must be called before the engine is initialized. Calling it after the
 /// engine is initialized will result in some of the properties not taking
@@ -99,27 +78,21 @@ FlutterConfiguration? _debugConfiguration;
 @visibleForTesting
 void debugOverrideJsConfiguration(JsFlutterConfiguration? newConfig) {
   if (newConfig != null) {
-    _debugConfiguration = configuration.withOverrides(newConfig);
+    _debugConfiguration = configuration._withJsOverrides(newConfig);
   } else {
     _debugConfiguration = null;
   }
 }
 
-/// Supplies Web Engine configuration properties.
-class FlutterConfiguration {
-  /// Constructs an uninitialized configuration object.
-  @visibleForTesting
-  FlutterConfiguration();
+/// Resets the engine configuration state for testing.
+@visibleForTesting
+void debugResetConfiguration() {
+  _configuration = null;
+  _debugConfiguration = null;
+}
 
-  /// Constructs a "tainted by JS globals" configuration object.
-  ///
-  /// This configuration style is deprecated. It will warn the user about the
-  /// new API (if used)
-  FlutterConfiguration.legacy(JsFlutterConfiguration? config) {
-    if (config != null) {
-      _usedLegacyConfigStyle = true;
-      _configuration = config;
-    }
+extension FlutterConfiguration on ui_web.WebEngineConfiguration {
+  static ui_web.WebEngineConfiguration legacy(JsFlutterConfiguration? config) {
     // Warn the user of the deprecated behavior.
     assert(() {
       if (config != null) {
@@ -129,6 +102,7 @@ class FlutterConfiguration {
           'See: https://docs.flutter.dev/development/platform-integration/web/initialization',
         );
       }
+
       if (_requestedRendererType != null) {
         domWindow.console.warn(
           'window.flutterWebRenderer is now deprecated.\n'
@@ -138,46 +112,12 @@ class FlutterConfiguration {
       }
       return true;
     }());
-  }
 
-  FlutterConfiguration withOverrides(JsFlutterConfiguration? overrides) {
-    final newJsConfig = objectConstructor.assign(
-      <String, Object>{}.jsify(),
-      _configuration.jsify(),
-      overrides.jsify(),
-    ) as JsFlutterConfiguration;
-    final newConfig = FlutterConfiguration();
-    newConfig._configuration = newJsConfig;
-    return newConfig;
-  }
-
-  bool _usedLegacyConfigStyle = false;
-  JsFlutterConfiguration? _configuration;
-
-  /// Sets a value for [_configuration].
-  ///
-  /// This method is called by the engine initialization process, through the
-  /// [initEngineServices] method.
-  ///
-  /// This method throws an AssertionError, if the _configuration object has
-  /// been set to anything non-null through the [FlutterConfiguration.legacy]
-  /// constructor.
-  void setUserConfiguration(JsFlutterConfiguration? configuration) {
-    if (configuration != null) {
-      assert(
-        !_usedLegacyConfigStyle,
-        'Use engineInitializer.initializeEngine(config) only. '
-        'Using the (deprecated) window.flutterConfiguration and initializeEngine '
-        'configuration simultaneously is not supported.',
-      );
-      assert(
-        _requestedRendererType == null || configuration.renderer == null,
-        'Use engineInitializer.initializeEngine(config) only. '
-        'Using the (deprecated) window.flutterWebRenderer and initializeEngine '
-        'configuration simultaneously is not supported.',
-      );
-      _configuration = configuration;
+    if (config == null) {
+      return const ui_web.WebEngineConfiguration();
     }
+
+    return config.toDart();
   }
 
   // Static constant parameters.
@@ -200,194 +140,71 @@ class FlutterConfiguration {
   /// Using flutter tools option "--web-renderer=canvaskit" sets this to `true`.
   static const bool useSkia = bool.fromEnvironment('FLUTTER_WEB_USE_SKIA');
 
-  // Runtime parameters.
-  //
-  // These parameters can be supplied either as environment variables, or at
-  // runtime. Runtime-supplied values take precedence over environment
-  // variables.
+  /// Sets [configuration] to [userConfig].
+  ///
+  /// This method is called by the engine initialization process, through the
+  /// [initializeEngineServices] method.
+  ///
+  /// This method throws an AssertionError, if the configuration object has
+  /// been set to anything non-null through [FlutterConfiguration.legacy].
+  static void setUserConfiguration(ui_web.WebEngineConfiguration? userConfig) {
+    if (userConfig == null) {
+      return;
+    }
 
-  /// The absolute base URL of the location of the `assets` directory of the app.
-  ///
-  /// This value is useful when Flutter web assets are deployed to a separate
-  /// domain (or subdirectory) from which the index.html is served, for example:
-  ///
-  /// * Application: https://www.my-app.com/
-  /// * Flutter Assets: https://cdn.example.com/my-app/build-hash/assets/
-  ///
-  /// The `assetBase` value would be set to:
-  ///
-  /// * `'https://cdn.example.com/my-app/build-hash/'`
-  ///
-  /// It is also useful in the case that a Flutter web application is embedded
-  /// into another web app, in a way that the `<base>` tag of the index.html
-  /// cannot be set (because it'd break the host app), for example:
-  ///
-  /// * Application: https://www.my-app.com/
-  /// * Flutter Assets: https://www.my-app.com/static/companion/flutter/assets/
-  ///
-  /// The `assetBase` would be set to:
-  ///
-  /// * `'/static/companion/flutter/'`
-  ///
-  /// Do not confuse this configuration value with [canvasKitBaseUrl].
-  String? get assetBase => _configuration?.assetBase;
+    assert(
+      _configuration?.jsConfiguration == null && _jsConfiguration == null,
+      'Use engineInitializer.initializeEngine(config) only. '
+      'Using the (deprecated) window.flutterConfiguration and initializeEngine '
+      'configuration simultaneously is not supported.',
+    );
 
-  /// The base URL to use when downloading the CanvasKit script and associated
-  /// wasm.
-  ///
-  /// The expected directory structure nested under this URL is as follows:
-  ///
-  ///     /canvaskit.js              - the build of CanvasKit JS API bindings
-  ///     /canvaskit.wasm            - the build of CanvasKit WASM module
-  ///
-  /// The base URL can be overridden using the `FLUTTER_WEB_CANVASKIT_URL`
-  /// environment variable or using the configuration API for JavaScript.
-  ///
-  /// When specifying using the environment variable set it in the Flutter tool
-  /// using the `--dart-define` option. The value must end with a `/`.
-  ///
-  /// Example:
-  ///
-  /// ```bash
-  /// flutter run \
-  ///   -d chrome \
-  ///   --web-renderer=canvaskit \
-  ///   --dart-define=FLUTTER_WEB_CANVASKIT_URL=https://example.com/custom-canvaskit-build/
-  /// ```
-  String get canvasKitBaseUrl => _configuration?.canvasKitBaseUrl ?? _defaultCanvasKitBaseUrl;
-  static const String _defaultCanvasKitBaseUrl = String.fromEnvironment(
-    'FLUTTER_WEB_CANVASKIT_URL',
-    defaultValue: 'canvaskit/',
-  );
-
-  /// The variant of CanvasKit to download.
-  ///
-  /// Available values are:
-  ///
-  /// * `auto` - the default value. The engine will automatically detect the
-  /// best variant to use based on the browser.
-  ///
-  /// * `full` - the full variant of CanvasKit that can be used in any browser.
-  ///
-  /// * `chromium` - the lite variant of CanvasKit that can be used in
-  /// Chromium-based browsers.
-  CanvasKitVariant get canvasKitVariant {
-    final String variant = _configuration?.canvasKitVariant ?? 'auto';
-    return CanvasKitVariant.values.byName(variant);
+    _configuration = userConfig;
   }
 
-  /// If set to true, forces CPU-only rendering in CanvasKit (i.e. the engine
-  /// won't use WebGL).
-  ///
-  /// This is mainly used for testing or for apps that want to ensure they
-  /// run on devices which don't support WebGL.
-  bool get canvasKitForceCpuOnly =>
-      _configuration?.canvasKitForceCpuOnly ?? _defaultCanvasKitForceCpuOnly;
-  static const bool _defaultCanvasKitForceCpuOnly = bool.fromEnvironment(
-    'FLUTTER_WEB_CANVASKIT_FORCE_CPU_ONLY',
-  );
-
-  bool get canvasKitForceMultiSurfaceRasterizer =>
-      _configuration?.canvasKitForceMultiSurfaceRasterizer ??
-      _defaultCanvasKitForceMultiSurfaceRasterizer;
-  static const bool _defaultCanvasKitForceMultiSurfaceRasterizer = bool.fromEnvironment(
-    'FLUTTER_WEB_CANVASKIT_FORCE_MULTI_SURFACE_RASTERIZER',
-  );
-
-  /// The maximum number of canvases to use when rendering in CanvasKit.
-  ///
-  /// Limits the amount of overlays that can be created.
-  int get canvasKitMaximumSurfaces {
-    final int maxSurfaces = _configuration?.canvasKitMaximumSurfaces?.toInt() ?? 8;
-    if (maxSurfaces < 1) {
-      return 1;
-    }
-    return maxSurfaces;
+  /// The host element, as the engine-internal [DomElement] type, which can't
+  /// appear in `dart:ui_web`.
+  DomElement? get hostDomElement {
+    assert(
+      hostElement == null || hostElement.isA<DomElement>(),
+      '`hostElement` in WebEngineConfiguration must be a DOM Element.',
+    );
+    return hostElement as DomElement?;
   }
 
-  /// Enables the new WebParagraph implementation built on top of Chrome's Text Clusters
-  /// API: https://github.com/fserb/canvas2D/blob/master/spec/enhanced-textmetrics.md
-  ///
-  /// If the browser doesn't support WebParagraph, this flag will have no effect.
-  ///
-  /// WARNING: This is an experimental feature.
-  bool get preferWebParagraph => _configuration?.preferWebParagraph ?? false;
-
-  /// Set this flag to `true` to cause the engine to visualize the semantics tree
-  /// on the screen for debugging.
-  ///
-  /// This only works in profile and release modes. Debug mode does not support
-  /// passing compile-time constants.
-  ///
-  /// Example:
-  ///
-  /// ```bash
-  /// flutter run -d chrome --profile --dart-define=FLUTTER_WEB_DEBUG_SHOW_SEMANTICS=true
-  /// ```
-  bool get debugShowSemanticsNodes =>
-      _configuration?.debugShowSemanticsNodes ?? _defaultDebugShowSemanticsNodes;
-  static const bool _defaultDebugShowSemanticsNodes = bool.fromEnvironment(
-    'FLUTTER_WEB_DEBUG_SHOW_SEMANTICS',
+  static final Expando<JsFlutterConfiguration> _jsConfigExpando = Expando<JsFlutterConfiguration>(
+    '_jsConfig',
   );
 
-  /// Returns the [hostElement] in which the Flutter Application is supposed
-  /// to render, or `null` if the user hasn't specified anything.
-  DomElement? get hostElement => _configuration?.hostElement;
+  /// The original [JsFlutterConfiguration] from which this configuration was
+  /// created via [JsFlutterConfiguration.toDart], if any.
+  @visibleForTesting
+  JsFlutterConfiguration? get jsConfiguration => _jsConfigExpando[this];
 
-  /// Sets Flutter Web in "multi-view" mode.
-  ///
-  /// Multi-view mode allows apps to:
-  ///
-  ///  * Start without a `hostElement`.
-  ///  * Add/remove views (`hostElements`) from JS while the application is running.
-  ///  * ...
-  ///  * PROFIT?
-  bool get multiViewEnabled => _configuration?.multiViewEnabled ?? false;
-
-  /// Returns a `nonce` to allowlist the inline styles that Flutter web needs.
-  ///
-  /// See: https://developer.mozilla.org/en-US/docs/Web/HTML/Global_attributes/nonce
-  String? get nonce => _configuration?.nonce;
-
-  /// Returns the [requestedRendererType] to be used with the current Flutter
-  /// application, normally 'canvaskit' or 'auto'.
-  ///
-  /// This value may come from the JS configuration, but also a specific JS value:
-  /// `window.flutterWebRenderer`.
-  ///
-  /// This is used by the Renderer class to decide how to initialize the engine.
-  String? get requestedRendererType => _configuration?.renderer ?? _requestedRendererType;
-
-  /// Returns the base URL to load fallback fonts from. Fallback fonts are
-  /// downloaded automatically when there is no font bundled with the app that
-  /// can show a glyph that is being rendered.
-  ///
-  /// Defaults to 'https://fonts.gstatic.com/s/'.
-  String get fontFallbackBaseUrl =>
-      _configuration?.fontFallbackBaseUrl ?? 'https://fonts.gstatic.com/s/';
-
-  /// If set to true, the engine will skip the 1 second delay between font
-  /// download retries.
-  ///
-  /// This is used for testing.
-  bool get debugSkipFontRetryDelay => _configuration?.debugSkipFontRetryDelay ?? false;
-
-  bool get forceSingleThreadedSkwasm => _configuration?.forceSingleThreadedSkwasm ?? false;
-
-  /// Overrides which browser engines are allowed to run WebAssembly builds.
-  Map<String, bool>? get wasmAllowList {
-    final JSObject? raw = _configuration?.wasmAllowList;
-    if (raw == null) {
-      return null;
+  ui_web.WebEngineConfiguration _withJsOverrides(JsFlutterConfiguration overrides) {
+    final result = ui_web.WebEngineConfiguration(
+      assetBase: overrides.assetBase ?? assetBase,
+      canvasKitBaseUrl: overrides.canvasKitBaseUrl ?? canvasKitBaseUrl,
+      canvasKitVariant: switch (overrides.canvasKitVariant) {
+        String variant => ui_web.CanvasKitVariant.values.byName(variant),
+        null => canvasKitVariant,
+      },
+      canvasKitForceCpuOnly: overrides.canvasKitForceCpuOnly ?? canvasKitForceCpuOnly,
+      canvasKitForceMultiSurfaceRasterizer:
+          overrides.canvasKitForceMultiSurfaceRasterizer ?? canvasKitForceMultiSurfaceRasterizer,
+      canvasKitMaximumSurfaces:
+          overrides.canvasKitMaximumSurfaces?.toInt() ?? canvasKitMaximumSurfaces,
+      preferWebParagraph: overrides.preferWebParagraph ?? preferWebParagraph,
+      debugShowSemanticsNodes: overrides.debugShowSemanticsNodes ?? debugShowSemanticsNodes,
+      hostElement: overrides.hostElement ?? hostElement,
+      multiViewEnabled: overrides.multiViewEnabled ?? multiViewEnabled,
+      nonce: overrides.nonce ?? nonce,
+      fontFallbackBaseUrl: overrides.fontFallbackBaseUrl ?? fontFallbackBaseUrl,
+    );
+    if (jsConfiguration case final JsFlutterConfiguration originalJsConfig) {
+      _jsConfigExpando[result] = originalJsConfig;
     }
-    final Object? dartified = raw.dartify();
-    if (dartified is! Map) {
-      return null;
-    }
-    return <String, bool>{
-      for (final MapEntry<Object?, Object?> entry in dartified.entries)
-        if (entry.key is String && entry.value is bool) entry.key! as String: entry.value! as bool,
-    };
+    return result;
   }
 }
 
@@ -409,9 +226,6 @@ extension type JsFlutterConfiguration._(JSObject _) implements JSObject {
     String? nonce,
     String? renderer,
     String? fontFallbackBaseUrl,
-    bool? debugSkipFontRetryDelay,
-    bool? forceSingleThreadedSkwasm,
-    JSObject? wasmAllowList,
   });
 
   external String? get assetBase;
@@ -427,9 +241,14 @@ extension type JsFlutterConfiguration._(JSObject _) implements JSObject {
   external String? get nonce;
   external String? get renderer;
   external String? get fontFallbackBaseUrl;
-  external bool? get debugSkipFontRetryDelay;
-  external bool? get forceSingleThreadedSkwasm;
-  external JSObject? get wasmAllowList;
+
+  /// Converts this JS configuration object to a Dart [ui_web.WebEngineConfiguration].
+  ui_web.WebEngineConfiguration toDart() {
+    final ui_web.WebEngineConfiguration result = const ui_web.WebEngineConfiguration()
+        ._withJsOverrides(this);
+    FlutterConfiguration._jsConfigExpando[result] = this;
+    return result;
+  }
 }
 
 /// A JavaScript entrypoint that allows developer to set rendering backend
