@@ -349,6 +349,26 @@ def runnable(command):
   return command
 
 
+# What Windows says with an exit status of the 0xC... kind.
+STATUSES = {
+    0xC0000005: 'an access violation',
+    0xC000007B: 'a DLL of the wrong kind',
+    0xC0000135: 'a DLL the program needs was not found',
+    0xC0000409: 'a fast fail, or a stack buffer overrun',
+}
+
+
+def status_note(verdict):
+  """' (0xC0000135: ...)' for a verdict `exit N` whose N is a Windows status; else ''."""
+  try:
+    code = int(verdict[len('exit '):]) if verdict.startswith('exit ') else 0
+  except ValueError:
+    return ''
+  if code < 0xC0000000:
+    return ''
+  return ' (0x%X%s)' % (code, ': ' + STATUSES[code] if code in STATUSES else '')
+
+
 def end_process(process):
   """Ends a process and what it started."""
   try:
@@ -465,8 +485,8 @@ class Probe:  # pylint: disable=too-many-instance-attributes
       verdict = 'not started: %s' % bounded(str(error))
     seconds = time.time() - started
     self.say(
-        '-- %s: %s in %.1f s: %s' %
-        (name, verdict, seconds, bounded(' '.join(shown or command), 600))
+        '-- %s: %s%s in %.1f s: %s' %
+        (name, verdict, status_note(verdict), seconds, bounded(' '.join(shown or command), 600))
     )
     self.results.append(('  ' + name, verdict, seconds))
     if hide:
@@ -1009,28 +1029,94 @@ def workers_platform(engine_src):
   return []
 
 
-def usable_bazelisk(probe, home, environment, windows=IS_WINDOWS):
+# The DLLs of the Visual C++ runtime that Bazel's own Windows programs load.
+# Windows does not have them by itself: an installed redistributable brings
+# them, and the Visual Studio package keeps them in its runtime directories
+# (GN's environment files put the first of those on PATH).
+RUNTIME_DLLS = ('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
+
+
+def runtime_directories(package):
+  """The Visual Studio package's directories that have the C++ runtime's DLLs for x64 programs."""
+  candidates = (os.path.join(package, 'sys64'), os.path.join(package, 'VC', 'bin', 'amd64'))
+  return [
+      directory for directory in candidates
+      if all(os.path.isfile(os.path.join(directory, name)) for name in RUNTIME_DLLS)
+  ]
+
+
+def found_on_path(name, path):
+  """The first directory of a PATH's value that has the file `name`, or None."""
+  for directory in path.split(os.pathsep):
+    if directory and os.path.isfile(os.path.join(directory, name)):
+      return directory
+  return None
+
+
+def with_runtime(probe, environment):
+  """Puts the C++ runtime's DLLs on an environment's PATH; the directory that has them, or None.
+
+  Says where PATH has each DLL before, and what it begins with after.
+  """
+  path = environment.get('PATH', '')
+  for name in RUNTIME_DLLS:
+    probe.say('%-20s on PATH: %s' % (name, found_on_path(name, path) or 'nowhere'))
+  package = probe.package or find_package(probe.engine_src)
+  directories = runtime_directories(package) if package else []
+  if not directories:
+    probe.say('no runtime directory of the Visual Studio package has them: PATH stays as it is')
+    return None
+  environment['PATH'] = directories[0] + os.pathsep + path
+  probe.say('PATH of the Bazel commands begins with %s' % directories[0])
+  return directories[0]
+
+
+def runtime_beside(bazelisk_home, runtime):
+  """Copies the C++ runtime's DLLs beside each Bazel program bazelisk has downloaded; where to."""
+  directories = []
+  for directory, _, names in os.walk(bazelisk_home):
+    if any(name.lower().startswith('bazel') and name.lower().endswith('.exe') for name in names):
+      for name in RUNTIME_DLLS:
+        shutil.copy(os.path.join(runtime, name), os.path.join(directory, name))
+      directories.append(directory)
+  return directories
+
+
+def usable_bazelisk(probe, home, environment, runtime=None, windows=IS_WINDOWS):
   """The bazelisk the stage runs, once it has shown its Bazel's version; None when none does.
 
-  A Windows package's program has no `.exe`. It is tried as it is; if
-  Windows does not start it so, a copy with the extension is.
+  A Windows package's program has no `.exe`. Windows starts it as it is
+  (seen on a bot); a copy with the extension is tried where it does not.
+  Bazel's own program loads the C++ runtime's DLLs: if it does not start
+  with them on PATH either, they are copied beside it from `runtime`, the
+  directory that has them.
   """
   bazelisk = find_bazelisk(probe.engine_src)
   if not bazelisk:
     probe.say('no bazelisk in the checkout (download_bazelisk) or on PATH: nothing to run')
     return None
   probe.say('bazelisk: %s; .bazelversion: %s' % (bazelisk, bazel_version(probe.repo_root)))
-  candidates = [('bazel_version', bazelisk)]
-  if windows and not bazelisk.lower().endswith('.exe'):
-    candidates.append(('bazel_version_of_a_copy', os.path.join(home, 'bazelisk.exe')))
-  for name, program in candidates:
-    if program != bazelisk:
-      shutil.copy(bazelisk, program)
+
+  def version(name):
     verdict, _ = probe.run(
-        name, [program, '--version'], 420, cwd=probe.repo_root, env=environment, show=8
+        name, [bazelisk, '--version'], 420, cwd=probe.repo_root, env=environment, show=8
     )
-    if verdict == 'exit 0':
-      return program
+    return verdict
+
+  verdict = version('bazel_version')
+  if windows and verdict.startswith('not started') and not bazelisk.lower().endswith('.exe'):
+    copy = os.path.join(home, 'bazelisk.exe')
+    shutil.copy(bazelisk, copy)
+    os.chmod(copy, 0o755)
+    bazelisk = copy
+    verdict = version('bazel_version_of_a_copy')
+  if windows and runtime and verdict.startswith('exit ') and verdict != 'exit 0':
+    beside = runtime_beside(environment['BAZELISK_HOME'], runtime)
+    probe.say("the C++ runtime's DLLs copied beside Bazel: %s" % (', '.join(beside) or 'nowhere'))
+    if beside:
+      verdict = version('bazel_version_with_the_runtime_beside_it')
+  if verdict == 'exit 0':
+    return bazelisk
   probe.say('bazelisk did not get Bazel: the Bazel commands are not tried')
   return None
 
@@ -1313,7 +1399,8 @@ def bazel(probe, home):
   """Bazel's first steps: the release, a scratch workspace, the repository."""
   environment = dict(os.environ)
   environment['BAZELISK_HOME'] = os.path.join(home, 'bazelisk')
-  bazelisk = usable_bazelisk(probe, home, environment)
+  runtime = with_runtime(probe, environment) if IS_WINDOWS else None
+  bazelisk = usable_bazelisk(probe, home, environment, runtime)
   if not bazelisk:
     return
   output_root = os.path.join(home, 'o')

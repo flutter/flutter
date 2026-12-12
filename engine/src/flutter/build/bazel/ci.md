@@ -616,22 +616,25 @@ there: symbolic links, long paths), the Visual Studio package depot_tools
 keeps in the checkout (`third_party/depot_tools/win_toolchain/vs_files`),
 GN's build beside it -- its arguments, every command (`ninja -t commands`),
 every target (`gn desc`), the compile commands -- and Bazel's first steps
-there: whether bazelisk gets its Bazel; what a workspace of a few small
-targets does (a batch and a shell genrule; a C++ binary, a C++ test and a
-shell test, with the toolchain Bazel detects and with rules_cc's Windows
-toolchain rule written out for the checkout's clang-cl and that package,
-once as GN's compile commands name the package, `/winsysroot`, and once
-through the `INCLUDE` and `LIB` of GN's environment file; one action on the
-Windows workers of the RBE instance); and how far the repository itself
-gets: its modules, queries, an analysis, the probe's own unit tests as a
-Bazel test. The report is the step's output; the files too large for it go
-to `FLUTTER_LOGS_DIR`, which the recipe uploads as public logs -- so the
-probe prints the environment's names and a fixed few of its values, and of
-the reclient configuration, a file of an internal package, nothing, neither
-in the commands it shows nor in Bazel's output. Every command has a time
-limit, a watchdog ends the script, and its exit status is 0 whatever it
-found; `windows_probe_test.py` holds it to that on any host. The machine
-keeps the checkout and its home directory for other builds, so the Bazel
+there: whether bazelisk gets its Bazel and Bazel starts (with the package's
+runtime directory on `PATH`, as GN's environment files have it: Bazel's
+program loads the Visual C++ runtime's DLLs); what a workspace of a few
+small targets does (a batch and a shell genrule; a C++ binary, a C++ test
+and a shell test, with the toolchain Bazel detects and with rules_cc's
+Windows toolchain rule written out for the checkout's clang-cl and that
+package, once as GN's compile commands name the package, `/winsysroot`,
+and once through the `INCLUDE` and `LIB` of GN's environment file; one
+action on the Windows workers of the RBE instance); and how far the
+repository itself gets: its modules, queries, an analysis, the probe's own
+unit tests as a Bazel test. The report is the step's output; the files too
+large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
+logs -- so the probe prints the environment's names and a fixed few of its
+values, and of the reclient configuration, a file of an internal package,
+nothing, neither in the commands it shows nor in Bazel's output. Every
+command has a time limit, a watchdog ends the script, and its exit status
+is 0 whatever it found; `windows_probe_test.py` holds it to that on any
+host. The machine's home directory outlives the task, and what a build
+leaves in the checkout the next build has to clear away; so the Bazel
 commands in the repository leave both as they were: they do not rewrite
 `MODULE.bazel.lock`, keep their downloads in the task's temporary directory
 instead of the caches the root `.bazelrc` names, use no disk cache and make
@@ -639,20 +642,25 @@ no convenience links. The build's `download_bazelisk` brings bazelisk, as
 on the other hosts. The step goes when the first Windows build under Bazel
 takes its place.
 
-What its first run showed (12 December 2026): Windows 10 on 16 processors
-with 64 GB; an account that can make symbolic links, hard links and
-junctions, and long paths enabled; an MSYS bash, no Java, no `cl.exe` on
-`PATH`; git with `core.symlinks=false`, and `.bazelrc`, `MODULE.bazel` and
-the shell scripts with CRLF line ends (the repository's `.gitattributes`
-says `text=auto`), which a port has to settle; the Visual Studio package
-with MSVC 14.34 and the Windows SDK 10.0.22621, which GN's compiles reach
-through `/winsysroot` and its links through an environment file; 1,544 GN
-targets in 208 packages, of which eight of the engine's own have no
-generated `BUILD.bazel`: Skia's five, which have none on any host, and
-`shell/platform/windows`, its `client_wrapper` and `build/dart/test`. It
-did not reach Bazel: the bazelisk package's program is a file named
-`bazelisk` on Windows too, without `.exe`, and ninja is in
-`third_party/ninja` at the repository's root; the probe looks there now.
+What its runs have shown (12 December 2026). The machine: Windows 10 on 16
+processors with 64 GB; an account that can make symbolic links, hard links
+and junctions, and long paths enabled; an MSYS bash, no Java, no `cl.exe`
+on `PATH`; git with `core.symlinks=false`, and `.bazelrc`, `MODULE.bazel`
+and the shell scripts with CRLF line ends (the repository's
+`.gitattributes` says `text=auto`), which a port has to settle. GN's
+build: the Visual Studio package with MSVC 14.34 and the Windows SDK
+10.0.22621, which the compiles reach through `/winsysroot` and the links
+through an environment file; 1,544 GN targets in 208 packages, of which
+eight of the engine's own have no generated `BUILD.bazel`: Skia's five,
+which have none on any host, and `shell/platform/windows`, its
+`client_wrapper` and `build/dart/test`. Bazel: the bazelisk package's
+program is a file named `bazelisk` on Windows too, without `.exe`, and
+Windows starts it as it is; bazelisk fetches Bazel; Bazel's own program
+then does not start (exit status 0xC0000135), because it loads
+`msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` and the machine
+has them nowhere but in the Visual Studio package (`sys64`). That package
+has no `VCVARSALL.BAT`, which Bazel's detection of a C++ toolchain looks
+for. ninja is in `third_party/ninja` at the repository's root.
 
 ## What a recipe change would do differently
 
