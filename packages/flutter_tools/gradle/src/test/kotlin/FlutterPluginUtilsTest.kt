@@ -2082,6 +2082,52 @@ class FlutterPluginUtilsTest {
     }
 
     @Test
+    fun `forceNdkDownload quotes the ndk package when sdkmanager is a batch file`(
+        @TempDir tempDir: Path
+    ) {
+        val project = mockk<ProjectInternal>()
+        val finalizeDslSlot = captureFinalizeDslAction(project)
+        val execActionSlot = slot<Action<ExecSpec>>()
+        val mockExecSpec = mockk<ExecSpec>()
+        val mockExecResult = mockk<ExecResult>()
+        val mockExecOperations = mockk<ExecOperations>()
+        val sdkManagerPath = """C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat"""
+        setUpMockExternalNativeBuild(project, ndkVersion = "29.0.13846066")
+        every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns sdkManagerPath
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns tempDir.toString()
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
+        every { project.gradle.startParameter.taskNames } returns emptyList()
+        every { project.gradle.startParameter.isOffline } returns false
+        every { project.serviceOf<ExecOperations>() } returns mockExecOperations
+        every { mockExecOperations.exec(capture(execActionSlot)) } answers {
+            File(tempDir.toFile(), "ndk/29.0.13846066/source.properties").apply {
+                parentFile.mkdirs()
+                createNewFile()
+            }
+            mockExecResult
+        }
+        every { mockExecResult.assertNormalExitValue() } returns mockExecResult
+        every { mockExecSpec.commandLine(any<List<String>>()) } returns mockExecSpec
+
+        FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+        finalizeDslSlot.captured.invoke(Any())
+        execActionSlot.captured.execute(mockExecSpec)
+
+        // cmd.exe splits unquoted arguments at ';', so a batch file would
+        // receive `ndk` and the version as two separate packages.
+        verify {
+            mockExecSpec.commandLine(
+                listOf(
+                    sdkManagerPath,
+                    "--sdk_root=$tempDir",
+                    "--install",
+                    "\"ndk;29.0.13846066\""
+                )
+            )
+        }
+    }
+
+    @Test
     fun `forceNdkDownload skips sdkmanager install when the requested ndk is already installed`() {
         val project = mockk<ProjectInternal>()
         val finalizeDslSlot = captureFinalizeDslAction(project)
