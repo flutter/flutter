@@ -269,6 +269,14 @@ bool debugDisablePhysicalShapeLayers = false;
 /// when building the scene.
 bool debugDisableOpacityLayers = false;
 
+/// Whether hit-test regions should be computed on all platforms, even when not
+/// running on the web, while the internal `isAutomaticPointerInterceptorsEnabled`
+/// feature flag is on.
+///
+/// This is intended for testing the internal hit-test region pass on non-web
+/// platforms. It only has an effect in debug builds.
+bool debugEnableHitTestRegionsOnAllPlatforms = false;
+
 void _debugDrawDoubleRect(Canvas canvas, Rect outerRect, Rect innerRect, Color color) {
   final path = Path()
     ..fillType = PathFillType.evenOdd
@@ -344,7 +352,8 @@ bool debugAssertAllRenderVarsUnset(String reason, {bool debugCheckIntrinsicSizes
         debugOnProfilePaint != null ||
         debugDisableClipLayers ||
         debugDisablePhysicalShapeLayers ||
-        debugDisableOpacityLayers) {
+        debugDisableOpacityLayers ||
+        debugEnableHitTestRegionsOnAllPlatforms) {
       throw FlutterError(reason);
     }
     return true;

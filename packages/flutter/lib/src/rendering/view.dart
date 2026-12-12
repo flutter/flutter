@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'binding.dart';
 import 'box.dart';
 import 'debug.dart';
+import 'hit_test_regions.dart';
 import 'layer.dart';
 import 'object.dart';
 
@@ -359,12 +360,20 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
       assert(layer != null, 'call prepareInitialFrame before calling compositeFrame');
       final ui.SceneBuilder builder = RendererBinding.instance.createSceneBuilder();
       final ui.Scene scene = layer!.buildScene(builder);
-      if (automaticSystemUiAdjustment) {
-        _updateSystemChrome();
+      try {
+        // Flush hit-test regions after buildScene (so follower layers have
+        // resolved their current-frame transforms) and before _view.render.
+        if (hitTestRegionsSupportedOnPlatform) {
+          flushViewHitTestRegions(owner, this, scene);
+        }
+        if (automaticSystemUiAdjustment) {
+          _updateSystemChrome();
+        }
+        assert(configuration.logicalConstraints.isSatisfiedBy(size));
+        _view.render(scene, size: configuration.toPhysicalSize(size));
+      } finally {
+        scene.dispose();
       }
-      assert(configuration.logicalConstraints.isSatisfiedBy(size));
-      _view.render(scene, size: configuration.toPhysicalSize(size));
-      scene.dispose();
       assert(() {
         if (debugRepaintRainbowEnabled || debugRepaintTextRainbowEnabled) {
           debugCurrentRepaintColor = debugCurrentRepaintColor.withHue(

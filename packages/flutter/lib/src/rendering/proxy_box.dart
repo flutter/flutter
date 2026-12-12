@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 
 import 'binding.dart';
 import 'box.dart';
+import 'hit_test_regions.dart';
 import 'image_filter_config.dart';
 import 'layer.dart';
 import 'layout_helper.dart';
@@ -3763,6 +3764,7 @@ class RenderIgnorePointer extends RenderProxyBox {
     }
     _ignoring = value;
     markNeedsSemanticsUpdate();
+    requestHitTestRegionsUpdate(owner);
   }
 
   @override
@@ -3964,6 +3966,7 @@ class RenderAbsorbPointer extends RenderProxyBox {
     }
     _absorbing = value;
     markNeedsSemanticsUpdate();
+    requestHitTestRegionsUpdate(owner);
   }
 
   @override
