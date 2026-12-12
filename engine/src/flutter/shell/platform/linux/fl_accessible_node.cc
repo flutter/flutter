@@ -261,6 +261,14 @@ static AtkRole fl_accessible_node_get_role(AtkObject* accessible) {
   if (priv->flags.is_image) {
     return ATK_ROLE_IMAGE;
   }
+  if (priv->flags.has_implicit_scrolling) {
+    return ATK_ROLE_SCROLL_PANE;
+  }
+  // Nodes with only text, e.g. from a Text widget.
+  if (priv->children->len == 0 && priv->name != nullptr &&
+      priv->name[0] != '\0') {
+    return ATK_ROLE_LABEL;
+  }
 
   return ATK_ROLE_PANEL;
 }
