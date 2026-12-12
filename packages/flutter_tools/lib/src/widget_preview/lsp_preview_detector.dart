@@ -79,6 +79,11 @@ class LspPreviewDetector {
 
   var _disposed = false;
   bool _initialized = false;
+  var _analysisServerExited = false;
+  int? _analysisServerExitCode;
+  final _abortController = StreamController<void>.broadcast();
+
+  bool get _shouldAbort => _disposed || shutdownHooks.isShuttingDown || _analysisServerExited;
 
   /// Starts listening for changes to Dart sources under [projectRoot].
   Future<void> initialize() async {
@@ -120,6 +125,7 @@ class LspPreviewDetector {
             ? await analysisServerFactory!()
             : await launchAnalysisServer();
         await _analysisServer!.start();
+        _watchAnalysisServerExit(_analysisServer!);
 
         logger.printTrace('Launching a fresh DTD instance...');
         await dtd.launchAndConnect(analysisServer: _analysisServer!);
@@ -142,18 +148,81 @@ class LspPreviewDetector {
     return analysisServer;
   }
 
+  void _watchAnalysisServerExit(AnalysisServer server) {
+    unawaited(
+      server.onExit.then<void>(
+        (int? exitCode) {
+          if (_disposed || _analysisServer != server) {
+            return;
+          }
+          _analysisServerExited = true;
+          _analysisServerExitCode = exitCode;
+          _signalAbort();
+        },
+        onError: (Object _, StackTrace _) {
+          if (_disposed || _analysisServer != server) {
+            return;
+          }
+          _analysisServerExited = true;
+          _signalAbort();
+        },
+      ),
+    );
+  }
+
+  void _signalAbort() {
+    if (!_abortController.isClosed) {
+      _abortController.add(null);
+    }
+  }
+
+  Future<T?> _awaitUnlessAborted<T>(Future<T> future) async {
+    if (_shouldAbort) {
+      unawaited(future.then<void>((_) {}, onError: (Object _, StackTrace _) {}));
+      return null;
+    }
+
+    final completer = Completer<T?>();
+    final StreamSubscription<void> subscription = _abortController.stream.listen((_) {
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    });
+    unawaited(
+      future.then<void>(
+        (T value) {
+          if (!completer.isCompleted) {
+            completer.complete(value);
+          }
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (!completer.isCompleted) {
+            completer.completeError(error, stackTrace);
+          }
+        },
+      ),
+    );
+    try {
+      return await completer.future;
+    } finally {
+      await subscription.cancel();
+    }
+  }
+
   Future<void> dispose() async {
     if (_disposed) {
       return;
     }
     _disposed = true;
-    // Guard disposal behind a mutex so any in-flight file system event finishes
-    // before canceling the watcher and shutting down the analysis server.
+    // Release any pending reload before waiting for the mutex it holds.
+    _signalAbort();
     await mutex.runGuarded(() async {
       await _fileWatcher?.cancel();
       _fileWatcher = null;
-      await _analysisServer?.dispose();
+      final AnalysisServer? server = _analysisServer;
       _analysisServer = null;
+      await server?.dispose();
+      await _abortController.close();
     });
   }
 
@@ -161,6 +230,9 @@ class LspPreviewDetector {
     // Serialize file system events so concurrent updates do not race with
     // preview reload requests or detector shutdown.
     await mutex.runGuarded(() async {
+      if (_disposed || shutdownHooks.isShuttingDown) {
+        return;
+      }
       final String eventPath = event.path;
       // Ignore any files under .dart_tool, .widget_preview, or ephemeral directories created by
       // the tool (e.g., build/, plugin directories, etc.).
@@ -183,6 +255,13 @@ class LspPreviewDetector {
     }
   }
 
+  void _warnAboutAnalysisServerExit() {
+    logger.printWarning(
+      'The analysis server exited unexpectedly (exit code: $_analysisServerExitCode). '
+      'Live preview updates are paused.',
+    );
+  }
+
   Future<void> _fileAddedOrUpdated({required String filePath}) async {
     if (filePath.isPubspec) {
       if (project.isPubspecForProject(filePath)) {
@@ -194,43 +273,46 @@ class LspPreviewDetector {
       onNonDartFileChangeDetected?.call(filePath);
       return;
     }
+    if (_analysisServerExited) {
+      _warnAboutAnalysisServerExit();
+      return;
+    }
     previewAnalytics.startPreviewReloadStopwatch();
     FlutterWidgetPreviews? result;
     try {
-      await waitForAnalysis();
+      await _awaitUnlessAborted<void>(waitForAnalysis());
       var retries = 5;
       while (retries > 0) {
-        if (_disposed || shutdownHooks.isShuttingDown) {
+        if (_shouldAbort) {
           break;
         }
         try {
-          result = await dtd.getFlutterWidgetPreviews().timeout(const Duration(seconds: 5));
+          result = await _awaitUnlessAborted(dtd.getFlutterWidgetPreviews());
           break;
-        } catch (e) {
+        } on Object catch (e) {
+          if (_disposed || shutdownHooks.isShuttingDown) {
+            logger.printTrace('Failed to get widget previews during shutdown: $e');
+            break;
+          }
+          if (_analysisServerExited) {
+            break;
+          }
           retries--;
           if (retries == 0) {
-            if (_disposed || shutdownHooks.isShuttingDown) {
-              logger.printTrace('Failed to get widget previews during shutdown: $e');
-            } else if (e is StateError || e is Exception) {
-              logger.printWarning(
-                'Lost connection to the Dart Tooling Daemon (DTD). '
-                'Live preview updates are paused. Details: $e',
-              );
-            } else {
-              rethrow;
-            }
-          } else {
-            logger.printTrace(
-              'Failed to get widget previews, retrying in 200ms... ($retries retries left). Error: $e',
-            );
-            await Future<void>.delayed(const Duration(milliseconds: 200));
+            rethrow;
           }
+          logger.printTrace(
+            'Failed to get widget previews, retrying in 200ms... ($retries retries left). Error: $e',
+          );
+          await _awaitUnlessAborted<void>(Future<void>.delayed(const Duration(milliseconds: 200)));
         }
       }
-    } catch (e) {
+    } on Object catch (e) {
       previewAnalytics.resetPreviewReloadStopwatch();
       if (_disposed || shutdownHooks.isShuttingDown) {
         logger.printTrace('Failed to get widget previews during shutdown: $e');
+      } else if (_analysisServerExited) {
+        _warnAboutAnalysisServerExit();
       } else if (e is StateError || e is Exception) {
         logger.printWarning(
           'Lost connection to the Dart Tooling Daemon (DTD). '
@@ -241,11 +323,14 @@ class LspPreviewDetector {
       }
       return;
     }
-    if (result != null) {
+    if (result != null && !_shouldAbort) {
       onChangeDetected(result);
       previewAnalytics.reportPreviewReloadTiming();
     } else {
       previewAnalytics.resetPreviewReloadStopwatch();
+      if (_analysisServerExited && !_disposed && !shutdownHooks.isShuttingDown) {
+        _warnAboutAnalysisServerExit();
+      }
     }
   }
 }
