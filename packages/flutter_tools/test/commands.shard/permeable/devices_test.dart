@@ -14,7 +14,7 @@ import 'package:flutter_tools/src/web/web_device.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
-import '../../src/fakes.dart';
+import '../../src/contexts.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -30,11 +30,13 @@ void main() {
     logger = BufferLogger.test();
   });
 
-  testWithoutContext('devices can display no connected devices with the --machine flag', () async {
+  test('devices can display no connected devices with the --machine flag', () async {
     final command = DevicesCommand(
-      deviceManager: deviceManager,
-      doctor: _FakeDoctor(),
-      toolContext: FakeToolContext(logger: logger),
+      context: TestDevicesCommandContext(
+        deviceManager: deviceManager,
+        doctor: _FakeDoctor(),
+        logger: logger,
+      ),
     );
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['devices', '--machine']);
@@ -42,12 +44,14 @@ void main() {
     expect(json.decode(logger.statusText), isEmpty);
   });
 
-  testWithoutContext('devices can display via the --machine flag', () async {
+  test('devices can display via the --machine flag', () async {
     deviceManager.devices = <Device>[WebServerDevice(logger: logger)];
     final command = DevicesCommand(
-      deviceManager: deviceManager,
-      doctor: _FakeDoctor(),
-      toolContext: FakeToolContext(logger: logger),
+      context: TestDevicesCommandContext(
+        deviceManager: deviceManager,
+        doctor: _FakeDoctor(),
+        logger: logger,
+      ),
     );
     final CommandRunner<void> runner = createTestCommandRunner(command);
     await runner.run(<String>['devices', '--machine']);

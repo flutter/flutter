@@ -20,7 +20,6 @@ import '../base/platform.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/android_context.dart' show AndroidSdkProvider;
 import '../convert.dart';
 import '../features.dart';
 import '../macos/xcode.dart';
@@ -103,12 +102,12 @@ class BuildSystemConfig {
 ///
 /// ### Targets should only depend on files that are provided as inputs
 ///
-/// Example: gen_snapshot must be provided as an input to the aot_snapshot
+/// Example: gen_snapshot must be provided as an input to the aot_elf
 /// build steps, even though it isn't a source file. This ensures that changes
 /// to the gen_snapshot binary (during a local engine build) correctly
 /// trigger a corresponding build update.
 ///
-/// Example: aot_snapshot has a dependency on the dill and packages file
+/// Example: aot_elf has a dependency on the dill and packages file
 /// produced by the kernel_snapshot step.
 ///
 /// ### Targets should declare all outputs produced
@@ -319,7 +318,7 @@ class CompositeTarget extends Target {
 /// directory to write an output file.
 ///
 /// ```dart
-///   globals.fs.file('build/linux/out')
+///   environment.fileSystem.file('build/linux/out')
 ///     ..createSync()
 ///     ..writeAsStringSync('output data');
 /// ```
@@ -342,7 +341,7 @@ class CompositeTarget extends Target {
 ///        ..writeAsStringSync('non_debug');
 ///    }
 /// ```
-class Environment implements AndroidSdkProvider {
+class Environment implements AndroidSdkLocator {
   /// Create a new [Environment] object.
   ///
   /// [engineVersion] should be set to null for local engine builds.
@@ -502,6 +501,14 @@ class Environment implements AndroidSdkProvider {
     this.engineVersion,
   });
 
+  static Directory _resolveDirectory(Directory directory) {
+    try {
+      return directory.fileSystem.directory(directory.resolveSymbolicLinksSync());
+    } on FileSystemException {
+      return directory.absolute;
+    }
+  }
+
   Environment copyWith({FeatureFlags? featureFlags, Directory? outputDir}) {
     return Environment._(
       outputDir: outputDir ?? this.outputDir,
@@ -647,6 +654,14 @@ class Environment implements AndroidSdkProvider {
   final bool generateDartPluginRegistry;
 
   late final depFileService = DepfileService(logger: logger, fileSystem: fileSystem);
+
+  /// Returns [projectDir] with symlinks and relative segments resolved,
+  /// falling back to [Directory.absolute] if [projectDir] does not yet exist.
+  Directory get resolvedProjectDir => _resolveDirectory(projectDir);
+
+  /// Returns [outputDir] with symlinks and relative segments resolved,
+  /// falling back to [Directory.absolute] if [outputDir] does not yet exist.
+  Directory get resolvedOutputDir => _resolveDirectory(outputDir);
 }
 
 /// The result information from the build system.
@@ -928,14 +943,13 @@ void _deleteStaleOutputs({
   required Set<String> preservedOutputFilePaths,
   required Iterable<String> previousOutputs,
 }) {
-  String projectDirPath;
-  try {
-    projectDirPath = environment.projectDir.resolveSymbolicLinksSync();
-  } on FileSystemException {
-    projectDirPath = environment.projectDir.absolute.path;
-  }
   final String sharedHooksPath = fileSystem.path.canonicalize(
-    fileSystem.path.join(projectDirPath, '.dart_tool', 'hooks_runner', 'shared'),
+    fileSystem.path.join(
+      environment.resolvedProjectDir.path,
+      '.dart_tool',
+      'hooks_runner',
+      'shared',
+    ),
   );
   for (final previousOutput in previousOutputs) {
     if (currentOutputs.containsKey(previousOutput)) {
@@ -1432,4 +1446,9 @@ enum InvalidatedReasonKind {
 
   /// The build key changed
   buildKeyChanged,
+}
+
+/// Provides access to [BuildSystem].
+abstract interface class BuildSystemProvider {
+  BuildSystem get buildSystem;
 }

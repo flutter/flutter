@@ -311,8 +311,6 @@ constexpr char kTextPlainFormat[] = "text/plain";
 - (instancetype)initWithPlugin:(nonnull NSString*)pluginKey
                  flutterEngine:(nonnull FlutterEngine*)flutterEngine;
 
-- (nullable NSView*)viewForIdentifier:(FlutterViewIdentifier)viewIdentifier;
-
 /**
  * The value published by this plugin, or NSNull if nothing has been published.
  *
@@ -1775,9 +1773,13 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
                                           binaryMessageHandler:
                                               (nullable FlutterBinaryMessageHandler)handler {
   _currentMessengerConnection += 1;
-  _messengerHandlers[channel] =
-      [[FlutterEngineHandlerInfo alloc] initWithConnection:@(_currentMessengerConnection)
-                                                   handler:[handler copy]];
+  if (handler) {
+    _messengerHandlers[channel] =
+        [[FlutterEngineHandlerInfo alloc] initWithConnection:@(_currentMessengerConnection)
+                                                     handler:[handler copy]];
+  } else {
+    [_messengerHandlers removeObjectForKey:channel];
+  }
   return _currentMessengerConnection;
 }
 

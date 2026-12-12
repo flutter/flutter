@@ -33,6 +33,7 @@ struct MockCommandBuffer {
   std::vector<VkImageMemoryBarrier> image_memory_barriers_;
   std::vector<VkViewport> recorded_viewports_;
   std::vector<VkPipelineStageFlagBits> recorded_timestamps_;
+  std::vector<VkPipelineStageFlags> recorded_barrier_src_stages_;
 };
 
 class MockQueue {
@@ -68,8 +69,6 @@ struct MockSwapchainKHR {
 
 struct MockSemaphore {};
 
-struct MockFramebuffer {};
-
 static ISize currentImageSize = ISize{1, 1};
 
 class MockPhysicalDevice {
@@ -98,6 +97,47 @@ class MockDevice final {
         queue_(*this) {}
 
   MockPhysicalDevice& physical_device() { return physical_device_; }
+
+  /// Sets the callback that `vkGetPipelineCacheData` calls for this device in
+  /// place of its default implementation. Set from the
+  /// `MockVulkanContextBuilder` when the device is created.
+  void SetGetPipelineCacheDataCallback(GetPipelineCacheDataCallback callback) {
+    get_pipeline_cache_data_callback_ = std::move(callback);
+  }
+
+  const GetPipelineCacheDataCallback& get_pipeline_cache_data_callback() const {
+    return get_pipeline_cache_data_callback_;
+  }
+
+  /// Sets the callbacks that `vkDeviceWaitIdle` and `vkQueueSubmit` call for
+  /// this device after recording the call. Set from the
+  /// `MockVulkanContextBuilder` when the device is created.
+  void SetDeviceWaitIdleCallback(DeviceWaitIdleCallback callback) {
+    device_wait_idle_callback_ = std::move(callback);
+  }
+
+  const DeviceWaitIdleCallback& GetDeviceWaitIdleCallback() const {
+    return device_wait_idle_callback_;
+  }
+
+  void SetQueueSubmitCallback(QueueSubmitCallback callback) {
+    queue_submit_callback_ = std::move(callback);
+  }
+
+  const QueueSubmitCallback& GetQueueSubmitCallback() const {
+    return queue_submit_callback_;
+  }
+
+  using WaitForFencesCallback =
+      std::function<std::remove_pointer_t<PFN_vkWaitForFences>>;
+
+  void SetWaitForFencesCallback(WaitForFencesCallback callback) {
+    wait_for_fences_callback_ = std::move(callback);
+  }
+
+  const WaitForFencesCallback& GetWaitForFencesCallback() const {
+    return wait_for_fences_callback_;
+  }
 
   // Get the MockDevice wrapped by a VkDevice handle and check that the
   // VkDevice has not been destroyed.
@@ -184,6 +224,10 @@ class MockDevice final {
 
   MockQueue queue_;
   std::atomic<uint64_t> next_mock_timestamp_{1000000u};
+  GetPipelineCacheDataCallback get_pipeline_cache_data_callback_;
+  DeviceWaitIdleCallback device_wait_idle_callback_;
+  QueueSubmitCallback queue_submit_callback_;
+  WaitForFencesCallback wait_for_fences_callback_;
 };
 
 std::weak_ptr<MockDevice>* MockPhysicalDevice::CreateDevice() {
@@ -221,6 +265,10 @@ struct MockVulkanState {
       wait_for_fences_callback;
   std::function<std::remove_pointer_t<PFN_vkAcquireNextImageKHR>>
       acquire_next_image_callback;
+  GetPipelineCacheDataCallback get_pipeline_cache_data_callback;
+  DeviceWaitIdleCallback device_wait_idle_callback;
+  QueueSubmitCallback queue_submit_callback;
+  ImportSemaphoreFdCallback import_semaphore_fd_callback;
   // When > 0, the next vkCreateImage for a fixed-rate-compressed image returns
   // VK_ERROR_COMPRESSION_EXHAUSTED_EXT and decrements (models PowerVR).
   int compression_exhausted_create_image_failures = 0;
@@ -447,6 +495,20 @@ VkResult vkCreateDevice(VkPhysicalDevice physicalDevice,
   MockPhysicalDevice* mock_physical_device =
       reinterpret_cast<MockPhysicalDevice*>(physicalDevice);
   *pDevice = reinterpret_cast<VkDevice>(mock_physical_device->CreateDevice());
+  // The mock state is thread-local, but vkGetPipelineCacheData is usually
+  // called on a worker thread, so store the callback on the device. The same
+  // applies to vkDeviceWaitIdle and vkQueueSubmit.
+  if (g_mock_vulkan_state) {
+    MockDevice* mock_device = MockDevice::Unwrap(*pDevice);
+    mock_device->SetGetPipelineCacheDataCallback(
+        GetMockVulkanState().get_pipeline_cache_data_callback);
+    mock_device->SetDeviceWaitIdleCallback(
+        GetMockVulkanState().device_wait_idle_callback);
+    mock_device->SetQueueSubmitCallback(
+        GetMockVulkanState().queue_submit_callback);
+    mock_device->SetWaitForFencesCallback(
+        GetMockVulkanState().wait_for_fences_callback);
+  }
   return VK_SUCCESS;
 }
 
@@ -661,6 +723,9 @@ VkResult vkCreateGraphicsPipelines(
 VkResult vkDeviceWaitIdle(VkDevice device) {
   MockDevice* mock_device = MockDevice::Unwrap(device);
   mock_device->AddCalledFunction("vkDeviceWaitIdle");
+  if (const auto& callback = mock_device->GetDeviceWaitIdleCallback()) {
+    return callback(device);
+  }
   return VK_SUCCESS;
 }
 
@@ -744,6 +809,7 @@ void vkCmdPipelineBarrier(VkCommandBuffer commandBuffer,
   MockCommandBuffer* mock_command_buffer =
       reinterpret_cast<MockCommandBuffer*>(commandBuffer);
   mock_command_buffer->device_.AddCalledFunction("vkCmdPipelineBarrier");
+  mock_command_buffer->recorded_barrier_src_stages_.push_back(srcStageMask);
   if (pImageMemoryBarriers) {
     for (uint32_t i = 0; i < imageMemoryBarrierCount; ++i) {
       mock_command_buffer->image_memory_barriers_.push_back(
@@ -833,6 +899,9 @@ VkResult vkQueueSubmit(VkQueue queue,
                        VkFence fence) {
   const MockQueue* mock_queue = reinterpret_cast<const MockQueue*>(queue);
   mock_queue->device().AddCalledFunction("vkQueueSubmit");
+  if (const auto& callback = mock_queue->device().GetQueueSubmitCallback()) {
+    return callback(queue, submitCount, pSubmits, fence);
+  }
   return VK_SUCCESS;
 }
 
@@ -848,9 +917,9 @@ VkResult vkWaitForFences(VkDevice device,
                          const VkFence* pFences,
                          VkBool32 waitAll,
                          uint64_t timeout) {
-  if (g_mock_vulkan_state && GetMockVulkanState().wait_for_fences_callback) {
-    return GetMockVulkanState().wait_for_fences_callback(
-        device, fenceCount, pFences, waitAll, timeout);
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  if (const auto& callback = mock_device->GetWaitForFencesCallback()) {
+    return callback(device, fenceCount, pFences, waitAll, timeout);
   }
   return VK_SUCCESS;
 }
@@ -1103,6 +1172,8 @@ VkResult vkCreateSemaphore(VkDevice device,
 void vkDestroySemaphore(VkDevice device,
                         VkSemaphore semaphore,
                         const VkAllocationCallbacks* pAllocator) {
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  mock_device->AddCalledFunction("vkDestroySemaphore");
   delete reinterpret_cast<MockSemaphore*>(semaphore);
 }
 
@@ -1116,6 +1187,11 @@ VkResult vkGetSemaphoreFdKHR(VkDevice device,
 VkResult vkImportSemaphoreFdKHR(
     VkDevice device,
     const VkImportSemaphoreFdInfoKHR* pImportSemaphoreFdInfo) {
+  if (g_mock_vulkan_state &&
+      GetMockVulkanState().import_semaphore_fd_callback) {
+    return GetMockVulkanState().import_semaphore_fd_callback(
+        device, pImportSemaphoreFdInfo);
+  }
   return VK_SUCCESS;
 }
 
@@ -1139,14 +1215,59 @@ VkResult vkCreateFramebuffer(VkDevice device,
                              const VkFramebufferCreateInfo* pCreateInfo,
                              const VkAllocationCallbacks* pAllocator,
                              VkFramebuffer* pFramebuffer) {
-  *pFramebuffer = reinterpret_cast<VkFramebuffer>(new MockFramebuffer());
+  static std::atomic_uint64_t next_handle = 0x1000;
+  *pFramebuffer = reinterpret_cast<VkFramebuffer>(next_handle.fetch_add(1));
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  mock_device->AddCalledFunction("vkCreateFramebuffer");
   return VK_SUCCESS;
 }
 
 void vkDestroyFramebuffer(VkDevice device,
                           VkFramebuffer framebuffer,
                           const VkAllocationCallbacks* pAllocator) {
-  delete reinterpret_cast<MockFramebuffer*>(framebuffer);
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  mock_device->AddCalledFunction("vkDestroyFramebuffer");
+}
+
+void vkDestroyRenderPass(VkDevice device,
+                         VkRenderPass renderPass,
+                         const VkAllocationCallbacks* pAllocator) {
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  mock_device->AddCalledFunction("vkDestroyRenderPass");
+}
+
+VkResult vkCreateSampler(VkDevice device,
+                         const VkSamplerCreateInfo* pCreateInfo,
+                         const VkAllocationCallbacks* pAllocator,
+                         VkSampler* pSampler) {
+  static std::atomic_uint64_t next_handle = 0x1000;
+  *pSampler = reinterpret_cast<VkSampler>(next_handle.fetch_add(1));
+  return VK_SUCCESS;
+}
+
+void vkDestroySampler(VkDevice device,
+                      VkSampler sampler,
+                      const VkAllocationCallbacks* pAllocator) {
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  mock_device->AddCalledFunction("vkDestroySampler");
+}
+
+VkResult vkCreateSamplerYcbcrConversion(
+    VkDevice device,
+    const VkSamplerYcbcrConversionCreateInfo* pCreateInfo,
+    const VkAllocationCallbacks* pAllocator,
+    VkSamplerYcbcrConversion* pYcbcrConversion) {
+  static std::atomic_uint64_t next_handle = 0x1000;
+  *pYcbcrConversion =
+      reinterpret_cast<VkSamplerYcbcrConversion>(next_handle.fetch_add(1));
+  return VK_SUCCESS;
+}
+
+void vkDestroySamplerYcbcrConversion(VkDevice device,
+                                     VkSamplerYcbcrConversion ycbcrConversion,
+                                     const VkAllocationCallbacks* pAllocator) {
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  mock_device->AddCalledFunction("vkDestroySamplerYcbcrConversion");
 }
 
 void vkTrimCommandPool(VkDevice device,
@@ -1160,6 +1281,11 @@ VkResult vkGetPipelineCacheData(VkDevice device,
                                 VkPipelineCache pipelineCache,
                                 size_t* pDataSize,
                                 void* pData) {
+  MockDevice* mock_device = MockDevice::Unwrap(device);
+  mock_device->AddCalledFunction("vkGetPipelineCacheData");
+  if (const auto& callback = mock_device->get_pipeline_cache_data_callback()) {
+    return callback(device, pipelineCache, pDataSize, pData);
+  }
   if (pData) {
     const std::array<uint8_t, 5> cache_data{1, 2, 3, 4, 5};
     size_t dst_buffer_size = *pDataSize;
@@ -1272,6 +1398,8 @@ PFN_vkVoidFunction GetMockVulkanProcAddress(VkInstance instance,
     return reinterpret_cast<PFN_vkVoidFunction>(vkBindBufferMemory);
   } else if (strcmp("vkCreateRenderPass", pName) == 0) {
     return reinterpret_cast<PFN_vkVoidFunction>(vkCreateRenderPass);
+  } else if (strcmp("vkDestroyRenderPass", pName) == 0) {
+    return reinterpret_cast<PFN_vkVoidFunction>(vkDestroyRenderPass);
   } else if (strcmp("vkCreateDescriptorSetLayout", pName) == 0) {
     return reinterpret_cast<PFN_vkVoidFunction>(vkCreateDescriptorSetLayout);
   } else if (strcmp("vkCreatePipelineLayout", pName) == 0) {
@@ -1377,6 +1505,17 @@ PFN_vkVoidFunction GetMockVulkanProcAddress(VkInstance instance,
     return reinterpret_cast<PFN_vkVoidFunction>(vkCreateFramebuffer);
   } else if (strcmp("vkDestroyFramebuffer", pName) == 0) {
     return reinterpret_cast<PFN_vkVoidFunction>(vkDestroyFramebuffer);
+  } else if (strcmp("vkCreateSampler", pName) == 0) {
+    return reinterpret_cast<PFN_vkVoidFunction>(vkCreateSampler);
+  } else if (strcmp("vkDestroySampler", pName) == 0) {
+    return reinterpret_cast<PFN_vkVoidFunction>(vkDestroySampler);
+  } else if (strcmp("vkCreateSamplerYcbcrConversion", pName) == 0 ||
+             strcmp("vkCreateSamplerYcbcrConversionKHR", pName) == 0) {
+    return reinterpret_cast<PFN_vkVoidFunction>(vkCreateSamplerYcbcrConversion);
+  } else if (strcmp("vkDestroySamplerYcbcrConversion", pName) == 0 ||
+             strcmp("vkDestroySamplerYcbcrConversionKHR", pName) == 0) {
+    return reinterpret_cast<PFN_vkVoidFunction>(
+        vkDestroySamplerYcbcrConversion);
   } else if (strcmp("vkTrimCommandPool", pName) == 0) {
     return reinterpret_cast<PFN_vkVoidFunction>(vkTrimCommandPool);
   } else if (strcmp("vkGetPipelineCacheData", pName) == 0) {
@@ -1432,6 +1571,12 @@ ContextVK::Settings MockVulkanContextBuilder::PrepareSettings() {
   g_mock_vulkan_state->acquire_next_image_callback =
       acquire_next_image_callback_;
   g_mock_vulkan_state->wait_for_fences_callback = wait_for_fences_callback_;
+  g_mock_vulkan_state->get_pipeline_cache_data_callback =
+      get_pipeline_cache_data_callback_;
+  g_mock_vulkan_state->device_wait_idle_callback = device_wait_idle_callback_;
+  g_mock_vulkan_state->queue_submit_callback = queue_submit_callback_;
+  g_mock_vulkan_state->import_semaphore_fd_callback =
+      import_semaphore_fd_callback_;
   g_mock_vulkan_state->compression_exhausted_create_image_failures =
       compression_exhausted_create_image_failures_;
   settings.embedder_data = embedder_data_;
@@ -1476,6 +1621,13 @@ const std::vector<VkPipelineStageFlagBits>& GetRecordedTimestamps(
   MockCommandBuffer* mock_command_buffer =
       reinterpret_cast<MockCommandBuffer*>(buffer);
   return mock_command_buffer->recorded_timestamps_;
+}
+
+const std::vector<VkPipelineStageFlags>& GetRecordedBarrierSrcStages(
+    VkCommandBuffer buffer) {
+  MockCommandBuffer* mock_command_buffer =
+      reinterpret_cast<MockCommandBuffer*>(buffer);
+  return mock_command_buffer->recorded_barrier_src_stages_;
 }
 
 std::vector<uint32_t> GetQueryPoolResultCounts(VkDevice device) {
