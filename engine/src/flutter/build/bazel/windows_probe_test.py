@@ -102,6 +102,20 @@ class HelpersTest(ProbeTestCase):
     self.assertNotIn('secret', report)
     self.assertNotIn('LUCI_CONTEXT', report)
 
+  def test_a_windows_status_is_named(self):
+    self.assertEqual(windows_probe.status_note('exit 0'), '')
+    self.assertEqual(windows_probe.status_note('exit 3'), '')
+    self.assertEqual(windows_probe.status_note('TIMEOUT after 5 s'), '')
+    self.assertEqual(
+        windows_probe.status_note('exit 3221225781'),
+        ' (0xC0000135: a DLL the program needs was not found)'
+    )
+    self.assertEqual(
+        windows_probe.status_note('exit 3221226505'),
+        ' (0xC0000409: a fast fail, or a stack buffer overrun)'
+    )
+    self.assertEqual(windows_probe.status_note('exit 3221225794'), ' (0xC0000142)')
+
   def test_this_process_is_no_bazel_server(self):
     self.assertFalse(windows_probe.is_bazel_server(os.getpid()))
 
@@ -328,14 +342,14 @@ class BazelStageTest(ProbeTestCase):
     self.home = os.path.join(self.directory, 'home')
     os.makedirs(self.home)
 
-  def bazelisk(self, body='exit 0'):
+  def bazelisk(self, body='exit 0', mode=0o755):
     """Puts a stand-in for bazelisk in the checkout: it records its arguments, then runs `body`."""
     directory = os.path.join(self.engine_src, 'flutter', 'third_party', 'bazelisk')
     os.makedirs(directory, exist_ok=True)
     path = os.path.join(directory, 'bazelisk')
     with open(path, 'w', encoding='utf-8') as stream:
       stream.write('#!/bin/sh\necho "$@" >> "$WINDOWS_PROBE_TEST_RECORD"\n%s\n' % body)
-    os.chmod(path, 0o755)
+    os.chmod(path, mode)
     return path
 
   def commands(self):
@@ -351,16 +365,69 @@ class BazelStageTest(ProbeTestCase):
     )
     self.assertEqual(self.commands(), ['--version'])
 
-  def test_bazelisk_as_a_copy_with_the_extension(self):
-    self.bazelisk('case "$0" in *.exe) exit 0;; esac; exit 1')
+  def test_bazelisk_as_a_copy_where_it_does_not_start(self):
+    # The stand-in is not executable: the system does not start it as it is.
+    self.bazelisk(mode=0o644)
     probe = self.probe()
     self.assertEqual(
         windows_probe.usable_bazelisk(probe, self.home, dict(os.environ), windows=True),
         os.path.join(self.home, 'bazelisk.exe')
     )
-    self.assertEqual(self.commands(), ['--version', '--version'])
-    self.assertIn('-- bazel_version: exit 1', self.report())
+    self.assertEqual(self.commands(), ['--version'])
+    self.assertIn('-- bazel_version: not started', self.report())
     self.assertIn('-- bazel_version_of_a_copy: exit 0', self.report())
+
+  def test_the_runtime_beside_bazel_where_path_does_not_help(self):
+    # The stand-in "downloads" a Bazel and fails until the runtime's DLLs are beside it.
+    bazelisk = self.bazelisk(
+        'mkdir -p "$BAZELISK_HOME/x/bin"; : > "$BAZELISK_HOME/x/bin/bazel.exe"; '
+        'for name in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do '
+        '[ -f "$BAZELISK_HOME/x/bin/$name" ] || exit 53; done'
+    )
+    runtime = os.path.join(self.directory, 'runtime')
+    os.makedirs(runtime)
+    for name in windows_probe.RUNTIME_DLLS:
+      with open(os.path.join(runtime, name), 'w', encoding='utf-8'):
+        pass
+    environment = dict(os.environ, BAZELISK_HOME=os.path.join(self.home, 'bazelisk'))
+    probe = self.probe()
+    self.assertEqual(
+        windows_probe.usable_bazelisk(probe, self.home, environment, runtime, windows=True),
+        bazelisk
+    )
+    self.assertEqual(self.commands(), ['--version', '--version'])
+    self.assertIn('-- bazel_version: exit 53', self.report())
+    self.assertIn('-- bazel_version_with_the_runtime_beside_it: exit 0', self.report())
+    # Without a directory that has the DLLs there is no second try.
+    os.remove(os.path.join(self.home, 'bazelisk', 'x', 'bin', 'msvcp140.dll'))
+    self.assertIsNone(
+        windows_probe.usable_bazelisk(probe, self.home, environment, None, windows=True)
+    )
+
+  def test_the_runtime_on_path(self):
+    package = os.path.join(self.directory, 'vs')
+    self.assertEqual(windows_probe.runtime_directories(package), [])
+    for directory in ('sys64', os.path.join('VC', 'bin', 'amd64')):
+      os.makedirs(os.path.join(package, directory))
+      for name in windows_probe.RUNTIME_DLLS[:2]:
+        with open(os.path.join(package, directory, name), 'w', encoding='utf-8'):
+          pass
+    # A directory without all of them does not count.
+    self.assertEqual(windows_probe.runtime_directories(package), [])
+    last = windows_probe.RUNTIME_DLLS[2]
+    with open(os.path.join(package, 'sys64', last), 'w', encoding='utf-8'):
+      pass
+    sys64 = os.path.join(package, 'sys64')
+    self.assertEqual(windows_probe.runtime_directories(package), [sys64])
+    self.assertEqual(windows_probe.found_on_path(last, self.logs + os.pathsep + sys64), sys64)
+    self.assertIsNone(windows_probe.found_on_path(last, self.logs))
+    probe = self.probe()
+    environment = {'PATH': self.logs}
+    self.assertIsNone(windows_probe.with_runtime(probe, dict(environment)))
+    probe.package = package
+    self.assertEqual(windows_probe.with_runtime(probe, environment), sys64)
+    self.assertEqual(environment['PATH'], sys64 + os.pathsep + self.logs)
+    self.assertIn('%-20s on PATH: nowhere' % last, self.report())
 
   def test_a_bazelisk_that_does_not_get_bazel(self):
     self.bazelisk('exit 1')
