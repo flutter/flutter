@@ -14,17 +14,18 @@ the GN build, in the same checkout, and reports
 
   * the machine: its size, its tools, what a process may do there (symbolic
     links, long paths), the names of its environment variables;
-  * the Visual Studio package the recipe put in the builder cache
-    (build/win_toolchain.json) and the checkout's own tools;
+  * the checkout's own tools and the Visual Studio package depot_tools keeps
+    in the checkout (third_party/depot_tools/win_toolchain/vs_files);
   * GN's build beside it: its arguments, its toolchain file, every command
     of the build (`ninja -t commands`), every target as GN describes it
     (`gn desc`), the compile commands;
   * Bazel's first steps there: whether bazelisk gets the Bazel release
-    .bazelversion names, what a workspace of three small targets does (a
-    batch genrule, a shell genrule, a C++ binary with Bazel's own toolchain
-    and with clang-cl against that Visual Studio package, a remote action on
-    the Windows workers), and how far the repository itself gets (its
-    modules, a query, an analysis).
+    .bazelversion names, what a workspace of a few small targets does (a
+    batch genrule, a shell genrule, a C++ binary and two tests with the
+    toolchain Bazel detects and with one written out for the checkout's
+    clang-cl and that Visual Studio package, a remote action on the Windows
+    workers), and how far the repository itself gets (its modules, queries,
+    an analysis, a test).
 
 Every stage and every command has a time limit, a watchdog ends the script
 when the stages have not, and the exit status is always 0: a probe that
@@ -46,6 +47,7 @@ import os
 import platform
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -108,6 +110,13 @@ PROGRAMS = (
     'gsutil', 'cipd', 'reproxy', 'rewrapper'
 )
 
+# The text files of the checkout whose line endings are reported: what Bazel
+# and bash read there.
+LINE_ENDINGS_OF = (
+    '.bazelrc', '.bazelversion', 'MODULE.bazel', 'DEPS', 'build_defs/web/felt_test_run.sh',
+    'build_defs/repositories/extensions.bzl'
+)
+
 # Where a bash is, on a Windows machine that has one off PATH.
 BASH_CANDIDATES = (
     r'C:\Program Files\Git\bin\bash.exe',
@@ -157,6 +166,13 @@ cc_binary(
 cc_test(
     name = "hello_test",
     srcs = ["hello.cc"],
+    data = ["data.txt"],
+)
+
+sh_test(
+    name = "sh_test",
+    srcs = ["sh_test.sh"],
+    data = ["data.txt"],
 )
 
 platform(
@@ -187,8 +203,124 @@ int main() {
 }
 """
 
+SCRATCH_SHELL = """#!/bin/bash
+echo "bash ${BASH_VERSION} on $(uname -s), in $(pwd)"
+for name in RUNFILES_DIR RUNFILES_MANIFEST_FILE TEST_SRCDIR TEST_TMPDIR; do
+  echo "${name}=${!name:-(not set)}"
+done
+if [[ -f data.txt ]]; then
+  echo "data.txt is in the working directory: $(cat data.txt)"
+else
+  echo "no data.txt in the working directory"
+fi
+"""
+
+SCRATCH_FILES = {
+    'MODULE.bazel': SCRATCH_MODULE,
+    'BUILD.bazel': SCRATCH_BUILD,
+    'hello.cc': SCRATCH_SOURCE,
+    'data.txt': 'a file of the runfiles\n',
+    'sh_test.sh': SCRATCH_SHELL,
+}
+
+# A package of the scratch workspace with a C++ toolchain for Windows written
+# out: rules_cc's own configuration rule for Windows, as the repository its
+# detection generates instantiates it for clang-cl (BUILD.windows.tpl), with
+# the tools and directories named here instead of detected.
+TOOLCHAIN_BUILD = """load(
+    "@rules_cc//cc/private/toolchain:windows_cc_toolchain_config.bzl",
+    "cc_toolchain_config",
+)
+load("@rules_cc//cc/toolchains:cc_toolchain.bzl", "cc_toolchain")
+
+filegroup(name = "empty")
+
+cc_toolchain_config(
+    name = "config",
+    abi_libc_version = "local",
+    abi_version = "local",
+    archiver_flags = ["/MACHINE:X64"],
+    compiler = "clang-cl",
+    cpu = "x64_windows",
+    cxx_builtin_include_directories = %(builtin)s,
+    dbg_mode_debug_flag = "/DEBUG",
+    default_link_flags = %(link_flags)s,
+    fastbuild_mode_debug_flag = "/DEBUG",
+    host_system_name = "local",
+    msvc_cl_path = %(clang_cl)s,
+    msvc_env_include = %(include)s,
+    msvc_env_lib = %(lib)s,
+    msvc_env_path = %(path)s,
+    msvc_env_tmp = %(tmp)s,
+    msvc_lib_path = %(llvm_lib)s,
+    msvc_link_path = %(lld_link)s,
+    msvc_ml_path = %(clang_cl)s,
+    supports_parse_showincludes = True,
+    target_libc = "msvcrt",
+    target_system_name = "local",
+    tool_paths = {
+        "ar": %(llvm_lib)s,
+        "cpp": %(clang_cl)s,
+        "gcc": %(clang_cl)s,
+        "gcov": "nop.bat",
+        "ld": %(lld_link)s,
+        "ml": %(clang_cl)s,
+        "nm": "nop.bat",
+        "objcopy": "nop.bat",
+        "objdump": "nop.bat",
+        "strip": "nop.bat",
+    },
+    toolchain_identifier = "probe_clang_cl_x64",
+)
+
+cc_toolchain(
+    name = "cc_toolchain",
+    all_files = ":empty",
+    ar_files = ":empty",
+    as_files = ":empty",
+    compiler_files = ":empty",
+    dwp_files = ":empty",
+    linker_files = ":empty",
+    objcopy_files = ":empty",
+    strip_files = ":empty",
+    supports_param_files = 1,
+    toolchain_config = ":config",
+    toolchain_identifier = "probe_clang_cl_x64",
+)
+
+toolchain(
+    name = "clang_cl",
+    exec_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:windows",
+    ],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:windows",
+    ],
+    toolchain = ":cc_toolchain",
+    toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
+)
+"""
+
 # The Bazel flags that keep a command's output readable in a log.
 PLAIN = ['--color=no', '--curses=no']
+
+# GN's Windows builds link the C runtime statically (/MT, /MTd); so do these,
+# the tools Bazel builds for itself included: nothing built here then looks
+# for the runtime's DLLs when it runs.
+STATIC_RUNTIME = ['--features=static_link_msvcrt', '--host_features=static_link_msvcrt']
+
+# A test's output in the log, and its runfiles as a tree of links (on
+# Windows Bazel writes only their manifest unless asked); a test that does
+# not build does not keep the other from running.
+TESTS = ['--test_output=all', '--enable_runfiles', '--keep_going']
+
+# The toolchain Bazel's detection makes of clang-cl, where it finds one.
+DETECTED_CLANG_CL = [
+    '--extra_toolchains=@local_config_cc//:cc-toolchain-x64_windows-clang-cl',
+    '--extra_execution_platforms=//:x64_windows-clang-cl',
+]
 
 # Flutter's RBE instance, as the root .bazelrc's build:rbe names it.
 REMOTE = [
@@ -249,6 +381,10 @@ class Probe:  # pylint: disable=too-many-instance-attributes
     self.children = []
     self.results = []
     self.finished = False
+    # The Visual Studio package's directory and the x64 toolchain's variables
+    # (environment_entries), once the GN stage has found them.
+    self.package = None
+    self.environment = {}
     self.lock = threading.Lock()
     self.report = open(
         os.path.join(logs_dir, PREFIX + 'report.txt'), 'w', encoding='utf-8', errors='replace'
@@ -278,8 +414,10 @@ class Probe:  # pylint: disable=too-many-instance-attributes
     """The seconds left of the budget."""
     return self.deadline - time.time()
 
-  # pylint: disable=too-many-arguments
-  def run(self, name, command, limit, cwd=None, env=None, show=30, big=False, shown=None):
+  # pylint: disable=too-many-arguments,too-many-locals
+  def run(
+      self, name, command, limit, cwd=None, env=None, show=30, big=False, shown=None, hide=None
+  ):
     """Runs a command with its output in a file; says how it ended, and the output's end.
 
     The output goes to a file, never to a pipe: a pipe stays open as long as
@@ -287,11 +425,12 @@ class Probe:  # pylint: disable=too-many-instance-attributes
     a Bazel server. A command over its limit is ended with what it started.
     `big` output goes to the scratch directory (the caller archives it), the
     rest to the logs directory. `shown` replaces the command in the report
-    (a command with arguments that are not to be printed). Returns the
-    verdict -- 'exit N', 'TIMEOUT ...', 'not started: ...' -- and the
-    output's path.
+    (a command with arguments that are not to be printed); the strings of
+    `hide` are replaced in the output before any of it reaches the report
+    or the logs directory. Returns the verdict -- 'exit N', 'TIMEOUT ...',
+    'not started: ...' -- and the output's path.
     """
-    directory = self.scratch if big else self.logs_dir
+    directory = self.scratch if big or hide else self.logs_dir
     path = os.path.join(directory, PREFIX + name + '.txt')
     if self.remaining() <= 0:
       self.say('-- %s: not run, the time is up' % name)
@@ -330,9 +469,26 @@ class Probe:  # pylint: disable=too-many-instance-attributes
         (name, verdict, seconds, bounded(' '.join(shown or command), 600))
     )
     self.results.append(('  ' + name, verdict, seconds))
+    if hide:
+      path = self.without(path, hide)
     if show:
       self.tail(path, show)
     return verdict, path
+
+  def without(self, path, hide):
+    """Copies an output into the logs directory with the strings of `hide` replaced; the copy."""
+    copy = os.path.join(self.logs_dir, os.path.basename(path))
+    try:
+      with open(path, 'rb') as stream:
+        text = stream.read().decode('utf-8', errors='replace')
+      for word in sorted(hide, key=len, reverse=True):
+        if word:
+          text = text.replace(word, '(not printed)')
+      with open(copy, 'w', encoding='utf-8', errors='replace', newline='') as stream:
+        stream.write(text)
+    except OSError as error:
+      self.say('   (the output is not kept: %s)' % bounded(str(error)))
+    return copy
 
   def tail(self, path, count):
     """The last `count` lines of a file, in the report."""
@@ -560,12 +716,26 @@ def machine(probe):
         cwd=probe.repo_root,
         show=2
     )
-  for path in ('.bazelrc', 'MODULE.bazel', os.path.join('build_defs', 'web', 'felt_test_run.sh')):
-    probe.say('line endings of %s: %s' % (path, line_endings(os.path.join(probe.repo_root, path))))
+  for path in LINE_ENDINGS_OF:
+    full = os.path.join(probe.repo_root, *path.split('/'))
+    probe.say('line endings of %s: %s' % (path, line_endings(full)))
+
+
+def link_kind(path):
+  """' (symbolic link)', ' (reparse point)' -- a junction is one -- or '' for a plain entry."""
+  try:
+    if os.path.islink(path):
+      return ' (symbolic link)'
+    attributes = getattr(os.lstat(path), 'st_file_attributes', 0)
+    if attributes & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400):
+      return ' (reparse point)'
+  except OSError:
+    pass
+  return ''
 
 
 def listing(probe, path, depth, limit=120):
-  """A directory's entries down to `depth`, at most `limit` lines."""
+  """A directory's entries, `depth` levels of them, at most `limit` lines; links are marked."""
   lines = []
 
   def walk(directory, level):
@@ -579,8 +749,10 @@ def listing(probe, path, depth, limit=120):
         return
       full = os.path.join(directory, name)
       is_directory = os.path.isdir(full)
-      lines.append('%s%s%s' % ('  ' * level, name, os.sep if is_directory else ''))
-      if is_directory and level + 1 < depth:
+      lines.append(
+          '%s%s%s%s' % ('  ' * level, name, os.sep if is_directory else '', link_kind(full))
+      )
+      if is_directory and level < depth:
         walk(full, level + 1)
 
   probe.say('%s:' % path)
@@ -592,7 +764,7 @@ def listing(probe, path, depth, limit=120):
 
 
 def tools(probe):
-  """The checkout's tools and the Visual Studio package of the builder cache."""
+  """The checkout's tools, and where depot_tools keeps the Visual Studio package."""
   flutter = os.path.join(probe.engine_src, 'flutter')
   host = 'windows-x64' if IS_WINDOWS else ('mac-arm64' if sys.platform == 'darwin' else 'linux-x64')
   clang = os.path.join(flutter, 'buildtools', host, 'clang', 'bin')
@@ -600,7 +772,7 @@ def tools(probe):
       ('git', ['git', '--version']),
       ('bash', ['bash', '--version']),
       ('bash_uname', ['bash', '-c', 'uname -a; echo "bash is $BASH"; command -v cygpath sed awk']),
-      ('ninja', [os.path.join(flutter, 'third_party', 'ninja', 'ninja' + EXE), '--version']),
+      ('ninja', [find_ninja(probe.engine_src) or 'ninja', '--version']),
       ('gn', [os.path.join(flutter, 'third_party', 'gn', 'gn' + EXE), '--version']),
       ('clang_cl', [os.path.join(clang, 'clang-cl' + EXE if IS_WINDOWS else 'clang'), '--version']),
       (
@@ -611,27 +783,25 @@ def tools(probe):
   for name, command in versions:
     probe.run('version_' + name, command, 60, show=4)
   listing(probe, clang, 1, limit=80)
+  resources = clang_resources(os.path.dirname(clang))
+  if resources:
+    listing(probe, os.path.join(resources, 'lib'), 2, limit=40)
   listing(probe, os.path.join(flutter, 'third_party', 'bazelisk'), 1, limit=20)
   listing(probe, os.path.join(flutter, 'third_party', 'cpython3'), 2, limit=40)
   listing(probe, os.path.join(flutter, 'build', 'rbe'), 1, limit=30)
 
-  description = os.path.join(probe.engine_src, 'build', 'win_toolchain.json')
+  # depot_tools keeps the Visual Studio package in the checkout and describes
+  # it in a file beside it.
+  toolchain = os.path.join(flutter, 'third_party', 'depot_tools', 'win_toolchain')
+  description = os.path.join(toolchain, 'data.json')
   try:
     with open(description, encoding='utf-8') as stream:
-      toolchain = json.load(stream)
-  except (OSError, ValueError) as error:
+      probe.say('%s:' % description)
+      for line in stream.read().splitlines()[:60]:
+        probe.say('   | ' + bounded(line))
+  except OSError as error:
     probe.say('%s: %s' % (description, bounded(str(error))))
-    return
-  probe.say('%s:' % description)
-  probe.say(json.dumps(toolchain, indent=1, sort_keys=True))
-  root = toolchain.get('path')
-  if root:
-    listing(probe, root, 2)
-    listing(probe, os.path.join(root, 'VC', 'Tools', 'MSVC'), 2, limit=40)
-  kit = toolchain.get('win_sdk')
-  if kit:
-    listing(probe, os.path.join(kit, 'Include'), 2, limit=40)
-    listing(probe, os.path.join(kit, 'bin'), 2, limit=40)
+  listing(probe, toolchain, 2, limit=40)
   toolchain_root = os.environ.get('DEPOT_TOOLS_WIN_TOOLCHAIN_ROOT')
   if toolchain_root:
     listing(probe, toolchain_root, 2, limit=60)
@@ -643,21 +813,74 @@ def tools(probe):
 TOOLCHAIN_VARIABLES = ('include', 'lib', 'libpath', 'path', 'pathext', 'systemroot')
 
 
-def environment_file(probe, path):
-  """The toolchain's variables of an environment file (NUL-separated NAME=value)."""
+def clang_resources(clang):
+  """clang's resource directory (lib/clang/<version>) in the toolchain `clang`, or None."""
+  versions = os.path.join(clang, 'lib', 'clang')
+  try:
+    names = sorted(os.listdir(versions), reverse=True)
+  except OSError:
+    return None
+  for name in names:
+    if os.path.isdir(os.path.join(versions, name, 'include')):
+      return os.path.join(versions, name)
+  return None
+
+
+def environment_entries(path):
+  """An environment file of GN's Windows toolchain (NUL-separated NAME=value) as a dictionary.
+
+  The names are lowered; an unreadable file is an empty dictionary.
+  """
   try:
     with open(path, 'rb') as stream:
       entries = stream.read().decode('utf-8', errors='replace').split('\0')
-  except OSError as error:
-    probe.say('%s: %s' % (path, error))
-    return
-  probe.say('%s:' % os.path.basename(path))
+  except OSError:
+    return {}
+  values = {}
   for entry in entries:
-    name, _, value = entry.partition('=')
-    if name.lower() in TOOLCHAIN_VARIABLES:
-      probe.say('  %s=' % name)
-      for item in value.split(';'):
+    name, separator, value = entry.partition('=')
+    if separator and name:
+      values[name.lower()] = value
+  return values
+
+
+def environment_file(probe, path):
+  """The toolchain's variables of an environment file, in the report."""
+  values = environment_entries(path)
+  probe.say('%s:%s' % (os.path.basename(path), '' if values else ' unreadable, or empty'))
+  for name in TOOLCHAIN_VARIABLES:
+    if name in values:
+      probe.say('  %s=' % name.upper())
+      for item in values[name].split(';'):
         probe.say('     %s' % item)
+
+
+def package_root(values):
+  """The Visual Studio package's directory, from an environment file's INCLUDE; None if not there.
+
+  The entry `<package>\\VC\\Tools\\MSVC\\<version>\\include` names it.
+  """
+  for item in values.get('include', '').split(';'):
+    parts = item.replace('/', '\\').rstrip('\\').split('\\')
+    lowered = [part.lower() for part in parts]
+    if lowered[-1:] == ['include'] and lowered[-5:-2] == ['vc', 'tools', 'msvc']:
+      return '\\'.join(parts[:-5])
+  return None
+
+
+def find_package(engine_src):
+  """The Visual Studio package depot_tools keeps in the checkout: its directory, or None."""
+  packages = os.path.join(
+      engine_src, 'flutter', 'third_party', 'depot_tools', 'win_toolchain', 'vs_files'
+  )
+  try:
+    names = sorted(os.listdir(packages))
+  except OSError:
+    return None
+  for name in names:
+    if os.path.isdir(os.path.join(packages, name, 'VC')):
+      return os.path.join(packages, name)
+  return None
 
 
 def gn_build(probe, variant):
@@ -687,6 +910,14 @@ def gn_build(probe, variant):
   for name in names:
     if name.startswith('environment.'):
       environment_file(probe, os.path.join(directory, name))
+      if name == 'environment.x64':
+        probe.environment = environment_entries(os.path.join(directory, name))
+  probe.package = package_root(probe.environment) or find_package(probe.engine_src)
+  if probe.package:
+    probe.say('the Visual Studio package: %s' % probe.package)
+    listing(probe, probe.package, 2, limit=60)
+    listing(probe, os.path.join(probe.package, 'VC'), 4, limit=80)
+    listing(probe, os.path.join(probe.package, 'Windows Kits', '10'), 2, limit=40)
   try:
     with open(os.path.join(directory, 'args.gn'), encoding='utf-8', errors='replace') as stream:
       probe.say('args.gn:')
@@ -696,9 +927,7 @@ def gn_build(probe, variant):
     probe.say('args.gn: %s' % error)
 
   gn_exe = os.path.join(flutter, 'third_party', 'gn', 'gn' + EXE)
-  ninja_exe = os.path.join(flutter, 'third_party', 'ninja', 'ninja' + EXE)
-  if not os.path.isfile(ninja_exe):
-    ninja_exe = shutil.which('ninja') or ninja_exe
+  ninja_exe = find_ninja(probe.engine_src) or 'ninja'
   big = []
   _, path = probe.run(
       'gn_args', [gn_exe, 'args', out, '--list', '--short'],
@@ -729,11 +958,29 @@ def gn_build(probe, variant):
 
 
 def find_bazelisk(engine_src):
-  """bazelisk: the checkout's (DEPS, download_bazelisk), else the one on PATH, else None."""
-  synced = os.path.join(engine_src, 'flutter', 'third_party', 'bazelisk', 'bazelisk' + EXE)
-  if os.path.isfile(synced):
-    return synced
+  """bazelisk: the checkout's (DEPS, download_bazelisk), else the one on PATH, else None.
+
+  The package's program is `bazelisk` on every host: on Windows too it has
+  no `.exe` (seen on a bot, 12 December 2026).
+  """
+  for name in ('bazelisk.exe', 'bazelisk'):
+    synced = os.path.join(engine_src, 'flutter', 'third_party', 'bazelisk', name)
+    if os.path.isfile(synced):
+      return synced
   return shutil.which('bazelisk')
+
+
+def find_ninja(engine_src):
+  """ninja: the checkout's, where the recipe runs it from, else the one on PATH, else None.
+
+  DEPS puts it in third_party/ninja at the repository's root; the wrapper
+  depot_tools has on PATH wants a depot_tools that a bot's is not.
+  """
+  repo_root = os.path.normpath(os.path.join(engine_src, '..', '..'))
+  program = os.path.join(repo_root, 'third_party', 'ninja', 'ninja' + EXE)
+  if os.path.isfile(program):
+    return program
+  return shutil.which('ninja')
 
 
 def bazel_version(repo_root):
@@ -762,134 +1009,325 @@ def workers_platform(engine_src):
   return []
 
 
-def bazel(probe, home):
-  """Bazel's first steps: the release, a scratch workspace, the repository."""
+def usable_bazelisk(probe, home, environment, windows=IS_WINDOWS):
+  """The bazelisk the stage runs, once it has shown its Bazel's version; None when none does.
+
+  A Windows package's program has no `.exe`. It is tried as it is; if
+  Windows does not start it so, a copy with the extension is.
+  """
   bazelisk = find_bazelisk(probe.engine_src)
   if not bazelisk:
     probe.say('no bazelisk in the checkout (download_bazelisk) or on PATH: nothing to run')
-    return
-  version = bazel_version(probe.repo_root)
-  probe.say('bazelisk: %s; .bazelversion: %s' % (bazelisk, version))
-  environment = dict(os.environ)
-  environment['BAZELISK_HOME'] = os.path.join(home, 'bazelisk')
-  verdict, _ = probe.run(
-      'bazel_version', [bazelisk, '--version'], 420, cwd=probe.repo_root, env=environment, show=8
-  )
-  if verdict != 'exit 0':
-    probe.say('bazelisk did not get Bazel: the Bazel commands are not tried')
-    return
-  startup = ['--output_user_root=' + os.path.join(home, 'o'), '--max_idle_secs=60']
+    return None
+  probe.say('bazelisk: %s; .bazelversion: %s' % (bazelisk, bazel_version(probe.repo_root)))
+  candidates = [('bazel_version', bazelisk)]
+  if windows and not bazelisk.lower().endswith('.exe'):
+    candidates.append(('bazel_version_of_a_copy', os.path.join(home, 'bazelisk.exe')))
+  for name, program in candidates:
+    if program != bazelisk:
+      shutil.copy(bazelisk, program)
+    verdict, _ = probe.run(
+        name, [program, '--version'], 420, cwd=probe.repo_root, env=environment, show=8
+    )
+    if verdict == 'exit 0':
+      return program
+  probe.say('bazelisk did not get Bazel: the Bazel commands are not tried')
+  return None
 
-  # A workspace of its own: what Bazel does on this machine whatever the
-  # repository asks of it.
-  scratch = os.path.join(home, 'ws')
-  os.makedirs(scratch)
-  for name, text in (('MODULE.bazel', SCRATCH_MODULE), ('BUILD.bazel', SCRATCH_BUILD),
-                     ('hello.cc', SCRATCH_SOURCE), ('.bazelversion', version + '\n')):
-    with open(os.path.join(scratch, name), 'w', encoding='utf-8', newline='\n') as stream:
+
+def write_files(directory, files):
+  """Writes text files, their lines ending as on Linux, into a directory it makes.
+
+  A shell script is made executable: Bazel wants a test's script so.
+  """
+  os.makedirs(directory, exist_ok=True)
+  for name, text in files.items():
+    path = os.path.join(directory, name)
+    with open(path, 'w', encoding='utf-8', newline='\n') as stream:
       stream.write(text)
+    if name.endswith('.sh'):
+      os.chmod(path, 0o755)
 
-  def in_scratch(name, arguments, limit=240, env=None, shown=None):
-    return probe.run(
-        'scratch_' + name, [bazelisk] + startup + arguments,
+
+def starlark(value):
+  """A string, or a list of strings, as Starlark writes it."""
+  return json.dumps(value, ensure_ascii=False)
+
+
+def toolchain_packages(package, clang, environment, temporary):
+  """The scratch workspace's toolchain packages, by name: a BUILD file and the flags it wants.
+
+  `toolchain_sysroot` names the Visual Studio package to clang-cl and to
+  lld-link (/winsysroot), as GN's compile commands do: to lld-link among
+  the rule's link flags, to clang-cl with --copt and --host_copt, the rule
+  having no attribute for compile flags that its clang-cl branch reads.
+  `toolchain_environment`, there when GN's environment file was read, gives
+  the tools its INCLUDE and LIB, as GN's link commands get them
+  (build/toolchain/win/tool_wrapper.py). The tools are clang-cl, lld-link
+  and llvm-lib of the toolchain `clang`.
+  """
+
+  def tool(name):
+    return starlark(os.path.join(clang, 'bin', name + '.exe').replace('\\', '/'))
+
+  resources = clang_resources(clang)
+  builtin = [os.path.join(resources, 'include')] if resources else []
+  common = {
+      'clang_cl': tool('clang-cl'),
+      'lld_link': tool('lld-link'),
+      'llvm_lib': tool('llvm-lib'),
+      'path': starlark(environment.get('path') or os.environ.get('PATH', '')),
+      'tmp': starlark(temporary),
+  }
+  packages = {}
+  if package:
+    # The rule wants INCLUDE and LIB to have values; with /winsysroot neither
+    # tool reads them.
+    text = TOOLCHAIN_BUILD % dict(
+        common,
+        builtin=starlark([package] + builtin),
+        link_flags=starlark(['/MACHINE:X64', '/winsysroot:' + package]),
+        include=starlark('windows_probe_unused'),
+        lib=starlark('windows_probe_unused')
+    )
+    sysroot = '/winsysroot' + package
+    packages['toolchain_sysroot'] = (text, ['--copt=' + sysroot, '--host_copt=' + sysroot])
+  if environment.get('include') and environment.get('lib'):
+    directories = [item for item in environment['include'].split(';') if item]
+    text = TOOLCHAIN_BUILD % dict(
+        common,
+        builtin=starlark(directories + builtin),
+        link_flags=starlark(['/MACHINE:X64']),
+        include=starlark(environment['include']),
+        lib=starlark(environment['lib'])
+    )
+    packages['toolchain_environment'] = (text, [])
+  return packages
+
+
+def hidden(properties):
+  """What of the workers' platform must not show: each property, and each value of some length."""
+  values = [item.split('=', 1)[1] for item in properties]
+  return list(properties) + [value for value in values if len(value) > 10]
+
+
+class Scratch:
+  """The Bazel stage's own workspace: where it is and how Bazel runs there."""
+
+  def __init__(self, probe, directory, command, environment):
+    self.probe = probe
+    self.directory = directory
+    self.command = command
+    self.environment = environment
+
+  # pylint: disable=too-many-arguments
+  def bazel(self, name, arguments, limit=240, env=None, shown=None, hide=None):
+    """Runs a Bazel command in the workspace."""
+    return self.probe.run(
+        'scratch_' + name,
+        self.command + arguments,
         limit,
-        cwd=scratch,
-        env=env or environment,
+        cwd=self.directory,
+        env=env or self.environment,
         show=25,
-        shown=shown
+        shown=shown,
+        hide=hide
     )
 
-  in_scratch('batch_genrule', ['build'] + PLAIN + ['//:bat'], limit=420)
-  in_scratch('shell_genrule', ['build'] + PLAIN + ['//:sh'])
-  in_scratch('cc_default', ['build'] + PLAIN + ['//:hello'])
-  if IS_WINDOWS:
-    clang_cl = [
-        '--extra_toolchains=@local_config_cc//:cc-toolchain-x64_windows-clang-cl',
-        '--extra_execution_platforms=//:x64_windows-clang-cl',
-    ]
-    with_package = dict(environment)
-    try:
-      with open(os.path.join(probe.engine_src, 'build', 'win_toolchain.json'),
-                encoding='utf-8') as stream:
-        toolchain = json.load(stream)
-      with_package['BAZEL_VC'] = os.path.join(toolchain['path'], 'VC')
-    except (OSError, ValueError, KeyError) as error:
-      probe.say('build/win_toolchain.json: %s' % bounded(str(error)))
-    with_package['BAZEL_LLVM'] = os.path.join(
-        probe.engine_src, 'flutter', 'buildtools', 'windows-x64', 'clang'
+  def run_hello(self, name):
+    """Runs the C++ binary the last build left."""
+    self.probe.run(
+        'scratch_run_' + name, [os.path.join(self.directory, 'bazel-bin', 'hello' + EXE)],
+        60,
+        show=4
     )
-    probe.say('BAZEL_VC=%s' % with_package.get('BAZEL_VC'))
-    probe.say('BAZEL_LLVM=%s' % with_package['BAZEL_LLVM'])
-    in_scratch('cc_package_msvc', ['build'] + PLAIN + ['//:hello'], env=with_package)
-    in_scratch('cc_package_clang_cl', ['build'] + PLAIN + clang_cl + ['//:hello'], env=with_package)
-    in_scratch(
-        'cc_package_clang_cl_test',
-        ['test'] + PLAIN + clang_cl + ['--test_output=all', '//:hello_test'],
-        env=with_package
-    )
-  else:
-    in_scratch('cc_default_test', ['test'] + PLAIN + ['--test_output=all', '//:hello_test'])
-  probe.run('scratch_run_hello', [os.path.join(scratch, 'bazel-bin', 'hello' + EXE)], 60, show=4)
 
-  # One action on the Windows workers of Flutter's RBE instance, as the GN
-  # builds' reclient asks for them; the action's key is this run's alone.
-  properties = workers_platform(probe.engine_src) if IS_WINDOWS else [
-      'container-image=docker://gcr.io/cloud-marketplace/google/debian11@sha256:'
-      '69e2789c9f3d28c6a0f13b25062c240ee7772be1f5e6d41bb4680b63eae6b304', 'OSFamily=Linux'
-  ]
+  def runfiles(self, name):
+    """A test's runfiles, as the last test command left them."""
+    listing(
+        self.probe,
+        os.path.join(self.directory, 'bazel-bin', name + EXE + '.runfiles'),
+        2,
+        limit=20
+    )
+
+
+def windows_cc(scratch):
+  """C++ on Windows: Bazel's detection, told where the tools are; then toolchains written out."""
+  probe = scratch.probe
+  clang = os.path.join(probe.engine_src, 'flutter', 'buildtools', 'windows-x64', 'clang')
+  package = probe.package or find_package(probe.engine_src)
+  detected = dict(scratch.environment, BAZEL_LLVM=clang)
+  if package:
+    detected['BAZEL_VC'] = os.path.join(package, 'VC')
+  for name in ('BAZEL_VC', 'BAZEL_LLVM'):
+    probe.say('%s=%s' % (name, detected.get(name)))
+  scratch.bazel('cc_detected_msvc', ['build'] + PLAIN + ['//:hello'], env=detected)
+  scratch.bazel(
+      'cc_detected_clang_cl', ['build'] + PLAIN + DETECTED_CLANG_CL + ['//:hello'], env=detected
+  )
+
+  # The detection looks for a Visual Studio installation (its VCVARSALL.BAT),
+  # which the package is not: the same toolchain rule, with everything named.
+  packages = toolchain_packages(package, clang, probe.environment, tempfile.gettempdir())
+  if not packages:
+    probe.say('no toolchain is written out: the Visual Studio package was not found')
+  built = None
+  for name in sorted(packages, reverse=True):
+    text, flags = packages[name]
+    write_files(
+        os.path.join(scratch.directory, name), {'BUILD.bazel': text, 'nop.bat': '@echo off\n'}
+    )
+    flags = PLAIN + STATIC_RUNTIME + ['--extra_toolchains=//%s:clang_cl' % name] + flags
+    verdict, _ = scratch.bazel(
+        'cc_' + name, ['build'] + flags + ['--subcommands', '//:hello'], limit=420
+    )
+    if verdict == 'exit 0':
+      built = built or flags
+      scratch.run_hello(name)
+  if built:
+    scratch.bazel('tests', ['test'] + built + TESTS + ['//:hello_test', '//:sh_test'], limit=420)
+    scratch.runfiles('hello_test')
+
+
+# A Linux worker of Flutter's RBE instance, for a run of the probe on Linux.
+LINUX_WORKERS = [
+    'container-image=docker://gcr.io/cloud-marketplace/google/debian11@sha256:'
+    '69e2789c9f3d28c6a0f13b25062c240ee7772be1f5e6d41bb4680b63eae6b304', 'OSFamily=Linux'
+]
+
+
+def remote_action(scratch):
+  """One action on the workers of Flutter's RBE instance, as the GN builds' reclient asks for them.
+
+  The action's key is this run's alone. The Windows workers' platform is a
+  file of an internal package's: neither the command in the report nor
+  Bazel's output shows it.
+  """
+  probe = scratch.probe
+  properties = workers_platform(probe.engine_src) if IS_WINDOWS else LINUX_WORKERS
   probe.say(
       "the workers' platform has the properties: %s" %
       ' '.join(item.split('=')[0] for item in properties)
   )
-  if properties:
-    remote = ['build'] + PLAIN + REMOTE + ['--action_env=WINDOWS_PROBE_RUN=%d' % int(time.time())]
-    in_scratch(
-        'remote_genrule',
-        remote + ['--remote_default_exec_properties=' + item for item in properties] +
-        ['//:remote'],
-        shown=[bazelisk] + startup + remote + ["(the platform's properties)", '//:remote']
-    )
-    probe.run(
-        'scratch_remote_output', [
-            sys.executable, '-c', 'import sys; print(open(sys.argv[1]).read())',
-            os.path.join(scratch, 'bazel-bin', 'remote.txt')
-        ],
-        30,
-        show=4
-    )
-  in_scratch('shutdown', ['shutdown'], limit=90)
+  if not properties:
+    return
+  remote = ['build'] + PLAIN + REMOTE + ['--action_env=WINDOWS_PROBE_RUN=%d' % int(time.time())]
+  scratch.bazel(
+      'remote_genrule',
+      remote + ['--remote_default_exec_properties=' + item for item in properties] + ['//:remote'],
+      shown=scratch.command + remote + ["(the platform's properties)", '//:remote'],
+      hide=hidden(properties)
+  )
+  probe.run(
+      'scratch_remote_output', [
+          sys.executable, '-c', 'import sys; print(open(sys.argv[1]).read())',
+          os.path.join(scratch.directory, 'bazel-bin', 'remote.txt')
+      ],
+      30,
+      show=4
+  )
 
-  # The repository itself.
-  def in_repository(name, arguments, limit, show=40):
-    return probe.run(
-        'repository_' + name, [bazelisk] + startup + arguments,
+
+def scratch_workspace(probe, home, command, environment):
+  """A workspace of its own: what Bazel does on this machine whatever the repository asks of it."""
+  scratch = Scratch(probe, os.path.join(home, 'ws'), command, environment)
+  write_files(
+      scratch.directory,
+      dict(SCRATCH_FILES, **{'.bazelversion': bazel_version(probe.repo_root) + '\n'})
+  )
+  scratch.bazel('batch_genrule', ['build'] + PLAIN + ['//:bat'], limit=420)
+  scratch.bazel('shell_genrule', ['build'] + PLAIN + ['//:sh'])
+  verdict, _ = scratch.bazel('cc_default', ['build'] + PLAIN + ['//:hello'])
+  if verdict == 'exit 0':
+    scratch.run_hello('hello')
+  if IS_WINDOWS:
+    windows_cc(scratch)
+  else:
+    scratch.bazel('tests', ['test'] + PLAIN + TESTS + ['//:hello_test', '//:sh_test'])
+    scratch.runfiles('hello_test')
+  remote_action(scratch)
+  scratch.bazel('shutdown', ['shutdown'], limit=90)
+
+
+def repository_commands(output_root):
+  """The Bazel commands tried in the repository itself: name, arguments, time limit, lines shown.
+
+  They show how far the repository gets: its modules, its repository rules,
+  an analysis, a test. The checkout is the machine's, kept for other builds,
+  and its home directory outlives the task: so no command rewrites
+  MODULE.bazel.lock, none keeps downloads or repositories in the caches the
+  root .bazelrc names under the home directory (the scratch workspace's
+  repository cache, under `output_root`, serves), and a build neither fills
+  that .bazelrc's disk cache nor leaves Bazel's convenience links.
+  """
+  kept_out = PLAIN + [
+      '--lockfile_mode=off',
+      '--repository_cache=' + os.path.join(output_root, 'cache', 'repos', 'v1'),
+      '--repo_contents_cache=',
+  ]
+  built = kept_out + [
+      '--disk_cache=',
+      '--experimental_convenience_symlinks=ignore',
+      '--keep_going',
+  ]
+  toolchain_type = '@bazel_tools//tools/cpp:toolchain_type'
+  # This script's own unit tests as the build runs them: a Python script of
+  # the checkout under the synced interpreter, started by a shell launcher.
+  probe_test = '//engine/src/flutter/build/bazel:windows_probe_test'
+  return [
+      ('info', ['info'] + kept_out + ['release'], 180, 40),
+      ('mod_graph', ['mod'] + kept_out + ['graph', '--depth=1'], 300, 40),
+      # Two repositories the build makes itself: the interpreter of its
+      # Python actions, a package of the checkout (or a download), and the
+      # version, for which a repository rule runs git.
+      ('query_cpython3', ['query'] + kept_out + ['@cpython3//:all'], 300, 40),
+      ('query_engine_version', ['query'] + kept_out + ['@engine_version//:all'], 180, 40),
+      # The package of the registered C++ toolchains: every analysis loads it.
+      (
+          'query_toolchains', ['query'] + kept_out +
+          ['--output=label_kind', '//engine/src/flutter/build/bazel/toolchains:all'], 300, 12
+      ),
+      (
+          'query_fml',
+          ['query'] + kept_out + ['--output=label_kind', '//engine/src/flutter/fml:all'], 420, 40
+      ),
+      (
+          'query_packages',
+          ['query'] + kept_out + ['--keep_going', '--output=package', '//engine/src/flutter/...'],
+          300, 8
+      ),
+      (
+          'analysis_fml', ['build'] + built + [
+              '--nobuild', '--toolchain_resolution_debug=' + toolchain_type,
+              '//engine/src/flutter/fml:fml'
+          ], 300, 60
+      ),
+      ('analysis_probe_test', ['build'] + built + ['--nobuild', probe_test], 300, 40),
+      ('test_probe_test', ['test'] + built + ['--test_output=errors', probe_test], 420, 40),
+      ('shutdown', ['shutdown'], 90, 40),
+  ]
+
+
+def bazel(probe, home):
+  """Bazel's first steps: the release, a scratch workspace, the repository."""
+  environment = dict(os.environ)
+  environment['BAZELISK_HOME'] = os.path.join(home, 'bazelisk')
+  bazelisk = usable_bazelisk(probe, home, environment)
+  if not bazelisk:
+    return
+  output_root = os.path.join(home, 'o')
+  command = [bazelisk, '--output_user_root=' + output_root, '--max_idle_secs=60']
+  scratch_workspace(probe, home, command, environment)
+  for name, arguments, limit, show in repository_commands(output_root):
+    probe.run(
+        'repository_' + name,
+        command + arguments,
         limit,
         cwd=probe.repo_root,
         env=environment,
         show=show
     )
-
-  in_repository('info', ['info'] + PLAIN + ['release'], 180)
-  in_repository('mod_graph', ['mod'] + PLAIN + ['graph', '--depth=1'], 300)
-  # Two repositories the build makes itself: the interpreter of its Python
-  # actions, a package of the checkout (or a download), and the version, for
-  # which a repository rule runs git.
-  in_repository('query_cpython3', ['query'] + PLAIN + ['@cpython3//:all'], 300)
-  in_repository('query_engine_version', ['query'] + PLAIN + ['@engine_version//:all'], 180)
-  in_repository(
-      'query_fml', ['query'] + PLAIN + ['--output=label_kind', '//engine/src/flutter/fml:all'], 420
-  )
-  in_repository(
-      'query_packages',
-      ['query'] + PLAIN + ['--keep_going', '--output=package', '//engine/src/flutter/...'],
-      300,
-      show=8
-  )
-  in_repository(
-      'analysis_fml',
-      ['build'] + PLAIN + ['--nobuild', '--keep_going', '//engine/src/flutter/fml:fml'], 300
-  )
-  in_repository('shutdown', ['shutdown'], 90)
 
 
 def is_bazel_server(process_id):
