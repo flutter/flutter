@@ -21,6 +21,7 @@ import 'dart:math' as math;
 import 'package:file/local.dart';
 import 'package:path/path.dart' as path;
 
+import '../bazel.dart';
 import '../browser.dart';
 import '../run_command.dart';
 import '../utils.dart';
@@ -64,8 +65,24 @@ class WebTestsSuite {
 
   final List<String> flutterTestArgs;
 
+  /// The long-running web shard as a Bazel suite, on a Linux host: its tests
+  /// are parts of the shard -- this script itself, run from the tool's
+  /// facsimile without --bazel for one numbered subshard of the shard each
+  /// (the web_long_running tests of packages/flutter_tools/BUILD.bazel).
+  static const String kBazelLongRunningSuite = '//packages/flutter_tools:web_long_running_shard';
+
   /// Coarse-grained integration tests running on the Web.
   Future<void> webLongRunningTestsRunner() async {
+    if (useBazel && Platform.isLinux) {
+      // The suite's parts -- a numbered subshard's share of them, cut as the
+      // runs below are cut -- each with a chromedriver of its own (the web
+      // SDK must be in bin/cache).
+      await precacheForBazelToolTests();
+      final shard = BazelShard();
+      shard.addParts(kBazelLongRunningSuite, select: selectIndexOfTotalSubshard<String>);
+      await shard.run();
+      return;
+    }
     final String engineRealmFile = path.join(flutterRoot, 'bin', 'cache', 'engine.realm');
     // NOTE(codefu): this reading of engine.stamp is fine because it's signalling to
     // the Web framework which content-hash to download.
@@ -284,6 +301,7 @@ class WebTestsSuite {
         if (driver != null) '--driver=$driver',
         '--target=$target',
         '--browser-name=chrome',
+        ..._webDriverOptions,
         '-d',
         'web-server',
         '--$buildMode',
@@ -402,6 +420,7 @@ class WebTestsSuite {
         '--driver=test_driver/transitions_perf_e2e_test.dart',
         '--target=test_driver/transitions_perf_e2e.dart',
         '--browser-name=chrome',
+        ..._webDriverOptions,
         '-d',
         'web-server',
         '--$buildMode',
@@ -520,6 +539,13 @@ class WebTestsSuite {
     }
   }
 
+  /// The framework's tests in a browser as Bazel suites of batches, the
+  /// tool's own run each (packages/flutter/test/framework_tests.bzl's
+  /// framework_web_tests): [_runWebUnitTests]' files without and with
+  /// `--wasm`, on a Linux host.
+  static const String kBazelCanvasKitSuite = '//packages/flutter/test:web_canvaskit_tests';
+  static const String kBazelSkwasmSuite = '//packages/flutter/test:web_skwasm_tests';
+
   Future<void> _runWebUnitTests({required bool useWasm}) async {
     final flutterPackageDirectory = Directory(path.join(flutterRoot, 'packages', 'flutter'));
     final flutterPackageTestDirectory = Directory(path.join(flutterPackageDirectory.path, 'test'));
@@ -551,6 +577,7 @@ class WebTestsSuite {
     final String? subshardName = Platform.environment[kSubshardKey];
     var isLastShard = true;
     var testsToRun = allTests;
+    (int, int)? subshard;
 
     if (subshardName != null) {
       final Pattern indexTotalPattern = RegExp(r'^(\d+)_(\d+)$');
@@ -567,9 +594,35 @@ class WebTestsSuite {
       final int total = int.parse(match.group(2)!);
       isLastShard = index == total;
       testsToRun = selectIndexOfTotalSubshard<String>(allTests);
+      subshard = (index, total);
     }
 
-    await _runFlutterWebTest(flutterPackageDirectory.path, testsToRun, useWasm);
+    if (useBazel && Platform.isLinux) {
+      // The same files as batches the BUILD files fix, each the tool's own
+      // run from the cache's facsimile (the web SDK must be in bin/cache):
+      // a numbered subshard takes its part of the batches, where it takes a
+      // slice of the files otherwise. A file that is in no batch -- a new
+      // test directory's -- runs as below. The batches' golden images go to
+      // Flutter Gold with the keys the tool's comparisons send them with.
+      await precacheForBazelToolTests();
+      final shard = BazelShard();
+      shard.addBatches(
+        useWasm ? kBazelSkwasmSuite : kBazelCanvasKitSuite,
+        packageDirectory: path.join('packages', 'flutter'),
+        files: allTests,
+        subshard: subshard,
+        goldenEnvironment: <String, String>{
+          'FLUTTER_TEST_BROWSER': 'chrome',
+          'FLUTTER_WEB_RENDERER': useWasm ? 'skwasm' : 'canvaskit',
+        },
+        orElse: (List<String> files) {
+          return _runFlutterWebTest(flutterPackageDirectory.path, files, useWasm);
+        },
+      );
+      await shard.run();
+    } else {
+      await _runFlutterWebTest(flutterPackageDirectory.path, testsToRun, useWasm);
+    }
 
     // The last shard also runs the flutter_web_plugins and flutter_driver tests.
     if (isLastShard) {
@@ -610,15 +663,52 @@ class WebTestsSuite {
     }
   }
 
+  /// The environment variable that names the port of this run's chromedriver,
+  /// where 4444 -- `flutter drive`'s default, and this shard's without the
+  /// variable -- will not do: a run that shares its machine with other runs
+  /// of the shard, as a Bazel test of it does
+  /// (packages/flutter_tools/BUILD.bazel's long-running web tests, which run
+  /// two at a time on a bot and each start and stop a chromedriver of their
+  /// own).
+  static const String kChromeDriverPortVariable = 'FLUTTER_CHROMEDRIVER_PORT';
+
+  /// The port chromedriver listens on: [kChromeDriverPortVariable]'s, else
+  /// 4444.
+  static int chromeDriverPort([Map<String, String>? environment]) {
+    environment ??= Platform.environment;
+    return int.parse(environment[kChromeDriverPortVariable] ?? '4444');
+  }
+
+  /// What `flutter drive` is told of its WebDriver server and its browser:
+  /// the server's port where it is not the default, and the browser
+  /// `CHROME_EXECUTABLE` names where it names one -- the Chrome the tool
+  /// itself starts for `flutter run -d chrome` and `flutter test
+  /// --platform=chrome`. Without it chromedriver takes the first Chrome it
+  /// finds beside itself, in the system's directories and on PATH, in that
+  /// order: on a bot the same one; on a machine with a Chrome installed,
+  /// that one, whatever its version.
+  static List<String> webDriverOptions([Map<String, String>? environment]) {
+    environment ??= Platform.environment;
+    final int port = chromeDriverPort(environment);
+    final String? chrome = environment['CHROME_EXECUTABLE'];
+    return <String>[
+      if (port != 4444) '--driver-port=$port',
+      if (chrome != null && chrome.isNotEmpty) '--chrome-binary=$chrome',
+    ];
+  }
+
+  List<String> get _webDriverOptions => webDriverOptions();
+
   // The `chromedriver` process created by this test.
   //
-  // If an existing chromedriver is already available on port 4444, the existing
-  // process is reused and this variable remains null.
+  // If an existing chromedriver is already available on its port (4444 unless
+  // [kChromeDriverPortVariable] names another), the existing process is reused
+  // and this variable remains null.
   Command? _chromeDriver;
 
   Future<bool> _isChromeDriverRunning() async {
     try {
-      final RawSocket socket = await RawSocket.connect('localhost', 4444);
+      final RawSocket socket = await RawSocket.connect('localhost', chromeDriverPort());
       socket.shutdown(SocketDirection.both);
       await socket.close();
       return true;
@@ -645,7 +735,7 @@ class WebTestsSuite {
         // and it doesn't use most of startCommand's features; we could simplify this a lot by
         // inlining the relevant parts of startCommand here.
         'chromedriver',
-        <String>['--port=4444', '--log-level=INFO', '--enable-chrome-logs'],
+        <String>['--port=${chromeDriverPort()}', '--log-level=INFO', '--enable-chrome-logs'],
       );
       while (!await _isChromeDriverRunning()) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -654,7 +744,7 @@ class WebTestsSuite {
     }
 
     final client = HttpClient();
-    final Uri chromeDriverUrl = Uri.parse('http://localhost:4444/status');
+    final Uri chromeDriverUrl = Uri.parse('http://localhost:${chromeDriverPort()}/status');
     final HttpClientRequest request = await client.getUrl(chromeDriverUrl);
     final HttpClientResponse response = await request.close();
     final String responseString = await response.transform(utf8.decoder).join();

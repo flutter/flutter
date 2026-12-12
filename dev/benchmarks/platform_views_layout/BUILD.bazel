@@ -1,0 +1,13 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# The platform_views_layout benchmark's project, which dev/bots' build_tests
+# shard builds for Android through the tool (packages/flutter_tools/BUILD.bazel's
+# build shard): its plugin, google_mobile_ads, has native code.
+
+load("//build_defs/dart:flutter_project.bzl", "flutter_project")
+
+package(default_visibility = ["//visibility:public"])
+
+flutter_project()

@@ -199,7 +199,7 @@ void main() {
       test('tool_integration_tests $subshard app tests', () async {
         final ProcessResult result = await runScript(
           <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': subshard},
-          <String>['--dry-run'],
+          <String>['--dry-run', '--no-bazel'],
         );
         expectExitCode(result, 0);
         expect(result.stdout, runsApps ? contains('link_hook') : isNot(contains('link_hook')));
@@ -209,7 +209,7 @@ void main() {
     test('tool_tests general includes flutter_tools subpackage tests', () async {
       final ProcessResult result = await runScript(
         <String, String>{'SHARD': 'tool_tests', 'SUBSHARD': 'general'},
-        <String>['--dry-run'],
+        <String>['--dry-run', '--no-bazel'],
       );
       expectExitCode(result, 0);
       expect(result.stdout, contains(path.join('test', 'general.shard')));
@@ -219,6 +219,21 @@ void main() {
         contains(path.join('packages', 'flutter_tools_extension_linux_prototype', 'test')),
       );
     });
+
+    test('tool_tests general under Bazel runs the subpackage tests through the tools', () async {
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'tool_tests', 'SUBSHARD': 'general'},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains('//packages/flutter_tools:general_shard'));
+      expect(result.stdout, contains('|> bin/cache/dart-sdk/bin/dart'));
+      expect(result.stdout, contains(path.join('packages', 'flutter_tools_core', 'test')));
+      expect(
+        result.stdout,
+        contains(path.join('packages', 'flutter_tools_extension_linux_prototype', 'test')),
+      );
+    }, testOn: 'posix');
 
     test('exits with code 255 when invalid SUBSHARD name', () async {
       final ProcessResult result = await runScript(<String, String>{
@@ -233,6 +248,360 @@ void main() {
       final ProcessResult result = await runScript(<String, String>{}, <String>['--dry-run']);
       expectExitCode(result, 0);
       expect(result.stdout, contains('|> bin/flutter'));
+    }, testOn: 'posix');
+
+    test('a _bazel subshard runs the subshard under Bazel', () async {
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'framework_tests', 'SUBSHARD': 'widgets_bazel'},
+        <String>['--dry-run'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains('SUBSHARD=widgets_bazel'));
+      expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+      expect(result.stdout, contains('--config=prebuilt_engine'));
+      expect(result.stdout, contains('//packages/flutter/test/widgets:widgets'));
+      expect(
+        result.stdout,
+        contains('//packages/flutter/test/widgets:widgets_without_creation_locations'),
+      );
+      expect(result.stdout, contains('//packages/flutter/test_release:tests'));
+      expect(result.stdout, isNot(contains('--track-widget-creation')));
+    }, testOn: 'posix');
+
+    test('_bazel names on a shard and a numbered subshard run its files under Bazel', () async {
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'tool_tests_commands_bazel', 'SUBSHARD': '1_3_bazel'},
+        <String>['--dry-run'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains('SHARD=tool_tests_commands_bazel'));
+      expect(
+        result.stdout,
+        contains(RegExp(r'Selecting subshard 1 of 3 \(\d+ of \d+ tests, estimated weight \d+\)')),
+      );
+      expect(result.stdout, contains('precache'));
+      expect(result.stdout, contains('//packages/flutter_tools:test_commands.shard_'));
+      expect(result.stdout, isNot(contains('//packages/flutter_tools:commands_shard_hermetic')));
+    }, testOn: 'posix');
+
+    test("the web shards run the framework's batches under Bazel on Linux", () async {
+      for (final (String shard, String suite, String flag) in <(String, String, String)>[
+        ('web_canvaskit_tests', '//packages/flutter/test:web_canvaskit_tests', ''),
+        ('web_skwasm_tests', '//packages/flutter/test:web_skwasm_tests', '  --wasm\n'),
+      ]) {
+        // A numbered subshard: the suite (a dry run queries nothing and so
+        // names it whole), with the web SDK in bin/cache; no `flutter test`
+        // over the package's files.
+        ProcessResult result = await runScript(
+          <String, String>{'SHARD': shard, 'SUBSHARD': '3_8'},
+          <String>['--dry-run', '--bazel'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, contains('  precache\n  --linux\n  --web\n'));
+        expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+        expect(result.stdout, contains('  $suite\n'));
+        expect(result.stdout, isNot(contains('  --platform=chrome\n')));
+
+        // The last subshard also runs the two packages' web tests, as it
+        // does without --bazel.
+        result = await runScript(
+          <String, String>{'SHARD': shard, 'SUBSHARD': '8_8'},
+          <String>['--dry-run', '--bazel'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, contains('  $suite\n'));
+        expect(result.stdout, contains('  --platform=chrome\n$flag'));
+        expect(result.stdout, contains(path.join('packages', 'flutter_web_plugins')));
+
+        // Without --bazel: the tool over the subshard's slice of the files.
+        result = await runScript(
+          <String, String>{'SHARD': shard, 'SUBSHARD': '3_8'},
+          <String>['--dry-run', '--no-bazel'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, isNot(contains('bazelisk')));
+        expect(result.stdout, contains('  --platform=chrome\n$flag'));
+      }
+    }, testOn: 'linux');
+
+    test('the long-running web shard runs as its Bazel suite on Linux', () async {
+      // A dry run queries nothing and so names the suite whole, with the web
+      // SDK in bin/cache; none of the shard's own commands.
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'web_long_running_tests', 'SUBSHARD': '2_5'},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains('  precache\n  --linux\n  --web\n'));
+      expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+      expect(result.stdout, contains('  //packages/flutter_tools:web_long_running_shard\n'));
+      expect(result.stdout, isNot(contains('chromedriver')));
+      expect(result.stdout, isNot(contains('  drive\n')));
+    }, testOn: 'linux');
+
+    test('tool_integration_tests under Bazel has Android in bin/cache on Linux', () async {
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '2_9'},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains('  precache\n  --linux\n  --web\n  --android\n'));
+      expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+      expect(result.stdout, contains('//packages/flutter_tools:test_integration.shard_'));
+    }, testOn: 'linux');
+
+    test('tool_integration_tests under Bazel leaves Android out of bin/cache on a Mac', () async {
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '2_10'},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains('  precache\n  --macos\n  --web\n'));
+      expect(result.stdout, isNot(contains('--android')));
+    }, testOn: 'mac-os');
+
+    test(
+      'tool_integration_tests under Bazel runs the three projects in its first subshard',
+      () async {
+        ProcessResult result = await runScript(
+          <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '1_9'},
+          <String>['--dry-run', '--bazel'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, contains('//packages/flutter_tools:project_shard'));
+        expect(result.stdout, isNot(contains(path.join('dev', 'integration_tests', 'link_hook'))));
+
+        result = await runScript(
+          <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '2_9'},
+          <String>['--dry-run', '--bazel'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, isNot(contains('//packages/flutter_tools:project_shard')));
+        expect(result.stdout, isNot(contains(path.join('dev', 'integration_tests', 'link_hook'))));
+
+        result = await runScript(
+          <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '1_9'},
+          <String>['--dry-run', '--no-bazel'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, isNot(contains('bazelisk')));
+        expect(result.stdout, contains(path.join('dev', 'integration_tests', 'link_hook')));
+      },
+      testOn: 'linux',
+    );
+
+    test(
+      'tool_integration_tests under Bazel runs the three projects through the tool on a Mac',
+      () async {
+        final ProcessResult result = await runScript(
+          <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '1_10'},
+          <String>['--dry-run', '--bazel'],
+        );
+        expectExitCode(result, 0);
+        expect(result.stdout, isNot(contains('//packages/flutter_tools:project_shard')));
+        expect(result.stdout, contains(path.join('dev', 'integration_tests', 'link_hook')));
+      },
+      testOn: 'mac-os',
+    );
+
+    test('build_tests under Bazel runs the builds as tests of the build shard', () async {
+      // The whole shard as one subshard, named: on a bot the shard that runs
+      // this test has a SUBSHARD of its own, which the script would inherit.
+      ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'build_tests', 'SUBSHARD': '1_1'},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains('  precache\n  --linux\n  --web\n  --android\n'));
+      expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+      expect(result.stdout, contains('//packages/flutter_tools:build_examples_hello_world_apk\n'));
+      expect(
+        result.stdout,
+        contains('//packages/flutter_tools:build_examples_hello_world_linux\n'),
+      );
+      expect(
+        result.stdout,
+        contains('//packages/flutter_tools:build_dev_integration_tests_web_web_main\n'),
+      );
+      expect(result.stdout, contains('//packages/flutter_tools:build_forbidden_from_release\n'));
+      // No build through the checkout's tool; a project that builds for no
+      // platform of this host still says so.
+      expect(result.stdout, isNot(contains('  build\n')));
+      expect(
+        result.stdout,
+        contains('Example project platform_channel_swift has no android directory, skipping apk'),
+      );
+
+      result = await runScript(
+        <String, String>{'SHARD': 'build_tests', 'SUBSHARD': '1_5'},
+        <String>['--dry-run', '--no-bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, isNot(contains('bazelisk')));
+      expect(result.stdout, contains('  build\n'));
+    }, testOn: 'linux');
+
+    test('the shards that build for Android share one Gradle home under Bazel', () async {
+      const home = '/a/bazel/home';
+      final String gradleHome = path.join(home, 'gradle');
+      for (final shard in <Map<String, String>>[
+        <String, String>{'SHARD': 'build_tests', 'SUBSHARD': '1_5'},
+        <String, String>{'SHARD': 'tool_integration_tests', 'SUBSHARD': '2_9'},
+      ]) {
+        final ProcessResult result = await runScript(
+          <String, String>{...shard, 'BAZEL_CI_HOME': home},
+          <String>['--dry-run', '--bazel'],
+        );
+        expectExitCode(result, 0);
+        // The tests' launchers name the directory; the sandboxes let them
+        // write there.
+        expect(
+          result.stdout,
+          contains(
+            '  --//build_defs/android:gradle_home=$gradleHome\n'
+            '  --sandbox_writable_path=$gradleHome\n',
+          ),
+          reason: '$shard',
+        );
+      }
+      // A shard that builds nothing for Android keeps each test's own.
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'tool_tests', 'SUBSHARD': 'general', 'BAZEL_CI_HOME': home},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+      expect(result.stdout, isNot(contains('gradle_home')));
+      expect(result.stdout, isNot(contains('--sandbox_writable_path')));
+    }, testOn: 'linux');
+
+    test("a bot's dry run under Bazel makes no directory", () async {
+      // On a bot the Bazel commands get a TMPDIR under Bazel's home, which
+      // a run makes before its first command. A dry run starts none and
+      // makes nothing: this home could not be made.
+      const home = '/a/bazel/home';
+      final ProcessResult result = await runScript(
+        <String, String>{
+          'SHARD': 'tool_tests',
+          'SUBSHARD': 'general',
+          'BAZEL_CI_HOME': home,
+          'LUCI_CI': 'True',
+        },
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+      expect(Directory(home).existsSync(), isFalse);
+    }, testOn: 'linux');
+
+    test('the build shard has a test for every build of build_tests on Linux', () async {
+      // What test.dart asks Bazel for, every subshard's together (the whole
+      // shard as one subshard, named: a bot's own SUBSHARD is not this
+      // shard's).
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'build_tests', 'SUBSHARD': '1_1'},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      final asked = <String>{
+        for (final RegExpMatch match in RegExp(
+          r'^\s*//packages/flutter_tools:(build_\S+)$',
+          multiLine: true,
+        ).allMatches(result.stdout as String))
+          match.group(1)!,
+      };
+
+      // What packages/flutter_tools/BUILD.bazel declares: a test for each
+      // project of its two lists, for each program of its web compiles, and
+      // the release build's -- and the builds it says it has no test for,
+      // whose steps test.dart runs through the tool when Bazel has answered.
+      final String build = File(path.join('..', '..', 'packages', 'flutter_tools', 'BUILD.bazel'))
+          .readAsStringSync();
+      String block(String name, String open, String close) {
+        final RegExpMatch? match = RegExp(
+          '^$name = ${RegExp.escape(open)}\n(.*?)^${RegExp.escape(close)}\$',
+          multiLine: true,
+          dotAll: true,
+        ).firstMatch(build);
+        expect(match, isNotNull, reason: '$name is not in the BUILD file');
+        return match!.group(1)!;
+      }
+
+      Iterable<String> strings(String text) =>
+          RegExp('"([^"]+)"').allMatches(text).map((RegExpMatch match) => match.group(1)!);
+      String name(String project, String platform) =>
+          'build_${project.replaceAll('/', '_')}_$platform';
+
+      final declared = <String>{
+        for (final String project in strings(block('_BUILD_ANDROID', '[', ']')))
+          name(project, 'apk'),
+        for (final String project in strings(block('_BUILD_LINUX', '[', ']')))
+          name(project, 'linux'),
+        'build_forbidden_from_release',
+      };
+      final RegExpMatch? without = RegExp(
+        r'^_BUILD_WITHOUT = \[(.*)\]$',
+        multiLine: true,
+      ).firstMatch(build);
+      expect(without, isNotNull, reason: '_BUILD_WITHOUT is not in the BUILD file');
+      for (final String entry in strings(without!.group(1)!)) {
+        final List<String> parts = entry.split(':');
+        declared.add(name(parts.first, parts.last));
+      }
+      String? project;
+      for (final String line in block('_BUILD_WEB', '{', '}').split('\n')) {
+        final RegExpMatch? key = RegExp(r'^\s+"([^"]+)": \[(.*)$').firstMatch(line);
+        if (key != null) {
+          project = key.group(1);
+        }
+        for (final String program in strings(key == null ? line : key.group(2)!)) {
+          declared.add(name(project!, 'web_${path.basenameWithoutExtension(program)}'));
+        }
+      }
+      expect(declared, asked);
+    }, testOn: 'linux');
+
+    test('snippets under Bazel runs the snippets suite, and through the tools without', () async {
+      // The whole shard as one subshard, named: on a bot the shard that runs
+      // this test has a SUBSHARD of its own, which the script would inherit.
+      ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'snippets', 'SUBSHARD': '1_1'},
+        <String>['--dry-run', '--bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+      expect(result.stdout, contains('//dev/snippets:tests'));
+      expect(result.stdout, isNot(contains('|> bin/cache/dart-sdk/bin/dart')));
+
+      result = await runScript(
+        <String, String>{'SHARD': 'snippets', 'SUBSHARD': '1_1'},
+        <String>['--dry-run', '--no-bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, isNot(contains('bazelisk')));
+      expect(result.stdout, contains('|> bin/cache/dart-sdk/bin/dart'));
+      expect(result.stdout, contains(path.join('dev', 'snippets', 'test')));
+    }, testOn: 'posix');
+
+    test('--no-bazel runs a shard through the tools', () async {
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'tool_tests', 'SUBSHARD': 'general'},
+        <String>['--dry-run', '--no-bazel'],
+      );
+      expectExitCode(result, 0);
+      expect(result.stdout, contains('|> bin/cache/dart-sdk/bin/dart'));
+      expect(result.stdout, isNot(contains('bazelisk')));
+    }, testOn: 'posix');
+
+    test('--bazel refuses a local engine', () async {
+      // Not a dry run: --dry-run makes errors non-fatal. The refusal comes
+      // before anything runs.
+      final ProcessResult result = await runScript(
+        <String, String>{'SHARD': 'tool_tests', 'SUBSHARD': 'general'},
+        <String>['--bazel', '--local-engine=host_debug_unopt'],
+      );
+      expectExitCode(result, 1);
+      expect(result.stdout, contains('cannot take --local-engine'));
     }, testOn: 'posix');
   });
 

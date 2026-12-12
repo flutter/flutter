@@ -37,6 +37,20 @@
 //
 //  --test-randomize-ordering-seed=<n> sets the shuffle seed for reproducing runs.
 //
+// On a Linux or macOS host the framework_tests and tool shards run their
+// tests under Bazel, on the prebuilt engine in bin/cache (see bazel.dart).
+//
+//  --no-bazel runs them through `flutter test` and `dart test` instead, as
+//  Windows does; --bazel asks for Bazel whatever the host, as does a SHARD or
+//  SUBSHARD name ending in _bazel (SUBSHARD=widgets_bazel).
+//
+//  On a Linux bot the Bazel build runs its actions on Flutter's RBE instance
+//  (the kernel compiles, and the headless tests: the framework's and the
+//  pure-Dart packages'; the tool's shards stay on the bot). --no-bazel-rbe
+//  keeps the whole build on the machine, as does FLUTTER_BAZEL_RBE=0 in the
+//  environment; --bazel-rbe asks for RBE on a Linux host that is no bot
+//  (gcloud credentials for the instance needed). A Mac builds locally.
+//
 // All other arguments are treated as arguments to pass to the flutter tool when
 // running tests.
 
@@ -49,6 +63,8 @@ import 'dart:math' as math;
 
 import 'package:path/path.dart' as path;
 
+import 'all_targets_cached.dart';
+import 'bazel.dart';
 import 'run_command.dart';
 import 'suite_runners/run_add_to_app_life_cycle_tests.dart';
 import 'suite_runners/run_analyze_tests.dart';
@@ -113,6 +129,14 @@ Future<void> main(List<String> args) async {
       } else if (arg == '--dry-run') {
         dryRunArgSet = true;
         printProgress('--dry-run enabled. Tests will not actually be executed.');
+      } else if (arg == '--bazel') {
+        enableBazel();
+      } else if (arg == '--no-bazel') {
+        disableBazel();
+      } else if (arg == '--bazel-rbe') {
+        enableBazelRbe();
+      } else if (arg == '--no-bazel-rbe') {
+        disableBazelRbe();
       } else {
         flutterTestArgs.add(arg);
       }
@@ -183,6 +207,75 @@ Future<void> main(List<String> args) async {
 
 final String _toolsPath = path.join(flutterRoot, 'packages', 'flutter_tools');
 
+/// The tool's test suites under Bazel, by shard (packages/flutter_tools/BUILD.bazel).
+const String _bazelGeneralShard = '//packages/flutter_tools:general_shard';
+const List<String> _bazelCommandsShards = <String>[
+  '//packages/flutter_tools:commands_shard_hermetic',
+  '//packages/flutter_tools:commands_shard_permeable',
+];
+const List<String> _bazelIntegrationShards = <String>[
+  '//packages/flutter_tools:integration_shard',
+  '//packages/flutter_tools:desktop_shard',
+];
+
+/// The integration shard's files that build an app, a plugin or a module for
+/// Android through the tool and Gradle, on a Linux host
+/// (packages/flutter_tools/BUILD.bazel's android_shard, which says what of
+/// Gradle's comes from the network while a test runs).
+const String _bazelAndroidShard = '//packages/flutter_tools:android_shard';
+
+/// `flutter test` in the three projects with build hooks that the tool's
+/// integration shard ends with, each as the tool run in the project from the
+/// tests' SDK facsimile, on a Linux host (packages/flutter_tools/BUILD.bazel's
+/// project_shard).
+const String _bazelProjectShard = '//packages/flutter_tools:project_shard';
+
+/// The build tests' builds, each project's for a platform as the tool run
+/// in the project from the tests' SDK facsimile, on a Linux host
+/// (packages/flutter_tools/BUILD.bazel's build shard).
+const String _bazelBuildShard = '//packages/flutter_tools:build_shard';
+
+/// The build shard's test for the builds of the project at [projectPath],
+/// a path under the repository's root, for [platform] (`apk`, `linux`, or
+/// `web_<program>`): `build_<the path, slashes to underscores>_<platform>`.
+String _bazelBuildTest(String projectPath, String platform) {
+  return '//packages/flutter_tools:build_${path.split(projectPath).join('_')}_$platform';
+}
+
+/// The build shard's tests for the builds [_runExampleProjectBuildTests]
+/// makes of [exampleDirectory] on a Linux host: an Android one where the
+/// project has an android directory, a Linux one where it has a linux one.
+List<String> _bazelExampleProjectBuildTests(Directory exampleDirectory) {
+  final String projectPath = path.relative(exampleDirectory.path, from: flutterRoot);
+  return <String>[
+    if (Directory(path.join(exampleDirectory.path, 'android')).existsSync())
+      _bazelBuildTest(projectPath, 'apk'),
+    if (Directory(path.join(exampleDirectory.path, 'linux')).existsSync())
+      _bazelBuildTest(projectPath, 'linux'),
+  ];
+}
+
+/// The build shard's test for [runForbiddenFromReleaseTests].
+const String _bazelForbiddenFromReleaseTest =
+    '//packages/flutter_tools:build_forbidden_from_release';
+
+/// The build shard's test for [_flutterBuildDart2js] of [target] in
+/// [relativePathToApplication].
+String _bazelDart2jsBuildTest(String relativePathToApplication, String target) {
+  return _bazelBuildTest(relativePathToApplication, 'web_${path.basenameWithoutExtension(target)}');
+}
+
+const String _bazelWebShard = '//packages/flutter_tools:web_shard';
+
+/// What the tool's tests read from the host besides the SDK facsimile
+/// (BazelShard.passEnvironment): the Java and the Android SDK the project
+/// validator checks (analyze_suggestions_integration_test's General Info).
+const List<String> _bazelToolEnvironment = <String>[
+  'JAVA_HOME',
+  'ANDROID_HOME',
+  'ANDROID_SDK_ROOT',
+];
+
 Future<void> _runGeneralToolTests() async {
   final subpackageTestPaths = <String>[
     for (final Directory dir in Directory(
@@ -191,16 +284,39 @@ Future<void> _runGeneralToolTests() async {
       if (Directory(path.join(dir.path, 'test')).existsSync())
         path.join('packages', path.basename(dir.path), 'test'),
   ]..sort();
-  await runDartTest(
-    _toolsPath,
-    testPaths: <String>[path.join('test', 'general.shard'), ...subpackageTestPaths],
-    enableFlutterToolAsserts: false,
 
-    // Detect unit test time regressions (poor time delay handling, etc).
-    // This overrides the 15 minute default for tools tests.
-    // See the README.md and dart_test.yaml files in the flutter_tools package.
-    perTestTimeout: const Duration(seconds: 2),
-  );
+  Future<void> runTests(List<String> testPaths, {bool allowNoTests = false}) {
+    return runDartTest(
+      _toolsPath,
+      testPaths: testPaths,
+      allowNoTests: allowNoTests,
+      enableFlutterToolAsserts: false,
+
+      // Detect unit test time regressions (poor time delay handling, etc).
+      // This overrides the 15 minute default for tools tests.
+      // See the README.md and dart_test.yaml files in the flutter_tools package.
+      perTestTimeout: const Duration(seconds: 2),
+    );
+  }
+
+  if (useBazel) {
+    final shard = BazelShard();
+    shard.passEnvironment(_bazelToolEnvironment);
+    shard.cover(
+      <String>[_bazelGeneralShard],
+      root: _toolsPath,
+      files: testFilesUnder(_toolsPath, path.join('test', 'general.shard')),
+      orElse: (List<String> testPaths) => runTests(testPaths, allowNoTests: true),
+    );
+    await shard.run();
+    // The tool's subpackages (packages/flutter_tools/packages) have no Bazel
+    // test suites: their tests run as they do without --bazel.
+    if (subpackageTestPaths.isNotEmpty) {
+      await runTests(subpackageTestPaths);
+    }
+    return;
+  }
+  await runTests(<String>[path.join('test', 'general.shard'), ...subpackageTestPaths]);
 }
 
 Future<void> _runCommandsToolTests() async {
@@ -208,7 +324,33 @@ Future<void> _runCommandsToolTests() async {
   if (testPaths == null) {
     return;
   }
-  await runDartTest(_toolsPath, forceSingleCore: true, testPaths: testPaths);
+
+  Future<void> runTests(List<String> testPaths, {bool allowNoTests = false}) {
+    return runDartTest(
+      _toolsPath,
+      forceSingleCore: true,
+      testPaths: testPaths,
+      allowNoTests: allowNoTests,
+    );
+  }
+
+  if (useBazel) {
+    // The permeable half runs the tool over the cache's facsimile: the
+    // desktop's and the web's engine artifacts must be in bin/cache.
+    await precacheForBazelToolTests();
+    final shard = BazelShard();
+    shard.passEnvironment(_bazelToolEnvironment);
+    shard.cover(
+      _bazelCommandsShards,
+      root: _toolsPath,
+      files: testPaths,
+      whole: false,
+      orElse: (List<String> testPaths) => runTests(testPaths, allowNoTests: true),
+    );
+    await shard.run();
+    return;
+  }
+  await runTests(testPaths);
 }
 
 Future<void> _runWebToolTests() async {
@@ -216,12 +358,32 @@ Future<void> _runWebToolTests() async {
   if (testPaths == null) {
     return;
   }
-  await runDartTest(
-    _toolsPath,
-    forceSingleCore: true,
-    testPaths: testPaths,
-    includeLocalEngineEnv: true,
-  );
+
+  Future<void> runTests(List<String> testPaths, {bool allowNoTests = false}) {
+    return runDartTest(
+      _toolsPath,
+      forceSingleCore: true,
+      testPaths: testPaths,
+      includeLocalEngineEnv: true,
+      allowNoTests: allowNoTests,
+    );
+  }
+
+  if (useBazel) {
+    await precacheForBazelToolTests();
+    final shard = BazelShard();
+    shard.passEnvironment(_bazelToolEnvironment);
+    shard.cover(
+      <String>[_bazelWebShard],
+      root: _toolsPath,
+      files: testPaths,
+      whole: false,
+      orElse: (List<String> testPaths) => runTests(testPaths, allowNoTests: true),
+    );
+    await shard.run();
+    return;
+  }
+  await runTests(testPaths);
 }
 
 // TODO(jmagman): https://github.com/flutter/flutter/issues/189302 remove when it gets to stable.
@@ -232,7 +394,49 @@ Future<void> _runIntegrationToolTests() async {
   if (testPaths == null) {
     return;
   }
-  await runDartTest(_toolsPath, forceSingleCore: true, testPaths: testPaths, collectMetrics: true);
+
+  Future<void> runTests(List<String> testPaths, {bool allowNoTests = false}) {
+    return runDartTest(
+      _toolsPath,
+      forceSingleCore: true,
+      testPaths: testPaths,
+      collectMetrics: true,
+      allowNoTests: allowNoTests,
+    );
+  }
+
+  if (useBazel) {
+    // The tests build through the tool from the cache's facsimile: the
+    // desktop's and the web's engine artifacts must be in bin/cache, and
+    // Android's where the files that build for Android run under Bazel.
+    final bool android = Platform.isLinux;
+    await precacheForBazelToolTests(android: android);
+    final shard = BazelShard();
+    shard.passEnvironment(_bazelToolEnvironment);
+    if (android) {
+      shard.shareGradleHome();
+    }
+    shard.cover(
+      <String>[..._bazelIntegrationShards, if (android) _bazelAndroidShard],
+      root: _toolsPath,
+      files: testPaths,
+      whole: false,
+      orElse: (List<String> testPaths) => runTests(testPaths, allowNoTests: true),
+    );
+    // The three projects below, in the same Bazel run where they have
+    // targets: on a Linux host, in the subshard that runs them.
+    final bool projects =
+        Platform.isLinux && (Platform.environment[kSubshardKey]?.startsWith('1_') ?? true);
+    if (projects) {
+      shard.addSuites(<String>[_bazelProjectShard]);
+    }
+    await shard.run();
+    if (projects) {
+      return;
+    }
+  } else {
+    await runTests(testPaths);
+  }
 
   // Unlike the files above, every subshard would run all three of these.
   // Run them in the first subshard only.
@@ -315,6 +519,9 @@ Future<void> _runToolTests() async {
   });
 }
 
+/// dev/snippets' tests under Bazel (dev/snippets/BUILD.bazel).
+const String _bazelSnippetsTests = '//dev/snippets:tests';
+
 Future<void> _runSnippetsTests() async {
   final String snippetsPath = path.join(flutterRoot, 'dev', 'snippets');
   final List<String> allTests = Directory(path.join(snippetsPath, 'test'))
@@ -323,13 +530,32 @@ Future<void> _runSnippetsTests() async {
       .map<String>((FileSystemEntity entry) => path.relative(entry.path, from: _toolsPath))
       .where((String testPath) => path.basename(testPath).endsWith('_test.dart'))
       .toList();
+  final List<String> testPaths = selectIndexOfTotalSubshard<String>(allTests);
 
-  await runDartTest(
-    snippetsPath,
-    forceSingleCore: true,
-    testPaths: selectIndexOfTotalSubshard<String>(allTests),
-    collectMetrics: true,
-  );
+  Future<void> runTests(List<String> testPaths, {bool allowNoTests = false}) {
+    return runDartTest(
+      snippetsPath,
+      forceSingleCore: true,
+      testPaths: testPaths,
+      collectMetrics: true,
+      allowNoTests: allowNoTests,
+    );
+  }
+
+  if (useBazel) {
+    final shard = BazelShard();
+    shard.cover(
+      <String>[_bazelSnippetsTests],
+      // The paths above are relative to the tool's directory.
+      root: _toolsPath,
+      files: testPaths,
+      whole: testPaths.length == allTests.length,
+      orElse: (List<String> testPaths) => runTests(testPaths, allowNoTests: true),
+    );
+    await shard.run();
+    return;
+  }
+  await runTests(testPaths);
 }
 
 Future<void> runForbiddenFromReleaseTests() async {
@@ -430,33 +656,55 @@ Future<void> _runBuildTests() async {
         ..add(Directory(path.join(flutterRoot, 'dev', 'integration_tests', 'spell_check')))
         ..add(Directory(path.join(flutterRoot, 'dev', 'integration_tests', 'ui')));
 
+  // The web compilation tests: the web integration app; a program that
+  // should not fail to compile with dart:io; one that should be able to
+  // compile with a call to BackgroundIsolateBinaryMessenger.ensureInitialized.
+  final dart2jsBuilds = <(String, String)>[
+    (path.join('dev', 'integration_tests', 'web'), path.join('lib', 'main.dart')),
+    (
+      path.join('dev', 'integration_tests', 'web_compile_tests'),
+      path.join('lib', 'dart_io_import.dart'),
+    ),
+    (
+      path.join('dev', 'integration_tests', 'web_compile_tests'),
+      path.join('lib', 'background_isolate_binary_messenger.dart'),
+    ),
+  ];
+
   // The tests are randomly distributed into subshards so as to get a uniform
   // distribution of costs, but the seed is fixed so that issues are reproducible.
-  final tests = <ShardRunner>[
+  // Each with the build shard's tests that stand for it under Bazel on a
+  // Linux host.
+  final tests = <(ShardRunner, List<String>)>[
     for (final Directory exampleDirectory in exampleDirectories)
-      () => _runExampleProjectBuildTests(exampleDirectory),
-    ...<ShardRunner>[
-      // Web compilation tests.
-      () => _flutterBuildDart2js(
-        path.join('dev', 'integration_tests', 'web'),
-        path.join('lib', 'main.dart'),
+      (
+        () => _runExampleProjectBuildTests(exampleDirectory),
+        _bazelExampleProjectBuildTests(exampleDirectory),
       ),
-      // Should not fail to compile with dart:io.
-      () => _flutterBuildDart2js(
-        path.join('dev', 'integration_tests', 'web_compile_tests'),
-        path.join('lib', 'dart_io_import.dart'),
+    for (final (String application, String target) in dart2jsBuilds)
+      (
+        () => _flutterBuildDart2js(application, target),
+        <String>[_bazelDart2jsBuildTest(application, target)],
       ),
-      // Should be able to compile with a call to:
-      // BackgroundIsolateBinaryMessenger.ensureInitialized.
-      () => _flutterBuildDart2js(
-        path.join('dev', 'integration_tests', 'web_compile_tests'),
-        path.join('lib', 'background_isolate_binary_messenger.dart'),
-      ),
-    ],
-    runForbiddenFromReleaseTests,
+    (runForbiddenFromReleaseTests, const <String>[_bazelForbiddenFromReleaseTest]),
   ]..shuffle(math.Random(0));
 
-  await runShardRunnerIndexOfTotalSubshard(tests);
+  if (useBazel && Platform.isLinux) {
+    // The builds run the tool from the cache's facsimile: the desktop's,
+    // the web's and Android's engine artifacts must be in bin/cache.
+    await precacheForBazelToolTests(android: true);
+    final shard = BazelShard();
+    shard.passEnvironment(_bazelToolEnvironment);
+    shard.shareGradleHome();
+    for (final (ShardRunner run, List<String> targets) in selectIndexOfTotalSubshard(tests)) {
+      shard.coverStep(_bazelBuildShard, targets, orElse: run);
+    }
+    await shard.run();
+    return;
+  }
+  await runShardRunnerIndexOfTotalSubshard(<ShardRunner>[
+    for (final (ShardRunner run, _) in tests) run,
+  ]);
 }
 
 Future<void> _runExampleProjectBuildTests(Directory exampleDirectory, [File? mainFile]) async {
@@ -702,10 +950,7 @@ bool _allTargetsCached(File performanceFile) {
   if (dryRun) {
     return true;
   }
-  final data = json.decode(performanceFile.readAsStringSync()) as Map<String, Object?>;
-  final List<Map<String, Object?>> targets = (data['targets']! as List<Object?>)
-      .cast<Map<String, Object?>>();
-  return targets.every((Map<String, Object?> element) => element['skipped'] == true);
+  return allTargetsCached(performanceFile);
 }
 
 Future<void> _flutterBuildDart2js(String relativePathToApplication, String target) async {

@@ -1,0 +1,151 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# The web engine's rules: wasm.bzl (the Emscripten modules: wasm_module and
+# its link), esbuild.bzl (flutter.js bundled by esbuild), web_sdk.bzl (the
+# flutter_web_sdk tree: sdk_rewriter's libraries, the platform kernels, the
+# DDC compilations), web_ui_tests.bzl (lib/web_ui's tests under felt) and
+# browser_launcher.bzl (the pinned browsers with the build's libraries).
+
+load("@bazel_skylib//lib:selects.bzl", "selects")
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+load(":browser_launcher.bzl", "browser_libraries")
+
+package(default_visibility = ["//visibility:public"])
+
+# The web engine's screenshots are compared with Flutter Gold's baselines
+# (web_ui_tests.bzl) on a Linux host. The baselines are the pictures the
+# browsers of upstream's Linux bots drew, the only ones Gold has, and a
+# browser on another host does not draw every one of them alike: on a Mac
+# one fragment-shader picture of the Chrome suite's 69 files differs from
+# its baseline in a third of its pixels, by a few levels a channel. So on
+# another host the screenshots are compared with nothing, unless asked:
+#
+#   bazel test --//build_defs/web:screenshot_comparisons_on_any_host ...
+bool_flag(
+    name = "screenshot_comparisons_on_any_host",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "_golden_comparisons_on",
+    flag_values = {"//build_defs/dart:golden_comparisons": "True"},
+)
+
+config_setting(
+    name = "_comparisons_on_any_host",
+    flag_values = {":screenshot_comparisons_on_any_host": "True"},
+)
+
+selects.config_setting_group(
+    name = "_baselines_hold",
+    match_any = [
+        "@platforms//os:linux",
+        ":_comparisons_on_any_host",
+    ],
+)
+
+# The web engine's screenshots are compared: the comparisons are on
+# (//build_defs/dart:golden_comparisons, the default), the host is one the
+# baselines hold for, or any host on request, and the screenshots are not
+# recorded instead (record_screenshots, below).
+selects.config_setting_group(
+    name = "screenshot_comparisons",
+    match_all = [
+        ":_golden_comparisons_on",
+        ":_baselines_hold",
+        ":_screenshots_not_recorded",
+    ],
+)
+
+# The web engine's screenshots recorded instead of compared
+# (web_ui_tests.bzl), for a run that sends them to Flutter Gold afterwards,
+# as a bot's does. felt then writes each screenshot, with the parameters of
+# its comparison, into its test's outputs (`screenshots/`), compares it with
+# nothing and passes the test -- what felt does on a bot, where it sends
+# each one to Gold on the spot -- and the baselines are not fetched.
+# lib/web_ui's dev/send_screenshots.dart sends what the tests recorded
+# (//engine/src/flutter/lib/web_ui:send_screenshots).
+#
+#   bazel test --//build_defs/web:record_screenshots ...
+bool_flag(
+    name = "record_screenshots",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "screenshots_recorded",
+    flag_values = {":record_screenshots": "True"},
+)
+
+config_setting(
+    name = "_screenshots_not_recorded",
+    flag_values = {":record_screenshots": "False"},
+)
+
+# web_ui_test's launcher (web_ui_tests.bzl): it starts felt from a tree it
+# makes of the test's runfiles, in which the directories felt's server
+# serves hold the files themselves.
+exports_files([
+    "felt_test_run.sh",
+    "unused_inputs.sh",
+])
+
+# The system libraries the browsers the tests drive load (GTK, NSS, X11,
+# ALSA, D-Bus, fontconfig, Mesa, ...): the runtime sysroot's by default --
+# Debian's packages at the build sysroot's versions, pinned
+# (build_defs/repositories/debian_runtime.bzl) -- put on LD_LIBRARY_PATH by
+# browser_launcher's script, with Mesa's drivers and GLVND's EGL vendor
+# named to their loaders (and GLib's GIO modules: the sysroot's rather than
+# the host's, which GLib would load from the path built into it), and the X
+# server felt starts for Firefox run on them by display_launcher's script,
+# with its keymap compiler; the host's with
+# `--//build_defs/web:browser_libraries=//build_defs/web:host_libraries`
+# (nothing set; the host's Xvfb). The C library is the host's either way
+# (browser_launcher.bzl). label_flag is Bazel's own.
+label_flag(
+    name = "browser_libraries",
+    build_setting_default = ":sysroot_libraries",
+)
+
+# What the launchers take by default: the flag on Linux, the host's
+# libraries elsewhere (a Mac's browser loads the system's frameworks; the
+# Debian runtime sysroot is Linux's, and a Mac never fetches it).
+alias(
+    name = "browser_libraries_for_os",
+    actual = select({
+        "@platforms//os:linux": ":browser_libraries",
+        "//conditions:default": ":host_libraries",
+    }),
+)
+
+# What points the build's X server at the build's keymap compiler
+# (xkb_bin_directory.c): preloaded into Xvfb by display_launcher's script.
+cc_binary(
+    name = "libxkb_bin_directory.so",
+    srcs = ["xkb_bin_directory.c"],
+    linkshared = True,
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+browser_libraries(
+    name = "sysroot_libraries",
+    directories = ["@sysroot_linux_x64_runtime//:libraries"],
+    environment = {
+        "@sysroot_linux_x64_runtime//:dri": "LIBGL_DRIVERS_PATH",
+        "@sysroot_linux_x64_runtime//:egl_vendors": "__EGL_VENDOR_LIBRARY_DIRS",
+        "@sysroot_linux_x64_runtime//:gio_modules": "GIO_MODULE_DIR",
+    },
+    font_configuration = "@sysroot_linux_x64_runtime//:fontconfig_conf_d",
+    fonts = ["@sysroot_linux_x64_runtime//:fonts"],
+    xkb = "@sysroot_linux_x64_runtime//:xkb",
+    xkb_bin_directory_preload = ":libxkb_bin_directory.so",
+    xkbcomp = "@sysroot_linux_x64_runtime//:xkbcomp",
+    xvfb = "@sysroot_linux_x64_runtime//:xvfb",
+)
+
+browser_libraries(
+    name = "host_libraries",
+)

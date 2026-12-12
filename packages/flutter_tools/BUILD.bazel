@@ -1,0 +1,1637 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# flutter_tools' sources and its tests under Bazel: each test compiled by
+# the frontend server for the VM and run by package:test's precompiled
+# runner from this directory, as `dart test` runs them
+# (build_defs/dart/dart_test.bzl).
+#
+#   bazel test //packages/flutter_tools:general_shard
+
+load("@bazel_skylib//lib:paths.bzl", "paths")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load(
+    "@host_platform//:host.bzl",
+    "HOST_CPU",
+    "HOST_DART_SDK",
+    "HOST_OS",
+)
+load("//build_defs/android:build_tools.bzl", "android_build_tools")
+load("//build_defs/dart:dart_test.bzl", "dart_package_tests", "dart_vm_kernel")
+load("//build_defs/dart:flutter_tool_test.bzl", "flutter_tool_facsimile", "flutter_tool_test")
+load("//build_defs/dart:pub.bzl", "PUB_WORKSPACE_PACKAGES", "pub_cache", "pub_package_config")
+load("//build_defs/desktop:build_tools.bzl", "linux_build_tools")
+load("//build_defs/repositories:flutter_sdk_cache.bzl", "IOS_USB_ARTIFACTS", "ios_usb_repository")
+load("//build_defs/web:browser_launcher.bzl", "browser_launcher", "display_launcher")
+
+package(default_visibility = ["//visibility:public"])
+
+# The tool: its libraries and entry points, and what it reads of its own
+# tree at run time (the templates it copies, the Gradle scripts, the
+# analysis options it ships, package:test's configuration for its tests).
+# Not the state a Gradle build of gradle/ (the Flutter Gradle plugin, an
+# included build of every app's) leaves there: what gradle/.gitignore names
+# and Gradle's and Kotlin's own directories -- read-only in the sandbox,
+# they would break the next build's locks.
+filegroup(
+    name = "sources",
+    srcs = glob(
+        [
+            "bin/**",
+            "gradle/**",
+            "ide_templates/**",
+            "lib/**",
+            "static/**",
+            "templates/**",
+            "tool/**",
+        ],
+        exclude = [
+            "gradle/.gradle/**",
+            "gradle/.kotlin/**",
+            "gradle/bin/**",
+            "gradle/build/**",
+            "gradle/gradle/**",
+            "gradle/gradlew",
+            "gradle/gradlew.bat",
+        ],
+    ) + [
+        "analysis_options.yaml",
+        "dart_test.yaml",
+        "pubspec.yaml",
+    ],
+)
+
+# The test harness (test/src), which dev/bots' tests import too
+# (fake_process_manager.dart).
+filegroup(
+    name = "test_harness",
+    srcs = glob(["test/src/**/*.dart"]),
+)
+
+# The tool's own packages beside it.
+_PACKAGES = {
+    "//packages/flutter_tools/packages/flutter_tools_core:sources": "flutter_tools_core",
+    "//packages/flutter_tools/packages/flutter_tools_extension:sources": "flutter_tools_extension",
+    "//packages/flutter_tools/packages/flutter_tools_extension_linux_prototype:sources": "flutter_tools_extension_linux_prototype",
+}
+
+# The test harness (test/src) and every helper beside a test, whichever
+# shard's: the shards import each other's (the harness imports the
+# integration shard's test_utils.dart, the commands shard's build_ipa_test
+# the general shard's xcresult_test_data.dart).
+_HARNESS = glob(
+    ["test/**/*.dart"],
+    exclude = ["test/**/*_test.dart"],
+)
+
+# What the tests read of the SDK's cache under FLUTTER_ROOT: the Dart SDK
+# (cache_test reads DevTools' version from its resources) and the engine
+# stamp the tool's bootstrap writes (version_test) -- the fixed-word set
+# here, where no engine artifact is laid (bin/internal/BUILD.bazel); the
+# facsimiles with the engine's directories take the versioned set below.
+_CACHE = {
+    HOST_DART_SDK + "//:dart": "dart-sdk",
+    HOST_DART_SDK + "//:devtools": "dart-sdk",
+}
+
+_CACHE_FILES = {
+    "//bin/internal:engine_stamp": "engine.stamp",
+    "//bin/internal:engine_stamp_json": "engine_stamp.json",
+    "//bin/internal:engine_stamp_stamp": "engine_stamp.stamp",
+}
+
+# For the tests that run the real pub on a project of their own (the
+# widget_preview tests' projects depend on `flutter`, `flutter_localizations`
+# and `flutter_test` from the SDK): pub's view of the SDK -- its version file,
+# the packages under FLUTTER_ROOT/packages, the engine's sky_engine package
+# under bin/cache/pkg (the analyzer reads dart:ui from it) -- and a pub cache
+# of the hosted packages they reach.
+# The tree's package is a directory artifact (one entry of `cache_files`);
+# bin/cache's, under --config=prebuilt_engine, is its files, laid through
+# `cache` (flutter_bin_cache.bzl).
+_PUB_FILES = {
+    "//engine/src/flutter/sky/packages/sky_engine:package": "pkg/sky_engine",
+}
+
+_PREBUILT_PUB_CACHE = {
+    "@flutter_bin_cache//pkg/sky_engine:package": "pkg/sky_engine",
+}
+
+_PUB_CACHE_FILES_BASE = _CACHE_FILES | {
+    "//bin/internal:flutter_version_json": "flutter.version.json",
+}
+
+_PUB_CACHE_FILES = select({
+    "//build_defs/engine:prebuilt": _PUB_CACHE_FILES_BASE,
+    "//conditions:default": _PUB_CACHE_FILES_BASE | _PUB_FILES,
+})
+
+# The same with the engine's revision in the stamps and the version file,
+# for a facsimile that carries the engine's directories: the revision the
+# build stamps into them.
+_VERSIONED_CACHE_FILES = {
+    "//bin/internal:versioned_engine_stamp": "engine.stamp",
+    "//bin/internal:versioned_engine_stamp_json": "engine_stamp.json",
+    "//bin/internal:versioned_engine_stamp_stamp": "engine_stamp.stamp",
+    "//bin/internal:versioned_flutter_version_json": "flutter.version.json",
+}
+
+# The Gradle wrapper `flutter create` copies into an Android project.
+_PUB_CACHE_BASE = _CACHE | {"@gradle_wrapper//:wrapper": "artifacts/gradle_wrapper"}
+
+_PUB_CACHE = select({
+    "//build_defs/engine:prebuilt": _PUB_CACHE_BASE | _PREBUILT_PUB_CACHE,
+    "//conditions:default": _PUB_CACHE_BASE,
+})
+
+_SDK_PACKAGES = [
+    "//:pubspec.lock",
+    "//:pubspec.yaml",
+    "//packages/flutter:sources",
+    "//packages/flutter_driver:sources",
+    "//packages/flutter_goldens:sources",
+    "//packages/flutter_localizations:sources",
+    "//packages/flutter_test:sources",
+    "//packages/flutter_web_plugins:sources",
+    "//packages/fuchsia_remote_debug_protocol:sources",
+    "//packages/integration_test:sources",
+]
+
+# The hosted packages those projects reach: the SDK packages' dependencies
+# and what `flutter create`'s templates (a plugin's example depends on
+# integration_test and plugin_platform_interface) and the widget preview
+# scaffold add (pub asks pub.dev for the versions that exist and downloads
+# what the cache lacks -- webview_flutter_web is not in the workspace's lock).
+pub_cache(
+    name = "framework_pub_cache",
+    roots = [
+        "cupertino_icons",
+        "dtd",
+        "flutter",
+        "flutter_driver",
+        "flutter_goldens",
+        "flutter_lints",
+        "flutter_localizations",
+        "flutter_test",
+        "flutter_web_plugins",
+        "integration_test",
+        "plugin_platform_interface",
+        "stack_trace",
+        "url_launcher",
+        "webview_flutter",
+    ],
+)
+
+# The tool itself, for the tests that run it (create_test analyzes, resolves
+# and tests the projects it creates through bin/cache/flutter_tools.snapshot;
+# icon_tree_shaker_test spawns bin/flutter): its entry point compiled for the
+# VM, as the SDK's shell script compiles it on the first run, and launchers
+# in place of bin/flutter and bin/dart -- the repository's scripts would
+# bootstrap the tool from git and the network before running it.
+pub_package_config(
+    name = "tool_package_config",
+    out = "tool_package_config.json",
+    packages = {":sources": "flutter_tools"} | _PACKAGES,
+    roots = ["flutter_tools"],
+)
+
+dart_vm_kernel(
+    name = "flutter_tools_snapshot",
+    out = "flutter_tools.snapshot",
+    main = "bin/flutter_tools.dart",
+    package_config = ":tool_package_config",
+)
+
+write_file(
+    name = "flutter_launcher",
+    out = "flutter_launcher.sh",
+    content = [
+        "#!/bin/bash",
+        "# bin/flutter of the tests' SDK facsimile: the tool as Bazel compiled it",
+        "# (packages/flutter_tools/BUILD.bazel), run as bin/internal/shared.sh runs",
+        "# the snapshot it builds -- after the bootstrap hook shared.sh honours,",
+        "# and with FLUTTER_TOOL_ARGS' arguments for the VM, unquoted as there:",
+        "# they may be several (dev/bots asks for the tool's asserts with it).",
+        "set -e",
+        "root=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")/..\" && pwd)\"",
+        "if [ -f \"$root/bin/internal/bootstrap.sh\" ]; then source \"$root/bin/internal/bootstrap.sh\"; fi",
+        "exec \"$root/bin/cache/dart-sdk/bin/dart\" --disable-dart-dev " +
+        "--packages=\"$root/packages/flutter_tools/.dart_tool/package_config.json\" " +
+        "${FLUTTER_TOOL_ARGS:-} \"$root/bin/cache/flutter_tools.snapshot\" \"$@\"",
+        "",
+    ],
+    is_executable = True,
+)
+
+write_file(
+    name = "dart_launcher",
+    out = "dart_launcher.sh",
+    content = [
+        "#!/bin/bash",
+        "# bin/dart of the tests' SDK facsimile: the cache's Dart SDK, no bootstrap.",
+        "set -e",
+        "root=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")/..\" && pwd)\"",
+        "exec \"$root/bin/cache/dart-sdk/bin/dart\" \"$@\"",
+        "",
+    ],
+    is_executable = True,
+)
+
+# What the tool, run from the facsimile, reads of the cache beyond pub's
+# view of it: the host's engine artifacts as `flutter precache --linux --web`
+# unpacks them (bundle_directory over the archives a host build uploads, in
+# the three runtime modes, and the web SDK's), the stamps Cache.updateAll
+# checks before it would download, the Material fonts and the flutter_gpu
+# package (the tool checks the directories exist).
+# The cache names the host's engine directory as the tool's
+# getNameForHostPlatform does on Linux (linux-x64, linux-arm64) and, on a
+# Mac of either CPU, darwin-x64 (flutter_cache.dart: `darwin-$arch/
+# artifacts.zip` unpacks into darwin-x64 -- "until darwin artifacts are
+# universal and moved out of darwin-x64", artifacts.dart); the desktop
+# stamp is the host's SDK's (linux-sdk, macos-sdk).
+_HOST_ENGINE = "darwin-x64" if HOST_OS == "mac" else HOST_OS + "-" + HOST_CPU
+
+_HOST_SDK_STAMP = {
+    "//bin/internal:macos_sdk_stamp": "macos-sdk.stamp",
+} if HOST_OS == "mac" else {
+    "//bin/internal:linux_sdk_stamp": "linux-sdk.stamp",
+}
+
+# The iOS USB dependencies (IosUsbArtifacts: libimobiledevice, libusbmuxd,
+# libplist, openssl, libimobiledeviceglue, ios-deploy), universal artifacts
+# the tool checks on every host. On Linux it skips their download and writes
+# their stamps and empty directories itself (the facsimile's directories are
+# the sandbox's, writable); on a Mac it would download them -- and its
+# "[1/6] iOS USB Artifact" progress lines break a debug adapter's protocol
+# (integration.shard/debug_adapter) -- so there the facsimile lays the
+# archives bin/internal/<name>.version pins (flutter_sdk_cache.bzl) with
+# their stamps.
+_IOS_USB_STAMPS = {
+    "//bin/internal:" + artifact.replace("-", "_") + "_stamp": artifact + ".stamp"
+    for artifact in IOS_USB_ARTIFACTS
+} if HOST_OS == "mac" else {}
+
+_IOS_USB_CACHE = {
+    "@" + ios_usb_repository(artifact) + "//:files": "artifacts/" + artifact
+    for artifact in IOS_USB_ARTIFACTS
+} if HOST_OS == "mac" else {}
+
+# The engine's directories in the facsimile's cache: the tree's archive
+# directories (build/archives; tree artifacts, one path each) -- or, under
+# --config=prebuilt_engine, bin/cache's own files at their paths
+# (flutter_bin_cache.bzl; laid through `cache` with no directory), except
+# a Mac's host engine directories, which hold FlutterMacOS.xcframework: a
+# versioned bundle of directory links that the repository's globs follow,
+# so that laid file by file it comes flat and a codesign refuses it;
+# //build_defs/engine's prebuilt_host_engine_*_directory lay those as
+# directory artifacts with the links made again.
+_TREE_ENGINE_CACHE_FILES = {
+    "//engine/src/flutter/build/archives:host_engine_directory": "artifacts/engine/" + _HOST_ENGINE,
+    "//engine/src/flutter/build/archives:host_engine_profile_directory": "artifacts/engine/" + _HOST_ENGINE + "-profile",
+    "//engine/src/flutter/build/archives:host_engine_release_directory": "artifacts/engine/" + _HOST_ENGINE + "-release",
+    "//engine/src/flutter/build/archives:common_engine_directory": "artifacts/engine/common",
+    "//engine/src/flutter/web_sdk:web_sdk_directory": "flutter_web_sdk",
+}
+
+# Under the prebuilt engine, bin/cache's own bookkeeping comes with its
+# artifacts (@flutter_bin_cache//:stamps: every artifact set's stamp, the
+# engine's stamp and its JSON, the version file, the storage realm), so that
+# the facsimile's stamps say what its artifacts are -- the engine the tool
+# downloaded, which on a developer's machine is the content hash's build,
+# not the checkout's HEAD (the tree's facsimile stamps the revision its
+# build carries, @engine_version's, which is what it built) -- and a
+# framework's embedded revision agrees with engine_stamp.json (the content
+# validation tests). An artifact set the tool has not fetched has no stamp
+# here either, and the tool fetches it as the checkout's would.
+_PREBUILT_ENGINE_CACHE = {
+    "@flutter_bin_cache//:common_engine": "",
+    "@flutter_bin_cache//:web_sdk": "",
+    "@flutter_bin_cache//:stamps": "",
+} | ({} if HOST_OS == "mac" else {
+    "@flutter_bin_cache//:host_engine": "",
+    "@flutter_bin_cache//:host_engine_profile": "",
+    "@flutter_bin_cache//:host_engine_release": "",
+})
+
+_PREBUILT_ENGINE_CACHE_FILES = {
+    "//build_defs/engine:prebuilt_host_engine_directory": "artifacts/engine/" + _HOST_ENGINE,
+    "//build_defs/engine:prebuilt_host_engine_profile_directory": "artifacts/engine/" + _HOST_ENGINE + "-profile",
+    "//build_defs/engine:prebuilt_host_engine_release_directory": "artifacts/engine/" + _HOST_ENGINE + "-release",
+} if HOST_OS == "mac" else {}
+
+# The facsimile's single files besides the engine's: the tool's snapshot,
+# the fonts' and the Gradle wrapper's stamps (the archive path their pin
+# names, as the tool writes them) and, on a Mac, the iOS USB artifacts'.
+_TOOL_CACHE_FILES_COMMON = {
+    ":flutter_tools_snapshot": "flutter_tools.snapshot",
+    # The engine artifacts' storage realm (the checkout's, through
+    # @engine_version): a test's tool that downloads an artifact at run
+    # time -- the integration shard's `flutter build ios` -- looks under it,
+    # as the checkout's tool does; without the file the realm is empty and
+    # a presubmit's engine is a 404 in the release bucket. Always present:
+    # the Gradle plugin reads the file whether or not it needs a realm.
+    "//bin/internal:engine_realm": "engine.realm",
+    "//bin/internal:material_fonts_stamp": "material_fonts.stamp",
+    "//bin/internal:gradle_wrapper_stamp": "gradle_wrapper.stamp",
+} | _IOS_USB_STAMPS
+
+# With the engine's directories from the tree: the stamps that vouch for
+# them carry the revision the build stamped into them.
+_TOOL_CACHE_FILES_BASE = _TOOL_CACHE_FILES_COMMON | _VERSIONED_CACHE_FILES | {
+    "//bin/internal:flutter_sdk_stamp": "flutter_sdk.stamp",
+    "//bin/internal:flutter_web_sdk_stamp": "flutter_web_sdk.stamp",
+    "//bin/internal:font_subset_stamp": "font-subset.stamp",
+} | _HOST_SDK_STAMP
+
+# The facsimile's single files: with the engine's directories from the tree
+# and the stamps that go with them, or with bin/cache's directories under
+# the prebuilt engine, whose stamps `cache` lays with them.
+_TOOL_CACHE_FILES = select({
+    "//build_defs/engine:prebuilt": _TOOL_CACHE_FILES_COMMON | _PREBUILT_ENGINE_CACHE_FILES,
+    "//conditions:default": _TOOL_CACHE_FILES_BASE | _TREE_ENGINE_CACHE_FILES | _PUB_FILES,
+})
+
+_TOOL_CACHE_BASE = _PUB_CACHE_BASE | {
+    "@material_fonts//:fonts": "artifacts/material_fonts",
+    "//build_defs/engine:flutter_gpu": "pkg/flutter_gpu",
+} | _IOS_USB_CACHE
+
+_TOOL_CACHE = select({
+    "//build_defs/engine:prebuilt": _TOOL_CACHE_BASE | _PREBUILT_PUB_CACHE | _PREBUILT_ENGINE_CACHE,
+    "//conditions:default": _TOOL_CACHE_BASE,
+})
+
+# The apple shard's facsimile adds the iOS engine artifacts on a Mac host
+# (`flutter precache --ios`: artifacts/engine/ios{,-profile,-release} --
+# Flutter.xcframework over the device and simulator builds, the extension-
+# safe one, gen_snapshot_arm64 -- and the ios-sdk stamp), which only its
+# tests ask the tool for (DevelopmentArtifact.iOS): from the tree, the
+# device and both simulator builds of the engine per mode, hours the first
+# time; under the prebuilt engine, bin/cache's directories
+# (//build_defs/engine's prebuilt_ios_engine_*_directory) with bin/cache's
+# ios-sdk.stamp among the stamps `cache` lays -- or, where the tool has not
+# fetched them, nothing, and the tool fetches them at run time.
+_IOS_ENGINE_CACHE_FILES = {
+    "//engine/src/flutter/build/archives:ios_engine_directory": "artifacts/engine/ios",
+    "//engine/src/flutter/build/archives:ios_engine_profile_directory": "artifacts/engine/ios-profile",
+    "//engine/src/flutter/build/archives:ios_engine_release_directory": "artifacts/engine/ios-release",
+    "//bin/internal:ios_sdk_stamp": "ios-sdk.stamp",
+} if HOST_OS == "mac" else {}
+
+_PREBUILT_IOS_ENGINE_CACHE_FILES = {
+    "//build_defs/engine:prebuilt_ios_engine_directory": "artifacts/engine/ios",
+    "//build_defs/engine:prebuilt_ios_engine_profile_directory": "artifacts/engine/ios-profile",
+    "//build_defs/engine:prebuilt_ios_engine_release_directory": "artifacts/engine/ios-release",
+} if HOST_OS == "mac" else {}
+
+_APPLE_CACHE_FILES = select({
+    "//build_defs/engine:prebuilt": _TOOL_CACHE_FILES_COMMON | _PREBUILT_ENGINE_CACHE_FILES | _PREBUILT_IOS_ENGINE_CACHE_FILES,
+    "//conditions:default": _TOOL_CACHE_FILES_BASE | _TREE_ENGINE_CACHE_FILES | _PUB_FILES | _IOS_ENGINE_CACHE_FILES,
+})
+
+_TOOL_SDK_FILES = {
+    ":flutter_launcher": "bin/flutter",
+    ":dart_launcher": "bin/dart",
+    # The repository's license at the SDK's root: the tool's cache copies
+    # FLUTTER_ROOT/LICENSE into each engine artifact directory it downloads
+    # (EngineCachedArtifact.updateInner over getLicenseDirs) -- the
+    # integration shard's `flutter build ios` fetches the iOS engine at run
+    # time -- and fails the download without it.
+    "//:LICENSE": "LICENSE",
+}
+
+# The version pins the tool compares the stamps against (and the iOS USB
+# artifacts' it looks up before it skips them on Linux), the directories
+# create_test creates a project in -- examples/, dev/, the engine's and
+# packages/flutter's examples -- one file each so that they exist, and the
+# font a web build takes from the engine's tree.
+_TOOL_DATA = [
+    "//bin/internal:all_files",
+    "//:dev/README.md",
+    "//:examples/README.md",
+    "//engine/src/flutter:examples/glfw/README.md",
+    # A web build without the CDN's resources bundles the fallback Roboto
+    # from the engine's tree (build_system/targets/web.dart: the variable
+    # font).
+    "//engine/src/flutter/txt:third_party/fonts/Roboto-VariableFont_wdth,wght.ttf",
+    "//packages/flutter/examples/api:pubspec.yaml",
+]
+
+# The tool's whole library, compiled once into each shard's prelude: a test's
+# compile starts from it instead of compiling the tool again.
+_IMPORTS = [
+    "package:flutter_tools/executable.dart",
+    "package:test/test.dart",
+]
+
+# The general shard: the unit tests dev/bots runs with `dart test
+# test/general.shard` (`flutter_tools_tests` is its own CI shard).
+dart_package_tests(
+    name = "general_shard",
+    srcs = _HARNESS,
+    cache = _CACHE,
+    cache_files = _CACHE_FILES,
+    # Fixtures the tests read relative to this directory.
+    data = glob(["test/data/**"]),
+    imports = _IMPORTS,
+    # Two tests reach the network: cache_test's China warning looks up
+    # storage.googleapis.com, ios_device_start_prebuilt_test's mDNS client
+    # sends to the multicast group.
+    network = True,
+    package = "flutter_tools",
+    packages = _PACKAGES,
+    tests = glob(["test/general.shard/**/*_test.dart"]),
+)
+
+# The commands shard's hermetic half: the commands against fakes (dev/bots
+# runs test/commands.shard on one core). The permeable half drives the real
+# file system, pub and git; the integration shard the built tool.
+dart_package_tests(
+    name = "commands_shard_hermetic",
+    srcs = _HARNESS,
+    cache = _PUB_CACHE,
+    cache_files = _PUB_CACHE_FILES,
+    # daemon_test asks the daemon for the gallery project's platforms;
+    # widget_preview's regress_176018_test resolves a project that depends
+    # on the SDK's packages with the real pub.
+    data = glob(["test/data/**"]) + ["//dev/integration_tests/flutter_gallery:project"] + _SDK_PACKAGES,
+    imports = _IMPORTS,
+    # update_packages_test fetches the coverage data from storage.googleapis.com;
+    # pub asks pub.dev which versions exist (the packages themselves are in the
+    # cache).
+    network = True,
+    package = "flutter_tools",
+    packages = _PACKAGES,
+    pub_cache = ":framework_pub_cache",
+    # The widget_preview tests' TMPDIR is resolved (dart_test's
+    # resolved_tmpdir). It was set for tests that watched a project they
+    # created under TMPDIR and compared the watcher's paths with their own,
+    # which a Mac's symlinked TMPDIR (/var/folders, /private/var there)
+    # tells apart. flutter/flutter#197710 removed those tests; of the ones
+    # that remain, regress_176018_test still creates its project there, and
+    # no Mac has run it without.
+    resolved_tmpdir = glob(["test/commands.shard/hermetic/widget_preview/**/*_test.dart"]),
+    tests = glob(["test/commands.shard/hermetic/**/*_test.dart"]),
+)
+
+# The commands shard's permeable half: commands against the real file
+# system and the real pub, on the same SDK facsimile with the tool itself in
+# it (create_test and icon_tree_shaker_test run it; the latter builds a
+# release bundle for a Linux host's desktop).
+dart_package_tests(
+    name = "commands_shard_permeable",
+    srcs = _HARNESS,
+    cache = _TOOL_CACHE,
+    cache_files = _TOOL_CACHE_FILES,
+    # script_test reads the SDK's Windows entrypoint scripts; create_test
+    # copies its data/ fixture into a project.
+    data = glob([
+        "test/data/**",
+        "test/commands.shard/permeable/data/**",
+    ]) + _SDK_PACKAGES + _TOOL_DATA + [
+        "//bin:dart.bat",
+        "//bin:flutter.bat",
+        "//bin/internal:shared.bat",
+    ],
+    imports = _IMPORTS,
+    network = True,
+    package = "flutter_tools",
+    packages = _PACKAGES,
+    pub_cache = ":framework_pub_cache",
+    sdk_files = _TOOL_SDK_FILES,
+    # create_test compiles the tool's snapshot itself first (the test
+    # renames the facsimile's aside and builds its own with the SDK's
+    # dart), then creates, analyzes and tests some hundred projects: 20
+    # minutes on a loaded machine. widget_preview_test creates a project
+    # and resolves it with the real pub for each of its cases: 45 s a
+    # case, 20 minutes a file.
+    sizes = {
+        "test/commands.shard/permeable/create_test.dart": "enormous",
+        "test/commands.shard/permeable/widget_preview/widget_preview_test.dart": "enormous",
+    },
+    # icon_tree_shaker_test is Windows' and Linux's since
+    # flutter/flutter#193526: `@TestOn('windows || linux')`, for it tests
+    # tool_backend.dart, which only their CMake builds use. On a Mac the
+    # file declares no test, and a test target that runs none fails ("No
+    # tests were found"), so a Mac leaves the file out, as package:test
+    # skips it there when it runs the directory.
+    tests = glob(
+        ["test/commands.shard/permeable/**/*_test.dart"],
+        exclude = ["test/commands.shard/permeable/icon_tree_shaker_test.dart"] if HOST_OS == "mac" else [],
+    ),
+)
+
+# The test files of the three shards the durations file covers, by name,
+# for dev/bots' tool_test_durations_test (which checks the file lists
+# exactly them).
+filegroup(
+    name = "durations_shard_test_files",
+    srcs = glob([
+        "test/commands.shard/**/*_test.dart",
+        "test/integration.shard/**/*_test.dart",
+        "test/web.shard/**/*_test.dart",
+    ]),
+)
+
+# The projects the integration shard's tests run the tool in or copy:
+# dev/automated_tests and dev/missing_dependency_tests (test_test), the
+# gallery (analyze_suggestions_integration_test), hello_world
+# (command_output_test, tool_backend_test), data_asset_app with its
+# package (the isolated data-asset tests, in the desktop shard).
+_INTEGRATION_PROJECTS = [
+    "//dev/automated_tests:project",
+    "//dev/integration_tests/data_asset_app:project",
+    "//dev/integration_tests/data_asset_package:project",
+    "//dev/integration_tests/flutter_gallery:project",
+    "//dev/missing_dependency_tests:project",
+    "//examples/hello_world:sources",
+    "//examples/hello_world/test:files",
+]
+
+# The projects the desktop shard's tests add to the ones they create or
+# copy besides those: the native-asset packages (link_hook,
+# hook_user_defines), the record_use app and package, and
+# dev/integration_tests/ui (overall_experience_test runs its commands.dart).
+_DESKTOP_PROJECTS = _INTEGRATION_PROJECTS + [
+    "//dev/integration_tests/hook_user_defines:project",
+    "//dev/integration_tests/link_hook:project",
+    "//dev/integration_tests/record_use_test_app:project",
+    "//dev/integration_tests/record_use_test_package:project",
+    "//dev/integration_tests/ui:assets",
+    "//dev/integration_tests/ui:sources",
+]
+
+# The integration shard's files that build for Android through the tool
+# (`flutter build apk|appbundle|aar`, Gradle, the Android SDK) -- a shard of
+# their own (android_shard, below), with the engine's Android artifacts,
+# the SDK and the JDK from the build, and the network.
+_INTEGRATION_ANDROID = [
+    "test/integration.shard/analyze_size_test.dart",
+    "test/integration.shard/android_e2e_api_test.dart",
+    "test/integration.shard/android_gradle_asset_merging_test.dart",
+    "test/integration.shard/android_gradle_daemon_cache_test.dart",
+    "test/integration.shard/android_gradle_flutter_source_path_test.dart",
+    "test/integration.shard/android_gradle_java_version_test.dart",
+    "test/integration.shard/android_gradle_legacy_flutter_plugins_strings_in_comments_test.dart",
+    "test/integration.shard/android_gradle_outputs_app_link_settings_test.dart",
+    "test/integration.shard/android_gradle_print_build_variants_test.dart",
+    "test/integration.shard/android_gradle_print_ndk_version_test.dart",
+    "test/integration.shard/android_obfuscate_test.dart",
+    "test/integration.shard/android_plugin_compilesdkversion_mismatch_test.dart",
+    "test/integration.shard/android_plugin_example_app_build_test.dart",
+    "test/integration.shard/android_plugin_ndkversion_mismatch_test.dart",
+    "test/integration.shard/android_plugin_new_output_dir_test.dart",
+    "test/integration.shard/android_run_flutter_gradle_plugin_tests_test.dart",
+    "test/integration.shard/deferred_components_assets_reproduce_test.dart",
+    "test/integration.shard/deferred_components_test.dart",
+    "test/integration.shard/flutter_build_apk_split_per_abi_test.dart",
+    "test/integration.shard/flutter_build_apk_verbose_test.dart",
+    "test/integration.shard/flutter_build_config_only_test.dart",
+    "test/integration.shard/flutter_build_with_compilation_error_test.dart",
+    "test/integration.shard/gradle_jni_packaging_test.dart",
+    "test/integration.shard/gradle_libapp_so_packaging_test.dart",
+    "test/integration.shard/gradle_non_android_plugin_test.dart",
+]
+
+# Two of the Android files build for macOS and iOS as well on a Mac host
+# (`skip: !platform.isMacOS` elsewhere): analyze_size_test's iOS and macOS
+# cases build hello_world with Xcode, flutter_build_with_compilation_error_test's
+# macos and ios targets a created project. Those cases want the apple
+# shard's arrangement -- xcodebuild outside the sandbox, the iOS engine, the
+# engine directories and the Xcode build-phase scripts writable -- which
+# the android shard has no reason to carry (on a Mac the iOS
+# case fetched the engine into the read-only cache, the macOS case's build
+# phase bootstrapped the checkout's own tool). So the android shard runs
+# the files' other cases on every host (_INTEGRATION_ANDROID_CASES, `dart
+# test --name`) and a shard of the apple shard's shape runs these on a Mac
+# (apple_cases_shard, below).
+#
+# All but the compilation-error file's ios case, which is with the signed
+# files (_INTEGRATION_ANDROID_APPLE_SIGNED_CASES, apple_signed_shard). It
+# signs nothing (--no-codesign), but the compiler's message it looks for
+# comes out only when the project it creates has a development team, and
+# `flutter create` writes one from a code-signing identity in the keychain:
+# of a failed device build of a project without a team the tool prints its
+# development-team hint in place of Xcode's output. A Mac with no valid
+# identity fails the case, and passes it with a team in the environment
+# (FLUTTER_XCODE_DEVELOPMENT_TEAM); upstream's Mac bots pass it without the
+# variable, so their keychains hold an identity.
+_INTEGRATION_ANDROID_APPLE_CASES = {
+    "test/integration.shard/analyze_size_test.dart": "hello_world for (iOS|macOS)",
+    "test/integration.shard/flutter_build_with_compilation_error_test.dart": "flutter build macos ",
+}
+
+_INTEGRATION_ANDROID_APPLE_SIGNED_CASES = {
+    "test/integration.shard/flutter_build_with_compilation_error_test.dart": "flutter build ios ",
+}
+
+_INTEGRATION_ANDROID_CASES = {
+    "test/integration.shard/analyze_size_test.dart": "^(?!.*hello_world for (iOS|macOS))",
+    "test/integration.shard/flutter_build_with_compilation_error_test.dart": "flutter build (apk|web) ",
+}
+
+# The integration shard's files a Linux host cannot run from the facsimile.
+_INTEGRATION_EXCLUDED = [
+    # macOS and iOS frameworks only: declares no test on Linux (and builds
+    # them with Xcode on a Mac: _INTEGRATION_APPLE).
+    "test/integration.shard/isolated/native_assets_flutter_build_framework_test.dart",
+    # Tests of the repository's own scripts and resolution: bin/dart's
+    # bootstrap (the facsimile's launcher has none), the pub workspace's
+    # package_graph.json at the root.
+    "test/integration.shard/bash_entrypoint_test.dart",
+    "test/integration.shard/batch_entrypoint_test.dart",
+    "test/integration.shard/dependencies_test.dart",
+    # Waits 120 s of its own for the previewer's first load -- a DDC build
+    # of the scaffold and its browser start, which takes about that here --
+    # and overruns it nearly every time (the other previewer tests make it,
+    # retried).
+    "test/integration.shard/widget_preview_pubspec_test.dart",
+]
+
+# The integration shard's files that build for macOS or iOS through the tool
+# (`flutter build macos|ios`, Xcode, Swift Package Manager, CocoaPods): a
+# shard of their own, the apple shard below, compatible with a Mac host
+# alone, from the facsimile's universal
+# FlutterMacOS.xcframework and gen_snapshots and its iOS engine artifacts.
+# On Linux each would only report itself skipped (`skip: !platform.isMacOS`).
+_INTEGRATION_APPLE_MACOS = [
+    "test/integration.shard/build_macos_arm64_only_test.dart",
+    "test/integration.shard/build_macos_config_only_test.dart",
+    "test/integration.shard/macos_content_validation_test.dart",
+]
+
+_INTEGRATION_APPLE_IOS = [
+    "test/integration.shard/build_ios_config_only_test.dart",
+    "test/integration.shard/build_without_xcworkspace_test.dart",
+    # `flutter build ios --no-codesign` of dev/integration_tests/
+    # ios_app_with_extensions (it checks the tool asks Xcode for the watch
+    # target's settings): a device build on the facsimile's iOS engine.
+    "test/integration.shard/ios_app_with_extensions_test.dart",
+    "test/integration.shard/ios_content_validation_test.dart",
+    "test/integration.shard/lldb_init_test.dart",
+    "test/integration.shard/swift_package_manager_add2app_test.dart",
+    "test/integration.shard/swift_package_manager_create_app_test.dart",
+    "test/integration.shard/swift_package_manager_create_plugin_test.dart",
+    "test/integration.shard/swift_package_manager_test.dart",
+    "test/integration.shard/uiscene_migration_test.dart",
+]
+
+_INTEGRATION_APPLE = _INTEGRATION_APPLE_MACOS + _INTEGRATION_APPLE_IOS
+
+# The Apple builds that sign for an iOS device: `flutter build ios` without
+# --no-codesign or --simulator (--config-only included), `flutter ipa`, an
+# add-to-app project's `xcodebuild -sdk iphoneos` with automatic signing.
+# They want an Apple development certificate in the host's keychain and a
+# provisioning profile for the app -- a CI Mac's, not every developer's
+# ("No valid code signing certificates were found")
+# -- so they are a shard of their own (apple_signed_shard, manual: run by
+# name on a Mac so provisioned). Two files sign in some of their cases only:
+# the apple shard runs their other cases (_INTEGRATION_APPLE_UNSIGNED_CASES),
+# the signed shard the files whole. The signed shard has one case of an
+# Android file besides, which signs nothing and still wants the identity
+# (_INTEGRATION_ANDROID_APPLE_SIGNED_CASES).
+_INTEGRATION_APPLE_SIGNED = [
+    "test/integration.shard/ios_content_validation_test.dart",
+    "test/integration.shard/lldb_init_test.dart",
+    "test/integration.shard/swift_package_manager_add2app_test.dart",
+    "test/integration.shard/swift_package_manager_create_app_test.dart",
+    "test/integration.shard/swift_package_manager_create_plugin_test.dart",
+    "test/integration.shard/swift_package_manager_test.dart",
+    "test/integration.shard/uiscene_migration_test.dart",
+]
+
+# The cases of two signing files that run on any Mac (`dart test --name`):
+# ios_content_validation_test's but for its archive (`flutter ipa`);
+# swift_package_manager_test's macOS cases -- its iOS ones build for a
+# device (three of its CocoaPods framework cases would pass too).
+_INTEGRATION_APPLE_UNSIGNED_CASES = {
+    "test/integration.shard/ios_content_validation_test.dart": "^iOS app validation (?!archive$)",
+    "test/integration.shard/swift_package_manager_test.dart": "macos|macOS",
+}
+
+_INTEGRATION_APPLE_UNSIGNED = [
+    test
+    for test in _INTEGRATION_APPLE
+    if test not in _INTEGRATION_APPLE_SIGNED or test in _INTEGRATION_APPLE_UNSIGNED_CASES
+]
+
+# The SDK's Xcode build-phase scripts resolve their own symlink first
+# (xcode_backend.sh's follow_links) and take FLUTTER_ROOT from where it
+# leads -- in the facsimile, the checkout, whose bin/dart bootstraps the
+# tool and writes bin/cache there (refused by the sandbox; macos_assemble_test
+# and xcode_backend_test on a Mac). Real copies in the facsimile stop the
+# walk there (`writable`, which copies a file over its link).
+_APPLE_SCRIPTS = [
+    "packages/flutter_tools/bin/macos_assemble.sh",
+    "packages/flutter_tools/bin/xcode_backend.sh",
+] if HOST_OS == "mac" else []
+
+# The integration shard's tests run pub in workspace members (hello_world,
+# dev/automated_tests), and pub resolves a member against the whole
+# workspace: every member's pubspec is in the facsimile (@pub_workspace),
+# and the cache holds every hosted package the workspace reaches.
+pub_cache(
+    name = "workspace_pub_cache",
+    dev_roots = PUB_WORKSPACE_PACKAGES,
+    roots = PUB_WORKSPACE_PACKAGES,
+)
+
+# The pinned Chrome for Testing and its chromedriver (the web engine's
+# version, @chrome), each through a launcher that gives it the build's
+# system libraries rather than the host's (//build_defs/web:browser_launcher.bzl;
+# --//build_defs/web:browser_libraries selects the host's).
+browser_launcher(
+    name = "chrome",
+    browser = "@chrome//:executable",
+    browser_files = ["@chrome//:chrome"],
+)
+
+browser_launcher(
+    name = "chromedriver",
+    browser = "@chrome//:chromedriver",
+)
+
+# The integration shard's files that build or run for the Linux desktop:
+# `flutter build linux` (CMake, ninja, pkg-config over GTK, clang) and the
+# native-asset builds (package:native_toolchain_c's clang), `flutter run -d
+# linux` on an X display, and the one that runs the tool under
+# /usr/bin/xvfb-run when it sees no DISPLAY (overall_experience_test) -- a
+# shard of their own (desktop_shard, below), with those programs from the
+# build and a display of each test's own.
+_INTEGRATION_DESKTOP = [
+    "test/integration.shard/build_linux_config_only_test.dart",
+    "test/integration.shard/flutter_build_linux_test.dart",
+    "test/integration.shard/overall_experience_test.dart",
+    "test/integration.shard/isolated/dart_data_asset_conflicting_assets_test.dart",
+    "test/integration.shard/isolated/dart_data_asset_flutter_build_test.dart",
+    "test/integration.shard/isolated/dart_data_asset_flutter_run_test.dart",
+    "test/integration.shard/isolated/record_use_caching_test.dart",
+    "test/integration.shard/isolated/record_use_flutter_build_test.dart",
+    "test/integration.shard/isolated/record_use_flutter_run_test.dart",
+    "test/integration.shard/isolated/native_assets_flutter_build_test.dart",
+    "test/integration.shard/isolated/native_assets_flutter_run_test.dart",
+    "test/integration.shard/isolated/native_assets_flutter_test_integration_test_test.dart",
+    "test/integration.shard/isolated/native_assets_flutter_test_test.dart",
+    "test/integration.shard/isolated/native_assets_without_cbuild_assemble_test.dart",
+]
+
+# The integration shard: the tool run as a process on projects of its own --
+# hot reload and restart on flutter_tester, the daemon, the debug adapter,
+# `flutter test`, `flutter analyze`, gen-l10n -- from the facsimile with the
+# tool in it (dev/bots runs it on one core from a bootstrapped checkout).
+dart_package_tests(
+    name = "integration_shard",
+    size = "large",
+    srcs = _HARNESS,
+    # The widget previewer's tests drive a headless Chrome.
+    browser = ":chrome",
+    cache = _TOOL_CACHE,
+    cache_files = _TOOL_CACHE_FILES,
+    data = glob(["test/integration.shard/test_data/**"]) + _SDK_PACKAGES + _TOOL_DATA + _INTEGRATION_PROJECTS,
+    # Each waits a minute or two of its own -- for `flutter run` to report
+    # the VM service, for the widget previewer's first load -- which a loaded
+    # machine overruns (a fresh project's resolution and compile come first).
+    flaky = [
+        "test/integration.shard/disable_service_origin_check_test.dart",
+        "test/integration.shard/widget_preview_detection_test.dart",
+        "test/integration.shard/widget_preview_machine_test.dart",
+        "test/integration.shard/widget_preview_smoke_test.dart",
+    ],
+    imports = _IMPORTS,
+    network = True,
+    package = "flutter_tools",
+    packages = _PACKAGES,
+    pub_cache = ":workspace_pub_cache",
+    sdk_files = _TOOL_SDK_FILES,
+    sdk_trees = {"@pub_workspace//:pubspecs": ""},
+    # The longest: many hot reloads, the debug adapter's whole protocol, web
+    # builds and the widget previewer (a web app in a browser).
+    sizes = {
+        "test/integration.shard/break_on_framework_exceptions_test.dart": "enormous",
+        "test/integration.shard/debug_adapter/flutter_adapter_test.dart": "enormous",
+        "test/integration.shard/expression_evaluation_test.dart": "enormous",
+        "test/integration.shard/web_plugin_registrant_test.dart": "enormous",
+        "test/integration.shard/widget_preview_detection_test.dart": "enormous",
+        "test/integration.shard/widget_preview_machine_test.dart": "enormous",
+        "test/integration.shard/widget_preview_smoke_test.dart": "enormous",
+    },
+    # Each test runs the tool, a frontend server and flutter_tester or a
+    # browser at once: four cores' worth, so that a loaded machine does not
+    # overrun the waits the tests keep for themselves.
+    tags = ["cpu:4"],
+    tests = glob(
+        ["test/integration.shard/**/*_test.dart"],
+        exclude = _INTEGRATION_EXCLUDED + _INTEGRATION_DESKTOP + _INTEGRATION_ANDROID + _INTEGRATION_APPLE,
+    ),
+    # pub touches the workspace's lock when it resolves a member.
+    writable = ["pubspec.lock"] + _APPLE_SCRIPTS,
+)
+
+# What `flutter build linux` runs, from the build (//build_defs/desktop:build_tools.bzl):
+# cmake, ninja, pkg-config answering for the build sysroot's GTK, the
+# engine's clang over that sysroot; and an X server for `flutter run -d
+# linux` (//build_defs/web:browser_launcher.bzl's display_launcher).
+linux_build_tools(name = "linux_build_tools")
+
+display_launcher(name = "Xvfb")
+
+# The desktop shard: the integration shard's files that build or run a
+# Linux desktop app (_INTEGRATION_DESKTOP), each on a display of its own,
+# with the build tools first on PATH and the built app's libraries from
+# the runtime sysroot. A Linux host's alone (the GTK embedding, an X
+# display, the Linux CMake and sysroot), as the apple shard below is a
+# Mac's: //:tool_tests skips it elsewhere.
+dart_package_tests(
+    name = "desktop_shard",
+    size = "large",
+    srcs = _HARNESS,
+    # The data-asset and record-use files run their app on chrome as well as
+    # on linux and flutter_tester (`flutter run -d chrome`): the pinned
+    # Chrome, as the integration shard has it. A machine with its own Chrome
+    # hid the want (the first presubmit run, 11-03).
+    browser = ":chrome",
+    cache = _TOOL_CACHE,
+    cache_files = _TOOL_CACHE_FILES,
+    # Two files build for Android as well as Linux: their linux (and bundle)
+    # cases run, the apk cases -- Android's artifacts, SDK and Gradle -- not.
+    cases = {
+        "test/integration.shard/isolated/native_assets_flutter_build_test.dart": "linux",
+        "test/integration.shard/isolated/native_assets_without_cbuild_assemble_test.dart": "linux",
+    },
+    data = glob(["test/integration.shard/test_data/**"]) + _SDK_PACKAGES + _TOOL_DATA + _DESKTOP_PROJECTS,
+    display = ":Xvfb",
+    imports = _IMPORTS,
+    network = True,
+    package = "flutter_tools",
+    packages = _PACKAGES,
+    pub_cache = ":workspace_pub_cache",
+    sdk_files = _TOOL_SDK_FILES,
+    sdk_trees = {"@pub_workspace//:pubspecs": ""},
+    # The tool, CMake and ninja's compiles, and the app at once.
+    tags = ["cpu:4"],
+    target_compatible_with = ["@platforms//os:linux"],
+    tests = _INTEGRATION_DESKTOP,
+    tools = [":linux_build_tools"],
+    # pub touches the workspace's lock when it resolves a member.
+    writable = ["pubspec.lock"],
+)
+
+# The project shard: the three projects dev/bots' tool_integration_tests
+# shard runs `flutter test` in after the integration shard's files, in its
+# first subshard (test.dart's _runIntegrationToolTests) -- the tool running
+# a project's build hooks before its tests. link_hook's and
+# hook_user_defines' hooks compile C (package:native_toolchain_c, with the
+# build's clang as the desktop shard's native-asset files have it);
+# data_asset_app's bundles a data asset, the experiment on through the
+# variable dev/bots sets. Each is the tool run in the project's own
+# directory from the desktop shard's facsimile (flutter_tool_test), with
+# the arguments dev/bots' runFlutterTest gives `flutter test` but the
+# ordering seed (each project has one test), and package:test's JSON
+# reporter left where dart_test's launcher leaves it.
+# link_hook and data_asset_app are members of the pub workspace, resolved
+# from the facsimile's pub cache; hook_user_defines is outside it on
+# purpose (its pubspec says why) and pins package:test at a version the
+# workspace's lock does not hold: pub resolves the project by itself and
+# fetches what the cache lacks (eight packages on 12-09: that package:test
+# and what it settles on with it) while the test runs, from the network
+# these tests have like the tool's others that resolve a project of their
+# own.
+# A Linux host's, as the desktop shard is; elsewhere dev/bots runs the
+# three as it did.
+_PROJECT_TEST = "flutter test --reporter=expanded --fatal-warnings --file-reporter=json:$TEST_UNDECLARED_OUTPUTS_DIR/test_results.json"
+
+_PROJECT_TESTS = {
+    "data_asset_app": "FLUTTER_DART_DATA_ASSETS=true " + _PROJECT_TEST,
+    "hook_user_defines": _PROJECT_TEST,
+    "link_hook": _PROJECT_TEST,
+}
+
+[
+    flutter_tool_test(
+        name = "project_" + project,
+        size = "large",
+        cache = _TOOL_CACHE,
+        cache_files = _TOOL_CACHE_FILES,
+        commands = [command],
+        data = _SDK_PACKAGES + _TOOL_DATA + _DESKTOP_PROJECTS,
+        project = "dev/integration_tests/" + project,
+        pub_cache = ":workspace_pub_cache",
+        runtime_package_config = ":desktop_shard_runtime_package_config",
+        sdk_files = _TOOL_SDK_FILES,
+        sdk_trees = {"@pub_workspace//:pubspecs": ""},
+        # Off the remote workers, like the desktop shard: the network, and
+        # the tool, a compile and flutter_tester at once.
+        tags = [
+            "cpu:4",
+            "no-remote-exec",
+        ],
+        target_compatible_with = ["@platforms//os:linux"],
+        tools = [":linux_build_tools"],
+        # pub touches the workspace's lock when it resolves a member.
+        writable = ["pubspec.lock"],
+    )
+    for project, command in _PROJECT_TESTS.items()
+]
+
+test_suite(
+    name = "project_shard",
+    tests = [":project_" + project for project in _PROJECT_TESTS],
+)
+
+# The apple shard: the integration shard's files that build for macOS and
+# iOS through the tool (_INTEGRATION_APPLE), on a Mac host -- the Linux
+# desktop shard's counterpart. Each runs xcodebuild, which runs sandbox-exec
+# itself and is refused inside Bazel's sandbox: unsandboxed, in the real
+# runfiles tree. The projects the tool migrates and builds in place are
+# copied writable there first (the gallery's macos/ and ios/: Runner.xcscheme,
+# Podfile, GeneratedPluginRegistrant; spell_check's iOS app delegate, which
+# uiscene_migration_test migrates); the add-to-app Swift package projects
+# are copied by the test itself. CocoaPods (`pod install`: the gallery has
+# a Podfile), Xcode, the simulators and the network (the pod specs, pub) are
+# the host's. Declared on every host, compatible with macOS alone: a Linux
+# analysis still checks it. The tests that sign for an iOS device are the
+# second shard, run by name (manual) on a Mac with a development certificate.
+_APPLE_DATA = glob(["test/integration.shard/test_data/**"]) + _SDK_PACKAGES + _TOOL_DATA + _INTEGRATION_PROJECTS + [
+    "//dev/integration_tests/darwin_add2app_swiftpm:project",
+    "//dev/integration_tests/ios_app_with_extensions:project",
+    "//dev/integration_tests/spell_check:project",
+]
+
+_APPLE_WRITABLE = [
+    "pubspec.lock",
+    # The engine directories as the cache unpacks them -- writable, their
+    # directories 0755: ios_content_validation_test plants a stray
+    # ._Info.plist in ios/Flutter.xcframework and removes it again, and the
+    # content validation tests check the frameworks' and dSYMs' modes (the
+    # build's directories are read-only). Clones on APFS, not copies.
+    "bin/cache/artifacts/engine/darwin-x64",
+    "bin/cache/artifacts/engine/darwin-x64-profile",
+    "bin/cache/artifacts/engine/darwin-x64-release",
+    "bin/cache/artifacts/engine/ios",
+    "bin/cache/artifacts/engine/ios-profile",
+    "bin/cache/artifacts/engine/ios-release",
+    "dev/integration_tests/flutter_gallery/ios",
+    "dev/integration_tests/flutter_gallery/macos",
+    "dev/integration_tests/spell_check",
+    # The SDK's plugin with Swift packages, as files. For a build with Swift
+    # Package Manager the tool copies each plugin into the app's build
+    # directory with `rsync -a`, which keeps a link a link, and then rewrites
+    # the copy's Package.swift (it appends a comment naming the plugin).
+    # Through the runfiles' links that write lands in the checkout's own
+    # file: integration_test_macos's manifest grew by a comment with every
+    # macOS build.
+    "packages/integration_test",
+] + _APPLE_SCRIPTS
+
+dart_package_tests(
+    name = "apple_shard",
+    size = "enormous",
+    srcs = _HARNESS,
+    cache = _TOOL_CACHE,
+    cache_files = _APPLE_CACHE_FILES,
+    cases = _INTEGRATION_APPLE_UNSIGNED_CASES,
+    data = _APPLE_DATA,
+    imports = _IMPORTS,
+    network = True,
+    package = "flutter_tools",
+    packages = _PACKAGES,
+    pub_cache = ":workspace_pub_cache",
+    sdk_files = _TOOL_SDK_FILES,
+    sdk_trees = {"@pub_workspace//:pubspecs": ""},
+    # The tool, xcodebuild's compiles and gen_snapshot at once.
+    tags = ["cpu:4"],
+    target_compatible_with = ["@platforms//os:macos"],
+    tests = _INTEGRATION_APPLE_UNSIGNED,
+    unsandboxed = _INTEGRATION_APPLE_UNSIGNED,
+    writable = _APPLE_WRITABLE,
+)
+
+dart_package_tests(
+    name = "apple_signed_shard",
+    size = "enormous",
+    srcs = _HARNESS,
+    cache = _TOOL_CACHE,
+    cache_files = _APPLE_CACHE_FILES,
+    cases = _INTEGRATION_ANDROID_APPLE_SIGNED_CASES,
+    data = _APPLE_DATA,
+    imports = _IMPORTS,
+    network = True,
+    package = "flutter_tools",
+    packages = _PACKAGES,
+    pub_cache = ":workspace_pub_cache",
+    sdk_files = _TOOL_SDK_FILES,
+    sdk_trees = {"@pub_workspace//:pubspecs": ""},
+    # Its targets are the files' names with `_signed`: three of the files
+    # have targets in the apple shards too, for their cases that want no
+    # identity.
+    suffix = "_signed",
+    tags = [
+        "cpu:4",
+        "manual",
+    ],
+    target_compatible_with = ["@platforms//os:macos"],
+    tests = _INTEGRATION_APPLE_SIGNED + _INTEGRATION_ANDROID_APPLE_SIGNED_CASES.keys(),
+    unsandboxed = _INTEGRATION_APPLE_SIGNED + _INTEGRATION_ANDROID_APPLE_SIGNED_CASES.keys(),
+    writable = _APPLE_WRITABLE,
+)
+
+# The apple cases of two Android files (_INTEGRATION_ANDROID_APPLE_CASES;
+# one more is in the signed shard):
+# the apple shard's arrangement over the files the android shard runs for
+# their other cases, their targets named with `_apple` (the android shard
+# has the files' names). hello_world is built in place, as the gallery is
+# in the apple shard: its Xcode projects are copied writable.
+dart_package_tests(
+    name = "apple_cases_shard",
+    size = "enormous",
+    srcs = _HARNESS,
+    cache = _TOOL_CACHE,
+    cache_files = _APPLE_CACHE_FILES,
+    cases = _INTEGRATION_ANDROID_APPLE_CASES,
+    data = _APPLE_DATA + ["//examples/hello_world:project"],
+    imports = _IMPORTS,
+    network = True,
+    package = "flutter_tools",
+    packages = _PACKAGES,
+    pub_cache = ":workspace_pub_cache",
+    sdk_files = _TOOL_SDK_FILES,
+    sdk_trees = {"@pub_workspace//:pubspecs": ""},
+    suffix = "_apple",
+    tags = ["cpu:4"],
+    target_compatible_with = ["@platforms//os:macos"],
+    tests = _INTEGRATION_ANDROID_APPLE_CASES.keys(),
+    unsandboxed = _INTEGRATION_ANDROID_APPLE_CASES.keys(),
+    writable = _APPLE_WRITABLE + [
+        "examples/hello_world/ios",
+        "examples/hello_world/macos",
+    ],
+)
+
+# What `flutter build apk` needs of the build and the machine
+# (//build_defs/android:build_tools.bzl): ANDROID_HOME at the checkout's SDK,
+# JAVA_HOME at the engine's JDK, and the embedding's Maven artifacts from the
+# build at the facsimile's engine version, which the Gradle plugin resolves
+# from FLUTTER_STORAGE_BASE_URL.
+android_build_tools(
+    name = "android_build_tools",
+    # The build's embedding as a Maven repository; under the prebuilt
+    # engine none, and the Gradle plugin fetches bin/cache's engine's from
+    # the storage (its version from the facsimile's engine.stamp, its realm
+    # from engine.realm, both bin/cache's).
+    maven = select({
+        "//build_defs/engine:prebuilt": None,
+        "//conditions:default": "//engine/src/flutter/build/archives:android_engine_maven",
+    }),
+)
+
+# The Android gen_snapshot artifacts in the facsimile's cache: what `flutter
+# precache --android` downloads (AndroidGenSnapshotArtifacts, stamp
+# android-sdk), built here for the three CPUs `flutter build apk` builds
+# for by default in the two AOT modes (build/archives' android_engine_*),
+# under the host's directory the tool looks in (darwin-x64 on every Mac).
+_ANDROID_ENGINE_CACHE_FILES = {
+    "//engine/src/flutter/build/archives:android_engine_%s_%s_gen_snapshot" % (cpu, mode): "artifacts/engine/android-%s-%s/%s" % (cpu, mode, _HOST_ENGINE)
+    for cpu in [
+        "arm",
+        "arm64",
+        "x64",
+    ]
+    for mode in [
+        "profile",
+        "release",
+    ]
+}
+
+_ANDROID_CACHE_FILES = _ANDROID_ENGINE_CACHE_FILES | {
+    "//bin/internal:android_sdk_stamp": "android-sdk.stamp",
+}
+
+# Under the prebuilt engine the Android gen_snapshots are bin/cache's own
+# (`flutter precache --android`: each CPU's and AOT mode's under the host's
+# directory, and the set's stamp, android-sdk, among @flutter_bin_cache's
+# stamps), laid at their paths; a cache without them lays nothing, and the
+# test's tool fetches the set as the checkout's would (the shard has the
+# network).
+_PREBUILT_ANDROID_CACHE = {
+    "@flutter_bin_cache//:android_engine": "",
+}
+
+# The Android shard's `cache`: the tool's, with bin/cache's Android
+# artifacts under the prebuilt engine (the tree's go through `cache_files`,
+# _ANDROID_CACHE_FILES).
+_ANDROID_TOOL_CACHE = select({
+    "//build_defs/engine:prebuilt": _TOOL_CACHE_BASE | _PREBUILT_PUB_CACHE | _PREBUILT_ENGINE_CACHE | _PREBUILT_ANDROID_CACHE,
+    "//conditions:default": _TOOL_CACHE_BASE,
+})
+
+# And its `cache_files`: the tool's, with the tree's Android artifacts where
+# the engine is the tree's.
+_ANDROID_TOOL_CACHE_FILES = select({
+    "//build_defs/engine:prebuilt": _TOOL_CACHE_FILES_COMMON | _PREBUILT_ENGINE_CACHE_FILES,
+    "//conditions:default": _TOOL_CACHE_FILES_BASE | _TREE_ENGINE_CACHE_FILES | _PUB_FILES | _ANDROID_CACHE_FILES,
+})
+
+# The Android shard: the integration shard's files that build an app, a
+# plugin or a module for Android through the tool (_INTEGRATION_ANDROID) --
+# `flutter create` and `flutter build apk|appbundle|aar` in every mode, the
+# Gradle plugin's own tests -- from the facsimile with the engine's Android
+# artifacts, the checkout's SDK and the engine's JDK.
+#
+# These tests reach the network, by design: Gradle fetches its
+# distribution, the Android Gradle plugin, Kotlin and the libraries an app
+# depends on from Google's and Maven Central's repositories at build time
+# -- nothing of that is in the checkout, and a pinned mirror of it would be
+# a gigabyte, an order of magnitude beyond the Java tests' Maven lock
+# (build_defs/java). With the engine from the tree, the engine itself does
+# not come from the network: its artifacts are the build's, served to Gradle
+# from a file: URL. Under the prebuilt engine the embedding comes from the
+# storage, as it does for a developer's `flutter build apk` (the facsimile's
+# engine.stamp and engine.realm are bin/cache's), and the gen_snapshots are
+# bin/cache's where `flutter precache --android` has laid them. Each test
+# downloads into a Gradle home of its own under TEST_TMPDIR (the tool's
+# HOME is the test's), so the first minutes of each are Gradle's, and their
+# timing and reliability depend on the network.
+dart_package_tests(
+    name = "android_shard",
+    size = "enormous",
+    srcs = _HARNESS,
+    cache = _ANDROID_TOOL_CACHE,
+    cache_files = _ANDROID_TOOL_CACHE_FILES,
+    # Two files' macOS and iOS cases are the apple cases shard's.
+    cases = _INTEGRATION_ANDROID_CASES,
+    data = glob(["test/integration.shard/test_data/**"]) + _SDK_PACKAGES + _TOOL_DATA + _INTEGRATION_PROJECTS + [
+        # analyze_size_test builds hello_world for Android.
+        "//examples/hello_world:project",
+    ],
+    # The one file with a timeout of its own (`@Timeout(Duration(minutes:
+    # 5))`): its app bundle build takes four and a half minutes on a machine
+    # of its own and overran the five with three other Gradle builds beside
+    # it (10-30); a retry lands after they finish.
+    flaky = ["test/integration.shard/deferred_components_assets_reproduce_test.dart"],
+    imports = _IMPORTS,
+    # Gradle's downloads: see above.
+    network = True,
+    package = "flutter_tools",
+    packages = _PACKAGES,
+    pub_cache = ":workspace_pub_cache",
+    sdk_files = _TOOL_SDK_FILES,
+    sdk_trees = {"@pub_workspace//:pubspecs": ""},
+    # The tool, a Gradle daemon (the template's gradle.properties allows it
+    # 8 GB), a Kotlin daemon and the dex compiler at once: four cores and
+    # the memory of a build machine each.
+    tags = [
+        "cpu:4",
+        "resources:memory:10240",
+    ],
+    tests = _INTEGRATION_ANDROID,
+    tools = [":android_build_tools"],
+    # pub touches the workspace's lock when it resolves a member.
+    writable = ["pubspec.lock"],
+)
+
+# The web shard: the tool's web support run as a process -- `flutter run -d
+# chrome` and `-d web-server`, hot reload and restart on the web, the DDC
+# library bundle's expression evaluation, the web driver service -- against
+# the pinned Chrome for Testing and its chromedriver (dev/bots'
+# web_tool_tests shard, whose builders carry the same `chrome_and_driver`).
+dart_package_tests(
+    name = "web_shard",
+    size = "enormous",
+    srcs = _HARNESS,
+    browser = ":chrome",
+    # The web-server device's tests connect a browser through `chromedriver`
+    # on PATH.
+    browser_driver = ":chromedriver",
+    cache = _TOOL_CACHE,
+    cache_files = _TOOL_CACHE_FILES,
+    data = glob(["test/web.shard/test_data/**"]) + _SDK_PACKAGES + _TOOL_DATA + _INTEGRATION_PROJECTS,
+    imports = _IMPORTS,
+    network = True,
+    package = "flutter_tools",
+    packages = _PACKAGES,
+    pub_cache = ":workspace_pub_cache",
+    sdk_files = _TOOL_SDK_FILES,
+    sdk_trees = {"@pub_workspace//:pubspecs": ""},
+    # The tool, a frontend server, a web server and a browser at once.
+    tags = ["cpu:4"],
+    tests = glob(["test/web.shard/**/*_test.dart"]),
+    # pub touches the workspace's lock when it resolves a member.
+    writable = ["pubspec.lock"],
+)
+
+# The build shard: dev/bots' build_tests shard on a Linux host
+# (test.dart's _runBuildTests) -- the example apps and the test apps built
+# through the tool for Android and for the Linux desktop, each in debug and
+# in release; three programs compiled for the web; and a release build's
+# snapshot searched for types that must not be in it. "It does not actually
+# launch the apps", as test.dart says: a smoke test of the builds.
+#
+# Each is the tool run in the project's directory (flutter_tool_test), with
+# test.dart's commands: an Android build in the Android shard's facsimile
+# (the SDK and the JDK from the build, Gradle's distribution and libraries
+# from the network into a Gradle home of the test's own -- see the Android
+# shard), a Linux build in the desktop shard's (CMake, ninja, GTK and clang
+# from the build), a web compile in the tool's own. One test per project
+# and platform, so that a project's Android and Linux builds are two tests
+# with two sets of tools.
+#
+# The projects, each with what it depends on by path beside it. Whether a
+# project builds for a platform is whether it has the platform's directory,
+# as test.dart decides it; dev/bots' test_test.dart holds the lists below
+# to the directories. A project one of whose builds has no test here
+# (_BUILD_WITHOUT) is built through the checkout's tool as before, both
+# platforms: test.dart takes a step to Bazel whole or not at all.
+_BUILD_PROJECTS = {
+    "dev/benchmarks/platform_views_layout": ["//dev/benchmarks/platform_views_layout:project"],
+    "dev/integration_tests/android_semantics_testing": ["//dev/integration_tests/android_semantics_testing:project"],
+    "dev/integration_tests/android_views": ["//dev/integration_tests/android_views:project"],
+    "dev/integration_tests/channels": ["//dev/integration_tests/channels:project"],
+    "dev/integration_tests/data_asset_app": [
+        "//dev/integration_tests/data_asset_app:project",
+        "//dev/integration_tests/data_asset_package:project",
+    ],
+    "dev/integration_tests/flutter_gallery": ["//dev/integration_tests/flutter_gallery:project"],
+    "dev/integration_tests/hybrid_android_views": ["//dev/integration_tests/hybrid_android_views:project"],
+    "dev/integration_tests/platform_interaction": ["//dev/integration_tests/platform_interaction:project"],
+    "dev/integration_tests/record_use_test_app": [
+        "//dev/integration_tests/record_use_test_app:project",
+        "//dev/integration_tests/record_use_test_package:project",
+    ],
+    "dev/integration_tests/spell_check": ["//dev/integration_tests/spell_check:project"],
+    "dev/integration_tests/ui": ["//dev/integration_tests/ui:project"],
+    "examples/flutter_view": ["//examples/flutter_view:project"],
+    "examples/hello_world": ["//examples/hello_world:project"],
+    "examples/image_list": ["//examples/image_list:project"],
+    "examples/layers": ["//examples/layers:project"],
+    "examples/multiple_windows": ["//examples/multiple_windows:project"],
+    "examples/platform_channel": ["//examples/platform_channel:project"],
+    "examples/platform_view": ["//examples/platform_view:project"],
+    "examples/texture": ["//examples/texture:project"],
+    "packages/integration_test/example": ["//packages/integration_test/example:project"],
+}
+
+_BUILD_ANDROID = [
+    "dev/benchmarks/platform_views_layout",
+    "dev/integration_tests/android_semantics_testing",
+    "dev/integration_tests/android_views",
+    "dev/integration_tests/channels",
+    "dev/integration_tests/flutter_gallery",
+    "dev/integration_tests/hybrid_android_views",
+    "dev/integration_tests/platform_interaction",
+    "dev/integration_tests/record_use_test_app",
+    "dev/integration_tests/spell_check",
+    "dev/integration_tests/ui",
+    "examples/flutter_view",
+    "examples/hello_world",
+    "examples/image_list",
+    "examples/layers",
+    "examples/platform_channel",
+    "examples/platform_view",
+    "packages/integration_test/example",
+]
+
+_BUILD_LINUX = [
+    "dev/integration_tests/data_asset_app",
+    "dev/integration_tests/flutter_gallery",
+    "dev/integration_tests/record_use_test_app",
+    "dev/integration_tests/ui",
+    "examples/hello_world",
+    "examples/layers",
+    "examples/multiple_windows",
+    "examples/platform_view",
+    "examples/texture",
+]
+
+# The builds without a test, `<project>:<platform>`: platform_channel's
+# Linux runner reads the battery through UPower (`pkg_check_modules(...
+# upower-glib)`), a library the build's sysroot does not hold -- the engine
+# does not use it -- and a bot's image does.
+_BUILD_WITHOUT = ["examples/platform_channel:linux"]
+
+[
+    fail("%s is among _BUILD_WITHOUT and has a test" % build)
+    for build in _BUILD_WITHOUT
+    if build.split(":")[0] in (_BUILD_LINUX if build.endswith(":linux") else _BUILD_ANDROID)
+]
+
+# The gallery's builds are each made twice, and the second must find every
+# target built (test.dart's verifyCaching): the tool writes a build's
+# report where --performance-measurement-file says, and dev/bots'
+# all_targets_cached.dart reads it. So for an Android build. A Linux build
+# writes no report -- the tool's Linux backend passes the option to no one
+# (bin/tool_backend.dart) -- and test.dart's check after one reads the
+# report the Android builds before it left in the directory: here the Linux
+# builds are made twice, as there, and nothing of theirs is read.
+_BUILD_CACHED = ["dev/integration_tests/flutter_gallery"]
+
+_BUILD_MODES = [
+    "--debug",
+    "--release",
+]
+
+_BUILD_COMMANDS = {
+    platform: [
+        "flutter build %s %s -v" % (platform, mode)
+        for mode in _BUILD_MODES
+    ]
+    for platform in [
+        "apk",
+        "linux",
+    ]
+}
+
+_BUILD_CACHED_COMMANDS = {
+    platform: [
+        command
+        for mode in _BUILD_MODES
+        for command in [
+            "flutter build %s --performance-measurement-file=perf.json %s -v" % (platform, mode),
+            "flutter build %s --performance-measurement-file=perf.json %s -v" % (platform, mode),
+        ] + (["dart \"$root/dev/bots/all_targets_cached.dart\" perf.json"] if platform == "apk" else [])
+    ]
+    for platform in [
+        "apk",
+        "linux",
+    ]
+}
+
+[
+    flutter_tool_test(
+        name = "build_" + project.replace("/", "_") + "_apk",
+        size = "enormous",
+        cache = _ANDROID_TOOL_CACHE,
+        cache_files = _ANDROID_TOOL_CACHE_FILES,
+        commands = (_BUILD_CACHED_COMMANDS if project in _BUILD_CACHED else _BUILD_COMMANDS)["apk"],
+        data = _SDK_PACKAGES + _TOOL_DATA + _BUILD_PROJECTS[project] + (["//dev/bots:all_targets_cached.dart"] if project in _BUILD_CACHED else []),
+        project = project,
+        pub_cache = ":workspace_pub_cache",
+        runtime_package_config = ":android_shard_runtime_package_config",
+        sdk_files = _TOOL_SDK_FILES,
+        sdk_trees = {"@pub_workspace//:pubspecs": ""},
+        # As the Android shard's tests: the tool, a Gradle daemon, a Kotlin
+        # daemon and the dex compiler at once; off the remote workers, for
+        # the network.
+        tags = [
+            "cpu:4",
+            "no-remote-exec",
+            "resources:memory:10240",
+        ],
+        target_compatible_with = ["@platforms//os:linux"],
+        tools = [":android_build_tools"],
+        # pub touches the workspace's lock when it resolves a member.
+        writable = ["pubspec.lock"],
+    )
+    for project in _BUILD_ANDROID
+]
+
+[
+    flutter_tool_test(
+        name = "build_" + project.replace("/", "_") + "_linux",
+        size = "large",
+        cache = _TOOL_CACHE,
+        cache_files = _TOOL_CACHE_FILES,
+        # test.dart enables the Linux desktop before each of the builds.
+        commands = ["flutter config --enable-linux-desktop"] + (_BUILD_CACHED_COMMANDS if project in _BUILD_CACHED else _BUILD_COMMANDS)["linux"],
+        data = _SDK_PACKAGES + _TOOL_DATA + _BUILD_PROJECTS[project],
+        project = project,
+        pub_cache = ":workspace_pub_cache",
+        runtime_package_config = ":desktop_shard_runtime_package_config",
+        sdk_files = _TOOL_SDK_FILES,
+        sdk_trees = {"@pub_workspace//:pubspecs": ""},
+        # The tool, CMake and ninja's compiles at once; off the remote
+        # workers, as every test that runs the tool.
+        tags = [
+            "cpu:4",
+            "no-remote-exec",
+        ],
+        target_compatible_with = ["@platforms//os:linux"],
+        tools = [":linux_build_tools"],
+        writable = ["pubspec.lock"],
+    )
+    for project in _BUILD_LINUX
+]
+
+# The web compiles: `flutter build web` of one program each (test.dart's
+# _flutterBuildDart2js) -- the web integration app, and two programs that
+# must compile for the web although they name dart:io and a background
+# isolate's messenger.
+_BUILD_WEB = {
+    "dev/integration_tests/web": ["lib/main.dart"],
+    "dev/integration_tests/web_compile_tests": [
+        "lib/background_isolate_binary_messenger.dart",
+        "lib/dart_io_import.dart",
+    ],
+}
+
+[
+    flutter_tool_test(
+        name = "build_" + project.replace("/", "_") + "_web_" + paths.split_extension(paths.basename(program))[0],
+        size = "large",
+        cache = _TOOL_CACHE,
+        cache_files = _TOOL_CACHE_FILES,
+        commands = ["FLUTTER_WEB=true flutter build web -v --target=" + program],
+        data = _SDK_PACKAGES + _TOOL_DATA + ["//" + project + ":project"],
+        project = project,
+        pub_cache = ":workspace_pub_cache",
+        runtime_package_config = ":web_shard_runtime_package_config",
+        sdk_files = _TOOL_SDK_FILES,
+        sdk_trees = {"@pub_workspace//:pubspecs": ""},
+        tags = [
+            "cpu:4",
+            "no-remote-exec",
+        ],
+        target_compatible_with = ["@platforms//os:linux"],
+        writable = ["pubspec.lock"],
+    )
+    for project, programs in _BUILD_WEB.items()
+    for program in programs
+]
+
+# The release build that must not hold what belongs to debug builds
+# (test.dart's runForbiddenFromReleaseTests): hello_world built for Android
+# in release with its snapshot's contents written out
+# (`--analyze-size --code-size-directory`), and dev/forbidden_from_release_tests'
+# program over that -- first for a type every app holds, which it must
+# find (exit 1), then for the types of the inspector, the debug creator and
+# debugPrint, which it must not.
+_FORBIDDEN = (
+    "dart \"$root/dev/forbidden_from_release_tests/bin/main.dart\" " +
+    "--snapshot \"$TEST_TMPDIR/code_size/snapshot.arm64-v8a.json\" " +
+    "--package-config \"$root/.dart_tool/package_config.json\""
+)
+
+flutter_tool_test(
+    name = "build_forbidden_from_release",
+    size = "enormous",
+    cache = _ANDROID_TOOL_CACHE,
+    cache_files = _ANDROID_TOOL_CACHE_FILES,
+    commands = [
+        "mkdir -p \"$TEST_TMPDIR/code_size\"",
+        "flutter build apk --target-platform android-arm64 --release --analyze-size --code-size-directory \"$TEST_TMPDIR/code_size\" -v",
+        "if " + _FORBIDDEN + " --forbidden-type package:flutter/src/widgets/framework.dart::Widget; " +
+        "then echo \"Widget was not found in the snapshot: the check finds nothing\" >&2; exit 1; fi",
+        _FORBIDDEN + " --forbidden-type package:flutter/src/widgets/widget_inspector.dart::WidgetInspectorService " +
+        "--forbidden-type package:flutter/src/widgets/framework.dart::DebugCreator " +
+        "--forbidden-type package:flutter/src/foundation/print.dart::debugPrint",
+    ],
+    data = _SDK_PACKAGES + _TOOL_DATA + [
+        "//dev/forbidden_from_release_tests:sources",
+        "//examples/hello_world:project",
+    ],
+    project = "examples/hello_world",
+    pub_cache = ":workspace_pub_cache",
+    runtime_package_config = ":android_shard_runtime_package_config",
+    sdk_files = _TOOL_SDK_FILES,
+    sdk_trees = {"@pub_workspace//:pubspecs": ""},
+    tags = [
+        "cpu:4",
+        "no-remote-exec",
+        "resources:memory:10240",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    tools = [":android_build_tools"],
+    writable = ["pubspec.lock"],
+)
+
+test_suite(
+    name = "build_shard",
+    tests = [":build_" + project.replace("/", "_") + "_apk" for project in _BUILD_ANDROID] +
+            [":build_" + project.replace("/", "_") + "_linux" for project in _BUILD_LINUX] + [
+        ":build_" + project.replace("/", "_") + "_web_" + paths.split_extension(paths.basename(program))[0]
+        for project, programs in _BUILD_WEB.items()
+        for program in programs
+    ] + [":build_forbidden_from_release"],
+)
+
+# The long-running web shard: dev/bots' web_long_running_tests shard on a
+# Linux host (run_web_tests.dart's webLongRunningTestsRunner) -- apps built
+# for the web and run in Chrome: `flutter drive` through chromedriver
+# (package:integration_test's example, the web end-to-end app, the gallery,
+# hello_world), `flutter run -d chrome` watched for the app's verdict,
+# profile and release builds served to a headless Chrome, a build's
+# JavaScript searched for what tree shaking is to remove, a test file of
+# package:integration_test in a browser.
+#
+# The shard's runs are a list in dev/bots, each with the check that follows
+# the tool's command, and they stay there. A test here is dev/bots' script
+# itself -- compiled by the build (//dev/bots:test_kernel) -- run from the
+# tool's facsimile, without --bazel, for one numbered subshard of the
+# shard: `SUBSHARD=<part>_<parts>`, the way the shard is cut for its
+# builders. So the suite runs what the list holds, whatever is added to
+# it. With as many parts as the list has runs in a pull request's presubmit
+# a part is one run, and a numbered subshard of the suite's parts is that
+# subshard's own runs; a longer list makes the first parts two runs (after
+# a merge it has one more: the run that fetches the engine's files from the
+# CDN, where a presubmit's engine is not).
+#
+# Each part starts and stops a chromedriver of its own, on a port of its
+# own (FLUTTER_CHROMEDRIVER_PORT, run_web_tests.dart: the shard's is 4444,
+# and parts run side by side), and its `flutter drive` names the facsimile's
+# Chrome (CHROME_EXECUTABLE) to it: chromedriver would take a Chrome of the
+# host's first.
+_WEB_LONG_RUNNING_PARTS = 50
+
+# The parts' names by their numbers, in two digits: they sort as they count.
+_WEB_LONG_RUNNING_NAMES = {
+    part + 1: "web_long_running_" + ("0%d" % (part + 1))[-2:]
+    for part in range(_WEB_LONG_RUNNING_PARTS)
+}
+
+[
+    flutter_tool_test(
+        name = name,
+        size = "enormous",
+        browser = ":chrome",
+        # `flutter drive` connects to the `chromedriver` dev/bots starts by
+        # name.
+        browser_driver = ":chromedriver",
+        cache = _TOOL_CACHE,
+        cache_files = _TOOL_CACHE_FILES,
+        # CHROME_NO_SANDBOX, as a bot's task has it and the web engine's
+        # tests here do: the Chrome dev/bots starts itself, for a build it
+        # serves, takes --no-sandbox from this variable alone (the tool's
+        # own always get it), and Chrome's sandbox does not start inside
+        # every sandbox a test runs in.
+        commands = [
+            "CHROME_NO_SANDBOX=true FLUTTER_CHROMEDRIVER_PORT=%d " % (4444 + part) +
+            "SHARD=web_long_running_tests SUBSHARD=%d_%d " % (part, _WEB_LONG_RUNNING_PARTS) +
+            "dart \"$root/dev/bots/test.dill\" --no-bazel",
+        ],
+        # The script, and the projects its runs build and drive.
+        data = _SDK_PACKAGES + _TOOL_DATA + [
+            "//dev/bots:test_kernel",
+            "//dev/integration_tests/flutter_gallery:project",
+            "//dev/integration_tests/flutter_gallery:test_driver",
+            "//dev/integration_tests/web:project",
+            "//dev/integration_tests/web_e2e_tests:project",
+            "//examples/hello_world:project",
+            "//examples/hello_world:test_driver",
+            "//packages/integration_test/example:project",
+            "//packages/integration_test/test:web_extension_test",
+        ],
+        # The script names every project from the repository's root.
+        project = ".",
+        pub_cache = ":workspace_pub_cache",
+        runtime_package_config = ":web_shard_runtime_package_config",
+        sdk_files = _TOOL_SDK_FILES,
+        sdk_trees = {"@pub_workspace//:pubspecs": ""},
+        # The tool, a compile for the web, chromedriver and a browser at
+        # once: four cores, and the memory by which Bazel decides how many
+        # run together (the largest part, the gallery's debug build, held
+        # 4.2 GB at its peak here). Off the remote workers, as every test
+        # that runs the tool. Manual: the suite names them.
+        tags = [
+            "cpu:4",
+            "manual",
+            "no-remote-exec",
+            "resources:memory:6144",
+        ],
+        target_compatible_with = ["@platforms//os:linux"],
+        # pub touches the workspace's lock when it resolves a member.
+        writable = ["pubspec.lock"],
+    )
+    for part, name in _WEB_LONG_RUNNING_NAMES.items()
+]
+
+test_suite(
+    name = "web_long_running_shard",
+    tags = ["manual"],
+    tests = [":" + name for name in _WEB_LONG_RUNNING_NAMES.values()],
+)
+
+# The framework's tests in a browser (dev/bots' web_canvaskit_tests and
+# web_skwasm_tests shards): `flutter test --platform=chrome [--wasm]` in
+# packages/flutter over a batch of its test files, which the directories of
+# packages/flutter/test declare (framework_tests.bzl's framework_web_tests;
+# flutter_tool_facsimile_test). This is what those runs share: the tool's
+# facsimile with the pinned Chrome, the SDK's packages, package:flutter's
+# test configuration and the test tree's helpers.
+#
+# The test tree is laid as files, not as links: since #197712 the tool's web
+# test server takes a golden comparison only for a test file whose real path
+# -- and its flutter_test_config.dart's -- lies under the project's real
+# path (flutter_web_platform.dart's _validatedGoldenTestUri), and a runfiles
+# link resolves into the checkout.
+flutter_tool_facsimile(
+    name = "framework_web_facsimile",
+    browser = ":chrome",
+    cache = _TOOL_CACHE,
+    cache_files = _TOOL_CACHE_FILES,
+    data = _SDK_PACKAGES + _TOOL_DATA + [
+        "//packages/flutter:dart_test.yaml",
+        "//packages/flutter/test:flutter_test_config.dart",
+        "//packages/flutter/test:helpers",
+    ],
+    pub_cache = ":workspace_pub_cache",
+    runtime_package_config = ":web_shard_runtime_package_config",
+    sdk_files = _TOOL_SDK_FILES,
+    sdk_trees = {"@pub_workspace//:pubspecs": ""},
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//packages/flutter/test:__subpackages__"],
+    # pub touches the workspace's lock when it resolves a member.
+    writable = [
+        "packages/flutter/test",
+        "pubspec.lock",
+    ],
+)

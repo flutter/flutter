@@ -5,6 +5,7 @@
     ],
     "gclient_variables": {
         "download_android_deps": false,
+        "download_bazelisk": true,
         "use_rbe": true
     },
     "dependencies": [
@@ -44,6 +45,17 @@
             "name": "Tests of tools/gn",
             "language": "python3",
             "script": "flutter/tools/gn_test.py"
+        },
+        {
+            "name": "windows_bazel_probe",
+            "language": "python3",
+            "script": "flutter/build/bazel/windows_probe.py",
+            "parameters": [
+                "--variant",
+                "ci/host_debug_unopt"
+            ],
+            "max_attempts": 1,
+            "test_timeout_secs": 2700
         }
     ]
 }

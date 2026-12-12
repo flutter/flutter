@@ -1,0 +1,249 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Hand-written until shell/vmservice/BUILD.gn converts: the VM service
+# isolate's kernel and snapshot, through the flutter_snapshot template
+# (build/dart/internal/flutter_snapshot.gni) in every shape it has -- an ELF
+# for Android and for Linux, an assembly linked into a dylib for macOS and
+# iOS -- and a name, vmservice_snapshot_dill, that the file defines by two
+# rules under complementary conditions (the frontend server's own compile
+# in the AOT modes, a copy of the snapshot's kernel otherwise), which the
+# converter does not merge. The converter reads the GN file for the labels
+# other files name, and maps what GN lays at the build root
+# (vmservice_snapshot.dill, libvmservice_snapshot.so or .dylib) to the files
+# here (tools/gn_to_bazel: bazel_mapping.dart's buildOutputLabels).
+#
+# The isolate is the Dart tree's: its entry point
+# (pkg/dart_runtime_service_vm/bin/vm_service_entrypoint.dart) compiled with
+# that tree's own package configuration, both staged with the packages they
+# reach where gclient syncs the tree (dart_kernel's package_trees), so that
+# the kernel records the checkout's paths.
+
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("//build_defs/cc:copts.bzl", "CHROMIUM_CODE_COPTS", "FLUTTER_LOCAL_DEFINES")
+load("//build_defs/dart:flutter_snapshot.bzl", "aot_assembly_snapshot")
+load("//build_defs/dart:kernel.bzl", "dart_kernel")
+load("//build_defs/dart:snapshot.bzl", "aot_snapshot")
+load("//build_defs/gn:gn_action.bzl", "gn_copy")
+
+_MAIN = "@dart//:pkg/dart_runtime_service_vm/bin/vm_service_entrypoint.dart"
+
+_PACKAGE_CONFIG = "@dart//:.dart_tool/package_config.json"
+
+# The packages the entry point reaches, at the Dart tree's place under the
+# source root.
+_PACKAGE_TREES = {"@dart//:vm_service_sources": "engine/src/flutter/third_party/dart"}
+
+# flutter_snapshot's AOT modes (is_aot): the kernel is compiled --aot --tfa,
+# with -Ddart.vm.profile=true in the profile mode (no `product` here, so
+# the release mode adds nothing), and gen_snapshot writes an AOT snapshot.
+_AOT_MODES = [
+    "//engine/src/flutter/common:runtime_mode_profile",
+    "//engine/src/flutter/common:runtime_mode_release",
+]
+
+_AOT_ONLY = select({mode: [] for mode in _AOT_MODES} | {"//conditions:default": ["@platforms//:incompatible"]})
+
+# The isolate's kernel as the VM loads it in the JIT modes (--no-link-platform,
+# which is only valid without --aot): GN's flutter_frontend_server(kernel_target)
+# in the debug and jit_release modes, and vmservice_snapshot_dill's own
+# compile in profile and release -- one compile with the same arguments,
+# whichever mode asks. The JIT application snapshot the template makes of
+# it besides (gen_snapshot --snapshot_kind=app) has no reader and is not
+# declared.
+dart_kernel(
+    name = "vmservice_jit_kernel",
+    out = "jit/kernel_blob.bin",
+    args = ["--no-link-platform"],
+    main = _MAIN,
+    package_config = _PACKAGE_CONFIG,
+    package_trees = _PACKAGE_TREES,
+)
+
+# copy("vmservice_snapshot_dill") / flutter_frontend_server("vmservice_snapshot_dill"):
+# $root_out_dir/vmservice_snapshot.dill, which the engine loads the service
+# isolate from in the JIT modes (runtime/dart_isolate.cc looks beside the
+# application's assets and beside the executable), the root group lays in
+# every debug build and artifacts.zip and the GTK archive ship.
+gn_copy(
+    name = "vmservice_snapshot_dill",
+    srcs = [":vmservice_jit_kernel"],
+    outs = ["vmservice_snapshot.dill"],
+    outputs = ["$root_out_dir/vmservice_snapshot.dill"],
+    visibility = ["//visibility:public"],
+)
+
+# flutter_frontend_server(kernel_target) in the AOT modes:
+# $target_gen_dir/kernel_blob.bin.
+dart_kernel(
+    name = "vmservice_kernel",
+    out = "kernel_blob.bin",
+    args = select({
+        "//engine/src/flutter/common:runtime_mode_profile": [
+            "--aot",
+            "--tfa",
+            "-Ddart.vm.profile=true",
+        ],
+        "//engine/src/flutter/common:runtime_mode_release": [
+            "--aot",
+            "--tfa",
+        ],
+        "//conditions:default": [],
+    }),
+    main = _MAIN,
+    package_config = _PACKAGE_CONFIG,
+    package_trees = _PACKAGE_TREES,
+    target_compatible_with = _AOT_ONLY,
+)
+
+# compiled_action(snapshot_target) under is_android: gen_snapshot
+# --deterministic --snapshot_kind=app-aot-elf
+# --elf=$target_gen_dir/android/libs/$android_app_abi/libvmservice_snapshot.so,
+# the ABI being config.gni's name for the CPU -- and no loading-unit
+# manifest, which the rule passes for testing.gni's dart_snapshot_aot and
+# this template does not (snapshot.bzl). The Android embedding's jar packs
+# it in the profile mode (shell/platform/android/BUILD.gn's android_jar:
+# `--native_lib $root_gen_dir/flutter/shell/vmservice/android/libs/
+# $android_app_abi/libvmservice_snapshot.so`). One target per ABI, since the
+# output's path cannot be selected on; the alias picks the CPU's.
+[
+    aot_snapshot(
+        name = "vmservice_snapshot_" + abi,
+        elf = "android/libs/" + abi + "/libvmservice_snapshot.so",
+        kernel = ":vmservice_kernel",
+        loading_unit_manifest = False,
+        target_compatible_with = select({
+            "@platforms//os:android": [],
+            "//conditions:default": ["@platforms//:incompatible"],
+        }) + _AOT_ONLY,
+    )
+    for abi in [
+        "armeabi-v7a",
+        "arm64-v8a",
+        "x86",
+        "x86_64",
+        "riscv64",
+    ]
+]
+
+alias(
+    name = "vmservice_snapshot_android",
+    actual = select({
+        "@platforms//cpu:armv7": ":vmservice_snapshot_armeabi-v7a",
+        "@platforms//cpu:aarch64": ":vmservice_snapshot_arm64-v8a",
+        "@platforms//cpu:x86_32": ":vmservice_snapshot_x86",
+        "@platforms//cpu:x86_64": ":vmservice_snapshot_x86_64",
+        "@platforms//cpu:riscv64": ":vmservice_snapshot_riscv64",
+        "//conditions:default": ":vmservice_snapshot_none",
+    }),
+)
+
+# compiled_action(snapshot_target) under is_linux: the same command with
+# --elf=$root_out_dir/libvmservice_snapshot.so, which the engine opens for
+# the service isolate in the profile mode (runtime/dart_snapshot.cc: beside
+# the executable, or in the bundle's lib/) and the GTK archive ships. GN
+# names the file to gen_snapshot by its absolute path; here by its path
+# from the execution root, as every action's output is.
+_LINUX_AOT = select({
+    "@platforms//os:linux": [],
+    "//conditions:default": ["@platforms//:incompatible"],
+}) + _AOT_ONLY
+
+aot_snapshot(
+    name = "vmservice_snapshot_elf",
+    elf = "libvmservice_snapshot.so",
+    kernel = ":vmservice_kernel",
+    loading_unit_manifest = False,
+    target_compatible_with = _LINUX_AOT,
+    visibility = ["//visibility:public"],
+)
+
+# The ELF at the build root (BuildDirectoryInfo), for the installs and the
+# local engine's manifest.
+gn_copy(
+    name = "vmservice_snapshot_linux",
+    srcs = [":libvmservice_snapshot.so"],
+    outputs = ["$root_out_dir/libvmservice_snapshot.so"],
+    target_compatible_with = _LINUX_AOT,
+)
+
+# compiled_action(snapshot_target) under is_ios and is_mac: gen_snapshot
+# --deterministic --snapshot_kind=app-aot-assembly
+# --assembly=$target_gen_dir/{ios,mac}/snapshot_assembly.S.
+[
+    aot_assembly_snapshot(
+        name = "vmservice_snapshot_assembly_" + directory,
+        assembly = directory + "/snapshot_assembly.S",
+        kernel = ":vmservice_kernel",
+        target_compatible_with = select({
+            os: [],
+            "//conditions:default": ["@platforms//:incompatible"],
+        }) + _AOT_ONLY,
+    )
+    for directory, os in [
+        ("ios", "@platforms//os:ios"),
+        ("mac", "@platforms//os:macos"),
+    ]
+]
+
+# shared_library(compile_target) over the assembly, named after the
+# invoking target: $root_out_dir/libvmservice_snapshot.dylib, with the
+# install name of the framework the Apple shells copy it into
+# (shell/platform/darwin/{ios,macos}: VMService.framework). The Apple half
+# of what flutter_shared_library declares for a GN shared_library (the ELF
+# half's name, libvmservice_snapshot.so, is the Linux snapshot's above), with
+# what the converter gives one of default configs: the compile options, the
+# engine's include root and the C++ runtime on the link.
+cc_binary(
+    name = "libvmservice_snapshot.dylib",
+    srcs = select({
+        "@platforms//os:ios": [":ios/snapshot_assembly.S"],
+        "@platforms//os:macos": [":mac/snapshot_assembly.S"],
+        "//conditions:default": [],
+    }),
+    copts = CHROMIUM_CODE_COPTS,
+    linkopts = select({
+        "@platforms//os:ios": ["-Wl,-install_name,@rpath/VMService.framework/VMService"],
+        "@platforms//os:macos": ["-Wl,-install_name,@rpath/VMService.framework/Versions/A/VMService"],
+        "//conditions:default": [],
+    }),
+    linkshared = True,
+    local_defines = FLUTTER_LOCAL_DEFINES,
+    target_compatible_with = select({
+        "@platforms//os:ios": [],
+        "@platforms//os:macos": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }) + _AOT_ONLY,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//engine/src:include_root",
+        "//engine/src/flutter/build/bazel/toolchains:cxx_runtime",
+    ],
+)
+
+# No snapshot where the template has none (a CPU of no Android ABI; wasm32):
+# an alias that resolves to nothing buildable, so that a wildcard build
+# under such a configuration skips it rather than failing on a select with
+# no match.
+filegroup(
+    name = "vmservice_snapshot_none",
+    srcs = [],
+    target_compatible_with = ["@platforms//:incompatible"],
+)
+
+# flutter_snapshot("vmservice_snapshot"): the platform's AOT snapshot. In
+# the JIT modes the template's group is the kernel and the application
+# snapshot, which only vmservice_snapshot_dill's copy names; here the
+# platform's target is then incompatible.
+alias(
+    name = "vmservice_snapshot",
+    actual = select({
+        "@platforms//os:android": ":vmservice_snapshot_android",
+        "@platforms//os:ios": ":libvmservice_snapshot.dylib",
+        "@platforms//os:linux": ":vmservice_snapshot_linux",
+        "@platforms//os:macos": ":libvmservice_snapshot.dylib",
+        "//conditions:default": ":vmservice_snapshot_none",
+    }),
+    visibility = ["//visibility:public"],
+)
