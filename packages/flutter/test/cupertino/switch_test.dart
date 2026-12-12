@@ -1211,12 +1211,8 @@ void main() {
       ),
     );
 
-    final TestGesture gesture = await tester.createGesture(
-      kind: PointerDeviceKind.mouse,
-      pointer: 1,
-    );
     final Offset cupertinoSwitch = tester.getCenter(find.byType(CupertinoSwitch));
-    await gesture.addPointer(location: cupertinoSwitch);
+    final TestGesture gesture = await tester.startHoverAt(cupertinoSwitch, pointer: 1);
     await tester.pumpAndSettle();
     expect(
       RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
@@ -1276,12 +1272,11 @@ void main() {
         ),
       ),
     );
-    final TestGesture gesture = await tester.createGesture(
-      kind: PointerDeviceKind.mouse,
+    // The pointer is not pointing at the switch.
+    final TestGesture gesture = await tester.startHoverAt(
+      tester.getCenter(find.byType(CupertinoSwitch)) + switchSize,
       pointer: 1,
     );
-    // The pointer is not pointing at the switch.
-    await gesture.addPointer(location: tester.getCenter(find.byType(CupertinoSwitch)) + switchSize);
     await tester.pump();
     expect(
       RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
@@ -1645,9 +1640,7 @@ void main() {
     );
 
     // Start hovering.
-    final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await gesture.addPointer();
-    await gesture.moveTo(tester.getCenter(find.byType(CupertinoSwitch)));
+    await tester.startHover(find.byType(CupertinoSwitch));
     await tester.pumpAndSettle();
 
     expect(
@@ -1799,9 +1792,7 @@ void main() {
     );
 
     // Start hovering.
-    final TestGesture gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await gesture.addPointer();
-    await gesture.moveTo(tester.getCenter(find.byType(CupertinoSwitch)));
+    await tester.startHover(find.byType(CupertinoSwitch));
     await tester.pumpAndSettle();
 
     expect(

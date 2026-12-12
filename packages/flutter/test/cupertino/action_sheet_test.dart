@@ -1867,11 +1867,7 @@ void main() {
     await tester.tap(find.text('Go'));
     await tester.pump();
 
-    final TestGesture gesture = await tester.createGesture(
-      kind: PointerDeviceKind.mouse,
-      pointer: 1,
-    );
-    await gesture.addPointer(location: const Offset(10, 10));
+    final TestGesture gesture = await tester.startHoverAt(const Offset(10, 10), pointer: 1);
     await tester.pumpAndSettle();
     expect(
       RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
@@ -1908,11 +1904,7 @@ void main() {
     await tester.tap(find.text('Go'));
     await tester.pump();
 
-    final TestGesture gesture = await tester.createGesture(
-      kind: PointerDeviceKind.mouse,
-      pointer: 1,
-    );
-    await gesture.addPointer(location: const Offset(10, 10));
+    final TestGesture gesture = await tester.startHoverAt(const Offset(10, 10), pointer: 1);
     await tester.pumpAndSettle();
     expect(
       RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),

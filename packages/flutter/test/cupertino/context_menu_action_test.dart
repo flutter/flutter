@@ -4,7 +4,6 @@
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -159,11 +158,7 @@ void main() {
     final Offset contextMenuAction = tester.getCenter(
       find.text('I am a CupertinoContextMenuAction'),
     );
-    final TestGesture gesture = await tester.createGesture(
-      kind: PointerDeviceKind.mouse,
-      pointer: 1,
-    );
-    await gesture.addPointer(location: contextMenuAction);
+    final TestGesture gesture = await tester.startHoverAt(contextMenuAction, pointer: 1);
     await tester.pumpAndSettle();
     expect(
       RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
