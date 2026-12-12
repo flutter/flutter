@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="nebula">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AstraMentor AI — Time-Aware Study, Routine &amp; Career OS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="ambient-canvas" aria-hidden="true"></canvas>
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-orb">
+          <span class="orb-core"></span>
+          <span class="orb-ring"></span>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">AstraMentor</span>
+          <span class="brand-tag">Full-Stack Study &amp; Time OS</span>
+        </div>
+      </div>
+
+      <div class="user-level-card">
+        <div class="level-top">
+          <span class="level-badge" id="user-level-badge">LVL 3 · Explorer</span>
+          <span class="xp-text" id="user-xp-text">340 / 500 XP</span>
+        </div>
+        <div class="xp-bar-track">
+          <div class="xp-bar-fill" id="user-xp-fill" style="width: 68%"></div>
+        </div>
+        <div class="streak-mini">
+          <span>🔥 <strong id="streak-count-mini">7</strong>d streak</span>
+          <span>⚡ <strong id="focus-mins-mini">145</strong>/<strong id="goal-mins-mini">180</strong>m</span>
+        </div>
+        <button class="profile-inline-btn" id="open-profile-settings-btn" title="Customize Profile, Time &amp; Backup">
+          👤 <span id="user-name-label">Scholar</span> · <span>⚙ Customize</span>
+        </button>
+      </div>
+
+      <nav class="nav-menu" aria-label="Main navigation">
+        <button class="nav-item active" data-view="overview">
+          <span class="nav-icon">✦</span>
+          <span class="nav-label">Command Center</span>
+        </button>
+        <button class="nav-item" data-view="subjects">
+          <span class="nav-icon">◈</span>
+          <span class="nav-label">Subject Dashboard</span>
+          <span class="nav-pill" id="nav-subject-count">6</span>
+        </button>
+        <button class="nav-item" data-view="planner">
+          <span class="nav-icon">◷</span>
+          <span class="nav-label">AI Day Planner</span>
+        </button>
+        <button class="nav-item" data-view="routine">
+          <span class="nav-icon">◎</span>
+          <span class="nav-label">Routine &amp; Focus</span>
+        </button>
+        <button class="nav-item" data-view="mentors">
+          <span class="nav-icon">❖</span>
+          <span class="nav-label">Mentor Hub</span>
+          <span class="nav-dot pulse"></span>
+        </button>
+        <button class="nav-item" data-view="field-finder">
+          <span class="nav-icon">✧</span>
+          <span class="nav-label">AI Field Finder</span>
+        </button>
+        <button class="nav-item" data-view="recall">
+          <span class="nav-icon">⬡</span>
+          <span class="nav-label">Recall &amp; Notes</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="theme-switcher" role="group" aria-label="Theme selector">
+          <button class="theme-btn active" data-theme-target="nebula" title="Nebula Dark">🌌</button>
+          <button class="theme-btn" data-theme-target="ivory" title="Editorial Ivory">📜</button>
+          <button class="theme-btn" data-theme-target="aurora" title="Cyber Aurora">⚡</button>
+        </div>
+        <button class="ai-status-btn" id="open-api-modal-btn" title="Configure AI Engine &amp; Server Sync">
+          <span class="status-led" id="ai-mode-led"></span>
+          <span id="ai-mode-label">Smart Local AI</span>
+        </button>
+        <div class="backend-status-row" id="backend-status-row">
+          <span class="backend-dot" id="backend-dot"></span>
+          <span id="backend-status-text">Connecting server...</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Mobile Top Bar -->
+    <div class="mobile-header">
+      <button class="icon-btn" id="mobile-menu-toggle" aria-label="Toggle menu">☰</button>
+      <span class="mobile-brand">AstraMentor AI</span>
+      <button class="icon-btn" id="mobile-cmd-btn" aria-label="Search">⌘K</button>
+    </div>
+
+    <!-- Main Workspace -->
+    <main class="main-content">
+      <!-- Top Utility Header -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="topbar-meta-row">
+            <p class="eyebrow" id="live-date-label">Loading date...</p>
+            <span class="live-clock-pill" id="live-clock-pill">00:00:00</span>
+          </div>
+          <h1 class="page-title" id="page-title">Command Center</h1>
+        </div>
+        <div class="topbar-right">
+          <button class="cmd-trigger" id="cmd-palette-btn">
+            <span>Quick jump, subjects, mentors...</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+          <button class="btn btn-ghost btn-sm" id="plan-from-now-topbar-btn" title="Replan remaining day starting from current clock time">
+            <span>⏱ Plan From Now</span>
+          </button>
+          <button class="btn btn-glow" id="quick-plan-btn">
+            <span>✦ AI Plan My Day</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- VIEW 1: OVERVIEW / COMMAND CENTER -->
+      <section class="view active" id="view-overview">
+        <div class="hero-banner glass-card tilt-card">
+          <div class="hero-copy">
+            <span class="badge-chip">✦ Time-Aware Learning &amp; Life OS</span>
+            <h2 class="hero-headline">Design your mind, customize your <em>routine &amp; subjects</em>, own your time.</h2>
+            <p class="hero-sub">Every block, subject target, habit time-slot, mentor, and career path adapts to your real clock and saves directly to your local server database.</p>
+            <div class="hero-actions">
+              <button class="btn btn-primary" data-jump="planner">Open Time-Aware Planner →</button>
+              <button class="btn btn-ghost" data-jump="routine">Customize Routine</button>
+              <button class="btn btn-ghost" data-jump="subjects">Customize Subjects</button>
+            </div>
+          </div>
+          <div class="hero-visual">
+            <div class="orbital-widget">
+              <svg viewBox="0 0 220 220" class="hero-ring-svg">
+                <defs>
+                  <linearGradient id="heroGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="var(--accent-1)" />
+                    <stop offset="100%" stop-color="var(--accent-2)" />
+                  </linearGradient>
+                </defs>
+                <circle cx="110" cy="110" r="88" class="ring-bg" />
+                <circle cx="110" cy="110" r="88" class="ring-fg" id="overview-mastery-ring" />
+              </svg>
+              <div class="orbital-center">
+                <span class="orbital-val" id="overview-mastery-pct">64%</span>
+                <span class="orbital-lbl">Overall Mastery</span>
+              </div>
+              <div class="orbit-satellite sat-1">📐 Math</div>
+              <div class="orbit-satellite sat-2">💻 CS &amp; AI</div>
+              <div class="orbit-satellite sat-3">🧬 Bio</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Right-Now Bar -->
+        <div class="glass-card now-card" id="overview-now-card"></div>
+
+        <div class="bento-grid overview-bento">
+          <div class="glass-card stat-tile">
+            <div class="tile-header">
+              <span class="tile-icon">◷</span>
+              <span class="tile-tag">Today's Schedule</span>
+            </div>
+            <div class="stat-value" id="overview-tasks-done">0 / 0</div>
+            <p class="stat-desc">Planned blocks completed today</p>
+            <button class="text-link" data-jump="planner">Open Day Planner →</button>
+          </div>
+
+          <div class="glass-card stat-tile">
+            <div class="tile-header">
+              <span class="tile-icon">◎</span>
+              <span class="tile-tag">Routine Consistency</span>
+            </div>
+            <div class="stat-value" id="overview-habit-rate">0%</div>
+            <p class="stat-desc">Daily habits locked in</p>
+            <button class="text-link" data-jump="routine">Tune Routine →</button>
+          </div>
+
+          <div class="glass-card stat-tile">
+            <div class="tile-header">
+              <span class="tile-icon">✧</span>
+              <span class="tile-tag">Top Field Match</span>
+            </div>
+            <div class="stat-value stat-value-sm" id="overview-top-field">AI &amp; ML Engineering</div>
+            <p class="stat-desc" id="overview-top-field-score">94% alignment score</p>
+            <button class="text-link" data-jump="field-finder">Retake / Refine →</button>
+          </div>
+
+          <div class="glass-card stat-tile">
+            <div class="tile-header">
+              <span class="tile-icon">❖</span>
+              <span class="tile-tag">Active Mentor</span>
+            </div>
+            <div class="stat-value stat-value-sm" id="overview-mentor-name">Dr. Arya Vance</div>
+            <p class="stat-desc">Ready for architecture &amp; study review</p>
+            <button class="text-link" data-jump="mentors">Ask Question →</button>
+          </div>
+        </div>
+
+        <div class="overview-split">
+          <div class="glass-card panel">
+            <div class="panel-head">
+              <div>
+                <h3>Subject Momentum &amp; Weekly Hours</h3>
+                <p class="muted" id="overview-weekly-budget-text">Click any subject to customize its roadmap &amp; time slot</p>
+              </div>
+              <button class="btn btn-sm btn-ghost" data-jump="subjects">Manage All</button>
+            </div>
+            <div id="overview-subject-bars" class="momentum-list"></div>
+          </div>
+
+          <div class="glass-card panel">
+            <div class="panel-head">
+              <div>
+                <h3>AI Daily Pulse</h3>
+                <p class="muted">Live guidance synthesized from your clock, routine &amp; goals</p>
+              </div>
+              <button class="btn btn-sm btn-ghost" id="refresh-pulse-btn">↻ Refresh</button>
+            </div>
+            <div class="pulse-feed" id="ai-pulse-feed"></div>
+            <div class="badges-strip" id="badges-strip"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: SUBJECT GUIDE DASHBOARD -->
+      <section class="view" id="view-subjects">
+        <div class="view-toolbar glass-card">
+          <div class="toolbar-group">
+            <input type="search" id="subject-search" class="input-field" placeholder="Search subjects, topics, or concepts..." />
+            <div class="filter-pills" id="subject-category-filters"></div>
+          </div>
+          <div class="btn-group">
+            <span class="budget-pill" id="subject-weekly-budget-pill">0h / week allocated</span>
+            <button class="btn btn-primary" id="add-subject-btn">+ Add Subject</button>
+          </div>
+        </div>
+
+        <div class="subject-workspace">
+          <div class="subject-cards-grid" id="subject-cards-grid"></div>
+          <div class="glass-card subject-guide-detail" id="subject-guide-detail"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: AI DAY PLANNER -->
+      <section class="view" id="view-planner">
+        <div class="planner-layout">
+          <div class="glass-card planner-config">
+            <div class="panel-head" style="margin-bottom:6px;">
+              <div>
+                <h3>✦ Time-Aware Day Architect</h3>
+                <p class="muted">Customize wake/sleep, peak window, fixed busy slots &amp; subjects</p>
+              </div>
+            </div>
+
+            <form id="planner-form" class="stacked-form">
+              <div class="form-row-2">
+                <label class="field">
+                  <span>Plan Date</span>
+                  <input type="date" id="plan-date" class="input-field" />
+                </label>
+                <div class="field">
+                  <span>Quick Day</span>
+                  <div class="btn-group">
+                    <button type="button" class="pill active" id="plan-today-btn">Today</button>
+                    <button type="button" class="pill" id="plan-tomorrow-btn">Tomorrow</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <label class="field">
+                  <span>Wake Up</span>
+                  <input type="time" id="plan-wake" value="07:00" class="input-field" />
+                </label>
+                <label class="field">
+                  <span>Wind Down</span>
+                  <input type="time" id="plan-sleep" value="22:30" class="input-field" />
+                </label>
+              </div>
+
+              <div class="form-row-2">
+                <label class="field">
+                  <span>Peak Window Start</span>
+                  <input type="time" id="plan-peak-start" value="08:30" class="input-field" />
+                </label>
+                <label class="field">
+                  <span>Peak Window End</span>
+                  <input type="time" id="plan-peak-end" value="12:00" class="input-field" />
+                </label>
+              </div>
+
+              <div class="form-row-2">
+                <label class="field">
+                  <span>Chronotype</span>
+                  <select id="plan-chronotype" class="input-field">
+                    <option value="morning">Morning Peak</option>
+                    <option value="afternoon">Afternoon Flow</option>
+                    <option value="night">Night Owl</option>
+                    <option value="custom">Custom Peak Window</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Day Mode</span>
+                  <select id="plan-intensity" class="input-field">
+                    <option value="balanced">Balanced Mastery</option>
+                    <option value="sprint">Exam / Deep Sprint</option>
+                    <option value="recovery">Light Recovery</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="form-row-2">
+                <label class="field">
+                  <span>Break Length (mins)</span>
+                  <input type="number" id="plan-break-mins" min="5" max="60" value="15" class="input-field" />
+                </label>
+                <label class="field check-field">
+                  <span>Sync Timed Routine</span>
+                  <label class="inline-check">
+                    <input type="checkbox" id="plan-include-routine" checked />
+                    <span>Include today's habits</span>
+                  </label>
+                </label>
+              </div>
+
+              <label class="field">
+                <span>Primary Goal</span>
+                <input type="text" id="plan-goal" class="input-field" placeholder="e.g., Finish Neural Nets Lab &amp; 30 Calculus problems" />
+              </label>
+
+              <div class="field">
+                <span>Focus Subjects (Prioritized by Time Slot)</span>
+                <div class="checkbox-chips" id="plan-subject-chips"></div>
+              </div>
+
+              <div class="form-row-2">
+                <button type="submit" class="btn btn-glow full-width">✦ Full Day Plan</button>
+                <button type="button" class="btn btn-primary full-width" id="plan-from-now-btn">⏱ From Now</button>
+              </div>
+            </form>
+
+            <div class="divider"></div>
+            <div class="panel-head" style="margin-bottom:8px;">
+              <h4>📌 Fixed Busy Commitments</h4>
+              <button type="button" class="btn btn-sm btn-ghost" id="open-commitment-modal-btn">+ Add Busy Slot</button>
+            </div>
+            <p class="muted" style="font-size:0.78rem;margin-bottom:8px;">Classes, job shifts, meals, or gym — AI builds around these automatically.</p>
+            <div class="commitments-list" id="commitments-list"></div>
+
+            <div class="divider"></div>
+            <h4>+ Add Custom Time Block</h4>
+            <form id="custom-block-form" class="stacked-form">
+              <div class="form-row-2">
+                <input type="time" id="custom-block-time" value="16:00" class="input-field" required />
+                <input type="number" id="custom-block-mins" value="45" min="5" max="360" class="input-field" placeholder="Mins" required />
+              </div>
+              <div class="form-row-2">
+                <select id="custom-block-type" class="input-field">
+                  <option value="deep">Deep Study</option>
+                  <option value="routine">Routine</option>
+                  <option value="break">Break / Recharge</option>
+                  <option value="fixed">Fixed / Busy</option>
+                </select>
+                <select id="custom-block-subject" class="input-field"></select>
+              </div>
+              <input type="text" id="custom-block-title" class="input-field" placeholder="Block title (e.g., Mock Interview)" required />
+              <button type="submit" class="btn btn-ghost full-width">Add Block to Timeline</button>
+            </form>
+          </div>
+
+          <div class="glass-card planner-timeline-panel">
+            <div class="panel-head">
+              <div>
+                <h3 id="planner-timeline-title">Today's AI Timeline</h3>
+                <p class="muted" id="planner-summary-text">Generated for balanced cognitive load</p>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-sm btn-ghost" id="shift-plan-btn" title="Running late? Push undone non-fixed blocks forward by 15 mins">⏩ +15m Shift</button>
+                <button class="btn btn-sm btn-ghost" id="export-plan-btn">⬇ Export MD</button>
+                <button class="btn btn-sm btn-ghost" id="clear-completed-btn">Clear Done</button>
+              </div>
+            </div>
+
+            <div class="progress-banner">
+              <div class="progress-meta">
+                <span>Daily Execution</span>
+                <strong id="planner-progress-label">0% Complete</strong>
+              </div>
+              <div class="xp-bar-track">
+                <div class="xp-bar-fill" id="planner-progress-bar" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <div class="ai-rationale-box" id="ai-plan-rationale"></div>
+            <div class="timeline-list" id="timeline-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: ROUTINE & FOCUS STUDIO -->
+      <section class="view" id="view-routine">
+        <div class="routine-grid">
+          <!-- Focus Timer + Soundscape -->
+          <div class="glass-card focus-studio">
+            <div class="panel-head">
+              <div>
+                <h3>Deep Focus Timer</h3>
+                <p class="muted">Link a subject &amp; customize any duration</p>
+              </div>
+              <div class="mode-pills" id="timer-presets">
+                <button class="pill" data-mins="15">15m</button>
+                <button class="pill active" data-mins="25">25m</button>
+                <button class="pill" data-mins="50">50m</button>
+                <button class="pill" data-mins="90">90m</button>
+                <button class="pill" data-mins="10">Break</button>
+              </div>
+            </div>
+
+            <div class="timer-custom-bar">
+              <select id="timer-subject-select" class="input-field input-compact"></select>
+              <div class="custom-mins-wrap">
+                <input type="number" id="timer-custom-mins" min="1" max="240" value="25" class="input-field input-compact" style="width:76px;" />
+                <button type="button" class="btn btn-sm btn-ghost" id="timer-set-custom-btn">Set Min</button>
+              </div>
+            </div>
+
+            <div class="timer-ring-wrap">
+              <svg viewBox="0 0 220 220" class="timer-svg">
+                <circle cx="110" cy="110" r="94" class="ring-bg" />
+                <circle cx="110" cy="110" r="94" class="ring-fg" id="timer-ring-fg" />
+              </svg>
+              <div class="timer-display">
+                <span class="timer-clock" id="timer-clock">25:00</span>
+                <span class="timer-state" id="timer-state-label">Ready for Deep Work</span>
+              </div>
+            </div>
+
+            <div class="timer-controls">
+              <button class="btn btn-primary" id="timer-start-btn">▶ Start Focus</button>
+              <button class="btn btn-ghost" id="timer-reset-btn">↺ Reset</button>
+            </div>
+
+            <div class="soundscape-bar">
+              <span>🎧 Focus Audio:</span>
+              <div class="sound-btns">
+                <button class="pill active" data-sound="off">Mute</button>
+                <button class="pill" data-sound="rain">Soft Rain</button>
+                <button class="pill" data-sound="binaural">Alpha Waves</button>
+                <button class="pill" data-sound="brown">Warm Drone</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Timed & Customizable Routine Architecture -->
+          <div class="glass-card routine-habits">
+            <div class="panel-head">
+              <div>
+                <h3>Timed Routine Architecture</h3>
+                <p class="muted">Set exact clock time, duration, weekdays &amp; subject for every habit</p>
+              </div>
+              <div class="btn-group">
+                <select id="routine-template-select" class="input-field input-compact"></select>
+                <button class="btn btn-sm btn-ghost" id="save-protocol-btn" title="Save current habits as a reusable protocol">💾 Save Protocol</button>
+                <button class="btn btn-sm btn-ghost hidden" id="delete-protocol-btn" title="Delete custom protocol">🗑</button>
+              </div>
+            </div>
+
+            <div class="routine-actions-bar">
+              <button class="btn btn-sm btn-primary" id="add-habit-modal-btn">+ Add Timed Habit</button>
+              <button class="btn btn-sm btn-glow" id="sync-routine-to-plan-btn">↻ Sync Routine to Today's Plan</button>
+            </div>
+
+            <div class="habit-list" id="habit-list"></div>
+
+            <div class="heatmap-wrap">
+              <div class="heatmap-head">
+                <span>7-Day Consistency Matrix</span>
+                <span class="muted" id="heatmap-summary">Keep the chain unbroken</span>
+              </div>
+              <div class="heatmap-grid" id="heatmap-grid"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- AI Routine Coach -->
+        <div class="glass-card routine-coach-card">
+          <div class="panel-head">
+            <div>
+              <h3>✦ AI Routine Guidance &amp; Friction Audit</h3>
+              <p class="muted">Select a challenge or audit your timed routine</p>
+            </div>
+            <button class="btn btn-glow" id="analyze-routine-btn">Analyze My Routine</button>
+          </div>
+          <div class="coach-chips" id="routine-challenge-chips">
+            <button class="pill" data-issue="procrastination">I procrastinate starting hard subjects</button>
+            <button class="pill" data-issue="burnout">I feel drained by 4 PM</button>
+            <button class="pill" data-issue="phone">Phone &amp; social media distractions</button>
+            <button class="pill" data-issue="retention">I study long hours but forget material</button>
+          </div>
+          <div class="coach-output" id="routine-coach-output"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 5: MENTOR HUB -->
+      <section class="view" id="view-mentors">
+        <div class="mentor-layout">
+          <div class="glass-card mentor-roster">
+            <div class="panel-head" style="margin-bottom:4px;">
+              <h3>Specialist Mentors</h3>
+              <button class="btn btn-sm btn-primary" id="add-mentor-btn">+ Custom</button>
+            </div>
+            <p class="muted">Choose or create a domain mentor tailored to your goals</p>
+            <div class="mentor-list" id="mentor-list"></div>
+          </div>
+
+          <div class="glass-card mentor-chat-panel">
+            <div class="mentor-chat-header" id="mentor-chat-header"></div>
+            <div class="mentor-quick-prompts" id="mentor-quick-prompts"></div>
+            <div class="chat-messages" id="mentor-chat-messages"></div>
+            <form id="mentor-chat-form" class="chat-input-bar">
+              <input type="text" id="mentor-chat-input" class="input-field" placeholder="Ask your mentor about routine, time slots, subjects, or career..." required />
+              <button type="submit" class="btn btn-glow">Send ✦</button>
+            </form>
+          </div>
+
+          <div class="glass-card mentor-sidebar-info">
+            <h4>Session Actions</h4>
+            <div class="stacked-form" style="margin-top:8px;">
+              <input type="text" id="mentor-slot-input" class="input-field input-compact" placeholder="Slot e.g., Sat · 18:00 (25m Review)" />
+              <button class="btn btn-primary full-width" id="book-mentor-btn">📅 Schedule 1-on-1 Review</button>
+            </div>
+            <div id="booked-sessions-list" class="booked-sessions"></div>
+            <div class="divider"></div>
+            <div class="panel-head" style="margin-bottom:6px;">
+              <h4>Mentor Playbook</h4>
+              <div class="btn-group">
+                <button class="icon-btn" id="edit-mentor-btn" title="Customize Mentor">✎</button>
+                <button class="icon-btn" id="reset-mentor-chat-btn" title="Clear Chat">↺</button>
+              </div>
+            </div>
+            <div id="mentor-playbook-box" class="playbook-box"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 6: AI FIELD & CAREER FINDER -->
+      <section class="view" id="view-field-finder">
+        <div class="field-finder-grid">
+          <div class="glass-card profiler-card">
+            <div class="panel-head">
+              <div>
+                <h3>✦ AI Field Discovery Profiler</h3>
+                <p class="muted">Adjust your strengths &amp; preferences or add your own custom career fields</p>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-sm btn-primary" id="add-field-btn">+ Add Field</button>
+                <button class="btn btn-sm btn-ghost" id="reset-profiler-btn">Reset</button>
+              </div>
+            </div>
+
+            <div class="slider-group" id="profiler-sliders">
+              <label class="slider-field">
+                <div class="slider-top"><span>Analytical &amp; Math Reasoning</span><strong id="val-analytical">75</strong></div>
+                <input type="range" min="0" max="100" value="75" data-trait="analytical" />
+              </label>
+              <label class="slider-field">
+                <div class="slider-top"><span>Visual &amp; Creative Expression</span><strong id="val-creative">60</strong></div>
+                <input type="range" min="0" max="100" value="60" data-trait="creative" />
+              </label>
+              <label class="slider-field">
+                <div class="slider-top"><span>Building &amp; Engineering Systems</span><strong id="val-building">85</strong></div>
+                <input type="range" min="0" max="100" value="85" data-trait="building" />
+              </label>
+              <label class="slider-field">
+                <div class="slider-top"><span>Human Impact &amp; Communication</span><strong id="val-people">65</strong></div>
+                <input type="range" min="0" max="100" value="65" data-trait="people" />
+              </label>
+              <label class="slider-field">
+                <div class="slider-top"><span>Research &amp; Deep Theory</span><strong id="val-theory">70</strong></div>
+                <input type="range" min="0" max="100" value="70" data-trait="theory" />
+              </label>
+            </div>
+
+            <div class="field">
+              <span>What excites you most?</span>
+              <div class="checkbox-chips" id="interest-tags-picker">
+                <button type="button" class="chip active" data-tag="ai">AI &amp; Data</button>
+                <button type="button" class="chip" data-tag="bio">Health &amp; Bio</button>
+                <button type="button" class="chip" data-tag="finance">Markets &amp; Strategy</button>
+                <button type="button" class="chip active" data-tag="design">Design &amp; UX</button>
+                <button type="button" class="chip" data-tag="hardware">Robotics &amp; Physics</button>
+                <button type="button" class="chip" data-tag="policy">Law &amp; Ethics</button>
+              </div>
+            </div>
+
+            <button class="btn btn-glow full-width" id="run-field-ai-btn">✦ Synthesize AI Career Guidance</button>
+          </div>
+
+          <div class="glass-card field-results-card">
+            <div class="panel-head">
+              <div>
+                <h3>Compatibility Radar &amp; Top Matches</h3>
+                <p class="muted" id="fields-count-label">Live geometric match against fields</p>
+              </div>
+            </div>
+            <div class="radar-and-matches">
+              <div class="radar-box">
+                <canvas id="field-radar-canvas" width="300" height="300"></canvas>
+              </div>
+              <div class="matches-list" id="field-matches-list"></div>
+            </div>
+            <div class="ai-field-verdict" id="ai-field-verdict"></div>
+          </div>
+        </div>
+
+        <!-- Side-by-Side Field Comparator -->
+        <div class="glass-card field-compare-card">
+          <div class="panel-head">
+            <div>
+              <h3>Field Comparison Matrix</h3>
+              <p class="muted">Compare or customize any specialization before committing your study semester</p>
+            </div>
+            <div class="compare-selects">
+              <select id="compare-field-a" class="input-field input-compact"></select>
+              <span class="vs-badge">VS</span>
+              <select id="compare-field-b" class="input-field input-compact"></select>
+            </div>
+          </div>
+          <div class="compare-table-wrap" id="compare-table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 7: ACTIVE RECALL & NOTES -->
+      <section class="view" id="view-recall">
+        <div class="recall-grid">
+          <div class="glass-card flashcard-arena">
+            <div class="panel-head">
+              <div>
+                <h3>3D Active Recall Deck</h3>
+                <p class="muted">Click card to flip · Add, edit or delete cards anytime</p>
+              </div>
+              <div class="btn-group">
+                <select id="recall-subject-filter" class="input-field input-compact"></select>
+                <button class="btn btn-sm btn-primary" id="open-add-fc-modal-btn">+ Card</button>
+              </div>
+            </div>
+
+            <div class="flashcard-stage">
+              <div class="flashcard-3d" id="flashcard-3d" tabindex="0" role="button" aria-label="Flip flashcard">
+                <div class="flashcard-face flashcard-front">
+                  <span class="fc-tag" id="fc-subject-tag">Subject</span>
+                  <h4 id="fc-question">Click to reveal</h4>
+                  <span class="fc-hint">Tap / Spacebar to flip</span>
+                </div>
+                <div class="flashcard-face flashcard-back">
+                  <span class="fc-tag">Answer</span>
+                  <p id="fc-answer"></p>
+                </div>
+              </div>
+            </div>
+
+            <div class="flashcard-actions">
+              <button class="btn btn-ghost" id="fc-prev-btn">← Prev</button>
+              <button class="btn btn-primary" id="fc-mastered-btn">✓ Got It (+15 XP)</button>
+              <button class="btn btn-ghost" id="fc-delete-btn" title="Delete this card">🗑</button>
+              <button class="btn btn-ghost" id="fc-next-btn">Next →</button>
+            </div>
+          </div>
+
+          <div class="glass-card scratchpad-card">
+            <div class="panel-head">
+              <div>
+                <h3>Study Notes &amp; Pages</h3>
+                <p class="muted">Multiple custom note pages auto-saved to backend</p>
+              </div>
+              <div class="btn-group">
+                <span class="saved-pill" id="notes-saved-pill">Saved ✓</span>
+                <button class="btn btn-sm btn-primary" id="new-note-page-btn">+ Page</button>
+              </div>
+            </div>
+            <div class="notes-tabs-row" id="notes-tabs-row"></div>
+            <div class="form-row-2" style="margin-bottom:10px;">
+              <input type="text" id="note-page-title-input" class="input-field input-compact" placeholder="Note page title..." />
+              <div class="btn-group" style="justify-content:flex-end;">
+                <select id="note-page-subject-select" class="input-field input-compact"></select>
+                <button class="btn btn-sm btn-ghost" id="delete-note-page-btn" title="Delete note page">🗑</button>
+              </div>
+            </div>
+            <textarea id="study-scratchpad" class="scratchpad-area" placeholder="Capture formulas, mentor takeaways, book notes, or daily reflections..."></textarea>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: Command Palette -->
+  <div class="modal-backdrop hidden" id="cmd-modal">
+    <div class="modal glass-card cmd-modal-box">
+      <input type="text" id="cmd-search-input" class="cmd-input" placeholder="Type a command, subject, mentor, or field..." />
+      <div class="cmd-results" id="cmd-results"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Add / Edit Custom Subject -->
+  <div class="modal-backdrop hidden" id="subject-modal">
+    <div class="modal glass-card modal-lg">
+      <div class="panel-head">
+        <h3 id="subject-modal-title">Add Custom Subject</h3>
+        <button class="icon-btn" data-close-modal="subject-modal">✕</button>
+      </div>
+      <form id="subject-form" class="stacked-form">
+        <input type="hidden" id="subj-edit-id" />
+        <div class="form-row-2">
+          <label class="field">
+            <span>Subject Title</span>
+            <input type="text" id="subj-name" class="input-field" placeholder="e.g., Quantum Computing" required />
+          </label>
+          <label class="field">
+            <span>Icon Emoji</span>
+            <input type="text" id="subj-icon" class="input-field" value="⚛️" maxlength="6" />
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label class="field">
+            <span>Category (pick or type custom)</span>
+            <input type="text" id="subj-cat" list="subj-cat-options" class="input-field" value="STEM" required />
+            <datalist id="subj-cat-options">
+              <option value="STEM"></option>
+              <option value="Life Sciences"></option>
+              <option value="Business"></option>
+              <option value="Creative &amp; Law"></option>
+              <option value="Languages"></option>
+              <option value="Competitive Exams"></option>
+            </datalist>
+          </label>
+          <label class="field">
+            <span>Tag / Difficulty Label</span>
+            <input type="text" id="subj-difficulty" class="input-field" placeholder="e.g., Core Priority" value="Custom Roadmap" />
+          </label>
+        </div>
+        <div class="form-row-3">
+          <label class="field">
+            <span>Weekly Hours</span>
+            <input type="number" id="subj-hours" min="1" max="80" value="6" class="input-field" />
+          </label>
+          <label class="field">
+            <span>Session Length (m)</span>
+            <input type="number" id="subj-session-mins" min="15" max="180" value="60" class="input-field" />
+          </label>
+          <label class="field">
+            <span>Priority</span>
+            <select id="subj-priority" class="input-field">
+              <option value="high">High</option>
+              <option value="medium" selected>Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label class="field">
+            <span>Preferred Time Slot</span>
+            <select id="subj-pref-time" class="input-field">
+              <option value="any">Anytime</option>
+              <option value="morning">Morning (Before 12 PM)</option>
+              <option value="afternoon">Afternoon (12 PM – 5 PM)</option>
+              <option value="evening">Evening (5 PM – 9 PM)</option>
+              <option value="night">Night (After 9 PM)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Accent Color</span>
+            <input type="color" id="subj-color" class="input-field color-input" value="#8b5cf6" />
+          </label>
+        </div>
+        <label class="field">
+          <span>Core Goal / Overview</span>
+          <textarea id="subj-desc" class="input-field" rows="2" placeholder="What do you want to master in this subject?" required></textarea>
+        </label>
+        <label class="field">
+          <span>Pitfall to Avoid</span>
+          <input type="text" id="subj-pitfall" class="input-field" placeholder="Common trap to watch out for..." value="Passive reading without practice." />
+        </label>
+        <button type="submit" class="btn btn-primary full-width">Save Subject</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Add / Edit Timed Habit -->
+  <div class="modal-backdrop hidden" id="habit-modal">
+    <div class="modal glass-card">
+      <div class="panel-head">
+        <h3 id="habit-modal-title">Add Timed Routine Habit</h3>
+        <button class="icon-btn" data-close-modal="habit-modal">✕</button>
+      </div>
+      <form id="habit-form" class="stacked-form">
+        <input type="hidden" id="habit-edit-id" />
+        <label class="field">
+          <span>Habit / Ritual Name</span>
+          <input type="text" id="habit-text" class="input-field" placeholder="e.g., 45m Quantitative Problem Drill" required />
+        </label>
+        <div class="form-row-3">
+          <label class="field">
+            <span>Start Time</span>
+            <input type="time" id="habit-time" class="input-field" value="08:00" required />
+          </label>
+          <label class="field">
+            <span>Duration (m)</span>
+            <input type="number" id="habit-duration" min="5" max="240" value="30" class="input-field" required />
+          </label>
+          <label class="field">
+            <span>Phase</span>
+            <select id="habit-phase" class="input-field">
+              <option value="morning">Morning</option>
+              <option value="afternoon">Afternoon</option>
+              <option value="evening">Evening</option>
+              <option value="night">Night</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          <span>Link to Subject (Optional)</span>
+          <select id="habit-subject" class="input-field"></select>
+        </label>
+        <div class="field">
+          <span>Repeat Days</span>
+          <div class="weekday-picker" id="habit-days-picker"></div>
+        </div>
+        <button type="submit" class="btn btn-primary full-width">Save Routine Habit</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Add / Edit Fixed Commitment -->
+  <div class="modal-backdrop hidden" id="commitment-modal">
+    <div class="modal glass-card">
+      <div class="panel-head">
+        <h3 id="commitment-modal-title">Add Fixed Busy Slot</h3>
+        <button class="icon-btn" data-close-modal="commitment-modal">✕</button>
+      </div>
+      <form id="commitment-form" class="stacked-form">
+        <input type="hidden" id="comm-edit-id" />
+        <label class="field">
+          <span>Title (Class, Work, Meal, Gym...)</span>
+          <input type="text" id="comm-title" class="input-field" placeholder="e.g., University Lecture / Work Shift" required />
+        </label>
+        <div class="form-row-3">
+          <label class="field">
+            <span>Start Time</span>
+            <input type="time" id="comm-start" class="input-field" value="09:00" required />
+          </label>
+          <label class="field">
+            <span>End Time</span>
+            <input type="time" id="comm-end" class="input-field" value="12:00" required />
+          </label>
+          <label class="field">
+            <span>Category</span>
+            <select id="comm-cat" class="input-field">
+              <option value="Class/Work">Class/Work</option>
+              <option value="Meal">Meal</option>
+              <option value="Health">Health</option>
+              <option value="Commute">Commute</option>
+              <option value="Personal">Personal</option>
+            </select>
+          </label>
+        </div>
+        <div class="field">
+          <span>Active Days</span>
+          <div class="weekday-picker" id="comm-days-picker"></div>
+        </div>
+        <button type="submit" class="btn btn-primary full-width">Save Fixed Commitment</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Edit Timeline Block -->
+  <div class="modal-backdrop hidden" id="block-modal">
+    <div class="modal glass-card">
+      <div class="panel-head">
+        <h3>Edit Timeline Block</h3>
+        <button class="icon-btn" data-close-modal="block-modal">✕</button>
+      </div>
+      <form id="block-edit-form" class="stacked-form">
+        <input type="hidden" id="blk-edit-id" />
+        <label class="field">
+          <span>Block Title</span>
+          <input type="text" id="blk-edit-title" class="input-field" required />
+        </label>
+        <div class="form-row-3">
+          <label class="field">
+            <span>Start Time</span>
+            <input type="time" id="blk-edit-time" class="input-field" required />
+          </label>
+          <label class="field">
+            <span>Duration (m)</span>
+            <input type="number" id="blk-edit-duration" min="5" max="480" class="input-field" required />
+          </label>
+          <label class="field">
+            <span>Type</span>
+            <select id="blk-edit-type" class="input-field">
+              <option value="deep">Deep Study</option>
+              <option value="routine">Routine</option>
+              <option value="break">Break</option>
+              <option value="fixed">Fixed / Busy</option>
+            </select>
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label class="field">
+            <span>Linked Subject</span>
+            <select id="blk-edit-subject" class="input-field"></select>
+          </label>
+          <label class="field">
+            <span>Tag Label</span>
+            <input type="text" id="blk-edit-tag" class="input-field" />
+          </label>
+        </div>
+        <button type="submit" class="btn btn-primary full-width">Update Time Block</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Add / Edit Custom Mentor -->
+  <div class="modal-backdrop hidden" id="mentor-modal">
+    <div class="modal glass-card">
+      <div class="panel-head">
+        <h3 id="mentor-modal-title">Create Custom AI Mentor</h3>
+        <button class="icon-btn" data-close-modal="mentor-modal">✕</button>
+      </div>
+      <form id="mentor-form" class="stacked-form">
+        <input type="hidden" id="mentor-edit-id" />
+        <div class="form-row-2">
+          <label class="field">
+            <span>Mentor Name</span>
+            <input type="text" id="mentor-name-inp" class="input-field" placeholder="e.g., Prof. Vikram Rao" required />
+          </label>
+          <label class="field">
+            <span>Avatar Emoji</span>
+            <input type="text" id="mentor-avatar-inp" class="input-field" value="🧠" maxlength="6" />
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label class="field">
+            <span>Role / Title</span>
+            <input type="text" id="mentor-role-inp" class="input-field" placeholder="e.g., Exam &amp; Speed Coach" required />
+          </label>
+          <label class="field">
+            <span>Specialty</span>
+            <input type="text" id="mentor-spec-inp" class="input-field" placeholder="e.g., Physics, Time Boxing" required />
+          </label>
+        </div>
+        <label class="field">
+          <span>Coaching Style</span>
+          <input type="text" id="mentor-style-inp" class="input-field" placeholder="e.g., Direct, tactical, daily accountability" />
+        </label>
+        <label class="field">
+          <span>Playbook Rules (one per line)</span>
+          <textarea id="mentor-playbook-inp" class="input-field" rows="3" placeholder="Rule 1&#10;Rule 2"></textarea>
+        </label>
+        <div class="form-row-2">
+          <button type="submit" class="btn btn-primary full-width">Save Mentor</button>
+          <button type="button" class="btn btn-ghost full-width hidden" id="delete-mentor-btn">Delete Mentor</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Add / Edit Custom Career Field -->
+  <div class="modal-backdrop hidden" id="field-modal">
+    <div class="modal glass-card">
+      <div class="panel-head">
+        <h3 id="field-modal-title">Add Custom Career / Study Field</h3>
+        <button class="icon-btn" data-close-modal="field-modal">✕</button>
+      </div>
+      <form id="field-form" class="stacked-form">
+        <input type="hidden" id="field-edit-id" />
+        <div class="form-row-2">
+          <label class="field">
+            <span>Field Name</span>
+            <input type="text" id="field-name-inp" class="input-field" placeholder="e.g., Full-Stack Indie SaaS" required />
+          </label>
+          <label class="field">
+            <span>Icon</span>
+            <input type="text" id="field-icon-inp" class="input-field" value="🎯" maxlength="6" />
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label class="field">
+            <span>Demand / Outlook</span>
+            <input type="text" id="field-demand-inp" class="input-field" value="High Growth" />
+          </label>
+          <label class="field">
+            <span>Compensation / Outcome</span>
+            <input type="text" id="field-salary-inp" class="input-field" value="Competitive" />
+          </label>
+        </div>
+        <label class="field">
+          <span>Day in the Life</span>
+          <input type="text" id="field-day-inp" class="input-field" required />
+        </label>
+        <label class="field">
+          <span>First 90 Days Plan</span>
+          <input type="text" id="field-90-inp" class="input-field" required />
+        </label>
+        <button type="submit" class="btn btn-primary full-width">Save Field</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Add Flashcard -->
+  <div class="modal-backdrop hidden" id="flashcard-modal">
+    <div class="modal glass-card">
+      <div class="panel-head">
+        <h3>Add Custom Flashcard</h3>
+        <button class="icon-btn" data-close-modal="flashcard-modal">✕</button>
+      </div>
+      <form id="flashcard-form" class="stacked-form">
+        <label class="field">
+          <span>Subject</span>
+          <select id="fc-new-subject" class="input-field"></select>
+        </label>
+        <label class="field">
+          <span>Question / Prompt</span>
+          <textarea id="fc-new-q" class="input-field" rows="2" required></textarea>
+        </label>
+        <label class="field">
+          <span>Answer / Explanation</span>
+          <textarea id="fc-new-a" class="input-field" rows="3" required></textarea>
+        </label>
+        <button type="submit" class="btn btn-primary full-width">Save Flashcard</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Profile, Time Customization, AI Engine & Server Backup -->
+  <div class="modal-backdrop hidden" id="api-modal">
+    <div class="modal glass-card modal-lg">
+      <div class="panel-head">
+        <h3>Profile, Theme, AI Engine &amp; Backend Backup</h3>
+        <button class="icon-btn" data-close-modal="api-modal">✕</button>
+      </div>
+      <form id="profile-settings-form" class="stacked-form">
+        <div class="form-row-3">
+          <label class="field">
+            <span>Your Name</span>
+            <input type="text" id="pref-user-name" class="input-field" value="Scholar" />
+          </label>
+          <label class="field">
+            <span>Daily Focus Goal (m)</span>
+            <input type="number" id="pref-daily-goal" min="30" max="720" value="180" class="input-field" />
+          </label>
+          <label class="field">
+            <span>Custom Accent Color</span>
+            <input type="color" id="pref-custom-accent" class="input-field color-input" value="#8b5cf6" />
+          </label>
+        </div>
+        <div class="form-row-2">
+          <button type="submit" class="btn btn-primary">Save Profile Settings</button>
+          <button type="button" class="btn btn-ghost" id="reset-accent-btn">Reset Theme Accent</button>
+        </div>
+      </form>
+
+      <div class="divider"></div>
+      <p class="muted" style="font-size:0.84rem;">Optional live Gemini API key (sent per-request or stored locally) to power Mentor Chat &amp; Day Planning with Gemini 2.5 Flash alongside Smart Local AI.</p>
+      <form id="api-settings-form" class="stacked-form">
+        <label class="field">
+          <span>Gemini API Key (Optional)</span>
+          <input type="password" id="gemini-api-key-input" class="input-field" placeholder="AIza..." />
+        </label>
+        <div class="form-row-2">
+          <button type="submit" class="btn btn-primary">Save API Key</button>
+          <button type="button" class="btn btn-ghost" id="clear-api-key-btn">Use Local AI Only</button>
+        </div>
+      </form>
+
+      <div class="divider"></div>
+      <div class="panel-head" style="margin-bottom:8px;">
+        <h4>Server Database &amp; Backup</h4>
+        <span class="muted" id="server-db-path-label" style="font-size:0.75rem;"></span>
+      </div>
+      <div class="form-row-3">
+        <button type="button" class="btn btn-ghost" id="download-backup-btn">⬇ Export JSON</button>
+        <label class="btn btn-ghost" style="cursor:pointer;">
+          ⬆ Import JSON
+          <input type="file" id="restore-backup-input" accept="application/json" hidden />
+        </label>
+        <button type="button" class="btn btn-ghost danger-btn" id="reset-all-data-btn">↺ Factory Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <script defer src="data.js"></script>
+  <script defer src="ai_engine.js"></script>
+  <script defer src="app.js"></script>
+</body>
+</html>
