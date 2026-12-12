@@ -422,7 +422,10 @@ def _flutter_test_impl(ctx):
     fonts_conf = ctx.actions.declare_file(ctx.label.name + ".fonts.conf")
     ctx.actions.write(fonts_conf, _FONTS_CONF)
 
-    # The launcher: flutter_tester as flutter_tester_device.dart starts it,
+    # The launcher: flutter_tester as flutter_tester_device.dart starts it
+    # (`--enable-dart-profiling` among its flags: the tool passes it to
+    # every test, and a test that traces allocations through the VM
+    # service crashes a VM whose profiler is off),
     # from the runfiles tree's root. FLUTTER_ROOT is the tree's root too: the
     # repository's layout, where flutter_goldens (the framework's test
     # configuration) places a test's goldens directory relative to the root
@@ -510,6 +513,7 @@ exec "$root/{flutter_tester}" \\
   --enable-checked-mode \\
   --verify-entry-points \\
   {renderer_flags} \\
+  --enable-dart-profiling \\
   --non-interactive \\
   --use-test-fonts \\
   --disable-asset-fonts \\
