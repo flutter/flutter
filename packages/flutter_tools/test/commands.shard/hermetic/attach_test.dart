@@ -17,6 +17,7 @@ import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/net.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/process.dart';
 import 'package:flutter_tools/src/base/signals.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/build_info.dart';
@@ -43,6 +44,7 @@ import 'package:flutter_tools/src/project.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/run_hot.dart';
 import 'package:flutter_tools/src/web/web_device.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:multicast_dns/multicast_dns.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -114,9 +116,23 @@ void main() {
           terminal: terminal,
         );
 
+    _TestAttachCommandContext createAttachContext({
+      Logger? loggerOverride,
+      ProcessManager? processManager,
+    }) => _TestAttachCommandContext(
+      assetBundleFactory: _FakeAssetBundleFactory(),
+      buildSystem: buildSystem,
+      buildTargets: const BuildTargetsImpl(),
+      deviceManager: testDeviceManager,
+      devtoolsLauncher: FakeDevtoolsLauncher(),
+      toolContext: createToolContext(
+        loggerOverride: loggerOverride,
+        processManager: processManager,
+      ),
+    );
+
     TestFlutterCommandRunner createCommandRunner(AttachCommand command) =>
-        TestFlutterCommandRunner(deviceManager: testDeviceManager, toolContext: command.toolContext)
-          ..addCommand(command);
+        createTestCommandRunner(command) as TestFlutterCommandRunner;
 
     setUp(() {
       Cache.disableLocking();
@@ -200,15 +216,7 @@ void main() {
         final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
         await createCommandRunner(
-          AttachCommand(
-            buildSystem: buildSystem,
-            assetBundleFactory: _FakeAssetBundleFactory(),
-            buildTargets: const BuildTargetsImpl(),
-            devtoolsLauncher: FakeDevtoolsLauncher(),
-            xcode: null,
-            context: TestFlutterCommandContext(toolContext: createToolContext()),
-            hotRunnerFactory: hotRunnerFactory,
-          ),
+          AttachCommand(context: createAttachContext(), hotRunnerFactory: hotRunnerFactory),
         ).run(<String>['attach']);
 
         await completer.future;
@@ -270,15 +278,7 @@ void main() {
         final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
         await createCommandRunner(
-          AttachCommand(
-            buildSystem: buildSystem,
-            assetBundleFactory: _FakeAssetBundleFactory(),
-            buildTargets: const BuildTargetsImpl(),
-            devtoolsLauncher: FakeDevtoolsLauncher(),
-            xcode: null,
-            context: TestFlutterCommandContext(toolContext: createToolContext()),
-            hotRunnerFactory: hotRunnerFactory,
-          ),
+          AttachCommand(context: createAttachContext(), hotRunnerFactory: hotRunnerFactory),
         ).run(<String>['attach']);
         await completer.future;
         await Future.wait<void>(<Future<void>>[
@@ -345,14 +345,7 @@ void main() {
 
         await createCommandRunner(
           AttachCommand(
-            buildSystem: buildSystem,
-            assetBundleFactory: _FakeAssetBundleFactory(),
-            buildTargets: const BuildTargetsImpl(),
-            devtoolsLauncher: FakeDevtoolsLauncher(),
-            xcode: null,
-            context: TestFlutterCommandContext(
-              toolContext: createToolContext(processManager: FakeProcessManager.empty()),
-            ),
+            context: createAttachContext(processManager: FakeProcessManager.empty()),
             hotRunnerFactory: hotRunnerFactory,
           ),
         ).run(<String>[
@@ -419,15 +412,7 @@ void main() {
         final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
         await createCommandRunner(
-          AttachCommand(
-            buildSystem: buildSystem,
-            assetBundleFactory: _FakeAssetBundleFactory(),
-            buildTargets: const BuildTargetsImpl(),
-            devtoolsLauncher: FakeDevtoolsLauncher(),
-            xcode: null,
-            context: TestFlutterCommandContext(toolContext: createToolContext()),
-            hotRunnerFactory: hotRunnerFactory,
-          ),
+          AttachCommand(context: createAttachContext(), hotRunnerFactory: hotRunnerFactory),
         ).run(<String>['attach']);
         await fakeLogReader.dispose();
 
@@ -498,15 +483,7 @@ void main() {
         final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
         await createCommandRunner(
-          AttachCommand(
-            buildSystem: buildSystem,
-            assetBundleFactory: _FakeAssetBundleFactory(),
-            buildTargets: const BuildTargetsImpl(),
-            devtoolsLauncher: FakeDevtoolsLauncher(),
-            xcode: null,
-            context: TestFlutterCommandContext(toolContext: createToolContext()),
-            hotRunnerFactory: hotRunnerFactory,
-          ),
+          AttachCommand(context: createAttachContext(), hotRunnerFactory: hotRunnerFactory),
         ).run(<String>['attach']);
         await fakeLogReader.dispose();
 
@@ -586,15 +563,7 @@ void main() {
         final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
         await createCommandRunner(
-          AttachCommand(
-            buildSystem: buildSystem,
-            assetBundleFactory: _FakeAssetBundleFactory(),
-            buildTargets: const BuildTargetsImpl(),
-            devtoolsLauncher: FakeDevtoolsLauncher(),
-            xcode: null,
-            context: TestFlutterCommandContext(toolContext: createToolContext()),
-            hotRunnerFactory: hotRunnerFactory,
-          ),
+          AttachCommand(context: createAttachContext(), hotRunnerFactory: hotRunnerFactory),
         ).run(<String>['attach', '--debug-port', '123']);
         await fakeLogReader.dispose();
 
@@ -674,15 +643,7 @@ void main() {
         final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
         await createCommandRunner(
-          AttachCommand(
-            buildSystem: buildSystem,
-            assetBundleFactory: _FakeAssetBundleFactory(),
-            buildTargets: const BuildTargetsImpl(),
-            devtoolsLauncher: FakeDevtoolsLauncher(),
-            xcode: null,
-            context: TestFlutterCommandContext(toolContext: createToolContext()),
-            hotRunnerFactory: hotRunnerFactory,
-          ),
+          AttachCommand(context: createAttachContext(), hotRunnerFactory: hotRunnerFactory),
         ).run(<String>['attach', '--debug-url', 'https://0.0.0.0:123']);
         await fakeLogReader.dispose();
 
@@ -712,16 +673,8 @@ void main() {
             completer.complete();
           }
         });
-        final Future<void> task = createCommandRunner(
-          AttachCommand(
-            buildSystem: buildSystem,
-            assetBundleFactory: _FakeAssetBundleFactory(),
-            buildTargets: const BuildTargetsImpl(),
-            devtoolsLauncher: FakeDevtoolsLauncher(),
-            xcode: null,
-            context: TestFlutterCommandContext(toolContext: createToolContext()),
-          ),
-        ).run(<String>['attach']);
+        final Future<void> task = createCommandRunner(AttachCommand(context: createAttachContext()))
+            .run(<String>['attach']);
         await completer.future;
 
         expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
@@ -744,16 +697,9 @@ void main() {
         };
         testDeviceManager.devices = <Device>[device];
         expect(
-          () => createCommandRunner(
-            AttachCommand(
-              buildSystem: buildSystem,
-              assetBundleFactory: _FakeAssetBundleFactory(),
-              buildTargets: const BuildTargetsImpl(),
-              devtoolsLauncher: FakeDevtoolsLauncher(),
-              xcode: null,
-              context: TestFlutterCommandContext(toolContext: createToolContext()),
-            ),
-          ).run(<String>['attach']),
+          () =>
+              createCommandRunner(AttachCommand(context: createAttachContext()))
+                  .run(<String>['attach']),
           throwsToolExit(),
         );
       });
@@ -783,12 +729,7 @@ void main() {
         final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
         final command = AttachCommand(
-          buildSystem: buildSystem,
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          context: TestFlutterCommandContext(toolContext: createToolContext()),
-          xcode: null,
+          context: createAttachContext(),
           hotRunnerFactory: hotRunnerFactory,
         );
         await createCommandRunner(command).run(<String>[
@@ -821,14 +762,7 @@ void main() {
       test('exits when ipv6 is specified and debug-port is not on non-iOS device', () async {
         testDeviceManager.devices = <Device>[device];
 
-        final command = AttachCommand(
-          buildSystem: buildSystem,
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          xcode: null,
-          context: TestFlutterCommandContext(toolContext: createToolContext()),
-        );
+        final command = AttachCommand(context: createAttachContext());
         await expectLater(
           createCommandRunner(command).run(<String>['attach', '--ipv6']),
           throwsToolExit(
@@ -880,15 +814,7 @@ void main() {
         final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
 
         await createCommandRunner(
-          AttachCommand(
-            buildSystem: buildSystem,
-            assetBundleFactory: _FakeAssetBundleFactory(),
-            buildTargets: const BuildTargetsImpl(),
-            devtoolsLauncher: FakeDevtoolsLauncher(),
-            xcode: null,
-            context: TestFlutterCommandContext(toolContext: createToolContext()),
-            hotRunnerFactory: hotRunnerFactory,
-          ),
+          AttachCommand(context: createAttachContext(), hotRunnerFactory: hotRunnerFactory),
         ).run(<String>['attach', '--ipv6']);
         await completer.future;
 
@@ -910,14 +836,7 @@ void main() {
         };
         testDeviceManager.devices = <Device>[device];
 
-        final command = AttachCommand(
-          buildSystem: buildSystem,
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          xcode: null,
-          context: TestFlutterCommandContext(toolContext: createToolContext()),
-        );
+        final command = AttachCommand(context: createAttachContext());
         await expectLater(
           createCommandRunner(command).run(<String>['attach', '--vm-service-port', '100']),
           throwsToolExit(
@@ -956,16 +875,8 @@ void main() {
             completer.complete();
           }
         });
-        final Future<void> task = createCommandRunner(
-          AttachCommand(
-            buildSystem: buildSystem,
-            assetBundleFactory: _FakeAssetBundleFactory(),
-            buildTargets: const BuildTargetsImpl(),
-            devtoolsLauncher: FakeDevtoolsLauncher(),
-            xcode: null,
-            context: TestFlutterCommandContext(toolContext: createToolContext()),
-          ),
-        ).run(<String>['attach', '--debug-port', '$devicePort']);
+        final Future<void> task = createCommandRunner(AttachCommand(context: createAttachContext()))
+            .run(<String>['attach', '--debug-port', '$devicePort']);
         await completer.future;
 
         expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
@@ -991,16 +902,8 @@ void main() {
             completer.complete();
           }
         });
-        final Future<void> task = createCommandRunner(
-          AttachCommand(
-            buildSystem: buildSystem,
-            assetBundleFactory: _FakeAssetBundleFactory(),
-            buildTargets: const BuildTargetsImpl(),
-            devtoolsLauncher: FakeDevtoolsLauncher(),
-            xcode: null,
-            context: TestFlutterCommandContext(toolContext: createToolContext()),
-          ),
-        ).run(<String>['attach', '--debug-port', '$devicePort', '--ipv6']);
+        final Future<void> task = createCommandRunner(AttachCommand(context: createAttachContext()))
+            .run(<String>['attach', '--debug-port', '$devicePort', '--ipv6']);
         await completer.future;
 
         expect(portForwarder.forwardedPorts, <TypeMatcher<ForwardedPort>>[
@@ -1026,17 +929,8 @@ void main() {
             completer.complete();
           }
         });
-        final Future<void> task =
-            createCommandRunner(
-              AttachCommand(
-                buildSystem: buildSystem,
-                assetBundleFactory: _FakeAssetBundleFactory(),
-                buildTargets: const BuildTargetsImpl(),
-                devtoolsLauncher: FakeDevtoolsLauncher(),
-                xcode: null,
-                context: TestFlutterCommandContext(toolContext: createToolContext()),
-              ),
-            ).run(<String>[
+        final Future<void> task = createCommandRunner(AttachCommand(context: createAttachContext()))
+            .run(<String>[
               'attach',
               '--debug-port',
               '$devicePort',
@@ -1067,17 +961,8 @@ void main() {
             completer.complete();
           }
         });
-        final Future<void> task =
-            createCommandRunner(
-              AttachCommand(
-                buildSystem: buildSystem,
-                assetBundleFactory: _FakeAssetBundleFactory(),
-                buildTargets: const BuildTargetsImpl(),
-                devtoolsLauncher: FakeDevtoolsLauncher(),
-                xcode: null,
-                context: TestFlutterCommandContext(toolContext: createToolContext()),
-              ),
-            ).run(<String>[
+        final Future<void> task = createCommandRunner(AttachCommand(context: createAttachContext()))
+            .run(<String>[
               'attach',
               '--debug-port',
               '$devicePort',
@@ -1131,14 +1016,9 @@ void main() {
         final hotRunnerFactory = FakeHotRunnerFactory()..hotRunner = hotRunner;
         await createCommandRunner(
           AttachCommand(
-            assetBundleFactory: _FakeAssetBundleFactory(),
-            buildSystem: buildSystem,
-            buildTargets: const BuildTargetsImpl(),
-            devtoolsLauncher: FakeDevtoolsLauncher(),
+            context: createAttachContext(),
             hotRunnerFactory: hotRunnerFactory,
             httpClientFactory: httpClientFactory,
-            context: TestFlutterCommandContext(toolContext: createToolContext()),
-            xcode: null,
           ),
         ).run(<String>['attach', ...args]);
         return hotRunnerFactory.devices.single.vmServiceUri!;
@@ -1284,16 +1164,7 @@ void main() {
 
     test('exits when no device connected', () async {
       final bufferLogger = BufferLogger.test();
-      final command = AttachCommand(
-        buildSystem: buildSystem,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        xcode: null,
-        context: TestFlutterCommandContext(
-          toolContext: createToolContext(loggerOverride: bufferLogger),
-        ),
-      );
+      final command = AttachCommand(context: createAttachContext(loggerOverride: bufferLogger));
       await expectLater(createCommandRunner(command).run(<String>['attach']), throwsToolExit());
       expect(bufferLogger.statusText, containsIgnoringWhitespace('No supported devices connected'));
     });
@@ -1302,16 +1173,8 @@ void main() {
       final device = FakeIOSDevice();
       testDeviceManager.devices = <Device>[device];
       expect(
-        createCommandRunner(
-          AttachCommand(
-            buildSystem: buildSystem,
-            assetBundleFactory: _FakeAssetBundleFactory(),
-            buildTargets: const BuildTargetsImpl(),
-            devtoolsLauncher: FakeDevtoolsLauncher(),
-            xcode: null,
-            context: TestFlutterCommandContext(toolContext: createToolContext()),
-          ),
-        ).run(<String>['attach', '--device-user', '10']),
+        createCommandRunner(AttachCommand(context: createAttachContext()))
+            .run(<String>['attach', '--device-user', '10']),
         throwsToolExit(message: '--device-user is only supported for Android'),
       );
     });
@@ -1319,16 +1182,7 @@ void main() {
     test('exits when multiple devices connected', () async {
       final bufferLogger = BufferLogger.test();
       terminal = FakeTerminal(stdinHasTerminal: false);
-      final command = AttachCommand(
-        buildSystem: buildSystem,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        xcode: null,
-        context: TestFlutterCommandContext(
-          toolContext: createToolContext(loggerOverride: bufferLogger),
-        ),
-      );
+      final command = AttachCommand(context: createAttachContext(loggerOverride: bufferLogger));
       testDeviceManager.devices = <Device>[
         FakeAndroidDevice(id: 'xx1'),
         FakeAndroidDevice(id: 'yy2'),
@@ -1364,12 +1218,7 @@ void main() {
       testFileSystem.file('lib/main.dart').createSync();
 
       final command = AttachCommand(
-        buildSystem: buildSystem,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        context: TestFlutterCommandContext(toolContext: createToolContext()),
-        xcode: null,
+        context: createAttachContext(),
         hotRunnerFactory: hotRunnerFactory,
       );
       await expectLater(
@@ -1402,12 +1251,7 @@ void main() {
       testFileSystem.file('lib/main.dart').createSync();
 
       final command = AttachCommand(
-        buildSystem: buildSystem,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        context: TestFlutterCommandContext(toolContext: createToolContext()),
-        xcode: null,
+        context: createAttachContext(),
         hotRunnerFactory: hotRunnerFactory,
       );
       await expectLater(
@@ -1440,12 +1284,7 @@ void main() {
       testFileSystem.file('lib/main.dart').createSync();
 
       final command = AttachCommand(
-        buildSystem: buildSystem,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        context: TestFlutterCommandContext(toolContext: createToolContext()),
-        xcode: null,
+        context: createAttachContext(),
         hotRunnerFactory: hotRunnerFactory,
       );
       await expectLater(
@@ -1479,12 +1318,7 @@ void main() {
       testFileSystem.file('lib/main.dart').createSync();
 
       final command = AttachCommand(
-        buildSystem: buildSystem,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        context: TestFlutterCommandContext(toolContext: createToolContext()),
-        xcode: null,
+        context: createAttachContext(),
         hotRunnerFactory: hotRunnerFactory,
       );
       await expectLater(
@@ -1521,12 +1355,7 @@ void main() {
         testFileSystem.file('lib/main.dart').createSync();
 
         final command = AttachCommand(
-          buildSystem: buildSystem,
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
-          context: TestFlutterCommandContext(toolContext: createToolContext()),
-          xcode: null,
+          context: createAttachContext(),
           hotRunnerFactory: hotRunnerFactory,
         );
         await createCommandRunner(command).run(<String>['attach', '--verbose']);
@@ -1547,18 +1376,8 @@ void main() {
         final device = FakeIOSSimulator();
         testDeviceManager.devices = <Device>[device];
         FakeAsync().run((FakeAsync fakeAsync) {
-          createCommandRunner(
-            AttachCommand(
-              buildSystem: buildSystem,
-              assetBundleFactory: _FakeAssetBundleFactory(),
-              buildTargets: const BuildTargetsImpl(),
-              devtoolsLauncher: FakeDevtoolsLauncher(),
-              xcode: null,
-              context: TestFlutterCommandContext(
-                toolContext: createToolContext(loggerOverride: logger),
-              ),
-            ),
-          ).run(<String>['attach']);
+          createCommandRunner(AttachCommand(context: createAttachContext(loggerOverride: logger)))
+              .run(<String>['attach']);
 
           logger.expectedWarning =
               'The Dart VM Service was not discovered after 30 seconds. '
@@ -1575,14 +1394,7 @@ void main() {
     });
 
     test('preserves expected hidden and visible options across verboseHelp modes', () {
-      final defaultCommand = AttachCommand(
-        buildSystem: buildSystem,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        xcode: null,
-        context: TestFlutterCommandContext(toolContext: createToolContext()),
-      );
+      final defaultCommand = AttachCommand(context: createAttachContext());
 
       final visibleByDefault = <String>{
         for (final entry in defaultCommand.argParser.options.entries)
@@ -1640,15 +1452,7 @@ void main() {
         ]),
       );
 
-      final verboseCommand = AttachCommand(
-        buildSystem: buildSystem,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        xcode: null,
-        context: TestFlutterCommandContext(toolContext: createToolContext()),
-        verboseHelp: true,
-      );
+      final verboseCommand = AttachCommand(context: createAttachContext(), verboseHelp: true);
       final hiddenInVerboseMode = <String>{
         for (final entry in verboseCommand.argParser.options.entries)
           if (entry.value.hide) entry.key,
@@ -1676,14 +1480,9 @@ void main() {
         testDeviceManager.devices = <Device>[device];
 
         final command = _TestAttachCommand(
-          assetBundleFactory: _FakeAssetBundleFactory(),
-          buildSystem: buildSystem,
-          buildTargets: const BuildTargetsImpl(),
-          devtoolsLauncher: FakeDevtoolsLauncher(),
+          context: createAttachContext(),
           hotRunnerFactory: hotRunnerFactory,
           residentCompilerFactory: customCompilerFactory,
-          context: TestFlutterCommandContext(toolContext: createToolContext()),
-          xcode: null,
         );
         await createCommandRunner(command).run(<String>['attach']);
 
@@ -1711,15 +1510,8 @@ void main() {
       testDeviceManager.devices = <Device>[webDevice];
 
       final command = AttachCommand(
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        buildSystem: buildSystem,
-        buildTargets: const BuildTargetsImpl(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
+        context: createAttachContext(processManager: FakeProcessManager.any()),
         hotRunnerFactory: hotRunnerFactory,
-        context: TestFlutterCommandContext(
-          toolContext: createToolContext(processManager: FakeProcessManager.any()),
-        ),
-        xcode: null,
       );
 
       await expectLater(
@@ -2376,6 +2168,56 @@ class SlowWarningCallbackBufferLogger extends BufferLogger {
   }
 }
 
+class _TestAttachCommandContext extends TestTargetDevicesCommandContext
+    implements AttachCommandContext {
+  _TestAttachCommandContext({
+    required this.assetBundleFactory,
+    required this.buildSystem,
+    required this.buildTargets,
+    required super.deviceManager,
+    required this.devtoolsLauncher,
+    required ToolContext super.toolContext,
+  });
+
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory = _FakeApplicationPackageFactory();
+
+  @override
+  Artifacts get artifacts => toolContext.artifacts;
+
+  @override
+  final AssetBundleFactory assetBundleFactory;
+
+  @override
+  final BuildSystem buildSystem;
+
+  @override
+  final BuildTargets buildTargets;
+
+  @override
+  final DevtoolsLauncher devtoolsLauncher;
+
+  @override
+  FlutterHookRunner? get flutterHookRunner => null;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  ShutdownHooks get shutdownHooks => toolContext.shutdownHooks;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
+
+  @override
+  late final VisualStudio visualStudio = VisualStudio(toolContext: toolContext);
+
+  @override
+  late final Xcode xcode = FakeXcode();
+}
+
+class _FakeApplicationPackageFactory extends Fake implements ApplicationPackageFactory {}
+
 class _FakeAssetBundleFactory extends Fake implements AssetBundleFactory {
   @override
   AssetBundle createBundle() => AssetBundleFactory.defaultInstance(
@@ -2392,12 +2234,7 @@ class _CustomResidentCompilerFactory extends ResidentCompilerFactory {
 
 class _TestAttachCommand extends AttachCommand {
   _TestAttachCommand({
-    required super.assetBundleFactory,
-    required super.buildSystem,
-    required super.buildTargets,
-    required super.devtoolsLauncher,
     required super.context,
-    required super.xcode,
     required this.residentCompilerFactory,
     super.hotRunnerFactory,
   });

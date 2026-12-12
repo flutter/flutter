@@ -19,9 +19,9 @@ import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/proxied_devices/devices.dart';
 import 'package:flutter_tools/src/vmservice.dart';
 import 'package:test/fake.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -80,16 +80,16 @@ void main() {
     test('can list devices', () async {
       daemon = Daemon(
         serverDaemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        toolContext: toolContext,
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          featureFlags: TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       fakeDevice = FakeAndroidDevice();
       final discoverer = FakePollingDeviceDiscovery();
@@ -110,16 +110,16 @@ void main() {
     test('calls supportsRuntimeMode', () async {
       daemon = Daemon(
         serverDaemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        toolContext: toolContext,
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          featureFlags: TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       fakeDevice = FakeAndroidDevice();
       final discoverer = FakePollingDeviceDiscovery();
@@ -139,16 +139,16 @@ void main() {
     test('redirects logs', () async {
       daemon = Daemon(
         serverDaemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        toolContext: toolContext,
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          featureFlags: TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       fakeDevice = FakeAndroidDevice();
       final discoverer = FakePollingDeviceDiscovery();
@@ -179,16 +179,16 @@ void main() {
     test('starts and stops app', () async {
       daemon = Daemon(
         serverDaemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        toolContext: toolContext,
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          featureFlags: TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       fakeDevice = FakeAndroidDevice();
       final discoverer = FakePollingDeviceDiscovery();
@@ -239,16 +239,16 @@ void main() {
     test('takes screenshot', () async {
       daemon = Daemon(
         serverDaemonConnection,
-        analytics: const NoOpAnalytics(),
-        applicationPackageFactory: applicationPackageFactory,
-        assetBundleFactory: _FakeAssetBundleFactory(),
-        devtoolsLauncher: FakeDevtoolsLauncher(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        buildTargets: const BuildTargetsImpl(),
-        toolContext: toolContext,
-        xcode: null,
+        context: TestAppDaemonContext(
+          applicationPackageFactory: applicationPackageFactory,
+          assetBundleFactory: _FakeAssetBundleFactory(),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          buildTargets: const BuildTargetsImpl(),
+          devtoolsLauncher: FakeDevtoolsLauncher(),
+          featureFlags: TestFeatureFlags(),
+          toolContext: toolContext,
+        ),
         notifyingLogger: notifyingLogger,
-        featureFlags: TestFeatureFlags(),
       );
       fakeDevice = FakeAndroidDevice();
       final discoverer = FakePollingDeviceDiscovery();

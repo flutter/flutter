@@ -13,9 +13,9 @@ import 'package:flutter_tools/src/flutter_application_package.dart';
 import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:test/fake.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fakes.dart'
     show FakeDevtoolsLauncher, FakePlistParser, FakeToolContext, TestFeatureFlags;
 import '../../src/test_build_system.dart';
@@ -30,22 +30,22 @@ void main() {
     final bindPorts = <int>[];
 
     final server = DaemonServer(
-      analytics: const NoOpAnalytics(),
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templateLocator: const TemplateLocator(flutterRoot: ''),
+      context: TestAppDaemonContext(
+        applicationPackageFactory: FlutterApplicationPackageFactory(
+          androidSdkBuilder: () => null,
+          plistParserBuilder: FakePlistParser.new,
+          templateLocator: const TemplateLocator(flutterRoot: ''),
+          toolContext: FakeToolContext(),
+        ),
+        assetBundleFactory: _FakeAssetBundleFactory(),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        buildTargets: const BuildTargetsImpl(),
+        devtoolsLauncher: FakeDevtoolsLauncher(),
+        featureFlags: TestFeatureFlags(),
         toolContext: FakeToolContext(),
       ),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(),
-      xcode: null,
       port: 123,
       logger: logger,
-      featureFlags: TestFeatureFlags(),
       bind: (Object? address, int port) async {
         bindCalledTimes++;
         bindAddresses.add(address);
@@ -68,22 +68,22 @@ void main() {
     final bindPorts = <int>[];
 
     final server = DaemonServer(
-      analytics: const NoOpAnalytics(),
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templateLocator: const TemplateLocator(flutterRoot: ''),
+      context: TestAppDaemonContext(
+        applicationPackageFactory: FlutterApplicationPackageFactory(
+          androidSdkBuilder: () => null,
+          plistParserBuilder: FakePlistParser.new,
+          templateLocator: const TemplateLocator(flutterRoot: ''),
+          toolContext: FakeToolContext(),
+        ),
+        assetBundleFactory: _FakeAssetBundleFactory(),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        buildTargets: const BuildTargetsImpl(),
+        devtoolsLauncher: FakeDevtoolsLauncher(),
+        featureFlags: TestFeatureFlags(),
         toolContext: FakeToolContext(),
       ),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(),
-      xcode: null,
       port: 123,
       logger: logger,
-      featureFlags: TestFeatureFlags(),
       bind: (Object? address, int port) async {
         bindCalledTimes++;
         bindAddresses.add(address);
@@ -105,22 +105,22 @@ void main() {
     final logger = BufferLogger.test();
 
     final server = DaemonServer(
-      analytics: const NoOpAnalytics(),
-      applicationPackageFactory: FlutterApplicationPackageFactory(
-        androidSdkBuilder: () => null,
-        plistParserBuilder: FakePlistParser.new,
-        templateLocator: const TemplateLocator(flutterRoot: ''),
+      context: TestAppDaemonContext(
+        applicationPackageFactory: FlutterApplicationPackageFactory(
+          androidSdkBuilder: () => null,
+          plistParserBuilder: FakePlistParser.new,
+          templateLocator: const TemplateLocator(flutterRoot: ''),
+          toolContext: FakeToolContext(),
+        ),
+        assetBundleFactory: _FakeAssetBundleFactory(),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        buildTargets: const BuildTargetsImpl(),
+        devtoolsLauncher: FakeDevtoolsLauncher(),
+        featureFlags: TestFeatureFlags(),
         toolContext: FakeToolContext(),
       ),
-      assetBundleFactory: _FakeAssetBundleFactory(),
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      buildTargets: const BuildTargetsImpl(),
-      devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: FakeToolContext(),
-      xcode: null,
       port: 123,
       logger: logger,
-      featureFlags: TestFeatureFlags(),
       bind: (Object? address, int port) async => socket,
     );
 
