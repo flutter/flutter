@@ -108,6 +108,10 @@ impeller_component("impeller_unittests") {
     deps += [ "//flutter/impeller/renderer/backend/gles:gles_unittests" ]
   }
 
+  if (impeller_enable_vulkan && impeller_enable_opengles) {
+    deps += [ "//flutter/impeller/toolkit/glvk:glvk_unittests" ]
+  }
+
   if (glfw_vulkan_library != "") {
     deps += [
       "//flutter/third_party/swiftshader",
