@@ -773,7 +773,8 @@ interface class SkiaGoldClient {
     // LUCI sets LOGDOG_STREAM_PREFIX to `buildbucket/<host>/<build ID>`,
     // optionally followed by more path segments.
     final String logdogPrefix = _environment['LOGDOG_STREAM_PREFIX']!;
-    final RegExpMatch? buildId = RegExp(r'^buildbucket/[^/]+/(\d+)(/|$)').firstMatch(logdogPrefix);
+    final RegExpMatch? buildId = RegExp(r'^buildbucket/[^/]+/(\d+)(?:/|$)')
+        .firstMatch(logdogPrefix);
     if (buildId == null) {
       throw StateError(
         'Could not find the Buildbucket build ID in LOGDOG_STREAM_PREFIX: $logdogPrefix',
