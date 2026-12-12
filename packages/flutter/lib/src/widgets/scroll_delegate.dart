@@ -870,7 +870,7 @@ class _SelectionKeepAliveState extends State<_SelectionKeepAlive>
     selectable.addListener(attachment);
     _selectableAttachments ??= <Selectable, VoidCallback>{};
     _selectableAttachments![selectable] = attachment;
-    _registrar!.add(selectable);
+    _registrar?.add(selectable);
     if (selectable.value.hasSelection) {
       _updateSelectablesWithSelections(selectable, add: true);
     }
@@ -884,7 +884,10 @@ class _SelectionKeepAliveState extends State<_SelectionKeepAlive>
     assert(_selectableAttachments!.containsKey(selectable));
     final VoidCallback attachment = _selectableAttachments!.remove(selectable)!;
     selectable.removeListener(attachment);
-    _registrar!.remove(selectable);
+    // The registrar can be null if this widget moved out of a selection
+    // container, in which case didChangeDependencies already removed the
+    // selectable from the old registrar.
+    _registrar?.remove(selectable);
     _updateSelectablesWithSelections(selectable, add: false);
   }
 
@@ -892,7 +895,7 @@ class _SelectionKeepAliveState extends State<_SelectionKeepAlive>
   void dispose() {
     if (_selectableAttachments != null) {
       for (final Selectable selectable in _selectableAttachments!.keys) {
-        _registrar!.remove(selectable);
+        _registrar?.remove(selectable);
         selectable.removeListener(_selectableAttachments![selectable]!);
       }
       _selectableAttachments = null;
