@@ -137,6 +137,7 @@ class ExtensionKernelCompiler {
 
       return await _fileSystem.runLocked<CompiledExtensionKernel>(
         lockPath: '${dillFile.path}$_kLockFileSuffix',
+        platform: _platform,
         logger: _logger,
         scope: () async {
           final CompiledExtensionKernel? cachedKernel = _tryReuseCachedDill(
@@ -322,6 +323,7 @@ class ExtensionKernelCompiler {
       _ensureCacheDirectoryWritable(dillFile);
       await _fileSystem.runLocked<void>(
         lockPath: '${dillFile.path}$_kLockFileSuffix',
+        platform: _platform,
         logger: _logger,
         scope: () async {
           ErrorHandlingFileSystem.noExitOnFailure(() {

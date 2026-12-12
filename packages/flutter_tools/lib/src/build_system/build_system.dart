@@ -20,7 +20,6 @@ import '../base/platform.dart';
 import '../base/utils.dart';
 import '../build_info.dart';
 import '../cache.dart';
-import '../context/android_context.dart' show AndroidSdkProvider;
 import '../convert.dart';
 import '../features.dart';
 import '../macos/xcode.dart';
@@ -103,12 +102,12 @@ class BuildSystemConfig {
 ///
 /// ### Targets should only depend on files that are provided as inputs
 ///
-/// Example: gen_snapshot must be provided as an input to the aot_snapshot
+/// Example: gen_snapshot must be provided as an input to the aot_elf
 /// build steps, even though it isn't a source file. This ensures that changes
 /// to the gen_snapshot binary (during a local engine build) correctly
 /// trigger a corresponding build update.
 ///
-/// Example: aot_snapshot has a dependency on the dill and packages file
+/// Example: aot_elf has a dependency on the dill and packages file
 /// produced by the kernel_snapshot step.
 ///
 /// ### Targets should declare all outputs produced
@@ -342,7 +341,7 @@ class CompositeTarget extends Target {
 ///        ..writeAsStringSync('non_debug');
 ///    }
 /// ```
-class Environment implements AndroidSdkProvider {
+class Environment implements AndroidSdkLocator {
   /// Create a new [Environment] object.
   ///
   /// [engineVersion] should be set to null for local engine builds.
@@ -1455,4 +1454,9 @@ enum InvalidatedReasonKind {
 
   /// The build key changed
   buildKeyChanged,
+}
+
+/// Provides access to [BuildSystem].
+abstract interface class BuildSystemProvider {
+  BuildSystem get buildSystem;
 }

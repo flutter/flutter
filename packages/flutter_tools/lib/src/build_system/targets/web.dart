@@ -41,7 +41,8 @@ import 'localizations.dart';
 import 'native_assets.dart';
 
 const String _kBundledFallbackRobotoFamily = 'Roboto';
-const String _kBundledFallbackRobotoAsset = 'fonts/fallback/Roboto-Regular.ttf';
+const String _kBundledFallbackRobotoFilename = 'Roboto-VariableFont_wdth,wght.ttf';
+const String _kBundledFallbackRobotoAsset = 'fonts/fallback/$_kBundledFallbackRobotoFilename';
 const String _kFontManifestJsonFile = 'FontManifest.json';
 const String _kLegacyWebDeprecationWarning =
     'dart:html, dart:js, and legacy JS interop libraries are deprecated and planned for removal '
@@ -1379,23 +1380,73 @@ class WebReleaseBundle extends Target {
       );
     }
 
-    // Copy the resolved web resources to the output directory.
+    _copyWebResources(environment, outputDirectory, resources);
+  }
+
+  /// Copies non-templated web resources into the build output directory,
+  /// throwing a [ToolExit] before copying if any file would overwrite a
+  /// generated Flutter asset.
+  void _copyWebResources(
+    Environment environment,
+    Directory assetsDirectory,
+    List<WebResource> resources,
+  ) {
+    final FileSystem fileSystem = environment.fileSystem;
+    final Directory outputDir = environment.resolvedOutputDir;
+    if (resources.isEmpty) {
+      environment.depFileService.writeToFile(
+        const Depfile(<File>[], <File>[]),
+        environment.buildDir.childFile('web_resources.d'),
+        writeEmpty: true,
+      );
+      return;
+    }
+
+    final String Function(String) normalizeKey =
+        (environment.platform.isWindows || environment.platform.isMacOS)
+        ? (String path) => path.toLowerCase()
+        : (String path) => path;
+
+    final generatedAssets = <String, String>{};
+    for (final File asset in assetsDirectory.listSync(recursive: true).whereType<File>()) {
+      final String relativePath = fileSystem.path.relative(asset.path, from: outputDir.path);
+      final String resourcePath = relativePath.replaceAll(fileSystem.path.separator, '/');
+      generatedAssets[normalizeKey(resourcePath)] = relativePath;
+    }
+
+    final collisions = <String>[];
+    for (final resource in resources) {
+      final String? generatedAsset = generatedAssets[normalizeKey(resource.relativePath)];
+      if (generatedAsset != null) {
+        final String sourcePath = fileSystem.path.relative(
+          resource.file.path,
+          from: environment.resolvedProjectDir.path,
+        );
+        collisions.add('  $sourcePath -> $generatedAsset');
+      }
+    }
+    if (collisions.isNotEmpty) {
+      collisions.sort();
+      throwToolExit(
+        'Web resources would overwrite generated Flutter assets:\n'
+        '${collisions.join('\n')}\n'
+        'Rename or remove these files in web/ and rebuild.',
+      );
+    }
+
     final copiedInputResourceFiles = <File>[];
     final outputResourcesFiles = <File>[];
-    for (final WebResource resource in resources) {
+    for (final resource in resources) {
       final File outputFile = fileSystem.file(
         fileSystem.path.joinAll(<String>[outputDir.path, ...resource.relativePath.split('/')]),
       );
-      if (!outputFile.parent.existsSync()) {
-        outputFile.parent.createSync(recursive: true);
-      }
+      outputFile.parent.createSync(recursive: true);
       copiedInputResourceFiles.add(resource.file);
       outputResourcesFiles.add(outputFile);
       resource.file.copySync(outputFile.path);
     }
-    final resourceFile = Depfile(copiedInputResourceFiles, outputResourcesFiles);
-    depfileService.writeToFile(
-      resourceFile,
+    environment.depFileService.writeToFile(
+      Depfile(copiedInputResourceFiles, outputResourcesFiles),
       environment.buildDir.childFile('web_resources.d'),
       writeEmpty: true,
     );
@@ -1498,7 +1549,7 @@ class WebReleaseBundle extends Target {
         'txt',
         'third_party',
         'fonts',
-        'Roboto-Regular.ttf',
+        _kBundledFallbackRobotoFilename,
       ),
     );
     if (!sourceRobotoFont.existsSync()) {
@@ -1508,7 +1559,12 @@ class WebReleaseBundle extends Target {
     manifestJson.add(<String, Object>{
       'family': _kBundledFallbackRobotoFamily,
       'fonts': <Map<String, String>>[
-        <String, String>{'asset': _kBundledFallbackRobotoAsset},
+        <String, String>{
+          'asset': _kBundledFallbackRobotoAsset,
+          // Expose the variable weight range for browser FontFace descriptors
+          // (WebFontCollection); EngineFontCollection reads `fvar` directly.
+          'weight': '100 900',
+        },
       ],
     });
     fontManifestFile.parent.createSync(recursive: true);

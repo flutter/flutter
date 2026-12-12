@@ -17,6 +17,7 @@
 #include "impeller/core/gpu_submission_tracker.h"
 #include "impeller/renderer/capabilities.h"
 #include "impeller/renderer/command_queue.h"
+#include "impeller/renderer/completion_fence.h"
 #include "impeller/renderer/sampler_library.h"
 
 namespace flutter::testing {
@@ -235,6 +236,13 @@ class Context {
   /// operation completes in order to clear the cache.
   virtual void DisposeThreadLocalCachedResources() {}
 
+  //----------------------------------------------------------------------------
+  /// @brief      Release transient render target attachments the backend keeps
+  ///             for reuse across frames. Called under memory pressure. Render
+  ///             targets in use keep theirs until they are done with them.
+  ///
+  virtual void ClearCachedTransients() {}
+
   /// @brief Enqueue command_buffer for submission by the end of the frame.
   ///
   /// Certain backends may immediately flush the command buffer if batch
@@ -255,6 +263,16 @@ class Context {
   [[nodiscard]] virtual bool FlushCommandBuffers();
 
   virtual bool AddTrackingFence(const std::shared_ptr<Texture>& texture) const;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Creates a fence after the commands this context has issued
+  ///             on the calling thread, for backends whose command buffer
+  ///             completions fire before the GPU has finished the work.
+  ///
+  /// @return     The fence, or nullptr when completions already wait for the
+  ///             GPU or the backend has no fence to offer.
+  ///
+  virtual std::shared_ptr<CompletionFence> CreateCompletionFence() const;
 
   virtual std::shared_ptr<const IdleWaiter> GetIdleWaiter() const;
 

@@ -2,11 +2,14 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import '../artifacts.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
+import '../base/process.dart';
+import '../base/terminal.dart';
 import '../build_info.dart';
 import '../build_system/build_system.dart';
-import '../features.dart';
+import '../build_system/build_targets.dart';
 import '../isolated/build_targets.dart';
 import '../runner/flutter_command.dart';
 import '../web/compile.dart';
@@ -17,13 +20,18 @@ import '../web/web_resources.dart';
 import '../web_template.dart';
 import 'build.dart';
 
-class BuildWebCommand extends BuildSubCommand {
-  BuildWebCommand({
-    required this.buildSystem,
-    required this.featureFlags,
-    required super.toolContext,
-    required super.verboseHelp,
-  }) : super(logger: toolContext.logger, outputPreferences: toolContext.outputPreferences) {
+/// Dependencies required by [BuildWebCommand].
+abstract interface class BuildWebCommandContext
+    implements
+        ArtifactsProvider,
+        BuildSystemProvider,
+        BuildTargetsProvider,
+        ProcessManagerProvider,
+        PubAndToolingCommandContext,
+        TerminalProvider {}
+
+class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
+  BuildWebCommand({required super.context, required super.verboseHelp}) {
     registerOptionBundles(const <OptionBundle>[
       CommonBuildOptionsBundle(),
       BuildModeOptionsBundle(),
@@ -31,9 +39,6 @@ class BuildWebCommand extends BuildSubCommand {
       WebOptionsBundle(),
     ]);
   }
-
-  final BuildSystem buildSystem;
-  final FeatureFlags featureFlags;
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async => const <DevelopmentArtifact>{
@@ -44,14 +49,14 @@ class BuildWebCommand extends BuildSubCommand {
   final name = 'web';
 
   @override
-  bool get hidden => !featureFlags.isWebEnabled;
+  bool get hidden => !context.featureFlags.isWebEnabled;
 
   @override
   final description = 'Build a web application bundle.';
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    if (!featureFlags.isWebEnabled) {
+    if (!context.featureFlags.isWebEnabled) {
       throwToolExit(
         '"build web" is not currently supported. To enable, run "flutter config --enable-web".',
       );
@@ -187,7 +192,7 @@ class BuildWebCommand extends BuildSubCommand {
       flavor: buildInfo.flavor,
     );
     if (indexHtmlFile != null) {
-      final String indexHtmlPath = toolContext.fs.path.relative(
+      final String indexHtmlPath = context.fs.path.relative(
         indexHtmlFile.path,
         from: project.directory.path,
       );
@@ -207,17 +212,16 @@ class BuildWebCommand extends BuildSubCommand {
         _validateIndexHtmlForContentHash(indexHtmlFile, bootstrapJsFile: bootstrapJsFile);
       }
     }
-
     final String? outputDirectoryPath = getValue(CommonOptions.outputDir);
 
     final Map<String, String> webDefines = extractWebDefines();
 
     final webBuilder = WebBuilder(
       analytics: analytics,
-      buildSystem: buildSystem,
+      buildSystem: context.buildSystem,
       buildTargets: const BuildTargetsImpl(),
-      featureFlags: featureFlags,
-      toolContext: toolContext,
+      featureFlags: context.featureFlags,
+      toolContext: context.toolContext,
     );
     await webBuilder.buildWeb(
       project,
@@ -237,14 +241,54 @@ class BuildWebCommand extends BuildSubCommand {
         'Other files, including everything under "canvaskit/", are not content-hashed and should not be served with "immutable" caching.\n'
         'See https://docs.flutter.dev/deployment/web#web-content-hashing for caching guidance.',
       );
+      _warnOnUnhashedWebAssets(project.web.directory.childDirectory('assets'));
     }
     return FlutterCommandResult.success();
   }
 
+  /// Warns when `web/assets/` contains files.
+  ///
+  /// Files under `web/` are copied verbatim into the output directory after
+  /// `build/web/assets/` is content-hashed, so files in `web/assets/` keep
+  /// their original names next to hashed files that are safe to serve with
+  /// `immutable` caching.
+  void _warnOnUnhashedWebAssets(Directory webAssetsDir) {
+    if (!webAssetsDir.existsSync()) {
+      return;
+    }
+    final List<String> relativePaths =
+        webAssetsDir
+            .listSync(recursive: true)
+            .whereType<File>()
+            .map(
+              (File file) =>
+                  webAssetsDir.fileSystem.path.relative(file.path, from: webAssetsDir.path),
+            )
+            .toList()
+          ..sort();
+    if (relativePaths.isEmpty) {
+      return;
+    }
+    const maxListed = 5;
+    final String listed = relativePaths.take(maxListed).map((String p) => '  $p').join('\n');
+    final more = relativePaths.length > maxListed
+        ? '\n  ...and ${relativePaths.length - maxListed} more'
+        : '';
+    logger.printWarning(
+      '\nFound ${relativePaths.length} file(s) in "web/assets/":\n'
+      '$listed$more\n'
+      'With "--web-content-hash", these are copied into "build/web/assets/" without a content hash, '
+      'next to hashed files that are safe to serve with "immutable" caching. '
+      '"web/assets/" is not the Flutter asset directory: declare app assets in pubspec.yaml '
+      'so they are hashed, or move hand-authored web files to another folder under "web/" '
+      '(for example, "web/static/") and update any references to them.',
+    );
+  }
+
   void _validateIndexHtmlForContentHash(File indexHtmlFile, {File? bootstrapJsFile}) {
-    final String indexHtmlPath = toolContext.fs.path.relative(
+    final String indexHtmlPath = context.fs.path.relative(
       indexHtmlFile.path,
-      from: toolContext.fs.currentDirectory.path,
+      from: context.fs.currentDirectory.path,
     );
     final String indexHtmlContent = indexHtmlFile.readAsStringSync();
     final String uncommentedContent = stripHtmlAndJsComments(indexHtmlContent);
@@ -270,9 +314,9 @@ class BuildWebCommand extends BuildSubCommand {
       );
     }
     if (bootstrapJsFile != null) {
-      final String bootstrapJsPath = toolContext.fs.path.relative(
+      final String bootstrapJsPath = context.fs.path.relative(
         bootstrapJsFile.path,
-        from: toolContext.fs.currentDirectory.path,
+        from: context.fs.currentDirectory.path,
       );
       final String bootstrapContent = bootstrapJsFile.readAsStringSync();
       final String uncommentedBootstrap = stripHtmlAndJsComments(bootstrapContent);
