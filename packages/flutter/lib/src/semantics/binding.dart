@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:ui';
+///
 /// @docImport 'package:flutter/widgets.dart';
 ///
 /// @docImport 'semantics.dart';
@@ -200,7 +202,7 @@ mixin SemanticsBinding on BindingBase {
   /// perform the given `action` on the [SemanticsNode] specified by
   /// [ui.SemanticsActionEvent.nodeId].
   ///
-  /// See [dart:ui.PlatformDispatcher.onSemanticsActionEvent].
+  /// See [PlatformDispatcher.onSemanticsActionEvent].
   @protected
   void performSemanticsAction(ui.SemanticsActionEvent action);
 
@@ -217,7 +219,7 @@ mixin SemanticsBinding on BindingBase {
 
   /// Called when the platform accessibility features change.
   ///
-  /// See [dart:ui.PlatformDispatcher.onAccessibilityFeaturesChanged].
+  /// See [PlatformDispatcher.onAccessibilityFeaturesChanged].
   @protected
   @mustCallSuper
   void handleAccessibilityFeaturesChanged() {

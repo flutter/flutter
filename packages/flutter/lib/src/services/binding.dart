@@ -124,7 +124,7 @@ mixin ServicesBinding on BindingBase, SchedulerBinding {
   /// plugins on the engine side to their corresponding plugin code on
   /// the framework side.
   ///
-  /// This exposes the [dart:ui.channelBuffers] object. Bindings can override
+  /// This exposes the [ui.channelBuffers] object. Bindings can override
   /// this getter to intercept calls to the [ChannelBuffers] mechanism (for
   /// example, for tests).
   ///
@@ -282,11 +282,11 @@ mixin ServicesBinding on BindingBase, SchedulerBinding {
   // App life cycle
 
   /// Initializes the [lifecycleState] with the
-  /// [dart:ui.PlatformDispatcher.initialLifecycleState].
+  /// [ui.PlatformDispatcher.initialLifecycleState].
   ///
   /// Once the [lifecycleState] is populated through any means (including this
   /// method), this method will do nothing. This is because the
-  /// [dart:ui.PlatformDispatcher.initialLifecycleState] may already be stale
+  /// [ui.PlatformDispatcher.initialLifecycleState] may already be stale
   /// and it no longer makes sense to use the initial state at dart vm startup
   /// as the current state anymore.
   ///

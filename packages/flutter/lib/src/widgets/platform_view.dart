@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 /// @docImport 'gesture_detector.dart';
+/// @docImport 'view.dart';
 library;
 
 import 'package:flutter/foundation.dart';
@@ -605,7 +606,7 @@ typedef ElementCreatedCallback = void Function(Object element);
 ///
 /// Read more about [FlutterView] on Flutter's API docs:
 ///
-/// * [`View.of`](https://api.flutter.dev/flutter/widgets/View/of.html)
+/// * [View.of]
 /// * [`getHostElement`](https://main-api.flutter.dev/flutter/dart-ui_web/FlutterViewManagerProxy/getHostElement.html)
 ///
 /// ## Pointer events

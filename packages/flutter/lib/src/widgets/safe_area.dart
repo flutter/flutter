@@ -2,6 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:ui' as ui;
+library;
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -56,7 +59,7 @@ import 'media_query.dart';
 ///    intrusions.
 ///  * [Padding], for insetting widgets in general.
 ///  * [MediaQuery], from which the view padding is obtained.
-///  * [dart:ui.FlutterView.padding], which reports the padding from the operating
+///  * [ui.FlutterView.padding], which reports the padding from the operating
 ///    system.
 class SafeArea extends StatelessWidget {
   /// Creates a widget that avoids operating system interfaces.
@@ -164,7 +167,7 @@ class SafeArea extends StatelessWidget {
 ///  * [SafeArea], for insetting box widgets to avoid operating system intrusions.
 ///  * [SliverPadding], for insetting slivers in general.
 ///  * [MediaQuery], from which the window padding is obtained.
-///  * [dart:ui.FlutterView.padding], which reports the padding from the operating
+///  * [ui.FlutterView.padding], which reports the padding from the operating
 ///    system.
 class SliverSafeArea extends StatelessWidget {
   /// Creates a sliver that avoids operating system interfaces.
