@@ -96,7 +96,9 @@ class GenerateBuilderJsonCommand extends Command<bool> {
     return <Map<String, Object?>>[
       _getAnalysisAndLicenseStep(),
       ..._getChromeTestSteps(suites, packageLock),
-      // Firefox's suites run under Bazel alone (_getBazelTestStep).
+      // Chrome's suites run under Bazel too, beside the steps above; Firefox's
+      // run under Bazel alone (_getBazelTestStep).
+      _getBazelTestStep('Linux', BrowserName.chrome, goldctl: _goldctlDependency(packageLock)),
       _getBazelTestStep('Linux', BrowserName.firefox),
       _getTestStepForPlatformAndBrowser(
         suites,
@@ -170,9 +172,18 @@ class GenerateBuilderJsonCommand extends Command<bool> {
   // and runs each test file on RBE's workers, with its own pinned browser
   // and the web SDK `flutter precache --web` fetches for the commit -- so
   // the step takes no test bundle from the builds above and no browser from
-  // the recipe. It is the browser's only run: felt's own step for it left
-  // once this one had run on the bots.
-  Map<String, Object?> _getBazelTestStep(String platform, BrowserName browser) {
+  // the recipe. With [goldctl], for a browser whose screenshots go to Skia
+  // Gold, the tests record them and the task sends them after the tests
+  // (dev/send_screenshots.dart), for which it takes goldctl as felt's own
+  // steps do (_goldctlDependency). For Firefox the step is the browser's
+  // only run: felt's own step for it left once this one had run on the bots.
+  // For Chrome it runs beside felt's own steps, which stay until this one
+  // has run on the bots.
+  Map<String, Object?> _getBazelTestStep(
+    String platform,
+    BrowserName browser, {
+    Map<String, Object?>? goldctl,
+  }) {
     return <String, Object?>{
       'name': '$platform run ${browser.name} suites under Bazel',
       'recipe': 'engine_v2/tester_engine',
@@ -181,6 +192,7 @@ class GenerateBuilderJsonCommand extends Command<bool> {
         'download_android_deps': false,
         'download_bazelisk': true,
       },
+      if (goldctl != null) 'test_dependencies': <Object?>[goldctl],
       'tasks': <Object?>[
         <String, Object?>{
           'name': 'run ${browser.name} suites',
@@ -189,12 +201,28 @@ class GenerateBuilderJsonCommand extends Command<bool> {
             'test',
             '--rbe',
             '--prebuilt-engine=web',
+            if (goldctl != null) '--screenshots',
             '//engine/src/flutter/lib/web_ui:${browser.name}_tests',
           ],
           'script': 'flutter/build/bazel/bazel_ci.py',
         },
       ],
     };
+  }
+
+  // The goldctl that felt's own test steps take (_getTestStep), for a step
+  // that sends screenshots another way: one version in this file.
+  Map<String, Object?> _goldctlDependency(PackageLock packageLock) {
+    final Map<String, Object?> step = _getTestStep(
+      name: '',
+      suites: const <TestSuite>[],
+      packageLock: packageLock,
+      browser: BrowserName.chrome,
+      droneDimensions: const <String>[],
+    );
+    return (step['test_dependencies']! as List<Object?>).cast<Map<String, Object?>>().singleWhere(
+      (Map<String, Object?> dependency) => dependency['dependency'] == 'goldctl',
+    );
   }
 
   Map<String, Object?> _getTestStep({

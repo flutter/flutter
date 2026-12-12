@@ -467,6 +467,38 @@
       ]
     },
     {
+      "name": "Linux run chrome suites under Bazel",
+      "recipe": "engine_v2/tester_engine",
+      "drone_dimensions": [
+        "device_type=none",
+        "os=Linux"
+      ],
+      "gclient_variables": {
+        "download_android_deps": false,
+        "download_bazelisk": true
+      },
+      "test_dependencies": [
+        {
+          "dependency": "goldctl",
+          "version": "git_revision:98d6fb1ebb5adb90d6c9ae48c09b75182f7a6ebe"
+        }
+      ],
+      "tasks": [
+        {
+          "name": "run chrome suites",
+          "language": "python3",
+          "parameters": [
+            "test",
+            "--rbe",
+            "--prebuilt-engine=web",
+            "--screenshots",
+            "//engine/src/flutter/lib/web_ui:chrome_tests"
+          ],
+          "script": "flutter/build/bazel/bazel_ci.py"
+        }
+      ]
+    },
+    {
       "name": "Linux run firefox suites under Bazel",
       "recipe": "engine_v2/tester_engine",
       "drone_dimensions": [
