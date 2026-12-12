@@ -465,7 +465,7 @@ class _LineBuilder {
       cutOffWidth += widthCluster;
       if (_isWhitespace(cluster)) {
         // We skip whitespaces when cutting off for ellipsis, so just continue
-      } else if (canFit(ellipsisSpan.advanceWidth()! - cutOffWidth)) {
+      } else if (canFit(ellipsisSpan.advanceWidth() - cutOffWidth)) {
         // We can fit the ellipsis now
         _layout.ellipsisClusters = ellipsisSpan.extractClusters();
         break;
