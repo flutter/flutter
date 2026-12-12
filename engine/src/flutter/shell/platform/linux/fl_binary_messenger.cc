@@ -303,8 +303,9 @@ static gboolean finish_method(GObject* object,
     return FALSE;
   }
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
-  return fl_method_codec_decode_response(FL_METHOD_CODEC(codec), response,
-                                         error) != nullptr;
+  g_autoptr(FlMethodResponse) method_response =
+      fl_method_codec_decode_response(FL_METHOD_CODEC(codec), response, error);
+  return method_response != nullptr;
 }
 
 // Called when a response is received for the resize channel message.
