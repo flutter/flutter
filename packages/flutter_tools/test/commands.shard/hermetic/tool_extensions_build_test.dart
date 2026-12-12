@@ -26,6 +26,7 @@ import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -36,8 +37,7 @@ final class _RecordingExtensionBuildManager extends ExtensionBuildManager {
     : super(
         extensionManager: ExtensionManager(
           featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
-          hostPlatform: HostPlatform.linux_x64,
-          logger: BufferLogger.test(),
+          toolContext: FakeToolContext(),
         ),
         featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
         logger: BufferLogger.test(),
@@ -353,8 +353,7 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags();
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -378,8 +377,7 @@ void main() {
         final logger = BufferLogger.test();
         final featureFlags = TestFeatureFlags();
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
@@ -422,8 +420,7 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags();
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -434,14 +431,15 @@ void main() {
       );
 
       final command = BuildCommand(
-        androidContext: FakeAndroidContext(),
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(fs: MemoryFileSystem.test(), logger: logger),
+        context: TestBuildCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          fs: MemoryFileSystem.test(),
+          logger: logger,
+          templateLocator: const TemplateLocator(flutterRoot: ''),
+          templateRenderer: FakeTemplateRenderer(),
+        ),
       );
 
       final CommandRunner<void> commandRunner = createTestCommandRunner(
@@ -478,8 +476,7 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -514,8 +511,7 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[_throwingQueryExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -546,8 +542,7 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -633,8 +628,7 @@ void main() {
         final logger = BufferLogger.test();
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
           featureFlags: featureFlags,
         );
@@ -685,8 +679,7 @@ void main() {
         final logger = BufferLogger.test();
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[
             _firstDuplicateExtensionEntryPoint,
             _secondDuplicateExtensionEntryPoint,
@@ -757,8 +750,7 @@ void main() {
         final logger = BufferLogger.test();
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[_invalidTargetBuildExtensionEntryPoint],
           featureFlags: featureFlags,
         );
@@ -787,8 +779,7 @@ void main() {
         final logger = BufferLogger.test();
         final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
         final manager = ExtensionManager(
-          hostPlatform: HostPlatform.linux_x64,
-          logger: logger,
+          toolContext: FakeToolContext(logger: logger),
           entryPoints: <ExtensionEntryPoint>[_succeedingBuildExtensionEntryPoint],
           featureFlags: featureFlags,
         );
@@ -799,19 +790,17 @@ void main() {
         );
 
         final command = BuildCommand(
-          androidContext: FakeAndroidContext(),
-          appleContext: FakeAppleContext(),
-          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-          extensionBuildManager: buildManager,
-          featureFlags: featureFlags,
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-          templateRenderer: FakeTemplateRenderer(),
-          toolContext: FakeToolContext(
+          context: TestBuildCommandContext(
             artifacts: Artifacts.test(fileSystem: fs),
+            buildSystem: TestBuildSystem.all(BuildResult(success: true)),
             cache: cache,
+            extensionBuildManager: buildManager,
+            featureFlags: featureFlags,
             fs: fs,
             logger: logger,
             processManager: FakeProcessManager.any(),
+            templateLocator: const TemplateLocator(flutterRoot: ''),
+            templateRenderer: FakeTemplateRenderer(),
           ),
         );
 
@@ -837,8 +826,7 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -858,17 +846,17 @@ void main() {
       );
 
       final defaultCommand = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          builtTarget = target;
-        }),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
-        xcode: null,
+        context: TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            builtTarget = target;
+          }),
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        ),
       );
       final CommandRunner<void> defaultRunner = createTestCommandRunner(defaultCommand);
       await defaultRunner.run(<String>[
@@ -885,17 +873,17 @@ void main() {
       expect(buildManager.cachedAssembleTargets, isEmpty);
 
       final customCommand = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          builtTarget = target;
-        }),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        toolContext: toolContext,
-        xcode: null,
+        context: TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            builtTarget = target;
+          }),
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        ),
       );
       final CommandRunner<void> customRunner = createTestCommandRunner(customCommand);
       await customRunner.run(<String>[
@@ -921,8 +909,7 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[_succeedingBuildExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -937,18 +924,18 @@ void main() {
         platform: FakePlatform(),
       );
       final command = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: buildSystem,
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          fs: fs,
-          logger: logger,
-          processManager: FakeProcessManager.any(),
+        context: TestAssembleCommandContext(
+          buildSystem: buildSystem,
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            cache: Cache.test(processManager: FakeProcessManager.any()),
+            fs: fs,
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+          ),
         ),
-        xcode: null,
       );
       final CommandRunner<void> runner = createTestCommandRunner(command);
 
@@ -978,9 +965,13 @@ void main() {
       );
 
       final subCommand = ExtensionBuildSubCommand(
-        buildManager: fakeBuildManager,
         target: target,
-        toolContext: FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test()),
+        context: TestBuildCommandContext(
+          cache: cache,
+          extensionBuildManager: fakeBuildManager,
+          fs: fs,
+          logger: BufferLogger.test(),
+        ),
         verboseHelp: false,
       );
 
@@ -1008,11 +999,11 @@ void main() {
       );
       final config = Config.test()..setValue('build-dir', 'custom_build_root');
       final subCommand = ExtensionBuildSubCommand(
-        buildManager: buildManager,
         target: target,
-        toolContext: FakeToolContext(
+        context: TestBuildCommandContext(
           cache: cache,
           config: config,
+          extensionBuildManager: buildManager,
           fs: fs,
           logger: BufferLogger.test(),
         ),
@@ -1038,9 +1029,13 @@ void main() {
           targetPlatform: 'linux-x64',
         );
         final subCommand = ExtensionBuildSubCommand(
-          buildManager: buildManager,
           target: target,
-          toolContext: FakeToolContext(cache: cache, fs: fs, logger: BufferLogger.test()),
+          context: TestBuildCommandContext(
+            cache: cache,
+            extensionBuildManager: buildManager,
+            fs: fs,
+            logger: BufferLogger.test(),
+          ),
           verboseHelp: false,
         );
 
@@ -1057,8 +1052,7 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[_failingBuildExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -1069,19 +1063,17 @@ void main() {
       );
 
       final command = BuildCommand(
-        androidContext: FakeAndroidContext(),
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: TestBuildCommandContext(
           artifacts: Artifacts.test(fileSystem: fs),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           cache: cache,
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
           fs: fs,
           logger: logger,
           processManager: FakeProcessManager.any(),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
+          templateRenderer: FakeTemplateRenderer(),
         ),
       );
 
@@ -1115,29 +1107,29 @@ void main() {
       expect(command.subcommands['bundle'], isA<BuildBundleCommand>());
 
       final assembleCommand = AssembleCommand(
-        androidContext: FakeAndroidContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
-          Target target,
-          Environment environment,
-        ) {
-          target.dependencies;
-          if (target is CompositeTarget) {
-            final Target customTarget = target.dependencies.firstWhere(
-              (Target t) => t.name == 'custom-assemble-target',
-            );
-            expect(customTarget.depfiles, equals(<String>['custom_assemble.d']));
-          }
-        }),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(fileSystem: fs),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          fs: fs,
-          logger: logger,
-          processManager: FakeProcessManager.any(),
+        context: TestAssembleCommandContext(
+          buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+            Target target,
+            Environment environment,
+          ) {
+            target.dependencies;
+            if (target is CompositeTarget) {
+              final Target customTarget = target.dependencies.firstWhere(
+                (Target t) => t.name == 'custom-assemble-target',
+              );
+              expect(customTarget.depfiles, equals(<String>['custom_assemble.d']));
+            }
+          }),
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(fileSystem: fs),
+            cache: Cache.test(processManager: FakeProcessManager.any()),
+            fs: fs,
+            logger: logger,
+            processManager: FakeProcessManager.any(),
+          ),
         ),
-        xcode: null,
       );
       final CommandRunner<void> assembleRunner = createTestCommandRunner(
         assembleCommand,
@@ -1184,8 +1176,7 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[linuxExtensionEntryPoint],
         featureFlags: featureFlags,
       );
@@ -1196,19 +1187,17 @@ void main() {
       );
 
       final command = BuildCommand(
-        androidContext: FakeAndroidContext(),
-        appleContext: FakeAppleContext(),
-        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-        extensionBuildManager: buildManager,
-        featureFlags: featureFlags,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
-        templateRenderer: FakeTemplateRenderer(),
-        toolContext: FakeToolContext(
+        context: TestBuildCommandContext(
           artifacts: Artifacts.test(fileSystem: fs),
+          buildSystem: TestBuildSystem.all(BuildResult(success: true)),
           cache: cache,
+          extensionBuildManager: buildManager,
+          featureFlags: featureFlags,
           fs: fs,
           logger: logger,
           processManager: FakeProcessManager.any(),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
+          templateRenderer: FakeTemplateRenderer(),
         ),
       );
 
@@ -1230,8 +1219,7 @@ void main() {
       final logger = BufferLogger.test();
       final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
       final manager = ExtensionManager(
-        hostPlatform: HostPlatform.linux_x64,
-        logger: logger,
+        toolContext: FakeToolContext(logger: logger),
         entryPoints: <ExtensionEntryPoint>[_domainErrorBuildExtensionEntryPoint],
         featureFlags: featureFlags,
       );

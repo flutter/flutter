@@ -87,7 +87,8 @@ RenderPassBuilderVK& RenderPassBuilderVK::SetDepthStencilAttachment(
     PixelFormat format,
     SampleCount sample_count,
     LoadAction load_action,
-    StoreAction store_action) {
+    StoreAction store_action,
+    vk::ImageLayout current_layout) {
   vk::AttachmentDescription desc;
   desc.format = ToVKImageFormat(format);
   desc.samples = ToVKSampleCount(sample_count);
@@ -95,7 +96,9 @@ RenderPassBuilderVK& RenderPassBuilderVK::SetDepthStencilAttachment(
   desc.storeOp = ToVKAttachmentStoreOp(store_action, false);
   desc.stencilLoadOp = desc.loadOp;    // Not separable in Impeller.
   desc.stencilStoreOp = desc.storeOp;  // Not separable in Impeller.
-  desc.initialLayout = vk::ImageLayout::eUndefined;
+  desc.initialLayout = load_action == LoadAction::kLoad
+                           ? current_layout
+                           : vk::ImageLayout::eUndefined;
   desc.finalLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal;
   depth_stencil_ = desc;
   return *this;
@@ -105,7 +108,8 @@ RenderPassBuilderVK& RenderPassBuilderVK::SetStencilAttachment(
     PixelFormat format,
     SampleCount sample_count,
     LoadAction load_action,
-    StoreAction store_action) {
+    StoreAction store_action,
+    vk::ImageLayout current_layout) {
   vk::AttachmentDescription desc;
   desc.format = ToVKImageFormat(format);
   desc.samples = ToVKSampleCount(sample_count);
@@ -113,10 +117,22 @@ RenderPassBuilderVK& RenderPassBuilderVK::SetStencilAttachment(
   desc.storeOp = vk::AttachmentStoreOp::eDontCare;
   desc.stencilLoadOp = ToVKAttachmentLoadOp(load_action);
   desc.stencilStoreOp = ToVKAttachmentStoreOp(store_action, false);
-  desc.initialLayout = vk::ImageLayout::eUndefined;
+  desc.initialLayout = load_action == LoadAction::kLoad
+                           ? current_layout
+                           : vk::ImageLayout::eUndefined;
   desc.finalLayout = vk::ImageLayout::eDepthStencilAttachmentOptimal;
   depth_stencil_ = desc;
   return *this;
+}
+
+RenderPassDescriptionVK RenderPassBuilderVK::GetDescription() const {
+  return RenderPassDescriptionVK{
+      .color0 = color0_,
+      .color0_resolve = color0_resolve_,
+      .colors = colors_,
+      .resolves = resolves_,
+      .depth_stencil = depth_stencil_,
+  };
 }
 
 vk::UniqueRenderPass RenderPassBuilderVK::Build(

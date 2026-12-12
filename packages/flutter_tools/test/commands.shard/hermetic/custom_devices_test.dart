@@ -24,6 +24,7 @@ import 'package:flutter_tools/src/device.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -236,9 +237,25 @@ CustomDevicesCommand createCustomDevicesCommand({
       );
 
   return CustomDevicesCommand(
-    featureFlags: TestFeatureFlags(areCustomDevicesEnabled: featureEnabled),
-    toolContext: effectiveToolContext,
+    context: _TestCustomDevicesCommandContext(
+      featureFlags: TestFeatureFlags(areCustomDevicesEnabled: featureEnabled),
+      toolContext: effectiveToolContext,
+    ),
   );
+}
+
+class _TestCustomDevicesCommandContext extends TestFlutterCommandContext
+    implements CustomDevicesCommandContext {
+  _TestCustomDevicesCommandContext({required super.toolContext, super.featureFlags});
+
+  @override
+  CustomDevicesConfig get customDevicesConfig => toolContext.customDevicesConfig;
+
+  @override
+  ProcessManager get processManager => toolContext.processManager;
+
+  @override
+  AnsiTerminal get terminal => toolContext.terminal;
 }
 
 /// May take platform, logger, processManager and fileSystem from context if
