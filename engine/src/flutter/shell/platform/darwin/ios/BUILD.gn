@@ -281,13 +281,16 @@ if (enable_ios_unittests) {
     bridge_header = "FlutterTests-Bridging-Header.h"
     sources = [
       "framework/Source/AccessibilityFeaturesTests.swift",
+      "framework/Source/ClippingMaskViewTests.swift",
       "framework/Source/ConnectionCollectionTests.swift",
       "framework/Source/DisplayLinkManagerTests.swift",
       "framework/Source/FakeUIPressProxy.swift",
       "framework/Source/LaunchEngineTests.swift",
       "framework/Source/PlatformViewMutatorTests.swift",
+      "framework/Source/PlatformViewsControllerTests.swift",
       "framework/Source/SplashScreenManagerTests.swift",
       "framework/Source/TaskRunnerTests.swift",
+      "framework/Source/UIView+FirstResponderTests.swift",
       "framework/Source/VSyncClientTests.swift",
     ]
     frameworks = [ "Testing.framework" ]

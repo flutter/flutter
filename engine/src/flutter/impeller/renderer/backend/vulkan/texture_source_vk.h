@@ -6,6 +6,9 @@
 #define FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_TEXTURE_SOURCE_VK_H_
 
 #include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
 #include <vector>
 
 #include "impeller/core/formats.h"
@@ -19,11 +22,45 @@
 
 namespace impeller {
 
-// These methods should only be used by render_pass_vk.h
+class TextureSourceVK;
+
+// These types should only be used by render_pass_vk.h
 struct FramebufferAndRenderPass {
   SharedHandleVK<vk::Framebuffer> framebuffer = nullptr;
   SharedHandleVK<vk::RenderPass> render_pass = nullptr;
 };
+
+/// The attachment descriptions of a render pass, as `RenderPassBuilderVK`
+/// builds them.
+///
+/// These carry each attachment's load and store ops and layouts, so a cached
+/// `VkRenderPass` is only reused by a pass with an equal description.
+struct RenderPassDescriptionVK {
+  std::optional<vk::AttachmentDescription> color0;
+  std::optional<vk::AttachmentDescription> color0_resolve;
+  std::map<size_t, vk::AttachmentDescription> colors;
+  std::map<size_t, vk::AttachmentDescription> resolves;
+  std::optional<vk::AttachmentDescription> depth_stencil;
+
+  bool operator==(const RenderPassDescriptionVK& other) const = default;
+};
+
+/// One image view held by a framebuffer, identified by the texture source and
+/// subresource it views.
+///
+/// The source is held weakly. A cached framebuffer never keeps the other
+/// attachments alive, and once a source is released no entry can match it
+/// again, even if a new texture is allocated at the same address.
+struct FramebufferAttachmentVK {
+  std::weak_ptr<const TextureSourceVK> source;
+  uint32_t mip_level = 0u;
+  uint32_t slice = 0u;
+
+  bool IsSameAttachment(const FramebufferAttachmentVK& other) const;
+};
+
+/// Every image view of a framebuffer, in attachment order.
+using FramebufferAttachmentsVK = std::vector<FramebufferAttachmentVK>;
 
 //------------------------------------------------------------------------------
 /// @brief      Abstract base class that represents a vkImage and an
@@ -150,24 +187,40 @@ class TextureSourceVK {
 
   // These methods should only be used by render_pass_vk.h
 
-  /// Store the framebuffer and render pass last used to render into the
+  /// Store the framebuffer and render pass used to render into the
   /// `(sample_count, mip_level, slice)` subresource of this texture.
   ///
   /// This is only called when this texture is being used as the resolve (or
-  /// non-MSAA color) target of a render pass. By construction, the cached
-  /// objects are compatible with any future render pass that targets the
-  /// same subresource.
+  /// non-MSAA color) target of a render pass. The render pass is cached under
+  /// `description` and the framebuffer under `attachments`, so each is only
+  /// handed out again to a render pass it was made for.
   void SetCachedFrameData(const FramebufferAndRenderPass& data,
                           SampleCount sample_count,
-                          uint32_t mip_level = 0u,
-                          uint32_t slice = 0u);
+                          uint32_t mip_level,
+                          uint32_t slice,
+                          const RenderPassDescriptionVK& description,
+                          const FramebufferAttachmentsVK& attachments);
 
-  /// Retrieve the cached framebuffer and render pass for the given
-  /// `(sample_count, mip_level, slice)` subresource.
+  /// Retrieve a cached framebuffer and render pass for a render pass into the
+  /// `(sample_count, mip_level, slice)` subresource of this texture.
   ///
-  /// An empty `FramebufferAndRenderPass` is returned when no cached entry
-  /// exists for that key. Entries are populated lazily on first use and
-  /// live for the lifetime of the texture.
+  /// The render pass is only returned if one was cached under an equal
+  /// `description`, and the framebuffer only if one was cached for the same
+  /// `attachments`. Either may be null on its own. A framebuffer can be used
+  /// with any render pass whose description differs only in load and store
+  /// ops and layouts, since those passes are compatible.
+  FramebufferAndRenderPass GetCachedFrameData(
+      SampleCount sample_count,
+      uint32_t mip_level,
+      uint32_t slice,
+      const RenderPassDescriptionVK& description,
+      const FramebufferAttachmentsVK& attachments) const;
+
+  /// Retrieve the framebuffer and render pass most recently stored for the
+  /// `(sample_count, mip_level, slice)` subresource, or an empty
+  /// `FramebufferAndRenderPass` if none was.
+  ///
+  /// Visible for testing.
   FramebufferAndRenderPass GetCachedFrameData(SampleCount sample_count,
                                               uint32_t mip_level = 0u,
                                               uint32_t slice = 0u) const;
@@ -185,12 +238,32 @@ class TextureSourceVK {
   void ResetFrameData() { frame_data_.clear(); }
 
  private:
+  /// How many render passes and how many framebuffers are kept per
+  /// subresource. The least recently stored one is dropped past this.
+  static constexpr size_t kMaxCachedPerSubresource = 8u;
+
+  struct CachedRenderPass {
+    RenderPassDescriptionVK description;
+    SharedHandleVK<vk::RenderPass> render_pass;
+  };
+
+  struct CachedFramebuffer {
+    FramebufferAttachmentsVK attachments;
+    SharedHandleVK<vk::Framebuffer> framebuffer;
+  };
+
   struct CachedFrameDataEntry {
     SampleCount sample_count = SampleCount::kCount1;
     uint32_t mip_level = 0;
     uint32_t slice = 0;
-    FramebufferAndRenderPass data;
+    std::vector<CachedRenderPass> render_passes;
+    std::vector<CachedFramebuffer> framebuffers;
   };
+
+  const CachedFrameDataEntry* FindFrameData(SampleCount sample_count,
+                                            uint32_t mip_level,
+                                            uint32_t slice) const;
+
   // Linear-scanned because N is typically 1 and bounded by
   // `sample_counts * mip_count * layer_count` for the rare textures that
   // are rendered to across many subresources (e.g. a fully populated cube

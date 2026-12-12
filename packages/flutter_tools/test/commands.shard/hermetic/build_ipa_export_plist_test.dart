@@ -26,10 +26,10 @@ void main() {
     test('generates simple plist for automatic signing', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        context: TestFlutterCommandContext(
+        context: TestBuildCommandContext(
+          appleContext: FakeAppleContext(),
+          buildSystem: FakeBuildSystem(),
+          templateRenderer: FakeTemplateRenderer(),
           toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,
@@ -53,10 +53,10 @@ void main() {
     test('falls back to simple plist when profile UUID cannot be found', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        context: TestFlutterCommandContext(
+        context: TestBuildCommandContext(
+          appleContext: FakeAppleContext(),
+          buildSystem: FakeBuildSystem(),
+          templateRenderer: FakeTemplateRenderer(),
           toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,
@@ -87,10 +87,10 @@ void main() {
     test('does not enhance plist for debug builds with manual signing', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        context: TestFlutterCommandContext(
+        context: TestBuildCommandContext(
+          appleContext: FakeAppleContext(),
+          buildSystem: FakeBuildSystem(),
+          templateRenderer: FakeTemplateRenderer(),
           toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,
@@ -112,10 +112,10 @@ void main() {
     test('handles null buildSettings gracefully', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        context: TestFlutterCommandContext(
+        context: TestBuildCommandContext(
+          appleContext: FakeAppleContext(),
+          buildSystem: FakeBuildSystem(),
+          templateRenderer: FakeTemplateRenderer(),
           toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,
@@ -138,10 +138,10 @@ void main() {
     test('generates enhanced plist for manual signing when profile is found', () async {
       final fileSystem = MemoryFileSystem.test();
       final command = BuildIOSArchiveCommand(
-        appleContext: FakeAppleContext(),
-        buildSystem: FakeBuildSystem(),
-        templateRenderer: FakeTemplateRenderer(),
-        context: TestFlutterCommandContext(
+        context: TestBuildCommandContext(
+          appleContext: FakeAppleContext(),
+          buildSystem: FakeBuildSystem(),
+          templateRenderer: FakeTemplateRenderer(),
           toolContext: FakeToolContext(logger: BufferLogger.test()),
         ),
         verboseHelp: false,

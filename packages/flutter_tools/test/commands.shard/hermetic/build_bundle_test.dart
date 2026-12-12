@@ -95,11 +95,10 @@ flutter:
     );
     final FeatureFlags resolvedFeatureFlags = featureFlags ?? TestFeatureFlags();
     return BuildBundleCommand(
-      androidContext: androidContext ?? FakeAndroidContext(),
-      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: resolvedFeatureFlags,
-      context: TestFlutterCommandContext(
+      context: TestBuildCommandContext(
         analytics: analytics ?? fakeAnalytics,
+        androidContext: androidContext ?? FakeAndroidContext(),
+        buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
         featureFlags: resolvedFeatureFlags,
         toolContext: toolContext,
       ),
@@ -550,10 +549,10 @@ flutter:
       capturedAndroidSdk = environment.androidSdk;
     });
     final command = BuildBundleCommand(
-      androidContext: androidContext,
-      buildSystem: buildSystem,
-      featureFlags: TestFeatureFlags(),
-      context: TestFlutterCommandContext(
+      context: TestBuildCommandContext(
+        androidContext: androidContext,
+        buildSystem: buildSystem,
+        featureFlags: TestFeatureFlags(),
         toolContext: FakeToolContext(
           cache: Cache.test(
             rootOverride: fileSystem.directory('/flutter'),
