@@ -108,6 +108,130 @@ class HelpersTest(ProbeTestCase):
   def test_end_servers_without_an_output_root(self):
     windows_probe.end_servers(self.probe(), os.path.join(self.directory, 'none'))
 
+  def touch(self, *parts):
+    """An empty file under the temporary directory; its path."""
+    path = os.path.join(self.directory, *parts)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8'):
+      pass
+    return path
+
+  def test_bazelisk_by_either_name(self):
+    self.addCleanup(os.environ.__setitem__, 'PATH', os.environ.get('PATH', ''))
+    os.environ['PATH'] = self.logs
+    self.assertIsNone(windows_probe.find_bazelisk(self.engine_src))
+    plain = self.touch('engine', 'src', 'flutter', 'third_party', 'bazelisk', 'bazelisk')
+    self.assertEqual(windows_probe.find_bazelisk(self.engine_src), plain)
+    with_extension = self.touch(
+        'engine', 'src', 'flutter', 'third_party', 'bazelisk', 'bazelisk.exe'
+    )
+    self.assertEqual(windows_probe.find_bazelisk(self.engine_src), with_extension)
+
+  def test_ninja_at_the_repository_s_root(self):
+    ninja = self.touch('third_party', 'ninja', 'ninja' + windows_probe.EXE)
+    self.assertEqual(windows_probe.find_ninja(self.engine_src), ninja)
+
+  def test_the_package_from_an_environment_file(self):
+    path = os.path.join(self.directory, 'environment.x64')
+    with open(path, 'wb') as stream:
+      stream.write(
+          b'INCLUDE=C:\\b\\vs_files\\abc\\Windows Kits\\10\\Include\\10.0\\um;'
+          b'C:\\b\\vs_files\\abc\\VC\\Tools\\MSVC\\14.34\\include\0LIB=C:\\b\\lib\0\0'
+      )
+    values = windows_probe.environment_entries(path)
+    self.assertEqual(sorted(values), ['include', 'lib'])
+    self.assertEqual(windows_probe.package_root(values), 'C:\\b\\vs_files\\abc')
+    self.assertIsNone(windows_probe.package_root({'include': 'C:\\kit\\include'}))
+    self.assertEqual(windows_probe.environment_entries(os.path.join(self.directory, 'none')), {})
+
+  def test_the_package_in_the_checkout(self):
+    self.assertIsNone(windows_probe.find_package(self.engine_src))
+    packages = os.path.join(
+        self.engine_src, 'flutter', 'third_party', 'depot_tools', 'win_toolchain', 'vs_files'
+    )
+    os.makedirs(os.path.join(packages, 'abc', 'VC'))
+    self.assertEqual(windows_probe.find_package(self.engine_src), os.path.join(packages, 'abc'))
+
+  def test_the_toolchain_packages(self):
+    clang = os.path.join(self.directory, 'clang')
+    os.makedirs(os.path.join(clang, 'lib', 'clang', '24', 'include'))
+    self.assertEqual(
+        windows_probe.clang_resources(clang), os.path.join(clang, 'lib', 'clang', '24')
+    )
+    self.assertIsNone(windows_probe.clang_resources(self.logs))
+    self.assertEqual(windows_probe.toolchain_packages(None, clang, {}, 'C:\\tmp'), {})
+    environment = {
+        'include': 'C:\\b\\vs\\VC\\Tools\\MSVC\\1\\include;C:\\b\\vs\\kit',
+        'lib': 'C:\\b\\vs\\lib',
+        'path': 'C:\\Windows',
+    }
+    packages = windows_probe.toolchain_packages('C:\\b\\vs', clang, environment, 'C:\\tmp')
+    self.assertEqual(sorted(packages), ['toolchain_environment', 'toolchain_sysroot'])
+    sysroot, flags = packages['toolchain_sysroot']
+    self.assertEqual(flags, ['--copt=/winsysrootC:\\b\\vs', '--host_copt=/winsysrootC:\\b\\vs'])
+    self.assertIn('"/winsysroot:C:\\\\b\\\\vs"', sysroot)
+    self.assertIn('msvc_env_include = "windows_probe_unused"', sysroot)
+    self.assertIn('msvc_env_path = "C:\\\\Windows"', sysroot)
+    self.assertIn('msvc_env_tmp = "C:\\\\tmp"', sysroot)
+    self.assertIn('/bin/clang-cl.exe"', sysroot)
+    self.assertNotIn('%(', sysroot)
+    by_environment, flags = packages['toolchain_environment']
+    self.assertEqual(flags, [])
+    include = 'C:\\\\b\\\\vs\\\\VC\\\\Tools\\\\MSVC\\\\1\\\\include;C:\\\\b\\\\vs\\\\kit'
+    self.assertIn('msvc_env_include = "%s"' % include, by_environment)
+    self.assertIn('msvc_env_lib = "C:\\\\b\\\\vs\\\\lib"', by_environment)
+    self.assertIn('"C:\\\\b\\\\vs\\\\kit", ', by_environment)
+    self.assertNotIn('%(', by_environment)
+    # No attribute of the rule is empty: it refuses an empty INCLUDE or LIB.
+    for text in (sysroot, by_environment):
+      self.assertNotIn(' = "",', text)
+
+  def test_what_of_the_workers_platform_is_hidden(self):
+    self.assertEqual(
+        windows_probe.hidden(['container-image=docker://image@sha256:abc', 'OSFamily=Windows']), [
+            'container-image=docker://image@sha256:abc', 'OSFamily=Windows',
+            'docker://image@sha256:abc'
+        ]
+    )
+
+  def test_a_listing_keeps_to_its_depth_and_marks_links(self):
+    self.touch('tree', 'one', 'two', 'three.txt')
+    self.touch('tree', 'file.txt')
+    tree = os.path.join(self.directory, 'tree')
+    try:
+      os.symlink(os.path.join(tree, 'file.txt'), os.path.join(tree, 'link'))
+      linked = True
+    except (OSError, NotImplementedError):
+      linked = False
+    probe = self.probe()
+    windows_probe.listing(probe, tree, 2)
+    report = self.report()
+    self.assertIn('  one' + os.sep, report)
+    self.assertIn('    two' + os.sep, report)
+    self.assertNotIn('three.txt', report)
+    if linked:
+      self.assertIn('  link (symbolic link)', report)
+    self.assertNotIn('file.txt (', report)
+
+  def test_repository_commands_leave_the_checkout_alone(self):
+    output_root = os.path.join(self.directory, 'o')
+    commands = windows_probe.repository_commands(output_root)
+    self.assertEqual([name for name, _, _, _ in commands][-1], 'shutdown')
+    for name, arguments, limit, _ in commands:
+      self.assertGreater(limit, 0)
+      if name == 'shutdown':
+        continue
+      self.assertIn('--lockfile_mode=off', arguments, name)
+      self.assertIn('--repo_contents_cache=', arguments, name)
+      caches = [item for item in arguments if item.startswith('--repository_cache=')]
+      self.assertEqual(len(caches), 1, name)
+      self.assertTrue(caches[0].startswith('--repository_cache=' + output_root + os.sep), name)
+      if arguments[0] in ('build', 'test'):
+        self.assertIn('--disk_cache=', arguments, name)
+        self.assertIn('--experimental_convenience_symlinks=ignore', arguments, name)
+      else:
+        self.assertIn(arguments[0], ('info', 'mod', 'query'), name)
+
 
 class RunTest(ProbeTestCase):
   """Probe.run and Probe.stage."""
@@ -155,6 +279,20 @@ class RunTest(ProbeTestCase):
     )
     self.assertNotIn('the-secret-word', self.report())
 
+  def test_what_is_hidden_reaches_neither_the_report_nor_the_logs(self):
+    probe = self.probe()
+    _, path = probe.run(
+        'hush', [sys.executable, '-c', 'print("no worker for image-name@sha256:abc here")'],
+        60,
+        shown=['python', '...'],
+        hide=['image-name@sha256:abc', '']
+    )
+    self.assertEqual(path, os.path.join(self.logs, windows_probe.PREFIX + 'hush.txt'))
+    self.assertIn('| no worker for (not printed) here', self.report())
+    for name in os.listdir(self.logs):
+      with open(os.path.join(self.logs, name), encoding='utf-8') as stream:
+        self.assertNotIn('image-name', stream.read(), name)
+
   def test_a_stage_s_exception_is_a_line_of_the_report(self):
     probe = self.probe()
 
@@ -176,6 +314,122 @@ class RunTest(ProbeTestCase):
     self.assertIn('WINDOWS_PROBE_TEST_SECRET', report)
     self.assertNotIn('hunter2', report)
     self.assertNotIn('EXCEPTION', report)
+
+
+@unittest.skipIf(windows_probe.IS_WINDOWS, 'the stand-in for bazelisk is a shell script')
+class BazelStageTest(ProbeTestCase):
+  """The Bazel stage's commands, with a stand-in for bazelisk that records them."""
+
+  def setUp(self):
+    super().setUp()
+    self.record = os.path.join(self.directory, 'commands.txt')
+    self.addCleanup(os.environ.pop, 'WINDOWS_PROBE_TEST_RECORD', None)
+    os.environ['WINDOWS_PROBE_TEST_RECORD'] = self.record
+    self.home = os.path.join(self.directory, 'home')
+    os.makedirs(self.home)
+
+  def bazelisk(self, body='exit 0'):
+    """Puts a stand-in for bazelisk in the checkout: it records its arguments, then runs `body`."""
+    directory = os.path.join(self.engine_src, 'flutter', 'third_party', 'bazelisk')
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, 'bazelisk')
+    with open(path, 'w', encoding='utf-8') as stream:
+      stream.write('#!/bin/sh\necho "$@" >> "$WINDOWS_PROBE_TEST_RECORD"\n%s\n' % body)
+    os.chmod(path, 0o755)
+    return path
+
+  def commands(self):
+    """The recorded command lines."""
+    with open(self.record, encoding='utf-8') as stream:
+      return stream.read().splitlines()
+
+  def test_bazelisk_as_it_is(self):
+    bazelisk = self.bazelisk()
+    probe = self.probe()
+    self.assertEqual(
+        windows_probe.usable_bazelisk(probe, self.home, dict(os.environ), windows=True), bazelisk
+    )
+    self.assertEqual(self.commands(), ['--version'])
+
+  def test_bazelisk_as_a_copy_with_the_extension(self):
+    self.bazelisk('case "$0" in *.exe) exit 0;; esac; exit 1')
+    probe = self.probe()
+    self.assertEqual(
+        windows_probe.usable_bazelisk(probe, self.home, dict(os.environ), windows=True),
+        os.path.join(self.home, 'bazelisk.exe')
+    )
+    self.assertEqual(self.commands(), ['--version', '--version'])
+    self.assertIn('-- bazel_version: exit 1', self.report())
+    self.assertIn('-- bazel_version_of_a_copy: exit 0', self.report())
+
+  def test_a_bazelisk_that_does_not_get_bazel(self):
+    self.bazelisk('exit 1')
+    probe = self.probe()
+    probe.stage('bazel', windows_probe.bazel, probe, self.home)
+    self.assertEqual(self.commands(), ['--version'])
+    self.assertIn('the Bazel commands are not tried', self.report())
+    self.assertNotIn('EXCEPTION', self.report())
+
+  def test_the_stage_s_commands(self):
+    self.bazelisk()
+    with open(os.path.join(self.directory, '.bazelversion'), 'w', encoding='utf-8') as stream:
+      stream.write('8.8.1\n')
+    probe = self.probe()
+    probe.stage('bazel', windows_probe.bazel, probe, self.home)
+    report = self.report()
+    self.assertNotIn('EXCEPTION', report)
+    commands = self.commands()
+    self.assertEqual(commands[0], '--version')
+    self.assertEqual(commands[-1].split()[-1], 'shutdown')
+    output_root = '--output_user_root=' + os.path.join(self.home, 'o')
+    self.assertTrue(all(command.startswith(output_root) for command in commands[1:]), commands)
+    workspace = os.path.join(self.home, 'ws')
+    for name in ('MODULE.bazel', 'BUILD.bazel', 'hello.cc', 'data.txt', 'sh_test.sh'):
+      self.assertTrue(os.path.isfile(os.path.join(workspace, name)), name)
+    with open(os.path.join(workspace, '.bazelversion'), encoding='utf-8') as stream:
+      self.assertEqual(stream.read(), '8.8.1\n')
+    tests = [command for command in commands if '//:sh_test' in command]
+    self.assertEqual(len(tests), 1)
+    self.assertIn('--enable_runfiles', tests[0])
+    self.assertIn('--keep_going', tests[0])
+    self.assertTrue(os.access(os.path.join(workspace, 'sh_test.sh'), os.X_OK))
+    # The remote action names the workers' platform to Bazel and to nobody else.
+    remote = [command for command in commands if '//:remote' in command]
+    self.assertEqual(len(remote), 1)
+    self.assertIn('--remote_default_exec_properties=container-image=', remote[0])
+    self.assertNotIn('container-image=', report)
+    self.assertIn("(the platform's properties)", report)
+    # The repository's commands ran in the repository.
+    self.assertIn('-- repository_test_probe_test: exit 0', report)
+    self.assertTrue(any('--lockfile_mode=off' in command for command in commands))
+
+  def test_the_c_plus_plus_commands_of_a_windows_machine(self):
+    probe = self.probe()
+    probe.package = os.path.join(self.directory, 'vs')
+    probe.environment = {'include': 'C:\\vs\\include', 'lib': 'C:\\vs\\lib', 'path': 'C:\\Windows'}
+    workspace = os.path.join(self.home, 'ws')
+    scratch = windows_probe.Scratch(probe, workspace, [self.bazelisk()], dict(os.environ))
+    os.makedirs(workspace)
+    probe.stage('cc', windows_probe.windows_cc, scratch)
+    self.assertNotIn('EXCEPTION', self.report())
+    commands = self.commands()
+    toolchains = [
+        word for command in commands for word in command.split()
+        if word.startswith('--extra_toolchains=//')
+    ]
+    self.assertEqual(
+        toolchains, [
+            '--extra_toolchains=//toolchain_sysroot:clang_cl',
+            '--extra_toolchains=//toolchain_environment:clang_cl',
+            '--extra_toolchains=//toolchain_sysroot:clang_cl',
+        ]
+    )
+    self.assertIn('//:hello_test //:sh_test', commands[-1])
+    self.assertIn('--features=static_link_msvcrt --host_features=static_link_msvcrt', commands[-1])
+    self.assertIn('--host_copt=/winsysroot' + probe.package, commands[-1])
+    for name in ('toolchain_sysroot', 'toolchain_environment'):
+      self.assertTrue(os.path.isfile(os.path.join(workspace, name, 'BUILD.bazel')), name)
+      self.assertTrue(os.path.isfile(os.path.join(workspace, name, 'nop.bat')), name)
 
 
 class ScriptTest(ProbeTestCase):
