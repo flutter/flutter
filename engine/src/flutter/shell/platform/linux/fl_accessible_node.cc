@@ -868,6 +868,17 @@ void fl_accessible_node_set_text_direction(FlAccessibleNode* self,
                                                                 direction);
 }
 
+void fl_accessible_node_set_description(FlAccessibleNode* self,
+                                        const gchar* description) {
+  g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
+
+  AtkObject* object = ATK_OBJECT(self);
+  if (g_strcmp0(atk_object_get_description(object), description) == 0) {
+    return;
+  }
+  atk_object_set_description(object, description);
+}
+
 void fl_accessible_node_set_heading_level(FlAccessibleNode* self,
                                           int32_t heading_level) {
   g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));

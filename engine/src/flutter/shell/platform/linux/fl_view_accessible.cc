@@ -284,7 +284,16 @@ void fl_view_accessible_handle_update_semantics(
 
     fl_accessible_node_set_flags(atk_node, node->flags2);
     fl_accessible_node_set_actions(atk_node, node->actions);
-    fl_accessible_node_set_name(atk_node, node->label);
+    // Icon buttons are often only described by their tooltip.
+    gboolean has_label = node->label != nullptr && node->label[0] != '\0';
+    gboolean has_hint = node->hint != nullptr && node->hint[0] != '\0';
+    fl_accessible_node_set_name(atk_node,
+                                has_label ? node->label : node->tooltip);
+    const gchar* description = has_hint    ? node->hint
+                               : has_label ? node->tooltip
+                                           : nullptr;
+    fl_accessible_node_set_description(
+        atk_node, description != nullptr ? description : "");
     fl_accessible_node_set_extents(
         atk_node, node->rect.left + node->transform.transX,
         node->rect.top + node->transform.transY,

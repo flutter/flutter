@@ -56,6 +56,22 @@ TEST_F(FlAccessibleNodeTest, SetName) {
   EXPECT_STREQ(atk_object_get_name(ATK_OBJECT(node)), "test");
 }
 
+TEST_F(FlAccessibleNodeTest, SetDescription) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+  fl_accessible_node_set_description(node, "");
+
+  int changed_count = 0;
+  g_signal_connect_swapped(node, "property-change::accessible-description",
+                           G_CALLBACK(+[](int* count) { (*count)++; }),
+                           &changed_count);
+
+  fl_accessible_node_set_description(node, "test");
+  EXPECT_STREQ(atk_object_get_description(ATK_OBJECT(node)), "test");
+  EXPECT_EQ(changed_count, 1);
+  fl_accessible_node_set_description(node, "test");
+  EXPECT_EQ(changed_count, 1);
+}
+
 // Checks node extents are exposed to ATK.
 TEST_F(FlAccessibleNodeTest, SetExtents) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);

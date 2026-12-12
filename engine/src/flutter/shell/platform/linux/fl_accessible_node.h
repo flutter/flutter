@@ -166,6 +166,16 @@ void fl_accessible_node_set_text_direction(FlAccessibleNode* node,
                                            FlutterTextDirection direction);
 
 /**
+ * fl_accessible_node_set_description:
+ * @node: an #FlAccessibleNode.
+ * @description: a node description.
+ *
+ * Sets the description of this node as reported to the a11y consumer.
+ */
+void fl_accessible_node_set_description(FlAccessibleNode* node,
+                                        const gchar* description);
+
+/**
  * fl_accessible_node_set_heading_level:
  * @node: an #FlAccessibleNode.
  * @heading_level: the heading level, or 0 if this node is not a heading.
