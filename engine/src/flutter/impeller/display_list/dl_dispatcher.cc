@@ -14,6 +14,7 @@
 #include "display_list/effects/dl_image_filter.h"
 #include "flutter/fml/logging.h"
 #include "fml/closure.h"
+#include "impeller/base/validation.h"
 #include "impeller/core/formats.h"
 #include "impeller/display_list/aiks_context.h"
 #include "impeller/display_list/canvas.h"
@@ -936,20 +937,26 @@ static bool RequiresReadbackForBlends(
          max_root_blend_mode > Entity::kLastPipelineBlendMode;
 }
 
-CanvasDlDispatcher::CanvasDlDispatcher(ContentContext& renderer,
-                                       RenderTarget& render_target,
-                                       bool is_onscreen,
-                                       bool has_root_backdrop_filter,
-                                       flutter::DlBlendMode max_root_blend_mode,
-                                       IRect32 cull_rect)
-    : DlDispatcherBase(),
-      canvas_(renderer,
-              render_target,
-              is_onscreen,
-              has_root_backdrop_filter ||
-                  RequiresReadbackForBlends(renderer, max_root_blend_mode),
-              cull_rect),
-      renderer_(renderer) {}
+absl::StatusOr<CanvasDlDispatcher> CanvasDlDispatcher::Create(
+    ContentContext& renderer,
+    const RenderTarget& render_target,
+    bool is_onscreen,
+    bool has_root_backdrop_filter,
+    flutter::DlBlendMode max_root_blend_mode,
+    IRect32 cull_rect) {
+  absl::StatusOr<Canvas> canvas = Canvas::Create(
+      renderer, render_target, is_onscreen,
+      has_root_backdrop_filter ||
+          RequiresReadbackForBlends(renderer, max_root_blend_mode),
+      cull_rect);
+  if (!canvas.ok()) {
+    return canvas.status();
+  }
+  return CanvasDlDispatcher(renderer, std::move(*canvas));
+}
+
+CanvasDlDispatcher::CanvasDlDispatcher(ContentContext& renderer, Canvas canvas)
+    : DlDispatcherBase(), canvas_(std::move(canvas)), renderer_(renderer) {}
 
 Canvas& CanvasDlDispatcher::GetCanvas() {
   return canvas_;
@@ -1352,16 +1359,6 @@ std::shared_ptr<Texture> DisplayListToTexture(
   impeller::FirstPassDispatcher collector(context, impeller::Matrix(),
                                           Rect::MakeSize(size));
   display_list->Dispatch(collector, cull_rect);
-  impeller::CanvasDlDispatcher impeller_dispatcher(
-      context,                                   //
-      target,                                    //
-      /*is_onscreen=*/false,                     //
-      display_list->root_has_backdrop_filter(),  //
-      display_list->max_root_blend_mode(),       //
-      impeller::IRect32::MakeSize(size)          //
-  );
-  const auto& [data, count] = collector.TakeBackdropData();
-  impeller_dispatcher.SetBackdropData(data, count);
   context.GetTextShadowCache().MarkFrameStart();
   fml::ScopedCleanupClosure cleanup([&] {
     if (reset_host_buffer) {
@@ -1372,8 +1369,24 @@ std::shared_ptr<Texture> DisplayListToTexture(
     context.GetContext()->DisposeThreadLocalCachedResources();
   });
 
-  display_list->Dispatch(impeller_dispatcher, cull_rect);
-  impeller_dispatcher.FinishRecording();
+  absl::StatusOr<impeller::CanvasDlDispatcher> impeller_dispatcher =
+      impeller::CanvasDlDispatcher::Create(
+          context,                                   //
+          target,                                    //
+          /*is_onscreen=*/false,                     //
+          display_list->root_has_backdrop_filter(),  //
+          display_list->max_root_blend_mode(),       //
+          impeller::IRect32::MakeSize(size)          //
+      );
+  if (!impeller_dispatcher.ok()) {
+    VALIDATION_LOG << impeller_dispatcher.status().message();
+    return nullptr;
+  }
+  const auto& [data, count] = collector.TakeBackdropData();
+  impeller_dispatcher->SetBackdropData(data, count);
+
+  display_list->Dispatch(*impeller_dispatcher, cull_rect);
+  impeller_dispatcher->FinishRecording();
 
   return target.GetRenderTargetTexture();
 }
@@ -1391,35 +1404,45 @@ std::shared_ptr<Texture> DisplayListToTexture(
 }
 
 bool RenderToTarget(ContentContext& context,
-                    RenderTarget render_target,
+                    const RenderTarget& render_target,
                     const sk_sp<flutter::DisplayList>& display_list,
                     Rect cull_rect,
                     bool reset_host_buffer,
                     bool is_onscreen) {
+  if (!render_target.IsValid()) {
+    return false;
+  }
+
   FirstPassDispatcher collector(context, impeller::Matrix(), cull_rect);
   display_list->Dispatch(collector, cull_rect);
 
-  impeller::CanvasDlDispatcher impeller_dispatcher(
-      context,                                   //
-      render_target,                             //
-      /*is_onscreen=*/is_onscreen,               //
-      display_list->root_has_backdrop_filter(),  //
-      display_list->max_root_blend_mode(),       //
-      IRect32::RoundOut(cull_rect)               //
-  );
-  const auto& [data, count] = collector.TakeBackdropData();
-  impeller_dispatcher.SetBackdropData(data, count);
   context.GetTextShadowCache().MarkFrameStart();
   fml::ScopedCleanupClosure cleanup([&] {
     if (reset_host_buffer) {
       context.ResetTransientsBuffers();
     }
     context.GetTextShadowCache().MarkFrameEnd();
+    context.GetLazyGlyphAtlas()->ResetTextFrames();
   });
 
-  display_list->Dispatch(impeller_dispatcher, cull_rect);
-  impeller_dispatcher.FinishRecording();
-  context.GetLazyGlyphAtlas()->ResetTextFrames();
+  absl::StatusOr<impeller::CanvasDlDispatcher> impeller_dispatcher =
+      impeller::CanvasDlDispatcher::Create(
+          context,                                   //
+          render_target,                             //
+          /*is_onscreen=*/is_onscreen,               //
+          display_list->root_has_backdrop_filter(),  //
+          display_list->max_root_blend_mode(),       //
+          IRect32::RoundOut(cull_rect)               //
+      );
+  if (!impeller_dispatcher.ok()) {
+    VALIDATION_LOG << impeller_dispatcher.status().message();
+    return false;
+  }
+  const auto& [data, count] = collector.TakeBackdropData();
+  impeller_dispatcher->SetBackdropData(data, count);
+
+  display_list->Dispatch(*impeller_dispatcher, cull_rect);
+  impeller_dispatcher->FinishRecording();
 
   return true;
 }

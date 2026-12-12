@@ -18,6 +18,7 @@
 #include "impeller/display_list/paint.h"
 #include "impeller/entity/contents/content_context.h"
 #include "impeller/geometry/rect.h"
+#include "third_party/abseil-cpp/absl/status/statusor.h"
 
 #include "flutter/display_list/image/dl_image.h"
 
@@ -308,12 +309,15 @@ class DlDispatcherBase : public flutter::DlOpReceiver {
 /// 2-pass rendering procedure.
 class CanvasDlDispatcher : public DlDispatcherBase {
  public:
-  CanvasDlDispatcher(ContentContext& renderer,
-                     RenderTarget& render_target,
-                     bool is_onscreen,
-                     bool has_root_backdrop_filter,
-                     flutter::DlBlendMode max_root_blend_mode,
-                     IRect32 cull_rect);
+  static absl::StatusOr<CanvasDlDispatcher> Create(
+      ContentContext& renderer,
+      const RenderTarget& render_target,
+      bool is_onscreen,
+      bool has_root_backdrop_filter,
+      flutter::DlBlendMode max_root_blend_mode,
+      IRect32 cull_rect);
+
+  CanvasDlDispatcher(CanvasDlDispatcher&&) = default;
 
   ~CanvasDlDispatcher() = default;
 
@@ -346,6 +350,8 @@ class CanvasDlDispatcher : public DlDispatcherBase {
                     flutter::DlBlendMode dl_mode) override;
 
  private:
+  CanvasDlDispatcher(ContentContext& renderer, Canvas canvas);
+
   Canvas canvas_;
   ContentContext& renderer_;
 
@@ -492,7 +498,7 @@ std::shared_ptr<Texture> DisplayListToTexture(
 /// If [is_onscreen] is true, then the onscreen command buffer will be
 /// submitted via Context::SubmitOnscreen.
 bool RenderToTarget(ContentContext& context,
-                    RenderTarget render_target,
+                    const RenderTarget& render_target,
                     const sk_sp<flutter::DisplayList>& display_list,
                     Rect cull_rect,
                     bool reset_host_buffer,

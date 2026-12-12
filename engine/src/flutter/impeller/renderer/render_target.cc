@@ -377,9 +377,14 @@ RenderTarget RenderTargetAllocator::CreateOffscreen(
   target.SetColorAttachment(color0, 0u);
 
   if (stencil_attachment_config.has_value()) {
-    target.SetupDepthStencilAttachments(
-        context, *allocator_, size, false, label,
-        stencil_attachment_config.value(), existing_depth_stencil_texture);
+    if (!target
+             .SetupDepthStencilAttachments(context, *allocator_, size, false,
+                                           label,
+                                           stencil_attachment_config.value(),
+                                           existing_depth_stencil_texture)
+             .ok()) {
+      return {};
+    }
   } else {
     target.SetStencilAttachment(std::nullopt);
     target.SetDepthAttachment(std::nullopt);
@@ -480,9 +485,14 @@ RenderTarget RenderTargetAllocator::CreateOffscreenMSAA(
   // Create MSAA stencil texture.
 
   if (stencil_attachment_config.has_value()) {
-    target.SetupDepthStencilAttachments(context, *allocator_, size, true, label,
-                                        stencil_attachment_config.value(),
-                                        existing_depth_stencil_texture);
+    if (!target
+             .SetupDepthStencilAttachments(context, *allocator_, size, true,
+                                           label,
+                                           stencil_attachment_config.value(),
+                                           existing_depth_stencil_texture)
+             .ok()) {
+      return {};
+    }
   } else {
     target.SetDepthAttachment(std::nullopt);
     target.SetStencilAttachment(std::nullopt);
@@ -491,7 +501,7 @@ RenderTarget RenderTargetAllocator::CreateOffscreenMSAA(
   return target;
 }
 
-void RenderTarget::SetupDepthStencilAttachments(
+absl::Status RenderTarget::SetupDepthStencilAttachments(
     const Context& context,
     Allocator& allocator,
     ISize size,
@@ -516,7 +526,8 @@ void RenderTarget::SetupDepthStencilAttachments(
     depth_stencil_texture_desc.usage = TextureUsage::kRenderTarget;
     depth_stencil_texture = allocator.CreateTexture(depth_stencil_texture_desc);
     if (!depth_stencil_texture) {
-      return;  // Error messages are handled by `Allocator::CreateTexture`.
+      return absl::ResourceExhaustedError(
+          "Failed to allocate depth/stencil texture.");
     }
   }
 
@@ -535,6 +546,7 @@ void RenderTarget::SetupDepthStencilAttachments(
 
   SetDepthAttachment(std::move(depth0));
   SetStencilAttachment(std::move(stencil0));
+  return absl::OkStatus();
 }
 
 }  // namespace impeller

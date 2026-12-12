@@ -51,16 +51,21 @@ std::optional<RenderTarget> WrapRenderTargetVK(
 
   RenderTarget render_target;
   render_target.SetColorAttachment(color0, 0u);
-  render_target.SetupDepthStencilAttachments(
-      /*context=*/*context,                            //
-      /*allocator=*/*context->GetResourceAllocator(),  //
-      /*size=*/image_desc.size,                        //
-      /*msaa=*/enable_msaa,                            //
-      /*label=*/label,                                 //
-      /*stencil_attachment_config=*/
-      RenderTarget::kDefaultStencilAttachmentConfig,                  //
-      /*depth_stencil_texture=*/transients->GetDepthStencilTexture()  //
-  );
+  if (!render_target
+           .SetupDepthStencilAttachments(
+               /*context=*/*context,                            //
+               /*allocator=*/*context->GetResourceAllocator(),  //
+               /*size=*/image_desc.size,                        //
+               /*msaa=*/enable_msaa,                            //
+               /*label=*/label,                                 //
+               /*stencil_attachment_config=*/
+               RenderTarget::kDefaultStencilAttachmentConfig,  //
+               /*depth_stencil_texture=*/
+               transients->GetDepthStencilTexture()  //
+               )
+           .ok()) {
+    return std::nullopt;
+  }
   return render_target;
 }
 
