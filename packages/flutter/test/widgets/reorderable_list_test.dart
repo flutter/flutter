@@ -2265,6 +2265,36 @@ void main() {
       );
     }
 
+    // The State of the stateful leaf inside the item whose key is [itemKey].
+    // While an item is dragged, its subtree is in the drag proxy, so this
+    // resolves to the State there.
+    _StatefulLabelState labelState(WidgetTester tester, Key itemKey) {
+      return tester.state<_StatefulLabelState>(
+        find.descendant(of: find.byKey(itemKey), matching: find.byType(_StatefulLabel)),
+      );
+    }
+
+    // Builds 100 pixel items whose leaf is a [_StatefulLabel]. Items are keyed
+    // with a ValueKey of their value unless [keyFor] supplies another key.
+    IndexedWidgetBuilder statefulItemBuilder(
+      List<int> items, {
+      Axis axis = Axis.vertical,
+      Key Function(int value)? keyFor,
+    }) {
+      return (BuildContext context, int index) {
+        final int value = items[index];
+        return _AxisBox(
+          key: keyFor?.call(value) ?? ValueKey<int>(value),
+          axis: axis,
+          extent: 100,
+          child: ReorderableDragStartListener(
+            index: index,
+            child: _StatefulLabel(label: 'item $value'),
+          ),
+        );
+      };
+    }
+
     testWidgets('renders n items and n - 1 separators for itemCount 0, 1, 2, 4', (
       WidgetTester tester,
     ) async {
@@ -2915,6 +2945,71 @@ void main() {
       }
     });
 
+    testWidgets('switching from the default constructor forwards only original item keys', (
+      WidgetTester tester,
+    ) async {
+      final items = <int>[0, 1, 2, 3];
+      final receivedKeys = <Key>[];
+
+      Widget buildList({required bool separated}) {
+        Widget itemBuilder(BuildContext context, int index) {
+          return _AxisBox(
+            key: ValueKey<int>(items[index]),
+            axis: Axis.vertical,
+            extent: 100,
+            child: ReorderableDragStartListener(index: index, child: Text('item ${items[index]}')),
+          );
+        }
+
+        return TestWidgetsApp(
+          home: CustomScrollView(
+            slivers: <Widget>[
+              if (separated)
+                SliverReorderableList.separated(
+                  itemCount: items.length,
+                  itemBuilder: itemBuilder,
+                  separatorBuilder: (BuildContext context, int boundary) {
+                    return const SizedBox(height: 20);
+                  },
+                  findItemIndexCallback: (Key key) {
+                    receivedKeys.add(key);
+                    final int position = items.indexOf((key as ValueKey<int>).value);
+                    return position == -1 ? null : position;
+                  },
+                  onReorderItem: (int _, int _) {},
+                )
+              else
+                SliverReorderableList(
+                  itemCount: items.length,
+                  itemBuilder: itemBuilder,
+                  onReorderItem: (int _, int _) {},
+                ),
+            ],
+          ),
+        );
+      }
+
+      // The default constructor's children are still in the tree, under their
+      // own private keys, when the separated constructor first builds. Those
+      // keys must not be forwarded to findItemIndexCallback.
+      await tester.pumpWidget(buildList(separated: false));
+      await tester.pumpWidget(buildList(separated: true));
+      expect(tester.takeException(), isNull);
+      expect(find.text('item 3'), findsOneWidget);
+
+      // Moving the data makes the delegate look up the separated children.
+      items.insert(3, items.removeAt(0));
+      await tester.pumpWidget(buildList(separated: true));
+      expect(tester.takeException(), isNull);
+      expect(receivedKeys, isNotEmpty);
+      expect(
+        receivedKeys.every((Key key) => key.runtimeType == ValueKey<int>),
+        isTrue,
+        reason: 'findItemIndexCallback must only receive original item keys, got $receivedKeys',
+      );
+      expect(tester.getTopLeft(find.byKey(const ValueKey<int>(0))).dy, 360);
+    });
+
     testWidgets('findItemIndexCallback receives only original item keys and preserves item state', (
       WidgetTester tester,
     ) async {
@@ -2956,6 +3051,9 @@ void main() {
         ),
       );
       stateBefore.localState = 42;
+      // The dragged item (item 0) must keep its State as well.
+      final _StatefulLabelState draggedStateBefore = labelState(tester, const ValueKey<int>(0));
+      draggedStateBefore.localState = 7;
 
       // A non-adjacent reorder forces the delegate to relocate keyed children,
       // which invokes findItemIndexCallback.
@@ -2965,10 +3063,14 @@ void main() {
       await tester.pump(kPressTimeout);
       await drag.moveBy(const Offset(0, 210));
       await tester.pump(kPressTimeout);
+      expect(labelState(tester, const ValueKey<int>(0)), same(draggedStateBefore));
       await drag.up();
       await tester.pumpAndSettle();
 
       expect(items, orderedEquals(<int>[1, 2, 0, 3]));
+      final _StatefulLabelState draggedStateAfter = labelState(tester, const ValueKey<int>(0));
+      expect(draggedStateAfter, same(draggedStateBefore));
+      expect(draggedStateAfter.localState, 7);
       // The callback was invoked, and every forwarded key is an original user
       // item key: exactly ValueKey<int>, never the private item-wrapper key and
       // never a separator key. The runtimeType comparison matters because the
@@ -3140,6 +3242,262 @@ void main() {
       });
       await tester.pump();
       expect(item1State.mounted, isTrue);
+    });
+
+    testWidgets('every item preserves its State across a drag in every scroll direction', (
+      WidgetTester tester,
+    ) async {
+      Future<void> runAxis(Axis axis, {required bool reverse}) async {
+        final items = <int>[0, 1, 2, 3];
+        // No findItemIndexCallback: State preservation of mounted items must
+        // not depend on it.
+        await tester.pumpWidget(
+          TestSeparatedList(
+            items: items,
+            scrollDirection: axis,
+            reverse: reverse,
+            itemBuilder: statefulItemBuilder(items, axis: axis),
+          ),
+        );
+        await tester.pump();
+        final reason = 'axis: $axis, reverse: $reverse';
+
+        final statesBefore = <int, _StatefulLabelState>{
+          for (final int value in items) value: labelState(tester, ValueKey<int>(value)),
+        };
+
+        // Swap item 0 and item 1. Real centers make the delta adapt to the
+        // scroll axis and to reversed layouts.
+        final Offset start = tester.getCenter(find.byKey(const ValueKey<int>(0)));
+        final Offset delta = (tester.getCenter(find.byKey(const ValueKey<int>(1))) - start) * 0.75;
+        final TestGesture drag = await tester.startGesture(start);
+        await tester.pump(kPressTimeout);
+        await drag.moveBy(delta);
+        await tester.pump(kPressTimeout);
+        expect(labelState(tester, const ValueKey<int>(0)), same(statesBefore[0]), reason: reason);
+
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(items, orderedEquals(<int>[1, 0, 2, 3]), reason: reason);
+        for (final value in items) {
+          expect(
+            labelState(tester, ValueKey<int>(value)),
+            same(statesBefore[value]),
+            reason: 'item $value, $reason',
+          );
+        }
+
+        // Start the next configuration from an empty tree.
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+
+      for (final Axis axis in Axis.values) {
+        for (final reverse in <bool>[false, true]) {
+          await runAxis(axis, reverse: reverse);
+        }
+      }
+    });
+
+    testWidgets('dragged item preserves its State when the drag is canceled', (
+      WidgetTester tester,
+    ) async {
+      final items = <int>[0, 1, 2, 3];
+      final listKey = GlobalKey<SliverReorderableListState>();
+      await tester.pumpWidget(
+        TestSeparatedList(items: items, listKey: listKey, itemBuilder: statefulItemBuilder(items)),
+      );
+      final _StatefulLabelState stateBefore = labelState(tester, const ValueKey<int>(0));
+      stateBefore.localState = 99;
+
+      // Canceled by the gesture.
+      TestGesture drag = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey<int>(0))),
+      );
+      await tester.pump(kPressTimeout);
+      await drag.moveBy(const Offset(0, 210));
+      await tester.pump();
+      expect(labelState(tester, const ValueKey<int>(0)), same(stateBefore));
+      await drag.cancel();
+      await tester.pumpAndSettle();
+      expect(labelState(tester, const ValueKey<int>(0)), same(stateBefore));
+
+      // Canceled by cancelReorder.
+      drag = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey<int>(0))));
+      await tester.pump(kPressTimeout);
+      await drag.moveBy(const Offset(0, 210));
+      await tester.pump();
+      expect(labelState(tester, const ValueKey<int>(0)), same(stateBefore));
+      listKey.currentState!.cancelReorder();
+      await tester.pumpAndSettle();
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      expect(items, orderedEquals(<int>[0, 1, 2, 3]));
+      final _StatefulLabelState stateAfter = labelState(tester, const ValueKey<int>(0));
+      expect(stateAfter, same(stateBefore));
+      expect(stateAfter.localState, 99);
+    });
+
+    testWidgets('an itemCount change during a drag preserves the dragged item State', (
+      WidgetTester tester,
+    ) async {
+      final items = <int>[0, 1, 2, 3, 4];
+      await tester.pumpWidget(
+        TestSeparatedList(items: items, itemBuilder: statefulItemBuilder(items)),
+      );
+      final _StatefulLabelState stateBefore = labelState(tester, const ValueKey<int>(0));
+      stateBefore.localState = 99;
+
+      final TestGesture drag = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey<int>(0))),
+      );
+      await tester.pump(kPressTimeout);
+      await drag.moveBy(const Offset(0, 210));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // The itemCount change cancels the reorder while the list is building,
+      // when the drag proxy cannot be removed from the overlay synchronously.
+      // The item must come back from the proxy without ever being in the tree
+      // twice.
+      items.removeLast();
+      await tester.pumpWidget(
+        TestSeparatedList(items: items, itemBuilder: statefulItemBuilder(items)),
+      );
+      expect(tester.takeException(), isNull);
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      expect(items, orderedEquals(<int>[0, 1, 2, 3]));
+      expect(tester.getTopLeft(find.byKey(const ValueKey<int>(0))), Offset.zero);
+      final _StatefulLabelState stateAfter = labelState(tester, const ValueKey<int>(0));
+      expect(stateAfter, same(stateBefore));
+      expect(stateAfter.localState, 99);
+    });
+
+    testWidgets('removing the dragged item during a drag cancels cleanly', (
+      WidgetTester tester,
+    ) async {
+      final items = <int>[0, 1, 2, 3];
+      await tester.pumpWidget(
+        TestSeparatedList(items: items, itemBuilder: statefulItemBuilder(items)),
+      );
+
+      final TestGesture drag = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey<int>(3))),
+      );
+      await tester.pump(kPressTimeout);
+      await drag.moveBy(const Offset(0, -210));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      items.removeLast();
+      await tester.pumpWidget(
+        TestSeparatedList(items: items, itemBuilder: statefulItemBuilder(items)),
+      );
+      expect(tester.takeException(), isNull);
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      expect(items, orderedEquals(<int>[0, 1, 2]));
+      expect(find.byKey(const ValueKey<int>(3)), findsNothing);
+      expect(find.byType(_StatefulLabel), findsNWidgets(3));
+    });
+
+    testWidgets('items keyed with a GlobalKey preserve their State across a drag', (
+      WidgetTester tester,
+    ) async {
+      final items = <int>[0, 1, 2, 3];
+      final keys = <int, GlobalKey>{
+        for (final int value in items) value: GlobalKey(debugLabel: 'item $value'),
+      };
+      await tester.pumpWidget(
+        TestSeparatedList(
+          items: items,
+          itemBuilder: statefulItemBuilder(items, keyFor: (int value) => keys[value]!),
+        ),
+      );
+      final _StatefulLabelState stateBefore = labelState(tester, keys[0]!);
+      stateBefore.localState = 99;
+
+      final TestGesture drag = await tester.startGesture(tester.getCenter(find.byKey(keys[0]!)));
+      await tester.pump(kPressTimeout);
+      await drag.moveBy(const Offset(0, 210));
+      await tester.pump(kPressTimeout);
+      expect(labelState(tester, keys[0]!), same(stateBefore));
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      expect(items, orderedEquals(<int>[1, 2, 0, 3]));
+      final _StatefulLabelState stateAfter = labelState(tester, keys[0]!);
+      expect(stateAfter, same(stateBefore));
+      expect(stateAfter.localState, 99);
+    });
+
+    testWidgets(
+      'reordering the data during a drag without canceling does not lose or duplicate items',
+      (WidgetTester tester) async {
+        final items = <int>[0, 1, 2, 3];
+        await tester.pumpWidget(
+          TestSeparatedList(items: items, itemBuilder: statefulItemBuilder(items)),
+        );
+        final _StatefulLabelState stateBefore = labelState(tester, const ValueKey<int>(0));
+
+        final TestGesture drag = await tester.startGesture(
+          tester.getCenter(find.byKey(const ValueKey<int>(0))),
+        );
+        await tester.pump(kPressTimeout);
+        await drag.moveBy(const Offset(0, 130));
+        await tester.pump();
+
+        // The data is reordered underneath the active drag, moving the dragged
+        // item to another index, and cancelReorder is not called. The item's
+        // subtree is in the drag proxy, so it must not be built in the list too.
+        items.insert(2, items.removeAt(0));
+        await tester.pumpWidget(
+          TestSeparatedList(items: items, itemBuilder: statefulItemBuilder(items)),
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.byType(_StatefulLabel), findsNWidgets(4));
+        expect(labelState(tester, const ValueKey<int>(0)), same(stateBefore));
+
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(_StatefulLabel), findsNWidgets(4));
+        expect(labelState(tester, const ValueKey<int>(0)), same(stateBefore));
+      },
+    );
+
+    testWidgets('dragged item preserves its State when autoscroll disposes its slot', (
+      WidgetTester tester,
+    ) async {
+      final items = List<int>.generate(20, (int index) => index);
+      await tester.pumpWidget(
+        TestSeparatedList(items: items, itemBuilder: statefulItemBuilder(items)),
+      );
+      final _StatefulLabelState stateBefore = labelState(tester, const ValueKey<int>(0));
+      stateBefore.localState = 99;
+
+      // Drag item 0 to the bottom edge and let the list autoscroll until the
+      // dragged item's own slot has left the viewport and been disposed.
+      final TestGesture drag = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey<int>(0))),
+      );
+      await tester.pump(kPressTimeout);
+      await drag.moveBy(const Offset(0, 540));
+      for (var frame = 0; frame < 40; frame += 1) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byKey(const ValueKey<int>(1)), findsNothing);
+      expect(labelState(tester, const ValueKey<int>(0)), same(stateBefore));
+
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(items.indexOf(0), greaterThan(5));
+      final _StatefulLabelState stateAfter = labelState(tester, const ValueKey<int>(0));
+      expect(stateAfter, same(stateBefore));
+      expect(stateAfter.localState, 99);
     });
 
     testWidgets('horizontal and reverse lists settle to the reordered order', (
@@ -3538,9 +3896,9 @@ class TestSeparatedList extends StatelessWidget {
   }
 }
 
-// A box whose extent along [axis] is fixed and whose cross-axis extent fills
-// the viewport. Used by the separated-list tests so that every item and
-// separator has a deterministic, assertable rectangle.
+/// A box whose extent along [axis] is fixed and whose cross-axis extent fills
+/// the viewport. Used by the separated-list tests so that every item and
+/// separator has a deterministic, assertable rectangle.
 class _AxisBox extends StatelessWidget {
   const _AxisBox({super.key, required this.axis, required this.extent, required this.child});
 
@@ -3556,9 +3914,9 @@ class _AxisBox extends StatelessWidget {
   }
 }
 
-// A stateful leaf for the separated-list tests. Its [State] retains
-// [localState] only if the framework relocates (rather than recreates) its
-// element when a keyed item moves to a new index.
+/// A stateful leaf for the separated-list tests. Its [State] retains
+/// `localState` only if the framework relocates (rather than recreates) its
+/// element when a keyed item moves to a new index.
 class _StatefulLabel extends StatefulWidget {
   const _StatefulLabel({required this.label});
 
@@ -3577,9 +3935,9 @@ class _StatefulLabelState extends State<_StatefulLabel> {
   }
 }
 
-// A keep-alive leaf for the separated-list tests. Its [State] asks to stay
-// alive while off-screen, so a kept-alive item whose index shifts must keep
-// the same State instead of being disposed during layout.
+/// A keep-alive leaf for the separated-list tests. Its [State] asks to stay
+/// alive while off-screen, so a kept-alive item whose index shifts must keep
+/// the same State instead of being disposed during layout.
 class _KeepAliveItem extends StatefulWidget {
   const _KeepAliveItem({required this.label});
 

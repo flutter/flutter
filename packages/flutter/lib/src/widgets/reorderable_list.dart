@@ -617,10 +617,7 @@ class SliverReorderableList extends StatefulWidget {
   ///
   /// This is the sliver equivalent of [ListView.separated] with reordering
   /// support. Only the items participate in reordering; the separators are
-  /// position-based and are rebuilt for their visual boundary. Callers that
-  /// need a separated reorderable list outside a hand-built [CustomScrollView]
-  /// can use `ReorderableListView.separated` from the `material_ui` package,
-  /// which wraps this sliver.
+  /// position-based and are rebuilt for their visual boundary.
   ///
   /// The [itemCount] must be greater than or equal to zero. When [itemCount] is
   /// `n`, there are `n` items and `n - 1` separators.
@@ -667,9 +664,21 @@ class SliverReorderableList extends StatefulWidget {
   /// separators with items, so raw child indices are an internal detail;
   /// `findItemIndexCallback` operates purely in logical item-index space.
   /// {@template flutter.widgets.reorderable_list.separated.statePreservation}
-  /// Providing it lets the list relocate an existing keyed item to its new
-  /// index when the underlying data moves, preserving the item's [State],
-  /// instead of rebuilding it there.
+  /// Providing a `findItemIndexCallback` lets the list relocate an existing
+  /// keyed item to its new index when the underlying data moves, instead of
+  /// rebuilding it there.
+  ///
+  /// An item keeps its [State] while it is dragged and after it is dropped,
+  /// and an item that is currently built keeps its [State] when its index
+  /// changes, whether or not a `findItemIndexCallback` is provided. The
+  /// callback additionally preserves an item that is kept alive while it is
+  /// scrolled out of view (see [AutomaticKeepAliveClientMixin]): without the
+  /// callback, such an item is disposed when its index changes.
+  ///
+  /// While an item is dragged, its subtree is moved into the drag proxy rather
+  /// than built a second time. A `proxyDecorator` must therefore include the
+  /// `child` it is given exactly once in the widget it returns; the dragged
+  /// item loses its [State] if the decorator leaves the `child` out.
   /// {@endtemplate}
   ///
   /// The deprecated `onReorder` callback and the `itemExtent`,
@@ -680,21 +689,19 @@ class SliverReorderableList extends StatefulWidget {
   const SliverReorderableList.separated({
     super.key,
     required this.itemBuilder,
-    required IndexedWidgetBuilder separatorBuilder,
+    required IndexedWidgetBuilder this._separatorBuilder,
     required this.itemCount,
     // The explicit type keeps the parameter non-nullable, unlike the shared
     // field: there is no `onReorder` alternative here, so an explicit null
     // would silently swallow every reorder.
     required ReorderCallback this.onReorderItem,
-    ChildIndexGetter? findItemIndexCallback,
+    this._findItemIndexCallback,
     this.onReorderStart,
     this.onReorderEnd,
     this.proxyDecorator,
     this.dragBoundaryProvider,
     double? autoScrollerVelocityScalar,
-  }) : _separatorBuilder = separatorBuilder,
-       _findItemIndexCallback = findItemIndexCallback,
-       onReorder = null,
+  }) : onReorder = null,
        findChildIndexCallback = null,
        itemExtent = null,
        itemExtentBuilder = null,
@@ -885,6 +892,16 @@ class SliverReorderableListState extends State<SliverReorderableList>
   final Map<int, double> _separatorExtentCache = <int, double>{};
 
   bool _separatedGeometryRefreshScheduled = false;
+
+  /// The key and main-axis extent of an item whose subtree is still mounted in
+  /// the drag proxy although its drag was already reset.
+  ///
+  /// A separated item's subtree has a global key and moves between its list
+  /// slot and the drag proxy. When a drag is reset while the tree is being
+  /// built, the proxy cannot be removed from the overlay until the frame ends,
+  /// so the slot has to stay empty for that frame; otherwise the subtree would
+  /// be in the tree twice. See [_dragReset].
+  ({Key itemKey, double extent})? _itemHeldByProxy;
 
   bool get _isSeparated => widget._separatorBuilder != null;
 
@@ -1181,6 +1198,24 @@ class SliverReorderableListState extends State<SliverReorderableList>
         dragItem._dragging = false;
         dragItem.rebuild();
         _dragIndex = null;
+      }
+      final Key? proxyChildKey = _dragInfo!.child.key;
+      if (proxyChildKey is _ReorderableItemChildGlobalKey &&
+          SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+        // This reset runs while the tree is being built (an itemCount or
+        // constructor change in didUpdateWidget). The overlay defers removing
+        // the proxy to the end of the frame in that phase, and the proxy may
+        // already have been rebuilt in this frame with the item's globally
+        // keyed subtree. Keep the item's slot empty until the proxy is gone,
+        // then let the slot take the subtree back.
+        _itemHeldByProxy = (itemKey: proxyChildKey.subKey, extent: _dragInfo!.itemExtent);
+        SchedulerBinding.instance.addPostFrameCallback((Duration _) {
+          if (mounted) {
+            setState(() {
+              _itemHeldByProxy = null;
+            });
+          }
+        });
       }
       _dragInfo?.dispose();
       _dragInfo = null;
@@ -1565,10 +1600,16 @@ class SliverReorderableListState extends State<SliverReorderableList>
     if (findItemIndexCallback == null) {
       return null;
     }
+    // Any other key does not belong to a separated item. This happens when the
+    // list has just switched from the default constructor, whose children are
+    // still in the tree with their own private keys. Those children cannot be
+    // reused, and their keys must not reach user code either.
+    if (key is! _ReorderableSeparatedItemGlobalKey) {
+      return null;
+    }
     // Forward the original user item key (unwrapping the private item key) and
     // map the returned logical item index to the even delegate child `2i`.
-    final Key itemKey = key is _ReorderableItemGlobalKey ? key.subKey : key;
-    final int? itemIndex = findItemIndexCallback(itemKey);
+    final int? itemIndex = findItemIndexCallback(key.subKey);
     return itemIndex == null ? null : itemIndex * 2;
   }
 
@@ -1582,12 +1623,54 @@ class SliverReorderableListState extends State<SliverReorderableList>
     final Widget child = widget.itemBuilder(context, index);
     assert(child.key != null, 'All list items must have a key');
     final OverlayState overlay = Overlay.of(context, debugRequiredFor: widget);
+    final CapturedThemes capturedThemes = InheritedTheme.capture(
+      from: context,
+      to: overlay.context,
+    );
+    if (_isSeparated) {
+      // The wrapper key is index-independent, so the wrapper element, and the
+      // AutomaticKeepAlive above it, moves with the item when its index
+      // changes. The subtree below the wrapper has a global key of its own and
+      // is part of the wrapper's child, which is also what the drag proxy
+      // builds: the same subtree moves into the proxy when a drag starts and
+      // back into the list when it ends, instead of being built a second time.
+      return _ReorderableItem(
+        key: _ReorderableSeparatedItemGlobalKey(child.key!, this),
+        index: index,
+        capturedThemes: capturedThemes,
+        child: KeyedSubtree(
+          key: _ReorderableItemChildGlobalKey(child.key!, this),
+          child: _wrapWithSemantics(child, index),
+        ),
+      );
+    }
     return _ReorderableItem(
       key: _ReorderableItemGlobalKey(child.key!, index, this),
       index: index,
-      capturedThemes: InheritedTheme.capture(from: context, to: overlay.context),
+      capturedThemes: capturedThemes,
       child: _wrapWithSemantics(child, index),
     );
+  }
+
+  /// The main-axis extent of the separated item identified by `wrapperKey` if
+  /// its subtree is currently in the drag proxy, or null if the subtree belongs
+  /// in the list.
+  ///
+  /// The item is identified by its key rather than by the dragged index. Both
+  /// agree unless the data is reordered underneath an active drag, in which
+  /// case the key is what says where the globally keyed subtree in the proxy
+  /// would otherwise be built a second time.
+  double? _extentInProxy(_ReorderableSeparatedItemGlobalKey wrapperKey) {
+    final _DragInfo? dragInfo = _dragInfo;
+    if (dragInfo != null &&
+        dragInfo.child.key == _ReorderableItemChildGlobalKey(wrapperKey.subKey, this)) {
+      return dragInfo.itemExtent;
+    }
+    final ({Key itemKey, double extent})? held = _itemHeldByProxy;
+    if (held != null && held.itemKey == wrapperKey.subKey) {
+      return held.extent;
+    }
+    return null;
   }
 
   Widget _wrapWithSemantics(Widget child, int index) {
@@ -1836,23 +1919,19 @@ class _ReorderableItemState extends State<_ReorderableItem>
 
   @override
   Widget build(BuildContext context) {
-    if (_dragging) {
-      final Size size = _extentSize(_listState._dragInfo!.itemExtent, _listState._scrollDirection);
-      return SizedBox.fromSize(size: size);
+    // While the item's subtree is in the drag proxy, this slot is empty. A
+    // separated item is in the proxy for as long as the proxy holds its
+    // globally keyed subtree; any other item for as long as it is dragged.
+    final Key key = this.key;
+    final double? emptySlotExtent = switch (key) {
+      _ReorderableSeparatedItemGlobalKey() => _listState._extentInProxy(key),
+      _ => _dragging ? _listState._dragInfo!.itemExtent : null,
+    };
+    if (emptySlotExtent != null) {
+      return SizedBox.fromSize(size: _extentSize(emptySlotExtent, _listState._scrollDirection));
     }
     _listState._registerItem(this);
-    Widget child = widget.child;
-    if (_listState._isSeparated) {
-      // [_ReorderableItemGlobalKey] compares the item index too, so relocating
-      // a keyed item to a new index (via findItemIndexCallback) recreates this
-      // element. The inner key is index-independent and reparents the subtree
-      // into the recreated element, preserving the item's State. It is added
-      // here, below the wrapper, so that the drag proxy's copy of
-      // [widget.child] never contains it and cannot claim the same global key.
-      final Key userKey = (key as _ReorderableItemGlobalKey).subKey;
-      child = KeyedSubtree(key: _ReorderableItemChildGlobalKey(userKey, _listState), child: child);
-    }
-    return Transform.translate(offset: offset, child: child);
+    return Transform.translate(offset: offset, child: widget.child);
   }
 
   @override
@@ -2316,17 +2395,45 @@ class _ReorderableItemGlobalKey extends GlobalObjectKey {
   int get hashCode => Object.hash(subKey, index, state);
 }
 
-/// A global key for the subtree below a separated item's [_ReorderableItem]
-/// wrapper, derived from the item's key and the list state but not the item
-/// index.
+/// A global key for the [_ReorderableItem] wrapper of an item built by
+/// [SliverReorderableList.separated], derived from the item's key and the list
+/// state.
 ///
-/// [_ReorderableItemGlobalKey] compares the index too, so relocating a keyed
-/// item to a new index recreates its wrapper element; this key survives the
-/// recreation and reparents the item's subtree into the new wrapper,
-/// preserving the item's [State]. It is applied inside
-/// [_ReorderableItemState.build] rather than around [_ReorderableItem.child]
-/// so that the drag proxy, which builds its own copy of that child in the
-/// overlay, never contains the same global key as the in-list subtree.
+/// Unlike [_ReorderableItemGlobalKey], it does not compare the item index. An
+/// item whose index changes therefore keeps its wrapper element: the delegate
+/// moves the element, together with the [AutomaticKeepAlive] above it, when a
+/// `findItemIndexCallback` locates the item, and the element is reparented by
+/// its global key otherwise.
+@optionalTypeArgs
+class _ReorderableSeparatedItemGlobalKey extends GlobalObjectKey {
+  const _ReorderableSeparatedItemGlobalKey(this.subKey, this.state) : super(subKey);
+
+  final Key subKey;
+  final SliverReorderableListState state;
+
+  @override
+  bool operator ==(Object other) {
+    if (other.runtimeType != runtimeType) {
+      return false;
+    }
+    return other is _ReorderableSeparatedItemGlobalKey &&
+        other.subKey == subKey &&
+        other.state == state;
+  }
+
+  @override
+  int get hashCode => Object.hash(subKey, state);
+}
+
+/// A global key for the subtree below a separated item's [_ReorderableItem]
+/// wrapper, derived from the item's key and the list state.
+///
+/// The keyed subtree is the wrapper's child, which is also what the drag proxy
+/// builds. While the item is dragged, its list slot is empty and the subtree is
+/// reparented into the proxy in the overlay; when the drag ends it is
+/// reparented back. The item's [State] is therefore preserved during a drag
+/// and after a drop. Only one of the two places builds the subtree at a time,
+/// see [SliverReorderableListState._itemHeldByProxy].
 @optionalTypeArgs
 class _ReorderableItemChildGlobalKey extends GlobalObjectKey {
   const _ReorderableItemChildGlobalKey(this.subKey, this.state) : super(subKey);
