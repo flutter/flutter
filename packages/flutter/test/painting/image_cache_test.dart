@@ -4,6 +4,8 @@
 
 import 'dart:ui' as ui;
 
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -688,6 +690,287 @@ void main() {
     },
   );
 
+  test(
+    'handleMemoryPressure disposes cached image handle without waiting for a frame when idle',
+    () async {
+      final ui.Image cachedImage = await createTestImage(width: 8, height: 8, cache: false);
+      final completer = TestImageStreamCompleter()..testSetImage(cachedImage);
+
+      imageCache.putIfAbsent('idle_clear', () => completer);
+      // Flush the initial _LiveImage disposal microtask queued by putIfAbsent so
+      // only the _CachedImage handle remains under test.
+      await Future<void>.microtask(() {});
+      expect(imageCache.currentSize, 1);
+      expect(cachedImage.debugDisposed, isFalse);
+
+      expect(SchedulerBinding.instance.schedulerPhase, SchedulerPhase.idle);
+      expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
+      expect(SchedulerBinding.instance.framesEnabled, isTrue);
+
+      var postFrameCallbackRan = false;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        postFrameCallbackRan = true;
+      });
+
+      PaintingBinding.instance.handleMemoryPressure();
+      expect(imageCache.currentSize, 0);
+      // Disposal is deferred to a microtask so synchronous callers can still attach listeners.
+      expect(cachedImage.debugDisposed, isFalse);
+
+      await Future<void>.microtask(() {});
+
+      expect(cachedImage.debugDisposed, isTrue);
+      expect(postFrameCallbackRan, isFalse);
+    },
+  );
+
+  test('handleMemoryPressure disposes cached image handle when frames are disabled even if a frame was scheduled', () async {
+    final ui.Image cachedImage = await createTestImage(width: 8, height: 8, cache: false);
+    final completer = TestImageStreamCompleter()..testSetImage(cachedImage);
+
+    imageCache.putIfAbsent('paused_clear', () => completer);
+    await Future<void>.microtask(() {});
+    expect(imageCache.currentSize, 1);
+    expect(cachedImage.debugDisposed, isFalse);
+
+    addTearDown(() async {
+      SchedulerBinding.instance.resetInternalState();
+      if (SchedulerBinding.instance.hasScheduledFrame) {
+        await SchedulerBinding.instance.endOfFrame;
+      }
+    });
+
+    SchedulerBinding.instance.scheduleFrame();
+    // ignore: invalid_use_of_protected_member
+    SchedulerBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    expect(SchedulerBinding.instance.schedulerPhase, SchedulerPhase.idle);
+    expect(SchedulerBinding.instance.hasScheduledFrame, isTrue);
+    expect(SchedulerBinding.instance.framesEnabled, isFalse);
+
+    var postFrameCallbackRan = false;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      postFrameCallbackRan = true;
+    });
+
+    PaintingBinding.instance.handleMemoryPressure();
+    expect(imageCache.currentSize, 0);
+    expect(cachedImage.debugDisposed, isFalse);
+
+    await Future<void>.microtask(() {});
+
+    expect(cachedImage.debugDisposed, isTrue);
+    expect(postFrameCallbackRan, isFalse);
+    expect(SchedulerBinding.instance.hasScheduledFrame, isTrue);
+  });
+
+  test(
+    'clear defers disposal until end of frame when a frame is scheduled and frames are enabled',
+    () async {
+      final ui.Image cachedImage = await createTestImage(width: 8, height: 8, cache: false);
+      final completer = TestImageStreamCompleter()..testSetImage(cachedImage);
+
+      imageCache.putIfAbsent('scheduled_frame_clear', () => completer);
+      await Future<void>.microtask(() {});
+      expect(imageCache.currentSize, 1);
+      expect(cachedImage.debugDisposed, isFalse);
+
+      addTearDown(() async {
+        if (SchedulerBinding.instance.hasScheduledFrame) {
+          await SchedulerBinding.instance.endOfFrame;
+        }
+      });
+
+      SchedulerBinding.instance.scheduleFrame();
+      expect(SchedulerBinding.instance.schedulerPhase, SchedulerPhase.idle);
+      expect(SchedulerBinding.instance.hasScheduledFrame, isTrue);
+      expect(SchedulerBinding.instance.framesEnabled, isTrue);
+
+      imageCache.clear();
+      expect(imageCache.currentSize, 0);
+      await Future<void>.microtask(() {});
+      // Only the _CachedImage handle remains and must wait for the scheduled frame.
+      expect(cachedImage.debugDisposed, isFalse);
+
+      await SchedulerBinding.instance.endOfFrame;
+      expect(cachedImage.debugDisposed, isTrue);
+    },
+  );
+
+  test(
+    'clear defers disposal until end of frame when called mid-frame with no next frame scheduled',
+    () async {
+      final ui.Image cachedImage = await createTestImage(width: 8, height: 8, cache: false);
+      final completer = TestImageStreamCompleter()..testSetImage(cachedImage);
+
+      imageCache.putIfAbsent('mid_frame_clear', () => completer);
+      await Future<void>.microtask(() {});
+      expect(imageCache.currentSize, 1);
+      expect(cachedImage.debugDisposed, isFalse);
+
+      var transientCallbackRan = false;
+      SchedulerBinding.instance.scheduleFrameCallback((_) {
+        transientCallbackRan = true;
+        expect(SchedulerBinding.instance.schedulerPhase, SchedulerPhase.transientCallbacks);
+        expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
+        imageCache.clear();
+      }, scheduleNewFrame: false);
+
+      addTearDown(() {
+        if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.idle) {
+          SchedulerBinding.instance.handleDrawFrame();
+        }
+      });
+
+      SchedulerBinding.instance.handleBeginFrame(null);
+      expect(transientCallbackRan, isTrue);
+      expect(SchedulerBinding.instance.schedulerPhase, SchedulerPhase.midFrameMicrotasks);
+      expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
+
+      await Future<void>.microtask(() {});
+      expect(cachedImage.debugDisposed, isFalse);
+
+      SchedulerBinding.instance.handleDrawFrame();
+      expect(SchedulerBinding.instance.schedulerPhase, SchedulerPhase.idle);
+      expect(cachedImage.debugDisposed, isTrue);
+    },
+  );
+
+  test('synchronous listener prevents idle microtask disposal and removing it disposes without a frame', () async {
+    // Case 1: maximumSize = 0 disposes _CachedImage and _LiveImage via microtasks
+    // inside putIfAbsent, but a synchronous listener attached immediately after
+    // putIfAbsent returns must keep the stream alive.
+    imageCache.maximumSize = 0;
+    final ui.Image uncachedImage = await createTestImage(width: 8, height: 8, cache: false);
+    final uncachedCompleter = TestImageStreamCompleter()..testSetImage(uncachedImage);
+
+    imageCache.putIfAbsent('zero_cache_sync_listener', () => uncachedCompleter);
+    var listenerCalled = false;
+    final uncachedListener = ImageStreamListener((ImageInfo info, bool syncCall) {
+      listenerCalled = true;
+      info.dispose();
+    });
+    uncachedCompleter.addListener(uncachedListener);
+    expect(listenerCalled, isTrue);
+
+    await Future<void>.microtask(() {});
+    expect(uncachedImage.debugDisposed, isFalse);
+
+    uncachedCompleter.removeListener(uncachedListener);
+    await Future<void>.microtask(() {});
+    expect(uncachedImage.debugDisposed, isTrue);
+
+    // Case 2: _LiveImage disposal via last-listener removal completes via
+    // microtask without waiting for a frame when idle.
+    imageCache.maximumSize = 1000;
+    final ui.Image liveImage = await createTestImage(width: 8, height: 8, cache: false);
+    final liveCompleter = TestImageStreamCompleter()..testSetImage(liveImage);
+    final liveListener = ImageStreamListener((ImageInfo info, bool syncCall) {
+      info.dispose();
+    });
+    liveCompleter.addListener(liveListener);
+    imageCache.putIfAbsent('live_idle_dispose', () => liveCompleter);
+    expect(imageCache.evict('live_idle_dispose', includeLive: false), isTrue);
+    await Future<void>.microtask(() {});
+    expect(imageCache.statusForKey('live_idle_dispose').live, isTrue);
+    expect(liveImage.debugDisposed, isFalse);
+
+    liveCompleter.removeListener(liveListener);
+    // _LiveImage.dispose() defers to a microtask so a synchronous listener could reattach.
+    expect(liveImage.debugDisposed, isFalse);
+    await Future<void>.microtask(() {});
+    expect(liveImage.debugDisposed, isTrue);
+
+    // Case 3: evict() with default includeLive: true disposes both _CachedImage
+    // and _LiveImage handles via microtask when idle.
+    final ui.Image evictedImage = await createTestImage(width: 8, height: 8, cache: false);
+    final evictedCompleter = TestImageStreamCompleter()..testSetImage(evictedImage);
+    final evictedListener = ImageStreamListener((ImageInfo info, bool syncCall) {
+      info.dispose();
+    });
+    evictedCompleter.addListener(evictedListener);
+    imageCache.putIfAbsent('evict_live_idle', () => evictedCompleter);
+    expect(imageCache.evict('evict_live_idle'), isTrue);
+    await Future<void>.microtask(() {});
+    expect(evictedImage.debugDisposed, isFalse);
+    evictedCompleter.removeListener(evictedListener);
+    expect(evictedImage.debugDisposed, isTrue);
+
+    // Case 4: clearLiveImages() when idle disposes _LiveImage handle via microtask.
+    final ui.Image clearLiveImage = await createTestImage(width: 8, height: 8, cache: false);
+    final clearLiveCompleter = TestImageStreamCompleter()..testSetImage(clearLiveImage);
+    final clearLiveListener = ImageStreamListener((ImageInfo info, bool syncCall) {
+      info.dispose();
+    });
+    clearLiveCompleter.addListener(clearLiveListener);
+    imageCache.putIfAbsent('clear_live_idle', () => clearLiveCompleter);
+    expect(imageCache.evict('clear_live_idle', includeLive: false), isTrue);
+    await Future<void>.microtask(() {});
+
+    imageCache.clearLiveImages();
+    await Future<void>.microtask(() {});
+    expect(clearLiveImage.debugDisposed, isFalse);
+    clearLiveCompleter.removeListener(clearLiveListener);
+    expect(clearLiveImage.debugDisposed, isTrue);
+  });
+
+  test(
+    'errors thrown during idle microtask handle disposal are reported via FlutterError',
+    () async {
+      final FlutterExceptionHandler? oldOnError = FlutterError.onError;
+      final errors = <FlutterErrorDetails>[];
+      FlutterError.onError = errors.add;
+      addTearDown(() {
+        FlutterError.onError = oldOnError;
+      });
+
+      final ui.Image throwingImage = await createTestImage(width: 8, height: 8, cache: false);
+      final throwingCompleter = _ThrowingOnDisposedImageStreamCompleter()
+        ..testSetImage(throwingImage);
+      final ui.Image siblingImage = await createTestImage(width: 8, height: 8, cache: false);
+      final siblingCompleter = TestImageStreamCompleter()..testSetImage(siblingImage);
+
+      imageCache.putIfAbsent('throwing_dispose', () => throwingCompleter);
+      imageCache.putIfAbsent('sibling_dispose', () => siblingCompleter);
+      await Future<void>.microtask(() {});
+      expect(errors, isEmpty);
+
+      imageCache.clear();
+      await Future<void>.microtask(() {});
+
+      expect(errors, hasLength(1));
+      expect(errors.single.exception, isA<StateError>());
+      expect(errors.single.library, 'image resource service');
+      expect(throwingImage.debugDisposed, isTrue);
+      expect(siblingImage.debugDisposed, isTrue);
+    },
+  );
+
+  test(
+    'idle disposal scheduled in an unflushed FakeAsync zone is drained on the next frame',
+    () async {
+      final ui.Image cachedImage = await createTestImage(width: 8, height: 8, cache: false);
+      final completer = TestImageStreamCompleter()..testSetImage(cachedImage);
+
+      imageCache.putIfAbsent('unflushed_fake_async', () => completer);
+      await Future<void>.microtask(() {});
+      expect(cachedImage.debugDisposed, isFalse);
+
+      FakeAsync().run((FakeAsync async) {
+        imageCache.clear();
+        // Deliberately exit without calling async.flushMicrotasks().
+      });
+
+      // The microtask was scheduled in the abandoned FakeAsync zone, so a real-zone
+      // microtask does not flush it; the post-frame fallback must still drain it.
+      await Future<void>.microtask(() {});
+      expect(cachedImage.debugDisposed, isFalse);
+
+      SchedulerBinding.instance.scheduleFrame();
+      await SchedulerBinding.instance.endOfFrame;
+      expect(cachedImage.debugDisposed, isTrue);
+    },
+  );
+
   test('clear does not leave pending images stuck', () async {
     final ui.Image testImage = await createTestImage(width: 8, height: 8);
 
@@ -710,4 +993,12 @@ void main() {
     expect(imageCache.statusForKey(testImage).live, false);
     expect(imageCache.statusForKey(testImage).keepAlive, false);
   });
+}
+
+class _ThrowingOnDisposedImageStreamCompleter extends TestImageStreamCompleter {
+  @override
+  void onDisposed() {
+    super.onDisposed();
+    throw StateError('onDisposed failure');
+  }
 }
