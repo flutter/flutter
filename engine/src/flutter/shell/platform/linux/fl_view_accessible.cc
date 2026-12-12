@@ -284,7 +284,15 @@ void fl_view_accessible_handle_update_semantics(
 
     fl_accessible_node_set_flags(atk_node, node->flags2);
     fl_accessible_node_set_actions(atk_node, node->actions);
+    // Announce changes to live regions, e.g. a snackbar appearing.
+    gboolean announce =
+        node->flags2->is_live_region && node->label != nullptr &&
+        node->label[0] != '\0' &&
+        g_strcmp0(atk_object_get_name(ATK_OBJECT(atk_node)), node->label) != 0;
     fl_accessible_node_set_name(atk_node, node->label);
+    if (announce) {
+      fl_view_accessible_send_announcement(self, node->label, FALSE);
+    }
     fl_accessible_node_set_extents(
         atk_node, node->rect.left + node->transform.transX,
         node->rect.top + node->transform.transY,
