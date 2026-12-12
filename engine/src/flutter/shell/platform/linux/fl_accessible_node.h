@@ -135,6 +135,20 @@ void fl_accessible_node_set_actions(FlAccessibleNode* node,
                                     FlutterSemanticsAction actions);
 
 /**
+ * fl_accessible_node_set_custom_actions:
+ * @node: an #FlAccessibleNode.
+ * @actions: the custom actions this node can perform.
+ * @actions_length: the number of custom actions.
+ *
+ * Sets the custom actions that this node can perform, including those that
+ * describe standard actions.
+ */
+void fl_accessible_node_set_custom_actions(
+    FlAccessibleNode* node,
+    const FlutterSemanticsCustomAction2* const* actions,
+    size_t actions_length);
+
+/**
  * fl_accessible_node_set_value:
  * @node: an #FlAccessibleNode.
  * @value: a node value.

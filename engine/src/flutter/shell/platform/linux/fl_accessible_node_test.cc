@@ -6,7 +6,10 @@
 #include "flutter/shell/platform/linux/testing/linux_test.h"
 #include "gtest/gtest.h"
 
+#include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/shell/platform/linux/fl_accessible_node.h"
+#include "flutter/shell/platform/linux/fl_engine_private.h"
+#include "flutter/shell/platform/linux/public/flutter_linux/fl_standard_message_codec.h"
 #include "flutter/shell/platform/linux/testing/mock_gtk.h"
 
 class FlAccessibleNodeTest : public flutter::testing::LinuxTest {
@@ -476,6 +479,62 @@ TEST_F(FlAccessibleNodeTest, SetActions) {
   EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 0), "Tap");
   EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 1), "LongPress");
 }
+
+// MOCK_ENGINE_PROC is leaky by design
+// NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
+TEST_F(FlAccessibleNodeTest, SetCustomActions) {
+  StartEngine();
+
+  FlutterSemanticsAction sent_action = static_cast<FlutterSemanticsAction>(0);
+  int64_t sent_id = -1;
+  fl_engine_get_embedder_api(engine)->SendSemanticsAction = MOCK_ENGINE_PROC(
+      SendSemanticsAction,
+      ([&sent_action, &sent_id](auto engine,
+                                const FlutterSendSemanticsActionInfo* info) {
+        sent_action = info->action;
+        if (info->data_length > 0) {
+          g_autoptr(GBytes) data = g_bytes_new(info->data, info->data_length);
+          g_autoptr(FlStandardMessageCodec) codec =
+              fl_standard_message_codec_new();
+          g_autoptr(FlValue) value = fl_message_codec_decode_message(
+              FL_MESSAGE_CODEC(codec), data, nullptr);
+          sent_id = fl_value_get_int(value);
+        }
+        return kSuccess;
+      }));
+
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+  fl_accessible_node_set_actions(
+      node, static_cast<FlutterSemanticsAction>(
+                kFlutterSemanticsActionTap | kFlutterSemanticsActionLongPress |
+                kFlutterSemanticsActionCustomAction));
+  FlutterSemanticsCustomAction2 pin = {
+      .id = 7,
+      .override_action = kFlutterSemanticsActionLongPress,
+      .label = "Pin"};
+  FlutterSemanticsCustomAction2 archive = {.id = 8, .label = "Archive"};
+  const FlutterSemanticsCustomAction2* custom_actions[] = {&pin, &archive};
+  fl_accessible_node_set_custom_actions(node, custom_actions, 2);
+
+  // Overrides describe the standard action, rather than adding an action.
+  EXPECT_EQ(atk_action_get_n_actions(ATK_ACTION(node)), 3);
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 0), "Tap");
+  EXPECT_EQ(atk_action_get_description(ATK_ACTION(node), 0), nullptr);
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 1), "LongPress");
+  EXPECT_STREQ(atk_action_get_description(ATK_ACTION(node), 1), "Pin");
+  EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 2), "Archive");
+  EXPECT_STREQ(atk_action_get_description(ATK_ACTION(node), 2), "Archive");
+
+  EXPECT_TRUE(atk_action_do_action(ATK_ACTION(node), 2));
+  EXPECT_EQ(sent_action, kFlutterSemanticsActionCustomAction);
+  EXPECT_EQ(sent_id, 8);
+
+  EXPECT_TRUE(atk_action_do_action(ATK_ACTION(node), 1));
+  EXPECT_EQ(sent_action, kFlutterSemanticsActionLongPress);
+
+  EXPECT_FALSE(atk_action_do_action(ATK_ACTION(node), 3));
+}
+// NOLINTEND(clang-analyzer-core.StackAddressEscape)
 
 // The AT-SPI bridge can keep nodes alive past engine teardown. Accessing a
 // node after its engine is destroyed must not dereference freed memory.
