@@ -14,6 +14,7 @@
 #endif  // IMPELLER_SUPPORTS_RENDERING
 
 #include "include/core/SkColorType.h"
+#include "third_party/skia/include/codec/SkJpegDecoder.h"
 #include "third_party/skia/include/codec/SkPngDecoder.h"
 
 namespace flutter {
@@ -215,6 +216,60 @@ TEST(ImageDecoderNoGLTest, ImpellerWideGamutDisplayP3) {
   ASSERT_TRUE(narrow_result.ok());
   ASSERT_EQ(narrow_result->image_info.format,
             impeller::PixelFormat::kR8G8B8A8UNormInt);
+#endif  // IMPELLER_SUPPORTS_RENDERING
+}
+
+// A decode that converts color spaces may make SkCodec read the decoded rows
+// back from the destination buffer, so that buffer must request host-cached
+// (readback) rather than write-combined memory.
+// https://github.com/flutter/flutter/issues/177805
+TEST(ImageDecoderNoGLTest, ImpellerColorSpaceConversionUsesReadbackBuffer) {
+#if defined(OS_FUCHSIA)
+  GTEST_SKIP() << "Fuchsia can't load the test fixtures.";
+#endif
+#if IMPELLER_SUPPORTS_RENDERING
+  SkCodecs::Register(SkJpegDecoder::Decoder());
+  std::shared_ptr<impeller::Capabilities> capabilities =
+      impeller::CapabilitiesBuilder()
+          .SetSupportsTextureToTextureBlits(true)
+          .Build();
+  std::shared_ptr<impeller::Allocator> allocator =
+      std::make_shared<impeller::TestImpellerAllocator>();
+
+  auto decode = [&](const char* fixture, uint32_t width, uint32_t height,
+                    bool supports_wide_gamut) {
+    sk_sp<SkData> data = flutter::testing::OpenFixtureAsSkData(fixture);
+    ImageGeneratorRegistry registry;
+    std::shared_ptr<ImageGenerator> generator =
+        registry.CreateCompatibleGenerator(data);
+    EXPECT_TRUE(generator);
+    auto descriptor = fml::MakeRefCounted<ImageDescriptor>(
+        std::move(data), std::move(generator));
+    return ImageDecoderImpeller::DecompressTexture(
+        descriptor.get(), {.target_width = width, .target_height = height},
+        {static_cast<int64_t>(width), static_cast<int64_t>(height)},
+        supports_wide_gamut, capabilities, allocator);
+  };
+
+  // Display P3 to sRGB.
+  absl::StatusOr<ImageDecoderImpeller::DecompressResult> p3 =
+      decode("DisplayP3Logo.jpg", 100, 100, /*supports_wide_gamut=*/false);
+  ASSERT_TRUE(p3.ok());
+  EXPECT_EQ(p3->image_info.format, impeller::PixelFormat::kR8G8B8A8UNormInt);
+  EXPECT_TRUE(p3->device_buffer->GetDeviceBufferDescriptor().readback);
+
+  // Display P3 to extended sRGB.
+  absl::StatusOr<ImageDecoderImpeller::DecompressResult> p3_wide =
+      decode("DisplayP3Logo.jpg", 100, 100, /*supports_wide_gamut=*/true);
+  ASSERT_TRUE(p3_wide.ok());
+  EXPECT_EQ(p3_wide->image_info.format, impeller::PixelFormat::kB10G10R10XR);
+  EXPECT_TRUE(p3_wide->device_buffer->GetDeviceBufferDescriptor().readback);
+
+  // No color profile, so no conversion: a write-only buffer is fine.
+  absl::StatusOr<ImageDecoderImpeller::DecompressResult> untagged =
+      decode("Horizontal.jpg", 600, 200, /*supports_wide_gamut=*/false);
+  ASSERT_TRUE(untagged.ok());
+  EXPECT_FALSE(untagged->device_buffer->GetDeviceBufferDescriptor().readback);
 #endif  // IMPELLER_SUPPORTS_RENDERING
 }
 
