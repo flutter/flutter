@@ -1419,6 +1419,17 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
   Offset? _startDragScrollbarAxisOffset;
   Offset? _lastDragUpdateOffset;
   double? _startDragThumbOffset;
+  // The scroll offset that the thumb drag last asked the position to move to.
+  //
+  // Deltas are computed from this instead of the position's current pixels
+  // because the position may not apply a drag delta to itself in full. For
+  // example, a NestedScrollView gives the delta to its outer scrollable first,
+  // so the inner position's pixels lag behind the thumb. Measuring from the
+  // current pixels would then send the same delta again on every update.
+  double? _lastDragTargetScrollOffset;
+  // The viewport dimension that the current drag's start offsets were
+  // computed with.
+  double? _dragViewportDimension;
   ScrollController? _cachedController;
   Timer? _fadeoutTimer;
   late AnimationController _fadeoutAnimationController;
@@ -1693,6 +1704,9 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
 
   void _disposeThumbDrag() {
     _thumbDrag = null;
+    _lastDragTargetScrollOffset = null;
+    _dragViewportDimension = null;
+    _thumbDragGlobalToLocal = null;
   }
 
   void _disposeThumbHold() {
@@ -1708,8 +1722,31 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
     assert(_startDragScrollbarAxisOffset != null);
     assert(_lastDragUpdateOffset != null);
     assert(_startDragThumbOffset != null);
+    assert(_lastDragTargetScrollOffset != null);
 
     final ScrollPosition position = _cachedController!.position;
+    final double lastTargetScrollOffset = _lastDragTargetScrollOffset!;
+
+    // If the scroll view itself was resized since the last update (for
+    // example, the body of a NestedScrollView grows or shrinks while its
+    // header collapses or floats), the track no longer matches the one the
+    // drag started on. Re-anchor the drag at the last target so that the
+    // content keeps moving continuously instead of jumping to where the new
+    // track would place the pointer.
+    //
+    // Changes to the scroll extent alone (for example, a lazy list refining
+    // its estimated extent) keep the original anchor, so that the thumb keeps
+    // following the pointer.
+    final double viewportDimension = position.viewportDimension;
+    if (viewportDimension != _dragViewportDimension) {
+      final double trackToScrollRatio = scrollbarPainter.getTrackToScroll(1.0);
+      if (trackToScrollRatio.isFinite && trackToScrollRatio > 0.0) {
+        _startDragScrollbarAxisOffset = _lastDragUpdateOffset;
+        _startDragThumbOffset = lastTargetScrollOffset / trackToScrollRatio;
+        _dragViewportDimension = viewportDimension;
+      }
+    }
+
     late double primaryDeltaFromDragStart;
     late double primaryDeltaFromLastDragUpdate;
     switch (position.axisDirection) {
@@ -1734,14 +1771,15 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
       _startDragThumbOffset! + primaryDeltaFromDragStart,
     );
 
-    if (primaryDeltaFromDragStart > 0 && scrollOffsetGlobal < position.pixels ||
-        primaryDeltaFromDragStart < 0 && scrollOffsetGlobal > position.pixels) {
+    if (primaryDeltaFromDragStart > 0 && scrollOffsetGlobal < lastTargetScrollOffset ||
+        primaryDeltaFromDragStart < 0 && scrollOffsetGlobal > lastTargetScrollOffset) {
       // Adjust the position value if the scrolling direction conflicts with
       // the dragging direction due to scroll metrics shrink.
       scrollOffsetGlobal =
-          position.pixels + scrollbarPainter.getTrackToScroll(primaryDeltaFromLastDragUpdate);
+          lastTargetScrollOffset +
+          scrollbarPainter.getTrackToScroll(primaryDeltaFromLastDragUpdate);
     }
-    if (scrollOffsetGlobal != position.pixels) {
+    if (scrollOffsetGlobal != lastTargetScrollOffset) {
       // Ensure we don't drag into overscroll if the physics do not allow it.
       final double physicsAdjustment = position.physics.applyBoundaryConditions(
         position,
@@ -1766,8 +1804,14 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
         // We can only drag the scrollbar into overscroll on mobile
         // platforms, and only then if the physics allow it.
       }
+      if (newPosition == lastTargetScrollOffset) {
+        return null;
+      }
+      _lastDragTargetScrollOffset = newPosition;
       final bool isReversed = axisDirectionIsReversed(position.axisDirection);
-      return isReversed ? newPosition - position.pixels : position.pixels - newPosition;
+      return isReversed
+          ? newPosition - lastTargetScrollOffset
+          : lastTargetScrollOffset - newPosition;
     }
     return null;
   }
@@ -1815,6 +1859,8 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
     _startDragScrollbarAxisOffset = localPosition;
     _lastDragUpdateOffset = localPosition;
     _startDragThumbOffset = scrollbarPainter.getThumbScrollOffset();
+    _lastDragTargetScrollOffset = position.pixels;
+    _dragViewportDimension = position.viewportDimension;
     _dragIsActive = true;
     updateMouseCursor();
   }
@@ -2056,13 +2102,28 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
   // localPosition parameter that defines the event's location relative
   // to the scrollbar. Ensure that the localPosition is reported consistently,
   // even if the source of the event is a trackpad or a stylus.
+  //
+  // While a thumb drag is active, positions are converted with the transform
+  // the scrollbar had when the drag started. The scrollbar can move on screen
+  // as a result of the drag itself, for example when it wraps the body of a
+  // NestedScrollView whose header floats in or collapses. Converting with the
+  // current transform would then report the pointer as having moved by the
+  // same amount, which feeds back into the drag and makes it overshoot.
   Offset _globalToScrollbar(Offset offset) {
+    final Matrix4? thumbDragGlobalToLocal = _thumbDragGlobalToLocal;
+    if (thumbDragGlobalToLocal != null) {
+      return MatrixUtils.transformPoint(thumbDragGlobalToLocal, offset);
+    }
     final renderBox = _scrollbarPainterKey.currentContext!.findRenderObject()! as RenderBox;
     return renderBox.globalToLocal(offset);
   }
 
+  Matrix4? _thumbDragGlobalToLocal;
+
   void _handleThumbDragStart(DragStartDetails details) {
     _thumbDragPointerKind = details.kind;
+    final renderBox = _scrollbarPainterKey.currentContext!.findRenderObject()! as RenderBox;
+    _thumbDragGlobalToLocal = Matrix4.tryInvert(renderBox.getTransformTo(null));
     handleThumbPressStart(_globalToScrollbar(details.globalPosition));
   }
 
@@ -2072,7 +2133,9 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
 
   void _handleThumbDragEnd(DragEndDetails details) {
     _updateHoverStateAfterThumbDrag(details.globalPosition);
-    handleThumbPressEnd(_globalToScrollbar(details.globalPosition), details.velocity);
+    final Offset localPosition = _globalToScrollbar(details.globalPosition);
+    _thumbDragGlobalToLocal = null;
+    handleThumbPressEnd(localPosition, details.velocity);
   }
 
   // Hover events are not delivered while a pointer button is held down, so
@@ -2122,6 +2185,7 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
     if (dragIsStale) {
       _dragIsActive = false;
       _thumbDragPointerKind = null;
+      _thumbDragGlobalToLocal = null;
     }
     updateMouseCursor();
   }
@@ -2141,6 +2205,7 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
     assert(_thumbHold == null);
     assert(_thumbDrag == null);
     _thumbDragPointerKind = null;
+    _thumbDragGlobalToLocal = null;
     if (_dragIsActive) {
       _dragIsActive = false;
       updateMouseCursor();
