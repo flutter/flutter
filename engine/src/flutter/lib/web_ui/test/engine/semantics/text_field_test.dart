@@ -986,6 +986,296 @@ void testMain() {
 
       expect(textField.editableElement.getAttribute('aria-description'), isNull);
     });
+
+    // Regression tests for https://github.com/flutter/flutter/issues/197881
+    group('pre-activation input', () {
+      test('preserves and forwards text typed between focus and activate', () async {
+        final SemanticsObject node = createTextFieldSemantics(value: '');
+        final input =
+            (node.semanticRole! as SemanticTextField).editableElement as DomHTMLInputElement;
+
+        // Browser focuses the semantic input and receives text before the
+        // framework sends `TextInput.show` and the focused semantics update.
+        input.focusWithoutScroll();
+        input.value = 'Hello Flutter';
+        input.setSelectionRange(13, 13);
+        input.dispatchEvent(createDomEvent('Event', 'input'));
+
+        EditingState? reportedState;
+        strategy.setEditingState(EditingState(text: '', baseOffset: 0, extentOffset: 0));
+        strategy.enable(
+          singlelineConfig,
+          onChange: (EditingState? state, _) {
+            reportedState = state;
+          },
+          onAction: (_) {},
+        );
+
+        createTextFieldSemantics(value: '', isFocused: true);
+
+        expect(input.value, 'Hello Flutter');
+        expect(input.selectionStart, 13);
+        expect(input.selectionEnd, 13);
+        expect(strategy.lastEditingState?.text, 'Hello Flutter');
+
+        await Future<void>.microtask(() {});
+        expect(reportedState, isNotNull);
+        expect(reportedState!.text, 'Hello Flutter');
+        expect(reportedState!.baseOffset, 13);
+        expect(reportedState!.extentOffset, 13);
+
+        strategy.disable();
+      });
+
+      test('preserves edits on a pre-filled field including full deletion', () async {
+        final SemanticsObject node = createTextFieldSemantics(value: 'abc');
+        final input =
+            (node.semanticRole! as SemanticTextField).editableElement as DomHTMLInputElement;
+        expect(input.value, 'abc');
+
+        input.focusWithoutScroll();
+        input.value = '';
+        input.setSelectionRange(0, 0);
+        input.dispatchEvent(createDomEvent('Event', 'input'));
+
+        EditingState? reportedState;
+        strategy.setEditingState(EditingState(text: 'abc', baseOffset: 3, extentOffset: 3));
+        strategy.enable(
+          singlelineConfig,
+          onChange: (EditingState? state, _) {
+            reportedState = state;
+          },
+          onAction: (_) {},
+        );
+
+        createTextFieldSemantics(value: 'abc', isFocused: true);
+
+        expect(input.value, '');
+        await Future<void>.microtask(() {});
+        expect(reportedState, isNotNull);
+        expect(reportedState!.text, '');
+        expect(reportedState!.baseOffset, 0);
+        expect(reportedState!.extentOffset, 0);
+
+        strategy.disable();
+      });
+
+      test('preserves pre-activation input on a multi-line textarea', () async {
+        final SemanticsObject node = createTextFieldSemantics(value: '', isMultiline: true);
+        final textArea =
+            (node.semanticRole! as SemanticTextField).editableElement as DomHTMLTextAreaElement;
+
+        textArea.focusWithoutScroll();
+        textArea.value = 'line1\nline2';
+        textArea.setSelectionRange(11, 11);
+        textArea.dispatchEvent(createDomEvent('Event', 'input'));
+
+        EditingState? reportedState;
+        strategy.setEditingState(EditingState(text: '', baseOffset: 0, extentOffset: 0));
+        strategy.enable(
+          multilineConfig,
+          onChange: (EditingState? state, _) {
+            reportedState = state;
+          },
+          onAction: (_) {},
+        );
+
+        createTextFieldSemantics(value: '', isFocused: true, isMultiline: true);
+
+        expect(textArea.value, 'line1\nline2');
+        await Future<void>.microtask(() {});
+        expect(reportedState?.text, 'line1\nline2');
+        expect(reportedState?.baseOffset, 11);
+
+        strategy.disable();
+      });
+
+      test('intervening semantics update does not clobber pending input before activate', () async {
+        final SemanticsObject node = createTextFieldSemantics(value: 'initial');
+        final input =
+            (node.semanticRole! as SemanticTextField).editableElement as DomHTMLInputElement;
+
+        input.focusWithoutScroll();
+        input.value = 'typed early';
+        input.setSelectionRange(11, 11);
+        input.dispatchEvent(createDomEvent('Event', 'input'));
+
+        // An unrelated semantics update arrives before focus activates editing.
+        createTextFieldSemantics(value: 'initial updated');
+        expect(input.value, 'typed early');
+
+        EditingState? reportedState;
+        strategy.setEditingState(
+          EditingState(text: 'initial updated', baseOffset: 15, extentOffset: 15),
+        );
+        strategy.enable(
+          singlelineConfig,
+          onChange: (EditingState? state, _) {
+            reportedState = state;
+          },
+          onAction: (_) {},
+        );
+
+        createTextFieldSemantics(value: 'initial updated', isFocused: true);
+
+        expect(input.value, 'typed early');
+        await Future<void>.microtask(() {});
+        expect(reportedState?.text, 'typed early');
+
+        strategy.disable();
+      });
+
+      test('discards pre-activation input on a readOnly field', () async {
+        final SemanticsObject node = createTextFieldSemantics(value: 'locked');
+        final input =
+            (node.semanticRole! as SemanticTextField).editableElement as DomHTMLInputElement;
+
+        input.focusWithoutScroll();
+        input.value = 'tampered';
+        input.dispatchEvent(createDomEvent('Event', 'input'));
+
+        var changeCount = 0;
+        strategy.setEditingState(EditingState(text: 'locked', baseOffset: 6, extentOffset: 6));
+        strategy.enable(
+          InputConfiguration(viewId: kImplicitViewId, readOnly: true),
+          onChange: (_, _) {
+            changeCount++;
+          },
+          onAction: (_) {},
+        );
+
+        createTextFieldSemantics(value: 'locked', isFocused: true);
+
+        expect(input.value, 'locked');
+        await Future<void>.microtask(() {});
+        expect(changeCount, 0);
+
+        strategy.disable();
+      });
+
+      test('clears pending input when element blurs before activation', () async {
+        final SemanticsObject node = createTextFieldSemantics(value: 'initial');
+        final input =
+            (node.semanticRole! as SemanticTextField).editableElement as DomHTMLInputElement;
+
+        input.focusWithoutScroll();
+        input.value = 'abandoned';
+        input.dispatchEvent(createDomEvent('Event', 'input'));
+        input.blur();
+
+        var changeCount = 0;
+        strategy.setEditingState(EditingState(text: 'initial', baseOffset: 7, extentOffset: 7));
+        strategy.enable(
+          singlelineConfig,
+          onChange: (_, _) {
+            changeCount++;
+          },
+          onAction: (_) {},
+        );
+
+        createTextFieldSemantics(value: 'initial', isFocused: true);
+
+        expect(input.value, 'initial');
+        await Future<void>.microtask(() {});
+        expect(changeCount, 0);
+
+        strategy.disable();
+      });
+
+      test('merges pre-activation input into a pre-filled obscured field', () async {
+        final SemanticsObject node = createTextFieldSemantics(value: '••••••', isObscured: true);
+        final input =
+            (node.semanticRole! as SemanticTextField).editableElement as DomHTMLInputElement;
+        expect(input.value, '');
+
+        input.focusWithoutScroll();
+        input.value = '1';
+        input.setSelectionRange(1, 1);
+        input.dispatchEvent(createDomEvent('Event', 'input'));
+
+        EditingState? reportedState;
+        strategy.setEditingState(EditingState(text: 'secret', baseOffset: 6, extentOffset: 6));
+        strategy.enable(
+          InputConfiguration(viewId: kImplicitViewId, obscureText: true),
+          onChange: (EditingState? state, _) {
+            reportedState = state;
+          },
+          onAction: (_) {},
+        );
+
+        createTextFieldSemantics(value: '••••••', isFocused: true, isObscured: true);
+
+        expect(input.value, 'secret1');
+        expect(input.selectionStart, 7);
+        expect(input.selectionEnd, 7);
+        await Future<void>.microtask(() {});
+        expect(reportedState?.text, 'secret1');
+        expect(reportedState?.baseOffset, 7);
+
+        strategy.disable();
+      });
+
+      test('preserves framework password on obscured field without pre-activation input', () async {
+        final SemanticsObject node = createTextFieldSemantics(value: '••••••', isObscured: true);
+        final input =
+            (node.semanticRole! as SemanticTextField).editableElement as DomHTMLInputElement;
+        expect(input.value, '');
+
+        input.focusWithoutScroll();
+
+        var changeCount = 0;
+        strategy.setEditingState(EditingState(text: 'secret', baseOffset: 6, extentOffset: 6));
+        strategy.enable(
+          InputConfiguration(viewId: kImplicitViewId, obscureText: true),
+          onChange: (_, _) {
+            changeCount++;
+          },
+          onAction: (_) {},
+        );
+
+        createTextFieldSemantics(value: '••••••', isFocused: true, isObscured: true);
+
+        expect(input.value, 'secret');
+        await Future<void>.microtask(() {});
+        expect(changeCount, 0);
+
+        strategy.disable();
+      });
+
+      test('computes delta state when enableDeltaModel is true', () async {
+        final SemanticsObject node = createTextFieldSemantics(value: 'hello');
+        final input =
+            (node.semanticRole! as SemanticTextField).editableElement as DomHTMLInputElement;
+
+        input.focusWithoutScroll();
+        input.value = 'hello world';
+        input.setSelectionRange(11, 11);
+        input.dispatchEvent(createDomEvent('Event', 'input'));
+
+        TextEditingDeltaState? reportedDelta;
+        strategy.setEditingState(EditingState(text: 'hello', baseOffset: 5, extentOffset: 5));
+        strategy.enable(
+          InputConfiguration(viewId: kImplicitViewId, enableDeltaModel: true),
+          onChange: (_, TextEditingDeltaState? delta) {
+            reportedDelta = delta;
+          },
+          onAction: (_) {},
+        );
+
+        createTextFieldSemantics(value: 'hello', isFocused: true);
+
+        await Future<void>.microtask(() {});
+        expect(reportedDelta, isNotNull);
+        expect(reportedDelta!.oldText, 'hello');
+        expect(reportedDelta!.deltaText, ' world');
+        expect(reportedDelta!.deltaStart, 5);
+        expect(reportedDelta!.deltaEnd, 5);
+        expect(reportedDelta!.baseOffset, 11);
+        expect(reportedDelta!.extentOffset, 11);
+
+        strategy.disable();
+      });
+    });
   });
 
   // Group autofill in semantics mode. See https://github.com/flutter/flutter/issues/180652

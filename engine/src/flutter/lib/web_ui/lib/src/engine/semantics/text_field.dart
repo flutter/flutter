@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:math' as math;
 
@@ -130,13 +131,91 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
       deactivate(activeTextField!);
     }
 
+    final bool hasPendingInput = textField.takePendingInput();
+    final bool hasSyncedEditingState = textField.hasSyncedEditingState;
+    final isDomFocused = domDocument.activeElement == textField.editableElement;
+    textField.markEditingStateSynced();
+
     activeTextField = textField;
     domElement = textField.editableElement;
     // Enable before syncing the style.
     // [DefaultTextEditingStrategy.updateElementStyle] only writes to the element
     // once editing is enabled, so syncing first drops the style silently.
-    super.enable(inputConfig, onChange: onChange, onAction: onAction);
+    if (hasPendingInput && isDomFocused && !inputConfig.readOnly) {
+      _enablePreservingPendingInput(
+        textField,
+        inputConfig,
+        onChange: onChange,
+        onAction: onAction,
+        hasSyncedEditingState: hasSyncedEditingState,
+      );
+    } else {
+      super.enable(inputConfig, onChange: onChange, onAction: onAction);
+      _syncStyle();
+    }
+  }
+
+  /// Activates [textField] without overwriting text the user already typed into
+  /// its DOM element between browser focus and this semantics update, then
+  /// forwards that state to the framework.
+  ///
+  /// The `onChange` notification is deferred to a microtask because [activate]
+  /// runs inside `updateSemantics` (`PipelineOwner.flushSemantics`), where
+  /// synchronous framework updates would assert on `_debugDoingSemantics`.
+  ///
+  /// See: https://github.com/flutter/flutter/issues/197881
+  void _enablePreservingPendingInput(
+    SemanticTextField textField,
+    InputConfiguration inputConfig, {
+    required OnChangeCallback onChange,
+    required OnActionCallback onAction,
+    required bool hasSyncedEditingState,
+  }) {
+    assert(!isEnabled);
+
+    initializeTextEditing(inputConfig, onChange: onChange, onAction: onAction);
+    addEventHandlers();
+    moveFocusToActiveDomElement();
     _syncStyle();
+
+    var newEditingState = EditingState.fromDomElement(activeDomElement);
+    final EditingState? previousState = lastEditingState;
+
+    // For an obscured field that was never activated before, `_updateValue`
+    // intentionally left the DOM value empty so the masked semantics value
+    // would not leak into the element. If the framework already held text in
+    // that field, insert the pre-activation input into the framework's text
+    // instead of replacing it.
+    if (textField.semanticsObject.flags.isObscured &&
+        !hasSyncedEditingState &&
+        previousState != null &&
+        previousState.text.isNotEmpty) {
+      final int start = math.min(previousState.minOffset, previousState.text.length);
+      final int end = math.min(previousState.maxOffset, previousState.text.length);
+      final String mergedText =
+          previousState.text.substring(0, start) +
+          newEditingState.text +
+          previousState.text.substring(end);
+      final int caret = start + newEditingState.text.length;
+      newEditingState = EditingState(text: mergedText, baseOffset: caret, extentOffset: caret);
+      newEditingState.applyToDomElement(activeDomElement);
+    }
+
+    newEditingState = suppressInteractiveSelectionIfNeeded(newEditingState);
+    newEditingState = determineCompositionState(newEditingState);
+
+    if (newEditingState != previousState) {
+      final TextEditingDeltaState? deltaState = inputConfiguration.enableDeltaModel
+          ? _computeDeltaState(previousState?.text ?? '', newEditingState)
+          : null;
+      lastEditingState = newEditingState;
+      scheduleMicrotask(() {
+        if (activeTextField != textField || !isEnabled || lastEditingState != newEditingState) {
+          return;
+        }
+        onChange(newEditingState, deltaState);
+      });
+    }
   }
 
   /// Detaches the DOM element owned by [textField] from this text editing
@@ -345,6 +424,32 @@ class SemanticTextField extends SemanticRole {
   /// different from the host [element].
   late final DomHTMLElement editableElement;
 
+  /// Whether user input arrived on [editableElement] while it had DOM focus
+  /// before [SemanticsTextEditingStrategy.activate] attached the editing
+  /// listeners.
+  ///
+  /// See: https://github.com/flutter/flutter/issues/197881
+  bool _hasPendingInput = false;
+
+  /// Whether [SemanticsTextEditingStrategy.activate] has synced an editing
+  /// state with [editableElement] at least once.
+  bool get hasSyncedEditingState => _hasSyncedEditingState;
+  bool _hasSyncedEditingState = false;
+
+  /// Records that [editableElement] has been activated by
+  /// [SemanticsTextEditingStrategy].
+  void markEditingStateSynced() {
+    _hasSyncedEditingState = true;
+  }
+
+  /// Consumes and clears any pending pre-activation input flag recorded on this
+  /// field.
+  bool takePendingInput() {
+    final bool hasPendingInput = _hasPendingInput;
+    _hasPendingInput = false;
+    return hasPendingInput;
+  }
+
   @override
   void updateValidationResult() {
     SemanticRole.updateAriaInvalid(editableElement, semanticsObject.validationResult);
@@ -430,6 +535,17 @@ class SemanticTextField extends SemanticRole {
       }),
     );
     editableElement.addEventListener(
+      'input',
+      createDomEventListener((DomEvent event) {
+        if (SemanticsTextEditingStrategy._instance?.activeTextField == this) {
+          return;
+        }
+        if (domDocument.activeElement == editableElement) {
+          _hasPendingInput = true;
+        }
+      }),
+    );
+    editableElement.addEventListener(
       'click',
       createDomEventListener((DomEvent event) {
         editableElement.focusWithoutScroll();
@@ -441,6 +557,7 @@ class SemanticTextField extends SemanticRole {
         if (semanticsObject.owner.phase != SemanticsUpdatePhase.idle && semanticsObject.hasFocus) {
           return;
         }
+        _hasPendingInput = false;
         SemanticsTextEditingStrategy._instance?.deactivate(this);
       }),
     );
@@ -503,7 +620,8 @@ class SemanticTextField extends SemanticRole {
     if (!semanticsObject.isValueDirty) {
       return;
     }
-    if (SemanticsTextEditingStrategy._instance?.activeTextField == this) {
+    if (SemanticsTextEditingStrategy._instance?.activeTextField == this ||
+        (_hasPendingInput && domDocument.activeElement == editableElement)) {
       return;
     }
     if (semanticsObject.flags.isObscured || _isAutofillOwned) {
@@ -598,6 +716,44 @@ class SemanticTextField extends SemanticRole {
   @override
   void dispose() {
     super.dispose();
+    _hasPendingInput = false;
     SemanticsTextEditingStrategy._instance?.deactivate(this);
   }
+}
+
+/// Computes a minimal [TextEditingDeltaState] transitioning from [oldText] to
+/// [newEditingState].
+TextEditingDeltaState _computeDeltaState(String oldText, EditingState newEditingState) {
+  final String newText = newEditingState.text;
+  if (oldText == newText) {
+    return TextEditingDeltaState(
+      oldText: oldText,
+      baseOffset: newEditingState.baseOffset,
+      extentOffset: newEditingState.extentOffset,
+      composingOffset: newEditingState.composingBaseOffset,
+      composingExtent: newEditingState.composingExtentOffset,
+    );
+  }
+  var prefixLength = 0;
+  final int minLength = math.min(oldText.length, newText.length);
+  while (prefixLength < minLength &&
+      oldText.codeUnitAt(prefixLength) == newText.codeUnitAt(prefixLength)) {
+    prefixLength++;
+  }
+  var suffixLength = 0;
+  while (suffixLength < minLength - prefixLength &&
+      oldText.codeUnitAt(oldText.length - 1 - suffixLength) ==
+          newText.codeUnitAt(newText.length - 1 - suffixLength)) {
+    suffixLength++;
+  }
+  return TextEditingDeltaState(
+    oldText: oldText,
+    deltaText: newText.substring(prefixLength, newText.length - suffixLength),
+    deltaStart: prefixLength,
+    deltaEnd: oldText.length - suffixLength,
+    baseOffset: newEditingState.baseOffset,
+    extentOffset: newEditingState.extentOffset,
+    composingOffset: newEditingState.composingBaseOffset,
+    composingExtent: newEditingState.composingExtentOffset,
+  );
 }
