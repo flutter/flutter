@@ -88,9 +88,22 @@ https://docs.flutter.dev/testing/integration-tests
 
     final TestExceptionReporter oldTestExceptionReporter = reportTestException;
     reportTestException = (FlutterErrorDetails details, String testDescription) {
-      results[testDescription] = Failure(testDescription, details.toString());
+      results[testDescription] = Failure(testDescription, _describeFailure(details));
       oldTestExceptionReporter(details, testDescription);
     };
+  }
+
+  // Profile and release builds delete the `toString` methods of
+  // `package:flutter`, and diagnostics are only rendered when asserts are
+  // enabled, so fall back to the exception message and stack trace there.
+  static String _describeFailure(FlutterErrorDetails details) {
+    final String rendered = details
+        .toDiagnosticsNode(style: DiagnosticsTreeStyle.error)
+        .toStringDeep(minLevel: DiagnosticLevel.info);
+    if (rendered.isNotEmpty) {
+      return rendered;
+    }
+    return <String>[details.exceptionAsString(), ?details.stack?.toString()].join('\n');
   }
 
   @override
