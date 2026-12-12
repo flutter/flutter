@@ -1845,7 +1845,7 @@ class SelectableRegionState extends State<SelectableRegion>
 
   @override
   void hideToolbar([bool hideHandles = true]) {
-    if (_toolbarFocusNode.hasFocus && _selectionDelegate.value.hasSelection) {
+    if (mounted && _toolbarFocusNode.hasFocus && _selectionDelegate.value.hasSelection) {
       _focusNode.requestFocus();
     }
     _selectionOverlay?.hideToolbar();
