@@ -16,6 +16,7 @@ import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/exceptions.dart';
 import 'package:flutter_tools/src/bundle.dart' hide defaultManifestPath;
 import 'package:flutter_tools/src/bundle_builder.dart';
 import 'package:flutter_tools/src/cache.dart';
@@ -39,9 +40,10 @@ BundleBuilder createBundleBuilder({
   required FileSystem fileSystem,
   AndroidSdk? Function()? androidSdkBuilder,
   Artifacts? artifacts,
+  Logger? logger,
 }) {
   final processManager = FakeProcessManager.any();
-  final logger = BufferLogger.test();
+  final Logger resolvedLogger = logger ?? BufferLogger.test();
   final platform = FakePlatform();
   return BundleBuilder(
     analytics: const NoOpAnalytics(),
@@ -53,14 +55,14 @@ BundleBuilder createBundleBuilder({
       artifacts: artifacts ?? Artifacts.test(fileSystem: fileSystem),
       cache: Cache.test(
         fileSystem: fileSystem,
-        logger: logger,
+        logger: resolvedLogger,
         platform: platform,
         processManager: processManager,
       ),
       config: Config.test(),
       flutterVersion: FakeFlutterVersion(),
       fs: fileSystem,
-      logger: logger,
+      logger: resolvedLogger,
       platform: platform,
       processManager: processManager,
     ),
@@ -224,6 +226,52 @@ void main() {
       throwsToolExit(),
     );
   });
+
+  for (final verbose in <bool>[false, true]) {
+    test(
+      'BundleBuilder ${verbose ? 'logs' : 'omits'} non-fatal target exception when verbose is $verbose',
+      () async {
+        final fileSystem = MemoryFileSystem.test();
+        final logger = BufferLogger.test();
+        final stackTrace = StackTrace.fromString('fake stack trace');
+        final BuildSystem buildSystem = TestBuildSystem.all(
+          BuildResult(
+            success: false,
+            exceptions: <String, ExceptionMeasurement>{
+              'kernel_snapshot_program': ExceptionMeasurement(
+                'kernel_snapshot_program',
+                const DartCompilationException(),
+                stackTrace,
+              ),
+            },
+          ),
+        );
+        await expectLater(
+          () =>
+              createBundleBuilder(
+                buildSystem: buildSystem,
+                fileSystem: fileSystem,
+                logger: verbose ? VerboseLogger(logger) : logger,
+              ).build(
+                platform: TargetPlatform.ios,
+                buildInfo: BuildInfo.debug,
+                project: FlutterProject.fromDirectoryTest(fileSystem.currentDirectory),
+                mainPath: 'lib/main.dart',
+                assetDirPath: 'example',
+                depfilePath: 'example.d',
+                buildSystem: buildSystem,
+              ),
+          throwsToolExit(message: 'Failed to build bundle.'),
+        );
+        expect(
+          logger.errorText,
+          verbose
+              ? contains('Target kernel_snapshot_program failed: Dart compilation failed.')
+              : isEmpty,
+        );
+      },
+    );
+  }
 
   test('Passes correct defines to build system', () async {
     final fileSystem = MemoryFileSystem.test();
