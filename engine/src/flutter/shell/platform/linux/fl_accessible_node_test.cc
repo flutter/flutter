@@ -6,7 +6,11 @@
 #include "flutter/shell/platform/linux/testing/linux_test.h"
 #include "gtest/gtest.h"
 
+#include <vector>
+
+#include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/shell/platform/linux/fl_accessible_node.h"
+#include "flutter/shell/platform/linux/fl_engine_private.h"
 #include "flutter/shell/platform/linux/testing/mock_gtk.h"
 
 class FlAccessibleNodeTest : public flutter::testing::LinuxTest {
@@ -476,6 +480,40 @@ TEST_F(FlAccessibleNodeTest, SetActions) {
   EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 0), "Tap");
   EXPECT_STREQ(atk_action_get_name(ATK_ACTION(node), 1), "LongPress");
 }
+
+// MOCK_ENGINE_PROC is leaky by design
+// NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
+TEST_F(FlAccessibleNodeTest, GrabFocusAndScrollTo) {
+  StartEngine();
+
+  std::vector<FlutterSemanticsAction> actions;
+  fl_engine_get_embedder_api(engine)->SendSemanticsAction = MOCK_ENGINE_PROC(
+      SendSemanticsAction,
+      ([&actions](auto engine, const FlutterSendSemanticsActionInfo* info) {
+        actions.push_back(info->action);
+        return kSuccess;
+      }));
+
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+
+  // Unsupported.
+  EXPECT_FALSE(atk_component_grab_focus(ATK_COMPONENT(node)));
+  EXPECT_FALSE(
+      atk_component_scroll_to(ATK_COMPONENT(node), ATK_SCROLL_ANYWHERE));
+  EXPECT_TRUE(actions.empty());
+
+  fl_accessible_node_set_actions(
+      node,
+      static_cast<FlutterSemanticsAction>(kFlutterSemanticsActionFocus |
+                                          kFlutterSemanticsActionShowOnScreen));
+  EXPECT_TRUE(atk_component_grab_focus(ATK_COMPONENT(node)));
+  EXPECT_TRUE(
+      atk_component_scroll_to(ATK_COMPONENT(node), ATK_SCROLL_ANYWHERE));
+  EXPECT_EQ(actions, (std::vector<FlutterSemanticsAction>{
+                         kFlutterSemanticsActionFocus,
+                         kFlutterSemanticsActionShowOnScreen}));
+}
+// NOLINTEND(clang-analyzer-core.StackAddressEscape)
 
 // The AT-SPI bridge can keep nodes alive past engine teardown. Accessing a
 // node after its engine is destroyed must not dereference freed memory.

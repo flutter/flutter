@@ -578,10 +578,41 @@ static void fl_accessible_node_class_init(FlAccessibleNodeClass* klass) {
                                    G_PARAM_STATIC_STRINGS)));
 }
 
+// Performs [action] if this node supports it.
+static gboolean perform_supported_action(FlAccessibleNode* self,
+                                         FlutterSemanticsAction action) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+  for (guint i = 0; i < priv->actions->len; i++) {
+    ActionData* data =
+        static_cast<ActionData*>(g_ptr_array_index(priv->actions, i));
+    if (data->action == action) {
+      fl_accessible_node_perform_action(self, action, nullptr);
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+// Implements AtkComponent::grab_focus.
+static gboolean fl_accessible_node_grab_focus(AtkComponent* component) {
+  return perform_supported_action(FL_ACCESSIBLE_NODE(component),
+                                  kFlutterSemanticsActionFocus);
+}
+
+// Implements AtkComponent::scroll_to.
+static gboolean fl_accessible_node_scroll_to(AtkComponent* component,
+                                             AtkScrollType type) {
+  // Flutter doesn't support positioning, so all types are the same.
+  return perform_supported_action(FL_ACCESSIBLE_NODE(component),
+                                  kFlutterSemanticsActionShowOnScreen);
+}
+
 static void fl_accessible_node_component_interface_init(
     AtkComponentIface* iface) {
   iface->get_extents = fl_accessible_node_get_extents;
   iface->get_layer = fl_accessible_node_get_layer;
+  iface->grab_focus = fl_accessible_node_grab_focus;
+  iface->scroll_to = fl_accessible_node_scroll_to;
 }
 
 static void fl_accessible_node_action_interface_init(AtkActionIface* iface) {
