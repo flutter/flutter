@@ -1978,4 +1978,36 @@ void main() {
       expect(identical(initialPhysics, currentPhysics), isTrue);
     },
   );
+
+  // Regression test for https://github.com/flutter/flutter/issues/198232.
+  testWidgets('PageView with a fractional width far into a long list lays out without asserting', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200.0, 600.0);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final controller = PageController(initialPage: 9839);
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 1081.8394409179687,
+            height: 180.0,
+            child: PageView.builder(
+              controller: controller,
+              itemCount: 36525,
+              itemBuilder: (BuildContext context, int index) => const SizedBox.expand(),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(controller.page, 9839.0);
+  });
 }
