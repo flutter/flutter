@@ -1548,6 +1548,8 @@ TEST_P(RendererTest, CanSepiaToneThenSwizzleWithSubpasses) {
     case PlaygroundBackend::kOpenGLESSDF:
       GTEST_SKIP() << "Platform is crashing in CI on this example "
                    << "(see https://github.com/flutter/flutter/issues/189287).";
+    case PlaygroundBackend::kD3D11:
+      GTEST_SKIP() << "Not yet supported by the D3D11 backend.";
   }
   // Define shader types
   using TextureVS = TextureVertexShader;
