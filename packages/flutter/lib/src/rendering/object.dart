@@ -3589,6 +3589,32 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
   Rect get paintBounds;
 
   /// Override this method to paint debugging information.
+  ///
+  /// When asserts are enabled (such as in debug mode), the framework calls this
+  /// method every time this render object paints, immediately after [paint],
+  /// with the same `context` and `offset`.
+  ///
+  /// This method runs regardless of whether any debug painting flags are
+  /// enabled, including the "Show Guidelines" toggle in DevTools (which sets
+  /// [debugPaintSizeEnabled]). Implementations that should only draw when a
+  /// particular flag is enabled should check that flag themselves.
+  ///
+  /// Overrides should call `super.debugPaint(context, offset)` so inherited
+  /// debug painting (such as [RenderBox.debugPaint] and
+  /// [RenderSliver.debugPaint]) continues to run, and should wrap their
+  /// debugging code in an `assert` block so it is omitted when asserts are
+  /// disabled. Subclasses of [RenderBox] that only draw construction lines when
+  /// [debugPaintSizeEnabled] is true can override [RenderBox.debugPaintSize]
+  /// instead.
+  ///
+  /// See also:
+  ///
+  ///  * [RenderBox.debugPaintSize], which [RenderBox.debugPaint] calls only
+  ///    when [debugPaintSizeEnabled] is true.
+  ///  * [debugPaintSizeEnabled], which enables visual layout debugging for
+  ///    [RenderBox] and [RenderSliver] objects.
+  ///  * [debugPaintBaselinesEnabled] and [debugPaintPointersEnabled], which
+  ///    enable additional overlays painted by [RenderBox.debugPaint].
   void debugPaint(PaintingContext context, Offset offset) {}
 
   /// Paint this render object into the given context at the given offset.
