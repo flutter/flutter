@@ -271,6 +271,9 @@ class WebDriverService extends DriverService {
     }
   }
 
+  @override
+  Future<void> detach() async {}
+
   Map<String, String> _additionalDriverEnvironment(
     async_io.WebDriver webDriver,
     String? browserName,

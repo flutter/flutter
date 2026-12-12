@@ -150,6 +150,12 @@ abstract class DriverService {
 
   /// Stop the running application and uninstall it from the device.
   Future<void> stop({String? userIdentifier});
+
+  /// Release the host-side resources, such as the device log reader, while
+  /// leaving the application running.
+  ///
+  /// Called instead of [stop] when the application should keep running.
+  Future<void> detach();
 }
 
 /// An implementation of the driver service that connects to mobile and desktop
@@ -174,6 +180,7 @@ class FlutterDriverService extends DriverService {
 
   Device? _device;
   ApplicationPackage? _applicationPackage;
+  DeviceLogReader? _logReader;
   late String _vmServiceUri;
   late FlutterVmService _vmService;
 
@@ -266,6 +273,7 @@ class FlutterDriverService extends DriverService {
     _device = device;
 
     final DeviceLogReader logReader = await device.getLogReader(app: _applicationPackage);
+    _logReader = logReader;
     logReader.logLines.listen(logger.printStatus);
 
     try {
@@ -352,5 +360,11 @@ class FlutterDriverService extends DriverService {
       logger.printTrace('No application package for $_device, leaving app running');
     }
     await _device!.dispose();
+  }
+
+  @override
+  Future<void> detach() async {
+    await _logReader?.dispose();
+    _logReader = null;
   }
 }

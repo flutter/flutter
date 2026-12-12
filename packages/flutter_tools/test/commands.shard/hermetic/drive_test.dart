@@ -763,6 +763,60 @@ void main() {
     );
   });
 
+  test('--keep-app-running releases the driver service without stopping the app', () async {
+    var wasStopped = false;
+    var wasDetached = false;
+
+    final signal = FakeProcessSignal();
+    final signalUnderTest = ProcessSignal(signal);
+    final command = DriveCommand(
+      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+      assetBundleFactory: _FakeAssetBundleFactory(),
+      buildTargets: const BuildTargetsImpl(),
+      devtoolsLauncher: FakeDevtoolsLauncher(),
+      toolContext: createToolContext(),
+      flutterDriverFactory: FakeFlutterDriverFactory(
+        onStartTest: () async {
+          signal.controller.add(signal);
+          return 0;
+        },
+        onStop: () {
+          wasStopped = true;
+        },
+        onDetach: () {
+          wasDetached = true;
+        },
+      ),
+      signalsToHandle: <ProcessSignal>{signalUnderTest},
+    );
+
+    final Device screenshotDevice = ThrowingScreenshotDevice();
+    fakeDeviceManager.attachedDevices = <Device>[screenshotDevice];
+
+    fileSystem.file('lib/main.dart').createSync(recursive: true);
+    fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
+    fileSystem.file('pubspec.yaml').createSync();
+
+    final Future<void> runningCommand = createCommandRunner(command).run(<String>[
+      'drive',
+      '-d',
+      screenshotDevice.id,
+      '--no-pub',
+      '--keep-app-running',
+      '--use-existing-app',
+      'http://localhost:8181',
+    ]);
+
+    signal.controller.add(io.ProcessSignal.sigint);
+    await runningCommand;
+    expect(wasStopped, false);
+    expect(
+      wasDetached,
+      true,
+      reason: 'The device log reader must not outlive the tool when the app is kept running',
+    );
+  });
+
   test('flutter drive --help explains how to use the command', () async {
     final command = DriveCommand(
       assetBundleFactory: _FakeAssetBundleFactory(),
@@ -1109,14 +1163,15 @@ class FakePub extends Fake implements Pub {
 
 /// A [FlutterDriverFactory] that creates a [FakeDriverService].
 class FakeFlutterDriverFactory extends Fake implements FlutterDriverFactory {
-  FakeFlutterDriverFactory({this.onStartTest, this.onStop});
+  FakeFlutterDriverFactory({this.onStartTest, this.onStop, this.onDetach});
 
   final Future<int> Function()? onStartTest;
   final void Function()? onStop;
+  final void Function()? onDetach;
 
   @override
   DriverService createDriverService(bool web) {
-    return FakeDriverService(onStartTest: onStartTest, onStop: onStop);
+    return FakeDriverService(onStartTest: onStartTest, onStop: onStop, onDetach: onDetach);
   }
 }
 
@@ -1134,10 +1189,11 @@ class CapturingFlutterDriverFactory extends Fake implements FlutterDriverFactory
 /// This is to simulate when the test will take a long time, but a signal is
 /// expected to interrupt the process.
 class FakeDriverService extends Fake implements DriverService {
-  FakeDriverService({this.onStartTest, this.onStop});
+  FakeDriverService({this.onStartTest, this.onStop, this.onDetach});
 
   final Future<int> Function()? onStartTest;
   final void Function()? onStop;
+  final void Function()? onDetach;
 
   @override
   Future<void> reuseApplication(
@@ -1155,6 +1211,11 @@ class FakeDriverService extends Fake implements DriverService {
   @override
   Future<void> stop({String? userIdentifier}) async {
     return onStop?.call();
+  }
+
+  @override
+  Future<void> detach() async {
+    return onDetach?.call();
   }
 }
 
@@ -1199,6 +1260,9 @@ class CapturingDriverService extends Fake implements DriverService {
 
   @override
   Future<void> stop({String? userIdentifier}) async {}
+
+  @override
+  Future<void> detach() async {}
 }
 
 class FailingFakeFlutterDriverFactory extends Fake implements FlutterDriverFactory {
@@ -1216,6 +1280,9 @@ class FailingFakeDriverService extends Fake implements DriverService {
 
   @override
   Future<int> startTest(String testFile, DriveTestSpecification spec) async => 1;
+
+  @override
+  Future<void> detach() async {}
 }
 
 class FakeProcessSignal extends Fake implements io.ProcessSignal {
