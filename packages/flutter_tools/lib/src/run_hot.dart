@@ -8,6 +8,7 @@ import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:pool/pool.dart';
 import 'package:unified_analytics/unified_analytics.dart';
+import 'package:uuid/uuid.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
 import 'asset.dart';
@@ -318,16 +319,24 @@ class HotRunner extends ResidentRunner {
       }
     } on DevFSException catch (error) {
       logger.printError('Error initializing DevFS: $error');
+      await _cleanupDevFS();
       return 3;
     }
 
     await _calculateTargetPlatform();
 
     final initialUpdateDevFSsTimer = Stopwatch()..start();
-    final UpdateFSReport devfsResult = await _updateDevFS(
-      fullRestart: needsFullRestart,
-      targetPlatforms: _targetPlatforms,
-    );
+    UpdateFSReport? devfsResult;
+    try {
+      devfsResult = await _updateDevFS(
+        fullRestart: needsFullRestart,
+        targetPlatforms: _targetPlatforms,
+      );
+    } finally {
+      if (devfsResult?.success != true) {
+        await _cleanupDevFS();
+      }
+    }
 
     _addBenchmarkData(
       'hotReloadInitialDevFSSyncMilliseconds',
@@ -566,7 +575,8 @@ class HotRunner extends ResidentRunner {
   }
 
   Future<List<Uri?>> _initDevFS() async {
-    final String fsName = fileSystem.path.basename(projectRootPath);
+    // Concurrent run and attach sessions can use the same VM and project.
+    final fsName = 'flutter-${const Uuid().v4()}';
     return <Uri?>[
       for (final FlutterDevice? device in flutterDevices)
         await device!.setupDevFS(fsName, fileSystem.directory(projectRootPath)),
