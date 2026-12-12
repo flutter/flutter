@@ -61,13 +61,26 @@ function buildDefaultState() {
     chats[m.id] = [{ sender: "ai", text: m.greeting, ts: Date.now() }];
   });
 
+  const nowIso = new Date().toISOString();
+  const trialEndsIso = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  const billing = clone(ASTRA_DATA.defaultBilling);
+  billing.trialStartedAt = nowIso;
+  billing.trialEndsAt = trialEndsIso;
+  billing.nextBillingAt = trialEndsIso;
+
+  const earning = clone(ASTRA_DATA.defaultEarning);
+  if (earning.contracts?.[0]) earning.contracts[0].createdAt = nowIso;
+  if (earning.transactions?.[0]) earning.transactions[0].ts = nowIso;
+
   return {
-    version: 2,
-    updatedAt: new Date().toISOString(),
+    version: 3,
+    updatedAt: nowIso,
     profile: clone(ASTRA_DATA.defaultProfile),
     scheduleSettings,
     subjects,
     selectedSubjectId: subjects[0].id,
+    billing,
+    earning,
     planner: {
       activeDate: dateStr,
       selectedSubjectIds,
@@ -144,7 +157,9 @@ function readDb() {
       routine: { ...defaults.routine, ...(parsed.routine || {}) },
       mentors: { ...defaults.mentors, ...(parsed.mentors || {}) },
       fields: { ...defaults.fields, ...(parsed.fields || {}) },
-      notes: { ...defaults.notes, ...(parsed.notes || {}) }
+      notes: { ...defaults.notes, ...(parsed.notes || {}) },
+      billing: { ...defaults.billing, ...(parsed.billing || {}) },
+      earning: { ...defaults.earning, ...(parsed.earning || {}) }
     };
   } catch {
     const fresh = buildDefaultState();
@@ -779,6 +794,386 @@ async function handleApi(req, res, urlObj) {
       writeDb(state);
       return sendJson(res, 200, { ok: true, notes: state.notes });
     }
+  }
+
+  // Billing, Receiving UPI, 7-Day Free Trial & ₹99/mo Subscription
+  const isValidUpiId = (id) => /^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9]{2,}$/.test(String(id || "").trim());
+  const buildUpiUri = ({ upiId, payeeName, amountINR, note, tr }) => {
+    const params = new URLSearchParams({
+      pa: String(upiId || "").trim(),
+      pn: String(payeeName || "AstraMentor").trim().slice(0, 40),
+      cu: "INR"
+    });
+    if (Number(amountINR) > 0) params.set("am", Number(amountINR).toFixed(2));
+    if (note) params.set("tn", String(note).slice(0, 60));
+    if (tr) params.set("tr", String(tr).slice(0, 35));
+    return `upi://pay?${params.toString()}`;
+  };
+
+  if (method === "PUT" && pathname === "/api/billing/merchant-upi") {
+    const upiId = String(body.upiId || "").trim();
+    const payeeName = String(body.payeeName || state.profile.name || "AstraMentor").trim();
+    if (!isValidUpiId(upiId)) {
+      return sendJson(res, 400, { ok: false, error: "Invalid UPI ID format (expected e.g. name@okaxis)" });
+    }
+    state.billing.merchantUpi = {
+      upiId,
+      payeeName,
+      connected: true,
+      updatedAt: new Date().toISOString()
+    };
+    writeDb(state);
+    return sendJson(res, 200, {
+      ok: true,
+      billing: state.billing,
+      sampleUpiLink: buildUpiUri({ upiId, payeeName, amountINR: 99, note: "AstraMentor Pro 1 Month" })
+    });
+  }
+
+  if (method === "DELETE" && pathname === "/api/billing/merchant-upi") {
+    state.billing.merchantUpi = { upiId: "", payeeName: "AstraMentor", connected: false, updatedAt: null };
+    writeDb(state);
+    return sendJson(res, 200, { ok: true, billing: state.billing });
+  }
+
+  if (method === "POST" && pathname === "/api/billing/upi-intent") {
+    const m = state.billing.merchantUpi || {};
+    const upiId = String(body.receiverUpiId || m.upiId || "").trim();
+    if (!isValidUpiId(upiId)) {
+      return sendJson(res, 400, { ok: false, error: "Connect your receiving UPI ID first" });
+    }
+    const payeeName = String(body.payeeName || m.payeeName || "AstraMentor").trim();
+    const amountINR = Math.max(0, Number(body.amountINR) || 0);
+    const note = String(body.note || "AstraMentor Payment").trim();
+    const tr = "ASTRA" + Date.now().toString().slice(-8);
+    return sendJson(res, 200, {
+      ok: true,
+      upiId,
+      payeeName,
+      amountINR,
+      tr,
+      upiUri: buildUpiUri({ upiId, payeeName, amountINR, note, tr })
+    });
+  }
+
+  if (method === "POST" && pathname === "/api/billing/record-payment") {
+    const m = state.billing.merchantUpi || {};
+    if (!m.connected || !m.upiId) {
+      return sendJson(res, 400, { ok: false, error: "Receiving UPI not connected" });
+    }
+    const amountINR = Math.max(1, Number(body.amountINR) || 99);
+    const utr = String(body.utr || "").trim() || ("UTR" + Date.now().toString().slice(-9));
+    const entry = {
+      id: "pay_" + Date.now(),
+      amountINR,
+      payerName: String(body.payerName || "Customer").trim(),
+      payerUpi: String(body.payerUpi || "").trim(),
+      receiverUpi: m.upiId,
+      utr,
+      purpose: String(body.purpose || "Direct UPI Collection").trim(),
+      status: "recorded",
+      ts: new Date().toISOString()
+    };
+    state.billing.receivedPayments = [entry, ...(state.billing.receivedPayments || [])].slice(0, 30);
+    writeDb(state);
+    return sendJson(res, 201, { ok: true, payment: entry, billing: state.billing });
+  }
+
+  if (method === "POST" && pathname === "/api/billing/start-trial") {
+    const now = Date.now();
+    const ends = now + 7 * 24 * 60 * 60 * 1000;
+    state.billing = {
+      ...state.billing,
+      planId: "trial",
+      status: "trial",
+      trialStartedAt: new Date(now).toISOString(),
+      trialEndsAt: new Date(ends).toISOString(),
+      nextBillingAt: new Date(ends).toISOString()
+    };
+    writeDb(state);
+    return sendJson(res, 200, { ok: true, billing: state.billing });
+  }
+
+  if (method === "POST" && pathname === "/api/billing/subscribe") {
+    const planId = body.planId === "creator249" ? "creator249" : "pro99";
+    const planMeta = ASTRA_DATA.subscriptionPlans.find((p) => p.id === planId) || { name: "Astra Pro", priceINR: 99 };
+    const useCashback = Boolean(body.applyWalletCashback);
+    const walletAvail = useCashback ? Math.min(planMeta.priceINR, Number(state.earning.walletBalanceINR) || 0) : 0;
+    const netPaid = Math.max(0, planMeta.priceINR - walletAvail);
+
+    if (walletAvail > 0) {
+      state.earning.walletBalanceINR = Math.max(0, (state.earning.walletBalanceINR || 0) - walletAvail);
+      state.earning.transactions.unshift({
+        id: "tx_" + Date.now(),
+        label: `Applied ₹${walletAvail} Study Cashback to ${planMeta.name}`,
+        amountINR: -walletAvail,
+        type: "debit",
+        ts: new Date().toISOString()
+      });
+    }
+
+    const receiverUpi = state.billing.merchantUpi?.upiId || "";
+    const utr = String(body.utr || "").trim();
+    const nextCycle = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const invoice = {
+      id: "INV-" + Math.random().toString(36).slice(2, 8).toUpperCase(),
+      planId,
+      planName: planMeta.name,
+      grossINR: planMeta.priceINR,
+      cashbackUsedINR: walletAvail,
+      paidINR: netPaid,
+      receiverUpi,
+      utr: utr || "CASHBACK/INSTANT",
+      method: body.upiId ? `UPI (${body.upiId})` : "UPI QR / Direct",
+      date: new Date().toISOString()
+    };
+    if (netPaid > 0 && receiverUpi) {
+      state.billing.receivedPayments = [
+        {
+          id: "pay_" + Date.now(),
+          amountINR: netPaid,
+          payerName: state.profile.name || "Subscriber",
+          payerUpi: body.upiId || "",
+          receiverUpi,
+          utr: utr || invoice.id,
+          purpose: `${planMeta.name} Subscription`,
+          status: utr ? "utr-submitted" : "pending-verify",
+          ts: new Date().toISOString()
+        },
+        ...(state.billing.receivedPayments || [])
+      ].slice(0, 30);
+    }
+    state.billing = {
+      ...state.billing,
+      planId,
+      status: "active",
+      upiId: body.upiId || state.billing.upiId || "",
+      nextBillingAt: nextCycle,
+      invoices: [invoice, ...(state.billing.invoices || [])].slice(0, 20)
+    };
+    writeDb(state);
+    return sendJson(res, 200, { ok: true, billing: state.billing, earning: state.earning, invoice });
+  }
+
+  if (method === "POST" && pathname === "/api/billing/cancel") {
+    state.billing.status = "cancelled";
+    writeDb(state);
+    return sendJson(res, 200, { ok: true, billing: state.billing });
+  }
+
+  // Earning Wallet, Cashback, Bounties, Marketplace Packs & Contracts
+  if (method === "POST" && pathname === "/api/earning/reward") {
+    const amountINR = Math.max(0, Number(body.amountINR) || 0);
+    const coins = Math.max(0, Number(body.coins) || 0);
+    const label = String(body.label || "Focus Consistency Reward");
+    state.earning.walletBalanceINR = (state.earning.walletBalanceINR || 0) + amountINR;
+    state.earning.totalEarnedINR = (state.earning.totalEarnedINR || 0) + amountINR;
+    state.earning.cashbackTowardProINR = Math.min(99, (state.earning.cashbackTowardProINR || 0) + amountINR);
+    state.earning.astraCoins = (state.earning.astraCoins || 0) + coins;
+    if (amountINR > 0 || coins > 0) {
+      state.earning.transactions.unshift({
+        id: "tx_" + Date.now(),
+        label,
+        amountINR,
+        coins,
+        type: "credit",
+        ts: new Date().toISOString()
+      });
+      state.earning.transactions = state.earning.transactions.slice(0, 30);
+    }
+    writeDb(state);
+    return sendJson(res, 200, { ok: true, earning: state.earning });
+  }
+
+  if (method === "POST" && pathname === "/api/earning/bounties") {
+    const b = {
+      id: "bnt_" + Date.now(),
+      title: String(body.title || "Custom Micro-Bounty").trim(),
+      subjectId: body.subjectId || state.subjects[0]?.id || "",
+      estPayINR: Math.max(100, Number(body.estPayINR) || 1500),
+      rewardBonusINR: Math.max(5, Number(body.rewardBonusINR) || 20),
+      difficulty: body.difficulty || "Custom",
+      timeNeeded: body.timeNeeded || "3 hrs",
+      deliverable: body.deliverable || "Working artifact + case note",
+      claimed: false,
+      completed: false
+    };
+    state.earning.bounties.unshift(b);
+    writeDb(state);
+    return sendJson(res, 201, { ok: true, bounty: b, earning: state.earning });
+  }
+
+  match = pathname.match(/^\/api\/earning\/bounties\/([^/]+)\/claim$/);
+  if (match && method === "POST") {
+    const id = decodeURIComponent(match[1]);
+    const b = state.earning.bounties.find((x) => x.id === id);
+    if (!b) return sendJson(res, 404, { ok: false, error: "Bounty not found" });
+    b.claimed = true;
+    if (!state.profile.unlockedBadges.includes("earner")) state.profile.unlockedBadges.push("earner");
+    writeDb(state);
+    return sendJson(res, 200, { ok: true, bounty: b, earning: state.earning, profile: state.profile });
+  }
+
+  match = pathname.match(/^\/api\/earning\/bounties\/([^/]+)\/complete$/);
+  if (match && method === "POST") {
+    const id = decodeURIComponent(match[1]);
+    const b = state.earning.bounties.find((x) => x.id === id);
+    if (!b) return sendJson(res, 404, { ok: false, error: "Bounty not found" });
+    if (!b.completed) {
+      b.claimed = true;
+      b.completed = true;
+      const bonus = Number(b.rewardBonusINR) || 25;
+      state.earning.walletBalanceINR = (state.earning.walletBalanceINR || 0) + bonus;
+      state.earning.totalEarnedINR = (state.earning.totalEarnedINR || 0) + bonus;
+      state.earning.astraCoins = (state.earning.astraCoins || 0) + 100;
+      state.profile.xp = (state.profile.xp || 0) + 60;
+      if (!state.profile.unlockedBadges.includes("earner")) state.profile.unlockedBadges.push("earner");
+      state.earning.transactions.unshift({
+        id: "tx_" + Date.now(),
+        label: `Bounty Completed: ${b.title.slice(0, 36)}`,
+        amountINR: bonus,
+        coins: 100,
+        type: "credit",
+        ts: new Date().toISOString()
+      });
+    }
+    writeDb(state);
+    return sendJson(res, 200, { ok: true, bounty: b, earning: state.earning, profile: state.profile });
+  }
+
+  if (method === "POST" && pathname === "/api/earning/packs") {
+    const pack = {
+      id: "pack_" + Date.now(),
+      title: String(body.title || "Custom Study & Routine Pack").trim(),
+      author: state.profile.name || "Creator",
+      priceINR: Math.max(49, Number(body.priceINR) || 99),
+      sales: 0,
+      earningsINR: 0,
+      type: body.type || "Routine + Subject Blueprint",
+      isMine: true
+    };
+    state.earning.marketplacePacks.unshift(pack);
+    if (!state.profile.unlockedBadges.includes("earner")) state.profile.unlockedBadges.push("earner");
+    writeDb(state);
+    return sendJson(res, 201, { ok: true, pack, earning: state.earning, profile: state.profile });
+  }
+
+  match = pathname.match(/^\/api\/earning\/packs\/([^/]+)\/simulate-sale$/);
+  if (match && method === "POST") {
+    const id = decodeURIComponent(match[1]);
+    const pack = state.earning.marketplacePacks.find((p) => p.id === id);
+    if (!pack) return sendJson(res, 404, { ok: false, error: "Pack not found" });
+    const creatorShare = Math.round(pack.priceINR * 0.8);
+    pack.sales += 1;
+    pack.earningsINR += creatorShare;
+    state.earning.walletBalanceINR = (state.earning.walletBalanceINR || 0) + creatorShare;
+    state.earning.totalEarnedINR = (state.earning.totalEarnedINR || 0) + creatorShare;
+    state.earning.transactions.unshift({
+      id: "tx_" + Date.now(),
+      label: `Creator Royalty (80%): ${pack.title.slice(0, 30)}`,
+      amountINR: creatorShare,
+      type: "credit",
+      ts: new Date().toISOString()
+    });
+    writeDb(state);
+    return sendJson(res, 200, { ok: true, pack, earning: state.earning });
+  }
+
+  if (method === "POST" && pathname === "/api/earning/contracts") {
+    const c = {
+      id: "cnt_" + Date.now(),
+      title: String(body.title || "Finish 2 Deep Blocks Today").trim(),
+      rewardINR: Math.max(5, Number(body.rewardINR) || 20),
+      penaltyCoins: Math.max(10, Number(body.penaltyCoins) || 30),
+      status: "active",
+      createdAt: new Date().toISOString()
+    };
+    state.earning.contracts.unshift(c);
+    writeDb(state);
+    return sendJson(res, 201, { ok: true, contract: c, earning: state.earning });
+  }
+
+  match = pathname.match(/^\/api\/earning\/contracts\/([^/]+)\/resolve$/);
+  if (match && method === "POST") {
+    const id = decodeURIComponent(match[1]);
+    const c = state.earning.contracts.find((x) => x.id === id);
+    if (!c) return sendJson(res, 404, { ok: false, error: "Contract not found" });
+    const won = Boolean(body.won);
+    if (c.status === "active") {
+      c.status = won ? "won" : "missed";
+      if (won) {
+        state.earning.walletBalanceINR = (state.earning.walletBalanceINR || 0) + c.rewardINR;
+        state.earning.totalEarnedINR = (state.earning.totalEarnedINR || 0) + c.rewardINR;
+        state.earning.astraCoins = (state.earning.astraCoins || 0) + 50;
+        state.earning.transactions.unshift({
+          id: "tx_" + Date.now(),
+          label: `Contract Honored: ${c.title.slice(0, 30)}`,
+          amountINR: c.rewardINR,
+          coins: 50,
+          type: "credit",
+          ts: new Date().toISOString()
+        });
+      } else {
+        state.earning.astraCoins = Math.max(0, (state.earning.astraCoins || 0) - c.penaltyCoins);
+      }
+    }
+    writeDb(state);
+    return sendJson(res, 200, { ok: true, contract: c, earning: state.earning });
+  }
+
+  if (method === "POST" && pathname === "/api/earning/withdraw") {
+    const amount = Math.min(Number(state.earning.walletBalanceINR) || 0, Math.max(1, Number(body.amountINR) || 0));
+    if (amount <= 0) return sendJson(res, 400, { ok: false, error: "Insufficient wallet balance" });
+    state.earning.walletBalanceINR -= amount;
+    state.earning.transactions.unshift({
+      id: "tx_" + Date.now(),
+      label: `UPI Payout Request (${body.upiId || "registered UPI"})`,
+      amountINR: -amount,
+      type: "debit",
+      ts: new Date().toISOString()
+    });
+    writeDb(state);
+    return sendJson(res, 200, { ok: true, earning: state.earning });
+  }
+
+  // Advanced AI Endpoints: Bio-Sync Autopilot & Live Oral Viva
+  if (method === "POST" && pathname === "/api/advanced/biosync") {
+    const dateStr = body.dateStr || state.planner.activeDate || todayISO();
+    const battery = Number(body.battery) || 75;
+    const mood = body.mood || "sharp";
+    const currentTime = body.currentTime || "09:00";
+    state.earning.energyBattery = battery;
+    state.earning.energyMood = mood;
+    const result = ASTRA_AI.bioSyncRewire({ battery, mood, state, dateStr, currentTime });
+    state.planner.plansByDate[dateStr] = { blocks: result.blocks, rationale: result.rationale };
+    writeDb(state);
+    return sendJson(res, 200, { ok: true, plan: state.planner.plansByDate[dateStr], earning: state.earning });
+  }
+
+  if (method === "POST" && pathname === "/api/advanced/viva-submit") {
+    const evalRes = ASTRA_AI.evaluateVivaAnswer(body);
+    const coins = evalRes.score >= 70 ? 40 : 15;
+    const inrBonus = evalRes.score >= 80 ? 5 : 0;
+    state.earning.astraCoins = (state.earning.astraCoins || 0) + coins;
+    if (inrBonus > 0) {
+      state.earning.walletBalanceINR = (state.earning.walletBalanceINR || 0) + inrBonus;
+      state.earning.totalEarnedINR = (state.earning.totalEarnedINR || 0) + inrBonus;
+      state.earning.transactions.unshift({
+        id: "tx_" + Date.now(),
+        label: `Oral Viva Distinction (${evalRes.score}%)`,
+        amountINR: inrBonus,
+        coins,
+        type: "credit",
+        ts: new Date().toISOString()
+      });
+    }
+    state.earning.vivaHistory = [
+      { question: body.question, score: evalRes.score, ts: new Date().toISOString() },
+      ...(state.earning.vivaHistory || [])
+    ].slice(0, 15);
+    state.profile.xp = (state.profile.xp || 0) + (evalRes.score >= 70 ? 25 : 10);
+    writeDb(state);
+    return sendJson(res, 200, { ok: true, evalRes, coins, inrBonus, earning: state.earning, profile: state.profile });
   }
 
   return sendJson(res, 404, { ok: false, error: `Unknown API route: ${method} ${pathname}` });

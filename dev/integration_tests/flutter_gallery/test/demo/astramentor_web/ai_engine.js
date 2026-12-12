@@ -420,6 +420,148 @@
       }
 
       return `Great question! Applying my rule—<em>"${mentor.playbook?.[0] || "Focus on concrete output"}"</em>—here is how I'd approach <strong>${activeSubject.name}</strong> inside your ${wake}–${sleep} schedule:<br>1) Use a ${activeSubject.sessionMins || 60}m timer during your ${activeSubject.preferredTime || "peak"} slot.<br>2) Tackle <strong>${activeSubject.concepts?.[0] || "core concepts"}</strong> first.<br>3) Finish by adding 2 active-recall flashcards to lock it in.`;
+    },
+
+    /**
+     * Bio-Sync Autopilot: Rewires remaining blocks today based on live Brain Battery & Mood.
+     */
+    bioSyncRewire({ battery = 75, mood = "sharp", state, dateStr, currentTime }) {
+      const existing = state.planner?.plansByDate?.[dateStr] || { blocks: [] };
+      const nowMin = this.timeToMinutes(currentTime || "09:00");
+      const preserved = existing.blocks.filter((b) => {
+        const startMin = this.timeToMinutes(b.time);
+        return b.done || b.type === "fixed" || startMin < nowMin;
+      });
+
+      const intensity = battery < 45 || mood === "tired" || mood === "anxious"
+        ? "recovery"
+        : battery >= 80 && (mood === "sharp" || mood === "hyperfocus")
+          ? "sprint"
+          : "balanced";
+
+      const chosen = (state.subjects || []).filter((s) => (state.planner?.selectedSubjectIds || []).includes(s.id));
+      const fresh = this.generateDayPlan({
+        ...state.scheduleSettings,
+        intensity,
+        breakLengthMins: battery < 50 ? 20 : state.scheduleSettings?.breakLengthMins || 15,
+        goal: state.planner?.goalByDate?.[dateStr] || "Bio-Synced Focus",
+        subjects: chosen.length ? chosen : state.subjects,
+        fixedCommitments: state.scheduleSettings?.fixedCommitments || [],
+        habits: state.routine?.habits || [],
+        dateStr,
+        fromNow: true,
+        currentTime
+      });
+
+      const mergedMap = new Map();
+      preserved.forEach((b) => mergedMap.set(b.id, b));
+      fresh.blocks.forEach((b) => {
+        const bStart = this.timeToMinutes(b.time);
+        const clashes = preserved.some((p) => {
+          const ps = this.timeToMinutes(p.time);
+          const pe = ps + (Number(p.duration) || 30);
+          return bStart >= ps && bStart < pe;
+        });
+        if (!clashes) mergedMap.set(b.id, b);
+      });
+
+      const blocks = Array.from(mergedMap.values()).sort((a, b) => a.time.localeCompare(b.time));
+      const modeDesc =
+        intensity === "recovery"
+          ? `Low battery (${battery}%, ${mood}) detected — shifted to gentler 35–45m recall & light blocks with 20m recovery breaks.`
+          : intensity === "sprint"
+            ? `Peak neural readiness (${battery}%, ${mood}) — injected high-leverage deep sprint blocks starting now!`
+            : `Steady state (${battery}%, ${mood}) — balanced remaining blocks around your fixed commitments.`;
+
+      return {
+        blocks,
+        rationale: `⚡ Bio-Sync Autopilot (${currentTime}): ${modeDesc}`,
+        appliedIntensity: intensity
+      };
+    },
+
+    /**
+     * Future-Self Time Machine: projects Mastery %, Skill Earning Potential (INR/mo), & Artifacts.
+     */
+    projectFutureTrajectory({ state, horizonDays = 90, extraHoursPerWeek = 4 }) {
+      const subjects = state.subjects || [];
+      const currentMastery = subjects.length
+        ? Math.round(subjects.reduce((acc, s) => {
+            const done = (s.roadmap || []).filter((r) => r.done).length;
+            const tot = (s.roadmap || []).length || 1;
+            return acc + (done / tot) * 100;
+          }, 0) / subjects.length)
+        : 40;
+
+      const weeklyHours = subjects.reduce((a, s) => a + (Number(s.weeklyTargetHours) || 0), 0);
+      const habits = state.routine?.habits || [];
+      const habitRate = habits.length ? habits.filter((h) => h.done).length / habits.length : 0.4;
+
+      const weeks = horizonDays / 7;
+      const basePoints = [];
+      const proPoints = [];
+      const steps = 6;
+
+      for (let i = 0; i <= steps; i++) {
+        const w = (weeks * i) / steps;
+        const baseM = Math.min(96, Math.round(currentMastery + w * (1.1 + habitRate * 1.3)));
+        const proM = Math.min(99, Math.round(currentMastery + w * (2.4 + (extraHoursPerWeek / 6) * 1.4)));
+        basePoints.push({ label: `Day ${Math.round((horizonDays * i) / steps)}`, mastery: baseM });
+        proPoints.push({ label: `Day ${Math.round((horizonDays * i) / steps)}`, mastery: proM });
+      }
+
+      const finalBase = basePoints[basePoints.length - 1].mastery;
+      const finalPro = proPoints[proPoints.length - 1].mastery;
+      const estIncomeBaseINR = Math.round((finalBase / 100) * 18000 + weeklyHours * 350);
+      const estIncomeProINR = Math.round((finalPro / 100) * 42000 + (weeklyHours + extraHoursPerWeek) * 750);
+      const projectsShippedPro = Math.max(1, Math.round((horizonDays / 21) * (1 + extraHoursPerWeek / 8)));
+      const hoursReclaimed = Math.round(weeks * (extraHoursPerWeek * 0.6 + 2.5));
+
+      return {
+        horizonDays,
+        basePoints,
+        proPoints,
+        finalBase,
+        finalPro,
+        estIncomeBaseINR,
+        estIncomeProINR,
+        projectsShippedPro,
+        hoursReclaimed
+      };
+    },
+
+    generateFreelancePitch({ bounty, subject, userName = "Scholar" }) {
+      const subjName = subject ? subject.name : "Tech & Strategy";
+      const concept = subject?.concepts?.[0] || "problem solving";
+      return `Hi! I'm ${userName}, specializing in ${subjName} (with hands-on work in ${concept}). I noticed you could benefit from "${bounty.title}". I can deliver a clean ${bounty.deliverable} in ~${bounty.timeNeeded} for ₹${bounty.estPayINR.toLocaleString("en-IN")}. Want me to send a quick 2-minute sample outline today?`;
+    },
+
+    evaluateVivaAnswer({ question, expectedAnswer, userAnswer, concepts = [] }) {
+      const ans = String(userAnswer || "").trim().toLowerCase();
+      if (!ans) {
+        return { score: 0, verdict: "No answer submitted.", missing: concepts.slice(0, 2) };
+      }
+      const stop = new Set(["the", "is", "are", "was", "were", "and", "for", "that", "this", "with", "from", "into", "when", "what", "how", "why", "into", "can", "use"]);
+      const expectedTokens = String(expectedAnswer || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, " ")
+        .split(/\s+/)
+        .filter((w) => w.length > 3 && !stop.has(w));
+      const uniqueExp = [...new Set(expectedTokens)];
+      const hits = uniqueExp.filter((tok) => ans.includes(tok));
+      const coverage = uniqueExp.length ? hits.length / uniqueExp.length : 0.6;
+      const depthBonus = ans.length > 90 ? 0.2 : ans.length > 40 ? 0.12 : 0.04;
+      const score = Math.min(99, Math.max(18, Math.round((coverage * 0.78 + depthBonus) * 100)));
+      const missing = uniqueExp.filter((tok) => !ans.includes(tok)).slice(0, 4);
+
+      const verdict =
+        score >= 80
+          ? "Excellent precision! Examiner-ready clarity and strong concept recall."
+          : score >= 55
+            ? "Solid core idea, though adding sharper technical terms will boost your Viva score."
+            : "Partial recall — review the key mechanism below and retry under the clock.";
+
+      return { score, verdict, missing };
     }
   };
 

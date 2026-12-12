@@ -75,6 +75,11 @@
           <span class="nav-icon">⬡</span>
           <span class="nav-label">Recall &amp; Notes</span>
         </button>
+        <button class="nav-item nav-item-pro" data-view="earning">
+          <span class="nav-icon">₹</span>
+          <span class="nav-label">Pro &amp; Earn Lab</span>
+          <span class="nav-pill pro-pill" id="nav-plan-pill">1W FREE</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -701,6 +706,209 @@
           </div>
         </div>
       </section>
+
+      <!-- VIEW 8: ₹99 PRO, EARNING WALLET & FUTURE-TECH LAB -->
+      <section class="view" id="view-earning">
+        <!-- Top Subscription & 7-Day Free Trial Banner -->
+        <div class="glass-card pro-hero-banner">
+          <div class="pro-hero-left">
+            <div class="topbar-meta-row">
+              <span class="badge-chip" id="billing-status-badge">✦ 7-Day Free Trial Active</span>
+              <span class="live-clock-pill" id="trial-countdown-pill">7d 00h left</span>
+            </div>
+            <h2 style="margin-top:8px;">AstraMentor Pro — Starts Free (1 Week), then <span style="color:var(--accent-2);">₹99/month</span></h2>
+            <p class="muted">Earn back your ₹99 subscription through daily consistency cashback, freelance micro-bounties, and selling your custom study packs (80% creator payout).</p>
+            <div class="hero-actions" style="margin-top:12px;">
+              <button class="btn btn-glow" id="open-checkout-pro-btn">⚡ Upgrade to ₹99/mo Pro</button>
+              <button class="btn btn-primary" id="open-checkout-creator-btn">🚀 Creator Elite ₹249/mo</button>
+              <button class="btn btn-ghost" id="activate-free-trial-btn">✦ Reset / Start 1-Week Free Trial</button>
+            </div>
+          </div>
+
+          <div class="wallet-card">
+            <span class="muted" style="font-size:0.75rem;">YOUR EARNING WALLET</span>
+            <div class="wallet-amount" id="wallet-balance-inr">₹25</div>
+            <div class="wallet-meta">
+              <span>🪙 <strong id="wallet-coins">120</strong> AstraCoins</span>
+              <span>📈 Total Earned: <strong id="wallet-total-inr">₹25</strong></span>
+            </div>
+            <div class="progress-banner" style="margin:8px 0 6px;padding:8px 10px;">
+              <div class="progress-meta" style="font-size:0.74rem;margin-bottom:4px;">
+                <span>₹99 Fee Cashback Goal</span>
+                <strong id="cashback-progress-label">₹25 / ₹99</strong>
+              </div>
+              <div class="xp-bar-track"><div class="xp-bar-fill" id="cashback-progress-bar" style="width:25%"></div></div>
+            </div>
+            <button class="btn btn-sm btn-ghost full-width" id="withdraw-wallet-btn">💸 Redeem / UPI Payout</button>
+          </div>
+        </div>
+
+        <!-- 3 Pricing Tiers -->
+        <div class="pricing-grid" id="pricing-tiers-grid"></div>
+
+        <!-- Connect Your Receiving UPI (Merchant / Creator Collection) -->
+        <div class="glass-card upi-connect-card">
+          <div class="upi-connect-left">
+            <div class="panel-head" style="margin-bottom:6px;">
+              <div>
+                <h3>📲 Connect Your Receiving UPI (Payment Receive Setup)</h3>
+                <p class="muted">Apna UPI ID connect karein — ₹99 Pro, ₹249 Creator plans, aur Study Packs ki payments seedha aapke UPI par aayengi (Scan QR ya UPI App Link se)</p>
+              </div>
+              <span class="subj-cat" id="merchant-upi-status-pill">Not Connected</span>
+            </div>
+
+            <form id="merchant-upi-form" class="stacked-form">
+              <div class="form-row-2">
+                <label class="field">
+                  <span>Your Receiving UPI ID (GPay / PhonePe / Paytm / BHIM)</span>
+                  <input type="text" id="merchant-upi-id-inp" class="input-field" placeholder="e.g. yourname@okaxis or 98xxxx@ybl" required />
+                </label>
+                <label class="field">
+                  <span>Payee / Business Name</span>
+                  <input type="text" id="merchant-payee-name-inp" class="input-field" placeholder="e.g. Rajnish / AstraMentor" value="AstraMentor" required />
+                </label>
+              </div>
+              <div class="btn-group">
+                <button type="submit" class="btn btn-primary">✓ Save &amp; Connect Receiving UPI</button>
+                <button type="button" class="btn btn-ghost hidden" id="disconnect-merchant-upi-btn">Disconnect</button>
+                <button type="button" class="btn btn-glow hidden" id="copy-upi-pay-link-btn">🔗 Copy ₹99 UPI Pay Link</button>
+              </div>
+            </form>
+
+            <div class="divider"></div>
+            <div class="panel-head" style="margin-bottom:6px;">
+              <h4>Received UPI Payments &amp; UTR Log</h4>
+              <button type="button" class="btn btn-sm btn-ghost" id="record-manual-upi-btn">+ Log Received UTR</button>
+            </div>
+            <div class="ledger-list" id="received-upi-list"></div>
+          </div>
+
+          <div class="upi-qr-preview-box" id="merchant-qr-preview-box">
+            <canvas id="merchant-upi-qr-canvas" width="180" height="180"></canvas>
+            <div class="muted" id="merchant-qr-caption" style="font-size:0.78rem;text-align:center;">Connect your UPI ID to generate your live ₹99 / custom receive QR code</div>
+            <div class="form-row-2" style="width:100%;margin-top:4px;">
+              <input type="number" id="merchant-qr-amt-inp" class="input-field input-compact" value="99" min="1" max="100000" title="QR Amount INR" />
+              <button type="button" class="btn btn-sm btn-ghost" id="refresh-merchant-qr-btn">Update QR ₹</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Futuristic Features Grid -->
+        <div class="advanced-lab-grid">
+          <!-- 1. Bio-Sync Energy Autopilot -->
+          <div class="glass-card lab-card">
+            <div class="panel-head">
+              <div>
+                <h3>⚡ Bio-Sync Energy Autopilot</h3>
+                <p class="muted">AI dynamically rewires today's remaining timeline to match your live brain battery &amp; mood</p>
+              </div>
+            </div>
+            <label class="slider-field">
+              <div class="slider-top"><span>Current Brain Battery</span><strong id="biosync-battery-val">78%</strong></div>
+              <input type="range" id="biosync-battery-slider" min="10" max="100" value="78" />
+            </label>
+            <div class="field" style="margin:10px 0;">
+              <span>Mental State Right Now</span>
+              <div class="filter-pills" id="biosync-mood-pills">
+                <button type="button" class="pill active" data-mood="sharp">⚡ Sharp</button>
+                <button type="button" class="pill" data-mood="hyperfocus">🔥 Hyperfocus</button>
+                <button type="button" class="pill" data-mood="tired">😴 Drained</button>
+                <button type="button" class="pill" data-mood="anxious">🌀 Overwhelmed</button>
+              </div>
+            </div>
+            <button class="btn btn-glow full-width" id="run-biosync-btn">⚡ Bio-Sync Rewire Today's Timeline</button>
+            <div class="coach-output" id="biosync-result-box" style="margin-top:10px;font-size:0.84rem;">Slide your brain battery and click Rewire to adapt today's schedule instantaneously.</div>
+          </div>
+
+          <!-- 2. Future-Self Time Machine -->
+          <div class="glass-card lab-card">
+            <div class="panel-head">
+              <div>
+                <h3>🔮 Future-Self Time Machine</h3>
+                <p class="muted">Simulate your future skill mastery &amp; monthly ₹ earning power</p>
+              </div>
+              <div class="mode-pills" id="horizon-pills">
+                <button type="button" class="pill" data-days="30">30d</button>
+                <button type="button" class="pill active" data-days="90">90d</button>
+                <button type="button" class="pill" data-days="365">1 Yr</button>
+              </div>
+            </div>
+            <label class="slider-field">
+              <div class="slider-top"><span>Extra Deep-Work Hours / Week</span><strong id="sim-extra-hrs-val">+4h/wk</strong></div>
+              <input type="range" id="sim-extra-hrs" min="0" max="20" value="4" />
+            </label>
+            <canvas id="future-sim-canvas" width="460" height="175" class="future-canvas"></canvas>
+            <div class="sim-metrics-row" id="sim-metrics-row"></div>
+          </div>
+        </div>
+
+        <div class="advanced-lab-grid">
+          <!-- 3. Timed AI Oral Viva Simulator -->
+          <div class="glass-card lab-card">
+            <div class="panel-head">
+              <div>
+                <h3>🎯 Timed AI Oral Viva Arena</h3>
+                <p class="muted">60-second pressure test — score 80%+ to earn ₹5 + 40 AstraCoins</p>
+              </div>
+              <select id="viva-subject-select" class="input-field input-compact"></select>
+            </div>
+            <div class="viva-stage">
+              <div class="viva-top-bar">
+                <span class="subj-cat" id="viva-timer-badge">⏱ 60s</span>
+                <button type="button" class="btn btn-sm btn-primary" id="viva-start-btn">▶ Start Viva Question</button>
+              </div>
+              <div class="viva-question-box" id="viva-question-box">Click "Start Viva Question" to face a timed concept stress-test.</div>
+              <textarea id="viva-answer-input" class="input-field" rows="3" placeholder="Type your sharp explanation before the timer hits 0..."></textarea>
+              <button type="button" class="btn btn-glow full-width" id="viva-submit-btn">Submit Answer for AI Grading</button>
+              <div id="viva-feedback-box" class="coach-output hidden" style="margin-top:8px;"></div>
+            </div>
+          </div>
+
+          <!-- 4. Focus Accountability Contract -->
+          <div class="glass-card lab-card">
+            <div class="panel-head">
+              <div>
+                <h3>🤝 Focus Accountability Contracts</h3>
+                <p class="muted">Lock a daily promise — honor it for ₹ cashback + 50 Coins, miss it and lose Coins</p>
+              </div>
+            </div>
+            <form id="contract-form" class="inline-form">
+              <input type="text" id="contract-title-inp" class="input-field" placeholder="Pledge e.g., Finish 2 Math blocks before 9 PM" required />
+              <input type="number" id="contract-reward-inp" class="input-field" value="20" min="5" max="100" style="width:76px;" title="Reward INR" />
+              <button type="submit" class="btn btn-primary">Lock</button>
+            </form>
+            <div class="contracts-list" id="contracts-list"></div>
+          </div>
+        </div>
+
+        <!-- 5. Skill-to-Income Bounties + Creator Pack Marketplace -->
+        <div class="advanced-lab-grid">
+          <div class="glass-card lab-card">
+            <div class="panel-head">
+              <div>
+                <h3>💸 Skill-to-Income Micro-Bounties</h3>
+                <p class="muted">Turn your subjects into real freelance gigs + instant AI client pitch</p>
+              </div>
+              <button class="btn btn-sm btn-primary" id="add-bounty-btn">+ Custom Gig</button>
+            </div>
+            <div class="bounties-list" id="bounties-list"></div>
+          </div>
+
+          <div class="glass-card lab-card">
+            <div class="panel-head">
+              <div>
+                <h3>🏪 Creator Routine &amp; Subject Marketplace</h3>
+                <p class="muted">Package your custom routine/roadmap &amp; earn 80% per unlock</p>
+              </div>
+              <button class="btn btn-sm btn-glow" id="publish-pack-btn">+ Publish My Pack</button>
+            </div>
+            <div class="packs-list" id="marketplace-packs-list"></div>
+            <div class="divider"></div>
+            <h4>Recent Wallet Ledger &amp; Invoices</h4>
+            <div class="ledger-list" id="wallet-ledger-list"></div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -1099,9 +1307,53 @@
     </div>
   </div>
 
+  <!-- MODAL: ₹99/mo UPI Checkout & Cashback Redeem -->
+  <div class="modal-backdrop hidden" id="checkout-modal">
+    <div class="modal glass-card modal-lg">
+      <div class="panel-head">
+        <h3 id="checkout-modal-title">Upgrade to Astra Pro (₹99/month)</h3>
+        <button class="icon-btn" data-close-modal="checkout-modal">✕</button>
+      </div>
+      <p class="muted" style="font-size:0.84rem;" id="checkout-plan-desc">Includes 7-day risk-free guarantee. Scan the live UPI QR or pay via UPI app directly to the connected receiving UPI ID.</p>
+
+      <div id="checkout-qr-section" class="checkout-qr-box hidden">
+        <canvas id="checkout-upi-qr-canvas" width="175" height="175"></canvas>
+        <div class="checkout-qr-info">
+          <span class="subj-cat">Direct NPCI UPI Payment</span>
+          <strong id="checkout-receiver-label">Paying to: —</strong>
+          <div class="btn-group" style="margin-top:6px;">
+            <a id="checkout-upi-app-link" href="#" class="btn btn-sm btn-primary">📱 Open UPI App</a>
+            <button type="button" class="btn btn-sm btn-ghost" id="checkout-copy-upi-btn">📋 Copy UPI ID</button>
+          </div>
+        </div>
+      </div>
+
+      <form id="checkout-form" class="stacked-form">
+        <input type="hidden" id="checkout-plan-id" value="pro99" />
+        <div class="form-row-2">
+          <label class="field">
+            <span>Payer UPI ID (Optional)</span>
+            <input type="text" id="checkout-upi-inp" class="input-field" placeholder="payer@okaxis" />
+          </label>
+          <label class="field">
+            <span>UPI Ref / UTR Number (After Paying)</span>
+            <input type="text" id="checkout-utr-inp" class="input-field" placeholder="12-digit UTR / Ref No." />
+          </label>
+        </div>
+        <label class="inline-check">
+          <input type="checkbox" id="checkout-use-cashback" checked />
+          <span id="checkout-cashback-label">Apply Wallet Cashback (₹0 available)</span>
+        </label>
+        <div class="coach-output" id="checkout-summary-box" style="margin-top:4px;font-size:0.85rem;"></div>
+        <button type="submit" class="btn btn-glow full-width" id="checkout-pay-btn">Confirm Payment &amp; Activate Plan</button>
+      </form>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div class="toast-container" id="toast-container"></div>
 
+  <script defer src="qrcode.js"></script>
   <script defer src="data.js"></script>
   <script defer src="ai_engine.js"></script>
   <script defer src="app.js"></script>

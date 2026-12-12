@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "updatedAt": "2026-12-12T18:54:44.869Z",
+  "version": 3,
+  "updatedAt": "2026-12-12T19:20:06.289Z",
   "profile": {
     "name": "Scholar",
     "dailyFocusGoalMins": 180,
@@ -495,6 +495,113 @@
     }
   ],
   "selectedSubjectId": "cs-ai",
+  "billing": {
+    "planId": "trial",
+    "status": "trial",
+    "trialStartedAt": "2026-12-12T19:19:39.387Z",
+    "trialEndsAt": "2026-12-19T19:19:39.387Z",
+    "nextBillingAt": "2026-12-19T19:19:39.387Z",
+    "paymentMethod": "UPI / Direct QR",
+    "upiId": "",
+    "merchantUpi": {
+      "upiId": "rajnishgupta3969-1@okaxis",
+      "payeeName": "Rajnish Gupta",
+      "connected": true,
+      "updatedAt": "2026-12-12T19:20:06.288Z"
+    },
+    "receivedPayments": [],
+    "invoices": []
+  },
+  "earning": {
+    "walletBalanceINR": 25,
+    "totalEarnedINR": 25,
+    "astraCoins": 120,
+    "cashbackTowardProINR": 25,
+    "energyBattery": 78,
+    "energyMood": "sharp",
+    "contracts": [
+      {
+        "id": "cnt_1",
+        "title": "Complete 2 Deep Study Blocks before 21:00",
+        "rewardINR": 20,
+        "penaltyCoins": 30,
+        "status": "active",
+        "createdAt": "2026-12-12T19:19:39.387Z"
+      }
+    ],
+    "bounties": [
+      {
+        "id": "bnt_ai_audit",
+        "title": "Build a Mini AI Prompt / Automation Workflow for a Local Shop",
+        "subjectId": "cs-ai",
+        "estPayINR": 2500,
+        "rewardBonusINR": 30,
+        "difficulty": "Intermediate",
+        "timeNeeded": "4 hrs",
+        "deliverable": "1 working script + 3-bullet ROI demo",
+        "claimed": false,
+        "completed": false
+      },
+      {
+        "id": "bnt_ux_teardown",
+        "title": "3-Screen Mobile UI Redesign & Usability Audit Case Study",
+        "subjectId": "design",
+        "estPayINR": 1800,
+        "rewardBonusINR": 25,
+        "difficulty": "Beginner-Friendly",
+        "timeNeeded": "3 hrs",
+        "deliverable": "Before/After Figma/HTML screen + 5 friction fixes",
+        "claimed": false,
+        "completed": false
+      },
+      {
+        "id": "bnt_quant_sheet",
+        "title": "Unit Economics & Break-Even Calculator Sheet for Creators",
+        "subjectId": "economics",
+        "estPayINR": 1500,
+        "rewardBonusINR": 20,
+        "difficulty": "Beginner-Friendly",
+        "timeNeeded": "2.5 hrs",
+        "deliverable": "Interactive spreadsheet + pricing sensitivity chart",
+        "claimed": false,
+        "completed": false
+      },
+      {
+        "id": "bnt_math_viz",
+        "title": "Interactive Linear Algebra / Bayes Concept Visual Explainer",
+        "subjectId": "math",
+        "estPayINR": 2200,
+        "rewardBonusINR": 25,
+        "difficulty": "Intermediate",
+        "timeNeeded": "3.5 hrs",
+        "deliverable": "1-page visual note + 5 practice problems",
+        "claimed": false,
+        "completed": false
+      }
+    ],
+    "marketplacePacks": [
+      {
+        "id": "pack_1",
+        "title": "6 AM Topper Deep-Work + Graph Algo Sprint",
+        "author": "Astra Community",
+        "priceINR": 99,
+        "sales": 14,
+        "earningsINR": 1108,
+        "type": "Routine + Subject Pack",
+        "isMine": false
+      }
+    ],
+    "transactions": [
+      {
+        "id": "tx_init",
+        "label": "Welcome 7-Day Trial Bonus",
+        "amountINR": 25,
+        "type": "credit",
+        "ts": "2026-12-12T19:19:39.387Z"
+      }
+    ],
+    "vivaHistory": []
+  },
   "planner": {
     "activeDate": "2026-12-13",
     "selectedSubjectIds": [
@@ -508,7 +615,7 @@
       "2026-12-13": {
         "blocks": [
           {
-            "id": "blk_hab_h_sch_1_maoc",
+            "id": "blk_hab_h_sch_1_l2jt",
             "time": "07:10",
             "duration": 20,
             "title": "Sunlight + 500ml water before screens",
@@ -519,7 +626,7 @@
             "done": true
           },
           {
-            "id": "blk_study_q6c9eo",
+            "id": "blk_study_tfp6hl",
             "time": "07:30",
             "duration": 75,
             "title": "Computer Science & AI: Master Graph Algorithms & build portfolio notes",
@@ -530,7 +637,7 @@
             "done": false
           },
           {
-            "id": "blk_brk_1ghn17",
+            "id": "blk_brk_xdl0sj",
             "time": "08:45",
             "duration": 15,
             "title": "Screen-Free Reset: Walk, Water & Eye Rest",
@@ -541,7 +648,7 @@
             "done": false
           },
           {
-            "id": "blk_study_k73t2x",
+            "id": "blk_study_62juha",
             "time": "09:00",
             "duration": 60,
             "title": "Mathematics & Logic: Partial derivatives, Jacobians & chain rule",
@@ -552,7 +659,7 @@
             "done": false
           },
           {
-            "id": "blk_brk_3lq5jp",
+            "id": "blk_brk_doilgf",
             "time": "10:00",
             "duration": 15,
             "title": "Screen-Free Reset: Walk, Water & Eye Rest",
@@ -563,7 +670,7 @@
             "done": false
           },
           {
-            "id": "blk_study_p3dkiq",
+            "id": "blk_study_faurtw",
             "time": "10:15",
             "duration": 75,
             "title": "Computer Science & AI: Build Backpropagation & Mini-GPT in Python",
@@ -574,7 +681,7 @@
             "done": false
           },
           {
-            "id": "blk_brk_sc4s8f",
+            "id": "blk_brk_jcly5n",
             "time": "11:30",
             "duration": 15,
             "title": "Screen-Free Reset: Walk, Water & Eye Rest",
@@ -585,7 +692,7 @@
             "done": false
           },
           {
-            "id": "blk_study_jz7bo7",
+            "id": "blk_study_nji1o2",
             "time": "11:45",
             "duration": 60,
             "title": "Mathematics & Logic: Partial derivatives, Jacobians & chain rule",
@@ -596,7 +703,7 @@
             "done": false
           },
           {
-            "id": "blk_brk_hm2eh9",
+            "id": "blk_brk_tq2lr4",
             "time": "12:45",
             "duration": 15,
             "title": "Screen-Free Reset: Walk, Water & Eye Rest",
@@ -607,7 +714,7 @@
             "done": false
           },
           {
-            "id": "blk_fix_lunch_77xf",
+            "id": "blk_fix_lunch_ykeu",
             "time": "13:00",
             "duration": 45,
             "title": "Lunch & Midday Unplug",
@@ -618,7 +725,7 @@
             "done": false
           },
           {
-            "id": "blk_hab_h_sch_4_apxs",
+            "id": "blk_hab_h_sch_4_kk4c",
             "time": "18:00",
             "duration": 25,
             "title": "Brisk walk or mobility reset",
@@ -629,7 +736,7 @@
             "done": false
           },
           {
-            "id": "blk_recall_y8tkum",
+            "id": "blk_recall_3hfm8g",
             "time": "18:25",
             "duration": 25,
             "title": "Active Recall Flashcards & Scratchpad Summary",
@@ -640,7 +747,7 @@
             "done": false
           },
           {
-            "id": "blk_hab_h_sch_5_81x0",
+            "id": "blk_hab_h_sch_5_7xn6",
             "time": "21:45",
             "duration": 20,
             "title": "Evening 3-line Shutdown & Tomorrow's 1st Task",
@@ -1168,42 +1275,42 @@
         {
           "sender": "ai",
           "text": "Welcome! I'm Dr. Arya Vance. Tell me what you're building or studying in CS/AI—let's turn theory into shipped proof.",
-          "ts": 1797101684868
+          "ts": 1797103179387
         }
       ],
       "julian": [
         {
           "sender": "ai",
           "text": "Hello scholar. Mathematics isn't memorization—it's pattern compression. Where do you feel stuck right now?",
-          "ts": 1797101684868
+          "ts": 1797103179387
         }
       ],
       "elena": [
         {
           "sender": "ai",
           "text": "Hi there! I'm Dr. Elena Rostova. Whether you're navigating pre-med, biotech, or dense biology chapters, let's optimize your retention.",
-          "ts": 1797101684868
+          "ts": 1797103179387
         }
       ],
       "marcus": [
         {
           "sender": "ai",
           "text": "Good to connect. I'm Marcus. Let's align your daily study habits with high-leverage market opportunities.",
-          "ts": 1797101684868
+          "ts": 1797103179387
         }
       ],
       "sora": [
         {
           "sender": "ai",
           "text": "Hey creator! I'm Sora. Let's sharpen your visual taste, interaction craft, and design engineering portfolio.",
-          "ts": 1797101684868
+          "ts": 1797103179387
         }
       ],
       "kai": [
         {
           "sender": "ai",
           "text": "Coach Kai here. Motivation fades; well-designed routines win. What's the biggest friction in your daily schedule?",
-          "ts": 1797101684868
+          "ts": 1797103179387
         }
       ]
     },
@@ -1433,7 +1540,7 @@
         "title": "Weekly Focus & Study Insights",
         "subjectId": "",
         "content": "Key focus this week:\n- Practice active recall before checking notes\n- Ship 1 small project milestone every 48 hours\n",
-        "updatedAt": "2026-12-12T18:54:44.868Z"
+        "updatedAt": "2026-12-12T19:19:39.388Z"
       }
     ]
   }

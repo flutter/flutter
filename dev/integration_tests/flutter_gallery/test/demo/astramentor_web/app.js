@@ -16,6 +16,10 @@
   let timerTotalSec = 25 * 60;
   let timerRemainSec = 25 * 60;
   let timerRunning = false;
+  let vivaInterval = null;
+  let vivaRemainSec = 60;
+  let currentVivaItem = null;
+  let simHorizonDays = 90;
   let flashcardIndex = 0;
   let audioCtx = null;
   let activeSoundNodes = [];
@@ -70,12 +74,24 @@
     d.mentors.forEach((m) => {
       chats[m.id] = [{ sender: "ai", text: m.greeting, ts: Date.now() }];
     });
+    const nowIso = new Date().toISOString();
+    const trialEndsIso = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const billing = clone(d.defaultBilling);
+    billing.trialStartedAt = nowIso;
+    billing.trialEndsAt = trialEndsIso;
+    billing.nextBillingAt = trialEndsIso;
+    const earning = clone(d.defaultEarning);
+    if (earning.contracts?.[0]) earning.contracts[0].createdAt = nowIso;
+    if (earning.transactions?.[0]) earning.transactions[0].ts = nowIso;
+
     return {
-      version: 2,
+      version: 3,
       profile: clone(d.defaultProfile),
       scheduleSettings,
       subjects,
       selectedSubjectId: subjects[0].id,
+      billing,
+      earning,
       planner: {
         activeDate: dateStr,
         selectedSubjectIds,
@@ -124,11 +140,20 @@
   }
 
   function loadLocalCache() {
+    const fb = buildFallbackState();
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          ...fb,
+          ...parsed,
+          billing: { ...fb.billing, ...(parsed.billing || {}) },
+          earning: { ...fb.earning, ...(parsed.earning || {}) }
+        };
+      }
     } catch {}
-    return buildFallbackState();
+    return fb;
   }
 
   /* ---------------- Backend API Bridge ---------------- */
@@ -298,7 +323,8 @@
     routine: "Routine & Focus Studio",
     mentors: "Specialist Mentor Hub",
     "field-finder": "AI Field & Career Finder",
-    recall: "Active Recall & Notes"
+    recall: "Active Recall & Notes",
+    earning: "₹99 Pro, Earning & Future Lab"
   };
 
   function switchView(viewId, persist = true) {
@@ -309,6 +335,7 @@
     $("#sidebar").classList.remove("open");
     saveLocalCache();
     if (viewId === "field-finder") drawRadarChart();
+    if (viewId === "earning") renderEarningLab();
     if (persist && backendOnline) {
       api("PATCH", "/api/profile", { activeView: viewId }).catch(() => {});
     }
@@ -936,6 +963,23 @@
     });
   }
 
+  async function creditStudyReward(amountINR, coins, label) {
+    if (!state.earning) return;
+    state.earning.walletBalanceINR = (state.earning.walletBalanceINR || 0) + amountINR;
+    state.earning.totalEarnedINR = (state.earning.totalEarnedINR || 0) + amountINR;
+    state.earning.cashbackTowardProINR = Math.min(99, (state.earning.cashbackTowardProINR || 0) + amountINR);
+    state.earning.astraCoins = (state.earning.astraCoins || 0) + coins;
+    state.earning.transactions = [
+      { id: "tx_" + Date.now(), label, amountINR, coins, type: "credit", ts: new Date().toISOString() },
+      ...(state.earning.transactions || [])
+    ].slice(0, 30);
+    saveLocalCache();
+    if (state.profile.activeView === "earning") renderEarningLab();
+    if (backendOnline) {
+      api("POST", "/api/earning/reward", { amountINR, coins, label }).catch(() => {});
+    }
+  }
+
   async function toggleBlockDone(dateStr, blockId) {
     const plan = getActivePlan(dateStr);
     const blk = plan.blocks.find((b) => b.id === blockId);
@@ -943,7 +987,12 @@
     blk.done = !blk.done;
     if (blk.done) {
       addXP(15);
-      if (plan.blocks.every((b) => b.done)) launchConfetti();
+      creditStudyReward(2, 10, `Block Done: ${blk.title.slice(0, 26)}`);
+      if (plan.blocks.every((b) => b.done)) {
+        launchConfetti();
+        creditStudyReward(10, 40, "100% Daily Plan Streak Bonus!");
+        showToast("All blocks completed! +₹10 Streak Cashback!");
+      }
     }
     saveLocalCache();
     renderDayPlan();
@@ -1610,9 +1659,469 @@
     if (fcSubj) {
       fcSubj.innerHTML = state.subjects.map((s) => `<option value="${s.id}">${s.icon} ${escapeHtml(s.name)}</option>`).join("");
     }
+    const vivaSubj = $("#viva-subject-select");
+    if (vivaSubj) {
+      vivaSubj.innerHTML = state.subjects.map((s) => `<option value="${s.id}">${s.icon} ${escapeHtml(s.name)}</option>`).join("");
+    }
     if (state.routine.timerSubjectId && $("#timer-subject-select")) {
       $("#timer-subject-select").value = state.routine.timerSubjectId;
     }
+  }
+
+  /* ---------------- ₹99 Pro, Earning & Future-Tech Lab ---------------- */
+  function getTrialRemainingLabel() {
+    const b = state.billing || {};
+    if (b.status === "active") {
+      const p = window.ASTRA_DATA.subscriptionPlans.find((x) => x.id === b.planId);
+      return { badge: `✦ ${p?.name || "Pro"} Active`, pill: `₹${p?.priceINR || 99}/mo Active`, nav: `₹${p?.priceINR || 99}` };
+    }
+    const endMs = b.trialEndsAt ? new Date(b.trialEndsAt).getTime() : Date.now() + 7 * 86400000;
+    const diff = Math.max(0, endMs - Date.now());
+    const days = Math.floor(diff / 86400000);
+    const hrs = Math.floor((diff % 86400000) / 3600000);
+    if (diff <= 0) {
+      return { badge: "⚠ Trial Ended — Upgrade ₹99/mo", pill: "0d 00h left", nav: "₹99" };
+    }
+    return { badge: "✦ 7-Day Free Trial Active", pill: `${days}d ${String(hrs).padStart(2, "0")}h left`, nav: "1W FREE" };
+  }
+
+  function renderEarningLab() {
+    if (!state.billing) state.billing = clone(window.ASTRA_DATA.defaultBilling);
+    if (!state.earning) state.earning = clone(window.ASTRA_DATA.defaultEarning);
+    const b = state.billing;
+    const e = state.earning;
+
+    const statusInfo = getTrialRemainingLabel();
+    $("#billing-status-badge").textContent = statusInfo.badge;
+    $("#trial-countdown-pill").textContent = statusInfo.pill;
+    const navPill = $("#nav-plan-pill");
+    if (navPill) navPill.textContent = statusInfo.nav;
+
+    // Wallet & Cashback progress
+    $("#wallet-balance-inr").textContent = `₹${e.walletBalanceINR || 0}`;
+    $("#wallet-coins").textContent = e.astraCoins || 0;
+    $("#wallet-total-inr").textContent = `₹${e.totalEarnedINR || 0}`;
+    const cb = Math.min(99, e.cashbackTowardProINR || 0);
+    $("#cashback-progress-label").textContent = `₹${cb} / ₹99`;
+    $("#cashback-progress-bar").style.width = `${Math.round((cb / 99) * 100)}%`;
+
+    // Pricing tiers
+    const tiersGrid = $("#pricing-tiers-grid");
+    tiersGrid.innerHTML = "";
+    window.ASTRA_DATA.subscriptionPlans.forEach((plan) => {
+      const isCurrent = (b.status === "trial" && plan.id === "trial") || (b.status === "active" && b.planId === plan.id);
+      const card = document.createElement("div");
+      card.className = `glass-card pricing-card ${plan.id === "pro99" ? "featured" : ""}`;
+      card.innerHTML = `
+        <div>
+          <div class="panel-head" style="margin-bottom:8px;">
+            <span class="subj-cat">${plan.badge}</span>
+            ${isCurrent ? `<span class="saved-pill">● Current</span>` : ""}
+          </div>
+          <h4>${plan.name}</h4>
+          <div class="pricing-price">${plan.priceINR === 0 ? "FREE" : `₹${plan.priceINR}`}<span class="muted" style="font-size:0.85rem;font-weight:500;"> / ${plan.period}</span></div>
+          <ul class="pricing-list" style="margin-top:10px;">
+            ${plan.highlights.map((h) => `<li>✓ ${escapeHtml(h)}</li>`).join("")}
+          </ul>
+        </div>
+        <button type="button" class="btn ${plan.id === "pro99" ? "btn-glow" : "btn-primary"} full-width select-plan-btn">
+          ${isCurrent ? "Active Plan" : plan.id === "trial" ? "Activate 1-Week Free" : `Choose ₹${plan.priceINR}/mo`}
+        </button>
+      `;
+      $(".select-plan-btn", card).addEventListener("click", () => {
+        if (plan.id === "trial") activateFreeTrial();
+        else openCheckoutModal(plan.id);
+      });
+      tiersGrid.appendChild(card);
+    });
+
+    // Receiving UPI Panel & QR
+    renderMerchantUpiPanel();
+
+    // Bio-sync sync UI
+    $("#biosync-battery-slider").value = e.energyBattery ?? 78;
+    $("#biosync-battery-val").textContent = `${e.energyBattery ?? 78}%`;
+    $$("#biosync-mood-pills .pill").forEach((p) => p.classList.toggle("active", p.dataset.mood === (e.energyMood || "sharp")));
+
+    // Future-Self Time Machine
+    drawFutureSimChart();
+
+    // Contracts
+    const cList = $("#contracts-list");
+    cList.innerHTML = "";
+    (e.contracts || []).forEach((c) => {
+      const row = document.createElement("div");
+      row.className = "earner-row";
+      row.innerHTML = `
+        <div class="earner-row-top">
+          <strong>${escapeHtml(c.title)}</strong>
+          <span class="subj-cat">${c.status === "active" ? `+₹${c.rewardINR} / 50🪙` : c.status.toUpperCase()}</span>
+        </div>
+        ${
+          c.status === "active"
+            ? `<div class="btn-group">
+                <button type="button" class="btn btn-sm btn-primary win-cnt-btn">✓ I Honored It (+₹${c.rewardINR})</button>
+                <button type="button" class="btn btn-sm btn-ghost miss-cnt-btn">✕ Missed (-${c.penaltyCoins}🪙)</button>
+              </div>`
+            : `<span class="muted" style="font-size:0.75rem;">Resolved: ${c.status}</span>`
+        }
+      `;
+      if (c.status === "active") {
+        $(".win-cnt-btn", row).addEventListener("click", () => resolveContract(c.id, true));
+        $(".miss-cnt-btn", row).addEventListener("click", () => resolveContract(c.id, false));
+      }
+      cList.appendChild(row);
+    });
+
+    // Micro-Bounties
+    const bList = $("#bounties-list");
+    bList.innerHTML = "";
+    (e.bounties || []).forEach((bnt) => {
+      const subj = state.subjects.find((s) => s.id === bnt.subjectId);
+      const row = document.createElement("div");
+      row.className = "earner-row";
+      row.innerHTML = `
+        <div class="earner-row-top">
+          <strong>${escapeHtml(bnt.title)}</strong>
+          <span class="ledger-credit">~₹${bnt.estPayINR.toLocaleString("en-IN")}</span>
+        </div>
+        <div class="muted" style="font-size:0.76rem;">
+          ${subj ? `${subj.icon} ${escapeHtml(subj.name)} · ` : ""}${escapeHtml(bnt.timeNeeded)} · Bonus +₹${bnt.rewardBonusINR} · Deliverable: ${escapeHtml(bnt.deliverable)}
+        </div>
+        <div class="btn-group">
+          ${!bnt.claimed ? `<button type="button" class="btn btn-sm btn-primary claim-bnt-btn">Claim Gig</button>` : ""}
+          ${bnt.claimed && !bnt.completed ? `<button type="button" class="btn btn-sm btn-glow complete-bnt-btn">✓ Complete (+₹${bnt.rewardBonusINR})</button>` : ""}
+          ${bnt.completed ? `<span class="saved-pill">✓ Earned +₹${bnt.rewardBonusINR}</span>` : ""}
+          <button type="button" class="btn btn-sm btn-ghost pitch-bnt-btn">✦ Copy AI Client Pitch</button>
+        </div>
+      `;
+      $(".claim-bnt-btn", row)?.addEventListener("click", () => claimBounty(bnt.id));
+      $(".complete-bnt-btn", row)?.addEventListener("click", () => completeBounty(bnt.id));
+      $(".pitch-bnt-btn", row).addEventListener("click", () => {
+        const pitch = window.ASTRA_AI.generateFreelancePitch({ bounty: bnt, subject: subj, userName: state.profile.name });
+        navigator.clipboard?.writeText(pitch).catch(() => {});
+        showToast("AI Client Pitch copied to clipboard!");
+      });
+      bList.appendChild(row);
+    });
+
+    // Marketplace Packs
+    const pList = $("#marketplace-packs-list");
+    pList.innerHTML = "";
+    (e.marketplacePacks || []).forEach((pk) => {
+      const row = document.createElement("div");
+      row.className = "earner-row";
+      row.innerHTML = `
+        <div class="earner-row-top">
+          <strong>${escapeHtml(pk.title)}</strong>
+          <span class="subj-cat">₹${pk.priceINR} · ${pk.sales} sales</span>
+        </div>
+        <div class="earner-row-top">
+          <span class="muted" style="font-size:0.75rem;">By ${escapeHtml(pk.author)} · Earned ₹${pk.earningsINR}</span>
+          <button type="button" class="btn btn-sm btn-ghost sim-sale-btn">+1 Unlock (80% Share)</button>
+        </div>
+      `;
+      $(".sim-sale-btn", row).addEventListener("click", () => simulatePackSale(pk.id));
+      pList.appendChild(row);
+    });
+
+    // Ledger + Invoices
+    const lList = $("#wallet-ledger-list");
+    const items = [
+      ...(e.transactions || []).map((t) => ({ label: t.label, val: t.amountINR || 0, sub: t.coins ? `+${t.coins}🪙` : "" })),
+      ...(b.invoices || []).map((inv) => ({ label: `Invoice ${inv.id}: ${inv.planName} (${inv.method})`, val: -inv.paidINR, sub: "Receipt" }))
+    ].slice(0, 8);
+    lList.innerHTML = items.length
+      ? items
+          .map(
+            (it) => `
+          <div class="ledger-row">
+            <span>${escapeHtml(it.label)} <small class="muted">${it.sub}</small></span>
+            <span class="${it.val >= 0 ? "ledger-credit" : "ledger-debit"}">${it.val >= 0 ? `+₹${it.val}` : `-₹${Math.abs(it.val)}`}</span>
+          </div>`
+          )
+          .join("")
+      : `<p class="muted" style="font-size:0.78rem;">No wallet activity yet.</p>`;
+  }
+
+  function drawFutureSimChart() {
+    const canvas = $("#future-sim-canvas");
+    if (!canvas) return;
+    const extraHrs = Number($("#sim-extra-hrs").value) || 4;
+    $("#sim-extra-hrs-val").textContent = `+${extraHrs}h/wk`;
+    const sim = window.ASTRA_AI.projectFutureTrajectory({ state, horizonDays: simHorizonDays, extraHoursPerWeek: extraHrs });
+
+    const ctx = canvas.getContext("2d");
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const padL = 36;
+    const padR = 16;
+    const padT = 18;
+    const padB = 26;
+    const cw = w - padL - padR;
+    const ch = h - padT - padB;
+
+    const styles = getComputedStyle(document.documentElement);
+    const accent1 = styles.getPropertyValue("--accent-1").trim() || "#8b5cf6";
+    const accent2 = styles.getPropertyValue("--accent-2").trim() || "#06b6d4";
+    const muted = styles.getPropertyValue("--text-muted").trim() || "#6f7a9c";
+
+    ctx.strokeStyle = "rgba(148,163,184,0.18)";
+    ctx.lineWidth = 1;
+    [0, 50, 100].forEach((val) => {
+      const y = padT + ch - (val / 100) * ch;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(w - padR, y);
+      ctx.stroke();
+      ctx.fillStyle = muted;
+      ctx.font = "10px JetBrains Mono, monospace";
+      ctx.fillText(`${val}%`, 4, y + 3);
+    });
+
+    const plotLine = (pts, color, dashed = false) => {
+      ctx.save();
+      if (dashed) ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      pts.forEach((p, idx) => {
+        const x = padL + (idx / (pts.length - 1)) * cw;
+        const y = padT + ch - (p.mastery / 100) * ch;
+        idx === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    plotLine(sim.basePoints, muted, true);
+    plotLine(sim.proPoints, accent2, false);
+
+    ctx.fillStyle = accent2;
+    ctx.font = "600 11px Plus Jakarta Sans, sans-serif";
+    ctx.fillText(`Pro Trajectory (${sim.finalPro}%)`, padL + 6, padT + 12);
+    ctx.fillStyle = muted;
+    ctx.fillText(`Baseline (${sim.finalBase}%)`, padL + 175, padT + 12);
+
+    $("#sim-metrics-row").innerHTML = `
+      <div class="sim-metric-box"><strong>${sim.finalPro}%</strong><span>Projected Mastery (${simHorizonDays}d)</span></div>
+      <div class="sim-metric-box"><strong>₹${sim.estIncomeProINR.toLocaleString("en-IN")}/mo</strong><span>Skill Earning Potential</span></div>
+      <div class="sim-metric-box"><strong>${sim.projectsShippedPro} Builds</strong><span>Portfolio Artifacts</span></div>
+    `;
+  }
+
+  async function activateFreeTrial() {
+    const now = Date.now();
+    const ends = now + 7 * 24 * 60 * 60 * 1000;
+    state.billing = {
+      ...state.billing,
+      planId: "trial",
+      status: "trial",
+      trialStartedAt: new Date(now).toISOString(),
+      trialEndsAt: new Date(ends).toISOString(),
+      nextBillingAt: new Date(ends).toISOString()
+    };
+    saveLocalCache();
+    if (backendOnline) api("POST", "/api/billing/start-trial").catch(() => {});
+    renderEarningLab();
+    showToast("1-Week Free Trial activated! All Pro features unlocked.");
+  }
+
+  function buildClientUpiUri({ upiId, payeeName, amountINR, note }) {
+    const params = new URLSearchParams({
+      pa: String(upiId || "").trim(),
+      pn: String(payeeName || "AstraMentor").trim().slice(0, 40),
+      cu: "INR"
+    });
+    if (Number(amountINR) > 0) params.set("am", Number(amountINR).toFixed(2));
+    if (note) params.set("tn", String(note).slice(0, 60));
+    return `upi://pay?${params.toString()}`;
+  }
+
+  function renderMerchantUpiPanel() {
+    const m = state.billing?.merchantUpi || {};
+    const connected = Boolean(m.connected && m.upiId);
+    $("#merchant-upi-id-inp").value = m.upiId || "";
+    $("#merchant-payee-name-inp").value = m.payeeName || "AstraMentor";
+    $("#merchant-upi-status-pill").textContent = connected ? `● Connected: ${m.upiId}` : "Not Connected";
+    $("#merchant-upi-status-pill").style.color = connected ? "var(--success)" : "";
+    $("#disconnect-merchant-upi-btn").classList.toggle("hidden", !connected);
+    $("#copy-upi-pay-link-btn").classList.toggle("hidden", !connected);
+
+    const qrCanvas = $("#merchant-upi-qr-canvas");
+    const amt = Number($("#merchant-qr-amt-inp").value) || 99;
+    if (connected && window.ASTRA_QR) {
+      const uri = buildClientUpiUri({
+        upiId: m.upiId,
+        payeeName: m.payeeName || "AstraMentor",
+        amountINR: amt,
+        note: `AstraMentor Payment ₹${amt}`
+      });
+      window.ASTRA_QR.renderToCanvas(qrCanvas, uri, 180);
+      $("#merchant-qr-caption").textContent = `Scan to pay ₹${amt} directly to ${m.upiId}`;
+    } else if (qrCanvas) {
+      const ctx = qrCanvas.getContext("2d");
+      qrCanvas.width = 180;
+      qrCanvas.height = 180;
+      ctx.fillStyle = "#f4f6ff";
+      ctx.fillRect(0, 0, 180, 180);
+      ctx.fillStyle = "#6f7a9c";
+      ctx.font = "12px Plus Jakarta Sans, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Enter UPI ID", 90, 84);
+      ctx.fillText("to preview QR", 90, 102);
+      $("#merchant-qr-caption").textContent = "Connect your UPI ID to generate your live ₹99 / custom receive QR code";
+    }
+
+    const recList = $("#received-upi-list");
+    const recs = state.billing?.receivedPayments || [];
+    recList.innerHTML = recs.length
+      ? recs
+          .map(
+            (r) => `
+          <div class="ledger-row">
+            <span>${escapeHtml(r.purpose)} · <small class="muted">UTR: ${escapeHtml(r.utr)} → ${escapeHtml(r.receiverUpi)}</small></span>
+            <span class="ledger-credit">+₹${r.amountINR}</span>
+          </div>`
+          )
+          .join("")
+      : `<p class="muted" style="font-size:0.78rem;">No UPI payments logged yet. Connect your UPI ID to start receiving.</p>`;
+  }
+
+  function openCheckoutModal(planId) {
+    const plan = window.ASTRA_DATA.subscriptionPlans.find((p) => p.id === planId) || window.ASTRA_DATA.subscriptionPlans[1];
+    const wallet = state.earning?.walletBalanceINR || 0;
+    const m = state.billing?.merchantUpi || {};
+    $("#checkout-plan-id").value = plan.id;
+    $("#checkout-modal-title").textContent = `Activate ${plan.name} (₹${plan.priceINR}/mo)`;
+    $("#checkout-upi-inp").value = state.billing?.upiId || "";
+    $("#checkout-utr-inp").value = "";
+    $("#checkout-cashback-label").textContent = `Apply Study-to-Earn Wallet Cashback (₹${wallet} available)`;
+
+    const updateSummary = () => {
+      const use = $("#checkout-use-cashback").checked;
+      const discount = use ? Math.min(plan.priceINR, wallet) : 0;
+      const net = Math.max(0, plan.priceINR - discount);
+      $("#checkout-summary-box").innerHTML = `Plan Fee: <strong>₹${plan.priceINR}</strong> · Cashback Applied: <strong>-₹${discount}</strong> · Net Payable: <strong style="color:var(--success);">₹${net}/month</strong>`;
+
+      const qrBox = $("#checkout-qr-section");
+      if (net > 0 && m.connected && m.upiId && window.ASTRA_QR) {
+        const uri = buildClientUpiUri({
+          upiId: m.upiId,
+          payeeName: m.payeeName || "AstraMentor",
+          amountINR: net,
+          note: `${plan.name} (₹${net})`
+        });
+        window.ASTRA_QR.renderToCanvas($("#checkout-upi-qr-canvas"), uri, 175);
+        $("#checkout-receiver-label").textContent = `Paying ₹${net} directly to: ${m.upiId} (${m.payeeName || "AstraMentor"})`;
+        $("#checkout-upi-app-link").href = uri;
+        qrBox.classList.remove("hidden");
+      } else {
+        qrBox.classList.add("hidden");
+      }
+    };
+    $("#checkout-use-cashback").onchange = updateSummary;
+    $("#checkout-copy-upi-btn").onclick = () => {
+      if (!m.upiId) return;
+      navigator.clipboard?.writeText(m.upiId).catch(() => {});
+      showToast(`Copied UPI ID: ${m.upiId}`);
+    };
+    updateSummary();
+    $("#checkout-modal").classList.remove("hidden");
+  }
+
+  async function resolveContract(id, won) {
+    const c = state.earning.contracts.find((x) => x.id === id);
+    if (!c || c.status !== "active") return;
+    if (backendOnline) {
+      const res = await api("POST", `/api/earning/contracts/${encodeURIComponent(id)}/resolve`, { won });
+      state.earning = res.earning;
+    } else {
+      c.status = won ? "won" : "missed";
+      if (won) creditStudyReward(c.rewardINR, 50, `Contract Honored: ${c.title.slice(0, 26)}`);
+    }
+    saveLocalCache();
+    renderEarningLab();
+    if (won) launchConfetti();
+    showToast(won ? `Contract honored! +₹${c.rewardINR} added to wallet.` : "Contract missed — lock a realistic pledge next!");
+  }
+
+  async function claimBounty(id) {
+    if (backendOnline) {
+      const res = await api("POST", `/api/earning/bounties/${encodeURIComponent(id)}/claim`);
+      state.earning = res.earning;
+      if (res.profile) state.profile = res.profile;
+    } else {
+      const b = state.earning.bounties.find((x) => x.id === id);
+      if (b) b.claimed = true;
+    }
+    saveLocalCache();
+    renderEarningLab();
+    renderUserLevel();
+    showToast("Gig claimed! Copy the AI Client Pitch or build the deliverable.");
+  }
+
+  async function completeBounty(id) {
+    if (backendOnline) {
+      const res = await api("POST", `/api/earning/bounties/${encodeURIComponent(id)}/complete`);
+      state.earning = res.earning;
+      if (res.profile) state.profile = res.profile;
+    } else {
+      const b = state.earning.bounties.find((x) => x.id === id);
+      if (b && !b.completed) {
+        b.completed = true;
+        creditStudyReward(b.rewardBonusINR || 25, 100, `Bounty Completed: ${b.title.slice(0, 26)}`);
+      }
+    }
+    saveLocalCache();
+    renderEarningLab();
+    renderUserLevel();
+    launchConfetti();
+    showToast("Bounty completed! Wallet & XP credited.");
+  }
+
+  async function simulatePackSale(id) {
+    if (backendOnline) {
+      const res = await api("POST", `/api/earning/packs/${encodeURIComponent(id)}/simulate-sale`);
+      state.earning = res.earning;
+    } else {
+      const pk = state.earning.marketplacePacks.find((p) => p.id === id);
+      if (pk) {
+        const share = Math.round(pk.priceINR * 0.8);
+        pk.sales += 1;
+        pk.earningsINR += share;
+        creditStudyReward(share, 10, `Creator Royalty: ${pk.title.slice(0, 24)}`);
+      }
+    }
+    saveLocalCache();
+    renderEarningLab();
+    showToast("Pack unlocked! 80% creator royalty credited to your wallet.");
+  }
+
+  function startVivaQuestion() {
+    clearInterval(vivaInterval);
+    const sid = $("#viva-subject-select").value;
+    const subj = state.subjects.find((s) => s.id === sid) || state.subjects[0];
+    const pool = subj?.flashcards?.length
+      ? subj.flashcards
+      : [{ q: `Explain ${subj?.concepts?.[0] || "the core principle"} in ${subj?.name || "this subject"} with an example.`, a: `${subj?.overview || "Clear explanation covering core mechanism and real application."}` }];
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    currentVivaItem = { question: picked.q, expectedAnswer: picked.a, concepts: subj?.concepts || [] };
+    $("#viva-question-box").textContent = `[${subj?.name || "General"}] ${picked.q}`;
+    $("#viva-answer-input").value = "";
+    $("#viva-feedback-box").classList.add("hidden");
+    vivaRemainSec = 60;
+    $("#viva-timer-badge").textContent = `⏱ 60s`;
+    vivaInterval = setInterval(() => {
+      vivaRemainSec -= 1;
+      $("#viva-timer-badge").textContent = `⏱ ${Math.max(0, vivaRemainSec)}s`;
+      if (vivaRemainSec <= 0) {
+        clearInterval(vivaInterval);
+        showToast("Viva time up! Submit your answer to see grading.");
+      }
+    }, 1000);
   }
 
   /* ---------------- Ambient Particles & Confetti ---------------- */
@@ -2041,8 +2550,9 @@
               if (backendOnline) api("POST", `/api/subjects/${encodeURIComponent(subjId)}/log-focus`, { minutes: minsCompleted, xp: 30 }).catch(() => {});
             }
             addXP(30, "focus");
+            creditStudyReward(5, 25, `Focus Session (${minsCompleted}m)`);
             launchConfetti();
-            showToast(`Focus session (${minsCompleted}m) logged! +30 XP`);
+            showToast(`Focus session (${minsCompleted}m) logged! +30 XP & +₹5 Cashback`);
             renderSubjects();
           }
         }, 1000);
@@ -2489,6 +2999,226 @@
       showToast("Workspace reset to defaults.");
     });
 
+    // ₹99 Pro, Earning & Future-Tech Lab Events
+    $("#activate-free-trial-btn").addEventListener("click", activateFreeTrial);
+    $("#open-checkout-pro-btn").addEventListener("click", () => openCheckoutModal("pro99"));
+    $("#open-checkout-creator-btn").addEventListener("click", () => openCheckoutModal("creator249"));
+
+    $("#checkout-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const planId = $("#checkout-plan-id").value;
+      const upiId = $("#checkout-upi-inp").value.trim();
+      const utr = $("#checkout-utr-inp").value.trim();
+      const applyWalletCashback = $("#checkout-use-cashback").checked;
+      if (backendOnline) {
+        const res = await api("POST", "/api/billing/subscribe", { planId, upiId, utr, applyWalletCashback });
+        state.billing = res.billing;
+        state.earning = res.earning;
+      } else {
+        state.billing.planId = planId;
+        state.billing.status = "active";
+        state.billing.upiId = upiId;
+      }
+      saveLocalCache();
+      $("#checkout-modal").classList.add("hidden");
+      renderEarningLab();
+      launchConfetti();
+      showToast(`Activated ${planId === "creator249" ? "Creator Elite" : "Astra Pro ₹99/mo"}!`);
+    });
+
+    // Receiving UPI Connect Events
+    $("#merchant-upi-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const upiId = $("#merchant-upi-id-inp").value.trim();
+      const payeeName = $("#merchant-payee-name-inp").value.trim() || "AstraMentor";
+      if (!/^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9]{2,}$/.test(upiId)) {
+        return showToast("Enter a valid UPI ID (e.g. name@okaxis or 98xxxx@ybl)");
+      }
+      if (backendOnline) {
+        try {
+          const res = await api("PUT", "/api/billing/merchant-upi", { upiId, payeeName });
+          state.billing = res.billing;
+        } catch (err) {
+          return showToast(err.message);
+        }
+      } else {
+        state.billing.merchantUpi = { upiId, payeeName, connected: true, updatedAt: new Date().toISOString() };
+      }
+      saveLocalCache();
+      renderMerchantUpiPanel();
+      showToast(`Receiving UPI connected: ${upiId}!`);
+    });
+
+    $("#disconnect-merchant-upi-btn").addEventListener("click", async () => {
+      if (backendOnline) {
+        const res = await api("DELETE", "/api/billing/merchant-upi");
+        state.billing = res.billing;
+      } else {
+        state.billing.merchantUpi = { upiId: "", payeeName: "AstraMentor", connected: false, updatedAt: null };
+      }
+      saveLocalCache();
+      renderMerchantUpiPanel();
+      showToast("Receiving UPI disconnected.");
+    });
+
+    $("#refresh-merchant-qr-btn").addEventListener("click", renderMerchantUpiPanel);
+    $("#copy-upi-pay-link-btn").addEventListener("click", () => {
+      const m = state.billing?.merchantUpi;
+      if (!m?.upiId) return;
+      const amt = Number($("#merchant-qr-amt-inp").value) || 99;
+      const uri = buildClientUpiUri({ upiId: m.upiId, payeeName: m.payeeName, amountINR: amt, note: `AstraMentor ₹${amt}` });
+      navigator.clipboard?.writeText(uri).catch(() => {});
+      showToast("Copied NPCI UPI Payment Link!");
+    });
+
+    $("#record-manual-upi-btn").addEventListener("click", async () => {
+      if (!state.billing?.merchantUpi?.connected) return showToast("Connect your receiving UPI ID first.");
+      const amt = Number(prompt("Amount received (₹):", "99")) || 99;
+      const utr = prompt("Enter 12-digit UTR / UPI Ref No.:", "432198765432");
+      if (!utr || !utr.trim()) return;
+      if (backendOnline) {
+        const res = await api("POST", "/api/billing/record-payment", { amountINR: amt, utr: utr.trim(), purpose: "Direct UPI Payment" });
+        state.billing = res.billing;
+      } else {
+        state.billing.receivedPayments.unshift({ id: "pay_" + Date.now(), amountINR: amt, utr: utr.trim(), receiverUpi: state.billing.merchantUpi.upiId, purpose: "Direct UPI Payment" });
+      }
+      saveLocalCache();
+      renderMerchantUpiPanel();
+      showToast(`Logged ₹${amt} UPI receipt (UTR ${utr.trim()})!`);
+    });
+
+    $("#withdraw-wallet-btn").addEventListener("click", async () => {
+      const bal = state.earning?.walletBalanceINR || 0;
+      if (bal <= 0) return showToast("Earn ₹ cashback via streaks, Viva, or bounties first!");
+      const upi = prompt(`Withdraw ₹${bal} to UPI ID:`, state.billing?.upiId || "name@upi");
+      if (!upi || !upi.trim()) return;
+      if (backendOnline) {
+        const res = await api("POST", "/api/earning/withdraw", { amountINR: bal, upiId: upi.trim() });
+        state.earning = res.earning;
+      } else {
+        state.earning.walletBalanceINR = 0;
+      }
+      saveLocalCache();
+      renderEarningLab();
+      showToast(`₹${bal} payout queued to ${upi.trim()}!`);
+    });
+
+    $("#biosync-battery-slider").addEventListener("input", (e) => {
+      state.earning.energyBattery = Number(e.target.value);
+      $("#biosync-battery-val").textContent = `${e.target.value}%`;
+    });
+    $$("#biosync-mood-pills .pill").forEach((p) => {
+      p.addEventListener("click", () => {
+        $$("#biosync-mood-pills .pill").forEach((x) => x.classList.remove("active"));
+        p.classList.add("active");
+        state.earning.energyMood = p.dataset.mood;
+      });
+    });
+    $("#run-biosync-btn").addEventListener("click", async () => {
+      const battery = Number($("#biosync-battery-slider").value) || 75;
+      const mood = state.earning.energyMood || "sharp";
+      const dateStr = todayISO();
+      const nowTime = currentHHMM();
+      if (backendOnline) {
+        const res = await api("POST", "/api/advanced/biosync", { battery, mood, dateStr, currentTime: nowTime });
+        state.planner.plansByDate[dateStr] = res.plan;
+        state.earning = res.earning;
+      } else {
+        const res = window.ASTRA_AI.bioSyncRewire({ battery, mood, state, dateStr, currentTime: nowTime });
+        state.planner.plansByDate[dateStr] = { blocks: res.blocks, rationale: res.rationale };
+      }
+      saveLocalCache();
+      renderDayPlan();
+      renderOverview();
+      $("#biosync-result-box").innerHTML = `<strong>Rewired!</strong> ${escapeHtml(state.planner.plansByDate[dateStr].rationale)}`;
+      showToast("Today's schedule adapted to your Brain Battery!");
+    });
+
+    $("#sim-extra-hrs").addEventListener("input", drawFutureSimChart);
+    $$("#horizon-pills .pill").forEach((p) => {
+      p.addEventListener("click", () => {
+        $$("#horizon-pills .pill").forEach((x) => x.classList.remove("active"));
+        p.classList.add("active");
+        simHorizonDays = Number(p.dataset.days) || 90;
+        drawFutureSimChart();
+      });
+    });
+
+    $("#viva-start-btn").addEventListener("click", startVivaQuestion);
+    $("#viva-submit-btn").addEventListener("click", async () => {
+      if (!currentVivaItem) return showToast("Click 'Start Viva Question' first.");
+      clearInterval(vivaInterval);
+      const userAnswer = $("#viva-answer-input").value.trim();
+      let evalRes;
+      if (backendOnline) {
+        const res = await api("POST", "/api/advanced/viva-submit", { ...currentVivaItem, userAnswer });
+        evalRes = res.evalRes;
+        state.earning = res.earning;
+        state.profile = res.profile;
+      } else {
+        evalRes = window.ASTRA_AI.evaluateVivaAnswer({ ...currentVivaItem, userAnswer });
+        if (evalRes.score >= 80) creditStudyReward(5, 40, `Viva Distinction (${evalRes.score}%)`);
+      }
+      saveLocalCache();
+      const box = $("#viva-feedback-box");
+      box.classList.remove("hidden");
+      box.innerHTML = `<strong>Score: ${evalRes.score}%</strong> — ${escapeHtml(evalRes.verdict)}<br><span class="muted">Expected answer: ${escapeHtml(currentVivaItem.expectedAnswer)}</span>`;
+      renderEarningLab();
+      renderUserLevel();
+      if (evalRes.score >= 80) launchConfetti();
+    });
+
+    $("#contract-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = $("#contract-title-inp").value.trim();
+      const rewardINR = Number($("#contract-reward-inp").value) || 20;
+      if (!title) return;
+      if (backendOnline) {
+        const res = await api("POST", "/api/earning/contracts", { title, rewardINR, penaltyCoins: 30 });
+        state.earning = res.earning;
+      } else {
+        state.earning.contracts.unshift({ id: "cnt_" + Date.now(), title, rewardINR, penaltyCoins: 30, status: "active" });
+      }
+      e.target.reset();
+      $("#contract-reward-inp").value = "20";
+      saveLocalCache();
+      renderEarningLab();
+      showToast("Accountability contract locked!");
+    });
+
+    $("#add-bounty-btn").addEventListener("click", async () => {
+      const title = prompt("Enter freelance gig / micro-bounty title:", "Build an Automation Dashboard for a Client");
+      if (!title || !title.trim()) return;
+      const pay = Number(prompt("Estimated client pay (₹):", "2000")) || 2000;
+      const payload = { title: title.trim(), estPayINR: pay, subjectId: state.selectedSubjectId, rewardBonusINR: 25 };
+      if (backendOnline) {
+        const res = await api("POST", "/api/earning/bounties", payload);
+        state.earning = res.earning;
+      } else {
+        state.earning.bounties.unshift({ id: "bnt_" + Date.now(), ...payload, difficulty: "Custom", timeNeeded: "3 hrs", deliverable: "Live prototype", claimed: false, completed: false });
+      }
+      saveLocalCache();
+      renderEarningLab();
+      showToast("Custom micro-bounty added!");
+    });
+
+    $("#publish-pack-btn").addEventListener("click", async () => {
+      const title = prompt("Name your Study/Routine Pack to publish:", `${state.routine.protocols[state.routine.activeProtocolId]?.name || "My Routine"} + Mastery Blueprint`);
+      if (!title || !title.trim()) return;
+      const priceINR = Number(prompt("Set pack price in ₹ (you earn 80%):", "99")) || 99;
+      if (backendOnline) {
+        const res = await api("POST", "/api/earning/packs", { title: title.trim(), priceINR });
+        state.earning = res.earning;
+        if (res.profile) state.profile = res.profile;
+      } else {
+        state.earning.marketplacePacks.unshift({ id: "pack_" + Date.now(), title: title.trim(), author: state.profile.name, priceINR, sales: 0, earningsINR: 0, type: "Routine + Subject Pack", isMine: true });
+      }
+      saveLocalCache();
+      renderEarningLab();
+      renderUserLevel();
+      showToast("Published to Creator Marketplace!");
+    });
+
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -2529,6 +3259,7 @@
     renderMentors();
     renderFieldFinder();
     renderRecall();
+    renderEarningLab();
     switchView(state.profile.activeView || "overview", false);
   }
 

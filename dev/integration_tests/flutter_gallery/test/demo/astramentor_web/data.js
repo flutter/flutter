@@ -552,8 +552,154 @@
       { id: "scholar", label: "◈ Roadmap Climber", req: "Complete 3+ subject milestones" },
       { id: "mentor", label: "❖ Mentee Spark", req: "Consult a Specialist Mentor" },
       { id: "finder", label: "✧ Path Aligned", req: "Run AI Field Discovery" },
-      { id: "focus", label: "◎ Deep Worker", req: "Complete a Focus Timer or Habit" }
-    ]
+      { id: "focus", label: "◎ Deep Worker", req: "Complete a Focus Timer or Habit" },
+      { id: "earner", label: "₹ Skill Earner", req: "Claim a Micro-Bounty or Publish a Pack" }
+    ],
+
+    subscriptionPlans: [
+      {
+        id: "trial",
+        name: "7-Day Free Trial",
+        priceINR: 0,
+        period: "7 days",
+        badge: "START FREE",
+        highlights: [
+          "1 Week 100% Free — Full Pro Access",
+          "No card lock · Instant activation",
+          "Bio-Sync Autopilot & Future-Self Simulator",
+          "Study-to-Earn ₹ Cashback Wallet"
+        ]
+      },
+      {
+        id: "pro99",
+        name: "Astra Pro",
+        priceINR: 99,
+        period: "month",
+        badge: "MOST POPULAR",
+        highlights: [
+          "Only ₹99/month (₹3.3/day)",
+          "Unlimited Custom Subjects, Routines & Mentors",
+          "Live AI Oral Viva Stress-Test Arena",
+          "Skill-to-Income Bounties + 100% Streak Cashback"
+        ]
+      },
+      {
+        id: "creator249",
+        name: "Creator & Income Elite",
+        priceINR: 249,
+        period: "month",
+        badge: "EARN 80% SHARE",
+        highlights: [
+          "Everything in ₹99 Pro included",
+          "Publish & Sell Custom Routine/Subject Packs",
+          "AI Freelance Cold-Pitch & Portfolio Builder",
+          "Priority Payouts & Accountability Escrow 2×"
+        ]
+      }
+    ],
+
+    defaultBilling: {
+      planId: "trial",
+      status: "trial",
+      trialStartedAt: null,
+      trialEndsAt: null,
+      nextBillingAt: null,
+      paymentMethod: "UPI / Direct QR",
+      upiId: "",
+      merchantUpi: {
+        upiId: "rajnishgupta3969-1@okaxis",
+        payeeName: "Rajnish Gupta",
+        connected: true,
+        updatedAt: "2026-12-13T00:49:45+05:30"
+      },
+      receivedPayments: [],
+      invoices: []
+    },
+
+    defaultEarning: {
+      walletBalanceINR: 25,
+      totalEarnedINR: 25,
+      astraCoins: 120,
+      cashbackTowardProINR: 25,
+      energyBattery: 78,
+      energyMood: "sharp",
+      contracts: [
+        {
+          id: "cnt_1",
+          title: "Complete 2 Deep Study Blocks before 21:00",
+          rewardINR: 20,
+          penaltyCoins: 30,
+          status: "active",
+          createdAt: null
+        }
+      ],
+      bounties: [
+        {
+          id: "bnt_ai_audit",
+          title: "Build a Mini AI Prompt / Automation Workflow for a Local Shop",
+          subjectId: "cs-ai",
+          estPayINR: 2500,
+          rewardBonusINR: 30,
+          difficulty: "Intermediate",
+          timeNeeded: "4 hrs",
+          deliverable: "1 working script + 3-bullet ROI demo",
+          claimed: false,
+          completed: false
+        },
+        {
+          id: "bnt_ux_teardown",
+          title: "3-Screen Mobile UI Redesign & Usability Audit Case Study",
+          subjectId: "design",
+          estPayINR: 1800,
+          rewardBonusINR: 25,
+          difficulty: "Beginner-Friendly",
+          timeNeeded: "3 hrs",
+          deliverable: "Before/After Figma/HTML screen + 5 friction fixes",
+          claimed: false,
+          completed: false
+        },
+        {
+          id: "bnt_quant_sheet",
+          title: "Unit Economics & Break-Even Calculator Sheet for Creators",
+          subjectId: "economics",
+          estPayINR: 1500,
+          rewardBonusINR: 20,
+          difficulty: "Beginner-Friendly",
+          timeNeeded: "2.5 hrs",
+          deliverable: "Interactive spreadsheet + pricing sensitivity chart",
+          claimed: false,
+          completed: false
+        },
+        {
+          id: "bnt_math_viz",
+          title: "Interactive Linear Algebra / Bayes Concept Visual Explainer",
+          subjectId: "math",
+          estPayINR: 2200,
+          rewardBonusINR: 25,
+          difficulty: "Intermediate",
+          timeNeeded: "3.5 hrs",
+          deliverable: "1-page visual note + 5 practice problems",
+          claimed: false,
+          completed: false
+        }
+      ],
+      marketplacePacks: [
+        {
+          id: "pack_1",
+          title: "6 AM Topper Deep-Work + Graph Algo Sprint",
+          author: "Astra Community",
+          priceINR: 99,
+          sales: 14,
+          earningsINR: 1108,
+          type: "Routine + Subject Pack",
+          isMine: false
+        }
+      ],
+      transactions: [
+        { id: "tx_init", label: "Welcome 7-Day Trial Bonus", amountINR: 25, type: "credit", ts: null }
+      ],
+      vivaHistory: []
+    }
   };
 
   // Backward compat alias for routineTemplates

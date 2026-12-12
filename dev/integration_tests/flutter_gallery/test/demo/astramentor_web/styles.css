@@ -1779,3 +1779,214 @@ html, body {
   .subj-quick-controls { grid-template-columns: 1fr 1fr; }
   .form-row-3 { grid-template-columns: 1fr; }
 }
+
+
+/* ==========================================================================
+   V3 ₹99/mo Pro, Earning Wallet & Future-Tech Lab
+   ========================================================================== */
+.nav-item-pro {
+  border-color: color-mix(in srgb, var(--accent-3) 35%, transparent);
+  background: color-mix(in srgb, var(--accent-3) 7%, transparent);
+}
+.pro-pill {
+  background: linear-gradient(135deg, var(--accent-3), var(--accent-1));
+  color: #fff;
+  font-weight: 700;
+}
+
+.pro-hero-banner {
+  display: grid;
+  grid-template-columns: 1.45fr 0.85fr;
+  gap: 20px;
+  align-items: center;
+  background:
+    radial-gradient(circle at top left, color-mix(in srgb, var(--accent-3) 16%, transparent), transparent 55%),
+    var(--bg-elevated);
+}
+
+.wallet-card {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated-strong);
+  border: 1px solid var(--border-glow);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wallet-amount {
+  font-family: var(--font-mono);
+  font-size: 2.1rem;
+  font-weight: 800;
+  color: var(--success);
+}
+.wallet-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.pricing-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px;
+}
+.pricing-card.featured {
+  border-color: var(--accent-1);
+  box-shadow: 0 0 0 1px var(--accent-1), 0 16px 36px color-mix(in srgb, var(--accent-1) 20%, transparent);
+}
+.pricing-price {
+  font-family: var(--font-mono);
+  font-size: 1.85rem;
+  font-weight: 800;
+}
+.pricing-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.advanced-lab-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.lab-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.future-canvas {
+  width: 100%;
+  height: 175px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-glass);
+}
+.sim-metrics-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.sim-metric-box {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  text-align: center;
+}
+.sim-metric-box strong {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  color: var(--accent-2);
+}
+.sim-metric-box span { font-size: 0.72rem; color: var(--text-secondary); }
+
+.viva-stage { display: flex; flex-direction: column; gap: 10px; }
+.viva-top-bar { display: flex; justify-content: space-between; align-items: center; }
+.viva-question-box {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-glass);
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.contracts-list, .bounties-list, .packs-list, .ledger-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.earner-row {
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-glass);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.earner-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.88rem;
+}
+.ledger-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  font-size: 0.78rem;
+}
+.ledger-credit { color: var(--success); font-family: var(--font-mono); font-weight: 700; }
+.ledger-debit { color: var(--danger); font-family: var(--font-mono); font-weight: 700; }
+.hidden { display: none !important; }
+
+@media (max-width: 1080px) {
+  .pro-hero-banner, .pricing-grid, .advanced-lab-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Receiving UPI & Live QR Preview */
+.upi-connect-card {
+  display: grid;
+  grid-template-columns: 1.45fr 240px;
+  gap: 20px;
+  align-items: start;
+}
+.upi-qr-preview-box {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated-strong);
+  border: 1px solid var(--border-glow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.upi-qr-preview-box canvas,
+.checkout-qr-box canvas {
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+}
+.checkout-qr-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  margin-top: 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-glow);
+  flex-wrap: wrap;
+}
+.checkout-qr-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
+@media (max-width: 980px) {
+  .upi-connect-card { grid-template-columns: 1fr; }
+}
