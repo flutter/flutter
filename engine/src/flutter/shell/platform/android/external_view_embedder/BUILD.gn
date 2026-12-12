@@ -13,6 +13,8 @@ source_set("external_view_embedder") {
     "external_view_embedder_2.h",
     "external_view_embedder_wrapper.cc",
     "external_view_embedder_wrapper.h",
+    "hybrid_frame_packet.cc",
+    "hybrid_frame_packet.h",
     "surface_pool.cc",
     "surface_pool.h",
   ]
@@ -30,7 +32,10 @@ source_set("external_view_embedder") {
     "//flutter/skia",
   ]
 
-  public_deps = [ "//third_party/abseil-cpp/absl/container:flat_hash_set" ]
+  public_deps = [
+    "//flutter/shell/platform/android/surface:native_window",
+    "//third_party/abseil-cpp/absl/container:flat_hash_set",
+  ]
 }
 
 test_fixtures("external_view_embedder_fixtures") {
@@ -41,7 +46,9 @@ executable("android_external_view_embedder_unittests") {
   testonly = true
 
   sources = [
+    "../surface/deferred_root_surface_unittests.cc",
     "external_view_embedder_unittests.cc",
+    "hybrid_frame_packet_unittests.cc",
     "surface_pool_unittests.cc",
   ]
 

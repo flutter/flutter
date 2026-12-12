@@ -62,48 +62,52 @@ static jmethodID g_flutter_callback_info_constructor = nullptr;
 
 static jfieldID g_jni_shell_holder_field = nullptr;
 
-#define FLUTTER_FOR_EACH_JNI_METHOD(V)                                        \
-  V(g_handle_platform_message_method, handlePlatformMessage,                  \
-    "(Ljava/lang/String;Ljava/nio/ByteBuffer;IJ)V")                           \
-  V(g_handle_platform_message_response_method, handlePlatformMessageResponse, \
-    "(ILjava/nio/ByteBuffer;)V")                                              \
-  V(g_update_semantics_method, updateSemantics,                               \
-    "(Ljava/nio/ByteBuffer;[Ljava/lang/String;[Ljava/nio/ByteBuffer;)V")      \
-  V(g_set_application_locale_method, setApplicationLocale,                    \
-    "(Ljava/lang/String;)V")                                                  \
-  V(g_set_semantics_tree_enabled_method, setSemanticsTreeEnabled, "(Z)V")     \
-  V(g_on_display_platform_view_method, onDisplayPlatformView,                 \
-    "(IIIIIIILio/flutter/embedding/engine/mutatorsstack/"                     \
-    "FlutterMutatorsStack;)V")                                                \
-  V(g_on_begin_frame_method, onBeginFrame, "()V")                             \
-  V(g_on_end_frame_method, onEndFrame, "()V")                                 \
-  V(g_on_display_overlay_surface_method, onDisplayOverlaySurface, "(IIIII)V") \
-  V(g_create_unpublished_transaction_method, createUnpublishedTransaction,    \
-    "()Landroid/view/SurfaceControl$Transaction;")                            \
-  V(g_publish_transaction_method, publishTransaction,                         \
-    "(Landroid/view/SurfaceControl$Transaction;)V")                           \
-  V(g_seal_frame_transactions_method, sealFrameTransactions, "()V")           \
-  V(g_swap_transaction_method, swapTransactions, "()V")                       \
-  V(g_create_overlay_surface2_method, createOverlaySurface2,                  \
-    "()Lio/flutter/embedding/engine/FlutterOverlaySurface;")                  \
-  V(g_destroy_overlay_surface2_method, destroyOverlaySurface2, "()V")         \
-  V(g_on_display_platform_view2_method, onDisplayPlatformView2,               \
-    "(IIIIIIILio/flutter/embedding/engine/mutatorsstack/"                     \
-    "FlutterMutatorsStack;)V")                                                \
-  V(g_hide_platform_view2_method, hidePlatformView2, "(I)V")                  \
-  V(g_on_end_frame2_method, endFrame2, "()V")                                 \
-  V(g_show_overlay_surface2_method, showOverlaySurface2, "()V")               \
-  V(g_hide_overlay_surface2_method, hideOverlaySurface2, "()V")               \
-  V(g_get_scaled_font_size_method, getScaledFontSize, "(FI)F")                \
-  V(g_update_custom_accessibility_actions_method,                             \
-    updateCustomAccessibilityActions,                                         \
-    "(Ljava/nio/ByteBuffer;[Ljava/lang/String;)V")                            \
-  V(g_on_first_frame_method, onFirstFrame, "()V")                             \
-  V(g_on_engine_restart_method, onPreEngineRestart, "()V")                    \
-  V(g_create_overlay_surface_method, createOverlaySurface,                    \
-    "()Lio/flutter/embedding/engine/FlutterOverlaySurface;")                  \
-  V(g_destroy_overlay_surfaces_method, destroyOverlaySurfaces, "()V")         \
-  V(g_maybe_resize_surface_view, maybeResizeSurfaceView, "(II)V")             \
+#define FLUTTER_FOR_EACH_JNI_METHOD(V)                                         \
+  V(g_handle_platform_message_method, handlePlatformMessage,                   \
+    "(Ljava/lang/String;Ljava/nio/ByteBuffer;IJ)V")                            \
+  V(g_handle_platform_message_response_method, handlePlatformMessageResponse,  \
+    "(ILjava/nio/ByteBuffer;)V")                                               \
+  V(g_update_semantics_method, updateSemantics,                                \
+    "(Ljava/nio/ByteBuffer;[Ljava/lang/String;[Ljava/nio/ByteBuffer;)V")       \
+  V(g_set_application_locale_method, setApplicationLocale,                     \
+    "(Ljava/lang/String;)V")                                                   \
+  V(g_set_semantics_tree_enabled_method, setSemanticsTreeEnabled, "(Z)V")      \
+  V(g_create_unpublished_transaction_method, createUnpublishedTransaction,     \
+    "()Landroid/view/SurfaceControl$Transaction;")                             \
+  V(g_publish_transaction_method, publishTransaction,                          \
+    "(Landroid/view/SurfaceControl$Transaction;)V")                            \
+  V(g_seal_frame_transactions_method, sealFrameTransactions, "()V")            \
+  V(g_swap_transaction_method, swapTransactions, "()V")                        \
+  V(g_create_overlay_surface2_method, createOverlaySurface2,                   \
+    "()Lio/flutter/embedding/engine/FlutterOverlaySurface;")                   \
+  V(g_destroy_overlay_surface2_method, destroyOverlaySurface2, "()V")          \
+  V(g_on_display_platform_view2_method, onDisplayPlatformView2,                \
+    "(IIIIIIILio/flutter/embedding/engine/mutatorsstack/"                      \
+    "FlutterMutatorsStack;)V")                                                 \
+  V(g_hide_platform_view2_method, hidePlatformView2, "(I)V")                   \
+  V(g_on_end_frame2_method, endFrame2, "()V")                                  \
+  V(g_show_overlay_surface2_method, showOverlaySurface2, "()V")                \
+  V(g_hide_overlay_surface2_method, hideOverlaySurface2, "()V")                \
+  V(g_get_scaled_font_size_method, getScaledFontSize, "(FI)F")                 \
+  V(g_update_custom_accessibility_actions_method,                              \
+    updateCustomAccessibilityActions,                                          \
+    "(Ljava/nio/ByteBuffer;[Ljava/lang/String;)V")                             \
+  V(g_on_first_frame_method, onFirstFrame, "()V")                              \
+  V(g_on_engine_restart_method, onPreEngineRestart, "()V")                     \
+  V(g_maybe_resize_surface_view, maybeResizeSurfaceView, "(II)V")              \
+  V(g_create_hybrid_surface_method, createHybridSurface,                       \
+    "(II)Lio/flutter/embedding/engine/FlutterOverlaySurface;")                 \
+  V(g_acquire_hybrid_image_method, acquireHybridImage, "(I)J")                 \
+  V(g_release_hybrid_image_method, releaseHybridImage, "(J)V")                 \
+  V(g_retire_hybrid_surface_method, retireHybridSurface, "(I)V")               \
+  V(g_on_begin_hybrid_frame_method, onBeginHybridFrame, "(J)V")                \
+  V(g_on_display_hybrid_platform_view_method, onDisplayHybridPlatformView,     \
+    "(IIIIIIILio/flutter/embedding/engine/mutatorsstack/"                      \
+    "FlutterMutatorsStack;)V")                                                 \
+  V(g_on_display_hybrid_overlay_surface_method, onDisplayHybridOverlaySurface, \
+    "(IIIIIJ)V")                                                               \
+  V(g_on_end_hybrid_frame_method, onEndHybridFrame, "(ZZ)V")                   \
+  V(g_teardown_hybrid_composition_method, teardownHybridComposition, "()V")    \
   //
 
 #define FLUTTER_DECLARE_JNI(global_field, jni_name, jni_arg) \
@@ -444,6 +448,19 @@ static bool IsSurfaceControlEnabled(JNIEnv* env,
                                     jobject jcaller,
                                     jlong shell_holder) {
   return ANDROID_SHELL_HOLDER->IsSurfaceControlEnabled();
+}
+
+static void UpdateHybridCompositionState(
+    JNIEnv* env,
+    jobject jcaller,
+    jlong shell_holder,
+    jboolean hc_views_alive,
+    jboolean synchronize_to_native_view_hierarchy,
+    jboolean root_surface_transparent) {
+  ANDROID_SHELL_HOLDER->GetPlatformView()->UpdateHybridCompositionState(
+      static_cast<bool>(hc_views_alive),
+      static_cast<bool>(synchronize_to_native_view_hierarchy),
+      static_cast<bool>(root_surface_transparent));
 }
 
 static jobject GetBitmap(JNIEnv* env, jobject jcaller, jlong shell_holder) {
@@ -956,6 +973,11 @@ bool RegisterApi(JNIEnv* env) {
           .name = "nativeIsSurfaceControlEnabled",
           .signature = "(J)Z",
           .fnPtr = reinterpret_cast<void*>(&IsSurfaceControlEnabled),
+      },
+      {
+          .name = "nativeUpdateHybridCompositionState",
+          .signature = "(JZZZ)V",
+          .fnPtr = reinterpret_cast<void*>(&UpdateHybridCompositionState),
       }};
 
   if (env->RegisterNatives(g_flutter_jni_class->obj(), flutter_jni_methods,
@@ -1749,165 +1771,6 @@ void PlatformViewAndroidJNIImpl::HardwareBufferClose(
   FML_CHECK(fml::jni::CheckException(env));
 }
 
-void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayPlatformView(
-    int view_id,
-    int x,
-    int y,
-    int width,
-    int height,
-    int viewWidth,
-    int viewHeight,
-    MutatorsStack mutators_stack) {
-  JNIEnv* env = fml::jni::AttachCurrentThread();
-  auto java_object = java_object_.get(env);
-  if (java_object.is_null()) {
-    return;
-  }
-
-  fml::jni::ScopedJavaLocalRef<jobject> mutatorsStack(
-      env, env->NewObject(g_mutators_stack_class->obj(),
-                          g_mutators_stack_init_method));
-
-  std::vector<std::shared_ptr<Mutator>>::const_iterator iter =
-      mutators_stack.Begin();
-  while (iter != mutators_stack.End()) {
-    switch ((*iter)->GetType()) {
-      case MutatorType::kTransform: {
-        const DlMatrix& matrix = (*iter)->GetMatrix();
-        DlScalar matrix_array[9]{
-            matrix.m[0], matrix.m[4], matrix.m[12],  //
-            matrix.m[1], matrix.m[5], matrix.m[13],  //
-            matrix.m[3], matrix.m[7], matrix.m[15],
-        };
-        fml::jni::ScopedJavaLocalRef<jfloatArray> transformMatrix(
-            env, env->NewFloatArray(9));
-
-        env->SetFloatArrayRegion(transformMatrix.obj(), 0, 9, matrix_array);
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_transform_method,
-                            transformMatrix.obj());
-        break;
-      }
-      case MutatorType::kClipRect: {
-        const DlRect& rect = (*iter)->GetRect();
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_cliprect_method,
-                            rect.GetLeft(),   //
-                            rect.GetTop(),    //
-                            rect.GetRight(),  //
-                            rect.GetBottom());
-        break;
-      }
-      case MutatorType::kClipRRect: {
-        const DlRoundRect& rrect = (*iter)->GetRRect();
-        const DlRect& rect = rrect.GetBounds();
-        const DlRoundingRadii radii = rrect.GetRadii();
-        SkScalar radiis[8] = {
-            radii.top_left.width,     radii.top_left.height,
-            radii.top_right.width,    radii.top_right.height,
-            radii.bottom_right.width, radii.bottom_right.height,
-            radii.bottom_left.width,  radii.bottom_left.height,
-        };
-        fml::jni::ScopedJavaLocalRef<jfloatArray> radiisArray(
-            env, env->NewFloatArray(8));
-        env->SetFloatArrayRegion(radiisArray.obj(), 0, 8, radiis);
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_cliprrect_method,
-                            rect.GetLeft(),    //
-                            rect.GetTop(),     //
-                            rect.GetRight(),   //
-                            rect.GetBottom(),  //
-                            radiisArray.obj());
-        break;
-      }
-      case MutatorType::kClipRSE: {
-        const DlRoundRect& rrect = (*iter)->GetRSEApproximation();
-        const DlRect& rect = rrect.GetBounds();
-        const DlRoundingRadii radii = rrect.GetRadii();
-        SkScalar radiis[8] = {
-            radii.top_left.width,     radii.top_left.height,
-            radii.top_right.width,    radii.top_right.height,
-            radii.bottom_right.width, radii.bottom_right.height,
-            radii.bottom_left.width,  radii.bottom_left.height,
-        };
-        fml::jni::ScopedJavaLocalRef<jfloatArray> radiisArray(
-            env, env->NewFloatArray(8));
-        env->SetFloatArrayRegion(radiisArray.obj(), 0, 8, radiis);
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_cliprrect_method,
-                            rect.GetLeft(),    //
-                            rect.GetTop(),     //
-                            rect.GetRight(),   //
-                            rect.GetBottom(),  //
-                            radiisArray.obj());
-        break;
-      }
-      // TODO(cyanglaz): Implement other mutators.
-      // https://github.com/flutter/flutter/issues/58426
-      case MutatorType::kClipPath:
-      case MutatorType::kOpacity:
-      case MutatorType::kBackdropFilter:
-      case MutatorType::kBackdropClipRect:
-      case MutatorType::kBackdropClipRRect:
-      case MutatorType::kBackdropClipRSuperellipse:
-      case MutatorType::kBackdropClipPath:
-        break;
-    }
-    ++iter;
-  }
-
-  env->CallVoidMethod(java_object.obj(), g_on_display_platform_view_method,
-                      view_id, x, y, width, height, viewWidth, viewHeight,
-                      mutatorsStack.obj());
-
-  FML_CHECK(fml::jni::CheckException(env));
-}
-
-void PlatformViewAndroidJNIImpl::FlutterViewDisplayOverlaySurface(
-    int surface_id,
-    int x,
-    int y,
-    int width,
-    int height) {
-  JNIEnv* env = fml::jni::AttachCurrentThread();
-
-  auto java_object = java_object_.get(env);
-  if (java_object.is_null()) {
-    return;
-  }
-
-  env->CallVoidMethod(java_object.obj(), g_on_display_overlay_surface_method,
-                      surface_id, x, y, width, height);
-
-  FML_CHECK(fml::jni::CheckException(env));
-}
-
-void PlatformViewAndroidJNIImpl::FlutterViewBeginFrame() {
-  JNIEnv* env = fml::jni::AttachCurrentThread();
-
-  auto java_object = java_object_.get(env);
-  if (java_object.is_null()) {
-    return;
-  }
-
-  env->CallVoidMethod(java_object.obj(), g_on_begin_frame_method);
-
-  FML_CHECK(fml::jni::CheckException(env));
-}
-
-void PlatformViewAndroidJNIImpl::FlutterViewEndFrame() {
-  JNIEnv* env = fml::jni::AttachCurrentThread();
-
-  auto java_object = java_object_.get(env);
-  if (java_object.is_null()) {
-    return;
-  }
-
-  env->CallVoidMethod(java_object.obj(), g_on_end_frame_method);
-
-  FML_CHECK(fml::jni::CheckException(env));
-}
-
 namespace {
 
 std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata> CreateOverlaySurface(
@@ -1955,27 +1818,6 @@ std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata> CreateOverlaySurface(
 }
 
 }  // namespace
-
-std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>
-PlatformViewAndroidJNIImpl::FlutterViewCreateOverlaySurface() {
-  JNIEnv* env = fml::jni::AttachCurrentThread();
-  return CreateOverlaySurface(env, java_object_,
-                              g_create_overlay_surface_method,
-                              native_window_from_surface_);
-}
-
-void PlatformViewAndroidJNIImpl::FlutterViewDestroyOverlaySurfaces() {
-  JNIEnv* env = fml::jni::AttachCurrentThread();
-
-  auto java_object = java_object_.get(env);
-  if (java_object.is_null()) {
-    return;
-  }
-
-  env->CallVoidMethod(java_object.obj(), g_destroy_overlay_surfaces_method);
-
-  FML_CHECK(fml::jni::CheckException(env));
-}
 
 std::unique_ptr<std::vector<std::string>>
 PlatformViewAndroidJNIImpl::FlutterViewComputePlatformResolvedLocale(
@@ -2203,10 +2045,13 @@ class AndroidPathReceiver final : public DlPathReceiver {
  public:
   explicit AndroidPathReceiver(JNIEnv* env)
       : env_(env),
-        android_path_(env,
-                      env->NewObject(path_class->obj(), path_constructor)) {}
+        android_path_(env, env->NewObject(path_class->obj(), path_constructor)),
+        valid_(fml::jni::CheckException(env) && !android_path_.is_null()) {}
 
   void SetFillType(DlPathFillType type) {
+    if (!valid_) {
+      return;
+    }
     jfieldID fill_type_field_id;
     switch (type) {
       case DlPathFillType::kOdd:
@@ -2226,50 +2071,374 @@ class AndroidPathReceiver final : public DlPathReceiver {
     fml::jni::ScopedJavaLocalRef<jobject> fill_type_enum(
         env_, env_->GetStaticObjectField(g_path_fill_type_class->obj(),
                                          fill_type_field_id));
-    FML_CHECK(fml::jni::CheckException(env_));
-    FML_CHECK(!fill_type_enum.is_null());
+    if (!fml::jni::CheckException(env_) || fill_type_enum.is_null()) {
+      valid_ = false;
+      return;
+    }
 
     // Call Path.setFillType(Path.FillType)
     env_->CallVoidMethod(android_path_.obj(), path_set_fill_type_method,
                          fill_type_enum.obj());
-    FML_CHECK(fml::jni::CheckException(env_));
+    if (!fml::jni::CheckException(env_)) {
+      valid_ = false;
+    }
   }
 
   void MoveTo(const DlPoint& p2, bool will_be_closed) override {
+    if (!valid_) {
+      return;
+    }
     env_->CallVoidMethod(android_path_.obj(), path_move_to_method, p2.x, p2.y);
+    valid_ = fml::jni::CheckException(env_);
   }
   void LineTo(const DlPoint& p2) override {
+    if (!valid_) {
+      return;
+    }
     env_->CallVoidMethod(android_path_.obj(), path_line_to_method, p2.x, p2.y);
+    valid_ = fml::jni::CheckException(env_);
   }
   void QuadTo(const DlPoint& cp, const DlPoint& p2) override {
+    if (!valid_) {
+      return;
+    }
     env_->CallVoidMethod(android_path_.obj(), path_quad_to_method,  //
                          cp.x, cp.y, p2.x, p2.y);
+    valid_ = fml::jni::CheckException(env_);
   }
   bool ConicTo(const DlPoint& cp, const DlPoint& p2, DlScalar weight) override {
-    if (!path_conic_to_method) {
+    if (!valid_ || !path_conic_to_method) {
       return false;
     }
     env_->CallVoidMethod(android_path_.obj(), path_conic_to_method,  //
                          cp.x, cp.y, p2.x, p2.y, weight);
-    return true;
+    valid_ = fml::jni::CheckException(env_);
+    return valid_;
   }
   void CubicTo(const DlPoint& cp1,
                const DlPoint& cp2,
                const DlPoint& p2) override {
+    if (!valid_) {
+      return;
+    }
     env_->CallVoidMethod(android_path_.obj(), path_cubic_to_method,  //
                          cp1.x, cp1.y, cp2.x, cp2.y, p2.x, p2.y);
+    valid_ = fml::jni::CheckException(env_);
   }
   void Close() override {
+    if (!valid_) {
+      return;
+    }
     env_->CallVoidMethod(android_path_.obj(), path_close_method);
+    valid_ = fml::jni::CheckException(env_);
   }
 
+  bool IsValid() const { return valid_; }
   jobject Path() const { return android_path_.obj(); }
 
  private:
   JNIEnv* env_;
   fml::jni::ScopedJavaLocalRef<jobject> android_path_;
+  bool valid_;
 };
 }  // namespace
+
+namespace {
+void DispatchDisplayPlatformView(
+    JNIEnv* env,
+    const fml::jni::JavaObjectWeakGlobalRef& weak_java_object,
+    jmethodID display_method,
+    int32_t view_id,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    int32_t viewWidth,
+    int32_t viewHeight,
+    const MutatorsStack& mutators_stack) {
+  fml::jni::ScopedJavaLocalFrame scoped_local_frame(env);
+  auto java_object = weak_java_object.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+
+  fml::jni::ScopedJavaLocalRef<jobject> mutatorsStack(
+      env, env->NewObject(g_mutators_stack_class->obj(),
+                          g_mutators_stack_init_method));
+  if (!fml::jni::CheckException(env) || mutatorsStack.is_null()) {
+    return;
+  }
+
+  // Row-major 3x3 affine matrix and 4x(x,y) round-rect radii counts.
+  constexpr jsize kAndroidMatrixElementCount = 9;
+  constexpr jsize kRoundRectRadiiCount = 8;
+
+  for (auto iter = mutators_stack.Begin(); iter != mutators_stack.End();
+       ++iter) {
+    switch ((*iter)->GetType()) {
+      case MutatorType::kTransform: {
+        const DlMatrix& matrix = (*iter)->GetMatrix();
+        DlScalar matrix_array[kAndroidMatrixElementCount]{
+            matrix.m[0], matrix.m[4], matrix.m[12],  //
+            matrix.m[1], matrix.m[5], matrix.m[13],  //
+            matrix.m[3], matrix.m[7], matrix.m[15],
+        };
+        fml::jni::ScopedJavaLocalRef<jfloatArray> transformMatrix(
+            env, env->NewFloatArray(kAndroidMatrixElementCount));
+        if (!fml::jni::CheckException(env) || transformMatrix.is_null()) {
+          return;
+        }
+        env->SetFloatArrayRegion(transformMatrix.obj(), 0,
+                                 kAndroidMatrixElementCount, matrix_array);
+        if (!fml::jni::CheckException(env)) {
+          return;
+        }
+        env->CallVoidMethod(mutatorsStack.obj(),
+                            g_mutators_stack_push_transform_method,
+                            transformMatrix.obj());
+        if (!fml::jni::CheckException(env)) {
+          return;
+        }
+        break;
+      }
+      case MutatorType::kClipRect: {
+        const DlRect& rect = (*iter)->GetRect();
+        env->CallVoidMethod(
+            mutatorsStack.obj(), g_mutators_stack_push_cliprect_method,
+            rect.GetLeft(), rect.GetTop(), rect.GetRight(), rect.GetBottom());
+        if (!fml::jni::CheckException(env)) {
+          return;
+        }
+        break;
+      }
+      case MutatorType::kClipRRect:
+      case MutatorType::kClipRSE: {
+        const DlRoundRect& rrect = (*iter)->GetType() == MutatorType::kClipRRect
+                                       ? (*iter)->GetRRect()
+                                       : (*iter)->GetRSEApproximation();
+        const DlRect& rect = rrect.GetBounds();
+        const DlRoundingRadii& radii = rrect.GetRadii();
+        SkScalar radiis[kRoundRectRadiiCount] = {
+            radii.top_left.width,     radii.top_left.height,
+            radii.top_right.width,    radii.top_right.height,
+            radii.bottom_right.width, radii.bottom_right.height,
+            radii.bottom_left.width,  radii.bottom_left.height,
+        };
+        fml::jni::ScopedJavaLocalRef<jfloatArray> radiisArray(
+            env, env->NewFloatArray(kRoundRectRadiiCount));
+        if (!fml::jni::CheckException(env) || radiisArray.is_null()) {
+          return;
+        }
+        env->SetFloatArrayRegion(radiisArray.obj(), 0, kRoundRectRadiiCount,
+                                 radiis);
+        if (!fml::jni::CheckException(env)) {
+          return;
+        }
+        env->CallVoidMethod(mutatorsStack.obj(),
+                            g_mutators_stack_push_cliprrect_method,
+                            rect.GetLeft(), rect.GetTop(), rect.GetRight(),
+                            rect.GetBottom(), radiisArray.obj());
+        if (!fml::jni::CheckException(env)) {
+          return;
+        }
+        break;
+      }
+      case MutatorType::kOpacity: {
+        env->CallVoidMethod(mutatorsStack.obj(),
+                            g_mutators_stack_push_opacity_method,
+                            (*iter)->GetAlphaFloat());
+        if (!fml::jni::CheckException(env)) {
+          return;
+        }
+        break;
+      }
+      case MutatorType::kClipPath: {
+        auto& dlPath = (*iter)->GetPath();
+        FML_DCHECK(!dlPath.IsRect());
+        FML_DCHECK(!dlPath.IsOval());
+        FML_DCHECK(!dlPath.IsRoundRect());
+        AndroidPathReceiver receiver(env);
+        receiver.SetFillType(dlPath.GetFillType());
+        dlPath.Dispatch(receiver);
+        if (!receiver.IsValid()) {
+          return;
+        }
+        env->CallVoidMethod(mutatorsStack.obj(),
+                            g_mutators_stack_push_clippath_method,
+                            receiver.Path());
+        if (!fml::jni::CheckException(env)) {
+          return;
+        }
+        break;
+      }
+      case MutatorType::kBackdropFilter:
+      case MutatorType::kBackdropClipRect:
+      case MutatorType::kBackdropClipRRect:
+      case MutatorType::kBackdropClipRSuperellipse:
+      case MutatorType::kBackdropClipPath:
+        break;
+    }
+  }
+
+  env->CallVoidMethod(java_object.obj(), display_method, view_id, x, y, width,
+                      height, viewWidth, viewHeight, mutatorsStack.obj());
+  fml::jni::CheckException(env);
+}
+}  // namespace
+
+std::unique_ptr<PlatformViewAndroidJNI::OverlayMetadata>
+PlatformViewAndroidJNIImpl::CreateHybridSurface(int32_t width, int32_t height) {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+  fml::jni::ScopedJavaLocalFrame scoped_local_frame(env);
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return nullptr;
+  }
+  fml::jni::ScopedJavaLocalRef<jobject> overlay(
+      env, env->CallObjectMethod(
+               java_object.obj(), g_create_hybrid_surface_method,
+               static_cast<jint>(width), static_cast<jint>(height)));
+  if (!fml::jni::CheckException(env) || overlay.is_null()) {
+    return nullptr;
+  }
+  const jint reader_id =
+      env->CallIntMethod(overlay.obj(), g_overlay_surface_id_method);
+  if (!fml::jni::CheckException(env) || reader_id <= 0) {
+    return nullptr;
+  }
+  fml::jni::ScopedJavaLocalRef<jobject> surface(
+      env,
+      env->CallObjectMethod(overlay.obj(), g_overlay_surface_surface_method));
+  if (!fml::jni::CheckException(env) || surface.is_null()) {
+    return std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(reader_id,
+                                                                     nullptr);
+  }
+  ANativeWindow* raw_window = ANativeWindow_fromSurface(env, surface.obj());
+  if (!fml::jni::CheckException(env) || raw_window == nullptr) {
+    if (raw_window != nullptr) {
+      ANativeWindow_release(raw_window);
+    }
+    return std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(reader_id,
+                                                                     nullptr);
+  }
+  return std::make_unique<PlatformViewAndroidJNI::OverlayMetadata>(
+      reader_id, fml::MakeRefCounted<AndroidNativeWindow>(raw_window));
+}
+
+int64_t PlatformViewAndroidJNIImpl::AcquireHybridImage(int32_t reader_id) {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+  fml::jni::ScopedJavaLocalFrame scoped_local_frame(env);
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return 0;
+  }
+  const jlong id = env->CallLongMethod(
+      java_object.obj(), g_acquire_hybrid_image_method, reader_id);
+  return fml::jni::CheckException(env) ? static_cast<int64_t>(id) : 0;
+}
+
+void PlatformViewAndroidJNIImpl::ReleaseHybridImage(int64_t image_id) {
+  if (image_id == 0) {
+    return;
+  }
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+  fml::jni::ScopedJavaLocalFrame scoped_local_frame(env);
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+  env->CallVoidMethod(java_object.obj(), g_release_hybrid_image_method,
+                      static_cast<jlong>(image_id));
+  fml::jni::CheckException(env);
+}
+
+void PlatformViewAndroidJNIImpl::RetireHybridSurface(int32_t reader_id) {
+  if (reader_id <= 0) {
+    return;
+  }
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+  fml::jni::ScopedJavaLocalFrame scoped_local_frame(env);
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+  env->CallVoidMethod(java_object.obj(), g_retire_hybrid_surface_method,
+                      reader_id);
+  fml::jni::CheckException(env);
+}
+
+void PlatformViewAndroidJNIImpl::FlutterViewBeginHybridFrame(
+    int64_t background_image_id) {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+  fml::jni::ScopedJavaLocalFrame scoped_local_frame(env);
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+  env->CallVoidMethod(java_object.obj(), g_on_begin_hybrid_frame_method,
+                      static_cast<jlong>(background_image_id));
+  fml::jni::CheckException(env);
+}
+
+void PlatformViewAndroidJNIImpl::FlutterViewOnDisplayHybridPlatformView(
+    int32_t view_id,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    int32_t viewWidth,
+    int32_t viewHeight,
+    MutatorsStack mutators_stack) {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+  DispatchDisplayPlatformView(
+      env, java_object_, g_on_display_hybrid_platform_view_method, view_id, x,
+      y, width, height, viewWidth, viewHeight, mutators_stack);
+}
+
+void PlatformViewAndroidJNIImpl::FlutterViewDisplayHybridOverlaySurface(
+    int32_t surface_id,
+    int32_t x,
+    int32_t y,
+    int32_t width,
+    int32_t height,
+    int64_t image_id) {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+  fml::jni::ScopedJavaLocalFrame scoped_local_frame(env);
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+  env->CallVoidMethod(java_object.obj(),
+                      g_on_display_hybrid_overlay_surface_method, surface_id, x,
+                      y, width, height, static_cast<jlong>(image_id));
+  fml::jni::CheckException(env);
+}
+
+void PlatformViewAndroidJNIImpl::FlutterViewEndHybridFrame(
+    bool is_exit_frame,
+    bool remove_background_after_traversal) {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+  fml::jni::ScopedJavaLocalFrame scoped_local_frame(env);
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+  env->CallVoidMethod(java_object.obj(), g_on_end_hybrid_frame_method,
+                      static_cast<jboolean>(is_exit_frame),
+                      static_cast<jboolean>(remove_background_after_traversal));
+  fml::jni::CheckException(env);
+}
+
+void PlatformViewAndroidJNIImpl::FlutterViewTeardownHybridComposition() {
+  JNIEnv* env = fml::jni::AttachCurrentThread();
+  fml::jni::ScopedJavaLocalFrame scoped_local_frame(env);
+  auto java_object = java_object_.get(env);
+  if (java_object.is_null()) {
+    return;
+  }
+  env->CallVoidMethod(java_object.obj(), g_teardown_hybrid_composition_method);
+  fml::jni::CheckException(env);
+}
 
 void PlatformViewAndroidJNIImpl::onDisplayPlatformView2(
     int32_t view_id,
@@ -2281,136 +2450,9 @@ void PlatformViewAndroidJNIImpl::onDisplayPlatformView2(
     int32_t viewHeight,
     MutatorsStack mutators_stack) {
   JNIEnv* env = fml::jni::AttachCurrentThread();
-  auto java_object = java_object_.get(env);
-  if (java_object.is_null()) {
-    return;
-  }
-
-  fml::jni::ScopedJavaLocalRef<jobject> mutatorsStack(
-      env, env->NewObject(g_mutators_stack_class->obj(),
-                          g_mutators_stack_init_method));
-
-  std::vector<std::shared_ptr<Mutator>>::const_iterator iter =
-      mutators_stack.Begin();
-  while (iter != mutators_stack.End()) {
-    switch ((*iter)->GetType()) {
-      case MutatorType::kTransform: {
-        const DlMatrix& matrix = (*iter)->GetMatrix();
-        DlScalar matrix_array[9]{
-            matrix.m[0], matrix.m[4], matrix.m[12],  //
-            matrix.m[1], matrix.m[5], matrix.m[13],  //
-            matrix.m[3], matrix.m[7], matrix.m[15],
-        };
-        fml::jni::ScopedJavaLocalRef<jfloatArray> transformMatrix(
-            env, env->NewFloatArray(9));
-
-        env->SetFloatArrayRegion(transformMatrix.obj(), 0, 9, matrix_array);
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_transform_method,
-                            transformMatrix.obj());
-        break;
-      }
-      case MutatorType::kClipRect: {
-        const DlRect& rect = (*iter)->GetRect();
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_cliprect_method,
-                            rect.GetLeft(),   //
-                            rect.GetTop(),    //
-                            rect.GetRight(),  //
-                            rect.GetBottom());
-        break;
-      }
-      case MutatorType::kClipRRect: {
-        const DlRoundRect& rrect = (*iter)->GetRRect();
-        const DlRect& rect = rrect.GetBounds();
-        const DlRoundingRadii& radii = rrect.GetRadii();
-        SkScalar radiis[8] = {
-            radii.top_left.width,     radii.top_left.height,
-            radii.top_right.width,    radii.top_right.height,
-            radii.bottom_right.width, radii.bottom_right.height,
-            radii.bottom_left.width,  radii.bottom_left.height,
-        };
-        fml::jni::ScopedJavaLocalRef<jfloatArray> radiisArray(
-            env, env->NewFloatArray(8));
-        env->SetFloatArrayRegion(radiisArray.obj(), 0, 8, radiis);
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_cliprrect_method,
-                            rect.GetLeft(),    //
-                            rect.GetTop(),     //
-                            rect.GetRight(),   //
-                            rect.GetBottom(),  //
-                            radiisArray.obj());
-        break;
-      }
-      case MutatorType::kClipRSE: {
-        const DlRoundRect& rrect = (*iter)->GetRSEApproximation();
-        const DlRect& rect = rrect.GetBounds();
-        const DlRoundingRadii& radii = rrect.GetRadii();
-        SkScalar radiis[8] = {
-            radii.top_left.width,     radii.top_left.height,
-            radii.top_right.width,    radii.top_right.height,
-            radii.bottom_right.width, radii.bottom_right.height,
-            radii.bottom_left.width,  radii.bottom_left.height,
-        };
-        fml::jni::ScopedJavaLocalRef<jfloatArray> radiisArray(
-            env, env->NewFloatArray(8));
-        env->SetFloatArrayRegion(radiisArray.obj(), 0, 8, radiis);
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_cliprrect_method,
-                            rect.GetLeft(),    //
-                            rect.GetTop(),     //
-                            rect.GetRight(),   //
-                            rect.GetBottom(),  //
-                            radiisArray.obj());
-        break;
-      }
-      case MutatorType::kOpacity: {
-        float opacity = (*iter)->GetAlphaFloat();
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_opacity_method, opacity);
-        break;
-      }
-      case MutatorType::kClipPath: {
-        auto& dlPath = (*iter)->GetPath();
-        // The layer mutator mechanism should have already caught and
-        // redirected these simplified path cases, which is important because
-        // the conics they generate (in the case of oval and rrect) will
-        // not match the results of an impeller path conversion very closely.
-        FML_DCHECK(!dlPath.IsRect());
-        FML_DCHECK(!dlPath.IsOval());
-        FML_DCHECK(!dlPath.IsRoundRect());
-
-        // Define and populate an Android Path with data from the DlPath
-        AndroidPathReceiver receiver(env);
-        receiver.SetFillType(dlPath.GetFillType());
-
-        // TODO(flar): https://github.com/flutter/flutter/issues/164808
-        // Need to convert the fill type to the Android enum and
-        // call setFillType on the path...
-        dlPath.Dispatch(receiver);
-
-        env->CallVoidMethod(mutatorsStack.obj(),
-                            g_mutators_stack_push_clippath_method,
-                            receiver.Path());
-        break;
-      }
-      // TODO(cyanglaz): Implement other mutators.
-      // https://github.com/flutter/flutter/issues/58426
-      case MutatorType::kBackdropFilter:
-      case MutatorType::kBackdropClipRect:
-      case MutatorType::kBackdropClipRRect:
-      case MutatorType::kBackdropClipRSuperellipse:
-      case MutatorType::kBackdropClipPath:
-        break;
-    }
-    ++iter;
-  }
-
-  env->CallVoidMethod(java_object.obj(), g_on_display_platform_view2_method,
-                      view_id, x, y, width, height, viewWidth, viewHeight,
-                      mutatorsStack.obj());
-
-  FML_CHECK(fml::jni::CheckException(env));
+  DispatchDisplayPlatformView(
+      env, java_object_, g_on_display_platform_view2_method, view_id, x, y,
+      width, height, viewWidth, viewHeight, mutators_stack);
 }
 
 void PlatformViewAndroidJNIImpl::hidePlatformView2(int32_t view_id) {
