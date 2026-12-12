@@ -144,6 +144,12 @@ void EmbedderExternalTextureMetal::OnGrContextDestroyed() {}
 // |flutter::Texture|
 void EmbedderExternalTextureMetal::MarkNewFrameAvailable() {
   last_image_ = nullptr;
+  frame_id_ = NextFrameId();
+}
+
+// |flutter::Texture|
+std::optional<uint64_t> EmbedderExternalTextureMetal::GetFrameId() const {
+  return frame_id_;
 }
 
 // |flutter::Texture|

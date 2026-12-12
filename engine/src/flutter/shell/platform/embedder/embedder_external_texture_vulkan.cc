@@ -486,6 +486,12 @@ void EmbedderExternalTextureVulkan::OnGrContextDestroyed() {
 // |flutter::Texture|
 void EmbedderExternalTextureVulkan::MarkNewFrameAvailable() {
   last_image_ = nullptr;
+  frame_id_ = NextFrameId();
+}
+
+// |flutter::Texture|
+std::optional<uint64_t> EmbedderExternalTextureVulkan::GetFrameId() const {
+  return frame_id_;
 }
 
 // |flutter::Texture|
