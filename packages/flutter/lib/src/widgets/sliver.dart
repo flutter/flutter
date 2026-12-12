@@ -963,6 +963,9 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
             newDelegate.shouldRebuild(oldDelegate))) {
       performRebuild();
     }
+    if (oldDelegate.estimatedChildCount != newDelegate.estimatedChildCount) {
+      renderObject.markNeedsLayout();
+    }
   }
 
   final SplayTreeMap<int, Element?> _childElements = SplayTreeMap<int, Element?>();

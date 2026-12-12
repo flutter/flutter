@@ -1595,6 +1595,40 @@ void main() {
       expect(renderSliver.layoutDimensions.crossAxisExtent, 800.0);
     },
   );
+
+  testWidgets('ListView.builder(itemExtent) updates maxScrollExtent when itemCount changes', (
+    WidgetTester tester,
+  ) async {
+    final count = ValueNotifier<int>(200);
+    final controller = ScrollController();
+    addTearDown(count.dispose);
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ValueListenableBuilder<int>(
+          valueListenable: count,
+          builder: (BuildContext context, int n, Widget? child) => ListView.builder(
+            controller: controller,
+            itemExtent: 30.0,
+            itemCount: n,
+            itemBuilder: (BuildContext context, int i) => Text('row $i $n'),
+          ),
+        ),
+      ),
+    );
+
+    expect(controller.position.maxScrollExtent, 200 * 30.0 - 600.0);
+
+    count.value = 1000;
+    await tester.pump();
+    expect(controller.position.maxScrollExtent, 1000 * 30.0 - 600.0);
+
+    count.value = 100;
+    await tester.pump();
+    expect(controller.position.maxScrollExtent, 100 * 30.0 - 600.0);
+  });
 }
 
 bool isRight(Offset a, Offset b) => b.dx > a.dx;
