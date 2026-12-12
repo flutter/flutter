@@ -4,20 +4,26 @@
 
 package io.flutter.embedding.engine.loader;
 
+import static io.flutter.Build.API_LEVELS;
+
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
+import android.graphics.fonts.Font;
+import android.graphics.fonts.SystemFonts;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import androidx.annotation.VisibleForTesting;
 import io.flutter.BuildConfig;
 import io.flutter.FlutterInjector;
@@ -29,11 +35,16 @@ import io.flutter.util.PathUtils;
 import io.flutter.util.TraceSection;
 import io.flutter.view.VsyncWaiter;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
 
@@ -51,6 +62,10 @@ public class FlutterLoader {
   private static final String DEFAULT_KERNEL_BLOB = "kernel_blob.bin";
   private static final String VMSERVICE_SNAPSHOT_LIBRARY = "libvmservice_snapshot.so";
   private static final String VMSERVICE_SNAPSHOT_KERNEL = "vmservice_snapshot.dill";
+  private static final String UPDATED_SYSTEM_FONTS_XML = "updated_system_fonts.xml";
+  // Matches the file name that starts the text of a <font> element; any <axis> children follow
+  private static final Pattern FONT_FILE_NAME =
+      Pattern.compile("(<font\\b[^>]*(?<!/)>\\s*)([^<\\s]+)");
 
   // The manifest metadata key for engine flags specified via the command line
   // that are injected into the application merged manifest to be loaded here in the
@@ -274,6 +289,21 @@ public class FlutterLoader {
 
                 flutterJNI.updateRefreshRate();
 
+                // Must precede the prefetch below: the font manager reads the XML once
+                if (Build.VERSION.SDK_INT >= API_LEVELS.API_31) {
+                  try (TraceSection fonts = TraceSection.scoped("FlutterLoader#updatedFonts")) {
+                    String updatedFontsXml =
+                        writeUpdatedSystemFontsXml(
+                            appContext,
+                            getAvailableSystemFonts(),
+                            getSystemFontsDir(),
+                            getSystemFontsConfig());
+                    if (updatedFontsXml != null) {
+                      flutterJNI.setUpdatedSystemFontsXml(updatedFontsXml);
+                    }
+                  }
+                }
+
                 // Prefetch the default font manager as soon as possible on a background thread.
                 // It helps to reduce time cost of engine setup that blocks the platform thread.
                 executorService.execute(() -> flutterJNI.prefetchDefaultFontManager());
@@ -291,6 +321,117 @@ public class FlutterLoader {
           };
       initResultFuture = executorService.submit(initTask);
     }
+  }
+
+  @RequiresApi(API_LEVELS.API_31)
+  @VisibleForTesting
+  @Nullable
+  Collection<Font> getAvailableSystemFonts() {
+    // A failure here must not block engine startup; without the list, /system fonts are used
+    // (Robolectric's legacy graphics mode throws NullPointerException in app JVM tests)
+    try {
+      return SystemFonts.getAvailableFonts();
+    } catch (RuntimeException e) {
+      Log.w(TAG, "Could not list system fonts", e);
+      return null;
+    }
+  }
+
+  @VisibleForTesting
+  @NonNull
+  File getSystemFontsDir() {
+    return new File("/system/fonts");
+  }
+
+  // The config Skia's Android font manager reads on API 21+
+  @VisibleForTesting
+  @NonNull
+  File getSystemFontsConfig() {
+    return new File("/system/etc/fonts.xml");
+  }
+
+  /**
+   * Writes a copy of systemFontsConfig whose font entries are absolute paths, pointing at the
+   * /data/fonts file for fonts that replace a file in systemFontsDir (Google Play font updates) and
+   * at systemFontsDir otherwise, so Flutter renders the same glyphs as native views. Returns its
+   * path, or null if no font is updated or a file cannot be read or written.
+   */
+  @RequiresApi(API_LEVELS.API_31)
+  @VisibleForTesting
+  @Nullable
+  static String writeUpdatedSystemFontsXml(
+      @NonNull Context context,
+      @Nullable Collection<Font> fonts,
+      @NonNull File systemFontsDir,
+      @NonNull File systemFontsConfig) {
+    // Keep any existing XML: another process of this app may have just published it
+    if (fonts == null) {
+      return null;
+    }
+    File cacheDir = new File(PathUtils.getCacheDirectory(context));
+    File xmlFile = new File(cacheDir, UPDATED_SYSTEM_FONTS_XML);
+    Map<String, String> updatedFonts = new HashMap<>();
+    // getBuffer() memory-maps the font file; read only the path
+    for (Font font : fonts) {
+      File file = font.getFile();
+      // New named families (e.g. google-sans) also live in /data/fonts but are absent from
+      // fonts.xml; only replacements of a system file can be substituted
+      if (file != null
+          && file.getAbsolutePath().startsWith("/data/fonts/")
+          && new File(systemFontsDir, file.getName()).exists()) {
+        updatedFonts.put(file.getName(), file.getAbsolutePath());
+      }
+    }
+    if (updatedFonts.isEmpty()) {
+      xmlFile.delete();
+      return null;
+    }
+    String config;
+    try {
+      config = new String(Files.readAllBytes(systemFontsConfig.toPath()), StandardCharsets.UTF_8);
+    } catch (IOException | SecurityException e) {
+      Log.w(TAG, "Could not read " + systemFontsConfig, e);
+      return null;
+    }
+    String xml = rewriteFontPaths(config, updatedFonts, systemFontsDir);
+    // A per-call temp file keeps processes of one app from publishing each other's partial
+    // writes; rename atomically replaces any older XML
+    File tmpFile = null;
+    try {
+      tmpFile = File.createTempFile(UPDATED_SYSTEM_FONTS_XML, ".tmp", cacheDir);
+      try (FileOutputStream out = new FileOutputStream(tmpFile)) {
+        out.write(xml.getBytes(StandardCharsets.UTF_8));
+      }
+      if (!tmpFile.renameTo(xmlFile)) {
+        throw new IOException("Could not rename " + tmpFile + " to " + xmlFile);
+      }
+    } catch (IOException e) {
+      if (tmpFile != null) {
+        tmpFile.delete();
+      }
+      Log.w(TAG, "Could not write " + xmlFile, e);
+      return null;
+    }
+    return xmlFile.getAbsolutePath();
+  }
+
+  // Replaces only font file names, so family order, names, languages, variants, fallbackFor,
+  // aliases, and axes stay exactly as in the system config
+  private static String rewriteFontPaths(
+      String config, Map<String, String> updatedFonts, File systemFontsDir) {
+    Matcher matcher = FONT_FILE_NAME.matcher(config);
+    StringBuffer xml = new StringBuffer(config.length() + 8192);
+    while (matcher.find()) {
+      String name = matcher.group(2);
+      String path = updatedFonts.get(new File(name).getName());
+      if (path == null) {
+        path = new File(systemFontsDir, name).getAbsolutePath();
+      }
+      matcher.appendReplacement(
+          xml, Matcher.quoteReplacement(matcher.group(1) + TextUtils.htmlEncode(path)));
+    }
+    matcher.appendTail(xml);
+    return xml.toString();
   }
 
   /**
