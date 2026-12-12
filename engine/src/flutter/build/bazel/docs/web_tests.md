@@ -297,19 +297,25 @@ cases and 247 skipped, 19 minutes of runs. What the suites hold today:
 `bazel query 'tests(//engine/src/flutter/lib/web_ui:tests)'`. Safari and
 Edge (other hosts) stay felt's.
 
-On CI the Firefox suites run this way too: `Linux run firefox suites under
-Bazel` of `ci/builders/linux_web_engine_test.json`, the file felt's
-`dev/generate_builder_json.dart` writes, is one task of the recipe's
+On CI Chrome's and Firefox's suites run this way too: `Linux run chrome
+suites under Bazel` and `Linux run firefox suites under Bazel` of
+`ci/builders/linux_web_engine_test.json`, the file felt's
+`dev/generate_builder_json.dart` writes, are each one task of the recipe's
 tester, `bazel_ci.py test --rbe --prebuilt-engine=web
-//engine/src/flutter/lib/web_ui:firefox_tests` (`ci.md`). It lays the
+//engine/src/flutter/lib/web_ui:<browser>_tests` (`ci.md`). It lays the
 commit's web SDK (`flutter precache --web`), compiles on the RBE workers
 and runs the tests there; the one file that fetches from the web (two
-tests) runs on the bot itself. The step takes no test bundle from the
-file's compile builds and no browser from the recipe. It is Firefox's only
-run: felt's own `Linux run firefox suites` ran beside it for its first
-three presubmits and is gone from the builder file since. Chrome's suites
-and Safari's are felt's own run alone, over the bundles those builds
-compile; Chrome's send their screenshots to Flutter Gold from the bot.
+tests a browser) runs on the bot itself. The step takes no test bundle from
+the file's compile builds and no browser from the recipe. Chrome's task has
+`--screenshots` besides: its tests record their screenshots, and after
+them it sends to Flutter Gold those Gold does not accept already, or all of
+them after a merge ("Screenshots for Flutter Gold", below), with the
+`goldctl` the recipe installs for it as for felt's steps. Firefox's step is
+the browser's only run: felt's own `Linux run firefox suites` ran beside it
+for its first three presubmits and is gone from the builder file since.
+Chrome's runs beside felt's own three steps for the browser, which stay
+until it has run on the bots. Safari's suites are felt's own run alone,
+over the bundles those builds compile.
 
 ## Screenshots: compared with Flutter Gold's baselines
 
