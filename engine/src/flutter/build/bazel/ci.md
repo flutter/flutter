@@ -647,7 +647,13 @@ processors with 64 GB; an account that can make symbolic links, hard links
 and junctions, and long paths enabled; an MSYS bash, no Java, no `cl.exe`
 on `PATH`; git with `core.symlinks=false`, and `.bazelrc`, `MODULE.bazel`
 and the shell scripts with CRLF line ends (the repository's
-`.gitattributes` says `text=auto`), which a port has to settle. GN's
+`.gitattributes` said `text=auto` and no more of them). With such line
+ends -- tried on Linux, in a checkout made with `core.eol=crlf` -- loading
+and analysis work, Bazel rewrites `MODULE.bazel.lock` (it records a digest
+of the Starlark files, which is another for a CRLF file), and every test
+whose launcher is written from Starlark text, or runs a checked-in script,
+fails at its first line; so `.gitattributes` now pins LF for the Bazel
+build's files and for the engine's shell scripts. GN's
 build: the Visual Studio package with MSVC 14.34 and the Windows SDK
 10.0.22621, which the compiles reach through `/winsysroot` and the links
 through an environment file; 1,544 GN targets in 208 packages, of which
