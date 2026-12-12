@@ -43,6 +43,13 @@ class RecordingRenderPass : public RenderPass {
   bool SetVertexBuffer(VertexBuffer buffer) override;
 
   // |RenderPass|
+  bool SetVertexBuffer(BufferView vertex_buffers[],
+                       size_t vertex_buffer_count) override;
+
+  // |RenderPass|
+  void SetElementCount(size_t count) override;
+
+  // |RenderPass|
   absl::Status Draw() override;
 
   bool BindResource(ShaderStage stage,

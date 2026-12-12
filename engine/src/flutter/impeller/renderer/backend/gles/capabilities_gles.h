@@ -129,6 +129,9 @@ class CapabilitiesGLES final
   bool SupportsVertexFormat(VertexAttributeFormat format) const override;
 
   // |Capabilities|
+  size_t GetMaxInstancedVertexAttributes() const override;
+
+  // |Capabilities|
   bool SupportsOffscreenMSAA() const override;
 
   // |Capabilities|
@@ -226,6 +229,7 @@ class CapabilitiesGLES final
   bool supports_texture_compression_astc_hdr_ = false;
   bool supports_float16_formats_ = false;
   uint32_t max_sampler_anisotropy_ = 1;
+  size_t max_instanced_vertex_attributes_ = 0;
   int32_t max_shader_compiler_threads_ = 0;
   PixelFormat default_glyph_atlas_format_ = PixelFormat::kUnknown;
   VertexFormatSupportGLES vertex_format_support_;

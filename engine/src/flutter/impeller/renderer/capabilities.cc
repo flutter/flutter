@@ -15,6 +15,10 @@ size_t Capabilities::GetMinimumStorageBufferAlignment() const {
   return GetMinimumUniformAlignment();
 }
 
+size_t Capabilities::GetMaxInstancedVertexAttributes() const {
+  return 16u;
+}
+
 class StandardCapabilities final : public Capabilities {
  public:
   // |Capabilities|
