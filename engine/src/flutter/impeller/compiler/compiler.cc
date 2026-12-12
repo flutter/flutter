@@ -548,6 +548,12 @@ Compiler::Compiler(const std::shared_ptr<const fml::Mapping>& source_mapping,
         spirv_options.macro_definitions.push_back(
             "IMPELLER_OPENGLES_UNFLIPPED_DEPRECATED");
       }
+      if (source_options.target_platform ==
+          TargetPlatform::kRuntimeStageGLES3) {
+        // Matches the define used when compiling the entity shaders for GLES3
+        // (see impeller/tools/shaders_gles.gni).
+        spirv_options.macro_definitions.push_back("IMPELLER_TARGET_OPENGLES3");
+      }
     } break;
     case TargetPlatform::kSkSL: {
       SPIRVCompilerTargetEnv target;

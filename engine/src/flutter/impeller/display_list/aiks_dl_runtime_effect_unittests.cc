@@ -611,6 +611,85 @@ TEST_P(AiksTest, RuntimeEffectImageFilterRotated) {
   ASSERT_TRUE(OpenPlaygroundHere(callback));
 }
 
+// Demonstrates `FlutterContentCoord()` and `FlutterContentSize()` with a
+// runtime effect image filter applied to content that is scrolled within a
+// clip. See https://github.com/flutter/flutter/issues/185175 .
+//
+// When the content is clipped enough, the save layer only allocates a texture
+// for the visible portion of the content, so `FlutterFragCoord()` and the size
+// uniform describe the visible portion. With "Use FlutterContentCoord()"
+// unchecked, the effect (gradient, stripes and border) squashes into the
+// visible region as the content scrolls. When checked, the effect stays
+// attached to the content.
+TEST_P(AiksTest, RuntimeEffectFilterContentCoordScrolling) {
+  auto runtime_stages_result =
+      OpenAssetAsRuntimeStage("runtime_stage_filter_content_coord.frag.iplr");
+  ABSL_ASSERT_OK(runtime_stages_result);
+  std::shared_ptr<RuntimeStage> runtime_stage =
+      runtime_stages_result.value()[GetRuntimeStageBackend()];
+  ASSERT_TRUE(runtime_stage);
+  ASSERT_TRUE(runtime_stage->IsDirty());
+  sk_sp<DlRuntimeEffect> runtime_effect =
+      DlRuntimeEffectImpeller::Make(runtime_stage);
+
+  auto image = DlImageImpeller::Make(CreateTextureForFixture("kalimba.jpg"));
+  const DlRect viewport = DlRect::MakeXYWH(100, 100, 500, 400);
+  const DlRect content = DlRect::MakeWH(500, 800);
+
+  Scalar scroll = 450;
+  bool use_content_coord = true;
+
+  auto callback = [&]() -> sk_sp<DisplayList> {
+    if (IsPlaygroundEnabled()) {
+      ImGui::Begin("Controls", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+      ImGui::SliderFloat("scroll", &scroll, -viewport.GetHeight(),
+                         content.GetHeight());
+      ImGui::Checkbox("Use FlutterContentCoord()", &use_content_coord);
+      ImGui::End();
+    }
+
+    struct FragUniforms {
+      Size size;  // Set by the engine.
+      Scalar use_content_coord;
+    } frag_uniforms = {.size = Size(),
+                       .use_content_coord = use_content_coord ? 1.0f : 0.0f};
+    auto uniform_data = std::make_shared<std::vector<uint8_t>>();
+    uniform_data->resize(sizeof(FragUniforms));
+    memcpy(uniform_data->data(), &frag_uniforms, sizeof(FragUniforms));
+    std::vector<std::shared_ptr<DlColorSource>> sampler_inputs = {nullptr};
+    auto runtime_filter = DlImageFilter::MakeRuntimeEffect(
+        runtime_effect, sampler_inputs, uniform_data);
+
+    DisplayListBuilder builder;
+    DlPaint background;
+    background.setColor(DlColor(1.0, 0.1, 0.1, 0.1, DlColorSpace::kSRGB));
+    builder.DrawPaint(background);
+
+    // Outline the scrolling viewport.
+    DlPaint outline;
+    outline.setColor(DlColor::kWhite());
+    outline.setDrawStyle(DlDrawStyle::kStroke);
+    outline.setStrokeWidth(2);
+    builder.DrawRect(viewport.Expand(2, 2), outline);
+
+    builder.Save();
+    builder.ClipRect(viewport);
+    builder.Translate(viewport.GetX(), viewport.GetY() - scroll);
+
+    DlPaint layer_paint;
+    layer_paint.setImageFilter(runtime_filter);
+    builder.SaveLayer(std::nullopt, &layer_paint);
+    builder.DrawImageRect(image, DlRect::MakeSize(image->GetBounds().GetSize()),
+                          content, DlImageSampling::kLinear);
+    builder.Restore();
+
+    builder.Restore();
+    return builder.Build();
+  };
+
+  ASSERT_TRUE(OpenPlaygroundHere(callback));
+}
+
 TEST_P(AiksTest, RuntimeEffectVectorArray) {
   constexpr float kDimension = 400.0f;
   struct FragUniforms {
