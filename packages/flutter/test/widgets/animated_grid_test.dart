@@ -743,6 +743,86 @@ void main() {
     );
     await tester.pump();
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/63185.
+  testWidgets('AnimatedGrid keeps the State of keyed items after a removed item', (
+    WidgetTester tester,
+  ) async {
+    const removeDuration = Duration(milliseconds: 100);
+    final items = <int>[0, 1, 2];
+    final gridKey = GlobalKey<AnimatedGridState>();
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnimatedGrid(
+          key: gridKey,
+          initialItemCount: items.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2),
+          itemBuilder: _keyedItemBuilder(items),
+          findChildIndexCallback: _findIndexIn(items),
+        ),
+      ),
+    );
+
+    final State stateOfItem1 = _stateOfItem(tester, 1);
+    final State stateOfItem2 = _stateOfItem(tester, 2);
+
+    final int removedItem = items.removeAt(0);
+    gridKey.currentState!.removeItem(
+      0,
+      _keyedRemovedItemBuilder(removedItem),
+      duration: removeDuration,
+    );
+    await tester.pump();
+    // An animation only completes on the first frame after its duration.
+    await tester.pump(removeDuration + const Duration(milliseconds: 1));
+
+    expect(find.byKey(ValueKey<int>(removedItem)), findsNothing);
+    // Item 1 has moved into the first cell of the grid.
+    expect(tester.getTopLeft(find.byKey(const ValueKey<int>(1))), Offset.zero);
+    expect(_stateOfItem(tester, 1), same(stateOfItem1));
+    expect(_stateOfItem(tester, 2), same(stateOfItem2));
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/63185.
+  testWidgets('AnimatedGrid keeps the State of keyed items after an inserted item', (
+    WidgetTester tester,
+  ) async {
+    const insertDuration = Duration(milliseconds: 100);
+    const insertedItem = 3;
+    final items = <int>[0, 1, 2];
+    final gridKey = GlobalKey<AnimatedGridState>();
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnimatedGrid(
+          key: gridKey,
+          initialItemCount: items.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2),
+          itemBuilder: _keyedItemBuilder(items),
+          findChildIndexCallback: _findIndexIn(items),
+        ),
+      ),
+    );
+
+    final State stateOfItem0 = _stateOfItem(tester, 0);
+    final State stateOfItem1 = _stateOfItem(tester, 1);
+    final State stateOfItem2 = _stateOfItem(tester, 2);
+
+    items.insert(0, insertedItem);
+    gridKey.currentState!.insertItem(0, duration: insertDuration);
+    await tester.pump();
+    // An animation only completes on the first frame after its duration.
+    await tester.pump(insertDuration + const Duration(milliseconds: 1));
+
+    // The inserted item has taken the first cell of the grid.
+    expect(tester.getTopLeft(find.byKey(const ValueKey<int>(insertedItem))), Offset.zero);
+    expect(_stateOfItem(tester, 0), same(stateOfItem0));
+    expect(_stateOfItem(tester, 1), same(stateOfItem1));
+    expect(_stateOfItem(tester, 2), same(stateOfItem2));
+  });
 }
 
 class _StatefulListItem extends StatefulWidget {
@@ -761,4 +841,32 @@ class _StatefulListItemState extends State<_StatefulListItem> {
   Widget build(BuildContext context) {
     return Text('item $number');
   }
+}
+
+// Builds a keyed [_StatefulListItem] for the item at the given index of `items`.
+AnimatedItemBuilder _keyedItemBuilder(List<int> items) {
+  return (BuildContext context, int index, Animation<double> animation) {
+    return _StatefulListItem(key: ValueKey<int>(items[index]), index: items[index]);
+  };
+}
+
+// Builds the keyed [_StatefulListItem] for `item` while it animates out.
+AnimatedRemovedItemBuilder _keyedRemovedItemBuilder(int item) {
+  return (BuildContext context, Animation<double> animation) {
+    return _StatefulListItem(key: ValueKey<int>(item), index: item);
+  };
+}
+
+// Returns a callback that maps the key of a [_StatefulListItem] to the index
+// of its item in `items`, or to null if that item is no longer in `items`.
+ChildIndexGetter _findIndexIn(List<int> items) {
+  return (Key key) {
+    final int index = items.indexOf((key as ValueKey<int>).value);
+    return index == -1 ? null : index;
+  };
+}
+
+// The [State] of the [_StatefulListItem] that was built for `item`.
+State _stateOfItem(WidgetTester tester, int item) {
+  return tester.state(find.byKey(ValueKey<int>(item)));
 }
