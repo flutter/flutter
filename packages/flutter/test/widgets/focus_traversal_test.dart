@@ -2412,6 +2412,196 @@ void main() {
       expect(nodes[3].hasPrimaryFocus, isTrue);
     });
 
+    testWidgets('Queued traversal continues within a nested focus scope', (
+      WidgetTester tester,
+    ) async {
+      final nodes = List<FocusNode>.generate(4, (_) => FocusNode());
+      for (final node in nodes) {
+        addTearDown(node.dispose);
+      }
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Center(
+            child: SizedBox(
+              height: 300,
+              child: ListView.builder(
+                cacheExtent: 0,
+                itemExtent: 100,
+                itemCount: 8,
+                itemBuilder: (BuildContext context, int index) {
+                  if (index == 2) {
+                    return Focus(focusNode: nodes[0], child: const SizedBox.expand());
+                  }
+                  if (index == 3) {
+                    return FocusScope(
+                      child: Column(
+                        children: <Widget>[
+                          for (final FocusNode node in nodes.skip(1))
+                            Focus(focusNode: node, child: const SizedBox(height: 30)),
+                        ],
+                      ),
+                    );
+                  }
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      nodes[0].requestFocus();
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      }
+      await tester.pumpAndSettle();
+      expect(nodes[3].hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('Queued traversal continues after leaving a parentScope edge', (
+      WidgetTester tester,
+    ) async {
+      final nodes = List<FocusNode>.generate(3, (_) => FocusNode());
+      final innerScope = FocusScopeNode(traversalEdgeBehavior: TraversalEdgeBehavior.parentScope);
+      addTearDown(innerScope.dispose);
+      for (final node in nodes) {
+        addTearDown(node.dispose);
+      }
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: FocusScope(
+            child: Column(
+              children: <Widget>[
+                FocusScope(
+                  node: innerScope,
+                  child: SizedBox(
+                    height: 300,
+                    child: ListView.builder(
+                      cacheExtent: 0,
+                      itemExtent: 100,
+                      itemCount: 6,
+                      itemBuilder: (BuildContext context, int index) => index == 2
+                          ? Focus(focusNode: nodes[0], child: const SizedBox.expand())
+                          : const SizedBox.expand(),
+                    ),
+                  ),
+                ),
+                Focus(focusNode: nodes[1], child: const SizedBox(height: 40)),
+                Focus(focusNode: nodes[2], child: const SizedBox(height: 40)),
+              ],
+            ),
+          ),
+        ),
+      );
+      nodes[0].requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(nodes[2].hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('A full traversal queue replays every request in order', (
+      WidgetTester tester,
+    ) async {
+      final nodes = List<FocusNode>.generate(34, (_) => FocusNode());
+      final visited = <int>[];
+      for (var i = 0; i < nodes.length; i++) {
+        final index = i;
+        nodes[i].addListener(() {
+          if (nodes[index].hasPrimaryFocus) {
+            visited.add(index);
+          }
+        });
+        addTearDown(nodes[i].dispose);
+      }
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: Center(
+            child: SizedBox(
+              height: 300,
+              child: ListView.builder(
+                cacheExtent: 0,
+                itemExtent: 100,
+                itemCount: 8,
+                itemBuilder: (BuildContext context, int index) {
+                  if (index == 2) {
+                    return Focus(focusNode: nodes[0], child: const SizedBox.expand());
+                  }
+                  if (index == 3) {
+                    return Column(
+                      children: <Widget>[
+                        for (final FocusNode node in nodes.skip(1))
+                          Focus(focusNode: node, child: const SizedBox(height: 3)),
+                      ],
+                    );
+                  }
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      nodes[0].requestFocus();
+      await tester.pump();
+      for (var i = 0; i < 33; i++) {
+        expect(nodes[0].nextFocus(), isTrue);
+      }
+      await tester.pumpAndSettle();
+      expect(visited, List<int>.generate(34, (int i) => i));
+    });
+
+    for (final behavior in <TraversalEdgeBehavior>[
+      TraversalEdgeBehavior.stop,
+      TraversalEdgeBehavior.leaveFlutterView,
+    ]) {
+      testWidgets('Changed $behavior still permits an existing next node', (
+        WidgetTester tester,
+      ) async {
+        final scope = FocusScopeNode();
+        final nodes = List<FocusNode>.generate(3, (_) => FocusNode());
+        addTearDown(scope.dispose);
+        for (final node in nodes) {
+          addTearDown(node.dispose);
+        }
+        var called = false;
+        nodes[1].addListener(() {
+          if (nodes[1].hasPrimaryFocus && !called) {
+            called = true;
+            scope.traversalEdgeBehavior = behavior;
+            expect(nodes[1].nextFocus(), isTrue);
+          }
+        });
+        await tester.pumpWidget(
+          TestWidgetsApp(
+            home: FocusScope(
+              node: scope,
+              child: Center(
+                child: SizedBox(
+                  height: 300,
+                  child: ListView.builder(
+                    cacheExtent: 0,
+                    itemExtent: 100,
+                    itemCount: 8,
+                    itemBuilder: (BuildContext context, int index) => index >= 2 && index <= 4
+                        ? Focus(focusNode: nodes[index - 2], child: const SizedBox.expand())
+                        : const SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        nodes[0].requestFocus();
+        await tester.pump();
+        expect(nodes[0].nextFocus(), isTrue);
+        await tester.pumpAndSettle();
+        expect(called, isTrue);
+        expect(nodes[2].hasPrimaryFocus, isTrue);
+      });
+    }
+
     testWidgets('Backward traversal crosses multiple screens without focusable items', (
       WidgetTester tester,
     ) async {

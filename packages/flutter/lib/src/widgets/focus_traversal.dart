@@ -202,6 +202,7 @@ abstract class FocusTraversalPolicy with Diagnosticable {
   final TraversalRequestFocusCallback requestFocusCallback;
 
   static final Expando<_TraversalScan> _traversalScans = Expando<_TraversalScan>();
+  static _TraversalScan? _replayingScan;
 
   /// The default value for [requestFocusCallback].
   /// Requests focus from `node` and ensures the node is visible
@@ -267,10 +268,8 @@ abstract class FocusTraversalPolicy with Diagnosticable {
       }
     }
     final bool nodeHadPrimaryFocus = node.hasPrimaryFocus;
-    final FocusScopeNode? nearestScope = node.nearestScope;
-    final _TraversalScan? replay = nearestScope == null ? null : _traversalScans[nearestScope];
-    if (replay?._dispatching == true) {
-      replay!._expected = node;
+    if (_replayingScan?._dispatching == true) {
+      _replayingScan!._expected = node;
     }
     requestFocusCallback(
       node,
@@ -634,10 +633,12 @@ abstract class FocusTraversalPolicy with Diagnosticable {
       if (nearestScope.traversalEdgeBehavior == TraversalEdgeBehavior.stop ||
           nearestScope.traversalEdgeBehavior == TraversalEdgeBehavior.leaveFlutterView) {
         scan.cancel();
-        if (nearestScope.traversalEdgeBehavior == TraversalEdgeBehavior.leaveFlutterView) {
-          currentNode.unfocus();
+        if (!scan._finishing) {
+          if (nearestScope.traversalEdgeBehavior == TraversalEdgeBehavior.leaveFlutterView) {
+            currentNode.unfocus();
+          }
+          return false;
         }
-        return false;
       }
       if (scan.isPending(currentNode) || scan.isValid) {
         if (!scan._awaitingFrame && !scan._finishing) {
@@ -1032,10 +1033,20 @@ class _TraversalScan {
       _dispatching = true;
       _jumping = true;
       _jumpNotifications = 0;
-      final bool moved = direction ? current.nextFocus() : current.previousFocus();
-      _jumping = false;
-      _dispatching = false;
-      final _TraversalScan? next = FocusTraversalPolicy._traversalScans[scope];
+      final _TraversalScan? previousReplay = FocusTraversalPolicy._replayingScan;
+      FocusTraversalPolicy._replayingScan = this;
+      late final bool moved;
+      try {
+        moved = direction ? current.nextFocus() : current.previousFocus();
+      } finally {
+        FocusTraversalPolicy._replayingScan = previousReplay;
+        _jumping = false;
+        _dispatching = false;
+      }
+      final FocusScopeNode? currentScope = current.nearestScope;
+      final _TraversalScan? next =
+          (currentScope == null ? null : FocusTraversalPolicy._traversalScans[currentScope]) ??
+          FocusTraversalPolicy._traversalScans[scope];
       if (!identical(next, this)) {
         if (_active && next != null) {
           next._queued.addAll(_queued);
@@ -1215,8 +1226,22 @@ class _TraversalScan {
       if (scope.traversalEdgeBehavior == TraversalEdgeBehavior.parentScope) {
         final FocusScopeNode? parent = scope.enclosingScope;
         if (parent != null && parent != FocusManager.instance.rootScope) {
-          cancel();
-          forward ? parent.nextFocus() : parent.previousFocus();
+          _finishing = true;
+          _dispatching = true;
+          final _TraversalScan? previousReplay = FocusTraversalPolicy._replayingScan;
+          FocusTraversalPolicy._replayingScan = this;
+          late final bool moved;
+          try {
+            moved = forward ? parent.nextFocus() : parent.previousFocus();
+          } finally {
+            FocusTraversalPolicy._replayingScan = previousReplay;
+            _dispatching = false;
+          }
+          if (_active && moved && _expected != null) {
+            _scheduleReplay();
+          } else {
+            cancel();
+          }
           return;
         }
       }
@@ -1238,9 +1263,16 @@ class _TraversalScan {
           _dispatching = true;
           _jumping = true;
           _jumpNotifications = 0;
-          final bool moved = policy._moveFocus(scope, forward: forward, allowScroll: false);
-          _jumping = false;
-          _dispatching = false;
+          final _TraversalScan? previousReplay = FocusTraversalPolicy._replayingScan;
+          FocusTraversalPolicy._replayingScan = this;
+          late final bool moved;
+          try {
+            moved = policy._moveFocus(scope, forward: forward, allowScroll: false);
+          } finally {
+            FocusTraversalPolicy._replayingScan = previousReplay;
+            _jumping = false;
+            _dispatching = false;
+          }
           if (_active && moved && _expected != null) {
             _scheduleReplay();
           } else {
