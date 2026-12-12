@@ -36,17 +36,17 @@ class PluginTest {
     this.pluginCreateEnvironment,
     this.appCreateEnvironment,
     this.dartOnlyPlugin = false,
-    this.template = 'plugin',
+    this.ffiPlugin = false,
     this.cocoapodsTransitiveFlutterDependency = false,
     this.testPlugin = true,
-  });
+  }) : assert(!(dartOnlyPlugin && ffiPlugin));
 
   final String buildTarget;
   final List<String> options;
   final Map<String, String>? pluginCreateEnvironment;
   final Map<String, String>? appCreateEnvironment;
   final bool dartOnlyPlugin;
-  final String template;
+  final bool ffiPlugin;
   final bool cocoapodsTransitiveFlutterDependency;
 
   /// Whether to test the plugin itself before building the app that uses it.
@@ -57,17 +57,23 @@ class PluginTest {
     // FFI plugins do not have support for `flutter test`.
     // `flutter test` does not do a native build.
     // Supporting `flutter test` would require invoking a native build.
-    final runFlutterTest = template != 'plugin_ffi';
+    final bool runFlutterTest = !ffiPlugin;
     try {
-      section('Create plugin');
-      final _FlutterProject plugin = await _FlutterProject.create(
-        tempDir,
-        options,
-        buildTarget,
-        name: 'plugintest',
-        template: template,
-        environment: pluginCreateEnvironment,
-      );
+      final _FlutterProject plugin;
+      if (ffiPlugin) {
+        section('Copy FFI plugin fixture');
+        plugin = _FlutterProject.copyFfiPluginFixture(tempDir);
+      } else {
+        section('Create plugin');
+        plugin = await _FlutterProject.create(
+          tempDir,
+          options,
+          buildTarget,
+          name: 'plugintest',
+          template: 'plugin',
+          environment: pluginCreateEnvironment,
+        );
+      }
       if (dartOnlyPlugin) {
         await plugin.convertDefaultPluginToDartPlugin();
       }
@@ -105,7 +111,7 @@ class PluginTest {
         }
 
         section('Add plugins');
-        await app.addPlugin('plugintest', pluginPath: path.join('..', 'plugintest'));
+        await app.addPlugin(plugin.name, pluginPath: path.join('..', plugin.name));
         await app.addPlugin('path_provider');
         section('Build app');
         await app.build(buildTarget, validateNativeBuildProject: !dartOnlyPlugin);
@@ -331,6 +337,21 @@ class $dartPluginClass {
           throw TaskResult.failure('Platform unit tests failed');
         }
     }
+  }
+
+  static _FlutterProject copyFfiPluginFixture(Directory directory) {
+    final source = Directory(
+      path.join(flutterDirectory.path, 'dev', 'integration_tests', 'ffi_plugin'),
+    );
+    final project = _FlutterProject(directory, 'ffi_plugin');
+    recursiveCopy(source, Directory(project.rootPath));
+    final File pubspec = project.pubspecFile;
+    final String content = pubspec.readAsStringSync().replaceAll(
+      RegExp(r'^resolution: workspace\r?\n', multiLine: true),
+      '',
+    );
+    pubspec.writeAsStringSync(content, flush: true);
+    return project;
   }
 
   static Future<_FlutterProject> create(

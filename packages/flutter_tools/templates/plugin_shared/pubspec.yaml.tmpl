@@ -23,10 +23,6 @@ dependencies:
   plugin_platform_interface: ^2.0.2
 
 dev_dependencies:
-{{#withFfi}}
-  ffi: ^2.1.3
-  ffigen: ^23.0.0
-{{/withFfi}}
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
@@ -45,46 +41,8 @@ flutter:
   # using method channels.
   # The Android 'package' specifies package in which the registered class is.
   # This is required for using method channels on Android.
-  # The 'ffiPlugin' specifies that native code should be built and bundled.
-  # This is required for using `dart:ffi`.
   # All these are used by the tooling to maintain consistency when
   # adding or updating assets for this project.
-{{#withFfiPluginHook}}
-  #
-  # Please refer to README.md for a detailed explanation.
-  plugin:
-    platforms:
-{{#no_platforms}}
-    # This FFI plugin project was generated without specifying any
-    # platforms with the `--platform` argument. If you see the `some_platform` map below, remove it and
-    # then add platforms following the instruction here:
-    # https://flutter.dev/to/pubspec-plugin-platforms
-    # -------------------
-      some_platform:
-        ffiPlugin: true
-    # -------------------
-{{/no_platforms}}
-{{#android}}
-      android:
-        ffiPlugin: true
-{{/android}}
-{{#ios}}
-      ios:
-        ffiPlugin: true
-{{/ios}}
-{{#linux}}
-      linux:
-        ffiPlugin: true
-{{/linux}}
-{{#macos}}
-      macos:
-        ffiPlugin: true
-{{/macos}}
-{{#windows}}
-      windows:
-        ffiPlugin: true
-{{/windows}}
-{{/withFfiPluginHook}}
 {{#withPlatformChannelPluginHook}}
   plugin:
     platforms:
