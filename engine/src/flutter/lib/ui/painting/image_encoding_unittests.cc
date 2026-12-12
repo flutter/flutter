@@ -23,8 +23,13 @@
 #include "gtest/gtest.h"
 
 #if IMPELLER_SUPPORTS_RENDERING
+#include "flutter/display_list/dl_builder.h"
+#include "flutter/impeller/display_list/dl_image_impeller.h"
+#include "flutter/lib/ui/painting/display_list_deferred_image_gpu_impeller.h"
 #include "flutter/lib/ui/painting/image_encoding_impeller.h"
+#include "flutter/lib/ui/painting/pixel_deferred_image_gpu_impeller.h"
 #include "impeller/renderer/testing/mocks.h"
+#include "third_party/skia/include/core/SkSurface.h"
 #endif  // IMPELLER_SUPPORTS_RENDERING
 
 // CREATE_NATIVE_ENTRY is leaky by design
@@ -200,7 +205,7 @@ using ::testing::InvokeArgument;
 using ::testing::Return;
 
 namespace {
-std::shared_ptr<impeller::Context> MakeConvertDlImageToSkImageContext(
+std::shared_ptr<MockImpellerContext> MakeConvertDlImageToSkImageContext(
     std::vector<uint8_t>& buffer) {
   auto context = std::make_shared<MockImpellerContext>();
   auto command_buffer = std::make_shared<MockCommandBuffer>(context);
@@ -487,6 +492,83 @@ TEST_F(ShellTest, EncodeImageFailsWithoutGPUImpeller) {
 
   message_latch.Wait();
   DestroyShell(std::move(shell), task_runners);
+}
+
+namespace {
+
+std::shared_ptr<MockTexture> MakeReadbackTexture() {
+  impeller::TextureDescriptor desc;
+  desc.size = {2, 3};
+  desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+  auto texture = std::make_shared<MockTexture>(desc);
+  EXPECT_CALL(*texture, GetSize).WillRepeatedly(Return(desc.size));
+  return texture;
+}
+
+void ExpectReadbackWithoutFallback(
+    const sk_sp<DlImage>& image,
+    impeller::Context::BackendType backend,
+    const fml::TaskRunnerAffineWeakPtr<SnapshotDelegate>& delegate = {}) {
+  std::vector<uint8_t> pixels(2 * 3 * 4);
+  auto context = MakeConvertDlImageToSkImageContext(pixels);
+  ON_CALL(*context, GetBackendType).WillByDefault(Return(backend));
+  EXPECT_CALL(*context, IsValid).Times(0);
+  bool did_call = false;
+  ImageEncodingImpeller::ConvertDlImageToSkImage(
+      image,
+      [&did_call](const absl::StatusOr<sk_sp<SkImage>>& result) {
+        did_call = true;
+        ASSERT_TRUE(result.ok()) << result.status();
+        ASSERT_TRUE(result.value());
+        EXPECT_EQ(result.value()->dimensions(), SkISize::Make(2, 3));
+      },
+      delegate, context);
+  EXPECT_TRUE(did_call);
+}
+
+}  // namespace
+
+TEST(ImageEncodingImpellerTest, ReadsExistingTextureWithoutAiksContext) {
+  constexpr auto backend = impeller::Context::BackendType::kVulkan;
+  auto texture = MakeReadbackTexture();
+  ExpectReadbackWithoutFallback(impeller::DlImageImpeller::Make(texture),
+                                backend);
+
+  fml::Thread raster_thread("raster");
+  auto raster_runner = raster_thread.GetTaskRunner();
+  PostTaskSync(raster_runner, [&] {
+    MockSnapshotDelegate delegate;
+    EXPECT_CALL(delegate, GetAiksContext).Times(0);
+    EXPECT_CALL(delegate, MakeRenderContextCurrent)
+        .WillRepeatedly(Return(true));
+    EXPECT_CALL(delegate, MakeImpellerSnapshotSync(_, _, _))
+        .WillOnce(Return(texture));
+    EXPECT_CALL(delegate, MakeImpellerTextureImage(_, _))
+        .WillOnce(Return(texture));
+
+    DisplayListBuilder builder;
+    auto display_list_image = DlDeferredImageGPUImpeller::Make(
+        builder.Build(), DlISize(2, 3), SnapshotPixelFormat::kDontCare,
+        delegate.GetWeakPtr(), raster_runner);
+    ExpectReadbackWithoutFallback(display_list_image, backend,
+                                  delegate.GetWeakPtr());
+
+    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(2, 3));
+    ASSERT_TRUE(surface);
+    auto pixel_image = PixelDeferredImageGPUImpeller::Make(
+        surface->makeImageSnapshot(), delegate.GetWeakPtr(), raster_runner);
+    ExpectReadbackWithoutFallback(pixel_image, backend, delegate.GetWeakPtr());
+  });
+}
+
+TEST(ImageEncodingImpellerTest,
+     OpenGLESUsesDelegateAiksContextForExistingTexture) {
+  MockSnapshotDelegate delegate;
+  EXPECT_CALL(delegate, GetAiksContext).WillOnce(Return(nullptr));
+  EXPECT_CALL(delegate, MakeRenderContextCurrent).WillOnce(Return(true));
+  ExpectReadbackWithoutFallback(
+      impeller::DlImageImpeller::Make(MakeReadbackTexture()),
+      impeller::Context::BackendType::kOpenGLES, delegate.GetWeakPtr());
 }
 
 TEST(ImageEncodingImpellerTest, ConvertDlImageToSkImage16Float) {

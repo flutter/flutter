@@ -41,6 +41,10 @@ class DlDeferredImageGPUImpeller final : public impeller::DlImageImpeller {
   ~DlDeferredImageGPUImpeller() override;
 
   // |DlImageImpeller|
+  std::shared_ptr<impeller::Texture> GetExistingImpellerTexture()
+      const override;
+
+  // |DlImageImpeller|
   std::shared_ptr<impeller::Texture> GetImpellerTexture(
       impeller::ContentContext& renderer) const override;
 
