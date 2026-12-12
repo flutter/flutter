@@ -4105,6 +4105,41 @@ void _testBallisticCoordination() {
     });
   }
 
+  testWidgets('A shrinking body keeps the header closed while recovering during a reverse fling', (
+    WidgetTester tester,
+  ) async {
+    final key = GlobalKey<NestedScrollViewState>();
+    Widget fixture(int items) => _buildBallisticGroupTestWidget(
+      key,
+      firstItems: items,
+      firstPhysics: const BouncingScrollPhysics(),
+    );
+    await tester.pumpWidget(fixture(50));
+    final ScrollPosition outer = key.currentState!.outerController.position;
+    final List<ScrollPosition> bodies = key.currentState!.innerController.positions.toList();
+    final ScrollPosition recovering = bodies.first;
+    outer.jumpTo(outer.maxScrollExtent);
+    await tester.pumpAndSettle();
+    final double originalEnd = recovering.maxScrollExtent;
+    recovering.setPixels(originalEnd + 120);
+    bodies.last.setPixels(450);
+    _flingBallisticBody(bodies.last, -1000);
+    await tester.pump();
+
+    // Shrink the list on the frame it reaches its old end, so it must spring back again.
+    await tester.pumpWidget(fixture(40), duration: const Duration(seconds: 1));
+    expect(recovering.pixels, originalEnd);
+    expect(bodies.last.pixels, greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(recovering.outOfRange, isTrue);
+    expect(recovering.activity!.velocity, isNegative);
+    expect(bodies.last.pixels, bodies.last.minScrollExtent);
+    expect(outer.pixels, outer.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(recovering.pixels, recovering.maxScrollExtent);
+    expect(outer.pixels, outer.maxScrollExtent);
+  });
+
   testWidgets('A growing body continues its recovery velocity while its peer moves the header', (
     WidgetTester tester,
   ) async {
@@ -4395,6 +4430,68 @@ void _testBallisticCoordination() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Replacing the collapsing header physics releases both bodies at the same time', (
+    WidgetTester tester,
+  ) async {
+    final key = GlobalKey<NestedScrollViewState>();
+    Widget fixture(ScrollPhysics physics) => _buildBallisticGroupTestWidget(
+      key,
+      outerPhysics: physics,
+      firstPhysics: const BouncingScrollPhysics(),
+    );
+    await tester.pumpWidget(fixture(const BouncingScrollPhysics()));
+    final ScrollPosition outer = key.currentState!.outerController.position;
+    final List<ScrollPosition> bodies = key.currentState!.innerController.positions.toList();
+    _flingBallisticBody(bodies.first, 1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 64));
+    final double collapsed = outer.pixels;
+    expect(collapsed, inExclusiveRange(0, outer.maxScrollExtent));
+    expect(bodies.map((body) => body.pixels), <double>[0, 0]);
+
+    await tester.pumpWidget(fixture(const _NoBallisticPhysics()));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(key.currentState!.outerController.position.pixels, collapsed);
+    expect(bodies.first.pixels, inExclusiveRange(0, 16));
+    expect(bodies.last.pixels, closeTo(bodies.first.pixels, .001));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Replacing the physics of a body that stopped short does not restart it', (
+    WidgetTester tester,
+  ) async {
+    final key = GlobalKey<NestedScrollViewState>();
+    await tester.pumpWidget(
+      _buildBallisticGroupTestWidget(key, firstPhysics: const _TimedPhysics(.05)),
+    );
+    final ScrollPosition outer = key.currentState!.outerController.position;
+    final List<ScrollPosition> bodies = key.currentState!.innerController.positions.toList();
+    outer.jumpTo(outer.maxScrollExtent);
+    for (final body in bodies) {
+      body.setPixels(400);
+    }
+    _flingBallisticBody(bodies.last, -1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 64));
+    final double stopped = bodies.first.pixels;
+    final double moving = bodies.last.pixels;
+    expect(stopped, greaterThan(0));
+    expect(bodies.first.activity!.velocity, 0);
+    expect(bodies.last.activity!.velocity, isNegative);
+
+    await tester.pumpWidget(_buildBallisticGroupTestWidget(key));
+    final ScrollPosition replacement = key.currentState!.innerController.positions.singleWhere(
+      (body) => body != bodies.last,
+    );
+    expect(replacement, isNot(same(bodies.first)));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(replacement.pixels, stopped);
+    expect(bodies.last.pixels, lessThan(moving));
+    await tester.pumpAndSettle();
+    expect(replacement.pixels, stopped);
+    expect(outer.pixels, outer.maxScrollExtent);
+  });
+
   for (final multiple in <bool>[false, true]) {
     testWidgets('NestedScrollView settles recovery without a header participant ($multiple)', (
       WidgetTester tester,
@@ -4480,6 +4577,62 @@ void _testBallisticCoordination() {
     await tester.pumpWidget(build(0));
     expect(key.currentState!.innerController.positions.first, same(bodies[0]));
     expect(bodies[0].pixels, bodies[0].minScrollExtent);
+  });
+
+  testWidgets('Detaching a stopped body does not restart an idle header on resize', (
+    WidgetTester tester,
+  ) async {
+    final key = GlobalKey<NestedScrollViewState>();
+    Widget fixture(double height, {bool remove = false, double header = 200}) =>
+        _buildBallisticTestWidget(
+          key,
+          headerExtent: header,
+          body: Row(
+            children: <Widget>[
+              for (var i = 0; i < (remove ? 2 : 3); i++)
+                Expanded(
+                  child: ListView(
+                    primary: true,
+                    physics: i == 2
+                        ? const _NoBallisticPhysics(parent: BouncingScrollPhysics())
+                        : const BouncingScrollPhysics(),
+                    children: <Widget>[SizedBox(height: i == 1 ? height : 2500)],
+                  ),
+                ),
+            ],
+          ),
+        );
+    await tester.pumpWidget(fixture(2500));
+    final ScrollPosition outer = key.currentState!.outerController.position;
+    final List<ScrollPosition> bodies = key.currentState!.innerController.positions.toList();
+    final ScrollPosition parked = bodies.first;
+    final ScrollPosition recovering = bodies[1];
+    outer.jumpTo(100);
+    recovering.setPixels(recovering.maxScrollExtent + 120);
+    bodies.last.setPixels(-50);
+    _flingBallisticBody(parked, 300);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 96));
+
+    // The growing body keeps moving independently. The last body declined
+    // recovery, so the header and the parked body have finished their fling.
+    await tester.pumpWidget(fixture(4000));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(recovering.activity!.velocity, isNegative);
+    expect(outer.isScrollingNotifier.value, isFalse);
+    expect(parked.isScrollingNotifier.value, isFalse);
+
+    await tester.pumpWidget(fixture(4000, remove: true));
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pumpWidget(fixture(4000, remove: true, header: 250));
+    await tester.pumpWidget(fixture(4500, remove: true, header: 250));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(recovering.activity!.velocity, isNegative);
+    expect(outer.pixels, 100);
+    expect(parked.isScrollingNotifier.value, isFalse);
+    await tester.pumpAndSettle();
+    expect(outer.pixels, 100);
+    expect(parked.pixels, parked.minScrollExtent);
   });
 
   testWidgets('NestedScrollView restarts a fling in the frame that removes a body', (
@@ -6940,6 +7093,37 @@ void _testBallisticCoordination() {
     });
   }
 
+  testWidgets('Resizing an unbounded body preserves its overscroll recovery velocity', (
+    WidgetTester tester,
+  ) async {
+    final key = GlobalKey<NestedScrollViewState>();
+    Widget fixture(double bottom) => _buildBallisticTestWidget(
+      key,
+      body: Padding(
+        padding: EdgeInsets.only(bottom: bottom),
+        child: ListView.builder(
+          // Restarting the simulation would halve the velocity a second time.
+          physics: const _TimedPhysics(1, velocityFactor: 0.5, parent: BouncingScrollPhysics()),
+          itemExtent: 50,
+          itemBuilder: (context, index) => const SizedBox.expand(),
+        ),
+      ),
+    );
+    await tester.pumpWidget(fixture(0));
+    final ScrollPosition inner = key.currentState!.innerController.position;
+    expect(inner.maxScrollExtent, double.infinity);
+    inner.setPixels(-50);
+    _flingBallisticBody(inner, 1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(inner.activity!.velocity, 500);
+    await tester.pumpWidget(fixture(50));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(inner.maxScrollExtent, double.infinity);
+    expect(inner.activity!.velocity, 500);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('A bodyless header clamps immediately when released after shrinking', (
     WidgetTester tester,
   ) async {
@@ -7364,6 +7548,7 @@ Widget _buildBallisticGroupTestWidget(
   int count = 2,
   int firstItems = 100,
   int secondItems = 100,
+  ScrollPhysics outerPhysics = const ClampingScrollPhysics(),
   ScrollPhysics firstPhysics = const ClampingScrollPhysics(),
   double height = 600,
   List<ScrollDirection>? notifications,
@@ -7379,7 +7564,7 @@ Widget _buildBallisticGroupTestWidget(
         },
         child: _buildBallisticTestWidget(
           key,
-          physics: const ClampingScrollPhysics(),
+          physics: outerPhysics,
           body: Row(
             children: <Widget>[
               for (var i = 0; i < count; i += 1)

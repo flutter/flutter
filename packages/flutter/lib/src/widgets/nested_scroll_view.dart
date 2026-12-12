@@ -1503,8 +1503,8 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
 /// header leader. Only the leader advances the header. When it reaches the
 /// boundary, the waiting bodies resume from their retained offsets with the
 /// leader's arrival velocity. Bodies whose recovery has settled stay idle. A
-/// reverse fling keeps the header closed while any stopped body remains
-/// scrolled. The group stops once the other bodies are waiting or done.
+/// reverse fling keeps the header closed while a body that no longer needs
+/// the header remains scrolled. Such a body can finish recovering independently.
 /// Detaching all bodies switches to an outer-only simulation. Newly attached
 /// bodies do not join the group.
 class _NestedBallisticGroup {
@@ -1533,8 +1533,16 @@ class _NestedBallisticGroup {
     }
     _independent = _simulations.values.every((simulation) => simulation.outerFinished);
     _waiting = !_independent && holdBeforeOuter;
-    if (!_waiting && !_independent) {
+    if (_waiting && _stoppedShort) {
+      _finishWithoutHeader();
+    } else if (!_waiting && !_independent) {
       _leader = _participants.reduce((a, b) => a.innerStart <= b.innerStart ? a : b);
+      for (final _NestedCoordinatedSimulation simulation in _participants) {
+        if (simulation != _leader) {
+          // Only the leader may restart the header if its physics changes.
+          simulation._waitingForOuter = true;
+        }
+      }
     }
   }
 
@@ -1544,13 +1552,13 @@ class _NestedBallisticGroup {
   final _simulations = <_NestedScrollPosition, _NestedCoordinatedSimulation>{};
   _NestedCoordinatedSimulation? _leader;
   // Waiting ends when every participant has arrived and a leader is selected,
-  // or when no participants remain after recovery.
+  // or when the header can no longer move.
   late bool _waiting;
   // True when no trajectory needs a header phase, either at construction or
-  // after every recovery settles. Bodies then advance independently.
+  // after the shared fling ends. Bodies then advance independently.
   late bool _independent;
   // True once the leader releases the waiting bodies at the header boundary,
-  // or when all recoveries settle without a header phase.
+  // or when the group finishes without a header phase.
   bool _released = false;
   double _time = 0.0;
   Simulation? _outerOnly;
@@ -1707,13 +1715,9 @@ class _NestedBallisticGroup {
           simulation._advance(time);
         }
         final List<_NestedCoordinatedSimulation> participants = _participants.toList();
-        if (participants.isEmpty) {
-          // No body needs a header phase.
-          _waiting = false;
-          _independent = true;
-          _released = true;
-        } else if (!_blockedByStoppedBody &&
-            participants.every((simulation) => simulation._waitingForOuter)) {
+        if (participants.isEmpty || _stoppedShort) {
+          _finishWithoutHeader();
+        } else if (participants.every((simulation) => simulation._waitingForOuter)) {
           // Arrival time, rather than initial offset or frame callback order,
           // determines which body's velocity starts the header. For equal
           // times use the greater speed, independently of attachment order.
@@ -1765,22 +1769,29 @@ class _NestedBallisticGroup {
     (simulation) => simulation._waitingForOuter || !simulation.outerFinished,
   );
 
-  // A settled recovery cannot lead the header, but a body that settled at its
-  // end still keeps the header closed during a reverse fling.
-  bool get _blockedByStoppedBody =>
+  // A body past its start keeps the header closed even if its content shrank
+  // and it is still springing back to its new end.
+  bool get _blockedByScrolledBody =>
       _reverse &&
       _simulations.values.any(
         (simulation) =>
-            simulation._done &&
-            simulation.outerFinished &&
-            simulation._innerPixels > simulation.inner.minScrollExtent,
+            simulation.outerFinished && simulation._innerPixels > simulation.inner.minScrollExtent,
       );
 
   bool get _stoppedShort =>
-      _waiting &&
-      (_blockedByStoppedBody ||
+      (_blockedByScrolledBody ||
           _participants.any((simulation) => !simulation._waitingForOuter && simulation._done)) &&
       _participants.every((simulation) => simulation._waitingForOuter || simulation._done);
+
+  void _finishWithoutHeader() {
+    // Detaching a blocking body later must not restart the idle participants.
+    for (final _NestedCoordinatedSimulation simulation in _participants) {
+      simulation._stopBody();
+    }
+    _waiting = false;
+    _independent = true;
+    _released = true;
+  }
 
   // The leader controls completion while the shared header is moving.
   bool get _movingHeader => !_independent && !_waiting && !_released;
@@ -1816,17 +1827,13 @@ class _NestedBallisticGroup {
       if (_simulations.isEmpty) {
         return _outerOnly?.isDone(_time - _outerEpoch) ?? true;
       }
-      return _independent ||
-          _stoppedShort ||
-          (!_waiting && (_leader!._done || _leader!.outerFinished));
+      return _independent || (!_waiting && (_leader!._done || _leader!.outerFinished));
     }
     final _NestedCoordinatedSimulation simulation = _simulations[position]!;
-    return switch ((_stoppedShort, _movingHeader, _independent || _released)) {
-      (true, _, _) => !simulation.outerFinished || simulation._done,
-      (_, true, _) => simulation.outerFinished ? simulation._done : _leader!._done,
-      (_, _, true) => simulation._done,
-      _ => false,
-    };
+    if (_movingHeader && !simulation.outerFinished) {
+      return _leader!._done;
+    }
+    return !_waiting && simulation._done;
   }
 }
 
@@ -2044,7 +2051,7 @@ class _NestedCoordinatedSimulation extends Simulation {
         }
       }
       _innerPixels = edge;
-      _settleRecovery();
+      _stopBody();
     }
   }
 
@@ -2088,13 +2095,16 @@ class _NestedCoordinatedSimulation extends Simulation {
   bool get _needsInitialRecoveryUpdate =>
       _settledRecoveryTime == 0.0 && _innerPixels != inner.pixels;
 
-  void _settleRecovery() {
+  void _stopBody() {
+    if (_recovering) {
+      _settledRecoveryTime = _time;
+    }
     _phases
       ..clear()
       ..add(_NestedPhase.body(bodyOuter: _outerPixels));
     _phase = 0;
     _velocity = 0.0;
-    _settledRecoveryTime = _time;
+    _waitingForOuter = false;
     _done = true;
   }
 
@@ -2194,6 +2204,9 @@ class _NestedCoordinatedSimulation extends Simulation {
       return;
     }
     if (_phases[_phase].outer == replacedOuter) {
+      if (_done) {
+        return;
+      }
       // Absorption keeps the activities' clocks. Start the new physics at the
       // current shared time so replacement does not lose a frame of movement.
       _startSegment();
@@ -2224,7 +2237,7 @@ class _NestedCoordinatedSimulation extends Simulation {
       return false;
     }
     final double newMax = outer.maxScrollExtent + inner.maxScrollExtent - inner.minScrollExtent;
-    if ((newMax - combinedMax).abs() <= precisionErrorTolerance) {
+    if (newMax == combinedMax || (newMax - combinedMax).abs() <= precisionErrorTolerance) {
       return true;
     }
     if (_recovering) {
@@ -2414,7 +2427,7 @@ class _NestedCoordinatedSimulation extends Simulation {
           if (_velocity.abs() < inner.physics.toleranceFor(inner).velocity) {
             // ScrollSpringSimulation can snap to its end with a tiny residual
             // velocity. It has settled, not arrived at a new fling phase.
-            _settleRecovery();
+            _stopBody();
             return;
           }
           _buildPhases();
