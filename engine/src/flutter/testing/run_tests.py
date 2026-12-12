@@ -528,6 +528,8 @@ def run_cc_tests(
         make_test('accessibility_unittests'),
         make_test('client_wrapper_windows_unittests'),
         make_test('flutter_windows_unittests'),
+        # Only the Windows platform tests of txt_unittests pass on Windows.
+        make_test('txt_unittests', flags=repeat_flags + ['--gtest_filter=PlatformWindowsTests.*']),
     ]
 
   # These unit-tests are Objective-C and can only run on Darwin.
