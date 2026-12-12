@@ -103,7 +103,7 @@ class IOSSimulatorUtils {
   final ToolContext _toolContext;
 
   Future<List<IOSSimulator>> getAttachedDevices() async {
-    if (!_xcode.isInstalledAndMeetsVersionCheck || !_xcode.isSimctlInstalled) {
+    if (!_xcode.isInstalledAndMeetsVersionCheck) {
       return <IOSSimulator>[];
     }
 
@@ -234,7 +234,7 @@ class SimControl {
 
   /// Returns all the connected simulator devices.
   Future<List<BootedSimDevice>> getConnectedDevices() async {
-    if (!_xcode.isSimctlInstalled) {
+    if (!await _xcode.checkSimctlInstalled()) {
       _logger.printTrace('Skipping iOS simulator discovery because simctl is not available.');
       return <BootedSimDevice>[];
     }
