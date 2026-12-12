@@ -3782,6 +3782,14 @@ String helloNameAndAge({required String name, required int age}) {
       );
       expect(
         localizationsFile,
+        contains('''
+///   flutter_localizations:
+///     sdk: flutter
+///   intl: any # Use the pinned version from flutter_localizations
+'''),
+      );
+      expect(
+        localizationsFile,
         containsIgnoringWhitespace('''
     delegate,
     ...GlobalMaterialLocalizations.delegates,
@@ -3811,8 +3819,12 @@ flutter:
       );
       expect(
         localizationsFile,
-        isNot(contains("import 'package:flutter_localizations/flutter_localizations.dart';")),
+        contains('''
+///   material_ui: any
+///   intl: any
+'''),
       );
+      expect(localizationsFile, isNot(contains('flutter_localizations')));
       expect(
         localizationsFile,
         containsIgnoringWhitespace('''
@@ -3846,8 +3858,12 @@ flutter:
       );
       expect(
         localizationsFile,
-        isNot(contains("import 'package:flutter_localizations/flutter_localizations.dart';")),
+        contains('''
+///   cupertino_ui: any
+///   intl: any
+'''),
       );
+      expect(localizationsFile, isNot(contains('flutter_localizations')));
       expect(
         localizationsFile,
         containsIgnoringWhitespace('''
@@ -3878,11 +3894,8 @@ flutter:
         localizationsFile,
         contains("import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;"),
       );
-      expect(localizationsFile, isNot(contains('package:cupertino_ui/cupertino_ui.dart')));
-      expect(
-        localizationsFile,
-        isNot(contains('package:flutter_localizations/flutter_localizations.dart')),
-      );
+      expect(localizationsFile, isNot(contains('cupertino_ui')));
+      expect(localizationsFile, isNot(contains('flutter_localizations')));
       expect(
         localizationsFile,
         containsIgnoringWhitespace('''
