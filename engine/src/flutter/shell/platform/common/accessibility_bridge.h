@@ -209,6 +209,10 @@ class AccessibilityBridge
   // pending_semantics_updates_. Returns std::nullopt if none are reparented.
   std::optional<ui::AXTreeUpdate> CreateRemoveReparentedNodesUpdate();
 
+  // Drop the delegates of nodes that a rejected update destroyed. The tree
+  // does not report those deletions to its observers.
+  void RemoveDelegatesOfDestroyedNodes();
+
   void GetSubTreeList(const SemanticsNode& target,
                       std::vector<SemanticsNode>& result);
   void ConvertFlutterUpdate(const SemanticsNode& node,
