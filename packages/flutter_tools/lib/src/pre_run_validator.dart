@@ -47,3 +47,8 @@ class NoOpPreRunValidator implements PreRunValidator {
   @override
   void validate() {}
 }
+
+/// Provides access to [PreRunValidator].
+abstract interface class PreRunValidatorProvider {
+  PreRunValidator get preRunValidator;
+}

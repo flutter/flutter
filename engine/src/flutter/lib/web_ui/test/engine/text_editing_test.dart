@@ -219,14 +219,43 @@ Future<void> testMain() async {
       expect(defaultTextEditingRoot.querySelectorAll('input'), hasLength(1));
       final DomElement input = defaultTextEditingRoot.querySelector('input')!;
       expect(editingStrategy!.domElement, input);
-      if (ui_web.browser.operatingSystem == ui_web.OperatingSystem.iOs ||
-          ui_web.browser.operatingSystem == ui_web.OperatingSystem.android) {
-        expect(input.getAttribute('enterkeyhint'), 'send');
-      } else {
-        expect(input.getAttribute('enterkeyhint'), null);
-      }
+      expect(input.getAttribute('enterkeyhint'), 'send');
+
+      // Reconfiguring to an unmapped action removes the stale attribute.
+      editingStrategy!.applyConfiguration(
+        InputConfiguration(viewId: kImplicitViewId, inputAction: 'TextInputAction.none'),
+      );
+      expect(input.getAttribute('enterkeyhint'), isNull);
 
       editingStrategy!.disable();
+    });
+
+    test('Sets and clears inputmode regardless of detected operating system', () {
+      for (final os in <ui_web.OperatingSystem>[
+        ui_web.OperatingSystem.linux,
+        ui_web.OperatingSystem.windows,
+        ui_web.OperatingSystem.macOs,
+        ui_web.OperatingSystem.android,
+        ui_web.OperatingSystem.iOs,
+      ]) {
+        ui_web.browser.debugOperatingSystemOverride = os;
+        final config = InputConfiguration(
+          viewId: kImplicitViewId,
+          inputType: EngineInputType.emailAddress,
+          inputAction: 'TextInputAction.next',
+        );
+        editingStrategy!.enable(config, onChange: trackEditingState, onAction: trackInputAction);
+        final DomElement input = editingStrategy!.domElement!;
+        expect(input.getAttribute('inputmode'), 'email', reason: 'os=$os');
+        expect(input.getAttribute('enterkeyhint'), 'next', reason: 'os=$os');
+
+        editingStrategy!.applyConfiguration(InputConfiguration(viewId: kImplicitViewId));
+        expect(input.getAttribute('inputmode'), isNull, reason: 'os=$os');
+        expect(input.getAttribute('enterkeyhint'), 'done', reason: 'os=$os');
+
+        editingStrategy!.disable();
+      }
+      ui_web.browser.debugOperatingSystemOverride = null;
     });
 
     test('Knows to turn autocorrect off', () {
@@ -3278,6 +3307,36 @@ Future<void> testMain() async {
       hideKeyboard();
     });
 
+    test('sets correct input type on desktop Linux (e.g. Android Desktop site)', () {
+      ui_web.browser.debugOperatingSystemOverride = ui_web.OperatingSystem.linux;
+      ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.blink;
+
+      textEditing = HybridTextEditing();
+
+      showKeyboard(inputType: 'text');
+      expect(getEditingInputMode(), isNull);
+
+      showKeyboard(inputType: 'number');
+      expect(getEditingInputMode(), 'numeric');
+
+      showKeyboard(inputType: 'number', decimal: true);
+      expect(getEditingInputMode(), 'decimal');
+
+      showKeyboard(inputType: 'phone');
+      expect(getEditingInputMode(), 'tel');
+
+      showKeyboard(inputType: 'emailAddress');
+      expect(getEditingInputMode(), 'email');
+
+      showKeyboard(inputType: 'url');
+      expect(getEditingInputMode(), 'url');
+
+      showKeyboard(inputType: 'none');
+      expect(getEditingInputMode(), 'none');
+
+      hideKeyboard();
+    });
+
     test('sets correct input type for Firefox on Android', () {
       ui_web.browser.debugOperatingSystemOverride = ui_web.OperatingSystem.android;
       ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.firefox;
@@ -3696,6 +3755,74 @@ Future<void> testMain() async {
     });
   });
 
+  group('placeElement() when placeForm() disables the strategy', () {
+    late HybridTextEditing owner;
+
+    setUp(() {
+      owner = HybridTextEditing();
+    });
+
+    tearDown(clearForms);
+
+    /// A configuration whose autofill group owns the editing element, which is
+    /// what makes `placeElement()` go through `placeForm()`.
+    InputConfiguration autofillGroupConfig() {
+      final List<Map<String, Object?>> fields = createFieldValues(
+        <String>['username', 'password'],
+        <String>['field1', 'field2'],
+      );
+      final focusedAutofillMap = fields.first['autofill']! as Map<String, Object?>;
+      return InputConfiguration(
+        viewId: kImplicitViewId,
+        autofill: AutofillInfo.fromFrameworkMessage(focusedAutofillMap),
+        autofillGroup: EngineAutofillForm.fromFrameworkMessage(
+          kImplicitViewId,
+          focusedAutofillMap,
+          fields,
+        ),
+      );
+    }
+
+    test('$GloballyPositionedTextEditingStrategy places the element on the first enable', () {
+      // initializeTextEditing() places the element before it sets isEnabled, so
+      // the check after placeForm() must let placeElement() reach the focus.
+      final strategy = GlobalStrategyRecordingFocus(owner);
+      owner.debugTextEditingStrategyOverride = strategy;
+      strategy.enable(autofillGroupConfig(), onChange: (_, _) {}, onAction: (_) {});
+
+      expect(strategy.focusedBeforeEnabled, isTrue);
+      strategy.disable();
+    });
+
+    test('$GloballyPositionedTextEditingStrategy does not throw', () {
+      final strategy = GlobalStrategyDisablingInPlaceForm(owner);
+      owner.debugTextEditingStrategyOverride = strategy;
+      strategy.enable(autofillGroupConfig(), onChange: (_, _) {}, onAction: (_) {});
+      expect(strategy.isEnabled, isTrue);
+
+      strategy.disableOnNextPlaceForm = true;
+      expect(strategy.placeElement, returnsNormally);
+
+      // The blur won: the strategy stays disabled and nothing resurrected the
+      // element behind its back.
+      expect(strategy.isEnabled, isFalse);
+      expect(strategy.domElement, isNull);
+    });
+
+    test('$SafariDesktopTextEditingStrategy does not throw', () {
+      final strategy = SafariDesktopStrategyDisablingInPlaceForm(owner);
+      owner.debugTextEditingStrategyOverride = strategy;
+      strategy.enable(autofillGroupConfig(), onChange: (_, _) {}, onAction: (_) {});
+      expect(strategy.isEnabled, isTrue);
+
+      strategy.disableOnNextPlaceForm = true;
+      expect(strategy.placeElement, returnsNormally);
+
+      expect(strategy.isEnabled, isFalse);
+      expect(strategy.domElement, isNull);
+    });
+  });
+
   group('EngineAutofillForm', () {
     test('applies a programmatic change to a non-focused field instead of reverting it', () {
       // A programmatic framework update to a non-focused autofill field must win
@@ -3826,8 +3953,11 @@ Future<void> testMain() async {
       // Editing state is applied to the element.
       expect(passwordElement.value, 'Test');
       // Without semantics, password manager extensions fill these elements,
-      // and some skip elements hidden from assistive technology.
+      // and some skip elements hidden from assistive technology. Keep them out
+      // of the sequential focus order via tabIndex = -1 so keyboard/IME focus
+      // traversal cannot land on them.
       expect(passwordElement.getAttribute('aria-hidden'), isNull);
+      expect(passwordElement.tabIndex, -1);
       // When we only set the `value` without changing selection, the browser
       // automatically sets the selection to the end of the value.
       expect(passwordElement.selectionStart, 4);
@@ -4930,6 +5060,50 @@ void clearForms() {
 /// Waits until the text strategy closes and moves the focus accordingly.
 Future<void> waitForTextStrategyStopPropagation() async {
   await Future<void>.delayed(Duration.zero);
+}
+
+/// Simulates `placeForm()` tearing the strategy down before it returns.
+///
+/// Appending a focused element to a detached form fires a synchronous `blur`
+/// with a null `relatedTarget`, which reaches `strategy.disable()` without
+/// yielding to the event loop. `placeElement()` then resumes on a strategy
+/// whose `domElement` is already null.
+mixin _DisableInsidePlaceFormMixin on DefaultTextEditingStrategy {
+  /// Set after `enable()`, so that only the next `placeForm()` disables.
+  bool disableOnNextPlaceForm = false;
+
+  @override
+  void placeForm() {
+    super.placeForm();
+    if (disableOnNextPlaceForm) {
+      disableOnNextPlaceForm = false;
+      disable();
+    }
+  }
+}
+
+class GlobalStrategyRecordingFocus extends GloballyPositionedTextEditingStrategy {
+  GlobalStrategyRecordingFocus(super.owner);
+
+  /// Whether the element got the focus before [isEnabled] was set, which only
+  /// placeElement() does while the strategy initializes.
+  bool focusedBeforeEnabled = false;
+
+  @override
+  void moveFocusToActiveDomElement() {
+    focusedBeforeEnabled |= !isEnabled;
+    super.moveFocusToActiveDomElement();
+  }
+}
+
+class GlobalStrategyDisablingInPlaceForm extends GloballyPositionedTextEditingStrategy
+    with _DisableInsidePlaceFormMixin {
+  GlobalStrategyDisablingInPlaceForm(super.owner);
+}
+
+class SafariDesktopStrategyDisablingInPlaceForm extends SafariDesktopTextEditingStrategy
+    with _DisableInsidePlaceFormMixin {
+  SafariDesktopStrategyDisablingInPlaceForm(super.owner);
 }
 
 class GlobalTextEditingStrategySpy extends GloballyPositionedTextEditingStrategy {

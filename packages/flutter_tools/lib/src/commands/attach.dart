@@ -9,10 +9,13 @@ import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart';
 
 import '../android/android_device.dart';
+import '../application_package.dart';
+import '../asset.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
+import '../base/net.dart';
 import '../base/signals.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
@@ -20,16 +23,19 @@ import '../build_system/build_system.dart';
 import '../build_system/build_targets.dart';
 import '../compile.dart';
 import '../context/tool_context.dart';
+import '../convert.dart';
 import '../daemon.dart';
 import '../device.dart';
+import '../device_port_forwarder.dart';
 import '../device_vm_service_discovery_for_attach.dart';
 import '../features.dart';
-import '../hook_runner.dart' show hookRunner;
+import '../hook_runner.dart' show FlutterHookRunner;
 import '../ios/devices.dart';
 import '../ios/simulators.dart';
 import '../macos/macos_ipad_device.dart';
 import '../macos/xcode.dart';
 import '../mdns_discovery.dart';
+import '../project.dart';
 import '../resident_runner.dart';
 import '../run_cold.dart';
 import '../run_hot.dart';
@@ -62,16 +68,22 @@ import 'daemon.dart';
 ///
 /// To attach to a flutter mod running on a fuchsia device, `--module` must
 /// also be provided.
-class AttachCommand extends FlutterCommand {
+class AttachCommand extends FlutterCommand<FlutterCommandContext>
+    with TargetDevicesCommandMixin<FlutterCommandContext> {
   AttachCommand({
+    required this._assetBundleFactory,
     required this._buildSystem,
     required this._buildTargets,
-    required super.toolContext,
+    required this._devtoolsLauncher,
+    required super.context,
     required this._xcode,
+    super.applicationPackages,
+    this._flutterHookRunner,
     HotRunnerFactory? hotRunnerFactory,
+    HttpClientFactory? httpClientFactory,
     super.verboseHelp = false,
   }) : _hotRunnerFactory = hotRunnerFactory ?? HotRunnerFactory(),
-       _toolContext = toolContext {
+       _httpClientFactory = httpClientFactory ?? HttpClient.new {
     registerOptionBundles(const <OptionBundle>[
       BuildModeOptionsBundle(defaultToRelease: false, excludeRelease: true),
       VmServicePortOptionsBundle(),
@@ -112,7 +124,10 @@ class AttachCommand extends FlutterCommand {
   static const _debugUrl = StringOptionDescriptor(
     name: 'debug-url',
     aliases: <String>['debug-uri'], // supported for historical reasons
-    help: 'The URL at which the Dart VM Service is listening.',
+    help:
+        'The URL at which the Dart VM Service is listening. May be either an '
+        'on-device URL (which will be port-forwarded) or a URL that is already '
+        'reachable on the host (such as one printed by "flutter run").',
   );
 
   static const _appId = StringOptionDescriptor(
@@ -126,14 +141,31 @@ class AttachCommand extends FlutterCommand {
         'This parameter is case-insensitive.',
   );
 
+  static const _directProxy = 'DIRECT';
+
+  // Cap the host probe timeout at 500ms. Linux and macOS reject closed
+  // loopback ports immediately with ECONNREFUSED, whereas Windows retries
+  // loopback SYNs for 1-2s; a short cap keeps the fallback to device port
+  // forwarding fast while giving a live local VM Service or DDS plenty of
+  // time to respond.
+  static const _hostVmServiceProbeTimeout = Duration(milliseconds: 500);
+  static const _localhostHostname = 'localhost';
+  static const _wsScheme = 'ws';
+  static const _wsPathSegment = 'ws';
+  static const _supportedProbeSchemes = <String>{'http', _wsScheme};
+  static const _vmServiceVersionMethod = 'getVersion';
+  static const _vmServiceVersionType = 'Version';
+
+  final AssetBundleFactory _assetBundleFactory;
+  final DevtoolsLauncher _devtoolsLauncher;
+  final FlutterHookRunner? _flutterHookRunner;
   final HotRunnerFactory _hotRunnerFactory;
-  final ToolContext _toolContext;
+  final HttpClientFactory _httpClientFactory;
   final BuildSystem _buildSystem;
   final BuildTargets _buildTargets;
   final Xcode? _xcode;
 
-  @override
-  ToolContext get toolContext => _toolContext;
+  ToolContext get toolContext => context.toolContext;
 
   @override
   final name = 'attach';
@@ -308,15 +340,19 @@ known, it can be explicitly provided to attach via the command-line, e.g.
         logger: logger,
       ),
       analytics: analytics,
+      applicationPackageFactory: applicationPackages,
+      assetBundleFactory: _assetBundleFactory,
       buildSystem: _buildSystem,
       buildTargets: _buildTargets,
+      devtoolsLauncher: _devtoolsLauncher,
+      flutterHookRunner: _flutterHookRunner,
       toolContext: toolContext,
       xcode: _xcode,
       notifyingLogger: (logger is NotifyingLogger)
           ? logger
           : NotifyingLogger(verbose: logger.isVerbose, parent: logger),
       logToStdout: true,
-      featureFlags: featureFlags,
+      featureFlags: this.runner!.featureFlags,
     );
 
     final ResidentRunner runner = await _discoverVmServiceAndCreateResidentRunner(device: device);
@@ -346,18 +382,23 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     await app.runner.waitForAppToFinish();
   }
 
+  /// Factory used to construct the [ResidentCompiler] for the attached device.
+  @protected
+  ResidentCompilerFactory get residentCompilerFactory => const ResidentCompilerFactory();
+
   Future<ResidentRunner> _discoverVmServiceAndCreateResidentRunner({required Device device}) async {
+    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
     final Future<Uri> vmServiceUri = _discoverVmService(device: device);
     vmServiceUri.ignore();
 
     final BuildInfo buildInfo = await getBuildInfo();
 
-    final FlutterDevice flutterDevice = await FlutterDevice.create(
-      device,
-      toolContext: toolContext,
+    final FlutterDevice flutterDevice = await device.createFlutterDevice(
       buildInfo: buildInfo,
-      target: targetFile,
+      flutterProject: projectFactory.fromDirectory(fs.currentDirectory),
+      residentCompilerFactory: residentCompilerFactory,
       targetModelOverride: TargetModel(getValue(DebuggingOptionDescriptors.fuchsiaTargetModel)),
+      toolContext: toolContext,
       userIdentifier: userIdentifier,
     );
     flutterDevice.vmServiceUri = vmServiceUri;
@@ -386,8 +427,12 @@ known, it can be explicitly provided to attach via the command-line, e.g.
             dillOutputPath: getValue(BuildInfoOptions.outputDill),
             nativeAssetsYamlFile: getValue(BuildInfoOptions.nativeAssetsYamlFile),
             analytics: analytics,
+            applicationPackageFactory: applicationPackages,
+            assetBundleFactory: _assetBundleFactory,
             buildSystem: _buildSystem,
             buildTargets: _buildTargets,
+            dartBuilder: _flutterHookRunner,
+            featureFlags: runner!.featureFlags,
             toolContext: toolContext,
             xcode: _xcode,
           )
@@ -395,10 +440,13 @@ known, it can be explicitly provided to attach via the command-line, e.g.
             flutterDevices,
             target: targetFile,
             debuggingOptions: debuggingOptions,
-            dartBuilder: hookRunner,
+            dartBuilder: _flutterHookRunner,
             analytics: analytics,
+            applicationPackageFactory: applicationPackages,
+            assetBundleFactory: _assetBundleFactory,
             buildSystem: _buildSystem,
             buildTargets: _buildTargets,
+            featureFlags: runner!.featureFlags,
             toolContext: toolContext,
             xcode: _xcode,
           );
@@ -412,13 +460,33 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     final hostname = usesIpv6 ? ipv6Loopback : ipv4Loopback;
     final bool isWirelessIOSDevice = (device is IOSDevice) && device.isWirelesslyConnected;
 
-    if (!isWirelessIOSDevice && (debugPort != null || debugUri != null)) {
+    final Uri? explicitDebugUri = debugUri;
+    if (!isWirelessIOSDevice && (debugPort != null || explicitDebugUri != null)) {
+      final int? configuredHostPort = hostVmservicePort;
+      final DevicePortForwarder? portForwarder = device.portForwarder;
+      // `buildVMServiceUri` treats the port in `--debug-url` as an on-device
+      // port and forwards it (for example via `adb forward` or `iproxy`). When
+      // attaching with a host-side DDS or VM Service URL printed by an active
+      // `flutter run` session, nothing is listening on that port on the device,
+      // so forwarding would fail.
+      //
+      // Probe the host first when `--host-vmservice-port` is not explicitly set
+      // (which already skips forwarding) and the device uses a real forwarder.
+      if (explicitDebugUri != null &&
+          (configuredHostPort == null || configuredHostPort == 0) &&
+          portForwarder != null &&
+          portForwarder is! NoOpDevicePortForwarder) {
+        final Uri? hostUri = await _probeHostVmServiceUri(explicitDebugUri, logger: logger);
+        if (hostUri != null) {
+          return hostUri;
+        }
+      }
       return buildVMServiceUri(
         device,
-        debugUri?.host ?? hostname,
-        debugPort ?? debugUri!.port,
-        hostVmservicePort,
-        debugUri?.path,
+        explicitDebugUri?.host ?? hostname,
+        debugPort ?? explicitDebugUri!.port,
+        configuredHostPort,
+        explicitDebugUri?.path,
       );
     }
 
@@ -470,6 +538,83 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     }
   }
 
+  /// Checks whether [uri] is already served by a live Dart VM Service or DDS
+  /// instance on the host machine.
+  ///
+  /// Returns the normalized HTTP base URI (with a trailing slash, and with any
+  /// trailing `/ws` segment stripped for `ws://` URIs) when the host responds
+  /// to `GET <uri>/getVersion` with a VM Service `Version` payload, or `null`
+  /// if the probe fails so the caller falls back to device port forwarding.
+  ///
+  /// Only loopback `http` and `ws` URIs are probed so non-local addresses are
+  /// never contacted directly. Verifying the auth-coded `getVersion` response
+  /// prevents false positives if an unrelated local server, or a different VM
+  /// Service instance with another auth code (which returns HTTP 403), is
+  /// listening on the same port. When the target was launched with
+  /// `--disable-service-auth-codes`, the path is `/` and any unauthenticated VM
+  /// Service listening on that loopback port will match.
+  Future<Uri?> _probeHostVmServiceUri(Uri uri, {required Logger logger}) async {
+    final String host = uri.host;
+    final bool isLoopback =
+        host.toLowerCase() == _localhostHostname ||
+        (InternetAddress.tryParse(host)?.isLoopback ?? false);
+    if (!_supportedProbeSchemes.contains(uri.scheme) || !isLoopback) {
+      return null;
+    }
+    // Normalize `ws://` to `http://`, strip any trailing `/ws` segment from
+    // WebSocket URLs, and ensure a trailing slash so `resolve` appends
+    // `getVersion` beneath the auth-code path segment and the returned URI
+    // matches the shape produced by `buildVMServiceUri`.
+    String path = uri.path.endsWith('/') ? uri.path : '${uri.path}/';
+    if (uri.scheme == _wsScheme && path.endsWith('/$_wsPathSegment/')) {
+      path = path.substring(0, path.length - _wsPathSegment.length - 1);
+    }
+    final hostUri = Uri(scheme: 'http', host: host, port: uri.port, path: path);
+    final Uri versionUri = hostUri.resolve(_vmServiceVersionMethod);
+    final HttpClient httpClient = _httpClientFactory()
+      ..connectionTimeout = _hostVmServiceProbeTimeout
+      // Bypass any configured HTTP proxy so loopback probes connect directly.
+      ..findProxy = (_) => _directProxy;
+    Future<bool> probe() async {
+      final HttpClientRequest request = await httpClient.getUrl(versionUri);
+      // Do not follow redirects so an unrelated local server cannot redirect
+      // the probe to another endpoint.
+      request.followRedirects = false;
+      final HttpClientResponse response = await request.close();
+      if (response.statusCode != HttpStatus.ok) {
+        return false;
+      }
+      final String body = await response.transform(utf8.decoder).join();
+      final Object? decoded = jsonDecode(body);
+      if (decoded case {'result': {'type': _vmServiceVersionType}}) {
+        return true;
+      }
+      return false;
+    }
+
+    try {
+      // Bound the full request and body read so a stalled local listener cannot
+      // delay falling back to port forwarding.
+      if (await probe().timeout(_hostVmServiceProbeTimeout)) {
+        logger.printStatus(
+          'Dart VM Service at $hostUri is already reachable on the host; skipping port forwarding.',
+        );
+        return hostUri;
+      }
+    } on TimeoutException {
+      logger.printTrace('Timed out probing host Dart VM Service at $versionUri.');
+    } on IOException catch (error) {
+      logger.printTrace('Host Dart VM Service probe failed for $versionUri: $error');
+    } on FormatException catch (error) {
+      logger.printTrace(
+        'Host endpoint at $versionUri did not return valid VM Service JSON: $error',
+      );
+    } finally {
+      httpClient.close(force: true);
+    }
+    return null;
+  }
+
   bool _isIOSDevice(Device device) {
     return (device.platformType == PlatformType.ios) || (device is MacOSDesignedForIPadDevice);
   }
@@ -479,14 +624,18 @@ class HotRunnerFactory {
   HotRunner build(
     List<FlutterDevice> devices, {
     required Analytics analytics,
+    required ApplicationPackageFactory applicationPackageFactory,
+    required AssetBundleFactory assetBundleFactory,
     required BuildSystem buildSystem,
     required BuildTargets buildTargets,
     required DebuggingOptions debuggingOptions,
+    required FeatureFlags featureFlags,
     required String target,
     required ToolContext toolContext,
     required Xcode? xcode,
     File? applicationBinary,
     bool benchmarkMode = false,
+    FlutterHookRunner? dartBuilder,
     String? dillOutputPath,
     bool hostIsIde = false,
     String? nativeAssetsYamlFile,
@@ -495,9 +644,12 @@ class HotRunnerFactory {
   }) => HotRunner(
     devices,
     analytics: analytics,
+    applicationPackageFactory: applicationPackageFactory,
+    assetBundleFactory: assetBundleFactory,
     buildSystem: buildSystem,
     buildTargets: buildTargets,
     debuggingOptions: debuggingOptions,
+    featureFlags: featureFlags,
     target: target,
     toolContext: toolContext,
     xcode: xcode,
@@ -508,7 +660,7 @@ class HotRunnerFactory {
     dillOutputPath: dillOutputPath,
     stayResident: stayResident,
     nativeAssetsYamlFile: nativeAssetsYamlFile,
-    dartBuilder: hookRunner,
+    dartBuilder: dartBuilder,
   );
 }
 

@@ -104,6 +104,27 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     return _getMaxSamplerAnisotropy();
   }
 
+  /// The widest texture, in pixels, that can be created and attached to a
+  /// render pass (see [ColorAttachment.texture] and
+  /// [DepthStencilAttachment.texture]).
+  ///
+  /// It's the device's own limit: on Vulkan, the smaller of
+  /// `maxFramebufferWidth` and `maxImageDimension2D`, on OpenGL ES,
+  /// `GL_MAX_TEXTURE_SIZE`, and on Metal, the device's maximum texture size.
+  /// OpenGL ES 3.0 guarantees 2048 (OpenGL ES 2.0 only 64), and many devices
+  /// allow more, so check this before creating a large render target rather
+  /// than assuming a size.
+  int get maxRenderTargetWidth {
+    return _getMaximumRenderTargetSize(0);
+  }
+
+  /// The tallest texture, in pixels, that a render pass can attach.
+  ///
+  /// See [maxRenderTargetWidth].
+  int get maxRenderTargetHeight {
+    return _getMaximumRenderTargetSize(1);
+  }
+
   /// Whether this device supports the given family of block-compressed
   /// texture formats. Hardware support is granted on a per-family basis.
   ///
@@ -133,6 +154,16 @@ base class GpuContext extends NativeFieldWrapperClass1 {
       shaderRead,
       shaderWrite,
     );
+  }
+
+  /// Whether this device can read vertex attributes stored as [format].
+  ///
+  /// Support varies by backend and device, and OpenGL ES is the most limited
+  /// (see [VertexFormat]). [createRenderPipeline] throws when its vertex
+  /// layout uses a format this returns false for, so check before choosing a
+  /// layout and fall back to a wider format such as [VertexFormat.float32x4].
+  bool supportsVertexFormat(VertexFormat format) {
+    return _supportsVertexFormat(format.index);
   }
 
   /// Allocates a new region of GPU-resident memory.
@@ -413,6 +444,16 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     return ComputePipeline._(this, computeShader);
   }
 
+  /// Creates a pipeline that draws with [vertexShader] and [fragmentShader].
+  ///
+  /// By default vertex data is read in the interleaved layout the vertex
+  /// shader's bundle declares. Pass [vertexLayout] to describe another one.
+  ///
+  /// Throws if the shaders are not a vertex and a fragment shader, or if
+  /// [vertexLayout] is malformed, names an input the vertex shader does not
+  /// declare, uses a [VertexFormat] this device does not support (see
+  /// [supportsVertexFormat]), or pairs a format with a shader input of
+  /// another scalar type.
   RenderPipeline createRenderPipeline(
     Shader vertexShader,
     Shader fragmentShader, {
@@ -507,6 +548,11 @@ base class GpuContext extends NativeFieldWrapperClass1 {
   )
   external int _getMaxSamplerAnisotropy();
 
+  @Native<Uint32 Function(Pointer<Void>, Int)>(
+    symbol: 'InternalFlutterGpu_Context_GetMaximumRenderTargetSize',
+  )
+  external int _getMaximumRenderTargetSize(int dimension);
+
   @Native<Bool Function(Pointer<Void>, Int)>(
     symbol: 'InternalFlutterGpu_Context_SupportsTextureCompression',
   )
@@ -521,6 +567,11 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     bool shaderRead,
     bool shaderWrite,
   );
+
+  @Native<Bool Function(Pointer<Void>, Int)>(
+    symbol: 'InternalFlutterGpu_Context_SupportsVertexFormat',
+  )
+  external bool _supportsVertexFormat(int format);
 }
 
 /// The default graphics context.

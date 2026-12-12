@@ -17,6 +17,7 @@
 #include "impeller/renderer/backend/vulkan/surface_context_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/surface_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/swapchain_vk.h"
+#include "impeller/renderer/backend/vulkan/swapchain/transients_cache_vk.h"
 #include "impeller/renderer/backend/vulkan/texture_wrapper_vk.h"
 
 namespace flutter {
@@ -147,31 +148,50 @@ TEST(GPUSurfaceVulkanImpeller, PresentsWhenRenderingToSurface) {
   EXPECT_GT(delegate.acquire_count(), 0);
 }
 
-TEST(GPUSurfaceVulkanImpeller, RecreatesTransientsWhenFrameSizeChanges) {
+TEST(GPUSurfaceVulkanImpeller, TakesTransientsFromTheContext) {
   impeller::ContextVK::Settings context_settings;
   context_settings.proc_address_callback = vkGetInstanceProcAddr;
   context_settings.shader_libraries_data = ShaderLibraryMappings();
   auto context = impeller::ContextVK::Create(std::move(context_settings));
+  ASSERT_TRUE(context && context->IsValid());
 
   TestGPUSurfaceVulkanDelegate delegate;
+  std::unique_ptr<Surface> surface =
+      std::make_unique<GPUSurfaceVulkanImpeller>(&delegate, context);
 
-  auto surface = std::make_unique<GPUSurfaceVulkanImpeller>(&delegate, context);
+  // The MSAA texture of the set the context's cache holds for `size`,
+  // populated here before any frame asks for it.
+  auto CachedMSAATexture = [&context](impeller::ISize size) {
+    impeller::TextureDescriptor desc;
+    desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+    desc.size = size;
+    auto transients = context->GetSwapchainTransients(
+        desc, impeller::TransientsMSAA::kEnabled);
+    return transients ? transients->GetMSAATexture() : nullptr;
+  };
 
+  auto small = CachedMSAATexture(impeller::ISize(100, 100));
+  auto wide = CachedMSAATexture(impeller::ISize(200, 100));
+  ASSERT_NE(small, nullptr);
+  ASSERT_NE(wide, nullptr);
+  const auto small_idle = small.use_count();
+  const auto wide_idle = wide.use_count();
+
+  // A frame holds the cached set for its size, and only that one: a frame
+  // that allocated its own attachments would leave both counts alone.
   auto frame = surface->AcquireFrame(DlISize(100, 100));
   ASSERT_NE(frame, nullptr);
-  auto transients = surface->transients_;
-  ASSERT_NE(transients, nullptr);
-  EXPECT_EQ(surface->transients_size_, impeller::ISize(100, 100));
-
-  frame = surface->AcquireFrame(DlISize(100, 100));
-  ASSERT_NE(frame, nullptr);
-  EXPECT_EQ(surface->transients_, transients);
-  EXPECT_EQ(surface->transients_size_, impeller::ISize(100, 100));
+  EXPECT_GT(small.use_count(), small_idle);
+  EXPECT_EQ(wide.use_count(), wide_idle);
+  frame.reset();
+  EXPECT_EQ(small.use_count(), small_idle);
 
   frame = surface->AcquireFrame(DlISize(200, 100));
   ASSERT_NE(frame, nullptr);
-  EXPECT_NE(surface->transients_, transients);
-  EXPECT_EQ(surface->transients_size_, impeller::ISize(200, 100));
+  EXPECT_GT(wide.use_count(), wide_idle);
+  EXPECT_EQ(small.use_count(), small_idle);
+  frame.reset();
+  EXPECT_EQ(wide.use_count(), wide_idle);
 }
 
 class MockSwapchainVK : public impeller::SwapchainVK {
@@ -235,7 +255,8 @@ TEST(GPUSurfaceVulkanImpeller,
       .WillRepeatedly([&]() -> std::unique_ptr<impeller::Surface> {
         std::shared_ptr<impeller::TextureSourceVK> wrapped =
             impeller::WrapTextureSourceVK(
-                context, desc, impeller::vk::Image(test_surface->GetImage()));
+                impeller::ContextVK::Cast(*context), desc,
+                impeller::vk::Image(test_surface->GetImage()));
         return impeller::SurfaceVK::WrapSwapchainImage(transients, wrapped,
                                                        []() { return true; });
       });
@@ -260,6 +281,46 @@ TEST(GPUSurfaceVulkanImpeller,
   frame->set_submit_info({.frame_boundary = true});
   ASSERT_TRUE(frame->Submit());
   EXPECT_EQ(data_host_buffer.GetStateForTest().current_frame, 2u);
+}
+
+// WrapTextureSourceVK owns the cleanup it is given: it runs once whether or
+// not a source could be made.
+TEST(GPUSurfaceVulkanImpeller, WrapTextureSourceVKRunsCleanupOnce) {
+  impeller::ContextVK::Settings context_settings;
+  context_settings.proc_address_callback = vkGetInstanceProcAddr;
+  context_settings.shader_libraries_data = ShaderLibraryMappings();
+  std::shared_ptr<impeller::ContextVK> context =
+      impeller::ContextVK::Create(std::move(context_settings));
+  ASSERT_NE(context, nullptr);
+
+  const DlISize size(100, 100);
+  impeller::TextureDescriptor desc;
+  desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+  desc.size = impeller::ISize(size.width, size.height);
+  desc.storage_mode = impeller::StorageMode::kDevicePrivate;
+  desc.usage = impeller::TextureUsage::kRenderTarget;
+
+  int failure_cleanups = 0;
+  EXPECT_EQ(impeller::WrapTextureSourceVK(*context, desc, impeller::vk::Image(),
+                                          [&]() { failure_cleanups++; }),
+            nullptr);
+  EXPECT_EQ(failure_cleanups, 1);
+
+  fml::RefPtr<TestVulkanContext> test_context =
+      fml::MakeRefCounted<TestVulkanContext>();
+  std::unique_ptr<TestVulkanSurface> test_surface =
+      TestVulkanSurface::Create(*test_context, size);
+  ASSERT_NE(test_surface, nullptr);
+
+  int cleanups = 0;
+  std::shared_ptr<impeller::TextureSourceVK> wrapped =
+      impeller::WrapTextureSourceVK(
+          *context, desc, impeller::vk::Image(test_surface->GetImage()),
+          [&]() { cleanups++; });
+  ASSERT_NE(wrapped, nullptr);
+  EXPECT_EQ(cleanups, 0);
+  wrapped.reset();
+  EXPECT_EQ(cleanups, 1);
 }
 
 }  // namespace testing
