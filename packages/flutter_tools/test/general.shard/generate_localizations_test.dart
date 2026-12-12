@@ -91,6 +91,7 @@ void main() {
     bool relaxSyntax = false,
     bool useNamedParameters = false,
     bool useExplicitPluralValues = false,
+    bool useIntl4x = false,
     void Function(Directory)? setup,
     FileSystem? fileSystem,
   }) {
@@ -123,6 +124,7 @@ void main() {
         useRelaxedSyntax: relaxSyntax,
         useNamedParameters: useNamedParameters,
         useExplicitPluralValues: useExplicitPluralValues,
+        useIntl4x: useIntl4x,
         projectPathString: (fileSystem ?? fs).currentDirectory.path,
       )
       ..loadResources()
@@ -3960,6 +3962,420 @@ flutter:
         'es': '{"greeting": "Hola {user}", "@greeting": {"placeholders": {"user": {"type": "String"}, "1": {"type": "String"}}}}',
       });
       expect(getGeneratedFileContent(locale: 'es'), contains('String greeting(String user)'));
+    });
+  });
+
+  group('useIntl4x', () {
+    test('generates package:intl4x imports and locale initialization', () {
+      setupLocalizations(<String, String>{
+        'en': '{"helloWorld": "Hello World"}',
+        'en_US': '{"helloWorld": "Hello US"}',
+      }, useIntl4x: true);
+
+      final String baseContent = getGeneratedFileContent();
+      expect(baseContent, contains("import 'package:intl4x/locale.dart' as intl_locale;"));
+      expect(baseContent, isNot(contains("import 'package:intl/intl.dart'")));
+      expect(baseContent, contains('final intl_locale.Locale intlLocale;'));
+      expect(
+        baseContent,
+        contains("intl_locale.Locale.parse(locale.replaceAll('_', '-'))"),
+      );
+      expect(
+        baseContent,
+        contains("localeName = intlLocale.toLanguageTag().replaceAll('-', '_')"),
+      );
+
+      final String enContent = getGeneratedFileContent(locale: 'en');
+      expect(enContent, contains("import 'package:intl4x/datetime_format.dart' as intl_datetime;"));
+      expect(enContent, contains("import 'package:intl4x/number_format.dart' as intl_number;"));
+      expect(enContent, contains("import 'package:intl4x/plural_rules.dart' as intl_plural;"));
+      expect(enContent, isNot(contains("import 'package:intl/intl.dart'")));
+    });
+
+    test('generates PluralRules and always emits explicit checks for =N cases', () {
+      const arb = '''
+{
+  "itemCount": "{count, plural, =0{no items} =1{exactly one} one{{count} item} other{{count} items}}",
+  "@itemCount": {
+    "placeholders": {
+      "count": {}
+    }
+  }
+}''';
+      setupLocalizations(<String, String>{'en': arb}, useIntl4x: true);
+
+      final String content = getGeneratedFileContent(locale: 'en');
+      expect(content, contains('count == 0'));
+      expect(content, contains('count == 1'));
+      expect(content, contains('intl_plural.PluralRules(locale: intlLocale).select('));
+      expect(content, contains(r"one: '$count item',"));
+      expect(content, contains(r"other: '$count items',"));
+      expect(content, isNot(contains('intl.Intl.pluralLogic')));
+    });
+
+    test('generates Dart switch expression for select messages', () {
+      const arb = '''
+{
+  "pronoun": "{gender, select, male{he} female{she} other{they}}",
+  "@pronoun": {
+    "placeholders": {
+      "gender": {
+        "type": "String"
+      }
+    }
+  }
+}''';
+      setupLocalizations(<String, String>{'en': arb}, useIntl4x: true);
+
+      final String content = getGeneratedFileContent(locale: 'en');
+      expect(content, contains('String _temp0 = switch (gender) {'));
+      expect(content, contains("'male' => 'he',"));
+      expect(content, contains("'female' => 'she',"));
+      expect(content, contains("_ => 'they',"));
+      expect(content, isNot(contains('intl.Intl.selectLogic')));
+    });
+
+    test('generates DateTimeFormat for supported date, time, and combined skeletons', () {
+      const arb = '''
+{
+  "shortDate": "Date: {d}",
+  "@shortDate": {
+    "placeholders": {
+      "d": { "type": "DateTime", "format": "yMd" }
+    }
+  },
+  "monthOnly": "Month: {m}",
+  "@monthOnly": {
+    "placeholders": {
+      "m": { "type": "DateTime", "format": "MMMM" }
+    }
+  },
+  "time24": "Time: {t}",
+  "@time24": {
+    "placeholders": {
+      "t": { "type": "DateTime", "format": "Hm" }
+    }
+  },
+  "dateAndTime": "At: {dt}",
+  "@dateAndTime": {
+    "placeholders": {
+      "dt": { "type": "DateTime", "format": "yMMMd+jm" }
+    }
+  },
+  "inlineDate": "Inline: {dt, date, ::yMd}",
+  "@inlineDate": {
+    "placeholders": {
+      "dt": { "type": "DateTime" }
+    }
+  }
+}''';
+      setupLocalizations(<String, String>{'en': arb}, useIntl4x: true);
+
+      final String content = getGeneratedFileContent(locale: 'en');
+      expect(
+        content,
+        contains(
+          'final intl_datetime.DateTimeFormatter dDateFormat = '
+          'intl_datetime.DateTimeFormat.yearMonthDay(locale: intlLocale, length: intl_datetime.DateTimeLength.short);',
+        ),
+      );
+      expect(
+        content,
+        contains(
+          'final intl_datetime.DateTimeFormatterStandalone mDateFormat = '
+          'intl_datetime.DateTimeFormat.month(locale: intlLocale, length: intl_datetime.DateTimeLength.long);',
+        ),
+      );
+      expect(
+        content,
+        contains(
+          'intl_datetime.DateTimeFormat.time('
+          'locale: intlLocale.withClockStyle(intl_datetime.ClockStyle.zeroToTwentyThree), '
+          'timePrecision: intl_datetime.TimePrecision.minute)',
+        ),
+      );
+      expect(
+        content,
+        contains(
+          'intl_datetime.DateTimeFormat.yearMonthDayTime('
+          'locale: intlLocale, length: intl_datetime.DateTimeLength.medium, '
+          'timePrecision: intl_datetime.TimePrecision.minute)',
+        ),
+      );
+      expect(
+        content,
+        contains(
+          'String _temp0 = '
+          'intl_datetime.DateTimeFormat.yearMonthDay(locale: intlLocale, '
+          'length: intl_datetime.DateTimeLength.short).format(dt);',
+        ),
+      );
+    });
+
+    test('generates NumberFormat for supported formats and optional parameters', () {
+      const arb = '''
+{
+  "decimal": "{n}",
+  "@decimal": {
+    "placeholders": {
+      "n": { "type": "int", "format": "decimalPattern" }
+    }
+  },
+  "decimalDigits": "{n}",
+  "@decimalDigits": {
+    "placeholders": {
+      "n": {
+        "type": "double",
+        "format": "decimalPatternDigits",
+        "optionalParameters": { "decimalDigits": 2 }
+      }
+    }
+  },
+  "percent": "{n}",
+  "@percent": {
+    "placeholders": {
+      "n": { "type": "double", "format": "percentPattern" }
+    }
+  },
+  "compact": "{n}",
+  "@compact": {
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "format": "compact",
+        "optionalParameters": { "explicitSign": true }
+      }
+    }
+  },
+  "compactLong": "{n}",
+  "@compactLong": {
+    "placeholders": {
+      "n": { "type": "int", "format": "compactLong" }
+    }
+  },
+  "price": "{n}",
+  "@price": {
+    "placeholders": {
+      "n": {
+        "type": "double",
+        "format": "currency",
+        "optionalParameters": { "name": "EUR", "decimalDigits": 2 }
+      }
+    }
+  },
+  "compactPrice": "{n}",
+  "@compactPrice": {
+    "placeholders": {
+      "n": {
+        "type": "double",
+        "format": "compactSimpleCurrency",
+        "optionalParameters": { "name": "USD" }
+      }
+    }
+  },
+  "scientific": "{n}",
+  "@scientific": {
+    "placeholders": {
+      "n": { "type": "double", "format": "scientificPattern" }
+    }
+  }
+}''';
+      setupLocalizations(<String, String>{'en': arb}, useIntl4x: true);
+
+      final String content = getGeneratedFileContent(locale: 'en');
+      expect(content, contains('intl_number.NumberFormat(locale: intlLocale);'));
+      expect(
+        content,
+        contains(
+          'intl_number.NumberFormat(locale: intlLocale, '
+          'digits: const intl_number.Digits.withFractionDigits(minimum: 2, maximum: 2));',
+        ),
+      );
+      expect(content, contains('intl_number.NumberFormat.percent(locale: intlLocale);'));
+      expect(
+        content,
+        contains(
+          'intl_number.NumberFormat.compact(locale: intlLocale, '
+          'signDisplay: intl_number.SignDisplay.always);',
+        ),
+      );
+      expect(
+        content,
+        contains(
+          'intl_number.NumberFormat.compact(locale: intlLocale, '
+          'compactDisplay: intl_number.CompactDisplay.long);',
+        ),
+      );
+      expect(
+        content,
+        contains(
+          "intl_number.NumberFormat.currency(locale: intlLocale, currency: 'EUR', "
+          'digits: const intl_number.Digits.withFractionDigits(minimum: 2, maximum: 2));',
+        ),
+      );
+      expect(
+        content,
+        contains(
+          "intl_number.NumberFormat.currency(locale: intlLocale, currency: 'USD', "
+          'currencyDisplay: intl_number.CurrencyDisplay.narrowSymbol, '
+          'notation: intl_number.CompactNotation());',
+        ),
+      );
+      expect(
+        content,
+        contains(
+          'intl_number.NumberFormat(locale: intlLocale, '
+          'notation: intl_number.ScientificNotation());',
+        ),
+      );
+    });
+
+    test('throws L10nException on isCustomDateFormat: true', () {
+      const arb = '''
+{
+  "customDate": "Date: {d}",
+  "@customDate": {
+    "placeholders": {
+      "d": {
+        "type": "DateTime",
+        "format": "yyyy-MM-dd",
+        "isCustomDateFormat": "true"
+      }
+    }
+  }
+}''';
+      expect(
+        () => setupLocalizations(<String, String>{'en': arb}, useIntl4x: true),
+        throwsA(
+          isA<L10nException>().having(
+            (L10nException e) => e.message,
+            'message',
+            allOf(contains('custom date format "yyyy-MM-dd"'), contains('use-intl4x')),
+          ),
+        ),
+      );
+    });
+
+    test('throws L10nException on unsupported date skeleton', () {
+      const arb = '''
+{
+  "quarter": "Quarter: {d}",
+  "@quarter": {
+    "placeholders": {
+      "d": { "type": "DateTime", "format": "yQQQ" }
+    }
+  }
+}''';
+      expect(
+        () => setupLocalizations(<String, String>{'en': arb}, useIntl4x: true),
+        throwsA(
+          isA<L10nException>().having(
+            (L10nException e) => e.message,
+            'message',
+            allOf(contains('yQQQ'), contains('use-intl4x')),
+          ),
+        ),
+      );
+    });
+
+    test('reports parser error on unsupported inline date skeleton', () {
+      const arb = '''
+{
+  "quarter": "Quarter: {d, date, ::yQQQ}",
+  "@quarter": {
+    "placeholders": {
+      "d": { "type": "DateTime" }
+    }
+  }
+}''';
+      expect(
+        () => setupLocalizations(<String, String>{'en': arb}, useIntl4x: true),
+        throwsA(
+          isA<L10nException>().having(
+            (L10nException e) => e.message,
+            'message',
+            contains('Found syntax errors.'),
+          ),
+        ),
+      );
+      expect(logger.errorText, contains('use-intl4x'));
+    });
+
+    test('throws L10nException on NumberFormat customPattern', () {
+      const arb = '''
+{
+  "customNumber": "{n}",
+  "@customNumber": {
+    "placeholders": {
+      "n": {
+        "type": "double",
+        "format": "currency",
+        "optionalParameters": { "name": "USD", "customPattern": "#,##0.00" }
+      }
+    }
+  }
+}''';
+      expect(
+        () => setupLocalizations(<String, String>{'en': arb}, useIntl4x: true),
+        throwsA(
+          isA<L10nException>().having(
+            (L10nException e) => e.message,
+            'message',
+            allOf(contains('customPattern'), contains('use-intl4x')),
+          ),
+        ),
+      );
+    });
+
+    test('throws L10nException on NumberFormat symbol override', () {
+      const arb = r'''
+{
+  "customSymbol": "{n}",
+  "@customSymbol": {
+    "placeholders": {
+      "n": {
+        "type": "double",
+        "format": "currency",
+        "optionalParameters": { "name": "USD", "symbol": "$" }
+      }
+    }
+  }
+}''';
+      expect(
+        () => setupLocalizations(<String, String>{'en': arb}, useIntl4x: true),
+        throwsA(
+          isA<L10nException>().having(
+            (L10nException e) => e.message,
+            'message',
+            allOf(contains('"symbol"'), contains('use-intl4x')),
+          ),
+        ),
+      );
+    });
+
+    test('throws L10nException on currency format without explicit currency code', () {
+      const arb = '''
+{
+  "price": "{n}",
+  "@price": {
+    "placeholders": {
+      "n": {
+        "type": "double",
+        "format": "simpleCurrency"
+      }
+    }
+  }
+}''';
+      expect(
+        () => setupLocalizations(<String, String>{'en': arb}, useIntl4x: true),
+        throwsA(
+          isA<L10nException>().having(
+            (L10nException e) => e.message,
+            'message',
+            allOf(contains('ISO 4217'), contains('use-intl4x')),
+          ),
+        ),
+      );
     });
   });
 }
