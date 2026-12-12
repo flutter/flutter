@@ -79,7 +79,6 @@ impeller_component("impeller_unittests") {
     "shader_archive:shader_archive_unittests",
     "tessellator:tessellator_unittests",
     "testing:impeller_unittest_suite",
-    "toolkit/glvk:glvk_unittests",
     "toolkit/interop:interop_unittests",
   ]
 
@@ -107,6 +106,10 @@ impeller_component("impeller_unittests") {
 
   if (impeller_enable_opengles) {
     deps += [ "//flutter/impeller/renderer/backend/gles:gles_unittests" ]
+  }
+
+  if (impeller_enable_vulkan && impeller_enable_opengles) {
+    deps += [ "//flutter/impeller/toolkit/glvk:glvk_unittests" ]
   }
 
   if (glfw_vulkan_library != "") {
