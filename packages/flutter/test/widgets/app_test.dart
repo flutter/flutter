@@ -1003,6 +1003,124 @@ void main() {
       skip: kIsWeb, // [intended] predictive back is only native Android.
       variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.android}),
     );
+
+    testWidgets(
+      'WidgetsApp flushes deferred PopScope back state when pre-warmed engine attaches',
+      (WidgetTester tester) async {
+        // Simulate a pre-warmed engine where no lifecycle state has been
+        // reported yet.
+        tester.binding.resetInternalState();
+        expect(tester.binding.lifecycleState, isNull);
+
+        await tester.pumpWidget(
+          WidgetsApp(
+            color: const Color(0xFF123456),
+            pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) =>
+                PageRouteBuilder<T>(
+                  settings: settings,
+                  pageBuilder: (BuildContext context, _, _) => builder(context),
+                ),
+            home: const PopScope<void>(canPop: false, child: Placeholder()),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(frameworkHandlesBacks, isEmpty);
+
+        // Moving to detached should keep the deferred state buffered.
+        await setAppLifeCycleState(AppLifecycleState.detached);
+        expect(frameworkHandlesBacks, isEmpty);
+
+        // Once attached/resumed, the buffered state is flushed once.
+        await setAppLifeCycleState(AppLifecycleState.resumed);
+        expect(frameworkHandlesBacks, <bool>[true]);
+
+        // Subsequent lifecycle transitions do not re-send stale state.
+        await setAppLifeCycleState(AppLifecycleState.inactive);
+        await setAppLifeCycleState(AppLifecycleState.resumed);
+        expect(frameworkHandlesBacks, <bool>[true]);
+      },
+      skip: kIsWeb, // [intended] predictive back is only native Android.
+      variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.android}),
+    );
+
+    testWidgets(
+      'WidgetsApp coalesces deferred NavigationNotifications while detached',
+      (WidgetTester tester) async {
+        await setAppLifeCycleState(AppLifecycleState.resumed);
+
+        late BuildContext currentContext;
+        await tester.pumpWidget(
+          WidgetsApp(
+            color: const Color(0xFF123456),
+            builder: (BuildContext context, Widget? child) {
+              currentContext = context;
+              return const Placeholder();
+            },
+          ),
+        );
+        expect(frameworkHandlesBacks, isEmpty);
+
+        await setAppLifeCycleState(AppLifecycleState.detached);
+        const NavigationNotification(canHandlePop: true).dispatch(currentContext);
+        const NavigationNotification(canHandlePop: false).dispatch(currentContext);
+        expect(frameworkHandlesBacks, isEmpty);
+
+        await setAppLifeCycleState(AppLifecycleState.inactive);
+        expect(frameworkHandlesBacks, <bool>[false]);
+      },
+      skip: kIsWeb, // [intended] predictive back is only native Android.
+      variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.android}),
+    );
+
+    testWidgets(
+      'WidgetsApp clears deferred back state if custom onNavigationNotification is provided',
+      (WidgetTester tester) async {
+        await setAppLifeCycleState(AppLifecycleState.resumed);
+
+        late BuildContext currentContext;
+        Widget buildApp({NotificationListenerCallback<NavigationNotification>? onNav}) {
+          return WidgetsApp(
+            color: const Color(0xFF123456),
+            onNavigationNotification: onNav,
+            builder: (BuildContext context, Widget? child) {
+              currentContext = context;
+              return const Placeholder();
+            },
+          );
+        }
+
+        await tester.pumpWidget(buildApp());
+        expect(frameworkHandlesBacks, isEmpty);
+
+        await setAppLifeCycleState(AppLifecycleState.detached);
+        const NavigationNotification(canHandlePop: true).dispatch(currentContext);
+        expect(frameworkHandlesBacks, isEmpty);
+
+        await setAppLifeCycleState(AppLifecycleState.resumed);
+        expect(frameworkHandlesBacks, <bool>[true]);
+        frameworkHandlesBacks.clear();
+
+        // Buffer a new notification while detached, swap to a custom
+        // onNavigationNotification handler, and then swap back to the default
+        // handler while still detached. didUpdateWidget must clear the buffered
+        // value so resuming does not flush stale default state.
+        await setAppLifeCycleState(AppLifecycleState.detached);
+        const NavigationNotification(canHandlePop: false).dispatch(currentContext);
+        expect(frameworkHandlesBacks, isEmpty);
+
+        // AppLifecycleState.detached disables frame scheduling in
+        // SchedulerBinding; resetInternalState() re-enables frames without
+        // invoking didChangeAppLifecycleState so _WidgetsAppState remains
+        // detached while pumpWidget runs didUpdateWidget.
+        tester.binding.resetInternalState();
+        await tester.pumpWidget(buildApp(onNav: (_) => true));
+        await tester.pumpWidget(buildApp());
+        await setAppLifeCycleState(AppLifecycleState.resumed);
+        expect(frameworkHandlesBacks, isEmpty);
+      },
+      skip: kIsWeb, // [intended] predictive back is only native Android.
+      variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.android}),
+    );
   });
 
   testWidgets('WidgetsApp does not crash at zero area', (WidgetTester tester) async {
