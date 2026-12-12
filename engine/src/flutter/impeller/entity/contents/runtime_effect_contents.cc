@@ -148,17 +148,18 @@ static std::unique_ptr<ShaderMetadata> MakeShaderMetadata(
 
 bool RuntimeEffectContents::BootstrapShader(
     const ContentContext& renderer) const {
-  if (!RegisterShader(renderer)) {
+  auto fragment_function = RegisterShader(renderer);
+  if (!fragment_function) {
     return false;
   }
   ContentContextOptions options;
   options.color_attachment_pixel_format =
       renderer.GetContext()->GetCapabilities()->GetDefaultColorFormat();
-  CreatePipeline(renderer, options, /*async=*/true);
+  CreatePipeline(renderer, fragment_function, options, /*async=*/true);
   return true;
 }
 
-bool RuntimeEffectContents::RegisterShader(
+std::shared_ptr<const ShaderFunction> RuntimeEffectContents::RegisterShader(
     const ContentContext& renderer) const {
   const std::shared_ptr<Context>& context = renderer.GetContext();
   const std::shared_ptr<ShaderLibrary>& library = context->GetShaderLibrary();
@@ -192,7 +193,7 @@ bool RuntimeEffectContents::RegisterShader(
     if (!future.get()) {
       VALIDATION_LOG << "Failed to build runtime effect (entry point: "
                      << runtime_stage_->GetEntrypoint() << ")";
-      return false;
+      return nullptr;
     }
 
     function =
@@ -202,18 +203,20 @@ bool RuntimeEffectContents::RegisterShader(
           << "Failed to fetch runtime effect function immediately after "
              "registering it (entry point: "
           << runtime_stage_->GetEntrypoint() << ")";
-      return false;
+      return nullptr;
     }
 
     runtime_stage_->SetClean();
   }
-  return true;
+  return function;
 }
 
 std::shared_ptr<Pipeline<PipelineDescriptor>>
-RuntimeEffectContents::CreatePipeline(const ContentContext& renderer,
-                                      ContentContextOptions options,
-                                      bool async) const {
+RuntimeEffectContents::CreatePipeline(
+    const ContentContext& renderer,
+    const std::shared_ptr<const ShaderFunction>& fragment_function,
+    ContentContextOptions options,
+    bool async) const {
   const std::shared_ptr<Context>& context = renderer.GetContext();
   const std::shared_ptr<ShaderLibrary>& library = context->GetShaderLibrary();
   const std::shared_ptr<const Capabilities>& caps = context->GetCapabilities();
@@ -227,8 +230,7 @@ RuntimeEffectContents::CreatePipeline(const ContentContext& renderer,
   desc.SetLabel("Runtime Stage");
   desc.AddStageEntrypoint(
       library->GetFunction(VS::kEntrypointName, ShaderStage::kVertex));
-  desc.AddStageEntrypoint(
-      library->GetFunction(scoped_fragment_name_, ShaderStage::kFragment));
+  desc.AddStageEntrypoint(fragment_function);
 
   std::shared_ptr<VertexDescriptor> vertex_descriptor =
       std::make_shared<VertexDescriptor>();
@@ -274,7 +276,9 @@ bool RuntimeEffectContents::Render(const ContentContext& renderer,
   /// is first loaded, but this check is added to supporting testing of the
   /// Aiks API and non-flutter usage of Impeller.
   ///
-  if (!RegisterShader(renderer)) {
+  std::shared_ptr<const ShaderFunction> fragment_function =
+      RegisterShader(renderer);
+  if (!fragment_function) {
     return false;
   }
 
@@ -362,8 +366,9 @@ bool RuntimeEffectContents::Render(const ContentContext& renderer,
       [&](ContentContextOptions options) {
         // Pipeline creation callback for the cache handler to call.
         return renderer.GetCachedRuntimeEffectPipeline(
-            scoped_fragment_name_, options, [&]() {
-              return CreatePipeline(renderer, options, /*async=*/false);
+            scoped_fragment_name_, fragment_function, options, [&]() {
+              return CreatePipeline(renderer, fragment_function, options,
+                                    /*async=*/false);
             });
       };
 
