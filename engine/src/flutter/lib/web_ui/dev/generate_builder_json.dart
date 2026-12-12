@@ -96,7 +96,7 @@ class GenerateBuilderJsonCommand extends Command<bool> {
     return <Map<String, Object?>>[
       _getAnalysisAndLicenseStep(),
       ..._getChromeTestSteps(suites, packageLock),
-      _getTestStepForPlatformAndBrowser(suites, packageLock, 'Linux', BrowserName.firefox),
+      // Firefox's suites run under Bazel alone (_getBazelTestStep).
       _getBazelTestStep('Linux', BrowserName.firefox),
       _getTestStepForPlatformAndBrowser(
         suites,
@@ -170,8 +170,8 @@ class GenerateBuilderJsonCommand extends Command<bool> {
   // and runs each test file on RBE's workers, with its own pinned browser
   // and the web SDK `flutter precache --web` fetches for the commit -- so
   // the step takes no test bundle from the builds above and no browser from
-  // the recipe. It runs beside felt's own step for the browser, which stays
-  // until this one has run on the bots.
+  // the recipe. It is the browser's only run: felt's own step for it left
+  // once this one had run on the bots.
   Map<String, Object?> _getBazelTestStep(String platform, BrowserName browser) {
     return <String, Object?>{
       'name': '$platform run ${browser.name} suites under Bazel',

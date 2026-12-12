@@ -305,11 +305,11 @@ tester, `bazel_ci.py test --rbe --prebuilt-engine=web
 commit's web SDK (`flutter precache --web`), compiles on the RBE workers
 and runs the tests there; the one file that fetches from the web (two
 tests) runs on the bot itself. The step takes no test bundle from the
-file's compile builds and no browser from the recipe. It runs beside
-felt's own `Linux run firefox suites`, which stays until this step has run
-on the bots. Chrome's suites and Safari's are felt's own run alone, over
-the bundles those builds compile; Chrome's send their screenshots to
-Flutter Gold from the bot.
+file's compile builds and no browser from the recipe. It is Firefox's only
+run: felt's own `Linux run firefox suites` ran beside it for its first
+three presubmits and is gone from the builder file since. Chrome's suites
+and Safari's are felt's own run alone, over the bundles those builds
+compile; Chrome's send their screenshots to Flutter Gold from the bot.
 
 ## Screenshots: compared with Flutter Gold's baselines
 
