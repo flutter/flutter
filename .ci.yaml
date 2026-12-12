@@ -7498,7 +7498,6 @@ targets:
   - name: Linux windowing_test
     recipe: devicelab/devicelab_drone
     presubmit: true
-    bringup: true
     timeout: 60
     properties:
       xvfb: "1"
