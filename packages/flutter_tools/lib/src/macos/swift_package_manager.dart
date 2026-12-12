@@ -35,6 +35,14 @@ const kDisableSwiftPMInstructions =
     '  https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers#how-to-turn-off-swift-package-manager\n'
     '$kSwiftPackageManagerDisabledWarning\n';
 
+const kConvertIOSEphemeralModule =
+    'To convert this project to a standard iOS app:\n'
+    '  1. Set "iosEphemeral: false" under "flutter: module:" in the pubspec.yaml:\n'
+    '     flutter:\n'
+    '       module:\n'
+    '         iosEphemeral: false\n'
+    '  2. Run "flutter create ." in the project root.';
+
 /// Swift Package Manager is a dependency management solution for iOS and macOS
 /// applications.
 ///

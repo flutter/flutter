@@ -570,7 +570,64 @@ void main() {
               );
             });
 
-            test('when project is a module', () async {
+            test('when project is an ephemeral module', () async {
+              final testFileSystem = MemoryFileSystem.test();
+              final FakeAnalytics testAnalytics = getInitializedFakeAnalyticsInstance(
+                fs: testFileSystem,
+                fakeFlutterVersion: FakeFlutterVersion(),
+              );
+              final File cocoapodPluginPodspec = testFileSystem.file(
+                '/path/to/cocoapod_plugin_1/darwin/cocoapod_plugin_1.podspec',
+              )..createSync(recursive: true);
+              final plugins = <Plugin>[
+                FakePlugin(
+                  name: 'cocoapod_plugin_1',
+                  platforms: <String, PluginPlatform>{platform.name: FakePluginPlatform()},
+                  pluginPodspecPath: cocoapodPluginPodspec.path,
+                ),
+              ];
+              final swiftPackageManager = FakeSwiftPackageManager(expectedPlugins: plugins);
+              final cocoaPods = FakeCocoaPods();
+
+              final dependencyManagement = DarwinDependencyManagement(
+                project: FakeFlutterProject(
+                  fileSystem: testFileSystem,
+                  isModule: true,
+                  isEphemeralModule: true,
+                ),
+                cocoapods: cocoaPods,
+                swiftPackageManager: swiftPackageManager,
+                fileSystem: testFileSystem,
+                featureFlags: TestFeatureFlags(),
+                analytics: testAnalytics,
+              );
+              await dependencyManagement.setUp(platform: platform, plugins: plugins);
+              expect(swiftPackageManager.generated, isFalse);
+              if (platform == FlutterDarwinPlatform.ios) {
+                expect(cocoaPods.podfileSetup, isFalse);
+                expect(testAnalytics.sentEvents, isEmpty);
+              } else {
+                expect(cocoaPods.podfileSetup, isTrue);
+                expect(
+                  testAnalytics.sentEvents,
+                  contains(
+                    Event.flutterInjectDarwinPlugins(
+                      platform: platform.name,
+                      isModule: true,
+                      swiftPackageManagerUsable: false,
+                      swiftPackageManagerFeatureEnabled: false,
+                      projectDisabledSwiftPackageManager: true,
+                      projectHasSwiftPackageManagerIntegration: false,
+                      pluginCount: 1,
+                      swiftPackageCount: 0,
+                      podCount: 1,
+                    ),
+                  ),
+                );
+              }
+            });
+
+            test('when project is a non-ephemeral module', () async {
               final testFileSystem = MemoryFileSystem.test();
               final FakeAnalytics testAnalytics = getInitializedFakeAnalyticsInstance(
                 fs: testFileSystem,
@@ -595,13 +652,27 @@ void main() {
                 swiftPackageManager: swiftPackageManager,
                 fileSystem: testFileSystem,
                 featureFlags: TestFeatureFlags(),
-
                 analytics: testAnalytics,
               );
               await dependencyManagement.setUp(platform: platform, plugins: plugins);
               expect(swiftPackageManager.generated, isFalse);
-              expect(cocoaPods.podfileSetup, isFalse);
-              expect(testAnalytics.sentEvents, isEmpty);
+              expect(cocoaPods.podfileSetup, isTrue);
+              expect(
+                testAnalytics.sentEvents,
+                contains(
+                  Event.flutterInjectDarwinPlugins(
+                    platform: platform.name,
+                    isModule: true,
+                    swiftPackageManagerUsable: false,
+                    swiftPackageManagerFeatureEnabled: false,
+                    projectDisabledSwiftPackageManager: true,
+                    projectHasSwiftPackageManagerIntegration: false,
+                    pluginCount: 1,
+                    swiftPackageCount: 0,
+                    podCount: 1,
+                  ),
+                ),
+              );
             });
           });
         });
@@ -1146,6 +1217,96 @@ flutter:
       expect(logger.warningText, isEmpty);
     });
 
+    test('warns when iOS project is an ephemeral module', () async {
+      final fileSystem = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+        fs: fileSystem,
+        fakeFlutterVersion: FakeFlutterVersion(),
+      );
+      final project = FakeIosProject(
+        fileSystem: fileSystem,
+        usesSwiftPackageManager: false,
+        isEphemeralModule: true,
+      );
+
+      await DarwinDependencyManagement.validatePluginSupport(
+        platform: FlutterDarwinPlatform.ios,
+        xcodeProject: project,
+        plugins: <Plugin>[],
+        fileSystem: fileSystem,
+        logger: logger,
+        cocoapods: FakeCocoaPods(),
+        analytics: fakeAnalytics,
+        featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
+      );
+
+      expect(
+        logger.warningText,
+        'Swift Package Manager does not support ephemeral modules. Please convert to a standard '
+        'iOS application. Migrating to a standard app will make it incompatible with legacy '
+        'CocoaPods integration\n'
+        '$kConvertIOSEphemeralModule\n'
+        "  3. If you've already integrated your Flutter module into your iOS app, you must also "
+        'migrate to SwiftPM integration:\n'
+        '     https://docs.flutter.dev/add-to-app/ios/project-setup#migrate-legacy-integration\n',
+      );
+    });
+
+    test('does not warn when iOS project is a non-ephemeral module', () async {
+      final fileSystem = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+        fs: fileSystem,
+        fakeFlutterVersion: FakeFlutterVersion(),
+      );
+      final project = FakeIosProject(
+        fileSystem: fileSystem,
+        usesSwiftPackageManager: true,
+        parent: FakeFlutterProject(fileSystem: fileSystem, isModule: true),
+      );
+
+      await DarwinDependencyManagement.validatePluginSupport(
+        platform: FlutterDarwinPlatform.ios,
+        xcodeProject: project,
+        plugins: <Plugin>[],
+        fileSystem: fileSystem,
+        logger: logger,
+        cocoapods: FakeCocoaPods(),
+        analytics: fakeAnalytics,
+        featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
+      );
+
+      expect(logger.warningText, isEmpty);
+    });
+
+    test('does not warn for macOS when project is an ephemeral iOS module', () async {
+      final fileSystem = MemoryFileSystem.test();
+      final logger = BufferLogger.test();
+      final FakeAnalytics fakeAnalytics = getInitializedFakeAnalyticsInstance(
+        fs: fileSystem,
+        fakeFlutterVersion: FakeFlutterVersion(),
+      );
+      final project = FakeMacOSProject(
+        fileSystem: fileSystem,
+        usesSwiftPackageManager: true,
+        parent: FakeFlutterProject(fileSystem: fileSystem, isModule: true, isEphemeralModule: true),
+      );
+
+      await DarwinDependencyManagement.validatePluginSupport(
+        platform: FlutterDarwinPlatform.macos,
+        xcodeProject: project,
+        plugins: <Plugin>[],
+        fileSystem: fileSystem,
+        logger: logger,
+        cocoapods: FakeCocoaPods(),
+        analytics: fakeAnalytics,
+        featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
+      );
+
+      expect(logger.warningText, isEmpty);
+    });
+
     test('when plugin does not support platform', () async {
       final fileSystem = MemoryFileSystem.test();
       final logger = BufferLogger.test();
@@ -1645,9 +1806,13 @@ class FakeIosProject extends Fake implements IosProject {
     required MemoryFileSystem fileSystem,
     required this.usesSwiftPackageManager,
     this._compatibleWithSwiftPackageManager,
+    this.isEphemeralModule = false,
     FlutterProject? parent,
   }) : parent = parent ?? FakeFlutterProject(fileSystem: fileSystem),
        hostAppRoot = fileSystem.directory('app_name').childDirectory('ios');
+
+  @override
+  final bool isEphemeralModule;
 
   @override
   Directory hostAppRoot;
@@ -1749,12 +1914,14 @@ class FakeFlutterProject extends Fake implements FlutterProject {
     required this.fileSystem,
     this.usesSwiftPackageManager = false,
     this.isModule = false,
+    this.isEphemeralModule = false,
     this.directoryOverride,
     this.compatibleWithSwiftPackageManager,
   });
 
   final MemoryFileSystem fileSystem;
   final bool usesSwiftPackageManager;
+  final bool isEphemeralModule;
   final String? directoryOverride;
 
   @override
@@ -1766,6 +1933,7 @@ class FakeFlutterProject extends Fake implements FlutterProject {
     fileSystem: fileSystem,
     usesSwiftPackageManager: usesSwiftPackageManager,
     compatibleWithSwiftPackageManager: compatibleWithSwiftPackageManager,
+    isEphemeralModule: isEphemeralModule,
   );
 
   @override

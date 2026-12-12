@@ -52,9 +52,17 @@ Future<void> processPodsIfNeeded(
     forceSwiftPM: forceSwiftPM,
   );
 
-  // If there are no plugins and if the project is a not module with an existing
-  // podfile, skip processing pods
-  if (!hasPlugins(project) && !(project.isModule && xcodeProject.podfile.existsSync())) {
+  final FlutterDarwinPlatform platform = xcodeProject is IosProject
+      ? FlutterDarwinPlatform.ios
+      : FlutterDarwinPlatform.macos;
+
+  // Pods do not need to be processed if there are no plugins unless the project is an ephemeral
+  // module with an existing Podfile. The ephemeral module handles the Flutter framework dependency
+  // as a pod and therefore must be processed even if there are no plugins.
+  final bool isIosEphemeralModuleWithPodfile =
+      platform == .ios && project.ios.isEphemeralModule && xcodeProject.podfile.existsSync();
+  final bool needsPodsSetup = hasPlugins(project) || isIosEphemeralModuleWithPodfile;
+  if (!needsPodsSetup) {
     return;
   }
 
@@ -62,8 +70,10 @@ Future<void> processPodsIfNeeded(
   // Package Manager, print a warning that CocoaPods will be used.
   if (forceCocoaPodsOnly && xcodeProject.usesSwiftPackageManager) {
     logger.printWarning(
-      'Swift Package Manager does not yet support this command. '
-      'CocoaPods will be used instead.',
+      'Swift Package Manager does not support this command. '
+      'CocoaPods will be used instead.\n'
+      'Please migrate to "flutter build swift-package --platform ${platform.name}" instead.\n'
+      'For more information, see: https://docs.flutter.dev/add-to-app/${platform.name}/project-setup',
     );
 
     // If CocoaPods has been deintegrated, add it back.
@@ -76,9 +86,6 @@ Future<void> processPodsIfNeeded(
       templateRenderer: templateRenderer,
       toolContext: toolContext,
     );
-    final FlutterDarwinPlatform platform = xcodeProject is IosProject
-        ? FlutterDarwinPlatform.ios
-        : FlutterDarwinPlatform.macos;
 
     await swiftPackageManager.generatePluginsSwiftPackage(
       const <Plugin>[],

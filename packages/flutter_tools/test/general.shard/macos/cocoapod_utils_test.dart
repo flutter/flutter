@@ -105,30 +105,57 @@ void main() {
           expect(cocoaPods.processedPods, isTrue);
         });
 
-        test('processes when no plugins but the project is a module and podfile exists', () async {
-          final flutterProject = FakeFlutterProject();
-          setUpProject(flutterProject, fs);
-          flutterProject.isModule = true;
-          flutterProject.ios.podfile.createSync(recursive: true);
-
-          await processPodsIfNeeded(
-            flutterProject.ios,
-            fs.currentDirectory.childDirectory('build').path,
-            BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
-          );
-          expect(cocoaPods.processedPods, isTrue);
-        });
-
         test(
-          "skips when no plugins and the project is a module but podfile doesn't exist",
+          'processes when no plugins but the project is an ephemeral module and podfile exists',
           () async {
             final flutterProject = FakeFlutterProject();
             setUpProject(flutterProject, fs);
             flutterProject.isModule = true;
+            flutterProject.ios.isEphemeralModule = true;
+            flutterProject.ios.podfile.createSync(recursive: true);
+
+            await processPodsIfNeeded(
+              flutterProject.ios,
+              fs.currentDirectory.childDirectory('build').path,
+              BuildMode.debug,
+              cocoaPods: cocoaPods,
+              featureFlags: TestFeatureFlags(),
+              templateRenderer: const MustacheTemplateRenderer(),
+              toolContext: toolContext,
+            );
+            expect(cocoaPods.processedPods, isTrue);
+          },
+        );
+
+        test(
+          'skips when no plugins and the project is a non-ephemeral module and podfile exists',
+          () async {
+            final flutterProject = FakeFlutterProject();
+            setUpProject(flutterProject, fs);
+            flutterProject.isModule = true;
+            flutterProject.ios.isEphemeralModule = false;
+            flutterProject.ios.podfile.createSync(recursive: true);
+
+            await processPodsIfNeeded(
+              flutterProject.ios,
+              fs.currentDirectory.childDirectory('build').path,
+              BuildMode.debug,
+              cocoaPods: cocoaPods,
+              featureFlags: TestFeatureFlags(),
+              templateRenderer: const MustacheTemplateRenderer(),
+              toolContext: toolContext,
+            );
+            expect(cocoaPods.processedPods, isFalse);
+          },
+        );
+
+        test(
+          "skips when no plugins and the project is an ephemeral module but podfile doesn't exist",
+          () async {
+            final flutterProject = FakeFlutterProject();
+            setUpProject(flutterProject, fs);
+            flutterProject.isModule = true;
+            flutterProject.ios.isEphemeralModule = true;
 
             await processPodsIfNeeded(
               flutterProject.ios,
@@ -217,8 +244,10 @@ void main() {
           expect(cocoaPods.podfileSetup, isTrue);
           expect(
             logger.warningText,
-            'Swift Package Manager does not yet support this command. '
-            'CocoaPods will be used instead.\n',
+            'Swift Package Manager does not support this command. '
+            'CocoaPods will be used instead.\n'
+            'Please migrate to "flutter build swift-package --platform ios" instead.\n'
+            'For more information, see: https://docs.flutter.dev/add-to-app/ios/project-setup\n',
           );
           expect(generatedManifestFile, exists);
           const emptyDependencies = 'dependencies: [\n        \n    ],\n';
@@ -270,44 +299,6 @@ void main() {
           );
           expect(cocoaPods.processedPods, isTrue);
         });
-
-        test('processes when no plugins but the project is a module and podfile exists', () async {
-          final flutterProject = FakeFlutterProject();
-          setUpProject(flutterProject, fs);
-          flutterProject.isModule = true;
-          flutterProject.macos.podfile.createSync(recursive: true);
-
-          await processPodsIfNeeded(
-            flutterProject.macos,
-            fs.currentDirectory.childDirectory('build').path,
-            BuildMode.debug,
-            cocoaPods: cocoaPods,
-            featureFlags: TestFeatureFlags(),
-            templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: toolContext,
-          );
-          expect(cocoaPods.processedPods, isTrue);
-        });
-
-        test(
-          "skips when no plugins and the project is a module but podfile doesn't exist",
-          () async {
-            final flutterProject = FakeFlutterProject();
-            setUpProject(flutterProject, fs);
-            flutterProject.isModule = true;
-
-            await processPodsIfNeeded(
-              flutterProject.macos,
-              fs.currentDirectory.childDirectory('build').path,
-              BuildMode.debug,
-              cocoaPods: cocoaPods,
-              featureFlags: TestFeatureFlags(),
-              templateRenderer: const MustacheTemplateRenderer(),
-              toolContext: toolContext,
-            );
-            expect(cocoaPods.processedPods, isFalse);
-          },
-        );
 
         test('skips when no plugins and project is not a module', () async {
           final flutterProject = FakeFlutterProject();
@@ -383,8 +374,10 @@ void main() {
           expect(cocoaPods.podfileSetup, isTrue);
           expect(
             logger.warningText,
-            'Swift Package Manager does not yet support this command. '
-            'CocoaPods will be used instead.\n',
+            'Swift Package Manager does not support this command. '
+            'CocoaPods will be used instead.\n'
+            'Please migrate to "flutter build swift-package --platform macos" instead.\n'
+            'For more information, see: https://docs.flutter.dev/add-to-app/macos/project-setup\n',
           );
 
           expect(generatedManifestFile, exists);
@@ -502,6 +495,9 @@ class FakeIosProject extends Fake implements IosProject {
 
   @override
   final FlutterProject parent;
+
+  @override
+  bool isEphemeralModule = false;
 
   @override
   Directory hostAppRoot;

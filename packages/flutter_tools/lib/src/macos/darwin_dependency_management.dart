@@ -71,7 +71,7 @@ class DarwinDependencyManagement {
 
     // Skip updating Podfile if project is a module, since it will use a
     // different module-specific Podfile.
-    if (_project.isModule) {
+    if (platform == .ios && _project.ios.isEphemeralModule) {
       return;
     }
     final (:int totalCount, :int swiftPackageCount, :int podCount) = await _countPluginsPerManager(
@@ -181,6 +181,18 @@ class DarwinDependencyManagement {
       logger.printWarning(
         'Swift Package Manager is currently disabled. $kSwiftPackageManagerDisabledWarning '
         'To re-enable it, run "flutter config --enable-swift-package-manager"',
+      );
+    }
+
+    if (xcodeProject is IosProject && xcodeProject.isEphemeralModule) {
+      logger.printWarning(
+        'Swift Package Manager does not support ephemeral modules. Please convert to a standard '
+        'iOS application. Migrating to a standard app will make it incompatible with legacy '
+        'CocoaPods integration\n'
+        '$kConvertIOSEphemeralModule\n'
+        "  3. If you've already integrated your Flutter module into your iOS app, you must also "
+        'migrate to SwiftPM integration:\n'
+        '     https://docs.flutter.dev/add-to-app/ios/project-setup#migrate-legacy-integration',
       );
     }
 

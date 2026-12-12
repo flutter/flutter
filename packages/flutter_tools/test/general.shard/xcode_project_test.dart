@@ -29,6 +29,67 @@ import '../src/fakes.dart';
 
 void main() {
   group('IosProject', () {
+    test('hostAppRoot', () {
+      final fs = MemoryFileSystem.test();
+      expect(
+        IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs)).hostAppRoot.path,
+        'app_name/ios',
+      );
+      expect(
+        IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs, isModule: true)).hostAppRoot.path,
+        'app_name/.ios',
+      );
+      expect(
+        IosProject.fromFlutter(
+          FakeFlutterProject(fileSystem: fs, isModule: true, iosEphemeralModule: false),
+        ).hostAppRoot.path,
+        'app_name/ios',
+      );
+    });
+
+    test('pluginRegistrant paths', () {
+      final fs = MemoryFileSystem.test();
+      final appProject = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
+      expect(appProject.pluginRegistrantHost.path, 'app_name/ios/Runner');
+      expect(
+        appProject.pluginRegistrantHeader.path,
+        'app_name/ios/Runner/GeneratedPluginRegistrant.h',
+      );
+      expect(
+        appProject.pluginRegistrantImplementation.path,
+        'app_name/ios/Runner/GeneratedPluginRegistrant.m',
+      );
+
+      final ephemeralModule = IosProject.fromFlutter(
+        FakeFlutterProject(fileSystem: fs, isModule: true),
+      );
+      expect(
+        ephemeralModule.pluginRegistrantHost.path,
+        'app_name/.ios/Flutter/FlutterPluginRegistrant',
+      );
+      expect(
+        ephemeralModule.pluginRegistrantHeader.path,
+        'app_name/.ios/Flutter/FlutterPluginRegistrant/Classes/GeneratedPluginRegistrant.h',
+      );
+      expect(
+        ephemeralModule.pluginRegistrantImplementation.path,
+        'app_name/.ios/Flutter/FlutterPluginRegistrant/Classes/GeneratedPluginRegistrant.m',
+      );
+
+      final nonEphemeralModule = IosProject.fromFlutter(
+        FakeFlutterProject(fileSystem: fs, isModule: true, iosEphemeralModule: false),
+      );
+      expect(nonEphemeralModule.pluginRegistrantHost.path, 'app_name/ios/Runner');
+      expect(
+        nonEphemeralModule.pluginRegistrantHeader.path,
+        'app_name/ios/Runner/GeneratedPluginRegistrant.h',
+      );
+      expect(
+        nonEphemeralModule.pluginRegistrantImplementation.path,
+        'app_name/ios/Runner/GeneratedPluginRegistrant.m',
+      );
+    });
+
     test('managedDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
@@ -41,6 +102,14 @@ void main() {
       expect(project.managedDirectory.path, 'app_name/.ios/Flutter');
     });
 
+    test('non-ephemeral module managedDirectory', () {
+      final fs = MemoryFileSystem.test();
+      final project = IosProject.fromFlutter(
+        FakeFlutterProject(fileSystem: fs, isModule: true, iosEphemeralModule: false),
+      );
+      expect(project.managedDirectory.path, 'app_name/ios/Flutter');
+    });
+
     test('ephemeralDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
@@ -51,6 +120,14 @@ void main() {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs, isModule: true));
       expect(project.ephemeralDirectory.path, 'app_name/.ios/Flutter/ephemeral');
+    });
+
+    test('non-ephemeral module ephemeralDirectory', () {
+      final fs = MemoryFileSystem.test();
+      final project = IosProject.fromFlutter(
+        FakeFlutterProject(fileSystem: fs, isModule: true, iosEphemeralModule: false),
+      );
+      expect(project.ephemeralDirectory.path, 'app_name/ios/Flutter/ephemeral');
     });
 
     test('flutterSwiftPackagesDirectory', () {
@@ -92,6 +169,17 @@ void main() {
       expect(
         project.flutterPluginSwiftPackageDirectory.path,
         'app_name/.ios/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage',
+      );
+    });
+
+    test('non-ephemeral module flutterPluginSwiftPackageDirectory', () {
+      final fs = MemoryFileSystem.test();
+      final project = IosProject.fromFlutter(
+        FakeFlutterProject(fileSystem: fs, isModule: true, iosEphemeralModule: false),
+      );
+      expect(
+        project.flutterPluginSwiftPackageDirectory.path,
+        'app_name/ios/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage',
       );
     });
 
@@ -255,7 +343,7 @@ void main() {
         expect(project.ios.usesSwiftPackageManager, isFalse);
       });
 
-      test('is false when project is a module', () async {
+      test('is false when project is an ephemeral module', () async {
         final fs = MemoryFileSystem.test();
         final Directory projectDirectory = fs.directory('path');
         projectDirectory.childDirectory('ios').createSync(recursive: true);
@@ -269,6 +357,25 @@ void main() {
           xcodeProjectInterpreter: FakeXcodeProjectInterpreter(version: Version(15, 0, 0)),
         );
         expect(project.ios.usesSwiftPackageManager, isFalse);
+      });
+
+      test('is true when project is a non-ephemeral module', () async {
+        final fs = MemoryFileSystem.test();
+        final Directory projectDirectory = fs.directory('path');
+        projectDirectory.childDirectory('ios').createSync(recursive: true);
+        final FlutterManifest manifest = FakeFlutterManifest(
+          isModule: true,
+          iosEphemeralModule: false,
+        );
+        final project = FlutterProject(
+          projectDirectory,
+          manifest,
+          manifest,
+          featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
+          xcode: FakeXcode(),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(version: Version(15, 0, 0)),
+        );
+        expect(project.ios.usesSwiftPackageManager, isTrue);
       });
     });
 
@@ -535,22 +642,6 @@ void main() {
         );
         expect(project.macos.usesSwiftPackageManager, isFalse);
       });
-
-      test('is false when project is a module', () async {
-        final fs = MemoryFileSystem.test();
-        final Directory projectDirectory = fs.directory('path');
-        projectDirectory.childDirectory('macos').createSync(recursive: true);
-        final FlutterManifest manifest = FakeFlutterManifest(isModule: true);
-        final project = FlutterProject(
-          projectDirectory,
-          manifest,
-          manifest,
-          featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
-          xcode: FakeXcode(),
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(version: Version(15, 0, 0)),
-        );
-        expect(project.macos.usesSwiftPackageManager, isFalse);
-      });
     });
 
     group('prefetchSwiftPackages', () {
@@ -793,7 +884,7 @@ Xcode is fetching Swift Package Manager dependencies. This may take several minu
 }
 
 class FakeFlutterProject extends Fake implements FlutterProject {
-  FakeFlutterProject({required this.fileSystem, this.isModule = false});
+  FakeFlutterProject({required this.fileSystem, this.isModule = false, this.iosEphemeralModule});
 
   MemoryFileSystem fileSystem;
 
@@ -806,8 +897,11 @@ class FakeFlutterProject extends Fake implements FlutterProject {
   @override
   bool isModule = false;
 
+  final bool? iosEphemeralModule;
+
   @override
-  FlutterManifest get manifest => FakeFlutterManifest();
+  FlutterManifest get manifest =>
+      FakeFlutterManifest(isModule: isModule, iosEphemeralModule: iosEphemeralModule);
 }
 
 class FakeXcodeProjectInterpreter extends Fake implements XcodeProjectInterpreter {
@@ -836,13 +930,16 @@ class FakeXcodeProjectInterpreter extends Fake implements XcodeProjectInterprete
 }
 
 class FakeFlutterManifest extends Fake implements FlutterManifest {
-  FakeFlutterManifest({this.isModule = false});
+  FakeFlutterManifest({this.isModule = false, this.iosEphemeralModule});
 
   @override
   Logger get logger => BufferLogger.test();
 
   @override
   bool isModule;
+
+  @override
+  bool? iosEphemeralModule;
 
   @override
   String? buildName;
