@@ -798,6 +798,105 @@ void main() {
     expect(paragraph50.selections[0], const TextSelection(baseOffset: 2, extentOffset: 4));
   });
 
+  group('lazy list moved between SelectionArea and SelectionContainer.disabled', () {
+    final GlobalKey listKey = GlobalKey();
+    late ScrollController controller;
+
+    setUp(() {
+      controller = ScrollController();
+    });
+
+    tearDown(() {
+      controller.dispose();
+    });
+
+    Widget buildApp({required bool selectable}) {
+      final Widget list = KeyedSubtree(
+        key: listKey,
+        child: ListView.builder(
+          controller: controller,
+          itemCount: 100,
+          itemBuilder: (BuildContext context, int index) {
+            return Text('Item $index');
+          },
+        ),
+      );
+      return MaterialApp(
+        home: selectable
+            ? SelectionArea(selectionControls: materialTextSelectionControls, child: list)
+            : SelectionContainer.disabled(child: list),
+      );
+    }
+
+    RenderParagraph paragraphOf(WidgetTester tester, String text) {
+      return tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text(text), matching: find.byType(RichText)),
+      );
+    }
+
+    Future<void> dragSelect(WidgetTester tester, RenderParagraph paragraph) async {
+      final TestGesture gesture = await tester.startGesture(
+        textOffsetToPosition(paragraph, 2),
+        kind: ui.PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await gesture.moveTo(textOffsetToPosition(paragraph, 4));
+      await tester.pump();
+      await gesture.up();
+      await gesture.removePointer();
+      await tester.pump();
+    }
+
+    // Regression test for https://github.com/flutter/flutter/issues/198259.
+    testWidgets('does not throw when moved into SelectionContainer.disabled', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildApp(selectable: true));
+      await tester.pumpWidget(buildApp(selectable: false));
+      expect(tester.takeException(), isNull);
+      expect(find.text('Item 0'), findsOneWidget);
+    });
+
+    testWidgets('is selectable again after moving back into a SelectionArea', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildApp(selectable: true));
+      await dragSelect(tester, paragraphOf(tester, 'Item 0'));
+      expect(
+        paragraphOf(tester, 'Item 0').selections[0],
+        const TextSelection(baseOffset: 2, extentOffset: 4),
+      );
+
+      await tester.pumpWidget(buildApp(selectable: false));
+      expect(tester.takeException(), isNull);
+      expect(paragraphOf(tester, 'Item 0').selections, isEmpty);
+
+      // Dispose the items built under the SelectionArea and build new ones
+      // while selection is disabled.
+      controller.jumpTo(2000);
+      await tester.pumpAndSettle();
+      expect(find.text('Item 0'), findsNothing);
+      await dragSelect(tester, paragraphOf(tester, 'Item 50'));
+      expect(paragraphOf(tester, 'Item 50').selections, isEmpty);
+
+      await tester.pumpWidget(buildApp(selectable: true));
+      expect(tester.takeException(), isNull);
+      await dragSelect(tester, paragraphOf(tester, 'Item 50'));
+      expect(
+        paragraphOf(tester, 'Item 50').selections[0],
+        const TextSelection(baseOffset: 2, extentOffset: 4),
+      );
+
+      controller.jumpTo(0);
+      await tester.pumpAndSettle();
+      await dragSelect(tester, paragraphOf(tester, 'Item 0'));
+      expect(
+        paragraphOf(tester, 'Item 0').selections[0],
+        const TextSelection(baseOffset: 2, extentOffset: 4),
+      );
+    });
+  });
+
   testWidgets(
     'can select all non-Apple',
     (WidgetTester tester) async {
