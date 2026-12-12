@@ -196,7 +196,7 @@ vars = {
   # The version / instance id of the cipd:chromium/fuchsia/test-scripts which
   # will be used altogether with fuchsia-sdk to setup the build / test
   # environment.
-  'fuchsia_test_scripts_version': '6RQO3UyNzGtk3krA9Xyq_of2Lg-KCN165jiZFxKCGbYC',
+  'fuchsia_test_scripts_version': 'j-Fbew0jEY7rgqZ6Idfglf7WKPmd_bSaBhmEUKM6tigC',
 
   # The version / instance id of the cipd:chromium/fuchsia/gn-sdk which will be
   # used altogether with fuchsia-sdk to generate gn based build rules.
