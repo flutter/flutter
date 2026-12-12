@@ -105,6 +105,7 @@ abstract class Renderer {
       rasterizer.queue.next = null;
       _unpinScene(next.scene);
       next.completer.complete();
+      next.settled.complete();
     }
     rasterizer.dispose();
   }
@@ -422,7 +423,23 @@ abstract class Renderer {
   /// Map from view id to the associated [ViewRasterizer] for that view.
   final Map<int, ViewRasterizer> rasterizers = <int, ViewRasterizer>{};
 
-  Future<void> renderScene(ui.Scene scene, EngineFlutterView view, {required ui.Size size}) async {
+  Future<void> renderScene(ui.Scene scene, EngineFlutterView view, {required ui.Size size}) {
+    return renderSceneTracked(scene, view, size: size).rendered;
+  }
+
+  /// Queues [scene] for rendering on [view] and returns two futures:
+  ///
+  ///  * `rendered`: completes when this specific scene finishes rasterizing (or
+  ///    with an error if it fails), or completes immediately if superseded in
+  ///    [RenderQueue.next] or when the view is disposed.
+  ///  * `settled`: completes normally only once this request—or the latest
+  ///    replacement that superseded it in [RenderQueue.next]—has finished
+  ///    rasterizing (even if it failed), or when the view is disposed.
+  ({Future<void> rendered, Future<void> settled}) renderSceneTracked(
+    ui.Scene scene,
+    EngineFlutterView view, {
+    required ui.Size size,
+  }) {
     assert(
       rasterizers.containsKey(view.viewId),
       "Unable to render to a view which hasn't been registered",
@@ -446,18 +463,37 @@ abstract class Renderer {
       // If a scene is already queued up, drop it and queue this one up instead
       // so that the scene view always displays the most recently requested scene.
       final RenderRequest? dropped = renderQueue.next;
+      final Completer<void> settled;
       if (dropped != null) {
         _unpinScene(dropped.scene);
         dropped.completer.complete();
+        // Carry the settlement completer forward so callers waiting on the
+        // dropped request still wait for the replacement scene to rasterize.
+        settled = dropped.settled;
+      } else {
+        settled = Completer<void>();
       }
       final completer = Completer<void>();
-      renderQueue.next = (scene: scene, size: size, completer: completer, recorder: recorder);
-      return completer.future;
+      renderQueue.next = (
+        scene: scene,
+        size: size,
+        completer: completer,
+        settled: settled,
+        recorder: recorder,
+      );
+      return (rendered: completer.future, settled: settled.future);
     }
     final completer = Completer<void>();
-    renderQueue.current = (scene: scene, size: size, completer: completer, recorder: recorder);
+    final settled = Completer<void>();
+    renderQueue.current = (
+      scene: scene,
+      size: size,
+      completer: completer,
+      settled: settled,
+      recorder: recorder,
+    );
     unawaited(_kickRenderLoop(rasterizer));
-    return completer.future;
+    return (rendered: completer.future, settled: settled.future);
   }
 
   /// Whether any view has a scene that is waiting to be rendered or is being
@@ -510,6 +546,7 @@ abstract class Renderer {
     } catch (error, stackTrace) {
       current.completer.completeError(error, stackTrace);
     } finally {
+      current.settled.complete();
       _unpinScene(current.scene);
     }
     renderQueue.current = renderQueue.next;

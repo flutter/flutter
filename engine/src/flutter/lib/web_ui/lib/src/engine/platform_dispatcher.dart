@@ -62,8 +62,8 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
   ///
   /// A multi-view app renders one scene per view, so the first frame is not
   /// settled until all of them are. A render whose scene is superseded by a
-  /// newer one counts as settled, because the view will display the newer scene
-  /// instead.
+  /// newer one settles when the newer scene does, because the view will display
+  /// the newer scene instead.
   int _pendingFirstFrameRenders = 0;
 
   /// Whether the first frame is still being built, and can therefore still
@@ -83,6 +83,9 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
   /// event waits on this so it is not sent while the first frame is still
   /// rasterizing.
   Completer<void>? _firstFrameCompleter = Completer<void>();
+
+  /// Settlement futures for all currently in-flight scene renders.
+  final Set<Future<void>> _pendingRenders = <Future<void>>{};
 
   /// The [EnginePlatformDispatcher] singleton.
   static EnginePlatformDispatcher get instance => _instance;
@@ -789,22 +792,44 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
     final bool shouldRender = _viewsRenderedInCurrentFrame?.add(target) ?? false;
     if (shouldRender) {
       final ui.Size frameSize = size ?? target.physicalSize;
-      final Future<void> sceneRender = renderer.renderScene(scene, target, size: frameSize);
+      final ({Future<void> rendered, Future<void> settled}) sceneRender = renderer
+          .renderSceneTracked(scene, target, size: frameSize);
       // The first frame ends while this render is still in flight, so remember
       // whether it belongs to it instead of asking again below.
       final bool isFirstFrameRender = _isBuildingFirstFrame;
       if (isFirstFrameRender) {
         _pendingFirstFrameRenders++;
       }
-      try {
-        await sceneRender;
-      } finally {
-        if (isFirstFrameRender) {
-          _pendingFirstFrameRenders--;
-          _completeFirstFrameIfRendered();
-        }
-      }
+      _pendingRenders.add(sceneRender.settled);
+      unawaited(
+        sceneRender.settled.whenComplete(() {
+          _pendingRenders.remove(sceneRender.settled);
+          if (isFirstFrameRender) {
+            _pendingFirstFrameRenders--;
+            _completeFirstFrameIfRendered();
+          }
+        }),
+      );
+      await sceneRender.rendered;
     }
+  }
+
+  /// Returns a [Future] that completes once all currently in-flight scene
+  /// renders have settled.
+  ///
+  /// If a render queued in [RenderQueue.next] is dropped and replaced by a
+  /// newer scene before it starts rasterizing, the wait follows the replacement
+  /// until a queued scene finishes rasterizing (or the view is disposed).
+  ///
+  /// New renders queued independently after this call (for example, in
+  /// `fullyLive` test mode while another render is already rasterizing) are
+  /// not waited on, preventing continuous frame scheduling from starving the
+  /// wait.
+  Future<void> waitForPendingRenders() {
+    if (_pendingRenders.isEmpty) {
+      return Future<void>.value();
+    }
+    return Future.wait<void>(List<Future<void>>.of(_pendingRenders));
   }
 
   /// Completes [_firstFrameCompleter] once the first frame is done building and
