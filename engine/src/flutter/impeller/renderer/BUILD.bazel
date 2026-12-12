@@ -80,6 +80,7 @@ cc_library(
         "command_buffer.h",
         "command_buffer_scheduling_receipt.h",
         "command_queue.h",
+        "completion_fence.h",
         "compute_pass.h",
         "compute_pipeline_builder.h",
         "compute_pipeline_descriptor.h",

@@ -354,15 +354,15 @@ PUB_HOSTED = {
         ],
     ),
     "dds": struct(
-        version = "5.4.0",
-        sha256 = "f8e875dcd7b5e5073a7bfe54095144c70487f18e2f8e47fa51c09dd67eccfb0c",
-        url = "https://pub.dev/api/archives/dds-5.4.0.tar.gz",
+        version = "6.0.0",
+        sha256 = "0e2bc0a9f304b0531ba8ddc65ff16da9e833cd42e03d97a7b13d79ebc3f1a716",
+        url = "https://pub.dev/api/archives/dds-6.0.0.tar.gz",
         deps = [
             "args",
             "async",
             "browser_launcher",
             "collection",
-            "dap",
+            "dap_adapters",
             "dds_service_extensions",
             "devtools_shared",
             "dtd",
@@ -392,9 +392,9 @@ PUB_HOSTED = {
         ],
     ),
     "devtools_shared": struct(
-        version = "13.1.0",
-        sha256 = "13df2c17d5f21dd7c92d08145386d45e1153364c04e531e994afb0ee7b67554b",
-        url = "https://pub.dev/api/archives/devtools_shared-13.1.0.tar.gz",
+        version = "15.0.0",
+        sha256 = "9278d5fa946a0fb8fa5cbf938c71827d05fd8ef856db3c77fb06f689a7bf0369",
+        url = "https://pub.dev/api/archives/devtools_shared-15.0.0.tar.gz",
         deps = [
             "args",
             "collection",
@@ -405,6 +405,7 @@ PUB_HOSTED = {
             "path",
             "shelf",
             "sse",
+            "unified_analytics",
             "vm_service",
             "web_socket_channel",
             "webkit_inspection_protocol",
@@ -425,9 +426,9 @@ PUB_HOSTED = {
         ],
     ),
     "dwds": struct(
-        version = "27.2.1",
-        sha256 = "6d7b931386a211398f6173ab2d29a8c45d48b1c54fa050a47b901d04ec1aacb8",
-        url = "https://pub.dev/api/archives/dwds-27.2.1.tar.gz",
+        version = "28.0.0",
+        sha256 = "65db71042fc618745d17adb197325537db5e935905bb68382a310f699276820d",
+        url = "https://pub.dev/api/archives/dwds-28.0.0.tar.gz",
         deps = [
             "async",
             "collection",
@@ -1326,9 +1327,9 @@ PUB_HOSTED = {
         deps = [],
     ),
     "sse": struct(
-        version = "4.2.0",
-        sha256 = "a9a804dbde8bfd369da3b4aa241d44d63a6486a97388c54ec166073d88c52302",
-        url = "https://pub.dev/api/archives/sse-4.2.0.tar.gz",
+        version = "5.0.0",
+        sha256 = "3f5651aa788a13011ad96220566fa8ca73e5075909b571f740ffe3f8b2bb0132",
+        url = "https://pub.dev/api/archives/sse-5.0.0.tar.gz",
         deps = [
             "async",
             "collection",
