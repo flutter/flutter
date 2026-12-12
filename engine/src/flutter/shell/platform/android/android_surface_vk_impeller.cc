@@ -4,6 +4,7 @@
 
 #include "flutter/shell/platform/android/android_surface_vk_impeller.h"
 
+#include <atomic>
 #include <memory>
 #include <utility>
 
@@ -20,7 +21,9 @@
 namespace flutter {
 
 AndroidSurfaceVKImpeller::AndroidSurfaceVKImpeller(
-    const std::shared_ptr<AndroidContextVKImpeller>& android_context) {
+    const std::shared_ptr<AndroidContextVKImpeller>& android_context,
+    std::shared_ptr<SurfaceTransactionRouter> transaction_router)
+    : transaction_router_(std::move(transaction_router)) {
   is_valid_ = android_context->IsValid();
 
   auto& context_vk =
@@ -72,6 +75,54 @@ bool AndroidSurfaceVKImpeller::ResourceContextClearCurrent() {
   return true;
 }
 
+impeller::CreateTransactionCB AndroidSurfaceVKImpeller::MakeCreateTransactionCB(
+    std::shared_ptr<PlatformViewAndroidJNI> jni_facade,
+    std::shared_ptr<SurfaceTransactionRouter> transaction_router) {
+  return [jni_facade = std::move(jni_facade),
+          router = std::move(transaction_router)]() {
+    FML_CHECK(jni_facade) << "JNI was nullptr";
+    // The embedder latches the route for the whole frame submission; see
+    // |SurfaceTransactionRouter|. Without a router every frame goes through
+    // the platform thread.
+    if (router &&
+        router->GetFrameRoute() == SurfaceTransactionRouter::Route::kDirect) {
+      struct DirectFrameCommitToken {
+        std::weak_ptr<SurfaceTransactionRouter> router;
+        std::atomic<bool> committed{false};
+
+        void Commit() {
+          if (!committed.exchange(true, std::memory_order_acq_rel)) {
+            // Locking on a Binder callback thread may run
+            // ~SurfaceTransactionRouter there if the shell tore down
+            // concurrently; its captured TaskRunner and JNI facade are
+            // thread-safe to destroy on any thread.
+            if (auto locked = router.lock()) {
+              locked->OnDirectFrameCommitted();
+            }
+          }
+        }
+
+        ~DirectFrameCommitToken() { Commit(); }
+      };
+
+      router->OnDirectFrameSubmitted();
+      auto token = std::make_shared<DirectFrameCommitToken>();
+      token->router = router;
+      return impeller::android::SurfaceTransaction(
+          [token = std::move(token)]() { token->Commit(); });
+    }
+    std::function<void()> publish_callback;
+    ASurfaceTransaction* tx = jni_facade->createTransaction(publish_callback);
+    if (tx == nullptr) {
+      // Pre-existing error fallback when Java cannot allocate a transaction
+      // (e.g. detached): apply an untracked native transaction directly.
+      return impeller::android::SurfaceTransaction();
+    }
+    return impeller::android::SurfaceTransaction(tx,
+                                                 std::move(publish_callback));
+  };
+}
+
 bool AndroidSurfaceVKImpeller::SetNativeWindow(
     fml::RefPtr<AndroidNativeWindow> window,
     const std::shared_ptr<PlatformViewAndroidJNI>& jni_facade) {
@@ -85,16 +136,8 @@ bool AndroidSurfaceVKImpeller::SetNativeWindow(
     return false;
   }
 
-  impeller::CreateTransactionCB cb = [jni_facade = jni_facade]() {
-    FML_CHECK(jni_facade) << "JNI was nullptr";
-    std::function<void()> publish_callback;
-    ASurfaceTransaction* tx = jni_facade->createTransaction(publish_callback);
-    if (tx == nullptr) {
-      return impeller::android::SurfaceTransaction();
-    }
-    return impeller::android::SurfaceTransaction(tx,
-                                                 std::move(publish_callback));
-  };
+  impeller::CreateTransactionCB cb =
+      MakeCreateTransactionCB(jni_facade, transaction_router_);
 
   auto swapchain = impeller::SwapchainVK::Create(
       std::reinterpret_pointer_cast<impeller::Context>(

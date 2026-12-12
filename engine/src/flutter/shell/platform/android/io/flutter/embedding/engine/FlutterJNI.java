@@ -1407,12 +1407,60 @@ public class FlutterJNI {
   @SuppressWarnings("unused")
   @SuppressLint("NewApi")
   @UiThread
+  public void beginFrame2(boolean waitForDirectCommit) {
+    if (platformViewsController2 == null) {
+      throw new RuntimeException("beginFrame2 called without a PlatformViewsController2");
+    }
+    platformViewsController2.onBeginFrame(waitForDirectCommit);
+  }
+
+  @SuppressWarnings("unused")
+  @SuppressLint("NewApi")
+  @UiThread
   public void endFrame2() {
     if (platformViewsController2 == null) {
       throw new RuntimeException("");
     }
     platformViewsController2.onEndFrame();
   }
+
+  /**
+   * Notifies {@link PlatformViewsController2} that all prior direct-routed swapchain transactions
+   * have been committed by SurfaceFlinger, so any platform-routed frame deferred by {@link
+   * #beginFrame2(boolean)} can now apply its View mutations and transaction.
+   */
+  @SuppressWarnings("unused")
+  @SuppressLint("NewApi")
+  @UiThread
+  public void onDirectTransactionsCommitted() {
+    ensureRunningOnMainThread();
+    if (platformViewsController2 == null) {
+      return;
+    }
+    platformViewsController2.onDirectTransactionsCommitted();
+  }
+
+  /**
+   * Reports that {@code count} platform-routed frames handed to {@link
+   * PlatformViewsController2#onEndFrame()} have been committed by SurfaceFlinger, or dropped
+   * without ever being applied.
+   *
+   * <p>Multiple deferred frames may coalesce into a single transaction or be dropped together on
+   * detach, so {@code count} may be greater than 1. The engine keeps routing swapchain frames
+   * through the platform thread until the sum of reported counts matches every {@link
+   * #endFrame2()}.
+   */
+  @UiThread
+  public void onEndFrameTransactionCommitted(int count) {
+    ensureRunningOnMainThread();
+    if (count <= 0 || !isAttached()) {
+      // Nothing to report, or the engine was destroyed while the frame was pending.
+      return;
+    }
+    nativeOnEndFrameTransactionCommitted(nativeShellHolderId, count);
+  }
+
+  private native void nativeOnEndFrameTransactionCommitted(long nativeShellHolderId, int count);
 
   @SuppressWarnings("unused")
   @SuppressLint("NewApi")

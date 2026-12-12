@@ -5,11 +5,14 @@
 #ifndef FLUTTER_SHELL_PLATFORM_ANDROID_ANDROID_SURFACE_DYNAMIC_IMPELLER_H_
 #define FLUTTER_SHELL_PLATFORM_ANDROID_ANDROID_SURFACE_DYNAMIC_IMPELLER_H_
 
+#include <memory>
+
 #include "flutter/fml/concurrent_message_loop.h"
 #include "flutter/fml/macros.h"
 #include "flutter/impeller/display_list/aiks_context.h"
 #include "flutter/impeller/renderer/backend/vulkan/surface_context_vk.h"
 #include "flutter/shell/platform/android/android_context_vk_impeller.h"
+#include "flutter/shell/platform/android/external_view_embedder/surface_transaction_router.h"
 #include "flutter/shell/platform/android/surface/android_native_window.h"
 #include "flutter/shell/platform/android/surface/android_surface.h"
 #include "shell/gpu/gpu_surface_vulkan_impeller.h"
@@ -25,8 +28,9 @@ namespace flutter {
 /// The backing surface is created the first time [CreateGPUSurface] is called.
 class AndroidSurfaceDynamicImpeller : public AndroidSurface {
  public:
-  explicit AndroidSurfaceDynamicImpeller(
-      std::shared_ptr<AndroidContextDynamicImpeller>& android_context);
+  AndroidSurfaceDynamicImpeller(
+      std::shared_ptr<AndroidContextDynamicImpeller>& android_context,
+      std::shared_ptr<SurfaceTransactionRouter> transaction_router);
 
   ~AndroidSurfaceDynamicImpeller() override;
 
@@ -65,6 +69,7 @@ class AndroidSurfaceDynamicImpeller : public AndroidSurface {
 
  private:
   std::shared_ptr<AndroidContextDynamicImpeller> android_context_;
+  const std::shared_ptr<SurfaceTransactionRouter> transaction_router_;
   std::unique_ptr<AndroidSurfaceVKImpeller> vulkan_surface_;
   std::unique_ptr<AndroidSurfaceGLImpeller> gl_surface_;
   fml::RefPtr<AndroidNativeWindow> window_;

@@ -7,6 +7,7 @@ package io.flutter.plugin.platform;
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static org.robolectric.shadows.ShadowLooper.shadowMainLooper;
 
 import android.app.Presentation;
 import android.content.Context;
@@ -25,6 +26,8 @@ import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import io.flutter.Build.API_LEVELS;
+import io.flutter.BuildConfig;
 import io.flutter.embedding.android.FlutterImageView;
 import io.flutter.embedding.android.FlutterSurfaceView;
 import io.flutter.embedding.android.FlutterView;
@@ -56,6 +59,7 @@ import java.util.Map;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -63,10 +67,12 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Assume;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
+import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.shadows.ShadowLooper;
 import org.robolectric.shadows.ShadowSurfaceView;
@@ -550,6 +556,7 @@ public class PlatformViewsController2Test {
     TransactionTrackingController controller = new TransactionTrackingController();
     AttachedSurfaceControl rootSurfaceControl = attachToViewWithOverlay(controller);
 
+    controller.onBeginFrame();
     controller.showOverlaySurface();
     assertEquals(1, controller.transactions.size());
     SurfaceControl.Transaction platformTx = controller.transactions.get(0);
@@ -570,6 +577,7 @@ public class PlatformViewsController2Test {
     TransactionTrackingController controller = new TransactionTrackingController();
     attachToViewWithOverlay(controller);
 
+    controller.onBeginFrame();
     controller.showOverlaySurface();
     controller.hideOverlaySurface();
     assertEquals(1, controller.transactions.size());
@@ -579,6 +587,7 @@ public class PlatformViewsController2Test {
 
     controller.swapTransactions();
 
+    controller.onBeginFrame();
     controller.showOverlaySurface();
     assertEquals(2, controller.transactions.size());
     assertNotSame(platformTx, controller.transactions.get(1));
@@ -589,6 +598,7 @@ public class PlatformViewsController2Test {
   public void createTransactionIsolatesRasterSubmissionsRegardlessOfCallingThread() {
     TransactionTrackingController controller = new TransactionTrackingController();
     AttachedSurfaceControl rootSurfaceControl = attachToViewWithOverlay(controller);
+    controller.onBeginFrame();
     controller.showOverlaySurface();
     SurfaceControl.Transaction platformTx = controller.transactions.get(0);
 
@@ -809,6 +819,7 @@ public class PlatformViewsController2Test {
   public void swapTransactionsClosesDiscardedPlatformTransaction() {
     TransactionTrackingController controller = new TransactionTrackingController();
     attachToViewWithOverlay(controller);
+    controller.onBeginFrame();
     controller.showOverlaySurface();
     // Defensive coverage: production calls onEndFrame() between swaps.
     controller.swapTransactions();
@@ -823,10 +834,12 @@ public class PlatformViewsController2Test {
     TransactionTrackingController controller = new TransactionTrackingController();
     attachToViewWithOverlay(controller);
 
+    controller.onBeginFrame();
     controller.showOverlaySurface();
     controller.swapTransactions();
     // The active transaction from the frame above and a pending one from the frame that never
     // reached onEndFrame().
+    controller.onBeginFrame();
     controller.showOverlaySurface();
     assertEquals(2, controller.transactions.size());
 
@@ -835,6 +848,46 @@ public class PlatformViewsController2Test {
     // Both target the overlay SurfaceControl that detachFromView() just released.
     verify(controller.transactions.get(0)).close();
     verify(controller.transactions.get(1)).close();
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void overlayMutationOutsideOfAFrameThrowsInDebug() {
+    // Release builds only log the problem.
+    Assume.assumeTrue(BuildConfig.DEBUG);
+    TransactionTrackingController controller = new TransactionTrackingController();
+    attachToViewWithOverlay(controller);
+
+    // Nothing would apply a transaction recorded outside of a frame until some later frame goes
+    // through the platform thread, which the engine only does when View state is expected to
+    // change.
+    assertThrows(IllegalStateException.class, controller::showOverlaySurface);
+    assertThrows(IllegalStateException.class, controller::hideOverlaySurface);
+    assertEquals(0, controller.transactions.size());
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void overlayMutationsAreAcceptedBetweenBeginFrameAndSwapOnly() {
+    Assume.assumeTrue(BuildConfig.DEBUG);
+    TransactionTrackingController controller = new TransactionTrackingController();
+    attachToViewWithOverlay(controller);
+
+    controller.onBeginFrame();
+    controller.showOverlaySurface();
+    assertEquals(1, controller.transactions.size());
+    controller.swapTransactions();
+
+    // The swap handed the pending transaction over to onEndFrame(); a mutation recorded now would
+    // only be picked up by a later frame.
+    assertThrows(IllegalStateException.class, controller::hideOverlaySurface);
+    controller.onEndFrame();
+    assertThrows(IllegalStateException.class, controller::hideOverlaySurface);
+    assertEquals(1, controller.transactions.size());
+
+    controller.onBeginFrame();
+    controller.hideOverlaySurface();
+    assertEquals(2, controller.transactions.size());
   }
 
   /**
@@ -896,6 +949,7 @@ public class PlatformViewsController2Test {
       for (int round = 0; round < rounds; round++) {
         roundStart.await(timeoutMs, TimeUnit.MILLISECONDS);
 
+        controller.onBeginFrame();
         controller.showOverlaySurface();
         controller.hideOverlaySurface();
 
@@ -971,6 +1025,96 @@ public class PlatformViewsController2Test {
     controller.onEndFrame();
 
     verify(mockFlutterView, never()).invalidate();
+  }
+
+  @Test
+  @Config(shadows = {ShadowPlatformTaskQueue.class, ShadowTransactionCommittedListeners.class})
+  public void onEndFrameReportsCommitOnlyAfterTheFrameTransactionIsCommitted() {
+    PlatformViewsController2 controller = new PlatformViewsController2();
+    controller.setRegistry(new PlatformViewRegistryImpl());
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+
+    FlutterView flutterView = mock(FlutterView.class);
+    AttachedSurfaceControl rootSurfaceControl = mock(AttachedSurfaceControl.class);
+    when(flutterView.getRootSurfaceControl()).thenReturn(rootSurfaceControl);
+    // applyTransactionOnDraw() merges the transaction into ViewRootImpl's own, which carries
+    // listeners along only if they were already registered. Record what is registered at that
+    // moment.
+    AtomicReference<ShadowTransactionCommittedListeners> listenersAtApply = new AtomicReference<>();
+    doAnswer(
+            invocation -> {
+              SurfaceControl.Transaction tx = invocation.getArgument(0);
+              listenersAtApply.set(Shadow.extract(tx));
+              return null;
+            })
+        .when(rootSurfaceControl)
+        .applyTransactionOnDraw(any(SurfaceControl.Transaction.class));
+    controller.attachToView(flutterView);
+
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    verify(rootSurfaceControl).applyTransactionOnDraw(any(SurfaceControl.Transaction.class));
+    assertNotNull(listenersAtApply.get());
+    assertEquals(1, listenersAtApply.get().listeners.size());
+    // Handing the transaction to ViewRootImpl is not a commit.
+    verify(mockJNI, never()).onEndFrameTransactionCommitted(anyInt());
+
+    listenersAtApply.get().fireAll();
+    // The callback hops to the main looper before reaching FlutterJNI.
+    verify(mockJNI, never()).onEndFrameTransactionCommitted(anyInt());
+    shadowMainLooper().idle();
+    verify(mockJNI, times(1)).onEndFrameTransactionCommitted(1);
+  }
+
+  @Test
+  @Config(shadows = {ShadowPlatformTaskQueue.class})
+  public void onEndFrameReportsCommitImmediatelyWhenThereIsNoRootSurfaceControl() {
+    PlatformViewsController2 controller = new PlatformViewsController2();
+    controller.setRegistry(new PlatformViewRegistryImpl());
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+
+    FlutterView flutterView = mock(FlutterView.class);
+    when(flutterView.getRootSurfaceControl()).thenReturn(null);
+    controller.attachToView(flutterView);
+
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    // The transaction was closed without being applied, so nothing will ever commit it. The
+    // engine must not be left waiting for it.
+    verify(mockJNI, times(1)).onEndFrameTransactionCommitted(1);
+  }
+
+  @Test
+  @Config(shadows = {ShadowPlatformTaskQueue.class})
+  public void onEndFrameReportsCommitImmediatelyAfterDetachFromView() {
+    PlatformViewsController2 controller = new PlatformViewsController2();
+    controller.setRegistry(new PlatformViewRegistryImpl());
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+
+    FlutterView flutterView = mock(FlutterView.class);
+    AttachedSurfaceControl rootSurfaceControl = mock(AttachedSurfaceControl.class);
+    when(flutterView.getRootSurfaceControl()).thenReturn(rootSurfaceControl);
+    controller.attachToView(flutterView);
+
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.swapTransactions();
+    // The platform task that ends the frame can run after the view detached.
+    controller.detachFromView();
+    controller.onEndFrame();
+
+    verify(rootSurfaceControl, never())
+        .applyTransactionOnDraw(any(SurfaceControl.Transaction.class));
+    verify(mockJNI, times(1)).onEndFrameTransactionCommitted(1);
   }
 
   @Test
@@ -1062,6 +1206,7 @@ public class PlatformViewsController2Test {
     stack1.pushTransform(new float[] {1, 0, 0, 0, 1, 10, 0, 0, 1});
     SurfaceControl.Transaction rasterTx1 = createAndPublishRasterTransaction(controller);
     controller.sealFrameTransactions();
+    controller.onBeginFrame();
     controller.onDisplayPlatformView(1, 0, 10, 50, 50, 50, 50, stack1);
     controller.swapTransactions();
     controller.onEndFrame();
@@ -1079,6 +1224,7 @@ public class PlatformViewsController2Test {
     stack2.pushTransform(new float[] {1, 0, 0, 0, 1, 30, 0, 0, 1});
     SurfaceControl.Transaction rasterTx2 = createAndPublishRasterTransaction(controller);
     controller.sealFrameTransactions();
+    controller.onBeginFrame();
     controller.onDisplayPlatformView(1, 0, 30, 50, 50, 50, 50, stack2);
     controller.swapTransactions();
     controller.onEndFrame();
@@ -1140,6 +1286,7 @@ public class PlatformViewsController2Test {
     stack1.pushTransform(new float[] {1, 0, 0, 0, 1, 10, 0, 0, 1});
     SurfaceControl.Transaction rasterTx1 = createAndPublishRasterTransaction(controller);
     controller.sealFrameTransactions();
+    controller.onBeginFrame();
     controller.onDisplayPlatformView(1, 0, 10, 50, 50, 50, 50, stack1);
     controller.swapTransactions();
     controller.onEndFrame();
@@ -1155,6 +1302,7 @@ public class PlatformViewsController2Test {
     stack2.pushTransform(new float[] {1, 0, 0, 0, 1, 25, 0, 0, 1});
     SurfaceControl.Transaction rasterTx2 = createAndPublishRasterTransaction(controller);
     controller.sealFrameTransactions();
+    controller.onBeginFrame();
     controller.onDisplayPlatformView(1, 0, 25, 50, 50, 50, 50, stack2);
     controller.swapTransactions();
     controller.onEndFrame();
@@ -1167,6 +1315,845 @@ public class PlatformViewsController2Test {
     assertEquals(Arrays.asList(rasterTx2), ShadowRecordingTransaction.merged);
 
     ShadowLooper.idleMainLooper();
+  }
+
+  @Test
+  @Config(
+      shadows = {
+        ShadowFlutterJNI.class,
+        ShadowPlatformTaskQueue.class,
+        ShadowTransactionCommittedListeners.class
+      })
+  public void onEndFrame_coalescedQueuedFramesReportFullCountAndReplayOverlayOps() {
+    PlatformViewsController2 controller =
+        new PlatformViewsController2() {
+          @Override
+          boolean shouldDeferUntilNextTraversal() {
+            return true;
+          }
+        };
+    controller.setRegistry(new PlatformViewRegistryImpl());
+
+    PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    when(viewFactory.create(any(), anyInt(), any()))
+        .thenAnswer(
+            invocation -> {
+              PlatformView pv = mock(PlatformView.class);
+              when(pv.getView()).thenReturn(new View(ApplicationProvider.getApplicationContext()));
+              return pv;
+            });
+    controller.getRegistry().registerViewFactory("testType", viewFactory);
+
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+    FlutterView flutterView = spy(new FlutterView(ApplicationProvider.getApplicationContext()));
+    AttachedSurfaceControl rootSurfaceControl = mock(AttachedSurfaceControl.class);
+    doReturn(rootSurfaceControl).when(flutterView).getRootSurfaceControl();
+    when(rootSurfaceControl.buildReparentTransaction(any()))
+        .thenReturn(new SurfaceControl.Transaction());
+    List<ShadowTransactionCommittedListeners> appliedListeners = new ArrayList<>();
+    doAnswer(
+            invocation -> {
+              SurfaceControl.Transaction tx = invocation.getArgument(0);
+              appliedListeners.add(Shadow.extract(tx));
+              return null;
+            })
+        .when(rootSurfaceControl)
+        .applyTransactionOnDraw(any(SurfaceControl.Transaction.class));
+    controller.attach(ApplicationProvider.getApplicationContext(), mock(DartExecutor.class));
+    controller.attachToView(flutterView);
+    controller.createOverlaySurface();
+    controller.createFlutterPlatformView(
+        PlatformViewCreationRequest.createHCPPRequest(
+            1, "testType", View.LAYOUT_DIRECTION_LTR, null));
+
+    // Frame 1 stages immediately and sets frameStagedForTraversal.
+    FlutterMutatorsStack stack1 = new FlutterMutatorsStack();
+    stack1.pushTransform(new float[] {1, 0, 0, 0, 1, 10, 0, 0, 1});
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame();
+    controller.showOverlaySurface();
+    controller.onDisplayPlatformView(1, 0, 10, 50, 50, 50, 50, stack1);
+    controller.swapTransactions();
+    controller.onEndFrame();
+    assertEquals(1, appliedListeners.size());
+
+    // Frames 2 and 3 arrive before traversal and coalesce into queuedFrame (frameCount == 2),
+    // including deferred overlay mutations that invoke platformTransaction() during replay.
+    FlutterMutatorsStack stack2 = new FlutterMutatorsStack();
+    stack2.pushTransform(new float[] {1, 0, 0, 0, 1, 20, 0, 0, 1});
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame();
+    controller.hideOverlaySurface();
+    controller.onDisplayPlatformView(1, 0, 20, 50, 50, 50, 50, stack2);
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    FlutterMutatorsStack stack3 = new FlutterMutatorsStack();
+    stack3.pushTransform(new float[] {1, 0, 0, 0, 1, 30, 0, 0, 1});
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame();
+    controller.showOverlaySurface();
+    controller.onDisplayPlatformView(1, 0, 30, 50, 50, 50, 50, stack3);
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    assertEquals(1, appliedListeners.size());
+    verify(mockJNI, never()).onEndFrameTransactionCommitted(anyInt());
+
+    // Frame 1 commits, and Choreographer completes traversal: onTraversalComplete() replays the
+    // deferred overlay and view ops without tripping frameInProgress and stages the coalesced
+    // batch (count == 2).
+    appliedListeners.get(0).fireAll();
+    shadowMainLooper().idle();
+
+    verify(mockJNI, times(1)).onEndFrameTransactionCommitted(1);
+    assertEquals(2, appliedListeners.size());
+    FlutterMutatorView parent = controller.getPlatformViewParent(1);
+    assertEquals(30, ((FrameLayout.LayoutParams) parent.getLayoutParams()).topMargin);
+
+    // Committing the single coalesced transaction reports both coalesced frames (count == 2).
+    appliedListeners.get(1).fireAll();
+    shadowMainLooper().idle();
+    verify(mockJNI, times(1)).onEndFrameTransactionCommitted(2);
+  }
+
+  @Test
+  @Config(
+      shadows = {
+        ShadowFlutterJNI.class,
+        ShadowPlatformTaskQueue.class,
+        ShadowTransactionCommittedListeners.class
+      })
+  public void detachFromView_reportsDroppedQueuedFrameCountWhileKeepingStagedFrameGuarded() {
+    PlatformViewsController2 controller =
+        new PlatformViewsController2() {
+          @Override
+          boolean shouldDeferUntilNextTraversal() {
+            return true;
+          }
+        };
+    controller.setRegistry(new PlatformViewRegistryImpl());
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+
+    FlutterView flutterView = mock(FlutterView.class);
+    AttachedSurfaceControl rootSurfaceControl = mock(AttachedSurfaceControl.class);
+    when(flutterView.getRootSurfaceControl()).thenReturn(rootSurfaceControl);
+    List<ShadowTransactionCommittedListeners> appliedListeners = new ArrayList<>();
+    doAnswer(
+            invocation -> {
+              SurfaceControl.Transaction tx = invocation.getArgument(0);
+              appliedListeners.add(Shadow.extract(tx));
+              return null;
+            })
+        .when(rootSurfaceControl)
+        .applyTransactionOnDraw(any(SurfaceControl.Transaction.class));
+    controller.attachToView(flutterView);
+
+    // Frame 1 is staged on ViewRootImpl.
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame();
+    controller.swapTransactions();
+    controller.onEndFrame();
+    assertEquals(1, appliedListeners.size());
+
+    // Frames 2 and 3 coalesce into queuedFrame before traversal completes.
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame();
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame();
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    verify(mockJNI, never()).onEndFrameTransactionCommitted(anyInt());
+
+    // Detaching discards queuedFrame and must immediately report the 2 dropped frames, while
+    // leaving Frame 1 uncommitted until ViewRootImpl's committed listener fires.
+    controller.detachFromView();
+    verify(mockJNI, times(1)).onEndFrameTransactionCommitted(2);
+    verify(mockJNI, never()).onEndFrameTransactionCommitted(1);
+
+    // Frame 1's ViewRootImpl transaction subsequently commits.
+    appliedListeners.get(0).fireAll();
+    shadowMainLooper().idle();
+    verify(mockJNI, times(1)).onEndFrameTransactionCommitted(1);
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void onTraversalComplete_replaysDeferredOverlayOpsDuringSyncNativePollFlush() {
+    PlatformViewsController2 controller =
+        new PlatformViewsController2() {
+          @Override
+          boolean shouldDeferUntilNextTraversal() {
+            return true;
+          }
+        };
+    AttachedSurfaceControl rootSurfaceControl = attachToViewWithOverlay(controller);
+
+    // Frame 1 stages for traversal.
+    controller.onBeginFrame();
+    controller.showOverlaySurface();
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    // Frame 2 queues a deferred overlay mutation (calls platformTransaction() on replay).
+    controller.onBeginFrame();
+    controller.hideOverlaySurface();
+    controller.swapTransactions();
+    controller.onEndFrame();
+    verify(rootSurfaceControl, times(1))
+        .applyTransactionOnDraw(any(SurfaceControl.Transaction.class));
+
+    // Fire only traversalFrameCallback (simulating nativePollOnce running before
+    // traversalCompleteRunnable).
+    shadowMainLooper().runOneTask();
+
+    // Frame 3 begins: onBeginFrame() flushes the completed traversal synchronously, replaying
+    // Frame 2's hideOverlaySurface() without tripping frameInProgress, and then leaves
+    // frameInProgress open for Frame 3's own showOverlaySurface().
+    controller.onBeginFrame();
+    verify(rootSurfaceControl, times(2))
+        .applyTransactionOnDraw(any(SurfaceControl.Transaction.class));
+    controller.showOverlaySurface();
+    controller.swapTransactions();
+    if (BuildConfig.DEBUG) {
+      assertThrows(IllegalStateException.class, controller::hideOverlaySurface);
+    }
+    controller.onEndFrame();
+
+    shadowMainLooper().idle();
+    verify(rootSurfaceControl, times(3))
+        .applyTransactionOnDraw(any(SurfaceControl.Transaction.class));
+  }
+
+  @Test
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void outOfFrameMutatorsThrowInDebugWhileFrameStagedForTraversal() {
+    Assume.assumeTrue(BuildConfig.DEBUG);
+    PlatformViewsController2 controller =
+        new PlatformViewsController2() {
+          @Override
+          boolean shouldDeferUntilNextTraversal() {
+            return true;
+          }
+        };
+    AttachedSurfaceControl rootSurfaceControl = attachToViewWithOverlay(controller);
+
+    // Stage Frame 1 so frameStagedForTraversal is true and frameInProgress is false.
+    controller.onBeginFrame();
+    controller.showOverlaySurface();
+    controller.swapTransactions();
+    controller.onEndFrame();
+    verify(rootSurfaceControl, times(1))
+        .applyTransactionOnDraw(any(SurfaceControl.Transaction.class));
+
+    // Out-of-frame mutations must not silently queue into pendingViewOps.
+    assertThrows(IllegalStateException.class, controller::showOverlaySurface);
+    assertThrows(IllegalStateException.class, controller::hideOverlaySurface);
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            controller.onDisplayPlatformView(1, 0, 0, 50, 50, 50, 50, new FlutterMutatorsStack()));
+    assertThrows(IllegalStateException.class, () -> controller.hidePlatformView(1));
+
+    // Completing traversal must not stage any extra frame.
+    shadowMainLooper().idle();
+    verify(rootSurfaceControl, times(1))
+        .applyTransactionOnDraw(any(SurfaceControl.Transaction.class));
+  }
+
+  @Test
+  @Config(minSdk = API_LEVELS.API_34)
+  public void surfaceCreated_appliesClipDirectlyViaApplyTransactionOnDraw() {
+    SurfaceControl.Transaction mockTx = mock(SurfaceControl.Transaction.class);
+    when(mockTx.setAlpha(any(), anyFloat())).thenReturn(mockTx);
+    when(mockTx.setCrop(any(), any())).thenReturn(mockTx);
+
+    PlatformViewsController2 controller =
+        new PlatformViewsController2() {
+          @Override
+          SurfaceControl.Transaction newTransaction() {
+            return mockTx;
+          }
+        };
+
+    PlatformViewRegistryImpl registry = new PlatformViewRegistryImpl();
+    controller.setRegistry(registry);
+
+    SurfaceView mockSurfaceView = mock(SurfaceView.class);
+    SurfaceHolder mockHolder = mock(SurfaceHolder.class);
+    when(mockSurfaceView.getHolder()).thenReturn(mockHolder);
+    // Initially null during onDisplayPlatformView so the callback is registered.
+    when(mockSurfaceView.getSurfaceControl()).thenReturn(null);
+
+    PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    PlatformView platformView = mock(PlatformView.class);
+    when(platformView.getView()).thenReturn(mockSurfaceView);
+    when(viewFactory.create(any(), eq(0), any())).thenReturn(platformView);
+    registry.registerViewFactory("testType", viewFactory);
+
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+
+    FlutterView mockFlutterView = mock(FlutterView.class);
+    AttachedSurfaceControl mockRootSurfaceControl = mock(AttachedSurfaceControl.class);
+    when(mockFlutterView.getRootSurfaceControl()).thenReturn(mockRootSurfaceControl);
+    controller.attach(ApplicationProvider.getApplicationContext(), mock(DartExecutor.class));
+    controller.attachToView(mockFlutterView);
+
+    controller.createFlutterPlatformView(
+        PlatformViewCreationRequest.createHCPPRequest(
+            0, "testType", View.LAYOUT_DIRECTION_LTR, null));
+    controller.initializePlatformViewIfNeeded(0);
+
+    FlutterMutatorsStack stack = new FlutterMutatorsStack();
+    controller.onBeginFrame();
+    controller.onDisplayPlatformView(0, 10, 20, 100, 200, 100, 200, stack);
+    controller.swapTransactions();
+
+    ArgumentCaptor<SurfaceHolder.Callback> callbackCaptor =
+        ArgumentCaptor.forClass(SurfaceHolder.Callback.class);
+    verify(mockHolder).addCallback(callbackCaptor.capture());
+
+    // Simulate surfaceCreated firing out-of-frame when SurfaceControl becomes valid.
+    SurfaceControl mockSurfaceControl = mock(SurfaceControl.class);
+    when(mockSurfaceControl.isValid()).thenReturn(true);
+    when(mockSurfaceView.getSurfaceControl()).thenReturn(mockSurfaceControl);
+
+    callbackCaptor.getValue().surfaceCreated(mockHolder);
+
+    verify(mockTx).setAlpha(eq(mockSurfaceControl), anyFloat());
+    verify(mockTx).setCrop(eq(mockSurfaceControl), any());
+    verify(mockFlutterView).invalidate();
+    verify(mockRootSurfaceControl).applyTransactionOnDraw(mockTx);
+    verify(mockJNI).scheduleFrame();
+  }
+
+  @Test
+  @Config(minSdk = API_LEVELS.API_34)
+  public void surfaceCreated_ignoresDisposedPlatformViewAndRemovesCallback() {
+    SurfaceControl.Transaction mockTx = mock(SurfaceControl.Transaction.class);
+    PlatformViewsController2 controller =
+        new PlatformViewsController2() {
+          @Override
+          SurfaceControl.Transaction newTransaction() {
+            return mockTx;
+          }
+        };
+
+    PlatformViewRegistryImpl registry = new PlatformViewRegistryImpl();
+    controller.setRegistry(registry);
+
+    SurfaceView mockSurfaceView = mock(SurfaceView.class);
+    SurfaceHolder mockHolder = mock(SurfaceHolder.class);
+    when(mockSurfaceView.getHolder()).thenReturn(mockHolder);
+    when(mockSurfaceView.getSurfaceControl()).thenReturn(null);
+
+    PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    PlatformView platformView = mock(PlatformView.class);
+    when(platformView.getView()).thenReturn(mockSurfaceView);
+    when(viewFactory.create(any(), eq(0), any())).thenReturn(platformView);
+    registry.registerViewFactory("testType", viewFactory);
+
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+
+    FlutterView mockFlutterView = mock(FlutterView.class);
+    AttachedSurfaceControl mockRootSurfaceControl = mock(AttachedSurfaceControl.class);
+    when(mockFlutterView.getRootSurfaceControl()).thenReturn(mockRootSurfaceControl);
+    controller.attach(ApplicationProvider.getApplicationContext(), mock(DartExecutor.class));
+    controller.attachToView(mockFlutterView);
+
+    controller.createFlutterPlatformView(
+        PlatformViewCreationRequest.createHCPPRequest(
+            0, "testType", View.LAYOUT_DIRECTION_LTR, null));
+    controller.initializePlatformViewIfNeeded(0);
+
+    controller.onBeginFrame();
+    controller.onDisplayPlatformView(0, 10, 20, 100, 200, 100, 200, new FlutterMutatorsStack());
+    controller.swapTransactions();
+
+    ArgumentCaptor<SurfaceHolder.Callback> callbackCaptor =
+        ArgumentCaptor.forClass(SurfaceHolder.Callback.class);
+    verify(mockHolder).addCallback(callbackCaptor.capture());
+
+    // Dispose the platform view before surfaceCreated fires.
+    controller.disposePlatformView(0);
+    SurfaceControl mockSurfaceControl = mock(SurfaceControl.class);
+    when(mockSurfaceControl.isValid()).thenReturn(true);
+    when(mockSurfaceView.getSurfaceControl()).thenReturn(mockSurfaceControl);
+
+    callbackCaptor.getValue().surfaceCreated(mockHolder);
+
+    verify(mockHolder).removeCallback(callbackCaptor.getValue());
+    verify(mockRootSurfaceControl, never()).applyTransactionOnDraw(any());
+    verify(mockTx, never()).apply();
+    verify(mockJNI, never()).scheduleFrame();
+  }
+
+  @Test
+  @Config(minSdk = API_LEVELS.API_34)
+  public void surfaceCreated_appliesAndClosesDirectlyWhenNoRootSurfaceControl() {
+    SurfaceControl.Transaction mockTx = mock(SurfaceControl.Transaction.class);
+    when(mockTx.setAlpha(any(), anyFloat())).thenReturn(mockTx);
+    when(mockTx.setCrop(any(), any())).thenReturn(mockTx);
+
+    PlatformViewsController2 controller =
+        new PlatformViewsController2() {
+          @Override
+          SurfaceControl.Transaction newTransaction() {
+            return mockTx;
+          }
+        };
+
+    PlatformViewRegistryImpl registry = new PlatformViewRegistryImpl();
+    controller.setRegistry(registry);
+
+    SurfaceView mockSurfaceView = mock(SurfaceView.class);
+    SurfaceHolder mockHolder = mock(SurfaceHolder.class);
+    when(mockSurfaceView.getHolder()).thenReturn(mockHolder);
+    when(mockSurfaceView.getSurfaceControl()).thenReturn(null);
+
+    PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    PlatformView platformView = mock(PlatformView.class);
+    when(platformView.getView()).thenReturn(mockSurfaceView);
+    when(viewFactory.create(any(), eq(0), any())).thenReturn(platformView);
+    registry.registerViewFactory("testType", viewFactory);
+
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+
+    FlutterView mockFlutterView = mock(FlutterView.class);
+    when(mockFlutterView.getRootSurfaceControl()).thenReturn(null);
+    controller.attach(ApplicationProvider.getApplicationContext(), mock(DartExecutor.class));
+    controller.attachToView(mockFlutterView);
+
+    controller.createFlutterPlatformView(
+        PlatformViewCreationRequest.createHCPPRequest(
+            0, "testType", View.LAYOUT_DIRECTION_LTR, null));
+    controller.initializePlatformViewIfNeeded(0);
+
+    controller.onBeginFrame();
+    controller.onDisplayPlatformView(0, 10, 20, 100, 200, 100, 200, new FlutterMutatorsStack());
+    controller.swapTransactions();
+
+    ArgumentCaptor<SurfaceHolder.Callback> callbackCaptor =
+        ArgumentCaptor.forClass(SurfaceHolder.Callback.class);
+    verify(mockHolder).addCallback(callbackCaptor.capture());
+
+    SurfaceControl mockSurfaceControl = mock(SurfaceControl.class);
+    when(mockSurfaceControl.isValid()).thenReturn(true);
+    when(mockSurfaceView.getSurfaceControl()).thenReturn(mockSurfaceControl);
+
+    callbackCaptor.getValue().surfaceCreated(mockHolder);
+
+    verify(mockTx).setAlpha(eq(mockSurfaceControl), anyFloat());
+    verify(mockTx).setCrop(eq(mockSurfaceControl), any());
+    verify(mockTx).apply();
+    verify(mockTx).close();
+    verify(mockJNI).scheduleFrame();
+  }
+
+  @Test
+  @Config(shadows = {ShadowPlatformTaskQueue.class})
+  public void detachFromView_doesNotReportCommitWhenNoQueuedFrame() {
+    PlatformViewsController2 controller = new PlatformViewsController2();
+    controller.setRegistry(new PlatformViewRegistryImpl());
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+
+    FlutterView flutterView = mock(FlutterView.class);
+    when(flutterView.getRootSurfaceControl()).thenReturn(mock(AttachedSurfaceControl.class));
+    controller.attachToView(flutterView);
+
+    controller.detachFromView();
+
+    verify(mockJNI, never()).onEndFrameTransactionCommitted(anyInt());
+  }
+
+  @Test
+  @Config(shadows = {ShadowPlatformTaskQueue.class, ShadowTransactionCommittedListeners.class})
+  public void onTraversalComplete_reportsCoalescedCountImmediatelyWhenNoRootSurfaceControl() {
+    PlatformViewsController2 controller =
+        new PlatformViewsController2() {
+          @Override
+          boolean shouldDeferUntilNextTraversal() {
+            return true;
+          }
+        };
+    controller.setRegistry(new PlatformViewRegistryImpl());
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+
+    FlutterView flutterView = mock(FlutterView.class);
+    AttachedSurfaceControl rootSurfaceControl = mock(AttachedSurfaceControl.class);
+    when(flutterView.getRootSurfaceControl()).thenReturn(rootSurfaceControl);
+    controller.attachToView(flutterView);
+
+    // Frame 1 stages for traversal.
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame();
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    // Frames 2 and 3 coalesce into queuedFrame (frameCount == 2).
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame();
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame();
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    // Window loses its root SurfaceControl before traversal completes (without detachFromView).
+    when(flutterView.getRootSurfaceControl()).thenReturn(null);
+    shadowMainLooper().idle();
+
+    verify(mockJNI, times(1)).onEndFrameTransactionCommitted(2);
+  }
+
+  @Test
+  @Config(
+      shadows = {
+        ShadowPlatformTaskQueue.class,
+        ShadowTransactionCommittedListeners.class,
+      })
+  public void directToPlatformDeferral_defersViewOpsAndCommitUntilDirectTransactionsCommitted() {
+    PlatformViewsController2 controller = new PlatformViewsController2();
+    PlatformViewRegistryImpl registry = new PlatformViewRegistryImpl();
+    controller.setRegistry(registry);
+
+    PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
+    PlatformView platformView = mock(PlatformView.class);
+    when(platformView.getView()).thenReturn(new View(ApplicationProvider.getApplicationContext()));
+    when(viewFactory.create(any(), eq(0), any())).thenReturn(platformView);
+    registry.registerViewFactory("testType", viewFactory);
+
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+
+    FlutterView flutterView = mock(FlutterView.class);
+    AttachedSurfaceControl rootSurfaceControl = mock(AttachedSurfaceControl.class);
+    when(flutterView.getRootSurfaceControl()).thenReturn(rootSurfaceControl);
+    controller.attach(ApplicationProvider.getApplicationContext(), mock(DartExecutor.class));
+    controller.attachToView(flutterView);
+    controller.createFlutterPlatformView(
+        PlatformViewCreationRequest.createHCPPRequest(
+            0, "testType", View.LAYOUT_DIRECTION_LTR, null));
+
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame(/* waitForDirectCommit= */ true);
+    controller.onDisplayPlatformView(0, 10, 20, 100, 200, 100, 200, new FlutterMutatorsStack());
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    // Neither View hierarchy mutations nor applyTransactionOnDraw may happen before prior direct
+    // transactions have committed.
+    assertNull(controller.getPlatformViewParent(0));
+    verify(flutterView, never()).addView(any());
+    verify(rootSurfaceControl, never()).applyTransactionOnDraw(any());
+    verify(mockJNI, never()).onEndFrameTransactionCommitted(anyInt());
+
+    // Direct transactions finish committing -> deferred View ops + raster tx apply together.
+    controller.onDirectTransactionsCommitted();
+
+    FlutterMutatorView parent = controller.getPlatformViewParent(0);
+    assertNotNull(parent);
+    assertEquals(View.VISIBLE, parent.getVisibility());
+    ArgumentCaptor<SurfaceControl.Transaction> appliedCaptor =
+        ArgumentCaptor.forClass(SurfaceControl.Transaction.class);
+    verify(rootSurfaceControl, times(1)).applyTransactionOnDraw(appliedCaptor.capture());
+    verify(mockJNI, never()).onEndFrameTransactionCommitted(anyInt());
+
+    // Firing ViewRootImpl's TransactionCommittedListener reports count 1 back to native.
+    ShadowTransactionCommittedListeners shadowTx = Shadow.extract(appliedCaptor.getValue());
+    shadowTx.fireAll();
+    shadowMainLooper().idle();
+    verify(mockJNI, times(1)).onEndFrameTransactionCommitted(1);
+  }
+
+  @Test
+  @Config(
+      shadows = {
+        ShadowPlatformTaskQueue.class,
+        ShadowRecordingTransaction.class,
+      })
+  public void directToPlatformDeferral_mergesDeferredRasterTransactionOnDirectCommit() {
+    ShadowRecordingTransaction.reset();
+    PlatformViewsController2 controller = new PlatformViewsController2();
+    controller.setRegistry(new PlatformViewRegistryImpl());
+    controller.setFlutterJNI(mock(FlutterJNI.class));
+
+    FlutterView flutterView = mock(FlutterView.class);
+    AttachedSurfaceControl rootSurfaceControl = mock(AttachedSurfaceControl.class);
+    when(flutterView.getRootSurfaceControl()).thenReturn(rootSurfaceControl);
+    controller.attachToView(flutterView);
+
+    SurfaceControl.Transaction rasterTx = createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame(/* waitForDirectCommit= */ true);
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    assertTrue(ShadowRecordingTransaction.merged.isEmpty());
+    verify(rootSurfaceControl, never()).applyTransactionOnDraw(any());
+
+    controller.onDirectTransactionsCommitted();
+
+    verify(rootSurfaceControl, times(1)).applyTransactionOnDraw(any());
+    assertTrue(ShadowRecordingTransaction.merged.contains(rasterTx));
+  }
+
+  @Test
+  @Config(shadows = {ShadowPlatformTaskQueue.class, ShadowTransactionCommittedListeners.class})
+  public void directToPlatformDeferral_coalescesMultipleFramesWhileWaitingForDirectCommit() {
+    PlatformViewsController2 controller = new PlatformViewsController2();
+    controller.setRegistry(new PlatformViewRegistryImpl());
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+
+    FlutterView flutterView = mock(FlutterView.class);
+    AttachedSurfaceControl rootSurfaceControl = mock(AttachedSurfaceControl.class);
+    when(flutterView.getRootSurfaceControl()).thenReturn(rootSurfaceControl);
+    controller.attachToView(flutterView);
+
+    // Two platform frames arrive while direct transactions are still uncommitted.
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame(/* waitForDirectCommit= */ true);
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame(/* waitForDirectCommit= */ true);
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    verify(rootSurfaceControl, never()).applyTransactionOnDraw(any());
+
+    // Both coalesced frames commit in a single transaction reporting frameCount == 2.
+    controller.onDirectTransactionsCommitted();
+    ArgumentCaptor<SurfaceControl.Transaction> appliedCaptor =
+        ArgumentCaptor.forClass(SurfaceControl.Transaction.class);
+    verify(rootSurfaceControl, times(1)).applyTransactionOnDraw(appliedCaptor.capture());
+
+    ShadowTransactionCommittedListeners shadowTx = Shadow.extract(appliedCaptor.getValue());
+    shadowTx.fireAll();
+    shadowMainLooper().idle();
+    verify(mockJNI, times(1)).onEndFrameTransactionCommitted(2);
+  }
+
+  @Test
+  @Config(shadows = {ShadowPlatformTaskQueue.class, ShadowTransactionCommittedListeners.class})
+  public void directToPlatformDeferral_detachFromViewDropsQueuedFramesAndClearsWait() {
+    PlatformViewsController2 controller = new PlatformViewsController2();
+    controller.setRegistry(new PlatformViewRegistryImpl());
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+
+    FlutterView flutterView = mock(FlutterView.class);
+    AttachedSurfaceControl rootSurfaceControl = mock(AttachedSurfaceControl.class);
+    when(flutterView.getRootSurfaceControl()).thenReturn(rootSurfaceControl);
+    controller.attachToView(flutterView);
+
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame(/* waitForDirectCommit= */ true);
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame(/* waitForDirectCommit= */ true);
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    controller.detachFromView();
+
+    // Detach drops both queued frames and reports count 2 immediately.
+    verify(mockJNI, times(1)).onEndFrameTransactionCommitted(2);
+
+    // A stale onDirectTransactionsCommitted() arriving after detach is a clean no-op.
+    controller.onDirectTransactionsCommitted();
+    verify(rootSurfaceControl, never()).applyTransactionOnDraw(any());
+
+    // Re-attaching starts fresh with waitingForDirectCommit cleared.
+    controller.attachToView(flutterView);
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame(/* waitForDirectCommit= */ false);
+    controller.swapTransactions();
+    controller.onEndFrame();
+    verify(rootSurfaceControl, times(1)).applyTransactionOnDraw(any());
+  }
+
+  @Test
+  @Config(shadows = {ShadowPlatformTaskQueue.class, ShadowTransactionCommittedListeners.class})
+  public void directToPlatformDeferral_onBeginFrameFalseFlushesPendingDirectWait() {
+    PlatformViewsController2 controller =
+        new PlatformViewsController2() {
+          @Override
+          boolean shouldDeferUntilNextTraversal() {
+            return true;
+          }
+        };
+    controller.setRegistry(new PlatformViewRegistryImpl());
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+
+    FlutterView flutterView = mock(FlutterView.class);
+    AttachedSurfaceControl rootSurfaceControl = mock(AttachedSurfaceControl.class);
+    when(flutterView.getRootSurfaceControl()).thenReturn(rootSurfaceControl);
+    controller.attachToView(flutterView);
+
+    // Frame 1 defers waiting on direct commit.
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame(/* waitForDirectCommit= */ true);
+    controller.swapTransactions();
+    controller.onEndFrame();
+    verify(rootSurfaceControl, never()).applyTransactionOnDraw(any());
+
+    // Frame 2 arrives after direct frames drained (before the posted wakeup task ran).
+    // onBeginFrame(false) must flush Frame 1 immediately and stage it for traversal, so Frame 2
+    // then defers behind Frame 1's traversal.
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame(/* waitForDirectCommit= */ false);
+    verify(rootSurfaceControl, times(1)).applyTransactionOnDraw(any());
+    controller.swapTransactions();
+    controller.onEndFrame();
+    // Frame 2 is queued behind Frame 1's traversal.
+    verify(rootSurfaceControl, times(1)).applyTransactionOnDraw(any());
+
+    // Late wakeup task is a harmless no-op; completing the traversal commits Frame 2.
+    controller.onDirectTransactionsCommitted();
+    verify(rootSurfaceControl, times(1)).applyTransactionOnDraw(any());
+    shadowMainLooper().idle();
+    verify(rootSurfaceControl, times(2)).applyTransactionOnDraw(any());
+  }
+
+  @Test
+  @Config(shadows = {ShadowPlatformTaskQueue.class, ShadowTransactionCommittedListeners.class})
+  public void
+      directToPlatformDeferral_simultaneousTraversalAndDirectWaitRequiresBothBeforeReplay() {
+    // Subcase 1: Traversal completes before direct transactions commit.
+    PlatformViewsController2 controller1 =
+        new PlatformViewsController2() {
+          @Override
+          boolean shouldDeferUntilNextTraversal() {
+            return true;
+          }
+        };
+    controller1.setRegistry(new PlatformViewRegistryImpl());
+    controller1.setFlutterJNI(mock(FlutterJNI.class));
+    FlutterView flutterView1 = mock(FlutterView.class);
+    AttachedSurfaceControl root1 = mock(AttachedSurfaceControl.class);
+    when(flutterView1.getRootSurfaceControl()).thenReturn(root1);
+    controller1.attachToView(flutterView1);
+
+    // Frame 1 stages for traversal (frameStagedForTraversal == true).
+    createAndPublishRasterTransaction(controller1);
+    controller1.sealFrameTransactions();
+    controller1.onBeginFrame(/* waitForDirectCommit= */ false);
+    controller1.swapTransactions();
+    controller1.onEndFrame();
+    verify(root1, times(1)).applyTransactionOnDraw(any());
+
+    // Frame 2 arrives with waitForDirectCommit == true while Frame 1 is staged for traversal.
+    createAndPublishRasterTransaction(controller1);
+    controller1.sealFrameTransactions();
+    controller1.onBeginFrame(/* waitForDirectCommit= */ true);
+    controller1.swapTransactions();
+    controller1.onEndFrame();
+
+    // Completing traversal alone must NOT replay Frame 2 while waitingForDirectCommit is true.
+    shadowMainLooper().idle();
+    verify(root1, times(1)).applyTransactionOnDraw(any());
+
+    // Once direct commit arrives, Frame 2 replays.
+    controller1.onDirectTransactionsCommitted();
+    verify(root1, times(2)).applyTransactionOnDraw(any());
+
+    // Subcase 2: Direct transactions commit before traversal completes.
+    PlatformViewsController2 controller2 =
+        new PlatformViewsController2() {
+          @Override
+          boolean shouldDeferUntilNextTraversal() {
+            return true;
+          }
+        };
+    controller2.setRegistry(new PlatformViewRegistryImpl());
+    controller2.setFlutterJNI(mock(FlutterJNI.class));
+    FlutterView flutterView2 = mock(FlutterView.class);
+    AttachedSurfaceControl root2 = mock(AttachedSurfaceControl.class);
+    when(flutterView2.getRootSurfaceControl()).thenReturn(root2);
+    controller2.attachToView(flutterView2);
+
+    createAndPublishRasterTransaction(controller2);
+    controller2.sealFrameTransactions();
+    controller2.onBeginFrame(/* waitForDirectCommit= */ false);
+    controller2.swapTransactions();
+    controller2.onEndFrame();
+    verify(root2, times(1)).applyTransactionOnDraw(any());
+
+    createAndPublishRasterTransaction(controller2);
+    controller2.sealFrameTransactions();
+    controller2.onBeginFrame(/* waitForDirectCommit= */ true);
+    controller2.swapTransactions();
+    controller2.onEndFrame();
+
+    // Direct commit alone must NOT replay Frame 2 while frameStagedForTraversal is true.
+    controller2.onDirectTransactionsCommitted();
+    verify(root2, times(1)).applyTransactionOnDraw(any());
+
+    // Once traversal completes, Frame 2 replays.
+    shadowMainLooper().idle();
+    verify(root2, times(2)).applyTransactionOnDraw(any());
+  }
+
+  @Test
+  @Config(shadows = {ShadowPlatformTaskQueue.class})
+  public void directToPlatformDeferral_ignoredWhenNoRootSurfaceControl() {
+    PlatformViewsController2 controller = new PlatformViewsController2();
+    controller.setRegistry(new PlatformViewRegistryImpl());
+    FlutterJNI mockJNI = mock(FlutterJNI.class);
+    controller.setFlutterJNI(mockJNI);
+
+    FlutterView flutterView = mock(FlutterView.class);
+    when(flutterView.getRootSurfaceControl()).thenReturn(null);
+    controller.attachToView(flutterView);
+
+    createAndPublishRasterTransaction(controller);
+    controller.sealFrameTransactions();
+    controller.onBeginFrame(/* waitForDirectCommit= */ true);
+    controller.swapTransactions();
+    controller.onEndFrame();
+
+    // Must not defer into queuedFrame when there is no root SurfaceControl; reports immediately.
+    verify(mockJNI, times(1)).onEndFrameTransactionCommitted(1);
+
+    // Late wakeup is a clean no-op.
+    controller.onDirectTransactionsCommitted();
+    verify(mockJNI, times(1)).onEndFrameTransactionCommitted(1);
   }
 
   private static ByteBuffer encodeMethodCall(MethodCall call) {
@@ -1556,6 +2543,31 @@ public class PlatformViewsController2Test {
     protected SurfaceControl.Transaction merge(SurfaceControl.Transaction other) {
       merged.add(other);
       return realObject;
+    }
+  }
+
+  /**
+   * Records the committed listeners of a {@link SurfaceControl.Transaction} so a test can fire
+   * them. The native registration is a no-op under Robolectric.
+   */
+  @Implements(SurfaceControl.Transaction.class)
+  public static class ShadowTransactionCommittedListeners {
+    @RealObject private SurfaceControl.Transaction realTransaction;
+    final List<Runnable> listeners = new ArrayList<>();
+
+    public ShadowTransactionCommittedListeners() {}
+
+    @Implementation(minSdk = API_LEVELS.API_33)
+    protected SurfaceControl.Transaction addTransactionCommittedListener(
+        Executor executor, SurfaceControl.TransactionCommittedListener listener) {
+      listeners.add(() -> executor.execute(listener::onTransactionCommitted));
+      return realTransaction;
+    }
+
+    void fireAll() {
+      for (Runnable listener : listeners) {
+        listener.run();
+      }
     }
   }
 }
