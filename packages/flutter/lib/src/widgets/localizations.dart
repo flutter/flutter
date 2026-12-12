@@ -4,6 +4,7 @@
 
 /// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter_localizations/flutter_localizations.dart';
+/// @docImport 'package:flutter_test/flutter_test.dart';
 ///
 /// @docImport 'app.dart';
 /// @docImport 'editable_text.dart';
@@ -128,6 +129,10 @@ abstract class LocalizationsDelegate<T> {
   /// It's assumed that this method will return an object that contains a
   /// collection of related string resources (typically defined with one method
   /// per resource). The object will be retrieved with [Localizations.of].
+  ///
+  /// If the returned future does not complete synchronously (that is, it is not
+  /// a [SynchronousFuture]), [Localizations] waits for it to complete before
+  /// showing the new resources.
   Future<T> load(Locale locale);
 
   /// Returns true if the resources for this delegate should be loaded
@@ -478,6 +483,25 @@ class _LocalizationsScope extends InheritedWidget {
 /// The [Localizations] widget also instantiates [Directionality] in order to
 /// support the appropriate [Directionality.textDirection] of the localized
 /// resources.
+///
+/// ## Widget tests
+///
+/// Each delegate's [LocalizationsDelegate.load] method returns a [Future].
+/// If any delegate for the resolved locale returns a future that does not
+/// complete synchronously (such as [Future.value] or an `async` method,
+/// rather than a [SynchronousFuture]), [Localizations] renders a
+/// [SizedBox.shrink] on initial mount until all delegates finish loading.
+/// On subsequent reloads, it keeps rendering the previous resources until
+/// the new ones load.
+///
+/// In widget tests, a single [WidgetTester.pumpWidget] therefore does not
+/// build the app's subtree when a delegate loads asynchronously. Consider
+/// calling [WidgetTester.pump] (passing a duration if the load waits on a
+/// timer) after loading completes to build the descendants. If a delegate
+/// performs real asynchronous work that cannot complete in the fake async
+/// zone (such as file I/O or an isolate), consider injecting a
+/// [SynchronousFuture]-backed test delegate, or preloading a caching
+/// delegate inside [WidgetTester.runAsync] before [WidgetTester.pumpWidget].
 class Localizations extends StatefulWidget {
   /// Create a widget from which localizations (like translated strings) can be obtained.
   Localizations({

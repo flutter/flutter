@@ -904,6 +904,16 @@ class WidgetsApp extends StatefulWidget {
   ///
   /// The delegates collectively define all of the localized resources
   /// for this application's [Localizations] widget.
+  ///
+  /// Each delegate's [LocalizationsDelegate.load] method returns a [Future].
+  /// If any delegate for the resolved locale returns a future that does not
+  /// complete synchronously (such as [Future.value] or an `async` method,
+  /// rather than a [SynchronousFuture]), [Localizations] renders a
+  /// [SizedBox.shrink] on initial mount until all delegates finish loading.
+  /// On subsequent reloads, it keeps rendering the previous resources until
+  /// the new ones load.
+  ///
+  /// See [Localizations] for notes on loading delegates in widget tests.
   /// {@endtemplate}
   final Iterable<LocalizationsDelegate<dynamic>>? localizationsDelegates;
 
