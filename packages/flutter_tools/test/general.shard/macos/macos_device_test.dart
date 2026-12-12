@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/io.dart';
@@ -21,7 +22,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
-import '../../src/fake_process_manager.dart';
+import '../../src/fake_process_manager.dart' hide FakeProcess;
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
 
@@ -649,6 +650,168 @@ void main() {
       );
     });
   });
+
+  group('onAttached brings the app to the foreground', () {
+    const bundle = '/build/macos/Build/Products/Debug/example.app';
+    const lsError = '_LSOpenURLsWithCompletionHandler() failed with error -600.';
+
+    FakeCommand open({int exitCode = 0, String stderr = ''}) =>
+        FakeCommand(command: const <String>['open', bundle], exitCode: exitCode, stderr: stderr);
+
+    MacOSDevice createDevice(ProcessManager processManager, Logger logger) => MacOSDevice(
+      analytics: const NoOpAnalytics(),
+      appleContext: FakeAppleContext(),
+      featureFlags: TestFeatureFlags(),
+      templateRenderer: FakeTemplateRenderer(),
+      toolContext: FakeToolContext(logger: logger, processManager: processManager),
+    );
+
+    test('retries open until the app has registered with LaunchServices', () {
+      FakeAsync().run((FakeAsync async) {
+        final logger = BufferLogger.test();
+        final processManager = FakeProcessManager.list(<FakeCommand>[
+          open(exitCode: 1, stderr: lsError),
+          open(exitCode: 1, stderr: lsError),
+          open(),
+        ]);
+
+        createDevice(processManager, logger).onAttached(
+          FakeBundleMacOSApp(bundle),
+          BuildInfo.debug,
+          FakeProcess(exitCode: Completer<int>().future),
+        );
+        async.elapse(const Duration(seconds: 5));
+
+        expect(processManager, hasNoRemainingExpectations);
+        expect(logger.errorText, isEmpty);
+        expect(
+          logger.traceText,
+          'open attempt 1 of 10 failed: the app is not yet registered with LaunchServices '
+          '(-600); retrying in 100 ms\n'
+          'open attempt 2 of 10 failed: the app is not yet registered with LaunchServices '
+          '(-600); retrying in 100 ms\n'
+          'Foregrounded app on open attempt 3 of 10\n',
+        );
+      });
+    });
+
+    test('runs open once when the first attempt succeeds', () {
+      FakeAsync().run((FakeAsync async) {
+        final logger = BufferLogger.test();
+        final processManager = FakeProcessManager.list(<FakeCommand>[open()]);
+
+        createDevice(processManager, logger).onAttached(
+          FakeBundleMacOSApp(bundle),
+          BuildInfo.debug,
+          FakeProcess(exitCode: Completer<int>().future),
+        );
+        async.elapse(const Duration(seconds: 5));
+
+        expect(processManager, hasNoRemainingExpectations);
+        expect(logger.errorText, isEmpty);
+        expect(logger.traceText, isEmpty);
+      });
+    });
+
+    test('reports the exit code and stderr once all attempts fail', () {
+      FakeAsync().run((FakeAsync async) {
+        final logger = BufferLogger.test();
+        final processManager = FakeProcessManager.list(<FakeCommand>[
+          for (var i = 0; i < MacOSDevice.foregroundAttempts; i++)
+            open(exitCode: 1, stderr: '$lsError\n'),
+        ]);
+
+        createDevice(processManager, logger).onAttached(
+          FakeBundleMacOSApp(bundle),
+          BuildInfo.debug,
+          FakeProcess(exitCode: Completer<int>().future),
+        );
+        async.elapse(const Duration(seconds: 5));
+
+        expect(processManager, hasNoRemainingExpectations);
+        expect(logger.errorText, 'Failed to foreground app; open returned 1: $lsError\n');
+      });
+    });
+
+    test('reports other open failures without retrying', () {
+      FakeAsync().run((FakeAsync async) {
+        final logger = BufferLogger.test();
+        const missingExecutable =
+            'The application cannot be opened because its executable is missing.';
+        final processManager = FakeProcessManager.list(<FakeCommand>[
+          open(exitCode: 1, stderr: '$missingExecutable\n'),
+        ]);
+
+        createDevice(processManager, logger).onAttached(
+          FakeBundleMacOSApp(bundle),
+          BuildInfo.debug,
+          FakeProcess(exitCode: Completer<int>().future),
+        );
+        async.elapse(const Duration(seconds: 5));
+
+        expect(processManager, hasNoRemainingExpectations);
+        expect(logger.errorText, 'Failed to foreground app; open returned 1: $missingExecutable\n');
+      });
+    });
+
+    test('stops retrying once the app exits, so open cannot relaunch it', () {
+      FakeAsync().run((FakeAsync async) {
+        final logger = BufferLogger.test();
+        final appExited = Completer<int>();
+        final processManager = FakeProcessManager.list(<FakeCommand>[
+          open(exitCode: 1, stderr: lsError),
+          open(exitCode: 1, stderr: lsError),
+        ]);
+
+        createDevice(processManager, logger).onAttached(
+          FakeBundleMacOSApp(bundle),
+          BuildInfo.debug,
+          FakeProcess(exitCode: appExited.future),
+        );
+        // Two attempts, then the app exits during the second retry delay.
+        async.elapse(MacOSDevice.foregroundRetryDelay + MacOSDevice.foregroundRetryDelay ~/ 2);
+        appExited.complete(0);
+        async.elapse(const Duration(seconds: 5));
+
+        expect(processManager, hasNoRemainingExpectations);
+        expect(logger.errorText, isEmpty);
+      });
+    });
+
+    test('does not run open when the app has already exited', () {
+      FakeAsync().run((FakeAsync async) {
+        final logger = BufferLogger.test();
+        final processManager = FakeProcessManager.empty();
+
+        createDevice(processManager, logger).onAttached(
+          FakeBundleMacOSApp(bundle),
+          BuildInfo.debug,
+          FakeProcess(exitCode: Future<int>.value(0)),
+        );
+        async.elapse(const Duration(seconds: 5));
+
+        expect(processManager, hasNoRemainingExpectations);
+        expect(logger.errorText, isEmpty);
+      });
+    });
+
+    test('does not run open when the bundle cannot be found', () {
+      FakeAsync().run((FakeAsync async) {
+        final logger = BufferLogger.test();
+        final processManager = FakeProcessManager.empty();
+
+        createDevice(processManager, logger).onAttached(
+          FakeBundleMacOSApp(null),
+          BuildInfo.debug,
+          FakeProcess(exitCode: Completer<int>().future),
+        );
+        async.elapse(const Duration(seconds: 5));
+
+        expect(processManager, hasNoRemainingExpectations);
+        expect(logger.errorText, 'Failed to foreground app; application bundle not found\n');
+      });
+    });
+  });
 }
 
 FlutterProject setUpFlutterProject(Directory directory) {
@@ -670,4 +833,13 @@ class FakeMacOSApp extends Fake implements MacOSApp {
       _ => throw StateError(''),
     };
   }
+}
+
+class FakeBundleMacOSApp extends Fake implements MacOSApp {
+  FakeBundleMacOSApp(this.bundle);
+
+  final String? bundle;
+
+  @override
+  String? applicationBundle(BuildInfo buildInfo) => bundle;
 }
