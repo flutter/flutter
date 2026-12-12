@@ -3886,11 +3886,10 @@ class EditableTextState extends State<EditableText>
         renderEditable.setFloatingCursor(point.state, _lastBoundedOffset!, _lastTextPosition!);
       case FloatingCursorDragState.Update:
         // This field may not have received the start of the drag. For example,
-        // the text input connection can move to this field in the middle of a
-        // drag, or an update can arrive after the reset animation that follows
-        // the end of a drag has cleared the origin. Ignore the update, because
-        // starting a drag here could leave the floating cursor on screen if no
-        // end follows.
+        // when this field gains focus in the middle of a drag, iOS keeps
+        // sending updates to the new text input connection without sending a
+        // new start. Ignore the update, because starting a drag here could
+        // leave the floating cursor on screen if no end follows.
         if (_pointOffsetOrigin == null) {
           return;
         }
