@@ -7,177 +7,89 @@ import UIKit
 
 @testable import InternalFlutterSwift
 
-// The iPhone Duo inner display as measured on the simulator: 951x669pt with a 40pt fold division
-// through the centre.
-private let innerWidth: CGFloat = 951
-private let innerHeight: CGFloat = 669
+// The iPhone Duo inner display as measured on the simulator: 951x669pt with a 40pt division
+// through the centre and an 84x120pt camera region in the top right corner.
+extension DisplayFeatureList.Region {
+  fileprivate static func division(active: Bool) -> Self {
+    Self(frame: CGRect(x: 455.5, y: 0, width: 40, height: 669), isActive: active)
+  }
 
-private func division(width: CGFloat, active: Bool) -> ReservedRegionInfo {
-  ReservedRegionInfo(
-    frame: CGRect(x: (innerWidth - width) / 2, y: 0, width: width, height: innerHeight),
-    isDivision: true,
-    isActive: active)
-}
-
-private func occlusion(active: Bool) -> ReservedRegionInfo {
-  ReservedRegionInfo(
-    frame: CGRect(x: 867, y: 0, width: 84, height: 120),
-    isDivision: false,
-    isActive: active)
+  fileprivate static func occlusion(active: Bool) -> Self {
+    Self(frame: CGRect(x: 867, y: 0, width: 84, height: 120), isActive: active)
+  }
 }
 
 @Suite struct DisplayFeatureListTests {
-  @Test func partiallyOpenDivisionBecomesHalfOpenedFold() {
-    let features = DisplayFeatureList(
-      regions: [division(width: 40, active: true)], hingeStatus: .partiallyOpen)
+  @Test func activeDivisionIsAHalfOpenedFold() {
+    let features = DisplayFeatureList(divisions: [.division(active: true)], occlusions: [])
 
-    #expect(features.types == [DisplayFeatureType.fold.rawValue])
-    #expect(features.states == [DisplayFeatureState.postureHalfOpened.rawValue])
-    // Bounds are left, top, right, bottom in logical pixels.
-    #expect(features.bounds == [455.5, 0, 495.5, Double(innerHeight)])
+    #expect(features.types == [DisplayFeatureList.FeatureType.fold.rawValue])
+    #expect(features.states == [DisplayFeatureList.FeatureState.postureHalfOpened.rawValue])
+    // Left, top, right, bottom, in points.
+    #expect(features.bounds == [455.5, 0, 495.5, 669])
   }
 
-  @Test func fullyOpenReportsNoFoldEvenIfTheDivisionStillReadsActive() {
-    // isActive lags the hinge: in the update that reports fully open the division still reads
-    // active, and nothing follows to correct it. A 40pt postureFlat fold would split every dialog
-    // on a device lying flat.
-    let features = DisplayFeatureList(
-      regions: [division(width: 40, active: true)], hingeStatus: .fullyOpen)
+  @Test func inactiveDivisionIsAZeroWidthFlatFold() {
+    let features = DisplayFeatureList(divisions: [.division(active: false)], occlusions: [])
 
-    #expect(features.isEmpty)
+    #expect(features.types == [DisplayFeatureList.FeatureType.fold.rawValue])
+    #expect(features.states == [DisplayFeatureList.FeatureState.postureFlat.rawValue])
+    // The crease line through the centre of the 40pt region.
+    #expect(features.bounds == [475.5, 0, 475.5, 669])
   }
 
-  @Test func fullyOpenStillReportsAnActiveOcclusion() {
-    let features = DisplayFeatureList(
-      regions: [division(width: 40, active: true), occlusion(active: true)],
-      hingeStatus: .fullyOpen)
+  @Test func creaseOfAHorizontalDivisionRunsAlongItsLength() {
+    // The division of a device held in landscape.
+    let division = DisplayFeatureList.Region(
+      frame: CGRect(x: 0, y: 455.5, width: 669, height: 40), isActive: false)
+    let features = DisplayFeatureList(divisions: [division], occlusions: [])
 
-    #expect(features.types == [DisplayFeatureType.cutout.rawValue])
+    #expect(features.bounds == [0, 475.5, 669, 475.5])
   }
 
-  @Test func closedReportsNothing() {
-    // The view is on the cover display, which has no fold, and dart:ui has no closed posture to
-    // describe it with.
+  @Test func activeOcclusionIsACutoutInTheUnknownState() {
+    let features = DisplayFeatureList(divisions: [], occlusions: [.occlusion(active: true)])
+
+    #expect(features.types == [DisplayFeatureList.FeatureType.cutout.rawValue])
+    // dart:ui asserts this pairing in the DisplayFeature constructor.
+    #expect(features.states == [DisplayFeatureList.FeatureState.unknown.rawValue])
+    #expect(features.bounds == [867, 0, 951, 120])
+  }
+
+  @Test func inactiveOcclusionIsNotReported() {
+    let features = DisplayFeatureList(divisions: [], occlusions: [.occlusion(active: false)])
+
+    #expect(features.types.isEmpty)
+    #expect(features.bounds.isEmpty)
+  }
+
+  @Test func divisionsComeBeforeOcclusionsInParallelArrays() {
     let features = DisplayFeatureList(
-      regions: [division(width: 40, active: true), occlusion(active: true)], hingeStatus: .closed)
+      divisions: [.division(active: true)],
+      occlusions: [.occlusion(active: true), .occlusion(active: false)])
+
+    #expect(
+      features.types == [
+        DisplayFeatureList.FeatureType.fold.rawValue,
+        DisplayFeatureList.FeatureType.cutout.rawValue,
+      ])
+    #expect(features.states.count == 2)
+    #expect(features.bounds.count == 8)
+  }
+
+  @Test func emptyInitializerReportsNothing() {
+    let features = DisplayFeatureList()
 
     #expect(features.bounds.isEmpty)
     #expect(features.types.isEmpty)
     #expect(features.states.isEmpty)
   }
 
-  @Test func inactiveDivisionIsDropped() {
-    let features = DisplayFeatureList(
-      regions: [division(width: 40, active: false)], hingeStatus: .partiallyOpen)
+  @available(iOS 27.1, *)
+  @MainActor
+  @Test func aViewWithNoReservedRegionsReportsNothing() {
+    let features = DisplayFeatureList(view: UIView())
 
-    #expect(features.isEmpty)
-  }
-
-  @Test func zeroWidthDivisionIsDroppedEvenWhenHalfOpened() {
-    // This is the combination that would split the screen with no visible fold:
-    // DisplayFeatureSubScreen.avoidBounds treats a zero-width feature as an obstruction when its
-    // state is postureHalfOpened.
-    let features = DisplayFeatureList(
-      regions: [division(width: 0, active: true)], hingeStatus: .partiallyOpen)
-
-    #expect(features.isEmpty)
-  }
-
-  @Test func occlusionBecomesCutoutWithUnknownState() {
-    let features = DisplayFeatureList(
-      regions: [occlusion(active: true)], hingeStatus: .partiallyOpen)
-
-    #expect(features.types == [DisplayFeatureType.cutout.rawValue])
-    // dart:ui asserts this pairing in the DisplayFeature constructor.
-    #expect(features.states == [DisplayFeatureState.unknown.rawValue])
-  }
-
-  @Test func inactiveOcclusionIsDropped() {
-    let features = DisplayFeatureList(
-      regions: [occlusion(active: false)], hingeStatus: .fullyOpen)
-
-    #expect(features.isEmpty)
-  }
-
-  @Test func mixedRegionsKeepOrderAndParallelArrays() {
-    let features = DisplayFeatureList(
-      regions: [
-        division(width: 40, active: true),
-        occlusion(active: true),
-        division(width: 0, active: true),
-      ],
-      hingeStatus: .partiallyOpen)
-
-    #expect(
-      features.types == [DisplayFeatureType.fold.rawValue, DisplayFeatureType.cutout.rawValue])
-    #expect(features.states.count == 2)
-    #expect(features.bounds.count == 8)
-  }
-
-  @Test func unknownStatusReportsNoFold() {
-    let features = DisplayFeatureList(
-      regions: [division(width: 40, active: true)], hingeStatus: .unknown)
-
-    #expect(features.isEmpty)
-  }
-
-  @Test func emptyInitializerReportsNothing() {
-    let features = DisplayFeatureList()
-
-    #expect(features.isEmpty)
-    #expect(features.bounds.isEmpty)
-    #expect(features.states.isEmpty)
-  }
-}
-
-@MainActor
-@Suite struct DisplayFeaturesMonitorTests {
-  @Test func hingeStatusMapsFromUIHingeStatus() {
-    guard #available(iOS 27.1, *) else { return }
-    #expect(HingeStatus(UIHinge.Status.closed) == .closed)
-    #expect(HingeStatus(UIHinge.Status.partiallyOpen) == .partiallyOpen)
-    #expect(HingeStatus(UIHinge.Status.fullyOpen) == .fullyOpen)
-    #expect(HingeStatus(UIHinge.Status.unknown) == .unknown)
-    // A nil hinge means the device has none.
-    #expect(HingeStatus(nil) == .unknown)
-  }
-
-  @Test func addsAHingeInteractionToTheViewAndRemovesItOnInvalidate() {
-    guard #available(iOS 27.1, *) else { return }
-    let view = UIView()
-    let monitor = DisplayFeaturesMonitor(view: view) { _ in }
-
-    #expect(view.interactions.contains { $0 is UIHingeInteraction })
-
-    monitor.invalidate()
-
-    #expect(!view.interactions.contains { $0 is UIHingeInteraction })
-  }
-
-  @Test func refreshReportsTheFeaturesOfTheView() {
-    guard #available(iOS 27.1, *) else { return }
-    // Every layout pass relies on a refresh reporting, whatever the regions are. A view in no
-    // window has seen no hinge update either, so the posture is still unknown.
-    let view = UIView()
-    var reports: [DisplayFeatureList] = []
-    let monitor = DisplayFeaturesMonitor(view: view) { reports.append($0) }
-
-    monitor.refresh()
-
-    #expect(reports.count == 1)
-    #expect(monitor.status == .unknown)
-    monitor.invalidate()
-  }
-
-  @Test func refreshAfterInvalidateReportsNothing() {
-    guard #available(iOS 27.1, *) else { return }
-    let view = UIView()
-    var reports = 0
-    let monitor = DisplayFeaturesMonitor(view: view) { _ in reports += 1 }
-    monitor.invalidate()
-
-    monitor.refresh()
-
-    #expect(reports == 0)
+    #expect(features.types.isEmpty)
   }
 }
