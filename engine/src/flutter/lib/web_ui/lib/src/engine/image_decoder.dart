@@ -303,7 +303,7 @@ Future<DomReadableStream> handleProgressAndGetStream(
 
   final DomStreamReader reader = progressStream.getReader();
   onDisposeCallbacks?.add(() {
-    reader.cancel();
+    unawaited(reader.cancel().catchError((Object _) {}));
   });
 
   unawaited(() async {
@@ -518,6 +518,72 @@ String? parseMimeType(String? contentTypeHeader) {
   return contentTypeHeader.trim().toLowerCase();
 }
 
+/// The maximum number of leading bytes inspected by [detectImageType] to
+/// identify an image's MIME type (`isAvif` scans for a 4-byte `'ftyp'` marker
+/// starting within the first 16 bytes, requiring at most 19 bytes).
+const int _kImageHeaderSniffLength = 19;
+
+/// Peeks at the leading bytes of [stream] to detect the actual image format
+/// without consuming the stream returned to the caller.
+///
+/// Splits [stream] via `ReadableStream.tee()`, reads at most
+/// [_kImageHeaderSniffLength] bytes from one branch to sniff the file header,
+/// and immediately cancels that branch so the browser does not buffer the rest
+/// of the response for sniffing. Returns the detected MIME type (or `null` if
+/// unrecognized) along with the intact data stream for decoding.
+Future<({String? mimeType, DomReadableStream stream})> sniffImageStream(
+  DomReadableStream stream,
+) async {
+  final List<DomReadableStream> streams = stream.tee().toDart.cast<DomReadableStream>();
+  final DomReadableStream sniffStream = streams[0];
+  final DomReadableStream dataStream = streams[1];
+
+  final DomStreamReader reader = sniffStream.getReader();
+  final headerBuffer = Uint8List(_kImageHeaderSniffLength);
+  var bytesCollected = 0;
+
+  try {
+    while (bytesCollected < _kImageHeaderSniffLength) {
+      final DomStreamChunk chunk = await reader.read();
+      if (chunk.done) {
+        break;
+      }
+      final JSAny? value = chunk.value;
+      if (value != null) {
+        final array = value as JSUint8Array;
+        final int chunkLength = array.length;
+        if (chunkLength == 0) {
+          continue;
+        }
+        final int bytesToCopy = math.min(chunkLength, _kImageHeaderSniffLength - bytesCollected);
+        final Uint8List dartBytes = (array.subarray(0, bytesToCopy) as JSUint8Array).toDart;
+        headerBuffer.setRange(bytesCollected, bytesCollected + bytesToCopy, dartBytes);
+        bytesCollected += bytesToCopy;
+      }
+    }
+  } catch (e) {
+    // Cancel both tee branches without awaiting: `stream` may itself be a tee
+    // branch (e.g. from `handleProgressAndGetStream`), whose cancel promise
+    // cannot settle until the caller cancels its sibling branch.
+    unawaited(reader.cancel().catchError((Object _) {}));
+    unawaited(dataStream.cancel().catchError((Object _) {}));
+    rethrow;
+  }
+
+  // Cancel the sniff branch without awaiting the returned promise. Per the
+  // WHATWG Streams spec for ReadableStream.tee(), branch1.cancel() sets
+  // canceled1 = true and clears branch1's queue synchronously, but the
+  // returned cancelPromise does not settle until branch2 (dataStream) is also
+  // cancelled or closed. Awaiting it here would deadlock because the caller
+  // has not started consuming dataStream yet.
+  unawaited(reader.cancel().catchError((Object _) {}));
+
+  final headerBytes = bytesCollected == _kImageHeaderSniffLength
+      ? headerBuffer
+      : Uint8List.sublistView(headerBuffer, 0, bytesCollected);
+  return (mimeType: detectImageType(headerBytes)?.mimeType, stream: dataStream);
+}
+
 /// Consolidates the progressive network image decoding and routing strategy.
 ///
 /// This function implements the tiered network routing strategy designed to maximize
@@ -525,10 +591,14 @@ String? parseMimeType(String? contentTypeHeader) {
 ///
 /// - **Streaming Decode (Fast Path):** We inspect the HTTP `Content-Type` header
 ///    from the response. If it is a known static or animated image format, and the
-///    browser supports `ImageDecoder`, we stream the response body directly to the
-///    native decoder without waiting for the full download. If a progress [chunkCallback]
-///    is provided, we use `handleProgressAndGetStream` (`ReadableStream.tee()`) to
-///    concurrently track progress and stream decode.
+///    browser supports `ImageDecoder`, we peek at the leading magic bytes of the
+///    response stream via [sniffImageStream] to verify the actual format (preventing
+///    failures when servers declare a mismatched MIME type such as `image/jpeg` for
+///    PNG bytes), falling back to the declared header if the bytes are unrecognized
+///    (e.g. ICO). We then stream the response body directly to the native decoder
+///    without buffering the full download. If a progress [chunkCallback] is provided,
+///    we use `handleProgressAndGetStream` (`ReadableStream.tee()`) to concurrently
+///    track progress and stream decode.
 /// - **Buffered Decode (Fallback Path):** If the `Content-Type` header is missing,
 ///    generic (e.g. `application/octet-stream`), or if the browser lacks native
 ///    `ImageDecoder` support:
@@ -561,15 +631,29 @@ Future<ui.Codec> engineInstantiateImageCodecFromUrl(
       cleanContentType != null && _knownImageMimeTypes.contains(cleanContentType);
 
   if (browserSupportsImageDecoder && isKnownImageMimeType) {
-    final List<void Function()> onDisposeCallbacks = [];
-    final DomReadableStream stream = await handleProgressAndGetStream(
+    final onDisposeCallbacks = <void Function()>[];
+    final DomReadableStream progressHandledStream = await handleProgressAndGetStream(
       response,
       chunkCallback,
       onDisposeCallbacks,
     );
+    final ({String? mimeType, DomReadableStream stream}) sniffed;
+    try {
+      sniffed = await sniffImageStream(progressHandledStream);
+    } catch (e) {
+      for (final callback in onDisposeCallbacks) {
+        try {
+          callback();
+        } catch (_) {
+          // Ignore dispose errors during sniff failure cleanup.
+        }
+      }
+      throw ImageCodecException('Failed to load network image: $e');
+    }
+    final String contentType = sniffed.mimeType ?? cleanContentType;
     final decoder = BrowserImageDecoder(
-      contentType: cleanContentType,
-      dataSource: stream,
+      contentType: contentType,
+      dataSource: sniffed.stream,
       debugSource: url,
     );
     onDisposeCallbacks.forEach(decoder.addDisposeCallback);
@@ -577,6 +661,7 @@ Future<ui.Codec> engineInstantiateImageCodecFromUrl(
       await decoder.initialize();
     } catch (e) {
       decoder.dispose();
+      unawaited(sniffed.stream.cancel().catchError((Object _) {}));
       rethrow;
     }
     return EngineCodec.browser(decoder);
