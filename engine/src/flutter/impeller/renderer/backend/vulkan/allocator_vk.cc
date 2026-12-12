@@ -307,12 +307,12 @@ class AllocatedTextureSourceVK final : public TextureSourceVK {
         image_info_chain;
     auto& image_info = image_info_chain.get();
     image_info.flags = ToVKImageCreateFlags(desc.type);
-    image_info.imageType = vk::ImageType::e2D;
+    image_info.imageType = ToVKImageType(desc.type);
     image_info.format = ToVKImageFormat(desc.format);
     image_info.extent = VkExtent3D{
         static_cast<uint32_t>(desc.size.width),   // width
         static_cast<uint32_t>(desc.size.height),  // height
-        1u                                        // depth
+        desc.depth                                // depth
     };
     image_info.samples = ToVKSampleCount(desc.sample_count);
     image_info.mipLevels = desc.mip_count;
@@ -438,31 +438,36 @@ class AllocatedTextureSourceVK final : public TextureSourceVK {
                      << vk::to_string(result);
       return;
     }
-    // Create one 2D attachment view per (mip level, array layer) so a
-    // specific subresource can be rendered into. Render targets are usually a
-    // single 2D mip (one view); cube and mipmapped render targets get the
-    // full set. Non-render-target textures only need the base view.
-    view_info.viewType = vk::ImageViewType::e2D;
-    view_info.subresourceRange.levelCount = 1u;
-    view_info.subresourceRange.layerCount = 1u;
-    const bool is_render_target = !!(desc.usage & TextureUsage::kRenderTarget);
-    const uint32_t rt_mip_count = is_render_target ? image_info.mipLevels : 1u;
-    const uint32_t rt_layer_count =
-        is_render_target ? ToArrayLayerCount(desc) : 1u;
     std::vector<vk::UniqueImageView> rt_image_views;
-    rt_image_views.reserve(rt_mip_count * rt_layer_count);
-    for (uint32_t mip = 0; mip < rt_mip_count; mip++) {
-      for (uint32_t layer = 0; layer < rt_layer_count; layer++) {
-        view_info.subresourceRange.baseMipLevel = mip;
-        view_info.subresourceRange.baseArrayLayer = layer;
-        auto [rt_result, rt_image_view] =
-            device.createImageViewUnique(view_info);
-        if (rt_result != vk::Result::eSuccess) {
-          VALIDATION_LOG << "Unable to create a render target image view: "
-                         << vk::to_string(rt_result);
-          return;
+    // 3D textures only use the sampled 3D view created above.
+    if (desc.type != TextureType::kTexture3D) {
+      // Create one 2D attachment view per (mip level, array layer) so a
+      // specific subresource can be rendered into. Render targets are usually a
+      // single 2D mip (one view); cube and mipmapped render targets get the
+      // full set. Non-render-target textures only need the base view.
+      view_info.viewType = vk::ImageViewType::e2D;
+      view_info.subresourceRange.levelCount = 1u;
+      view_info.subresourceRange.layerCount = 1u;
+      const bool is_render_target =
+          !!(desc.usage & TextureUsage::kRenderTarget);
+      const uint32_t rt_mip_count =
+          is_render_target ? image_info.mipLevels : 1u;
+      const uint32_t rt_layer_count =
+          is_render_target ? ToArrayLayerCount(desc) : 1u;
+      rt_image_views.reserve(rt_mip_count * rt_layer_count);
+      for (uint32_t mip = 0; mip < rt_mip_count; mip++) {
+        for (uint32_t layer = 0; layer < rt_layer_count; layer++) {
+          view_info.subresourceRange.baseMipLevel = mip;
+          view_info.subresourceRange.baseArrayLayer = layer;
+          auto [rt_result, rt_image_view] =
+              device.createImageViewUnique(view_info);
+          if (rt_result != vk::Result::eSuccess) {
+            VALIDATION_LOG << "Unable to create a render target image view: "
+                           << vk::to_string(rt_result);
+            return;
+          }
+          rt_image_views.push_back(std::move(rt_image_view));
         }
-        rt_image_views.push_back(std::move(rt_image_view));
       }
     }
 

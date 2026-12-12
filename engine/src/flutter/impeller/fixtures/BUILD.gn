@@ -69,6 +69,7 @@ impeller_shaders("shader_fixtures") {
     "test_texture.vert",
     "texture.frag",
     "texture.vert",
+    "texture3d.frag",
   ]
 
   if (impeller_enable_vulkan) {
@@ -81,6 +82,7 @@ impeller_shaders("shader_fixtures") {
       "stage1.comp",
       "stage2.comp",
       "half.frag",
+      "texture3d.frag",
     ]
   }
   entry_point_prefix = ""
