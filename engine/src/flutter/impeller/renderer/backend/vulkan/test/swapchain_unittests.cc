@@ -5,9 +5,14 @@
 #include "flutter/testing/testing.h"  // IWYU pragma: keep
 #include "fml/synchronization/count_down_latch.h"
 #include "gtest/gtest.h"
+#include "impeller/core/allocator.h"
+#include "impeller/core/device_buffer.h"
 #include "impeller/core/formats.h"
+#include "impeller/core/host_buffer.h"
 #include "impeller/renderer/backend/vulkan/command_buffer_vk.h"
+#include "impeller/renderer/backend/vulkan/fence_waiter_vk.h"
 #include "impeller/renderer/backend/vulkan/gpu_tracer_vk.h"
+#include "impeller/renderer/backend/vulkan/surface_context_vk.h"
 #include "impeller/renderer/backend/vulkan/swapchain/khr/khr_swapchain_vk.h"
 #include "impeller/renderer/backend/vulkan/test/mock_vulkan.h"
 #include "impeller/renderer/backend/vulkan/texture_vk.h"
@@ -314,6 +319,256 @@ TEST(SwapchainTest, IdleSwapchainReleasesFinalCmdBufferProbe) {
   EXPECT_EQ(GetQueryPoolResultCounts(context->GetDevice()).size(), 18u);
 }
 #endif  // IMPELLER_DEBUG
+
+TEST(SwapchainTest, TracksOnscreenSubmissions) {
+  auto const context = MockVulkanContextBuilder().Build();
+  auto tracker = context->GetSubmissionTracker();
+  ASSERT_NE(tracker, nullptr);
+  EXPECT_EQ(tracker->LatestSubmission(), 0u);
+  EXPECT_EQ(tracker->CompletedThrough(), 0u);
+
+  auto surface = CreateSurface(*context);
+  auto swapchain =
+      KHRSwapchainVK::Create(context, std::move(surface), ISize{1, 1});
+  ASSERT_TRUE(swapchain->IsValid());
+
+  // Frame 0: AddFinalCommandBuffer records a pending submission before
+  // Present(). Even without acquiring another frame on this swapchain,
+  // FenceWaiterVK completes the submission asynchronously.
+  auto frame0 = swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame0, nullptr);
+  auto cmd0 = context->CreateCommandBuffer();
+  ASSERT_NE(cmd0, nullptr);
+  swapchain->AddFinalCommandBuffer(cmd0);
+  EXPECT_EQ(tracker->LatestSubmission(), 1u);
+  EXPECT_EQ(tracker->CompletedThrough(), 0u);
+  EXPECT_TRUE(frame0->Present());
+
+  // Terminate drains all pending FenceWaiterVK callbacks deterministically.
+  context->GetFenceWaiter()->Terminate();
+  EXPECT_EQ(tracker->CompletedThrough(), 1u);
+
+  // After FenceWaiterVK terminates, Present() fails cleanly and completes the
+  // pending submission immediately.
+  auto frame1 = swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame1, nullptr);
+  auto cmd1 = context->CreateCommandBuffer();
+  ASSERT_NE(cmd1, nullptr);
+  swapchain->AddFinalCommandBuffer(cmd1);
+  EXPECT_EQ(tracker->LatestSubmission(), 2u);
+  EXPECT_EQ(tracker->CompletedThrough(), 1u);
+  EXPECT_FALSE(frame1->Present());
+  EXPECT_EQ(tracker->CompletedThrough(), 2u);
+
+  // Destroying the swapchain before Present() completes any pending submission.
+  auto frame2 = swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame2, nullptr);
+  swapchain->AddFinalCommandBuffer(context->CreateCommandBuffer());
+  EXPECT_EQ(tracker->LatestSubmission(), 3u);
+  EXPECT_EQ(tracker->CompletedThrough(), 2u);
+  swapchain.reset();
+  EXPECT_EQ(tracker->CompletedThrough(), 3u);
+}
+
+TEST(SwapchainTest, FenceWaiterErrorDoesNotDeadlockAcquire) {
+  auto const context =
+      MockVulkanContextBuilder()
+          .SetWaitForFencesCallback(
+              [](VkDevice, uint32_t, const VkFence*, VkBool32,
+                 uint64_t) -> VkResult { return VK_ERROR_DEVICE_LOST; })
+          .Build();
+  auto tracker = context->GetSubmissionTracker();
+  ASSERT_NE(tracker, nullptr);
+
+  auto surface = CreateSurface(*context);
+  auto swapchain =
+      KHRSwapchainVK::Create(context, std::move(surface), ISize{1, 1});
+  ASSERT_TRUE(swapchain->IsValid());
+
+  auto frame0 = swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame0, nullptr);
+  swapchain->AddFinalCommandBuffer(context->CreateCommandBuffer());
+  EXPECT_TRUE(frame0->Present());
+
+  auto frame1 = swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame1, nullptr);
+
+  // Cycling back to slot 0 waits on frame0's completion event. Even though
+  // FenceWaiterVK failed with VK_ERROR_DEVICE_LOST, it drains remaining
+  // callbacks on exit so AcquireNextDrawable() does not deadlock.
+  auto frame2 = swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame2, nullptr);
+  EXPECT_EQ(tracker->CompletedThrough(), tracker->LatestSubmission());
+  EXPECT_FALSE(frame2->Present());
+}
+
+TEST(SwapchainTest, SurfaceContextSubmitOnscreenRetiresHostBuffer) {
+  class FakeDeviceBuffer final : public DeviceBuffer {
+   public:
+    explicit FakeDeviceBuffer(DeviceBufferDescriptor desc)
+        : DeviceBuffer(desc), contents_(desc.size, 0) {}
+
+    bool SetLabel(std::string_view label) override { return true; }
+    bool SetLabel(std::string_view label, Range range) override { return true; }
+    uint8_t* OnGetContents() const override {
+      return const_cast<uint8_t*>(contents_.data());
+    }
+    bool OnCopyHostBuffer(const uint8_t* source,
+                          Range source_range,
+                          size_t offset) override {
+      return true;
+    }
+
+   private:
+    std::vector<uint8_t> contents_;
+  };
+
+  class TrackingAllocator final : public Allocator {
+   public:
+    ISize GetMaxTextureSizeSupported() const override { return {1024, 1024}; }
+    std::shared_ptr<DeviceBuffer> OnCreateBuffer(
+        const DeviceBufferDescriptor& desc) override {
+      auto buffer = std::make_shared<FakeDeviceBuffer>(desc);
+      allocated_buffers.emplace_back(buffer);
+      return buffer;
+    }
+    std::shared_ptr<Texture> OnCreateTexture(const TextureDescriptor& desc,
+                                             bool threadsafe) override {
+      return nullptr;
+    }
+
+    std::vector<std::weak_ptr<DeviceBuffer>> allocated_buffers;
+  };
+
+  auto const context = MockVulkanContextBuilder().Build();
+  auto surface = CreateSurface(*context);
+  auto swapchain =
+      KHRSwapchainVK::Create(context, std::move(surface), ISize{1, 1});
+  ASSERT_TRUE(swapchain->IsValid());
+
+  SurfaceContextVK surface_context(context);
+  ASSERT_TRUE(surface_context.SetSwapchain(swapchain));
+
+  auto allocator = std::make_shared<TrackingAllocator>();
+  auto host_buffer =
+      HostBuffer::Create(allocator, surface_context.GetIdleWaiter(), 256,
+                         surface_context.GetSubmissionTracker());
+
+  // Onscreen frame records submission before HostBuffer::Reset() stamps slot 0.
+  auto frame0 = swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame0, nullptr);
+  ASSERT_TRUE(surface_context.SubmitOnscreen(context->CreateCommandBuffer()));
+  auto original_slot0 = host_buffer->Emplace(nullptr, 16, 4).GetBuffer();
+  ASSERT_NE(original_slot0, nullptr);
+  std::weak_ptr<DeviceBuffer> original_slot0_weak;
+  for (const auto& weak : allocator->allocated_buffers) {
+    if (auto locked = weak.lock(); locked.get() == original_slot0) {
+      original_slot0_weak = weak;
+      break;
+    }
+  }
+  ASSERT_FALSE(original_slot0_weak.expired());
+  host_buffer->Reset();
+
+  // Rapid offscreen resets wrap back to slot 0 while onscreen is pending;
+  // HostBuffer must retire/replace slot 0 instead of reusing original_slot0.
+  for (size_t i = 0; i < kHostBufferArenaSize - 1; ++i) {
+    host_buffer->Reset();
+  }
+  EXPECT_NE(host_buffer->Emplace(nullptr, 16, 4).GetBuffer(), original_slot0);
+  EXPECT_FALSE(original_slot0_weak.expired());
+
+  // Presenting triggers FenceWaiterVK to advance CompletedThrough() without
+  // another AcquireNextDrawable(), allowing the next Reset() to reclaim the
+  // retired slot 0 buffer.
+  EXPECT_TRUE(frame0->Present());
+  auto tracker = context->GetSubmissionTracker();
+  context->GetFenceWaiter()->Terminate();
+  EXPECT_EQ(tracker->CompletedThrough(), 1u);
+  host_buffer->Reset();
+  EXPECT_TRUE(original_slot0_weak.expired());
+}
+
+TEST(SwapchainTest, PresentFailureCompletesSubmission) {
+  auto const context = MockVulkanContextBuilder().Build();
+  auto tracker = context->GetSubmissionTracker();
+  ASSERT_NE(tracker, nullptr);
+
+  auto surface = CreateSurface(*context);
+  auto swapchain =
+      KHRSwapchainVK::Create(context, std::move(surface), ISize{1, 1});
+  ASSERT_TRUE(swapchain->IsValid());
+
+  // Passing a null final command buffer makes Present() fail before
+  // Queue::Submit, which must still complete the pending submission.
+  auto frame0 = swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame0, nullptr);
+  swapchain->AddFinalCommandBuffer(nullptr);
+  EXPECT_EQ(tracker->LatestSubmission(), 1u);
+  EXPECT_EQ(tracker->CompletedThrough(), 0u);
+  EXPECT_FALSE(frame0->Present());
+  EXPECT_EQ(tracker->CompletedThrough(), 1u);
+
+  // Subsequent Present() without AddFinalCommandBuffer must not record a new
+  // submission.
+  auto frame1 = swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame1, nullptr);
+  EXPECT_TRUE(frame1->Present());
+  EXPECT_EQ(tracker->LatestSubmission(), 1u);
+}
+
+TEST(SwapchainTest, PresentUsesAcquiredFrameSlot) {
+  struct RecordedSubmit {
+    VkCommandBuffer cmd_buffer = VK_NULL_HANDLE;
+    VkSemaphore wait_semaphore = VK_NULL_HANDLE;
+  };
+  std::vector<RecordedSubmit> submits;
+  auto const context =
+      MockVulkanContextBuilder()
+          .SetQueueSubmitCallback([&](VkQueue, uint32_t submit_count,
+                                      const VkSubmitInfo* p_submits,
+                                      VkFence) -> VkResult {
+            if (submit_count > 0 && p_submits[0].commandBufferCount > 0 &&
+                p_submits[0].waitSemaphoreCount > 0) {
+              submits.push_back({p_submits[0].pCommandBuffers[0],
+                                 p_submits[0].pWaitSemaphores[0]});
+            }
+            return VK_SUCCESS;
+          })
+          .Build();
+  auto tracker = context->GetSubmissionTracker();
+  ASSERT_NE(tracker, nullptr);
+
+  auto surface = CreateSurface(*context);
+  auto swapchain =
+      KHRSwapchainVK::Create(context, std::move(surface), ISize{1, 1});
+  ASSERT_TRUE(swapchain->IsValid());
+
+  auto frame0 = swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame0, nullptr);
+  auto cmd0 = context->CreateCommandBuffer();
+  ASSERT_NE(cmd0, nullptr);
+  VkCommandBuffer vk_cmd0 = CommandBufferVK::Cast(*cmd0).GetCommandBuffer();
+  swapchain->AddFinalCommandBuffer(std::move(cmd0));
+
+  // Acquire frame1 before frame0->Present() advances current_frame_ to slot 1.
+  auto frame1 = swapchain->AcquireNextDrawable();
+  ASSERT_NE(frame1, nullptr);
+  auto cmd1 = context->CreateCommandBuffer();
+  ASSERT_NE(cmd1, nullptr);
+  VkCommandBuffer vk_cmd1 = CommandBufferVK::Cast(*cmd1).GetCommandBuffer();
+  swapchain->AddFinalCommandBuffer(std::move(cmd1));
+
+  EXPECT_TRUE(frame0->Present());
+  EXPECT_TRUE(frame1->Present());
+  ASSERT_EQ(submits.size(), 2u);
+  EXPECT_EQ(submits[0].cmd_buffer, vk_cmd0);
+  EXPECT_EQ(submits[1].cmd_buffer, vk_cmd1);
+  EXPECT_NE(submits[0].wait_semaphore, submits[1].wait_semaphore);
+
+  context->GetFenceWaiter()->Terminate();
+  EXPECT_EQ(tracker->CompletedThrough(), 2u);
+}
 
 }  // namespace testing
 }  // namespace impeller

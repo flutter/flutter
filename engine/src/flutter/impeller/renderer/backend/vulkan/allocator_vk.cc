@@ -205,6 +205,14 @@ int32_t AllocatorVK::FindMemoryTypeIndex(
   return type_index;
 }
 
+// Vulkan lets a transient attachment, and the lazily allocated memory behind
+// it, be used only as an attachment, so a device transient texture that a
+// shader also reads or writes gets ordinary memory.
+static bool CanBeMemoryless(TextureUsageMask usage) {
+  return !(usage & TextureUsage::kShaderRead) &&
+         !(usage & TextureUsage::kShaderWrite);
+}
+
 vk::ImageUsageFlags AllocatorVK::ToVKImageUsageFlags(
     PixelFormat format,
     TextureUsageMask usage,
@@ -217,7 +225,7 @@ vk::ImageUsageFlags AllocatorVK::ToVKImageUsageFlags(
     case StorageMode::kDevicePrivate:
       break;
     case StorageMode::kDeviceTransient:
-      if (supports_memoryless_textures) {
+      if (supports_memoryless_textures && CanBeMemoryless(usage)) {
         vk_usage |= vk::ImageUsageFlagBits::eTransientAttachment;
       }
       break;
@@ -342,7 +350,8 @@ class AllocatedTextureSourceVK final : public TextureSourceVK {
     alloc_nfo.usage = ToVMAMemoryUsage();
     alloc_nfo.preferredFlags =
         static_cast<VkMemoryPropertyFlags>(ToVKTextureMemoryPropertyFlags(
-            desc.storage_mode, supports_memoryless_textures));
+            desc.storage_mode,
+            supports_memoryless_textures && CanBeMemoryless(desc.usage)));
     alloc_nfo.flags = ToVmaAllocationCreateFlags(desc.storage_mode);
 
     VkImage vk_image = VK_NULL_HANDLE;
