@@ -2,18 +2,23 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:isolate';
 
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/config.dart';
+import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
+import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/experimental/config.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
+import 'package:json_rpc_2/error_code.dart' as error_code;
+import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
@@ -58,8 +63,9 @@ final class _FailingConfigurationExtension extends ConfigurationExtension {
 }
 
 class _FakeExtensionConnection extends Fake implements ExtensionConnection {
-  _FakeExtensionConnection({this.response, this.extensionName = 'fake_ext'});
+  _FakeExtensionConnection({this.onSendRequest, this.response, this.extensionName = 'fake_ext'});
 
+  final Future<Object?> Function()? onSendRequest;
   final Object? response;
 
   @override
@@ -70,7 +76,12 @@ class _FakeExtensionConnection extends Fake implements ExtensionConnection {
     String method, {
     Object? params,
     Duration? timeout = const Duration(seconds: 5),
-  }) async => response;
+  }) async {
+    if (onSendRequest case final callback?) {
+      return callback();
+    }
+    return response;
+  }
 }
 
 void _secondaryExtensionEntryPoint(SendPort sendPort) {
@@ -123,6 +134,17 @@ final class _HostConfigQueryExtension extends ConfigurationExtension {
         environmentOverride: 'FLUTTER_HOST_QUERY_SDK',
       ),
       ConfigOption(name: 'host-query-unset', help: 'Unset option.'),
+    ];
+  }
+
+  @override
+  Future<List<ConfigAction>> getConfigActions() async {
+    return const <ConfigAction>[
+      ConfigAction(
+        name: 'select-host-query-action',
+        help: 'Select action-only settings.',
+        settingsKeys: <String>['host-query-action-key', 'host-query-action-unset'],
+      ),
     ];
   }
 
@@ -403,6 +425,12 @@ void main() {
         true,
         extensionName: 'host_query_ext',
       );
+      ExtensionConfiguration.setSettingValue(
+        hostConfig,
+        'host-query-action-key',
+        'action-val',
+        extensionName: 'host_query_ext',
+      );
       final logger = BufferLogger.test();
       final manager = ExtensionManager(
         entryPoints: const <ExtensionEntryPoint>[_hostConfigQueryEntryPoint],
@@ -423,8 +451,410 @@ void main() {
       );
       expect(resolved, const <String, Object?>{
         'enable-host-query': true,
+        'host-query-action-key': 'action-val',
         'host-query-sdk': '/env/sdk',
       });
     });
   });
+
+  final Matcher throwsInvalidParams = throwsA(
+    isA<json_rpc.RpcException>().having(
+      (json_rpc.RpcException e) => e.code,
+      'code',
+      error_code.INVALID_PARAMS,
+    ),
+  );
+
+  group('ExtensionTerminalPrompter', () {
+    ExtensionTerminalPrompter createPrompter(FakeStdio stdio, {BufferLogger? logger}) =>
+        ExtensionTerminalPrompter(
+          toolContext: FakeToolContext(
+            logger: logger,
+            stdio: stdio,
+            terminal: AnsiTerminal(stdio: stdio, platform: FakePlatform()),
+          ),
+        );
+
+    test('handlePromptForOption handles selection, default, case-insensitive quit, invalid feedback, and invalid params', () async {
+      final logger = BufferLogger.test();
+      final stdio = FakeStdio(stdinHasTerminal: true)
+        ..simulateStdin('invalid')
+        ..simulateStdin('2')
+        ..simulateStdin('')
+        ..simulateStdin('q')
+        ..simulateStdin('Q');
+      final ExtensionTerminalPrompter prompter = createPrompter(stdio, logger: logger);
+
+      expect(
+        await prompter.handlePromptForOption(const <String, Object?>{
+          ToolExtensionService.promptMessageParam: 'Pick one',
+          ToolExtensionService.promptOptionsParam: <String>['First', 'Second'],
+          ToolExtensionService.promptDefaultChoiceIndexParam: 0,
+        }),
+        const <String, Object?>{ToolExtensionService.promptSelectedIndexKey: 1},
+      );
+      expect(logger.statusText, contains('Please enter a number between 1 and 2, or "q" to quit.'));
+      expect(
+        await prompter.handlePromptForOption(const <String, Object?>{
+          ToolExtensionService.promptMessageParam: 'Pick default',
+          ToolExtensionService.promptOptionsParam: <String>['First', 'Second'],
+          ToolExtensionService.promptDefaultChoiceIndexParam: 0,
+        }),
+        const <String, Object?>{ToolExtensionService.promptSelectedIndexKey: 0},
+      );
+      expect(
+        await prompter.handlePromptForOption(const <String, Object?>{
+          ToolExtensionService.promptMessageParam: 'Quit lowercase',
+          ToolExtensionService.promptOptionsParam: <String>['First'],
+        }),
+        const <String, Object?>{ToolExtensionService.promptSelectedIndexKey: null},
+      );
+      expect(
+        await prompter.handlePromptForOption(const <String, Object?>{
+          ToolExtensionService.promptMessageParam: 'Quit uppercase',
+          ToolExtensionService.promptOptionsParam: <String>['First'],
+        }),
+        const <String, Object?>{ToolExtensionService.promptSelectedIndexKey: null},
+      );
+
+      await expectLater(
+        prompter.handlePromptForOption(const <String, Object?>{
+          ToolExtensionService.promptMessageParam: 'Empty',
+          ToolExtensionService.promptOptionsParam: <String>[],
+        }),
+        throwsInvalidParams,
+      );
+      await expectLater(
+        prompter.handlePromptForOption(const <String, Object?>{
+          ToolExtensionService.promptMessageParam: 'Bad default',
+          ToolExtensionService.promptOptionsParam: <String>['Only'],
+          ToolExtensionService.promptDefaultChoiceIndexParam: 2,
+        }),
+        throwsInvalidParams,
+      );
+      await expectLater(
+        prompter.handlePromptForOption(const <String, Object?>{
+          ToolExtensionService.promptMessageParam: 'Missing options',
+        }),
+        throwsInvalidParams,
+      );
+    });
+
+    test(
+      'handlePromptForInput handles input, default, EOF, echoMode restoration, and invalid params',
+      () async {
+        final echoModeHistory = <bool>[];
+        final stdio = FakeStdio(stdinHasTerminal: true)
+          ..stdin.echoModeCallback = echoModeHistory.add
+          ..simulateStdin('secret-token')
+          ..simulateStdin('');
+        final Future<void> closeDone = stdio.stdin.controller.close();
+        final ExtensionTerminalPrompter prompter = createPrompter(
+          stdio,
+          logger: BufferLogger.test(),
+        );
+
+        expect(
+          await prompter.handlePromptForInput(const <String, Object?>{
+            ToolExtensionService.promptMessageParam: 'Token',
+            ToolExtensionService.promptEchoParam: false,
+          }),
+          const <String, Object?>{ToolExtensionService.promptValueKey: 'secret-token'},
+        );
+        expect(echoModeHistory, const <bool>[false, true]);
+        expect(stdio.stdin.echoMode, isTrue);
+
+        expect(
+          await prompter.handlePromptForInput(const <String, Object?>{
+            ToolExtensionService.promptMessageParam: 'Path',
+            ToolExtensionService.promptDefaultValueParam: '/default',
+          }),
+          const <String, Object?>{ToolExtensionService.promptValueKey: '/default'},
+        );
+        expect(
+          await prompter.handlePromptForInput(const <String, Object?>{
+            ToolExtensionService.promptMessageParam: 'EOF',
+          }),
+          const <String, Object?>{ToolExtensionService.promptValueKey: null},
+        );
+        await closeDone;
+        await expectLater(
+          prompter.handlePromptForInput(const <String, Object?>{
+            ToolExtensionService.promptMessageParam: 'Token',
+            ToolExtensionService.promptEchoParam: 'not-a-bool',
+          }),
+          throwsInvalidParams,
+        );
+      },
+    );
+
+    test(
+      'handlePromptForInput with echo: false fails closed when echoMode cannot be disabled',
+      () async {
+        final stdio = FakeStdio(stdinHasTerminal: true)
+          ..simulateStdin('should-not-read')
+          ..stdin.echoModeCallback = (bool _) => throw const StdinException('echoMode unsupported');
+        final ExtensionTerminalPrompter prompter = createPrompter(stdio);
+        await expectLater(
+          prompter.handlePromptForInput(const <String, Object?>{
+            ToolExtensionService.promptMessageParam: 'Passphrase',
+            ToolExtensionService.promptEchoParam: false,
+          }),
+          throwsA(
+            isA<ToolExtensionException>().having(
+              (ToolExtensionException e) => e.message,
+              'message',
+              contains('Cannot disable terminal echo for hidden input.'),
+            ),
+          ),
+        );
+        // Verify stdin was not consumed by the rejected hidden prompt.
+        expect(
+          await prompter.handlePromptForInput(const <String, Object?>{
+            ToolExtensionService.promptMessageParam: 'Visible',
+          }),
+          const <String, Object?>{ToolExtensionService.promptValueKey: 'should-not-read'},
+        );
+      },
+    );
+
+    test(
+      'serializes concurrent prompt RPCs without corrupting echoMode or sharing lines',
+      () async {
+        final echoModeHistory = <bool>[];
+        final firstEchoDisabled = Completer<void>();
+        final secondEchoDisabled = Completer<void>();
+        final stdio = FakeStdio(stdinHasTerminal: true)
+          ..stdin.echoModeCallback = (bool mode) {
+            echoModeHistory.add(mode);
+            if (!mode && !firstEchoDisabled.isCompleted) {
+              firstEchoDisabled.complete();
+            } else if (!mode && !secondEchoDisabled.isCompleted) {
+              secondEchoDisabled.complete();
+            }
+          };
+        final ExtensionTerminalPrompter prompter = createPrompter(stdio);
+
+        final Future<Map<String, Object?>> firstPrompt = prompter.handlePromptForInput(
+          const <String, Object?>{
+            ToolExtensionService.promptMessageParam: 'Secret 1',
+            ToolExtensionService.promptEchoParam: false,
+          },
+        );
+        final Future<Map<String, Object?>> secondPrompt = prompter.handlePromptForInput(
+          const <String, Object?>{
+            ToolExtensionService.promptMessageParam: 'Secret 2',
+            ToolExtensionService.promptEchoParam: false,
+          },
+        );
+
+        await firstEchoDisabled.future;
+        expect(echoModeHistory, const <bool>[false]);
+
+        stdio.simulateStdin('first-secret');
+        expect(await firstPrompt, const <String, Object?>{
+          ToolExtensionService.promptValueKey: 'first-secret',
+        });
+
+        await secondEchoDisabled.future;
+        expect(echoModeHistory, const <bool>[false, true, false]);
+
+        stdio.simulateStdin('second-secret');
+        expect(await secondPrompt, const <String, Object?>{
+          ToolExtensionService.promptValueKey: 'second-secret',
+        });
+        expect(echoModeHistory, const <bool>[false, true, false, true]);
+        expect(stdio.stdin.echoMode, isTrue);
+      },
+    );
+
+    test(
+      'fails fast with ToolExtensionException in --machine mode or non-interactive terminal',
+      () async {
+        final ExtensionTerminalPrompter nonTtyPrompter = createPrompter(FakeStdio());
+        await expectLater(
+          nonTtyPrompter.handlePromptForInput(const <String, Object?>{
+            ToolExtensionService.promptMessageParam: 'Enter value',
+          }),
+          throwsA(
+            isA<ToolExtensionException>().having(
+              (ToolExtensionException e) => e.message,
+              'message',
+              contains('non-interactive terminal'),
+            ),
+          ),
+        );
+
+        final ExtensionTerminalPrompter machinePrompter = createPrompter(
+          FakeStdio(stdinHasTerminal: true),
+        )..enableMachineMode();
+        await expectLater(
+          machinePrompter.handlePromptForOption(const <String, Object?>{
+            ToolExtensionService.promptMessageParam: 'Pick',
+            ToolExtensionService.promptOptionsParam: <String>['A'],
+          }),
+          throwsA(
+            isA<ToolExtensionException>().having(
+              (ToolExtensionException e) => e.message,
+              'message',
+              contains('--machine'),
+            ),
+          ),
+        );
+      },
+    );
+  });
+
+  group('ConfigAction Host & RPC Validation', () {
+    test('runConfigAction scopes currentSettings to ConfigOptions and settingsKeys and validates returned keys', () async {
+      final fs = MemoryFileSystem.test();
+      final config = Config.test(directory: fs.directory('/'));
+      ExtensionConfiguration.setSettingValue(config, 'enable-flag', true, extensionName: 'act');
+      ExtensionConfiguration.setSettingValue(
+        config,
+        'undeclared-key',
+        'ignored',
+        extensionName: 'act',
+      );
+      ExtensionConfiguration.setSettingValue(config, 'sdk-dir', '/sdk', extensionName: 'act');
+      ExtensionConfiguration.setSettingValue(config, 'cert-id', 'c1', extensionName: 'act');
+
+      final ext = _TinyActionExtension();
+      const option = ConfigOption(name: 'sdk-dir', help: 'SDK dir');
+      const validAction = ConfigAction(
+        name: 'update',
+        help: 'Update',
+        settingsKeys: <String>['cert-id', 'enable-flag'],
+      );
+      const invalidAction = ConfigAction(
+        name: 'bad',
+        help: 'Bad',
+        settingsKeys: <String>['cert-id'],
+      );
+      const flagOverwriteAction = ConfigAction(
+        name: 'flag-overwrite',
+        help: 'Attempts to overwrite feature flag',
+        settingsKeys: <String>['enable-flag'],
+      );
+
+      final group = ExtensionSettingsGroup(
+        configActions: const <ConfigAction>[validAction, invalidAction, flagOverwriteAction],
+        configOptions: const <ConfigOption>[option],
+        extension: ext,
+        extensionName: 'act',
+        featureFlags: const <FeatureFlag>[FeatureFlag(name: 'enable-flag', help: 'Enable flag')],
+        title: 'Tiny',
+      );
+      expect(group.actionOnlySettingsKeys, const <String>['cert-id']);
+
+      expect(
+        await ExtensionConfiguration.runConfigAction(
+          action: validAction,
+          aliasesByOptionName: const <String, List<String>>{},
+          config: config,
+          group: group,
+        ),
+        const <String, String?>{'sdk-dir': '/new-sdk', 'cert-id': 'c2'},
+      );
+      expect(ext.lastCurrentSettings, const <String, String?>{'sdk-dir': '/sdk', 'cert-id': 'c1'});
+      await expectLater(
+        ExtensionConfiguration.runConfigAction(
+          action: invalidAction,
+          aliasesByOptionName: const <String, List<String>>{},
+          config: config,
+          group: group,
+        ),
+        throwsA(
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            contains('undeclared setting key "rogue-key"'),
+          ),
+        ),
+      );
+      await expectLater(
+        ExtensionConfiguration.runConfigAction(
+          action: flagOverwriteAction,
+          aliasesByOptionName: const <String, List<String>>{},
+          config: config,
+          group: group,
+        ),
+        throwsA(
+          isA<ToolExtensionException>().having(
+            (ToolExtensionException e) => e.message,
+            'message',
+            contains('undeclared setting key "enable-flag"'),
+          ),
+        ),
+      );
+    });
+
+    test('ConfigurationExtensionClient.runConfigAction translates RpcException and StateError into ToolExtensionException', () async {
+      final logger = BufferLogger.test();
+      for (final fail in <Future<Object?> Function()>[
+        () => Future<Object?>.error(
+          json_rpc.RpcException(error_code.SERVER_ERROR, 'Server exploded'),
+        ),
+        () => Future<Object?>.error(StateError('Connection closed')),
+      ]) {
+        final client = ConfigurationExtensionClient(
+          _FakeExtensionConnection(onSendRequest: fail, extensionName: 'broken_ext'),
+          logger: logger,
+        );
+        await expectLater(
+          client.runConfigAction('select-settings', currentSettings: const <String, String?>{}),
+          throwsA(
+            isA<ToolExtensionException>().having(
+              (ToolExtensionException e) => e.message,
+              'message',
+              contains('Extension "broken_ext" config action "select-settings" failed:'),
+            ),
+          ),
+        );
+      }
+    });
+
+    test('ConfigurationExtension.runConfigAction RPC rejects invalid params', () async {
+      final ext = _TinyActionExtension();
+      final Map<String, ExtensionRpcHandler> handlers = await ext.initialize();
+      final ExtensionRpcHandler handler = handlers['runConfigAction']!;
+
+      await expectLater(() => handler(const <String, Object?>{}), throwsInvalidParams);
+      await expectLater(
+        () => handler(const <String, Object?>{
+          ConfigurationExtension.actionNameParam: 'update',
+          ConfigurationExtension.currentSettingsParam: 'not-a-map',
+        }),
+        throwsInvalidParams,
+      );
+      await expectLater(
+        () => handler(const <String, Object?>{
+          ConfigurationExtension.actionNameParam: 'update',
+          ConfigurationExtension.currentSettingsParam: <String, Object?>{'cert-id': 42},
+        }),
+        throwsInvalidParams,
+      );
+    });
+  });
+}
+
+final class _TinyActionExtension extends ConfigurationExtension {
+  Map<String, String?>? lastCurrentSettings;
+
+  @override
+  String get title => 'Tiny';
+
+  @override
+  Future<Map<String, String?>> runConfigAction(
+    String name, {
+    required Map<String, String?> currentSettings,
+  }) async {
+    lastCurrentSettings = currentSettings;
+    return switch (name) {
+      'update' => const <String, String?>{'sdk-dir': '/new-sdk', 'cert-id': 'c2'},
+      'bad' => const <String, String?>{'rogue-key': 'bad'},
+      'flag-overwrite' => const <String, String?>{'enable-flag': 'false'},
+      _ => throw ToolExtensionException('Unknown action: $name'),
+    };
+  }
 }

@@ -52,7 +52,7 @@ void main() {
       );
 
       final CommandRunner<void> runner = createTestCommandRunner(command);
-      unawaited((stdio.stdin as FakeStdin).controller.close());
+      unawaited(stdio.stdin.controller.close());
       await runner.run(<String>['debug-adapter']);
     });
   });
