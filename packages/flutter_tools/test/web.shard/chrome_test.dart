@@ -1534,6 +1534,182 @@ ${List<String>.generate(200, (int i) => '[CHROME STDOUT]: line-${i + 50}').join(
       expect(testLogger.errorText, isNot(contains('exited unexpectedly')));
       expect(testLogger.errorText, isNot(contains('Last 200 lines of Chrome output:')));
     });
+
+    test('ChromiumLauncher.launch with pre-completed cancel does not spawn Chrome or leak uncaught errors', () async {
+      final uncaughtErrors = <Object>[];
+      Object? caughtError;
+      await runZonedGuarded(
+        () async {
+          try {
+            await chromeLauncher.launch(
+              'example_url',
+              skipCheck: true,
+              cancel: Future<void>.value(),
+            );
+          } on Object catch (error) {
+            caughtError = error;
+          }
+          await pumpEventQueue();
+        },
+        (Object error, _) {
+          uncaughtErrors.add(error);
+        },
+      );
+
+      expect(caughtError, isA<StateError>());
+      expect(uncaughtErrors, isEmpty);
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test(
+      'ChromiumLauncher.launch cancels while waiting for DevTools listening without retrying',
+      () async {
+        final process = _ControllableProcess(pid: 2470);
+        addChromeProcessCommand(process);
+        final cancelCompleter = Completer<void>();
+        final uncaughtErrors = <Object>[];
+        Object? caughtError;
+
+        await runZonedGuarded(
+          () async {
+            final Future<Chromium> launchFuture = chromeLauncher.launch(
+              'example_url',
+              skipCheck: true,
+              cancel: cancelCompleter.future,
+            );
+            await pumpEventQueue();
+            cancelCompleter.complete();
+            try {
+              await launchFuture;
+            } on Object catch (error) {
+              caughtError = error;
+            }
+            await pumpEventQueue();
+          },
+          (Object error, _) {
+            uncaughtErrors.add(error);
+          },
+        );
+
+        expect(caughtError, isA<StateError>());
+        expect(uncaughtErrors, isEmpty);
+        expect(process.signals, contains(io.ProcessSignal.sigterm));
+        expect(processManager, hasNoRemainingExpectations);
+      },
+    );
+
+    test('ChromiumLauncher.launch with cancel completing during _processManager.start terminates Chrome with no uncaught errors', () async {
+      final process = _ControllableProcess(pid: 2473);
+      addTearDown(process.exit);
+      final cancelCompleter = Completer<void>();
+      processManager.addCommand(
+        FakeCommand(
+          command: const <String>[
+            'example_chrome',
+            '--user-data-dir=/.tmp_rand0/flutter_tools_chrome_device.rand0',
+            '--remote-debugging-port=0',
+            ...kChromeArgs,
+            'example_url',
+          ],
+          process: process,
+          onRun: (_) {
+            cancelCompleter.complete();
+          },
+        ),
+      );
+      final uncaughtErrors = <Object>[];
+      Object? caughtError;
+
+      await runZonedGuarded(
+        () async {
+          try {
+            await chromeLauncher.launch(
+              'example_url',
+              skipCheck: true,
+              cancel: cancelCompleter.future,
+            );
+          } on Object catch (error) {
+            caughtError = error;
+          }
+          await pumpEventQueue();
+        },
+        (Object error, _) {
+          uncaughtErrors.add(error);
+        },
+      );
+
+      expect(caughtError, isA<StateError>());
+      expect(uncaughtErrors, isEmpty);
+      expect(process.signals, contains(io.ProcessSignal.sigterm));
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    test(
+      'ChromiumLauncher.connect cancels immediately while getTabs is pending and closes Chrome',
+      () async {
+        final uncaughtErrors = <Object>[];
+        Object? caughtError;
+        late _ControllableProcess process;
+
+        await runZonedGuarded(
+          () async {
+            process = _ControllableProcess(pid: 2471);
+            final hangingConnection = _HangingGetTabsChromeConnection();
+            final chrome = Chromium(
+              0,
+              hangingConnection,
+              chromiumLauncher: chromeLauncher,
+              process: process,
+              logger: testLogger,
+            );
+            final cancelCompleter = Completer<void>();
+            final Future<Chromium> connectFuture = chromeLauncher.connect(
+              chrome,
+              false,
+              cancel: cancelCompleter.future,
+            );
+            await pumpEventQueue();
+            cancelCompleter.complete();
+            try {
+              await connectFuture;
+            } on Object catch (error) {
+              caughtError = error;
+            }
+            // Completing the abandoned getTabs future with an error must not leak.
+            hangingConnection.getTabsCompleter.completeError(
+              const io.SocketException('late error'),
+            );
+            await pumpEventQueue();
+          },
+          (Object error, _) {
+            uncaughtErrors.add(error);
+          },
+        );
+
+        expect(caughtError, isA<StateError>());
+        expect(uncaughtErrors, isEmpty);
+        expect(chromeLauncher.currentCompleter.isCompleted, isFalse);
+        expect(process.signals, contains(io.ProcessSignal.sigterm));
+      },
+    );
+
+    test('ChromiumLauncher.connect with pre-completed cancel closes Chrome without completing currentCompleter', () async {
+      final process = _ControllableProcess(pid: 2472);
+      final chrome = Chromium(
+        0,
+        FakeChromeConnectionWithTab(),
+        chromiumLauncher: chromeLauncher,
+        process: process,
+        logger: testLogger,
+      );
+
+      await expectLater(
+        () => chromeLauncher.connect(chrome, false, cancel: Future<void>.value()),
+        throwsStateError,
+      );
+      expect(chromeLauncher.currentCompleter.isCompleted, isFalse);
+      expect(process.signals, contains(io.ProcessSignal.sigterm));
+    });
   });
 
   group('findChromeExecutable on linux', () {
@@ -1745,4 +1921,14 @@ class _ControllableProcess extends FakeProcess {
       _exitCompleter.complete(code);
     }
   }
+}
+
+class _HangingGetTabsChromeConnection extends Fake implements ChromeConnection {
+  final getTabsCompleter = Completer<List<ChromeTab>>();
+
+  @override
+  Future<List<ChromeTab>> getTabs({Duration? retryFor}) => getTabsCompleter.future;
+
+  @override
+  void close() {}
 }

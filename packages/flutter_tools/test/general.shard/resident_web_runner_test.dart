@@ -2758,12 +2758,13 @@ class TestChromiumLauncher implements ChromiumLauncher {
     bool skipCheck = false,
     Directory? cacheDir,
     List<String> webBrowserFlags = const <String>[],
+    Future<void>? cancel,
   }) async {
     return currentCompleter.future;
   }
 
   @override
-  Future<Chromium> connect(Chromium chrome, bool skipCheck) {
+  Future<Chromium> connect(Chromium chrome, bool skipCheck, {Future<void>? cancel}) {
     return currentCompleter.future;
   }
 }

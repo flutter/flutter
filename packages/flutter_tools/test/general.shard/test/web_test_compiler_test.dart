@@ -13,6 +13,7 @@ import 'package:flutter_tools/src/compile.dart'
     show TargetModel, ddcFrontEndOptions, kDdcLibraryBundleFlags;
 import 'package:flutter_tools/src/test/web_test_compiler.dart';
 import 'package:flutter_tools/src/web/compile.dart';
+import 'package:flutter_tools/src/web/memory_fs.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
@@ -309,4 +310,46 @@ void main() {
 
     expect(processManager.hasRemainingExpectations, isFalse);
   });
+
+  for (final useWasm in <bool>[false, true]) {
+    test(
+      'initialize returns empty WebMemoryFS without compiling when testFiles is empty (useWasm: $useWasm)',
+      () async {
+        final logger = BufferLogger.test();
+        final fileSystem = MemoryFileSystem.test();
+        final processManager = FakeProcessManager.empty();
+        final compiler = WebTestCompiler(
+          analytics: fakeAnalytics,
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(),
+            fs: fileSystem,
+            logger: logger,
+            platform: FakePlatform(environment: <String, String>{}),
+            processManager: processManager,
+            shutdownHooks: FakeShutdownHooks(),
+          ),
+        );
+
+        const buildInfo = BuildInfo(
+          BuildMode.debug,
+          '',
+          treeShakeIcons: false,
+          packageConfigPath: '.dart_tool/package_config.json',
+        );
+
+        final WebMemoryFS result = await compiler.initialize(
+          projectDirectory: fileSystem.directory('project'),
+          testOutputDir: 'build',
+          testFiles: const <String>[],
+          buildInfo: buildInfo,
+          webRenderer: useWasm ? WebRendererMode.skwasm : WebRendererMode.canvaskit,
+          useWasm: useWasm,
+        );
+
+        expect(result.files, isEmpty);
+        expect(processManager, hasNoRemainingExpectations);
+        expect(fakeAnalytics.sentEvents, isEmpty);
+      },
+    );
+  }
 }

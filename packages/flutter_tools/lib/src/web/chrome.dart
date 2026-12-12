@@ -19,8 +19,10 @@ import '../base/os.dart';
 import '../base/platform.dart';
 import '../base/utils.dart';
 import 'chrome_constants.dart';
+import 'web_browser.dart';
 
 export 'chrome_constants.dart';
+export 'web_browser.dart';
 
 /// An environment variable used to override the location of Google Chrome.
 const kChromeEnvironment = 'CHROME_EXECUTABLE';
@@ -104,8 +106,6 @@ bool _isDbusError(String line) {
       line.contains('org.freedesktop.DBus');
 }
 
-typedef BrowserFinder = String Function(Platform, FileSystem, ProcessManager);
-
 /// Find the chrome executable on the current platform.
 ///
 /// On linux, returns the first of [kLinuxExecutable] and
@@ -174,7 +174,7 @@ String findEdgeExecutable(Platform platform, FileSystem fileSystem, ProcessManag
 }
 
 /// A launcher for Chromium browsers with devtools configured.
-class ChromiumLauncher {
+class ChromiumLauncher implements WebTestBrowserLauncher {
   ChromiumLauncher({
     required this._fileSystem,
     required this._platform,
@@ -258,6 +258,7 @@ class ChromiumLauncher {
   /// [skipCheck] does not attempt to make a devtools connection before returning.
   ///
   /// [webBrowserFlags] add arbitrary browser flags.
+  @override
   Future<Chromium> launch(
     String url, {
     bool headless = false,
@@ -265,7 +266,20 @@ class ChromiumLauncher {
     bool skipCheck = false,
     Directory? cacheDir,
     List<String> webBrowserFlags = const <String>[],
+    Future<void>? cancel,
   }) async {
+    var canceled = false;
+    if (cancel != null) {
+      unawaited(
+        cancel.then<void>((_) {
+          canceled = true;
+        }),
+      );
+      await Future<void>.value();
+      if (canceled) {
+        throw StateError('Chromium launch canceled.');
+      }
+    }
     if (currentCompleter.isCompleted) {
       throwToolExit('Only one instance of chrome can be started.');
     }
@@ -354,8 +368,11 @@ class ChromiumLauncher {
       url,
     ];
 
+    if (canceled) {
+      throw StateError('Chromium launch canceled.');
+    }
     final _SpawnResult(:Process process, :int port, :String host, :Iterable<String> logBuffer) =
-        await _spawnChromiumProcess(buildArgs, debugPort);
+        await _spawnChromiumProcess(buildArgs, debugPort, cancel: cancel);
 
     // When the process exits, copy the user settings back to the provided data-dir.
     if (cacheDir != null) {
@@ -372,18 +389,25 @@ class ChromiumLauncher {
       );
     }
     final connectionHost = host.contains(':') && !host.startsWith('[') ? '[$host]' : host;
-    return connect(
-      Chromium(
-        port,
-        ChromeConnection(connectionHost, port),
-        url: url,
-        process: process,
-        chromiumLauncher: this,
-        logger: _logger,
-        logBuffer: logBuffer,
-      ),
-      skipCheck,
+    final chromium = Chromium(
+      port,
+      ChromeConnection(connectionHost, port),
+      url: url,
+      process: process,
+      chromiumLauncher: this,
+      logger: _logger,
+      logBuffer: logBuffer,
     );
+    if (canceled) {
+      await chromium._closeWithTimeout(kCancelProcessCloseTimeout);
+      throw StateError('Chromium launch canceled.');
+    }
+    final Chromium connected = await connect(chromium, skipCheck, cancel: cancel);
+    if (canceled) {
+      await connected._closeWithTimeout(kCancelProcessCloseTimeout);
+      throw StateError('Chromium launch canceled.');
+    }
+    return connected;
   }
 
   /// Spawns Chromium, retrying on known failures.
@@ -393,17 +417,40 @@ class ChromiumLauncher {
   /// TOCTOU race conditions.
   Future<_SpawnResult> _spawnChromiumProcess(
     List<String> Function(int port) buildArgs,
-    int? debugPort,
-  ) async {
+    int? debugPort, {
+    Future<void>? cancel,
+  }) async {
+    var canceled = false;
+    if (cancel != null) {
+      unawaited(
+        cancel.then<void>((_) {
+          canceled = true;
+        }),
+      );
+      await Future<void>.value();
+    }
     // Keep attempting to launch the browser until one of:
     // - Chrome launched successfully, in which case we just return from the loop.
     // - The tool reached the maximum retry count, in which case we throw ToolExit.
     const kMaxRetries = 3;
     var retry = 0;
     while (true) {
+      if (canceled) {
+        throw StateError('Chromium launch canceled.');
+      }
       final int requestedPort = debugPort ?? 0;
       final List<String> args = buildArgs(requestedPort);
       final Process process = await _processManager.start(args);
+      if (canceled) {
+        await terminateProcess(
+          process,
+          logger: _logger,
+          name: 'Chromium',
+          timeout: kCancelProcessCloseTimeout,
+          warnOnTimeout: false,
+        );
+        throw StateError('Chromium launch canceled.');
+      }
       final logBuffer = ListQueue<String>(200);
 
       void addLog(String type, String line) {
@@ -422,6 +469,7 @@ class ChromiumLauncher {
       );
 
       final devToolsListening = Completer<({String host, int port})>();
+      devToolsListening.future.ignore();
       var hitGlibcBug = false;
       var shouldRetry = false;
 
@@ -481,6 +529,18 @@ class ChromiumLauncher {
 
       ({String host, int port})? boundAddress;
       try {
+        if (canceled) {
+          throw StateError('Chromium launch canceled.');
+        }
+        if (cancel != null) {
+          unawaited(
+            cancel.then<void>((_) {
+              if (!devToolsListening.isCompleted) {
+                devToolsListening.completeError(StateError('Chromium launch canceled.'));
+              }
+            }),
+          );
+        }
         boundAddress = await devToolsListening.future.timeout(
           kDevToolsListeningTimeout,
           onTimeout: () => throw Exception(
@@ -489,6 +549,18 @@ class ChromiumLauncher {
           ),
         );
       } on Object catch (error) {
+        if (canceled) {
+          unawaited(stdoutSub.cancel());
+          unawaited(stderrSub.cancel());
+          await terminateProcess(
+            process,
+            logger: _logger,
+            name: 'Chromium',
+            timeout: kCancelProcessCloseTimeout,
+            warnOnTimeout: false,
+          );
+          throw StateError('Chromium launch canceled.');
+        }
         if (retry >= kMaxRetries) {
           logBuffer.forEach(_logger.printError);
           _logger.printError(
@@ -505,6 +577,19 @@ class ChromiumLauncher {
           );
         }
         shouldRetry = true;
+      }
+
+      if (canceled) {
+        unawaited(stdoutSub.cancel());
+        unawaited(stderrSub.cancel());
+        await terminateProcess(
+          process,
+          logger: _logger,
+          name: 'Chromium',
+          timeout: kCancelProcessCloseTimeout,
+          warnOnTimeout: false,
+        );
+        throw StateError('Chromium launch canceled.');
       }
 
       if (!hitGlibcBug && !shouldRetry && boundAddress != null) {
@@ -628,18 +713,47 @@ class ChromiumLauncher {
 
   /// Connect to the [chrome] instance, testing the connection if
   /// [skipCheck] is set to false.
+  ///
+  /// When [cancel] completes before connection validation finishes, closes
+  /// [chrome] without completing [currentCompleter] and throws a [StateError].
   @visibleForTesting
-  Future<Chromium> connect(Chromium chrome, bool skipCheck) async {
+  Future<Chromium> connect(Chromium chrome, bool skipCheck, {Future<void>? cancel}) async {
+    var canceled = false;
+    if (cancel != null) {
+      unawaited(
+        cancel.then<void>((_) {
+          canceled = true;
+        }),
+      );
+      await Future<void>.value();
+      if (canceled) {
+        await chrome._closeWithTimeout(kCancelProcessCloseTimeout);
+        throw StateError('Chromium launch canceled.');
+      }
+    }
     // The connection is lazy. Try a simple call to make sure the provided
     // connection is valid.
     if (!skipCheck) {
       try {
-        await chrome._validateChromeConnection();
+        await chrome._validateChromeConnection(cancel: cancel);
+      } on StateError {
+        if (canceled) {
+          await chrome._closeWithTimeout(kCancelProcessCloseTimeout);
+        }
+        rethrow;
       } on Exception catch (error, stackTrace) {
+        if (canceled) {
+          await chrome._closeWithTimeout(kCancelProcessCloseTimeout);
+          throw StateError('Chromium launch canceled.');
+        }
         _logger.printError('$error', stackTrace: stackTrace);
         await chrome.close();
         throwToolExit('Unable to connect to Chrome debug port: ${chrome.debugPort}\n $error');
       }
+    }
+    if (canceled) {
+      await chrome._closeWithTimeout(kCancelProcessCloseTimeout);
+      throw StateError('Chromium launch canceled.');
     }
     currentCompleter.complete(chrome);
     return chrome;
@@ -649,7 +763,7 @@ class ChromiumLauncher {
 }
 
 /// A class for managing an instance of a Chromium browser.
-class Chromium {
+class Chromium implements WebTestBrowser {
   Chromium(
     this.debugPort,
     this.chromeConnection, {
@@ -682,7 +796,11 @@ class Chromium {
   var _hasValidChromeConnection = false;
   var _didClose = false;
 
+  @override
+  String get name => 'Chrome';
+
   /// Resolves to browser's main process' exit code, when the browser exits.
+  @override
   Future<int> get onExit async => _process.exitCode;
 
   /// The main Chromium process that represents this instance of Chromium.
@@ -692,7 +810,11 @@ class Chromium {
   Process get process => _process;
 
   /// The process ID of this Chromium instance.
+  @override
   int get pid => _process.pid;
+
+  @override
+  Uri? get remoteDebuggerUrl => chromeConnection.url;
 
   /// Gets the first Chrome tab in order to verify that the connection to
   /// the Chrome debug protocol is working properly.
@@ -704,15 +826,40 @@ class Chromium {
   // TODO(ianh): remove the timeouts here, they violate our style guide.
   // (We should just keep waiting forever, and print a warning when it's
   // taking too long.)
-  Future<void> _validateChromeConnection() async {
+  Future<void> _validateChromeConnection({Future<void>? cancel}) async {
     const retryFor = Duration(seconds: 2);
     const attempts = 5;
+    var canceled = false;
+    if (cancel != null) {
+      unawaited(
+        cancel.then<void>((_) {
+          canceled = true;
+        }),
+      );
+      await Future<void>.value();
+    }
 
     for (var i = 1; i <= attempts; i++) {
+      if (canceled) {
+        throw StateError('Chromium launch canceled.');
+      }
       try {
-        final List<ChromeTab> tabs = await chromeConnection
+        final Future<List<ChromeTab>> tabsFuture = chromeConnection
             .getTabs(retryFor: retryFor)
             .timeout(const Duration(seconds: 20));
+        final List<ChromeTab> tabs;
+        if (cancel != null) {
+          tabsFuture.ignore();
+          tabs = await Future.any<List<ChromeTab>>(<Future<List<ChromeTab>>>[
+            tabsFuture,
+            cancel.then<List<ChromeTab>>((_) => throw StateError('Chromium launch canceled.')),
+          ]);
+        } else {
+          tabs = await tabsFuture;
+        }
+        if (canceled) {
+          throw StateError('Chromium launch canceled.');
+        }
 
         if (tabs.isNotEmpty) {
           _hasValidChromeConnection = true;
@@ -722,24 +869,43 @@ class Chromium {
           return;
         }
       } on ConnectionException catch (_) {
+        if (canceled) {
+          throw StateError('Chromium launch canceled.');
+        }
         if (i == attempts) {
           rethrow;
         }
       } on IOException {
+        if (canceled) {
+          throw StateError('Chromium launch canceled.');
+        }
         if (i == attempts) {
           rethrow;
         }
       } on TimeoutException {
+        if (canceled) {
+          throw StateError('Chromium launch canceled.');
+        }
         if (i == attempts) {
           rethrow;
         }
       }
-      await Future<void>.delayed(const Duration(milliseconds: 25));
+      if (cancel != null) {
+        await Future.any<void>(<Future<void>>[
+          Future<void>.delayed(const Duration(milliseconds: 25)),
+          cancel,
+        ]);
+      } else {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
     }
   }
 
   /// Closes all connections to the browser and asks the browser to exit.
-  Future<void> close() async {
+  @override
+  Future<void> close() => _closeWithTimeout(kBrowserProcessCloseTimeout);
+
+  Future<void> _closeWithTimeout(Duration terminateTimeout) async {
     _didClose = true;
     if (_logger.isVerbose) {
       _logger.printTrace('Shutting down Chromium.');
@@ -781,39 +947,17 @@ class Chromium {
     chromeConnection.close();
     _hasValidChromeConnection = false;
 
-    // If the browser close command did not shut down the process, then try to
-    // exit Chromium using SIGTERM.
-    await _process.exitCode.timeout(
-      sigtermDelay,
-      onTimeout: () {
-        ProcessSignal.sigterm.kill(_process);
-        return 0;
-      },
-    );
-    // If the process still has not ended, then use SIGKILL. Wait up to 5
-    // seconds for Chromium to exit before falling back to SIGKILL and then to
-    // a warning message.
-    await _process.exitCode.timeout(
-      const Duration(seconds: 5),
-      onTimeout: () {
-        _logger.printWarning(
-          'Failed to exit Chromium (pid: ${_process.pid}) using SIGTERM. Will try '
-          'sending SIGKILL instead.',
-        );
-        ProcessSignal.sigkill.kill(_process);
-        return _process.exitCode.timeout(
-          const Duration(seconds: 5),
-          onTimeout: () async {
-            _logger.printWarning(
-              'Failed to exit Chromium (pid: ${_process.pid}) using SIGKILL. Giving '
-              'up. Will continue, assuming Chromium has exited successfully, but '
-              'it is possible that this left a dangling Chromium process running '
-              'on the system.',
-            );
-            return 0;
-          },
-        );
-      },
+    // If the browser close command did not shut down the process, escalate from
+    // SIGTERM to SIGKILL.
+    await terminateProcess(
+      _process,
+      logger: _logger,
+      name: 'Chromium',
+      timeout: terminateTimeout,
+      initialGracePeriod: sigtermDelay,
+      sigkillTimeoutWarningSuffix:
+          ', but it is possible that this left a dangling Chromium process '
+          'running on the system',
     );
   }
 }

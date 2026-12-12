@@ -4,10 +4,12 @@
 
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
+import 'package:shelf/shelf.dart' as shelf;
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../application_package.dart';
 import '../artifacts.dart';
+import '../base/error_handling_io.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -21,6 +23,7 @@ import '../device.dart';
 import '../native_assets.dart';
 import '../project.dart';
 import '../web/chrome.dart';
+import '../web/firefox.dart';
 import '../web/memory_fs.dart';
 import '../web/web_debug_config.dart';
 import 'flutter_platform.dart' as loader;
@@ -74,6 +77,8 @@ class TestExecutionSpecification {
     this.icudtlPath,
     this.coverageDirectory,
     this.web = false,
+    this.webRuntime,
+    this.webHeadless = true,
     this.randomSeed,
     this.reporter,
     this.fileReporter,
@@ -101,6 +106,12 @@ class TestExecutionSpecification {
   final String? icudtlPath;
   final Directory? coverageDirectory;
   final bool web;
+
+  /// The target browser runtime when [web] is `true`, defaulting to Chrome.
+  final Runtime? webRuntime;
+
+  /// Whether to launch the web browser in headless mode when [web] is `true`.
+  final bool webHeadless;
   final String? randomSeed;
   final String? reporter;
   final String? fileReporter;
@@ -147,12 +158,18 @@ interface class FlutterTestRunner {
     required this._templateRenderer,
     required this._toolContext,
     this._applicationPackageFactory,
+    @visibleForTesting this._webTestCompiler,
+    @visibleForTesting this._webServerFactory = FlutterWebPlatform.defaultServerFactory,
+    @visibleForTesting this._testPackageUri,
   });
 
   final Analytics _analytics;
   final ApplicationPackageFactory? _applicationPackageFactory;
   final TemplateRenderer _templateRenderer;
   final ToolContext _toolContext;
+  final WebTestCompiler? _webTestCompiler;
+  final Future<shelf.Server> Function() _webServerFactory;
+  final Uri? _testPackageUri;
 
   /// Runs tests using package:test and the Flutter engine.
   Future<int> runTests(
@@ -185,33 +202,62 @@ interface class FlutterTestRunner {
     );
 
     if (spec.web) {
+      final Runtime runtime = spec.webRuntime ?? Runtime.chrome;
+      final bool useWasm = debuggingOptions.webConfig.useWasm;
+      final SuitePlatform suitePlatform = webSuitePlatform(
+        runtime,
+        platform: platform,
+        useWasm: useWasm,
+      );
+      final compilableTestFiles = <String>{};
+      for (final uri in testFiles) {
+        final String filePath = uri.replace(query: '').toFilePath(windows: platform.isWindows);
+        if (matchesWebSuitePlatform(fs.file(filePath), suitePlatform)) {
+          compilableTestFiles.add(filePath);
+        }
+      }
       // Unsupported for general Flutter developers.
       // This is only used by the Flutter Framework tests.
       // See: https://github.com/flutter/flutter/pull/65984.
-      final String tempBuildDir = fs.systemTempDirectory
-          .createTempSync('flutter_test.')
-          .absolute
-          .uri
-          .toFilePath();
-      final WebMemoryFS result =
-          await WebTestCompiler(analytics: _analytics, toolContext: _toolContext).initialize(
-            projectDirectory: flutterProject!.directory,
-            testOutputDir: tempBuildDir,
-            testFiles: testFiles.map((Uri uri) => uri.toFilePath()).toList(),
-            buildInfo: debuggingOptions.buildInfo,
-            webRenderer: debuggingOptions.webConfig.renderer,
-            useWasm: debuggingOptions.webConfig.useWasm,
+      final Directory tempBuildDir = fs.systemTempDirectory.createTempSync('flutter_test.');
+      FlutterWebPlatform? webPlatform;
+      Future<void>? cleanupFuture;
+      Future<void> cleanup() {
+        return cleanupFuture ??= () async {
+          final platformToClose = webPlatform;
+          webPlatform = null;
+          await platformToClose?.close();
+          ErrorHandlingFileSystem.deleteIfExistsOrLog(
+            tempBuildDir,
+            recursive: true,
+            logger: logger,
+            description: 'temporary web test build directory',
           );
-      testArgs
-        ..add('--platform=chrome')
-        ..add('--')
-        ..addAll(testFiles.map((Uri uri) => uri.toString()));
-      testWrapper.registerPlatformPlugin(<Runtime>[Runtime.chrome], () {
-        return FlutterWebPlatform.start(
-          flutterProject.directory.path,
-          buildDirectory: fs.directory(tempBuildDir),
+        }();
+      }
+
+      _toolContext.shutdownHooks.addShutdownHook(cleanup);
+      try {
+        final WebTestCompiler compiler =
+            _webTestCompiler ?? WebTestCompiler(analytics: _analytics, toolContext: _toolContext);
+        final WebMemoryFS result = await compiler.initialize(
+          projectDirectory: flutterProject!.directory,
+          testOutputDir: tempBuildDir.absolute.uri.toFilePath(windows: platform.isWindows),
+          testFiles: compilableTestFiles.toList(),
           buildInfo: debuggingOptions.buildInfo,
-          chromiumLauncher: ChromiumLauncher(
+          webRenderer: debuggingOptions.webConfig.renderer,
+          useWasm: useWasm,
+        );
+        testArgs
+          ..add('--platform=${runtime.identifier}')
+          ..addAll(<String>[
+            if (useWasm && runtime.supportedCompilers.contains(Compiler.dart2wasm))
+              '--compiler=dart2wasm',
+          ])
+          ..add('--')
+          ..addAll(testFiles.map((Uri uri) => uri.toString()));
+        final WebTestBrowserLauncher browserLauncher = switch (runtime) {
+          Runtime.chrome => ChromiumLauncher(
             fileSystem: fs,
             platform: platform,
             processManager: processManager,
@@ -219,21 +265,44 @@ interface class FlutterTestRunner {
             browserFinder: findChromeExecutable,
             logger: logger,
           ),
-          crossOriginIsolation: debuggingOptions.webConfig.crossOriginIsolation,
-          flutterProject: flutterProject,
-          flutterTesterBinPath: flutterTesterBinPath,
-          templateRenderer: _templateRenderer,
-          toolContext: _toolContext,
-          useWasm: debuggingOptions.webConfig.useWasm,
-          webMemoryFS: result,
-          webRenderer: debuggingOptions.webConfig.renderer,
-          pauseAfterLoad: debuggingOptions.startPaused,
-          testTimeRecorder: spec.testTimeRecorder,
-          updateGoldens: spec.updateGoldens,
-        );
-      });
-      await testWrapper.main(testArgs);
-      return exitCode;
+          Runtime.firefox => FirefoxLauncher(
+            fileSystem: fs,
+            platform: platform,
+            processManager: processManager,
+            logger: logger,
+            isRunningOnBot: _toolContext.botDetector.isRunningOnBot,
+          ),
+          _ => throw UnsupportedError('Unsupported web test runtime: ${runtime.name}.'),
+        };
+        testWrapper.registerPlatformPlugin(<Runtime>[runtime], () async {
+          return webPlatform = await FlutterWebPlatform.start(
+            flutterProject.directory.path,
+            buildDirectory: tempBuildDir,
+            buildInfo: debuggingOptions.buildInfo,
+            browserLauncher: browserLauncher,
+            runtime: runtime,
+            headless: spec.webHeadless,
+            webBrowserFlags: debuggingOptions.webConfig.browserFlags,
+            crossOriginIsolation: debuggingOptions.webConfig.crossOriginIsolation,
+            flutterProject: flutterProject,
+            flutterTesterBinPath: flutterTesterBinPath,
+            templateRenderer: _templateRenderer,
+            toolContext: _toolContext,
+            useWasm: useWasm,
+            webMemoryFS: result,
+            webRenderer: debuggingOptions.webConfig.renderer,
+            pauseAfterLoad: debuggingOptions.startPaused,
+            serverFactory: _webServerFactory,
+            testPackageUri: _testPackageUri,
+            testTimeRecorder: spec.testTimeRecorder,
+            updateGoldens: spec.updateGoldens,
+          );
+        });
+        await testWrapper.main(testArgs);
+        return exitCode;
+      } finally {
+        await cleanup();
+      }
     }
 
     testArgs

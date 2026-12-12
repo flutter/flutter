@@ -35,25 +35,17 @@ class WebTestsSuite {
   /// In general avoid adding new tests here. If a test cannot run on the web
   /// because it fails at runtime, such as when a piece of functionality is not
   /// implemented or not implementable on the web, prefer using `skip` in the
-  /// test code. Only add tests here that cannot be skipped using `skip`. For
+  /// test code. If a test cannot be compiled on the web because it uses Dart
+  /// VM-specific functionality, prefer annotating it with `@TestOn('!browser')`,
+  /// which `flutter test --platform=chrome|firefox` excludes before compiling
+  /// the shared web entrypoint (and `package:test` excludes at load time). Only
+  /// add tests here when neither `skip` nor `@TestOn` can be applied, for
   /// example:
   ///
-  ///  * Test code cannot be compiled because it uses Dart VM-specific
-  ///    functionality. In this case `skip` doesn't help because the code cannot
-  ///    reach the point where it can even run the skipping logic. Note that
-  ///    `@TestOn('!chrome')` doesn't help either: `flutter test --platform=chrome`
-  ///    compiles all test files into a single entrypoint before the test
-  ///    runner gets a chance to evaluate the annotation.
-  ///  * Migrations. It is OK to put tests here that need to be temporarily
-  ///    disabled in certain modes because of some migration or initial bringup.
+  ///  * Migrations or code freezes where a test file cannot be edited directly.
   //
   // TODO(yjbanov): we're getting rid of this as part of https://github.com/flutter/flutter/projects/60
   static const List<String> kWebTestFileKnownFailures = <String>[
-    // These tests are not compilable on the web due to dependencies on
-    // VM-specific functionality.
-    'test/services/message_codecs_vm_test.dart',
-    'test/examples/sector_layout_test.dart',
-
     // This test has a few failing cases on the web that need `skip`s, but the
     // file is under the Material code freeze and can't be modified here.
     // TODO(mdebbar): https://github.com/flutter/flutter/issues/188444

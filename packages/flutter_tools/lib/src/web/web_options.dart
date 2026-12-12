@@ -295,6 +295,7 @@ abstract final class WebOptions {
   static const webBrowserFlags = MultiOptionDescriptor(
     name: 'web-browser-flag',
     valueHelp: '--foo=bar',
+    splitCommas: false,
     verboseOnly: true,
     help:
         'Additional flag to pass to a browser instance at startup.\n'

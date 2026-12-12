@@ -137,6 +137,8 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
       _timeout,
       _ignoreTimeouts,
       _wasm,
+      _headless,
+      WebOptions.webBrowserFlags,
       WebOptions.crossOriginIsolation,
       _uninstall,
     ], verboseHelp: verboseHelp);
@@ -287,7 +289,7 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
   // `package:integration_test` instead.
   static const _platform = DefaultedStringOptionDescriptor(
     name: 'platform',
-    allowed: <String>['tester', 'chrome'],
+    allowed: <String>['tester', 'chrome', 'firefox'],
     verboseOnly: true,
     defaultsTo: 'tester',
     help: 'Selects the test backend.',
@@ -297,7 +299,18 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
           '(deprecated) Run tests using the Google Chrome web browser. '
           'This value is intended for testing the Flutter framework '
           'itself and may be removed at any time.',
+      'firefox':
+          'Run tests using the Mozilla Firefox web browser. '
+          'This value is intended for testing the Flutter framework '
+          'itself and may be removed at any time.',
     },
+  );
+
+  static const _headless = FlagOptionDescriptor(
+    name: 'headless',
+    defaultsTo: true,
+    verboseOnly: true,
+    help: 'Whether to run the web browser in headless mode when running web tests.',
   );
 
   static const _testRandomizeOrderingSeed = StringOptionDescriptor(
@@ -419,7 +432,8 @@ class TestCommand extends FlutterCommand<FlutterCommandContext>
 
   final _testFileUris = <Uri>{};
 
-  bool get isWeb => getValue(_platform) == 'chrome';
+  String get _platformValue => getValue(_platform);
+  bool get isWeb => _platformValue != 'tester';
   bool get useWasm => getValue(_wasm);
 
   @override
@@ -609,6 +623,7 @@ Ensure that the file is a valid UTF-8 encoded Dart test file.''');
           renderer: webRenderer,
           crossOriginIsolation: getValue(WebOptions.crossOriginIsolation),
           useWasm: useWasm,
+          browserFlags: getValue(WebOptions.webBrowserFlags),
         ),
       ],
       printDtd: getValue(CommonOptions.printDtd),
@@ -784,6 +799,12 @@ Ensure that the file is a valid UTF-8 encoded Dart test file.''');
       testAssetDirectory: testAssetPath,
       flutterProject: flutterProject,
       web: isWeb,
+      webRuntime: switch (_platformValue) {
+        'chrome' => Runtime.chrome,
+        'firefox' => Runtime.firefox,
+        _ => null,
+      },
+      webHeadless: getValue(_headless),
       randomSeed: getValue(_testRandomizeOrderingSeed),
       reporter: getValue(_reporter),
       fileReporter: getValue(_fileReporter),
