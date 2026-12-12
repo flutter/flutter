@@ -23,6 +23,7 @@ import '../convert.dart';
 import '../darwin/darwin.dart';
 import '../flutter_plugins.dart';
 import '../ios/plist_parser.dart';
+import '../ios/xcode_build_settings.dart';
 import '../ios/xcodeproj.dart';
 import '../macos/cocoapod_utils.dart';
 import '../macos/xcode.dart';
@@ -568,6 +569,21 @@ class BuildIOSFrameworkCommand extends BuildFrameworkCommand {
         project,
         releaseMode: buildInfo.mode.isRelease,
       );
+
+      // The regeneration above only rewrites Generated.xcconfig when it is
+      // older than the tools stamp, so a copy written later by a different
+      // Flutter SDK (e.g. an IDE's pub get) would keep that SDK's FLUTTER_ROOT
+      // for pod install. Refresh it on every build, as `flutter build ios`
+      // does. A missing file is left alone so that a module's ephemeral .ios
+      // directory is only ever created from its template.
+      if (project.ios.generatedXcodePropertiesFile.existsSync()) {
+        await updateGeneratedXcodeProperties(
+          project: project,
+          buildInfo: buildInfo,
+          targetOverride: targetFile,
+          toolContext: context.toolContext,
+        );
+      }
 
       logger.printStatus('Building frameworks in ${buildInfo.mode.cliName} mode...');
 

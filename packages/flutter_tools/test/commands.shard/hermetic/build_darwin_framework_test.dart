@@ -15,9 +15,11 @@ import 'package:flutter_tools/src/commands/build_ios_framework.dart';
 import 'package:flutter_tools/src/commands/build_macos_framework.dart';
 import 'package:flutter_tools/src/commands/darwin_add_to_app.dart';
 import 'package:flutter_tools/src/context/apple_context.dart';
+import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
+import 'package:flutter_tools/src/project.dart' show FlutterProject;
 import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools/src/xcode_project.dart';
 import 'package:test/fake.dart';
@@ -336,6 +338,83 @@ void main() {
           });
         });
       });
+    });
+
+    test('rewrites a Generated.xcconfig written by another Flutter SDK', () async {
+      final Directory projectDir = memoryFileSystem.directory('/project')..createSync();
+      projectDir.childDirectory('ios').childDirectory('Pods').createSync(recursive: true);
+      projectDir.childDirectory('lib').childFile('main.dart').createSync(recursive: true);
+      projectDir.childDirectory('.dart_tool').childFile('package_config.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          '{"configVersion": 2, "packages": [{"name": "project", "rootUri": "../", "packageUri": "lib/", "languageVersion": "3.0"}]}',
+        );
+      projectDir
+          .childDirectory('.dart_tool')
+          .childFile('package_graph.json')
+          .writeAsStringSync(
+            '{"configVersion": 1, "packages": [{"name": "project", "rootUri": "..", "packageUri": "lib/", "dependencies": []}]}',
+          );
+      projectDir.childFile('pubspec.yaml').writeAsStringSync('name: project');
+      projectDir.childFile('.metadata').createSync();
+      memoryFileSystem.currentDirectory = projectDir;
+
+      final cache = Cache.test(
+        rootOverride: memoryFileSystem.directory('/cache'),
+        flutterRoot: '/current/flutter',
+        platform: fakePlatform,
+        fileSystem: memoryFileSystem,
+        processManager: FakeProcessManager.any(),
+      );
+      // Newer than this SDK's tools stamp, as when an IDE ran pub get with
+      // another SDK, so stamp-based regeneration alone would keep it.
+      final File toolsStamp = cache.getStampFileFor('flutter_tools')
+        ..createSync(recursive: true)
+        ..setLastModifiedSync(DateTime(2000));
+      final File generatedXcconfig =
+          projectDir.childDirectory('ios').childDirectory('Flutter').childFile('Generated.xcconfig')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('FLUTTER_ROOT=/other/flutter\n')
+            ..setLastModifiedSync(toolsStamp.lastModifiedSync().add(const Duration(days: 1)));
+
+      final BuildIOSFrameworkCommand command = createBuildIOSFrameworkCommand(
+        artifacts: Artifacts.test(fileSystem: memoryFileSystem),
+        fileSystem: memoryFileSystem,
+        logger: BufferLogger.test(),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true), (
+          Target target,
+          Environment environment,
+        ) {
+          final Directory output = environment.outputDir;
+          output.childDirectory('App.framework').childFile('App').createSync(recursive: true);
+          output
+              .childDirectory('App.framework')
+              .childDirectory('flutter_assets')
+              .childFile('NativeAssetsManifest.json')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('{"format-version": [1, 0, 0], "native-assets": {}}');
+        }),
+        platform: fakePlatform,
+        cache: cache,
+        codesign: FakeDarwinAddToAppCodesigning(),
+        pub: FakePub(),
+      );
+
+      // Mock engine artifacts. _TestArtifacts uses a string like this for getArtifactPath.
+      memoryFileSystem
+          .directory('Artifact.flutterXcframework.TargetPlatform.ios.debug')
+          .createSync(recursive: true);
+      projectDir.childDirectory('.dart_tool').childDirectory('flutter_build')
+        ..createSync(recursive: true)
+        ..childFile('link_hooks_result.json')
+            .writeAsStringSync('{"codeAssets": [], "dataAssets": [], "dependencies": []}');
+
+      await createTestCommandRunner(command)
+          .run(<String>['ios-framework', '--no-plugins', '--no-profile', '--no-release']);
+
+      final String contents = generatedXcconfig.readAsStringSync();
+      expect(contents, contains('FLUTTER_ROOT=/current/flutter\n'));
+      expect(contents, isNot(contains('/other/flutter')));
     });
   });
 
@@ -1832,6 +1911,21 @@ class FakePlistParser extends PlistParser {
   }
 }
 
+class FakePub extends Fake implements Pub {
+  @override
+  Future<void> get({
+    required PubContext context,
+    required FlutterProject project,
+    bool checkUpToDate = false,
+    bool enforceLockfile = false,
+    String? flutterRootOverride,
+    bool offline = false,
+    PubOutputMode outputMode = PubOutputMode.all,
+    bool shouldSkipThirdPartyGenerator = true,
+    bool upgrade = false,
+  }) async {}
+}
+
 class FakeDarwinAddToAppCodesigning extends Fake implements DarwinAddToAppCodesigning {
   @override
   Future<String?> getCodesignIdentity({
@@ -1856,6 +1950,7 @@ BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
   Logger? logger,
   Platform? platform,
   ProcessManager? processManager,
+  Pub? pub,
   bool verboseHelp = false,
 }) {
   final Platform effectivePlatform =
@@ -1882,6 +1977,7 @@ BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
     context: TestBuildCommandContext(
       appleContext: effectiveAppleContext,
       buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
+      pub: pub,
       templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(
         artifacts: artifacts,
