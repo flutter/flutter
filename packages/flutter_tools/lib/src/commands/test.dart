@@ -7,7 +7,6 @@ import 'package:package_config/package_config_types.dart';
 
 import '../asset.dart';
 import '../base/common.dart';
-import '../base/config.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
@@ -24,6 +23,7 @@ import '../project.dart';
 import '../runner/flutter_command.dart';
 import '../test/coverage_collector.dart';
 import '../test/event_printer.dart';
+import '../test/flutter_platform.dart';
 import '../test/runner.dart';
 import '../test/test_time_recorder.dart';
 import '../test/test_wrapper.dart';
@@ -39,6 +39,8 @@ import '../web/web_options.dart';
 /// this directory, *relative to the package root*, the files will be executed
 /// as Integration Tests.
 const _kIntegrationTestDirectory = 'integration_test';
+const _kTestCacheDirectory = 'test_cache';
+const _kFlavorCacheFileName = 'flavor.txt';
 const _appleDoublePrefix = '._';
 const _testFileSuffix = '_test.dart';
 
@@ -628,27 +630,42 @@ Ensure that the file is a valid UTF-8 encoded Dart test file.''');
               ) ??
               (nativeAssetsManifest: null, flutterHookResult: null));
     String? testAssetPath;
-    if (buildTestAssets) {
-      await _buildTestAsset(
-        flavor: buildInfo.flavor,
-        impellerStatus: debuggingOptions.enableImpeller,
-        buildMode: debuggingOptions.buildInfo.mode,
-        packageConfigPath: buildInfo.packageConfigPath,
-        flutterHookResult: flutterHookResult,
-      );
-    }
     if (buildTestAssets || nativeAssetsManifest != null) {
-      testAssetPath = fs.path.join(flutterProject.directory.path, 'build', 'unit_test_assets');
-    }
-    if (nativeAssetsManifest != null) {
-      final Directory testAssetDirectory = fs.directory(testAssetPath);
-      if (!testAssetDirectory.existsSync()) {
-        await testAssetDirectory.create(recursive: true);
+      // Resolve each test file to its enclosing workspace member and build one
+      // asset bundle per unique member. A pub workspace root's `pubspec.yaml`
+      // typically omits member assets and member-only dependencies, and
+      // separate members can declare colliding unprefixed asset paths (such as
+      // `assets/foo.txt`), so each targeted member needs its own bundle.
+      final assetProjects = <FlutterProject>{
+        for (final Uri uri in _testFileUris)
+          resolveTestProject(flutterProject, fs.path.fromUri(uri)),
+      };
+
+      for (final assetProject in assetProjects) {
+        if (buildTestAssets) {
+          await _buildTestAsset(
+            flavor: buildInfo.flavor,
+            impellerStatus: debuggingOptions.enableImpeller,
+            buildMode: debuggingOptions.buildInfo.mode,
+            packageConfigPath: buildInfo.packageConfigPath,
+            project: assetProject,
+            flutterHookResult: flutterHookResult,
+          );
+        }
+        if (nativeAssetsManifest != null) {
+          final Directory testAssetDirectory = assetProject.buildDirectory.childDirectory(
+            kUnitTestAssetsDirectory,
+          );
+          if (!testAssetDirectory.existsSync()) {
+            await testAssetDirectory.create(recursive: true);
+          }
+          final File copiedNativeAssetsManifest = testAssetDirectory.childFile(
+            'NativeAssetsManifest.json',
+          );
+          await fs.file(nativeAssetsManifest).copy(copiedNativeAssetsManifest.path);
+        }
       }
-      final File copiedNativeAssetsManifest = testAssetDirectory.childFile(
-        'NativeAssetsManifest.json',
-      );
-      await fs.file(nativeAssetsManifest).copy(copiedNativeAssetsManifest.path);
+      testAssetPath = flutterProject.buildDirectory.childDirectory(kUnitTestAssetsDirectory).path;
     }
 
     int? jobs = getValue(_concurrency);
@@ -887,12 +904,13 @@ Ensure that the file is a valid UTF-8 encoded Dart test file.''');
     required ImpellerStatus impellerStatus,
     required BuildMode buildMode,
     required String packageConfigPath,
+    required FlutterProject project,
     FlutterHookResult? flutterHookResult,
   }) async {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
     final AssetBundle assetBundle = _assetBundleFactory.createBundle();
     final int build = await assetBundle.build(
       flutterHookResult: flutterHookResult,
+      manifestPath: project.pubspecFile.path,
       packageConfigPath: packageConfigPath,
       flavor: flavor,
       includeAssetsFromDevDependencies: true,
@@ -901,20 +919,20 @@ Ensure that the file is a valid UTF-8 encoded Dart test file.''');
     if (build != 0) {
       throwToolExit('Error: Failed to build asset bundle');
     }
-    if (await _needsRebuild(assetBundle.entries, flavor, flutterHookResult)) {
+    if (await _needsRebuild(project, assetBundle.entries, flavor, flutterHookResult)) {
       await writeBundle(
-        fs.directory(fs.path.join(getBuildDirectory(config, fs), 'unit_test_assets')),
+        project.buildDirectory.childDirectory(kUnitTestAssetsDirectory),
         assetBundle.entries,
         buildMode: buildMode,
         impellerStatus: impellerStatus,
-        projectDir: fs.currentDirectory,
+        projectDir: project.directory,
         targetPlatform: TargetPlatform.tester,
         toolContext: toolContext,
       );
 
-      final File cachedFlavorFile = fs.file(
-        fs.path.join(getBuildDirectory(config, fs), 'test_cache', 'flavor.txt'),
-      );
+      final File cachedFlavorFile = project.buildDirectory
+          .childDirectory(_kTestCacheDirectory)
+          .childFile(_kFlavorCacheFileName);
       if (cachedFlavorFile.existsSync()) {
         await cachedFlavorFile.delete();
       }
@@ -926,28 +944,28 @@ Ensure that the file is a valid UTF-8 encoded Dart test file.''');
   }
 
   Future<bool> _needsRebuild(
+    FlutterProject project,
     Map<String, AssetBundleEntry> entries,
     String? flavor,
     FlutterHookResult? flutterHookResult,
   ) async {
-    final ToolContext(:Config config, :FileSystem fs) = toolContext;
-    final String unitTestAssetsDir = fs.path.join(
-      getBuildDirectory(config, fs),
-      'unit_test_assets',
+    final FileSystem fs = toolContext.fs;
+    final Directory unitTestAssetsDir = project.buildDirectory.childDirectory(
+      kUnitTestAssetsDirectory,
     );
-    final File manifest = fs.file(fs.path.join(unitTestAssetsDir, 'AssetManifest.bin'));
+    final File manifest = unitTestAssetsDir.childFile('AssetManifest.bin');
     if (!manifest.existsSync()) {
       return true;
     }
     final DateTime lastModified = manifest.lastModifiedSync();
-    final File pub = fs.file('pubspec.yaml');
+    final File pub = project.pubspecFile;
     if (pub.existsSync() && pub.lastModifiedSync().isAfter(lastModified)) {
       return true;
     }
 
     for (final MapEntry(key: String assetPath, value: AssetBundleEntry assetEntry)
         in entries.entries) {
-      final File file = fs.file(fs.path.join(unitTestAssetsDir, assetPath));
+      final File file = fs.file(fs.path.join(unitTestAssetsDir.path, assetPath));
       if (!file.existsSync()) {
         return true;
       }
@@ -975,9 +993,9 @@ Ensure that the file is a valid UTF-8 encoded Dart test file.''');
       }
     }
 
-    final File cachedFlavorFile = fs.file(
-      fs.path.join(getBuildDirectory(config, fs), 'test_cache', 'flavor.txt'),
-    );
+    final File cachedFlavorFile = project.buildDirectory
+        .childDirectory(_kTestCacheDirectory)
+        .childFile(_kFlavorCacheFileName);
     final String? cachedFlavor = cachedFlavorFile.existsSync()
         ? cachedFlavorFile.readAsStringSync()
         : null;
