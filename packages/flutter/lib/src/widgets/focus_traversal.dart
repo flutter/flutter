@@ -867,6 +867,13 @@ abstract class FocusTraversalPolicy with Diagnosticable {
       scopePolicy: FocusTraversalGroup.maybeOfNode(scope),
       origin: focusedChild,
       fallback: fallback,
+      externalOrder: <WeakReference<FocusNode>>[
+        for (final FocusNode node in sortedNodes)
+          if (node != focusedChild &&
+              node.context != null &&
+              Scrollable.maybeOf(node.context!) != scrollable)
+            WeakReference<FocusNode>(node),
+      ],
       scrollable: scrollable!,
       position: position,
       viewport: viewport,
@@ -888,6 +895,7 @@ class _TraversalScan {
     required this.scopePolicy,
     required FocusNode origin,
     required FocusNode? fallback,
+    required this.externalOrder,
     required ScrollableState scrollable,
     required ScrollPosition position,
     required RenderAbstractViewport viewport,
@@ -915,6 +923,7 @@ class _TraversalScan {
   final WeakReference<RenderAbstractViewport> viewport;
   final WeakReference<FocusNode> origin;
   final WeakReference<FocusNode>? fallback;
+  final List<WeakReference<FocusNode>> externalOrder;
   final bool forward;
   final bool towardsLargerOffsets;
   final double anchorOffset;
@@ -1079,12 +1088,16 @@ class _TraversalScan {
       currentPosition.maxScrollExtent,
     );
     if ((target - currentPosition.pixels).abs() <= precisionErrorTolerance) {
-      cancel();
+      if (!_externalOrderUnchanged(state)) {
+        cancel();
+        return;
+      }
       final FocusNode? next = fallback?.target;
       if (next?.context?.mounted == true &&
           next!.canRequestFocus &&
           !next.skipTraversal &&
           identical(next.enclosingScope, scope)) {
+        cancel();
         policy._requestTabTraversalFocus(
           next,
           alignmentPolicy: forward
@@ -1097,22 +1110,29 @@ class _TraversalScan {
       if (scope.traversalEdgeBehavior == TraversalEdgeBehavior.parentScope) {
         final FocusScopeNode? parent = scope.enclosingScope;
         if (parent != null && parent != FocusManager.instance.rootScope) {
+          cancel();
           forward ? parent.nextFocus() : parent.previousFocus();
           return;
         }
       }
+      _awaitingFrame = true;
+      _jumpNotifications = 0;
+      _jumping = true;
       currentPosition.jumpTo(initialOffset);
+      _jumping = false;
+      if (!_active || (currentPosition.pixels - initialOffset).abs() > precisionErrorTolerance) {
+        cancel();
+        return;
+      }
       SchedulerBinding.instance.addPostFrameCallback((Duration timeStamp) {
-        if (scope.context?.mounted == true &&
-            scope.hasPrimaryFocus &&
-            state.mounted &&
+        _awaitingFrame = false;
+        if (isValid &&
             identical(state.position, currentPosition) &&
-            !currentPosition.hasActiveUserScroll &&
-            (currentPosition.pixels - initialOffset).abs() <= precisionErrorTolerance &&
-            identical(FocusTraversalGroup.maybeOfNode(scope), scopePolicy) &&
-            group?.context?.mounted == true &&
-            identical(group!.policy, policy)) {
+            (currentPosition.pixels - initialOffset).abs() <= precisionErrorTolerance) {
+          cancel();
           policy._moveFocus(scope, forward: forward, allowScroll: false);
+        } else {
+          cancel();
         }
       }, debugLabel: 'FocusTraversalPolicy.finishScan');
       return;
@@ -1121,6 +1141,32 @@ class _TraversalScan {
       return;
     }
     _jump(target);
+  }
+
+  bool _externalOrderUnchanged(ScrollableState state) {
+    final candidates = <FocusNode>{};
+    for (final FocusNode node in FocusTraversalPolicy._getDescendantsWithoutExpandingScope(scope)) {
+      final BuildContext? context = node.context;
+      if (context != null &&
+          FocusTraversalPolicy._canRequestTraversalFocus(node) &&
+          Scrollable.maybeOf(context) != state) {
+        candidates.add(node);
+      }
+    }
+    final List<FocusNode> sorted = FocusTraversalPolicy._sortAllDescendants(
+      scope,
+      scope,
+      candidates: candidates,
+    );
+    if (sorted.length != externalOrder.length) {
+      return false;
+    }
+    for (var i = 0; i < sorted.length; i += 1) {
+      if (!identical(sorted[i], externalOrder[i].target)) {
+        return false;
+      }
+    }
+    return true;
   }
 }
 

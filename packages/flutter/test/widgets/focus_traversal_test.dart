@@ -1793,6 +1793,151 @@ void main() {
       expect(target.hasPrimaryFocus, isTrue);
     });
 
+    testWidgets('Sparse scan cancels a stale external fallback after reordering', (
+      WidgetTester tester,
+    ) async {
+      final scope = FocusScopeNode();
+      final origin = FocusNode();
+      final first = FocusNode();
+      final second = FocusNode();
+      final controller = ScrollController();
+      final policy = ReadingOrderTraversalPolicy();
+      addTearDown(scope.dispose);
+      addTearDown(origin.dispose);
+      addTearDown(first.dispose);
+      addTearDown(second.dispose);
+      addTearDown(controller.dispose);
+      Widget buildApp(bool reorder) {
+        final firstButton = Focus(
+          key: const ValueKey<String>('first'),
+          focusNode: first,
+          child: const SizedBox(height: 50),
+        );
+        final secondButton = Focus(
+          key: const ValueKey<String>('second'),
+          focusNode: second,
+          child: const SizedBox(height: 50),
+        );
+        return TestWidgetsApp(
+          home: FocusTraversalGroup(
+            policy: policy,
+            child: FocusScope(
+              node: scope,
+              child: Center(
+                child: SizedBox(
+                  height: 400,
+                  child: Column(
+                    children: <Widget>[
+                      SizedBox(
+                        height: 300,
+                        child: ListView.builder(
+                          controller: controller,
+                          cacheExtent: 0,
+                          itemExtent: 100,
+                          itemCount: 10,
+                          itemBuilder: (BuildContext context, int index) => index == 2
+                              ? Focus(focusNode: origin, child: const SizedBox.expand())
+                              : const SizedBox.expand(),
+                        ),
+                      ),
+                      if (reorder) secondButton,
+                      firstButton,
+                      if (!reorder) secondButton,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildApp(false));
+      origin.requestFocus();
+      await tester.pump();
+      expect(origin.nextFocus(), isTrue);
+      await tester.pumpWidget(buildApp(true));
+      await tester.pumpAndSettle();
+      expect(controller.offset, 700);
+      expect(first.hasFocus, isFalse);
+      expect(second.hasFocus, isFalse);
+      expect(scope.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('Sparse scan cancels a stale external fallback after insertion', (
+      WidgetTester tester,
+    ) async {
+      final scope = FocusScopeNode();
+      final origin = FocusNode();
+      final inserted = FocusNode();
+      final outside = FocusNode();
+      final controller = ScrollController();
+      final policy = WidgetOrderTraversalPolicy();
+      addTearDown(scope.dispose);
+      addTearDown(origin.dispose);
+      addTearDown(inserted.dispose);
+      addTearDown(outside.dispose);
+      addTearDown(controller.dispose);
+      Widget buildApp(bool insert) {
+        return TestWidgetsApp(
+          home: FocusTraversalGroup(
+            policy: policy,
+            child: FocusScope(
+              node: scope,
+              child: Center(
+                child: SizedBox(
+                  height: 400,
+                  child: Column(
+                    children: <Widget>[
+                      SizedBox(
+                        height: 300,
+                        child: ListView.builder(
+                          controller: controller,
+                          cacheExtent: 0,
+                          itemExtent: 100,
+                          itemCount: 10,
+                          itemBuilder: (BuildContext context, int index) => index == 2
+                              ? Focus(focusNode: origin, child: const SizedBox.expand())
+                              : const SizedBox.expand(),
+                        ),
+                      ),
+                      if (insert)
+                        Focus(
+                          key: const ValueKey<String>('inserted'),
+                          focusNode: inserted,
+                          child: const SizedBox(height: 50),
+                        ),
+                      Focus(
+                        key: const ValueKey<String>('outside'),
+                        focusNode: outside,
+                        child: const SizedBox(height: 50),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildApp(false));
+      origin.requestFocus();
+      await tester.pump();
+      expect(origin.nextFocus(), isTrue);
+      await tester.pumpWidget(buildApp(true));
+      await tester.pumpAndSettle();
+      expect(
+        controller.offset,
+        700,
+        reason:
+            'outside=${outside.hasFocus}, inserted=${inserted.hasFocus}, scope=${scope.hasPrimaryFocus}',
+      );
+      expect(outside.hasFocus, isFalse);
+      expect(inserted.hasFocus, isFalse);
+      expect(scope.hasPrimaryFocus, isTrue);
+    });
+
     testWidgets('Sparse scan falls back to the following external button at the list end', (
       WidgetTester tester,
     ) async {
@@ -2391,6 +2536,57 @@ void main() {
       expect(scope.previousFocus(), isFalse);
       await tester.pumpAndSettle();
       expect(scope.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('Reentrant scroll cancels focus restoration even if the offset returns', (
+      WidgetTester tester,
+    ) async {
+      final scope = FocusScopeNode();
+      final origin = FocusNode();
+      final controller = ScrollController();
+      var armed = false;
+      var redirected = false;
+      addTearDown(scope.dispose);
+      addTearDown(origin.dispose);
+      addTearDown(controller.dispose);
+      controller.addListener(() {
+        if (controller.offset > 0) {
+          armed = true;
+        } else if (armed && !redirected) {
+          redirected = true;
+          controller.jumpTo(100);
+          controller.jumpTo(0);
+        }
+      });
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: FocusScope(
+            node: scope,
+            child: Center(
+              child: SizedBox(
+                height: 300,
+                child: ListView.builder(
+                  controller: controller,
+                  cacheExtent: 0,
+                  itemExtent: 100,
+                  itemCount: 12,
+                  itemBuilder: (BuildContext context, int index) => index == 2
+                      ? Focus(focusNode: origin, child: const SizedBox.expand())
+                      : const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      origin.requestFocus();
+      await tester.pump();
+      expect(origin.nextFocus(), isTrue);
+      await tester.pumpAndSettle();
+      expect(redirected, isTrue);
+      expect(controller.offset, 0);
+      expect(scope.hasPrimaryFocus, isTrue);
+      expect(origin.hasFocus, isFalse);
     });
 
     testWidgets('A pending gesture cancels focus restoration at a sparse list edge', (
