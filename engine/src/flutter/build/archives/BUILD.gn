@@ -115,11 +115,15 @@ if (build_engine_artifacts) {
       } else if (host_os == "mac") {
         dll = ".dylib"
       }
+      if (!skia_use_apple_unicode) {
+        files += [
+          {
+            source = "//flutter/third_party/icu/flutter/icudtl.dat"
+            destination = "icudtl.dat"
+          },
+        ]
+      }
       files += [
-        {
-          source = "//flutter/third_party/icu/flutter/icudtl.dat"
-          destination = "icudtl.dat"
-        },
         {
           source = "$root_out_dir/flutter_tester$exe"
           destination = "flutter_tester$exe"

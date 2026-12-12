@@ -115,12 +115,14 @@ source_set("fml") {
 
   deps = [ "//third_party/abseil-cpp/absl/numeric:int128" ]
   if (target_os != "wasm") {
-    deps += [ "//flutter/third_party/icu" ]
-
-    sources += [
-      "icu_util.cc",
-      "icu_util.h",
-    ]
+    sources += [ "icu_util.h" ]
+    if (skia_use_apple_unicode) {
+      sources += [ "icu_util_noop.cc" ]
+    } else {
+      deps += [ "//flutter/third_party/icu" ]
+      configs += [ "//flutter/third_party/icu:icu_config" ]
+      sources += [ "icu_util.cc" ]
+    }
   }
 
   if (enable_backtrace) {
@@ -128,9 +130,6 @@ source_set("fml") {
     deps += [ "//third_party/abseil-cpp/absl/debugging:symbolize" ]
   }
 
-  if (target_os != "wasm") {
-    configs += [ "//flutter/third_party/icu:icu_config" ]
-  }
   public_configs = [
     "//flutter:config",
     "//flutter/common:flutter_config",
@@ -389,6 +388,13 @@ if (enable_unittests) {
       "//flutter/runtime:libdart",
       "//flutter/testing",
     ]
+
+    # Loads icudtl.dat next to the executable; the Fuchsia test package does
+    # not ship it
+    if (!skia_use_apple_unicode && !is_fuchsia) {
+      sources += [ "string_conversion_icu_unittests.cc" ]
+      deps += [ "//flutter/third_party/icu" ]
+    }
 
     if (is_fuchsia) {
       deps += [

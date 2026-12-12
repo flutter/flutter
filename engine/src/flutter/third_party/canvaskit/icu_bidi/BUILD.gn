@@ -41,6 +41,7 @@ static_library("icu_bidi") {
     "//flutter/third_party/icu/source/common/ubidiln.cpp",
     "//flutter/third_party/icu/source/common/ubidiwrt.cpp",
     "//flutter/third_party/icu/source/common/uchar.cpp",
+    "//flutter/third_party/icu/source/common/ucptrie.cpp",
     "//flutter/third_party/icu/source/common/udataswp.cpp",
     "//flutter/third_party/icu/source/common/uinvchar.cpp",
     "//flutter/third_party/icu/source/common/ustring.cpp",
