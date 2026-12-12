@@ -1008,7 +1008,8 @@ void RenderAndVerifyFrames(EmbedderTestContextVulkan& context,
   flutter::EmbedderEngine* embedder_engine = ToEmbedderEngine(engine.get());
   for (int i = 0; i < frame_count; i++) {
     std::future<sk_sp<SkImage>> rendered_scene = context.GetNextSceneImage();
-    ASSERT_TRUE(embedder_engine->MarkTextureFrameAvailable(kTextureId));
+    ASSERT_TRUE(embedder_engine->MarkTextureFrameAvailable(
+        kTextureId, /*damage=*/std::nullopt));
     latch.Wait();
     ASSERT_TRUE(ImageMatchesFixture(fixture_name, rendered_scene,
                                     allowable_different_pixels));
@@ -1019,7 +1020,8 @@ void RenderFrame(const UniqueEngine& engine,
                  fml::AutoResetWaitableEvent& latch) {
   ASSERT_TRUE(engine.is_valid());
   flutter::EmbedderEngine* embedder_engine = ToEmbedderEngine(engine.get());
-  ASSERT_TRUE(embedder_engine->MarkTextureFrameAvailable(kTextureId));
+  ASSERT_TRUE(embedder_engine->MarkTextureFrameAvailable(
+      kTextureId, /*damage=*/std::nullopt));
   latch.Wait();
 }
 

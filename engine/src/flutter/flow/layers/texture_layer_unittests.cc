@@ -4,6 +4,8 @@
 
 #include "flutter/flow/layers/texture_layer.h"
 
+#include "flutter/flow/layers/transform_layer.h"
+
 #include "flutter/flow/testing/diff_context_test.h"
 #include "flutter/flow/testing/layer_test.h"
 #include "flutter/flow/testing/mock_layer.h"
@@ -107,10 +109,238 @@ TEST_F(TextureLayerDiffTest, TextureInRetainedLayer) {
   MockLayerTree tree2;
   tree2.root()->Add(container);  // retained layer
 
-  auto damage = DiffLayerTree(tree1, MockLayerTree());
+  Damage damage = DiffLayerTree(tree1, MockLayerTree());
   EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(0, 0, 100, 100));
 
   damage = DiffLayerTree(tree2, tree1);
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(0, 0, 100, 100));
+}
+
+namespace {
+
+std::shared_ptr<TextureLayer> MakeTextureLayer(
+    int64_t texture_id,
+    const DlPoint& offset = DlPoint()) {
+  return std::make_shared<TextureLayer>(offset, DlSize(100, 100), texture_id,
+                                        false, DlImageSampling::kLinear);
+}
+
+}  // namespace
+
+// Textures that do not identify their frames (such as Android's) keep being
+// damaged on every frame.
+TEST_F(TextureLayerDiffTest, TextureWithoutFrameIdsIsAlwaysDamaged) {
+  auto texture = std::make_shared<MockTexture>(0);
+  texture_registry()->RegisterTexture(texture);
+
+  MockLayerTree tree1;
+  tree1.root()->Add(MakeTextureLayer(0));
+  DiffLayerTree(tree1, MockLayerTree());
+
+  MockLayerTree tree2;
+  tree2.root()->Add(MakeTextureLayer(0));
+  Damage damage = DiffLayerTree(tree2, tree1);
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(0, 0, 100, 100));
+}
+
+TEST_F(TextureLayerDiffTest, TextureWithoutNewFrameIsNotDamaged) {
+  auto texture = std::make_shared<MockTexture>(0);
+  texture->IdentifyFrames();
+  texture_registry()->RegisterTexture(texture);
+
+  MockLayerTree tree1;
+  tree1.root()->Add(MakeTextureLayer(0));
+  Damage damage = DiffLayerTree(tree1, MockLayerTree());
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(0, 0, 100, 100));
+
+  MockLayerTree tree2;
+  tree2.root()->Add(MakeTextureLayer(0));
+  damage = DiffLayerTree(tree2, tree1);
+  EXPECT_TRUE(damage.frame_damage.IsEmpty());
+
+  texture->MarkNewFrameAvailable();
+  MockLayerTree tree3;
+  tree3.root()->Add(MakeTextureLayer(0));
+  damage = DiffLayerTree(tree3, tree2);
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(0, 0, 100, 100));
+}
+
+TEST_F(TextureLayerDiffTest, RetainedTextureWithoutNewFrameIsNotDamaged) {
+  auto texture = std::make_shared<MockTexture>(0);
+  texture->IdentifyFrames();
+  texture_registry()->RegisterTexture(texture);
+
+  MockLayerTree tree1;
+  auto container = std::make_shared<ContainerLayer>();
+  tree1.root()->Add(container);
+  container->Add(MakeTextureLayer(0));
+  DiffLayerTree(tree1, MockLayerTree());
+
+  MockLayerTree tree2;
+  tree2.root()->Add(container);  // retained layer
+  Damage damage = DiffLayerTree(tree2, tree1);
+  EXPECT_TRUE(damage.frame_damage.IsEmpty());
+
+  texture->MarkNewFrameAvailable();
+  MockLayerTree tree3;
+  tree3.root()->Add(container);  // retained layer
+  damage = DiffLayerTree(tree3, tree2);
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(0, 0, 100, 100));
+}
+
+TEST_F(TextureLayerDiffTest, MovedTextureIsDamaged) {
+  auto texture = std::make_shared<MockTexture>(0);
+  texture->IdentifyFrames();
+  texture_registry()->RegisterTexture(texture);
+
+  MockLayerTree tree1;
+  tree1.root()->Add(MakeTextureLayer(0));
+  DiffLayerTree(tree1, MockLayerTree());
+
+  MockLayerTree tree2;
+  tree2.root()->Add(MakeTextureLayer(0, DlPoint(50, 0)));
+  Damage damage = DiffLayerTree(tree2, tree1);
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(0, 0, 150, 100));
+}
+
+TEST_F(TextureLayerDiffTest, ReplacedTextureIsDamaged) {
+  auto texture = std::make_shared<MockTexture>(0);
+  texture->IdentifyFrames();
+  texture_registry()->RegisterTexture(texture);
+
+  MockLayerTree tree1;
+  tree1.root()->Add(MakeTextureLayer(0));
+  DiffLayerTree(tree1, MockLayerTree());
+
+  // Another texture registered under the same id.
+  texture_registry()->UnregisterTexture(0);
+  auto replacement = std::make_shared<MockTexture>(0);
+  replacement->IdentifyFrames();
+  texture_registry()->RegisterTexture(replacement);
+
+  MockLayerTree tree2;
+  tree2.root()->Add(MakeTextureLayer(0));
+  Damage damage = DiffLayerTree(tree2, tree1);
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(0, 0, 100, 100));
+}
+
+TEST_F(TextureLayerDiffTest, TextureDamageIsMappedToTheLayer) {
+  auto texture = std::make_shared<MockTexture>(0);
+  texture->IdentifyFrames();
+  texture_registry()->RegisterTexture(texture);
+
+  // A 200x100 frame shown at half its size.
+  auto make_layer = [] {
+    return std::make_shared<TextureLayer>(DlPoint(10, 10), DlSize(100, 50), 0,
+                                          false, DlImageSampling::kLinear);
+  };
+  MockLayerTree tree1;
+  tree1.root()->Add(make_layer());
+  DiffLayerTree(tree1, MockLayerTree());
+
+  texture->MarkNewFrameAvailable();
+  texture->set_damage(Texture::Damage{
+      .frame_size = DlISize(200, 100),
+      .rect = DlIRect::MakeLTRB(20, 20, 40, 40),
+  });
+  MockLayerTree tree2;
+  tree2.root()->Add(make_layer());
+  auto damage = DiffLayerTree(tree2, tree1);
+  // One more pixel around the damage for linear sampling: (19, 19, 41, 41),
+  // halved and offset by the layer.
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(19, 19, 31, 31));
+}
+
+TEST_F(TextureLayerDiffTest, TextureDamageFollowsTransform) {
+  auto texture = std::make_shared<MockTexture>(0);
+  texture->IdentifyFrames();
+  texture_registry()->RegisterTexture(texture);
+
+  auto make_transform = [] {
+    auto transform =
+        std::make_shared<TransformLayer>(DlMatrix::MakeTranslation({100, 200}));
+    transform->Add(
+        std::make_shared<TextureLayer>(DlPoint(), DlSize(100, 100), 0, false,
+                                       DlImageSampling::kNearestNeighbor));
+    return transform;
+  };
+  auto transform1 = make_transform();
+  MockLayerTree tree1;
+  tree1.root()->Add(transform1);
+  DiffLayerTree(tree1, MockLayerTree());
+
+  texture->MarkNewFrameAvailable();
+  texture->set_damage(Texture::Damage{
+      .frame_size = DlISize(100, 100),
+      .rect = DlIRect::MakeLTRB(10, 10, 20, 20),
+  });
+  auto transform2 = make_transform();
+  transform2->AssignOldLayer(transform1.get());
+  MockLayerTree tree2;
+  tree2.root()->Add(transform2);
+  auto damage = DiffLayerTree(tree2, tree1);
+  // One more pixel around the damage, translated.
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(109, 209, 121, 221));
+}
+
+TEST_F(TextureLayerDiffTest, EmptyTextureDamageDamagesNothing) {
+  auto texture = std::make_shared<MockTexture>(0);
+  texture->IdentifyFrames();
+  texture_registry()->RegisterTexture(texture);
+
+  MockLayerTree tree1;
+  tree1.root()->Add(MakeTextureLayer(0));
+  DiffLayerTree(tree1, MockLayerTree());
+
+  texture->MarkNewFrameAvailable();
+  texture->set_damage(Texture::Damage{
+      .frame_size = DlISize(100, 100),
+      .rect = DlIRect(),
+  });
+  MockLayerTree tree2;
+  tree2.root()->Add(MakeTextureLayer(0));
+  auto damage = DiffLayerTree(tree2, tree1);
+  EXPECT_TRUE(damage.frame_damage.IsEmpty());
+}
+
+TEST_F(TextureLayerDiffTest, UnknownTextureDamageDamagesTheWholeLayer) {
+  auto texture = std::make_shared<MockTexture>(0);
+  texture->IdentifyFrames();
+  texture_registry()->RegisterTexture(texture);
+
+  MockLayerTree tree1;
+  tree1.root()->Add(MakeTextureLayer(0));
+  DiffLayerTree(tree1, MockLayerTree());
+
+  texture->MarkNewFrameAvailable();
+  texture->set_damage(std::nullopt);
+  MockLayerTree tree2;
+  tree2.root()->Add(MakeTextureLayer(0));
+  auto damage = DiffLayerTree(tree2, tree1);
+  EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(0, 0, 100, 100));
+}
+
+TEST_F(TextureLayerDiffTest, MipmappedTextureDamageDamagesTheWholeLayer) {
+  auto texture = std::make_shared<MockTexture>(0);
+  texture->IdentifyFrames();
+  texture_registry()->RegisterTexture(texture);
+
+  auto make_layer = [] {
+    return std::make_shared<TextureLayer>(DlPoint(), DlSize(100, 100), 0, false,
+                                          DlImageSampling::kMipmapLinear);
+  };
+  MockLayerTree tree1;
+  tree1.root()->Add(make_layer());
+  DiffLayerTree(tree1, MockLayerTree());
+
+  texture->MarkNewFrameAvailable();
+  texture->set_damage(Texture::Damage{
+      .frame_size = DlISize(100, 100),
+      .rect = DlIRect::MakeLTRB(10, 10, 20, 20),
+  });
+  MockLayerTree tree2;
+  tree2.root()->Add(make_layer());
+  auto damage = DiffLayerTree(tree2, tree1);
   EXPECT_EQ(damage.frame_damage, DlIRect::MakeLTRB(0, 0, 100, 100));
 }
 

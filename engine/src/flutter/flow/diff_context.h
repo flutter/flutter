@@ -10,6 +10,7 @@
 #include <optional>
 #include <vector>
 #include "display_list/utils/dl_matrix_clip_tracker.h"
+#include "flutter/common/graphics/texture.h"
 #include "flutter/flow/paint_region.h"
 #include "flutter/fml/macros.h"
 
@@ -37,6 +38,10 @@ struct Damage {
 // Layer Unique Id to PaintRegion
 using PaintRegionMap = std::map<uint64_t, PaintRegion>;
 
+// Layer Unique Id to the frame of the texture it paints (see
+// Texture::GetFrameId)
+using TextureFrameMap = std::map<uint64_t, uint64_t>;
+
 // Tracks state during tree diffing process and computes resulting damage
 class DiffContext {
  public:
@@ -44,7 +49,10 @@ class DiffContext {
                        PaintRegionMap& this_frame_paint_region_map,
                        const PaintRegionMap& last_frame_paint_region_map,
                        bool has_raster_cache,
-                       bool impeller_enabled);
+                       bool impeller_enabled,
+                       TextureFrameMap& this_frame_texture_frame_map,
+                       const TextureFrameMap& last_frame_texture_frame_map,
+                       TextureRegistry* texture_registry);
 
   // Starts a new subtree.
   void BeginSubtree();
@@ -111,6 +119,13 @@ class DiffContext {
   // coordinates.
   void AddLayerBounds(const DlRect& rect);
 
+  // Adds the part of a layer that changed to damage, without marking the
+  // subtree dirty: for a layer that paints the same as in previous frame
+  // except for |rect|, such as a texture with a partially damaged new frame.
+  // Rect is in "local" (layer) coordinates, and goes through the same
+  // transform and filter bounds adjustments as layer bounds.
+  void AddLayerDamage(const DlRect& rect);
+
   // Add entire paint region of retained layer for current subtree. This can
   // only be used in subtrees that are not dirty, otherwise ancestor transforms
   // or clips may result in different paint region.
@@ -156,6 +171,28 @@ class DiffContext {
   // Retrieves the paint region associated with specified layer and previous
   // frame layer tree.
   PaintRegion GetOldLayerPaintRegion(const Layer* layer) const;
+
+  // Associates the current frame of texture |texture_id| with specified layer
+  // and current layer tree, when the texture identifies its frames (see
+  // Texture::GetFrameId). Like the paint region, it can not be stored in the
+  // layer itself, because the same retained layer instance is part of
+  // several layer trees.
+  void SetLayerTextureFrame(const Layer* layer, int64_t texture_id);
+
+  // Whether texture |texture_id| still presents the frame associated with
+  // specified layer and previous frame layer tree. False when that is not
+  // known: no frame was associated, or the texture does not identify its
+  // frames.
+  bool IsOldLayerTextureFrameCurrent(const Layer* layer,
+                                     int64_t texture_id) const;
+
+  // The damage of texture |texture_id| since the frame associated with
+  // specified layer and previous frame layer tree, in pixels of the texture's
+  // current frame (see Texture::GetDamageSince), or std::nullopt when that is
+  // not known.
+  std::optional<Texture::Damage> GetOldLayerTextureDamage(
+      const Layer* layer,
+      int64_t texture_id) const;
 
   // Whether or not a raster cache is being used. If so, we must snap
   // all transformations to physical pixels if the layer may be raster
@@ -232,6 +269,10 @@ class DiffContext {
 
   void MakeTransformIntegral(DisplayListMatrixClipState& matrix_clip);
 
+  // Maps |rect|, in local (layer) coordinates, to the device rect the layer
+  // paints, or std::nullopt when it is culled.
+  std::optional<DlRect> MapLayerRect(const DlRect& rect);
+
   std::shared_ptr<std::vector<DlRect>> rects_;
   State state_;
   DlISize frame_size_;
@@ -248,6 +289,15 @@ class DiffContext {
   const PaintRegionMap& last_frame_paint_region_map_;
   bool has_raster_cache_;
   bool impeller_enabled_;
+  TextureFrameMap& this_frame_texture_frame_map_;
+  const TextureFrameMap& last_frame_texture_frame_map_;
+  // Not owned, and outlives the context (it belongs to the compositor
+  // context). Null when texture frames are not tracked: every texture layer
+  // is then damaged on every frame.
+  TextureRegistry* texture_registry_;
+
+  // The frame texture |texture_id| presents, if it identifies its frames.
+  std::optional<uint64_t> GetTextureFrameId(int64_t texture_id) const;
 
   void AddDamage(const DlRect& rect);
 

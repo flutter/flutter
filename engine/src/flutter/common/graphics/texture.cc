@@ -4,6 +4,8 @@
 
 #include "flutter/common/graphics/texture.h"
 
+#include <atomic>
+
 namespace flutter {
 
 ContextListener::ContextListener() = default;
@@ -13,6 +15,12 @@ ContextListener::~ContextListener() = default;
 Texture::Texture(int64_t id) : id_(id) {}
 
 Texture::~Texture() = default;
+
+uint64_t Texture::NextFrameId() {
+  // Textures are created on the UI or the raster thread.
+  static std::atomic<uint64_t> next_frame_id{1};
+  return next_frame_id.fetch_add(1, std::memory_order_relaxed);
+}
 
 TextureRegistry::TextureRegistry() = default;
 

@@ -32,7 +32,22 @@ class MockTexture : public Texture {
 
   void OnGrContextCreated() override { gr_context_created_ = true; }
   void OnGrContextDestroyed() override { gr_context_destroyed_ = true; }
-  void MarkNewFrameAvailable() override {}
+  void MarkNewFrameAvailable() override {
+    if (frame_id_.has_value()) {
+      frame_id_ = NextFrameId();
+    }
+  }
+  std::optional<uint64_t> GetFrameId() const override { return frame_id_; }
+  std::optional<Damage> GetDamageSince(uint64_t frame_id) const override {
+    return damage_;
+  }
+
+  // Sets the damage |GetDamageSince| returns, whatever the frame.
+  void set_damage(std::optional<Damage> damage) { damage_ = damage; }
+
+  // Makes the texture identify its frames (see Texture::GetFrameId), which
+  // it does not by default.
+  void IdentifyFrames() { frame_id_ = NextFrameId(); }
   void OnTextureUnregistered() override { unregistered_ = true; }
 
   bool gr_context_created() { return gr_context_created_; }
@@ -44,6 +59,8 @@ class MockTexture : public Texture {
   bool gr_context_created_ = false;
   bool gr_context_destroyed_ = false;
   bool unregistered_ = false;
+  std::optional<uint64_t> frame_id_;
+  std::optional<Damage> damage_;
 };
 
 }  // namespace testing

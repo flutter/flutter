@@ -4,6 +4,7 @@
 
 #include "flutter/flow/diff_context.h"
 
+#include "flutter/common/graphics/texture.h"
 #include "flutter/flow/layers/layer.h"
 #include "flutter/flow/raster_cache_util.h"
 
@@ -13,13 +14,19 @@ DiffContext::DiffContext(DlISize frame_size,
                          PaintRegionMap& this_frame_paint_region_map,
                          const PaintRegionMap& last_frame_paint_region_map,
                          bool has_raster_cache,
-                         bool impeller_enabled)
+                         bool impeller_enabled,
+                         TextureFrameMap& this_frame_texture_frame_map,
+                         const TextureFrameMap& last_frame_texture_frame_map,
+                         TextureRegistry* texture_registry)
     : rects_(std::make_shared<std::vector<DlRect>>()),
       frame_size_(frame_size),
       this_frame_paint_region_map_(this_frame_paint_region_map),
       last_frame_paint_region_map_(last_frame_paint_region_map),
       has_raster_cache_(has_raster_cache),
-      impeller_enabled_(impeller_enabled) {}
+      impeller_enabled_(impeller_enabled),
+      this_frame_texture_frame_map_(this_frame_texture_frame_map),
+      last_frame_texture_frame_map_(last_frame_texture_frame_map),
+      texture_registry_(texture_registry) {}
 
 void DiffContext::BeginSubtree() {
   state_stack_.push_back(state_);
@@ -169,23 +176,40 @@ void DiffContext::MarkSubtreeDirty(const DlRect& previous_paint_region) {
   state_.dirty = true;
 }
 
-void DiffContext::AddLayerBounds(const DlRect& rect) {
+std::optional<DlRect> DiffContext::MapLayerRect(const DlRect& rect) {
   // During painting we cull based on non-overriden transform and then
   // override the transform right before paint. Do the same thing here to get
   // identical paint rect.
-  auto transformed_rect = ApplyFilterBoundsAdjustment(MapRect(rect));
-  if (transformed_rect.IntersectsWithRect(
+  DlRect transformed_rect(rect);
+  state_.matrix_clip.mapRect(&transformed_rect);
+  transformed_rect = ApplyFilterBoundsAdjustment(transformed_rect);
+  if (!transformed_rect.IntersectsWithRect(
           state_.matrix_clip.GetDeviceCullCoverage())) {
-    if (state_.integral_transform) {
-      DisplayListMatrixClipState temp_state = state_.matrix_clip;
-      MakeTransformIntegral(temp_state);
-      temp_state.mapRect(rect, &transformed_rect);
-      transformed_rect = ApplyFilterBoundsAdjustment(transformed_rect);
-    }
-    rects_->push_back(transformed_rect);
+    return std::nullopt;
+  }
+  if (state_.integral_transform) {
+    DisplayListMatrixClipState temp_state = state_.matrix_clip;
+    MakeTransformIntegral(temp_state);
+    temp_state.mapRect(rect, &transformed_rect);
+    transformed_rect = ApplyFilterBoundsAdjustment(transformed_rect);
+  }
+  return transformed_rect;
+}
+
+void DiffContext::AddLayerBounds(const DlRect& rect) {
+  std::optional<DlRect> transformed_rect = MapLayerRect(rect);
+  if (transformed_rect.has_value()) {
+    rects_->push_back(transformed_rect.value());
     if (IsSubtreeDirty()) {
-      AddDamage(transformed_rect);
+      AddDamage(transformed_rect.value());
     }
+  }
+}
+
+void DiffContext::AddLayerDamage(const DlRect& rect) {
+  std::optional<DlRect> transformed_rect = MapLayerRect(rect);
+  if (transformed_rect.has_value()) {
+    AddDamage(transformed_rect.value());
   }
 }
 
@@ -252,6 +276,57 @@ PaintRegion DiffContext::GetOldLayerPaintRegion(const Layer* layer) const {
     // layer with zero sized parent clip (these layers are not diffed)
     return PaintRegion();
   }
+}
+
+std::optional<uint64_t> DiffContext::GetTextureFrameId(
+    int64_t texture_id) const {
+  if (!texture_registry_) {
+    return std::nullopt;
+  }
+  std::shared_ptr<Texture> texture = texture_registry_->GetTexture(texture_id);
+  if (!texture) {
+    return std::nullopt;
+  }
+  return texture->GetFrameId();
+}
+
+void DiffContext::SetLayerTextureFrame(const Layer* layer, int64_t texture_id) {
+  std::optional<uint64_t> frame_id = GetTextureFrameId(texture_id);
+  if (frame_id.has_value()) {
+    this_frame_texture_frame_map_[layer->unique_id()] = frame_id.value();
+  }
+}
+
+bool DiffContext::IsOldLayerTextureFrameCurrent(const Layer* layer,
+                                                int64_t texture_id) const {
+  std::optional<uint64_t> frame_id = GetTextureFrameId(texture_id);
+  if (!frame_id.has_value()) {
+    return false;
+  }
+  TextureFrameMap::const_iterator old_frame =
+      last_frame_texture_frame_map_.find(layer->unique_id());
+  // Frame identifiers are unique across textures: an old layer that painted
+  // another texture never matches.
+  return old_frame != last_frame_texture_frame_map_.end() &&
+         old_frame->second == frame_id.value();
+}
+
+std::optional<Texture::Damage> DiffContext::GetOldLayerTextureDamage(
+    const Layer* layer,
+    int64_t texture_id) const {
+  if (!texture_registry_) {
+    return std::nullopt;
+  }
+  TextureFrameMap::const_iterator old_frame =
+      last_frame_texture_frame_map_.find(layer->unique_id());
+  if (old_frame == last_frame_texture_frame_map_.end()) {
+    return std::nullopt;
+  }
+  std::shared_ptr<Texture> texture = texture_registry_->GetTexture(texture_id);
+  if (!texture) {
+    return std::nullopt;
+  }
+  return texture->GetDamageSince(old_frame->second);
 }
 
 void DiffContext::Statistics::LogStatistics() {

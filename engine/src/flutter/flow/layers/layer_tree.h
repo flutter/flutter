@@ -57,11 +57,17 @@ class LayerTree {
   const PaintRegionMap& paint_region_map() const { return paint_region_map_; }
   PaintRegionMap& paint_region_map() { return paint_region_map_; }
 
+  const TextureFrameMap& texture_frame_map() const {
+    return texture_frame_map_;
+  }
+  TextureFrameMap& texture_frame_map() { return texture_frame_map_; }
+
  private:
   std::shared_ptr<Layer> root_layer_;
   DlISize frame_size_;  // Physical pixels.
 
   PaintRegionMap paint_region_map_;
+  TextureFrameMap texture_frame_map_;
 
   std::vector<RasterCacheItem*> raster_cache_items_;
 

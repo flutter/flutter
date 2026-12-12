@@ -5,6 +5,7 @@
 #define FML_USED_ON_EMBEDDER
 #define RAPIDJSON_HAS_STDSTRING 1
 
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <memory>
@@ -3398,7 +3399,66 @@ FlutterEngineResult FlutterEngineMarkExternalTextureFrameAvailable(
     return LOG_EMBEDDER_ERROR(kInvalidArguments, "Invalid texture identifier.");
   }
   if (!reinterpret_cast<flutter::EmbedderEngine*>(engine)
-           ->MarkTextureFrameAvailable(texture_identifier)) {
+           ->MarkTextureFrameAvailable(texture_identifier,
+                                       /*damage=*/std::nullopt)) {
+    return LOG_EMBEDDER_ERROR(
+        kInternalInconsistency,
+        "Could not mark the texture frame as being available.");
+  }
+  return kSuccess;
+}
+
+FlutterEngineResult FlutterEngineMarkExternalTextureFrameAvailableWithInfo(
+    FLUTTER_API_SYMBOL(FlutterEngine) engine,
+    int64_t texture_identifier,
+    const FlutterExternalTextureFrameInfo* frame_info) {
+  if (engine == nullptr) {
+    return LOG_EMBEDDER_ERROR(kInvalidArguments, "Invalid engine handle.");
+  }
+  if (texture_identifier == 0) {
+    return LOG_EMBEDDER_ERROR(kInvalidArguments, "Invalid texture identifier.");
+  }
+  if (frame_info == nullptr) {
+    return LOG_EMBEDDER_ERROR(kInvalidArguments, "Invalid frame info.");
+  }
+
+  // Without a size and damage, the whole frame is damaged.
+  std::optional<flutter::Texture::Damage> damage;
+  if (STRUCT_HAS_MEMBER(frame_info, size) &&
+      STRUCT_HAS_MEMBER(frame_info, damage)) {
+    const FlutterUIntSize& size = frame_info->size;
+    const FlutterDamage& frame_damage = frame_info->damage;
+    if (frame_damage.num_rects > 0 && frame_damage.damage == nullptr) {
+      return LOG_EMBEDDER_ERROR(kInvalidArguments,
+                                "Frame damage has rects but no rect array.");
+    }
+    if (size.width > 0 && size.height > 0) {
+      flutter::DlIRect frame_bounds = flutter::DlIRect::MakeWH(
+          static_cast<int32_t>(size.width), static_cast<int32_t>(size.height));
+      flutter::DlIRect rect;
+      for (size_t i = 0; i < frame_damage.num_rects; i++) {
+        const FlutterRect& damage_rect = frame_damage.damage[i];
+        if (!std::isfinite(damage_rect.left) ||
+            !std::isfinite(damage_rect.top) ||
+            !std::isfinite(damage_rect.right) ||
+            !std::isfinite(damage_rect.bottom)) {
+          return LOG_EMBEDDER_ERROR(kInvalidArguments,
+                                    "Frame damage has a rect that is not "
+                                    "finite.");
+        }
+        rect = rect.Union(flutter::DlIRect::RoundOut(
+            flutter::DlRect::MakeLTRB(damage_rect.left, damage_rect.top,
+                                      damage_rect.right, damage_rect.bottom)));
+      }
+      damage = flutter::Texture::Damage{
+          .frame_size = frame_bounds.GetSize(),
+          .rect = rect.IntersectionOrEmpty(frame_bounds),
+      };
+    }
+  }
+
+  if (!reinterpret_cast<flutter::EmbedderEngine*>(engine)
+           ->MarkTextureFrameAvailable(texture_identifier, damage)) {
     return LOG_EMBEDDER_ERROR(
         kInternalInconsistency,
         "Could not mark the texture frame as being available.");
@@ -3970,6 +4030,8 @@ FlutterEngineResult FlutterEngineGetProcAddresses(
            FlutterEngineUpdateAccessibilityFeatures);
   SET_PROC(DispatchSemanticsAction, FlutterEngineDispatchSemanticsAction);
   SET_PROC(SendSemanticsAction, FlutterEngineSendSemanticsAction);
+  SET_PROC(MarkExternalTextureFrameAvailableWithInfo,
+           FlutterEngineMarkExternalTextureFrameAvailableWithInfo);
   SET_PROC(OnVsync, FlutterEngineOnVsync);
   SET_PROC(ReloadSystemFonts, FlutterEngineReloadSystemFonts);
   SET_PROC(TraceEventDurationBegin, FlutterEngineTraceEventDurationBegin);
