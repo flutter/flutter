@@ -606,6 +606,30 @@ the test for real, and so does the command from `engine/src`.
   licenses builder, the Linux test drones and every framework and tool
   shard on Bazel through the unchanged recipes.**
 
+### Windows: a probe before a port
+
+There is no Bazel build for Windows, and its port has no Windows machine
+but CI's. So `Windows windows_unopt` runs one more test step after its GN
+build, `build/bazel/windows_probe.py`, which builds nothing of the engine
+and always passes. It reports the machine (its tools, what a process may do
+there: symbolic links, long paths), the Visual Studio package the recipe
+keeps in the builder cache (`build/win_toolchain.json`), GN's build beside
+it -- its arguments, every command (`ninja -t commands`), every target (`gn
+desc`), the compile commands -- and Bazel's first steps there: whether
+bazelisk gets its Bazel, what a workspace of a few small targets does (a
+batch and a shell genrule, a C++ binary with Bazel's own toolchain and with
+clang-cl against that package, one action on the Windows workers of the RBE
+instance), and how far the repository's own modules, queries and an
+analysis get. The report is the step's output; the files too large for it
+go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public logs -- so the
+probe prints the environment's names and a fixed few of its values, and of
+the reclient configuration, a file of an internal package, nothing. Every
+command has a time limit, a watchdog ends the script, and its exit status
+is 0 whatever it found; `windows_probe_test.py` holds it to that on any
+host. The build's `download_bazelisk` brings bazelisk, as on the other
+hosts. The step goes when the first Windows build under Bazel takes its
+place.
+
 ## What a recipe change would do differently
 
 Everything above works around one fact: the recipe only knows `tools/gn`,
