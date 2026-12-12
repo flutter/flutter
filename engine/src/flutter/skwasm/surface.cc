@@ -104,10 +104,31 @@ void Skwasm::Surface::SetCallbackHandler(CallbackHandler* callback_handler) {
 }
 
 void Skwasm::Surface::Dispose() {
-  if (gl_context_) {
-    skwasm_destroyContext(gl_context_);
-  }
+  ReleaseContext();
   delete this;
+}
+
+void Skwasm::Surface::ReleaseContext() {
+  if (render_context_) {
+    if (gl_context_) {
+      Skwasm::makeCurrent(gl_context_);
+    }
+    render_context_.reset();
+  }
+  if (gl_context_) {
+    // Read this before destroying the context: GL.deleteContext clears
+    // Emscripten's current context handle, but leaves GLctx and Module.ctx
+    // referencing the deleted context, which keeps it from being collected.
+    const bool was_current =
+        emscripten_webgl_get_current_context() == gl_context_;
+    skwasm_destroyContext(gl_context_);
+    if (was_current) {
+      // Skwasm::makeCurrent ignores a zero handle, so call Emscripten
+      // directly to clear those references.
+      emscripten_webgl_make_context_current(0);
+    }
+    gl_context_ = 0;
+  }
 }
 
 // Main thread only
@@ -135,9 +156,7 @@ void Skwasm::Surface::OnInitialized(uint32_t callback_id, bool success) {
 // Worker thread only
 void Skwasm::Surface::ReceiveCanvasOnWorker(SkwasmObject canvas,
                                             uint32_t callback_id) {
-  if (render_context_) {
-    render_context_.reset();
-  }
+  ReleaseContext();
   canvas_width_ = 1;
   canvas_height_ = 1;
   bool antialias = skwasm_isWimp();
@@ -360,6 +379,7 @@ void Skwasm::Surface::SetResourceCacheLimitOnWorker(int bytes) {
   // render context is (re)created.
   resource_cache_limit_ = bytes;
   if (render_context_) {
+    Skwasm::makeCurrent(gl_context_);
     render_context_->SetResourceCacheLimit(bytes);
   }
 }

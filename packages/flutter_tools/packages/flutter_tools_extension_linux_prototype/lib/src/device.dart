@@ -12,8 +12,9 @@ import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'build.dart';
 
 class _RunningApp {
-  _RunningApp({required this.process, required this.vmServiceCompleter});
+  _RunningApp({required this.appId, required this.process, required this.vmServiceCompleter});
 
+  final String appId;
   final Process process;
   final Completer<Uri?> vmServiceCompleter;
 }
@@ -89,7 +90,10 @@ final class LinuxDeviceService extends DeviceService {
     bool prebuiltApplication = false,
   }) async {
     if (deviceId != customLinuxDeviceId) {
-      throw UnsupportedError('Unknown device "$deviceId".');
+      throw ToolExtensionException('Unknown device "$deviceId".');
+    }
+    if (bundleUri.host.isNotEmpty) {
+      throw ToolExtensionException('Invalid application bundle URI: $bundleUri');
     }
     final String bundlePath = bundleUri.toFilePath();
     if (FileSystemEntity.typeSync(bundlePath) == FileSystemEntityType.notFound) {
@@ -102,7 +106,7 @@ final class LinuxDeviceService extends DeviceService {
   @override
   Future<void> uninstallApp({required String appId, required String deviceId}) async {
     if (deviceId != customLinuxDeviceId) {
-      throw UnsupportedError('Unknown device "$deviceId".');
+      throw ToolExtensionException('Unknown device "$deviceId".');
     }
   }
 
@@ -112,37 +116,53 @@ final class LinuxDeviceService extends DeviceService {
   @override
   Future<bool> isAppInstalled({required String appId, required String deviceId}) async {
     if (deviceId != customLinuxDeviceId) {
-      throw UnsupportedError('Unknown device "$deviceId".');
+      throw ToolExtensionException('Unknown device "$deviceId".');
     }
     return true;
   }
 
   @override
-  Future<bool> launchApp({
+  Future<void> launchApp({
+    required String appId,
     required ExtensionDebuggingOptions debuggingOptions,
     required String deviceId,
     required Uri executableUri,
+    bool prebuiltApplication = false,
   }) async {
     if (deviceId != customLinuxDeviceId) {
-      return false;
+      throw ToolExtensionException('Unknown device "$deviceId".');
     }
-    final executable = File.fromUri(executableUri);
+    final String artifactPath = executableUri.toFilePath();
+    final executable = FileSystemEntity.isDirectorySync(artifactPath)
+        ? File.fromUri(Directory(artifactPath).uri.resolveUri(Uri(pathSegments: <String>[appId])))
+        : File(artifactPath);
     if (!executable.existsSync()) {
-      return false;
+      throw ToolExtensionException('Application executable does not exist: ${executable.path}');
     }
 
     // Stop any existing process for this device.
     await stopApp(deviceId: deviceId);
 
     final uriCompleter = Completer<Uri?>();
+    final List<String> engineSwitches = debuggingOptions.engineSwitches;
+    final environment = <String, String>{
+      for (var i = 0; i < engineSwitches.length; i++)
+        'FLUTTER_ENGINE_SWITCH_${i + 1}': engineSwitches[i],
+      'FLUTTER_ENGINE_SWITCHES': '${engineSwitches.length}',
+    };
 
     try {
       final Process process = await Process.start(
         executable.path,
-        const <String>[],
+        debuggingOptions.dartEntrypointArgs,
+        environment: environment,
         workingDirectory: executable.parent.path,
       );
-      final runningApp = _RunningApp(process: process, vmServiceCompleter: uriCompleter);
+      final runningApp = _RunningApp(
+        appId: appId,
+        process: process,
+        vmServiceCompleter: uriCompleter,
+      );
       _runningApps[deviceId] = runningApp;
 
       void checkVmServiceUri(String line) {
@@ -174,13 +194,11 @@ final class LinuxDeviceService extends DeviceService {
           }
         }),
       );
-
-      return true;
-    } on ProcessException {
+    } on ProcessException catch (error) {
       if (!uriCompleter.isCompleted) {
         uriCompleter.complete();
       }
-      return false;
+      throw ToolExtensionException('Failed to start "${executable.path}": ${error.message}');
     }
   }
 
@@ -194,17 +212,21 @@ final class LinuxDeviceService extends DeviceService {
   }
 
   @override
-  Future<bool> stopApp({required String deviceId}) async {
+  Future<void> stopApp({required String deviceId, String? appId}) async {
+    if (deviceId != customLinuxDeviceId) {
+      throw ToolExtensionException('Unknown device "$deviceId".');
+    }
     final _RunningApp? runningApp = _runningApps[deviceId];
-    if (runningApp == null || !runningApp.process.kill()) {
-      return false;
+    if (runningApp == null || (appId != null && runningApp.appId != appId)) {
+      return;
     }
     _runningApps.remove(deviceId);
     if (!runningApp.vmServiceCompleter.isCompleted) {
       runningApp.vmServiceCompleter.complete();
     }
+    // kill() returns false if the process already exited before exitCode ran.
+    runningApp.process.kill();
     await runningApp.process.exitCode;
-    return true;
   }
 
   @override

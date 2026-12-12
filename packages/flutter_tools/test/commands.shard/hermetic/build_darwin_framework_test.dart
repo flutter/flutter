@@ -23,6 +23,7 @@ import 'package:flutter_tools/src/xcode_project.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/test_build_system.dart';
@@ -1875,19 +1876,22 @@ BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
         fileSystem: effectiveFileSystem,
         platform: effectivePlatform,
       );
+  final AppleContext effectiveAppleContext = appleContext ?? FakeAppleContext();
   return BuildIOSFrameworkCommand(
-    appleContext: appleContext ?? FakeAppleContext(),
-    buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
-    templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: FakeToolContext(
-      artifacts: artifacts,
-      flutterVersion: flutterVersion,
-      cache: effectiveCache,
-      fs: effectiveFileSystem,
-      logger: effectiveLogger,
-      platform: effectivePlatform,
-      processManager: effectiveProcessManager,
+    context: TestBuildCommandContext(
+      appleContext: effectiveAppleContext,
+      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
+      templateRenderer: const MustacheTemplateRenderer(),
+      toolContext: FakeToolContext(
+        artifacts: artifacts,
+        flutterVersion: flutterVersion,
+        cache: effectiveCache,
+        fs: effectiveFileSystem,
+        logger: effectiveLogger,
+        platform: effectivePlatform,
+        processManager: effectiveProcessManager,
+      ),
     ),
     verboseHelp: verboseHelp,
   );
@@ -1924,19 +1928,22 @@ BuildMacOSFrameworkCommand createBuildMacOSFrameworkCommand({
         fileSystem: effectiveFileSystem,
         platform: effectivePlatform,
       );
+  final AppleContext effectiveAppleContext = appleContext ?? FakeAppleContext();
   return BuildMacOSFrameworkCommand(
-    appleContext: appleContext ?? FakeAppleContext(),
-    buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
-    templateRenderer: const MustacheTemplateRenderer(),
-    toolContext: FakeToolContext(
-      artifacts: artifacts,
-      flutterVersion: flutterVersion,
-      cache: effectiveCache,
-      fs: effectiveFileSystem,
-      logger: effectiveLogger,
-      platform: effectivePlatform,
-      processManager: effectiveProcessManager,
+    context: TestBuildCommandContext(
+      appleContext: effectiveAppleContext,
+      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
+      templateRenderer: const MustacheTemplateRenderer(),
+      toolContext: FakeToolContext(
+        artifacts: artifacts,
+        flutterVersion: flutterVersion,
+        cache: effectiveCache,
+        fs: effectiveFileSystem,
+        logger: effectiveLogger,
+        platform: effectivePlatform,
+        processManager: effectiveProcessManager,
+      ),
     ),
     verboseHelp: verboseHelp,
   );

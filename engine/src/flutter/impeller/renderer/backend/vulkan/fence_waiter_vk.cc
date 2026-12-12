@@ -126,6 +126,17 @@ void FenceWaiterVK::Main() {
       break;
     }
   }
+
+  // Mark terminated and drain any remaining callbacks outside the lock so
+  // callers waiting on fence completion events do not deadlock if Wait() fails
+  // either during normal execution or inside WaitUntilEmpty().
+  WaitSet remaining_entries;
+  {
+    std::scoped_lock lock(wait_set_mutex_);
+    terminate_ = true;
+    remaining_entries.swap(wait_set_);
+  }
+  remaining_entries.clear();
 }
 
 void FenceWaiterVK::WaitUntilEmpty() {
@@ -214,13 +225,14 @@ bool FenceWaiterVK::Wait() {
 void FenceWaiterVK::Terminate() {
   {
     std::scoped_lock lock(wait_set_mutex_);
-    if (terminate_) {
-      return;
-    }
     terminate_ = true;
   }
   wait_set_cv_.notify_one();
-  waiter_thread_->join();
+  std::scoped_lock join_lock(join_mutex_);
+  if (waiter_thread_ && waiter_thread_->joinable() &&
+      waiter_thread_->get_id() != std::this_thread::get_id()) {
+    waiter_thread_->join();
+  }
 }
 
 }  // namespace impeller

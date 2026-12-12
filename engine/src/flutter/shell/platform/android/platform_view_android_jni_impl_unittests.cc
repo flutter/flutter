@@ -11,7 +11,6 @@
 
 #include "flutter/display_list/geometry/dl_path_builder.h"
 #include "flutter/flow/embedded_views.h"
-#include "flutter/fml/platform/android/jni_util.h"
 #include "flutter/fml/platform/android/jni_weak_ref.h"
 #include "flutter/fml/platform/android/scoped_java_ref.h"
 #include "flutter/shell/platform/android/android_shell_holder.h"
@@ -32,35 +31,25 @@ using ::testing::ReturnArg;
 class PlatformViewAndroidJNIImplTest : public ::testing::Test {
  public:
   static void SetUpTestSuite() {
-    static std::once_flag jvm_init_flag;
-    std::call_once(jvm_init_flag, SetUpJVM);
+    static std::once_flag set_up_natives_flag;
+    std::call_once(set_up_natives_flag, SetUpNatives);
   }
 
  private:
-  friend class MockJNIEnvProvider;
-  static MockJavaVM jvm_;
-  static void SetUpJVM();
+  static void SetUpNatives();
 };
-
-MockJavaVM PlatformViewAndroidJNIImplTest::jvm_;
 
 class MockJNIEnvProvider {
  public:
-  MockJNIEnvProvider() {
-    PlatformViewAndroidJNIImplTest::jvm_.SetJNIEnv(&env_);
-  }
-  ~MockJNIEnvProvider() {
-    PlatformViewAndroidJNIImplTest::jvm_.SetJNIEnv(nullptr);
-  }
+  MockJNIEnvProvider() { GetSharedMockJavaVM().SetJNIEnv(&env_); }
+  ~MockJNIEnvProvider() { GetSharedMockJavaVM().SetJNIEnv(nullptr); }
   MockJNIEnv& env() { return env_; }
 
  private:
   MockJNIEnv env_;
 };
 
-void PlatformViewAndroidJNIImplTest::SetUpJVM() {
-  fml::jni::InitJavaVM(&jvm_);
-
+void PlatformViewAndroidJNIImplTest::SetUpNatives() {
   MockJNIEnvProvider env_provider;
   MockJNIEnv& mock_env = env_provider.env();
 

@@ -21,6 +21,7 @@ import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -106,12 +107,17 @@ void main() {
         config: FakeConfig(),
       ),
     );
+    final FeatureFlags resolvedFeatureFlags =
+        featureFlags ?? TestFeatureFlags(isWindowsEnabled: true);
     return BuildWindowsCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: featureFlags ?? TestFeatureFlags(isWindowsEnabled: true),
-      toolContext: toolContext,
+      context: TestBuildCommandContext(
+        analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+        featureFlags: resolvedFeatureFlags,
+        toolContext: toolContext,
+        visualStudio: visualStudio ?? FakeVisualStudio(),
+      ),
       verboseHelp: verboseHelp,
-      visualStudio: visualStudio ?? FakeVisualStudio(),
     );
   }
 

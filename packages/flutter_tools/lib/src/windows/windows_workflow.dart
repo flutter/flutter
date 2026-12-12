@@ -28,3 +28,8 @@ class WindowsWorkflow implements Workflow {
   @override
   bool get canListEmulators => false;
 }
+
+/// Provides access to [WindowsWorkflow].
+abstract interface class WindowsWorkflowProvider {
+  WindowsWorkflow get windowsWorkflow;
+}
