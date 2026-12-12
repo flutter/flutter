@@ -28,10 +28,9 @@ import '../features.dart' show FeatureFlags;
 import '../hook_runner.dart' show FlutterHookRunner;
 import '../project.dart';
 import '../resident_runner.dart';
-import '../run_cold.dart';
-import '../run_hot.dart';
 import '../web/chrome_constants.dart';
 import '../web/web_debug_config.dart';
+import '../web/web_runner.dart';
 import 'drive_service.dart';
 
 /// An implementation of the driver service for web debug and release applications.
@@ -46,6 +45,7 @@ class WebDriverService extends DriverService {
     required this._featureFlags,
     required super.toolContext,
     this._flutterHookRunner,
+    this._webRunnerFactory,
   });
 
   final Analytics _analytics;
@@ -56,9 +56,9 @@ class WebDriverService extends DriverService {
   final String _dartSdkPath;
   final FeatureFlags _featureFlags;
   final FlutterHookRunner? _flutterHookRunner;
+  final WebRunnerFactory? _webRunnerFactory;
 
   late ResidentRunner _residentRunner;
-  late Future<int?> _runFuture;
   Uri? _webUri;
 
   @visibleForTesting
@@ -84,62 +84,55 @@ class WebDriverService extends DriverService {
   }) async {
     final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
     final FlutterProject flutterProject = projectFactory.fromDirectory(fs.currentDirectory);
-    final resolvedDebuggingOptions = buildInfo.isRelease
+    final webConfig = WebDebugConfig(
+      devServerConfig: debuggingOptions.webConfig.devServerConfig,
+      renderer: debuggingOptions.webConfig.renderer,
+      useWasm: debuggingOptions.webConfig.useWasm,
+      webDefines: debuggingOptions.webConfig.webDefines,
+    );
+    final webDebuggingOptions = buildInfo.isRelease
         ? DebuggingOptions.disabled(
             buildInfo,
-            platformOptions: <PlatformDebuggingOptions>[debuggingOptions.webConfig],
+            platformOptions: <PlatformDebuggingOptions>[webConfig],
           )
         : DebuggingOptions.enabled(
             buildInfo,
             disablePortPublication: debuggingOptions.disablePortPublication,
-            platformOptions: <PlatformDebuggingOptions>[debuggingOptions.webConfig],
+            platformOptions: <PlatformDebuggingOptions>[webConfig],
           );
     final FlutterDevice flutterDevice = await device.createFlutterDevice(
       buildInfo: buildInfo,
-      debuggingOptions: resolvedDebuggingOptions,
+      debuggingOptions: webDebuggingOptions,
       flutterProject: flutterProject,
       platformArgs: platformArgs,
       toolContext: toolContext,
       userIdentifier: userIdentifier,
     );
-    final String target = mainPath ?? fs.path.join('lib', 'main.dart');
-    if (flutterDevice.usesHotRunner(hotMode: true)) {
-      _residentRunner = HotRunner(
-        <FlutterDevice>[flutterDevice],
-        analytics: _analytics,
-        applicationPackageFactory: _applicationPackageFactory,
-        assetBundleFactory: _assetBundleFactory,
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        dartBuilder: _flutterHookRunner,
-        debuggingOptions: resolvedDebuggingOptions,
-        featureFlags: _featureFlags,
-        target: target,
-        toolContext: toolContext,
-        xcode: null,
-      );
-    } else {
-      _residentRunner = ColdRunner(
-        <FlutterDevice>[flutterDevice],
-        analytics: _analytics,
-        applicationPackageFactory: _applicationPackageFactory,
-        assetBundleFactory: _assetBundleFactory,
-        buildSystem: buildSystem,
-        buildTargets: buildTargets,
-        dartBuilder: _flutterHookRunner,
-        debuggingOptions: resolvedDebuggingOptions,
-        featureFlags: _featureFlags,
-        target: target,
-        toolContext: toolContext,
-        xcode: null,
-      );
-    }
+    _residentRunner = _webRunnerFactory!.createWebRunner(
+      flutterDevice,
+      analytics: _analytics,
+      applicationPackageFactory: _applicationPackageFactory,
+      assetBundleFactory: _assetBundleFactory,
+      buildSystem: buildSystem,
+      buildTargets: buildTargets,
+      debuggingOptions: webDebuggingOptions,
+      featureFlags: _featureFlags,
+      flutterHookRunner: _flutterHookRunner,
+      flutterProject: flutterProject,
+      platformArgs: platformArgs,
+      stayResident: true,
+      target: mainPath,
+      toolContext: toolContext,
+    );
     final appStartedCompleter = Completer<void>.sync();
-    _runFuture = _residentRunner.run(appStartedCompleter: appStartedCompleter, route: route);
+    final Future<int?> runFuture = _residentRunner.run(
+      appStartedCompleter: appStartedCompleter,
+      route: route,
+    );
 
     var isAppStarted = false;
     await Future.any(<Future<Object?>>[
-      _runFuture.then((int? result) {
+      runFuture.then((int? result) {
         _runResult = result;
         return null;
       }),
@@ -268,7 +261,7 @@ class WebDriverService extends DriverService {
   Future<void> stop({String? userIdentifier}) async {
     final appDidFinishPrematurely = _runResult != null;
     await _residentRunner.exitApp();
-    await _runFuture;
+    await _residentRunner.cleanupAtFinish();
 
     if (appDidFinishPrematurely) {
       throwToolExit(

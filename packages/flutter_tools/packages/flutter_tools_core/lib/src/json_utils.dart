@@ -39,20 +39,20 @@ ToolExtensionException? tryParseToolExtensionRpcError({
 /// Validation helpers for file system [Uri]s exchanged over the tool
 /// extension protocol.
 extension ExtensionUriValidation on Uri {
+  bool get _isAbsoluteFileUri => isScheme('file') && hasAbsolutePath && !hasQuery && !hasFragment;
+
   /// Whether this URI is an absolute `file:` directory URI ending with a
   /// trailing slash (`/`).
-  bool get isValidDirectoryUri =>
-      isScheme('file') && hasAbsolutePath && !hasQuery && !hasFragment && path.endsWith('/');
+  bool get isValidDirectoryUri => _isAbsoluteFileUri && path.endsWith('/');
 
   /// Whether this URI is an absolute `file:` URI that does not end with a
   /// trailing slash (`/`).
-  bool get isValidFileUri =>
-      isScheme('file') && hasAbsolutePath && !hasQuery && !hasFragment && !path.endsWith('/');
+  bool get isValidFileUri => _isAbsoluteFileUri && !path.endsWith('/');
 
   /// Whether this URI is an absolute `file:` URI pointing to a non-root file or
   /// bundle directory, with no query or fragment components.
   bool get isValidArtifactUri {
-    if (!isValidFileUri && !isValidDirectoryUri) {
+    if (!_isAbsoluteFileUri) {
       return false;
     }
     final nonEmptySegments = <String>[

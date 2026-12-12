@@ -1411,6 +1411,35 @@ android {
           expect(await project.ios.productBundleIdentifier(null), 'io.flutter.someProject.suffix');
         });
 
+        testWithMocks(
+          'from build settings and plist, by substitution of braced variables',
+          () async {
+            final FlutterProject project = await someProject(toolContext: toolContext);
+            project.ios.xcodeProject.createSync();
+            project.ios.defaultHostInfoPlist.createSync(recursive: true);
+            const buildContext = XcodeProjectBuildContext(scheme: 'Runner');
+            xcodeProjectInterpreter.buildSettingsByBuildContext[buildContext] = <String, String>{
+              IosProject.kProductBundleIdKey: 'io.flutter.someProject',
+              'SUFFIX': 'suffix',
+            };
+            xcodeProjectInterpreter.xcodeProjectInfo = XcodeProjectInfo(
+              <String>[],
+              <String>[],
+              <String>['Runner'],
+              logger,
+            );
+            testPlistUtils.setProperty(
+              'CFBundleIdentifier',
+              r'${PRODUCT_BUNDLE_IDENTIFIER}.${SUFFIX}',
+            );
+
+            expect(
+              await project.ios.productBundleIdentifier(null),
+              'io.flutter.someProject.suffix',
+            );
+          },
+        );
+
         testWithMocks('Always pass parsing org on ios project with flavors', () async {
           final FlutterProject project = await someProject(toolContext: toolContext);
           addIosProjectFile(
@@ -2361,6 +2390,88 @@ resolution: workspace
         expect(
           fs.path.canonicalize(childProject.workspaceRoot!.directory.path),
           fs.path.canonicalize(parentProject.directory.path),
+        );
+      });
+
+      test('does not recurse infinitely when workspace uses ** glob pattern', () {
+        final FileSystem fs = getFileSystemForPlatform();
+        final Directory directory = fs.directory('myproject');
+        directory.childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: parent
+flutter:
+workspace:
+- '**'
+''');
+        directory.childDirectory('child1').childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: child1
+flutter:
+resolution: workspace
+''');
+        directory.childDirectory('packages').childDirectory('child2').childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: child2
+flutter:
+resolution: workspace
+''');
+
+        final projectFactory = FlutterProjectFactory(
+          config: FakeConfig(),
+          fileSystem: fs,
+          logger: logger,
+        );
+
+        expect(
+          projectFactory
+              .fromDirectory(directory)
+              .workspaceProjects
+              .map((FlutterProject subproject) => subproject.manifest.appName)
+              .toSet(),
+          <String>{'child1', 'child2'},
+        );
+        expect(
+          FlutterProject.fromDirectory(directory, logger: logger).workspaceProjects
+              .map((FlutterProject subproject) => subproject.manifest.appName)
+              .toSet(),
+          <String>{'child1', 'child2'},
+        );
+      });
+
+      test('preserves zero-depth ** matches like **/child without including root', () {
+        final FileSystem fs = getFileSystemForPlatform();
+        final Directory directory = fs.directory('myproject');
+        directory.childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: parent
+flutter:
+workspace:
+- '**/child'
+''');
+        directory.childDirectory('child').childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: direct_child
+flutter:
+resolution: workspace
+''');
+        directory.childDirectory('nested').childDirectory('child').childFile('pubspec.yaml')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+name: nested_child
+flutter:
+resolution: workspace
+''');
+
+        expect(
+          FlutterProject.fromDirectory(directory, logger: logger).workspaceProjects
+              .map((FlutterProject subproject) => subproject.manifest.appName)
+              .toSet(),
+          <String>{'direct_child', 'nested_child'},
         );
       });
     });

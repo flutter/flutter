@@ -186,15 +186,14 @@ void main() {
       ),
     );
     final command = BuildWindowsCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-      context: TestFlutterCommandContext(
+      context: TestBuildCommandContext(
         analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         featureFlags: TestFeatureFlags(isWindowsEnabled: true),
         toolContext: toolContext,
+        visualStudio: fakeVisualStudio,
       ),
       verboseHelp: false,
-      visualStudio: fakeVisualStudio,
     );
 
     await createTestCommandRunner(
@@ -235,15 +234,14 @@ void main() {
       ),
     );
     final command = BuildWindowsCommand(
-      buildSystem: TestBuildSystem.all(BuildResult(success: true)),
-      featureFlags: TestFeatureFlags(isWindowsEnabled: true),
-      context: TestFlutterCommandContext(
+      context: TestBuildCommandContext(
         analytics: fakeAnalytics,
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         featureFlags: TestFeatureFlags(isWindowsEnabled: true),
         toolContext: toolContext,
+        visualStudio: fakeVisualStudio,
       ),
       verboseHelp: false,
-      visualStudio: fakeVisualStudio,
     );
 
     await createTestCommandRunner(

@@ -3,8 +3,10 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
+import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:vm_service/vm_service.dart' as vm_service;
 
@@ -22,6 +24,7 @@ import '../build_system/tools/shader_compiler.dart';
 import '../compile.dart';
 import '../context/tool_context.dart';
 import '../context/web_context.dart';
+import '../convert.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
 import '../device_vm_service_discovery_for_attach.dart';
@@ -155,9 +158,6 @@ abstract class WebDevice extends Device {
     String? userIdentifier,
   }) async {
     final WebFlutterDeviceBuilder? webFlutterDeviceBuilder = _webFlutterDeviceBuilder;
-    if (webFlutterDeviceBuilder == null) {
-      throw StateError('webFlutterDeviceBuilder is required for web devices.');
-    }
     final WebDebugConfig webConfig = debuggingOptions?.webConfig ?? const WebDebugConfig();
     final (
       :DevelopmentShaderCompiler developmentShaderCompiler,
@@ -171,6 +171,18 @@ abstract class WebDevice extends Device {
       targetModelOverride: targetModelOverride,
       toolContext: toolContext,
     );
+    if (webFlutterDeviceBuilder == null) {
+      return WebCapabilityFlutterDevice(
+        this,
+        buildInfo: buildInfo,
+        developmentShaderCompiler: developmentShaderCompiler,
+        generator: generator,
+        targetPlatform: targetPlatform,
+        toolContext: toolContext,
+        userIdentifier: userIdentifier,
+        webConfig: webConfig,
+      );
+    }
     _webLogReader ??= WebDeviceLogReader(flutterProject.manifest.appName);
     return webFlutterDeviceBuilder(
       this,
@@ -193,6 +205,72 @@ abstract class WebDevice extends Device {
     _webLogReader = null;
     await Future.wait(<Future<void>>[?webLogReader?.dispose(), ?portForwarder?.dispose()]);
   }
+}
+
+/// A temporary [FlutterDevice] returned by [WebDevice.createFlutterDevice] when
+/// no [WebFlutterDeviceBuilder] is configured.
+///
+/// Overrides web-specific capability hooks (DWDS screenshots, direct extension
+/// RPC dispatch, DDC front-end cache flags, and Wasm/profile runtime checks)
+/// until a full web-backed [FlutterDevice] implementation is wired in.
+@internal
+class WebCapabilityFlutterDevice extends FlutterDevice {
+  WebCapabilityFlutterDevice(
+    super.device, {
+    required super.buildInfo,
+    required super.developmentShaderCompiler,
+    required super.generator,
+    required super.targetPlatform,
+    required super.toolContext,
+    super.userIdentifier,
+    this._webConfig = const WebDebugConfig(),
+  });
+
+  final WebDebugConfig _webConfig;
+
+  @override
+  bool get supportsPerformanceOverlay => false;
+
+  @override
+  bool get supportsVmServiceScreenshot => true;
+
+  @override
+  Future<Uint8List?> takeVmServiceScreenshot() async {
+    final vm_service.Response? response = await vmService!.callMethodWrapper('ext.dwds.screenshot');
+    if (response == null) {
+      return null;
+    }
+    return base64.decode(response.json!['data'] as String);
+  }
+
+  @override
+  bool get supportsDebugRuntime => !_webConfig.useWasm;
+
+  @override
+  bool get supportsProfileServiceProtocol => false;
+
+  @override
+  bool get usesSharedDartPluginRegistry => false;
+
+  @override
+  bool get supportsShaderReload => false;
+
+  @override
+  bool launchDevToolsInBrowser() => buildInfo.isDebug && !_webConfig.useWasm;
+
+  @override
+  List<String> extraFrontEndOptionsForCache(BuildInfo buildInfo) => ddcFrontEndOptions(buildInfo);
+
+  @override
+  Future<void> invokeExtensionRpcOnFirstView(
+    String method, {
+    required Map<String, Object?> params,
+  }) async {
+    await vmService!.callMethodWrapper(method, args: params);
+  }
+
+  @override
+  Future<void> confirmAssetDirectory(List<FlutterView> views) async {}
 }
 
 /// A web device that supports a chromium browser.
@@ -268,7 +346,7 @@ abstract class ChromiumDevice extends WebDevice {
     bool prebuiltApplication = false,
     String? userIdentifier,
   }) async {
-    // See [WebFlutterDevice] in flutter_tools/lib/src/isolated/web_flutter_device.dart
+    // See [ResidentWebRunner.run] in flutter_tools/lib/src/resident_web_runner.dart
     // for the web initialization and server logic.
     final WebDebugConfig(
       :String? launchUrl,

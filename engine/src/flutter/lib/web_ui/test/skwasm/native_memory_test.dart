@@ -28,12 +28,17 @@ int _liveObjectCount(int index) => withStackScope((StackScope scope) {
   return counts[index];
 });
 
+int _liveTextStyleCount() => _liveObjectCount(7);
 int _liveImageCount() => _liveObjectCount(17);
+int _livePaintCount() => _liveObjectCount(18);
 int _livePictureCount() => _liveObjectCount(20);
 int _livePictureRecorderCount() => _liveObjectCount(21);
 int _liveShaderCount() => _liveObjectCount(22);
 int _liveRuntimeEffectCount() => _liveObjectCount(23);
 int _liveStringCount() => _liveObjectCount(24);
+
+({int textStyles, int paints, int strings}) _liveStyleResourceCounts() =>
+    (textStyles: _liveTextStyleCount(), paints: _livePaintCount(), strings: _liveStringCount());
 
 String _shaderBundle(String source, {List<Object?> uniforms = const <Object?>[]}) =>
     jsonEncode(<String, Object?>{
@@ -337,7 +342,93 @@ void testMain() {
         }
       },
     );
+
+    test('SkwasmParagraphBuilder disposes scratch native text style when style throws', () {
+      final SkwasmFontCollection collection = (renderer as SkwasmRenderer).skwasmFontCollection;
+      final ({int textStyles, int paints, int strings}) baseline = _liveStyleResourceCounts();
+
+      final cases = <({String label, EngineParagraphStyle style})>[
+        (
+          label: 'getTextStyle throws',
+          style: const _ThrowingParagraphStyle(throwOnGetTextStyle: true),
+        ),
+        (
+          label: 'Color.toARGB32 throws',
+          style: _ThrowingParagraphStyle(textStyle: EngineTextStyle(color: const _ThrowingColor())),
+        ),
+        (
+          label: 'FontVariation.axis throws in effectiveFontVariations after native paint and string properties',
+          style: _ThrowingParagraphStyle(textStyle: _createLateThrowingTextStyle()),
+        ),
+      ];
+
+      for (final (:String label, :EngineParagraphStyle style) in cases) {
+        expect(() => SkwasmParagraphBuilder(style, collection), throwsStateError, reason: label);
+        expect(_liveStyleResourceCounts(), baseline, reason: label);
+      }
+    });
+
+    test('SkwasmParagraphBuilder.pushStyle disposes scratch native text style and stays usable when style throws', () {
+      final SkwasmFontCollection collection = (renderer as SkwasmRenderer).skwasmFontCollection;
+      final builder = SkwasmParagraphBuilder(const EngineParagraphStyle(fontSize: 16), collection);
+      addTearDown(builder.dispose);
+      final ({int textStyles, int paints, int strings}) baseline = _liveStyleResourceCounts();
+
+      for (final failingStyle in <EngineTextStyle>[
+        EngineTextStyle(color: const _ThrowingColor()),
+        _createLateThrowingTextStyle(),
+      ]) {
+        expect(() => builder.pushStyle(failingStyle), throwsStateError);
+        expect(_liveStyleResourceCounts(), baseline);
+      }
+
+      builder.pushStyle(EngineTextStyle(color: const ui.Color(0xFF000000)));
+      builder.addText('hello');
+      builder.pop();
+      final SkwasmParagraph paragraph = builder.build();
+      addTearDown(paragraph.dispose);
+      paragraph.layout(200);
+
+      expect(paragraph.maxIntrinsicWidth, greaterThan(0));
+      expect(_liveStyleResourceCounts(), baseline);
+    });
   });
+}
+
+class _ThrowingParagraphStyle extends EngineParagraphStyle {
+  const _ThrowingParagraphStyle({this.textStyle, this.throwOnGetTextStyle = false});
+
+  final EngineTextStyle? textStyle;
+  final bool throwOnGetTextStyle;
+
+  @override
+  EngineTextStyle getTextStyle() {
+    if (throwOnGetTextStyle) {
+      throw StateError('getTextStyle failed');
+    }
+    return textStyle ?? super.getTextStyle();
+  }
+}
+
+class _ThrowingColor extends ui.Color {
+  const _ThrowingColor() : super(0);
+
+  @override
+  int toARGB32() => throw StateError('color failed');
+}
+
+EngineTextStyle _createLateThrowingTextStyle() => EngineTextStyle(
+  locale: const ui.Locale('en', 'US'),
+  background: ui.Paint()..color = const ui.Color(0xFFFF0000),
+  fontFeatures: const <ui.FontFeature>[ui.FontFeature.enable('liga')],
+  fontVariations: const <ui.FontVariation>[_ThrowingFontVariation()],
+);
+
+class _ThrowingFontVariation extends ui.FontVariation {
+  const _ThrowingFontVariation() : super('wght', 400);
+
+  @override
+  String get axis => throw StateError('FontVariation.axis failed');
 }
 
 class _MockFinalizer extends NativeMemoryFinalizer {
