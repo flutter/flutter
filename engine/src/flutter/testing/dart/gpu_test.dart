@@ -1464,6 +1464,36 @@ void main() async {
     }
   }, skip: !(impellerEnabled && flutterGpuEnabled));
 
+  test('GpuContext reports texture size limits', () async {
+    final int width = gpu.gpuContext.maxTextureWidth;
+    final int height = gpu.gpuContext.maxTextureHeight;
+    // OpenGL ES 3.0 guarantees 2048; Vulkan and Metal exceed it.
+    expect(width, greaterThanOrEqualTo(2048));
+    expect(height, greaterThanOrEqualTo(2048));
+    // A render target can never be larger than a texture.
+    expect(gpu.gpuContext.maxRenderTargetWidth, lessThanOrEqualTo(width));
+    expect(gpu.gpuContext.maxRenderTargetHeight, lessThanOrEqualTo(height));
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
+  test('GpuContext.createTexture rejects sizes over the device limits', () async {
+    expect(
+      () => gpu.gpuContext.createTexture(
+        gpu.StorageMode.devicePrivate,
+        gpu.gpuContext.maxTextureWidth + 1,
+        1,
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => gpu.gpuContext.createTexture(
+        gpu.StorageMode.devicePrivate,
+        1,
+        gpu.gpuContext.maxTextureHeight + 1,
+      ),
+      throwsArgumentError,
+    );
+  }, skip: !(impellerEnabled && flutterGpuEnabled));
+
   test('RenderPass.bindTexture throws for invalid SamplerOptions.maxAnisotropy', () async {
     final RenderPassState state = createSimpleRenderPass();
 

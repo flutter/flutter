@@ -125,6 +125,21 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     return _getMaximumRenderTargetSize(1);
   }
 
+  /// The widest 2D texture, in pixels, that can be created.
+  ///
+  /// This is the limit enforced by the active backend's texture allocator.
+  /// A render pass can have a smaller limit, reported by [maxRenderTargetWidth].
+  int get maxTextureWidth {
+    return _getMaximumTextureSize(0);
+  }
+
+  /// The tallest 2D texture, in pixels, that can be created.
+  ///
+  /// See [maxTextureWidth].
+  int get maxTextureHeight {
+    return _getMaximumTextureSize(1);
+  }
+
   /// Whether this device supports the given family of block-compressed
   /// texture formats. Hardware support is granted on a per-family basis.
   ///
@@ -247,6 +262,13 @@ base class GpuContext extends NativeFieldWrapperClass1 {
         ((sampleCount == 1)
             ? TextureType.texture2D
             : TextureType.texture2DMultisample);
+    if (width > maxTextureWidth || height > maxTextureHeight) {
+      throw ArgumentError(
+        'A ${width}x$height texture exceeds this device\'s maximum texture '
+        'size of ${maxTextureWidth}x$maxTextureHeight '
+        '(GpuContext.maxTextureWidth and maxTextureHeight)',
+      );
+    }
     final int maxMipLevels = Texture.fullMipCount(width, height);
     if (mipLevelCount < 1 || mipLevelCount > maxMipLevels) {
       throw Exception(
@@ -547,6 +569,11 @@ base class GpuContext extends NativeFieldWrapperClass1 {
     symbol: 'InternalFlutterGpu_Context_GetMaxSamplerAnisotropy',
   )
   external int _getMaxSamplerAnisotropy();
+
+  @Native<Uint32 Function(Pointer<Void>, Int)>(
+    symbol: 'InternalFlutterGpu_Context_GetMaximumTextureSize',
+  )
+  external int _getMaximumTextureSize(int dimension);
 
   @Native<Uint32 Function(Pointer<Void>, Int)>(
     symbol: 'InternalFlutterGpu_Context_GetMaximumRenderTargetSize',
