@@ -555,6 +555,46 @@ TEST_F(DefaultPipelineWarmUpTest, DoesNotWarmDefaultPipelinesForVulkan) {
   android_context.StartWarmingDefaultPipelines(GetRasterTaskRunner());
   FlushRasterThread();
 }
+
+TEST(AndroidPlatformView,
+     IsSurfaceControlEnabledReturnsFalseWhenImpellerContextIsNull) {
+  // Returns kSoftware during PlatformViewAndroid construction (so
+  // CreateSurface() succeeds without a GPU), then reports kImpellerVulkan with
+  // a null Impeller context when IsSurfaceControlEnabled() queries it.
+  class NullVulkanImpellerContext final : public AndroidContext {
+   public:
+    NullVulkanImpellerContext()
+        : AndroidContext(AndroidRenderingAPI::kSoftware) {}
+
+    void SetReportVulkan(bool report_vulkan) { report_vulkan_ = report_vulkan; }
+
+    AndroidRenderingAPI RenderingApi() const override {
+      return report_vulkan_ ? AndroidRenderingAPI::kImpellerVulkan
+                            : AndroidRenderingAPI::kSoftware;
+    }
+
+   private:
+    bool report_vulkan_ = false;
+  };
+
+  Settings settings;
+  settings.enable_impeller = true;
+  settings.enable_surface_control = true;
+  NiceMock<MockPlatformViewDelegate> delegate;
+  ON_CALL(delegate, OnPlatformViewGetSettings())
+      .WillByDefault(ReturnRef(settings));
+
+  fml::Thread raster_thread("raster");
+  TaskRunners task_runners("NullVulkanImpellerContextTest", nullptr,
+                           raster_thread.GetTaskRunner(), nullptr, nullptr);
+  auto android_context = std::make_shared<NullVulkanImpellerContext>();
+  PlatformViewAndroid platform_view(
+      delegate, task_runners, std::make_shared<JNIMock>(), android_context);
+
+  android_context->SetReportVulkan(true);
+  EXPECT_EQ(android_context->GetImpellerContext(), nullptr);
+  EXPECT_FALSE(platform_view.IsSurfaceControlEnabled());
+}
 #endif  // !SLIMPELLER
 
 }  // namespace testing
