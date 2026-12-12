@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -23,12 +24,16 @@
 #include "flutter/display_list/geometry/dl_path_builder.h"
 #include "flutter/impeller/display_list/aiks_context.h"
 #include "flutter/impeller/display_list/dl_image_impeller.h"
+#include "flutter/impeller/display_list/paint.h"
 #include "flutter/impeller/geometry/scalar.h"
 #include "flutter/testing/display_list_testing.h"
 #include "flutter/testing/testing.h"
 #include "imgui.h"
 #include "impeller/core/formats.h"
 #include "impeller/core/texture.h"
+#include "impeller/entity/contents/content_context.h"
+#include "impeller/entity/contents/filters/color_filter_contents.h"
+#include "impeller/entity/contents/texture_contents.h"
 #include "impeller/geometry/color.h"
 #include "impeller/playground/widgets.h"
 #include "impeller/playground/yuv_test_textures.h"
@@ -147,6 +152,73 @@ TEST_P(AiksTest, CanRenderInvertedImageWithColorFilter) {
   builder.DrawImage(image, DlPoint(100.0, 100.0),
                     DlImageSampling::kNearestNeighbor, &paint);
   ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
+static sk_sp<DisplayList> DrawAfterImageShader(
+    const sk_sp<DlImage>& image,
+    const std::function<void(DisplayListBuilder&)>& draw) {
+  DisplayListBuilder builder;
+  DlPaint shader_paint;
+  shader_paint.setColorSource(
+      DlColorSource::MakeImage(image, DlTileMode::kClamp, DlTileMode::kClamp));
+  builder.DrawRect(DlRect::MakeXYWH(0, 0, 100, 100), shader_paint);
+  builder.Translate(150, 0);
+  draw(builder);
+  return builder.Build();
+}
+
+TEST_P(AiksTest, SaveLayerColorFilterAppliesAfterImageShaderDraw) {
+  auto image = DlImageImpeller::Make(CreateTextureForFixture("kalimba.jpg"));
+  auto display_list =
+      DrawAfterImageShader(image, [](DisplayListBuilder& builder) {
+        DlPaint layer_paint;
+        layer_paint.setColorFilter(
+            DlColorFilter::MakeBlend(DlColor::kGreen(), DlBlendMode::kSrcATop));
+        builder.SaveLayer(std::nullopt, &layer_paint);
+        builder.DrawRect(DlRect::MakeXYWH(0, 0, 100, 100),
+                         DlPaint(DlColor::kWhite()));
+        builder.Restore();
+      });
+  ASSERT_TRUE(OpenPlaygroundHere(display_list));
+}
+
+TEST_P(AiksTest, DrawImageColorFilterAppliesAfterImageShaderDraw) {
+  auto image = DlImageImpeller::Make(CreateTextureForFixture("kalimba.jpg"));
+  auto display_list =
+      DrawAfterImageShader(image, [&image](DisplayListBuilder& builder) {
+        DlPaint image_paint;
+        image_paint.setInvertColors(true);
+        builder.DrawImageRect(image, DlRect::MakeXYWH(0, 0, 100, 100),
+                              DlImageSampling::kLinear, &image_paint);
+      });
+  ASSERT_TRUE(OpenPlaygroundHere(display_list));
+}
+
+TEST_P(AiksTest, PaintWithImageColorSourceFiltersOtherContents) {
+  ContentContext content_context(GetContext(), nullptr);
+  auto image = DlImageImpeller::Make(CreateTextureForFixture("kalimba.jpg"));
+  auto image_source =
+      DlColorSource::MakeImage(image, DlTileMode::kClamp, DlTileMode::kClamp);
+  auto color_filter =
+      DlColorFilter::MakeBlend(DlColor::kGreen(), DlBlendMode::kSrcATop);
+
+  Paint paint;
+  paint.color_source = image_source.get();
+  paint.color_filter = color_filter.get();
+
+  std::shared_ptr<Contents> input =
+      TextureContents::MakeRect(Rect::MakeXYWH(0, 0, 100, 100));
+
+  std::shared_ptr<Contents> filtered =
+      paint.WithFilters(content_context, input);
+  EXPECT_NE(filtered, input);
+  EXPECT_NE(std::dynamic_pointer_cast<ColorFilterContents>(filtered), nullptr);
+
+  std::shared_ptr<Contents> subpass_filtered =
+      paint.WithFiltersForSubpassTarget(content_context, input);
+  EXPECT_NE(subpass_filtered, input);
+  EXPECT_NE(std::dynamic_pointer_cast<ColorFilterContents>(subpass_filtered),
+            nullptr);
 }
 
 TEST_P(AiksTest, CanRenderColorFilterWithInvertColors) {

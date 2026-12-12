@@ -3,8 +3,10 @@
 // found in the LICENSE file.
 
 #include "display_list/dl_sampling_options.h"
+#include "display_list/dl_tile_mode.h"
 #include "display_list/dl_types.h"
 #include "display_list/effects/dl_color_filter.h"
+#include "display_list/effects/dl_color_source.h"
 #include "display_list/effects/image_filters/dl_matrix_image_filter.h"
 #include "display_list/geometry/dl_geometry_types.h"
 #include "flutter/impeller/display_list/aiks_unittests.h"
@@ -110,6 +112,28 @@ TEST_P(AiksTest, DrawAtlasWithOpacity) {
   DlPaint paint;
   paint.setAlpha(128);
   builder.Scale(GetContentScale().x, GetContentScale().y);
+  builder.DrawAtlas(atlas, transforms.data(), texture_coordinates.data(),
+                    /*colors=*/nullptr, 4, DlBlendMode::kSrcOver,
+                    DlImageSampling::kNearestNeighbor, /*cullRect=*/nullptr,
+                    &paint);
+
+  ASSERT_TRUE(OpenPlaygroundHere(builder.Build()));
+}
+
+TEST_P(AiksTest, DrawAtlasColorFilterAppliesAfterImageShaderDraw) {
+  DisplayListBuilder builder;
+  auto [texture_coordinates, transforms, atlas] = CreateTestData(this);
+
+  builder.Scale(GetContentScale().x, GetContentScale().y);
+
+  DlPaint shader_paint;
+  shader_paint.setColorSource(
+      DlColorSource::MakeImage(atlas, DlTileMode::kClamp, DlTileMode::kClamp));
+  builder.DrawRect(DlRect::MakeXYWH(0, 0, 10, 10), shader_paint);
+
+  DlPaint paint;
+  paint.setColorFilter(
+      DlColorFilter::MakeBlend(DlColor::kGreen(), DlBlendMode::kModulate));
   builder.DrawAtlas(atlas, transforms.data(), texture_coordinates.data(),
                     /*colors=*/nullptr, 4, DlBlendMode::kSrcOver,
                     DlImageSampling::kNearestNeighbor, /*cullRect=*/nullptr,
