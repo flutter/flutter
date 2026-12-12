@@ -12,6 +12,7 @@ import 'build_system/constants.dart';
 import 'build_system/source.dart';
 import 'json_utils.dart';
 
+export 'build_system/build_context.dart';
 export 'build_system/constants.dart';
 export 'build_system/depfile.dart';
 export 'build_system/source.dart';
@@ -428,62 +429,36 @@ class ExtensionAssembleTarget {
   );
 }
 
-/// Representation of a build result returned by a tool extension.
+/// Representation of a build result returned by a tool extension on success.
 @immutable
 class ExtensionBuildResult {
-  const ExtensionBuildResult({required this.success, this.errorMessage, this.executableUri});
+  const ExtensionBuildResult({this.executableUri});
 
   /// Deserializes an [ExtensionBuildResult] from a JSON-serializable map.
   ///
   /// Throws a [FormatException] if [executableUriKey] is present and is not a
   /// valid non-root absolute `file:` URI.
-  factory ExtensionBuildResult.fromJson(Map<String, Object?> json) {
-    return ExtensionBuildResult(
-      success: json.optionalField<bool>(successKey, defaultValue: false),
-      errorMessage: json.nullableField<String>(errorMessageKey),
-      executableUri: json.nullableArtifactUri(executableUriKey),
-    );
-  }
-
-  /// Map key for [errorMessage].
-  static const String errorMessageKey = 'errorMessage';
+  factory ExtensionBuildResult.fromJson(Map<String, Object?> json) =>
+      ExtensionBuildResult(executableUri: json.nullableArtifactUri(executableUriKey));
 
   /// Map key for [executableUri].
   static const String executableUriKey = 'executableUri';
-
-  /// Map key for [success].
-  static const String successKey = 'success';
-
-  /// Whether the build succeeded.
-  final bool success;
-
-  /// Optional error message if the build failed.
-  final String? errorMessage;
 
   /// Optional absolute `file:` URI to the built application executable or bundle.
   final Uri? executableUri;
 
   /// Serializes the build result to a JSON-serializable map.
-  Map<String, Object?> toMap() => <String, Object?>{
-    successKey: success,
-    errorMessageKey: ?errorMessage,
-    executableUriKey: ?executableUri?.toString(),
-  };
+  Map<String, Object?> toMap() => <String, Object?>{executableUriKey: ?executableUri?.toString()};
 
   @override
-  String toString() =>
-      'ExtensionBuildResult(success: $success, errorMessage: $errorMessage, '
-      'executableUri: $executableUri)';
+  String toString() => 'ExtensionBuildResult(executableUri: $executableUri)';
 
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
-        (other is ExtensionBuildResult &&
-            other.success == success &&
-            other.errorMessage == errorMessage &&
-            other.executableUri == executableUri);
+        (other is ExtensionBuildResult && other.executableUri == executableUri);
   }
 
   @override
-  int get hashCode => Object.hash(success, errorMessage, executableUri);
+  int get hashCode => executableUri.hashCode;
 }

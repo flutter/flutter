@@ -337,7 +337,7 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
     required super.extensionManager,
     required super.featureFlags,
     required super.logger,
-    this.buildResult = const ExtensionBuildResult(success: true),
+    this.buildResult = const ExtensionBuildResult(),
     List<ExtensionBuildTarget>? targets,
   }) : _targets =
            targets ??
@@ -350,39 +350,33 @@ final class _FakeExtensionBuildManager extends ExtensionBuildManager {
              ),
            ];
 
+  ToolExtensionException? buildError;
   ExtensionBuildResult buildResult;
   final List<ExtensionBuildTarget> _targets;
-  final buildCalls = <Map<String, Object?>>[];
+  final buildCalls = <({ExtensionBuildContext context, String targetName})>[];
+
+  ExtensionBuildContext? get lastBuildContext => buildCalls.lastOrNull?.context;
+  String? get lastTargetName => buildCalls.lastOrNull?.targetName;
 
   @override
   Future<List<ExtensionBuildTarget>> getBuildTargets() async => _targets;
 
   @override
   Future<ExtensionBuildResult> build({
-    required BuildMode buildMode,
-    required Uri flutterRoot,
-    required String mainPath,
-    required Uri outputDir,
-    required Uri projectRoot,
-    required Map<String, String> resolvedArtifacts,
+    required ExtensionBuildContext context,
     required String targetName,
   }) async {
-    buildCalls.add(<String, Object?>{
-      'buildMode': buildMode,
-      'flutterRoot': flutterRoot,
-      'mainPath': mainPath,
-      'outputDir': outputDir,
-      'projectRoot': projectRoot,
-      'resolvedArtifacts': resolvedArtifacts,
-      'targetName': targetName,
-    });
+    buildCalls.add((context: context, targetName: targetName));
+    if (buildError case final ToolExtensionException error) {
+      throw error;
+    }
     return buildResult;
   }
 }
 
 _FakeExtensionBuildManager _createBuildManager({
   required Logger logger,
-  ExtensionBuildResult buildResult = const ExtensionBuildResult(success: true),
+  ExtensionBuildResult buildResult = const ExtensionBuildResult(),
   ExtensionManager? extensionManager,
   List<ExtensionBuildTarget>? targets,
 }) {
@@ -984,6 +978,132 @@ void main() {
       );
     });
 
+    test('ExtensionBackedDevice.startApp forwards targetDeviceId and absolute mainPath', () async {
+      final eventPort = ReceivePort();
+      addTearDown(eventPort.close);
+      final SendPort eventSendPort = eventPort.sendPort;
+
+      void entryPoint(SendPort sendPort) {
+        unawaited(
+          ToolExtensionEntryPoint.run(sendPort, <ToolExtensionService>[
+            _StreamingTestDeviceService(eventSendPort: eventSendPort),
+          ]),
+        );
+      }
+
+      final ExtensionConnection conn = await ExtensionConnection.spawn(entryPoint, logger: logger);
+      addTearDown(conn.dispose);
+
+      final fs = MemoryFileSystem.test();
+      fs.currentDirectory = fs.directory('/workspace/app')..createSync(recursive: true);
+      fs.currentDirectory.childFile('pubspec.yaml').writeAsStringSync('''
+name: test_app
+version: 1.2.3+7
+''');
+      final _FakeExtensionBuildManager buildManager = _createBuildManager(logger: logger);
+      final device = ExtensionBackedDevice(
+        buildManager: buildManager,
+        connection: conn,
+        deviceService: ExtensionDeviceClient(conn, logger: logger),
+        fileSystem: fs,
+        logger: logger,
+        targetDevice: const TargetDevice(
+          buildTarget: 'custom-linux-build',
+          category: Category.desktop,
+          id: 'test_device_id',
+          name: 'Test Device',
+        ),
+      );
+      addTearDown(device.dispose);
+
+      final appPackage = ExtensionBackedApplicationPackage(id: 'test_app');
+      await device.startApp(
+        appPackage,
+        debuggingOptions: DebuggingOptions.enabled(BuildInfo.debug),
+      );
+      expect(buildManager.lastTargetName, 'custom-linux-build');
+      expect(buildManager.lastBuildContext?.targetDeviceId, 'test_device_id');
+      expect(buildManager.lastBuildContext?.mainPath, '/workspace/app/lib/main.dart');
+      expect(buildManager.lastBuildContext?.buildName, '1.2.3');
+      expect(buildManager.lastBuildContext?.buildNumber, '7');
+      expect(buildManager.lastBuildContext?.trackWidgetCreation, isTrue);
+      expect(buildManager.lastBuildContext?.treeShakeIcons, isFalse);
+
+      // Honors explicit --no-track-widget-creation in debug mode.
+      await device.startApp(
+        appPackage,
+        debuggingOptions: DebuggingOptions.enabled(
+          const BuildInfo(
+            BuildMode.debug,
+            '',
+            treeShakeIcons: false,
+            packageConfigPath: '.dart_tool/package_config.json',
+          ),
+        ),
+      );
+      expect(buildManager.lastBuildContext?.trackWidgetCreation, isFalse);
+      expect(buildManager.lastBuildContext?.treeShakeIcons, isFalse);
+
+      // Forwards BuildInfo fields and preserves trackWidgetCreation in profile mode.
+      await device.startApp(
+        appPackage,
+        debuggingOptions: DebuggingOptions.disabled(
+          const BuildInfo(
+            BuildMode.profile,
+            'staging',
+            buildName: '2.0.0',
+            buildNumber: '42',
+            dartDefines: <String>['API=https://example.com'],
+            dartObfuscation: true,
+            extraFrontEndOptions: <String>['--fe-flag'],
+            extraGenSnapshotOptions: <String>['--gs-flag'],
+            packageConfigPath: '.dart_tool/package_config.json',
+            splitDebugInfoPath: 'symbols',
+            trackWidgetCreation: true,
+            treeShakeIcons: true,
+          ),
+        ),
+      );
+      expect(buildManager.lastBuildContext?.flavor, 'staging');
+      expect(buildManager.lastBuildContext?.buildName, '2.0.0');
+      expect(buildManager.lastBuildContext?.buildNumber, '42');
+      expect(
+        buildManager.lastBuildContext?.dartDefines,
+        equals(const <String, String>{'API': 'https://example.com'}),
+      );
+      expect(buildManager.lastBuildContext?.dartObfuscation, isTrue);
+      expect(
+        buildManager.lastBuildContext?.splitDebugInfo,
+        Uri.parse('file:///workspace/app/symbols/'),
+      );
+      expect(
+        buildManager.lastBuildContext?.extraFrontEndOptions,
+        equals(const <String>['--fe-flag']),
+      );
+      expect(
+        buildManager.lastBuildContext?.extraGenSnapshotOptions,
+        equals(const <String>['--gs-flag']),
+      );
+      expect(buildManager.lastBuildContext?.trackWidgetCreation, isTrue);
+      expect(buildManager.lastBuildContext?.treeShakeIcons, isTrue);
+
+      // Masks trackWidgetCreation in release mode and honors explicit treeShakeIcons.
+      await device.startApp(
+        appPackage,
+        debuggingOptions: DebuggingOptions.disabled(
+          const BuildInfo(
+            BuildMode.release,
+            '',
+            trackWidgetCreation: true,
+            treeShakeIcons: false,
+            packageConfigPath: '.dart_tool/package_config.json',
+          ),
+        ),
+      );
+      expect(buildManager.lastBuildContext?.trackWidgetCreation, isFalse);
+      expect(buildManager.lastBuildContext?.treeShakeIcons, isFalse);
+    });
+
     group('ExtensionBackedDevice startApp and stopApp', () {
       late _FakeExtensionBuildManager buildManager;
       late ExtensionBackedDevice device;
@@ -1010,7 +1130,6 @@ void main() {
         buildManager = _createBuildManager(
           buildResult: ExtensionBuildResult(
             executableUri: fileSystem.directory('/build/custom/MyApp.app').uri,
-            success: true,
           ),
           logger: logger,
         );
@@ -1062,9 +1181,9 @@ void main() {
           expect(result.vmServiceUri, Uri.parse('http://127.0.0.1:9191/ws=/'));
 
           expect(buildManager.buildCalls, hasLength(1));
-          final Map<String, Object?> buildCall = buildManager.buildCalls.single;
-          expect(buildCall['buildMode'], BuildMode.debug);
-          expect(buildCall['mainPath'], 'lib/custom_main.dart');
+          final ExtensionBuildContext buildContext = buildManager.buildCalls.single.context;
+          expect(buildContext.buildMode, BuildMode.debug);
+          expect(buildContext.mainPath, '/project/lib/custom_main.dart');
 
           expect(launchEvents, hasLength(1));
           final Map<String, Object?> firstLaunch = launchEvents.first;
@@ -1158,10 +1277,7 @@ void main() {
         expect(launchEvents, hasLength(1));
         expect(launchEvents.single[DeviceService.prebuiltApplicationParam], isFalse);
 
-        buildManager.buildResult = const ExtensionBuildResult(
-          errorMessage: 'Simulated build failure',
-          success: false,
-        );
+        buildManager.buildError = const ToolExtensionException('Simulated build failure');
         final LaunchResult failedBuildResult = await device.startApp(
           appPackage,
           debuggingOptions: debuggingOptions,
@@ -1170,6 +1286,7 @@ void main() {
         expect(failedBuildResult.started, isFalse);
         expect(buildManager.buildCalls, hasLength(2));
         expect(launchEvents, hasLength(1));
+        expect(logger.errorText, contains('Build failed: Simulated build failure'));
       });
     });
 
@@ -1223,7 +1340,6 @@ void main() {
         buildManager: _createBuildManager(
           buildResult: ExtensionBuildResult(
             executableUri: fileSystem.file('/build/custom/app').uri,
-            success: true,
           ),
           logger: logger,
         ),

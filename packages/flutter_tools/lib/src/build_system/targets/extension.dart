@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:collection';
+
 import 'package:flutter_tools_core/flutter_tools_core.dart' hide BuildMode, Depfile;
 
 import '../../artifacts.dart';
@@ -10,10 +12,139 @@ import '../../base/error_handling_io.dart';
 import '../../base/file_system.dart';
 import '../../base/logger.dart';
 import '../../build_info.dart';
+import '../../convert.dart';
 import '../../experimental/extension_build_manager.dart';
 import '../build_system.dart';
 import '../depfile.dart';
 import '../exceptions.dart';
+
+/// The build define key used to hash an extension's owned `flutter config`
+/// values into [Environment.defines] so configuration changes invalidate
+/// cached `flutter assemble` outputs.
+const kExtensionConfigDefines = 'ExtensionConfigDefines';
+
+/// Reserved built-in and host-managed [Environment.defines] keys excluded from
+/// [ExtensionAssembleContext.extraDefines].
+///
+/// Includes keys already surfaced as dedicated typed fields on
+/// [ExtensionAssembleContext] (such as [kBuildMode], [kDartDefines], and
+/// [kExtensionConfigDefines]) as well as host-internal or unsupported built-in
+/// defines ([kDeferredComponents], [kFileSystemRoots], [kFileSystemScheme],
+/// [kFrontendServerStarterPath], and [kUseLocalCanvasKitFlag]), so
+/// `extraDefines` only forwards remaining custom `-dKey=Value` defines.
+const _standardAssembleDefineKeys = <String>{
+  kBuildMode,
+  kBuildName,
+  kBuildNumber,
+  kCodeSizeDirectory,
+  kDartDefines,
+  kDartObfuscation,
+  kDeferredComponents,
+  kExtensionConfigDefines,
+  kExtraFrontEndOptions,
+  kExtraGenSnapshotOptions,
+  kFileSystemRoots,
+  kFileSystemScheme,
+  kFlavor,
+  kFrontendServerStarterPath,
+  kIconTreeShakerFlag,
+  kSplitDebugInfo,
+  kTargetFile,
+  kTargetPlatform,
+  kTrackWidgetCreation,
+  kUseLocalCanvasKitFlag,
+};
+
+/// Resolves an optional directory path (relative to [baseDir] or absolute)
+/// into a normalized absolute trailing-slash directory [Uri], returning `null`
+/// when [rawPath] is null or empty.
+Uri? resolveOptionalDirectoryUri(
+  String? rawPath, {
+  required Directory baseDir,
+  required FileSystem fileSystem,
+}) {
+  if (rawPath == null || rawPath.isEmpty) {
+    return null;
+  }
+  final Directory resolved = fileSystem.path.isRelative(rawPath)
+      ? baseDir.childDirectory(rawPath)
+      : fileSystem.directory(rawPath);
+  return fileSystem.directory(fileSystem.path.normalize(resolved.absolute.path)).uri;
+}
+
+/// Builds an [ExtensionBuildContext] from [buildInfo] for `flutter build` and
+/// `flutter run` (`ExtensionBackedDevice.startApp`).
+ExtensionBuildContext createExtensionBuildContext({
+  required BuildInfo buildInfo,
+  required FileSystem fileSystem,
+  required Uri flutterRoot,
+  required String mainPath,
+  required Directory outputDir,
+  required Directory projectDir,
+  required Map<String, String> resolvedArtifacts,
+  String? defaultBuildName,
+  String? defaultBuildNumber,
+  String? targetDeviceId,
+  String? targetPlatform,
+}) => ExtensionBuildContext(
+  buildMode: buildInfo.mode,
+  buildName: buildInfo.buildName ?? defaultBuildName,
+  buildNumber: buildInfo.buildNumber ?? defaultBuildNumber,
+  codeSizeDirectory: resolveOptionalDirectoryUri(
+    buildInfo.codeSizeDirectory,
+    baseDir: projectDir,
+    fileSystem: fileSystem,
+  ),
+  dartDefines: parseExtensionDartDefines(buildInfo.dartDefines),
+  dartObfuscation: buildInfo.dartObfuscation,
+  extraFrontEndOptions: buildInfo.extraFrontEndOptions,
+  extraGenSnapshotOptions: buildInfo.extraGenSnapshotOptions,
+  flavor: buildInfo.flavor,
+  flutterRoot: flutterRoot,
+  mainPath: mainPath,
+  outputDir: outputDir.uri,
+  projectRoot: projectDir.uri,
+  resolvedArtifacts: resolvedArtifacts,
+  splitDebugInfo: resolveOptionalDirectoryUri(
+    buildInfo.splitDebugInfoPath,
+    baseDir: projectDir,
+    fileSystem: fileSystem,
+  ),
+  targetDeviceId: targetDeviceId,
+  targetPlatform: targetPlatform,
+  trackWidgetCreation: buildInfo.mode != BuildMode.release && buildInfo.trackWidgetCreation,
+  treeShakeIcons: buildInfo.treeShakeIcons,
+);
+
+/// Encodes per-extension configurations deterministically (sorted by extension
+/// name and configuration key) into a JSON string suitable for
+/// [Environment.defines].
+String encodeExtensionConfigDefines(Map<String, Map<String, Object?>> extensionConfigurations) {
+  return json.encode(
+    SplayTreeMap<String, Object?>.of(<String, Object?>{
+      for (final MapEntry(:String key, :Map<String, Object?> value)
+          in extensionConfigurations.entries)
+        key: SplayTreeMap<String, Object?>.of(value),
+    }),
+  );
+}
+
+/// Decodes [extensionName]'s configuration map from a per-extension
+/// [kExtensionConfigDefines] JSON string.
+Map<String, Object?> decodeExtensionConfigDefines(
+  String? encoded, {
+  required String extensionName,
+}) {
+  if (encoded == null || encoded.isEmpty) {
+    return const <String, Object?>{};
+  }
+  if (json.decode(encoded) case final Map<String, Object?> map) {
+    if (map[extensionName] case final Map<String, Object?> extensionMap) {
+      return extensionMap;
+    }
+  }
+  return const <String, Object?>{};
+}
 
 /// Resolves a build target dependency by its [dependency] name.
 typedef DependencyResolverCallback = Target Function(String dependency);
@@ -124,11 +255,18 @@ class ExtensionTarget extends Target {
       :Map<String, String> defines,
       :DepfileService depFileService,
       :FileSystem fileSystem,
+      :Directory flutterRootDir,
       :Logger logger,
       :Directory outputDir,
       :Directory projectDir,
     ) = environment;
-    final String mainPath = defines[kTargetFile] ?? fileSystem.path.join('lib', 'main.dart');
+    final String rawMainPath = defines[kTargetFile] ?? fileSystem.path.join('lib', 'main.dart');
+    final String mainPath =
+        (fileSystem.path.isRelative(rawMainPath)
+                ? projectDir.childFile(rawMainPath)
+                : fileSystem.file(rawMainPath))
+            .absolute
+            .path;
     final String? buildMode = defines[kBuildMode];
     if (buildMode == null) {
       throw MissingDefineException(kBuildMode, name);
@@ -149,19 +287,50 @@ class ExtensionTarget extends Target {
       ErrorHandlingFileSystem.deleteIfExists(buildDir.childFile(depfileName));
     }
 
-    final ExtensionBuildResult result = await _buildManager.assemble(
-      buildDir: buildDir.uri,
-      buildMode: mode,
-      flutterRoot: environment.flutterRootDir.uri,
-      mainPath: mainPath,
-      outputDir: outputDir.uri,
-      projectRoot: projectDir.uri,
-      resolvedArtifacts: resolvedArtifacts,
-      targetName: assembleTarget.name,
-    );
-
-    if (!result.success) {
-      throw ExtensionAssembleException(assembleTarget.name, errorMessage: result.errorMessage);
+    try {
+      await _buildManager.assemble(
+        context: ExtensionAssembleContext(
+          buildDir: buildDir.uri,
+          buildMode: mode,
+          buildName: defines[kBuildName],
+          buildNumber: defines[kBuildNumber],
+          codeSizeDirectory: resolveOptionalDirectoryUri(
+            defines[kCodeSizeDirectory],
+            baseDir: projectDir,
+            fileSystem: fileSystem,
+          ),
+          configuration: decodeExtensionConfigDefines(
+            defines[kExtensionConfigDefines],
+            extensionName: _buildManager.extensionNameForAssembleTarget(assembleTarget.name),
+          ),
+          dartDefines: parseExtensionDartDefines(decodeDartDefines(defines, kDartDefines)),
+          dartObfuscation: defines[kDartObfuscation] == 'true',
+          extraDefines: <String, String>{
+            for (final MapEntry(:String key, :String value) in defines.entries)
+              if (!_standardAssembleDefineKeys.contains(key)) key: value,
+          },
+          extraFrontEndOptions: decodeCommaSeparated(defines, kExtraFrontEndOptions),
+          extraGenSnapshotOptions: decodeCommaSeparated(defines, kExtraGenSnapshotOptions),
+          flavor: defines[kFlavor],
+          flutterRoot: flutterRootDir.uri,
+          mainPath: mainPath,
+          outputDir: outputDir.uri,
+          projectRoot: projectDir.uri,
+          resolvedArtifacts: resolvedArtifacts,
+          splitDebugInfo: resolveOptionalDirectoryUri(
+            defines[kSplitDebugInfo],
+            baseDir: projectDir,
+            fileSystem: fileSystem,
+          ),
+          targetPlatform: assembleTarget.targetPlatform,
+          trackWidgetCreation:
+              mode != BuildMode.release && defines[kTrackWidgetCreation] != 'false',
+          treeShakeIcons: mode != BuildMode.debug && defines[kIconTreeShakerFlag] == 'true',
+        ),
+        targetName: assembleTarget.name,
+      );
+    } on ToolExtensionException catch (e) {
+      throw ExtensionAssembleException(assembleTarget.name, errorMessage: e.message);
     }
 
     for (final String depfileName in depfiles) {

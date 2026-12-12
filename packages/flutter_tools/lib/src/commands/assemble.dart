@@ -3,7 +3,8 @@
 // found in the LICENSE file.
 
 import 'package:args/args.dart';
-import 'package:flutter_tools_core/flutter_tools_core.dart' show ExtensionAssembleTarget;
+import 'package:flutter_tools_core/flutter_tools_core.dart'
+    show ExtensionAssembleTarget, ToolExtensionException;
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -211,13 +212,13 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
   Future<Event> unifiedAnalyticsUsageValues(String commandPath) async => Event.commandUsageValues(
     workflow: commandPath,
     commandHasTerminal: hasTerminal,
-    buildBundleTargetPlatform: _environment.defines[kTargetPlatform],
+    buildBundleTargetPlatform: _cliDefines[kTargetPlatform],
     buildBundleIsModule: project.isModule,
   );
 
   @override
   Future<Set<DevelopmentArtifact>> get requiredArtifacts async {
-    final String? platform = _environment.defines[kTargetPlatform];
+    final String? platform = _cliDefines[kTargetPlatform];
     if (platform == null) {
       return super.requiredArtifacts;
     }
@@ -299,10 +300,35 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
     return false;
   }
 
-  late final Environment _environment = _createEnvironment();
+  late final Map<String, String> _cliDefines = _parseCliDefines();
+
+  Map<String, String> _parseCliDefines() {
+    List<String> decodedDefines;
+    try {
+      decodedDefines = decodeDartDefines(<String, String>{
+        'dart-define': getValue(CommonOptions.dartDefines).join(','),
+      }, 'dart-define');
+    } on FormatException {
+      throwToolExit(
+        'Error parsing assemble command: The -Pdart-defines argument contains non-base64 encoded data. '
+        'Check your build command and try again.',
+      );
+    }
+    final Map<String, String> defines = _parseDefines(<String>[
+      ...getValue(_define),
+      ...decodedDefines,
+    ]);
+    if (defines.containsKey(kExtensionConfigDefines)) {
+      throwToolExit(
+        '"$kExtensionConfigDefines" is reserved by the Flutter tool and cannot be set via '
+        '--define.',
+      );
+    }
+    return defines;
+  }
 
   /// The environmental configuration for a build invocation.
-  Environment _createEnvironment() {
+  Environment _createEnvironment({Map<String, String> extraDefines = const <String, String>{}}) {
     final AssembleCommandContext(
       :Artifacts artifacts,
       :Cache cache,
@@ -323,24 +349,12 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
       output = fs.path.join(project.directory.path, output);
     }
 
-    List<String> decodedDefines;
-    try {
-      decodedDefines = decodeDartDefines({
-        'dart-define': getValue(CommonOptions.dartDefines).join(','),
-      }, 'dart-define');
-    } on FormatException {
-      throwToolExit(
-        'Error parsing assemble command: The -Pdart-defines argument contains non-base64 encoded data. '
-        'Check your build command and try again.',
-      );
-    }
-
     return Environment(
       outputDir: fs.directory(output),
       buildDir: project.directory.childDirectory('.dart_tool').childDirectory('flutter_build'),
       projectDir: project.directory,
       packageConfigPath: packageConfigPath(),
-      defines: _parseDefines([...getValue(_define), ...decodedDefines]),
+      defines: <String, String>{..._cliDefines, ...extraDefines},
       inputs: _parseDefines(getValue(_input)),
       cacheDir: cache.getRoot(),
       flutterRootDir: fs.directory(cache.flutterRoot),
@@ -399,8 +413,34 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final AssembleCommandContext(:FileSystem fs, :Logger logger) = context;
+    final AssembleCommandContext(
+      :ExtensionBuildManager extensionBuildManager,
+      :FileSystem fs,
+      :Logger logger,
+    ) = context;
     final List<Target> targets = await createTargets();
+    final extensionDefines = <String, String>{};
+    final Iterable<String> extensionTargetNames = targets.whereType<ExtensionTarget>().map(
+      (ExtensionTarget target) => target.name,
+    );
+    if (extensionTargetNames.isNotEmpty) {
+      try {
+        final Map<String, Map<String, Object?>> extensionConfigs = await extensionBuildManager
+            .getAssembleConfigurations(extensionTargetNames);
+        if (extensionConfigs.isNotEmpty) {
+          extensionDefines[kExtensionConfigDefines] = encodeExtensionConfigDefines(
+            extensionConfigs,
+          );
+        }
+      } on ToolExtensionException catch (e) {
+        throwToolExit(
+          e.message.isNotEmpty
+              ? 'Failed to resolve extension configuration: ${e.message}'
+              : 'Failed to resolve extension configuration.',
+        );
+      }
+    }
+    final Environment environment = _createEnvironment(extraDefines: extensionDefines);
     final nonDeferredTargets = <Target>[];
     final List<Target> deferredTargets = <AndroidAotDeferredComponentsBundle>[];
     for (final target in targets) {
@@ -422,7 +462,7 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
       );
     }
     if (project.manifest.deferredComponents != null &&
-        _environment.defines['validate-deferred-components'] == 'true' &&
+        environment.defines['validate-deferred-components'] == 'true' &&
         deferredTargets.isNotEmpty &&
         !isDebug()) {
       // Add deferred components validation target that require loading units.
@@ -438,7 +478,7 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
     }
     final BuildResult result = await context.buildSystem.build(
       target!,
-      _environment,
+      environment,
       buildSystemConfig: BuildSystemConfig(
         resourcePoolSize: wasParsed(_resourcePoolSize)
             ? int.tryParse(getValue(_resourcePoolSize)!)
@@ -471,7 +511,7 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
     if (wasParsed(_depfile)) {
       final File depfileFile = fs.file(getValue(_depfile));
       final depfile = Depfile(result.inputFiles, result.outputFiles);
-      _environment.depFileService.writeToFile(depfile, depfileFile);
+      environment.depFileService.writeToFile(depfile, depfileFile);
     }
     return FlutterCommandResult.success();
   }

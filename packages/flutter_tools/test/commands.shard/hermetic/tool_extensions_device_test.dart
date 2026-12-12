@@ -38,6 +38,7 @@ import 'package:flutter_tools_core/flutter_tools_core.dart'
         BuiltInPlaceholders,
         ExtensionApplicationPackage,
         ExtensionApplicationResolutionContext,
+        ExtensionBuildContext,
         ExtensionBuildResult,
         ExtensionDebuggingOptions,
         ExtensionFlutterProject,
@@ -78,12 +79,12 @@ final class _TestBuildTarget extends BuildTarget {
       'buildMode': context.buildMode.name,
       'mainPath': context.mainPath,
     });
-    return shouldSucceed
-        ? ExtensionBuildResult(
-            success: true,
-            executableUri: Uri.parse('file:///tmp/fake_bundle/${context.buildMode.name}/app'),
-          )
-        : ExtensionBuildResult(success: false, errorMessage: errorMessage ?? 'Build failed.');
+    if (!shouldSucceed) {
+      throw ToolExtensionException(errorMessage ?? 'Build failed.');
+    }
+    return ExtensionBuildResult(
+      executableUri: Uri.parse('file:///tmp/fake_bundle/${context.buildMode.name}/app'),
+    );
   }
 }
 

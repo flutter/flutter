@@ -316,6 +316,26 @@ void main() {
       });
     });
 
+    group('nullableDirectoryUri', () {
+      test('extracts valid URI, returns null when absent, and rejects invalid', () {
+        expect(const <String, Object?>{}.nullableDirectoryUri(fieldKey), isNull);
+        expect(const <String, Object?>{fieldKey: null}.nullableDirectoryUri(fieldKey), isNull);
+        expect(
+          const <String, Object?>{fieldKey: 'file:///path/to/dir/'}.nullableDirectoryUri(fieldKey),
+          Uri.parse('file:///path/to/dir/'),
+        );
+        expect(
+          () => const <String, Object?>{
+            fieldKey: 'file:///path/no_slash',
+            secretKey: secretValue,
+          }.nullableDirectoryUri(fieldKey),
+          throwsFormatExceptionWith(
+            'Invalid "$fieldKey": expected trailing-slash-terminated absolute file: URI.',
+          ),
+        );
+      });
+    });
+
     group('fileUri', () {
       test('extracts valid absolute file and Windows UNC URIs', () {
         expect(

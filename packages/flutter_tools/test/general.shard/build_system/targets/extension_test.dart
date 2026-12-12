@@ -25,48 +25,39 @@ import '../../../src/fakes.dart';
 final class FakeExtensionManager extends Fake implements ExtensionManager {}
 
 final class FakeExtensionBuildManager extends ExtensionBuildManager {
-  FakeExtensionBuildManager({this.buildResult, this.onAssemble})
-    : super(
-        extensionManager: FakeExtensionManager(),
-        featureFlags: TestFeatureFlags(),
-        logger: BufferLogger.test(),
-      );
+  FakeExtensionBuildManager({
+    this.assembleError,
+    this.extensionName = 'custom_extension',
+    this.onAssemble,
+  }) : super(
+         extensionManager: FakeExtensionManager(),
+         featureFlags: TestFeatureFlags(),
+         logger: BufferLogger.test(),
+       );
 
-  final ExtensionBuildResult? buildResult;
+  final ToolExtensionException? assembleError;
+  final String extensionName;
   final void Function(Uri buildDir)? onAssemble;
 
   int assembleCount = 0;
-  Uri? invokedBuildDir;
-  BuildMode? invokedBuildMode;
-  Uri? invokedFlutterRoot;
-  String? invokedMainPath;
-  Uri? invokedOutputDir;
-  Uri? invokedProjectRoot;
-  Map<String, String>? invokedResolvedArtifacts;
+  ExtensionAssembleContext? invokedContext;
   String? invokedTargetName;
 
   @override
-  Future<ExtensionBuildResult> assemble({
-    required Uri buildDir,
-    required BuildMode buildMode,
-    required Uri flutterRoot,
-    required String mainPath,
-    required Uri outputDir,
-    required Uri projectRoot,
-    required Map<String, String> resolvedArtifacts,
+  String extensionNameForAssembleTarget(String targetName) => extensionName;
+
+  @override
+  Future<void> assemble({
+    required ExtensionAssembleContext context,
     required String targetName,
   }) async {
     assembleCount += 1;
-    invokedBuildDir = buildDir;
-    invokedBuildMode = buildMode;
-    invokedFlutterRoot = flutterRoot;
-    invokedMainPath = mainPath;
-    invokedOutputDir = outputDir;
-    invokedProjectRoot = projectRoot;
-    invokedResolvedArtifacts = resolvedArtifacts;
+    invokedContext = context;
     invokedTargetName = targetName;
-    onAssemble?.call(buildDir);
-    return buildResult ?? const ExtensionBuildResult(success: true);
+    onAssemble?.call(context.buildDir);
+    if (assembleError case final ToolExtensionException error) {
+      throw error;
+    }
   }
 }
 
@@ -161,13 +152,16 @@ void main() {
     await target.build(environment);
 
     expect(buildManager.invokedTargetName, equals('custom-target'));
-    expect(buildManager.invokedProjectRoot, equals(environment.projectDir.uri));
-    expect(buildManager.invokedMainPath, equals('lib/main.dart'));
-    expect(buildManager.invokedBuildMode, equals(BuildMode.debug));
-    expect(buildManager.invokedOutputDir, equals(environment.outputDir.uri));
-    expect(buildManager.invokedBuildDir, equals(environment.buildDir.uri));
-    expect(buildManager.invokedFlutterRoot, equals(environment.flutterRootDir.uri));
-    expect(buildManager.invokedResolvedArtifacts, isEmpty);
+    expect(buildManager.invokedContext!.projectRoot, equals(environment.projectDir.uri));
+    expect(
+      buildManager.invokedContext!.mainPath,
+      equals(environment.projectDir.childFile(fileSystem.path.join('lib', 'main.dart')).path),
+    );
+    expect(buildManager.invokedContext!.buildMode, equals(BuildMode.debug));
+    expect(buildManager.invokedContext!.outputDir, equals(environment.outputDir.uri));
+    expect(buildManager.invokedContext!.buildDir, equals(environment.buildDir.uri));
+    expect(buildManager.invokedContext!.flutterRoot, equals(environment.flutterRootDir.uri));
+    expect(buildManager.invokedContext!.resolvedArtifacts, isEmpty);
   });
 
   test('ExtensionTarget resolves and passes artifacts', () async {
@@ -188,7 +182,7 @@ void main() {
     await target.build(environment);
 
     expect(
-      buildManager.invokedResolvedArtifacts,
+      buildManager.invokedContext!.resolvedArtifacts,
       equals(<String, String>{
         'icuData': 'Artifact.icuData.TargetPlatform.linux_x64.debug',
         'genSnapshot': 'Artifact.genSnapshot.TargetPlatform.linux_arm64.release',
@@ -213,7 +207,7 @@ void main() {
 
   test('ExtensionTarget throws ExtensionAssembleException if assemble fails', () async {
     final buildManager = FakeExtensionBuildManager(
-      buildResult: const ExtensionBuildResult(success: false, errorMessage: 'Build failed error'),
+      assembleError: const ToolExtensionException('Build failed error'),
     );
     final ExtensionTarget target = _createTarget(buildManager: buildManager);
 
@@ -236,30 +230,10 @@ void main() {
     );
 
     final ExtensionTarget emptyMessageTarget = _createTarget(
-      buildManager: FakeExtensionBuildManager(
-        buildResult: const ExtensionBuildResult(success: false, errorMessage: ''),
-      ),
+      buildManager: FakeExtensionBuildManager(assembleError: const ToolExtensionException('')),
     );
     await expectLater(
       () => emptyMessageTarget.build(environment),
-      throwsA(
-        isA<ExtensionAssembleException>()
-            .having((ExtensionAssembleException e) => e.target, 'target', 'custom-target')
-            .having(
-              (ExtensionAssembleException e) => e.toString(),
-              'toString',
-              equals('Extension assemble target "custom-target" failed.'),
-            ),
-      ),
-    );
-
-    final ExtensionTarget nullMessageTarget = _createTarget(
-      buildManager: FakeExtensionBuildManager(
-        buildResult: const ExtensionBuildResult(success: false),
-      ),
-    );
-    await expectLater(
-      () => nullMessageTarget.build(environment),
       throwsA(
         isA<ExtensionAssembleException>()
             .having((ExtensionAssembleException e) => e.target, 'target', 'custom-target')
@@ -372,7 +346,7 @@ void main() {
 
       expect(result.success, isTrue);
       expect(
-        buildManager.invokedResolvedArtifacts,
+        buildManager.invokedContext!.resolvedArtifacts,
         equals(<String, String>{'genSnapshot': expectedGenSnapshotPath}),
       );
       expect(result.inputFiles.map((File f) => f.path), contains(expectedGenSnapshotPath));
@@ -632,7 +606,7 @@ void main() {
 
     await matchingDuplicateArtifactTarget.build(environment);
     expect(
-      buildManager.invokedResolvedArtifacts,
+      buildManager.invokedContext!.resolvedArtifacts,
       equals(<String, String>{
         'genSnapshot': 'Artifact.genSnapshot.TargetPlatform.linux_x64.debug',
       }),
@@ -668,7 +642,7 @@ void main() {
     await customTargetPlatformTarget.build(environment);
 
     expect(
-      buildManager.invokedResolvedArtifacts,
+      buildManager.invokedContext!.resolvedArtifacts,
       equals(<String, String>{
         'icuData': 'Artifact.icuData.debug',
         'flutterPatchedSdkPath': 'Artifact.flutterPatchedSdkPath.debug',
@@ -984,5 +958,158 @@ void main() {
 
     expect(BuiltInTargets.copyAssets, equals(const CopyAssets().name));
     expect(BuiltInTargets.kernelSnapshot, equals(const KernelSnapshot().name));
+  });
+
+  test('ExtensionTarget extracts and forwards build context defines and filters built-in keys from extraDefines', () async {
+    final buildManager = FakeExtensionBuildManager();
+    final ExtensionTarget target = _createTarget(buildManager: buildManager);
+    final customEnvironment = Environment.test(
+      fileSystem.currentDirectory,
+      defines: <String, String>{
+        kBuildMode: BuildMode.release.cliName,
+        kTargetFile: 'lib/custom_main.dart',
+        kTargetPlatform: 'linux-arm64',
+        kFlavor: 'staging',
+        kBuildName: '2.0.0',
+        kBuildNumber: '99',
+        kDartDefines: encodeDartDefines(<String>['API_HOST=api.example.com', 'FLAG=1']),
+        kDartObfuscation: 'true',
+        kSplitDebugInfo: '/project/symbols',
+        kCodeSizeDirectory: '/project/code_size',
+        kExtraFrontEndOptions: '--fe-opt1,--fe-opt2',
+        kExtraGenSnapshotOptions: '--gs-opt1',
+        kTrackWidgetCreation: 'false',
+        kIconTreeShakerFlag: 'true',
+        kExtensionConfigDefines: encodeExtensionConfigDefines(const <String, Map<String, Object?>>{
+          'custom_extension': <String, Object?>{'sdk-dir': '/opt/custom', 'enable-feature': true},
+        }),
+        'CustomUserDefine': 'user-val',
+      },
+      inputs: <String, String>{},
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+    );
+
+    await target.build(customEnvironment);
+
+    final ExtensionAssembleContext context = buildManager.invokedContext!;
+    expect(context.buildMode, BuildMode.release);
+    expect(context.mainPath, '/lib/custom_main.dart');
+    expect(context.targetPlatform, 'linux-x64');
+    expect(context.flavor, 'staging');
+    expect(context.buildName, '2.0.0');
+    expect(context.buildNumber, '99');
+    expect(
+      context.dartDefines,
+      equals(const <String, String>{'API_HOST': 'api.example.com', 'FLAG': '1'}),
+    );
+    expect(context.dartObfuscation, isTrue);
+    expect(context.splitDebugInfo, Uri.parse('file:///project/symbols/'));
+    expect(context.codeSizeDirectory, Uri.parse('file:///project/code_size/'));
+    expect(context.extraFrontEndOptions, equals(const <String>['--fe-opt1', '--fe-opt2']));
+    expect(context.extraGenSnapshotOptions, equals(const <String>['--gs-opt1']));
+    expect(context.trackWidgetCreation, isFalse);
+    expect(context.treeShakeIcons, isTrue);
+    expect(
+      context.configuration,
+      equals(const <String, Object?>{'enable-feature': true, 'sdk-dir': '/opt/custom'}),
+    );
+    expect(context.extraDefines, equals(const <String, String>{'CustomUserDefine': 'user-val'}));
+
+    final Directory relativeProjectDir = fileSystem.directory('/workspace/app')
+      ..createSync(recursive: true);
+    final relativeEnvironment = Environment.test(
+      relativeProjectDir,
+      defines: <String, String>{
+        kBuildMode: BuildMode.release.cliName,
+        kTrackWidgetCreation: 'true',
+        kSplitDebugInfo: 'rel_symbols',
+        kCodeSizeDirectory: 'rel_code_size',
+        kExtensionConfigDefines: encodeExtensionConfigDefines(const <String, Map<String, Object?>>{
+          'custom_extension': <String, Object?>{'enable-target': false, 'target-key': 'target-val'},
+          'other_extension': <String, Object?>{'other-key': 'other-val'},
+        }),
+      },
+      inputs: <String, String>{},
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+    );
+
+    await target.build(relativeEnvironment);
+
+    final ExtensionAssembleContext relativeContext = buildManager.invokedContext!;
+    expect(relativeContext.mainPath, '/workspace/app/lib/main.dart');
+    expect(relativeContext.splitDebugInfo, Uri.parse('file:///workspace/app/rel_symbols/'));
+    expect(relativeContext.codeSizeDirectory, Uri.parse('file:///workspace/app/rel_code_size/'));
+    expect(relativeContext.trackWidgetCreation, isFalse);
+    // Absent kIconTreeShakerFlag defaults to false, matching IconTreeShaker.enabled.
+    expect(relativeContext.treeShakeIcons, isFalse);
+    expect(
+      relativeContext.configuration,
+      equals(const <String, Object?>{'enable-target': false, 'target-key': 'target-val'}),
+    );
+
+    final profileEnvironment = Environment.test(
+      relativeProjectDir,
+      defines: <String, String>{kBuildMode: BuildMode.profile.cliName, kIconTreeShakerFlag: 'true'},
+      inputs: <String, String>{},
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+    );
+
+    await target.build(profileEnvironment);
+
+    final ExtensionAssembleContext profileContext = buildManager.invokedContext!;
+    // Profile mode tracks widget creation unless kTrackWidgetCreation is 'false' (matching KernelSnapshot).
+    expect(profileContext.trackWidgetCreation, isTrue);
+    expect(profileContext.treeShakeIcons, isTrue);
+
+    final debugEnvironment = Environment.test(
+      relativeProjectDir,
+      defines: <String, String>{kBuildMode: BuildMode.debug.cliName, kIconTreeShakerFlag: 'true'},
+      inputs: <String, String>{},
+      fileSystem: fileSystem,
+      logger: BufferLogger.test(),
+      artifacts: artifacts,
+      featureFlags: TestFeatureFlags(),
+      processManager: FakeProcessManager.any(),
+    );
+
+    await target.build(debugEnvironment);
+
+    final ExtensionAssembleContext debugContext = buildManager.invokedContext!;
+    expect(debugContext.trackWidgetCreation, isTrue);
+    expect(debugContext.treeShakeIcons, isFalse);
+  });
+
+  test('resolveOptionalDirectoryUri normalizes dot-dot segments and relative baseDir', () {
+    fileSystem.currentDirectory = fileSystem.directory('/workspace')..createSync(recursive: true);
+    final Directory relativeBase = fileSystem.directory('app/sub');
+    expect(
+      resolveOptionalDirectoryUri('../symbols', baseDir: relativeBase, fileSystem: fileSystem),
+      Uri.parse('file:///workspace/app/symbols/'),
+    );
+    expect(
+      resolveOptionalDirectoryUri('/abs/a/../b', baseDir: relativeBase, fileSystem: fileSystem),
+      Uri.parse('file:///abs/b/'),
+    );
+    expect(
+      resolveOptionalDirectoryUri(null, baseDir: relativeBase, fileSystem: fileSystem),
+      isNull,
+    );
+    expect(decodeExtensionConfigDefines(null, extensionName: 'custom_extension'), isEmpty);
+    expect(
+      parseExtensionDartDefines(const <String>['', '=ignored', 'KEY=val=ue', 'BARE']),
+      equals(const <String, String>{'KEY': 'val=ue', 'BARE': ''}),
+    );
   });
 }
