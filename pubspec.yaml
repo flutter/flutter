@@ -40,6 +40,7 @@ workspace:
   - dev/integration_tests/ios_platform_view_tests
   - dev/integration_tests/keyboard_hot_restart
   - dev/integration_tests/link_hook
+  - dev/integration_tests/linux_semantics_testing
   - dev/integration_tests/new_gallery
   - dev/integration_tests/platform_interaction
   - dev/integration_tests/record_use_test_app
@@ -58,7 +59,6 @@ workspace:
   - dev/snippets
   - dev/tools
   - dev/tools/android_driver_extensions
-  - dev/tools/gen_defaults
   - dev/tools/gen_keycodes
   - dev/tools/vitool
   - dev/tracing_tests
@@ -124,7 +124,7 @@ dependencies:
   hooks: 2.2.0
   data_assets: 0.20.0
   record_use: 1.1.1
-  html: 0.15.7
+  html: 0.15.8
   http: 1.6.0
   http_multi_server: 3.2.3
   http_parser: 4.1.2
@@ -222,4 +222,4 @@ dependencies:
 dev_dependencies:
   ffigen: 23.0.0
 
-# PUBSPEC CHECKSUM: s6lh14
+# PUBSPEC CHECKSUM: toibdo

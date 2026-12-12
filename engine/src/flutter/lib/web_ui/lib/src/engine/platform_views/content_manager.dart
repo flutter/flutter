@@ -2,9 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 import '../dom.dart';
+import '../renderer.dart';
 import '../util.dart';
 import 'slots.dart';
 
@@ -46,6 +49,11 @@ class PlatformViewManager {
   // The references to content tags, indexed by their framework-given ID.
   final Map<int, DomElement> _contents = <int, DomElement>{};
 
+  // Contents that have been cleared but are kept in the DOM until the frames
+  // being rendered when they were cleared are committed, indexed by their
+  // framework-given ID.
+  final Map<int, DomElement> _pendingRemoval = <int, DomElement>{};
+
   final Set<String> _invisibleViews = <String>{};
   final Map<int, String> _viewIdToType = <int, String>{};
 
@@ -64,6 +72,16 @@ class PlatformViewManager {
     return _contents.containsKey(viewId);
   }
 
+  /// Returns `true` if [viewId] has been cleared with [clearPlatformView], but
+  /// its content is kept in the DOM until the frames that were being rendered
+  /// at the time are committed.
+  ///
+  /// Frames that were already being rendered when the view was cleared can
+  /// still show it, so the renderer should keep it in place for them.
+  bool isPendingRemoval(int viewId) {
+    return _pendingRemoval.containsKey(viewId);
+  }
+
   /// Returns the cached contents of [viewId], to be injected into the DOM.
   ///
   /// This is only used by the active `Renderer` object when a platform view needs
@@ -75,7 +93,7 @@ class PlatformViewManager {
   ///
   /// App programmers should not access this directly, and instead use [getViewById].
   DomElement? getSlottedContent(int viewId) {
-    return _contents[viewId];
+    return _contents[viewId] ?? _pendingRemoval[viewId];
   }
 
   /// Returns the HTML element created by a registered factory for [viewId].
@@ -146,6 +164,10 @@ class PlatformViewManager {
     final String slotName = getPlatformViewSlotName(viewId);
     _viewIdToType[viewId] = viewType;
 
+    // If a view with this ID is still waiting to be removed, remove it now so
+    // it doesn't share a slot with the new content.
+    _pendingRemoval.remove(viewId)?.remove();
+
     return _contents.putIfAbsent(viewId, () {
       final DomElement wrapper = domDocument.createElement('flt-platform-view')
         ..id = getPlatformViewDomId(viewId)
@@ -170,13 +192,40 @@ class PlatformViewManager {
     });
   }
 
-  /// Removes a PlatformView by its `viewId` from the manager, and from the DOM.
+  /// Removes a PlatformView by its `viewId` from the manager, and from the DOM
+  /// once the frames that are being rendered are committed to the DOM.
   ///
-  /// Once a view has been cleared, calls to [knowsViewId] will fail, as if it had
-  /// never been rendered before.
+  /// If [Renderer.hasPendingRenders] is true, the content stays in the DOM
+  /// until [Renderer.waitForPendingRenders] completes, and [isPendingRemoval]
+  /// returns `true` until then. Otherwise it's removed right away.
+  ///
+  /// Once a view has been cleared, calls to [knowsViewId] will fail right away,
+  /// as if it had never been rendered before.
   void clearPlatformView(int viewId) {
     // Remove from our cache, and then from the DOM...
-    _contents.remove(viewId)?.remove();
+    final DomElement? content = _contents.remove(viewId);
+    if (content == null) {
+      return;
+    }
+    // The framework disposes a platform view right after it asks to render the
+    // first frame without it. If that frame is still being rendered (for
+    // example, on a worker thread with multi-threaded Skwasm), the previous
+    // frame is still on screen, so removing the content now would leave a hole
+    // where it was. Remove it once the pending frames are committed instead.
+    if (renderer.hasPendingRenders) {
+      _pendingRemoval[viewId] = content;
+      unawaited(
+        renderer.waitForPendingRenders().then((_) {
+          // The view may have been recreated or cleared by [debugClear] since.
+          if (_pendingRemoval[viewId] == content) {
+            _pendingRemoval.remove(viewId);
+            content.remove();
+          }
+        }),
+      );
+    } else {
+      content.remove();
+    }
   }
 
   /// Attempt to ensure that the contents of the user-supplied DOM element will
@@ -236,9 +285,16 @@ class PlatformViewManager {
 
   /// Clears the state. Used in tests.
   void debugClear() {
-    _contents.keys.toList().forEach(clearPlatformView);
+    // Remove the content right away instead of going through
+    // [clearPlatformView], which waits for pending renders, so nothing is left
+    // in the DOM when a test tears down while a frame is being rendered. This
+    // includes views that were cleared but are still waiting to be removed.
+    for (final content in <DomElement>[..._contents.values, ..._pendingRemoval.values]) {
+      content.remove();
+    }
     _factories.clear();
     _contents.clear();
+    _pendingRemoval.clear();
     _invisibleViews.clear();
     _viewIdToType.clear();
   }

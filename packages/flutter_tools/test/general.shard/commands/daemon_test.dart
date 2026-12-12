@@ -34,7 +34,7 @@ void main() {
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(),
       ),
       assetBundleFactory: _FakeAssetBundleFactory(),
@@ -72,7 +72,7 @@ void main() {
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(),
       ),
       assetBundleFactory: _FakeAssetBundleFactory(),
@@ -109,7 +109,7 @@ void main() {
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(),
       ),
       assetBundleFactory: _FakeAssetBundleFactory(),

@@ -183,6 +183,7 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
       subscriptions[i].cancel();
     }
     subscriptions.clear();
+    removeCompositionEventHandlers(activeDomElement);
 
     // The focused field is linked to the autofill form by the `form`
     // attribute. On blur, detach it and leave a synthetic placeholder holding
@@ -222,6 +223,7 @@ class SemanticsTextEditingStrategy extends DefaultTextEditingStrategy {
     subscriptions.add(
       DomSubscription(domDocument, 'selectionchange', createDomEventListener(handleChange)),
     );
+    addCompositionEventHandlers(activeDomElement);
     preventDefaultForMouseEvents();
   }
 

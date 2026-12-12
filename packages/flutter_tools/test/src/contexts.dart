@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:file/memory.dart';
+import 'package:flutter_tools/src/android/android_builder.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_studio.dart';
 import 'package:flutter_tools/src/android/gradle_utils.dart';
@@ -22,7 +23,19 @@ import 'package:flutter_tools/src/base/template.dart';
 import 'package:flutter_tools/src/base/terminal.dart';
 import 'package:flutter_tools/src/base/time.dart';
 import 'package:flutter_tools/src/base/user_messages.dart';
+import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/build_targets.dart';
 import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/commands/analyze.dart';
+import 'package:flutter_tools/src/commands/assemble.dart';
+import 'package:flutter_tools/src/commands/build.dart';
+import 'package:flutter_tools/src/commands/config.dart';
+import 'package:flutter_tools/src/commands/create.dart';
+import 'package:flutter_tools/src/commands/devices.dart';
+import 'package:flutter_tools/src/commands/install.dart';
+import 'package:flutter_tools/src/commands/logs.dart';
+import 'package:flutter_tools/src/commands/packages.dart';
+import 'package:flutter_tools/src/commands/upgrade.dart';
 import 'package:flutter_tools/src/context/android_context.dart';
 import 'package:flutter_tools/src/context/apple_context.dart';
 import 'package:flutter_tools/src/context/tool_context.dart';
@@ -30,6 +43,7 @@ import 'package:flutter_tools/src/custom_devices/custom_devices_config.dart';
 import 'package:flutter_tools/src/dart/pub.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/doctor.dart';
+import 'package:flutter_tools/src/experimental/extension_build_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/flutter_application_package.dart';
@@ -38,6 +52,7 @@ import 'package:flutter_tools/src/ios/ios_workflow.dart';
 import 'package:flutter_tools/src/ios/plist_parser.dart';
 import 'package:flutter_tools/src/ios/simulators.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
+import 'package:flutter_tools/src/isolated/build_targets.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
 import 'package:flutter_tools/src/macos/cocoapods_validator.dart';
@@ -47,14 +62,17 @@ import 'package:flutter_tools/src/native_assets.dart';
 import 'package:flutter_tools/src/persistent_tool_state.dart';
 import 'package:flutter_tools/src/pre_run_validator.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/reporting/analytics_provider.dart';
 import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/runner/flutter_command.dart';
 import 'package:flutter_tools/src/runner/flutter_command_runner.dart';
 import 'package:flutter_tools/src/runner/local_engine.dart';
 import 'package:flutter_tools/src/template.dart';
 import 'package:flutter_tools/src/version.dart';
+import 'package:flutter_tools/src/windows/visual_studio.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
+import 'android_common.dart';
 import 'fake_process_manager.dart';
 import 'fakes.dart';
 import 'throwing_pub.dart';
@@ -101,7 +119,7 @@ class TestFlutterCommandContext
   /// base instances (such as [fs], [logger], [cache], and [platform]) with
   /// their command context.
   TestFlutterCommandContext.from(
-    TestFlutterCommandContext other, {
+    Object other, {
     Analytics? analytics,
     AndroidContext? androidContext,
     AppleContext? appleContext,
@@ -123,27 +141,104 @@ class TestFlutterCommandContext
     SystemClock? systemClock,
     ToolContext? toolContext,
     UserMessages? userMessages,
-  }) : _analytics = analytics ?? other.analytics,
-       _androidContext = androidContext ?? other._androidContext,
-       _appleContext = appleContext ?? other._appleContext,
-       _cache = cache ?? other.cache,
-       _config = config ?? other.config,
-       _featureFlags = featureFlags ?? other.featureFlags,
-       _fileSystemUtils = fileSystemUtils ?? other._fileSystemUtils,
-       _flutterVersion = flutterVersion ?? other.flutterVersion,
-       _fs = fs ?? other.fs,
-       _logger = logger ?? other.logger,
-       _os = os ?? other.os,
-       _outputPreferences = outputPreferences ?? other.outputPreferences,
-       _platform = platform ?? other.platform,
-       _preRunValidator = preRunValidator ?? other.preRunValidator,
-       _processInfo = processInfo ?? other.processInfo,
-       _projectFactory = projectFactory ?? other.projectFactory,
-       _signals = signals ?? other.signals,
-       _stdio = stdio ?? other.stdio,
-       _systemClock = systemClock ?? other.systemClock,
-       _toolContext = toolContext ?? other._toolContext,
-       _userMessages = userMessages ?? other.userMessages;
+  }) : _analytics =
+           analytics ?? _fromProvider<AnalyticsProvider, Analytics>(other, (p) => p.analytics),
+       _androidContext =
+           androidContext ??
+           (other is TestFlutterCommandContext
+               ? other._androidContext
+               : _fromProvider<AndroidContextProvider, AndroidContext>(
+                   other,
+                   (p) => p.androidContext,
+                 )),
+       _appleContext =
+           appleContext ??
+           (other is TestFlutterCommandContext
+               ? other._appleContext
+               : _fromProvider<AppleContextProvider, AppleContext>(other, (p) => p.appleContext)),
+       _cache =
+           cache ??
+           toolContext?.cache ??
+           _fromProvider<CacheProvider, Cache>(other, (p) => p.cache),
+       _config =
+           config ??
+           toolContext?.config ??
+           _fromProvider<ConfigProvider, Config>(other, (p) => p.config),
+       _featureFlags =
+           featureFlags ??
+           _fromProvider<FeatureFlagsProvider, FeatureFlags>(other, (p) => p.featureFlags),
+       _fileSystemUtils =
+           fileSystemUtils ??
+           toolContext?.fileSystemUtils ??
+           (other is TestFlutterCommandContext
+               ? other._fileSystemUtils
+               : _fromProvider<FileSystemUtilsProvider, FileSystemUtils>(
+                   other,
+                   (p) => p.fileSystemUtils,
+                 )),
+       _flutterVersion =
+           flutterVersion ??
+           toolContext?.flutterVersion ??
+           _fromProvider<FlutterVersionProvider, FlutterVersion>(other, (p) => p.flutterVersion),
+       _fs =
+           fs ??
+           toolContext?.fs ??
+           _fromProvider<FileSystemProvider, FileSystem>(other, (p) => p.fs),
+       _logger =
+           logger ??
+           toolContext?.logger ??
+           _fromProvider<LoggerProvider, Logger>(other, (p) => p.logger),
+       _os =
+           os ??
+           toolContext?.os ??
+           _fromProvider<OperatingSystemUtilsProvider, OperatingSystemUtils>(other, (p) => p.os),
+       _outputPreferences =
+           outputPreferences ??
+           toolContext?.outputPreferences ??
+           _fromProvider<OutputPreferencesProvider, OutputPreferences>(
+             other,
+             (p) => p.outputPreferences,
+           ),
+       _platform =
+           platform ??
+           toolContext?.platform ??
+           _fromProvider<PlatformProvider, Platform>(other, (p) => p.platform),
+       _preRunValidator =
+           preRunValidator ??
+           toolContext?.preRunValidator ??
+           _fromProvider<PreRunValidatorProvider, PreRunValidator>(other, (p) => p.preRunValidator),
+       _processInfo =
+           processInfo ??
+           toolContext?.processInfo ??
+           _fromProvider<ProcessInfoProvider, ProcessInfo>(other, (p) => p.processInfo),
+       _projectFactory =
+           projectFactory ??
+           toolContext?.projectFactory ??
+           _fromProvider<FlutterProjectFactoryProvider, FlutterProjectFactory>(
+             other,
+             (p) => p.projectFactory,
+           ),
+       _signals =
+           signals ??
+           toolContext?.signals ??
+           _fromProvider<SignalsProvider, Signals>(other, (p) => p.signals),
+       _stdio =
+           stdio ??
+           toolContext?.stdio ??
+           _fromProvider<StdioProvider, Stdio>(other, (p) => p.stdio),
+       _systemClock =
+           systemClock ??
+           toolContext?.systemClock ??
+           _fromProvider<SystemClockProvider, SystemClock>(other, (p) => p.systemClock),
+       _toolContext =
+           toolContext ??
+           (other is TestFlutterCommandContext
+               ? other._toolContext
+               : _fromProvider<ToolContextProvider, ToolContext>(other, (p) => p.toolContext)),
+       _userMessages =
+           userMessages ??
+           toolContext?.userMessages ??
+           _fromProvider<UserMessagesProvider, UserMessages>(other, (p) => p.userMessages);
 
   final Analytics? _analytics;
   final AndroidContext? _androidContext;
@@ -221,45 +316,52 @@ class TestFlutterCommandContext
   late final Analytics analytics = _analytics ?? const NoOpAnalytics();
 
   @override
-  late final Cache cache = _cache ?? FakeCache(fileSystem: fs);
+  late final Cache cache = _cache ?? _toolContext?.cache ?? FakeCache(fileSystem: fs);
 
   @override
-  late final Config config = _config ?? FakeConfig();
+  late final Config config = _config ?? _toolContext?.config ?? FakeConfig();
 
   @override
   late final FeatureFlags featureFlags = _featureFlags ?? TestFeatureFlags();
 
   @override
   late final FileSystemUtils fileSystemUtils =
-      _fileSystemUtils ?? FileSystemUtils(fileSystem: fs, platform: platform);
+      _fileSystemUtils ??
+      _toolContext?.fileSystemUtils ??
+      FileSystemUtils(fileSystem: fs, platform: platform);
 
   @override
-  late final FlutterVersion flutterVersion = _flutterVersion ?? FakeFlutterVersion();
+  late final FlutterVersion flutterVersion =
+      _flutterVersion ?? _toolContext?.flutterVersion ?? FakeFlutterVersion();
 
   @override
-  late final FileSystem fs = _fs ?? MemoryFileSystem.test();
+  late final FileSystem fs = _fs ?? _toolContext?.fs ?? MemoryFileSystem.test();
 
   @override
-  late final Logger logger = _logger ?? BufferLogger.test();
+  late final Logger logger = _logger ?? _toolContext?.logger ?? BufferLogger.test();
 
   @override
-  late final OperatingSystemUtils os = _os ?? FakeOperatingSystemUtils();
+  late final OperatingSystemUtils os = _os ?? _toolContext?.os ?? FakeOperatingSystemUtils();
 
   @override
-  late final OutputPreferences outputPreferences = _outputPreferences ?? OutputPreferences.test();
+  late final OutputPreferences outputPreferences =
+      _outputPreferences ?? _toolContext?.outputPreferences ?? OutputPreferences.test();
 
   @override
-  late final Platform platform = _platform ?? FakePlatform();
+  late final Platform platform = _platform ?? _toolContext?.platform ?? FakePlatform();
 
   @override
-  late final PreRunValidator preRunValidator = _preRunValidator ?? const NoOpPreRunValidator();
+  late final PreRunValidator preRunValidator =
+      _preRunValidator ?? _toolContext?.preRunValidator ?? const NoOpPreRunValidator();
 
   @override
-  late final ProcessInfo processInfo = _processInfo ?? ProcessInfo.test(fs);
+  late final ProcessInfo processInfo =
+      _processInfo ?? _toolContext?.processInfo ?? ProcessInfo.test(fs);
 
   @override
   late final FlutterProjectFactory projectFactory =
       _projectFactory ??
+      _toolContext?.projectFactory ??
       FlutterProjectFactory(
         config: config,
         featureFlags: featureFlags,
@@ -271,16 +373,18 @@ class TestFlutterCommandContext
       );
 
   @override
-  late final Signals signals = _signals ?? FakeSignals();
+  late final Signals signals = _signals ?? _toolContext?.signals ?? FakeSignals();
 
   @override
-  late final Stdio stdio = _stdio ?? FakeStdio();
+  late final Stdio stdio = _stdio ?? _toolContext?.stdio ?? FakeStdio();
 
   @override
-  late final SystemClock systemClock = _systemClock ?? const SystemClock();
+  late final SystemClock systemClock =
+      _systemClock ?? _toolContext?.systemClock ?? const SystemClock();
 
   @override
-  late final UserMessages userMessages = _userMessages ?? UserMessages();
+  late final UserMessages userMessages =
+      _userMessages ?? _toolContext?.userMessages ?? UserMessages();
 
   @override
   late final ToolContext toolContext = _toolContext ?? _createToolContext();
@@ -384,7 +488,7 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     super.signals,
     super.stdio,
     super.systemClock,
-    this._templatePathProvider,
+    this._templateLocator,
     this._templateRenderer,
     super.toolContext,
     super.userMessages,
@@ -415,25 +519,26 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
     super.signals,
     super.stdio,
     super.systemClock,
-    TemplatePathProvider? templatePathProvider,
+    TemplateLocator? templateLocator,
     TemplateRenderer? templateRenderer,
     super.toolContext,
     super.userMessages,
   }) : _cocoaPods =
-           cocoaPods ?? _fromProvider<CocoaPodsProvider, CocoaPods>(other, (p) => p.cocoaPods),
+           cocoaPods ??
+           appleContext?.cocoaPods ??
+           _fromProvider<CocoaPodsProvider, CocoaPods>(other, (p) => p.cocoaPods),
        _gradleUtils =
            gradleUtils ??
+           androidContext?.gradleUtils ??
            _fromProvider<GradleUtilsProvider, GradleUtils>(other, (p) => p.gradleUtils),
        _plistParser =
            plistParser ??
+           appleContext?.plistParser ??
            _fromProvider<PlistParserProvider, PlistParser>(other, (p) => p.plistParser),
        _pub = pub ?? _fromProvider<PubProvider, Pub>(other, (p) => p.pub),
-       _templatePathProvider =
-           templatePathProvider ??
-           _fromProvider<TemplatePathProviderProvider, TemplatePathProvider>(
-             other,
-             (p) => p.templatePathProvider,
-           ),
+       _templateLocator =
+           templateLocator ??
+           _fromProvider<TemplateLocatorProvider, TemplateLocator>(other, (p) => p.templateLocator),
        _templateRenderer =
            templateRenderer ??
            _fromProvider<TemplateRendererProvider, TemplateRenderer>(
@@ -446,24 +551,26 @@ class TestPubAndToolingCommandContext extends TestFlutterCommandContext
   final GradleUtils? _gradleUtils;
   final PlistParser? _plistParser;
   final Pub? _pub;
-  final TemplatePathProvider? _templatePathProvider;
+  final TemplateLocator? _templateLocator;
   final TemplateRenderer? _templateRenderer;
 
   @override
-  late final CocoaPods cocoaPods = _cocoaPods ?? FakeCocoaPods();
+  late final CocoaPods cocoaPods = _cocoaPods ?? _appleContext?.cocoaPods ?? FakeCocoaPods();
 
   @override
-  late final GradleUtils gradleUtils = _gradleUtils ?? FakeGradleUtils();
+  late final GradleUtils gradleUtils =
+      _gradleUtils ?? _androidContext?.gradleUtils ?? FakeGradleUtils();
 
   @override
-  late final PlistParser plistParser = _plistParser ?? FakePlistParser();
+  late final PlistParser plistParser =
+      _plistParser ?? _appleContext?.plistParser ?? FakePlistParser();
 
   @override
   late final Pub pub = _pub ?? const ThrowingPub();
 
   @override
-  late final TemplatePathProvider templatePathProvider =
-      _templatePathProvider ?? TemplatePathProvider(flutterRoot: cache.flutterRoot);
+  late final TemplateLocator templateLocator =
+      _templateLocator ?? TemplateLocator(flutterRoot: cache.flutterRoot);
 
   @override
   late final TemplateRenderer templateRenderer =
@@ -570,7 +677,7 @@ class TestPubAndTargetDevicesCommandContext extends TestPubAndToolingCommandCont
     super.signals,
     super.stdio,
     super.systemClock,
-    super.templatePathProvider,
+    super.templateLocator,
     super.templateRenderer,
     super.toolContext,
     super.userMessages,
@@ -603,7 +710,7 @@ class TestPubAndTargetDevicesCommandContext extends TestPubAndToolingCommandCont
     super.signals,
     super.stdio,
     super.systemClock,
-    super.templatePathProvider,
+    super.templateLocator,
     super.templateRenderer,
     super.toolContext,
     super.userMessages,
@@ -663,7 +770,7 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
     super.signals,
     super.stdio,
     super.systemClock,
-    this._templatePathProvider,
+    this._templateLocator,
     this._templateRenderer,
     super.toolContext,
     super.userMessages,
@@ -704,7 +811,7 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
     super.signals,
     super.stdio,
     super.systemClock,
-    TemplatePathProvider? templatePathProvider,
+    TemplateLocator? templateLocator,
     TemplateRenderer? templateRenderer,
     super.toolContext,
     super.userMessages,
@@ -715,12 +822,17 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
              (p) => p.applicationPackageFactory,
            ),
        _artifacts =
-           artifacts ?? _fromProvider<ArtifactsProvider, Artifacts>(other, (p) => p.artifacts),
+           artifacts ??
+           toolContext?.artifacts ??
+           _fromProvider<ArtifactsProvider, Artifacts>(other, (p) => p.artifacts),
        _botDetector =
            botDetector ??
+           toolContext?.botDetector ??
            _fromProvider<BotDetectorProvider, BotDetector>(other, (p) => p.botDetector),
        _cocoaPods =
-           cocoaPods ?? _fromProvider<CocoaPodsProvider, CocoaPods>(other, (p) => p.cocoaPods),
+           cocoaPods ??
+           appleContext?.cocoaPods ??
+           _fromProvider<CocoaPodsProvider, CocoaPods>(other, (p) => p.cocoaPods),
        _deviceManager =
            deviceManager ??
            _fromProvider<DeviceManagerProvider, DeviceManager>(other, (p) => p.deviceManager),
@@ -739,29 +851,31 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
            ),
        _gradleUtils =
            gradleUtils ??
+           androidContext?.gradleUtils ??
            _fromProvider<GradleUtilsProvider, GradleUtils>(other, (p) => p.gradleUtils),
        _localEngineLocator =
            localEngineLocator ??
+           toolContext?.localEngineLocator ??
            _fromProvider<LocalEngineLocatorProvider, LocalEngineLocator>(
              other,
              (p) => p.localEngineLocator,
            ),
        _plistParser =
            plistParser ??
+           appleContext?.plistParser ??
            _fromProvider<PlistParserProvider, PlistParser>(other, (p) => p.plistParser),
        _processManager =
            processManager ??
+           toolContext?.processManager ??
            _fromProvider<ProcessManagerProvider, ProcessManager>(other, (p) => p.processManager),
        _pub = pub ?? _fromProvider<PubProvider, Pub>(other, (p) => p.pub),
        _shutdownHooks =
            shutdownHooks ??
+           toolContext?.shutdownHooks ??
            _fromProvider<ShutdownHooksProvider, ShutdownHooks>(other, (p) => p.shutdownHooks),
-       _templatePathProvider =
-           templatePathProvider ??
-           _fromProvider<TemplatePathProviderProvider, TemplatePathProvider>(
-             other,
-             (p) => p.templatePathProvider,
-           ),
+       _templateLocator =
+           templateLocator ??
+           _fromProvider<TemplateLocatorProvider, TemplateLocator>(other, (p) => p.templateLocator),
        _templateRenderer =
            templateRenderer ??
            _fromProvider<TemplateRendererProvider, TemplateRenderer>(
@@ -784,7 +898,7 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
   final ProcessManager? _processManager;
   final Pub? _pub;
   final ShutdownHooks? _shutdownHooks;
-  final TemplatePathProvider? _templatePathProvider;
+  final TemplateLocator? _templateLocator;
   final TemplateRenderer? _templateRenderer;
 
   @override
@@ -793,22 +907,23 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
       FlutterApplicationPackageFactory(
         androidSdkBuilder: () => androidContext.androidSdk,
         plistParserBuilder: () => plistParser,
-        templatePathProvider: templatePathProvider,
+        templateLocator: templateLocator,
         toolContext: toolContext,
       );
 
   @override
-  late final Artifacts artifacts = switch (_artifacts) {
+  late final Artifacts artifacts = switch (_artifacts ?? _toolContext?.artifacts) {
     final DeferredArtifacts deferredArtifacts => deferredArtifacts,
     final Artifacts providedArtifacts => DeferredArtifacts(providedArtifacts),
     null => DeferredArtifacts(FakeArtifacts(fileSystem: fs)),
   };
 
   @override
-  late final BotDetector botDetector = _botDetector ?? const FakeBotDetector(false);
+  late final BotDetector botDetector =
+      _botDetector ?? _toolContext?.botDetector ?? const FakeBotDetector(false);
 
   @override
-  late final CocoaPods cocoaPods = _cocoaPods ?? FakeCocoaPods();
+  late final CocoaPods cocoaPods = _cocoaPods ?? _appleContext?.cocoaPods ?? FakeCocoaPods();
 
   @override
   late final DeviceManager deviceManager = _deviceManager ?? FakeDeviceManager();
@@ -823,11 +938,13 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
   late final ExtensionManager extensionManager = _extensionManager ?? FakeExtensionManager();
 
   @override
-  late final GradleUtils gradleUtils = _gradleUtils ?? FakeGradleUtils();
+  late final GradleUtils gradleUtils =
+      _gradleUtils ?? _androidContext?.gradleUtils ?? FakeGradleUtils();
 
   @override
   late final LocalEngineLocator localEngineLocator =
       _localEngineLocator ??
+      _toolContext?.localEngineLocator ??
       LocalEngineLocator(
         fileSystem: fs,
         flutterRoot: cache.flutterRoot,
@@ -837,22 +954,713 @@ class TestFlutterCommandRunnerContext extends TestFlutterCommandContext
       );
 
   @override
-  late final PlistParser plistParser = _plistParser ?? FakePlistParser();
+  late final PlistParser plistParser =
+      _plistParser ?? _appleContext?.plistParser ?? FakePlistParser();
 
   @override
-  late final ProcessManager processManager = _processManager ?? FakeProcessManager.empty();
+  late final ProcessManager processManager =
+      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
 
   @override
   late final Pub pub = _pub ?? const ThrowingPub();
 
   @override
-  late final ShutdownHooks shutdownHooks = _shutdownHooks ?? ShutdownHooks();
+  late final ShutdownHooks shutdownHooks =
+      _shutdownHooks ?? _toolContext?.shutdownHooks ?? ShutdownHooks();
 
   @override
-  late final TemplatePathProvider templatePathProvider =
-      _templatePathProvider ?? TemplatePathProvider(flutterRoot: cache.flutterRoot);
+  late final TemplateLocator templateLocator =
+      _templateLocator ?? TemplateLocator(flutterRoot: cache.flutterRoot);
 
   @override
   late final TemplateRenderer templateRenderer =
       _templateRenderer ?? const MustacheTemplateRenderer();
+}
+
+/// Shared strict test context for [AnalyzeCommand].
+class TestAnalyzeCommandContext extends TestPubAndToolingCommandContext
+    implements AnalyzeCommandContext {
+  TestAnalyzeCommandContext({
+    this._androidBuilder,
+    this._artifacts,
+    this._botDetector,
+    this._processManager,
+    this._terminal,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.cocoaPods,
+    super.config,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.gradleUtils,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.plistParser,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.pub,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.templateLocator,
+    super.templateRenderer,
+    super.toolContext,
+    super.userMessages,
+  });
+
+  final AndroidBuilder? _androidBuilder;
+  final Artifacts? _artifacts;
+  final BotDetector? _botDetector;
+  final ProcessManager? _processManager;
+  final AnsiTerminal? _terminal;
+
+  @override
+  AndroidBuilder get androidBuilder =>
+      _androidBuilder ?? (throw UnimplementedError('androidBuilder'));
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? _toolContext?.artifacts ?? Artifacts.test();
+
+  @override
+  late final BotDetector botDetector =
+      _botDetector ?? _toolContext?.botDetector ?? const FakeBotDetector(false);
+
+  @override
+  late final ProcessManager processManager =
+      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final AnsiTerminal terminal =
+      _terminal ?? _toolContext?.terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
+}
+
+/// Shared strict test context for [ConfigCommand].
+class TestConfigCommandContext extends TestFlutterCommandContext implements ConfigCommandContext {
+  TestConfigCommandContext({
+    AndroidSdk? androidSdk,
+    AndroidSdkLocator? androidSdkLocator,
+    AndroidStudio? androidStudio,
+    AndroidStudioLocator? androidStudioLocator,
+    this._extensionManager,
+    Java? java,
+    JavaLocator? javaLocator,
+    this._processManager,
+    this._processUtils,
+    this._terminal,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.config,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.toolContext,
+    super.userMessages,
+  }) : assert(
+         androidSdk == null || androidSdkLocator == null,
+         'Cannot provide both androidSdk and androidSdkLocator.',
+       ),
+       assert(
+         androidStudio == null || androidStudioLocator == null,
+         'Cannot provide both androidStudio and androidStudioLocator.',
+       ),
+       assert(java == null || javaLocator == null, 'Cannot provide both java and javaLocator.'),
+       _androidSdk = androidSdk,
+       _androidSdkLocator = androidSdkLocator,
+       _androidStudio = androidStudio,
+       _androidStudioLocator = androidStudioLocator,
+       _java = java,
+       _javaLocator = javaLocator;
+
+  final AndroidSdk? _androidSdk;
+  final AndroidSdkLocator? _androidSdkLocator;
+  final AndroidStudio? _androidStudio;
+  final AndroidStudioLocator? _androidStudioLocator;
+  final ExtensionManager? _extensionManager;
+  final Java? _java;
+  final JavaLocator? _javaLocator;
+  final ProcessManager? _processManager;
+  final ProcessUtils? _processUtils;
+  final AnsiTerminal? _terminal;
+
+  @override
+  late final AndroidSdkLocator androidSdkLocator =
+      _androidSdkLocator ??
+      (_androidSdk != null
+          ? AndroidSdkLocator.fixed(_androidSdk)
+          : _androidContext != null
+          ? AndroidSdkLocator(() => _androidContext.androidSdk)
+          : const AndroidSdkLocator.fixed(null));
+
+  @override
+  late final AndroidStudioLocator androidStudioLocator =
+      _androidStudioLocator ??
+      (_androidStudio != null
+          ? AndroidStudioLocator.fixed(_androidStudio)
+          : _androidContext != null
+          ? AndroidStudioLocator(() => _androidContext.androidStudio)
+          : const AndroidStudioLocator.fixed(null));
+
+  @override
+  late final ExtensionManager extensionManager = _extensionManager ?? FakeExtensionManager();
+
+  @override
+  late final JavaLocator javaLocator =
+      _javaLocator ??
+      (_java != null
+          ? JavaLocator.fixed(_java)
+          : _androidContext != null
+          ? JavaLocator(() => _androidContext.java)
+          : const JavaLocator.fixed(null));
+
+  @override
+  late final ProcessManager processManager =
+      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final ProcessUtils processUtils =
+      _processUtils ??
+      _toolContext?.processUtils ??
+      ProcessUtils(processManager: processManager, logger: logger);
+
+  @override
+  late final AnsiTerminal terminal =
+      _terminal ?? _toolContext?.terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
+}
+
+/// Shared strict test context for [CreateCommand].
+class TestCreateCommandContext extends TestPubAndToolingCommandContext
+    implements CreateCommandContext {
+  TestCreateCommandContext({
+    Java? java,
+    JavaLocator? javaLocator,
+    this._processManager,
+    this._terminal,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.cocoaPods,
+    super.config,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.gradleUtils,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.plistParser,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.pub,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.templateLocator,
+    super.templateRenderer,
+    super.toolContext,
+    super.userMessages,
+  }) : assert(java == null || javaLocator == null, 'Cannot provide both java and javaLocator.'),
+       _java = java,
+       _javaLocator = javaLocator;
+
+  final Java? _java;
+  final JavaLocator? _javaLocator;
+  final ProcessManager? _processManager;
+  final AnsiTerminal? _terminal;
+
+  @override
+  late final JavaLocator javaLocator =
+      _javaLocator ??
+      (_java != null
+          ? JavaLocator.fixed(_java)
+          : _androidContext != null
+          ? JavaLocator(() => _androidContext.java)
+          : const JavaLocator.fixed(null));
+
+  @override
+  late final ProcessManager processManager =
+      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final AnsiTerminal terminal =
+      _terminal ?? _toolContext?.terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
+}
+
+/// Shared strict test context for [DevicesCommand].
+class TestDevicesCommandContext extends TestTargetDevicesCommandContext
+    implements DevicesCommandContext {
+  TestDevicesCommandContext({
+    this._terminal,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.config,
+    super.deviceManager,
+    super.doctor,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.toolContext,
+    super.userMessages,
+  });
+
+  final AnsiTerminal? _terminal;
+
+  @override
+  late final AnsiTerminal terminal =
+      _terminal ?? _toolContext?.terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
+}
+
+/// Shared strict test context for [InstallCommand].
+class TestInstallCommandContext extends TestTargetDevicesCommandContext
+    implements InstallCommandContext {
+  TestInstallCommandContext({
+    required this.applicationPackageFactory,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.config,
+    super.deviceManager,
+    super.doctor,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.toolContext,
+    super.userMessages,
+  });
+
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+}
+
+/// Shared strict test context for [LogsCommand].
+class TestLogsCommandContext extends TestTargetDevicesCommandContext implements LogsCommandContext {
+  TestLogsCommandContext({
+    required this.applicationPackageFactory,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.config,
+    super.deviceManager,
+    super.doctor,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.toolContext,
+    super.userMessages,
+  });
+
+  @override
+  final ApplicationPackageFactory applicationPackageFactory;
+}
+
+/// Shared strict test context for [PackagesCommand].
+class TestPackagesCommandContext extends TestPubAndToolingCommandContext
+    implements PackagesCommandContext {
+  TestPackagesCommandContext({
+    this._artifacts,
+    this._botDetector,
+    this._buildSystem,
+    this._processManager,
+    Pub? pub,
+    this._terminal,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.cocoaPods,
+    super.config,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.gradleUtils,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.plistParser,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.templateLocator,
+    super.templateRenderer,
+    super.toolContext,
+    super.userMessages,
+  }) : _pubOverride = pub;
+
+  final Artifacts? _artifacts;
+  final BotDetector? _botDetector;
+  final BuildSystem? _buildSystem;
+  final ProcessManager? _processManager;
+  final Pub? _pubOverride;
+  final AnsiTerminal? _terminal;
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? _toolContext?.artifacts ?? Artifacts.test();
+
+  @override
+  late final BotDetector botDetector =
+      _botDetector ?? _toolContext?.botDetector ?? const FakeBotDetector(false);
+
+  @override
+  late final BuildSystem buildSystem = _buildSystem ?? FakeBuildSystem();
+
+  @override
+  late final ProcessManager processManager =
+      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
+
+  late final Pub _resolvedPub =
+      _pubOverride ?? Pub(featureFlags: featureFlags, toolContext: toolContext);
+
+  @override
+  Pub get pub => _resolvedPub;
+
+  @override
+  late final AnsiTerminal terminal =
+      _terminal ?? _toolContext?.terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
+}
+
+/// Shared strict test context for [UpgradeCommand].
+class TestUpgradeCommandContext extends TestFlutterCommandContext implements UpgradeCommandContext {
+  TestUpgradeCommandContext({
+    this._git,
+    this._persistentToolState,
+    this._processUtils,
+    this._pub,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.config,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.toolContext,
+    super.userMessages,
+  });
+
+  final Git? _git;
+  final PersistentToolState? _persistentToolState;
+  final ProcessUtils? _processUtils;
+  final Pub? _pub;
+
+  @override
+  late final Git git =
+      _git ?? _toolContext?.git ?? Git(runProcessWith: processUtils, currentPlatform: platform);
+
+  @override
+  late final PersistentToolState persistentToolState =
+      _persistentToolState ??
+      _toolContext?.persistentToolState ??
+      PersistentToolState.test(directory: fs.systemTempDirectory, logger: logger);
+
+  @override
+  late final ProcessUtils processUtils =
+      _processUtils ??
+      _toolContext?.processUtils ??
+      ProcessUtils(
+        processManager: _toolContext?.processManager ?? FakeProcessManager.empty(),
+        logger: logger,
+      );
+
+  @override
+  late final Pub pub = _pub ?? const ThrowingPub();
+}
+
+/// Shared strict test context for [AssembleCommand].
+class TestAssembleCommandContext extends TestFlutterCommandContext
+    implements AssembleCommandContext {
+  TestAssembleCommandContext({
+    AndroidSdk? androidSdk,
+    AndroidSdkLocator? androidSdkLocator,
+    this._artifacts,
+    this._buildSystem,
+    this._extensionBuildManager,
+    this._processManager,
+    this._visualStudio,
+    this._xcode,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.config,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.toolContext,
+    super.userMessages,
+  }) : assert(
+         androidSdk == null || androidSdkLocator == null,
+         'Cannot provide both androidSdk and androidSdkLocator.',
+       ),
+       _androidSdk = androidSdk,
+       _androidSdkLocator = androidSdkLocator;
+
+  final AndroidSdk? _androidSdk;
+  final AndroidSdkLocator? _androidSdkLocator;
+  final Artifacts? _artifacts;
+  final BuildSystem? _buildSystem;
+  final ExtensionBuildManager? _extensionBuildManager;
+  final ProcessManager? _processManager;
+  final VisualStudio? _visualStudio;
+  final Xcode? _xcode;
+
+  @override
+  late final AndroidSdkLocator androidSdkLocator =
+      _androidSdkLocator ??
+      (_androidSdk != null
+          ? AndroidSdkLocator.fixed(_androidSdk)
+          : _androidContext != null
+          ? AndroidSdkLocator(() => _androidContext.androidSdk)
+          : const AndroidSdkLocator.fixed(null));
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? _toolContext?.artifacts ?? Artifacts.test();
+
+  @override
+  late final BuildSystem buildSystem = _buildSystem ?? FakeBuildSystem();
+
+  @override
+  late final ExtensionBuildManager extensionBuildManager =
+      _extensionBuildManager ??
+      ExtensionBuildManager(
+        extensionManager: FakeExtensionManager(),
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+
+  @override
+  late final ProcessManager processManager =
+      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final VisualStudio visualStudio = _visualStudio ?? VisualStudio(toolContext: toolContext);
+
+  @override
+  late final Xcode xcode = _xcode ?? _appleContext?.xcode ?? FakeXcode();
+}
+
+/// Shared strict test context for [BuildCommand] and all of its subcommands.
+class TestBuildCommandContext extends TestPubAndToolingCommandContext
+    implements BuildCommandContext {
+  TestBuildCommandContext({
+    this._androidBuilder,
+    AndroidSdk? androidSdk,
+    AndroidSdkLocator? androidSdkLocator,
+    this._applicationPackageFactory,
+    this._artifacts,
+    this._botDetector,
+    this._buildSystem,
+    this._buildTargets,
+    this._extensionBuildManager,
+    this._processManager,
+    this._processUtils,
+    this._terminal,
+    this._visualStudio,
+    this._xcode,
+    this._xcodeProjectInterpreter,
+    super.analytics,
+    super.androidContext,
+    super.appleContext,
+    super.cache,
+    super.cocoaPods,
+    super.config,
+    super.featureFlags,
+    super.fileSystemUtils,
+    super.flutterVersion,
+    super.fs,
+    super.gradleUtils,
+    super.logger,
+    super.os,
+    super.outputPreferences,
+    super.platform,
+    super.plistParser,
+    super.preRunValidator,
+    super.processInfo,
+    super.projectFactory,
+    super.pub,
+    super.signals,
+    super.stdio,
+    super.systemClock,
+    super.templateLocator,
+    super.templateRenderer,
+    super.toolContext,
+    super.userMessages,
+  }) : assert(
+         androidSdk == null || androidSdkLocator == null,
+         'Cannot provide both androidSdk and androidSdkLocator.',
+       ),
+       _androidSdk = androidSdk,
+       _androidSdkLocator = androidSdkLocator;
+
+  final AndroidBuilder? _androidBuilder;
+  final AndroidSdk? _androidSdk;
+  final AndroidSdkLocator? _androidSdkLocator;
+  final ApplicationPackageFactory? _applicationPackageFactory;
+  final Artifacts? _artifacts;
+  final BotDetector? _botDetector;
+  final BuildSystem? _buildSystem;
+  final BuildTargets? _buildTargets;
+  final ExtensionBuildManager? _extensionBuildManager;
+  final ProcessManager? _processManager;
+  final ProcessUtils? _processUtils;
+  final AnsiTerminal? _terminal;
+  final VisualStudio? _visualStudio;
+  final Xcode? _xcode;
+  final XcodeProjectInterpreter? _xcodeProjectInterpreter;
+
+  @override
+  late final AndroidBuilder androidBuilder = _androidBuilder ?? FakeAndroidBuilder();
+
+  @override
+  late final AndroidSdkLocator androidSdkLocator =
+      _androidSdkLocator ??
+      (_androidSdk != null
+          ? AndroidSdkLocator.fixed(_androidSdk)
+          : _androidContext != null
+          ? AndroidSdkLocator(() => _androidContext.androidSdk)
+          : const AndroidSdkLocator.fixed(null));
+
+  @override
+  late final ApplicationPackageFactory applicationPackageFactory =
+      _applicationPackageFactory ??
+      FlutterApplicationPackageFactory(
+        androidSdkBuilder: () => androidContext.androidSdk,
+        plistParserBuilder: () => plistParser,
+        templateLocator: templateLocator,
+        toolContext: toolContext,
+      );
+
+  @override
+  late final Artifacts artifacts = _artifacts ?? _toolContext?.artifacts ?? Artifacts.test();
+
+  @override
+  late final BotDetector botDetector =
+      _botDetector ?? _toolContext?.botDetector ?? const FakeBotDetector(false);
+
+  @override
+  late final BuildSystem buildSystem = _buildSystem ?? FakeBuildSystem();
+
+  @override
+  late final BuildTargets buildTargets = _buildTargets ?? const BuildTargetsImpl();
+
+  @override
+  late final ExtensionBuildManager extensionBuildManager =
+      _extensionBuildManager ??
+      ExtensionBuildManager(
+        extensionManager: FakeExtensionManager(),
+        featureFlags: featureFlags,
+        logger: logger,
+      );
+
+  @override
+  late final ProcessManager processManager =
+      _processManager ?? _toolContext?.processManager ?? FakeProcessManager.empty();
+
+  @override
+  late final ProcessUtils processUtils =
+      _processUtils ??
+      _toolContext?.processUtils ??
+      ProcessUtils(processManager: processManager, logger: logger);
+
+  @override
+  late final AnsiTerminal terminal =
+      _terminal ?? _toolContext?.terminal ?? AnsiTerminal(platform: platform, stdio: stdio);
+
+  @override
+  late final VisualStudio visualStudio = _visualStudio ?? VisualStudio(toolContext: toolContext);
+
+  @override
+  late final Xcode xcode = _xcode ?? _appleContext?.xcode ?? FakeXcode();
+
+  @override
+  late final XcodeProjectInterpreter xcodeProjectInterpreter =
+      _xcodeProjectInterpreter ??
+      _appleContext?.xcodeProjectInterpreter ??
+      FakeXcodeProjectInterpreter();
 }

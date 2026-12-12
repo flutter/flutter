@@ -19,8 +19,8 @@ dependencies:
   archive: 3.6.1
   args: 2.7.0
   dap_adapters: 1.1.0
-  dds: 5.4.0
-  dwds: 27.2.1
+  dds: 6.0.0
+  dwds: 28.0.0
   code_builder: 4.13.0
   collection: 1.19.1
   completion: 1.0.2
@@ -34,7 +34,7 @@ dependencies:
   flutter_tools_extension_linux_prototype:
     path: packages/flutter_tools_extension_linux_prototype
   flutter_template_images: 5.0.0
-  html: 0.15.7
+  html: 0.15.8
   http: 1.6.0
   intl: 0.20.3
   meta: 1.19.0
@@ -48,7 +48,7 @@ dependencies:
   webkit_inspection_protocol: 1.2.1
   xml: 6.6.1
   yaml: 3.1.4
-  native_stack_traces: 0.6.1
+  native_stack_traces: 0.7.3
   shelf: 1.4.3
   vm_snapshot_analysis: 0.7.6
   uuid: 4.7.0
@@ -97,7 +97,7 @@ dependencies:
   csslib: 1.0.2
   dap: 1.4.0
   dds_service_extensions: 2.1.0
-  devtools_shared: 13.1.0
+  devtools_shared: 15.0.0
   dtd: 4.0.0
   extension_discovery: 2.1.1
   fixnum: 1.1.1
@@ -115,7 +115,7 @@ dependencies:
   source_maps: 0.10.14
   source_span: 1.10.2
   sprintf: 7.0.0
-  sse: 4.2.0
+  sse: 5.0.0
   string_scanner: 1.4.1
   sync_http: 0.3.2
   term_glyph: 1.2.2
@@ -138,4 +138,4 @@ dartdoc:
   # Exclude this package from the hosted API docs.
   nodoc: true
 
-# PUBSPEC CHECKSUM: 5gslep
+# PUBSPEC CHECKSUM: 5miols

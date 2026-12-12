@@ -210,11 +210,25 @@ vk::ImageView TextureVK::GetRenderTargetView(uint32_t mip_level,
   return source_->GetRenderTargetView(mip_level, array_layer);
 }
 
-void TextureVK::SetCachedFrameData(const FramebufferAndRenderPass& data,
-                                   SampleCount sample_count,
-                                   uint32_t mip_level,
-                                   uint32_t slice) {
-  source_->SetCachedFrameData(data, sample_count, mip_level, slice);
+void TextureVK::SetCachedFrameData(
+    const FramebufferAndRenderPass& data,
+    SampleCount sample_count,
+    uint32_t mip_level,
+    uint32_t slice,
+    const RenderPassDescriptionVK& description,
+    const FramebufferAttachmentsVK& attachments) {
+  source_->SetCachedFrameData(data, sample_count, mip_level, slice, description,
+                              attachments);
+}
+
+FramebufferAndRenderPass TextureVK::GetCachedFrameData(
+    SampleCount sample_count,
+    uint32_t mip_level,
+    uint32_t slice,
+    const RenderPassDescriptionVK& description,
+    const FramebufferAttachmentsVK& attachments) const {
+  return source_->GetCachedFrameData(sample_count, mip_level, slice,
+                                     description, attachments);
 }
 
 FramebufferAndRenderPass TextureVK::GetCachedFrameData(SampleCount sample_count,

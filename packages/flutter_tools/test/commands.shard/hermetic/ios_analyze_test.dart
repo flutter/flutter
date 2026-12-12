@@ -20,8 +20,8 @@ import 'package:flutter_tools/src/project_validator.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
-import '../../src/fakes.dart';
 import '../../src/test_flutter_command_runner.dart';
 
 void main() {
@@ -45,7 +45,7 @@ void main() {
       command = AnalyzeCommand(
         allProjectValidators: <ProjectValidator>[],
         suppressAnalytics: true,
-        toolContext: FakeToolContext(
+        context: TestAnalyzeCommandContext(
           artifacts: Artifacts.test(),
           fs: fileSystem,
           logger: logger,

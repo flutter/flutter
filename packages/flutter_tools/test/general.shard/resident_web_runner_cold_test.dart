@@ -59,7 +59,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -97,7 +97,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -141,7 +141,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -177,7 +177,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -212,7 +212,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(
@@ -250,7 +250,7 @@ name: my_app
       applicationPackageFactory: FlutterApplicationPackageFactory(
         androidSdkBuilder: () => null,
         plistParserBuilder: FakePlistParser.new,
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       ),
       assetBundleFactory: AssetBundleFactory.defaultInstance(

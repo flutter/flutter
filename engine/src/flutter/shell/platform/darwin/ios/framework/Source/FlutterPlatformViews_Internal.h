@@ -16,6 +16,8 @@
 
 @class FlutterPlatformViewsController;
 
+NS_ASSUME_NONNULL_BEGIN
+
 // A UIView that acts as a clipping mask for the |ChildClippingView|.
 //
 // On the [UIView drawRect:] method, this view performs a series of clipping operations and sets the
@@ -118,11 +120,12 @@
 //
 // Note: if the implementation of UIVisualEffectView changes in a way that affects the
 // implementation in `PlatformViewFilter`, this method will return nil.
-- (instancetype)initWithFrame:(CGRect)frame
-                   blurRadius:(CGFloat)blurRadius
-                 cornerRadius:(CGFloat)cornerRadius
-        isRoundedSuperellipse:(BOOL)isRoundedSuperellipse
-             visualEffectView:(UIVisualEffectView*)visualEffectView NS_DESIGNATED_INITIALIZER;
+- (nullable instancetype)initWithFrame:(CGRect)frame
+                            blurRadius:(CGFloat)blurRadius
+                          cornerRadius:(CGFloat)cornerRadius
+                 isRoundedSuperellipse:(BOOL)isRoundedSuperellipse
+                      visualEffectView:(UIVisualEffectView*)visualEffectView
+    NS_DESIGNATED_INITIALIZER;
 
 @end
 
@@ -155,10 +158,10 @@
 - (void)blockGesture;
 
 // Get embedded view
-- (UIView*)embeddedView;
+- (nullable UIView*)embeddedView;
 
 // Sets flutterAccessibilityContainer as this view's accessibilityContainer.
-@property(nonatomic, retain) id flutterAccessibilityContainer;
+@property(nonatomic, retain, nullable) id flutterAccessibilityContainer;
 @property(nonatomic, readonly) FlutterPlatformViewGestureRecognizersBlockingPolicy blockingPolicy;
 @end
 
@@ -186,7 +189,7 @@
 /// cases, so that the platform view is composited in the next frame that includes it:
 /// * when the platform view is removed from the Flutter view
 /// * when the Flutter view changes
-@property(nonatomic, strong) FlutterPlatformViewLayer* lastCompositedLayer;
+@property(nonatomic, strong, nullable) FlutterPlatformViewLayer* lastCompositedLayer;
 
 @end
 
@@ -214,7 +217,7 @@
 @property(nonatomic) UIGestureRecognizer* forwardingRecognizer;
 
 - (instancetype)initWithTarget:(id)target
-                        action:(SEL)action
+                        action:(nullable SEL)action
           forwardingRecognizer:(UIGestureRecognizer*)forwardingRecognizer;
 @end
 
@@ -230,16 +233,10 @@
 // directly to the FlutterView.
 @interface ForwardingGestureRecognizer : UIGestureRecognizer <UIGestureRecognizerDelegate>
 - (instancetype)initWithTarget:(id)target
-       platformViewsController:(FlutterPlatformViewsController*)platformViewsController;
+       platformViewsController:(nullable FlutterPlatformViewsController*)platformViewsController;
 - (ForwardingGestureRecognizer*)recreateRecognizerWithTarget:(id)target;
 @end
 
-@interface PendingRRectClip : NSObject
-@property(nonatomic) CGFloat topLeftRadius;
-@property(nonatomic) CGFloat topRightRadius;
-@property(nonatomic) CGFloat bottomRightRadius;
-@property(nonatomic) CGFloat bottomLeftRadius;
-@property(nonatomic) BOOL isRoundedSuperellipse;
-@end
+NS_ASSUME_NONNULL_END
 
 #endif  // FLUTTER_SHELL_PLATFORM_DARWIN_IOS_FRAMEWORK_SOURCE_FLUTTERPLATFORMVIEWS_INTERNAL_H_

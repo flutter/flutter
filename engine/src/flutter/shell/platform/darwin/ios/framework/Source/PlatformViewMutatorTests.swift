@@ -8,7 +8,6 @@ import UIKit
 @testable import InternalFlutterSwift
 
 // The Swift names of the types under test that are still implemented in Objective-C.
-private typealias PlatformViewMutator = FlutterPlatformViewMutator
 private typealias PlatformViewInfo = FlutterPlatformViewInfo
 private typealias PlatformViewLayer = FlutterPlatformViewLayer
 private typealias PlatformViewMutationInfo = FlutterPlatformViewMutationInfo
@@ -165,7 +164,7 @@ private func breakPlatformViewFilter() -> Bool {
     let layer = PlatformViewLayer(
       viewId: 0, boundingRect: boundingRect, size: boundingRect.size, mutations: mutations)
     mutator.apply(
-      layer, toPlatformView: views.info, flutterView: attached ? views.flutterView : nil,
+      layer, to: views.info, flutterView: attached ? views.flutterView : nil,
       devicePixelRatio: devicePixelRatio)
   }
 
