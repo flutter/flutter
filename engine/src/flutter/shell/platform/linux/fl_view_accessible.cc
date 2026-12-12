@@ -294,6 +294,7 @@ void fl_view_accessible_handle_update_semantics(
                                           node->text_selection_extent);
     fl_accessible_node_set_text_direction(atk_node, node->text_direction);
     fl_accessible_node_set_heading_level(atk_node, node->heading_level);
+    fl_accessible_node_set_identifier(atk_node, node->identifier);
 
     FlValue* children = fl_value_new_int32_list(
         node->children_in_traversal_order, node->child_count);

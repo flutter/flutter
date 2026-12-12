@@ -176,6 +176,16 @@ void fl_accessible_node_set_heading_level(FlAccessibleNode* node,
                                           int32_t heading_level);
 
 /**
+ * fl_accessible_node_set_identifier:
+ * @node: an #FlAccessibleNode.
+ * @identifier: (allow-none): an identifier for this node, or %NULL.
+ *
+ * Sets the identifier of this node, used by test automation tools.
+ */
+void fl_accessible_node_set_identifier(FlAccessibleNode* node,
+                                       const gchar* identifier);
+
+/**
  * fl_accessible_node_perform_action:
  * @node: an #FlAccessibleNode.
  * @action: the action being dispatched.
