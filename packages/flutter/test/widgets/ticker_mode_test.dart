@@ -461,6 +461,126 @@ void main() {
     expect(notifiedValues.last.forceFrames, isTrue);
   });
 
+  testWidgets('TickerMode.getValuesNotifier keeps ChangeNotifier listener semantics', (
+    WidgetTester tester,
+  ) async {
+    late ValueListenable<TickerModeData> notifier;
+    Widget build(bool enabled) => TickerMode(
+      enabled: enabled,
+      child: Builder(
+        builder: (BuildContext context) {
+          notifier = TickerMode.getValuesNotifier(context);
+          return Container();
+        },
+      ),
+    );
+    await tester.pumpWidget(build(true));
+
+    final calls = <String>[];
+    void twice() => calls.add('twice');
+    void removed() => calls.add('removed');
+    void added() => calls.add('added');
+    void remover() {
+      calls.add('remover');
+      notifier.removeListener(removed);
+      notifier.addListener(added);
+    }
+
+    void thrower() {
+      calls.add('thrower');
+      throw StateError('listener failure');
+    }
+
+    void last() => calls.add('last');
+
+    notifier.addListener(twice);
+    notifier.addListener(twice);
+    notifier.addListener(remover);
+    notifier.addListener(removed);
+    notifier.addListener(thrower);
+    notifier.addListener(last);
+
+    await tester.pumpWidget(build(false));
+    expect(tester.takeException(), isStateError);
+    expect(calls, <String>['twice', 'twice', 'remover', 'thrower', 'last']);
+
+    calls.clear();
+    notifier.removeListener(twice);
+    notifier.removeListener(remover);
+    notifier.removeListener(thrower);
+    await tester.pumpWidget(build(true));
+    expect(calls, <String>['twice', 'last', 'added']);
+
+    calls.clear();
+    notifier.removeListener(twice);
+    notifier.removeListener(twice);
+    notifier.removeListener(last);
+    notifier.removeListener(added);
+    await tester.pumpWidget(build(false));
+    expect(calls, isEmpty);
+
+    // A listener registered twice that removes itself, compared with ValueNotifier.
+    Future<List<String>> selfRemoval(Listenable listenable, Future<void> Function() notify) async {
+      final selfCalls = <String>[];
+      void self() {
+        selfCalls.add('self');
+        listenable.removeListener(self);
+      }
+
+      listenable
+        ..addListener(self)
+        ..addListener(self);
+      await notify();
+      await notify();
+      return selfCalls;
+    }
+
+    final valueNotifier = ValueNotifier<int>(0);
+    addTearDown(valueNotifier.dispose);
+    final List<String> expected = await selfRemoval(valueNotifier, () async {
+      valueNotifier.value++;
+    });
+    var enabled = false;
+    final List<String> actual = await selfRemoval(notifier, () {
+      enabled = !enabled;
+      return tester.pumpWidget(build(enabled));
+    });
+    expect(actual, expected);
+    expect(actual, isNotEmpty);
+  });
+
+  testWidgets('Disposing many tickers under one TickerMode unregisters all of them', (
+    WidgetTester tester,
+  ) async {
+    var ticks = 0;
+    Widget build(int count, {bool enabled = true}) => TickerMode(
+      enabled: enabled,
+      child: Column(
+        children: <Widget>[
+          for (var i = 0; i < count; i++)
+            _TickingWidget(key: ValueKey<int>(i), onTick: i == 0 ? () => ticks++ : null),
+        ],
+      ),
+    );
+    await tester.pumpWidget(build(50));
+    final _TickingWidgetState survivor = tester.state(find.byKey(const ValueKey<int>(0)));
+
+    await tester.pumpWidget(build(1));
+    expect(find.byType(_TickingWidget), findsOneWidget);
+    expect(tester.state(find.byKey(const ValueKey<int>(0))), same(survivor));
+
+    await tester.pumpWidget(build(1, enabled: false));
+    expect(survivor.ticker.muted, isTrue);
+    ticks = 0;
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(ticks, 0);
+
+    await tester.pumpWidget(build(1));
+    expect(survivor.ticker.muted, isFalse);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(ticks, greaterThan(0));
+  });
+
   test('TickerModeData equality works correctly', () {
     const TickerModeData data1 = TickerModeData.fallback;
     const TickerModeData data2 = TickerModeData.fallback;
