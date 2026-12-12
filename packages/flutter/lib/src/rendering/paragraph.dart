@@ -1147,6 +1147,7 @@ class RenderParagraph extends RenderBox
   ///
   ///  * [TextPainter.getBoxesForSelection], the method in TextPainter to get
   ///    the equivalent boxes.
+  @override
   List<ui.TextBox> getBoxesForSelection(
     TextSelection selection, {
     ui.BoxHeightStyle boxHeightStyle = ui.BoxHeightStyle.tight,
