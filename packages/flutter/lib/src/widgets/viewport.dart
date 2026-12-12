@@ -7,6 +7,7 @@
 /// @docImport 'scroll_view.dart';
 /// @docImport 'scrollable.dart';
 /// @docImport 'sliver.dart';
+/// @docImport 'text_plugin.dart';
 library;
 
 import 'package:flutter/rendering.dart';
@@ -164,7 +165,11 @@ class Viewport extends MultiChildRenderObjectWidget {
   /// Defaults to [Clip.hardEdge].
   final Clip clipBehavior;
 
-  ScrollCacheExtent? get _effectiveScrollCacheExtent {
+  ScrollCacheExtent? _effectiveScrollCacheExtent(BuildContext context) {
+    final OffscreenRenderingPolicy policy = OffscreenContentRenderingStrategy.of(context);
+    if (policy.isEager && policy.cacheExtent != null) {
+      return policy.cacheExtent;
+    }
     if (scrollCacheExtent != null) {
       return scrollCacheExtent;
     }
@@ -223,7 +228,7 @@ class Viewport extends MultiChildRenderObjectWidget {
           crossAxisDirection ?? Viewport.getDefaultCrossAxisDirection(context, axisDirection),
       anchor: anchor,
       offset: offset,
-      scrollCacheExtent: _effectiveScrollCacheExtent,
+      scrollCacheExtent: _effectiveScrollCacheExtent(context),
       paintOrder: paintOrder,
       clipBehavior: clipBehavior,
     );
@@ -237,7 +242,7 @@ class Viewport extends MultiChildRenderObjectWidget {
           crossAxisDirection ?? Viewport.getDefaultCrossAxisDirection(context, axisDirection)
       ..anchor = anchor
       ..offset = offset
-      ..scrollCacheExtent = _effectiveScrollCacheExtent
+      ..scrollCacheExtent = _effectiveScrollCacheExtent(context)
       ..paintOrder = paintOrder
       ..clipBehavior = clipBehavior;
   }
@@ -467,7 +472,11 @@ class ShrinkWrappingViewport extends MultiChildRenderObjectWidget {
   /// {@macro flutter.rendering.RenderViewportBase.scrollCacheExtent}
   final ScrollCacheExtent? scrollCacheExtent;
 
-  ScrollCacheExtent? get _effectiveScrollCacheExtent {
+  ScrollCacheExtent? _effectiveScrollCacheExtent(BuildContext context) {
+    final OffscreenRenderingPolicy policy = OffscreenContentRenderingStrategy.of(context);
+    if (policy.isEager && policy.cacheExtent != null) {
+      return policy.cacheExtent;
+    }
     if (scrollCacheExtent != null) {
       return scrollCacheExtent;
     }
@@ -491,7 +500,7 @@ class ShrinkWrappingViewport extends MultiChildRenderObjectWidget {
       offset: offset,
       paintOrder: paintOrder,
       clipBehavior: clipBehavior,
-      scrollCacheExtent: _effectiveScrollCacheExtent,
+      scrollCacheExtent: _effectiveScrollCacheExtent(context),
     );
   }
 
@@ -504,7 +513,7 @@ class ShrinkWrappingViewport extends MultiChildRenderObjectWidget {
       ..offset = offset
       ..paintOrder = paintOrder
       ..clipBehavior = clipBehavior
-      ..scrollCacheExtent = _effectiveScrollCacheExtent;
+      ..scrollCacheExtent = _effectiveScrollCacheExtent(context);
   }
 
   @override
@@ -522,5 +531,106 @@ class ShrinkWrappingViewport extends MultiChildRenderObjectWidget {
         defaultValue: null,
       ),
     );
+  }
+}
+
+/// Policy controlling how scrollable viewports render offscreen sliver content.
+///
+/// Used by [OffscreenContentRenderingStrategy] to configure descendant
+/// [Viewport] and [ShrinkWrappingViewport] widgets.
+@immutable
+class OffscreenRenderingPolicy {
+  /// Offscreen sliver children beyond the viewport's normal cache extent are
+  /// built and laid out lazily on demand as they scroll into view.
+  const OffscreenRenderingPolicy.lazy() : isEager = false, cacheExtent = null;
+
+  /// Offscreen sliver children are eagerly built and laid out within
+  /// [cacheExtent] so that their content can be scanned, measured, or scrolled
+  /// to before entering the visible viewport.
+  ///
+  /// By default [cacheExtent] is five viewports, before and after the
+  /// viewport. Content that is further away is not built.
+  ///
+  /// Everything within [cacheExtent] is built and laid out in one frame, so a
+  /// large extent on a long or endless list can make the app unresponsive. An
+  /// app whose content is known to be short and finite can pass a larger
+  /// extent to have all of it built.
+  const OffscreenRenderingPolicy.eager({
+    ScrollCacheExtent this.cacheExtent = const ScrollCacheExtent.viewport(5.0),
+  }) : isEager = true;
+
+  /// Whether offscreen sliver children should be eagerly rendered.
+  final bool isEager;
+
+  /// The cache extent applied to descendant viewports when [isEager] is `true`.
+  final ScrollCacheExtent? cacheExtent;
+
+  @override
+  String toString() {
+    return isEager
+        ? 'OffscreenRenderingPolicy.eager(cacheExtent: $cacheExtent)'
+        : 'OffscreenRenderingPolicy.lazy()';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    return other is OffscreenRenderingPolicy &&
+        other.isEager == isEager &&
+        other.cacheExtent == cacheExtent;
+  }
+
+  @override
+  int get hashCode => Object.hash(isEager, cacheExtent);
+}
+
+/// An inherited widget that controls how descendant [Viewport] and
+/// [ShrinkWrappingViewport] widgets render offscreen sliver content.
+///
+/// By default, Flutter's scrollable viewports ([ListView], [CustomScrollView],
+/// [Viewport]) use [OffscreenRenderingPolicy.lazy], only building and laying
+/// out sliver children within the visible viewport plus a small cache extent.
+///
+/// Wrapping a scrollable subtree in [OffscreenContentRenderingStrategy] with
+/// [OffscreenRenderingPolicy.eager] instructs descendant viewports to expand
+/// their cache extent and eagerly render offscreen sliver children. An app
+/// does this while a feature needs content that is off screen, for example
+/// while the search bar of a "Find in Page" (`Ctrl+F`) search is open, so that
+/// a [TextPlugin] is given the text of items that are not built otherwise.
+/// Nothing in the framework installs it.
+class OffscreenContentRenderingStrategy extends InheritedWidget {
+  /// Creates an [OffscreenContentRenderingStrategy] that applies [policy] to
+  /// descendant scrollable viewports.
+  const OffscreenContentRenderingStrategy({super.key, required this.policy, required super.child});
+
+  /// The offscreen content rendering policy for descendant viewports.
+  final OffscreenRenderingPolicy policy;
+
+  /// Returns the [OffscreenRenderingPolicy] from the closest
+  /// [OffscreenContentRenderingStrategy] ancestor that encloses the given
+  /// [context], or `null` if there is no such ancestor.
+  static OffscreenRenderingPolicy? maybeOf(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<OffscreenContentRenderingStrategy>()?.policy;
+  }
+
+  /// Returns the [OffscreenRenderingPolicy] from the closest
+  /// [OffscreenContentRenderingStrategy] ancestor that encloses the given
+  /// [context], defaulting to [OffscreenRenderingPolicy.lazy] if none is
+  /// present.
+  static OffscreenRenderingPolicy of(BuildContext context) {
+    return maybeOf(context) ?? const OffscreenRenderingPolicy.lazy();
+  }
+
+  @override
+  bool updateShouldNotify(OffscreenContentRenderingStrategy oldWidget) {
+    return policy != oldWidget.policy;
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(DiagnosticsProperty<OffscreenRenderingPolicy>('policy', policy));
   }
 }
