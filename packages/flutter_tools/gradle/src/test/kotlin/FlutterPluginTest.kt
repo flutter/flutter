@@ -17,9 +17,6 @@ import com.android.build.api.variant.Sources
 import com.android.build.api.variant.Variant
 import com.android.build.api.variant.VariantBuilder
 import com.android.build.api.variant.VariantOutput
-import com.android.build.gradle.AbstractAppExtension
-import com.android.build.gradle.BaseExtension
-import com.android.build.gradle.api.AndroidSourceDirectorySet
 import com.flutter.gradle.tasks.CopyFlutterApksTask
 import com.flutter.gradle.tasks.CopyFlutterAssetsTask
 import com.flutter.gradle.tasks.CopyFlutterJniLibsTask
@@ -1006,19 +1003,10 @@ class FlutterPluginTest {
                 every { isDebuggable } returns false
             }
     ): ApplicationExtension {
-        val mockAbstractAppExtension =
-            mockk<AbstractAppExtension>(
-                moreInterfaces = arrayOf(ApplicationExtension::class),
-                relaxed = true
-            )
-        val mockApplicationExtension = mockAbstractAppExtension as ApplicationExtension
+        val mockApplicationExtension = mockk<ApplicationExtension>(relaxed = true)
         val mockLibraryExtension = mockk<LibraryExtension>(relaxed = true)
-        every { project.extensions.findByType(AbstractAppExtension::class.java) } returns mockAbstractAppExtension
-        every { project.extensions.getByType(AbstractAppExtension::class.java) } returns mockAbstractAppExtension
         every { project.extensions.getByType(LibraryExtension::class.java) } returns mockLibraryExtension
-        every { project.extensions.findByName("android") } returns mockAbstractAppExtension
-
-        every { project.extensions.findByType(BaseExtension::class.java) } returns mockk(relaxed = true)
+        every { project.extensions.findByName("android") } returns mockApplicationExtension
         every { project.extensions.findByType(ApplicationExtension::class.java) } returns mockApplicationExtension
         every { project.extensions.getByType(ApplicationExtension::class.java) } returns mockApplicationExtension
 
@@ -1032,18 +1020,10 @@ class FlutterPluginTest {
         }
         every { mockApplicationExtension.buildTypes } returns container
 
-        val mockApplicationDefaultConfig =
-            mockk<com.android.build.gradle.internal.dsl.DefaultConfig>(
-                moreInterfaces = arrayOf(ApplicationDefaultConfig::class),
-                relaxed = true
-            )
+        val mockApplicationDefaultConfig = mockk<ApplicationDefaultConfig>(relaxed = true)
         every { mockApplicationExtension.defaultConfig } returns mockApplicationDefaultConfig
         val mockDirectory = mockk<Directory>(relaxed = true)
         every { project.layout.buildDirectory.get() } returns mockDirectory
-        val mockAndroidSourceSet = mockk<com.android.build.gradle.api.AndroidSourceSet>(relaxed = true)
-        val mockAndroidSourceDirectorySet = mockk<AndroidSourceDirectorySet>(relaxed = true)
-        every { mockAndroidSourceSet.jniLibs.srcDir(any()) } returns mockAndroidSourceDirectorySet
-        every { mockAbstractAppExtension.sourceSets.getByName("main") } returns mockAndroidSourceSet
 
         return mockApplicationExtension
     }
