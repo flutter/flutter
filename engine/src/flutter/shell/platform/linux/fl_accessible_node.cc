@@ -188,9 +188,43 @@ static void fl_accessible_node_dispose(GObject* object) {
   G_OBJECT_CLASS(fl_accessible_node_parent_class)->dispose(object);
 }
 
+// Gets the name of the route [self] scopes, from the first descendant that
+// names it.
+static const gchar* get_route_name(FlAccessibleNode* self) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+  for (guint i = 0; i < priv->children->len; i++) {
+    FlAccessibleNode* child =
+        FL_ACCESSIBLE_NODE(g_ptr_array_index(priv->children, i));
+    FlAccessibleNodePrivate* child_priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(child);
+    // Nested routes are named separately.
+    if (child_priv->flags.scopes_route) {
+      continue;
+    }
+    if (child_priv->flags.names_route && child_priv->name != nullptr &&
+        child_priv->name[0] != '\0') {
+      return child_priv->name;
+    }
+    const gchar* name = get_route_name(child);
+    if (name != nullptr) {
+      return name;
+    }
+  }
+  return nullptr;
+}
+
 // Implements AtkObject::get_name.
 static const gchar* fl_accessible_node_get_name(AtkObject* accessible) {
-  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(accessible);
+  FlAccessibleNode* self = FL_ACCESSIBLE_NODE(accessible);
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+  gboolean has_name = priv->name != nullptr && priv->name[0] != '\0';
+  // Pages are named by a descendant, e.g. the title in the app bar.
+  if (!has_name && priv->flags.scopes_route && !priv->flags.names_route &&
+      priv->node_id != 0) {
+    const gchar* route_name = get_route_name(self);
+    if (route_name != nullptr) {
+      return route_name;
+    }
+  }
   return priv->name;
 }
 
@@ -260,6 +294,9 @@ static AtkRole fl_accessible_node_get_role(AtkObject* accessible) {
   }
   if (priv->flags.is_image) {
     return ATK_ROLE_IMAGE;
+  }
+  if (priv->flags.scopes_route && priv->flags.names_route) {
+    return ATK_ROLE_DIALOG;
   }
 
   return ATK_ROLE_PANEL;
