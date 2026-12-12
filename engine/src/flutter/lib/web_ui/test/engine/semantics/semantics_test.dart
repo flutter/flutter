@@ -1446,6 +1446,239 @@ void _testContainer() {
     },
   );
 
+  test('focused child relayouts when an ancestor moves it', () async {
+    // Regression test for https://github.com/flutter/flutter/issues/198139.
+    //
+    // When a centered dialog resizes, the dialog's rect changes, which moves
+    // the focused switch inside it. The switch's own transform stays the
+    // same (its rect and its parent adjustment change by opposite amounts),
+    // so only the ancestor's transform changes. Browsers do not fire a
+    // layout-complete accessibility event for such transform-only changes,
+    // so the focused element must be forced to relayout for assistive
+    // technologies to pick up its new position.
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+    owner().debugFocusedElementRelayoutCount = 0;
+
+    void pumpDialog({
+      required ui.Rect dialogRect,
+      required ui.Rect switchRect,
+      required bool switchFocused,
+    }) {
+      final builder = ui.SemanticsUpdateBuilder();
+      updateNode(
+        builder,
+        transform: Matrix4.identity().toFloat64(),
+        rect: const ui.Rect.fromLTRB(0, 0, 800, 600),
+        childrenInHitTestOrder: Int32List.fromList(<int>[1]),
+        childrenInTraversalOrder: Int32List.fromList(<int>[1]),
+      );
+      updateNode(
+        builder,
+        id: 1,
+        transform: Matrix4.identity().toFloat64(),
+        rect: dialogRect,
+        childrenInHitTestOrder: Int32List.fromList(<int>[2]),
+        childrenInTraversalOrder: Int32List.fromList(<int>[2]),
+      );
+      updateNode(
+        builder,
+        id: 2,
+        flags: ui.SemanticsFlags(
+          isFocused: switchFocused ? ui.Tristate.isTrue : ui.Tristate.isFalse,
+        ),
+        transform: Matrix4.identity().toFloat64(),
+        rect: switchRect,
+        label: 'Switch',
+      );
+      owner().updateSemantics(builder.build());
+    }
+
+    pumpDialog(
+      dialogRect: const ui.Rect.fromLTRB(200, 150, 600, 450),
+      switchRect: const ui.Rect.fromLTRB(220, 180, 580, 236),
+      switchFocused: true,
+    );
+    expectSemanticsTree(owner(), '''<sem><sem><sem><span>Switch</span></sem></sem></sem>''');
+
+    final DomElement dialogElement = owner().semanticsHost.querySelector(
+      '#${kFlutterSemanticNodePrefix}1',
+    )!;
+    final DomElement switchElement = owner().semanticsHost.querySelector(
+      '#${kFlutterSemanticNodePrefix}2',
+    )!;
+
+    // The switch took DOM focus.
+    expect(domDocument.activeElement, switchElement);
+    expect(dialogElement.style.transform, 'matrix(1, 0, 0, 1, 200, 150)');
+    expect(switchElement.style.transform, 'matrix(1, 0, 0, 1, 20, 30)');
+    expect(switchElement.style.width, '360px');
+    expect(owner().debugFocusedElementRelayoutCount, 0);
+
+    // The dialog shrinks and moves down by 84px, carrying the switch with
+    // it. The switch's own transform does not change.
+    pumpDialog(
+      dialogRect: const ui.Rect.fromLTRB(200, 234, 600, 366),
+      switchRect: const ui.Rect.fromLTRB(220, 264, 580, 320),
+      switchFocused: true,
+    );
+
+    expect(dialogElement.style.transform, 'matrix(1, 0, 0, 1, 200, 234)');
+    expect(switchElement.style.transform, 'matrix(1, 0, 0, 1, 20, 30)');
+    // The focused element was forced to relayout exactly once, it kept
+    // focus, and its width was restored.
+    expect(owner().debugFocusedElementRelayoutCount, 1);
+    expect(domDocument.activeElement, switchElement);
+    expect(switchElement.style.width, '360px');
+    expect(switchElement.offsetWidth, 360);
+
+    // A subsequent update that does not move the focused element does not
+    // force another relayout.
+    pumpDialog(
+      dialogRect: const ui.Rect.fromLTRB(200, 234, 600, 366),
+      switchRect: const ui.Rect.fromLTRB(220, 264, 580, 320),
+      switchFocused: true,
+    );
+    expect(owner().debugFocusedElementRelayoutCount, 1);
+
+    semantics().semanticsEnabled = false;
+  });
+
+  test('non-focused child does not relayout when an ancestor moves it', () async {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+    owner().debugFocusedElementRelayoutCount = 0;
+
+    final builder = ui.SemanticsUpdateBuilder();
+    updateNode(
+      builder,
+      transform: Matrix4.identity().toFloat64(),
+      rect: const ui.Rect.fromLTRB(0, 0, 800, 600),
+      childrenInHitTestOrder: Int32List.fromList(<int>[1]),
+      childrenInTraversalOrder: Int32List.fromList(<int>[1]),
+    );
+    updateNode(
+      builder,
+      id: 1,
+      transform: Matrix4.identity().toFloat64(),
+      rect: const ui.Rect.fromLTRB(200, 150, 600, 450),
+      childrenInHitTestOrder: Int32List.fromList(<int>[2]),
+      childrenInTraversalOrder: Int32List.fromList(<int>[2]),
+    );
+    updateNode(
+      builder,
+      id: 2,
+      flags: const ui.SemanticsFlags(isFocused: ui.Tristate.isFalse),
+      transform: Matrix4.identity().toFloat64(),
+      rect: const ui.Rect.fromLTRB(220, 180, 580, 236),
+      label: 'Switch',
+    );
+    owner().updateSemantics(builder.build());
+
+    final DomElement switchElement = owner().semanticsHost.querySelector(
+      '#${kFlutterSemanticNodePrefix}2',
+    )!;
+    expect(domDocument.activeElement, isNot(switchElement));
+
+    // Move the dialog (and the switch with it), as in the test above, but
+    // the switch is not focused, so no relayout is forced.
+    final builder2 = ui.SemanticsUpdateBuilder();
+    updateNode(
+      builder2,
+      transform: Matrix4.identity().toFloat64(),
+      rect: const ui.Rect.fromLTRB(0, 0, 800, 600),
+      childrenInHitTestOrder: Int32List.fromList(<int>[1]),
+      childrenInTraversalOrder: Int32List.fromList(<int>[1]),
+    );
+    updateNode(
+      builder2,
+      id: 1,
+      transform: Matrix4.identity().toFloat64(),
+      rect: const ui.Rect.fromLTRB(200, 234, 600, 366),
+      childrenInHitTestOrder: Int32List.fromList(<int>[2]),
+      childrenInTraversalOrder: Int32List.fromList(<int>[2]),
+    );
+    updateNode(
+      builder2,
+      id: 2,
+      flags: const ui.SemanticsFlags(isFocused: ui.Tristate.isFalse),
+      transform: Matrix4.identity().toFloat64(),
+      rect: const ui.Rect.fromLTRB(220, 264, 580, 320),
+      label: 'Switch',
+    );
+    owner().updateSemantics(builder2.build());
+
+    expect(owner().debugFocusedElementRelayoutCount, 0);
+    expect(switchElement.style.width, '360px');
+
+    semantics().semanticsEnabled = false;
+  });
+
+  test('focused child relayouts when an ancestor scale transform changes', () async {
+    // The focused child's global offset must be computed by applying its
+    // own transform first, then its ancestors': M_root * ... * M_child * p.
+    // Applying the chain in the opposite order coincides for pure
+    // translations, but under a scaled ancestor it misses the child's
+    // movement: here the ancestor's scale changes 2x -> 3x while all rects
+    // stay the same, so the child's global offset changes even though the
+    // ancestor's translation component (zero, since its rect is at the
+    // origin) does not.
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+    owner().debugFocusedElementRelayoutCount = 0;
+
+    void pumpScaledDialog({required double scale}) {
+      final builder = ui.SemanticsUpdateBuilder();
+      updateNode(
+        builder,
+        transform: Matrix4.identity().toFloat64(),
+        rect: const ui.Rect.fromLTRB(0, 0, 800, 600),
+        childrenInHitTestOrder: Int32List.fromList(<int>[1]),
+        childrenInTraversalOrder: Int32List.fromList(<int>[1]),
+      );
+      updateNode(
+        builder,
+        id: 1,
+        transform: Matrix4.diagonal3Values(scale, scale, 1).toFloat64(),
+        rect: const ui.Rect.fromLTRB(0, 0, 400, 300),
+        childrenInHitTestOrder: Int32List.fromList(<int>[2]),
+        childrenInTraversalOrder: Int32List.fromList(<int>[2]),
+      );
+      updateNode(
+        builder,
+        id: 2,
+        flags: const ui.SemanticsFlags(isFocused: ui.Tristate.isTrue),
+        transform: Matrix4.identity().toFloat64(),
+        rect: const ui.Rect.fromLTRB(20, 30, 380, 86),
+        label: 'Switch',
+      );
+      owner().updateSemantics(builder.build());
+    }
+
+    pumpScaledDialog(scale: 2);
+    final DomElement dialogElement = owner().semanticsHost.querySelector(
+      '#${kFlutterSemanticNodePrefix}1',
+    )!;
+    final DomElement switchElement = owner().semanticsHost.querySelector(
+      '#${kFlutterSemanticNodePrefix}2',
+    )!;
+    expect(domDocument.activeElement, switchElement);
+    expect(dialogElement.style.transform, 'matrix(2, 0, 0, 2, 0, 0)');
+    expect(owner().debugFocusedElementRelayoutCount, 0);
+
+    pumpScaledDialog(scale: 3);
+
+    expect(dialogElement.style.transform, 'matrix(3, 0, 0, 3, 0, 0)');
+    expect(owner().debugFocusedElementRelayoutCount, 1);
+    expect(domDocument.activeElement, switchElement);
+    expect(switchElement.style.width, '360px');
+
+    semantics().semanticsEnabled = false;
+  });
+
   test('renders in traversal order, hit-tests in reverse z-index order', () async {
     semantics()
       ..debugOverrideTimestampFunction(() => _testTime)

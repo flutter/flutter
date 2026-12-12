@@ -2581,6 +2581,63 @@ class SemanticsObject {
   double verticalAdjustmentFromParent = 0.0;
   double horizontalAdjustmentFromParent = 0.0;
 
+  /// The CSS transform last applied to [element] by
+  /// [recomputePositionAndSize], in matrix storage order, or null if no
+  /// transform is currently applied.
+  ///
+  /// This is tracked so that the global offset of a node (see
+  /// [_globalTranslationOffset]) can be computed before and after a semantics
+  /// update, in order to detect whether the node moved on screen.
+  Float32List? _appliedTransform;
+
+  /// The position of this node's origin in the semantics host, taking into
+  /// account the applied transforms of this node and all of its ancestors.
+  ///
+  /// Because semantics elements are nested in the DOM and positioned with CSS
+  /// transforms relative to their parent, this offset changes when an
+  /// ancestor moves, even if this node's own applied transform stays the
+  /// same (which is the case when a centered container resizes: the
+  /// container's rect changes, and the adjustments cancelling the parent's
+  /// rect change keep descendant transforms invariant).
+  ui.Offset _globalTranslationOffset() {
+    // Collect the ancestor chain from this node up to the root.
+    final chain = <SemanticsObject>[];
+    SemanticsObject? node = this;
+    while (node != null) {
+      chain.add(node);
+      node = node._parent;
+    }
+    // Fold the transforms onto the local origin, starting from this node
+    // and moving up to the root: a point in this node's coordinates is
+    // first transformed by this node's own transform, then by its parent's,
+    // and so on, giving M_root * ... * M_parent * M_this * origin. Matrix
+    // storage is column-major, so each step multiplies the current
+    // homogeneous point by the node's matrix.
+    var x = 0.0;
+    var y = 0.0;
+    var z = 0.0;
+    var w = 1.0;
+    for (final ancestor in chain) {
+      final Float32List? m = ancestor._appliedTransform;
+      if (m == null) {
+        continue;
+      }
+      final double newX = m[0] * x + m[4] * y + m[8] * z + m[12] * w;
+      final double newY = m[1] * x + m[5] * y + m[9] * z + m[13] * w;
+      final double newZ = m[2] * x + m[6] * y + m[10] * z + m[14] * w;
+      final double newW = m[3] * x + m[7] * y + m[11] * z + m[15] * w;
+      x = newX;
+      y = newY;
+      z = newZ;
+      w = newW;
+    }
+    if (w != 0.0 && w != 1.0) {
+      x /= w;
+      y /= w;
+    }
+    return ui.Offset(x, y);
+  }
+
   /// If this element [hasChildren], computes the parent adjustment for each child.
   void recomputeChildrenAdjustment(Set<SemanticsObject> dirtyNodes) {
     if (!hasChildren) {
@@ -2618,6 +2675,7 @@ class SemanticsObject {
         hasIdentityTransform &&
         verticalAdjustmentFromParent == 0.0 &&
         horizontalAdjustmentFromParent == 0.0) {
+      _appliedTransform = null;
       _clearSemanticElementTransform(element);
       return;
     }
@@ -2643,10 +2701,12 @@ class SemanticsObject {
     }
 
     if (!effectiveTransformIsIdentity) {
+      _appliedTransform = effectiveTransform.storage;
       element.style
         ..transformOrigin = '0 0 0'
         ..transform = matrix4ToCssTransform(effectiveTransform);
     } else {
+      _appliedTransform = null;
       _clearSemanticElementTransform(element);
     }
   }
@@ -3306,6 +3366,69 @@ class EngineSemanticsOwner {
     return result;
   }
 
+  /// The number of times [_forceElementRelayout] has run.
+  ///
+  /// This is intended to be used in tests only.
+  @visibleForTesting
+  int debugFocusedElementRelayoutCount = 0;
+
+  /// Returns the [SemanticsObject] whose DOM element is [element] or contains
+  /// it, or null if there is none.
+  ///
+  /// Some semantics roles focus an inner element (for example, a `<span>` or
+  /// an `<input>`) rather than the node's own element, so this walks up the
+  /// DOM ancestors looking for an element with a semantics node id.
+  SemanticsObject? _semanticsObjectForElement(DomElement element) {
+    DomElement? current = element;
+    while (current != null) {
+      final String id = current.id;
+      if (id.startsWith(kFlutterSemanticNodePrefix)) {
+        final int? semanticsId = int.tryParse(id.substring(kFlutterSemanticNodePrefix.length));
+        if (semanticsId != null) {
+          return _semanticsTree[semanticsId];
+        }
+      }
+      current = current.parentElement;
+    }
+    return null;
+  }
+
+  /// Forces [element] to relayout so that the browser updates its
+  /// accessibility bounds and notifies assistive technologies.
+  ///
+  /// This is done by briefly changing the element's width by one pixel,
+  /// forcing a synchronous layout, and then restoring the original width,
+  /// all within the same task. The intermediate width is never painted, but
+  /// the layout passes mark the element's accessibility object dirty and
+  /// produce a layout-complete accessibility event, which is what makes
+  /// VoiceOver on macOS re-read the focused element's position. See
+  /// [_globalTranslationOffset] and
+  /// https://github.com/flutter/flutter/issues/198139.
+  void _forceElementRelayout(DomElement element) {
+    switch (element.tagName) {
+      case 'IFRAME':
+      case 'OBJECT':
+      case 'EMBED':
+        // Don't perturb embedded content (e.g. platform views).
+        return;
+    }
+    final double width = element.offsetWidth;
+    if (width <= 0) {
+      return;
+    }
+    final String previousWidth = element.style.width;
+    element.style.width = '${width + 1}px';
+    // Force a synchronous layout at the perturbed width. Reading
+    // [DomElement.offsetWidth] flushes pending styles and layout.
+    final double forcedLayoutWidth = element.offsetWidth;
+    // The width may have been clamped (for example, by a max-width), in
+    // which case it does not grow by the full pixel, but the synchronous
+    // layout above still took place.
+    assert(forcedLayoutWidth >= width);
+    element.style.width = previousWidth;
+    debugFocusedElementRelayoutCount += 1;
+  }
+
   /// Looks up a [SemanticsObject] in the semantics tree by ID, or creates a new
   /// instance if it does not exist.
   SemanticsObject getOrCreateObject(int id) {
@@ -3349,6 +3472,16 @@ class EngineSemanticsOwner {
     if (!EngineSemantics.instance.semanticsEnabled) {
       return;
     }
+
+    // Snapshot the DOM-focused element and its global offset before applying
+    // any updates, so that after the update we can tell whether the focused
+    // element moved on screen (see the check after [_finalizeTree]).
+    final DomElement? previouslyFocusedElement = domDocument.activeElement;
+    final SemanticsObject? previouslyFocusedObject =
+        previouslyFocusedElement != null && semanticsHost.contains(previouslyFocusedElement)
+        ? _semanticsObjectForElement(previouslyFocusedElement)
+        : null;
+    final ui.Offset? previouslyFocusedOffset = previouslyFocusedObject?._globalTranslationOffset();
 
     (bool, String)? preUpdateNodeMapConsistency;
     assert(() {
@@ -3398,6 +3531,28 @@ class EngineSemanticsOwner {
     }
 
     _finalizeTree();
+
+    // If the element that had DOM focus before this update is still focused,
+    // but its global offset changed, force it to relayout so that the browser
+    // re-serializes its accessibility bounds and notifies assistive
+    // technologies of the new position.
+    //
+    // Semantics elements are positioned with CSS transforms, which do not
+    // dirty layout. When a container moves (for example, when a centered
+    // dialog resizes), only the container's transform changes; descendant
+    // transforms stay invariant because their parent adjustments cancel the
+    // container's movement. Chrome on macOS does not fire a layout-complete
+    // accessibility event for such transform-only changes, so VoiceOver
+    // keeps its focus ring at the element's previous position until focus
+    // moves away and back. See
+    // https://github.com/flutter/flutter/issues/198139.
+    if (previouslyFocusedElement != null &&
+        previouslyFocusedObject != null &&
+        domDocument.activeElement == previouslyFocusedElement &&
+        identical(_semanticsTree[previouslyFocusedObject.id], previouslyFocusedObject) &&
+        previouslyFocusedObject._globalTranslationOffset() != previouslyFocusedOffset) {
+      _forceElementRelayout(previouslyFocusedElement);
+    }
 
     assert(() {
       // Validate that the node map only contains live elements, i.e. descendants
