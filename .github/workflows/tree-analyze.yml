@@ -20,7 +20,19 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # In the merge queue, check out the merge queue branch
+          # (`merge_group.head_ref`) and not `github.sha`.
+          #
+          # bin/internal/content_aware_hash.sh uses the name of the checked out
+          # branch (`gh-readonly-queue/master/pr-*`) to detect that it is in the
+          # merge queue, and then hashes the engine of the merge group itself.
+          # Checking out a SHA leaves a detached HEAD, which has no branch name:
+          # the script does not detect the merge queue, and returns the content
+          # hash of master (the merge-base) instead of the real one. The flutter
+          # tool then runs with the engine of master, without the engine changes
+          # that are in the merge queue.
+          # See https://github.com/flutter/flutter/issues/193844.
+          ref: ${{ github.event.pull_request.head.sha || (github.repository == 'flutter/flutter' && github.event.merge_group.head_ref) || github.sha }}
           persist-credentials: false
 
       - name: Checkout code (act local)
