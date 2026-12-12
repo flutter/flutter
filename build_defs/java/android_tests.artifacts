@@ -8,7 +8,11 @@
 # chose -- plus Robolectric's android-all jar for the SDK robolectric.properties
 # names (sdk=37), which Robolectric would otherwise download at first use.
 # maven_lock.py turns this list into maven.lock.bzl (the files, pinned by
-# sha256); edit this file, rerun it. Lines starting with # are comments.
+# sha256); edit this file, rerun it with the two files above as its
+# --source (its docstring has the line): the lock records them as they were,
+# and `maven_lock.py --check`, a step of ci/check_generated_bazel_files.sh,
+# fails once either has changed and this list has not been resolved again.
+# Lines starting with # are comments.
 #
 # The android-all jars are every SDK from the embedding's minimum (24) to the
 # one robolectric.properties names (37), at the builds Robolectric 4.17's
@@ -71,7 +75,11 @@ com.almworks.sqlite4java:sqlite4java:1.0.392
 
 com.getkeepsafe.relinker:relinker:1.4.5
 
-com.google.android.play:core:1.8.0
+com.google.android.gms:play-services-basement:18.1.0
+com.google.android.gms:play-services-tasks:18.0.2
+
+com.google.android.play:core-common:2.0.3
+com.google.android.play:feature-delivery:2.1.0
 
 com.google.auto.value:auto-value-annotations:1.11.1
 

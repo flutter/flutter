@@ -141,7 +141,7 @@
   "moduleExtensions": {
     "//build_defs/java:maven.bzl%maven": {
       "general": {
-        "bzlTransitiveDigest": "7ZEHy7j3nxJUfJ3uplhTs2JaKmNZSF1eV6MJ5rG7aw0=",
+        "bzlTransitiveDigest": "cKHmml4aNn+LJPITHTYq6Qkcw4kABJ0iiRDSO+qHWcE=",
         "usagesDigest": "+1atAPOezAlPm7GKMji/22VrYkgM0K+wmDldS8j/0Hg=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
@@ -354,10 +354,25 @@
                   "https://repo1.maven.org/maven2/com/getkeepsafe/relinker/relinker/1.4.5/relinker-1.4.5.aar",
                   "b03b4d113a9fef79400ae854c17757c2915725e6ffd1d61116eadaeb5613374a"
                 ],
-                "com.google.android.play:core:1.8.0": [
+                "com.google.android.gms:play-services-basement:18.1.0": [
                   "aar",
-                  "https://maven.google.com/com/google/android/play/core/1.8.0/core-1.8.0.aar",
-                  "440cbfe5b5e68a989d3f18cf1318b110353620ddbed07621775e3518fd0c000a"
+                  "https://maven.google.com/com/google/android/gms/play-services-basement/18.1.0/play-services-basement-18.1.0.aar",
+                  "03ba15f386cf260bde72fc4010fb89a820c47d51ce63bc09297eabe6cce09bdd"
+                ],
+                "com.google.android.gms:play-services-tasks:18.0.2": [
+                  "aar",
+                  "https://maven.google.com/com/google/android/gms/play-services-tasks/18.0.2/play-services-tasks-18.0.2.aar",
+                  "03465cf53680da23d3d4a3995c0329b7f73b211d38791ecb36e591febb896664"
+                ],
+                "com.google.android.play:core-common:2.0.3": [
+                  "aar",
+                  "https://maven.google.com/com/google/android/play/core-common/2.0.3/core-common-2.0.3.aar",
+                  "4303255f152c59b954919bb471d14ee5fed2df783565dea8528b08083ba7342b"
+                ],
+                "com.google.android.play:feature-delivery:2.1.0": [
+                  "aar",
+                  "https://maven.google.com/com/google/android/play/feature-delivery/2.1.0/feature-delivery-2.1.0.aar",
+                  "085bd4632ccf96ceafcbfb10219ae57d604c5f680a2ea3bf860fe2b289afe5ad"
                 ],
                 "com.google.auto.value:auto-value-annotations:1.11.1": [
                   "jar",

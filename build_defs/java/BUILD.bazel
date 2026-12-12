@@ -5,11 +5,39 @@
 # The Java side of the Android embedding's tests: maven.bzl (the `maven`
 # module extension over maven.lock.bzl, which maven_lock.py writes from
 # android_tests.artifacts) and robolectric.bzl (the compile of the tests and
-# their run under Robolectric on the engine's own JDK).
+# their run under Robolectric on the engine's own JDK), with
+# test_manifest.py, which writes the test module's merged manifest.
+# maven_lock.py --check holds the list to the files it was resolved from
+# (ci/check_generated_bazel_files.sh).
+
+load("//build_defs/testing:checkout_script_test.bzl", "checkout_script_test")
 
 package(default_visibility = ["//visibility:public"])
 
 exports_files([
     "android_tests.artifacts",
     "maven.lock.bzl",
+    "test_manifest.py",
 ])
+
+# maven_lock.py's unit tests: what --check says of a list, a lock and the
+# files the list was resolved from.
+checkout_script_test(
+    name = "maven_lock_test",
+    srcs = [
+        "maven_lock.py",
+        "maven_lock_test.py",
+    ],
+    script = "maven_lock_test.py",
+)
+
+# test_manifest.py's unit tests: the package and the SDK levels, the
+# merger's `tools:node="remove"` carried out, another instruction refused.
+checkout_script_test(
+    name = "test_manifest_test",
+    srcs = [
+        "test_manifest.py",
+        "test_manifest_test.py",
+    ],
+    script = "test_manifest_test.py",
+)

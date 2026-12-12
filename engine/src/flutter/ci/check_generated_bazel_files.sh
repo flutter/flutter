@@ -15,6 +15,14 @@
 # (tools/gn_to_bazel/README.md); this step fails until it has. It runs on
 # the checkout's prebuilt Dart SDK and without buildifier -- the emitter
 # writes buildifier's format -- so it needs nothing a bot does not have.
+#
+# And that the Java tests' Maven closure is not behind the tree: the list
+# build_defs/java/android_tests.artifacts is what Gradle resolved for
+# shell/platform/android/test_runner/build.gradle and tools/androidx/files.json,
+# and maven.lock.bzl records both files as they were that day. A roll that
+# changes either leaves the list, and the tests' class path, behind; this
+# step fails until the closure has been resolved again
+# (build_defs/java/maven_lock.py). It fetches nothing.
 
 set -e
 
@@ -54,3 +62,7 @@ DART="${DART_BIN}/dart"
 
 cd "$SRC_DIR/flutter/tools/gn_to_bazel"
 "$DART" bin/gn_to_bazel.dart --check --buildifier=none --root="$SRC_DIR"
+
+cd "$SRC_DIR/../.."
+python3 build_defs/java/maven_lock.py --check \
+    --list build_defs/java/android_tests.artifacts --output build_defs/java/maven.lock.bzl
