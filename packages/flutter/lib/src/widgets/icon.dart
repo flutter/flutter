@@ -328,6 +328,10 @@ class Icon extends StatelessWidget {
       overflow: TextOverflow.visible, // Never clip.
       textDirection: textDirection, // Since we already fetched it for the assert...
       text: TextSpan(text: String.fromCharCode(icon.codePoint), style: fontStyle),
+      // The glyph of an icon is not text that a text plugin should read or
+      // change, so an icon opts out of the plugins of the enclosing
+      // TextPluginScope.
+      textPlugins: const <TextPlugin>[],
     );
 
     if (icon.matchTextDirection) {
