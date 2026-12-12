@@ -283,22 +283,6 @@ Future<void> buildMacOS({
     _ => throw UnimplementedError('Unsupported platform'),
   };
 
-  // Determine the build destination specifier for xcodebuild.
-  // This does not prevent some versions of xcodebuild from building a fat binary
-  // even if set to 'platform=macOS,arch=arm64';
-  final String destination;
-  // The archtectures to specify in xcode project's build setting.
-  final String? archs;
-  if (buildInfo.isDebug) {
-    // Debug builds default to current host architecture
-    destination = 'platform=${XcodeSdk.MacOSX.displayName},arch=$hostArch';
-    archs = null;
-  } else {
-    // Release builds default to universal binary unless isMacOSArm64OnlyEnabled is set.
-    destination = XcodeSdk.MacOSX.genericPlatform;
-    archs = featureFlags.isMacOSArm64OnlyEnabled ? 'arm64' : null;
-  }
-
   // Get EXCLUDED_ARCHS from Xcode project build settings
   // This allows developers to exclude specific architectures (e.g., x86_64)
   // when dependencies don't support them
@@ -306,6 +290,26 @@ Future<void> buildMacOS({
     null || '' => null,
     final String excludedArches => excludedArches,
   };
+
+  // Determine the build destination specifier for xcodebuild.
+  // This does not prevent some versions of xcodebuild from building a fat binary
+  // even if set to 'platform=macOS,arch=arm64';
+  final String destination;
+  // The archtectures to specify in xcode project's build setting.
+  final String? archs;
+  if (buildInfo.isDebug) {
+    // Debug builds default to current host architecture. When the project
+    // sets EXCLUDED_ARCHS, xcodebuild may not offer a destination for the host
+    // architecture, so only specify the platform and let Xcode pick the arch.
+    destination = excludedArchs != null
+        ? 'platform=${XcodeSdk.MacOSX.displayName}'
+        : 'platform=${XcodeSdk.MacOSX.displayName},arch=$hostArch';
+    archs = null;
+  } else {
+    // Release builds default to universal binary unless isMacOSArm64OnlyEnabled is set.
+    destination = XcodeSdk.MacOSX.genericPlatform;
+    archs = featureFlags.isMacOSArm64OnlyEnabled ? 'arm64' : null;
+  }
 
   final bool binaryContainsX86Slice =
       archs == null && (excludedArchs == null || !excludedArchs.contains('x86_64'));
