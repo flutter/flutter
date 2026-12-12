@@ -7,6 +7,7 @@ import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/android_workflow.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/os.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/emulator.dart';
@@ -29,7 +30,7 @@ const fakeCreateFailureOutput =
     'Error: Package path (-k) not specified. Valid system image paths are:\n'
     'system-images;android-27;google_apis;x86\n'
     'system-images;android-P;google_apis;x86\n'
-    'system-images;android-27;google_apis_playstore;x86\n'
+    'system-images;android-27;google_apis_playstore;x86_64\n'
     'null\n'; // Yep, these really end with null (on dantup's machine at least)
 
 const kListEmulatorsCommand = FakeCommand(
@@ -220,6 +221,105 @@ iOS Simulator       • iOS Simulator • Apple        • android
       expect(result.error, contains('avdmanager is missing from the Android SDK'));
     });
 
+    group('Android system image selection', () {
+      const newerX86 = 'system-images;android-35;google_apis_playstore;x86';
+      const x64 = 'system-images;android-34;google_apis_playstore;x86_64';
+      const arm64 = 'system-images;android-34;google_apis_playstore;arm64-v8a';
+
+      Future<CreateEmulatorResult> createWithImages(
+        List<String> images, {
+        required HostPlatform host,
+        String? expectedImage,
+      }) async {
+        fakeProcessManager.addCommands(<FakeCommand>[
+          const FakeCommand(
+            command: <String>['avdmanager', 'list', 'device', '-c'],
+            stdout: 'pixel\r\n',
+          ),
+          FakeCommand(
+            command: const <String>['avdmanager', 'create', 'avd', '-n', 'temp'],
+            stderr: "${images.join('\r\n')}\r\n",
+            exitCode: 1,
+          ),
+          if (expectedImage != null)
+            FakeCommand(
+              command: <String>[
+                'avdmanager',
+                'create',
+                'avd',
+                '-n',
+                'test',
+                '-k',
+                expectedImage,
+                '-d',
+                'pixel',
+              ],
+            ),
+        ]);
+        final manager = EmulatorManager(
+          androidSdkBuilder: () => sdk,
+          androidWorkflow: AndroidWorkflow(
+            androidSdkBuilder: () => sdk,
+            featureFlags: TestFeatureFlags(),
+          ),
+          iosWorkflow: null,
+          javaBuilder: FakeJava.new,
+          toolContext: FakeToolContext(
+            fs: fileSystem,
+            logger: BufferLogger.test(),
+            os: FakeOperatingSystemUtils(hostPlatform: host),
+            platform: FakePlatform(),
+            processManager: fakeProcessManager,
+          ),
+          xcode: xcode,
+        );
+        final CreateEmulatorResult result = await manager.createEmulator(name: 'test');
+        expect(fakeProcessManager, hasNoRemainingExpectations);
+        return result;
+      }
+
+      test('skips an API level with only 32-bit x86 images', () async {
+        final CreateEmulatorResult result = await createWithImages(
+          <String>[newerX86, x64],
+          host: HostPlatform.linux_x64,
+          expectedImage: x64,
+        );
+        expect(result.success, isTrue);
+      });
+
+      test('reports an error when only 32-bit x86 is installed', () async {
+        final CreateEmulatorResult result = await createWithImages(<String>[
+          newerX86,
+        ], host: HostPlatform.linux_x64);
+        expect(result.success, isFalse);
+        expect(result.error, contains('google_apis_playstore;x86_64'));
+      });
+
+      for (final (host, preferred, other) in [
+        (HostPlatform.linux_x64, x64, arm64),
+        (HostPlatform.darwin_arm64, arm64, x64),
+      ]) {
+        test('prefers the native system image on ${host.cliName}', () async {
+          final CreateEmulatorResult result = await createWithImages(
+            <String>[other, preferred],
+            host: host,
+            expectedImage: preferred,
+          );
+          expect(result.success, isTrue);
+        });
+      }
+
+      test('prefers a newer supported API over the host ABI', () async {
+        const newerArm64 = 'system-images;android-35;google_apis_playstore;arm64-v8a';
+        final CreateEmulatorResult result = await createWithImages(
+          <String>[x64, newerArm64],
+          host: HostPlatform.linux_x64,
+          expectedImage: newerArm64,
+        );
+        expect(result.success, isTrue);
+      });
+    });
+
     test('create emulator with an empty name does not fail', () async {
       final emulatorManager = EmulatorManager(
         javaBuilder: FakeJava.new,
@@ -246,7 +346,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
                 '-n',
                 'flutter_emulator',
                 '-k',
-                'system-images;android-27;google_apis_playstore;x86',
+                'system-images;android-27;google_apis_playstore;x86_64',
                 '-d',
                 'pixel',
               ],
@@ -288,7 +388,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
                 '-n',
                 'test',
                 '-k',
-                'system-images;android-27;google_apis_playstore;x86',
+                'system-images;android-27;google_apis_playstore;x86_64',
                 '-d',
                 'pixel',
               ],
@@ -329,7 +429,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
                 '-n',
                 'existing-avd-1',
                 '-k',
-                'system-images;android-27;google_apis_playstore;x86',
+                'system-images;android-27;google_apis_playstore;x86_64',
                 '-d',
                 'pixel',
               ],
@@ -381,7 +481,7 @@ iOS Simulator       • iOS Simulator • Apple        • android
                 '-n',
                 'flutter_emulator_2',
                 '-k',
-                'system-images;android-27;google_apis_playstore;x86',
+                'system-images;android-27;google_apis_playstore;x86_64',
                 '-d',
                 'pixel',
               ],
