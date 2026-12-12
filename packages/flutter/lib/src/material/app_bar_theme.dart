@@ -26,7 +26,9 @@ import 'theme.dart';
 /// [ThemeData.appBarTheme].
 ///
 /// All [AppBarTheme] properties are `null` by default. When null, the
-//  [AppBar] constructor provides defaults.
+/// [AppBar] uses its own defaults. These defaults are not stored in the
+/// theme, so reading a property such as `Theme.of(context).appBarTheme.iconTheme`
+/// returns null unless the app sets it.
 ///
 /// See also:
 ///
@@ -167,6 +169,11 @@ class AppBarTheme extends InheritedTheme with Diagnosticable {
 
   /// Overrides the default value of [AppBar.iconTheme] in all
   /// descendant [AppBar] widgets.
+  ///
+  /// This value is null unless it is set. When it is null, [AppBar] falls back
+  /// to its own default, which is not stored here. To read the icon theme that
+  /// an [AppBar] actually uses, call [IconTheme.of] from a widget inside the
+  /// app bar, such as its [AppBar.title].
   ///
   /// See also:
   ///
@@ -437,6 +444,11 @@ class AppBarThemeData with Diagnosticable {
   final ShapeBorder? shape;
 
   /// Overrides the default value of [AppBar.iconTheme].
+  ///
+  /// This value is null unless it is set. When it is null, [AppBar] falls back
+  /// to its own default, which is not stored here. To read the icon theme that
+  /// an [AppBar] actually uses, call [IconTheme.of] from a widget inside the
+  /// app bar, such as its [AppBar.title].
   final IconThemeData? iconTheme;
 
   /// Overrides the default value of [AppBar.actionsIconTheme].
