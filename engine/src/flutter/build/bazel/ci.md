@@ -661,12 +661,24 @@ eight of the engine's own have no generated `BUILD.bazel`: Skia's five,
 which have none on any host, and `shell/platform/windows`, its
 `client_wrapper` and `build/dart/test`. Bazel: the bazelisk package's
 program is a file named `bazelisk` on Windows too, without `.exe`, and
-Windows starts it as it is; bazelisk fetches Bazel; Bazel's own program
-then does not start (exit status 0xC0000135), because it loads
-`msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` and the machine
-has them nowhere but in the Visual Studio package (`sys64`). That package
-has no `VCVARSALL.BAT`, which Bazel's detection of a C++ toolchain looks
-for. ninja is in `third_party/ninja` at the repository's root.
+Windows starts it as it is; bazelisk fetches Bazel. Bazel's own program
+loads `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll`, and the
+bots differ in where they have them: on one it did not start (exit status
+0xC0000135); on another the three were on `PATH` before the probe put the
+package's `sys64` there, and Bazel's detection of a C++ toolchain found an
+installed Visual Studio 2019 besides. So a build counts on neither, and
+names the package's directory. With it Bazel runs: a batch and a shell
+genrule build (the bots have an MSYS bash); rules_cc's Windows toolchain
+rule, written out for the checkout's clang-cl and lld-link and the package,
+compiles, links and runs a program both ways (`/winsysroot`, and `INCLUDE`
+with `LIB`), with the static runtime of GN's builds; a C++ test and a shell
+test pass, their runfiles copies rather than links; and an action runs on
+a Windows worker of the RBE instance with the bot's credentials. The
+package has no `VCVARSALL.BAT`, which the detection looks for: told where
+the package is, it finds no compiler there. The repository's own targets do
+not load on a Windows host yet: two module extensions name the host's Dart
+SDK and clang, which have repositories for Linux and macOS alone. ninja is
+in `third_party/ninja` at the repository's root.
 
 ## What a recipe change would do differently
 
