@@ -260,6 +260,7 @@ void(glDepthRange)(GLdouble n, GLdouble f);
 
 #define FOR_EACH_IMPELLER_GLES3_PROC(PROC) \
   PROC(FenceSync);                         \
+  PROC(ClientWaitSync);                    \
   PROC(DeleteSync);                        \
   PROC(GetActiveUniformBlockiv);           \
   PROC(GetActiveUniformBlockName);         \
@@ -270,6 +271,7 @@ void(glDepthRange)(GLdouble n, GLdouble f);
   PROC(RenderbufferStorageMultisample);    \
   PROC(BlitFramebuffer);                   \
   PROC(InvalidateFramebuffer);             \
+  PROC(VertexAttribIPointer);              \
   PROC(VertexAttribDivisor);               \
   PROC(DrawArraysInstanced);               \
   PROC(DrawElementsInstanced);

@@ -42,6 +42,22 @@ void main() {
       );
     });
 
+    test('skyEnginePath lookups do not create bin/cache/pkg', () {
+      final Directory pkgDir = fileSystem.directory(
+        fileSystem.path.join('root', 'bin', 'cache', 'pkg'),
+      );
+
+      expect(
+        artifacts.getHostArtifact(HostArtifact.skyEnginePath).path,
+        fileSystem.path.join(pkgDir.path, 'sky_engine'),
+      );
+      expect(
+        artifacts.getArtifactPath(Artifact.skyEnginePath, platform: TargetPlatform.linux_x64),
+        fileSystem.path.join(pkgDir.path, 'sky_engine'),
+      );
+      expect(pkgDir.existsSync(), isFalse);
+    });
+
     test('getArtifactPath', () {
       final String xcframeworkPath = artifacts.getArtifactPath(
         Artifact.flutterXcframework,
@@ -195,6 +211,64 @@ void main() {
           'darwin-x64-profile',
           'VMService.framework',
         ),
+      );
+    });
+
+    test('getArtifactPath for Swift package checksum artifacts', () {
+      final String engineCachePath = fileSystem.path.join(
+        'root',
+        'bin',
+        'cache',
+        'artifacts',
+        'engine',
+      );
+      expect(
+        artifacts.getArtifactPath(
+          Artifact.iosFrameworkArchiveChecksum,
+          platform: TargetPlatform.ios,
+          mode: BuildMode.debug,
+        ),
+        fileSystem.path.join(engineCachePath, 'ios', 'artifacts.zip.checksum.json'),
+      );
+      expect(
+        artifacts.getArtifactPath(
+          Artifact.iosFrameworkArchiveChecksum,
+          platform: TargetPlatform.ios,
+          mode: BuildMode.profile,
+        ),
+        fileSystem.path.join(engineCachePath, 'ios-profile', 'artifacts.zip.checksum.json'),
+      );
+      expect(
+        artifacts.getArtifactPath(
+          Artifact.iosFrameworkArchiveChecksum,
+          platform: TargetPlatform.ios,
+          mode: BuildMode.release,
+        ),
+        fileSystem.path.join(engineCachePath, 'ios-release', 'artifacts.zip.checksum.json'),
+      );
+      expect(
+        artifacts.getArtifactPath(
+          Artifact.macOSFrameworkArchiveChecksum,
+          platform: TargetPlatform.darwin,
+          mode: BuildMode.debug,
+        ),
+        fileSystem.path.join(engineCachePath, 'darwin-x64', 'framework.zip.checksum.json'),
+      );
+      expect(
+        artifacts.getArtifactPath(
+          Artifact.macOSFrameworkArchiveChecksum,
+          platform: TargetPlatform.darwin,
+          mode: BuildMode.profile,
+        ),
+        fileSystem.path.join(engineCachePath, 'darwin-x64-profile', 'framework.zip.checksum.json'),
+      );
+      expect(
+        artifacts.getArtifactPath(
+          Artifact.macOSFrameworkArchiveChecksum,
+          platform: TargetPlatform.darwin,
+          mode: BuildMode.release,
+        ),
+        fileSystem.path.join(engineCachePath, 'darwin-x64-release', 'framework.zip.checksum.json'),
       );
     });
 

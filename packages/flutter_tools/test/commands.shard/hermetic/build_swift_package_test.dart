@@ -18,7 +18,6 @@ import 'package:flutter_tools/src/commands/build_swift_package.dart';
 import 'package:flutter_tools/src/commands/darwin_add_to_app.dart';
 import 'package:flutter_tools/src/convert.dart';
 import 'package:flutter_tools/src/darwin/darwin.dart';
-import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/isolated/mustache_template.dart';
 import 'package:flutter_tools/src/macos/cocoapods.dart';
@@ -33,6 +32,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 
 import '../../integration.shard/test_utils.dart';
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
@@ -43,6 +43,8 @@ const _flutterRoot = '/path/to/flutter';
 const String _engineVersion = '1234567890abcdef1234567890abcdef12345678';
 const String _iosSdkRoot =
     '/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.2.sdk';
+const String _macosSdkRoot =
+    '/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.2.sdk';
 const _flutterCachePath = '/path/to/flutter/bin/cache';
 const _engineArtifactPath = '$_flutterCachePath/artifacts/engine/ios/Flutter.xcframework';
 
@@ -77,26 +79,28 @@ void main() {
     Platform? platform,
   }) {
     return BuildSwiftPackage(
-      analytics: FakeAnalytics(),
-      buildSystem: FakeBuildSystem(),
-      cocoaPods: cocoaPods ?? FakeCocoaPods(),
       codesign: FakeDarwinAddToAppCodesigning(),
-      featureFlags: FakeFeatureFlags(),
-      templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
-      templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(
-        artifacts: FakeArtifacts(_engineArtifactPath),
-        cache: FakeCache(fs, _flutterRoot),
-        config: Config.test(),
-        flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
-        fs: fs,
-        logger: logger,
-        platform: platform ?? FakePlatform(),
-        processManager: processManager,
-        signals: FakeSignals(),
+      context: TestBuildCommandContext(
+        analytics: FakeAnalytics(),
+        buildSystem: FakeBuildSystem(),
+        cocoaPods: cocoaPods ?? FakeCocoaPods(),
+        featureFlags: TestFeatureFlags(isSwiftPackageManagerEnabled: true),
+        templateLocator: TemplateLocator(flutterRoot: getFlutterRoot()),
+        templateRenderer: const MustacheTemplateRenderer(),
+        toolContext: FakeToolContext(
+          artifacts: FakeArtifacts(_engineArtifactPath),
+          cache: FakeCache(fs, _flutterRoot),
+          config: Config.test(),
+          flutterVersion: FakeFlutterVersion(engineRevision: _engineVersion),
+          fs: fs,
+          logger: logger,
+          platform: platform ?? FakePlatform(),
+          processManager: processManager,
+          signals: FakeSignals(),
+        ),
+        xcode: FakeXcode(),
       ),
       verboseHelp: false,
-      xcode: FakeXcode(),
     );
   }
 
@@ -113,7 +117,7 @@ void main() {
         );
 
         final runner = TestFlutterCommandRunner(
-          toolContext: command.toolContext,
+          toolContext: command.context.toolContext,
           verboseHelp: true,
         );
         runner.addCommand(command);
@@ -141,7 +145,7 @@ void main() {
         );
 
         final runner = TestFlutterCommandRunner(
-          toolContext: command.toolContext,
+          toolContext: command.context.toolContext,
           verboseHelp: true,
         );
         runner.addCommand(command);
@@ -172,7 +176,7 @@ void main() {
           );
 
           final runner = TestFlutterCommandRunner(
-            toolContext: command.toolContext,
+            toolContext: command.context.toolContext,
             verboseHelp: true,
           );
           runner.addCommand(command);
@@ -215,7 +219,7 @@ void main() {
 
           final runner = TestFlutterCommandRunner(
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: command.toolContext,
+            toolContext: command.context.toolContext,
             verboseHelp: true,
           );
           runner.addCommand(command);
@@ -256,7 +260,7 @@ void main() {
 
           final runner = TestFlutterCommandRunner(
             templateRenderer: const MustacheTemplateRenderer(),
-            toolContext: command.toolContext,
+            toolContext: command.context.toolContext,
             verboseHelp: true,
           );
           runner.addCommand(command);
@@ -713,6 +717,7 @@ let package = Package(
                   'TargetFile': 'lib/main.dart',
                   'TargetPlatform': 'darwin',
                   'DarwinArchs': 'x86_64 arm64',
+                  'SdkRoot': _macosSdkRoot,
                   'BuildMode': 'debug',
                   'DartObfuscation': 'false',
                   'TrackWidgetCreation': 'true',
@@ -812,6 +817,7 @@ let package = Package(
                   'TargetFile': 'lib/main.dart',
                   'TargetPlatform': 'darwin',
                   'DarwinArchs': 'x86_64 arm64',
+                  'SdkRoot': _macosSdkRoot,
                   'BuildMode': 'release',
                   'DartObfuscation': 'false',
                   'TrackWidgetCreation': 'false',
@@ -929,6 +935,7 @@ let package = Package(
                   'TargetFile': 'lib/main.dart',
                   'TargetPlatform': 'darwin',
                   'DarwinArchs': 'x86_64 arm64',
+                  'SdkRoot': _macosSdkRoot,
                   'BuildMode': 'release',
                   'DartObfuscation': 'false',
                   'TrackWidgetCreation': 'false',
@@ -3408,7 +3415,7 @@ BuildSwiftPackageUtils _createTestUtils({
     flutterRoot: _flutterRoot,
     project:
         project ?? FakeFlutterProject(directory: fs.directory(_flutterAppPath), isModule: isModule),
-    templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
+    templateLocator: TemplateLocator(flutterRoot: getFlutterRoot()),
     templateRenderer: const MustacheTemplateRenderer(),
     toolContext: FakeToolContext(
       artifacts: FakeArtifacts(_engineArtifactPath),
@@ -3439,8 +3446,8 @@ class FakeXcode extends Fake implements Xcode {
   Version get currentVersion => Version(15, 0, 0);
 
   @override
-  Future<String> sdkLocation(EnvironmentType environmentType) async {
-    return _iosSdkRoot;
+  Future<String> sdkLocation(XcodeSdk sdk) async {
+    return sdk == XcodeSdk.MacOSX ? _macosSdkRoot : _iosSdkRoot;
   }
 
   @override
@@ -3693,18 +3700,6 @@ class FakePlugin extends Fake implements Plugin {
   bool supportSwiftPackageManagerForPlatform(FileSystem fileSystem, String platform) {
     return supportsSwiftPM;
   }
-}
-
-class FakeFeatureFlags extends Fake implements FeatureFlags {
-  @override
-  bool get isSwiftPackageManagerEnabled => true;
-
-  // Queried by getBuildInfo.
-  @override
-  bool get isHcppEnabled => false;
-
-  @override
-  bool get isToolExtensionsEnabled => false;
 }
 
 class CocoaPodPluginDependenciesSkipPodProcessing extends CocoaPodPluginDependencies {
