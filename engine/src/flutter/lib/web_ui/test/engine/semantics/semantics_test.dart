@@ -2814,6 +2814,72 @@ void _testHorizontalScrolling() {
     ) as Float64List;
     expect(message, expectedOffset);
   });
+
+  // Regression test for https://github.com/flutter/flutter/issues/198070.
+  test('applies the framework scroll position to scrollLeft when content is taller', () async {
+    semantics()
+      ..debugOverrideTimestampFunction(() => _testTime)
+      ..semanticsEnabled = true;
+
+    addTearDown(() async {
+      semantics().semanticsEnabled = false;
+    });
+
+    // A 400x400 horizontal scrollable showing 20 rows that are 1400px wide
+    // and 40px tall, like a wide table inside a vertically scrolling page.
+    // Its content is taller than its element, so the browser would apply a
+    // scrollTop to it.
+    const rowCount = 20;
+    const rowHeight = 40.0;
+    const contentWidth = 1400.0;
+    const viewportSize = 400.0;
+    final childIds = Int32List.fromList(<int>[for (var id = 1; id <= rowCount; id++) id]);
+
+    void updateTable(double scrollPosition) {
+      final builder = ui.SemanticsUpdateBuilder();
+      updateNode(
+        builder,
+        flags: const ui.SemanticsFlags(hasImplicitScrolling: true),
+        actions: 0 | ui.SemanticsAction.scrollLeft.index | ui.SemanticsAction.scrollRight.index,
+        scrollPosition: scrollPosition,
+        scrollExtentMax: contentWidth - viewportSize,
+        transform: Matrix4.identity().toFloat64(),
+        rect: const ui.Rect.fromLTRB(0, 0, viewportSize, viewportSize),
+        childrenInHitTestOrder: childIds,
+        childrenInTraversalOrder: childIds,
+      );
+      for (var id = 1; id <= rowCount; id++) {
+        updateNode(
+          builder,
+          id: id,
+          actions: ui.SemanticsAction.tap.index,
+          transform: Matrix4.translationValues(
+            -scrollPosition,
+            rowHeight * (id - 1),
+            0,
+          ).toFloat64(),
+          rect: const ui.Rect.fromLTRB(0, 0, contentWidth, rowHeight),
+        );
+      }
+      owner().updateSemantics(builder.build());
+    }
+
+    updateTable(0);
+
+    final DomElement scrollable = findScrollable(owner());
+    expect(scrollable.scrollTop, 0);
+    expect(scrollable.scrollLeft, 0);
+
+    // The framework scrolls the table right by 300px.
+    updateTable(300);
+
+    expect(scrollable.scrollTop, 0);
+    expect(scrollable.scrollLeft, 300);
+
+    // Row 4 (id 5) is painted at y=160..200. A hit test there must find its
+    // node, not one further down the table.
+    expect(domDocument.elementFromPoint(200, 180), owner().debugSemanticsTree![5]!.element);
+  });
 }
 
 void _testIncrementables() {
