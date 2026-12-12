@@ -1308,35 +1308,8 @@ class WebReleaseBundle extends Target {
     final FileSystem fileSystem = environment.fileSystem;
     environment.outputDir.createSync(recursive: true);
     final Directory outputDir = environment.resolvedOutputDir;
-    // Shared-output cleanup runs after the final target, too late for the
-    // precache manifest. Remove obsolete copied resources before generating it.
-    final File lastBuildIdFile = outputDir.childFile('.last_build_id');
-    final String lastBuildId = lastBuildIdFile.existsSync() ? lastBuildIdFile.readAsStringSync().trim() : '';
-    final Directory previousBuildDir = lastBuildId.isNotEmpty
-        ? environment.buildDir.parent.childDirectory(lastBuildId)
-        : environment.buildDir;
-    final File previousResources = previousBuildDir.childFile('web_resources.d');
-    if (previousResources.existsSync()) {
-      final currentResourcePaths = <String>{
-        for (final WebResource resource in _resolveWebResourcesToCopy(environment))
-          fileSystem.path.joinAll(<String>[outputDir.path, ...resource.relativePath.split('/')]),
-      };
-      for (final File previousOutput
-          in environment.depFileService.parse(previousResources).outputs) {
-        if (fileSystem.path.isWithin(outputDir.path, previousOutput.path) &&
-            !currentResourcePaths.contains(previousOutput.path) &&
-            previousOutput.existsSync()) {
-          ErrorHandlingFileSystem.deleteIfExists(previousOutput);
-          Directory parent = previousOutput.parent;
-          while (fileSystem.path.isWithin(outputDir.path, parent.path) &&
-              parent.existsSync() &&
-              parent.listSync().isEmpty) {
-            ErrorHandlingFileSystem.deleteIfExists(parent);
-            parent = parent.parent;
-          }
-        }
-      }
-    }
+    final List<WebResource> resources = _resolveWebResourcesToCopy(environment);
+    _removeStaleWebResources(environment, outputDir, resources);
     final compiledFiles = <File>[
       for (final Dart2WebTarget target in compileTargets) ...target.buildFiles(environment),
     ];
@@ -1409,7 +1382,7 @@ class WebReleaseBundle extends Target {
     // Copy the resolved web resources to the output directory.
     final copiedInputResourceFiles = <File>[];
     final outputResourcesFiles = <File>[];
-    for (final WebResource resource in _resolveWebResourcesToCopy(environment)) {
+    for (final WebResource resource in resources) {
       final File outputFile = fileSystem.file(
         fileSystem.path.joinAll(<String>[outputDir.path, ...resource.relativePath.split('/')]),
       );
@@ -1426,6 +1399,57 @@ class WebReleaseBundle extends Target {
       environment.buildDir.childFile('web_resources.d'),
       writeEmpty: true,
     );
+  }
+
+  /// Removes obsolete resources before the precache manifest is generated.
+  ///
+  /// Shared-output cleanup runs after the final target, which is too late to
+  /// keep stale resources out of the manifest.
+  void _removeStaleWebResources(
+    Environment environment,
+    Directory outputDir,
+    List<WebResource> resources,
+  ) {
+    final FileSystem fileSystem = environment.fileSystem;
+    final File lastBuildIdFile = outputDir.childFile('.last_build_id');
+    final String lastBuildId = lastBuildIdFile.existsSync()
+        ? lastBuildIdFile.readAsStringSync().trim()
+        : '';
+    final Directory previousBuildDir = lastBuildId.isNotEmpty
+        ? environment.buildDir.parent.childDirectory(lastBuildId)
+        : environment.buildDir;
+    final File previousResourcesFile = previousBuildDir.childFile('web_resources.d');
+    if (!previousResourcesFile.existsSync()) {
+      return;
+    }
+
+    final currentResourcePaths = <String>{
+      for (final WebResource resource in resources)
+        fileSystem.path.joinAll(<String>[outputDir.path, ...resource.relativePath.split('/')]),
+    };
+    final Depfile previousResources = environment.depFileService.parse(previousResourcesFile);
+    for (final File previousOutput in previousResources.outputs) {
+      if (!fileSystem.path.isWithin(outputDir.path, previousOutput.path) ||
+          currentResourcePaths.contains(previousOutput.path) ||
+          !previousOutput.existsSync()) {
+        continue;
+      }
+
+      ErrorHandlingFileSystem.deleteIfExists(previousOutput);
+      _removeEmptyParentDirectories(previousOutput.parent, outputDir);
+    }
+  }
+
+  /// Removes empty parent directories without deleting [outputDir] itself.
+  void _removeEmptyParentDirectories(Directory directory, Directory outputDir) {
+    final FileSystem fileSystem = directory.fileSystem;
+    while (fileSystem.path.isWithin(outputDir.path, directory.path)) {
+      if (!directory.existsSync() || directory.listSync().isNotEmpty) {
+        return;
+      }
+      ErrorHandlingFileSystem.deleteIfExists(directory);
+      directory = directory.parent;
+    }
   }
 
   /// Create version.json file that contains data about version for package_info
