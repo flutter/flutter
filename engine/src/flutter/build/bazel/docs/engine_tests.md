@@ -299,6 +299,16 @@ timeout) -- so each suite reserves eight CPUs from Bazel (`tags = ["cpu:8"]`)
 and gives the runner the same eight workers: the same processes and
 repeats, three suites at a time on a 24-core host.
 
+A Windows suite (`fml_unittests` is the first: the converter generates
+Windows branches for fml's and testing's files so far) is started by a batch
+file rather than a shell script: the same runner under the same Python,
+through the same wrapper written in Python (`testing/gtest_parallel_run.py`,
+whose unit tests, `testing:gtest_parallel_run_test`, run on every host). The
+launcher names its files by their runfiles paths, so a Windows host lays
+runfiles trees (`build:windows --enable_runfiles` in the root `.bazelrc`),
+as copies where the account may not make symbolic links. The other hosts'
+suites still go through the shell wrapper.
+
 `impeller_unittests` goes through the runner as well, though the list does
 not have it on Linux: `run_tests.py` runs it with `--repeat=2` under its
 `impeller` type there (`host_debug_unopt_impeller_tests`,

@@ -115,6 +115,13 @@ build --experimental_disk_cache_gc_max_size=20G
 common --enable_platform_specific_config
 build:macos --remote_download_outputs=all
 
+# A Windows host lays a runfiles tree for a test, which Bazel leaves out
+# there by default (it writes a manifest alone): the launchers of the test
+# rules name their files by runfiles paths
+# (build_defs/testing/testing.bzl). Where the account may not make
+# symbolic links the tree's files are copies.
+build:windows --enable_runfiles
+
 # Windows targets compiled and linked on a Linux host, to check a change of
 # the Windows build without a Windows machine: the cross toolchain
 # (build/bazel/toolchains:windows_x64_clang_cross) over the directory

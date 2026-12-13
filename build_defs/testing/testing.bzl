@@ -587,6 +587,12 @@ source_tree_files = rule(
 # CPUs -- and the runner the same N workers: the same per-test processes and
 # repeats as run_tests.py's, three suites at a time on a 24-core host rather
 # than one.
+#
+# A Windows test (`@platforms//os:windows`) is started by a batch file, not
+# a shell script: the same runner under the same Python, through the same
+# wrapper written in Python (testing/gtest_parallel_run.py), named by their
+# runfiles paths, which holds where a Windows build lays a runfiles tree
+# (the root .bazelrc's --enable_runfiles for a Windows host).
 _GTEST_PARALLEL_WORKERS = 8
 
 _GTEST_PARALLEL_ATTRS = {
@@ -602,6 +608,11 @@ _GTEST_PARALLEL_ATTRS = {
         default = "//engine/src/flutter/testing:gtest_parallel_run.sh",
         allow_single_file = True,
     ),
+    "_gtest_parallel_wrapper_windows": attr.label(
+        default = "//engine/src/flutter/testing:gtest_parallel_run.py",
+        allow_single_file = True,
+    ),
+    "_windows": attr.label(default = "@platforms//os:windows"),
     "_gtest_parallel": attr.label(
         default = "@gtest_parallel//:gtest_parallel",
         allow_files = True,
@@ -627,6 +638,39 @@ def _gtest_parallel_words(ctx):
     )
     return words, runfiles
 
+def _is_windows(ctx):
+    return ctx.target_platform_has_constraint(ctx.attr._windows[platform_common.ConstraintValueInfo])
+
+def _batch_word(word):
+    # A word of a batch file's command: in quotes, which cmd.exe takes off a
+    # program's name and passes on with an argument. It has no way to carry
+    # a quote inside them, and expands %name%.
+    if "\"" in word or "%" in word:
+        fail("a word of a Windows test launcher can hold neither a quote nor a percent sign: %r" % word)
+    return "\"" + word + "\""
+
+def _batch_path(path):
+    # A runfiles path as cmd.exe wants a program's: backslashes.
+    return path.replace("/", "\\")
+
+def _gtest_parallel_batch_launcher(ctx):
+    """The Windows launcher of a suite -- Python, the wrapper, Python, the runner, its options, the binary -- and its runfiles."""
+    runner = [f for f in ctx.files._gtest_parallel if f.basename == "gtest-parallel"]
+    if len(runner) != 1:
+        fail("%s: @gtest_parallel//:gtest_parallel should hold the gtest-parallel script" % ctx.label)
+    python = _batch_path(ctx.file._python.short_path)
+    words = [python, "-B", _batch_path(ctx.file._gtest_parallel_wrapper_windows.short_path), python, _batch_path(runner[0].short_path)]
+    words += ctx.attr.runner_args + [_batch_path(ctx.executable.binary.short_path), "--"]
+
+    # One command, as the shell launcher's one `exec` line: the words, then
+    # the test's own arguments; the batch file ends with its exit code.
+    content = "@echo off\r\n" + " ".join([_batch_word(w) for w in words]) + " %*\r\nexit /b %ERRORLEVEL%\r\n"
+    runfiles = ctx.runfiles(
+        files = [ctx.file._gtest_parallel_wrapper_windows, ctx.file._python] + ctx.files._gtest_parallel,
+        transitive_files = ctx.attr._python_runtime[DefaultInfo].files,
+    )
+    return content, runfiles
+
 def _gtest_parallel_env(ctx, env):
     """The suite's environment with what the wrapper reads from it: run_tests.py's allowed_failure_output, a string a line."""
     if ctx.attr.allowed_failure_output:
@@ -640,12 +684,19 @@ def _launcher_line(words, prologue = []):
     return "#!/bin/bash\n" + "".join([line + "\n" for line in prologue]) + "exec " + " ".join(["'" + w.replace("'", "'\\''") + "'" for w in words]) + " \"$@\"\n"
 
 def _gtest_parallel_test_impl(ctx):
-    launcher = ctx.actions.declare_file(ctx.label.name + ".sh")
-    words, runfiles = _gtest_parallel_words(ctx)
     prologue, sanitizer_runfiles = sanitizer_launcher_lines(ctx)
+    if _is_windows(ctx):
+        if prologue:
+            fail("%s: a sanitized build's test launcher has no Windows form" % ctx.label)
+        launcher = ctx.actions.declare_file(ctx.label.name + ".bat")
+        content, runfiles = _gtest_parallel_batch_launcher(ctx)
+    else:
+        launcher = ctx.actions.declare_file(ctx.label.name + ".sh")
+        words, runfiles = _gtest_parallel_words(ctx)
+        content = _launcher_line(words + [ctx.executable.binary.short_path, "--"], prologue)
     ctx.actions.write(
         output = launcher,
-        content = _launcher_line(words + [ctx.executable.binary.short_path, "--"], prologue),
+        content = content,
         is_executable = True,
     )
     runfiles = runfiles.merge(sanitizer_runfiles)
