@@ -1101,22 +1101,19 @@ let package = Package(
         expect(result, contains(kDisableSwiftPMInstructions));
       });
 
-      test(
-        'returns guided message for target outside the package root when target name differs '
-        'from plugin name',
-        () {
-          const message =
-              'xcodebuild: error: Could not resolve package dependencies:\n'
-              "  target 'plugin_1_helper' in package 'plugin_1' is outside the package root";
-          expect(
-            SwiftPackageManager.parsePluginError(message, pluginNames: <String>['plugin_1']),
-            startsWith(
-              'Flutter plugin "plugin_1" has an incorrectly configured Package.swift file:\n'
-              '  target "plugin_1_helper" uses a path outside of the package root.\n\n',
-            ),
-          );
-        },
-      );
+      test('returns guided message for target outside the package root when target name differs '
+          'from plugin name', () {
+        const message =
+            'xcodebuild: error: Could not resolve package dependencies:\n'
+            "  target 'plugin_1_helper' in package 'plugin_1' is outside the package root";
+        expect(
+          SwiftPackageManager.parsePluginError(message, pluginNames: <String>['plugin_1']),
+          startsWith(
+            'Flutter plugin "plugin_1" has an incorrectly configured Package.swift file:\n'
+            '  target "plugin_1_helper" uses a path outside of the package root.\n\n',
+          ),
+        );
+      });
 
       test('returns null if target outside the package root is not a plugin', () {
         const message = "target 'other' in package 'other' is outside the package root";

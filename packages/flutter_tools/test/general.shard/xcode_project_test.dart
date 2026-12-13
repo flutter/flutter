@@ -734,56 +734,53 @@ Xcode is fetching Swift Package Manager dependencies. This may take several minu
         );
       });
 
-      test(
-        'throws guided message when a plugin target is outside the package root',
-        () async {
-          final fs = MemoryFileSystem.test();
-          final testLogger = BufferLogger.test();
-          const projectPath = 'path/to/project';
-          final Directory buildDirectory = fs.directory('$projectPath/build/ios');
-          const stderr =
-              'xcodebuild: error: Could not resolve package dependencies:\n'
-              "  target 'plugin_a' in package 'plugin_a' is outside the package root";
-          final fakeProcessManager = FakeProcessManager.empty();
-          fakeProcessManager.addCommands(<FakeCommand>[
-            FakeCommand(
-              command: <String>[
-                'xcrun',
-                'xcodebuild',
-                '-clonedSourcePackagesDirPath',
-                '/${buildDirectory.path}/SourcePackages',
-                '-resolvePackageDependencies',
-              ],
-              exitCode: 1,
-              stderr: stderr,
-            ),
-          ]);
-          final processUtils = ProcessUtils(logger: testLogger, processManager: fakeProcessManager);
+      test('throws guided message when a plugin target is outside the package root', () async {
+        final fs = MemoryFileSystem.test();
+        final testLogger = BufferLogger.test();
+        const projectPath = 'path/to/project';
+        final Directory buildDirectory = fs.directory('$projectPath/build/ios');
+        const stderr =
+            'xcodebuild: error: Could not resolve package dependencies:\n'
+            "  target 'plugin_a' in package 'plugin_a' is outside the package root";
+        final fakeProcessManager = FakeProcessManager.empty();
+        fakeProcessManager.addCommands(<FakeCommand>[
+          FakeCommand(
+            command: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-clonedSourcePackagesDirPath',
+              '/${buildDirectory.path}/SourcePackages',
+              '-resolvePackageDependencies',
+            ],
+            exitCode: 1,
+            stderr: stderr,
+          ),
+        ]);
+        final processUtils = ProcessUtils(logger: testLogger, processManager: fakeProcessManager);
 
-          final iosProject = FakeIosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
-          iosProject.plugins.add(FakePlugin('plugin_a'));
-          await expectLater(
-            iosProject.prefetchSwiftPackages(
-              xcodebuildProjectCommandArguments: <String>[
-                'xcrun',
-                'xcodebuild',
-                '-clonedSourcePackagesDirPath',
-                '/${buildDirectory.path}/SourcePackages',
-              ],
-              processUtils: processUtils,
-              logger: testLogger,
-            ),
-            throwsToolExit(
-              message:
-                  'Flutter plugin "plugin_a" has an incorrectly configured Package.swift file:\n'
-                  '  target "plugin_a" uses a path outside of the package root.\n\n',
-            ),
-          );
-          // The raw Xcode error is still surfaced for context.
-          expect(testLogger.errorText, contains(stderr));
-          expect(fakeProcessManager, hasNoRemainingExpectations);
-        },
-      );
+        final iosProject = FakeIosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
+        iosProject.plugins.add(FakePlugin('plugin_a'));
+        await expectLater(
+          iosProject.prefetchSwiftPackages(
+            xcodebuildProjectCommandArguments: <String>[
+              'xcrun',
+              'xcodebuild',
+              '-clonedSourcePackagesDirPath',
+              '/${buildDirectory.path}/SourcePackages',
+            ],
+            processUtils: processUtils,
+            logger: testLogger,
+          ),
+          throwsToolExit(
+            message:
+                'Flutter plugin "plugin_a" has an incorrectly configured Package.swift file:\n'
+                '  target "plugin_a" uses a path outside of the package root.\n\n',
+          ),
+        );
+        // The raw Xcode error is still surfaced for context.
+        expect(testLogger.errorText, contains(stderr));
+        expect(fakeProcessManager, hasNoRemainingExpectations);
+      });
 
       test('prefetchSwiftPackages can run for both platforms', () async {
         final fs = MemoryFileSystem.test();
