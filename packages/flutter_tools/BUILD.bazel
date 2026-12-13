@@ -17,7 +17,7 @@ load(
     "HOST_DART_SDK",
     "HOST_OS",
 )
-load("//build_defs/android:build_tools.bzl", "android_build_tools")
+load("//build_defs/android:build_tools.bzl", "android_build_tools", "android_host_build_tools")
 load("//build_defs/dart:dart_test.bzl", "dart_package_tests", "dart_vm_kernel")
 load("//build_defs/dart:flutter_tool_test.bzl", "flutter_tool_facsimile", "flutter_tool_test")
 load("//build_defs/dart:pub.bzl", "PUB_WORKSPACE_PACKAGES", "pub_cache", "pub_package_config")
@@ -1199,6 +1199,59 @@ dart_package_tests(
     # pub touches the workspace's lock when it resolves a member.
     writable = ["pubspec.lock"],
 )
+
+# The machine's own Android SDK and JDK, for the two shards below
+# (build_defs/android/build_tools.bzl).
+android_host_build_tools(
+    name = "android_host_build_tools",
+    maven = select({
+        "//build_defs/engine:prebuilt": None,
+        "//conditions:default": "//engine/src/flutter/build/archives:android_engine_maven",
+    }),
+)
+
+# The tool's two test directories about versions the checkout does not
+# have, each a shard of dev/bots with a builder of its own (.ci.yaml: Linux
+# android_java17_tool_integration_tests, a JDK 17 among the builder's
+# dependencies; Linux android_preview_tool_integration_tests, a preview
+# SDK): the Android shard's kind of test in everything but where the SDK
+# and the JDK come from -- the task's environment, which dev/bots hands on
+# (android_host_build_tools). A result holds for that machine's versions
+# alone, so the tests run every time (`external`), and no suite of the
+# repository's names them (`manual`): a run that was not handed the
+# variables stops at the launcher's word about them.
+[
+    dart_package_tests(
+        name = shard + "_shard",
+        size = "enormous",
+        srcs = _HARNESS,
+        cache = _ANDROID_TOOL_CACHE,
+        cache_files = _ANDROID_TOOL_CACHE_FILES,
+        data = glob(["test/integration.shard/test_data/**"]) + _SDK_PACKAGES + _TOOL_DATA + _INTEGRATION_PROJECTS,
+        imports = _IMPORTS,
+        # Gradle's downloads, as the Android shard's.
+        network = True,
+        package = "flutter_tools",
+        packages = _PACKAGES,
+        pub_cache = ":workspace_pub_cache",
+        sdk_files = _TOOL_SDK_FILES,
+        sdk_trees = {"@pub_workspace//:pubspecs": ""},
+        tags = [
+            "cpu:4",
+            "external",
+            "manual",
+            "resources:memory:10240",
+        ],
+        tests = glob(["test/%s_integration.shard/**/*_test.dart" % shard]),
+        tools = [":android_host_build_tools"],
+        # pub touches the workspace's lock when it resolves a member.
+        writable = ["pubspec.lock"],
+    )
+    for shard in [
+        "android_java17",
+        "android_preview",
+    ]
+]
 
 # The web shard: the tool's web support run as a process -- `flutter run -d
 # chrome` and `-d web-server`, hot reload and restart on the web, the DDC

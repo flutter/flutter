@@ -721,6 +721,14 @@ class _PartSuite {
 /// A shard's tests under Bazel: the suites and test files it runs in one
 /// `bazelisk test`, and the test files that have no Bazel target, which run
 /// as they do without --bazel.
+/// What the tool's tests read from the host besides the SDK facsimile
+/// ([BazelShard.passEnvironment]): the Java and the Android SDK the project
+/// validator checks (analyze_suggestions_integration_test's General Info) --
+/// and the ones two shards build with, whose builders have a JDK and an SDK
+/// of their own (android_java17_tool_integration_tests,
+/// android_preview_tool_integration_tests).
+const List<String> bazelToolEnvironment = <String>['JAVA_HOME', 'ANDROID_HOME', 'ANDROID_SDK_ROOT'];
+
 class BazelShard {
   final List<String> _suites = <String>[];
   final List<_BatchSuite> _batches = <_BatchSuite>[];
