@@ -60,7 +60,8 @@ class RunConfiguration {
   static RunConfiguration InferFromSettings(
       const Settings& settings,
       const fml::RefPtr<fml::TaskRunner>& io_worker = nullptr,
-      IsolateLaunchType launch_type = IsolateLaunchType::kNewGroup);
+      IsolateLaunchType launch_type = IsolateLaunchType::kNewGroup,
+      std::shared_ptr<AssetManager> asset_manager = nullptr);
 
   //----------------------------------------------------------------------------
   /// @brief      Creates a run configuration with only an isolate

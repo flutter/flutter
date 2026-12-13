@@ -4316,6 +4316,194 @@ TEST_F(EmbedderTest, PlatformThreadIsolatesWithCustomPlatformTaskRunner) {
   ASSERT_EQ(platform_thread_id, ffi_call_thread_id);
 }
 
+TEST_F(EmbedderTest, AssetResolverInvalidArguments) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+
+  // Missing find_asset_callback should fail initialization.
+  {
+    EmbedderConfigBuilder builder(context);
+    builder.SetSurface(DlISize(1, 1));
+    FlutterAssetResolver resolver = {};
+    resolver.struct_size = sizeof(FlutterAssetResolver);
+    builder.GetProjectArgs().asset_resolver = &resolver;
+    auto engine = builder.InitializeEngine();
+    EXPECT_FALSE(engine.is_valid());
+  }
+
+  // Struct size too small to include find_asset_callback should fail.
+  {
+    EmbedderConfigBuilder builder(context);
+    builder.SetSurface(DlISize(1, 1));
+    FlutterAssetResolver resolver = {};
+    resolver.struct_size = sizeof(size_t);
+    builder.GetProjectArgs().asset_resolver = &resolver;
+    auto engine = builder.InitializeEngine();
+    EXPECT_FALSE(engine.is_valid());
+  }
+}
+
+TEST_F(EmbedderTest, AssetResolverLifecycle) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  fml::AutoResetWaitableEvent isolate_latch;
+  context.AddIsolateCreateCallback(
+      [&isolate_latch]() { isolate_latch.Signal(); });
+
+  struct ResolverState {
+    std::atomic<int> asset_free_calls{0};
+  };
+
+  static constexpr const char kPayload[] = "hello custom asset";
+
+  ResolverState state;
+  FlutterAssetResolver resolver = {};
+  resolver.struct_size = sizeof(FlutterAssetResolver);
+  resolver.user_data = &state;
+  resolver.find_asset_callback = [](void* user_data, const char* asset_name,
+                                    FlutterAsset* asset_out) -> bool {
+    auto* s = static_cast<ResolverState*>(user_data);
+    std::string name(asset_name);
+    if (name == "custom_asset.bin") {
+      asset_out->data = reinterpret_cast<const uint8_t*>(kPayload);
+      asset_out->size = sizeof(kPayload) - 1;
+      asset_out->user_data = s;
+      asset_out->asset_free_callback = [](void* free_user_data) {
+        static_cast<ResolverState*>(free_user_data)->asset_free_calls++;
+      };
+      return true;
+    }
+    if (name == "empty_asset.bin") {
+      asset_out->data = nullptr;
+      asset_out->size = 0;
+      return true;
+    }
+    if (name == "invalid_asset.bin") {
+      asset_out->data = nullptr;
+      asset_out->size = 16;
+      asset_out->user_data = s;
+      asset_out->asset_free_callback = [](void* free_user_data) {
+        static_cast<ResolverState*>(free_user_data)->asset_free_calls++;
+      };
+      return true;
+    }
+    return false;
+  };
+
+  EmbedderConfigBuilder builder(context);
+  builder.SetSurface(DlISize(1, 1));
+  builder.GetProjectArgs().asset_resolver = &resolver;
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+  isolate_latch.Wait();
+
+  auto* embedder_engine =
+      reinterpret_cast<flutter::EmbedderEngine*>(engine.get());
+
+  fml::AutoResetWaitableEvent mapping_latch;
+  embedder_engine->GetTaskRunners().GetUITaskRunner()->PostTask([&]() {
+    auto asset_manager =
+        embedder_engine->GetShell().GetEngine()->GetAssetManager();
+    ASSERT_NE(asset_manager, nullptr);
+
+    // Normal asset.
+    auto mapping = asset_manager->GetAsMapping("custom_asset.bin");
+    ASSERT_NE(mapping, nullptr);
+    EXPECT_FALSE(mapping->IsDontNeedSafe());
+    EXPECT_EQ(mapping->GetSize(), sizeof(kPayload) - 1);
+    EXPECT_EQ(memcmp(mapping->GetMapping(), kPayload, sizeof(kPayload) - 1), 0);
+    EXPECT_EQ(state.asset_free_calls.load(), 0);
+    mapping.reset();
+    EXPECT_EQ(state.asset_free_calls.load(), 1);
+
+    // Empty asset returns non-null pointer.
+    auto empty_mapping = asset_manager->GetAsMapping("empty_asset.bin");
+    ASSERT_NE(empty_mapping, nullptr);
+    EXPECT_EQ(empty_mapping->GetSize(), 0u);
+    EXPECT_NE(empty_mapping->GetMapping(), nullptr);
+
+    // Null data with non-zero size is rejected and freed immediately.
+    EXPECT_EQ(asset_manager->GetAsMapping("invalid_asset.bin"), nullptr);
+    EXPECT_EQ(state.asset_free_calls.load(), 2);
+
+    mapping_latch.Signal();
+  });
+  mapping_latch.Wait();
+
+  engine.reset();
+}
+
+TEST_F(EmbedderTest, AssetResolverWithoutAssetsPath) {
+  auto& context = GetEmbedderContext<EmbedderTestContextSoftware>();
+  fml::AutoResetWaitableEvent isolate_latch;
+  context.AddIsolateCreateCallback(
+      [&isolate_latch]() { isolate_latch.Signal(); });
+
+  EmbedderConfigBuilder builder(context);
+  builder.SetSurface(DlISize(1, 1));
+  std::string real_assets_path = builder.GetProjectArgs().assets_path;
+  ASSERT_FALSE(real_assets_path.empty());
+
+  struct DirState {
+    std::string dir;
+    std::atomic<int> resolved_count{0};
+    std::atomic<bool> vmservice_requested{false};
+  };
+  DirState dir_state{real_assets_path};
+
+  static constexpr const char kVmServicePayload[] = "fake_vmservice_kernel";
+
+  FlutterAssetResolver resolver = {};
+  resolver.struct_size = sizeof(FlutterAssetResolver);
+  resolver.user_data = &dir_state;
+  resolver.find_asset_callback = [](void* user_data, const char* asset_name,
+                                    FlutterAsset* asset_out) -> bool {
+    auto* s = static_cast<DirState*>(user_data);
+    if (std::string(asset_name) == "vmservice_snapshot.dill") {
+      s->vmservice_requested = true;
+      asset_out->data = reinterpret_cast<const uint8_t*>(kVmServicePayload);
+      asset_out->size = sizeof(kVmServicePayload) - 1;
+      return true;
+    }
+    std::string full_path = fml::paths::JoinPaths({s->dir, asset_name});
+    auto mapping = fml::FileMapping::CreateReadOnly(full_path);
+    if (!mapping || !mapping->IsValid()) {
+      return false;
+    }
+    s->resolved_count++;
+    asset_out->data = mapping->GetMapping();
+    asset_out->size = mapping->GetSize();
+    asset_out->user_data = mapping.release();
+    asset_out->asset_free_callback = [](void* free_user_data) {
+      delete static_cast<fml::FileMapping*>(free_user_data);
+    };
+    return true;
+  };
+
+  builder.GetProjectArgs().assets_path = nullptr;
+  builder.GetProjectArgs().asset_resolver = &resolver;
+
+  auto engine = builder.LaunchEngine();
+  ASSERT_TRUE(engine.is_valid());
+  isolate_latch.Wait();
+  EXPECT_GT(dir_state.resolved_count.load(), 0);
+
+  auto* embedder_engine =
+      reinterpret_cast<flutter::EmbedderEngine*>(engine.get());
+  auto vmservice_cb =
+      embedder_engine->GetShell().GetSettings().vmservice_kernel;
+  ASSERT_TRUE(vmservice_cb);
+  auto vmservice_mapping = vmservice_cb();
+  ASSERT_NE(vmservice_mapping, nullptr);
+  EXPECT_TRUE(dir_state.vmservice_requested.load());
+  EXPECT_EQ(vmservice_mapping->GetSize(), sizeof(kVmServicePayload) - 1);
+  EXPECT_EQ(memcmp(vmservice_mapping->GetMapping(), kVmServicePayload,
+                   sizeof(kVmServicePayload) - 1),
+            0);
+  vmservice_mapping.reset();
+
+  engine.reset();
+}
+
 }  // namespace testing
 }  // namespace flutter
 
