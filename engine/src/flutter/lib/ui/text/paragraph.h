@@ -5,6 +5,8 @@
 #ifndef FLUTTER_LIB_UI_TEXT_PARAGRAPH_H_
 #define FLUTTER_LIB_UI_TEXT_PARAGRAPH_H_
 
+#include <cstdint>
+
 #include "flutter/fml/message_loop.h"
 #include "flutter/lib/ui/dart_wrapper.h"
 #include "flutter/lib/ui/painting/canvas.h"
@@ -49,7 +51,7 @@ class Paragraph : public RefCountedDartWrappable<Paragraph> {
                                   double dy,
                                   Dart_Handle constructor) const;
   Dart_Handle getWordBoundary(unsigned offset);
-  Dart_Handle getLineBoundary(unsigned offset);
+  int64_t getLineBoundary(unsigned offset);
   tonic::Float64List computeLineMetrics() const;
   Dart_Handle getLineMetricsAt(int lineNumber, Dart_Handle constructor) const;
   size_t getNumberOfLines() const;
