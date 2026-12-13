@@ -102,6 +102,9 @@
     @"--platform-view-surrounding-layers-fractional-coordinate",
     @"--platform-view-transform",
     @"--platform-view-two-intersecting-overlays",
+    @"--platform-view-under-flutter-ui",
+    @"--platform-view-under-flutter-ui-reject-after-touches-ended",
+    @"--platform-view-under-flutter-ui-share-sheet",
     @"--platform-view-with-continuous-texture",
     @"--platform-view-with-negative-backdrop-filter",
     @"--platform-view-with-other-backdrop-filter",
@@ -243,9 +246,45 @@
                 text.text = dict[@"method"];
                 [flutterViewController.view addSubview:text];
               }];
+  } else if ([scenarioIdentifier isEqualToString:@"platform_view_under_flutter_ui_share_sheet"]) {
+    [self presentShareSheetOnRequestFromViewController:flutterViewController];
   }
 
   self.window.rootViewController = rootViewController;
+}
+
+// Presents a share sheet when Dart sends a message on the `present_share_sheet` channel. Adds a
+// label to the view when the sheet is presented, and another when it is dismissed.
+- (void)presentShareSheetOnRequestFromViewController:(FlutterViewController*)viewController {
+  __weak FlutterViewController* weakViewController = viewController;
+  void (^addStatusLabel)(NSString*) = ^(NSString* status) {
+    UILabel* label = [[UILabel alloc] initWithFrame:CGRectMake(0, 300, 300, 50)];
+    label.text = status;
+    label.accessibilityIdentifier = status;
+    [weakViewController.view addSubview:label];
+  };
+  [viewController.engine.binaryMessenger
+      setMessageHandlerOnChannel:@"present_share_sheet"
+            binaryMessageHandler:^(NSData* _Nullable message, FlutterBinaryReply _Nonnull reply) {
+              UIActivityViewController* shareSheet =
+                  [[UIActivityViewController alloc] initWithActivityItems:@[ @"Share sheet" ]
+                                                    applicationActivities:nil];
+              // On iPad the share sheet is a popover, which requires a source view.
+              UIView* sourceView = weakViewController.view;
+              shareSheet.popoverPresentationController.sourceView = sourceView;
+              shareSheet.popoverPresentationController.sourceRect = CGRectMake(
+                  CGRectGetMidX(sourceView.bounds), CGRectGetMaxY(sourceView.bounds), 0, 0);
+              shareSheet.completionWithItemsHandler =
+                  ^(UIActivityType activityType, BOOL completed, NSArray* returnedItems,
+                    NSError* activityError) {
+                    addStatusLabel(@"share_sheet_dismissed");
+                  };
+              [weakViewController presentViewController:shareSheet
+                                               animated:YES
+                                             completion:^{
+                                               addStatusLabel(@"share_sheet_presented");
+                                             }];
+            }];
 }
 
 @end

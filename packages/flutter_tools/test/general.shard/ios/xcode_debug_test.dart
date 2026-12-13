@@ -120,7 +120,7 @@ void main() {
         ]);
 
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -204,7 +204,7 @@ void main() {
         ]);
 
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -259,7 +259,7 @@ void main() {
         ]);
 
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -331,7 +331,7 @@ void main() {
         ]);
 
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -401,7 +401,7 @@ void main() {
         ]);
 
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -471,7 +471,7 @@ void main() {
         ]);
 
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -541,7 +541,7 @@ void main() {
         ]);
 
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -568,7 +568,7 @@ void main() {
           flutterRoot: flutterRoot,
         );
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -588,7 +588,7 @@ void main() {
           flutterRoot: flutterRoot,
         );
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -608,7 +608,7 @@ void main() {
           flutterRoot: flutterRoot,
         );
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -628,7 +628,7 @@ void main() {
           flutterRoot: flutterRoot,
         );
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -670,7 +670,7 @@ void main() {
           hostAppProjectName: 'Runner',
         );
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -731,7 +731,7 @@ void main() {
         );
 
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -795,7 +795,7 @@ void main() {
           isTemporaryProject: true,
         );
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -859,7 +859,7 @@ void main() {
           hostAppProjectName: 'Runner',
         );
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -900,7 +900,7 @@ void main() {
             isTemporaryProject: true,
           );
           final xcodeDebug = XcodeDebug(
-            templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+            templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
             logger: logger,
             processManager: FakeProcessManager.any(),
             xcode: xcode,
@@ -956,7 +956,7 @@ void main() {
 
       test('succeeds with all optional flags', () async {
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -999,7 +999,7 @@ void main() {
 
       test('fails if osascript output returns false status', () async {
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -1054,7 +1054,7 @@ void main() {
 
       test('succeeds', () async {
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -1073,7 +1073,7 @@ void main() {
 
       test('prints error if scheme file not found', () async {
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -1090,7 +1090,7 @@ void main() {
 
       test('throws error if launch action is missing debugger info', () async {
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -1111,7 +1111,7 @@ void main() {
 
       test('prints error if unable to find launch action', () async {
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -1130,7 +1130,7 @@ void main() {
 
       test('prints error if invalid xml', () async {
         final xcodeDebug = XcodeDebug(
-          templatePathProvider: const TemplatePathProvider(flutterRoot: flutterRoot),
+          templateLocator: const TemplateLocator(flutterRoot: flutterRoot),
           logger: logger,
           processManager: fakeProcessManager,
           xcode: xcode,
@@ -1172,7 +1172,7 @@ void main() {
       final localFileSystem = LocalFileSystem.test(signals: FakeSignals());
       addTearDown(localFileSystem.dispose);
       final xcodeDebug = XcodeDebug(
-        templatePathProvider: TemplatePathProvider(flutterRoot: getFlutterRoot()),
+        templateLocator: TemplateLocator(flutterRoot: getFlutterRoot()),
         logger: logger,
         processManager: fakeProcessManager,
         xcode: xcode,

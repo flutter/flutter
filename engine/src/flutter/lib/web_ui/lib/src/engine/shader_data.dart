@@ -96,6 +96,18 @@ class ShaderData {
   int floatCount;
   int textureCount;
 
+  /// Returns the metadata of the uniform named [name].
+  ///
+  /// Throws an [ArgumentError] if there is no uniform named [name].
+  UniformData getUniformFloatInfo(String name) {
+    for (final UniformData uniform in uniforms) {
+      if (uniform.name == name) {
+        return uniform;
+      }
+    }
+    throw ArgumentError('No uniform named "$name".');
+  }
+
   /// Returns the index of the image sampler uniform named [name] among the
   /// shader's image sampler uniforms, as passed to
   /// `FragmentShader.setImageSampler`.

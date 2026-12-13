@@ -9,6 +9,7 @@
 
 #include <pthread.h>
 #include <memory>
+#include <string>
 
 #include "flutter/fml/logging.h"
 #include "flutter/fml/message_loop.h"
@@ -142,12 +143,12 @@ void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSString* 
   _threadHost = std::make_shared<flutter::ThreadHost>(MakeThreadHost(_threadLabel));
 }
 
-- (void)inheritThreadHostFromShell:(FlutterShell*)shell {
-  FML_DCHECK(shell);
+- (void)inheritSharedResourcesFromBackend:(FlutterShell*)backend {
+  FML_DCHECK(backend);
   FML_DCHECK(!_threadHost);
-  _threadLabel = shell->_threadLabel;
-  _threadHost = shell->_threadHost;
-  _profiler = shell->_profiler;
+  _threadLabel = backend->_threadLabel;
+  _threadHost = backend->_threadHost;
+  _profiler = backend->_profiler;
 }
 
 - (void)startProfilerIfEnabled {
@@ -247,6 +248,46 @@ void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSString* 
       /*on_create_platform_view=*/on_create_platform_view,
       /*on_create_rasterizer=*/on_create_rasterizer,
       /*is_gpu_disabled=*/delegate.isGpuDisabled);
+}
+
+- (std::unique_ptr<flutter::Shell>)spawnShellFromBackend:(FlutterShell*)parent
+                                        runConfiguration:(flutter::RunConfiguration)configuration
+                                            initialRoute:(NSString*)initialRoute {
+  FML_DCHECK(NSThread.isMainThread);
+  FML_DCHECK(!_shell);
+  FML_DCHECK(!_threadHost);
+  FML_DCHECK(parent && parent.isShellRunning);
+  id<FlutterEngineBackendDelegate> delegate = self.delegate;
+  FML_DCHECK(delegate);
+
+  flutter::PlatformViewIOS* ios_platform_view = parent.platformView;
+  FML_DCHECK(ios_platform_view);
+  std::shared_ptr<flutter::IOSContext> context = ios_platform_view->GetIosContext();
+  FML_DCHECK(context);
+
+  // Shell::Spawn invokes this callback synchronously and does not retain it.
+  flutter::Shell::CreateCallback<flutter::PlatformView> on_create_platform_view =
+      [delegate, context](flutter::Shell& shell) {
+        [delegate recreatePlatformViewsController];
+        delegate.platformViewsController.taskRunner = [[FlutterFMLTaskRunner alloc]
+            initWithTaskRunner:shell.GetTaskRunners().GetPlatformTaskRunner()];
+        return std::make_unique<flutter::PlatformViewIOS>(
+            shell, context, delegate.platformViewsController, shell.GetTaskRunners());
+      };
+
+  flutter::Shell::CreateCallback<flutter::Rasterizer> on_create_rasterizer =
+      [](flutter::Shell& shell) { return std::make_unique<flutter::Rasterizer>(shell); };
+
+  std::string cppInitialRoute;
+  if (initialRoute) {
+    cppInitialRoute = [initialRoute UTF8String];
+  }
+
+  std::unique_ptr<flutter::Shell> shell = parent.shell.Spawn(
+      std::move(configuration), cppInitialRoute, on_create_platform_view, on_create_rasterizer);
+
+  [self inheritSharedResourcesFromBackend:parent];
+  return shell;
 }
 
 - (void)adoptShell:(std::unique_ptr<flutter::Shell>)shell {

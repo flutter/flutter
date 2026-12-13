@@ -164,7 +164,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       );
 
@@ -211,7 +211,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       );
 
@@ -247,7 +247,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       );
       fileSystem
@@ -340,7 +340,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       );
       fileSystem
@@ -478,7 +478,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         );
         fileSystem
@@ -577,7 +577,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         );
 
@@ -649,7 +649,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         );
         fileSystem
@@ -757,7 +757,7 @@ void main() {
         flutterProject.ios,
         'flutter',
         'My Super Awesome App',
-        templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+        templateLocator: const TemplateLocator(flutterRoot: ''),
         toolContext: FakeToolContext(fs: fileSystem),
       );
 
@@ -888,7 +888,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         );
         fileSystem
@@ -950,7 +950,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         );
         fileSystem
@@ -1009,7 +1009,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         );
         fileSystem
@@ -1052,7 +1052,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         );
         fileSystem
@@ -1126,7 +1126,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         );
         fileSystem
@@ -1198,7 +1198,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         );
         fileSystem
@@ -1288,7 +1288,7 @@ void main() {
             flutterProject.ios,
             'flutter',
             'My Super Awesome App',
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+            templateLocator: const TemplateLocator(flutterRoot: ''),
             toolContext: FakeToolContext(fs: fileSystem),
           );
           fileSystem
@@ -1366,7 +1366,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         );
         fileSystem
@@ -1438,7 +1438,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         );
         fileSystem
@@ -1487,7 +1487,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         );
         fileSystem
@@ -1536,7 +1536,7 @@ void main() {
           flutterProject.ios,
           'flutter',
           'My Super Awesome App',
-          templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
           toolContext: FakeToolContext(fs: fileSystem),
         );
         fileSystem
