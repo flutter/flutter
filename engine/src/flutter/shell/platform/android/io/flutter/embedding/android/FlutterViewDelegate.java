@@ -18,16 +18,18 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * A delegate class that performs the task of retrieving the bounding rect values. Logic that is
- * independent of the engine, or that tests must access in the absence of an engine, shall reside
- * within this class.
+ * Reads the host activity's root insets for {@link FlutterView}.
+ *
+ * <p>The delegate reports window geometry. {@link FlutterView} combines it with its position when
+ * updating the engine's viewport metrics.
  */
 public class FlutterViewDelegate {
   /**
-   * Return the WindowInsets object for the provided Context. A Context will only have a window if
-   * it is an instance of Activity. If context does not have a window, or it is not an activity,
-   * this method will return null. Otherwise, this method will return the WindowInsets for the
-   * provided activity's window.
+   * Returns the root insets for the window of the activity associated with {@code context}.
+   *
+   * <p>Pass the view's context to select the host activity. Different activities can have different
+   * window insets. Returns {@code null} if the context has no associated activity, the activity has
+   * no window, or the window's root insets are unavailable.
    */
   @VisibleForTesting
   public WindowInsets getWindowInsets(Context context) {
@@ -42,6 +44,7 @@ public class FlutterViewDelegate {
     return window.getDecorView().getRootWindowInsets();
   }
 
+  /** Returns the caption bar bounds in window coordinates, or an empty list if unavailable. */
   @RequiresApi(api = Build.API_LEVELS.API_35)
   public List<Rect> getCaptionBarInsets(Context context) {
     WindowInsets insets = getWindowInsets(context);
@@ -51,20 +54,21 @@ public class FlutterViewDelegate {
     return insets.getBoundingRects(WindowInsets.Type.captionBar());
   }
 
+  /** Grows the top padding to clear the caption bar for a view at the top of the window. */
   @RequiresApi(api = Build.API_LEVELS.API_35)
   public void growViewportMetricsToCaptionBar(
       Context context, FlutterRenderer.ViewportMetrics viewportMetrics) {
-    List<Rect> boundingRects = getCaptionBarInsets(context);
-    int viewPaddingTop = viewportMetrics.viewPaddingTop;
-    for (Rect rect : boundingRects) {
-      viewPaddingTop = Math.max(viewPaddingTop, rect.bottom);
+    viewportMetrics.viewPaddingTop =
+        Math.max(viewportMetrics.viewPaddingTop, getCaptionBarBottom(context));
+  }
+
+  /** Returns the greatest bottom edge of the caption bar bounds, or zero if none are reported. */
+  @RequiresApi(api = Build.API_LEVELS.API_35)
+  int getCaptionBarBottom(Context context) {
+    int captionBarBottom = 0;
+    for (Rect rect : getCaptionBarInsets(context)) {
+      captionBarBottom = Math.max(captionBarBottom, rect.bottom);
     }
-    // The value getCaptionBarInset returns is only the bounding rects of the caption bar.
-    // When assigning the new value of viewPaddingTop, the maximum is taken with its old value
-    // to ensure that any previous top padding that is greater than that from the caption bar
-    // is not destroyed by this operation.
-    // Any potential update that will allow the caption bar to be positioned somewhere other than
-    // the top of the app window will require that this method be rewritten.
-    viewportMetrics.viewPaddingTop = viewPaddingTop;
+    return captionBarBottom;
   }
 }
