@@ -143,7 +143,7 @@ GoogleChromeDevice createChromeDevice({
 JsonRpcLoopback createJsonRpcLoopback({
   required String uri,
   String? devToolsUri,
-  Future<void> Function(String method, Map<String, Object?>? params)? onMethod,
+  Future<Map<String, Object?>?> Function(String method, Map<String, Object?>? params)? onMethod,
 }) {
   final input = StreamController<String>();
   final output = StreamController<String>.broadcast();
@@ -155,13 +155,16 @@ JsonRpcLoopback createJsonRpcLoopback({
       responses.add(decoded);
       return;
     }
-    await onMethod?.call(method, decoded['params'] as Map<String, Object?>?);
+    final Map<String, Object?>? customResult = await onMethod?.call(
+      method,
+      decoded['params'] as Map<String, Object?>?,
+    );
     if (!input.isClosed) {
       input.add(
         json.encode(<String, Object?>{
           'jsonrpc': '2.0',
           'id': decoded['id'],
-          'result': <String, Object>{'type': 'Success'},
+          'result': customResult ?? <String, Object>{'type': 'Success'},
         }),
       );
     }
