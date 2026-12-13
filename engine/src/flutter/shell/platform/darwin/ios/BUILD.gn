@@ -258,6 +258,8 @@ if (enable_ios_unittests) {
   source_set("flutter_engine_bindings_test_helpers") {
     testonly = true
     visibility = [ ":*" ]
+    cflags_objc = flutter_cflags_objc
+    cflags_objcc = flutter_cflags_objcc
     configs += [ "//flutter/shell/platform/darwin/common:test_config" ]
     sources = [
       "framework/Source/FlutterFMLTaskRunnerTestHelper.h",
@@ -266,6 +268,7 @@ if (enable_ios_unittests) {
     deps = [
       ":flutter_engine_bindings",
       "//flutter/fml",
+      "//flutter/shell/platform/darwin/common:flutter_engine_bindings",
     ]
   }
 
