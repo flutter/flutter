@@ -1136,6 +1136,20 @@ struct BridgeFixture {
   XCTAssertEqualObjects(customActions[0].name, @"Archive");
 }
 
+- (void)testCustomActionsAreRemovedWhenTheNodeHasNone {
+  BridgeFixture fixture(self.name.UTF8String);
+
+  UpdateSemantics(fixture.bridge.get(),
+                  {SemanticsNodeBuilder(kRootNodeId).Label("root").CustomActions({10}).Build()},
+                  {MakeCustomAction(10, "Archive")});
+  XCTAssertEqual(RootSemanticsObject(fixture.view).accessibilityCustomActions.count, 1u);
+
+  // The second update has the same node without its custom action.
+  UpdateSemantics(fixture.bridge.get(), {SemanticsNodeBuilder(kRootNodeId).Label("root").Build()});
+
+  XCTAssertEqual(RootSemanticsObject(fixture.view).accessibilityCustomActions.count, 0u);
+}
+
 - (void)testAnnouncesRouteChanges {
   flutter::MockDelegate mock_delegate;
   auto thread_task_runner = CreateNewThread("AccessibilityBridgeTest");

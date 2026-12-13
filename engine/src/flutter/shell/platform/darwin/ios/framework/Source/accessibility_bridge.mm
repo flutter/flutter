@@ -165,6 +165,10 @@ void AccessibilityBridge::UpdateSemantics(
         [accessibilityCustomActions addObject:customAction];
       }
       object.accessibilityCustomActions = accessibilityCustomActions;
+    } else {
+      // The node has no custom actions.
+      // Remove any that a previous update set on the object.
+      object.accessibilityCustomActions = nil;
     }
 
     if (needsAnnouncement && shouldPostAccessibilityNotifications) {
