@@ -1281,6 +1281,16 @@ final class Assumptions {
   Assumptions withValues(Map<String, GnValue> overrides) =>
       Assumptions(<String, GnValue>{..._values, ...overrides});
 
+  /// These assumptions without those for [names], which become conditions
+  /// again: a platform predicate, in the files a port has reached. A build
+  /// invariant stays what it is.
+  Assumptions without(Set<String> names) => names.any(_values.containsKey)
+      ? Assumptions(<String, GnValue>{
+          for (final MapEntry<String, GnValue> entry in _values.entries)
+            if (!names.contains(entry.key)) entry.key: entry.value,
+        })
+      : this;
+
   /// [condition], a formula built outside an evaluation (the mapping
   /// tables'), with the variables these assumptions fix replaced by their
   /// values and the result simplified -- what evaluating the same formula

@@ -41,6 +41,11 @@ tool/clang_warning_groups.py makes from clang's own list) warning flags are
 applied as clang applies them, each to every group it controls, so that a
 -Wextra after a -Wno-unused-parameter is seen to turn the warning back on;
 without it only a flag against its own negation is seen.
+A Windows build's compiles are clang-cl's, on both sides (GN's from a
+Windows machine's compile_commands.json, a bot's; Bazel's from an aquery
+for a Windows platform, which a Linux host answers too): their spellings
+(`/c`, `/Fo`, `/D`, `/I`, `/winsysroot`) are read as the others' are, and
+GN's remote-execution wrapper ahead of the compiler is left out.
 `--gn-toolchain=canvaskit` compares one web variant (an aquery of
 the module's target, built for its platform) with the GN toolchain of that
 name; `--full` prints every class including Bazel-only include
@@ -139,6 +144,65 @@ def normalize_include(path, side, out_dir):
   if path == '.' or path.startswith('out/'):
     return None  # GN's default `//` include dir and gen dirs.
   return path
+
+
+def program_name(path):
+  """A program's file name in lower case, whichever way its path's slashes lean."""
+  return os.path.basename(path.replace('\\', '/')).lower()
+
+
+def is_clang_cl(compiler):
+  """Whether a compiler is clang-cl, whose command line is MSVC's."""
+  return program_name(compiler) in ('clang-cl', 'clang-cl.exe')
+
+
+def compiler_index(argv):
+  """Where the compiler is in a compile command: past GN's remote wrapper and its options."""
+  if argv and program_name(argv[0]) in ('rewrapper', 'rewrapper.exe'):
+    for index in range(1, len(argv)):
+      if not argv[index].startswith('--'):
+        return index
+  return 0
+
+
+def from_clang_cl(args):
+  """A clang-cl command line's arguments (sans compiler), spelled as the other compilers'.
+
+  `/c` and `/Fo` are `-c` and `-o` (GN's compile commands have the object as
+  a word of its own after `/Fo`); `/D` and `/I` are `-D` and `-I`; the PDB
+  and listing a compile names (`/Fd`, `/Fa`, `/Fi`) go, as outputs do; the
+  Visual Studio package is a placeholder, as a sysroot is; and `-Xclang
+  <option>` is one word, as Bazel's response files need it.
+  """
+  result = []
+  tokens = iter(args)
+  for token in tokens:
+    bare = token.strip('"').strip("'")
+    if bare == '/c':
+      result.append('-c')
+    elif bare == '/Fo':
+      result += ['-o', next(tokens, '')]
+    elif bare.startswith('/Fo'):
+      result += ['-o', bare[len('/Fo'):]]
+    elif bare.startswith(('/Fd', '/Fa', '/Fi')):
+      continue
+    elif bare.startswith(('/D', '/I')) and len(bare) > 2:
+      result.append('-' + bare[1:])
+    elif bare.startswith('/winsysroot'):
+      result.append('/winsysroot<package>')
+    elif bare == '-Xclang':
+      result.append('-Xclang=' + next(tokens, ''))
+    else:
+      result.append(token)
+  return result
+
+
+def compiler_arguments(argv):
+  """(compiler, its arguments in the spellings normalize() reads) of a compile command."""
+  argv = argv[compiler_index(argv):]
+  if not argv:
+    return '', []
+  return argv[0], from_clang_cl(argv[1:]) if is_clang_cl(argv[0]) else argv[1:]
 
 
 class Flags(frozenset):
@@ -243,7 +307,7 @@ def bazel_commands(aquery_path):
     rank = ranks.get(action.get('configurationId'), 0)
     if rank == 2:
       continue
-    args = action.get('arguments', [])
+    compiler, args = compiler_arguments(action.get('arguments', []))
     sources = [a for a in args if a.endswith(SOURCE_SUFFIXES) and not a.startswith('-')]
     if not sources:
       continue
@@ -253,8 +317,8 @@ def bazel_commands(aquery_path):
     if chosen.get(source) != rank:
       chosen[source] = rank
       commands[source] = {}
-    commands[source][_bazel_target(args)] = normalize(args[1:], 'bazel', None)
-    COMPILER_FAMILIES[source] = _compiler_family(args[0])
+    commands[source][_bazel_target(args)] = normalize(args, 'bazel', None)
+    COMPILER_FAMILIES[source] = _compiler_family(compiler)
   return commands
 
 
@@ -359,7 +423,7 @@ def gn_commands(compile_commands_path, wanted, toolchain=None):
       continue
     # The command is a shell line (ninja's): shlex gives the argv the compiler
     # saw, with GN's \" around a define's value read as the quote it is.
-    argv = shlex.split(entry['command'])
+    compiler, argv = compiler_arguments(shlex.split(entry['command']))
     # A build may compile a source several times: for the target (the
     # default toolchain, its objects under obj/) and for the host tools (a
     # secondary toolchain's, under clang_x64/obj/), or for the wasm modules
@@ -368,7 +432,7 @@ def gn_commands(compile_commands_path, wanted, toolchain=None):
     # compiler as Bazel's (em++ against em++, clang against clang) and,
     # among those, the default toolchain's -- whichever order they come in --
     # or the named toolchain's alone.
-    if _compiler_family(argv[0]) != COMPILER_FAMILIES.get(source, 'clang'):
+    if _compiler_family(compiler) != COMPILER_FAMILIES.get(source, 'clang'):
       continue
     if toolchain is not None:
       if _object_directory(argv) != toolchain + '/obj/':
@@ -382,7 +446,7 @@ def gn_commands(compile_commands_path, wanted, toolchain=None):
       if not had_default and _default_toolchain(argv):
         commands[source] = {}
     toolchain_of[source] = _object_directory(argv)
-    commands.setdefault(source, {})[_gn_target(argv)] = normalize(argv[1:], 'gn', out_dir)
+    commands.setdefault(source, {})[_gn_target(argv)] = normalize(argv, 'gn', out_dir)
   return commands
 
 
@@ -504,6 +568,22 @@ def effective(ordered, groups):
       state[('D', name)] = value if equals else '1'
     elif token.startswith('-U') and len(token) > 2:
       state[('D', token[2:])] = '<undefined>'
+    elif token.startswith('/'):
+      # clang-cl's: the C++ standard, the optimization and inlining levels,
+      # the C runtime, a warning by its number, and the switches a trailing
+      # `-` turns off (/GR-, /Oy-, /WX-).
+      if token.startswith('/std:'):
+        state[('std', '')] = token[len('/std:'):]
+      elif re.fullmatch(r'/Ob\d', token):
+        state[('/Ob', '')] = token[len('/Ob'):]
+      elif re.fullmatch(r'/O[12dx]', token):
+        state[('O', '')] = token[len('/O'):]
+      elif re.fullmatch(r'/M[DT]d?', token):
+        state[('/M', '')] = token[len('/M'):]
+      elif re.fullmatch(r'/w[deo1-4]\d{4}', token):
+        state[('/w', token[len('/wd'):])] = token[len('/w')]
+      elif re.fullmatch(r'/[A-Za-z]+-?', token):
+        state[('/', token[1:].rstrip('-'))] = 'off' if token.endswith('-') else 'on'
   return state
 
 
@@ -544,6 +624,10 @@ FAMILY_FLAGS = {
     'g': '-g',
     'std': '-std=',
     'D': '-D',
+    '/': '/',
+    '/Ob': '/Ob',
+    '/M': '/M',
+    '/w': '/w?',
 }
 
 

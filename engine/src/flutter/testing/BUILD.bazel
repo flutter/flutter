@@ -252,6 +252,7 @@ cc_library(
         "-Wno-shadow",  # from //flutter/third_party/swiftshader:swiftshader_config
         "-Wno-redundant-parens",  # from //flutter/flutter_vma:flutter_skia_vma
     ] + select({
+        "@platforms//os:windows": [],
         "//engine/src/flutter/build/bazel:unoptimized": [],
         "//conditions:default": [
             "-Os",  # from //flutter/third_party/swiftshader:swiftshader_config
@@ -434,6 +435,7 @@ cc_library(
     copts = FLUTTER_COPTS + [
         "-Wno-shadow",  # from //flutter/third_party/swiftshader:swiftshader_config
     ] + select({
+        "@platforms//os:windows": [],
         "//engine/src/flutter/build/bazel:unoptimized": [],
         "//conditions:default": [
             "-Os",  # from //flutter/third_party/swiftshader:swiftshader_config

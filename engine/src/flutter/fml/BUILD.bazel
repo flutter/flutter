@@ -129,6 +129,13 @@ flutter_objc_library(
             "platform/linux/timerfd.h",  # is_linux
         ],
         "//conditions:default": [],
+    }) + select({
+        "@platforms//os:windows": [
+            "platform/win/errors_win.h",  # is_win
+            "platform/win/message_loop_win.h",  # is_win
+            "platform/win/windows_shim.h",  # is_win
+        ],
+        "//conditions:default": [],
     }),
     copts = FLUTTER_COPTS + select({
         "@platforms//os:macos": MACOS_CFLAGS_OBJC,
@@ -191,13 +198,6 @@ cc_library(
         "message_loop_impl.cc",
         "message_loop_task_queues.cc",
         "paths.cc",
-        "platform/posix/command_line_posix.cc",  # !(is_win)
-        "platform/posix/file_posix.cc",  # !(is_win)
-        "platform/posix/mapping_posix.cc",  # !(is_win)
-        "platform/posix/native_library_posix.cc",  # !(is_win)
-        "platform/posix/paths_posix.cc",  # !(is_win)
-        "platform/posix/posix_wrappers_posix.cc",  # !(is_win)
-        "platform/posix/process_posix.cc",  # !(is_win)
         "raster_thread_merger.cc",
         "safe_math.cc",
         "shared_thread_merger.cc",
@@ -264,6 +264,30 @@ cc_library(
             "platform/linux/timerfd.cc",  # is_linux
         ],
         "//conditions:default": [],
+    }) + select({
+        "@platforms//os:windows": [
+            "platform/win/command_line_win.cc",  # is_win
+            "platform/win/errors_win.cc",  # is_win
+            "platform/win/file_win.cc",  # is_win
+            "platform/win/mapping_win.cc",  # is_win
+            "platform/win/message_loop_win.cc",  # is_win
+            "platform/win/native_library_win.cc",  # is_win
+            "platform/win/paths_win.cc",  # is_win
+            "platform/win/posix_wrappers_win.cc",  # is_win
+            "platform/win/process_win.cc",  # is_win
+        ],
+        "//conditions:default": [],
+    }) + select({
+        "@platforms//os:windows": [],
+        "//conditions:default": [
+            "platform/posix/command_line_posix.cc",  # !(is_win)
+            "platform/posix/file_posix.cc",  # !(is_win)
+            "platform/posix/mapping_posix.cc",  # !(is_win)
+            "platform/posix/native_library_posix.cc",  # !(is_win)
+            "platform/posix/paths_posix.cc",  # !(is_win)
+            "platform/posix/posix_wrappers_posix.cc",  # !(is_win)
+            "platform/posix/process_posix.cc",  # !(is_win)
+        ],
     }),
     hdrs = [
         "ascii_trie.h",
@@ -360,6 +384,13 @@ cc_library(
             "platform/linux/timerfd.h",  # is_linux
         ],
         "//conditions:default": [],
+    }) + select({
+        "@platforms//os:windows": [
+            "platform/win/errors_win.h",  # is_win
+            "platform/win/message_loop_win.h",  # is_win
+            "platform/win/windows_shim.h",  # is_win
+        ],
+        "//conditions:default": [],
     }),
     copts = FLUTTER_COPTS,
     linkopts = select({
@@ -447,12 +478,29 @@ cc_library(
 
 cc_library(
     name = "string_conversion_config",
+    # TODO(50053): Replace codecvt usage.
+    defines = select({
+        "@platforms//os:windows": [
+            "_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING",  # is_win
+        ],
+        "//conditions:default": [],
+    }),
 )
 
 cc_library(
     name = "string_conversion",
-    srcs = ["string_conversion.cc"],
-    hdrs = ["string_conversion.h"],
+    srcs = ["string_conversion.cc"] + select({
+        "@platforms//os:windows": [
+            "platform/win/wstring_conversion.cc",  # is_win
+        ],
+        "//conditions:default": [],
+    }),
+    hdrs = ["string_conversion.h"] + select({
+        "@platforms//os:windows": [
+            "platform/win/wstring_conversion.h",  # is_win
+        ],
+        "//conditions:default": [],
+    }),
     copts = FLUTTER_COPTS,
     # Current versions of libcxx have deprecated some of the UTF-16 string
     # conversion APIs.
@@ -602,7 +650,13 @@ flutter_cc_test(
         "time/time_delta_unittest.cc",
         "time/time_point_unittest.cc",
         "time/time_unittest.cc",
-    ],
+    ] + select({
+        "@platforms//os:windows": [
+            "platform/win/file_win_unittests.cc",  # is_win
+            "platform/win/wstring_conversion_unittests.cc",  # is_win
+        ],
+        "//conditions:default": [],
+    }),
     copts = FLUTTER_COPTS,
     cxxopts = [
         "-Wno-inconsistent-missing-override",  # from //flutter/testing:run_all_unittests

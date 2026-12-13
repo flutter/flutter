@@ -66,9 +66,19 @@ _ICU_CODE_DEFINES = [
     "//conditions:default": [],
 })
 
-_ICU_COPTS = FLUTTER_THIRD_PARTY_COPTS + [
+_ICU_COPTS = FLUTTER_THIRD_PARTY_COPTS + select({
+    "@platforms//os:windows": [
+        # clang-cl's spelling of the same, after the toolchain's /GR-.
+        "/GR",
+        # is_win: disable some compiler warnings.
+        "/wd4005",  # Macro redefinition.
+        "/wd4068",  # Unknown pragmas.
+        "/wd4267",  # Conversion from size_t on 64-bits.
+        "/utf-8",  # ICU source files are in UTF-8.
+    ],
     # ICU uses RTTI; BUILD.gn swaps the default no_rtti config for rtti.
-    "-frtti",
+    "//conditions:default": ["-frtti"],
+}) + [
     # ICU has some code with the pattern:
     #   if (found = uprv_getWindowsTimeZoneInfo(...))
     "-Wno-parentheses",

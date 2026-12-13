@@ -107,6 +107,18 @@ settings, so that one generated file serves the host, the web, the
 Android and the Apple builds. `--assume name=value` replaces the defaults;
 `--assume=none` keeps every condition and renders it as a `select()`, which
 needs a `config_setting` for each variable involved (see `conditionSettings`).
+`is_win` is on its way from the first kind to the second, a file at a
+time: in the files the Windows port has reached (`windowsPort` in
+manifest.dart: `//flutter/fml` and `//flutter/testing` so far) it is a
+condition, and the generated file selects on `@platforms//os:windows`; every
+other file is still generated with it false, its Windows branches naming
+targets, libraries and outputs the Bazel build does not have yet. A file
+enters when the oracle agrees with a Windows build about it (below) and what
+it generates for Windows has been built for Windows -- from a Linux host
+first (the cross toolchain, `build/bazel/docs/toolchains.md`), where a
+sandboxed compile shows the headers GN's lists leave out: fml's
+`platform/win/windows_shim.h`, which the manifest's `extraSourcesWhen`
+lists under `is_win`.
 What the defaults leave open on purpose -- `is_debug`, the runtime mode,
 `slimpeller` -- becomes a `select()` on the engine's config_settings. A
 list config.gni computes from those (`feature_defines_list`, read by
@@ -234,6 +246,22 @@ directories of configs -- with `gn desc` of a real GN out directory. Run it on
 every new conversion: the generated file is right when the oracle agrees and
 Bazel builds it.
 
+An out directory this host cannot generate -- a Windows build's, whose
+`gn gen` needs the Visual Studio package -- is compared from what the
+machine that has it recorded: its arguments and its targets, which the
+Windows probe step archives from a bot (`build/bazel/ci.md`).
+
+```sh
+dart tool/gn_desc_diff.dart --out=out/ci/host_debug_unopt \
+    --recorded-args=windows_probe_gn_args.txt \
+    --recorded-desc=windows_probe_gn_desc.txt ../../fml/BUILD.gn
+```
+
+`--recorded-args` is `gn args <out> --list --short`, `--recorded-desc`
+`gn desc <out> "//*" --format=json`. Such a description has the build's
+targets and none of its configs, so a file's configs are not compared then;
+their flags and defines are in the targets that use them, which are.
+
 ### Compile-command parity
 
 ```sh
@@ -271,6 +299,19 @@ every class. Without `--engine-only` the third-party trees come in, each
 with classes of its own: abseil is compiled by its own Bazel files, with
 their warning set and without `-Werror`; ICU, libc++ and libc++abi name RTTI
 and exceptions twice (the toolchain's default, then their own).
+
+A Windows build's compiles are clang-cl's on both sides, and are read the
+same way: GN's from a bot's `compile_commands.json` (the Windows probe
+archives it; the remote-execution wrapper ahead of the compiler is left
+out), Bazel's from an aquery for the Windows platform, which a Linux host
+answers without building anything
+(`--host_platform` and `--platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64`,
+`--noforce_pic`, `--features=-compiler_param_file` for the arguments
+themselves rather than their response file). clang-cl's spellings (`/c`,
+`/Fo`, `/D`, `/I`, `/winsysroot`, GN's two-word `-Xclang`) are normalized
+to the others', and the report on order knows MSVC's switches of which the
+last wins (`/GR` against `/GR-`, `/O`, `/Ob`, `/M`, `/std:`, a warning by
+its number).
 
 The second part of the report is about order, which a set of flags cannot
 show: the compiles where a flag both builds pass ends up differently because

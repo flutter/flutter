@@ -197,9 +197,7 @@ Future<int> run(List<String> arguments) async {
     try {
       final GnFileEvaluation evaluation = evaluateGnFile(
         tree.load(file),
-        assumptions: manifest == null || manifest.assume.isEmpty
-            ? assumptions
-            : assumptions.withValues(manifest.assume),
+        assumptions: fileAssumptions(assumptions, gnPackage, manifest),
         templates: templateMappings.keys.toSet(),
         externalVariables: knownExternalVariables,
         booleanVariables: knownBooleanVariables,
@@ -236,6 +234,7 @@ Future<int> run(List<String> arguments) async {
         uncarriedDataDeps: manifest?.uncarriedDataDeps ?? const <String, String>{},
         linkedStaticLibraries: manifest?.linkedStaticLibraries ?? const <String>{},
         extraSources: manifest?.extraSources ?? const <String, List<String>>{},
+        extraSourcesWhen: manifest?.extraSourcesWhen ?? const <String, Map<String, List<String>>>{},
         interfaceDeps: manifest?.interfaceDeps ?? const <String, List<String>>{},
         installNames: manifest?.installNames ?? const <String, String>{},
       );

@@ -504,6 +504,8 @@ String emitBuildFile(
   Map<String, String> uncarriedDataDeps = const <String, String>{},
   Set<String> linkedStaticLibraries = const <String>{},
   Map<String, List<String>> extraSources = const <String, List<String>>{},
+  Map<String, Map<String, List<String>>> extraSourcesWhen =
+      const <String, Map<String, List<String>>>{},
   Map<String, List<String>> interfaceDeps = const <String, List<String>>{},
   Map<String, String> installNames = const <String, String>{},
 }) {
@@ -565,6 +567,25 @@ String emitBuildFile(
         GnLocation(evaluation.file, 0, 0),
         'extraSources names $name, which is not a target of the file',
       );
+    }
+  }
+  emitter.extraSourcesWhen.addAll(extraSourcesWhen);
+  for (final MapEntry<String, Map<String, List<String>>> entry in extraSourcesWhen.entries) {
+    if (!emitter.localTargets.containsKey(entry.key)) {
+      throw GnError(
+        GnLocation(evaluation.file, 0, 0),
+        'extraSourcesWhen names ${entry.key}, which is not a target of the file',
+      );
+    }
+    for (final String variable in entry.value.keys) {
+      // A variable the evaluation had a value for is no condition of the
+      // file: what is listed under it would be listed always or never.
+      if (evaluation.assumptions.names.contains(variable)) {
+        throw GnError(
+          GnLocation(evaluation.file, 0, 0),
+          'extraSourcesWhen names $variable, which the file is evaluated with a value for',
+        );
+      }
     }
   }
   emitter.interfaceDeps.addAll(interfaceDeps);
@@ -913,6 +934,12 @@ final class _Emitter {
   /// Files a target's compiles read that GN's check does not have it list
   /// (the manifest's extraSources), by target name.
   final Map<String, List<String>> extraSources = <String, List<String>>{};
+
+  /// The same for what one platform's compiles read only (the manifest's
+  /// extraSourcesWhen), by target name, then by the GN variable that holds
+  /// there.
+  final Map<String, Map<String, List<String>>> extraSourcesWhen =
+      <String, Map<String, List<String>>>{};
 
   /// Libraries a shared library's dependents get besides what GN hands them
   /// (the manifest's interfaceDeps), by the shared library's name.
@@ -4340,12 +4367,22 @@ final class _Emitter {
     // `public` list, so that dependents' compiles see it too (the
     // embedding's task queue header, which its suite's compiles include
     // through platform_message_handler_ios.h).
-    for (final String extra in extraSources[target.name] ?? const <String>[]) {
+    // extraSourcesWhen lists the same under a GN variable, as GN's own
+    // conditional sources are (fml's windows_shim.h under is_win), with the
+    // variable as the item's note, like theirs.
+    final extras = <(Condition, String?, String)>[
+      for (final String extra in extraSources[target.name] ?? const <String>[])
+        (Condition.always, null, extra),
+      for (final MapEntry<String, List<String>> when
+          in (extraSourcesWhen[target.name] ?? const <String, List<String>>{}).entries)
+        for (final String extra in when.value) (ConditionVariable(when.key), when.key, extra),
+    ];
+    for (final (Condition condition, String? note, String extra) in extras) {
       final bool isLabel = extra.startsWith('//') || extra.startsWith(':') || extra.startsWith('@');
       final bool header = library && !explicitPublic && _headerExtensions.any(extra.endsWith);
       rule
           .list(header ? 'hdrs' : 'srcs')
-          .addUnique(Condition.always, _Item(isLabel ? _localLabel(extra) : extra));
+          .addUnique(condition, _Item(isLabel ? _localLabel(extra) : extra, comment: note));
     }
     _splitObjcSources(rule, target, name: name, library: library, test: kind == 'cc_test');
     _splitSwiftSources(rule, target, name: name, library: library, test: kind == 'cc_test');
