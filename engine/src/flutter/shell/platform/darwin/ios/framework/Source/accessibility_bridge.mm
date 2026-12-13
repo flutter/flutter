@@ -174,7 +174,7 @@ void AccessibilityBridge::UpdateSemantics(
       // Expectation: roughly match the behavior of polite announcements on
       // Android.
       NSString* announcement = [[NSString alloc] initWithUTF8String:object.node.label.c_str()];
-      UIAccessibilityPostNotification(
+      ios_delegate_->PostAccessibilityNotification(
           UIAccessibilityAnnouncementNotification,
           [[NSAttributedString alloc] initWithString:announcement
                                           attributes:@{
