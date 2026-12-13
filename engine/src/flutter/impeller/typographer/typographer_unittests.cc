@@ -886,17 +886,21 @@ TEST_P(TypographerTest,
   const uint8_t probe = 0;
   // Measure probe-only cursor advance (including any alignment padding) so
   // the assertion below isolates the actual glyph staging payload.
-  const BufferView control_a = data_host_buffer->Emplace(&probe, sizeof(probe));
-  const BufferView control_b = data_host_buffer->Emplace(&probe, sizeof(probe));
+  const BufferView control_a =
+      data_host_buffer->Emplace(&probe, sizeof(probe), /*align=*/1);
+  const BufferView control_b =
+      data_host_buffer->Emplace(&probe, sizeof(probe), /*align=*/1);
   const size_t probe_only_delta =
       control_b.GetRange().offset - control_a.GetRange().offset;
 
-  const BufferView before = data_host_buffer->Emplace(&probe, sizeof(probe));
+  const BufferView before =
+      data_host_buffer->Emplace(&probe, sizeof(probe), /*align=*/1);
   auto atlas =
       CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
                        GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
                        MakeTextFrameFromTextBlobSkia(blob));
-  const BufferView after = data_host_buffer->Emplace(&probe, sizeof(probe));
+  const BufferView after =
+      data_host_buffer->Emplace(&probe, sizeof(probe), /*align=*/1);
   const size_t upload_delta =
       after.GetRange().offset - before.GetRange().offset;
 
