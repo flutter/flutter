@@ -85,6 +85,16 @@ _HARNESS = glob(
     exclude = ["test/**/*_test.dart"],
 )
 
+# The same for another package's tests that import the tool's helpers by
+# path: the widget preview scaffold's dtd_services_test
+# (dev/integration_tests/widget_preview_scaffold/test) starts the tooling
+# daemon through the tool's own launcher with the harness, the integration
+# shard's test_utils.dart and the commands shard's project_testing_utils.dart.
+filegroup(
+    name = "test_helpers",
+    srcs = _HARNESS,
+)
+
 # What the tests read of the SDK's cache under FLUTTER_ROOT: the Dart SDK
 # (cache_test reads DevTools' version from its resources) and the engine
 # stamp the tool's bootstrap writes (version_test) -- the fixed-word set
