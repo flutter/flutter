@@ -42,8 +42,13 @@ build --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
 
 # Mirror GN: every object is position independent (-fPIC on all platforms
 # that support it) and libraries are linked statically into executables and
-# shared libraries -- there is no component build.
-build --force_pic
+# shared libraries -- there is no component build. --force_pic is a Linux
+# or macOS host's (these two lines are read by the host's OS, under
+# --enable_platform_specific_config below): GN's Windows build has no such
+# flag, the Windows toolchain no such feature, and Bazel refuses the option
+# where the toolchain cannot do it.
+build:linux --force_pic
+build:macos --force_pic
 build --dynamic_mode=off
 
 # BUILDCONFIG.gn gives every executable, shared library and loadable module a
@@ -109,6 +114,17 @@ build --experimental_disk_cache_gc_max_size=20G
 # counts on leaving intermediate outputs with the workers.
 common --enable_platform_specific_config
 build:macos --remote_download_outputs=all
+
+# Windows targets compiled and linked on a Linux host, to check a change of
+# the Windows build without a Windows machine: the cross toolchain
+# (build/bazel/toolchains:windows_x64_clang_cross) over the directory
+# FLUTTER_BAZEL_WINSYSROOT names, laid out as clang-cl's /winsysroot wants
+# it (build_defs/repositories/win_toolchain.bzl). The build fetches nothing
+# of Microsoft's. --noforce_pic takes back the Linux host's --force_pic,
+# which the Windows toolchain refuses.
+build:windows_cross --platforms=//engine/src/flutter/build/bazel/toolchains:windows_x64
+build:windows_cross --extra_toolchains=//engine/src/flutter/build/bazel/toolchains:windows_x64_clang_cross_toolchain
+build:windows_cross --noforce_pic
 
 # The repository cache -- the files repository rules download: Chrome for
 # Testing (@chrome), the browser's Debian sysroot (debian_runtime: 151

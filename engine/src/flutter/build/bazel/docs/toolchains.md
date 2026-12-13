@@ -65,8 +65,9 @@ On macOS and iOS a build with LTO has a third flag, Bazel's own
 `--apple_generate_dsym` (the iOS device configurations carry it): a
 shared library's link then keeps the object LTO compiles, which a dSYM's
 debug information comes from (`docs/artifacts.md`).
-There is no component build: `.bazelrc` sets `--force_pic` and
-`--dynamic_mode=off`, as GN links everything statically with `-fPIC`.
+There is no component build: `.bazelrc` sets `--force_pic` (on a Linux or
+macOS host; Windows has no such flag) and `--dynamic_mode=off`, as GN links
+everything statically with `-fPIC`.
 
 One ordering detail is load-bearing. GN puts a target's own `cflags`
 *before* the configs', so a target's `-march` loses to the compiler config's
@@ -536,3 +537,95 @@ repository,
 `HOST_PREBUILTS`, `HOST_DART_SDK`, `HOST_CLANG`), from which
 `build/bazel`'s `host_toolchain` group takes the host's CPU -- an
 Apple-silicon Mac is its own host, where x86_64 was assumed.
+
+### The Windows toolchain
+
+GN's `//build/toolchain/win:clang_x64` (a Windows x64 host) is a toolchain
+of another kind, with a configuration of its own
+(`toolchains/windows_toolchain.bzl`): its command lines are MSVC's
+(`clang-cl /c ... /Fo`, `lld-link /OUT:`, `llvm-lib`), none of the legacy
+features Bazel adds to a GCC-like toolchain applies, and the configuration
+states every flag itself, the mechanical ones included
+(`no_legacy_features`). The pieces are GN's:
+
+- the checkout's clang for Windows (`@clang_windows_x64`:
+  `buildtools/windows-x64/clang`, the other packages' LLVM, every tool a
+  program of its own with `.exe` in its name);
+- the Visual Studio package depot_tools unpacks into a Windows checkout
+  (`@win_toolchain`, `build_defs/repositories/win_toolchain.bzl`):
+  Microsoft's compiler headers and libraries and the Windows SDK, found
+  through depot_tools' `win_toolchain/data.json` as GN's
+  `vs_toolchain.py` finds it. The repository's root is the package's, and
+  the tools take it as `/winsysroot`, as GN's compiles do. GN's links get
+  the libraries from `LIB`, in an environment file its link wrapper
+  reads; a Bazel action has no such file, and lld-link's `/winsysroot:`
+  finds the same directories;
+- Microsoft's C++ library and C runtime, linked statically (`/MT`,
+  `/MTd`), as in GN's build: the engine's libc++ is not built for Windows
+  (BUILDCONFIG.gn's `use_flutter_cxx`).
+
+The flags are the ones GN passes to every target of its Windows build: the
+defines of `//build/config/win` (Windows 10, `UNICODE`, `NOMINMAX`,
+`WIN32_LEAN_AND_MEAN`) and of the runtime library (`_HAS_EXCEPTIONS=0`);
+`/GS /FS /guard:cf -m64`; the Windows `default_warning_flags`;
+`/std:c++20` and `/GR-`; the modes' (`-c dbg`: `/Od /Ob0 /RTC1 /Z7 /MTd
+-D_DEBUG`; `-c opt`: `/O1 /Ob2 /Oy- /Gw /Oi /Z7 /MT -DNDEBUG`); the links'
+(`/DEBUG` in every mode, since Windows keeps its symbols in a PDB;
+`/INCREMENTAL /DYNAMICBASE:NO` unoptimized, `/OPT:REF /INCREMENTAL:NO
+/DYNAMICBASE` optimized; the delay loads; `/SUBSYSTEM:CONSOLE,10.0`) and
+the twenty system libraries of `//build/config:default_libs`. `copts.bzl`
+has the Windows branch of the per-target lists; there `/WX` is
+`//flutter:config`'s, first-party code's alone. The headers a compile read
+come from GN's `/showIncludes:user`, which Bazel parses; a compile's, a
+link's and an archive's arguments go through response files. The
+librarian is `llvm-lib` where GN runs `lld-link /lib`: lld-link becomes
+the librarian only when `/lib` is its first argument, and an action's
+arguments are all in the response file.
+
+The platform is `toolchains:windows_x64`, with its runtime modes; the
+toolchain `windows_x64_clang`, whose every target is incompatible off
+Windows; its test `toolchains/tests:windows_cc_toolchain_smoke_test`, a
+`cc_test`, which Windows starts without a launcher. The tool
+repositories of a Windows host hold `.exe` programs under the labels the
+rules name on every host (`@cpython3//:bin/python3`,
+`@dart_sdk_windows_x64//:bin/dart`): their overlays alias each label to
+the program.
+
+**From a Linux host.** `toolchains:windows_x64_clang_cross` is the same
+configuration with the Linux package's programs (`@clang_linux_x64`:
+`clang-cl`, `lld-link` and `llvm-lib` are names of the one LLVM on every
+host), for a Linux x64 machine that has Microsoft's headers and libraries
+in a directory laid out as `/winsysroot` wants it
+(`VC/Tools/MSVC/<version>`, `Windows Kits/10/Include` and `Lib`). The
+build fetches nothing of Microsoft's, whose files are Microsoft's to
+license; whoever has such a directory names it:
+
+```sh
+bazel build --config=windows_cross \
+    --repo_env=FLUTTER_BAZEL_WINSYSROOT=/path/to/winsysroot \
+    //engine/src/flutter/build/bazel/toolchains/tests:windows_cc_toolchain_smoke_test
+```
+
+`--config=windows_cross` is the Windows platform, that toolchain (which
+nothing registers) and no `--force_pic`; the variable makes
+`@win_toolchain` that directory on any host. The actions are the Windows
+build's -- the flags, the response files, `/winsysroot` for compiles and
+links -- so a change to the Windows build can be compiled and linked
+before a Windows bot sees it. Nothing built this way runs on the host:
+the tests are the bots'. A Linux file system tells `Fileapi.h` from
+`fileapi.h`, which Windows does not: the directory needs a link for
+every spelling the sources and the library lists use that its files do
+not have (in the engine's sources `<Fileapi.h>` and `<Windowsx.h>`,
+among GN's default libraries `Rpcrt4.lib`), beside the ones Microsoft's
+own headers use of each other.
+
+This is the beginning of a port, written without a Windows machine but
+CI's (`ci.md`, "Windows: a probe, and a port's first step"): no generated
+BUILD file has Windows branches yet (the converter fixes `is_win = false`),
+nothing assembles (GN runs the package's `ml64.exe`), nothing builds
+remotely, the test rules' shell launchers have no Windows form, and a
+checkout that builds with an installed Visual Studio in place of the
+depot_tools package is not supported. On another host the package's
+repository is empty; an analysis for the Windows platform works there,
+with the Windows clang package fetched like any tool repository the
+checkout lacks.

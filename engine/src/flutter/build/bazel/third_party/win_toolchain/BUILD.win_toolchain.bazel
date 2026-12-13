@@ -1,0 +1,53 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Root BUILD file of @win_toolchain: the Visual Studio package depot_tools
+# keeps in a Windows checkout (build_defs/repositories/win_toolchain.bzl),
+# Microsoft's compiler headers and libraries (`VC/Tools/MSVC/<version>`) and
+# the Windows SDK (`Windows Kits/10`). The Windows toolchains name this
+# file's directory as /winsysroot, where clang-cl and lld-link find both by
+# their layout; the file groups make what they read inputs, each directory
+# as one input, as the Linux sysroot's are. The versions are found by glob:
+# they change with the package. Empty on a host without the package.
+
+package(default_visibility = ["//visibility:public"])
+
+# What a compile reads: the headers of the compiler's C++ library and C
+# runtime (and ATL's), and of the SDK.
+filegroup(
+    name = "compile_files",
+    srcs = glob(
+        [
+            "VC/Tools/MSVC/*/atlmfc/include",
+            "VC/Tools/MSVC/*/include",
+            "Windows Kits/10/Include/*/cppwinrt",
+            "Windows Kits/10/Include/*/shared",
+            "Windows Kits/10/Include/*/ucrt",
+            "Windows Kits/10/Include/*/um",
+            "Windows Kits/10/Include/*/winrt",
+        ],
+        allow_empty = True,
+        exclude_directories = 0,
+    ),
+)
+
+# What a link for x64 reads: the libraries of the same -- and one directory
+# of the SDK's headers, the smallest: lld-link takes the SDK's version from
+# the names under Include before it looks under Lib, and where an action
+# sees its inputs alone (a sandbox, a remote worker) it found no SDK library
+# without one.
+filegroup(
+    name = "link_files",
+    srcs = glob(
+        [
+            "VC/Tools/MSVC/*/atlmfc/lib/x64",
+            "VC/Tools/MSVC/*/lib/x64",
+            "Windows Kits/10/Include/*/ucrt",
+            "Windows Kits/10/Lib/*/ucrt/x64",
+            "Windows Kits/10/Lib/*/um/x64",
+        ],
+        allow_empty = True,
+        exclude_directories = 0,
+    ),
+)
