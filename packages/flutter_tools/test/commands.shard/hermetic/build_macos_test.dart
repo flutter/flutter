@@ -846,7 +846,45 @@ STDERR STUFF
     },
   );
 
-  test('Build with platform-only destination in debug mode if EXCLUDED_ARCHS is set', () async {
+  test('Matches the host arch anywhere in a list of EXCLUDED_ARCHS (debug)', () async {
+    createMinimalMockProjectFiles();
+
+    await createBuildRunner(
+      processManager: FakeProcessManager.list(<FakeCommand>[
+        setUpFakeXcodeBuildHandler(
+          'Debug',
+          destination: 'platform=macOS',
+          additionalCommandArguments: <String>['EXCLUDED_ARCHS=i386 x86_64'],
+        ),
+      ]),
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
+        overrides: <String, String>{'EXCLUDED_ARCHS': 'i386 x86_64'},
+      ),
+    ).run(const <String>['build', 'macos', '--debug', '--no-pub']);
+  });
+
+  test(
+    'Build with host arch destination in debug mode if another arch is in EXCLUDED_ARCHS',
+    () async {
+      createMinimalMockProjectFiles();
+
+      await createBuildRunner(
+        osUtils: FakeOperatingSystemUtils(hostPlatform: HostPlatform.darwin_arm64),
+        processManager: FakeProcessManager.list(<FakeCommand>[
+          setUpFakeXcodeBuildHandler(
+            'Debug',
+            hostPlatformArch: 'arm64',
+            additionalCommandArguments: <String>['EXCLUDED_ARCHS=x86_64'],
+          ),
+        ]),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
+          overrides: <String, String>{'EXCLUDED_ARCHS': 'x86_64'},
+        ),
+      ).run(const <String>['build', 'macos', '--debug', '--no-pub']);
+    },
+  );
+
+  test('Does not match the host arch as part of a longer name in EXCLUDED_ARCHS (debug)', () async {
     createMinimalMockProjectFiles();
 
     await createBuildRunner(
@@ -854,12 +892,12 @@ STDERR STUFF
       processManager: FakeProcessManager.list(<FakeCommand>[
         setUpFakeXcodeBuildHandler(
           'Debug',
-          destination: 'platform=macOS',
-          additionalCommandArguments: <String>['EXCLUDED_ARCHS=x86_64'],
+          hostPlatformArch: 'arm64',
+          additionalCommandArguments: <String>['EXCLUDED_ARCHS=arm64e'],
         ),
       ]),
       xcodeProjectInterpreter: FakeXcodeProjectInterpreterWithBuildSettings(
-        overrides: <String, String>{'EXCLUDED_ARCHS': 'x86_64'},
+        overrides: <String, String>{'EXCLUDED_ARCHS': 'arm64e'},
       ),
     ).run(const <String>['build', 'macos', '--debug', '--no-pub']);
   });
