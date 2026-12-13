@@ -561,6 +561,15 @@ _TOOL_REPOSITORIES = {
         path = "engine/src/flutter/buildtools/mac-x64/clang",
         build_file = _OVERLAYS + ":clang/BUILD.clang.bazel",
     ),
+    # A Windows host's clang (DEPS: buildtools/windows-x64/clang, under
+    # download_windows_deps), for the Windows toolchain
+    # (build/bazel/toolchains:windows_*): clang-cl, lld-link and llvm-lib,
+    # each a program of its own with `.exe` in its name, so the package has
+    # an overlay of its own. Defined on every host, like the Mac's.
+    "clang_windows_x64": struct(
+        path = "engine/src/flutter/buildtools/windows-x64/clang",
+        build_file = _OVERLAYS + ":clang/BUILD.clang_windows.bazel",
+    ),
     # The Android SDK and NDK (DEPS: download_android_deps, on for a Linux
     # x64 or macOS host), for the Android toolchains: the NDK's sysroot,
     # libraries and compiler runtime (the overlay says which). A checkout
@@ -610,6 +619,13 @@ _TOOL_REPOSITORIES = {
     ),
     "dart_sdk_macos_x64": struct(
         path = "engine/src/flutter/prebuilts/macos-x64/dart-sdk",
+        build_file = _OVERLAYS + ":dart_sdk/BUILD.dart_sdk.bazel",
+    ),
+    # A Windows host's (DEPS: prebuilts/windows-x64/dart-sdk, synced on
+    # Windows): the same overlay, which names the SDK's programs through
+    # labels that hold with and without `.exe`.
+    "dart_sdk_windows_x64": struct(
+        path = "engine/src/flutter/prebuilts/windows-x64/dart-sdk",
         build_file = _OVERLAYS + ":dart_sdk/BUILD.dart_sdk.bazel",
     ),
     # esbuild, which bundles the web SDK's flutter.js (build/esbuild): the

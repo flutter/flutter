@@ -1,0 +1,112 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Root BUILD file of @clang_windows_x64: the CIPD `fuchsia/third_party/clang`
+# package pinned in DEPS (`clang_version`) for a Windows host,
+# buildtools/windows-x64/clang. The same LLVM revision as the Linux and Mac
+# packages (BUILD.clang.bazel), laid out differently: every tool is a
+# program of its own, named with `.exe`, and there is no multicall binary.
+# GN's Windows toolchain (//build/toolchain/win) runs clang-cl and lld-link
+# from it, lld-link also as the librarian (`lld-link /lib`); the Windows
+# toolchains here run clang-cl, lld-link and, as the librarian, llvm-lib.
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(glob(["bin/*"]))
+
+# The rules know a tool by one label on every host (`//:bin/llvm-ar`): here
+# it is an alias of the program.
+[
+    alias(
+        name = program.removesuffix(".exe"),
+        actual = program,
+    )
+    for program in glob(["bin/*.exe"])
+]
+
+# A file in the builtin include directory, lib/clang/<version>/include; the
+# toolchain takes its directory as a builtin include directory (found by
+# glob, since the version changes with every roll).
+filegroup(
+    name = "resource_include_marker",
+    srcs = glob(["lib/clang/*/include/stddef.h"]),
+)
+
+# clang-cl and what it reads implicitly: the builtin headers, one directory
+# input as in the other packages, and the resource directory's data files.
+filegroup(
+    name = "compiler_files",
+    srcs = ["bin/clang-cl.exe"] + glob(
+        ["lib/clang/*/include"],
+        exclude_directories = 0,
+    ) + glob(
+        ["lib/clang/*/share/**"],
+        allow_empty = True,
+    ),
+)
+
+# lld-link, and the compiler runtime of the Windows targets, which a link
+# takes from the resource directory when a build asks for one (a sanitizer,
+# profiling); the engine's Windows builds link Microsoft's C runtime.
+filegroup(
+    name = "linker_files",
+    srcs = ["bin/lld-link.exe"] + glob(
+        [
+            "lib/clang/*/lib/windows/**",
+            "lib/clang/*/lib/x86_64-pc-windows-msvc/**",
+        ],
+        allow_empty = True,
+    ),
+)
+
+# llvm-lib, which writes the static libraries (GN's `lld-link /lib`).
+filegroup(
+    name = "ar_files",
+    srcs = ["bin/llvm-lib.exe"],
+)
+
+# llvm-objcopy, llvm-nm and llvm-strip, which rules of the build take from
+# the host's clang under these names (the wrapped GN builds, the check of
+# the shared libraries' symbols, the Android toolchains).
+filegroup(
+    name = "objcopy_files",
+    srcs = ["bin/llvm-objcopy.exe"],
+)
+
+filegroup(
+    name = "nm_files",
+    srcs = ["bin/llvm-nm.exe"],
+)
+
+filegroup(
+    name = "strip_files",
+    srcs = ["bin/llvm-strip.exe"],
+)
+
+# The other packages' multicall binary, which the rules that carry
+# llvm-symbolizer into a sanitized test's runfiles name beside it
+# (build_defs/cc/sanitizers.bzl). Here the symbolizer is a program of its
+# own: the label is the symbolizer, unless a package comes to have the
+# binary, which the aliases above then name.
+[
+    alias(
+        name = "bin/llvm",
+        actual = "bin/llvm-symbolizer.exe",
+    )
+    for _ in [None]
+    if not glob(
+        ["bin/llvm.exe"],  # buildifier: disable=constant-glob
+        allow_empty = True,
+    )
+]
+
+filegroup(
+    name = "all_files",
+    srcs = [
+        "bin/llvm-symbolizer.exe",
+        ":ar_files",
+        ":compiler_files",
+        ":linker_files",
+    ],
+)
