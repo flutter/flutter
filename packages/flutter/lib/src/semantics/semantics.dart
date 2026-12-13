@@ -4443,7 +4443,9 @@ class SemanticsNode with DiagnosticableTreeMixin {
           }
         }
         for (final SemanticsNode node in traversalChildren) {
-          if (node.attached) {
+          // A traversal child whose hit-test parent is this node is already in
+          // updatedChildren, at its position in _children.
+          if (node.attached && node.parent != this) {
             updatedChildren.add(node);
           }
         }
