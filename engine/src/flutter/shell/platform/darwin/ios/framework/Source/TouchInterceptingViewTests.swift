@@ -10,7 +10,6 @@ import WebKit
 
 // The Swift names of the types under test that are still implemented in Objective-C.
 private typealias DelayingGestureRecognizer = FlutterDelayingGestureRecognizer
-private typealias PlatformViewsController = FlutterPlatformViewsController
 private typealias TouchInterceptingView = FlutterTouchInterceptingView
 
 /// A gesture recognizer that records changes to `isEnabled`.

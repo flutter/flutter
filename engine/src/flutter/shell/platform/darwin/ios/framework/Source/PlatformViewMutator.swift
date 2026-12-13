@@ -7,13 +7,11 @@ import UIKit
 /// Applies the frames, transforms, clips, opacity, and backdrop filters described by
 /// `FlutterPlatformViewLayer`s to the views of platform views.
 ///
-/// `FlutterPlatformViewsController` uses this class to apply layers to platform views in
-/// `presentFrame:`.
+/// `PlatformViewsController` uses this class to apply layers to platform views in `present(_:)`.
 ///
 /// This class is main-actor isolated, since it updates views.
 @MainActor
-@objc(FlutterPlatformViewMutator)
-final class PlatformViewMutator: NSObject {
+final class PlatformViewMutator {
 
   /// The number of clipping mask views kept for reuse.
   private static let maskViewPoolCapacity = 5
@@ -42,16 +40,12 @@ final class PlatformViewMutator: NSObject {
   /// `flutterView` is nil.
   ///
   /// It divides by `devicePixelRatio` to convert the layer from physical pixels to points.
-  @objc(applyLayer:toPlatformView:flutterView:devicePixelRatio:)
   func apply(
     _ layer: FlutterPlatformViewLayer,
     to platformView: FlutterPlatformViewInfo,
     flutterView: UIView?,
     devicePixelRatio: CGFloat
   ) {
-    // Objective-C callers aren't checked for main-actor isolation.
-    assert(Thread.isMainThread)
-
     // TODO(https://github.com/flutter/flutter/issues/109700)
     let frame = CGRect(
       x: 0, y: 0, width: layer.size.width / devicePixelRatio,
@@ -100,7 +94,7 @@ final class PlatformViewMutator: NSObject {
   /// applied to `embeddedView`.
   ///
   /// This method is only called when `embeddedView` needs to be recomposited in the current frame.
-  /// See `-[FlutterPlatformViewsController presentFrame:]` for details.
+  /// See `PlatformViewsController.present(_:)` for details.
   ///
   /// This method divides by `devicePixelRatio` to convert the transforms and the backdrop filter
   /// rect from physical pixels to points.
