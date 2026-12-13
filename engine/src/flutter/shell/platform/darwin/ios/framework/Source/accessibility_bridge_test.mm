@@ -200,6 +200,40 @@ std::unique_ptr<flutter::MockIosDelegate> MakeRecordingIosDelegate(
   return ios_delegate;
 }
 
+// Returns updates for `first` and `second` that `AccessibilityBridge::UpdateSemantics` visits in
+// that order, or an empty map if neither insertion order gives that order.
+// The iteration order of `flutter::SemanticsNodeUpdates` is unspecified.
+flutter::SemanticsNodeUpdates MakeUpdatesVisitedInOrder(const flutter::SemanticsNode& first,
+                                                        const flutter::SemanticsNode& second) {
+  for (bool insertFirstNodeFirst : {true, false}) {
+    flutter::SemanticsNodeUpdates updates;
+    if (insertFirstNodeFirst) {
+      updates[first.id] = first;
+      updates[second.id] = second;
+    } else {
+      updates[second.id] = second;
+      updates[first.id] = first;
+    }
+    if (updates.begin()->first == first.id) {
+      return updates;
+    }
+  }
+  return {};
+}
+
+// Returns a scrollable root node labelled "root", with the single child 1.
+flutter::SemanticsNode ScrollableRootNode() {
+  return SemanticsNodeBuilder(kRootNodeId)
+      .Label("root")
+      .Flags({.hasImplicitScrolling = true})
+      .Actions({flutter::SemanticsAction::kScrollUp, flutter::SemanticsAction::kScrollDown})
+      .Rect(0, 0, 100, 200)
+      .ScrollExtentMax(100.0)
+      .ScrollPosition(0.0)
+      .Children({1})
+      .Build();
+}
+
 // Returns the semantics object for the root node of the tree installed on `view`.
 SemanticsObject* RootSemanticsObject(UIView* view) {
   SemanticsObjectContainer* container = view.accessibilityElements[0];
@@ -239,11 +273,20 @@ struct BridgeFixture {
         /*ios_delegate=*/std::move(recording_delegate));
   }
 
+  // Gives the view a frame and adds it to a window.
+  void AddViewToWindow(CGRect frame) {
+    view.frame = frame;
+    window = [[UIWindow alloc] initWithFrame:frame];
+    [window addSubview:view];
+  }
+
   flutter::MockDelegate delegate;
   std::unique_ptr<flutter::PlatformViewIOS> platform_view;
   id engine;
   id view_controller;
   FlutterView* view;
+  // The window that `AddViewToWindow` added the view to.
+  UIWindow* window;
   // The notifications that the bridge has posted, in order.
   NSMutableArray<NSDictionary<NSString*, id>*>* notifications;
   // The delegate that records `notifications`. The bridge owns it.
@@ -1238,6 +1281,86 @@ struct BridgeFixture {
   UpdateSemantics(fixture.bridge.get(), {SemanticsNodeBuilder(kRootNodeId).Label("root").Build()});
 
   XCTAssertEqual(RootSemanticsObject(fixture.view).accessibilityCustomActions.count, 0u);
+}
+
+- (void)testScrollableRootWithChildWhenRootIsVisitedFirst {
+  [self checkScrollableRootWithChildVisitingRootFirst:YES];
+}
+
+- (void)testScrollableRootWithChildWhenChildIsVisitedFirst {
+  [self checkScrollableRootWithChildVisitingRootFirst:NO];
+}
+
+// The bridge replaces the child's object while it sets the root's children in traversal order, and
+// then looks the child up again for the root's children in hit-test order.
+- (void)testChildThatChangesTypeWhenScrollableRootIsVisitedFirst {
+  BridgeFixture fixture(self.name.UTF8String);
+  fixture.AddViewToWindow(CGRectMake(0, 0, 100, 200));
+
+  flutter::SemanticsNode rootNode = ScrollableRootNode();
+  flutter::SemanticsNode childNode =
+      SemanticsNodeBuilder(1).Label("child").Rect(0, 10, 100, 50).Build();
+  flutter::CustomAccessibilityActionUpdates actions;
+  fixture.bridge->UpdateSemantics(/*nodes=*/MakeUpdatesVisitedInOrder(childNode, rootNode),
+                                  /*actions=*/actions);
+
+  // The child becomes a switch.
+  childNode.flags.isToggled = flutter::SemanticsTristate::kFalse;
+  flutter::SemanticsNodeUpdates updates = MakeUpdatesVisitedInOrder(rootNode, childNode);
+  XCTAssertEqual(updates.size(), 2u);
+  fixture.bridge->UpdateSemantics(/*nodes=*/std::move(updates), /*actions=*/actions);
+
+  XCTAssertEqual(fixture.view.accessibilityElements.count, 1u);
+  FlutterSemanticsScrollView* rootScrollView = fixture.view.accessibilityElements.firstObject;
+  XCTAssertTrue([rootScrollView isKindOfClass:[FlutterSemanticsScrollView class]]);
+  SemanticsObject* root = rootScrollView.semanticsObject;
+  XCTAssertEqual(root.uid, kRootNodeId);
+  XCTAssertEqualObjects(@(root.node.label.c_str()), @"root");
+  XCTAssertEqual(root.children.count, 1u);
+  SemanticsObject* child = root.children.firstObject;
+  XCTAssertTrue([child isKindOfClass:[FlutterSwitchSemanticsObject class]]);
+  XCTAssertEqual(child.uid, 1);
+  XCTAssertEqualObjects(@(child.node.label.c_str()), @"child");
+  XCTAssertEqual(child.parent, root);
+  XCTAssertEqual(root.childrenInHitTestOrder.count, 1u);
+  XCTAssertEqual(root.childrenInHitTestOrder.firstObject, child);
+
+  fixture.bridge->SetViewController(nil, fixture.view);
+}
+
+- (void)checkScrollableRootWithChildVisitingRootFirst:(BOOL)rootFirst {
+  BridgeFixture fixture(self.name.UTF8String);
+  fixture.AddViewToWindow(CGRectMake(0, 0, 100, 200));
+
+  flutter::SemanticsNode rootNode = ScrollableRootNode();
+  flutter::SemanticsNode childNode =
+      SemanticsNodeBuilder(1).Label("child").Rect(0, 10, 100, 50).Build();
+
+  // When the root is visited first, the bridge creates the child's object while it sets the root's
+  // children, before it applies the child's node.
+  flutter::SemanticsNodeUpdates updates = rootFirst
+                                              ? MakeUpdatesVisitedInOrder(rootNode, childNode)
+                                              : MakeUpdatesVisitedInOrder(childNode, rootNode);
+  XCTAssertEqual(updates.size(), 2u);
+  flutter::CustomAccessibilityActionUpdates actions;
+  fixture.bridge->UpdateSemantics(/*nodes=*/std::move(updates), /*actions=*/actions);
+
+  XCTAssertEqual(fixture.view.accessibilityElements.count, 1u);
+  FlutterSemanticsScrollView* rootScrollView = fixture.view.accessibilityElements.firstObject;
+  XCTAssertTrue([rootScrollView isKindOfClass:[FlutterSemanticsScrollView class]]);
+  SemanticsObject* root = rootScrollView.semanticsObject;
+  XCTAssertEqual(root.uid, kRootNodeId);
+  XCTAssertEqualObjects(@(root.node.label.c_str()), @"root");
+  XCTAssertEqual(root.children.count, 1u);
+  SemanticsObject* child = root.children.firstObject;
+  XCTAssertNotNil(child);
+  XCTAssertEqual(child.uid, 1);
+  XCTAssertEqualObjects(@(child.node.label.c_str()), @"child");
+  XCTAssertEqual(child.parent, root);
+  XCTAssertEqual(root.childrenInHitTestOrder.count, 1u);
+  XCTAssertEqual(root.childrenInHitTestOrder.firstObject, child);
+
+  fixture.bridge->SetViewController(nil, fixture.view);
 }
 
 - (void)testAnnouncesRouteChanges {
