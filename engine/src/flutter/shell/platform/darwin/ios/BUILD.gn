@@ -79,6 +79,7 @@ source_set("InternalFlutterSwift") {
     "framework/Source/KeyboardInsetManager.swift",
     "framework/Source/LaunchEngine.swift",
     "framework/Source/PlatformViewMutator.swift",
+    "framework/Source/PlatformViewsController.swift",
     "framework/Source/SplashScreenManager.swift",
     "framework/Source/TranslateViewController.swift",
     "framework/Source/UIPressProxy.swift",
@@ -87,8 +88,10 @@ source_set("InternalFlutterSwift") {
   public = _flutter_framework_headers + framework_common_headers + [
              # Imported by the bridging header. These are defined in
              # :flutter_framework_source.
+             "framework/Source/FlutterPlatformViewFrame.h",
              "framework/Source/FlutterPlatformViewLayer.h",
              "framework/Source/FlutterPlatformViews_Internal.h",
+             "framework/Source/FlutterView.h",
              "framework/Source/FlutterViewResponder.h",
            ]
 }
@@ -140,8 +143,6 @@ source_set("flutter_framework_source") {
     "framework/Source/FlutterPlatformViewLayer.h",
     "framework/Source/FlutterPlatformViewLayer.m",
     "framework/Source/FlutterPlatformViews.mm",
-    "framework/Source/FlutterPlatformViewsController.h",
-    "framework/Source/FlutterPlatformViewsController.mm",
     "framework/Source/FlutterPlatformViews_Internal.h",
     "framework/Source/FlutterPluginAppLifeCycleDelegate.mm",
     "framework/Source/FlutterRestorationPlugin.h",
@@ -279,15 +280,23 @@ if (enable_ios_unittests) {
       "//flutter/shell/platform/darwin/ios/framework",
     ]
     bridge_header = "FlutterTests-Bridging-Header.h"
+    public = [
+      # Imported by the bridging header. This is defined in :ios_test_flutter.
+      "framework/Source/FlutterTouchInterceptingView+Test.h",
+    ]
     sources = [
       "framework/Source/AccessibilityFeaturesTests.swift",
+      "framework/Source/ClippingMaskViewTests.swift",
       "framework/Source/ConnectionCollectionTests.swift",
       "framework/Source/DisplayLinkManagerTests.swift",
       "framework/Source/FakeUIPressProxy.swift",
       "framework/Source/LaunchEngineTests.swift",
       "framework/Source/PlatformViewMutatorTests.swift",
+      "framework/Source/PlatformViewsControllerTests.swift",
       "framework/Source/SplashScreenManagerTests.swift",
       "framework/Source/TaskRunnerTests.swift",
+      "framework/Source/TouchInterceptingViewTests.swift",
+      "framework/Source/UIView+FirstResponderTests.swift",
       "framework/Source/VSyncClientTests.swift",
     ]
     frameworks = [ "Testing.framework" ]
@@ -334,7 +343,6 @@ if (enable_ios_unittests) {
       "framework/Source/FlutterKeyboardManagerTest.mm",
       "framework/Source/FlutterMetalLayerTest.mm",
       "framework/Source/FlutterPlatformPluginTest.mm",
-      "framework/Source/FlutterPlatformViewsControllerObjCTest.m",
       "framework/Source/FlutterPlatformViewsTest.mm",
       "framework/Source/FlutterPlatformViewsTestHelper.h",
       "framework/Source/FlutterPlatformViewsTestHelper.mm",

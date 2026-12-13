@@ -16,9 +16,9 @@
 #include "flutter/display_list/effects/dl_image_filters.h"
 #include "flutter/fml/thread.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterViewController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+Test.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsTestHelper.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTouchInterceptingView+Test.h"
@@ -4228,38 +4228,6 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   CGColorSpaceRelease(colorSpace);
   // Get the alpha from the pixel that we just rendered.
   return pixel[3];
-}
-
-- (void)testHasFirstResponderInViewHierarchySubtree_viewItselfBecomesFirstResponder {
-  // For view to become the first responder, it must be a descendant of a UIWindow
-  UIWindow* window = [[UIWindow alloc] init];
-  UITextField* textField = [[UITextField alloc] init];
-  [window addSubview:textField];
-
-  [textField becomeFirstResponder];
-  XCTAssertTrue(textField.isFirstResponder);
-  XCTAssertTrue(textField.flt_hasFirstResponderInViewHierarchySubtree);
-  [textField resignFirstResponder];
-  XCTAssertFalse(textField.isFirstResponder);
-  XCTAssertFalse(textField.flt_hasFirstResponderInViewHierarchySubtree);
-}
-
-- (void)testHasFirstResponderInViewHierarchySubtree_descendantViewBecomesFirstResponder {
-  // For view to become the first responder, it must be a descendant of a UIWindow
-  UIWindow* window = [[UIWindow alloc] init];
-  UIView* view = [[UIView alloc] init];
-  UIView* childView = [[UIView alloc] init];
-  UITextField* textField = [[UITextField alloc] init];
-  [window addSubview:view];
-  [view addSubview:childView];
-  [childView addSubview:textField];
-
-  [textField becomeFirstResponder];
-  XCTAssertTrue(textField.isFirstResponder);
-  XCTAssertTrue(view.flt_hasFirstResponderInViewHierarchySubtree);
-  [textField resignFirstResponder];
-  XCTAssertFalse(textField.isFirstResponder);
-  XCTAssertFalse(view.flt_hasFirstResponderInViewHierarchySubtree);
 }
 
 - (void)testFlutterClippingMaskViewPoolReuseViewsAfterRecycle {
