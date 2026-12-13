@@ -39,6 +39,12 @@ typedef DragTargetAccept<T> = void Function(T data);
 /// Used by [DragTarget.onAcceptWithDetails].
 typedef DragTargetAcceptWithDetails<T> = void Function(DragTargetDetails<T> details);
 
+/// Signature for when a [Draggable] is dropped on a [DragTarget] that refused
+/// its data.
+///
+/// Used by [DragTarget.onRejectWithDetails].
+typedef DragTargetRejectWithDetails<T> = void Function(DragTargetDetails<T> details);
+
 /// Signature for building children of a [DragTarget].
 ///
 /// The `candidateData` argument contains the list of drag data that is hovering
@@ -641,6 +647,7 @@ class DragTarget<T extends Object> extends StatefulWidget {
     )
     this.onAccept,
     this.onAcceptWithDetails,
+    this.onRejectWithDetails,
     this.onLeave,
     this.onMove,
     this.hitTestBehavior = HitTestBehavior.translucent,
@@ -689,9 +696,12 @@ class DragTarget<T extends Object> extends StatefulWidget {
   /// Called to determine whether this widget is interested in receiving a given
   /// piece of data being dragged over this drag target.
   ///
-  /// Called when a piece of data enters the target. This will be followed by
-  /// either [onAccept] and [onAcceptWithDetails], if the data is dropped, or
-  /// [onLeave], if the drag leaves the target.
+  /// Called when a piece of data enters the target. If this returns true, it
+  /// will be followed by either [onAccept] and [onAcceptWithDetails], if the
+  /// data is dropped, or [onLeave], if the drag leaves the target or is
+  /// canceled. If this returns false, it will be followed by
+  /// [onRejectWithDetails] and then [onLeave], if the data is dropped, or by
+  /// [onLeave] alone, if the drag leaves the target or is canceled.
   ///
   /// Equivalent to [onWillAccept], but with information, including the data,
   /// in a [DragTargetDetails].
@@ -717,8 +727,38 @@ class DragTarget<T extends Object> extends StatefulWidget {
   /// [DragTargetDetails].
   final DragTargetAcceptWithDetails<T>? onAcceptWithDetails;
 
+  /// Called when a piece of data was dropped over this drag target after this
+  /// target refused it. It will not be called if `data` is `null`.
+  ///
+  /// A target refuses a piece of data by returning false from [onWillAccept]
+  /// or [onWillAcceptWithDetails] the last time the data entered it. Neither
+  /// is called again when the data is dropped.
+  ///
+  /// This is not called when the drag leaves the target or is canceled. Those
+  /// only call [onLeave], which is also still called after this callback when
+  /// the data is dropped. To react to a drop that this target refused,
+  /// consider using this callback rather than [onLeave].
+  ///
+  /// [Draggable.onDragEnd] reports in [DraggableDetails.wasAccepted] whether
+  /// some target accepted the data, but not which target the data was dropped
+  /// on. The two are independent: when targets overlap, this is called on each
+  /// refusing target that is above the target that accepts the data, even
+  /// though [DraggableDetails.wasAccepted] is then true. Targets below the
+  /// accepting target, and targets whose type does not match the data, never
+  /// see the data and so are never called.
+  ///
+  /// A drag that starts and ends over this target without moving is still a
+  /// drop, so tapping a [Draggable] that is over a target that refuses its
+  /// data can call this.
+  final DragTargetRejectWithDetails<T>? onRejectWithDetails;
+
   /// Called when a given piece of data being dragged over this target leaves
   /// the target.
+  ///
+  /// This is also called when the drag ends over this target without this
+  /// target accepting the data: when the drag is canceled, or when the data is
+  /// dropped after this target refused it. In the latter case,
+  /// [onRejectWithDetails] is called first, unless the data is null.
   final DragTargetLeave<T>? onLeave;
 
   /// Called when a [Draggable] moves within this [DragTarget]. It will not be
@@ -805,6 +845,20 @@ class _DragTargetState<T extends Object> extends State<DragTarget<T>> {
         DragTargetDetails<T>(data: avatar.data! as T, offset: avatar._lastOffset!),
       );
     }
+  }
+
+  /// Reports to [DragTarget.onRejectWithDetails] that `avatar` was dropped, if
+  /// this target refused it.
+  ///
+  /// Does not remove `avatar` from this target; [didLeave] follows and does
+  /// that.
+  void didDropRejected(_DragAvatar<Object> avatar) {
+    if (!mounted || avatar.data == null || !_rejectedAvatars.contains(avatar)) {
+      return;
+    }
+    widget.onRejectWithDetails?.call(
+      DragTargetDetails<T>(data: avatar.data! as T, offset: avatar._lastOffset!),
+    );
   }
 
   void didMove(_DragAvatar<Object> avatar) {
@@ -979,12 +1033,26 @@ class _DragAvatar<T extends Object> extends Drag {
     _enteredTargets.clear();
   }
 
+  /// Tells every entered target that refused this avatar that it was dropped.
+  ///
+  /// This includes refusing targets stacked above the target that accepted the
+  /// drop. To notify refusing targets only when no target accepted, call this
+  /// only when [_activeTarget] is null.
+  void _notifyRejectingTargetsOfDrop() {
+    for (final _DragTargetState<Object> target in _enteredTargets) {
+      target.didDropRejected(this);
+    }
+  }
+
   void finishDrag(_DragEndKind endKind, [Velocity? velocity]) {
     var wasAccepted = false;
     if (endKind == _DragEndKind.dropped && _activeTarget != null) {
       _activeTarget!.didDrop(this);
       wasAccepted = true;
       _enteredTargets.remove(_activeTarget);
+    }
+    if (endKind == _DragEndKind.dropped) {
+      _notifyRejectingTargetsOfDrop();
     }
     _leaveAllEntered();
     _activeTarget = null;

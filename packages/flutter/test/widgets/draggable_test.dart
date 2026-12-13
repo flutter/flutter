@@ -4100,6 +4100,314 @@ void main() {
       throwsAssertionError,
     );
   });
+
+  // Regression tests for https://github.com/flutter/flutter/issues/37053
+  group('DragTarget.onRejectWithDetails', () {
+    const dragData = 1;
+    const areaSize = Size(200.0, 100.0);
+    const areaKey = ValueKey<String>('area');
+    const draggable = Draggable<int>(
+      data: dragData,
+      feedback: Text('Dragging'),
+      child: Text('Source'),
+    );
+
+    // A target that fills the area and appends each callback it gets to `log`.
+    DragTarget<int> recordingTarget({
+      required List<String> log,
+      required bool willAccept,
+      String name = 'target',
+      List<DragTargetDetails<int>>? rejections,
+    }) {
+      return DragTarget<int>(
+        builder: (BuildContext context, List<int?> data, List<dynamic> rejects) {
+          return const SizedBox.expand();
+        },
+        onWillAcceptWithDetails: (DragTargetDetails<int> details) {
+          log.add('$name.onWillAcceptWithDetails');
+          return willAccept;
+        },
+        onAcceptWithDetails: (DragTargetDetails<int> details) {
+          log.add('$name.onAcceptWithDetails');
+        },
+        onRejectWithDetails: (DragTargetDetails<int> details) {
+          log.add('$name.onRejectWithDetails');
+          rejections?.add(details);
+        },
+        onMove: (DragTargetDetails<int> details) => log.add('$name.onMove'),
+        onLeave: (int? data) => log.add('$name.onLeave'),
+      );
+    }
+
+    // Lays out `source` above an area holding `targets`, the last one on top.
+    Widget buildApp({Widget source = draggable, required List<Widget> targets}) {
+      return TestWidgetsApp(
+        home: Column(
+          children: <Widget>[
+            source,
+            SizedBox.fromSize(
+              key: areaKey,
+              size: areaSize,
+              child: Stack(children: targets),
+            ),
+          ],
+        ),
+      );
+    }
+
+    Future<TestGesture> dragOntoArea(WidgetTester tester) async {
+      final TestGesture gesture = await tester.startGesture(tester.getCenter(find.text('Source')));
+      await tester.pump();
+      await gesture.moveTo(tester.getCenter(find.byKey(areaKey)));
+      await tester.pump();
+      return gesture;
+    }
+
+    testWidgets('fires once, before onLeave, when dropped on a refusing target', (
+      WidgetTester tester,
+    ) async {
+      final log = <String>[];
+      final rejections = <DragTargetDetails<int>>[];
+      final dragEnds = <DraggableDetails>[];
+      await tester.pumpWidget(
+        buildApp(
+          source: Draggable<int>(
+            data: dragData,
+            feedback: const Text('Dragging'),
+            onDragEnd: dragEnds.add,
+            child: const Text('Source'),
+          ),
+          targets: <Widget>[recordingTarget(log: log, willAccept: false, rejections: rejections)],
+        ),
+      );
+      // The reported offset is the pointer position less the point at which
+      // the source was grabbed.
+      final Offset grabPoint =
+          tester.getCenter(find.text('Source')) - tester.getTopLeft(find.text('Source'));
+      final Offset dropOffset = tester.getCenter(find.byKey(areaKey)) - grabPoint;
+
+      final TestGesture gesture = await dragOntoArea(tester);
+      expect(rejections, isEmpty);
+      await gesture.up();
+      await tester.pump();
+
+      expect(log, <String>[
+        'target.onWillAcceptWithDetails',
+        'target.onMove',
+        'target.onRejectWithDetails',
+        'target.onLeave',
+      ]);
+      expect(rejections, hasLength(1));
+      expect(rejections.single.data, dragData);
+      expect(rejections.single.offset, dropOffset);
+      expect(dragEnds.single.wasAccepted, isFalse);
+      expect(dragEnds.single.offset, dropOffset);
+    });
+
+    testWidgets('does not fire when dragged over a refusing target and away', (
+      WidgetTester tester,
+    ) async {
+      final log = <String>[];
+      await tester.pumpWidget(
+        buildApp(targets: <Widget>[recordingTarget(log: log, willAccept: false)]),
+      );
+
+      final TestGesture gesture = await dragOntoArea(tester);
+      await gesture.moveTo(tester.getCenter(find.text('Source')));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+
+      expect(log, <String>['target.onWillAcceptWithDetails', 'target.onMove', 'target.onLeave']);
+    });
+
+    testWidgets('does not fire when the drag is canceled over a refusing target', (
+      WidgetTester tester,
+    ) async {
+      final log = <String>[];
+      await tester.pumpWidget(
+        buildApp(targets: <Widget>[recordingTarget(log: log, willAccept: false)]),
+      );
+
+      final TestGesture gesture = await dragOntoArea(tester);
+      await gesture.cancel();
+      await tester.pump();
+
+      expect(log, <String>['target.onWillAcceptWithDetails', 'target.onMove', 'target.onLeave']);
+    });
+
+    testWidgets('does not fire when dropped on an accepting target', (WidgetTester tester) async {
+      final log = <String>[];
+      await tester.pumpWidget(
+        buildApp(targets: <Widget>[recordingTarget(log: log, willAccept: true)]),
+      );
+
+      final TestGesture gesture = await dragOntoArea(tester);
+      await gesture.up();
+      await tester.pump();
+
+      expect(log, <String>[
+        'target.onWillAcceptWithDetails',
+        'target.onMove',
+        'target.onAcceptWithDetails',
+      ]);
+    });
+
+    testWidgets('does not fire when dropped with null data', (WidgetTester tester) async {
+      final log = <String>[];
+      await tester.pumpWidget(
+        buildApp(
+          source: const Draggable<int>(feedback: Text('Dragging'), child: Text('Source')),
+          targets: <Widget>[recordingTarget(log: log, willAccept: false)],
+        ),
+      );
+
+      final TestGesture gesture = await dragOntoArea(tester);
+      await gesture.up();
+      await tester.pump();
+
+      // The target refuses null data without being asked, and is only told
+      // that the drag left.
+      expect(log, <String>['target.onLeave']);
+    });
+
+    testWidgets('fires on a refusing target stacked above the accepting target', (
+      WidgetTester tester,
+    ) async {
+      final log = <String>[];
+      final dragEnds = <DraggableDetails>[];
+      await tester.pumpWidget(
+        buildApp(
+          source: Draggable<int>(
+            data: dragData,
+            feedback: const Text('Dragging'),
+            onDragEnd: dragEnds.add,
+            child: const Text('Source'),
+          ),
+          targets: <Widget>[
+            recordingTarget(log: log, willAccept: true, name: 'lower'),
+            recordingTarget(log: log, willAccept: false, name: 'upper'),
+          ],
+        ),
+      );
+
+      final TestGesture gesture = await dragOntoArea(tester);
+      await gesture.up();
+      await tester.pump();
+
+      expect(log, <String>[
+        'upper.onWillAcceptWithDetails',
+        'lower.onWillAcceptWithDetails',
+        'upper.onMove',
+        'lower.onMove',
+        'lower.onAcceptWithDetails',
+        'upper.onRejectWithDetails',
+        'upper.onLeave',
+      ]);
+      expect(dragEnds.single.wasAccepted, isTrue);
+    });
+
+    testWidgets('fires on every refusing target under the drop, top first', (
+      WidgetTester tester,
+    ) async {
+      final log = <String>[];
+      await tester.pumpWidget(
+        buildApp(
+          targets: <Widget>[
+            recordingTarget(log: log, willAccept: false, name: 'lower'),
+            recordingTarget(log: log, willAccept: false, name: 'upper'),
+          ],
+        ),
+      );
+
+      final TestGesture gesture = await dragOntoArea(tester);
+      await gesture.up();
+      await tester.pump();
+
+      expect(log, <String>[
+        'upper.onWillAcceptWithDetails',
+        'lower.onWillAcceptWithDetails',
+        'upper.onMove',
+        'lower.onMove',
+        'upper.onRejectWithDetails',
+        'lower.onRejectWithDetails',
+        'upper.onLeave',
+        'lower.onLeave',
+      ]);
+    });
+
+    testWidgets('does not fire or throw when the target is unmounted before the drop', (
+      WidgetTester tester,
+    ) async {
+      final log = <String>[];
+      await tester.pumpWidget(
+        buildApp(targets: <Widget>[recordingTarget(log: log, willAccept: false)]),
+      );
+
+      final TestGesture gesture = await dragOntoArea(tester);
+      await tester.pumpWidget(buildApp(targets: const <Widget>[]));
+      await gesture.up();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(log, <String>['target.onWillAcceptWithDetails', 'target.onMove']);
+    });
+
+    testWidgets('fires for a LongPressDraggable dropped on a refusing target', (
+      WidgetTester tester,
+    ) async {
+      final log = <String>[];
+      final rejections = <DragTargetDetails<int>>[];
+      await tester.pumpWidget(
+        buildApp(
+          source: const LongPressDraggable<int>(
+            data: dragData,
+            feedback: Text('Dragging'),
+            child: Text('Source'),
+          ),
+          targets: <Widget>[recordingTarget(log: log, willAccept: false, rejections: rejections)],
+        ),
+      );
+
+      final TestGesture gesture = await tester.startGesture(tester.getCenter(find.text('Source')));
+      await tester.pump(kLongPressTimeout);
+      expect(find.text('Dragging'), findsOneWidget);
+      await gesture.moveTo(tester.getCenter(find.byKey(areaKey)));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+
+      expect(log, <String>[
+        'target.onWillAcceptWithDetails',
+        'target.onMove',
+        'target.onRejectWithDetails',
+        'target.onLeave',
+      ]);
+      expect(rejections.single.data, dragData);
+    });
+
+    testWidgets('fires when a Draggable inside a refusing target is tapped', (
+      WidgetTester tester,
+    ) async {
+      final rejections = <DragTargetDetails<int>>[];
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: DragTarget<int>(
+            builder: (BuildContext context, List<int?> data, List<dynamic> rejects) => draggable,
+            onWillAcceptWithDetails: (DragTargetDetails<int> details) => false,
+            onRejectWithDetails: rejections.add,
+          ),
+        ),
+      );
+
+      final TestGesture gesture = await tester.startGesture(tester.getCenter(find.text('Source')));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+
+      expect(rejections.single.data, dragData);
+    });
+  });
 }
 
 Future<void> _testLongPressDraggableHapticFeedback({
