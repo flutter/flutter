@@ -12,7 +12,7 @@
 // be edited directly.
 //
 // Edit the template
-// flutter/flutter:dev/tools/gen_keycodes/data/keyboard_map_macos_cc.tmpl
+// flutter/flutter:dev/tools/gen_keycodes/data/macos_key_code_map_cc.tmpl
 // instead.
 //
 // See flutter/flutter:dev/tools/gen_keycodes/README.md for more information.
