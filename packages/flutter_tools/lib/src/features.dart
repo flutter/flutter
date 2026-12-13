@@ -242,7 +242,10 @@ const recordUse = Feature(
 
 /// Warning printed when Swift Package Manager is disabled in configuration.
 const kSwiftPackageManagerDisabledWarning =
-    'Enabling Swift Package Manager will be required in a future version of Flutter.';
+    'Enabling Swift Package Manager will be required in a future version of Flutter. '
+    "Flutter's CocoaPods support is planned to enter maintenance mode in Q1 2028. "
+    'However, CocoaPods itself is already in maintenance mode and may stop '
+    'working with a future Xcode release at any time, even before then.';
 
 /// Enable Swift Package Manager as a darwin dependency manager.
 const swiftPackageManager = Feature(
