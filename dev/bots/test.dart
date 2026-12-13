@@ -506,10 +506,34 @@ Map<String, int>? _loadToolTestDurations() {
   return null;
 }
 
+/// The widget preview scaffold's tests under Bazel
+/// (dev/integration_tests/widget_preview_scaffold/test/BUILD.bazel).
+const String _bazelWidgetPreviewScaffoldTests =
+    '//dev/integration_tests/widget_preview_scaffold/test:tests';
+
 Future<void> _runWidgetPreviewScaffoldToolTests() async {
-  await runFlutterTest(
-    path.join(flutterRoot, 'dev', 'integration_tests', 'widget_preview_scaffold'),
+  final String scaffold = path.join(
+    flutterRoot,
+    'dev',
+    'integration_tests',
+    'widget_preview_scaffold',
   );
+  // On a Linux host, where the subshard's one builder is and the suite has
+  // been run.
+  if (useBazel && Platform.isLinux) {
+    final shard = BazelShard();
+    shard.cover(
+      <String>[_bazelWidgetPreviewScaffoldTests],
+      root: scaffold,
+      files: testFilesUnder(scaffold),
+      // A file the suite leaves out (its BUILD file says which, and why)
+      // runs as without --bazel.
+      orElse: (List<String> tests) => runFlutterTest(scaffold, tests: tests, allowNoTests: true),
+    );
+    await shard.run();
+    return;
+  }
+  await runFlutterTest(scaffold);
 }
 
 Future<void> _runToolTests() async {

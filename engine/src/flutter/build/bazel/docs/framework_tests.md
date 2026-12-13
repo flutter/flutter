@@ -363,9 +363,11 @@ tracing_tests', stocks', vitool's, integration_ui's, the gallery's (16 files,
 153 + 2 skipped, its smoke test over every demo among them) and
 multiple_windows' (a package outside the pub workspace: its dependencies
 named as `roots`, since the lock's tables do not know them) -- every
-`flutter test` tree of the framework_tests shard a Linux host runs -- plus
-the Impeller, no-tracking and release/profile runs (together 1,661 test
-files in the 2,052 tests of `//:framework_tests`, by query on 2026-12-11;
+`flutter test` tree of the framework_tests shard a Linux host runs, and the
+widget preview scaffold's, which the tool_tests shard runs (18 of its 19
+files) -- plus
+the Impeller, no-tracking and release/profile runs (together 1,679 test
+files in the 2,070 tests of `//:framework_tests`, by query on 2026-12-12;
 the cases were last summed in October, 22,676 over the 1,644 files of
 then),
 flutter_tools' general shard (281 files) and commands shard (the hermetic
@@ -761,8 +763,9 @@ run (the flutter_drone recipe sets `SHARD` and `SUBSHARD` and runs it, and
 sets nothing else). On a Linux or macOS host the framework_tests shard
 (widgets, libraries, impeller, slow, misc), the tool_tests shard's general
 subshard, tool_tests_commands, web_tool_tests, tool_integration_tests and
-snippets (dev/snippets' tests), and on a Linux host build_tests,
-web_canvaskit_tests, web_skwasm_tests and web_long_running_tests, run their
+snippets (dev/snippets' tests), and on a Linux host the tool_tests shard's
+widget_preview_scaffold subshard, build_tests, web_canvaskit_tests,
+web_skwasm_tests and web_long_running_tests, run their
 tests under Bazel on the prebuilt engine (`dev/bots/bazel.dart`;
 `useBazel` in `utils.dart`) -- by default, so the existing `.ci.yaml` targets
 run their shards under Bazel with no `.ci.yaml` change. `--no-bazel` runs a shard through `flutter test`
@@ -814,7 +817,13 @@ that build for Android are covered with
 network, as above), and its first subshard runs the three projects as
 `//packages/flutter_tools:project_shard` in the same Bazel run; test.dart
 routes neither on a Mac, where they have not been run this way, nor the
-apple shard. The build_tests shard's steps are not test files but builds
+apple shard. The widget preview scaffold's suite
+(`//dev/integration_tests/widget_preview_scaffold/test:tests`, the
+tool_tests shard's second subshard) leaves one of its nineteen files to
+`flutter test`: error_widget_test taps the frame of its own file in a stack
+trace the scaffold draws, which links a frame only when its URI is a
+`file:` or `package:` one, and a test compiled here names its file
+`org-dartlang-root:///...`. The build_tests shard's steps are not test files but builds
 (`BazelShard.coverStep`): on a Linux host each step of the subshard --
 a project's builds, a web compile, the release check -- runs as the build
 shard's tests for it when the shard has every one of them, and through

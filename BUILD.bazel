@@ -42,6 +42,8 @@ test_suite(
         "//dev/benchmarks/test_apps/stocks/test:tests",
         "//dev/integration_tests/flutter_gallery/test:tests",
         "//dev/integration_tests/ui/test:tests",
+        # dev/bots runs this one in its tool_tests shard.
+        "//dev/integration_tests/widget_preview_scaffold/test:tests",
         "//dev/manual_tests/test:tests",
         "//dev/tools/vitool/test:tests",
         "//dev/tracing_tests/test:tests",

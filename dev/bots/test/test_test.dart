@@ -583,6 +583,35 @@ void main() {
       expect(result.stdout, contains(path.join('dev', 'snippets', 'test')));
     }, testOn: 'posix');
 
+    test(
+      'the widget preview scaffold under Bazel runs its suite, and flutter test without',
+      () async {
+        const environment = <String, String>{
+          'SHARD': 'tool_tests',
+          'SUBSHARD': 'widget_preview_scaffold',
+        };
+        ProcessResult result = await runScript(environment, <String>['--dry-run', '--bazel']);
+        expectExitCode(result, 0);
+        expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+        expect(
+          result.stdout,
+          contains('//dev/integration_tests/widget_preview_scaffold/test:tests'),
+        );
+        expect(result.stdout, isNot(contains('|> bin/flutter')));
+
+        result = await runScript(environment, <String>['--dry-run', '--no-bazel']);
+        expectExitCode(result, 0);
+        expect(result.stdout, isNot(contains('bazelisk')));
+        expect(
+          result.stdout,
+          contains(
+            '|> bin/flutter (${path.join('dev', 'integration_tests', 'widget_preview_scaffold')})',
+          ),
+        );
+      },
+      testOn: 'linux',
+    );
+
     test('--no-bazel runs a shard through the tools', () async {
       final ProcessResult result = await runScript(
         <String, String>{'SHARD': 'tool_tests', 'SUBSHARD': 'general'},
