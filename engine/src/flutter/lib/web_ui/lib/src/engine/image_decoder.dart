@@ -534,7 +534,7 @@ const int _kImageHeaderSniffLength = 19;
 Future<({String? mimeType, DomReadableStream stream})> sniffImageStream(
   DomReadableStream stream,
 ) async {
-  final List<DomReadableStream> streams = stream.tee().toDart.cast<DomReadableStream>();
+  final List<DomReadableStream> streams = stream.tee().toDart;
   final DomReadableStream sniffStream = streams[0];
   final DomReadableStream dataStream = streams[1];
 
