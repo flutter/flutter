@@ -428,7 +428,7 @@ final class PlatformViewsController: NSObject {
   private func presentWithoutTracing(_ frame: FlutterPlatformViewFrame) {
     assert(Thread.isMainThread)
 
-    let compositionOrder = frame.layers.map { $0.viewId }
+    let compositionOrder = frame.layers.map(\.viewId)
 
     CATransaction.begin()
 
