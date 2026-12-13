@@ -14,8 +14,8 @@ listed at the end.
 
 - Hosts: Linux x64 and macOS. Targets: the host, Android, iOS and the web.
   There is no Bazel build for Fuchsia or riscv64 Linux. Of Windows there
-  is a toolchain and its test, the beginning of a port
-  (`docs/toolchains.md`).
+  is a toolchain with its test and the first engine suite,
+  `fml_unittests`: the beginning of a port (`docs/toolchains.md`).
 - GN stays the source of truth. A `BUILD.bazel` whose header says
   "Generated ... do not edit" is the converter's output; change the
   `BUILD.gn` and rerun the converter (see "After you change the build").
@@ -161,8 +161,8 @@ sandbox contribute.
 
 ## Known gaps
 
-- No Fuchsia or riscv64 Linux build; of Windows, the toolchain and its
-  test alone.
+- No Fuchsia or riscv64 Linux build; of Windows, the toolchain, its test
+  and `fml_unittests` alone.
 - Without `gclient sync`, on a Mac, the host build
   (`//engine/src/flutter:flutter`), nineteen of the host's test targets and
   `et` have been built and run, and a first module has been linked with the

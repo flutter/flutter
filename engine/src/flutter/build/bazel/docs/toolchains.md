@@ -620,12 +620,15 @@ among GN's default libraries `Rpcrt4.lib`), beside the ones Microsoft's
 own headers use of each other.
 
 This is the beginning of a port, written without a Windows machine but
-CI's (`ci.md`, "Windows: a probe, and a port's first step"): no generated
-BUILD file has Windows branches yet (the converter fixes `is_win = false`),
-nothing assembles (GN runs the package's `ml64.exe`), nothing builds
-remotely, the test rules' shell launchers have no Windows form, and a
-checkout that builds with an installed Visual Studio in place of the
-depot_tools package is not supported. On another host the package's
-repository is empty; an analysis for the Windows platform works there,
-with the Windows clang package fetched like any tool repository the
-checkout lacks.
+CI's (`ci.md`, "Windows: a probe, and a port's first step") and compiled
+and linked from Linux as above: the generated
+BUILD files have Windows branches where the converter's port has reached
+(fml and testing, for `fml_unittests`; `tools/gn_to_bazel/README.md`), and
+ICU's overlay has its Windows flags; nothing assembles (GN runs the
+package's `ml64.exe`), nothing builds remotely, of the test rules'
+launchers the gtest-parallel one alone has a Windows form
+(`docs/engine_tests.md`), and a checkout that builds with an installed
+Visual Studio in place of the depot_tools package is not supported. On
+another host the package's repository is empty; an analysis for the
+Windows platform works there, with the Windows clang package fetched like
+any tool repository the checkout lacks.

@@ -1503,12 +1503,15 @@ checkout_script_test(
     // or wasm target configuration does not.
     appendix: '''
 load("@bazel_skylib//lib:selects.bzl", "selects")
+load("//build_defs/testing:checkout_script_test.bzl", "checkout_script_test")
 
 exports_files([
     # The display wrapper of flutter_display_test (testing.bzl).
     "xvfb_run.sh",
-    # The gtest-parallel wrapper of flutter_cc_test (testing.bzl).
+    # The gtest-parallel wrapper of flutter_cc_test (testing.bzl), and its
+    # form for a Windows test.
     "gtest_parallel_run.sh",
+    "gtest_parallel_run.py",
     # CI's sanitizer environment, which the test launchers source under the
     # asan flag (build_defs/cc/sanitizers.bzl).
     "sanitizer_suppressions.sh",
@@ -1571,6 +1574,17 @@ selects.config_setting_group(
 filegroup(
     name = "resources",
     srcs = glob(["resources/**"]),
+)
+
+# gtest_parallel_run.py's unit tests: what the wrapper of a Windows suite
+# does to the runner's command line and environment, held to on every host.
+checkout_script_test(
+    name = "gtest_parallel_run_test",
+    srcs = [
+        "gtest_parallel_run.py",
+        "gtest_parallel_run_test.py",
+    ],
+    script = "gtest_parallel_run_test.py",
 )
 ''',
   ),
