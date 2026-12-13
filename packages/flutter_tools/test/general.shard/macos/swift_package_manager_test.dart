@@ -1094,8 +1094,8 @@ let package = Package(
         expect(
           result,
           startsWith(
-            'Flutter plugin "plugin_1" has an incorrectly configured Package.swift file: '
-            'target "plugin_1" uses a path outside of the package root.',
+            'Flutter plugin "plugin_1" has an incorrectly configured Package.swift file:\n'
+            '  target "plugin_1" uses a path outside of the package root.\n\n',
           ),
         );
         expect(result, contains(kDisableSwiftPMInstructions));
@@ -1111,8 +1111,8 @@ let package = Package(
           expect(
             SwiftPackageManager.parsePluginError(message, pluginNames: <String>['plugin_1']),
             startsWith(
-              'Flutter plugin "plugin_1" has an incorrectly configured Package.swift file: '
-              'target "plugin_1_helper" uses a path outside of the package root.',
+              'Flutter plugin "plugin_1" has an incorrectly configured Package.swift file:\n'
+              '  target "plugin_1_helper" uses a path outside of the package root.\n\n',
             ),
           );
         },

@@ -775,8 +775,8 @@ Xcode is fetching Swift Package Manager dependencies. This may take several minu
             ),
             throwsToolExit(
               message:
-                  'Flutter plugin "plugin_a" has an incorrectly configured Package.swift file: '
-                  'target "plugin_a" uses a path outside of the package root.',
+                  'Flutter plugin "plugin_a" has an incorrectly configured Package.swift file:\n'
+                  '  target "plugin_a" uses a path outside of the package root.\n\n',
             ),
           );
           // The raw Xcode error is still surfaced for context.

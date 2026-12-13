@@ -564,8 +564,8 @@ class SwiftPackageManager {
       // Use package name as the plugin name (target name could be different).
       pluginName: (RegExpMatch match) => match.namedGroup('package'),
       message: (String pluginName, RegExpMatch match) =>
-          'Flutter plugin "$pluginName" has an incorrectly configured Package.swift file: '
-          'target "${match.namedGroup('target')}" uses a path outside of the package root.\n'
+          'Flutter plugin "$pluginName" has an incorrectly configured Package.swift file:\n'
+          '  target "${match.namedGroup('target')}" uses a path outside of the package root.\n\n'
           "Swift Package Manager requires all of a target's sources and resources to be inside "
           'the package root (the directory containing Package.swift). Paths such as '
           '`path: "../Classes"` are not supported.\n'
