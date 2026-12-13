@@ -12,12 +12,28 @@
 # Layout of the POSIX packages: `bin/python3 -> python3.X` (a statically
 # linked interpreter, no lib-dynload), the standard library in
 # `lib/python3.X/`, and pip/setuptools/wheel in `site-packages`. The Windows
-# package is laid out differently (`python3.exe`, `Lib/`, `DLLs/`) and is not
-# covered yet.
+# package keeps everything in `bin/`: `python3.exe`, the DLLs it loads beside
+# it, the extension modules in `DLLs/` and the standard library in `Lib/`.
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["bin/python3"])
+# The rules name the interpreter `//:bin/python3` on every host: the file
+# itself, and on Windows an alias of `bin/python3.exe`.
+exports_files(glob(
+    ["bin/python3"],  # buildifier: disable=constant-glob
+    allow_empty = True,
+))
+
+[
+    alias(
+        name = program.removesuffix(".exe"),
+        actual = program,
+    )
+    for program in glob(
+        ["bin/python3.exe"],  # buildifier: disable=constant-glob
+        allow_empty = True,
+    )
+]
 
 # The interpreter and the standard library it loads at run time. Actions that
 # run `bin/python3` must depend on this, not just on the binary. Omitted:
@@ -26,12 +42,14 @@ exports_files(["bin/python3"])
 filegroup(
     name = "runtime",
     srcs = glob(
-        [
-            "bin/python3*",
-            "lib/python3.*/**",
-        ],
+        # The interpreter, on every host (python3 and python3.X; on Windows
+        # python3.exe and its DLL).
+        ["bin/python3*"],
+        exclude = ["bin/*-config"],
+    ) + glob(
+        ["lib/python3.*/**"],
+        allow_empty = True,
         exclude = [
-            "bin/*-config",
             "**/__pycache__/**",
             "lib/python3.*/ensurepip/**",
             "lib/python3.*/idlelib/**",
@@ -40,6 +58,25 @@ filegroup(
             "lib/python3.*/test/**",
             "lib/python3.*/tkinter/**",
             "lib/python3.*/turtledemo/**",
+        ],
+    ) + glob(
+        # The Windows package's: the DLLs beside the interpreter, the
+        # extension modules and the standard library.
+        [
+            "bin/*.dll",
+            "bin/DLLs/**",
+            "bin/Lib/**",
+        ],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "bin/Lib/ensurepip/**",
+            "bin/Lib/idlelib/**",
+            "bin/Lib/lib2to3/**",
+            "bin/Lib/site-packages/**",
+            "bin/Lib/test/**",
+            "bin/Lib/tkinter/**",
+            "bin/Lib/turtledemo/**",
         ],
     ),
 )

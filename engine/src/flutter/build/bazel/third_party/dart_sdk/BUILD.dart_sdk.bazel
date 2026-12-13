@@ -10,6 +10,21 @@
 
 package(default_visibility = ["//visibility:public"])
 
+# A Windows SDK names its programs with `.exe` (bin/dart.exe). The rules
+# and the filegroups below know a program by one label on every host
+# (`//:bin/dart`): there it is an alias of the program, elsewhere the file
+# itself.
+[
+    alias(
+        name = program.removesuffix(".exe"),
+        actual = program,
+    )
+    for program in glob(
+        ["bin/*.exe"],
+        allow_empty = True,
+    )
+]
+
 filegroup(
     name = "dartaotruntime",
     srcs = ["bin/dartaotruntime"],
