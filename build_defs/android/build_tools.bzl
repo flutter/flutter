@@ -75,6 +75,19 @@ from the tests' SDK facsimile. The tool then wants:
     android_engine_artifacts(name = "android_engine")   # in //engine/src/flutter/build/archives
     android_build_tools(name = "android_build_tools", maven = "//engine/src/flutter/build/archives:android_engine_maven")
     dart_package_tests(..., tools = [":android_build_tools"], network = True)
+
+Two of the tool's test directories are about versions the checkout does not
+have: test/android_java17_integration.shard builds with a JDK 17, and
+test/android_preview_integration.shard against a preview SDK
+(`compileSdk { version = preview("Baklava") }`). Their shards' builders name
+both as dependencies (.ci.yaml: `open_jdk`, `android_sdk`), and the recipe
+puts them in the task's environment. `android_host_build_tools` is
+`android_build_tools` over that: the SDK's view is laid over the machine's
+ANDROID_HOME (or ANDROID_SDK_ROOT), JAVA_HOME stays the machine's, and the
+launcher stops with what is missing when the test was not handed them
+(`--test_env=JAVA_HOME --test_env=ANDROID_HOME`). The versions stay where
+they are bumped, in .ci.yaml; nothing of the two is an input of the test,
+so its target is `external` -- run every time, as its shard runs it.
 """
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
@@ -219,10 +232,22 @@ def android_engine_artifacts(name, cpus = CPUS, modes = MODES, target_compatible
         **compatibility
     )
 
-def _android_build_tools_impl(ctx):
-    java_home = _repository_root(ctx.files.java_home[0])
+def _build_tools(ctx, sdk_source, files, values, checks):
+    """The providers of android_build_tools and android_host_build_tools.
+
+    Args:
+      ctx: the rule's context (its `maven` and `_gradle_home`).
+      sdk_source: the SDK the writable view is laid over, as the launcher's
+        shell names it.
+      files: the runfiles besides the Maven repository.
+      values: the variables exported before the common ones, in order.
+      checks: shell lines run before the view is laid.
+
+    Returns:
+      DefaultInfo and ToolEnvironmentInfo.
+    """
     maven = ctx.file.maven
-    values = {}
+    values = dict(values)
     if maven != None:
         # The Gradle plugin's Maven repository for the embedding:
         # `$FLUTTER_STORAGE_BASE_URL/download.flutter.io` (FlutterPlugin.kt),
@@ -259,12 +284,11 @@ def _android_build_tools_impl(ctx):
         ]
     return [
         DefaultInfo(
-            runfiles = ctx.runfiles(files = [ctx.file.sdk] + ([maven] if maven != None else []) + ctx.files.java_home),
+            runfiles = ctx.runfiles(files = files + ([maven] if maven != None else [])),
         ),
         ToolEnvironmentInfo(
             directories = {},
             values = values | {
-                "JAVA_HOME": "$root/" + java_home,
                 # The SDK's writable view, laid by the setup lines below --
                 # under both of its names. The older one is still read: the
                 # Android Gradle plugin stops a build whose project does not
@@ -286,7 +310,7 @@ def _android_build_tools_impl(ctx):
                 "GRADLE_USER_HOME": gradle_home or "$HOME/.gradle",
                 "ANDROID_USER_HOME": "$HOME/.android",
             },
-            setup = [
+            setup = checks + [
                 # ... and what reads `user.home` itself inside the Gradle
                 # daemon -- the Kotlin daemon's run files (~/.kotlin/daemon
                 # with the Kotlin the app templates name on 2026-12-09), the
@@ -299,7 +323,7 @@ def _android_build_tools_impl(ctx):
             ] + gradle_setup + [
                 # The SDK's writable view (see the file's docstring): what a
                 # build installs lands beside the symlinks.
-                "android_sdk_source=\"$root/" + ctx.file.sdk.short_path + "\"",
+                "android_sdk_source=\"" + sdk_source + "\"",
                 "mkdir -p \"$ANDROID_HOME\"",
                 "for android_sdk_entry in \"$android_sdk_source\"/*; do",
                 "  android_sdk_name=\"$(basename \"$android_sdk_entry\")\"",
@@ -313,6 +337,35 @@ def _android_build_tools_impl(ctx):
             ],
         ),
     ]
+
+def _android_build_tools_impl(ctx):
+    return _build_tools(
+        ctx,
+        sdk_source = "$root/" + ctx.file.sdk.short_path,
+        files = [ctx.file.sdk] + ctx.files.java_home,
+        values = {"JAVA_HOME": "$root/" + _repository_root(ctx.files.java_home[0])},
+        checks = [],
+    )
+
+def _android_host_build_tools_impl(ctx):
+    name = "//%s:%s" % (ctx.label.package, ctx.label.name)
+    return _build_tools(
+        ctx,
+        # The machine's SDK, read before the view's names replace it.
+        sdk_source = "$ANDROID_HOST_SDK",
+        files = [],
+        values = {"ANDROID_HOST_SDK": "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"},
+        checks = [
+            "if [ -z \"${JAVA_HOME:-}\" ] || [ ! -x \"$JAVA_HOME/bin/java\" ]; then",
+            "  echo \"" + name + ": JAVA_HOME names no JDK ('${JAVA_HOME:-}'): the test builds with the machine's; hand it on with --test_env=JAVA_HOME\" >&2",
+            "  exit 1",
+            "fi",
+            "if [ -z \"$ANDROID_HOST_SDK\" ] || [ ! -d \"$ANDROID_HOST_SDK/platforms\" ]; then",
+            "  echo \"" + name + ": neither ANDROID_HOME nor ANDROID_SDK_ROOT names an Android SDK ('$ANDROID_HOST_SDK'): the test builds with the machine's; hand it on with --test_env=ANDROID_HOME\" >&2",
+            "  exit 1",
+            "fi",
+        ],
+    )
 
 android_build_tools = rule(
     implementation = _android_build_tools_impl,
@@ -335,6 +388,22 @@ android_build_tools = rule(
             allow_single_file = True,
             doc = "The engine's Maven repository (engine_maven_repository), one directory holding download.flutter.io/; " +
                   "none for the prebuilt engine, whose embedding the Gradle plugin fetches from the storage.",
+        ),
+        "_gradle_home": attr.label(default = "//build_defs/android:gradle_home"),
+    },
+)
+
+android_host_build_tools = rule(
+    implementation = _android_host_build_tools_impl,
+    doc = "android_build_tools over the machine's own Android SDK and JDK, for the tests that are about a version the checkout " +
+          "does not have (a JDK 17, a preview SDK): ANDROID_HOME, or ANDROID_SDK_ROOT, and JAVA_HOME of the test's environment, " +
+          "which the command line hands on (`--test_env=JAVA_HOME --test_env=ANDROID_HOME`; dev/bots does). The SDK is seen " +
+          "through the same writable view, and the rest is android_build_tools'. Nothing of the two is an input: such a test's " +
+          "result says nothing about another machine, and its target says so (`external`).",
+    attrs = {
+        "maven": attr.label(
+            allow_single_file = True,
+            doc = "The engine's Maven repository (engine_maven_repository); none for the prebuilt engine.",
         ),
         "_gradle_home": attr.label(default = "//build_defs/android:gradle_home"),
     },

@@ -267,15 +267,6 @@ String _bazelDart2jsBuildTest(String relativePathToApplication, String target) {
 
 const String _bazelWebShard = '//packages/flutter_tools:web_shard';
 
-/// What the tool's tests read from the host besides the SDK facsimile
-/// (BazelShard.passEnvironment): the Java and the Android SDK the project
-/// validator checks (analyze_suggestions_integration_test's General Info).
-const List<String> _bazelToolEnvironment = <String>[
-  'JAVA_HOME',
-  'ANDROID_HOME',
-  'ANDROID_SDK_ROOT',
-];
-
 Future<void> _runGeneralToolTests() async {
   final subpackageTestPaths = <String>[
     for (final Directory dir in Directory(
@@ -301,7 +292,7 @@ Future<void> _runGeneralToolTests() async {
 
   if (useBazel) {
     final shard = BazelShard();
-    shard.passEnvironment(_bazelToolEnvironment);
+    shard.passEnvironment(bazelToolEnvironment);
     shard.cover(
       <String>[_bazelGeneralShard],
       root: _toolsPath,
@@ -339,7 +330,7 @@ Future<void> _runCommandsToolTests() async {
     // desktop's and the web's engine artifacts must be in bin/cache.
     await precacheForBazelToolTests();
     final shard = BazelShard();
-    shard.passEnvironment(_bazelToolEnvironment);
+    shard.passEnvironment(bazelToolEnvironment);
     shard.cover(
       _bazelCommandsShards,
       root: _toolsPath,
@@ -372,7 +363,7 @@ Future<void> _runWebToolTests() async {
   if (useBazel) {
     await precacheForBazelToolTests();
     final shard = BazelShard();
-    shard.passEnvironment(_bazelToolEnvironment);
+    shard.passEnvironment(bazelToolEnvironment);
     shard.cover(
       <String>[_bazelWebShard],
       root: _toolsPath,
@@ -412,7 +403,7 @@ Future<void> _runIntegrationToolTests() async {
     final bool android = Platform.isLinux;
     await precacheForBazelToolTests(android: android);
     final shard = BazelShard();
-    shard.passEnvironment(_bazelToolEnvironment);
+    shard.passEnvironment(bazelToolEnvironment);
     if (android) {
       shard.shareGradleHome();
     }
@@ -718,7 +709,7 @@ Future<void> _runBuildTests() async {
     // the web's and Android's engine artifacts must be in bin/cache.
     await precacheForBazelToolTests(android: true);
     final shard = BazelShard();
-    shard.passEnvironment(_bazelToolEnvironment);
+    shard.passEnvironment(bazelToolEnvironment);
     shard.shareGradleHome();
     for (final (ShardRunner run, List<String> targets) in selectIndexOfTotalSubshard(tests)) {
       shard.coverStep(_bazelBuildShard, targets, orElse: run);

@@ -333,6 +333,30 @@ the engine's six Android configurations take 4 h 30 min from nothing on 24
 cores (91,281 actions), hours again when the toolchain's files change, and
 nothing when cached.
 
+Two directories of the tool's tests are about versions the checkout does
+not have, and each has a shard and a builder of its own:
+test/android_java17_integration.shard builds with a JDK 17
+(`//packages/flutter_tools:android_java17_shard`; the builder of
+android_java17_tool_integration_tests names `open_jdk` 17 among its
+dependencies), test/android_preview_integration.shard against a preview
+SDK (`:android_preview_shard`; `android_sdk` at a preview's version). They
+are the Android shard's kind of test in everything but where the two come
+from: `android_host_build_tools` lays the SDK's writable view over the
+machine's `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) and leaves `JAVA_HOME` the
+machine's, so the versions stay where they are bumped, in `.ci.yaml`, and
+the recipe's packages are the ones built with:
+
+```sh
+JAVA_HOME=/a/jdk17 ANDROID_HOME=/an/android/sdk bazel test --config=prebuilt_engine \
+    --test_env=JAVA_HOME --test_env=ANDROID_HOME //packages/flutter_tools:android_java17_shard
+```
+
+(dev/bots passes the variables; a test that was not handed them stops at
+its launcher's word about which is missing). Neither the JDK nor the SDK is
+an input Bazel sees, so a result holds for that machine's versions alone:
+the targets are `external`, run every time as their shards run them, and
+`manual`, in no suite of the repository's.
+
 ```sh
 bazel test //:framework_tests //:tool_tests //:dart_tests   # everything below, the root's suites
 bazel test //packages/flutter/test:all              # about 920 files, 20,000 cases: flutter test's
@@ -765,7 +789,9 @@ sets nothing else). On a Linux or macOS host the framework_tests shard
 subshard, tool_tests_commands, web_tool_tests, tool_integration_tests and
 snippets (dev/snippets' tests), and on a Linux host the tool_tests shard's
 widget_preview_scaffold subshard, build_tests, web_canvaskit_tests,
-web_skwasm_tests and web_long_running_tests, run their
+web_skwasm_tests, web_long_running_tests and the two Android shards with a
+JDK or an SDK of their builder's (android_java17_tool_integration_tests,
+android_preview_tool_integration_tests), run their
 tests under Bazel on the prebuilt engine (`dev/bots/bazel.dart`;
 `useBazel` in `utils.dart`) -- by default, so the existing `.ci.yaml` targets
 run their shards under Bazel with no `.ci.yaml` change. `--no-bazel` runs a shard through `flutter test`
@@ -786,8 +812,8 @@ bin/cache/dart-sdk/bin/dart dev/bots/test.dart --dry-run                        
 One `bazelisk test --config=prebuilt_engine --keep_going --test_output=errors
 --skip_incompatible_explicit_targets` runs a shard's targets from the
 repository root (`--config=ci` too on a bot; the other shards --
-analyze, docs, the Android shards of their own, customer testing -- have
-no Bazel path and run as they always did). A shard's
+analyze, docs, the Android emulator and hardware shards, customer testing
+-- have no Bazel path and run as they always did). A shard's
 steps map to the suites the root `BUILD.bazel` gathers: the `flutter test`
 or `dart test` of a package to its `tests` suite, each packages/flutter test
 directory to its own, the tool's shards to theirs. Because a BUILD file

@@ -612,6 +612,35 @@ void main() {
       testOn: 'linux',
     );
 
+    for (final shard in <String>['android_java17', 'android_preview']) {
+      test(
+        "${shard}_tool_integration_tests under Bazel hands its suite the machine's JDK and SDK",
+        () async {
+          // The whole shard as one subshard, named: on a bot the shard that
+          // runs this test has a SUBSHARD of its own, which the script would
+          // inherit.
+          final environment = <String, String>{
+            'SHARD': '${shard}_tool_integration_tests',
+            'SUBSHARD': '1_1',
+            'JAVA_HOME': '/a/jdk',
+            'ANDROID_HOME': '/an/sdk',
+          };
+          ProcessResult result = await runScript(environment, <String>['--dry-run', '--bazel']);
+          expectExitCode(result, 0);
+          expect(result.stdout, contains(RegExp(r'\|> \S*bazelisk')));
+          expect(result.stdout, contains('//packages/flutter_tools:${shard}_shard'));
+          expect(result.stdout, contains('--test_env=JAVA_HOME'));
+          expect(result.stdout, contains('--test_env=ANDROID_HOME'));
+
+          result = await runScript(environment, <String>['--dry-run', '--no-bazel']);
+          expectExitCode(result, 0);
+          expect(result.stdout, isNot(contains('bazelisk')));
+          expect(result.stdout, contains(path.join('test', '${shard}_integration.shard')));
+        },
+        testOn: 'linux',
+      );
+    }
+
     test('--no-bazel runs a shard through the tools', () async {
       final ProcessResult result = await runScript(
         <String, String>{'SHARD': 'tool_tests', 'SUBSHARD': 'general'},
