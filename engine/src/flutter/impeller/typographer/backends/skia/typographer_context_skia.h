@@ -5,6 +5,9 @@
 #ifndef FLUTTER_IMPELLER_TYPOGRAPHER_BACKENDS_SKIA_TYPOGRAPHER_CONTEXT_SKIA_H_
 #define FLUTTER_IMPELLER_TYPOGRAPHER_BACKENDS_SKIA_TYPOGRAPHER_CONTEXT_SKIA_H_
 
+#include <optional>
+
+#include "impeller/geometry/rect.h"
 #include "impeller/typographer/typographer_context.h"
 #include "third_party/skia/include/core/SkImageInfo.h"
 
@@ -34,6 +37,14 @@ class TypographerContextSkia : public TypographerContext {
   static SkImageInfo GetImageInfo(const GlyphAtlas& atlas,
                                   Size size,
                                   bool support_light_glyphs);
+
+  // Visible for testing.
+  static std::optional<IRect> ComputeDirtyRegion(
+      const GlyphAtlas& atlas,
+      const std::vector<FontGlyphPair>& new_pairs,
+      size_t start_index,
+      size_t end_index,
+      const ISize& texture_size);
 
  private:
   static std::pair<std::vector<FontGlyphPair>, std::vector<Rect>>
