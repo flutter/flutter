@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
@@ -365,6 +366,37 @@ void main() {
     await buildSystem.build(fooTarget, environment);
 
     expect(fooInvocations, 2);
+  });
+
+  test('Rehashes a large output after its producer is rebuilt', () async {
+    final BuildSystem buildSystem = setUpBuildSystem(fileSystem, platform: FakePlatform());
+    final File output = environment.buildDir.childFile('out');
+    final modified = DateTime.utc(2025);
+    var value = 0;
+    final producer =
+        TestTarget((Environment environment) async {
+            output
+              ..writeAsBytesSync(Uint8List(1024 * 1024)..[0] = value)
+              ..setLastModifiedSync(modified);
+          })
+          ..name = 'producer'
+          ..inputs = const <Source>[Source.pattern('{PROJECT_DIR}/foo.dart')]
+          ..outputs = const <Source>[Source.pattern('{BUILD_DIR}/out')];
+    barTarget.dependencies.add(producer);
+
+    expect((await buildSystem.build(barTarget, environment)).success, isTrue);
+    final FileStat initial = output.statSync();
+    expect((await buildSystem.build(barTarget, environment)).success, isTrue);
+    expect(barInvocations, 1);
+
+    value = 1;
+    fileSystem.file('foo.dart').writeAsStringSync('rebuild the producer');
+    expect((await buildSystem.build(barTarget, environment)).success, isTrue);
+    final FileStat updated = output.statSync();
+    expect(updated.size, initial.size);
+    expect(updated.modified, initial.modified);
+    expect(updated.changed, initial.changed);
+    expect(barInvocations, 2);
   });
 
   test('Runs dependencies of targets', () async {

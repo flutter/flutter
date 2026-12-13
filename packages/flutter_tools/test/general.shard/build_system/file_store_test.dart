@@ -8,6 +8,7 @@ import 'package:file/memory.dart';
 import 'package:file_testing/file_testing.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/base/logger.dart';
+import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/build_system/file_store.dart';
 
 import '../../src/common.dart';
@@ -88,6 +89,173 @@ void main() {
 
     expect(fileStorage.files.single.hash, currentHash);
     expect(fileStorage.files.single.path, file.path);
+  });
+
+  group('large file hash cache', () {
+    late File file;
+    late File cacheFile;
+    late FileStore store;
+    late int opens;
+
+    FileStore initialize({Platform? platform}) {
+      return FileStore(
+        cacheFile: cacheFile,
+        logger: BufferLogger.test(),
+        platform: platform ?? FakePlatform(),
+      )..initialize();
+    }
+
+    setUp(() {
+      opens = 0;
+      final FileSystem fs = MemoryFileSystem.test(
+        opHandle: (String path, FileSystemOp op) {
+          if (path == 'asset' && op == FileSystemOp.open) {
+            opens++;
+          }
+        },
+      );
+      cacheFile = fs.file(FileStore.kFileCache);
+      file = fs.file('asset')..writeAsBytesSync(Uint8List(1024 * 1024));
+      file.setLastModifiedSync(DateTime.utc(2025));
+      opens = 0;
+      store = initialize();
+    });
+
+    test('skips opening an unchanged large file across process and incremental caches', () {
+      expect(store.diffFileList(<File>[file]), <File>[file]);
+      expect(opens, 1);
+      final String? originalHash = store.currentAssetKeys[file.path];
+      store.persist();
+
+      store = initialize();
+      expect(store.diffFileList(<File>[file]), isEmpty);
+      expect(store.currentAssetKeys[file.path], originalHash);
+      expect(opens, 1);
+
+      store.persistIncremental();
+      expect(store.diffFileList(<File>[file]), isEmpty);
+      expect(store.currentAssetKeys[file.path], originalHash);
+      expect(opens, 1);
+    });
+
+    test('rehashes same-size edits and refreshes metadata after a touch', () {
+      store.diffFileList(<File>[file]);
+      store.persistIncremental();
+
+      file.setLastModifiedSync(DateTime.utc(2026));
+      expect(store.diffFileList(<File>[file]), isEmpty);
+      expect(opens, 2);
+      store.persistIncremental();
+
+      expect(store.diffFileList(<File>[file]), isEmpty);
+      expect(opens, 2);
+      store.persistIncremental();
+
+      file
+        ..writeAsBytesSync(Uint8List(1024 * 1024)..[0] = 1)
+        ..setLastModifiedSync(DateTime.utc(2027));
+      opens = 0;
+      expect(store.diffFileList(<File>[file]), <File>[file]);
+      expect(opens, 1);
+    });
+
+    test('rehashes when the size changes without a new modification time', () {
+      store.diffFileList(<File>[file]);
+      store.persistIncremental();
+      file
+        ..writeAsStringSync('x', mode: FileMode.append)
+        ..setLastModifiedSync(DateTime.utc(2025));
+      opens = 0;
+
+      expect(store.diffFileList(<File>[file]), <File>[file]);
+      expect(opens, 1);
+    });
+
+    test('rehashes a replacement with the same size and modification time', () {
+      store.diffFileList(<File>[file]);
+      store.persistIncremental();
+      final FileStat original = file.statSync();
+      cacheFile.parent.childFile('replacement').writeAsBytesSync(Uint8List(1024 * 1024)..[0] = 1);
+      cacheFile.parent.childFile('replacement').copySync(file.path);
+      file.setLastModifiedSync(original.modified);
+      final FileStat replacement = file.statSync();
+      expect(replacement.size, original.size);
+      expect(replacement.modified, original.modified);
+      expect(replacement.changed, isNot(original.changed));
+
+      expect(store.diffFileList(<File>[file]), <File>[file]);
+      expect(opens, 2);
+    });
+
+    test('Windows rehashes when a same-size edit preserves all metadata', () {
+      store.diffFileList(<File>[file]);
+      store.persist();
+      final FileStat original = file.statSync();
+      file
+        ..writeAsBytesSync(Uint8List(1024 * 1024)..[0] = 1)
+        ..setLastModifiedSync(original.modified);
+      final FileStat edited = file.statSync();
+      expect(edited.size, original.size);
+      expect(edited.modified, original.modified);
+      expect(edited.changed, original.changed);
+      opens = 0;
+
+      store = initialize(platform: FakePlatform(operatingSystem: 'windows'));
+      expect(store.diffFileList(<File>[file]), <File>[file]);
+      expect(opens, 1);
+    });
+
+    test('only reuses hashes for files at or above the size threshold', () {
+      file.writeAsBytesSync(Uint8List(1024 * 1024 - 1));
+      opens = 0;
+      store.diffFileList(<File>[file]);
+      store.persistIncremental();
+
+      expect(store.diffFileList(<File>[file]), isEmpty);
+      expect(opens, 2);
+    });
+
+    test('rehashes a version 2 cache entry without metadata', () {
+      store.diffFileList(<File>[file]);
+      final String? hash = store.currentAssetKeys[file.path];
+      cacheFile.writeAsStringSync('{"version":2,"files":[{"path":"asset","hash":"$hash"}]}');
+
+      store = initialize();
+      expect(store.previousAssetKeys[file.path], hash);
+      expect(store.diffFileList(<File>[file]), isEmpty);
+      expect(opens, 2);
+
+      store.persistIncremental();
+      expect(store.diffFileList(<File>[file]), isEmpty);
+      expect(opens, 2);
+    });
+
+    test('does not reuse hashes after a file goes missing', () {
+      store.diffFileList(<File>[file]);
+      store.persistIncremental();
+      file.deleteSync();
+
+      expect(store.diffFileList(<File>[file]), <File>[file]);
+      expect(store.previousAssetKeys, isEmpty);
+      expect(store.currentAssetKeys, isEmpty);
+
+      file
+        ..writeAsBytesSync(Uint8List(1024 * 1024))
+        ..setLastModifiedSync(DateTime.utc(2025));
+      opens = 0;
+      expect(store.diffFileList(<File>[file]), <File>[file]);
+      expect(opens, 1);
+    });
+
+    test('can force hashing an output after a target has run', () {
+      store.diffFileList(<File>[file]);
+      store.persistIncremental();
+      expect(store.diffFileList(<File>[file]), isEmpty);
+      expect(opens, 1);
+
+      expect(store.diffFileList(<File>[file], useCachedHashes: false), isEmpty);
+      expect(opens, 2);
+    });
   });
 
   test('FileStore handles changed format', () async {
