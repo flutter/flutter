@@ -6567,8 +6567,10 @@ class _RenderRestoreToCount extends RenderBox {
     final int saveCount = canvas.getSaveCount();
     final Rect rect = offset & const Size(4, 4);
     canvas.save();
-    canvas.translate(8, 0);
-    canvas.restoreToCount(saveCount + 2);
+    canvas.translate(4, 0);
+    canvas.save();
+    canvas.translate(4, 0);
+    canvas.restoreToCount(saveCount + 3);
     canvas.drawRect(rect, Paint()..color = const Color(0xFFFF0000));
     canvas.restoreToCount(restoreToInitial ? 0 : saveCount);
     canvas.drawRect(rect, Paint()..color = const Color(0xFF00FF00));
