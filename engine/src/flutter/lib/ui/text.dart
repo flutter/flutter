@@ -3388,11 +3388,12 @@ base class _NativeParagraph extends NativeFieldWrapperClass1 implements Paragrap
   }
 
   TextRange _lineBoundaryAt(int offset) {
-    // The high and low halves hold the signed start and end offsets.
     final int range = _getLineBoundary(offset);
     return TextRange(start: range >> 32, end: range.toSigned(32));
   }
 
+  /// Returns the line's signed UTF-16 start and end offsets in the high and
+  /// low 32 bits, respectively. Both offsets are -1 if no line contains [offset].
   @Native<Int64 Function(Pointer<Void>, Uint32)>(symbol: 'Paragraph::getLineBoundary')
   external int _getLineBoundary(int offset);
 
