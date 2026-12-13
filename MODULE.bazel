@@ -117,6 +117,7 @@ use_repo(
     "vulkan_deps_tree",
     "vulkan_memory_allocator",
     "vulkan_validation_layers",
+    "win_toolchain",
     "wuffs",
     "zlib",
 )
@@ -224,6 +225,9 @@ register_toolchains(
     "//engine/src/flutter/build/bazel/toolchains:ios_sim_arm64_on_x64_clang_toolchain",
     "//engine/src/flutter/build/bazel/toolchains:ios_sim_x64_clang_toolchain",
     "//engine/src/flutter/build/bazel/toolchains:ios_sim_x64_on_arm64_clang_toolchain",
+    # Windows (build/toolchain/win's clang_x64): matched only on a Windows
+    # host.
+    "//engine/src/flutter/build/bazel/toolchains:windows_x64_clang_toolchain",
 )
 
 # The Fuchsia Bazel SDK rules (the rules_fuchsia spike, metric 0.7) are a

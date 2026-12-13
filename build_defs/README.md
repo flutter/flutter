@@ -72,6 +72,7 @@ allows no executable file outside `engine/` but those its list names.
 | `impeller/` | `tool.bzl` | impellerc as the build's tool, built without the target's fontconfig. |
 | `repositories/` | `flutter_bin_cache.bzl` | The engine artifacts the flutter tool downloaded into `bin/cache`, as a repository (`--config=prebuilt_engine`). |
 | `repositories/` | `host_files.bzl` | Files of the build machine that GN's build files name by absolute path, as `@host_files`. |
+| `repositories/` | `win_toolchain.bzl` | The `win_toolchain` repository rule (`@win_toolchain`, declared by `synced_deps`): the Visual Studio package depot_tools unpacks into a Windows checkout -- Microsoft's compiler headers and libraries and the Windows SDK -- found through depot_tools' `win_toolchain/data.json` and linked in place; the Windows toolchain's `/winsysroot`. An empty repository on other hosts, unless `FLUTTER_BAZEL_WINSYSROOT` names a directory laid out as `/winsysroot` wants it to take in the package's place: what the cross toolchain of a Linux host builds over (`engine/src/flutter/build/bazel/docs/toolchains.md`). |
 | `testing/` | `android_device_test.bzl` | `flutter_android_device_test`: pushes a test executable to a device or emulator with adb and runs it, as `run_tests.py --type android` does. |
 | `testing/` | `ios_xctest.bzl` | An Xcode project's XCTest run on an iOS simulator: `run_tests.py --type objc`. |
 | `testing/` | `native_symbols.bzl` | GN's `check_forbidden_native_symbols` template as a rule. |

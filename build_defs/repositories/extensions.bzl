@@ -30,6 +30,7 @@ load(":host_platform.bzl", "BIN_CACHE_DART_SDK", "host_platform", "host_platform
 load(":macos_sdk.bzl", "macos_sdk")
 load(":repositories.bzl", "cipd_download_url", "cipd_package", "engine_version_repository", "synced_repository")
 load(":tree_commit.bzl", "tree_commit_repository")
+load(":win_toolchain.bzl", "win_toolchain")
 
 _OVERLAYS = "//engine/src/flutter/build/bazel/third_party"
 
@@ -1015,6 +1016,14 @@ def _synced_deps_impl(mctx):
     # a Mac's emoji font, for the text tests' fixtures; empty elsewhere.
     host_files(name = "host_files")
 
+    # The Visual Studio package depot_tools keeps in a Windows checkout
+    # (win_toolchain.bzl), the Windows toolchains' /winsysroot; an empty
+    # repository elsewhere.
+    win_toolchain(
+        name = "win_toolchain",
+        build_file = _OVERLAYS + ":win_toolchain/BUILD.win_toolchain.bazel",
+    )
+
     # The flutter tool's Dart SDK, HOST_DART_SDK under --config=prebuilt_engine
     # (host_platform.bzl's BIN_CACHE_DART_SDK; fetched only when named).
     synced_repository(
@@ -1038,6 +1047,7 @@ def _synced_deps_impl(mctx):
             "host_files",
             "host_platform",
             "macos_sdk",
+            "win_toolchain",
         ],
     ))
 

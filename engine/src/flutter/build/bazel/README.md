@@ -13,7 +13,9 @@ listed at the end.
 ## Status
 
 - Hosts: Linux x64 and macOS. Targets: the host, Android, iOS and the web.
-  There is no Bazel build for Windows, Fuchsia or riscv64 Linux.
+  There is no Bazel build for Fuchsia or riscv64 Linux. Of Windows there
+  is a toolchain and its test, the beginning of a port
+  (`docs/toolchains.md`).
 - GN stays the source of truth. A `BUILD.bazel` whose header says
   "Generated ... do not edit" is the converter's output; change the
   `BUILD.gn` and rerun the converter (see "After you change the build").
@@ -159,7 +161,8 @@ sandbox contribute.
 
 ## Known gaps
 
-- No Windows, Fuchsia or riscv64 Linux build.
+- No Fuchsia or riscv64 Linux build; of Windows, the toolchain and its
+  test alone.
 - Without `gclient sync`, on a Mac, the host build
   (`//engine/src/flutter:flutter`), nineteen of the host's test targets and
   `et` have been built and run, and a first module has been linked with the
@@ -210,7 +213,7 @@ sandbox contribute.
 | Document | Subject |
 |---|---|
 | `docs/dependencies.md` | How dependencies reach Bazel, with and without `gclient sync`; adding one |
-| `docs/toolchains.md` | The C/C++ toolchains: Linux, Android, macOS and iOS, Emscripten |
+| `docs/toolchains.md` | The C/C++ toolchains: Linux, Android, macOS and iOS, Emscripten, Windows |
 | `docs/wrapped_gn_builds.md` | The Dart SDK as a wrapped GN build; the GPU test backends (converted trees on both hosts, a wrapped build before) |
 | `docs/engine_tests.md` | The engine's C++, Dart and Java tests |
 | `docs/framework_tests.md` | The framework's and the tool's tests; the prebuilt engine; `dev/bots/test.dart` |

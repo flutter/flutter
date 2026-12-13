@@ -96,26 +96,55 @@ WASM_DEFAULT_WARNING_FLAGS = [
     "-Wno-range-loop-construct",
 ]
 
-# The per-target lists differ by platform where GN's configs test is_wasm
-# and is_android: a select() over the platforms' OS, which a BUILD file's
-# `copts = FLUTTER_COPTS + [...]` composes with. Labels, since the overlays
-# of external repositories load this file too.
+# `default_warning_flags` under is_win, where the compiler is clang-cl:
+# the warnings of MSVC's numbering GN turns off, the two it adds for remote
+# compiles (`is_clang && use_rbe`: a remote compile does not keep the case
+# of a file's name, and CI's builds are remote), and clang's four. No
+# -Werror among them: on Windows that is //flutter:config's /WX, first-party
+# code's alone (FLUTTER_COPTS). The Windows toolchain passes this list to
+# every compile (toolchains/windows_toolchain.bzl).
+WINDOWS_DEFAULT_WARNING_FLAGS = [
+    # Permanent.
+    "/wd4091",  # typedef warning from dbghelp.h
+    "/wd4722",  # destructor never returns
+    # Investigate.
+    "/wd4312",  # int to pointer of greater size conversion.
+    "/wd4838",  # Narrowing conversion required.
+    "/wd4172",  # Returning address of local.
+    "/wd4005",  # Redefinition of macros for PRId64 etc.
+    "/wd4311",  # Pointer truncation from PVOID to DWORD.
+    "/wd4477",  # Format string requires wchar_t*
+    "-Wno-nonportable-include-path",
+    "-Wno-nonportable-system-include-path",
+    "-Wno-ignored-pragma-optimize",
+    "-Wno-unqualified-std-cast-call",
+    "-Wno-deprecated-literal-operator",
+    "-Wno-nontrivial-memcall",
+]
+WINDOWS_TOOLCHAIN_WARNING_FLAGS = WINDOWS_DEFAULT_WARNING_FLAGS
+
+# The per-target lists differ by platform where GN's configs test is_wasm,
+# is_android and is_win: a select() over the platforms' OS, which a BUILD
+# file's `copts = FLUTTER_COPTS + [...]` composes with. Labels, since the
+# overlays of external repositories load this file too.
 _ANDROID = Label("@platforms//os:android")
 _IOS = Label("@platforms//os:ios")
 _WASM = Label("@platforms//os:emscripten")
 _MACOS = Label("@platforms//os:macos")
+_WINDOWS = Label("@platforms//os:windows")
 
-def _by_platform(other, wasm, android, macos = None):
+def _by_platform(other, wasm, android, windows, macos = None):
     return select({
         _ANDROID: android,
         _WASM: wasm,
         _MACOS: other if macos == None else macos,
+        _WINDOWS: windows,
         "//conditions:default": other,
     })
 
 # //build/config/compiler:chromium_code (cflags): first-party code and the
 # few third-party targets GN does not switch to no_chromium_code. Goes with
-# FLUTTER_LOCAL_DEFINES. No -Wall -Wextra under is_wasm (as on Windows).
+# FLUTTER_LOCAL_DEFINES. No -Wall -Wextra under is_wasm and is_win.
 CHROMIUM_CODE_COPTS = _by_platform(
     [
         "-Wall",
@@ -126,14 +155,19 @@ CHROMIUM_CODE_COPTS = _by_platform(
         "-Wall",
         "-Wextra",
     ] + ANDROID_DEFAULT_WARNING_FLAGS,
+    WINDOWS_DEFAULT_WARNING_FLAGS,
     [
         "-Wall",
         "-Wextra",
     ] + MACOS_DEFAULT_WARNING_FLAGS,
 )
 
-# //build/config/compiler:chromium_code (cflags) + //flutter:config.
-FLUTTER_COPTS = CHROMIUM_CODE_COPTS + [
+# //build/config/compiler:chromium_code (cflags) + //flutter:config, which
+# on Windows makes warnings errors (/WX) before it names its one warning.
+FLUTTER_COPTS = CHROMIUM_CODE_COPTS + select({
+    _WINDOWS: ["/WX"],
+    "//conditions:default": [],
+}) + [
     "-Wunreachable-code",
 ]
 
@@ -163,10 +197,11 @@ MACOS_CFLAGS_OBJCC = MACOS_CFLAGS_OBJC
 # !is_clang`, so Android's, macOS's and iOS's first-party compiles have
 # _FORTIFY_SOURCE=2 and the Linux host's do not (nor does a build with a
 # sanitizer, and Linux has the only one); no_chromium_code (third-party)
-# never does. The config is empty under is_wasm (as under is_win): the web's
-# compiles define neither.
+# never does. The config is empty under is_wasm and under is_win: the web's
+# compiles and Windows' define neither.
 FLUTTER_LOCAL_DEFINES = select({
     _WASM: [],
+    _WINDOWS: [],
     _ANDROID: [
         "__STDC_CONSTANT_MACROS",
         "__STDC_FORMAT_MACROS",
@@ -208,6 +243,11 @@ FLUTTER_THIRD_PARTY_COPTS = _by_platform(
         "-Wno-newline-eof",
         "-Wno-typedef-redefinition",
     ] + ANDROID_DEFAULT_WARNING_FLAGS,
+    [
+        "-Wno-deprecated-non-prototype",
+        "-Wno-newline-eof",
+        "-Wno-typedef-redefinition",
+    ] + WINDOWS_DEFAULT_WARNING_FLAGS,
     [
         "-Wno-deprecated-non-prototype",
         "-Wno-newline-eof",
