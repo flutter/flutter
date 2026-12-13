@@ -26,6 +26,18 @@ import 'package:path/path.dart' as p;
 /// Linux host one. A difference is a converter bug or a GN construct it
 /// reads wrongly; the exit code is 1 when there is one.
 ///
+/// GN's view may also be one another machine recorded of its out directory,
+/// for a build this host cannot generate (a Windows bot's, which needs the
+/// Visual Studio package to run `gn gen`):
+///
+///     dart tool/gn_desc_diff.dart --out=out/ci/host_debug_unopt \
+///         --recorded-args=<gn args <out> --list --short> \
+///         --recorded-desc=<gn desc <out> "//*" --format=json> <BUILD.gn>...
+///
+/// Such a description has the build's targets and none of its configs, so
+/// the configs of a file are not compared then (their flags and defines are
+/// in the targets that use them, which are).
+///
 /// This is the oracle for a new conversion: the generated BUILD.bazel is
 /// right when this agrees and Bazel builds it.
 Future<void> main(List<String> arguments) async {
@@ -41,6 +53,19 @@ Future<int> run(List<String> arguments) async {
       mandatory: true,
     )
     ..addMultiOption('assume', help: 'GN values beyond the Linux host defaults, as name=value.')
+    ..addOption(
+      'recorded-args',
+      help:
+          "Read the out directory's arguments from this file, the output of "
+          '`gn args <out> --list --short` on the machine that has the directory, instead of '
+          'asking gn. With --recorded-desc.',
+    )
+    ..addOption(
+      'recorded-desc',
+      help:
+          'Read GN\'s targets from this file, the output of `gn desc <out> "//*" --format=json` '
+          'on that machine, instead of asking gn. Configs are not in it and are not compared.',
+    )
     ..addFlag('help', abbr: 'h', negatable: false);
   final ArgResults options;
   try {
@@ -68,7 +93,23 @@ Future<int> run(List<String> arguments) async {
   // The out directory's own arguments, and what BUILDCONFIG.gn derives from
   // them (outDirectoryAssumptions), over the Linux host build's; --assume
   // on top.
-  final Map<String, GnValue> args = await _gnArgs(gn, outDir);
+  final String? recordedArgs = options.option('recorded-args');
+  final String? recordedDesc = options.option('recorded-desc');
+  if ((recordedArgs == null) != (recordedDesc == null)) {
+    stderr.writeln('--recorded-args and --recorded-desc describe one out directory: give both');
+    return 64;
+  }
+  // What another machine recorded of its out directory, when given: the
+  // targets by label.
+  final Map<String, Object?>? recorded = recordedDesc == null
+      ? null
+      : _jsonObject(File(recordedDesc).readAsStringSync());
+  Future<Map<String, Object?>> describe(String pattern) async => recorded == null
+      ? _gnDesc(gn, outDir, pattern, failIfMissing: false)
+      : _recordedTargets(recorded, pattern);
+  final Map<String, GnValue> args = recordedArgs == null
+      ? await _gnArgs(gn, outDir)
+      : _recordedArgs(File(recordedArgs).readAsStringSync());
   final Assumptions assumptions = outDirectoryAssumptions(args).withValues(<String, GnValue>{
     for (final String spec in options.multiOption('assume'))
       spec.substring(0, spec.indexOf('=')): Assumptions.parseValue(
@@ -80,6 +121,7 @@ Future<int> run(List<String> arguments) async {
 
   var differences = 0;
   var compared = 0;
+  var configsNotCompared = 0;
   for (final String input in options.rest) {
     final String file = p.canonicalize(input);
     final String gnPackage = tree.gnDirectory(file);
@@ -103,12 +145,7 @@ Future<int> run(List<String> arguments) async {
     }
     // `dir:*` describes the targets; configs are described one by one (a
     // directory of configs alone has no targets, and gn desc says so).
-    final Map<String, Object?> described = await _gnDesc(
-      gn,
-      outDir,
-      '$gnPackage:*',
-      failIfMissing: false,
-    );
+    final Map<String, Object?> described = await describe('$gnPackage:*');
     final seen = <String>{...skip.map((String name) => '$gnPackage:$name')};
     // The all_dependent_configs the file itself names (as opposed to those
     // GN propagates in from dependencies in other files).
@@ -133,12 +170,7 @@ Future<int> run(List<String> arguments) async {
           in target.variables['configs']?.unconditionalItems ?? const <GnValue>[]) {
         if (nested is GnStringValue && !nested.value.startsWith(':')) {
           final String nestedLabel = _absoluteLabel(nested.value, gnPackage);
-          final Map<String, Object?> config = await _gnDesc(
-            gn,
-            outDir,
-            nestedLabel,
-            failIfMissing: false,
-          );
+          final Map<String, Object?> config = await describe(nestedLabel);
           nestedElsewhere[nestedLabel] = config[nestedLabel] as Map<String, Object?>? ?? const {};
         }
       }
@@ -158,7 +190,12 @@ Future<int> run(List<String> arguments) async {
       }
       var gnTarget = described[label] as Map<String, Object?>?;
       if (gnTarget == null && target.rule == 'config') {
-        final Map<String, Object?> config = await _gnDesc(gn, outDir, label, failIfMissing: false);
+        if (recorded != null) {
+          // A recorded description has the targets only.
+          configsNotCompared++;
+          continue;
+        }
+        final Map<String, Object?> config = await describe(label);
         gnTarget = config[label] as Map<String, Object?>?;
       }
       if (gnTarget == null) {
@@ -205,7 +242,8 @@ Future<int> run(List<String> arguments) async {
   }
   stdout.writeln(
     '$compared target(s) compared, '
-    '${differences == 0 ? 'no differences' : '$differences difference(s)'}',
+    '${differences == 0 ? 'no differences' : '$differences difference(s)'}'
+    '${configsNotCompared == 0 ? '' : '; $configsNotCompared config(s) not compared (the recorded description has targets only)'}',
   );
   return differences == 0 ? 0 : 1;
 }
@@ -280,6 +318,43 @@ Future<Map<String, GnValue>> _gnArgs(String gn, String outDir) async {
         ),
   };
 }
+
+/// The arguments of an out directory as `gn args <out> --list --short`
+/// printed them on the machine that has it: a `name = value` line each, the
+/// value in GN's syntax. A scope (the Windows toolchain's data) spans lines
+/// and is left out, as is anything gn printed ahead of the list.
+Map<String, GnValue> _recordedArgs(String text) {
+  final argument = RegExp(r'^([A-Za-z_][A-Za-z0-9_]*) = (.*)$');
+  final values = <String, GnValue>{};
+  for (final String line in const LineSplitter().convert(text)) {
+    final RegExpMatch? match = argument.firstMatch(line.trimRight());
+    if (match == null || match.group(2) == '{') {
+      continue;
+    }
+    values[match.group(1)!] = Assumptions.parseValue(match.group(2)!);
+  }
+  return values;
+}
+
+/// The targets of a recorded description (`gn desc <out> "//*"
+/// --format=json`, by label) that a pattern names: a directory's
+/// (`//dir:*`) or one label's.
+Map<String, Object?> _recordedTargets(Map<String, Object?> recorded, String pattern) {
+  if (pattern.endsWith(':*')) {
+    final String prefix = pattern.substring(0, pattern.length - 1);
+    return <String, Object?>{
+      for (final MapEntry<String, Object?> entry in recorded.entries)
+        if (entry.key.startsWith(prefix)) entry.key: entry.value,
+    };
+  }
+  return recorded.containsKey(pattern)
+      ? <String, Object?>{pattern: recorded[pattern]}
+      : const <String, Object?>{};
+}
+
+/// The JSON object in gn's output, which may print warnings ahead of it.
+Map<String, Object?> _jsonObject(String output) =>
+    jsonDecode(output.substring(output.indexOf('{'))) as Map<String, Object?>;
 
 /// Compares one target; returns the number of differences.
 int _compare(
@@ -591,8 +666,7 @@ Future<Map<String, Object?>> _gnDesc(
     throw StateError('gn desc $pattern failed: ${result.stderr}');
   }
   // gn prints warnings about args.gn ahead of the JSON.
-  final stdout = result.stdout as String;
-  return jsonDecode(stdout.substring(stdout.indexOf('{'))) as Map<String, Object?>;
+  return _jsonObject(result.stdout as String);
 }
 
 List<String> _strings(Object? json) =>

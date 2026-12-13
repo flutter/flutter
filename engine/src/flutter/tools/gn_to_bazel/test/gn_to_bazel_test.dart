@@ -59,6 +59,8 @@ Future<String> convert(
   Map<String, Condition> targetConditions = const <String, Condition>{},
   Set<String> linkedStaticLibraries = const <String>{},
   Map<String, List<String>> extraSources = const <String, List<String>>{},
+  Map<String, Map<String, List<String>>> extraSourcesWhen =
+      const <String, Map<String, List<String>>>{},
   Map<String, List<String>> interfaceDeps = const <String, List<String>>{},
   Map<String, String> installNames = const <String, String>{},
   Map<String, String> uncarriedDataDeps = const <String, String>{},
@@ -78,6 +80,7 @@ Future<String> convert(
     layout: layout,
     linkedStaticLibraries: linkedStaticLibraries,
     extraSources: extraSources,
+    extraSourcesWhen: extraSourcesWhen,
     interfaceDeps: interfaceDeps,
     installNames: installNames,
     uncarriedDataDeps: uncarriedDataDeps,
@@ -5040,6 +5043,90 @@ executable("x_unittests") {
           },
         ),
         throwsGnError(line: 0, message: 'extraSources names y_unittests'),
+      );
+    });
+
+    test('a file one platform alone reads is listed under its condition', () async {
+      // On Windows, fml's headers include platform/win/windows_shim.h, which
+      // no GN target lists. The manifest's extraSourcesWhen lists it where
+      // is_win holds, beside the headers GN lists there, and nowhere else:
+      // among a library's headers, among a binary's sources.
+      const gn = '''
+source_set("x") {
+  sources = [ "a.cc", "a.h" ]
+  if (is_win) {
+    sources += [ "a_win.cc", "a_win.h" ]
+  }
+}
+executable("x_tool") {
+  sources = [ "m.cc" ]
+  deps = [ ":x" ]
+}
+''';
+      final Assumptions reached = generationAssumptions().without(const <String>{'is_win'});
+      final String output = await convert(
+        gn,
+        assumptions: reached,
+        extraSourcesWhen: <String, Map<String, List<String>>>{
+          'x': <String, List<String>>{
+            'is_win': <String>['shim_win.h'],
+          },
+          'x_tool': <String, List<String>>{
+            'is_win': <String>['m_win.h'],
+          },
+        },
+      );
+      expect(
+        output,
+        contains(
+          '    hdrs = ["a.h"] + select({\n'
+          '        "@platforms//os:windows": [\n'
+          '            "a_win.h",  # is_win\n'
+          '            "shim_win.h",  # is_win\n'
+          '        ],\n'
+          '        "//conditions:default": [],\n'
+          '    }),\n',
+        ),
+      );
+      expect(
+        output,
+        contains(
+          '    srcs = ["m.cc"] + select({\n'
+          '        "@platforms//os:windows": [\n'
+          '            "m_win.h",  # is_win\n'
+          '        ],\n'
+          '        "//conditions:default": [],\n'
+          '    }),\n',
+        ),
+      );
+      expect(output, isNot(contains('"shim_win.h",\n')));
+      // The name must be a target of the file.
+      await expectLater(
+        convert(
+          gn,
+          assumptions: reached,
+          extraSourcesWhen: <String, Map<String, List<String>>>{
+            'y': <String, List<String>>{
+              'is_win': <String>['shim_win.h'],
+            },
+          },
+        ),
+        throwsGnError(line: 0, message: 'extraSourcesWhen names y, which is not a target'),
+      );
+      // The variable must be a condition of the file: where the evaluation
+      // has a value for it (is_win in a file the Windows port has not
+      // reached), the entry would say always or never.
+      await expectLater(
+        convert(
+          gn,
+          assumptions: generationAssumptions(),
+          extraSourcesWhen: <String, Map<String, List<String>>>{
+            'x': <String, List<String>>{
+              'is_win': <String>['shim_win.h'],
+            },
+          },
+        ),
+        throwsGnError(line: 0, message: 'extraSourcesWhen names is_win'),
       );
     });
 
@@ -12241,6 +12328,71 @@ flutter_dart_tests(
     });
   });
 
+  group('the Windows port', () {
+    test('reads is_win as a condition in the files it has reached, as false elsewhere', () {
+      final Assumptions generation = generationAssumptions();
+      expect(generation['is_win'], const GnBoolValue(false));
+      for (final String gnPackage in windowsPort) {
+        final Assumptions reached = fileAssumptions(
+          generation,
+          gnPackage,
+          manifestEntry(gnPackage),
+        );
+        expect(reached['is_win'], isNull, reason: gnPackage);
+        expect(
+          reached.apply(const ConditionVariable('is_win')),
+          const ConditionVariable('is_win'),
+          reason: gnPackage,
+        );
+        // The platforms no port has reached stay ruled out.
+        expect(reached['is_fuchsia'], const GnBoolValue(false), reason: gnPackage);
+      }
+      const elsewhere = '//flutter/display_list';
+      expect(windowsPort, isNot(contains(elsewhere)));
+      final Assumptions deferred = fileAssumptions(generation, elsewhere, manifestEntry(elsewhere));
+      expect(deferred.apply(const ConditionVariable('is_win')), Condition.never);
+    });
+
+    test('leaves a file its own assumptions, on top', () {
+      const file = ConvertedFile(
+        '//flutter/fml',
+        assume: <String, GnValue>{'glfw_vulkan_library': GnStringValue('')},
+      );
+      final Assumptions assumptions = fileAssumptions(
+        generationAssumptions(),
+        file.gnPackage,
+        file,
+      );
+      expect(assumptions['is_win'], isNull);
+      expect(assumptions['glfw_vulkan_library'], const GnStringValue(''));
+      // A file that fixes is_win itself (ANGLE's hosts would) keeps its word.
+      const fixed = ConvertedFile(
+        '//flutter/fml',
+        assume: <String, GnValue>{'is_win': GnBoolValue(false)},
+      );
+      expect(
+        fileAssumptions(generationAssumptions(), fixed.gnPackage, fixed)['is_win'],
+        const GnBoolValue(false),
+      );
+    });
+
+    test('names generated files only', () {
+      expect(convertedFiles.map((ConvertedFile file) => file.gnPackage), containsAll(windowsPort));
+    });
+
+    test('Assumptions.without drops what it is told to and no build invariant', () {
+      final assumptions = Assumptions(const <String, GnValue>{
+        'is_win': GnBoolValue(false),
+        'is_qnx': GnBoolValue(false),
+      });
+      final Assumptions open = assumptions.without(const <String>{'is_win', 'is_clang'});
+      expect(open['is_win'], isNull);
+      expect(open['is_qnx'], const GnBoolValue(false));
+      expect(open['is_clang'], const GnBoolValue(true));
+      expect(assumptions.without(const <String>{'is_fuchsia'}), same(assumptions));
+    });
+  });
+
   group('round trip', () {
     // The checked-in files the converter generates (see the manifest); a
     // difference means the GN file changed without regenerating, or the
@@ -12261,7 +12413,7 @@ flutter_dart_tests(
         );
         final GnFileEvaluation evaluation = evaluateGnFile(
           tree.load(p.join(directory, 'BUILD.gn')),
-          assumptions: generationAssumptions().withValues(file.assume),
+          assumptions: fileAssumptions(generationAssumptions(), file.gnPackage, file),
           templates: templateMappings.keys.toSet(),
           externalVariables: knownExternalVariables,
           booleanVariables: knownBooleanVariables,
@@ -12282,10 +12434,17 @@ flutter_dart_tests(
           layout: mainRepositoryLayout,
           implicitDeps: file.implicitDeps,
           tree: tree,
+          // What dependencies hand this file's targets is read as the
+          // converter's run reads it: each dependency's file under the
+          // generation's assumptions and its own, not under this file's (a
+          // file the Windows port has reached does not open is_win in
+          // ANGLE's).
+          forwardedFlags: DependencyResolver(tree: tree, assumptions: generationAssumptions()),
           unconvertedDeps: file.unconvertedDeps,
           filesGroups: file.filesGroups,
           linkedStaticLibraries: file.linkedStaticLibraries,
           extraSources: file.extraSources,
+          extraSourcesWhen: file.extraSourcesWhen,
         );
         expect(output, File(p.join(directory, 'BUILD.bazel')).readAsStringSync());
         // Every skip in the manifest names a target that exists.

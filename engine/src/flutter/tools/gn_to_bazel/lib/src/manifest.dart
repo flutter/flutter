@@ -44,6 +44,7 @@ final class ConvertedFile {
     this.filesGroups = const <String>{},
     this.linkedStaticLibraries = const <String>{},
     this.extraSources = const <String, List<String>>{},
+    this.extraSourcesWhen = const <String, Map<String, List<String>>>{},
     this.interfaceDeps = const <String, List<String>>{},
     this.installNames = const <String, String>{},
     this.assume = const <String, GnValue>{},
@@ -128,6 +129,14 @@ final class ConvertedFile {
   /// build's check).
   final Map<String, List<String>> extraSources;
 
+  /// [extraSources] that the compiles of one platform read only, by target
+  /// name and then by the GN variable that holds there (`is_win`): listed
+  /// under that condition, as GN's own conditional sources are -- fml's
+  /// windows_shim.h, which fml's headers include on Windows and no GN
+  /// target lists. The variable must be one the file's evaluation leaves
+  /// open (see [windowsPort]).
+  final Map<String, Map<String, List<String>>> extraSourcesWhen;
+
   /// What a shared library's dependents include beyond what GN hands them
   /// (its public_deps, public_configs and the all-dependent configs that
   /// reach it, which the converter renders as `interface_deps` of the
@@ -172,6 +181,33 @@ final class ConvertedFile {
   /// to drop them unasked; the reason goes on the generated rule. A group
   /// of files (filesGroups) lists its data_deps as members.
   final Map<String, String> uncarriedDataDeps;
+}
+
+/// The Windows port's reach: the GN files whose `is_win` branches the
+/// generated files carry, as select()s on `@platforms//os:windows`. Every
+/// other file is generated as before the port began, with `is_win` false
+/// ([generationAssumptions]): its Windows branches name targets, libraries
+/// and outputs the Bazel build does not have yet.
+///
+/// A file enters when the converter reads it as GN's Windows build does
+/// (tool/gn_desc_diff.dart over what a Windows bot recorded of its build)
+/// and what it generates for Windows has been built there. When every file
+/// has, `is_win` leaves the generation's assumptions, as `is_mac` and
+/// `is_ios` did, and this set goes.
+const Set<String> windowsPort = <String>{'//flutter/fml', '//flutter/testing'};
+
+/// The assumptions the file of a GN directory is evaluated under: the
+/// run's, with `is_win` a condition again where the Windows port has
+/// reached ([windowsPort]), and the file's own ([ConvertedFile.assume]) on
+/// top. The conversion of a file and the reading of it for what it hands
+/// its dependents (dependency_resolver.dart) both evaluate it so.
+Assumptions fileAssumptions(Assumptions assumptions, String gnPackage, ConvertedFile? manifest) {
+  final Assumptions reached = windowsPort.contains(gnPackage)
+      ? assumptions.without(const <String>{'is_win'})
+      : assumptions;
+  return manifest == null || manifest.assume.isEmpty
+      ? reached
+      : reached.withValues(manifest.assume);
 }
 
 /// What ANGLE's files are evaluated under: ANGLE is the hosts' (the GPU
@@ -786,6 +822,16 @@ exports_files([
   ConvertedFile(
     '//flutter/fml',
     implicitDeps: <String>['@dart//:dart_api_headers'],
+    // On Windows, fml's headers (unique_fd.h, native_library.h,
+    // memory/thread_checker.h, the message loop's) and two of its sources
+    // include platform/win/windows_shim.h, which no GN target lists: GN's
+    // check passes over a file nothing owns, a sandboxed compile must be
+    // given it.
+    extraSourcesWhen: <String, Map<String, List<String>>>{
+      'fml': <String, List<String>>{
+        'is_win': <String>['platform/win/windows_shim.h'],
+      },
+    },
     appendix: '''
 # A Windows header the accessibility tests include on every platform
 # (third_party/accessibility's accessibility_unittests lists it), which only
