@@ -607,14 +607,16 @@ the test for real, and so does the command from `engine/src`.
   licenses builder, the Linux test drones and every framework and tool
   shard on Bazel through the unchanged recipes.**
 
-### Windows: a probe before a port
+### Windows: a probe, and a port's first step
 
-There is no Bazel build for Windows, and its port has no Windows machine
-but CI's. So `Windows windows_unopt` runs one more test step after its GN
-build, `build/bazel/windows_probe.py`, which builds nothing of the engine
-and always passes. It reports the machine (its tools, what a process may do
-there: symbolic links, long paths), the Visual Studio package depot_tools
-keeps in the checkout (`third_party/depot_tools/win_toolchain/vs_files`),
+The port to Windows has no Windows machine but CI's. So `Windows
+windows_unopt` runs one more test step after its GN build,
+`build/bazel/windows_probe.py`, which always passes, and whose report is
+what the port is written from: a toolchain so far, and a test of it
+(`docs/toolchains.md`, "The Windows toolchain"). It reports the machine
+(its tools, what a process may do there: symbolic links, long paths), the
+Visual Studio package depot_tools keeps in the checkout
+(`third_party/depot_tools/win_toolchain/vs_files`),
 GN's build beside it -- its arguments, every command (`ninja -t commands`),
 every target (`gn desc`), the compile commands -- and Bazel's first steps
 there: whether bazelisk gets its Bazel and Bazel starts (with the package's
@@ -624,10 +626,17 @@ small targets does (a batch and a shell genrule; a C++ binary, a C++ test
 and a shell test, with the toolchain Bazel detects and with rules_cc's
 Windows toolchain rule written out for the checkout's clang-cl and that
 package, once as GN's compile commands name the package, `/winsysroot`,
-and once through the `INCLUDE` and `LIB` of GN's environment file; one
-action on the Windows workers of the RBE instance); and how far the
-repository itself gets: its modules, queries, an analysis, the probe's own
-unit tests as a Bazel test. The report is the step's output; the files too
+and once through the `INCLUDE` and `LIB` of GN's environment file; the
+tests again under the root `.bazelrc`'s strict action environment, as it is
+and with the package's runtime directory named for the actions, and with
+links for runfiles; one action on the Windows workers of the RBE instance);
+and how far the repository itself gets: its modules, the repositories a
+Windows build reads first, its packages, an analysis, the probe's own unit
+tests as a Bazel test, the Windows toolchain's own test, built unoptimized
+and optimized with the checkout's clang-cl against the package, and run,
+and the first engine suite with Windows branches in its BUILD files,
+`fml_unittests`, built and run through gtest-parallel as on the other
+hosts. The report is the step's output; the files too
 large for it go to `FLUTTER_LOGS_DIR`, which the recipe uploads as public
 logs -- so the probe prints the environment's names and a fixed few of its
 values, and of the reclient configuration, a file of an internal package,
@@ -676,10 +685,11 @@ with `LIB`), with the static runtime of GN's builds; a C++ test and a shell
 test pass, their runfiles copies rather than links; and an action runs on
 a Windows worker of the RBE instance with the bot's credentials. The
 package has no `VCVARSALL.BAT`, which the detection looks for: told where
-the package is, it finds no compiler there. The repository's own targets do
-not load on a Windows host yet: two module extensions name the host's Dart
-SDK and clang, which have repositories for Linux and macOS alone. ninja is
-in `third_party/ninja` at the repository's root.
+the package is, it finds no compiler there. The repository's own targets
+did not load on a Windows host: two module extensions named the host's Dart
+SDK and clang, which had repositories for Linux and macOS alone, and have
+them for Windows now. ninja is in `third_party/ninja` at the repository's
+root.
 
 ## What a recipe change would do differently
 

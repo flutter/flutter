@@ -24,6 +24,7 @@ import sys
 import tempfile
 import time
 import unittest
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import windows_probe  # pylint: disable=wrong-import-position
@@ -455,10 +456,18 @@ class BazelStageTest(ProbeTestCase):
       self.assertTrue(os.path.isfile(os.path.join(workspace, name)), name)
     with open(os.path.join(workspace, '.bazelversion'), encoding='utf-8') as stream:
       self.assertEqual(stream.read(), '8.8.1\n')
+    # The tests: as they are, under the strict action environment, and with
+    # links for runfiles, which is another server and the one shut down.
     tests = [command for command in commands if '//:sh_test' in command]
-    self.assertEqual(len(tests), 1)
-    self.assertIn('--enable_runfiles', tests[0])
-    self.assertIn('--keep_going', tests[0])
+    self.assertEqual(len(tests), 3)
+    for test in tests:
+      self.assertIn('--enable_runfiles', test)
+      self.assertIn('--keep_going', test)
+    self.assertNotIn('--incompatible_strict_action_env', tests[0])
+    self.assertIn('--incompatible_strict_action_env', tests[1])
+    self.assertIn('--windows_enable_symlinks test ', tests[2])
+    self.assertEqual([command for command in commands if '--windows_enable_symlinks' in command
+                     ][-1].split()[-1], 'shutdown')
     self.assertTrue(os.access(os.path.join(workspace, 'sh_test.sh'), os.X_OK))
     # The remote action names the workers' platform to Bazel and to nobody else.
     remote = [command for command in commands if '//:remote' in command]
@@ -466,9 +475,21 @@ class BazelStageTest(ProbeTestCase):
     self.assertIn('--remote_default_exec_properties=container-image=', remote[0])
     self.assertNotIn('container-image=', report)
     self.assertIn("(the platform's properties)", report)
-    # The repository's commands ran in the repository.
+    # The repository's commands ran in the repository: its repositories one
+    # by one, then the Windows toolchain's test in both modes.
+    self.assertIn('-- repository_query_win_toolchain: exit 0', report)
+    self.assertIn('-- repository_test_toolchain: exit 0', report)
     self.assertIn('-- repository_test_probe_test: exit 0', report)
     self.assertTrue(any('--lockfile_mode=off' in command for command in commands))
+    toolchain = [command for command in commands if windows_probe.TOOLCHAIN_TEST in command]
+    self.assertEqual(len(toolchain), 3)
+    self.assertIn(' -c dbg ', toolchain[0])
+    self.assertIn(' -c opt ', toolchain[1])
+    for command in toolchain:
+      self.assertIn('--disk_cache= ', command)
+      self.assertIn('--experimental_convenience_symlinks=ignore', command)
+      # No PATH was read from the stand-in's build: none is named.
+      self.assertNotIn('--action_env', command)
 
   def test_the_c_plus_plus_commands_of_a_windows_machine(self):
     probe = self.probe()
@@ -488,15 +509,92 @@ class BazelStageTest(ProbeTestCase):
         toolchains, [
             '--extra_toolchains=//toolchain_sysroot:clang_cl',
             '--extra_toolchains=//toolchain_environment:clang_cl',
-            '--extra_toolchains=//toolchain_sysroot:clang_cl',
         ]
     )
-    self.assertIn('//:hello_test //:sh_test', commands[-1])
-    self.assertIn('--features=static_link_msvcrt --host_features=static_link_msvcrt', commands[-1])
-    self.assertIn('--host_copt=/winsysroot' + probe.package, commands[-1])
+    self.assertIn('--features=static_link_msvcrt --host_features=static_link_msvcrt', commands[-2])
+    self.assertIn('--host_copt=/winsysroot' + probe.package, commands[-2])
     for name in ('toolchain_sysroot', 'toolchain_environment'):
       self.assertTrue(os.path.isfile(os.path.join(workspace, name, 'BUILD.bazel')), name)
       self.assertTrue(os.path.isfile(os.path.join(workspace, name, 'nop.bat')), name)
+
+  def test_the_tests_under_the_strict_action_environment(self):
+    # The stand-in's build of //:path leaves an action's PATH where Bazel would.
+    strict = 'C:\\msys\\usr\\bin;C:\\Windows'
+    bazelisk = self.bazelisk(
+        'case "$*" in *//:path*) mkdir -p bazel-bin; '
+        "echo '%s' > bazel-bin/path.txt;; esac" % strict
+    )
+    workspace = os.path.join(self.home, 'ws')
+    os.makedirs(workspace)
+    probe = self.probe()
+    scratch = windows_probe.Scratch(probe, workspace, [bazelisk], dict(os.environ))
+    runtime = 'C:\\vs\\sys64'
+    named = runtime + os.pathsep + strict
+    self.assertEqual(windows_probe.strict_environment(scratch, ['--built'], runtime), named)
+    commands = self.commands()
+    self.assertEqual(len(commands), 3)
+    self.assertEqual(
+        commands[0], 'build --color=no --curses=no --incompatible_strict_action_env //:path'
+    )
+    for command in commands[1:]:
+      self.assertTrue(command.startswith('test --built --test_output=all'), command)
+      self.assertIn('--incompatible_strict_action_env', command)
+      self.assertTrue(command.endswith('//:hello_test //:sh_test'), command)
+    self.assertNotIn('--action_env', commands[1])
+    self.assertIn('--action_env=PATH=%s --host_action_env=PATH=%s ' % (named, named), commands[2])
+    self.assertIn('PATH of an action under the strict environment: ' + strict, self.report())
+    # Without a directory that has the runtime there is no PATH to name.
+    self.assertIsNone(windows_probe.strict_environment(scratch, ['--built'], None))
+    self.assertEqual(len(self.commands()), 5)
+
+  def test_the_path_the_repository_s_commands_name(self):
+    commands = windows_probe.repository_commands('/o', 'C:\\vs\\sys64;C:\\Windows')
+    by_name = {name: arguments for name, arguments, _, _ in commands}
+    named = [
+        '--action_env=PATH=C:\\vs\\sys64;C:\\Windows',
+        '--host_action_env=PATH=C:\\vs\\sys64;C:\\Windows'
+    ]
+    for name in ('test_toolchain', 'test_toolchain_optimized', 'test_engine_test',
+                 'test_probe_test'):
+      self.assertEqual([word for word in by_name[name] if 'action_env' in word], named, name)
+    # The engine's suite follows the toolchain's own test, and its analysis
+    # precedes it.
+    names = [name for name, _, _, _ in commands]
+    self.assertLess(names.index('test_toolchain_strict'), names.index('analysis_engine_test'))
+    self.assertLess(names.index('analysis_engine_test'), names.index('test_engine_test'))
+    self.assertEqual(by_name['test_engine_test'][-1], windows_probe.ENGINE_TEST)
+    # Once as the root .bazelrc alone has it.
+    self.assertEqual([word for word in by_name['test_toolchain_strict'] if 'action_env' in word],
+                     [])
+    # No command but a build names the disk cache; every one keeps the lock file as it is.
+    for name, arguments in by_name.items():
+      if name != 'shutdown':
+        self.assertIn('--lockfile_mode=off', arguments, name)
+    self.assertEqual(commands[-1][0], 'shutdown')
+
+  def test_response_files_and_a_last_line(self):
+    output = os.path.join(self.directory, 'bazel-out')
+    os.makedirs(os.path.join(output, 'x64_windows-dbg', 'bin', '_objs'))
+    names = ('a.obj.params', 'test.exe-0.params')
+    for name in names + ('a.obj',):
+      with open(os.path.join(output, 'x64_windows-dbg', 'bin', '_objs', name), 'w',
+                encoding='utf-8'):
+        pass
+    self.assertEqual([os.path.basename(path) for path in windows_probe.response_files(output)],
+                     list(names))
+    # Archived under their paths from the output directory: two
+    # configurations have files of one name.
+    probe = self.probe()
+    probe.archive('toolchain_params', windows_probe.response_files(output), root=output)
+    with zipfile.ZipFile(os.path.join(self.logs, 'windows_probe_toolchain_params.zip')) as archive:
+      self.assertEqual(
+          sorted(archive.namelist()), ['x64_windows-dbg/bin/_objs/' + name for name in names]
+      )
+    text = os.path.join(self.directory, 'info.txt')
+    with open(text, 'w', encoding='utf-8') as stream:
+      stream.write('INFO: Invocation ID\nC:/o/execroot/_main/bazel-out\n\n')
+    self.assertEqual(windows_probe.last_line(text), 'C:/o/execroot/_main/bazel-out')
+    self.assertIsNone(windows_probe.last_line(os.path.join(self.directory, 'none.txt')))
 
 
 class ScriptTest(ProbeTestCase):

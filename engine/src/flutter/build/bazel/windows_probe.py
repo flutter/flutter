@@ -23,9 +23,11 @@ the GN build, in the same checkout, and reports
     .bazelversion names, what a workspace of a few small targets does (a
     batch genrule, a shell genrule, a C++ binary and two tests with the
     toolchain Bazel detects and with one written out for the checkout's
-    clang-cl and that Visual Studio package, a remote action on the Windows
-    workers), and how far the repository itself gets (its modules, queries,
-    an analysis, a test).
+    clang-cl and that Visual Studio package, the tests again under the
+    root .bazelrc's strict action environment and with links for runfiles,
+    a remote action on the Windows workers), and how far the repository
+    itself gets (its modules, its repositories, its packages, and the
+    Windows toolchain's own test, built and run).
 
 Every stage and every command has a time limit, a watchdog ends the script
 when the stages have not, and the exit status is always 0: a probe that
@@ -156,6 +158,13 @@ genrule(
     outs = ["remote.txt"],
     cmd = "uname -a > $@",
     cmd_bat = "ver > $@",
+)
+
+genrule(
+    name = "path",
+    outs = ["path.txt"],
+    cmd = "echo $$PATH > $@",
+    cmd_bat = "echo %PATH% > $@",
 )
 
 cc_binary(
@@ -315,6 +324,13 @@ STATIC_RUNTIME = ['--features=static_link_msvcrt', '--host_features=static_link_
 # Windows Bazel writes only their manifest unless asked); a test that does
 # not build does not keep the other from running.
 TESTS = ['--test_output=all', '--enable_runfiles', '--keep_going']
+
+# The root .bazelrc's choice for every action: an environment Bazel makes up,
+# not the one Bazel was started in.
+STRICT = ['--incompatible_strict_action_env']
+
+# The scratch workspace's tests.
+TEST_TARGETS = ['//:hello_test', '//:sh_test']
 
 # The toolchain Bazel's detection makes of clang-cl, where it finds one.
 DETECTED_CLANG_CL = [
@@ -526,8 +542,12 @@ class Probe:  # pylint: disable=too-many-instance-attributes
     for line in lines[-count:]:
       self.say('   | ' + bounded(line))
 
-  def archive(self, name, paths):
-    """Zips files into the logs directory as `name`; says the sizes."""
+  def archive(self, name, paths, root=None):
+    """Zips files into the logs directory as `name`; says the sizes.
+
+    A file is stored under its own name, or under its path from `root`,
+    for files of one name in several directories.
+    """
     target = os.path.join(self.logs_dir, PREFIX + name + '.zip')
     paths = [path for path in paths if os.path.isfile(path)]
     if not paths:
@@ -538,7 +558,8 @@ class Probe:  # pylint: disable=too-many-instance-attributes
       with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
         for path in paths:
           total += os.path.getsize(path)
-          archive.write(path, os.path.basename(path))
+          stored = os.path.relpath(path, root) if root else os.path.basename(path)
+          archive.write(path, stored.replace(os.sep, '/'))
       self.say(
           '   %s: %d file(s), %.1f MB, %.1f MB zipped' %
           (os.path.basename(target), len(paths), total / 1e6, os.path.getsize(target) / 1e6)
@@ -805,7 +826,8 @@ def tools(probe):
   listing(probe, clang, 1, limit=80)
   resources = clang_resources(os.path.dirname(clang))
   if resources:
-    listing(probe, os.path.join(resources, 'lib'), 2, limit=40)
+    listing(probe, os.path.join(resources, 'lib'), 1, limit=60)
+  listing(probe, os.path.join(flutter, 'prebuilts', host, 'dart-sdk', 'bin'), 1, limit=40)
   listing(probe, os.path.join(flutter, 'third_party', 'bazelisk'), 1, limit=20)
   listing(probe, os.path.join(flutter, 'third_party', 'cpython3'), 2, limit=40)
   listing(probe, os.path.join(flutter, 'build', 'rbe'), 1, limit=30)
@@ -1059,8 +1081,15 @@ def with_runtime(probe, environment):
   Says where PATH has each DLL before, and what it begins with after.
   """
   path = environment.get('PATH', '')
+  # Windows looks in its system directory before PATH.
+  system = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32')
   for name in RUNTIME_DLLS:
-    probe.say('%-20s on PATH: %s' % (name, found_on_path(name, path) or 'nowhere'))
+    probe.say(
+        '%-20s on PATH: %s; in %s: %s' % (
+            name, found_on_path(name, path) or
+            'nowhere', system, 'yes' if os.path.isfile(os.path.join(system, name)) else 'no'
+        )
+    )
   package = probe.package or find_package(probe.engine_src)
   directories = runtime_directories(package) if package else []
   if not directories:
@@ -1228,6 +1257,18 @@ class Scratch:
         show=4
     )
 
+  def output(self, name, file_name):
+    """The text of a file the last build left in bazel-bin, said under `name`; None if unread."""
+    path = os.path.join(self.directory, 'bazel-bin', file_name)
+    try:
+      with open(path, encoding='utf-8', errors='replace') as stream:
+        text = stream.read().strip()
+    except OSError as error:
+      self.probe.say('%s: %s' % (name, bounded(str(error))))
+      return None
+    self.probe.say('%s: %s' % (name, bounded(text, 4000)))
+    return text
+
   def runfiles(self, name):
     """A test's runfiles, as the last test command left them."""
     listing(
@@ -1239,7 +1280,11 @@ class Scratch:
 
 
 def windows_cc(scratch):
-  """C++ on Windows: Bazel's detection, told where the tools are; then toolchains written out."""
+  """C++ on Windows: Bazel's detection, told where the tools are; then toolchains written out.
+
+  Returns the flags of the first written-out toolchain that built the
+  binary, or None.
+  """
   probe = scratch.probe
   clang = os.path.join(probe.engine_src, 'flutter', 'buildtools', 'windows-x64', 'clang')
   package = probe.package or find_package(probe.engine_src)
@@ -1271,9 +1316,49 @@ def windows_cc(scratch):
     if verdict == 'exit 0':
       built = built or flags
       scratch.run_hello(name)
-  if built:
-    scratch.bazel('tests', ['test'] + built + TESTS + ['//:hello_test', '//:sh_test'], limit=420)
-    scratch.runfiles('hello_test')
+  return built
+
+
+def strict_environment(scratch, built, runtime):
+  """The strict action environment on this machine, and the tests under it; a PATH for it.
+
+  The root .bazelrc gives every action an environment of Bazel's making
+  (STRICT), whose PATH is not this process's. The programs Bazel brings for
+  a test -- its test wrapper, a shell test's launcher -- load the C++
+  runtime's DLLs as Bazel's own program does, so on a machine that has them
+  only in the Visual Studio package they start only if an action's PATH
+  names `runtime`, the directory that has them. The tests run under the
+  strict environment as it is, then with that directory put before its PATH
+  (--action_env, and --host_action_env for what is built to run in the
+  build). Returns the second PATH, which a build of the repository would
+  name on this machine, or None when there is none to name.
+  """
+  scratch.bazel('strict_path', ['build'] + PLAIN + STRICT + ['//:path'])
+  path = scratch.output('PATH of an action under the strict environment', 'path.txt')
+  scratch.bazel('strict_tests', ['test'] + built + TESTS + STRICT + TEST_TARGETS, limit=420)
+  if not path or not runtime:
+    return None
+  named = runtime + os.pathsep + path
+  with_runtime_named = ['--action_env=PATH=' + named, '--host_action_env=PATH=' + named]
+  scratch.bazel(
+      'strict_tests_with_runtime',
+      ['test'] + built + TESTS + STRICT + with_runtime_named + TEST_TARGETS,
+      limit=420
+  )
+  return named
+
+
+def linked_runfiles(scratch, built):
+  """The tests under --windows_enable_symlinks, a startup option: their runfiles, and Bazel's end.
+
+  Without it Bazel on Windows copies where it would link. The option makes
+  it a server of its own, which is also the one shut down here.
+  """
+  command = scratch.command + ['--windows_enable_symlinks']
+  linked = Scratch(scratch.probe, scratch.directory, command, scratch.environment)
+  linked.bazel('tests_with_symlinks', ['test'] + built + TESTS + TEST_TARGETS, limit=420)
+  linked.runfiles('hello_test')
+  linked.bazel('shutdown', ['shutdown'], limit=90)
 
 
 # A Linux worker of Flutter's RBE instance, for a run of the probe on Linux.
@@ -1315,8 +1400,13 @@ def remote_action(scratch):
   )
 
 
-def scratch_workspace(probe, home, command, environment):
-  """A workspace of its own: what Bazel does on this machine whatever the repository asks of it."""
+def scratch_workspace(probe, home, command, environment, runtime=None):
+  """A workspace of its own: what Bazel does on this machine whatever the repository asks of it.
+
+  `runtime` is the directory that has the C++ runtime's DLLs, when PATH
+  was given one. Returns the PATH a build under the strict action
+  environment would name for its actions here (strict_environment), or None.
+  """
   scratch = Scratch(probe, os.path.join(home, 'ws'), command, environment)
   write_files(
       scratch.directory,
@@ -1327,25 +1417,48 @@ def scratch_workspace(probe, home, command, environment):
   verdict, _ = scratch.bazel('cc_default', ['build'] + PLAIN + ['//:hello'])
   if verdict == 'exit 0':
     scratch.run_hello('hello')
-  if IS_WINDOWS:
-    windows_cc(scratch)
-  else:
-    scratch.bazel('tests', ['test'] + PLAIN + TESTS + ['//:hello_test', '//:sh_test'])
+  built = windows_cc(scratch) if IS_WINDOWS else PLAIN
+  action_path = None
+  if built:
+    scratch.bazel('tests', ['test'] + built + TESTS + TEST_TARGETS, limit=420)
     scratch.runfiles('hello_test')
+    action_path = strict_environment(scratch, built, runtime)
   remote_action(scratch)
-  scratch.bazel('shutdown', ['shutdown'], limit=90)
+  if built:
+    linked_runfiles(scratch, built)
+  else:
+    scratch.bazel('shutdown', ['shutdown'], limit=90)
+  return action_path
 
 
-def repository_commands(output_root):
+# The Windows toolchain's own test (toolchains/tests): googletest and a few
+# checks of the compiler, Microsoft's libraries and the SDK, a cc_test, which
+# Windows starts without a launcher.
+TOOLCHAIN_TEST = '//engine/src/flutter/build/bazel/toolchains/tests:windows_cc_toolchain_smoke_test'
+
+# The first of the engine's suites with Windows branches in its generated
+# BUILD files: fml and its unit tests over ICU, abseil and googletest, run
+# as testing/run_tests.py runs a suite, through gtest-parallel.
+ENGINE_TEST = '//engine/src/flutter/fml:fml_unittests'
+
+
+def repository_commands(output_root, action_path=None):
   """The Bazel commands tried in the repository itself: name, arguments, time limit, lines shown.
 
-  They show how far the repository gets: its modules, its repository rules,
-  an analysis, a test. The checkout is the machine's, kept for other builds,
-  and its home directory outlives the task: so no command rewrites
-  MODULE.bazel.lock, none keeps downloads or repositories in the caches the
-  root .bazelrc names under the home directory (the scratch workspace's
-  repository cache, under `output_root`, serves), and a build neither fills
-  that .bazelrc's disk cache nor leaves Bazel's convenience links.
+  They show how far the repository gets on this host: its modules, the
+  repositories a Windows build reads first -- one query each, so that one
+  that fails does not hide the next --, its packages, and the Windows
+  toolchain's own test, built unoptimized and optimized with the checkout's
+  clang-cl against the Visual Studio package and run; then the repositories
+  the engine's first suite there needs, and that suite, built and run the
+  same way. `action_path` is the
+  PATH the actions get (scratch_workspace); the test is also run once as the
+  root .bazelrc alone has it. The checkout is the machine's, and its home
+  directory outlives the task: so no command rewrites MODULE.bazel.lock,
+  none keeps downloads or repositories in the caches the root .bazelrc names
+  under the home directory (the scratch workspace's repository cache, under
+  `output_root`, serves), and a build neither fills that .bazelrc's disk
+  cache nor leaves Bazel's convenience links.
   """
   kept_out = PLAIN + [
       '--lockfile_mode=off',
@@ -1357,42 +1470,77 @@ def repository_commands(output_root):
       '--experimental_convenience_symlinks=ignore',
       '--keep_going',
   ]
+  kinds = kept_out + ['--output=label_kind']
+  named = ['--action_env=PATH=' + action_path, '--host_action_env=PATH=' +
+           action_path] if action_path else []
   toolchain_type = '@bazel_tools//tools/cpp:toolchain_type'
+  tested = ['--test_output=all', TOOLCHAIN_TEST]
   # This script's own unit tests as the build runs them: a Python script of
   # the checkout under the synced interpreter, started by a shell launcher.
   probe_test = '//engine/src/flutter/build/bazel:windows_probe_test'
   return [
       ('info', ['info'] + kept_out + ['release'], 180, 40),
+      ('info_output_path', ['info'] + kept_out + ['output_path'], 180, 4),
       ('mod_graph', ['mod'] + kept_out + ['graph', '--depth=1'], 300, 40),
-      # Two repositories the build makes itself: the interpreter of its
-      # Python actions, a package of the checkout (or a download), and the
-      # version, for which a repository rule runs git.
-      ('query_cpython3', ['query'] + kept_out + ['@cpython3//:all'], 300, 40),
-      ('query_engine_version', ['query'] + kept_out + ['@engine_version//:all'], 180, 40),
+      ('query_host_platform', ['query'] + kept_out + ['@host_platform//:all'], 300, 12),
+      ('query_engine_version', ['query'] + kept_out + ['@engine_version//:all'], 180, 12),
+      ('query_cpython3', ['query'] + kinds + ['@cpython3//:all'], 300, 12),
+      ('query_clang', ['query'] + kinds + ['kind(filegroup, @clang_windows_x64//:all)'], 300, 12),
+      ('query_dart_sdk', ['query'] + kinds + ['@dart_sdk_windows_x64//:all'], 300, 20),
+      ('query_win_toolchain', ['query'] + kinds + ['@win_toolchain//:all'], 300, 12),
+      ('query_googletest', ['query'] + kinds + ['@googletest//:all'], 300, 12),
       # The package of the registered C++ toolchains: every analysis loads it.
       (
-          'query_toolchains', ['query'] + kept_out +
-          ['--output=label_kind', '//engine/src/flutter/build/bazel/toolchains:all'], 300, 12
+          'query_toolchains',
+          ['query'] + kinds + ['//engine/src/flutter/build/bazel/toolchains:all'], 300, 12
       ),
-      (
-          'query_fml',
-          ['query'] + kept_out + ['--output=label_kind', '//engine/src/flutter/fml:all'], 420, 40
-      ),
+      ('query_fml', ['query'] + kinds + ['//engine/src/flutter/fml:all'], 420, 12),
       (
           'query_packages',
           ['query'] + kept_out + ['--keep_going', '--output=package', '//engine/src/flutter/...'],
           300, 8
       ),
       (
-          'analysis_fml', ['build'] + built + [
-              '--nobuild', '--toolchain_resolution_debug=' + toolchain_type,
-              '//engine/src/flutter/fml:fml'
-          ], 300, 60
+          'test_toolchain', ['test'] + built + named +
+          ['-c', 'dbg', '--subcommands', '--toolchain_resolution_debug=' + toolchain_type] + tested,
+          900, 120
       ),
+      ('test_toolchain_optimized', ['test'] + built + named + ['-c', 'opt'] + tested, 600, 60),
+      ('test_toolchain_strict', ['test'] + built + ['-c', 'dbg'] + tested, 600, 60),
+      ('query_icu', ['query'] + kinds + ['kind(cc_library, @icu//:all)'], 300, 12),
+      (
+          'query_abseil', ['query'] + kinds + ['kind(cc_library, @abseil-cpp//absl/base:all)'], 300,
+          12
+      ),
+      ('query_gtest_parallel', ['query'] + kinds + ['@gtest_parallel//:all'], 300, 12),
+      ('analysis_engine_test', ['build'] + built + ['--nobuild', ENGINE_TEST], 420, 40),
+      (
+          'test_engine_test',
+          ['test'] + built + named + ['-c', 'dbg', '--test_output=errors', ENGINE_TEST], 1200, 80
+      ),
+      ('analysis_fml', ['build'] + built + ['--nobuild', '//engine/src/flutter/fml:fml'], 300, 40),
       ('analysis_probe_test', ['build'] + built + ['--nobuild', probe_test], 300, 40),
-      ('test_probe_test', ['test'] + built + ['--test_output=errors', probe_test], 420, 40),
+      ('test_probe_test', ['test'] + built + named + ['--test_output=errors', probe_test], 420, 40),
       ('shutdown', ['shutdown'], 90, 40),
   ]
+
+
+def last_line(path):
+  """The last line of a text file that is not empty, or None."""
+  try:
+    with open(path, encoding='utf-8', errors='replace') as stream:
+      lines = [line.strip() for line in stream.read().splitlines() if line.strip()]
+  except OSError:
+    return None
+  return lines[-1] if lines else None
+
+
+def response_files(directory):
+  """The response files Bazel wrote under a directory: a compile's and a link's arguments."""
+  found = []
+  for parent, _, names in os.walk(directory):
+    found += [os.path.join(parent, name) for name in names if name.endswith('.params')]
+  return sorted(found)
 
 
 def bazel(probe, home):
@@ -1405,9 +1553,10 @@ def bazel(probe, home):
     return
   output_root = os.path.join(home, 'o')
   command = [bazelisk, '--output_user_root=' + output_root, '--max_idle_secs=60']
-  scratch_workspace(probe, home, command, environment)
-  for name, arguments, limit, show in repository_commands(output_root):
-    probe.run(
+  action_path = scratch_workspace(probe, home, command, environment, runtime)
+  output_path = None
+  for name, arguments, limit, show in repository_commands(output_root, action_path):
+    verdict, output = probe.run(
         'repository_' + name,
         command + arguments,
         limit,
@@ -1415,6 +1564,12 @@ def bazel(probe, home):
         env=environment,
         show=show
     )
+    if name == 'info_output_path' and verdict == 'exit 0':
+      output_path = last_line(output)
+  # What the compiles and the links of the toolchain's test were given: the
+  # commands shown name their response files only.
+  if output_path and os.path.isdir(output_path):
+    probe.archive('toolchain_params', response_files(output_path)[:400], root=output_path)
 
 
 def is_bazel_server(process_id):

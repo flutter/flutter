@@ -450,10 +450,10 @@ checkout_script_test(
     script = "bazel_ci_test.py",
 )
 
-# windows_probe.py's unit tests (ci.md, "Windows: a probe before a port"):
-# what the probe promises a Windows CI machine -- it ends, with status 0; a
-# command over its limit is ended; of the environment only names and a
-# fixed few values reach the report -- held to on this host.
+# windows_probe.py's unit tests (ci.md, "Windows: a probe, and a port's
+# first step"): what the probe promises a Windows CI machine -- it ends,
+# with status 0; a command over its limit is ended; of the environment only
+# names and a fixed few values reach the report -- held to on this host.
 checkout_script_test(
     name = "windows_probe_test",
     srcs = [
