@@ -6,9 +6,7 @@
 #define FLUTTER_IMPELLER_RENDERER_BACKEND_VULKAN_TEXTURE_SOURCE_VK_H_
 
 #include <cstdint>
-#include <map>
 #include <memory>
-#include <optional>
 #include <vector>
 
 #include "impeller/core/formats.h"
@@ -31,19 +29,38 @@ struct FramebufferAndRenderPass {
   SharedHandleVK<vk::RenderPass> render_pass = nullptr;
 };
 
-/// The attachment descriptions of a render pass, as `RenderPassBuilderVK`
-/// builds them.
-///
-/// These carry each attachment's load and store ops and layouts, so a cached
-/// `VkRenderPass` is only reused by a pass with an equal description.
-struct RenderPassDescriptionVK {
-  std::optional<vk::AttachmentDescription> color0;
-  std::optional<vk::AttachmentDescription> color0_resolve;
-  std::map<size_t, vk::AttachmentDescription> colors;
-  std::map<size_t, vk::AttachmentDescription> resolves;
-  std::optional<vk::AttachmentDescription> depth_stencil;
+/// Everything a render pass is built from. These determine each attachment's
+/// load and store ops and layouts, so a cached `VkRenderPass` is only reused
+/// by a pass with an equal key.
+struct RenderPassKeyVK {
+  struct Attachment {
+    /// The color attachment's bind point. Unused for depth and stencil.
+    uint32_t index = 0u;
+    PixelFormat format = PixelFormat::kUnknown;
+    SampleCount sample_count = SampleCount::kCount1;
+    LoadAction load_action = LoadAction::kDontCare;
+    StoreAction store_action = StoreAction::kDontCare;
+    /// The layout before the pass. Only a loading pass starts from it, so it
+    /// is `eUndefined` otherwise.
+    vk::ImageLayout initial_layout = vk::ImageLayout::eUndefined;
 
-  bool operator==(const RenderPassDescriptionVK& other) const = default;
+    bool operator==(const Attachment& other) const = default;
+  };
+
+  enum class DepthStencilKind : uint8_t {
+    kNone,
+    kDepthStencil,
+    kStencil,
+  };
+
+  /// In bind point order. Building one for a single color attachment does not
+  /// allocate.
+  absl::InlinedVector<Attachment, 1> colors;
+  Attachment depth_stencil;
+  DepthStencilKind depth_stencil_kind = DepthStencilKind::kNone;
+  bool is_swapchain = false;
+
+  bool operator==(const RenderPassKeyVK& other) const = default;
 };
 
 /// One image view held by a framebuffer, identified by the texture source and
@@ -198,29 +215,29 @@ class TextureSourceVK {
   ///
   /// This is only called when this texture is being used as the resolve (or
   /// non-MSAA color) target of a render pass. The render pass is cached under
-  /// `description` and the framebuffer under `attachments`, so each is only
+  /// `key` and the framebuffer under `attachments`, so each is only
   /// handed out again to a render pass it was made for.
   void SetCachedFrameData(const FramebufferAndRenderPass& data,
                           SampleCount sample_count,
                           uint32_t mip_level,
                           uint32_t slice,
-                          const RenderPassDescriptionVK& description,
+                          const RenderPassKeyVK& key,
                           const FramebufferAttachmentsVK& attachments);
 
   /// Retrieve a cached framebuffer and render pass for a render pass into the
   /// `(sample_count, mip_level, slice)` subresource of this texture.
   ///
-  /// The render pass is only returned if one was cached under an equal
-  /// `description`, and the framebuffer only if one was cached for the same
-  /// `attachments`. Either may be null on its own. A framebuffer can be used
-  /// with any render pass whose description differs only in load and store
-  /// ops and layouts, since those passes are compatible. What is returned
+  /// The render pass is only returned if one was cached under an equal `key`,
+  /// and the framebuffer only if one was cached for the same `attachments`.
+  /// Either may be null on its own. A framebuffer can be used with any render
+  /// pass whose key differs only in load and store ops and layouts, since
+  /// those passes are compatible. What is returned
   /// becomes the most recently used entry.
   FramebufferAndRenderPass GetCachedFrameData(
       SampleCount sample_count,
       uint32_t mip_level,
       uint32_t slice,
-      const RenderPassDescriptionVK& description,
+      const RenderPassKeyVK& key,
       const FramebufferAttachmentsVK& attachments);
 
   /// Retrieve the framebuffer and render pass most recently stored for the
@@ -250,7 +267,7 @@ class TextureSourceVK {
   static constexpr size_t kMaxCachedPerSubresource = 8u;
 
   struct CachedRenderPass {
-    RenderPassDescriptionVK description;
+    RenderPassKeyVK key;
     SharedHandleVK<vk::RenderPass> render_pass;
   };
 

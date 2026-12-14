@@ -219,9 +219,9 @@ void TextureVK::SetCachedFrameData(
     SampleCount sample_count,
     uint32_t mip_level,
     uint32_t slice,
-    const RenderPassDescriptionVK& description,
+    const RenderPassKeyVK& key,
     const FramebufferAttachmentsVK& attachments) {
-  source_->SetCachedFrameData(data, sample_count, mip_level, slice, description,
+  source_->SetCachedFrameData(data, sample_count, mip_level, slice, key,
                               attachments);
 }
 
@@ -229,10 +229,10 @@ FramebufferAndRenderPass TextureVK::GetCachedFrameData(
     SampleCount sample_count,
     uint32_t mip_level,
     uint32_t slice,
-    const RenderPassDescriptionVK& description,
+    const RenderPassKeyVK& key,
     const FramebufferAttachmentsVK& attachments) {
-  return source_->GetCachedFrameData(sample_count, mip_level, slice,
-                                     description, attachments);
+  return source_->GetCachedFrameData(sample_count, mip_level, slice, key,
+                                     attachments);
 }
 
 FramebufferAndRenderPass TextureVK::GetCachedFrameData(SampleCount sample_count,

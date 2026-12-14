@@ -136,7 +136,7 @@ void TextureSourceVK::SetCachedFrameData(
     SampleCount sample_count,
     uint32_t mip_level,
     uint32_t slice,
-    const RenderPassDescriptionVK& description,
+    const RenderPassKeyVK& key,
     const FramebufferAttachmentsVK& attachments) {
   CachedFrameDataEntry* entry = FindFrameData(sample_count, mip_level, slice);
   if (!entry) {
@@ -148,11 +148,8 @@ void TextureSourceVK::SetCachedFrameData(
   if (data.render_pass) {
     StoreMostRecent(
         entry->render_passes,
-        CachedRenderPass{.description = description,
-                         .render_pass = data.render_pass},
-        [&description](const CachedRenderPass& cached) {
-          return cached.description == description;
-        },
+        CachedRenderPass{.key = key, .render_pass = data.render_pass},
+        [&key](const CachedRenderPass& cached) { return cached.key == key; },
         kMaxCachedPerSubresource);
   }
 
@@ -172,7 +169,7 @@ FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
     SampleCount sample_count,
     uint32_t mip_level,
     uint32_t slice,
-    const RenderPassDescriptionVK& description,
+    const RenderPassKeyVK& key,
     const FramebufferAttachmentsVK& attachments) {
   FramebufferAndRenderPass result;
   CachedFrameDataEntry* entry = FindFrameData(sample_count, mip_level, slice);
@@ -180,8 +177,8 @@ FramebufferAndRenderPass TextureSourceVK::GetCachedFrameData(
     return result;
   }
   if (const CachedRenderPass* cached = UseMostRecent(
-          entry->render_passes, [&description](const CachedRenderPass& cached) {
-            return cached.description == description;
+          entry->render_passes, [&key](const CachedRenderPass& cached) {
+            return cached.key == key;
           })) {
     result.render_pass = cached->render_pass;
   }
