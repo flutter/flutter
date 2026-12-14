@@ -389,6 +389,31 @@ TEST_F(FlAccessibleNodeTest, GetRole) {
   EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_HEADER);
 }
 
+TEST_F(FlAccessibleNodeTest, LabelRole) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+  FlutterSemanticsFlags flags = {};
+  fl_accessible_node_set_flags(node, &flags);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_PANEL);
+
+  fl_accessible_node_set_name(node, "Hello");
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_LABEL);
+
+  // Nodes with children are containers.
+  g_autoptr(FlAccessibleNode) child = fl_accessible_node_new(engine, 123, 1);
+  g_autoptr(GPtrArray) children = g_ptr_array_new();
+  g_ptr_array_add(children, child);
+  fl_accessible_node_set_children(node, children);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_PANEL);
+}
+
+TEST_F(FlAccessibleNodeTest, ScrollPaneRole) {
+  g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
+  FlutterSemanticsFlags flags = {};
+  flags.has_implicit_scrolling = true;
+  fl_accessible_node_set_flags(node, &flags);
+  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(node)), ATK_ROLE_SCROLL_PANE);
+}
+
 // Checks the heading level is exposed as a role and "level" attribute.
 TEST_F(FlAccessibleNodeTest, HeadingLevel) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
@@ -509,4 +534,19 @@ TEST_F(FlAccessibleNodeTest, SurvivesParentDestruction) {
   gint x = 0, y = 0, width = 0, height = 0;
   atk_component_get_extents(ATK_COMPONENT(child), &x, &y, &width, &height,
                             ATK_XY_SCREEN);
+}
+
+TEST_F(FlAccessibleNodeTest, ParentCoordinatesDoNotAddAncestorOrigin) {
+  g_autoptr(FlAccessibleNode) parent = fl_accessible_node_new(engine, 456, 0);
+  g_autoptr(FlAccessibleNode) child = fl_accessible_node_new(engine, 456, 1);
+  fl_accessible_node_set_extents(parent, 70, 90, 300, 200);
+  fl_accessible_node_set_extents(child, 11, 13, 60, 40);
+  fl_accessible_node_set_parent(child, ATK_OBJECT(parent), 0);
+  gint x, y, width, height;
+  atk_component_get_extents(ATK_COMPONENT(child), &x, &y, &width, &height,
+                            ATK_XY_PARENT);
+  EXPECT_EQ(x, 11);
+  EXPECT_EQ(y, 13);
+  EXPECT_EQ(width, 60);
+  EXPECT_EQ(height, 40);
 }

@@ -834,7 +834,8 @@ CGRect ConvertRectToGlobal(SemanticsObject* reference, CGRect local_rect) {
     return;
   }
   if (self.node.HasAction(flutter::SemanticsAction::kIncrease)) {
-    self.node.value = self.node.increasedValue;
+    // self.node is returned by value. Update the internal value.
+    _node.value = _node.increasedValue;
     bridge->DispatchSemanticsAction(self.uid, flutter::SemanticsAction::kIncrease);
   }
 }
@@ -845,7 +846,8 @@ CGRect ConvertRectToGlobal(SemanticsObject* reference, CGRect local_rect) {
     return;
   }
   if (self.node.HasAction(flutter::SemanticsAction::kDecrease)) {
-    self.node.value = self.node.decreasedValue;
+    // self.node is returned by value. Update the internal value.
+    _node.value = _node.decreasedValue;
     bridge->DispatchSemanticsAction(self.uid, flutter::SemanticsAction::kDecrease);
   }
 }

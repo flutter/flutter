@@ -36,6 +36,7 @@ import 'package:test/fake.dart';
 import 'package:vm_service/vm_service.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fake_vm_services.dart';
@@ -106,7 +107,7 @@ void main() {
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testWrapper: FakePackageTest(),
       ),
     );
@@ -126,7 +127,7 @@ void main() {
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testWrapper: fakePackageTest,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -159,7 +160,7 @@ dev_dependencies:
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testWrapper: fakePackageTest,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -183,7 +184,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testWrapper: fakePackageTest,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -211,7 +212,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testWrapper: fakePackageTest,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -238,7 +239,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testWrapper: fakePackageTest,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -261,7 +262,7 @@ dev_dependencies:
             platform: toolContext.platform,
           ),
           templateRenderer: const MustacheTemplateRenderer(),
-          toolContext: toolContext,
+          context: TestFlutterCommandContext(toolContext: toolContext),
           testWrapper: fakePackageTest,
         );
         final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -291,6 +292,46 @@ dev_dependencies:
     );
   });
 
+  test('passes -n and -N through to package:test as --name and --plain-name', () async {
+    final fakePackageTest = FakePackageTest();
+    final testCommand = TestCommand(
+      assetBundleFactory: AssetBundleFactory.defaultInstance(
+        fileSystem: fs,
+        flutterRoot: '',
+        logger: logger,
+        platform: toolContext.platform,
+      ),
+      templateRenderer: const MustacheTemplateRenderer(),
+      context: TestFlutterCommandContext(toolContext: toolContext),
+      testWrapper: fakePackageTest,
+    );
+    final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
+
+    await commandRunner.run(const <String>[
+      'test',
+      '--no-pub',
+      '-n',
+      'foo.*',
+      '-nbar',
+      '-N',
+      'baz',
+      '-Nqux',
+    ]);
+    expect(
+      fakePackageTest.lastArgs,
+      containsAllInOrder(<String>[
+        '--name',
+        'foo.*',
+        '--name',
+        'bar',
+        '--plain-name',
+        'baz',
+        '--plain-name',
+        'qux',
+      ]),
+    );
+  });
+
   group('--reporter/-r', () {
     String? passedReporter(List<String> args) {
       final int i = args.indexOf('-r');
@@ -313,7 +354,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testWrapper: fakePackageTest,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -350,7 +391,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testWrapper: fakePackageTest,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -371,7 +412,7 @@ dev_dependencies:
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testWrapper: fakePackageTest,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -426,7 +467,7 @@ dev_dependencies:
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -519,7 +560,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -576,7 +617,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -603,7 +644,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -636,7 +677,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testWrapper: fakePackageTest,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -662,7 +703,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testWrapper: fakePackageTest,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -684,7 +725,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testWrapper: fakePackageTest,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -708,7 +749,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -746,7 +787,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -778,7 +819,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -800,7 +841,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
       verbose: true,
     );
@@ -833,7 +874,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -857,7 +898,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testWrapper: fakePackageTest,
     );
     final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
@@ -883,7 +924,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testWrapper: fakePackageTest,
     );
     final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
@@ -915,7 +956,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testWrapper: fakePackageTest,
       );
       final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
@@ -941,7 +982,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testWrapper: fakePackageTest,
       );
       final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
@@ -967,7 +1008,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testWrapper: fakePackageTest,
       );
       final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
@@ -997,7 +1038,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testWrapper: fakePackageTest,
       );
       final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
@@ -1027,7 +1068,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testWrapper: fakePackageTest,
       );
       final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
@@ -1057,7 +1098,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1086,7 +1127,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1107,7 +1148,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1128,7 +1169,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1154,7 +1195,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
@@ -1184,7 +1225,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
@@ -1210,7 +1251,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
@@ -1235,7 +1276,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
@@ -1264,7 +1305,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = TestFlutterCommandRunner(
@@ -1296,7 +1337,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1336,7 +1377,7 @@ dev_dependencies:
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1385,7 +1426,7 @@ dev_dependencies:
         platform: platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: testToolContext,
+      context: TestFlutterCommandContext(toolContext: testToolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1423,7 +1464,7 @@ dev_dependencies:
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1464,7 +1505,7 @@ dev_dependencies:
         platform: platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: testToolContext,
+      context: TestFlutterCommandContext(toolContext: testToolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1512,7 +1553,7 @@ dev_dependencies:
         platform: platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: testToolContext,
+      context: TestFlutterCommandContext(toolContext: testToolContext),
       testRunner: testRunner,
       nativeAssetsBuilder: nativeAssetsBuilder,
     );
@@ -1572,7 +1613,7 @@ dev_dependencies:
         platform: platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: testToolContext,
+      context: TestFlutterCommandContext(toolContext: testToolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1666,11 +1707,13 @@ dev_dependencies:
           platform: windowsPlatform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: FakeToolContext(
-          fs: errorHandlingFs,
-          logger: logger,
-          platform: windowsPlatform,
-          processManager: FakeProcessManager.empty(),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(
+            fs: errorHandlingFs,
+            logger: logger,
+            platform: windowsPlatform,
+            processManager: FakeProcessManager.empty(),
+          ),
         ),
         testRunner: FakeFlutterTestRunner(0),
         nativeAssetsBuilder: nativeAssetsBuilder,
@@ -1696,7 +1739,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1722,7 +1765,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1754,7 +1797,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: testToolContext,
+        context: TestFlutterCommandContext(toolContext: testToolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1782,7 +1825,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1802,7 +1845,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1822,7 +1865,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1842,7 +1885,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1867,7 +1910,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1887,7 +1930,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1907,7 +1950,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1927,7 +1970,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1947,7 +1990,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1967,7 +2010,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -1987,7 +2030,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -2012,7 +2055,7 @@ dev_dependencies:
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         testRunner: testRunner,
       );
       final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -2068,7 +2111,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testWrapper: fakePackageTest,
       testRunner: testRunner,
     );
@@ -2092,7 +2135,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -2114,7 +2157,7 @@ resolution: workspace
         platform: toolContext.platform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: toolContext,
+      context: TestFlutterCommandContext(toolContext: toolContext),
       testRunner: testRunner,
     );
     final CommandRunner<void> commandRunner = createTestCommandRunner(testCommand);
@@ -2152,11 +2195,13 @@ resolution: workspace
         platform: windowsPlatform,
       ),
       templateRenderer: const MustacheTemplateRenderer(),
-      toolContext: FakeToolContext(
-        fs: windowsFs,
-        logger: BufferLogger.test(),
-        platform: windowsPlatform,
-        processManager: windowsProcessManager,
+      context: TestFlutterCommandContext(
+        toolContext: FakeToolContext(
+          fs: windowsFs,
+          logger: BufferLogger.test(),
+          platform: windowsPlatform,
+          processManager: windowsProcessManager,
+        ),
       ),
       testWrapper: fakePackageTest,
     );
@@ -2278,7 +2323,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
       );
 
       expect(defaultCommand.argParser.options['track-widget-creation']!.hide, isFalse);
@@ -2322,7 +2367,7 @@ resolution: workspace
           platform: toolContext.platform,
         ),
         templateRenderer: const MustacheTemplateRenderer(),
-        toolContext: toolContext,
+        context: TestFlutterCommandContext(toolContext: toolContext),
         verboseHelp: true,
       );
       final hiddenInVerboseMode = <String>{
@@ -2332,6 +2377,235 @@ resolution: workspace
       expect(hiddenInVerboseMode, isEmpty);
     });
   });
+
+  group('AppleDouble and non-UTF-8 test file handling', () {
+    // AppleDouble v2 header: magic number (0x00051607), version 2 (0x00020000),
+    // followed by invalid UTF-8 bytes (0xFF, 0xFE, 0x80, 0xC0).
+    const appleDoubleBytes = <int>[
+      0x00,
+      0x05,
+      0x16,
+      0x07,
+      0x00,
+      0x02,
+      0x00,
+      0x00,
+      0xFF,
+      0xFE,
+      0x80,
+      0xC0,
+    ];
+    // UTF-16 LE byte order mark (0xFF, 0xFE) followed by UTF-16 LE encoded "vo".
+    const invalidUtf8Bytes = <int>[0xFF, 0xFE, 0x76, 0x00, 0x6F, 0x00];
+
+    TestCommand createTestCommand(
+      MemoryFileSystem fileSystem,
+      FakeFlutterTestRunner testRunner, {
+      Platform? platform,
+    }) {
+      final Platform resolvedPlatform = platform ?? FakePlatform();
+      final testLogger = BufferLogger.test();
+      return TestCommand(
+        assetBundleFactory: AssetBundleFactory.defaultInstance(
+          fileSystem: fileSystem,
+          flutterRoot: '',
+          logger: testLogger,
+          platform: resolvedPlatform,
+        ),
+        templateRenderer: const MustacheTemplateRenderer(),
+        context: TestFlutterCommandContext(
+          toolContext: FakeToolContext(
+            fs: fileSystem,
+            logger: testLogger,
+            platform: resolvedPlatform,
+            processManager: FakeProcessManager.empty(),
+          ),
+        ),
+        testRunner: testRunner,
+      );
+    }
+
+    Directory setUpPackage(MemoryFileSystem fileSystem) {
+      final Directory package = fileSystem.currentDirectory.childDirectory('package')
+        ..createSync(recursive: true);
+      package.childFile('pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(_pubspecContents);
+      writePackageConfigFiles(
+        directory: package,
+        packages: <String, String>{
+          'test_api': 'file:///path/to/pubcache/.pub-cache/hosted/pub.dartlang.org/test_api-0.2.19',
+          'integration_test': 'file:///path/to/flutter/packages/integration_test',
+        },
+        mainLibName: 'my_app',
+        devDependencies: <String>['test_api', 'integration_test'],
+      );
+      fileSystem.currentDirectory = package.path;
+      return package;
+    }
+
+    test('ignores AppleDouble sidecar files during default test directory discovery', () async {
+      final fileSystem = MemoryFileSystem.test();
+      final Directory testDir = setUpPackage(fileSystem).childDirectory('test');
+      final File validTest = testDir.childFile('some_test.dart')..createSync(recursive: true);
+      final File leadingUnderscoreTest = testDir.childFile('_helper_test.dart')
+        ..createSync(recursive: true);
+      testDir.childFile('._some_test.dart')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(appleDoubleBytes);
+      testDir.childDirectory('nested').childFile('._nested_test.dart')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(appleDoubleBytes);
+
+      final testRunner = FakeFlutterTestRunner(0);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(
+        createTestCommand(fileSystem, testRunner),
+      );
+
+      await commandRunner.run(const <String>['test', '--no-pub', '--no-test-assets']);
+
+      expect(
+        testRunner.lastTestFiles,
+        unorderedEquals(<Uri>[Uri.file(validTest.path), Uri.file(leadingUnderscoreTest.path)]),
+      );
+    });
+
+    test('throws ToolExit when test directory contains only AppleDouble sidecar files', () async {
+      final fileSystem = MemoryFileSystem.test();
+      final Directory testDir = setUpPackage(fileSystem).childDirectory('test');
+      testDir.childFile('._some_test.dart')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(appleDoubleBytes);
+
+      final testRunner = FakeFlutterTestRunner(0);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(
+        createTestCommand(fileSystem, testRunner),
+      );
+
+      await expectLater(
+        () => commandRunner.run(const <String>['test', '--no-pub', '--no-test-assets']),
+        throwsToolExit(message: 'Test directory "test" does not appear to contain any test files.'),
+      );
+      expect(testRunner.lastTestFiles, isNull);
+    });
+
+    test(
+      'throws ToolExit when an explicit directory argument contains only AppleDouble files',
+      () async {
+        final fileSystem = MemoryFileSystem.test();
+        final Directory package = setUpPackage(fileSystem);
+        final Directory subDir = package.childDirectory('test').childDirectory('empty_or_sidecars');
+        subDir.childFile('._some_test.dart')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(appleDoubleBytes);
+
+        final testRunner = FakeFlutterTestRunner(0);
+        final CommandRunner<void> commandRunner = createTestCommandRunner(
+          createTestCommand(fileSystem, testRunner),
+        );
+
+        await expectLater(
+          () => commandRunner.run(<String>['test', '--no-pub', '--no-test-assets', subDir.path]),
+          throwsToolExit(
+            message: 'Specified test directories do not appear to contain any test files.',
+          ),
+        );
+        expect(testRunner.lastTestFiles, isNull);
+      },
+    );
+
+    test('throws ToolExit when a discovered test file is not valid UTF-8', () async {
+      final fileSystem = MemoryFileSystem.test();
+      final Directory testDir = setUpPackage(fileSystem).childDirectory('test');
+      final File invalidFile = testDir.childFile('utf16_test.dart')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(invalidUtf8Bytes);
+
+      final testRunner = FakeFlutterTestRunner(0);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(
+        createTestCommand(fileSystem, testRunner),
+      );
+
+      await expectLater(
+        () => commandRunner.run(const <String>['test', '--no-pub', '--no-test-assets']),
+        throwsToolExit(message: 'Failed to read test file "${invalidFile.path}"'),
+      );
+      expect(testRunner.lastTestFiles, isNull);
+    });
+
+    test('throws ToolExit when an explicit test file with query parameters is not valid UTF-8 on Windows', () async {
+      final fileSystem = MemoryFileSystem.test(style: FileSystemStyle.windows);
+      final Directory testDir = setUpPackage(fileSystem).childDirectory('test');
+      final File invalidFile = testDir.childFile('binary_test.dart')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(invalidUtf8Bytes);
+
+      final testRunner = FakeFlutterTestRunner(0);
+      final CommandRunner<void> commandRunner = createTestCommandRunner(
+        createTestCommand(
+          fileSystem,
+          testRunner,
+          platform: FakePlatform(operatingSystem: 'windows'),
+        ),
+      );
+
+      await expectLater(
+        () => commandRunner.run(const <String>[
+          'test',
+          '--no-pub',
+          '--no-test-assets',
+          r'test\binary_test.dart?line=1',
+        ]),
+        throwsToolExit(message: 'Failed to read test file "${invalidFile.path}"'),
+      );
+      expect(testRunner.lastTestFiles, isNull);
+    });
+
+    test(
+      'throws ToolExit without UTF-8 hint when reading a test file fails with an OS error',
+      () async {
+        late String unreadableTestPath;
+        var failReads = false;
+        final fileSystem = MemoryFileSystem.test(
+          opHandle: (String context, FileSystemOp operation) {
+            if (failReads && operation == FileSystemOp.read && context == unreadableTestPath) {
+              throw FileSystemException(
+                'Cannot read file',
+                context,
+                const OSError('Input/output error', 5),
+              );
+            }
+          },
+        );
+        final Directory testDir = setUpPackage(fileSystem).childDirectory('test');
+        final File unreadableFile = testDir.childFile('io_error_test.dart')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('void main() {}');
+        unreadableTestPath = unreadableFile.path;
+        failReads = true;
+
+        final testRunner = FakeFlutterTestRunner(0);
+        final CommandRunner<void> commandRunner = createTestCommandRunner(
+          createTestCommand(fileSystem, testRunner),
+        );
+
+        await expectLater(
+          () => commandRunner.run(const <String>['test', '--no-pub', '--no-test-assets']),
+          throwsA(
+            isA<ToolExit>().having(
+              (ToolExit error) => error.message,
+              'message',
+              allOf(
+                contains('Failed to read test file "${unreadableFile.path}": Input/output error.'),
+                isNot(contains('UTF-8')),
+              ),
+            ),
+          ),
+        );
+        expect(testRunner.lastTestFiles, isNull);
+      },
+    );
+  });
 }
 
 class FakeFlutterTestRunner extends Fake implements FlutterTestRunner {
@@ -2339,6 +2613,7 @@ class FakeFlutterTestRunner extends Fake implements FlutterTestRunner {
 
   int exitCode;
   Duration? leastRunTime;
+  List<Uri>? lastTestFiles;
   TestExecutionSpecification? lastExecutionSpec;
   bool? get lastEnableVmServiceValue => lastExecutionSpec?.enableVmService;
   DebuggingOptions get lastDebuggingOptionsValue => lastExecutionSpec!.debuggingOptions;
@@ -2354,6 +2629,7 @@ class FakeFlutterTestRunner extends Fake implements FlutterTestRunner {
     List<Uri> testFiles,
     TestExecutionSpecification spec,
   ) async {
+    lastTestFiles = testFiles;
     lastExecutionSpec = spec;
 
     if (leastRunTime != null) {
