@@ -119,29 +119,32 @@ void main() {
       final bundleDir = Directory('${tempDir.path}/dir_bundle.app')..createSync();
       final service = LinuxDeviceService();
 
+      Matcher throwsDomainError(String message) => throwsA(
+        isA<ToolExtensionException>()
+            .having(
+              (ToolExtensionException e) => e.code,
+              'code',
+              ToolExtensionException.domainErrorCode,
+            )
+            .having((ToolExtensionException e) => e.message, 'message', message),
+      );
+
       final Uri missingBundleUri = tempDir.uri.resolve('missing_bundle');
       await expectLater(
         service.installApp(
           bundleUri: missingBundleUri,
           deviceId: LinuxDeviceService.customLinuxDeviceId,
         ),
-        throwsA(
-          isA<ToolExtensionException>()
-              .having(
-                (ToolExtensionException e) => e.code,
-                'code',
-                ToolExtensionException.domainErrorCode,
-              )
-              .having(
-                (ToolExtensionException e) => e.message,
-                'message',
-                'Application bundle does not exist: ${missingBundleUri.toFilePath()}',
-              ),
-        ),
+        throwsDomainError('Application bundle does not exist: ${missingBundleUri.toFilePath()}'),
+      );
+      final Uri uncUri = Uri.parse('file://server/share/app_bundle');
+      await expectLater(
+        service.installApp(bundleUri: uncUri, deviceId: LinuxDeviceService.customLinuxDeviceId),
+        throwsDomainError('Invalid application bundle URI: $uncUri'),
       );
       await expectLater(
         service.installApp(bundleUri: bundleFile.uri, deviceId: 'unknown_device'),
-        throwsUnsupportedError,
+        throwsDomainError('Unknown device "unknown_device".'),
       );
       await service.installApp(
         bundleUri: bundleFile.uri,
@@ -163,7 +166,7 @@ void main() {
       );
       await expectLater(
         service.isAppInstalled(appId: 'test_app', deviceId: 'unknown_device'),
-        throwsUnsupportedError,
+        throwsDomainError('Unknown device "unknown_device".'),
       );
 
       await service.uninstallApp(
@@ -172,7 +175,7 @@ void main() {
       );
       await expectLater(
         service.uninstallApp(appId: 'test_app', deviceId: 'unknown_device'),
-        throwsUnsupportedError,
+        throwsDomainError('Unknown device "unknown_device".'),
       );
     });
 

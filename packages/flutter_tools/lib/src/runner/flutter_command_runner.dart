@@ -427,6 +427,9 @@ class FlutterCommandRunner extends CommandRunner<void> {
     }
 
     _machineFlagPresentInAnyCliArg = args.contains('--${FlutterGlobalOptions.kMachineFlag}');
+    if (_machineFlagPresentInAnyCliArg) {
+      _context.extensionManager.enableMachineMode();
+    }
     await _initializeDynamicOptions(args);
     await super.run(args);
     if (exitWithCodeOne) {

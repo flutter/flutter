@@ -1243,7 +1243,7 @@ void _canvasTests() {
     final EngineImage image = await createImageFromBytes(kTransparentImage);
     canvas.drawImageNine(
       (image.backendImage as CkImageDelegate).skImage,
-      Float32List.fromList(<double>[0, 0, 1, 1]),
+      Int32List.fromList(<int>[0, 0, 1, 1]),
       Float32List.fromList(<double>[0, 0, 1, 1]),
       canvasKit.FilterMode.Linear,
       SkPaint(),

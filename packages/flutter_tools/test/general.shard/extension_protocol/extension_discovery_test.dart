@@ -21,6 +21,7 @@ import 'package:flutter_tools/src/experimental/extension_kernel_compiler.dart';
 import 'package:flutter_tools/src/experimental/project_extension_finder.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
+import 'package:json_rpc_2/error_code.dart' as error_code;
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:package_config/package_config.dart';
 import 'package:stream_channel/isolate_channel.dart';
@@ -287,6 +288,10 @@ final class _ProtocolHardeningService extends ToolExtensionService {
       },
       'callProcessExit': (Map<String, Object?> _) {
         io.exit(42);
+      },
+      'returnNonStringKeyMap': (Map<String, Object?> _) => const <Object?, Object?>{
+        1: 'a',
+        null: 'b',
       },
       'invokeHostRpc': (Map<String, Object?> params) async {
         final method = params['method']! as String;
@@ -1392,6 +1397,29 @@ void main() {
           expect(logger.errorText, isEmpty);
         },
       );
+
+      test('rejects non-Map<String, Object?> params with INVALID_PARAMS and survives non-String-key responses', () async {
+        for (final invalidParams in const <Object>[
+          <Object?>[1, 2],
+          <Object?, Object?>{1: 'a'},
+        ]) {
+          await expectLater(
+            connection.sendRequest('hardening.throwUserError', params: invalidParams),
+            throwsA(
+              isA<json_rpc.RpcException>().having(
+                (json_rpc.RpcException e) => e.code,
+                'code',
+                error_code.INVALID_PARAMS,
+              ),
+            ),
+          );
+        }
+
+        final Object? response = await connection.sendRequest('hardening.returnNonStringKeyMap');
+        expect(response, const <Object?, Object?>{1: 'a', null: 'b'});
+        expect(connection.isDisposed, isFalse);
+        expect(logger.errorText, isEmpty);
+      });
     });
 
     test('registerRequestHandler throws StateError after dispose', () async {
