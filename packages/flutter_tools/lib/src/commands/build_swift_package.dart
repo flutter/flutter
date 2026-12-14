@@ -15,6 +15,7 @@ import '../base/fingerprint.dart';
 import '../base/io.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
+import '../base/process.dart';
 import '../base/template.dart';
 import '../base/version.dart';
 import '../build_info.dart';
@@ -22,6 +23,7 @@ import '../build_system/build_system.dart';
 import '../build_system/targets/ios.dart';
 import '../build_system/targets/macos.dart';
 import '../cache.dart';
+import '../context/apple_context.dart';
 import '../context/tool_context.dart';
 import '../convert.dart';
 import '../darwin/darwin.dart';
@@ -40,6 +42,16 @@ import '../template.dart';
 import '../version.dart';
 import 'build.dart';
 import 'darwin_add_to_app.dart';
+
+/// Dependencies required by [BuildSwiftPackage].
+abstract interface class BuildSwiftPackageContext
+    implements
+        AppleContextProvider,
+        ArtifactsProvider,
+        BuildSystemProvider,
+        ProcessManagerProvider,
+        PubAndToolingCommandContext,
+        XcodeProvider {}
 
 const String _kFileAnIssue =
     'Please file an issue at https://github.com/flutter/flutter/issues/new/choose';
@@ -60,19 +72,8 @@ const List<String> _kSupportedPlatforms = ['ios', 'macos'];
 const String _kCodesignIdentityFile = '.codesign_identity';
 
 /// Create a swift package that can be used to embed a Flutter app inside a native iOS or macOS app.
-class BuildSwiftPackage extends BuildSubCommand {
-  BuildSwiftPackage({
-    required this._analytics,
-    required this._buildSystem,
-    required this._cocoaPods,
-    required this._codesign,
-    required this._featureFlags,
-    required this._templatePathProvider,
-    required this._templateRenderer,
-    required super.toolContext,
-    required super.verboseHelp,
-    required this._xcode,
-  }) : super(logger: toolContext.logger) {
+class BuildSwiftPackage extends BuildSubCommand<BuildSwiftPackageContext> {
+  BuildSwiftPackage({required this._codesign, required super.context, required super.verboseHelp}) {
     registerOptionBundle(const DarwinAddToAppOptionsBundle());
     argParser.addDescriptors(const <OptionDescriptor<Object?>>[
       BuildInfoOptions.flavor,
@@ -114,17 +115,10 @@ class BuildSwiftPackage extends BuildSubCommand {
 
   static const availableBuildModes = <BuildMode>[.debug, .profile, .release];
 
-  final BuildSystem _buildSystem;
-  final Xcode? _xcode;
-  final Analytics _analytics;
-  final TemplatePathProvider _templatePathProvider;
-  final TemplateRenderer _templateRenderer;
-  final FeatureFlags _featureFlags;
   final DarwinAddToAppCodesigning _codesign;
-  final CocoaPods _cocoaPods;
 
   @override
-  bool get supported => toolContext.platform.isMacOS;
+  bool get supported => context.platform.isMacOS;
 
   FlutterDarwinPlatform get _targetPlatform {
     final String platformString = getValue(_platformOption);
@@ -161,8 +155,8 @@ class BuildSwiftPackage extends BuildSubCommand {
     await super.validateCommand();
     _validateTargetPlatform();
     _validateFeatureFlags();
-    final Xcode? xcode = _xcode;
-    if (xcode == null || !xcode.isInstalled) {
+    final Xcode xcode = context.xcode;
+    if (!xcode.isInstalled) {
       throwToolExit(
         'Flutter requires Xcode when using Swift Package Manager. Please ensure '
         'Xcode is installed.',
@@ -196,7 +190,7 @@ class BuildSwiftPackage extends BuildSubCommand {
   ///
   /// Throws a [ToolExit] if the flag is disabled.
   void _validateFeatureFlags() {
-    if (!_featureFlags.isSwiftPackageManagerEnabled) {
+    if (!context.featureFlags.isSwiftPackageManagerEnabled) {
       throwToolExit(
         'Swift Package Manager is disabled. Ensure it is enabled in your global config ("flutter '
         'config --enable-swift-package-manager") and is not disabled in your Flutter '
@@ -206,16 +200,16 @@ class BuildSwiftPackage extends BuildSubCommand {
   }
 
   late BuildSwiftPackageUtils utils = BuildSwiftPackageUtils(
-    analytics: _analytics,
-    buildSystem: _buildSystem,
-    cocoaPods: _cocoaPods,
-    featureFlags: _featureFlags,
-    flutterRoot: toolContext.cache.flutterRoot,
+    analytics: context.analytics,
+    buildSystem: context.buildSystem,
+    cocoaPods: context.cocoaPods,
+    featureFlags: context.featureFlags,
+    flutterRoot: context.cache.flutterRoot,
     project: project,
-    templatePathProvider: _templatePathProvider,
-    templateRenderer: _templateRenderer,
-    toolContext: toolContext,
-    xcode: _xcode!,
+    templateLocator: context.templateLocator,
+    templateRenderer: context.templateRenderer,
+    toolContext: context.toolContext,
+    xcode: context.xcode,
   );
   late final pluginRegistrant = FlutterPluginRegistrantSwiftPackage(
     targetPlatform: _targetPlatform,
@@ -253,7 +247,7 @@ class BuildSwiftPackage extends BuildSubCommand {
 
   @override
   Future<FlutterCommandResult> runCommand() async {
-    final FileSystem fs = toolContext.fs;
+    final FileSystem fs = context.fs;
     final String outputArgument =
         getValue(_output) ??
         fs.path.join(fs.currentDirectory.path, 'build', _targetPlatform.name, 'SwiftPackages');
@@ -1961,7 +1955,7 @@ class FlutterNativeIntegrationSwiftPackage {
       fileSystem: fileSystem,
       templateManifest: null,
       logger: logger,
-      templatePathProvider: _utils.templatePathProvider,
+      templateLocator: _utils.templateLocator,
       templateRenderer: _utils.templateRenderer,
     );
     scriptsTemplate.render(scriptsDirectory, <String, Object>{
@@ -1987,7 +1981,7 @@ class FlutterNativeIntegrationSwiftPackage {
       fileSystem: fileSystem,
       templateManifest: null,
       logger: logger,
-      templatePathProvider: _utils.templatePathProvider,
+      templateLocator: _utils.templateLocator,
       templateRenderer: _utils.templateRenderer,
     );
     toolsTemplate.render(sourcesDirectory, <String, Object>{}, printStatusWhenWriting: false);
@@ -2003,7 +1997,7 @@ class FlutterNativeIntegrationSwiftPackage {
       fileSystem: fileSystem,
       templateManifest: null,
       logger: logger,
-      templatePathProvider: _utils.templatePathProvider,
+      templateLocator: _utils.templateLocator,
       templateRenderer: _utils.templateRenderer,
     );
 
@@ -2025,7 +2019,7 @@ class FlutterNativeIntegrationSwiftPackage {
         fileSystem: fileSystem,
         templateManifest: null,
         logger: logger,
-        templatePathProvider: _utils.templatePathProvider,
+        templateLocator: _utils.templateLocator,
         templateRenderer: _utils.templateRenderer,
       );
       testsTemplate.render(testDirectory, <String, Object>{}, printStatusWhenWriting: false);
@@ -2183,7 +2177,7 @@ class BuildSwiftPackageUtils {
     required this.featureFlags,
     required this.flutterRoot,
     required this.project,
-    required this.templatePathProvider,
+    required this.templateLocator,
     required this.templateRenderer,
     required this.toolContext,
     required this.xcode,
@@ -2195,7 +2189,7 @@ class BuildSwiftPackageUtils {
   final FeatureFlags featureFlags;
   final String flutterRoot;
   final FlutterProject project;
-  final TemplatePathProvider templatePathProvider;
+  final TemplateLocator templateLocator;
   final TemplateRenderer templateRenderer;
   final ToolContext toolContext;
   final Xcode xcode;

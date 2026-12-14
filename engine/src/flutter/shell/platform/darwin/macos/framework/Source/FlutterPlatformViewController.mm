@@ -7,6 +7,9 @@
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterPlatformViewController.h"
 
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+
+FLUTTER_ASSERT_ARC
 
 @implementation FlutterPlatformViewController {
   // NSDictionary maps platform view type identifiers to FlutterPlatformViewFactories.
@@ -124,9 +127,17 @@
       NSObject<FlutterPlatformViewFactory>* factory = _platformViewFactories[viewType];
       if ([factory respondsToSelector:@selector(createArgsCodec)]) {
         NSObject<FlutterMessageCodec>* codec = [factory createArgsCodec];
-        if (codec != nil && args[@"params"] != nil) {
-          FlutterStandardTypedData* creationArgsData = args[@"params"];
-          creationArgs = [codec decode:creationArgsData.data];
+        id paramsArgument = args[@"params"];
+        if (codec != nil && paramsArgument != nil) {
+          // The framework sends the creation params encoded by the factory's codec, as typed data.
+          if (![paramsArgument isKindOfClass:[FlutterStandardTypedData class]]) {
+            result([FlutterError
+                errorWithCode:@"invalid_creation_params"
+                      message:@"'params' argument must be typed data to create a platform view."
+                      details:[NSString stringWithFormat:@"view id: '%lld'", viewId]]);
+            return;
+          }
+          creationArgs = [codec decode:((FlutterStandardTypedData*)paramsArgument).data];
         }
       }
       [self onCreateWithViewIdentifier:viewId

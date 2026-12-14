@@ -222,6 +222,72 @@ const float kFloatCompareEpsilon = 0.001;
   XCTAssertTrue(bridge->observations[0].action == flutter::SemanticsAction::kShowOnScreen);
 }
 
+- (void)testAccessibilityIncrementSetsIncreasedValue {
+  auto mock_bridge = std::make_unique<flutter::testing::MockAccessibilityBridge>();
+  fml::WeakPtrFactory<flutter::testing::MockAccessibilityBridge> factory(mock_bridge.get());
+  fml::WeakPtr<flutter::testing::MockAccessibilityBridge> bridge = factory.GetWeakPtr();
+  SemanticsObject* object = [[SemanticsObject alloc] initWithBridge:bridge uid:3];
+
+  flutter::SemanticsNode node;
+  node.id = 3;
+  node.actions = static_cast<int32_t>(flutter::SemanticsAction::kIncrease);
+  node.value = "50%";
+  node.increasedValue = "60%";
+  node.decreasedValue = "40%";
+  [object setSemanticsNode:&node];
+
+  [object accessibilityIncrement];
+
+  // The object has the increased value before the framework sends an update.
+  XCTAssertEqualObjects(object.accessibilityValue, @"60%");
+  XCTAssertTrue(bridge->observations.size() == 1);
+  XCTAssertTrue(bridge->observations[0].id == 3);
+  XCTAssertTrue(bridge->observations[0].action == flutter::SemanticsAction::kIncrease);
+}
+
+- (void)testAccessibilityDecrementSetsDecreasedValue {
+  auto mock_bridge = std::make_unique<flutter::testing::MockAccessibilityBridge>();
+  fml::WeakPtrFactory<flutter::testing::MockAccessibilityBridge> factory(mock_bridge.get());
+  fml::WeakPtr<flutter::testing::MockAccessibilityBridge> bridge = factory.GetWeakPtr();
+  SemanticsObject* object = [[SemanticsObject alloc] initWithBridge:bridge uid:3];
+
+  flutter::SemanticsNode node;
+  node.id = 3;
+  node.actions = static_cast<int32_t>(flutter::SemanticsAction::kDecrease);
+  node.value = "50%";
+  node.increasedValue = "60%";
+  node.decreasedValue = "40%";
+  [object setSemanticsNode:&node];
+
+  [object accessibilityDecrement];
+
+  // The object has the decreased value before the framework sends an update.
+  XCTAssertEqualObjects(object.accessibilityValue, @"40%");
+  XCTAssertTrue(bridge->observations.size() == 1);
+  XCTAssertTrue(bridge->observations[0].id == 3);
+  XCTAssertTrue(bridge->observations[0].action == flutter::SemanticsAction::kDecrease);
+}
+
+- (void)testAccessibilityIncrementAndDecrementDoNothingWithoutTheirActions {
+  auto mock_bridge = std::make_unique<flutter::testing::MockAccessibilityBridge>();
+  fml::WeakPtrFactory<flutter::testing::MockAccessibilityBridge> factory(mock_bridge.get());
+  fml::WeakPtr<flutter::testing::MockAccessibilityBridge> bridge = factory.GetWeakPtr();
+  SemanticsObject* object = [[SemanticsObject alloc] initWithBridge:bridge uid:3];
+
+  flutter::SemanticsNode node;
+  node.id = 3;
+  node.value = "50%";
+  node.increasedValue = "60%";
+  node.decreasedValue = "40%";
+  [object setSemanticsNode:&node];
+
+  [object accessibilityIncrement];
+  [object accessibilityDecrement];
+
+  XCTAssertEqualObjects(object.accessibilityValue, @"50%");
+  XCTAssertTrue(bridge->observations.empty());
+}
+
 - (void)testFlutterScrollableSemanticsObjectIsNotAccessibilityElementWhenVoiceOverIsRunning {
   flutter::testing::MockAccessibilityBridge* mock = new flutter::testing::MockAccessibilityBridge();
   mock->isVoiceOverRunningValue = true;
@@ -1133,118 +1199,79 @@ const float kFloatCompareEpsilon = 0.001;
   [childObject accessibilityBridgeDidFinishUpdate];
 
   FlutterSemanticsScrollView* scrollView = [scrollable nativeAccessibility];
+  XCTAssertFalse(scrollable.isAccessibilityElement);
+  XCTAssertFalse(scrollView.isAccessibilityElement);
+  XCTAssertEqual(scrollable.accessibilityContainer, scrollView);
+  XCTAssertEqual(childObject.accessibilityContainer, scrollView);
+  XCTAssertEqual([scrollView accessibilityContainer], parentObject.accessibilityContainer);
+
   SemanticsObjectContainer* parentContainer =
       static_cast<SemanticsObjectContainer*>(parentObject.accessibilityContainer);
-  if (@available(iOS 27.0, *)) {
-    XCTAssertFalse(scrollable.isAccessibilityElement);
-    XCTAssertFalse(scrollView.isAccessibilityElement);
-    XCTAssertEqual(scrollable.accessibilityContainer, scrollView);
-    XCTAssertEqual(childObject.accessibilityContainer, scrollView);
-    XCTAssertEqual([scrollView accessibilityContainer], parentContainer);
+  XCTAssertEqual([parentContainer accessibilityElementAtIndex:1], scrollView);
+  XCTAssertEqual([parentContainer indexOfAccessibilityElement:scrollView], 1);
 
-    XCTAssertEqual([parentContainer accessibilityElementAtIndex:1], scrollView);
-    XCTAssertEqual([parentContainer indexOfAccessibilityElement:scrollView], 1);
+  XCTAssertEqual([scrollView accessibilityElementCount], 1);
+  XCTAssertEqual([scrollView accessibilityElementAtIndex:0], childObject);
+  XCTAssertNil([scrollView accessibilityElementAtIndex:-1]);
+  XCTAssertNil([scrollView accessibilityElementAtIndex:1]);
+  XCTAssertEqual([scrollView indexOfAccessibilityElement:childObject], 0);
+  XCTAssertEqual([scrollView indexOfAccessibilityElement:parentObject], NSNotFound);
 
-    XCTAssertEqual([scrollView accessibilityElementCount], 1);
-    XCTAssertEqual([scrollView accessibilityElementAtIndex:0], childObject);
-    XCTAssertNil([scrollView accessibilityElementAtIndex:-1]);
-    XCTAssertNil([scrollView accessibilityElementAtIndex:1]);
-    XCTAssertEqual([scrollView indexOfAccessibilityElement:childObject], 0);
-    XCTAssertEqual([scrollView indexOfAccessibilityElement:parentObject], NSNotFound);
+  // Off-screen (hidden) child still reports its non-empty accessibilityFrame,
+  // but cannot be focused via VoiceOver touch exploration (_accessibilityHitTest:withEvent:).
+  CGRect hiddenFrame = childObject.accessibilityFrame;
+  XCTAssertFalse(CGRectIsEmpty(hiddenFrame));
+  CGPoint offscreenPoint = CGPointMake(CGRectGetMidX(hiddenFrame), CGRectGetMidY(hiddenFrame));
+  XCTAssertNil([parentObject _accessibilityHitTest:offscreenPoint withEvent:nil]);
+  XCTAssertNil([parentContainer _accessibilityHitTest:offscreenPoint withEvent:nil]);
+  XCTAssertNil([scrollable _accessibilityHitTest:offscreenPoint withEvent:nil]);
+  XCTAssertNil([scrollView _accessibilityHitTest:offscreenPoint withEvent:nil]);
 
-    // Off-screen (hidden) child still reports its non-empty accessibilityFrame,
-    // but cannot be focused via VoiceOver touch exploration (_accessibilityHitTest:withEvent:).
-    CGRect hiddenFrame = childObject.accessibilityFrame;
-    XCTAssertFalse(CGRectIsEmpty(hiddenFrame));
-    CGPoint offscreenPoint = CGPointMake(CGRectGetMidX(hiddenFrame), CGRectGetMidY(hiddenFrame));
-    XCTAssertNil([parentObject _accessibilityHitTest:offscreenPoint withEvent:nil]);
-    XCTAssertNil([parentContainer _accessibilityHitTest:offscreenPoint withEvent:nil]);
-    XCTAssertNil([scrollable _accessibilityHitTest:offscreenPoint withEvent:nil]);
-    XCTAssertNil([scrollView _accessibilityHitTest:offscreenPoint withEvent:nil]);
+  // Even when a scroll child's rect is inside the scrollable's viewport, if it
+  // is marked hidden (e.g. obscured behind a pinned header or overlay), it must
+  // not be returned by _accessibilityHitTest:withEvent: (even if the scrollable
+  // itself has a label).
+  node.label = "scrollable label";
+  [scrollable setSemanticsNode:&node];
+  XCTAssertFalse(scrollable.isAccessibilityElement);
+  childNode.rect = SkRect::MakeXYWH(0, 50, 100, 50);
+  childNode.flags.isHidden = true;
+  [childObject setSemanticsNode:&childNode];
+  CGRect obscuredFrame = childObject.accessibilityFrame;
+  XCTAssertFalse(CGRectIsEmpty(obscuredFrame));
+  CGPoint inViewportPoint = CGPointMake(CGRectGetMidX(obscuredFrame), CGRectGetMidY(obscuredFrame));
+  XCTAssertNil([parentObject _accessibilityHitTest:inViewportPoint withEvent:nil]);
+  XCTAssertNil([parentContainer _accessibilityHitTest:inViewportPoint withEvent:nil]);
+  XCTAssertNil([scrollable _accessibilityHitTest:inViewportPoint withEvent:nil]);
+  XCTAssertNil([scrollView _accessibilityHitTest:inViewportPoint withEvent:nil]);
 
-    // Even when a scroll child's rect is inside the scrollable's viewport, if it
-    // is marked hidden (e.g. obscured behind a pinned header or overlay), it must
-    // not be returned by _accessibilityHitTest:withEvent: (even if the scrollable
-    // itself has a label).
-    node.label = "scrollable label";
-    [scrollable setSemanticsNode:&node];
-    XCTAssertFalse(scrollable.isAccessibilityElement);
-    childNode.rect = SkRect::MakeXYWH(0, 50, 100, 50);
-    childNode.flags.isHidden = true;
-    [childObject setSemanticsNode:&childNode];
-    CGRect obscuredFrame = childObject.accessibilityFrame;
-    XCTAssertFalse(CGRectIsEmpty(obscuredFrame));
-    CGPoint inViewportPoint =
-        CGPointMake(CGRectGetMidX(obscuredFrame), CGRectGetMidY(obscuredFrame));
-    XCTAssertNil([parentObject _accessibilityHitTest:inViewportPoint withEvent:nil]);
-    XCTAssertNil([parentContainer _accessibilityHitTest:inViewportPoint withEvent:nil]);
-    XCTAssertNil([scrollable _accessibilityHitTest:inViewportPoint withEvent:nil]);
-    XCTAssertNil([scrollView _accessibilityHitTest:inViewportPoint withEvent:nil]);
+  // Once the in-viewport child is no longer hidden, touch exploration hits it.
+  childNode.flags.isHidden = false;
+  [childObject setSemanticsNode:&childNode];
+  XCTAssertTrue(CGRectEqualToRect(obscuredFrame, childObject.accessibilityFrame));
+  XCTAssertEqual([parentObject _accessibilityHitTest:inViewportPoint withEvent:nil], childObject);
+  XCTAssertEqual([parentContainer _accessibilityHitTest:inViewportPoint withEvent:nil],
+                 childObject);
+  XCTAssertEqual([scrollable _accessibilityHitTest:inViewportPoint withEvent:nil], childObject);
+  XCTAssertEqual([scrollView _accessibilityHitTest:inViewportPoint withEvent:nil], childObject);
 
-    // Once the in-viewport child is no longer hidden, touch exploration hits it.
-    childNode.flags.isHidden = false;
-    [childObject setSemanticsNode:&childNode];
-    XCTAssertTrue(CGRectEqualToRect(obscuredFrame, childObject.accessibilityFrame));
-    XCTAssertEqual([parentObject _accessibilityHitTest:inViewportPoint withEvent:nil], childObject);
-    XCTAssertEqual([parentContainer _accessibilityHitTest:inViewportPoint withEvent:nil],
-                   childObject);
-    XCTAssertEqual([scrollable _accessibilityHitTest:inViewportPoint withEvent:nil], childObject);
-    XCTAssertEqual([scrollView _accessibilityHitTest:inViewportPoint withEvent:nil], childObject);
-
-    // When the scroll view has a non-zero origin within `bridgeView`, UIKit
-    // passes `point` to `FlutterSemanticsScrollView._accessibilityHitTest:withEvent:`
-    // in `scrollView` local coordinates, whereas `SemanticsObject` hit-testing
-    // expects `bridgeView` coordinates.
-    node.transform = SkM44::Translate(0, 60);
-    [scrollable setSemanticsNode:&node];
-    [scrollable accessibilityBridgeDidFinishUpdate];
-    CGRect translatedChildFrame = childObject.accessibilityFrame;
-    CGPoint pointInBridgeView =
-        CGPointMake(CGRectGetMidX(translatedChildFrame), CGRectGetMidY(translatedChildFrame));
-    CGPoint pointInScrollView = [scrollView convertPoint:pointInBridgeView fromView:mock->view()];
-    XCTAssertNotEqual(pointInScrollView.y, pointInBridgeView.y);
-    XCTAssertEqual([parentObject _accessibilityHitTest:pointInBridgeView withEvent:nil],
-                   childObject);
-    XCTAssertEqual([parentContainer _accessibilityHitTest:pointInBridgeView withEvent:nil],
-                   childObject);
-    XCTAssertEqual([scrollable _accessibilityHitTest:pointInBridgeView withEvent:nil], childObject);
-    XCTAssertEqual([scrollView _accessibilityHitTest:pointInScrollView withEvent:nil], childObject);
-  } else {
-    XCTAssertTrue(scrollable.isAccessibilityElement);
-    XCTAssertFalse(scrollView.isAccessibilityElement);
-    XCTAssertTrue(
-        [scrollable.accessibilityContainer isKindOfClass:[SemanticsObjectContainer class]]);
-    SemanticsObjectContainer* scrollableContainer =
-        static_cast<SemanticsObjectContainer*>(scrollable.accessibilityContainer);
-    XCTAssertEqual(childObject.accessibilityContainer, scrollableContainer);
-    XCTAssertEqual([scrollView accessibilityContainer], scrollableContainer);
-
-    XCTAssertEqual([parentContainer accessibilityElementAtIndex:1], scrollableContainer);
-    XCTAssertEqual([parentContainer indexOfAccessibilityElement:scrollableContainer], 1);
-
-    XCTAssertEqual([scrollView accessibilityElementCount], 1);
-    XCTAssertNil([scrollView accessibilityElementAtIndex:0]);
-    XCTAssertEqual([scrollView indexOfAccessibilityElement:childObject], NSNotFound);
-    XCTAssertEqual([scrollableContainer accessibilityElementCount], 2);
-    XCTAssertEqual([scrollableContainer accessibilityElementAtIndex:0], scrollView);
-    XCTAssertEqual([scrollableContainer accessibilityElementAtIndex:1], childObject);
-
-    // On iOS < 27, hidden children report an empty accessibilityFrame.
-    XCTAssertTrue(CGRectIsEmpty(childObject.accessibilityFrame));
-
-    childNode.rect = SkRect::MakeXYWH(0, 50, 100, 50);
-    childNode.flags.isHidden = true;
-    [childObject setSemanticsNode:&childNode];
-    XCTAssertTrue(CGRectIsEmpty(childObject.accessibilityFrame));
-
-    childNode.flags.isHidden = false;
-    [childObject setSemanticsNode:&childNode];
-    CGRect visibleFrame = childObject.accessibilityFrame;
-    XCTAssertFalse(CGRectIsEmpty(visibleFrame));
-    CGPoint inViewportPoint = CGPointMake(CGRectGetMidX(visibleFrame), CGRectGetMidY(visibleFrame));
-    XCTAssertEqual([parentObject _accessibilityHitTest:inViewportPoint withEvent:nil], childObject);
-    XCTAssertEqual([scrollable _accessibilityHitTest:inViewportPoint withEvent:nil], childObject);
-  }
+  // When the scroll view has a non-zero origin within `bridgeView`, UIKit
+  // passes `point` to `FlutterSemanticsScrollView._accessibilityHitTest:withEvent:`
+  // in `scrollView` local coordinates, whereas `SemanticsObject` hit-testing
+  // expects `bridgeView` coordinates.
+  node.transform = SkM44::Translate(0, 60);
+  [scrollable setSemanticsNode:&node];
+  [scrollable accessibilityBridgeDidFinishUpdate];
+  CGRect translatedChildFrame = childObject.accessibilityFrame;
+  CGPoint pointInBridgeView =
+      CGPointMake(CGRectGetMidX(translatedChildFrame), CGRectGetMidY(translatedChildFrame));
+  CGPoint pointInScrollView = [scrollView convertPoint:pointInBridgeView fromView:mock->view()];
+  XCTAssertNotEqual(pointInScrollView.y, pointInBridgeView.y);
+  XCTAssertEqual([parentObject _accessibilityHitTest:pointInBridgeView withEvent:nil], childObject);
+  XCTAssertEqual([parentContainer _accessibilityHitTest:pointInBridgeView withEvent:nil],
+                 childObject);
+  XCTAssertEqual([scrollable _accessibilityHitTest:pointInBridgeView withEvent:nil], childObject);
+  XCTAssertEqual([scrollView _accessibilityHitTest:pointInScrollView withEvent:nil], childObject);
 }
 
 - (void)testRootFlutterScrollableSemanticsObjectWithChildren {
@@ -1282,25 +1309,11 @@ const float kFloatCompareEpsilon = 0.001;
   [childObject accessibilityBridgeDidFinishUpdate];
 
   FlutterSemanticsScrollView* scrollView = [rootScrollable nativeAccessibility];
-  if (@available(iOS 27.0, *)) {
-    XCTAssertEqual(rootScrollable.accessibilityContainer, scrollView);
-    XCTAssertEqual([scrollView accessibilityContainer], mock->view());
-    XCTAssertEqual(childObject.accessibilityContainer, scrollView);
-    XCTAssertEqual([scrollView accessibilityElementCount], 1);
-    XCTAssertEqual([scrollView accessibilityElementAtIndex:0], childObject);
-  } else {
-    XCTAssertTrue(
-        [rootScrollable.accessibilityContainer isKindOfClass:[SemanticsObjectContainer class]]);
-    SemanticsObjectContainer* container =
-        static_cast<SemanticsObjectContainer*>(rootScrollable.accessibilityContainer);
-    XCTAssertEqual(container.accessibilityContainer, mock->view());
-    XCTAssertEqual([scrollView accessibilityContainer], container);
-    XCTAssertEqual(childObject.accessibilityContainer, container);
-    XCTAssertEqual([scrollView accessibilityElementCount], 1);
-    XCTAssertEqual([container accessibilityElementCount], 2);
-    XCTAssertEqual([container accessibilityElementAtIndex:0], scrollView);
-    XCTAssertEqual([container accessibilityElementAtIndex:1], childObject);
-  }
+  XCTAssertEqual(rootScrollable.accessibilityContainer, scrollView);
+  XCTAssertEqual([scrollView accessibilityContainer], mock->view());
+  XCTAssertEqual(childObject.accessibilityContainer, scrollView);
+  XCTAssertEqual([scrollView accessibilityElementCount], 1);
+  XCTAssertEqual([scrollView accessibilityElementAtIndex:0], childObject);
 }
 
 - (void)testFlutterScrollableSemanticsObjectNoScrollBarOrContentInsets {
@@ -1617,17 +1630,10 @@ const float kFloatCompareEpsilon = 0.001;
     [object3 accessibilityBridgeDidFinishUpdate];
 
     // Returns the correct container if the bridge is alive.
-    if (@available(iOS 27.0, *)) {
-      XCTAssertEqual(scrollable.accessibilityContainer, scrollable.nativeAccessibility);
-      SemanticsObjectContainer* container = static_cast<SemanticsObjectContainer*>(
-          [scrollable.nativeAccessibility accessibilityContainer]);
-      XCTAssertEqual(container.semanticsObject, parentObject);
-    } else {
-      SemanticsObjectContainer* container =
-          static_cast<SemanticsObjectContainer*>(scrollable.accessibilityContainer);
-      XCTAssertEqual(container.semanticsObject, scrollable);
-      XCTAssertEqual([scrollable.nativeAccessibility accessibilityContainer], container);
-    }
+    XCTAssertEqual(scrollable.accessibilityContainer, scrollable.nativeAccessibility);
+    SemanticsObjectContainer* container = static_cast<SemanticsObjectContainer*>(
+        [scrollable.nativeAccessibility accessibilityContainer]);
+    XCTAssertEqual(container.semanticsObject, parentObject);
     SemanticsObjectContainer* container2 =
         static_cast<SemanticsObjectContainer*>(object2.accessibilityContainer);
     XCTAssertEqual(container2.semanticsObject, parentObject);
@@ -1968,14 +1974,6 @@ const float kFloatCompareEpsilon = 0.001;
                  static_cast<int32_t>(flutter::SemanticsAction::kDismiss);
   [object setSemanticsNode:&node];
   XCTAssertFalse(object.accessibilityRespondsToUserInteraction);
-
-  node.actions |= static_cast<int32_t>(flutter::SemanticsAction::kScrollToOffset);
-  [object setSemanticsNode:&node];
-  if (@available(iOS 27.0, *)) {
-    XCTAssertFalse(object.accessibilityRespondsToUserInteraction);
-  } else {
-    XCTAssertTrue(object.accessibilityRespondsToUserInteraction);
-  }
 
   node.actions |= static_cast<int32_t>(flutter::SemanticsAction::kTap);
   [object setSemanticsNode:&node];

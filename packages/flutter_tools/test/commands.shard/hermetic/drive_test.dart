@@ -38,6 +38,7 @@ import 'package:flutter_tools/src/web/web_device.dart';
 import 'package:test/fake.dart';
 
 import '../../src/common.dart';
+import '../../src/contexts.dart';
 import '../../src/fake_devices.dart' as fake_devices;
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
@@ -69,7 +70,7 @@ void main() {
   }) => TestFlutterCommandRunner(
     deviceManager: deviceManager ?? fakeDeviceManager,
     pub: pub,
-    toolContext: command.toolContext,
+    toolContext: command.context.toolContext,
   )..addCommand(command);
 
   setUp(() {
@@ -96,7 +97,7 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
       flutterDriverFactory: CapturingFlutterDriverFactory(capturingDriverService),
     );
 
@@ -132,7 +133,9 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(processManager: FakeProcessManager.empty()),
+      context: TestFlutterCommandContext(
+        toolContext: createToolContext(processManager: FakeProcessManager.empty()),
+      ),
     );
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
@@ -155,7 +158,9 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(processManager: FakeProcessManager.empty()),
+      context: TestFlutterCommandContext(
+        toolContext: createToolContext(processManager: FakeProcessManager.empty()),
+      ),
     );
     fileSystem.file('lib/app.dart').createSync(recursive: true);
     fileSystem.file('test_driver/app_test.dart').createSync(recursive: true);
@@ -176,7 +181,9 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(processManager: FakeProcessManager.empty()),
+      context: TestFlutterCommandContext(
+        toolContext: createToolContext(processManager: FakeProcessManager.empty()),
+      ),
     );
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
@@ -202,7 +209,7 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
       applicationPackages: _FakeApplicationPackageFactory(),
     );
     fileSystem.file('lib/main.dart').createSync(recursive: true);
@@ -235,7 +242,7 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
       flutterDriverFactory: FailingFakeFlutterDriverFactory(),
       signalsToHandle: const <ProcessSignal>{ProcessSignal.sigusr1},
     );
@@ -269,7 +276,7 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
       applicationPackages: _FakeApplicationPackageFactory(),
     );
     fileSystem.file('lib/main.dart').createSync(recursive: true);
@@ -302,7 +309,7 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
       flutterDriverFactory: FailingFakeFlutterDriverFactory(),
     );
 
@@ -346,7 +353,7 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
       applicationPackages: _FakeApplicationPackageFactory(),
     );
 
@@ -383,7 +390,9 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(signalsOverride: Signals.test()),
+      context: TestFlutterCommandContext(
+        toolContext: createToolContext(signalsOverride: Signals.test()),
+      ),
       flutterDriverFactory: FakeFlutterDriverFactory(),
     );
 
@@ -440,7 +449,9 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(signalsOverride: Signals.test()),
+      context: TestFlutterCommandContext(
+        toolContext: createToolContext(signalsOverride: Signals.test()),
+      ),
       flutterDriverFactory: FakeFlutterDriverFactory(
         onStartTest: () {
           signal.controller.add(signal);
@@ -490,7 +501,7 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
     );
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
@@ -520,7 +531,7 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
     );
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
@@ -577,7 +588,7 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
     );
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
@@ -603,7 +614,7 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
     );
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
@@ -631,7 +642,7 @@ void main() {
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: createToolContext(),
+        context: TestFlutterCommandContext(toolContext: createToolContext()),
       );
 
       fileSystem.file('lib/main.dart').createSync(recursive: true);
@@ -665,7 +676,7 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
       flutterDriverFactory: FakeFlutterDriverFactory(
         onStartTest: () async {
           signal.controller.add(signal);
@@ -713,7 +724,7 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
       flutterDriverFactory: FakeFlutterDriverFactory(
         onStartTest: () async {
           signal.controller.add(signal);
@@ -758,7 +769,7 @@ void main() {
       buildSystem: TestBuildSystem.all(BuildResult(success: true)),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
     );
 
     await createCommandRunner(command).run(<String>['drive', '--help']);
@@ -775,7 +786,7 @@ void main() {
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
     );
 
     fileSystem.file('lib/main.dart').createSync(recursive: true);
@@ -832,7 +843,7 @@ void main() {}
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: createToolContext(),
+        context: TestFlutterCommandContext(toolContext: createToolContext()),
         flutterDriverFactory: CapturingFlutterDriverFactory(capturingDriverService),
       );
       fileSystem.file('lib/main.dart').createSync(recursive: true);
@@ -876,7 +887,9 @@ void main() {}
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
     fakeDeviceManager.attachedDevices = <Device>[FakeIosDevice()];
-    final command = TestDriveCommandThatOnlyValidates(toolContext: createToolContext());
+    final command = TestDriveCommandThatOnlyValidates(
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
+    );
     final CommandRunner<void> runner = createCommandRunner(command);
 
     await runner.run(<String>[
@@ -894,7 +907,9 @@ void main() {}
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
     fakeDeviceManager.attachedDevices = <Device>[FakeWindowsDevice()];
-    final command = TestDriveCommandThatOnlyValidates(toolContext: createToolContext());
+    final command = TestDriveCommandThatOnlyValidates(
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
+    );
     final CommandRunner<void> runner = createCommandRunner(command);
 
     await runner.run(<String>[
@@ -912,7 +927,9 @@ void main() {}
     fileSystem.file('lib/main.dart').createSync(recursive: true);
     fileSystem.file('test_driver/main_test.dart').createSync(recursive: true);
     fakeDeviceManager.attachedDevices = <Device>[FakeMacosDevice()];
-    final command = TestDriveCommandThatOnlyValidates(toolContext: createToolContext());
+    final command = TestDriveCommandThatOnlyValidates(
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
+    );
     final CommandRunner<void> runner = createCommandRunner(command);
 
     await runner.run(<String>[
@@ -932,7 +949,7 @@ void main() {}
         assetBundleFactory: _FakeAssetBundleFactory(),
         buildTargets: const BuildTargetsImpl(),
         devtoolsLauncher: FakeDevtoolsLauncher(),
-        toolContext: createToolContext(),
+        context: TestFlutterCommandContext(toolContext: createToolContext()),
       ),
     );
   });
@@ -946,7 +963,7 @@ void main() {}
       assetBundleFactory: _FakeAssetBundleFactory(),
       buildTargets: const BuildTargetsImpl(),
       devtoolsLauncher: FakeDevtoolsLauncher(),
-      toolContext: createToolContext(),
+      context: TestFlutterCommandContext(toolContext: createToolContext()),
     );
     createCommandRunner(command);
 
@@ -966,7 +983,7 @@ void main() {}
           assetBundleFactory: _FakeAssetBundleFactory(),
           buildTargets: const BuildTargetsImpl(),
           devtoolsLauncher: FakeDevtoolsLauncher(),
-          toolContext: createToolContext(),
+          context: TestFlutterCommandContext(toolContext: createToolContext()),
         );
         final CommandRunner<void> runner = createCommandRunner(command);
         final String flagArg = switch (flag) {
@@ -1324,7 +1341,7 @@ class FakeMacosDevice extends Fake implements Device {
 }
 
 class TestDriveCommandThatOnlyValidates extends DriveCommand {
-  TestDriveCommandThatOnlyValidates({required super.toolContext})
+  TestDriveCommandThatOnlyValidates({required super.context})
     : super(
         buildSystem: TestBuildSystem.all(BuildResult(success: true)),
         assetBundleFactory: _FakeAssetBundleFactory(),
