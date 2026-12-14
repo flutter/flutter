@@ -87,8 +87,8 @@ def synced_repositories():
   )
   name = None
   try:
-    with open(extensions, encoding='utf-8') as f:
-      for line in f:
+    with open(extensions, encoding='utf-8') as extensions_file:
+      for line in extensions_file:
         match = re.match(r'\s+"([\w.+-]+)": struct\($', line.rstrip())
         if match:
           name = match.group(1)
@@ -229,11 +229,11 @@ def normalize(args, side, out_dir):
       skip = token != '-c'
     else:
       ordered.append(token.replace('"', '').replace("'", ''))
-  it = iter(args)
-  for token in it:
+  remaining = iter(args)
+  for token in remaining:
     token = token.strip('"').strip("'")
     if token in ('-o', '-MF', '-c', '-x'):
-      next(it, None)
+      next(remaining, None)
       continue
     if token.startswith(SKIP_PREFIXES):
       continue
@@ -241,7 +241,7 @@ def normalize(args, side, out_dir):
       for prefix in ('-isystem', '-iquote', '-I'):
         if token.startswith(prefix):
           break
-      value = next(it) if token == prefix else token[len(prefix):]
+      value = next(remaining) if token == prefix else token[len(prefix):]
       if prefix == '-iquote':
         continue  # Bazel's own: the execroot, for quoted includes.
       directory = normalize_include(value, side, out_dir)
@@ -259,7 +259,7 @@ def normalize(args, side, out_dir):
     # sysroot and the resource directory of its clang. One mechanism each,
     # equivalent by construction; neither is a flag of the compile.
     if token == '--em-config':
-      next(it, None)
+      next(remaining, None)
       continue
     if token.startswith(('--sysroot=', '-resource-dir=')) and 'emsdk' in token:
       continue
@@ -268,7 +268,7 @@ def normalize(args, side, out_dir):
       continue
     if token == '-isysroot':
       # An Apple SDK: each build names its own link to the same directory.
-      next(it, None)
+      next(remaining, None)
       flags.add('-isysroot <sdk>')
       continue
     if token.endswith(SOURCE_SUFFIXES) and not token.startswith('-'):
@@ -283,7 +283,7 @@ def normalize(args, side, out_dir):
 
 
 def bazel_commands(aquery_path):
-  """Source file -> flag set, from `bazel aquery --output=jsonproto`, the command line's configuration.
+  """Source file -> flag set of the command line's configuration, from a jsonproto aquery.
 
   A query over the whole tree sees a source compiled several times: in the
   configuration the command line asks for, in those the builders' targets
@@ -293,12 +293,12 @@ def bazel_commands(aquery_path):
   with; a transition's stands in only for a source compiled nowhere else;
   the exec configuration's are left out.
   """
-  with open(aquery_path, encoding='utf-8') as f:
-    aquery = json.load(f)
+  with open(aquery_path, encoding='utf-8') as aquery_file:
+    aquery = json.load(aquery_file)
   ranks = {}
-  for c in aquery.get('configuration', []):
-    mnemonic = c.get('mnemonic', '')
-    ranks[c['id']] = 2 if 'exec' in mnemonic else 1 if '-ST-' in mnemonic else 0
+  for configuration in aquery.get('configuration', []):
+    mnemonic = configuration.get('mnemonic', '')
+    ranks[configuration['id']] = 2 if 'exec' in mnemonic else 1 if '-ST-' in mnemonic else 0
   commands = {}
   chosen = {}
   for action in aquery.get('actions', []):
@@ -384,10 +384,10 @@ def pairs(bazel_compiles, gn_compiles):
 LIKENESS_FLOOR = 0.75
 
 
-def _likeness(a, b):
+def _likeness(one, other):
   """How alike two flag sets are: the share of their union both have."""
-  union = len(a | b)
-  return len(a & b) / union if union else 1.0
+  union = len(one | other)
+  return len(one & other) / union if union else 1.0
 
 
 # Source file -> 'emscripten' or 'clang', from the Bazel compile's compiler:
@@ -408,8 +408,8 @@ def gn_commands(compile_commands_path, wanted, toolchain=None):
   `<toolchain>/obj/`: canvaskit, skwasm, ...), for comparing one web
   variant's Bazel platform with the GN toolchain it stands for.
   """
-  with open(compile_commands_path, encoding='utf-8') as f:
-    entries = json.load(f)
+  with open(compile_commands_path, encoding='utf-8') as commands_file:
+    entries = json.load(commands_file)
   commands = {}
   toolchain_of = {}
   for entry in entries:
@@ -456,7 +456,7 @@ def _default_toolchain(argv):
 
 
 def _object_directory(argv):
-  """The directory of a GN compile command's object up to and including obj/ (`skwasm/obj/`), or None."""
+  """A GN compile command's object directory up to and including obj/ (`skwasm/obj/`), or None."""
   for i, arg in enumerate(argv):
     if arg == '-o' and i + 1 < len(argv):
       path = argv[i + 1]
@@ -485,8 +485,8 @@ class WarningGroups:
     self.unknown = set()
     self.known = path is not None
     if path is not None:
-      with open(path, encoding='utf-8') as f:
-        data = json.load(f)
+      with open(path, encoding='utf-8') as groups_file:
+        data = json.load(groups_file)
       self._children = data['children']
       self._synonym = data['synonym']
 
@@ -644,7 +644,8 @@ def report_effective(compared, groups):
       examples.setdefault(difference, source)
       sources.add(source)
   print(
-      f'compiles where a flag both builds set ends up differently: {len(sources)} of {len(compared)}'
+      'compiles where a flag both builds set ends up differently: '
+      f'{len(sources)} of {len(compared)}'
   )
   if not groups.known:
     print(
@@ -663,7 +664,7 @@ def report_effective(compared, groups):
     )
 
 
-def main():
+def _parse_arguments():
   parser = argparse.ArgumentParser(description=__doc__.split('\n', maxsplit=1)[0])
   parser.add_argument('--aquery', required=True, help='bazel aquery --output=jsonproto output')
   parser.add_argument('--compile-commands', required=True, help="GN's compile_commands.json")
@@ -687,21 +688,26 @@ def main():
       '<name>/obj/): a web variant such as canvaskit or skwasm, with an aquery of the '
       "module built for that variant's platform"
   )
-  options = parser.parse_args()
+  return parser.parse_args()
 
-  bazel = bazel_commands(options.aquery)
-  gn = gn_commands(options.compile_commands, bazel, toolchain=options.gn_toolchain)
-  common = sorted(set(bazel) & set(gn))
+
+def main():
+  options = _parse_arguments()
+  bazel_side = bazel_commands(options.aquery)
+  gn_side = gn_commands(options.compile_commands, bazel_side, toolchain=options.gn_toolchain)
+  common = sorted(set(bazel_side) & set(gn_side))
   if options.engine_only:
     common = [
         f for f in common if f.startswith('flutter/') and not f.startswith('flutter/third_party/')
     ]
-  compared = [(source, pair) for source in common for pair in pairs(bazel[source], gn[source])]
-  unpaired_bazel = sum(len(bazel[source]) for source in common) - len(compared)
-  unpaired_gn = sum(len(gn[source]) for source in common) - len(compared)
+  compared = [
+      (source, pair) for source in common for pair in pairs(bazel_side[source], gn_side[source])
+  ]
+  unpaired_bazel = sum(len(bazel_side[source]) for source in common) - len(compared)
+  unpaired_gn = sum(len(gn_side[source]) for source in common) - len(compared)
   print(
-      f'bazel {sum(len(c) for c in bazel.values())} compiles of {len(bazel)} sources, '
-      f'gn matched {len(gn)} sources, compared {len(compared)} compiles' + (
+      f'bazel {sum(len(c) for c in bazel_side.values())} compiles of {len(bazel_side)} '
+      f'sources, gn matched {len(gn_side)} sources, compared {len(compared)} compiles' + (
           f' (unpaired: {unpaired_bazel} Bazel, {unpaired_gn} GN)'
           if unpaired_bazel or unpaired_gn else ''
       )
@@ -745,7 +751,8 @@ def main():
 
   print(f'identical flag sets: {identical} of {len(compared)}')
   print(
-      f'identical ignoring Bazel-only -I directories: {identical_modulo_includes} of {len(compared)}'
+      'identical ignoring Bazel-only -I directories: '
+      f'{identical_modulo_includes} of {len(compared)}'
   )
   print('Bazel-only defines (files):')
   for define, count in by_count(bazel_only_defines):
