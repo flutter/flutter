@@ -396,7 +396,7 @@ public class FlutterJNI {
   @Nullable private PlatformMessageHandler platformMessageHandler;
   @Nullable private LocalizationPlugin localizationPlugin;
   @Nullable private PlatformViewsController platformViewsController;
-  @Nullable private PlatformViewsController2 platformViewsController2;
+  @Nullable private volatile PlatformViewsController2 platformViewsController2;
 
   @Nullable private DeferredComponentManager deferredComponentManager;
 

@@ -842,7 +842,7 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
 
     synchronized (overlayLock) {
       if (overlaySurfaceControl != null) {
-        reparentOverlaySurfaceIfNeeded(tx, rootSurfaceControl);
+        tx = reparentOverlaySurfaceIfNeeded(tx, rootSurfaceControl);
         if (overlaySurfaceNeedsVisibilitySync && overlaySurfaceVisible != null) {
           tx.setVisibility(overlaySurfaceControl, overlaySurfaceVisible);
           overlaySurfaceNeedsVisibilitySync = false;
@@ -1101,8 +1101,7 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
       // Enqueue the unparent on ViewRootImpl's pending draw transaction so it stays ordered after
       // any not-yet-drawn reparent submitted via applyTransactionOnDraw().
       try (SurfaceControl.Transaction drawTx = new SurfaceControl.Transaction()) {
-        drawTx.reparent(surfaceControl, null);
-        if (rootSurfaceControl.applyTransactionOnDraw(drawTx)) {
+        if (rootSurfaceControl.applyTransactionOnDraw(drawTx.reparent(surfaceControl, null))) {
           flutterView.invalidate();
         }
       }
@@ -1140,19 +1139,21 @@ public class PlatformViewsController2 implements PlatformViewsAccessibilityDeleg
 
   // Must be called while holding overlayLock.
   @RequiresApi(API_LEVELS.API_34)
-  private void reparentOverlaySurfaceIfNeeded(
+  @NonNull
+  private SurfaceControl.Transaction reparentOverlaySurfaceIfNeeded(
       @NonNull SurfaceControl.Transaction tx, @NonNull AttachedSurfaceControl rootSurfaceControl) {
     if (!overlaySurfaceNeedsReparent || overlaySurfaceControl == null) {
-      return;
+      return tx;
     }
     try (SurfaceControl.Transaction reparentTx =
         rootSurfaceControl.buildReparentTransaction(overlaySurfaceControl)) {
       if (reparentTx != null) {
         reparentTx.setLayer(overlaySurfaceControl, 1000);
-        tx.merge(reparentTx);
+        tx = tx.merge(reparentTx);
         overlaySurfaceNeedsReparent = false;
       }
     }
+    return tx;
   }
 
   @RequiresApi(API_LEVELS.API_34)
