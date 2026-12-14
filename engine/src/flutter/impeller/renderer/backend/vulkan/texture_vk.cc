@@ -191,6 +191,10 @@ std::shared_ptr<const TextureSourceVK> TextureVK::GetTextureSource() const {
   return source_;
 }
 
+uint64_t TextureVK::GetTextureSourceID() const {
+  return source_->GetUniqueID();
+}
+
 bool TextureVK::SetLayout(const BarrierVK& barrier) const {
   return source_ ? source_->SetLayout(barrier).ok() : false;
 }
@@ -226,7 +230,7 @@ FramebufferAndRenderPass TextureVK::GetCachedFrameData(
     uint32_t mip_level,
     uint32_t slice,
     const RenderPassDescriptionVK& description,
-    const FramebufferAttachmentsVK& attachments) const {
+    const FramebufferAttachmentsVK& attachments) {
   return source_->GetCachedFrameData(sample_count, mip_level, slice,
                                      description, attachments);
 }

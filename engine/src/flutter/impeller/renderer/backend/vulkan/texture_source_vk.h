@@ -18,6 +18,7 @@
 #include "impeller/renderer/backend/vulkan/shared_object_vk.h"
 #include "impeller/renderer/backend/vulkan/vk.h"
 #include "impeller/renderer/backend/vulkan/yuv_conversion_vk.h"
+#include "third_party/abseil-cpp/absl/container/inlined_vector.h"
 #include "third_party/abseil-cpp/absl/status/status.h"
 
 namespace impeller {
@@ -48,19 +49,21 @@ struct RenderPassDescriptionVK {
 /// One image view held by a framebuffer, identified by the texture source and
 /// subresource it views.
 ///
-/// The source is held weakly. A cached framebuffer never keeps the other
-/// attachments alive, and once a source is released no entry can match it
-/// again, even if a new texture is allocated at the same address.
+/// Sources are identified by `TextureSourceVK::GetUniqueID`, which is never
+/// reused, so once a source is released no entry can match it again, even if
+/// a new texture is allocated at the same address.
 struct FramebufferAttachmentVK {
-  std::weak_ptr<const TextureSourceVK> source;
+  uint64_t source_id = 0u;
   uint32_t mip_level = 0u;
   uint32_t slice = 0u;
 
-  bool IsSameAttachment(const FramebufferAttachmentVK& other) const;
+  bool operator==(const FramebufferAttachmentVK& other) const = default;
 };
 
-/// Every image view of a framebuffer, in attachment order.
-using FramebufferAttachmentsVK = std::vector<FramebufferAttachmentVK>;
+/// Every image view of a framebuffer, in attachment order. Building one for a
+/// typical render target does not allocate.
+using FramebufferAttachmentsVK =
+    absl::InlinedVector<FramebufferAttachmentVK, 4>;
 
 //------------------------------------------------------------------------------
 /// @brief      Abstract base class that represents a vkImage and an
@@ -88,6 +91,9 @@ class TextureSourceVK {
   /// @return     The texture descriptor.
   ///
   const TextureDescriptor& GetTextureDescriptor() const;
+
+  /// An ID that no other texture source in this process has or will have.
+  uint64_t GetUniqueID() const { return unique_id_; }
 
   //----------------------------------------------------------------------------
   /// @brief      Get the image handle for this texture source.
@@ -208,13 +214,14 @@ class TextureSourceVK {
   /// `description`, and the framebuffer only if one was cached for the same
   /// `attachments`. Either may be null on its own. A framebuffer can be used
   /// with any render pass whose description differs only in load and store
-  /// ops and layouts, since those passes are compatible.
+  /// ops and layouts, since those passes are compatible. What is returned
+  /// becomes the most recently used entry.
   FramebufferAndRenderPass GetCachedFrameData(
       SampleCount sample_count,
       uint32_t mip_level,
       uint32_t slice,
       const RenderPassDescriptionVK& description,
-      const FramebufferAttachmentsVK& attachments) const;
+      const FramebufferAttachmentsVK& attachments);
 
   /// Retrieve the framebuffer and render pass most recently stored for the
   /// `(sample_count, mip_level, slice)` subresource, or an empty
@@ -239,7 +246,7 @@ class TextureSourceVK {
 
  private:
   /// How many render passes and how many framebuffers are kept per
-  /// subresource. The least recently stored one is dropped past this.
+  /// subresource. The least recently used one is dropped past this.
   static constexpr size_t kMaxCachedPerSubresource = 8u;
 
   struct CachedRenderPass {
@@ -263,6 +270,11 @@ class TextureSourceVK {
   const CachedFrameDataEntry* FindFrameData(SampleCount sample_count,
                                             uint32_t mip_level,
                                             uint32_t slice) const;
+  CachedFrameDataEntry* FindFrameData(SampleCount sample_count,
+                                      uint32_t mip_level,
+                                      uint32_t slice);
+
+  const uint64_t unique_id_;
 
   // Linear-scanned because N is typically 1 and bounded by
   // `sample_counts * mip_count * layer_count` for the rare textures that

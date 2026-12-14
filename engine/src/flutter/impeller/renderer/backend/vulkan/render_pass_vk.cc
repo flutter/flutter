@@ -220,20 +220,25 @@ RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
       render_target_,
       [&framebuffer_attachments](const TextureVK& texture, uint32_t mip_level,
                                  uint32_t slice) {
-        framebuffer_attachments.push_back({.source = texture.GetTextureSource(),
-                                           .mip_level = mip_level,
-                                           .slice = slice});
+        framebuffer_attachments.push_back(
+            {.source_id = texture.GetTextureSourceID(),
+             .mip_level = mip_level,
+             .slice = slice});
       });
 
-  FramebufferAndRenderPass frame_data = frame_data_texture.GetCachedFrameData(
+  const FramebufferAndRenderPass cached = frame_data_texture.GetCachedFrameData(
       sample_count, cache_mip_level, cache_slice, description,
       framebuffer_attachments);
+  // Only what had to be created is stored, so a cache hit writes nothing.
+  FramebufferAndRenderPass created;
 
   const auto& target_size = render_target_.GetRenderTargetSize();
 
-  render_pass_ = frame_data.render_pass
-                     ? frame_data.render_pass
-                     : CreateVKRenderPass(vk_context, builder);
+  render_pass_ = cached.render_pass;
+  if (!render_pass_) {
+    render_pass_ = created.render_pass =
+        CreateVKRenderPass(vk_context, builder);
+  }
   if (!render_pass_) {
     VALIDATION_LOG << "Could not create renderpass.";
     is_valid_ = false;
@@ -243,9 +248,11 @@ RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
   // A cached framebuffer may have been created with a different render pass.
   // That is fine, since render passes that only differ in load and store ops
   // and layouts are compatible.
-  auto framebuffer = (frame_data.framebuffer == nullptr)
-                         ? CreateVKFramebuffer(vk_context, *render_pass_)
-                         : frame_data.framebuffer;
+  SharedHandleVK<vk::Framebuffer> framebuffer = cached.framebuffer;
+  if (!framebuffer) {
+    framebuffer = created.framebuffer =
+        CreateVKFramebuffer(vk_context, *render_pass_);
+  }
   if (!framebuffer) {
     VALIDATION_LOG << "Could not create framebuffer.";
     is_valid_ = false;
@@ -258,12 +265,11 @@ RenderPassVK::RenderPassVK(const std::shared_ptr<const Context>& context,
     return;
   }
 
-  frame_data.framebuffer = framebuffer;
-  frame_data.render_pass = render_pass_;
-
-  frame_data_texture.SetCachedFrameData(frame_data, sample_count,
-                                        cache_mip_level, cache_slice,
-                                        description, framebuffer_attachments);
+  if (created.render_pass || created.framebuffer) {
+    frame_data_texture.SetCachedFrameData(created, sample_count,
+                                          cache_mip_level, cache_slice,
+                                          description, framebuffer_attachments);
+  }
 
   // If the resolve image exists and has mipmaps, transition mip levels besides
   // the base to shader read only in preparation for mipmap generation.
