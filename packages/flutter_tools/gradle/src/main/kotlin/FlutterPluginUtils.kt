@@ -903,6 +903,12 @@ object FlutterPluginUtils {
         }
 
         val sdkManagerPath = toolNdkProvisioningProperties.sdkManagerPath ?: return false
+        // cmd.exe splits unquoted batch file arguments at ';', and Java does not
+        // quote arguments that contain one, so quote the package for sdkmanager.bat.
+        val isBatchFile =
+            sdkManagerPath.endsWith(".bat", ignoreCase = true) ||
+                sdkManagerPath.endsWith(".cmd", ignoreCase = true)
+        val ndkPackage = "ndk;$configuredNdkVersion"
         val execOps = gradleProject.serviceOf<ExecOperations>()
         execOps
             .exec {
@@ -911,7 +917,7 @@ object FlutterPluginUtils {
                         sdkManagerPath,
                         "--sdk_root=${toolNdkProvisioningProperties.androidSdkRoot}",
                         "--install",
-                        "ndk;$configuredNdkVersion"
+                        if (isBatchFile) "\"$ndkPackage\"" else ndkPackage
                     )
                 )
             }.assertNormalExitValue()

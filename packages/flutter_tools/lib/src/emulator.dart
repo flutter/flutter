@@ -419,3 +419,8 @@ class CreateEmulatorResult {
   final String? output;
   final String? error;
 }
+
+/// Provides access to [EmulatorManager].
+abstract interface class EmulatorManagerProvider {
+  EmulatorManager get emulatorManager;
+}
