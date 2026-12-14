@@ -49,6 +49,7 @@ impeller_component("renderer") {
     "command_buffer_scheduling_receipt.h",
     "command_queue.cc",
     "command_queue.h",
+    "completion_fence.h",
     "compute_pass.cc",
     "compute_pass.h",
     "compute_pipeline_builder.cc",
