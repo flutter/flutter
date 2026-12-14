@@ -428,6 +428,23 @@ Future<void> testMain() async {
       await expectLater(sniffImageStream(_TestReadableStream(source)), throwsA(anything));
       expect(underlyingCanceled, isTrue);
     });
+
+    test('cancels both branches when detectImageType throws', () async {
+      var underlyingCanceled = false;
+      final source = JSObject();
+      source['pull'] = ((JSObject controller) {
+        controller.callMethod('enqueue'.toJS, Uint8List(32).toJS);
+      }).toJS;
+      source['cancel'] = (() {
+        underlyingCanceled = true;
+      }).toJS;
+
+      debugImageTypeDetector = (Uint8List _) => throw StateError('detector failure');
+      addTearDown(() => debugImageTypeDetector = null);
+
+      await expectLater(sniffImageStream(_TestReadableStream(source)), throwsA(isA<StateError>()));
+      expect(underlyingCanceled, isTrue);
+    });
   });
 
   test('BrowserImageDecoder closes native decoder if disposed during initialization', () async {

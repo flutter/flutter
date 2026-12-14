@@ -537,6 +537,7 @@ Future<({String? mimeType, DomReadableStream stream})> sniffImageStream(
   final headerBuffer = Uint8List(kImageHeaderSniffLength);
   var bytesCollected = 0;
 
+  final String? mimeType;
   try {
     while (bytesCollected < kImageHeaderSniffLength) {
       final DomStreamChunk chunk = await reader.read();
@@ -556,6 +557,11 @@ Future<({String? mimeType, DomReadableStream stream})> sniffImageStream(
         bytesCollected += bytesToCopy;
       }
     }
+
+    final headerBytes = bytesCollected == kImageHeaderSniffLength
+        ? headerBuffer
+        : Uint8List.sublistView(headerBuffer, 0, bytesCollected);
+    mimeType = detectImageType(headerBytes)?.mimeType;
   } catch (e) {
     // Cancel both tee branches without awaiting: `stream` may itself be a tee
     // branch (e.g. from `handleProgressAndGetStream`), whose cancel promise
@@ -573,10 +579,7 @@ Future<({String? mimeType, DomReadableStream stream})> sniffImageStream(
   // has not started consuming dataStream yet.
   unawaited(reader.cancel().catchError((Object _) {}));
 
-  final headerBytes = bytesCollected == kImageHeaderSniffLength
-      ? headerBuffer
-      : Uint8List.sublistView(headerBuffer, 0, bytesCollected);
-  return (mimeType: detectImageType(headerBytes)?.mimeType, stream: dataStream);
+  return (mimeType: mimeType, stream: dataStream);
 }
 
 /// Consolidates the progressive network image decoding and routing strategy.
