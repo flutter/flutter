@@ -4,6 +4,7 @@
 # packages, and plugins designed to encourage good coding practices.
 analyzer:
   errors:
+    # TODO(justinmc): Delete? See https://github.com/flutter/flutter/pull/192957
     deprecated_member_use: ignore
   exclude:
     - build/**
