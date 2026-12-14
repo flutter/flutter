@@ -26,6 +26,8 @@ if (enable_unittests) {
     "uniform_arrays.frag",
     "uniform_mat2.frag",
     "uniform_ordering.frag",
+    "uniforms_array_shrunk.frag",
+    "uniforms_array.frag",
     "uniforms_inserted.frag",
     "uniforms_renamed.frag",
     "uniforms_reordered.frag",
