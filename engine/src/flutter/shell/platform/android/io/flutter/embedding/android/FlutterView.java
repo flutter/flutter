@@ -1631,7 +1631,7 @@ public class FlutterView extends FrameLayout
     int captionBarTopPadding = 0;
     if (captionBarBottom > 0) {
       getLocationInWindow(viewLocationInWindow);
-      captionBarTopPadding = captionBarBottom - viewLocationInWindow[1];
+      captionBarTopPadding = Math.max(0, captionBarBottom - viewLocationInWindow[1]);
     }
     viewportMetrics.viewPaddingTop = Math.max(topPaddingFromWindowInsets, captionBarTopPadding);
   }
