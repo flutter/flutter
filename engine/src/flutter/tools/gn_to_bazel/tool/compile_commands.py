@@ -94,18 +94,18 @@ import compile_command_diff  # pylint: disable=wrong-import-position
 
 # build/bazel/bazel_ci.py: the description of a build directory tools/gn
 # --bazel wrote (bazel.json) and the Bazel command lines of its build.
-sys.path.insert(0, os.path.join(_TOOL_DIR, "..", "..", "..", "build", "bazel"))
-import bazel_ci  # pylint: disable=wrong-import-position
+sys.path.insert(0, os.path.join(_TOOL_DIR, '..', '..', '..', 'build', 'bazel'))
+import bazel_ci  # pylint: disable=import-error,wrong-import-position
 
 
 def _bazel(option):
   if option:
     return option
-  for name in ("bazelisk", "bazel"):
+  for name in ('bazelisk', 'bazel'):
     found = shutil.which(name)
     if found:
       return found
-  sys.exit("no bazel on PATH; pass --bazel")
+  sys.exit('no bazel on PATH; pass --bazel')
 
 
 class Bazel:
@@ -133,15 +133,15 @@ class Bazel:
     description = bazel_ci.read_build_directory(out_dir)
     if description is None:
       sys.exit(
-          f"{out_dir} has no {bazel_ci.BAZEL_JSON}: not a build directory tools/gn --bazel wrote"
+          f'{out_dir} has no {bazel_ci.BAZEL_JSON}: not a build directory tools/gn --bazel wrote'
       )
-    return cls(workspace=description["repo_root"], description=description)
+    return cls(workspace=description['repo_root'], description=description)
 
   def command_line(self, command, arguments):
     """The command line of Bazel `command` with `arguments`."""
     if self._description is not None:
       return bazel_ci.described_command(self._description, command, arguments)
-    options = ["--config=" + self._config] if self._config else []
+    options = ['--config=' + self._config] if self._config else []
     return [self._bazel, command] + options + list(arguments)
 
   def run(self, command, arguments, capture_output=False):
@@ -154,7 +154,7 @@ class Bazel:
     print(shlex.join(command_line), flush=True)
     environment = dict(os.environ)
     if self._description is not None:
-      environment.update(self._description["environment"])
+      environment.update(self._description['environment'])
       bazel_ci.write_wrap_rbe_env()
     result = subprocess.run(
         command_line,
@@ -165,13 +165,13 @@ class Bazel:
         check=False,
     )
     if result.returncode != 0:
-      sys.exit(f"bazel {command} failed with exit status {result.returncode}")
+      sys.exit(f'bazel {command} failed with exit status {result.returncode}')
     return result.stdout
 
 
 def _aquery(bazel, targets):
-  query = 'mnemonic("CppCompile", deps(%s))' % " + ".join(targets)
-  return json.loads(bazel.run("aquery", ["--output=jsonproto", query], capture_output=True))
+  query = 'mnemonic("CppCompile", deps(%s))' % ' + '.join(targets)
+  return json.loads(bazel.run('aquery', ['--output=jsonproto', query], capture_output=True))
 
 
 def _info(bazel):
@@ -181,26 +181,26 @@ def _info(bazel):
     (`linux_x64_debug-opt`): the configuration the command line names, as
     the aquery's `configuration` list spells it.
     """
-  output = bazel.run("info", [], capture_output=True)
-  info = dict(line.split(": ", 1) for line in output.splitlines() if ": " in line)
-  parts = info["bazel-bin"].split("/")
-  mnemonic = parts[parts.index("bazel-out") + 1] if "bazel-out" in parts else ""
-  return info["execution_root"], info["output_base"], mnemonic
+  output = bazel.run('info', [], capture_output=True)
+  info = dict(line.split(': ', 1) for line in output.splitlines() if ': ' in line)
+  parts = info['bazel-bin'].split('/')
+  mnemonic = parts[parts.index('bazel-out') + 1] if 'bazel-out' in parts else ''
+  return info['execution_root'], info['output_base'], mnemonic
 
 
 # GN's default target, converted: the root group, whose closure under a
 # configuration is what `ninja` with no target built and GN's compile
 # database listed (the unittests among them, by platform).
-ROOT_GROUP = "//engine/src/flutter:flutter"
+ROOT_GROUP = '//engine/src/flutter:flutter'
 
 # What `--build` downloads of a remote build's outputs besides the top-level
 # ones (Bazel's default, --remote_download_toplevel): the generated sources
 # and headers a compile command names, which clang-tidy opens on disk.
-GENERATED_SOURCE_REGEX = r".*\.(h|hh|hpp|inc|ipp|def|c|cc|cpp|cxx|m|mm)$"
+GENERATED_SOURCE_REGEX = r'.*\.(h|hh|hpp|inc|ipp|def|c|cc|cpp|cxx|m|mm)$'
 
 
 def _build(bazel, owners, out_dir):
-  """Builds the targets whose compiles the database lists, their generated sources and headers downloaded.
+  """Builds the database's targets, their generated sources and headers downloaded.
 
   Building the owners of the compile commands (not the query's patterns:
   those reach the Dart, Java and web targets too, a whole test tree for
@@ -218,30 +218,30 @@ def _build(bazel, owners, out_dir):
   reached by an Android build's graph compiles under it and does not link
   (-lpthread), and the database has no use for the link.
   """
-  pattern_file = os.path.join(out_dir, "compile_commands.targets")
-  with open(pattern_file, "w", encoding="utf-8") as f:
-    f.write("".join(owner + "\n" for owner in owners))
+  pattern_file = os.path.join(out_dir, 'compile_commands.targets')
+  with open(pattern_file, 'w', encoding='utf-8') as patterns:
+    patterns.write(''.join(owner + '\n' for owner in owners))
   bazel.run(
-      "build",
+      'build',
       [
-          "--remote_download_regex=" + GENERATED_SOURCE_REGEX,
-          "--build_manual_tests",
-          "--skip_incompatible_explicit_targets",
-          "--output_groups=compilation_outputs",
-          "--target_pattern_file=" + pattern_file,
+          '--remote_download_regex=' + GENERATED_SOURCE_REGEX,
+          '--build_manual_tests',
+          '--skip_incompatible_explicit_targets',
+          '--output_groups=compilation_outputs',
+          '--target_pattern_file=' + pattern_file,
       ],
   )
 
 
-_EXTERNAL = "external/"
+_EXTERNAL = 'external/'
 
 # Flags that take a path in the same argument; `-isystem external/...` and
 # `-iquote external/...` come as two arguments, the second a bare path.
-_PATH_FLAGS = ("-I", "-isystem", "-iquote", "-idirafter", "--sysroot=", "-include", "-imacros")
+_PATH_FLAGS = ('-I', '-isystem', '-iquote', '-idirafter', '--sysroot=', '-include', '-imacros')
 
 
 def _lasting_path(execution_root, output_base, relative):
-  """`relative`, a path the action spells from the execution root, as a path that outlives the command.
+  """`relative`, spelled from the execution root, as a path that outlives the command.
 
     Bazel plants `<execution root>/external/<repository>` symlinks per
     command, for the repositories that command uses (48 of 210 after a test
@@ -257,7 +257,7 @@ def _lasting_path(execution_root, output_base, relative):
 
 def _lasting_argument(argument, execution_root, output_base):
   """`argument` with a path under external/ spelled through the output base (see _lasting_path)."""
-  for prefix in ("",) + _PATH_FLAGS:
+  for prefix in ('',) + _PATH_FLAGS:
     if argument.startswith(prefix + _EXTERNAL):
       return prefix + _lasting_path(execution_root, output_base, argument[len(prefix):])
   return argument
@@ -289,22 +289,22 @@ def _compiler_path(execution_root, output_base, compiler):
 # clang++ under its `clang/bin/`, where the tool's `_pathRegex` finds the
 # compiler and `clang-tidy` beside it. Emscripten's em++.sh and emcc.sh (a
 # wasm module's transition) are not.
-_CLANG = re.compile(r"clang/bin/clang(\+\+)?$")
+_CLANG = re.compile(r'clang/bin/clang(\+\+)?$')
 
 # The Apple toolchains' remote-compile mode (--config=rbe_mac) compiles
 # through this wrapper, which runs the Mac's clang (FLUTTER_CLANG_HOST in
 # the action's environment) or the workers' Linux one; the database names
 # the Mac's, where clang-tidy is.
-_APPLE_WRAPPER = "apple_clang_wrapper.sh"
+_APPLE_WRAPPER = 'apple_clang_wrapper.sh'
 
 
 def _host_compiler(action, compiler):
   """`compiler`, or the host clang the Apple remote-compile wrapper stands for."""
   if os.path.basename(compiler) != _APPLE_WRAPPER:
     return compiler
-  for variable in action.get("environmentVariables", []):
-    if variable.get("key") == "FLUTTER_CLANG_HOST" and variable.get("value"):
-      return variable["value"]
+  for variable in action.get('environmentVariables', []):
+    if variable.get('key') == 'FLUTTER_CLANG_HOST' and variable.get('value'):
+      return variable['value']
   return compiler
 
 
@@ -324,21 +324,21 @@ def configuration_ranks(aquery, own):
     the NDK's flags fails on nlohmann's literal operators).
     """
   ranks = {}
-  for c in aquery.get("configuration", []):
-    mnemonic = c.get("mnemonic", "")
-    if c.get("isTool") or "-exec" in mnemonic:
-      ranks[c["id"]] = None
+  for configuration in aquery.get('configuration', []):
+    mnemonic = configuration.get('mnemonic', '')
+    if configuration.get('isTool') or '-exec' in mnemonic:
+      ranks[configuration['id']] = None
     elif mnemonic == own:
-      ranks[c["id"]] = 0
-    elif mnemonic.startswith(own + "-ST-"):
-      ranks[c["id"]] = 1
+      ranks[configuration['id']] = 0
+    elif mnemonic.startswith(own + '-ST-'):
+      ranks[configuration['id']] = 1
     else:
-      ranks[c["id"]] = None
+      ranks[configuration['id']] = None
   return ranks
 
 
 def _hoisted(arguments):
-  """`arguments` with the virtual include directories searched before the external repositories' roots, for quoted includes.
+  """`arguments` with the virtual include directories before the external repositories' roots.
 
     The command runs from the execution root, where every external
     repository is whole, not the sandbox's view of the action's inputs; and
@@ -353,27 +353,27 @@ def _hoisted(arguments):
     repeated as `-iquote`, ahead of the repositories' roots: what they map
     is declared, so the sandbox resolves the same way.
     """
-  virtual = [a[2:] for a in arguments if a.startswith("-I") and "/_virtual_includes/" in a]
+  virtual = [a[2:] for a in arguments if a.startswith('-I') and '/_virtual_includes/' in a]
   if not virtual:
     return arguments
-  for i, a in enumerate(arguments):
-    if a == "-iquote" and i + 1 < len(arguments) and _EXTERNAL_ROOT.search(arguments[i + 1]):
-      hoisted = [w for d in virtual for w in ("-iquote", d)]
+  for i, argument in enumerate(arguments):
+    if argument == '-iquote' and i + 1 < len(arguments) and _EXTERNAL_ROOT.search(arguments[i + 1]):
+      hoisted = [w for d in virtual for w in ('-iquote', d)]
       return arguments[:i] + hoisted + arguments[i:]
   return arguments
 
 
 # An external repository's root as a quote include directory: `external/<repo>`
 # (spelled through the output base, _lasting_path) or its bazel-out twin.
-_EXTERNAL_ROOT = re.compile(r"(^|/)external/[^/]+$")
+_EXTERNAL_ROOT = re.compile(r'(^|/)external/[^/]+$')
 
 # An include directory inside a sysroot repository (the Linux sysroot's
 # /usr/include/gtk-3.0 and the like; its bazel-out twin too).
-_SYSROOT_INCLUDE = re.compile(r"(^|/)external/[^/]*sysroot[^/]*/")
+_SYSROOT_INCLUDE = re.compile(r'(^|/)external/[^/]*sysroot[^/]*/')
 
 
 def _system_includes(arguments):
-  """`arguments` with the sysroot's include directories as `-isystem`, as GN's compile commands have them.
+  """`arguments` with the sysroot's include directories as `-isystem`, as GN's commands have them.
 
     The toolchain writes every `includes` as `-I` (the engine's own have to
     keep their order ahead of the system's), the sysroot repository's
@@ -384,13 +384,13 @@ def _system_includes(arguments):
     directory's; the lint reads them as GN's did.
     """
   return [
-      "-isystem" + a[2:] if a.startswith("-I") and _SYSROOT_INCLUDE.search(a[2:]) else a
+      '-isystem' + a[2:] if a.startswith('-I') and _SYSROOT_INCLUDE.search(a[2:]) else a
       for a in arguments
   ]
 
 
 def compile_commands(aquery, execution_root, output_base, own_configuration):
-  """The compile_commands.json entries of an aquery result, the sources left out, the entries' owners.
+  """The compile_commands.json entries of an aquery, the sources left out, the entries' owners.
 
     Source -> entry, the build's own configuration first (configuration_ranks;
     a compile under another platform's or mode's alone leaves the source
@@ -401,28 +401,28 @@ def compile_commands(aquery, execution_root, output_base, own_configuration):
     builds).
     """
   ranks = configuration_ranks(aquery, own_configuration)
-  labels = {t["id"]: t["label"] for t in aquery.get("targets", []) if "id" in t and "label" in t}
+  labels = {t['id']: t['label'] for t in aquery.get('targets', []) if 'id' in t and 'label' in t}
   best = {}
   other_compilers = {}
   other_configurations = {}
-  mnemonics = {c["id"]: c.get("mnemonic", "") for c in aquery.get("configuration", [])}
-  for action in aquery.get("actions", []):
-    if action.get("mnemonic") != "CppCompile":
+  mnemonics = {c['id']: c.get('mnemonic', '') for c in aquery.get('configuration', [])}
+  for action in aquery.get('actions', []):
+    if action.get('mnemonic') != 'CppCompile':
       continue
-    arguments = list(action.get("arguments", []))
+    arguments = list(action.get('arguments', []))
     sources = [
         a for a in arguments
-        if a.endswith(compile_command_diff.SOURCE_SUFFIXES) and not a.startswith("-")
+        if a.endswith(compile_command_diff.SOURCE_SUFFIXES) and not a.startswith('-')
     ]
     if not sources:
       continue
     source = sources[-1]
     # The build's own configuration before a transition of it
     # (configuration_ranks); another configuration's not at all.
-    rank = ranks.get(action.get("configurationId"))
+    rank = ranks.get(action.get('configurationId'))
     if rank is None:
       other_configurations.setdefault(source,
-                                      set()).add(mnemonics.get(action.get("configurationId"), "?"))
+                                      set()).add(mnemonics.get(action.get('configurationId'), '?'))
       continue
     if source in best and best[source][0] <= rank:
       continue
@@ -436,18 +436,18 @@ def compile_commands(aquery, execution_root, output_base, own_configuration):
     best[source] = (
         rank,
         {
-            "directory": execution_root,
-            "file": _checkout_path(execution_root, output_base, source),
-            "arguments": arguments,
-            "command": shlex.join(arguments),
+            'directory': execution_root,
+            'file': _checkout_path(execution_root, output_base, source),
+            'arguments': arguments,
+            'command': shlex.join(arguments),
         },
-        labels.get(action.get("targetId")),
+        labels.get(action.get('targetId')),
     )
   left_out = {source: name for source, name in other_compilers.items() if source not in best}
   others = set()
   for source, names in other_configurations.items():
     if source not in best and source not in left_out:
-      left_out[source] = "another configuration"
+      left_out[source] = 'another configuration'
       others.update(names)
   if others:
     print(
@@ -461,50 +461,50 @@ def compile_commands(aquery, execution_root, output_base, own_configuration):
 def main(argv):
   parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
   parser.add_argument(
-      "--out",
-      help="The build directory to write compile_commands.json into "
-      "(default with --build-directory: that directory).",
+      '--out',
+      help='The build directory to write compile_commands.json into '
+      '(default with --build-directory: that directory).',
   )
-  parser.add_argument("--config", help="The Bazel configuration (--config=<name>) the build uses.")
-  parser.add_argument("--bazel", help="The bazel (or bazelisk) binary; default: the one on PATH.")
+  parser.add_argument('--config', help='The Bazel configuration (--config=<name>) the build uses.')
+  parser.add_argument('--bazel', help='The bazel (or bazelisk) binary; default: the one on PATH.')
   parser.add_argument(
-      "--workspace",
+      '--workspace',
       help="The Bazel workspace (the checkout's root); default: this checkout.",
   )
   parser.add_argument(
-      "--build-directory",
-      help="A build directory tools/gn --bazel wrote: its bazel.json says which bazelisk, "
-      "options and configuration the build used, and this runs Bazel the same way. "
-      "Stands in for --out, --config, --bazel and --workspace.",
+      '--build-directory',
+      help='A build directory tools/gn --bazel wrote: its bazel.json says which bazelisk, '
+      'options and configuration the build used, and this runs Bazel the same way. '
+      'Stands in for --out, --config, --bazel and --workspace.',
   )
   parser.add_argument(
-      "--build-targets",
-      action="append",
+      '--build-targets',
+      action='append',
       default=[],
-      metavar="LABEL",
+      metavar='LABEL',
       help="With --build: build these targets' compilation outputs instead of every command's "
       "owner's (a check that reads one generated file needs that file's target alone, not the "
       "engine's objects).",
   )
   parser.add_argument(
-      "--build",
-      action="store_true",
-      help="With --build-directory: build the targets whose compiles the database lists, "
-      "their generated sources and headers downloaded, so that the files the compile "
-      "commands include exist.",
+      '--build',
+      action='store_true',
+      help='With --build-directory: build the targets whose compiles the database lists, '
+      'their generated sources and headers downloaded, so that the files the compile '
+      'commands include exist.',
   )
   parser.add_argument(
-      "targets",
-      nargs="*",
-      help="The targets whose compiles to list (default: every target under "
-      "//engine/src/flutter/...; with --build-directory, the root group "
+      'targets',
+      nargs='*',
+      help='The targets whose compiles to list (default: every target under '
+      '//engine/src/flutter/...; with --build-directory, the root group '
       "//engine/src/flutter:flutter -- GN's default target, what `ninja` with no target builds, "
       "which is what the builder's lint read: the wildcard reaches targets no build of the "
-      "platform makes, a host tool configured for Android).",
+      'platform makes, a host tool configured for Android).',
   )
   args = parser.parse_args(argv)
   if not args.targets:
-    args.targets = [ROOT_GROUP] if args.build_directory else ["//engine/src/flutter/..."]
+    args.targets = [ROOT_GROUP] if args.build_directory else ['//engine/src/flutter/...']
   if args.build_directory:
     if args.config or args.bazel or args.workspace:
       parser.error(
@@ -515,10 +515,10 @@ def main(argv):
     out = args.out or out_dir
   else:
     if args.build or args.build_targets:
-      parser.error("--build needs --build-directory")
+      parser.error('--build needs --build-directory')
     if not args.out:
-      parser.error("--out is required without --build-directory")
-    workspace = args.workspace or os.path.normpath(os.path.join(_TOOL_DIR, *[".."] * 6))
+      parser.error('--out is required without --build-directory')
+    workspace = args.workspace or os.path.normpath(os.path.join(_TOOL_DIR, *['..'] * 6))
     bazel = Bazel(_bazel(args.bazel), workspace, args.config)
     out = args.out
   aquery = _aquery(bazel, args.targets)
@@ -529,20 +529,20 @@ def main(argv):
   os.makedirs(out, exist_ok=True)
   if args.build:
     _build(bazel, args.build_targets or owners, out)
-  path = os.path.join(out, "compile_commands.json")
-  with open(path, "w", encoding="utf-8") as f:
-    json.dump(entries, f, indent=2)
-    f.write("\n")
-  compilers = sorted({v for v in left_out.values() if v != "another configuration"})
+  path = os.path.join(out, 'compile_commands.json')
+  with open(path, 'w', encoding='utf-8') as database:
+    json.dump(entries, database, indent=2)
+    database.write('\n')
+  compilers = sorted({v for v in left_out.values() if v != 'another configuration'})
   if compilers:
     print(
         f"{sum(1 for v in left_out.values() if v != 'another configuration')} sources left out, "
         f"compiled by {', '.join(compilers)} alone: tools/clang_tidy finds clang-tidy beside a "
-        "clang/bin/clang++ and has none for them"
+        'clang/bin/clang++ and has none for them'
     )
-  print(f"{len(entries)} compile commands into {path}")
+  print(f'{len(entries)} compile commands into {path}')
   return 0
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
   sys.exit(main(sys.argv[1:]))

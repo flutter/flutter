@@ -59,8 +59,8 @@ def main(argv):
     with urllib.request.urlopen(source, timeout=60) as response:
       html = response.read().decode('utf-8')
   else:
-    with open(source, encoding='utf-8') as f:
-      html = f.read()
+    with open(source, encoding='utf-8') as html_file:
+      html = html_file.read()
   children, synonym = parse(html)
   if not children:
     print('no warning groups found in ' + source, file=sys.stderr)

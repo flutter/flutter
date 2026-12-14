@@ -31,6 +31,7 @@ side or a file differs unexpectedly.
 
 import argparse
 import fnmatch
+import functools
 import json
 import os
 import sys
@@ -45,23 +46,23 @@ import artifact_diff  # pylint: disable=wrong-import-position
 # frontend server, the sky_engine package), plus the embedder's library and
 # header, path_ops, and the archives.
 DEFAULT_PATHS = [
-    "flutter_tester",
-    "gen_snapshot",
-    "icudtl.dat",
-    "impellerc",
-    "libtessellator.so",
-    "libpath_ops.so",
-    "font-subset",
-    "libflutter_linux_gtk.so",
-    "flutter_linux",
-    "libflutter_engine.so",
-    "flutter_embedder.h",
-    "dart-sdk",
-    "flutter_patched_sdk",
-    "gen/flutter/lib/snapshot",
-    "gen/frontend_server_aot.dart.snapshot",
-    "gen/dart-pkg/sky_engine",
-    "zip_archives",
+    'flutter_tester',
+    'gen_snapshot',
+    'icudtl.dat',
+    'impellerc',
+    'libtessellator.so',
+    'libpath_ops.so',
+    'font-subset',
+    'libflutter_linux_gtk.so',
+    'flutter_linux',
+    'libflutter_engine.so',
+    'flutter_embedder.h',
+    'dart-sdk',
+    'flutter_patched_sdk',
+    'gen/flutter/lib/snapshot',
+    'gen/frontend_server_aot.dart.snapshot',
+    'gen/dart-pkg/sky_engine',
+    'zip_archives',
 ]
 
 # The web build directory (wasm_release, wasm_debug_unopt): the SDK tree the
@@ -69,24 +70,24 @@ DEFAULT_PATHS = [
 # six modules' files -- .wasm, .js.symbols, the .wasm.map of an unoptimized
 # build and the .js loaders -- expected to differ as builds under different
 # toolchains' flags do (--web).
-WEB_PATHS = ["flutter_web_sdk", "zip_archives/flutter-web-sdk.zip"]
+WEB_PATHS = ['flutter_web_sdk', 'zip_archives/flutter-web-sdk.zip']
 WEB_EXPECTED_DIFFERENT = [
-    "*.wasm",
-    "*.js.symbols",
-    "*.wasm.map",
-    "canvaskit.js",
-    "skwasm.js",
-    "skwasm_heavy.js",
-    "wimp.js",
+    '*.wasm',
+    '*.js.symbols',
+    '*.wasm.map',
+    'canvaskit.js',
+    'skwasm.js',
+    'skwasm_heavy.js',
+    'wimp.js',
 ]
 
 # GN's bookkeeping and intermediates next to its outputs, which no consumer
 # reads: depfiles, stamps, and the assembly bin_to_linkable writes under
 # gen/flutter/lib/snapshot/out/<build>/.
-DEFAULT_IGNORED = ["*.d", "*.stamp", "*.S"]
+DEFAULT_IGNORED = ['*.d', '*.stamp', '*.S']
 
 # The manifest a Bazel local engine writes beside its outputs.
-LOCAL_ENGINE_MANIFEST = "local_engine.json"
+LOCAL_ENGINE_MANIFEST = 'local_engine.json'
 
 
 def _manifest_resolver(directory):
@@ -101,16 +102,16 @@ def _manifest_resolver(directory):
   manifest = os.path.join(directory, LOCAL_ENGINE_MANIFEST)
   if not os.path.isfile(manifest):
     return None
-  with open(manifest, encoding="utf-8") as f:
-    entries = json.load(f)["entries"]
+  with open(manifest, encoding='utf-8') as manifest_file:
+    entries = json.load(manifest_file)['entries']
   base = os.path.realpath(directory)
 
   def resolve(path):
-    parts = path.split("/")
-    for n in range(len(parts), 0, -1):
-      prefix = "/".join(parts[:n])
+    parts = path.split('/')
+    for length in range(len(parts), 0, -1):
+      prefix = '/'.join(parts[:length])
       if prefix in entries:
-        return os.path.normpath(os.path.join(base, entries[prefix], *parts[n:]))
+        return os.path.normpath(os.path.join(base, entries[prefix], *parts[length:]))
     return os.path.join(directory, path)
 
   return resolve
@@ -123,7 +124,7 @@ def _files_under(root, ignored):
     (the prebuilt Dart SDK a manifest maps `dart-sdk` to) is one.
     """
   if os.path.isfile(root):
-    return {"": root}
+    return {'': root}
   found = {}
   for directory, _, files in os.walk(root, followlinks=True):
     for name in files:
@@ -136,51 +137,54 @@ def _files_under(root, ignored):
 
 
 def _same(gn_path, bazel_path):
-  with open(gn_path, "rb") as gn, open(bazel_path, "rb") as bazel:
-    gn_content, bazel_content = gn.read(), bazel.read()
+  with open(gn_path, 'rb') as gn_file, open(bazel_path, 'rb') as bazel_file:
+    gn_content, bazel_content = gn_file.read(), bazel_file.read()
   name = os.path.basename(gn_path)
-  return artifact_diff._normalized(
-      name, gn_content
-  ) == artifact_diff._normalized(  # pylint: disable=protected-access
-      name, bazel_content
-  )
+  normalized = artifact_diff._normalized  # pylint: disable=protected-access
+  return normalized(name, gn_content) == normalized(name, bazel_content)
 
 
-def main(argv):
+def _parse_arguments(argv):
   parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-  parser.add_argument("--gn", required=True, help="GN's build directory.")
+  parser.add_argument('--gn', required=True, help="GN's build directory.")
   parser.add_argument(
-      "--bazel",
+      '--bazel',
       required=True,
-      help=f"The installed Bazel build directory, or the directory holding a {LOCAL_ENGINE_MANIFEST}.",
+      help='The installed Bazel build directory, or the directory holding a '
+      f'{LOCAL_ENGINE_MANIFEST}.',
   )
   parser.add_argument(
-      "--expect-different",
-      action="append",
+      '--expect-different',
+      action='append',
       default=[],
-      metavar="GLOB",
-      help="Files (by path under the build directory, or base name) and archive entries whose "
-      "content is expected to differ (binaries); may repeat.",
+      metavar='GLOB',
+      help='Files (by path under the build directory, or base name) and archive entries whose '
+      'content is expected to differ (binaries); may repeat.',
   )
   parser.add_argument(
-      "--ignore",
-      action="append",
+      '--ignore',
+      action='append',
       default=list(DEFAULT_IGNORED),
-      metavar="GLOB",
-      help=f"Files under a directory to leave out (default: {', '.join(DEFAULT_IGNORED)}); may repeat.",
+      metavar='GLOB',
+      help='Files under a directory to leave out '
+      f"(default: {', '.join(DEFAULT_IGNORED)}); may repeat.",
   )
   parser.add_argument(
-      "--web",
-      action="store_true",
-      help="Compare a web build directory: the paths default to flutter_web_sdk/ and the SDK "
+      '--web',
+      action='store_true',
+      help='Compare a web build directory: the paths default to flutter_web_sdk/ and the SDK '
       "archive, and the modules' files are expected to differ.",
   )
   parser.add_argument(
-      "paths",
-      nargs="*",
+      'paths',
+      nargs='*',
       help="Paths under the build directory to compare (default: the Linux host's)."
   )
-  args = parser.parse_args(argv)
+  return parser.parse_args(argv)
+
+
+def main(argv):
+  args = _parse_arguments(argv)
   if args.web:
     args.expect_different = args.expect_different + WEB_EXPECTED_DIFFERENT
   resolve = _manifest_resolver(args.bazel)
@@ -188,9 +192,9 @@ def main(argv):
   if not args.paths:
     args.paths = WEB_PATHS if args.web else DEFAULT_PATHS
     if manifest:
-      args.paths = [path for path in args.paths if path != "zip_archives"]
+      args.paths = [path for path in args.paths if path != 'zip_archives']
   if not manifest:
-    resolve = lambda path: os.path.join(args.bazel, path)  # pylint: disable=unnecessary-lambda-assignment
+    resolve = functools.partial(os.path.join, args.bazel)
 
   def expected(path):
     return any(
@@ -199,16 +203,16 @@ def main(argv):
     )
 
   failures = 0
-  totals = {"identical": 0, "expected": 0, "different": 0, "missing": 0}
+  totals = {'identical': 0, 'expected': 0, 'different': 0, 'missing': 0}
   for path in args.paths:
     gn_root = os.path.join(args.gn, path)
     bazel_root = resolve(path)
     if not os.path.exists(gn_root) or not os.path.exists(bazel_root):
-      side = "GN" if os.path.exists(gn_root
-                                   ) else "Bazel" if os.path.exists(bazel_root) else "neither"
-      print(f"{path}: only in {side}")
+      side = 'GN' if os.path.exists(gn_root
+                                   ) else 'Bazel' if os.path.exists(bazel_root) else 'neither'
+      print(f'{path}: only in {side}')
       failures += 1
-      totals["missing"] += 1
+      totals['missing'] += 1
       continue
     gn_files = _files_under(gn_root, args.ignore)
     bazel_files = _files_under(bazel_root, args.ignore)
@@ -225,12 +229,12 @@ def main(argv):
       if relative not in gn_files or relative not in bazel_files:
         details.append(f"  only in {'GN' if relative in gn_files else 'Bazel'}: {full}")
         continue
-      if full.endswith(".zip"):
-        ok, lines = artifact_diff.compare_archive(
+      if full.endswith('.zip'):
+        agrees, lines = artifact_diff.compare_archive(
             full, gn_files[relative], bazel_files[relative], args.expect_different
         )
-        details.extend("  " + line for line in lines)
-        (identical if ok else different).append(full)
+        details.extend('  ' + line for line in lines)
+        (identical if agrees else different).append(full)
       elif _same(gn_files[relative], bazel_files[relative]):
         identical.append(full)
       elif expected(full):
@@ -238,40 +242,42 @@ def main(argv):
         # not (one module installed at every variant's place) show.
         expected_different.append(full)
         details.append(
-            f"  expected different: {full} (GN {os.path.getsize(gn_files[relative])} B, "
-            f"Bazel {os.path.getsize(bazel_files[relative])} B)"
+            f'  expected different: {full} (GN {os.path.getsize(gn_files[relative])} B, '
+            f'Bazel {os.path.getsize(bazel_files[relative])} B)'
         )
       else:
         different.append(full)
-        details.append(f"  different: {full}")
-    missing = [d for d in details if d.startswith("  only in")]
-    ok = not different and not missing
+        details.append(f'  different: {full}')
+    missing = [d for d in details if d.startswith('  only in')]
+    agrees = not different and not missing
     if os.path.isfile(gn_root):
-      verdict = "identical" if identical else "expected different" if expected_different else "DIFFERENT"
-      print(f"{path}: {verdict}")
+      verdict = 'identical' if identical else (
+          'expected different' if expected_different else 'DIFFERENT'
+      )
+      print(f'{path}: {verdict}')
     else:
       print(
-          f"{path}: {'ok' if ok else 'DIFFERS'}; {len(bazel_files)} files"
+          f"{path}: {'ok' if agrees else 'DIFFERS'}; {len(bazel_files)} files"
           f"{'' if len(gn_files) == len(bazel_files) else f' (GN {len(gn_files)})'}, "
-          f"{len(identical)} identical, {len(expected_different)} expected different, "
-          f"{len(different)} different, {len(missing)} missing"
+          f'{len(identical)} identical, {len(expected_different)} expected different, '
+          f'{len(different)} different, {len(missing)} missing'
           f"{f', {beside} other files beside them' if beside else ''}"
       )
     for line in details:
       print(line)
-    if not ok:
+    if not agrees:
       failures += 1
-    totals["identical"] += len(identical)
-    totals["expected"] += len(expected_different)
-    totals["different"] += len(different)
-    totals["missing"] += len(missing)
+    totals['identical'] += len(identical)
+    totals['expected'] += len(expected_different)
+    totals['different'] += len(different)
+    totals['missing'] += len(missing)
   print(
-      f"{len(args.paths)} paths, {len(args.paths) - failures} ok: "
+      f'{len(args.paths)} paths, {len(args.paths) - failures} ok: '
       f"{totals['identical']} files identical, {totals['expected']} expected different, "
       f"{totals['different']} different, {totals['missing']} missing"
   )
   return 1 if failures else 0
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
   sys.exit(main(sys.argv[1:]))

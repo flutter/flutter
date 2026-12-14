@@ -35,7 +35,7 @@ import re
 import sys
 import zipfile
 
-_VERSION_HASH = re.compile(rb"[0-9a-f]{40}")
+_VERSION_HASH = re.compile(rb'[0-9a-f]{40}')
 
 
 def _archives(root):
@@ -45,13 +45,13 @@ def _archives(root):
   # archives sit in real directories, and the symlinks are the runfiles
   # forests of every test and binary, which lead back into the checkout.
   for directory, subdirectories, files in os.walk(os.path.realpath(root)):
-    subdirectories[:] = [d for d in subdirectories if not d.endswith(".runfiles")]
-    if "zip_archives" not in directory.split(os.sep):
+    subdirectories[:] = [d for d in subdirectories if not d.endswith('.runfiles')]
+    if 'zip_archives' not in directory.split(os.sep):
       continue
     parts = directory.split(os.sep)
-    below = os.sep.join(parts[parts.index("zip_archives") + 1:])
+    below = os.sep.join(parts[parts.index('zip_archives') + 1:])
     for name in files:
-      if name.endswith(".zip"):
+      if name.endswith('.zip'):
         found[os.path.join(below, name) if below else name] = os.path.join(directory, name)
   return found
 
@@ -62,55 +62,57 @@ def _entries(path):
 
 
 def _normalized(name, content):
-  if os.path.basename(name).startswith("LICENSE.") and name.endswith(".md"):
-    return _VERSION_HASH.sub(b"<version>", content)
+  if os.path.basename(name).startswith('LICENSE.') and name.endswith('.md'):
+    return _VERSION_HASH.sub(b'<version>', content)
   return content
 
 
 def main(argv):
   parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-  parser.add_argument("--gn", required=True, help="GN's build directory (holds zip_archives/).")
+  parser.add_argument('--gn', required=True, help="GN's build directory (holds zip_archives/).")
   parser.add_argument(
-      "--bazel",
+      '--bazel',
       required=True,
       help="A directory of Bazel's output tree to search for zip_archives/ directories "
-      "(engine/src/out/bazel-bin/engine/src/flutter).",
+      '(engine/src/out/bazel-bin/engine/src/flutter).',
   )
   parser.add_argument(
-      "--expect-different",
-      action="append",
+      '--expect-different',
+      action='append',
       default=[],
-      metavar="GLOB",
-      help="Entries (by path in the archive, or base name) whose content is expected to differ "
-      "(binaries); may repeat.",
+      metavar='GLOB',
+      help='Entries (by path in the archive, or base name) whose content is expected to differ '
+      '(binaries); may repeat.',
   )
   parser.add_argument(
-      "--only",
-      action="append",
+      '--only',
+      action='append',
       default=[],
-      metavar="GLOB",
-      help="Compare only archives whose path under zip_archives/ matches; may repeat.",
+      metavar='GLOB',
+      help='Compare only archives whose path under zip_archives/ matches; may repeat.',
   )
   args = parser.parse_args(argv)
 
-  gn = _archives(args.gn)
-  bazel = _archives(args.bazel)
-  names = sorted(set(gn) | set(bazel))
+  gn_archives = _archives(args.gn)
+  bazel_archives = _archives(args.bazel)
+  names = sorted(set(gn_archives) | set(bazel_archives))
   if args.only:
     names = [n for n in names if any(fnmatch.fnmatch(n, g) for g in args.only)]
   if not names:
-    print("no archives found", file=sys.stderr)
+    print('no archives found', file=sys.stderr)
     return 2
 
   failures = 0
   for name in names:
-    if name not in gn or name not in bazel:
-      print(f"{name}: only in {'GN' if name in gn else 'Bazel'}")
+    if name not in gn_archives or name not in bazel_archives:
+      print(f"{name}: only in {'GN' if name in gn_archives else 'Bazel'}")
       failures += 1
       continue
-    ok, lines = compare_archive(name, gn[name], bazel[name], args.expect_different)
-    print("\n".join(lines))
-    if not ok:
+    agrees, lines = compare_archive(
+        name, gn_archives[name], bazel_archives[name], args.expect_different
+    )
+    print('\n'.join(lines))
+    if not agrees:
       failures += 1
   return 1 if failures else 0
 
@@ -139,19 +141,19 @@ def compare_archive(name, gn_path, bazel_path, expect_different):
       expected.append(entry)
     else:
       different.append(entry)
-  order = "same order" if gn_names == bazel_names else "different order"
-  ok = not different and gn_set == bazel_set
+  order = 'same order' if gn_names == bazel_names else 'different order'
+  agrees = not different and gn_set == bazel_set
   lines = [
-      f"{name}: {'ok' if ok else 'DIFFERS'}; {len(bazel_names)} entries"
+      f"{name}: {'ok' if agrees else 'DIFFERS'}; {len(bazel_names)} entries"
       f"{'' if gn_set == bazel_set else f' (GN {len(gn_names)})'}, "
-      f"{len(identical)} identical, {len(expected)} expected different, "
-      f"{len(different)} different; {order}"
+      f'{len(identical)} identical, {len(expected)} expected different, '
+      f'{len(different)} different; {order}'
   ]
-  lines.extend(f"  only in Bazel: {entry}" for entry in sorted(bazel_set - gn_set))
-  lines.extend(f"  only in GN: {entry}" for entry in sorted(gn_set - bazel_set))
-  lines.extend(f"  different: {entry}" for entry in different)
-  return ok, lines
+  lines.extend(f'  only in Bazel: {entry}' for entry in sorted(bazel_set - gn_set))
+  lines.extend(f'  only in GN: {entry}' for entry in sorted(gn_set - bazel_set))
+  lines.extend(f'  different: {entry}' for entry in different)
+  return agrees, lines
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
   sys.exit(main(sys.argv[1:]))
