@@ -785,7 +785,11 @@ window.\$dartLoader.loader.nextAttempt();
       }
     }).catch((error) => {
       console.error(error);
-      const message = (error && error.stack) ? error.stack.toString() : String(error);
+      const errorText = String(error);
+      const stack = (error && error.stack) ? error.stack.toString() : '';
+      const message = stack
+        ? (stack.includes(errorText) ? stack : errorText + '\\n' + stack)
+        : errorText;
       window.parent.postMessage({
         exception: true,
         data: [0, { type: 'loadException', message: message }],
@@ -1330,12 +1334,17 @@ class BrowserManager {
     var stopped = false;
 
     Timer? connectTimer;
-    Future<void> failStart(String reason, void Function() completeFailure) async {
+    Future<void> failStart(
+      String reason,
+      void Function() completeFailure, {
+      void Function()? beforeClose,
+    }) async {
       if (stopped || completer.isCompleted) {
         return;
       }
       stopped = true;
       connectTimer?.cancel();
+      beforeClose?.call();
       try {
         await closeBrowserQuietly(reason);
       } finally {
@@ -1353,6 +1362,15 @@ class BrowserManager {
             'Timed out waiting for ${runtime.name} to connect to the test host '
             'after ${connectTimeout.inSeconds} seconds.',
           ),
+          beforeClose: () {
+            final List<String> recentLogs = browser.recentLogs.toList();
+            if (recentLogs.isNotEmpty) {
+              logger.printError(
+                'Last ${recentLogs.length} lines of ${runtime.name} output:\n'
+                '${recentLogs.join('\n')}',
+              );
+            }
+          },
         );
       });
     }

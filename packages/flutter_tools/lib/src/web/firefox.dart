@@ -179,19 +179,8 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
   /// The executable this launcher will use.
   String findExecutable() => _browserFinder(_platform, _fileSystem, _processManager);
 
-  Future<_XvfbSession> _startXvfb({Future<void>? cancel}) async {
-    var canceled = false;
-    if (cancel != null) {
-      unawaited(
-        cancel.then<void>((_) {
-          canceled = true;
-        }),
-      );
-      await Future<void>.value();
-      if (canceled) {
-        throw StateError('Firefox launch canceled before starting $_kXvfbExecutable.');
-      }
-    }
+  Future<_XvfbSession> _startXvfb({required LaunchCancelToken cancelToken}) async {
+    cancelToken.throwIfCanceled('Firefox launch canceled before starting $_kXvfbExecutable.');
     if (!_canRunExecutable(_kXvfbExecutable)) {
       throwToolExit(
         'Headless Firefox on Linux requires an X display for WebGL2, but DISPLAY '
@@ -237,9 +226,7 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
 
     try {
       process = await _processManager.start(xvfbArgs);
-      if (canceled) {
-        throw StateError('Firefox launch canceled while starting $_kXvfbExecutable.');
-      }
+      cancelToken.throwIfCanceled('Firefox launch canceled while starting $_kXvfbExecutable.');
       stderrSubscription = process.stderr.transform(utf8AllowMalformedLineDecoder).listen((
         String line,
       ) {
@@ -283,17 +270,10 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
               }
             },
           );
-      if (cancel != null) {
-        unawaited(
-          cancel.then<void>((_) {
-            if (!displayCompleter.isCompleted) {
-              displayCompleter.completeError(
-                StateError('Firefox launch canceled while starting $_kXvfbExecutable.'),
-              );
-            }
-          }),
-        );
-      }
+      cancelToken.failCompleterOnCancel(
+        displayCompleter,
+        'Firefox launch canceled while starting $_kXvfbExecutable.',
+      );
       final int displayNumber = await displayCompleter.future.timeout(_kXvfbStartTimeout);
       return _XvfbSession(
         display: ':$displayNumber',
@@ -327,18 +307,8 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
     List<String> webBrowserFlags = const <String>[],
     Future<void>? cancel,
   }) async {
-    var canceled = false;
-    if (cancel != null) {
-      unawaited(
-        cancel.then<void>((_) {
-          canceled = true;
-        }),
-      );
-      await Future<void>.value();
-      if (canceled) {
-        throw StateError('Firefox launch canceled.');
-      }
-    }
+    final LaunchCancelToken cancelToken = await LaunchCancelToken.create(cancel);
+    cancelToken.throwIfCanceled('Firefox launch canceled.');
 
     final String firefoxExecutable = findExecutable();
     if (_logger.isVerbose) {
@@ -357,7 +327,7 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
     if (headlessLinux) {
       final String? existingDisplay = _platform.environment['DISPLAY'];
       if (existingDisplay == null || existingDisplay.isEmpty) {
-        xvfbSession = await _startXvfb(cancel: cancel);
+        xvfbSession = await _startXvfb(cancelToken: cancelToken);
       }
     }
 
@@ -367,9 +337,7 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
     Directory? profileDir;
     Process? process;
     try {
-      if (canceled) {
-        throw StateError('Firefox launch canceled.');
-      }
+      cancelToken.throwIfCanceled('Firefox launch canceled.');
       // Create a fresh temporary profile directory per launch so cached test
       // assets (`Cache-Control: max-age`) never outlive a single invocation.
       profileDir = _fileSystem.systemTempDirectory.createTempSync('flutter_tools_firefox_profile.');
@@ -412,9 +380,7 @@ class FirefoxLauncher implements WebTestBrowserLauncher {
       };
 
       process = await _processManager.start(args, environment: environment);
-      if (canceled) {
-        throw StateError('Firefox launch canceled.');
-      }
+      cancelToken.throwIfCanceled('Firefox launch canceled.');
     } on IOException catch (error) {
       await xvfbSession?.close();
       if (profileDir != null) {
@@ -516,6 +482,9 @@ class Firefox implements WebTestBrowser {
 
   @override
   Uri? get remoteDebuggerUrl => null;
+
+  @override
+  Iterable<String> get recentLogs => _logBuffer;
 
   /// The isolated temporary profile directory created for this Firefox session.
   @visibleForTesting

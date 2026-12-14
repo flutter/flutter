@@ -268,18 +268,8 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
     List<String> webBrowserFlags = const <String>[],
     Future<void>? cancel,
   }) async {
-    var canceled = false;
-    if (cancel != null) {
-      unawaited(
-        cancel.then<void>((_) {
-          canceled = true;
-        }),
-      );
-      await Future<void>.value();
-      if (canceled) {
-        throw StateError('Chromium launch canceled.');
-      }
-    }
+    final LaunchCancelToken cancelToken = await LaunchCancelToken.create(cancel);
+    cancelToken.throwIfCanceled('Chromium launch canceled.');
     if (currentCompleter.isCompleted) {
       throwToolExit('Only one instance of chrome can be started.');
     }
@@ -368,11 +358,9 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
       url,
     ];
 
-    if (canceled) {
-      throw StateError('Chromium launch canceled.');
-    }
+    cancelToken.throwIfCanceled('Chromium launch canceled.');
     final _SpawnResult(:Process process, :int port, :String host, :Iterable<String> logBuffer) =
-        await _spawnChromiumProcess(buildArgs, debugPort, cancel: cancel);
+        await _spawnChromiumProcess(buildArgs, debugPort, cancelToken: cancelToken);
 
     // When the process exits, copy the user settings back to the provided data-dir.
     if (cacheDir != null) {
@@ -398,16 +386,7 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
       logger: _logger,
       logBuffer: logBuffer,
     );
-    if (canceled) {
-      await chromium._closeWithTimeout(kCancelProcessCloseTimeout);
-      throw StateError('Chromium launch canceled.');
-    }
-    final Chromium connected = await connect(chromium, skipCheck, cancel: cancel);
-    if (canceled) {
-      await connected._closeWithTimeout(kCancelProcessCloseTimeout);
-      throw StateError('Chromium launch canceled.');
-    }
-    return connected;
+    return _connect(chromium, skipCheck, cancelToken: cancelToken);
   }
 
   /// Spawns Chromium, retrying on known failures.
@@ -418,30 +397,19 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
   Future<_SpawnResult> _spawnChromiumProcess(
     List<String> Function(int port) buildArgs,
     int? debugPort, {
-    Future<void>? cancel,
+    required LaunchCancelToken cancelToken,
   }) async {
-    var canceled = false;
-    if (cancel != null) {
-      unawaited(
-        cancel.then<void>((_) {
-          canceled = true;
-        }),
-      );
-      await Future<void>.value();
-    }
     // Keep attempting to launch the browser until one of:
     // - Chrome launched successfully, in which case we just return from the loop.
     // - The tool reached the maximum retry count, in which case we throw ToolExit.
     const kMaxRetries = 3;
     var retry = 0;
     while (true) {
-      if (canceled) {
-        throw StateError('Chromium launch canceled.');
-      }
+      cancelToken.throwIfCanceled('Chromium launch canceled.');
       final int requestedPort = debugPort ?? 0;
       final List<String> args = buildArgs(requestedPort);
       final Process process = await _processManager.start(args);
-      if (canceled) {
+      if (cancelToken.isCanceled) {
         await terminateProcess(
           process,
           logger: _logger,
@@ -529,18 +497,7 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
 
       ({String host, int port})? boundAddress;
       try {
-        if (canceled) {
-          throw StateError('Chromium launch canceled.');
-        }
-        if (cancel != null) {
-          unawaited(
-            cancel.then<void>((_) {
-              if (!devToolsListening.isCompleted) {
-                devToolsListening.completeError(StateError('Chromium launch canceled.'));
-              }
-            }),
-          );
-        }
+        cancelToken.failCompleterOnCancel(devToolsListening, 'Chromium launch canceled.');
         boundAddress = await devToolsListening.future.timeout(
           kDevToolsListeningTimeout,
           onTimeout: () => throw Exception(
@@ -549,37 +506,27 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
           ),
         );
       } on Object catch (error) {
-        if (canceled) {
-          unawaited(stdoutSub.cancel());
-          unawaited(stderrSub.cancel());
-          await terminateProcess(
-            process,
-            logger: _logger,
-            name: 'Chromium',
-            timeout: kCancelProcessCloseTimeout,
-            warnOnTimeout: false,
-          );
-          throw StateError('Chromium launch canceled.');
+        if (!cancelToken.isCanceled) {
+          if (retry >= kMaxRetries) {
+            logBuffer.forEach(_logger.printError);
+            _logger.printError(
+              'Failed to launch browser after $kMaxRetries tries. Command used to launch it: ${args.join(' ')}',
+            );
+            // The process may still be alive (e.g. DevTools server failure or
+            // timeout). Don't leave it behind.
+            process.kill();
+            throwToolExit(
+              'Failed to launch browser. Make sure you are using an up-to-date '
+              'Chrome or Edge. Otherwise, consider using -d web-server instead '
+              'and filing an issue at https://github.com/flutter/flutter/issues\n'
+              'Error: $error',
+            );
+          }
+          shouldRetry = true;
         }
-        if (retry >= kMaxRetries) {
-          logBuffer.forEach(_logger.printError);
-          _logger.printError(
-            'Failed to launch browser after $kMaxRetries tries. Command used to launch it: ${args.join(' ')}',
-          );
-          // The process may still be alive (e.g. DevTools server failure or
-          // timeout). Don't leave it behind.
-          process.kill();
-          throwToolExit(
-            'Failed to launch browser. Make sure you are using an up-to-date '
-            'Chrome or Edge. Otherwise, consider using -d web-server instead '
-            'and filing an issue at https://github.com/flutter/flutter/issues\n'
-            'Error: $error',
-          );
-        }
-        shouldRetry = true;
       }
 
-      if (canceled) {
+      if (cancelToken.isCanceled) {
         unawaited(stdoutSub.cancel());
         unawaited(stderrSub.cancel());
         await terminateProcess(
@@ -718,31 +665,31 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
   /// [chrome] without completing [currentCompleter] and throws a [StateError].
   @visibleForTesting
   Future<Chromium> connect(Chromium chrome, bool skipCheck, {Future<void>? cancel}) async {
-    var canceled = false;
-    if (cancel != null) {
-      unawaited(
-        cancel.then<void>((_) {
-          canceled = true;
-        }),
-      );
-      await Future<void>.value();
-      if (canceled) {
-        await chrome._closeWithTimeout(kCancelProcessCloseTimeout);
-        throw StateError('Chromium launch canceled.');
-      }
+    final LaunchCancelToken cancelToken = await LaunchCancelToken.create(cancel);
+    return _connect(chrome, skipCheck, cancelToken: cancelToken);
+  }
+
+  Future<Chromium> _connect(
+    Chromium chrome,
+    bool skipCheck, {
+    required LaunchCancelToken cancelToken,
+  }) async {
+    if (cancelToken.isCanceled) {
+      await chrome._closeWithTimeout(kCancelProcessCloseTimeout);
+      throw StateError('Chromium launch canceled.');
     }
     // The connection is lazy. Try a simple call to make sure the provided
     // connection is valid.
     if (!skipCheck) {
       try {
-        await chrome._validateChromeConnection(cancel: cancel);
+        await chrome._validateChromeConnection(cancelToken: cancelToken);
       } on StateError {
-        if (canceled) {
+        if (cancelToken.isCanceled) {
           await chrome._closeWithTimeout(kCancelProcessCloseTimeout);
         }
         rethrow;
       } on Exception catch (error, stackTrace) {
-        if (canceled) {
+        if (cancelToken.isCanceled) {
           await chrome._closeWithTimeout(kCancelProcessCloseTimeout);
           throw StateError('Chromium launch canceled.');
         }
@@ -751,7 +698,7 @@ class ChromiumLauncher implements WebTestBrowserLauncher {
         throwToolExit('Unable to connect to Chrome debug port: ${chrome.debugPort}\n $error');
       }
     }
-    if (canceled) {
+    if (cancelToken.isCanceled) {
       await chrome._closeWithTimeout(kCancelProcessCloseTimeout);
       throw StateError('Chromium launch canceled.');
     }
@@ -816,6 +763,9 @@ class Chromium implements WebTestBrowser {
   @override
   Uri? get remoteDebuggerUrl => chromeConnection.url;
 
+  @override
+  Iterable<String> get recentLogs => _logBuffer;
+
   /// Gets the first Chrome tab in order to verify that the connection to
   /// the Chrome debug protocol is working properly.
   ///
@@ -826,40 +776,21 @@ class Chromium implements WebTestBrowser {
   // TODO(ianh): remove the timeouts here, they violate our style guide.
   // (We should just keep waiting forever, and print a warning when it's
   // taking too long.)
-  Future<void> _validateChromeConnection({Future<void>? cancel}) async {
+  Future<void> _validateChromeConnection({required LaunchCancelToken cancelToken}) async {
     const retryFor = Duration(seconds: 2);
     const attempts = 5;
-    var canceled = false;
-    if (cancel != null) {
-      unawaited(
-        cancel.then<void>((_) {
-          canceled = true;
-        }),
-      );
-      await Future<void>.value();
-    }
 
     for (var i = 1; i <= attempts; i++) {
-      if (canceled) {
-        throw StateError('Chromium launch canceled.');
-      }
+      cancelToken.throwIfCanceled('Chromium launch canceled.');
       try {
         final Future<List<ChromeTab>> tabsFuture = chromeConnection
             .getTabs(retryFor: retryFor)
             .timeout(const Duration(seconds: 20));
-        final List<ChromeTab> tabs;
-        if (cancel != null) {
-          tabsFuture.ignore();
-          tabs = await Future.any<List<ChromeTab>>(<Future<List<ChromeTab>>>[
-            tabsFuture,
-            cancel.then<List<ChromeTab>>((_) => throw StateError('Chromium launch canceled.')),
-          ]);
-        } else {
-          tabs = await tabsFuture;
-        }
-        if (canceled) {
-          throw StateError('Chromium launch canceled.');
-        }
+        final List<ChromeTab> tabs = await cancelToken.race(
+          tabsFuture,
+          'Chromium launch canceled.',
+        );
+        cancelToken.throwIfCanceled('Chromium launch canceled.');
 
         if (tabs.isNotEmpty) {
           _hasValidChromeConnection = true;
@@ -869,35 +800,22 @@ class Chromium implements WebTestBrowser {
           return;
         }
       } on ConnectionException catch (_) {
-        if (canceled) {
-          throw StateError('Chromium launch canceled.');
-        }
+        cancelToken.throwIfCanceled('Chromium launch canceled.');
         if (i == attempts) {
           rethrow;
         }
       } on IOException {
-        if (canceled) {
-          throw StateError('Chromium launch canceled.');
-        }
+        cancelToken.throwIfCanceled('Chromium launch canceled.');
         if (i == attempts) {
           rethrow;
         }
       } on TimeoutException {
-        if (canceled) {
-          throw StateError('Chromium launch canceled.');
-        }
+        cancelToken.throwIfCanceled('Chromium launch canceled.');
         if (i == attempts) {
           rethrow;
         }
       }
-      if (cancel != null) {
-        await Future.any<void>(<Future<void>>[
-          Future<void>.delayed(const Duration(milliseconds: 25)),
-          cancel,
-        ]);
-      } else {
-        await Future<void>.delayed(const Duration(milliseconds: 25));
-      }
+      await cancelToken.delay(const Duration(milliseconds: 25));
     }
   }
 

@@ -1476,6 +1476,7 @@ void main() {
       required WebRendererMode webRenderer,
       bool useWasm = false,
       bool headless = true,
+      bool pauseAfterLoad = false,
       List<String> webBrowserFlags = const <String>[],
       PackageConfig? packageConfig,
       Directory? projectDir,
@@ -1517,6 +1518,7 @@ void main() {
         useWasm: useWasm,
         webMemoryFS: WebMemoryFS(),
         webRenderer: webRenderer,
+        pauseAfterLoad: pauseAfterLoad,
         serverFactory: () async => server,
         testPackageUri: Uri.parse('test'),
         templateRenderer: const MustacheTemplateRenderer(),
@@ -1574,6 +1576,7 @@ void main() {
       expect(wrapperHtml, contains('gecko: true'));
       expect(wrapperHtml, contains('webkit: true'));
       expect(wrapperHtml, contains("type: 'loadException'"));
+      expect(wrapperHtml, contains('stack.includes(errorText)'));
 
       final shelf.Response flutterJsResponse = await handler(
         shelf.Request('GET', Uri.parse('http://localhost/flutter.js')),
@@ -2064,35 +2067,80 @@ void main() {
       },
     );
 
-    test(
-      'BrowserManager.start closes browser and throws ToolExit when WebSocket connection times out',
-      () {
-        FakeAsync().run((FakeAsync time) {
-          final browser = _CloseTrackingBrowser();
-          final neverSocket = Completer<WebSocketChannel>();
-          Object? caughtError;
+    test('FlutterWebPlatform._launchBrowser disables headless and connect timeout when pauseAfterLoad is true', () {
+      FakeAsync().run((FakeAsync time) {
+        final browser = _CloseTrackingBrowser();
+        final launcher = _FixedBrowserLauncher(browser);
+        late FlutterWebPlatform webPlatform;
+        startNonBlinkPlatform(
+          fs: MemoryFileSystem.test(),
+          runtime: Runtime.chrome,
+          launcher: launcher,
+          crossOriginIsolation: false,
+          webRenderer: WebRendererMode.canvaskit,
+          pauseAfterLoad: true,
+        ).then((record) => webPlatform = record.webPlatform);
+        time.flushMicrotasks();
 
-          BrowserManager.start(
-            _FixedBrowserLauncher(browser),
-            Runtime.firefox,
-            Uri.parse('http://localhost/static/index.html'),
-            neverSocket.future,
-            connectTimeout: const Duration(seconds: 10),
-            logger: BufferLogger.test(),
-            systemClock: const SystemClock(),
-          ).then<void>((_) {}, onError: (Object error) => caughtError = error);
+        Object? loadError;
+        unawaited(
+          webPlatform
+              .load(
+                'test/widgets/basic_test.dart',
+                SuitePlatform(Runtime.chrome),
+                SuiteConfiguration.empty,
+                Object(),
+              )
+              .then<void>((_) {}, onError: (Object error) => loadError = error),
+        );
+        time.flushMicrotasks();
 
-          time.elapse(const Duration(seconds: 11));
+        expect(launcher.lastHeadless, isFalse);
+        time.elapse(const Duration(minutes: 5));
+        expect(browser.closed, isFalse);
+        expect(loadError, isNull);
 
-          expect(browser.closed, isTrue);
-          expect(caughtError, isA<ToolExit>());
-          expect(
-            (caughtError! as ToolExit).message,
-            contains('Timed out waiting for Firefox to connect to the test host'),
-          );
-        });
-      },
-    );
+        unawaited(webPlatform.close());
+        time.flushMicrotasks();
+        expect(browser.closed, isTrue);
+      });
+    });
+
+    test('BrowserManager.start closes browser, dumps recentLogs, and throws ToolExit when WebSocket connection times out', () {
+      FakeAsync().run((FakeAsync time) {
+        final browser = _CloseTrackingBrowser(
+          recentLogs: const <String>[
+            '[FIREFOX STDERR]: WebGL init failed',
+            '[FIREFOX STDOUT]: bootstrap stalled',
+          ],
+        );
+        final neverSocket = Completer<WebSocketChannel>();
+        final localLogger = BufferLogger.test();
+        Object? caughtError;
+
+        BrowserManager.start(
+          _FixedBrowserLauncher(browser),
+          Runtime.firefox,
+          Uri.parse('http://localhost/static/index.html'),
+          neverSocket.future,
+          connectTimeout: const Duration(seconds: 10),
+          logger: localLogger,
+          systemClock: const SystemClock(),
+        ).then<void>((_) {}, onError: (Object error) => caughtError = error);
+
+        time.elapse(const Duration(seconds: 11));
+
+        expect(browser.closed, isTrue);
+        expect(caughtError, isA<ToolExit>());
+        expect(
+          (caughtError! as ToolExit).message,
+          contains('Timed out waiting for Firefox to connect to the test host'),
+        );
+        expect(localLogger.errorText, contains('Last 2 lines of Firefox output:'));
+        expect(localLogger.errorText, contains('[FIREFOX STDERR]: WebGL init failed'));
+        expect(localLogger.errorText, contains('[FIREFOX STDOUT]: bootstrap stalled'));
+      });
+    });
 
     test('BrowserManager.start closes late WebSocket arriving during timeout teardown and still throws ToolExit', () {
       FakeAsync().run((FakeAsync time) {
@@ -2252,10 +2300,12 @@ class _RecordingWebTestBrowserLauncher implements WebTestBrowserLauncher {
 }
 
 class _CloseTrackingBrowser implements WebTestBrowser {
-  _CloseTrackingBrowser({this.closeCompleter, this.closeError});
+  _CloseTrackingBrowser({this.closeCompleter, this.closeError, this.recentLogs = const <String>[]});
 
   final Completer<void>? closeCompleter;
   final Error? closeError;
+  @override
+  final List<String> recentLogs;
   final _exitCompleter = Completer<int>();
   bool closed = false;
 
@@ -2296,6 +2346,7 @@ class _FixedBrowserLauncher implements WebTestBrowserLauncher {
   _FixedBrowserLauncher(this.browser);
 
   final WebTestBrowser browser;
+  bool? lastHeadless;
 
   @override
   Future<WebTestBrowser> launch(
@@ -2303,7 +2354,10 @@ class _FixedBrowserLauncher implements WebTestBrowserLauncher {
     bool headless = false,
     List<String> webBrowserFlags = const <String>[],
     Future<void>? cancel,
-  }) async => browser;
+  }) async {
+    lastHeadless = headless;
+    return browser;
+  }
 }
 
 class _PendingBrowserLauncher implements WebTestBrowserLauncher {
