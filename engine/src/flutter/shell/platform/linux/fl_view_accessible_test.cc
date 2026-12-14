@@ -135,6 +135,55 @@ TEST_F(FlViewAccessibleTest, Slider) {
   atk_value_get_value_and_text(ATK_VALUE(slider_object), &value, &text);
   EXPECT_EQ(value, 25);
   EXPECT_STREQ(text, "25%");
+
+  int changed_count = 0, notify_count = 0;
+  g_signal_connect_swapped(slider_object, "value-changed",
+                           G_CALLBACK(+[](int* count) { (*count)++; }),
+                           &changed_count);
+  g_signal_connect_swapped(slider_object, "notify::accessible-value",
+                           G_CALLBACK(+[](int* count) { (*count)++; }),
+                           &notify_count);
+
+  slider_node.value = "50%";
+  slider_node.min_value = "20";
+  slider_node.max_value = "60";
+  FlutterSemanticsNode2* changed_nodes[1] = {&slider_node};
+  FlutterSemanticsUpdate2 changed_update = {.node_count = 1,
+                                            .nodes = changed_nodes};
+  fl_view_accessible_handle_update_semantics(accessible, &changed_update);
+  EXPECT_EQ(changed_count, 1);
+  EXPECT_EQ(notify_count, 1);
+
+  g_clear_pointer(&text, g_free);
+  atk_value_get_value_and_text(ATK_VALUE(slider_object), &value, &text);
+  EXPECT_EQ(value, 40);
+  EXPECT_STREQ(text, "50%");
+  AtkRange* range = atk_value_get_range(ATK_VALUE(slider_object));
+  ASSERT_NE(range, nullptr);
+  EXPECT_EQ(atk_range_get_lower_limit(range), 20);
+  EXPECT_EQ(atk_range_get_upper_limit(range), 60);
+  atk_range_free(range);
+
+  fl_view_accessible_handle_update_semantics(accessible, &changed_update);
+  EXPECT_EQ(changed_count, 1);
+  EXPECT_EQ(notify_count, 1);
+}
+
+TEST_F(FlViewAccessibleTest, TextFieldValue) {
+  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
+
+  FlutterSemanticsFlags flags = {.is_text_field = true};
+  FlutterSemanticsNode2 text_field_node = {
+      .id = 0, .value = "Flutter", .flags2 = &flags};
+  FlutterSemanticsNode2* nodes[1] = {&text_field_node};
+  FlutterSemanticsUpdate2 update = {.node_count = 1, .nodes = nodes};
+  fl_view_accessible_handle_update_semantics(accessible, &update);
+
+  AtkObject* text_field =
+      atk_object_ref_accessible_child(ATK_OBJECT(accessible), 0);
+  ASSERT_TRUE(ATK_IS_TEXT(text_field));
+  g_autofree gchar* text = atk_text_get_text(ATK_TEXT(text_field), 0, -1);
+  EXPECT_STREQ(text, "Flutter");
 }
 
 TEST_F(FlViewAccessibleTest, AddRemoveChildren) {

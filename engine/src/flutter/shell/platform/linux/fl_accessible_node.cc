@@ -555,6 +555,18 @@ static void fl_accessible_node_set_actions_impl(
 static void fl_accessible_node_set_value_impl(FlAccessibleNode* self,
                                               const gchar* value) {}
 
+// Implements FlAccessibleNode::set_range.
+static void fl_accessible_node_set_range_impl(FlAccessibleNode* self,
+                                              const gchar* min_value,
+                                              const gchar* max_value) {}
+
+// Implements FlAccessibleNode::set_value_and_range.
+static void fl_accessible_node_set_value_and_range_impl(
+    FlAccessibleNode* self,
+    const gchar* value,
+    const gchar* min_value,
+    const gchar* max_value) {}
+
 // Implements FlAccessibleNode::set_text_selection.
 static void fl_accessible_node_set_text_selection_impl(FlAccessibleNode* self,
                                                        gint base,
@@ -600,6 +612,10 @@ static void fl_accessible_node_class_init(FlAccessibleNodeClass* klass) {
       fl_accessible_node_set_actions_impl;
   FL_ACCESSIBLE_NODE_CLASS(klass)->set_value =
       fl_accessible_node_set_value_impl;
+  FL_ACCESSIBLE_NODE_CLASS(klass)->set_range =
+      fl_accessible_node_set_range_impl;
+  FL_ACCESSIBLE_NODE_CLASS(klass)->set_value_and_range =
+      fl_accessible_node_set_value_and_range_impl;
   FL_ACCESSIBLE_NODE_CLASS(klass)->set_text_selection =
       fl_accessible_node_set_text_selection_impl;
   FL_ACCESSIBLE_NODE_CLASS(klass)->set_text_direction =
@@ -943,6 +959,25 @@ void fl_accessible_node_set_value(FlAccessibleNode* self, const gchar* value) {
   g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
 
   return FL_ACCESSIBLE_NODE_GET_CLASS(self)->set_value(self, value);
+}
+
+void fl_accessible_node_set_range(FlAccessibleNode* self,
+                                  const gchar* min_value,
+                                  const gchar* max_value) {
+  g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
+
+  return FL_ACCESSIBLE_NODE_GET_CLASS(self)->set_range(self, min_value,
+                                                       max_value);
+}
+
+void fl_accessible_node_set_value_and_range(FlAccessibleNode* self,
+                                            const gchar* value,
+                                            const gchar* min_value,
+                                            const gchar* max_value) {
+  g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
+
+  return FL_ACCESSIBLE_NODE_GET_CLASS(self)->set_value_and_range(
+      self, value, min_value, max_value);
 }
 
 void fl_accessible_node_set_text_selection(FlAccessibleNode* self,

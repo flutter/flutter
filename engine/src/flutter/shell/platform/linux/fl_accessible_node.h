@@ -43,6 +43,13 @@ struct _FlAccessibleNodeClass {
   void (*set_flags)(FlAccessibleNode* node, FlutterSemanticsFlags* flags);
   void (*set_actions)(FlAccessibleNode* node, FlutterSemanticsAction actions);
   void (*set_value)(FlAccessibleNode* node, const gchar* value);
+  void (*set_range)(FlAccessibleNode* node,
+                    const gchar* min_value,
+                    const gchar* max_value);
+  void (*set_value_and_range)(FlAccessibleNode* node,
+                              const gchar* value,
+                              const gchar* min_value,
+                              const gchar* max_value);
   void (*set_text_selection)(FlAccessibleNode* node, gint base, gint extent);
   void (*set_text_direction)(FlAccessibleNode* node,
                              FlutterTextDirection direction);
@@ -153,6 +160,32 @@ void fl_accessible_node_set_actions(FlAccessibleNode* node,
  * Sets the value of this node.
  */
 void fl_accessible_node_set_value(FlAccessibleNode* node, const gchar* value);
+
+/**
+ * fl_accessible_node_set_range:
+ * @node: an #FlAccessibleNode.
+ * @min_value: a minimum node value.
+ * @max_value: a maximum node value.
+ *
+ * Sets the range of this node.
+ */
+void fl_accessible_node_set_range(FlAccessibleNode* node,
+                                  const gchar* min_value,
+                                  const gchar* max_value);
+
+/**
+ * fl_accessible_node_set_value_and_range:
+ * @node: an #FlAccessibleNode.
+ * @value: a node value.
+ * @min_value: a minimum node value.
+ * @max_value: a maximum node value.
+ *
+ * Sets the value and range of this node.
+ */
+void fl_accessible_node_set_value_and_range(FlAccessibleNode* node,
+                                            const gchar* value,
+                                            const gchar* min_value,
+                                            const gchar* max_value);
 
 /**
  * fl_accessible_node_set_text_selection:

@@ -301,6 +301,9 @@ void fl_view_accessible_handle_update_semantics(
         node->rect.top + node->transform.transY,
         node->rect.right - node->rect.left, node->rect.bottom - node->rect.top);
     fl_accessible_node_set_value(atk_node, node->value);
+    fl_accessible_node_set_range(atk_node, node->min_value, node->max_value);
+    fl_accessible_node_set_value_and_range(atk_node, node->value,
+                                           node->min_value, node->max_value);
     fl_accessible_node_set_text_selection(atk_node, node->text_selection_base,
                                           node->text_selection_extent);
     fl_accessible_node_set_text_direction(atk_node, node->text_direction);
