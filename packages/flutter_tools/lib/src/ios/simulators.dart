@@ -234,7 +234,7 @@ class SimControl {
 
   /// Returns all the connected simulator devices.
   Future<List<BootedSimDevice>> getConnectedDevices() async {
-    if (!await _xcode.checkSimctlInstalled()) {
+    if (!await _xcode.isSimctlInstalledAsync()) {
       _logger.printTrace('Skipping iOS simulator discovery because simctl is not available.');
       return <BootedSimDevice>[];
     }

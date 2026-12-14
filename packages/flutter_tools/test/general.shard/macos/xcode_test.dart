@@ -121,7 +121,7 @@ void main() {
         expect(logger.traceText, contains('ProcessException'));
       });
 
-      group('checkSimctlInstalled', () {
+      group('isSimctlInstalledAsync', () {
         test('is true when simctl list succeeds and caches result', () async {
           fakeProcessManager.addCommand(
             const FakeCommand(command: <String>['xcrun', 'simctl', 'list', 'devices', 'booted']),
@@ -131,8 +131,8 @@ void main() {
             xcodeProjectInterpreter: xcodeProjectInterpreter,
           );
 
-          expect(await xcode.checkSimctlInstalled(), isTrue);
-          expect(await xcode.checkSimctlInstalled(), isTrue);
+          expect(await xcode.isSimctlInstalledAsync(), isTrue);
+          expect(await xcode.isSimctlInstalledAsync(), isTrue);
           expect(xcode.isSimctlInstalled, isTrue);
           expect(fakeProcessManager, hasNoRemainingExpectations);
         });
@@ -153,8 +153,8 @@ void main() {
             xcodeProjectInterpreter: xcodeProjectInterpreter,
           );
 
-          expect(await xcode.checkSimctlInstalled(), isFalse);
-          expect(await xcode.checkSimctlInstalled(), isFalse);
+          expect(await xcode.isSimctlInstalledAsync(), isFalse);
+          expect(await xcode.isSimctlInstalledAsync(), isFalse);
           expect(fakeProcessManager, hasNoRemainingExpectations);
           expect(logger.statusText, isEmpty);
           expect(logger.errorText, isEmpty);
@@ -175,8 +175,8 @@ void main() {
             xcodeProjectInterpreter: xcodeProjectInterpreter,
           );
 
-          expect(await xcode.checkSimctlInstalled(), isFalse);
-          expect(await xcode.checkSimctlInstalled(), isFalse);
+          expect(await xcode.isSimctlInstalledAsync(), isFalse);
+          expect(await xcode.isSimctlInstalledAsync(), isFalse);
           expect(fakeProcessManager, hasNoRemainingExpectations);
           expect(logger.statusText, isEmpty);
           expect(logger.errorText, isEmpty);
@@ -197,7 +197,7 @@ void main() {
           );
 
           bool? installed;
-          final Future<void> check = xcode.checkSimctlInstalled().then((bool value) {
+          final Future<void> check = xcode.isSimctlInstalledAsync().then((bool value) {
             installed = value;
           });
           await pumpEventQueue();
@@ -222,8 +222,8 @@ void main() {
             xcodeProjectInterpreter: xcodeProjectInterpreter,
           );
 
-          final Future<bool> first = xcode.checkSimctlInstalled();
-          final Future<bool> second = xcode.checkSimctlInstalled();
+          final Future<bool> first = xcode.isSimctlInstalledAsync();
+          final Future<bool> second = xcode.isSimctlInstalledAsync();
           completer.complete();
 
           expect(await Future.wait(<Future<bool>>[first, second]), <bool>[true, true]);
