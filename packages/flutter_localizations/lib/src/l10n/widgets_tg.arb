@@ -1,0 +1,18 @@
+{
+  "reorderItemToStart": "Барои оғоз ҳаракат диҳед",
+  "reorderItemToEnd": "Барои анҷом ҳаракат диҳед",
+  "reorderItemUp": "Кӯчонидан",
+  "reorderItemDown": "Ба поён кӯчонидан",
+  "reorderItemLeft": "Ба чап кӯчонидан",
+  "reorderItemRight": "Ба рост кӯчонидан",
+  "searchResultsFound": "Натиҷаҳои ҷустуҷӯ ёфт шуд",
+  "noResultsFound": "Ягон натиҷа ёфт нашуд",
+  "copyButtonLabel": "Нусхабардорӣ",
+  "cutButtonLabel": "Буриш",
+  "lookUpButtonLabel": "Ҷустҷӯкунӣ",
+  "searchWebButtonLabel": "Ҷустуҷӯи Веб",
+  "shareButtonLabel": "Мубодила кардан",
+  "pasteButtonLabel": "Гузоштан",
+  "selectAllButtonLabel": "Ҳамаро интихоб кардан",
+  "radioButtonUnselectedLabel": "Интихоб нашудааст"
+}

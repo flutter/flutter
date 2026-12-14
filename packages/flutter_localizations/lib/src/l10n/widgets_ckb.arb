@@ -1,0 +1,18 @@
+{
+  "reorderItemToStart": "گواستنەوە بۆ سەرەتا",
+  "reorderItemToEnd": "گواستنەوە بۆ کۆتایی",
+  "reorderItemUp": "گواستنەوە بۆ سەرەوە",
+  "reorderItemDown": "گواستنەوە بۆ خوارەوە",
+  "reorderItemLeft": "گواستنەوە بۆ لای چەپ",
+  "reorderItemRight": "گواستنەوە بۆ لای ڕاست",
+  "searchResultsFound": "ئەنجامەکانی گەڕان دۆزرانەوە",
+  "noResultsFound": "هیچ ئەنجامێک نەدۆزرایەوە",
+  "copyButtonLabel": "کۆپی",
+  "cutButtonLabel": "بڕین",
+  "lookUpButtonLabel": "گەڕان",
+  "searchWebButtonLabel": "گەڕانی وێب",
+  "shareButtonLabel": "هاوبەشکردن",
+  "pasteButtonLabel": "چەسپاندن",
+  "selectAllButtonLabel": "دەسنیشانکردنی هەموو",
+  "radioButtonUnselectedLabel": "دەسنیشان نەکراوە"
+}

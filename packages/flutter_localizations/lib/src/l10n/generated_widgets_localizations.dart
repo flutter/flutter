@@ -637,6 +637,62 @@ class WidgetsLocalizationCa extends GlobalWidgetsLocalizations {
   String get shareButtonLabel => 'Comparteix';
 }
 
+/// The translations for Central Kurdish (`ckb`).
+class WidgetsLocalizationCkb extends GlobalWidgetsLocalizations {
+  /// Create an instance of the translation bundle for Central Kurdish.
+  ///
+  /// For details on the meaning of the arguments, see [GlobalWidgetsLocalizations].
+  const WidgetsLocalizationCkb() : super(TextDirection.rtl);
+
+  @override
+  String get copyButtonLabel => 'کۆپی';
+
+  @override
+  String get cutButtonLabel => 'بڕین';
+
+  @override
+  String get lookUpButtonLabel => 'گەڕان';
+
+  @override
+  String get noResultsFound => 'هیچ ئەنجامێک نەدۆزرایەوە';
+
+  @override
+  String get pasteButtonLabel => 'چەسپاندن';
+
+  @override
+  String get radioButtonUnselectedLabel => 'دەسنیشان نەکراوە';
+
+  @override
+  String get reorderItemDown => 'گواستنەوە بۆ خوارەوە';
+
+  @override
+  String get reorderItemLeft => 'گواستنەوە بۆ لای چەپ';
+
+  @override
+  String get reorderItemRight => 'گواستنەوە بۆ لای ڕاست';
+
+  @override
+  String get reorderItemToEnd => 'گواستنەوە بۆ کۆتایی';
+
+  @override
+  String get reorderItemToStart => 'گواستنەوە بۆ سەرەتا';
+
+  @override
+  String get reorderItemUp => 'گواستنەوە بۆ سەرەوە';
+
+  @override
+  String get searchResultsFound => 'ئەنجامەکانی گەڕان دۆزرانەوە';
+
+  @override
+  String get searchWebButtonLabel => 'گەڕانی وێب';
+
+  @override
+  String get selectAllButtonLabel => 'دەسنیشانکردنی هەموو';
+
+  @override
+  String get shareButtonLabel => 'هاوبەشکردن';
+}
+
 /// The translations for Czech (`cs`).
 class WidgetsLocalizationCs extends GlobalWidgetsLocalizations {
   /// Create an instance of the translation bundle for Czech.
@@ -1004,12 +1060,6 @@ class WidgetsLocalizationEnCa extends WidgetsLocalizationEn {
   ///
   /// For details on the meaning of the arguments, see [GlobalWidgetsLocalizations].
   const WidgetsLocalizationEnCa();
-
-  @override
-  String get reorderItemLeft => 'Move to the left';
-
-  @override
-  String get reorderItemRight => 'Move to the right';
 }
 
 /// The translations for English, as used in the United Kingdom (`en_GB`).
@@ -1128,7 +1178,7 @@ class WidgetsLocalizationEs extends GlobalWidgetsLocalizations {
   String get cutButtonLabel => 'Cortar';
 
   @override
-  String get lookUpButtonLabel => 'Buscador visual';
+  String get lookUpButtonLabel => 'Consultar';
 
   @override
   String get noResultsFound => 'No se han encontrado resultados';
@@ -1187,9 +1237,6 @@ class WidgetsLocalizationEs419 extends WidgetsLocalizationEs {
   String get reorderItemToStart => 'Mover al inicio';
 
   @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
-
-  @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
 }
 
@@ -1208,9 +1255,6 @@ class WidgetsLocalizationEsAr extends WidgetsLocalizationEs {
 
   @override
   String get reorderItemToStart => 'Mover al inicio';
-
-  @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
 
   @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
@@ -1233,9 +1277,6 @@ class WidgetsLocalizationEsBo extends WidgetsLocalizationEs {
   String get reorderItemToStart => 'Mover al inicio';
 
   @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
-
-  @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
 }
 
@@ -1254,9 +1295,6 @@ class WidgetsLocalizationEsCl extends WidgetsLocalizationEs {
 
   @override
   String get reorderItemToStart => 'Mover al inicio';
-
-  @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
 
   @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
@@ -1279,9 +1317,6 @@ class WidgetsLocalizationEsCo extends WidgetsLocalizationEs {
   String get reorderItemToStart => 'Mover al inicio';
 
   @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
-
-  @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
 }
 
@@ -1300,9 +1335,6 @@ class WidgetsLocalizationEsCr extends WidgetsLocalizationEs {
 
   @override
   String get reorderItemToStart => 'Mover al inicio';
-
-  @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
 
   @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
@@ -1325,9 +1357,6 @@ class WidgetsLocalizationEsDo extends WidgetsLocalizationEs {
   String get reorderItemToStart => 'Mover al inicio';
 
   @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
-
-  @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
 }
 
@@ -1348,9 +1377,6 @@ class WidgetsLocalizationEsEc extends WidgetsLocalizationEs {
   String get reorderItemToStart => 'Mover al inicio';
 
   @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
-
-  @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
 }
 
@@ -1360,21 +1386,6 @@ class WidgetsLocalizationEsEs extends WidgetsLocalizationEs {
   ///
   /// For details on the meaning of the arguments, see [GlobalWidgetsLocalizations].
   const WidgetsLocalizationEsEs();
-
-  @override
-  String get reorderItemToStart => 'Mover al inicio';
-
-  @override
-  String get searchResultsFound => 'Se encontraron resultados de la búsqueda';
-
-  @override
-  String get noResultsFound => 'No se encontraron resultados';
-
-  @override
-  String get lookUpButtonLabel => 'Consultar';
-
-  @override
-  String get radioButtonUnselectedLabel => 'Sin seleccionar';
 }
 
 /// The translations for Spanish Castilian, as used in Guatemala (`es_GT`).
@@ -1392,9 +1403,6 @@ class WidgetsLocalizationEsGt extends WidgetsLocalizationEs {
 
   @override
   String get reorderItemToStart => 'Mover al inicio';
-
-  @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
 
   @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
@@ -1417,9 +1425,6 @@ class WidgetsLocalizationEsHn extends WidgetsLocalizationEs {
   String get reorderItemToStart => 'Mover al inicio';
 
   @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
-
-  @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
 }
 
@@ -1438,9 +1443,6 @@ class WidgetsLocalizationEsMx extends WidgetsLocalizationEs {
 
   @override
   String get reorderItemToStart => 'Mover al inicio';
-
-  @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
 
   @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
@@ -1463,9 +1465,6 @@ class WidgetsLocalizationEsNi extends WidgetsLocalizationEs {
   String get reorderItemToStart => 'Mover al inicio';
 
   @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
-
-  @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
 }
 
@@ -1484,9 +1483,6 @@ class WidgetsLocalizationEsPa extends WidgetsLocalizationEs {
 
   @override
   String get reorderItemToStart => 'Mover al inicio';
-
-  @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
 
   @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
@@ -1509,9 +1505,6 @@ class WidgetsLocalizationEsPe extends WidgetsLocalizationEs {
   String get reorderItemToStart => 'Mover al inicio';
 
   @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
-
-  @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
 }
 
@@ -1530,9 +1523,6 @@ class WidgetsLocalizationEsPr extends WidgetsLocalizationEs {
 
   @override
   String get reorderItemToStart => 'Mover al inicio';
-
-  @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
 
   @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
@@ -1555,9 +1545,6 @@ class WidgetsLocalizationEsPy extends WidgetsLocalizationEs {
   String get reorderItemToStart => 'Mover al inicio';
 
   @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
-
-  @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
 }
 
@@ -1576,9 +1563,6 @@ class WidgetsLocalizationEsSv extends WidgetsLocalizationEs {
 
   @override
   String get reorderItemToStart => 'Mover al inicio';
-
-  @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
 
   @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
@@ -1601,9 +1585,6 @@ class WidgetsLocalizationEsUs extends WidgetsLocalizationEs {
   String get reorderItemToStart => 'Mover al inicio';
 
   @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
-
-  @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
 }
 
@@ -1624,9 +1605,6 @@ class WidgetsLocalizationEsUy extends WidgetsLocalizationEs {
   String get reorderItemToStart => 'Mover al inicio';
 
   @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
-
-  @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
 }
 
@@ -1645,9 +1623,6 @@ class WidgetsLocalizationEsVe extends WidgetsLocalizationEs {
 
   @override
   String get reorderItemToStart => 'Mover al inicio';
-
-  @override
-  String get lookUpButtonLabel => 'Mirar hacia arriba';
 
   @override
   String get radioButtonUnselectedLabel => 'Sin seleccionar';
@@ -4784,6 +4759,62 @@ class WidgetsLocalizationTe extends GlobalWidgetsLocalizations {
   String get shareButtonLabel => 'షేర్ చేయండి';
 }
 
+/// The translations for Tajik (`tg`).
+class WidgetsLocalizationTg extends GlobalWidgetsLocalizations {
+  /// Create an instance of the translation bundle for Tajik.
+  ///
+  /// For details on the meaning of the arguments, see [GlobalWidgetsLocalizations].
+  const WidgetsLocalizationTg() : super(TextDirection.ltr);
+
+  @override
+  String get copyButtonLabel => 'Нусхабардорӣ';
+
+  @override
+  String get cutButtonLabel => 'Буриш';
+
+  @override
+  String get lookUpButtonLabel => 'Ҷустҷӯкунӣ';
+
+  @override
+  String get noResultsFound => 'Ягон натиҷа ёфт нашуд';
+
+  @override
+  String get pasteButtonLabel => 'Гузоштан';
+
+  @override
+  String get radioButtonUnselectedLabel => 'Интихоб нашудааст';
+
+  @override
+  String get reorderItemDown => 'Ба поён кӯчонидан';
+
+  @override
+  String get reorderItemLeft => 'Ба чап кӯчонидан';
+
+  @override
+  String get reorderItemRight => 'Ба рост кӯчонидан';
+
+  @override
+  String get reorderItemToEnd => 'Барои анҷом ҳаракат диҳед';
+
+  @override
+  String get reorderItemToStart => 'Барои оғоз ҳаракат диҳед';
+
+  @override
+  String get reorderItemUp => 'Кӯчонидан';
+
+  @override
+  String get searchResultsFound => 'Натиҷаҳои ҷустуҷӯ ёфт шуд';
+
+  @override
+  String get searchWebButtonLabel => 'Ҷустуҷӯи Веб';
+
+  @override
+  String get selectAllButtonLabel => 'Ҳамаро интихоб кардан';
+
+  @override
+  String get shareButtonLabel => 'Мубодила кардан';
+}
+
 /// The translations for Thai (`th`).
 class WidgetsLocalizationTh extends GlobalWidgetsLocalizations {
   /// Create an instance of the translation bundle for Thai.
@@ -5462,6 +5493,7 @@ final Set<String> kWidgetsSupportedLanguages = HashSet<String>.from(const <Strin
   'bo', // Tibetan
   'bs', // Bosnian
   'ca', // Catalan Valencian
+  'ckb', // Central Kurdish
   'cs', // Czech
   'cy', // Welsh
   'da', // Danish
@@ -5523,6 +5555,7 @@ final Set<String> kWidgetsSupportedLanguages = HashSet<String>.from(const <Strin
   'sw', // Swahili
   'ta', // Tamil
   'te', // Telugu
+  'tg', // Tajik
   'th', // Thai
   'tl', // Tagalog
   'tr', // Turkish
@@ -5556,6 +5589,7 @@ final Set<String> kWidgetsSupportedLanguages = HashSet<String>.from(const <Strin
 ///  * `bo` - Tibetan
 ///  * `bs` - Bosnian
 ///  * `ca` - Catalan Valencian
+///  * `ckb` - Central Kurdish
 ///  * `cs` - Czech
 ///  * `cy` - Welsh
 ///  * `da` - Danish
@@ -5617,6 +5651,7 @@ final Set<String> kWidgetsSupportedLanguages = HashSet<String>.from(const <Strin
 ///  * `sw` - Swahili
 ///  * `ta` - Tamil
 ///  * `te` - Telugu
+///  * `tg` - Tajik
 ///  * `th` - Thai
 ///  * `tl` - Tagalog
 ///  * `tr` - Turkish
@@ -5657,6 +5692,8 @@ GlobalWidgetsLocalizations? getWidgetsTranslation(
       return const WidgetsLocalizationBs();
     case 'ca':
       return const WidgetsLocalizationCa();
+    case 'ckb':
+      return const WidgetsLocalizationCkb();
     case 'cs':
       return const WidgetsLocalizationCs();
     case 'cy':
@@ -5867,6 +5904,8 @@ GlobalWidgetsLocalizations? getWidgetsTranslation(
       return const WidgetsLocalizationTa();
     case 'te':
       return const WidgetsLocalizationTe();
+    case 'tg':
+      return const WidgetsLocalizationTg();
     case 'th':
       return const WidgetsLocalizationTh();
     case 'tl':
