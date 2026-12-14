@@ -14,6 +14,7 @@
 
 load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag")
 load(":dart_test.bzl", "dart_test_runner")
+load(":dart_test_tags_test.bzl", "dart_test_tags_test_suite")
 load(":pub.bzl", "pub_package_config")
 
 package(default_visibility = ["//visibility:public"])
@@ -88,3 +89,8 @@ dart_test_runner(
     package_config = ":test_runner_package_config",
     runtime_package_config = ":test_runner_runtime_package_config",
 )
+
+# dart_test_tags' unit tests: which files of a dart_tests suite stay off the
+# remote workers and which may reach the network, for `network` as True,
+# False and a list of files, and for `host` and `unsandboxed`.
+dart_test_tags_test_suite(name = "dart_test_tags_test")

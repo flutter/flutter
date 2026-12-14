@@ -439,17 +439,22 @@ the test for real, and so does the command from `engine/src`.
   execute), the action 2:20 with its tree, digests and the local Dart
   snapshot steps. The framework shards' tests are
   another matter: the headless ones -- the framework's under
-  `flutter_tester`, the pure-Dart packages' -- run on the workers too,
+  `flutter_tester`, the pure-Dart packages', the tool's unit tests (its
+  general shard and the hermetic half of its commands shard) -- run on
+  the workers too,
   and the bot downloads their logs and results rather than their
   kernels (50 MB each, 40 GB a shard); what stays on the bot there is
   tagged `no-remote-exec` by `dart_test.bzl` and `flutter_test.bzl` (a
   test that may reach the network, drives a browser or a display, runs a
-  tool of the host -- every shard of the tool's -- or is named in a suite's
-  `host` list: dev/tools' engine-version tests run `git` and its
-  update_dart_sdk_test `curl` and `unzip`, devicelab's runner_test starts
-  thirty VMs). A `dart_test` that stays on the bot compiles there too --
-  the tag is the target's, the compile one of its actions -- so the tool's
-  shards compile their tests' kernels where they run them; a framework
+  tool of the host -- the tool's other shards -- or is named in a suite's
+  `network` or `host` list: of the tool's unit tests cache_test,
+  ios_device_start_prebuilt_test and regress_176018_test reach the
+  network and os_utils_test runs `unzip`; dev/tools' engine-version tests
+  run `git` and its update_dart_sdk_test `curl` and `unzip`, devicelab's
+  runner_test starts thirty VMs). A `dart_test` that stays on the bot
+  compiles there too -- the tag is the target's, the compile one of its
+  actions -- so those shards of the tool's compile their tests' kernels
+  where they run them; a framework
   test's kernel is a target of its own (`flutter_test_kernel`), compiled
   on the workers whatever the test's tags, and a test that stays on the
   bot downloads it. Execution
