@@ -758,9 +758,9 @@ void main() {
       value2.value = 'bananas';
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Undo when un-throttled does nothing or reverts to baseline; it must never restore 'apples'.
+      // Undo cancels the pending throttled push and reverts to the new baseline ('banana').
       await sendUndo(tester);
-      expect(value2.value, isNot('apples'));
+      expect(value2.value, 'banana');
     });
 
     testWidgets('changing widget.controller updates the new controller state', (
