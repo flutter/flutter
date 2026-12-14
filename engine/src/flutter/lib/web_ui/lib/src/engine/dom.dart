@@ -1246,6 +1246,8 @@ extension type DomCanvasRenderingContext2D._(JSObject _) implements JSObject {
   @JS('fillGlyphRuns')
   external void _fillGlyphRuns(JSArray<DomGlyphRun> glyphRuns, double x, double y);
 
+  // TODO(jlavrova): Avoid copying glyphRuns to a JS array on paint,
+  // https://github.com/flutter/flutter/issues/198646.
   void fillGlyphRuns(List<DomGlyphRun> glyphRuns, double x, double y) =>
       _fillGlyphRuns(glyphRuns.toJS, x, y);
 }
