@@ -26,6 +26,8 @@ import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
 import 'package:flutter_tools_extension_linux_prototype/src/artifact.dart';
+import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
+import 'package:stream_channel/isolate_channel.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
 import 'package:unified_analytics/unified_analytics.dart';
@@ -296,7 +298,7 @@ void main() {
         '/dart_data/flutter_tool_extensions/artifacts/custom_ext/$contentSha256/my_custom_bin',
       );
       expect(resolved, <String, ResolvedExtensionArtifact>{
-        'my_custom_bin': ResolvedExtensionArtifact(path: artifactFile.path),
+        'my_custom_bin': ResolvedExtensionArtifact(path: artifactFile.path, downloaded: true),
       });
       expect(artifactFile.existsSync(), isTrue);
       expect(artifactFile.readAsBytesSync(), equals(content));
@@ -310,15 +312,20 @@ void main() {
       );
 
       // Second call hits cache and skips downloading.
-      await artifactManager.ensureArtifactsDownloaded(targetPlatforms: const <String>{'linux-x64'});
+      final Map<String, ResolvedExtensionArtifact> cached = await artifactManager
+          .ensureArtifactsDownloaded(targetPlatforms: const <String>{'linux-x64'});
       expect(downloadCount, 1);
+      expect(cached, <String, ResolvedExtensionArtifact>{
+        'my_custom_bin': ResolvedExtensionArtifact(path: artifactFile.path),
+      });
 
       // Passing force: true re-downloads even when cached.
-      await artifactManager.ensureArtifactsDownloaded(
-        targetPlatforms: const <String>{'linux-x64'},
-        force: true,
-      );
+      final Map<String, ResolvedExtensionArtifact> forced = await artifactManager
+          .ensureArtifactsDownloaded(targetPlatforms: const <String>{'linux-x64'}, force: true);
       expect(downloadCount, 2);
+      expect(forced, <String, ResolvedExtensionArtifact>{
+        'my_custom_bin': ResolvedExtensionArtifact(path: artifactFile.path, downloaded: true),
+      });
       expect(artifactFile.readAsBytesSync(), equals(content));
     });
 
@@ -359,7 +366,11 @@ void main() {
       final Directory extractedDir = destDir.childDirectory('engine_bundle');
       final File stampFile = destDir.childFile('.engine_bundle.sha256');
       expect(resolved, <String, ResolvedExtensionArtifact>{
-        'engine_bundle': ResolvedExtensionArtifact(path: extractedDir.path, stampFile: stampFile),
+        'engine_bundle': ResolvedExtensionArtifact(
+          path: extractedDir.path,
+          downloaded: true,
+          stampFile: stampFile,
+        ),
       });
       expect(extractedDir.existsSync(), isTrue);
       expect(extractedDir.childFile('extracted.txt').existsSync(), isTrue);
@@ -783,6 +794,59 @@ void main() {
       );
     });
 
+    test(
+      'warns and keeps first declaration when same name matches multiple targetPlatforms',
+      () async {
+        final List<int> content = utf8.encode('variant payload');
+        final contentSha256 = sha256.convert(content).toString();
+        final downloadedUrls = <Uri>[];
+
+        final ExtensionArtifactManager artifactManager = createHarness(
+          artifacts: <ArtifactDependency>[
+            _remoteArtifact(
+              'shared_bin',
+              contentSha256,
+              targetPlatform: 'linux-x64',
+              url: 'https://example.com/linux-x64',
+            ),
+            _remoteArtifact(
+              'shared_bin',
+              contentSha256,
+              targetPlatform: 'linux-arm64',
+              url: 'https://example.com/linux-arm64',
+            ),
+          ],
+          cacheDir: fs.directory('/variant_dup_cache'),
+          extensionName: 'variant_ext',
+          httpClient: _FakeHttpClient((Uri url) async {
+            downloadedUrls.add(url);
+            return _FakeHttpClientResponse(HttpStatus.ok, content);
+          }),
+        ).artifactManager;
+
+        await artifactManager.ensureArtifactsDownloaded(targetPlatforms: const <String>{'linux'});
+        expect(downloadedUrls, <Uri>[Uri.parse('https://example.com/linux-x64')]);
+        expect(
+          logger.warningText,
+          contains(
+            'Extension "variant_ext" declared duplicate artifact "shared_bin"; '
+            'keeping the first declaration.',
+          ),
+        );
+
+        logger.clear();
+        await artifactManager.ensureArtifactsDownloaded();
+        expect(downloadedUrls, <Uri>[Uri.parse('https://example.com/linux-x64')]);
+        expect(
+          logger.warningText,
+          contains(
+            'Extension "variant_ext" declared duplicate artifact "shared_bin"; '
+            'keeping the first declaration.',
+          ),
+        );
+      },
+    );
+
     test('filters downloads to requested artifactNames and short-circuits when empty', () async {
       final List<int> content = utf8.encode('filtered payload');
       final contentSha256 = sha256.convert(content).toString();
@@ -1175,6 +1239,7 @@ void main() {
 
         var factoryCallCount = 0;
         var downloadCount = 0;
+        final createdClients = <_FakeHttpClient>[];
         final shutdownHooks = ShutdownHooks();
         final ToolDependencies deps = await ToolDependencies.bootstrap(
           analytics: const NoOpAnalytics(),
@@ -1186,10 +1251,12 @@ void main() {
           fs: fs,
           httpClientFactory: () {
             factoryCallCount++;
-            return _FakeHttpClient((Uri url) async {
+            final client = _FakeHttpClient((Uri url) async {
               downloadCount++;
               return _FakeHttpClientResponse(HttpStatus.ok, content);
             });
+            createdClients.add(client);
+            return client;
           },
           logger: logger,
           platform: FakePlatform(
@@ -1200,11 +1267,20 @@ void main() {
           stdio: FakeStdio(),
           templateRenderer: FakeTemplateRenderer(),
         );
-        addTearDown(() => shutdownHooks.runShutdownHooks(logger));
+        var shutdownHooksRun = false;
+        addTearDown(() async {
+          if (!shutdownHooksRun) {
+            await shutdownHooks.runShutdownHooks(logger);
+          }
+        });
 
         expect(factoryCallCount, 0);
 
         final ExtensionArtifactManager artifactManager = deps.extensionArtifactManager!;
+        // Disposing before any download does not instantiate an HttpClient.
+        artifactManager.dispose();
+        expect(factoryCallCount, 0);
+
         final Map<String, ResolvedExtensionArtifact> resolved = await artifactManager
             .ensureArtifactsDownloaded();
         expect(factoryCallCount, 1);
@@ -1215,6 +1291,10 @@ void main() {
         await artifactManager.ensureArtifactsDownloaded(force: true);
         expect(factoryCallCount, 1);
         expect(downloadCount, 2);
+
+        shutdownHooksRun = true;
+        await shutdownHooks.runShutdownHooks(logger);
+        expect(createdClients.single.closed, isTrue);
       },
     );
 
@@ -1288,6 +1368,57 @@ void main() {
                 'no RpcException prefix',
                 isNot(contains('RpcException')),
               ),
+        ),
+      );
+    });
+
+    test('fails fast on malformed listRequiredArtifacts payload for targeted calls while warning on aggregate precache', () async {
+      void malformedEntryPoint(SendPort sendPort) {
+        final channel = IsolateChannel<Object?>.connectSend(sendPort);
+        final peer = json_rpc.Peer.withoutJson(channel)
+          ..registerMethod(ToolExtensionEntryPoint.getCapabilitiesMethod, (json_rpc.Parameters _) {
+            return const ToolExtensionCapabilities(
+              extensionName: 'malformed_ext',
+              services: <String>[ArtifactService.serviceNamespace],
+              supportedPlatforms: <String>{'linux'},
+            ).toMap();
+          })
+          ..registerMethod(ArtifactService.listRequiredArtifactsMethod, (json_rpc.Parameters _) {
+            return 'not-a-list';
+          });
+        unawaited(peer.listen());
+      }
+
+      final ExtensionArtifactManager artifactManager = createHarness(
+        cacheDir: fs.directory('/malformed_cache'),
+        entryPoints: <ExtensionEntryPoint>[malformedEntryPoint],
+      ).artifactManager;
+
+      final Map<String, ResolvedExtensionArtifact> precached = await artifactManager
+          .ensureArtifactsDownloaded();
+      expect(precached, isEmpty);
+      expect(
+        logger.warningText,
+        contains(
+          'Failed to query artifacts from extension (package:malformed_ext): '
+          'FormatException: Invalid artifact dependency list',
+        ),
+      );
+
+      await expectLater(
+        artifactManager.ensureArtifactsDownloaded(
+          artifactNames: const <String>{'custom_bin'},
+          extensionName: 'malformed_ext',
+        ),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            contains(
+              'Failed to query artifacts from extension (package:malformed_ext): '
+              'FormatException: Invalid artifact dependency list',
+            ),
+          ),
         ),
       );
     });
@@ -1382,9 +1513,15 @@ class _FakeHttpClient extends Fake implements HttpClient {
   _FakeHttpClient(this._handler);
 
   final Future<_FakeHttpClientResponse> Function(Uri url) _handler;
+  bool closed = false;
 
   @override
   Future<HttpClientRequest> getUrl(Uri url) async => _FakeHttpClientRequest(url, _handler);
+
+  @override
+  void close({bool force = false}) {
+    closed = true;
+  }
 }
 
 class _FakeHttpClientRequest extends Fake implements HttpClientRequest {

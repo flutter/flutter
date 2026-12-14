@@ -27,11 +27,15 @@ import 'extension_manager.dart';
 /// A resolved tool extension artifact on the host filesystem.
 @immutable
 final class ResolvedExtensionArtifact {
-  const ResolvedExtensionArtifact({required this.path, this.stampFile});
+  const ResolvedExtensionArtifact({required this.path, this.downloaded = false, this.stampFile});
 
   /// Normalized local filesystem path to the cached or local artifact file or
   /// directory, passed to the extension in `resolvedArtifacts`.
   final String path;
+
+  /// Whether this artifact was downloaded during the resolving call, rather
+  /// than served from the local cache or a [LocalArtifactDependency].
+  final bool downloaded;
 
   /// Optional stamp [File] used by `flutter assemble` to track staleness for
   /// directory-based artifacts without walking the entire directory tree (the
@@ -44,13 +48,15 @@ final class ResolvedExtensionArtifact {
       identical(this, other) ||
       (other is ResolvedExtensionArtifact &&
           other.path == path &&
+          other.downloaded == downloaded &&
           other.stampFile?.path == stampFile?.path);
 
   @override
-  int get hashCode => Object.hash(path, stampFile?.path);
+  int get hashCode => Object.hash(path, downloaded, stampFile?.path);
 
   @override
-  String toString() => 'ResolvedExtensionArtifact(path: $path, stampFile: ${stampFile?.path})';
+  String toString() =>
+      'ResolvedExtensionArtifact(path: $path, downloaded: $downloaded, stampFile: ${stampFile?.path})';
 }
 
 /// Manages querying, downloading, and verifying custom artifacts required by
@@ -82,7 +88,15 @@ class ExtensionArtifactManager {
   final ToolContext _toolContext;
   final Directory? _cacheDir;
   final HttpClientFactory _httpClientFactory;
-  late final HttpClient _httpClient = _httpClientFactory();
+  HttpClient? _httpClient;
+
+  HttpClient _getHttpClient() => _httpClient ??= _httpClientFactory();
+
+  /// Closes the lazily created [HttpClient], if one was instantiated.
+  void dispose() {
+    _httpClient?.close();
+    _httpClient = null;
+  }
 
   /// Tracks in-flight download futures keyed by destination path
   /// (`<cacheDir>/<extensionName>/<sha256>/<artifactName>`) to deduplicate
@@ -107,6 +121,8 @@ class ExtensionArtifactManager {
   ///
   /// Throws a [ToolExit] if no cache directory override or home/data
   /// environment variable is available.
+  // TODO(bkonyi): Prune unused cached artifact revisions, stale `.tmp_*`
+  // staging directories, and `.lock` files, https://github.com/flutter/flutter/issues/190754.
   Directory get artifactsCacheDirectory {
     if (_cacheDir case final Directory dir) {
       return dir;
@@ -150,13 +166,13 @@ class ExtensionArtifactManager {
   /// matching active extension implements [ArtifactService].
   ///
   /// When [extensionName] is specified (such as during a targeted `flutter build`
-  /// or `flutter run`), a [ToolExtensionException] thrown by
-  /// [ArtifactService.listRequiredArtifacts] exits via [ToolExit] with the
-  /// extension's clean error message; when [extensionName] is `null` (such as
-  /// during aggregate `flutter precache`), the clean message is logged as a
-  /// warning and remaining extensions continue. Artifacts whose
-  /// [ArtifactDependency.name] satisfies [isBuiltInArtifactName] log a warning
-  /// and are skipped.
+  /// or `flutter run`), any error thrown while querying
+  /// [ArtifactService.listRequiredArtifacts] exits via [ToolExit] (using the
+  /// extension's clean message for [ToolExtensionException]); when
+  /// [extensionName] is `null` (such as during aggregate `flutter precache`),
+  /// the error is logged as a warning and remaining extensions continue.
+  /// Artifacts whose [ArtifactDependency.name] satisfies [isBuiltInArtifactName]
+  /// log a warning and are skipped.
   ///
   /// When [force] is `true`, existing cached remote artifacts are re-downloaded.
   Future<Map<String, ResolvedExtensionArtifact>> ensureArtifactsDownloaded({
@@ -204,7 +220,7 @@ class ExtensionArtifactManager {
         ext,
         currentHostPlatform: currentHostPlatform,
         engineVersion: engineVersion,
-        failOnDomainError: extensionName != null,
+        failOnError: extensionName != null,
         logger: logger,
         targetPlatforms: targetPlatforms,
       );
@@ -255,17 +271,16 @@ class ExtensionArtifactManager {
   /// for the list of [ArtifactDependency] descriptors required for the given
   /// [engineVersion], [currentHostPlatform], and optional [targetPlatforms].
   ///
-  /// When [ArtifactService.listRequiredArtifacts] throws a
-  /// [ToolExtensionException], throws a [ToolExit] if [failOnDomainError] is
-  /// `true`, or logs a warning and returns an empty list otherwise. Unexpected
-  /// RPC or deserialization errors log a warning and return an empty list so a
-  /// single failing extension does not abort artifact resolution for other
-  /// extensions.
+  /// When [ArtifactService.listRequiredArtifacts] fails (including a
+  /// [ToolExtensionException], RPC failure, or malformed payload), throws a
+  /// [ToolExit] if [failOnError] is `true`, or logs a warning and returns an
+  /// empty list otherwise so a single failing extension does not abort artifact
+  /// resolution for other extensions.
   Future<List<ArtifactDependency>> _queryExtensionArtifacts(
     ExtensionConnection ext, {
     required HostPlatform currentHostPlatform,
     required String engineVersion,
-    required bool failOnDomainError,
+    required bool failOnError,
     required Logger logger,
     required Set<String>? targetPlatforms,
   }) async {
@@ -285,13 +300,17 @@ class ExtensionArtifactManager {
       final message = detail.isNotEmpty
           ? 'Failed to query artifacts from extension (package:${ext.extensionName}): $detail'
           : 'Failed to query artifacts from extension (package:${ext.extensionName}).';
-      if (failOnDomainError) {
+      if (failOnError) {
         throwToolExit(message);
       }
       logger.printWarning(message);
       return const <ArtifactDependency>[];
     } on Object catch (e) {
-      logger.printWarning('Failed to query artifacts from extension "${ext.extensionName}": $e');
+      final message = 'Failed to query artifacts from extension (package:${ext.extensionName}): $e';
+      if (failOnError) {
+        throwToolExit(message);
+      }
+      logger.printWarning(message);
       return const <ArtifactDependency>[];
     }
   }
@@ -414,12 +433,16 @@ class ExtensionArtifactManager {
     }
 
     final Future<ResolvedExtensionArtifact> downloadFuture = () async {
+      var downloaded = false;
       destDir.createSync(recursive: true);
       final File lockFile = fs.file('${destDir.path}$_lockFileSuffix');
       await fs.runLocked<void>(
         lockPath: lockFile.path,
         logger: logger,
         platform: platform,
+        warningMessage:
+            'Waiting for another flutter command to finish downloading artifact "${dep.name}" '
+            'for extension "$extensionName"...',
         scope: () async {
           if (!force && isArtifactCached()) {
             return;
@@ -444,6 +467,7 @@ class ExtensionArtifactManager {
               stagingDir: stagingDir,
               stagingFile: stagingFile,
             );
+            downloaded = true;
           } finally {
             status.stop();
             if (stagingDir.existsSync()) {
@@ -452,7 +476,13 @@ class ExtensionArtifactManager {
           }
         },
       );
-      return resolved;
+      return downloaded
+          ? ResolvedExtensionArtifact(
+              path: resolved.path,
+              downloaded: true,
+              stampFile: resolved.stampFile,
+            )
+          : resolved;
     }();
 
     _inFlightDownloads[destinationPath] = downloadFuture;
@@ -476,6 +506,8 @@ class ExtensionArtifactManager {
   ///
   /// Throws a [ToolExit] if the HTTP request fails or the computed digest does
   /// not match [expectedSha].
+  // TODO(bkonyi): Add a stall timeout and retries for extension artifact
+  // downloads, https://github.com/flutter/flutter/issues/190754.
   Future<void> _downloadAndVerifyToStagingFile({
     required RemoteArtifactDependency dep,
     required String expectedSha,
@@ -483,7 +515,7 @@ class ExtensionArtifactManager {
   }) async {
     final digestSink = AccumulatorSink<Digest>();
     try {
-      final HttpClientRequest request = await _httpClient.getUrl(dep.url);
+      final HttpClientRequest request = await _getHttpClient().getUrl(dep.url);
       final HttpClientResponse response = await request.close();
       if (response.statusCode != HttpStatus.ok) {
         await response.drain<void>();

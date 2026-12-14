@@ -439,7 +439,7 @@ void main() {
     final loggerWithDownloads = BufferLogger.test();
     final fakeArtifactManager = FakeExtensionArtifactManager(
       downloadedArtifacts: const <String, ResolvedExtensionArtifact>{
-        'custom_bin': ResolvedExtensionArtifact(path: '/cache/custom_bin'),
+        'custom_bin': ResolvedExtensionArtifact(path: '/cache/custom_bin', downloaded: true),
       },
     );
     final PrecacheCommand commandWithDownloads = createPrecacheCommand(
@@ -454,6 +454,20 @@ void main() {
     expect(fakeArtifactManager.requestedTargetPlatforms, isNull);
     expect(fakeArtifactManager.requestedForce, isTrue);
     expect(loggerWithDownloads.statusText, isNot(contains('Already up-to-date.')));
+
+    final loggerCached = BufferLogger.test();
+    final PrecacheCommand commandCached = createPrecacheCommand(
+      extensionArtifactManager: FakeExtensionArtifactManager(
+        downloadedArtifacts: const <String, ResolvedExtensionArtifact>{
+          'custom_bin': ResolvedExtensionArtifact(path: '/cache/custom_bin'),
+        },
+      ),
+      featureFlags: TestFeatureFlags(isLinuxEnabled: true, isToolExtensionsEnabled: true),
+      logger: loggerCached,
+      platform: FakePlatform(),
+    );
+    await createTestCommandRunner(commandCached).run(const <String>['precache']);
+    expect(loggerCached.statusText, contains('Already up-to-date.'));
 
     final loggerUpToDate = BufferLogger.test();
     final PrecacheCommand commandUpToDate = createPrecacheCommand(

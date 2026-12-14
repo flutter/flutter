@@ -1039,6 +1039,7 @@ class ToolDependencies
       httpClientFactory: httpClientFactory,
       toolContext: finalToolContext,
     );
+    finalShutdownHooks.addShutdownHook(extensionArtifactManager.dispose);
 
     final extensionBuildManager = ExtensionBuildManager(
       extensionManager: extensionManager,

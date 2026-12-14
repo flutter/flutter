@@ -444,7 +444,10 @@ sealed class ArtifactDependency {
   /// The unique single-segment identifier of the artifact within the extension.
   ///
   /// The host uses [name] as the local cache entry name and as the lookup key in
-  /// the `resolvedArtifacts` map passed to extension build targets.
+  /// the `resolvedArtifacts` map passed to extension build targets. Names must
+  /// be unique across target platforms within the owning extension (include the
+  /// target platform in [name] when declaring per-target variants); if multiple
+  /// matching declarations share a [name], the host warns and keeps the first.
   final String name;
 
   /// Optional host platform this artifact is intended for.
@@ -643,8 +646,9 @@ final class LocalArtifactDependency extends ArtifactDependency {
   /// expected by build targets consuming [name].
   ///
   /// [stampUri], when provided, must be a valid `file:` URI pointing to a stamp
-  /// file (not ending with `/`) whose modification time tracks rebuilds of
-  /// directory-based local artifacts.
+  /// file (not ending with `/`) whose contents change whenever the
+  /// directory-based local artifact is rebuilt. The build system compares the
+  /// stamp by content hash, so updating only its modification time has no effect.
   ///
   /// Throws a [FormatException] if [name], [localUri], or [stampUri] is invalid.
   LocalArtifactDependency({

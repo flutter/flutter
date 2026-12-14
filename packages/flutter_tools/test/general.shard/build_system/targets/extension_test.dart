@@ -564,7 +564,9 @@ void main() {
     await expectLater(
       () => unknownArtifactTarget.build(environment),
       throwsToolExit(
-        message: 'Unsupported artifact "unknownArtifact" requested by a tool extension.',
+        message:
+            'Requested artifact "unknownArtifact" is not a built-in artifact and was not provided '
+            "by the extension's ArtifactService for this host and target platform.",
       ),
     );
 
@@ -577,7 +579,9 @@ void main() {
     await expectLater(
       () => unknownHostArtifactTarget.build(environment),
       throwsToolExit(
-        message: 'Unsupported host artifact "unknownHostArtifact" requested by a tool extension.',
+        message:
+            'Requested host artifact "unknownHostArtifact" is not a built-in host artifact and was '
+            "not provided by the extension's ArtifactService for this host and target platform.",
       ),
     );
   });
@@ -1140,6 +1144,41 @@ void main() {
       customArtifactNamesForBuildTarget(buildTarget),
       equals(const <String>{'custom_engine_bin', 'custom_host_bin'}),
     );
+  });
+
+  test('rejects platform override on custom ExtensionArtifactSource', () async {
+    final targetWithCustomPlatform = ExtensionAssembleTarget(
+      description: 'Custom artifact with platform override',
+      name: 'custom-platform-override',
+      targetPlatform: 'custom-x64',
+      inputs: const <ExtensionSource>[
+        ExtensionSource.artifact(ExtensionArtifact('custom_sdk'), platform: 'custom-arm64'),
+      ],
+    );
+    const expectedMessage =
+        'Custom artifact "custom_sdk" does not support a "platform" override; '
+        'use distinct artifact names per target platform.';
+
+    expect(
+      () => customArtifactRequestsForAssembleTarget(targetWithCustomPlatform),
+      throwsToolExit(message: expectedMessage),
+    );
+    expect(
+      () => resolveExtensionAssembleTargetArtifacts(
+        artifacts: artifacts,
+        buildMode: .debug,
+        extensionArtifacts: const <String, ResolvedExtensionArtifact>{
+          'custom_sdk': ResolvedExtensionArtifact(path: '/cache/custom_sdk'),
+        },
+        target: targetWithCustomPlatform,
+      ),
+      throwsToolExit(message: expectedMessage),
+    );
+    final ExtensionTarget target = _createTarget(
+      inputs: targetWithCustomPlatform.inputs,
+      targetPlatform: targetWithCustomPlatform.targetPlatform,
+    );
+    expect(() => target.resolveInputs(environment), throwsToolExit(message: expectedMessage));
   });
 }
 

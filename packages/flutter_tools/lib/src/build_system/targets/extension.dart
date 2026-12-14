@@ -270,21 +270,22 @@ Set<String> customArtifactNamesForBuildTarget(ExtensionBuildTarget target) => <S
     if (!isBuiltInArtifactName(artifact.name)) artifact.name,
 };
 
-/// Returns the non-built-in artifact names and optional target platforms
-/// requested by [target]'s inputs (`null` when no target platform is specified).
+/// Returns the non-built-in artifact names and optional target platform
+/// requested by [target]'s inputs (`null` when [ExtensionAssembleTarget.targetPlatform]
+/// is empty).
+///
+/// Throws a [ToolExit] if a custom [ExtensionArtifactSource] specifies a
+/// `platform` override.
 ({Set<String> artifactNames, Set<String>? targetPlatforms}) customArtifactRequestsForAssembleTarget(
   ExtensionAssembleTarget target,
 ) {
   final artifactNames = <String>{};
-  final targetPlatforms = <String>{if (target.targetPlatform.isNotEmpty) target.targetPlatform};
   for (final ExtensionSource source in target.inputs) {
     if (source
         case ExtensionArtifactSource(:final ExtensionArtifact artifact, :final String? platform)
         when !isBuiltInArtifactName(artifact.name)) {
+      _rejectCustomArtifactPlatform(artifact.name, platform);
       artifactNames.add(artifact.name);
-      if (platform != null && platform.isNotEmpty) {
-        targetPlatforms.add(platform);
-      }
     } else if (source case ExtensionHostArtifactSource(:final ExtensionHostArtifact artifact)
         when !isBuiltInArtifactName(artifact.name)) {
       artifactNames.add(artifact.name);
@@ -292,19 +293,33 @@ Set<String> customArtifactNamesForBuildTarget(ExtensionBuildTarget target) => <S
   }
   return (
     artifactNames: artifactNames,
-    targetPlatforms: targetPlatforms.isEmpty ? null : targetPlatforms,
+    targetPlatforms: target.targetPlatform.isEmpty ? null : <String>{target.targetPlatform},
   );
+}
+
+void _rejectCustomArtifactPlatform(String name, String? platform) {
+  if (platform != null) {
+    throwToolExit(
+      'Custom artifact "$name" does not support a "platform" override; '
+      'use distinct artifact names per target platform.',
+    );
+  }
 }
 
 ResolvedExtensionArtifact _requireCustomArtifact(
   String name,
   Map<String, ResolvedExtensionArtifact> extensionArtifacts, {
   String kind = 'artifact',
+  String? platform,
 }) {
+  _rejectCustomArtifactPlatform(name, platform);
   if (extensionArtifacts[name] case final ResolvedExtensionArtifact custom) {
     return custom;
   }
-  throwToolExit('Unsupported $kind "$name" requested by a tool extension.');
+  throwToolExit(
+    'Requested $kind "$name" is not a built-in $kind and was not provided by the '
+    "extension's ArtifactService for this host and target platform.",
+  );
 }
 
 /// Resolves all engine, host, and custom extension artifacts declared on
@@ -403,7 +418,7 @@ Map<String, String> resolveExtensionAssembleTargetArtifacts({
             mode: mode ?? buildMode,
           );
         } else {
-          path = _requireCustomArtifact(artifact.name, extensionArtifacts).path;
+          path = _requireCustomArtifact(artifact.name, extensionArtifacts, platform: platform).path;
         }
         final String? existingPath = resolvedArtifacts[artifact.name];
         if (existingPath != null && existingPath != path) {
@@ -497,7 +512,7 @@ Source _toHostSource(
         mode: mode ?? defaultBuildMode,
       ),
       null => _ExtensionArtifactInputSource(
-        _requireCustomArtifact(artifact.name, extensionArtifacts),
+        _requireCustomArtifact(artifact.name, extensionArtifacts, platform: platform),
       ),
     },
   ExtensionHostArtifactSource(:final ExtensionHostArtifact artifact) =>

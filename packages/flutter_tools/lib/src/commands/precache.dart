@@ -89,6 +89,7 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
   }
 
   final ExtensionArtifactManager? _extensionArtifactManager;
+
   @override
   final name = 'precache';
 
@@ -212,7 +213,7 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
     if (!cacheUpToDate) {
       await cache.updateAll(requiredArtifacts);
     }
-    var resolvedExtensionArtifacts = false;
+    var downloadedExtensionArtifacts = false;
     if (_extensionArtifactManager != null) {
       final Set<String>? targetPlatforms;
       if (includeAllPlatforms || downloadDefaultArtifacts) {
@@ -234,10 +235,12 @@ class PrecacheCommand extends FlutterCommand<FlutterCommandContext> {
       if (targetPlatforms == null || targetPlatforms.isNotEmpty) {
         final Map<String, ResolvedExtensionArtifact> resolved = await _extensionArtifactManager
             .ensureArtifactsDownloaded(targetPlatforms: targetPlatforms, force: force);
-        resolvedExtensionArtifacts = resolved.isNotEmpty;
+        downloadedExtensionArtifacts = resolved.values.any(
+          (ResolvedExtensionArtifact artifact) => artifact.downloaded,
+        );
       }
     }
-    if (cacheUpToDate && !resolvedExtensionArtifacts) {
+    if (cacheUpToDate && !downloadedExtensionArtifacts) {
       logger.printStatus('Already up-to-date.');
     }
     return FlutterCommandResult.success();

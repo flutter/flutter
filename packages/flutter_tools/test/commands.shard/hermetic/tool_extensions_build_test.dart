@@ -1127,7 +1127,9 @@ void main() {
       await expectLater(
         () => commandRunner.run(<String>['build', 'unsupported-artifact-build', '--no-pub']),
         throwsToolExit(
-          message: 'Unsupported artifact "unsupported-artifact" requested by a tool extension.',
+          message:
+              'Requested artifact "unsupported-artifact" is not a built-in artifact and was not '
+              "provided by the extension's ArtifactService for this host and target platform.",
         ),
       );
 
