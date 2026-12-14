@@ -396,9 +396,13 @@ mixin RendererBinding
   /// The binding will interact with the [RenderView] in the following ways:
   ///
   ///  * setting and updating [RenderView.configuration],
-  ///  * calling [RenderView.compositeFrame] when it is time to produce a new
-  ///    frame, and
+  ///  * calling [RenderView.compositeFrame] when [RenderView.needsCompositeFrame]
+  ///    is true and it is time to produce a new frame, and
   ///  * forwarding relevant pointer events to the [RenderView] for hit testing.
+  ///
+  /// The [PipelineOwner] managing the [RenderView] should call
+  /// [RenderView.markNeedsCompositeFrame] from [PipelineOwner.onFlushedPaint]
+  /// when dirty render objects are painted.
   ///
   /// To remove a [RenderView] from the binding, call [removeRenderView].
   void addRenderView(RenderView view) {

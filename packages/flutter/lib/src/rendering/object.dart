@@ -1068,9 +1068,11 @@ base class PipelineOwner with DiagnosticableTreeMixin {
   /// Typical implementations will tear down the semantics tree.
   final VoidCallback? onSemanticsOwnerDisposed;
 
-  /// Called when this pipeline owner and child owner have finished the paint phase.
+  /// Called when this pipeline owner and its child owners finish painting.
   ///
-  /// The isDirty parameter is true if the pipeline owner has dirty render objects that needed to be painted.
+  /// The `isDirty` parameter is true if this pipeline owner had dirty render
+  /// objects to paint. Typical implementations call
+  /// [RenderView.markNeedsCompositeFrame] when `isDirty` is true.
   final FlushedPaintCallback? onFlushedPaint;
 
   /// Calls [onNeedVisualUpdate] if [onNeedVisualUpdate] is not null.
