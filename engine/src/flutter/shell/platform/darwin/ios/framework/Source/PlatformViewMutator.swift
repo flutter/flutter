@@ -7,13 +7,11 @@ import UIKit
 /// Applies the frames, transforms, clips, opacity, and backdrop filters described by
 /// `FlutterPlatformViewLayer`s to the views of platform views.
 ///
-/// `FlutterPlatformViewsController` uses this class to apply layers to platform views in
-/// `presentFrame:`.
+/// `PlatformViewsController` uses this class to apply layers to platform views in `present(_:)`.
 ///
 /// This class is main-actor isolated, since it updates views.
 @MainActor
-@objc(FlutterPlatformViewMutator)
-final class PlatformViewMutator: NSObject {
+final class PlatformViewMutator {
 
   /// The number of clipping mask views kept for reuse.
   private static let maskViewPoolCapacity = 5
@@ -27,7 +25,7 @@ final class PlatformViewMutator: NSObject {
     var isRoundedSuperellipse: Bool
   }
 
-  private let maskViewPool = FlutterClippingMaskViewPool(
+  private let maskViewPool = ClippingMaskViewPool(
     capacity: PlatformViewMutator.maskViewPoolCapacity)
 
   /// Whether blurred backdrop filters can be applied.
@@ -42,16 +40,12 @@ final class PlatformViewMutator: NSObject {
   /// `flutterView` is nil.
   ///
   /// It divides by `devicePixelRatio` to convert the layer from physical pixels to points.
-  @objc(applyLayer:toPlatformView:flutterView:devicePixelRatio:)
   func apply(
     _ layer: FlutterPlatformViewLayer,
-    to platformView: FlutterPlatformViewInfo,
+    to platformView: PlatformViewInfo,
     flutterView: UIView?,
     devicePixelRatio: CGFloat
   ) {
-    // Objective-C callers aren't checked for main-actor isolation.
-    assert(Thread.isMainThread)
-
     // TODO(https://github.com/flutter/flutter/issues/109700)
     let frame = CGRect(
       x: 0, y: 0, width: layer.size.width / devicePixelRatio,
@@ -82,8 +76,8 @@ final class PlatformViewMutator: NSObject {
   /// and returns the mask view.
   private func installMaskViewIfNeeded(
     on clipView: UIView, flutterView: UIView, devicePixelRatio: CGFloat
-  ) -> FlutterClippingMaskView {
-    if let maskView = clipView.mask as? FlutterClippingMaskView {
+  ) -> ClippingMaskView {
+    if let maskView = clipView.mask as? ClippingMaskView {
       return maskView
     }
     let frame = CGRect(
@@ -96,11 +90,11 @@ final class PlatformViewMutator: NSObject {
 
   /// Applies `mutations` to `embeddedView` and its superview, a `ChildClippingView`.
   ///
-  /// Clips are applied to the `ChildClippingView` using a `FlutterClippingMaskView`. Transforms are
+  /// Clips are applied to the `ChildClippingView` using a `ClippingMaskView`. Transforms are
   /// applied to `embeddedView`.
   ///
   /// This method is only called when `embeddedView` needs to be recomposited in the current frame.
-  /// See `-[FlutterPlatformViewsController presentFrame:]` for details.
+  /// See `PlatformViewsController.present(_:)` for details.
   ///
   /// This method divides by `devicePixelRatio` to convert the transforms and the backdrop filter
   /// rect from physical pixels to points.
@@ -117,7 +111,7 @@ final class PlatformViewMutator: NSObject {
     }
 
     // Returns the clip view's mask view, installing it for the first clip.
-    func maskView() -> FlutterClippingMaskView {
+    func maskView() -> ClippingMaskView {
       installMaskViewIfNeeded(
         on: clipView, flutterView: flutterView, devicePixelRatio: devicePixelRatio)
     }
@@ -127,7 +121,7 @@ final class PlatformViewMutator: NSObject {
     var pendingClipRRects: [PendingRoundedRectClip] = []
 
     if let mask = clipView.mask {
-      if let maskView = mask as? FlutterClippingMaskView {
+      if let maskView = mask as? ClippingMaskView {
         maskViewPool.insertView(toPoolIfNeeded: maskView)
       } else {
         assertionFailure("Platform view masks must be clipping mask views.")

@@ -60,8 +60,10 @@ struct FlAccessibleNodePrivate {
   GPtrArray* actions;
   gsize actions_length;
   GPtrArray* children;
+  GPtrArray* children_in_hit_test_order;
   FlutterSemanticsFlags flags;
   int32_t heading_level;
+  gboolean defunct;
 };
 
 enum { PROP_0, PROP_ENGINE, PROP_VIEW_ID, PROP_ID, PROP_LAST };
@@ -184,6 +186,7 @@ static void fl_accessible_node_dispose(GObject* object) {
   g_clear_pointer(&priv->name, g_free);
   g_clear_pointer(&priv->actions, g_ptr_array_unref);
   g_clear_pointer(&priv->children, g_ptr_array_unref);
+  g_clear_pointer(&priv->children_in_hit_test_order, g_ptr_array_unref);
 
   G_OBJECT_CLASS(fl_accessible_node_parent_class)->dispose(object);
 }
@@ -261,6 +264,14 @@ static AtkRole fl_accessible_node_get_role(AtkObject* accessible) {
   if (priv->flags.is_image) {
     return ATK_ROLE_IMAGE;
   }
+  if (priv->flags.has_implicit_scrolling) {
+    return ATK_ROLE_SCROLL_PANE;
+  }
+  // Nodes with only text, e.g. from a Text widget.
+  if (priv->children->len == 0 && priv->name != nullptr &&
+      priv->name[0] != '\0') {
+    return ATK_ROLE_LABEL;
+  }
 
   return ATK_ROLE_PANEL;
 }
@@ -286,6 +297,11 @@ static AtkStateSet* fl_accessible_node_ref_state_set(AtkObject* accessible) {
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(accessible);
 
   AtkStateSet* state_set = atk_state_set_new();
+
+  if (priv->defunct) {
+    atk_state_set_add_state(state_set, ATK_STATE_DEFUNCT);
+    return state_set;
+  }
 
   if (!priv->flags.is_obscured) {
     atk_state_set_add_state(state_set, ATK_STATE_SHOWING);
@@ -352,6 +368,27 @@ static void fl_accessible_node_get_extents(AtkComponent* component,
   *y += priv->y;
   *width = priv->width;
   *height = priv->height;
+}
+
+// Implements AtkComponent::ref_accessible_at_point.
+static AtkObject* fl_accessible_node_ref_accessible_at_point(
+    AtkComponent* component,
+    gint x,
+    gint y,
+    AtkCoordType coord_type) {
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(component);
+
+  // Check children in hit test order, so the topmost child is found when
+  // children overlap.
+  for (guint i = 0; i < priv->children_in_hit_test_order->len; i++) {
+    AtkObject* child =
+        ATK_OBJECT(g_ptr_array_index(priv->children_in_hit_test_order, i));
+    if (atk_component_contains(ATK_COMPONENT(child), x, y, coord_type)) {
+      return ATK_OBJECT(g_object_ref(child));
+    }
+  }
+
+  return nullptr;
 }
 
 // Implements AtkComponent::get_layer.
@@ -582,6 +619,7 @@ static void fl_accessible_node_component_interface_init(
     AtkComponentIface* iface) {
   iface->get_extents = fl_accessible_node_get_extents;
   iface->get_layer = fl_accessible_node_get_layer;
+  iface->ref_accessible_at_point = fl_accessible_node_ref_accessible_at_point;
 }
 
 static void fl_accessible_node_action_interface_init(AtkActionIface* iface) {
@@ -757,6 +795,8 @@ static void fl_accessible_node_init(FlAccessibleNode* self) {
   g_weak_ref_init(&priv->parent, nullptr);
   priv->actions = g_ptr_array_new();
   priv->children = g_ptr_array_new_with_free_func(g_object_unref);
+  priv->children_in_hit_test_order =
+      g_ptr_array_new_with_free_func(g_object_unref);
 }
 
 FlAccessibleNode* fl_accessible_node_new(FlEngine* engine,
@@ -775,6 +815,18 @@ void fl_accessible_node_set_parent(FlAccessibleNode* self,
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
   g_weak_ref_set(&priv->parent, parent);
   priv->index = index;
+}
+
+void fl_accessible_node_set_children_in_hit_test_order(FlAccessibleNode* self,
+                                                       GPtrArray* children) {
+  g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+
+  g_ptr_array_set_size(priv->children_in_hit_test_order, 0);
+  for (guint i = 0; i < children->len; i++) {
+    g_ptr_array_add(priv->children_in_hit_test_order,
+                    g_object_ref(g_ptr_array_index(children, i)));
+  }
 }
 
 void fl_accessible_node_set_children(FlAccessibleNode* self,
@@ -874,6 +926,17 @@ void fl_accessible_node_set_heading_level(FlAccessibleNode* self,
 
   FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
   priv->heading_level = heading_level;
+}
+
+void fl_accessible_node_set_defunct(FlAccessibleNode* self) {
+  g_return_if_fail(FL_IS_ACCESSIBLE_NODE(self));
+
+  FlAccessibleNodePrivate* priv = FL_ACCESSIBLE_NODE_GET_PRIVATE(self);
+  if (priv->defunct) {
+    return;
+  }
+  priv->defunct = TRUE;
+  atk_object_notify_state_change(ATK_OBJECT(self), ATK_STATE_DEFUNCT, TRUE);
 }
 
 void fl_accessible_node_perform_action(FlAccessibleNode* self,

@@ -4430,7 +4430,7 @@ class InspectorSerializationDelegate implements DiagnosticsSerializationDelegate
   /// contain live object ids.
   ///
   /// Object ids returned as part of the json will remain live at least until
-  /// [WidgetInspectorService.disposeGroup()] is called on [groupName].
+  /// [WidgetInspectorService.disposeGroup] is called on [groupName].
   final String? groupName;
 
   /// Whether the tree should only include nodes created by the local project.
