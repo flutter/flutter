@@ -2,11 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-// This program generates getMaterialTranslation(), getCupertinoTranslation(),
-// and getWidgetsTranslation() functions that look up the translations provided by
-// the arb files. The returned value is a generated instance of a
-// GlobalMaterialLocalizations, GlobalCupertinoLocalizations, or
-// GlobalWidgetsLocalizations object that corresponds to a single locale.
+// This program generates the getWidgetsTranslation() function that looks up the
+// translations provided by the arb files. The returned value is a generated
+// instance of a GlobalWidgetsLocalizations object that corresponds to a single
+// locale.
 //
 // The *.arb files are in packages/flutter_localizations/lib/src/l10n.
 //
@@ -14,10 +13,9 @@
 // Each map value is itself a map with resource identifier keys and localized
 // resource string values.
 //
-// The arb filenames are expected to have the form "material_(\w+)\.arb" or
-// "cupertino_(\w+)\.arb" where the group following "_" identifies the language
-// code and the country code, e.g. "material_en.arb" or "material_en_GB.arb".
-// In most cases both codes are just two characters.
+// The arb filenames are expected to have the form "widgets_(\w+)\.arb" where
+// the group following "_" identifies the language code and the country code,
+// e.g. "widgets_en.arb". In most cases both codes are just two characters.
 //
 // This app is typically run by hand when a module's .arb files have been
 // updated.
@@ -40,8 +38,8 @@
 // ```
 //
 // If the data looks good, use the `-w` or `--overwrite` option to overwrite the
-// generated_material_localizations.dart, generated_cupertino_localizations.dart,
-// and generated_widgets_localizations.dart files in packages/flutter_localizations/lib/src/l10n/:
+// generated_widgets_localizations.dart files in
+// packages/flutter_localizations/lib/src/l10n/:
 //
 // ```
 // dart dev/tools/localization/bin/gen_localizations.dart --overwrite
@@ -51,12 +49,9 @@ import 'dart:io';
 
 import 'package:path/path.dart' as path;
 
-import '../gen_cupertino_localizations.dart';
-import '../gen_material_localizations.dart';
 import '../gen_widgets_localizations.dart';
 import '../localizations_utils.dart';
 import '../localizations_validator.dart';
-import 'encode_kn_arb_files.dart';
 
 /// This is the core of this script; it generates the code used for translations.
 String generateArbBasedLocalizationSubclasses({
@@ -112,23 +107,23 @@ String generateArbBasedLocalizationSubclasses({
   }
 
   // We generate one class per supported language (e.g.
-  // `MaterialLocalizationEn`). These implement everything that is needed by the
-  // superclass (e.g. GlobalMaterialLocalizations).
+  // `WidgetsLocalizationEn`). These implement everything that is needed by the
+  // superclass (e.g. GlobalWidgetsLocalizations).
 
   // We also generate one subclass for each locale with a script code (e.g.
-  // `MaterialLocalizationZhHant`). Their superclasses are the aforementioned
+  // `WidgetsLocalizationZhHant`). Their superclasses are the aforementioned
   // language classes for the same locale but without a script code (e.g.
-  // `MaterialLocalizationZh`).
+  // `WidgetsLocalizationZh`).
 
   // We also generate one subclass for each locale with a country code (e.g.
-  // `MaterialLocalizationEnGb`). Their superclasses are the aforementioned
+  // `WidgetsLocalizationEnGb`). Their superclasses are the aforementioned
   // language classes for the same locale but without a country code (e.g.
-  // `MaterialLocalizationEn`).
+  // `WidgetsLocalizationEn`).
 
   // If scriptCodes for a language are defined, we expect a scriptCode to be
   // defined for locales that contain a countryCode. The superclass becomes
-  // the script subclass (e.g. `MaterialLocalizationZhHant`) and the generated
-  // subclass will also contain the script code (e.g. `MaterialLocalizationZhHantTW`).
+  // the script subclass (e.g. `WidgetsLocalizationZhHant`) and the generated
+  // subclass will also contain the script code (e.g. `WidgetsLocalizationZhHantTW`).
 
   // When scriptCodes are not defined for languages that use scriptCodes to distinguish
   // between significantly differing scripts, we assume the scriptCodes in the
@@ -474,7 +469,7 @@ String generateType(Map<String, dynamic>? attributes) {
 /// Returns the appropriate name for getters with the given attributes.
 ///
 /// Typically this is the key unmodified, but some have parameters, and
-/// the GlobalMaterialLocalizations class does the substitution, and for
+/// the GlobalWidgetsLocalizations class does the substitution, and for
 /// those we have to therefore provide an alternate name.
 ///
 /// Used by [generateGetter] below.
@@ -526,7 +521,6 @@ String? generateValue(String? value, Map<String, dynamic>? attributes, LocaleInf
   if (value == null) {
     return null;
   }
-  // cupertino_en.arb doesn't use x-flutter-type.
   if (attributes != null) {
     switch (attributes['x-flutter-type'] as String?) {
       case 'icuShortTimePattern':
@@ -553,7 +547,7 @@ String? generateValue(String? value, Map<String, dynamic>? attributes, LocaleInf
 }
 
 /// Combines [generateType], [generateKey], and [generateValue] to return
-/// the source of getters for the GlobalMaterialLocalizations subclass.
+/// the source of getters for the GlobalWidgetsLocalizations subclass.
 /// The locale is the locale for which the getter is being generated.
 String generateGetter(
   String key,
@@ -580,25 +574,11 @@ void main(List<String> rawArgs) {
 
   final directory = Directory(path.join('packages', 'flutter_localizations', 'lib', 'src', 'l10n'));
   final widgetsFilenameRE = RegExp(r'widgets_(\w+)\.arb$');
-  final materialFilenameRE = RegExp(r'material_(\w+)\.arb$');
-  final cupertinoFilenameRE = RegExp(r'cupertino_(\w+)\.arb$');
 
   try {
     validateEnglishLocalizations(File(path.join(directory.path, 'widgets_en.arb')));
-    validateEnglishLocalizations(File(path.join(directory.path, 'material_en.arb')));
-    validateEnglishLocalizations(File(path.join(directory.path, 'cupertino_en.arb')));
   } on ValidationError catch (exception) {
     exitWithError('$exception');
-  }
-
-  // Only rewrite material_kn.arb and cupertino_en.arb if overwriting the
-  // Material and Cupertino localizations files.
-  if (options.writeToFile) {
-    // Encodes the material_kn.arb file and the cupertino_en.arb files before
-    // generating localizations. This prevents a subset of Emacs users from
-    // crashing when opening up the Flutter source code.
-    // See https://github.com/flutter/flutter/issues/36704 for more context.
-    encodeKnArbFiles(directory);
   }
 
   precacheLanguageAndRegionTags();
@@ -609,35 +589,11 @@ void main(List<String> rawArgs) {
   // https://github.com/googlei18n/app-resource-bundle/wiki/ApplicationResourceBundleSpecification#resource-attributes
   final widgetsLocaleToResourceAttributes = <LocaleInfo, Map<String, dynamic>>{};
 
-  // Maps of locales to resource key/value pairs for Material ARBs.
-  final materialLocaleToResources = <LocaleInfo, Map<String, String>>{};
-  // Maps of locales to resource key/attributes pairs for Material ARBs.
-  // https://github.com/googlei18n/app-resource-bundle/wiki/ApplicationResourceBundleSpecification#resource-attributes
-  final materialLocaleToResourceAttributes = <LocaleInfo, Map<String, dynamic>>{};
-
-  // Maps of locales to resource key/value pairs for Cupertino ARBs.
-  final cupertinoLocaleToResources = <LocaleInfo, Map<String, String>>{};
-  // Maps of locales to resource key/attributes pairs for Cupertino ARBs.
-  // https://github.com/googlei18n/app-resource-bundle/wiki/ApplicationResourceBundleSpecification#resource-attributes
-  final cupertinoLocaleToResourceAttributes = <LocaleInfo, Map<String, dynamic>>{};
-
   loadMatchingArbsIntoBundleMaps(
     directory: directory,
     filenamePattern: widgetsFilenameRE,
     localeToResources: widgetsLocaleToResources,
     localeToResourceAttributes: widgetsLocaleToResourceAttributes,
-  );
-  loadMatchingArbsIntoBundleMaps(
-    directory: directory,
-    filenamePattern: materialFilenameRE,
-    localeToResources: materialLocaleToResources,
-    localeToResourceAttributes: materialLocaleToResourceAttributes,
-  );
-  loadMatchingArbsIntoBundleMaps(
-    directory: directory,
-    filenamePattern: cupertinoFilenameRE,
-    localeToResources: cupertinoLocaleToResources,
-    localeToResourceAttributes: cupertinoLocaleToResourceAttributes,
   );
 
   try {
@@ -646,26 +602,14 @@ void main(List<String> rawArgs) {
       widgetsLocaleToResourceAttributes,
       removeUndefined: options.removeUndefined,
     );
-    validateLocalizations(
-      materialLocaleToResources,
-      materialLocaleToResourceAttributes,
-      removeUndefined: options.removeUndefined,
-    );
-    validateLocalizations(
-      cupertinoLocaleToResources,
-      cupertinoLocaleToResourceAttributes,
-      removeUndefined: options.removeUndefined,
-    );
   } on ValidationError catch (exception) {
     exitWithError('$exception');
   }
   if (options.removeUndefined) {
     removeUndefinedLocalizations(widgetsLocaleToResources);
-    removeUndefinedLocalizations(materialLocaleToResources);
-    removeUndefinedLocalizations(cupertinoLocaleToResources);
   }
 
-  final String? widgetsLocalizations = options.writeToFile || !options.cupertinoOnly
+  final String? widgetsLocalizations = options.writeToFile
       ? generateArbBasedLocalizationSubclasses(
           localeToResources: widgetsLocaleToResources,
           localeToResourceAttributes: widgetsLocaleToResourceAttributes,
@@ -682,174 +626,16 @@ void main(List<String> rawArgs) {
           supportedLanguagesDocMacro: widgetsSupportedLanguagesDocMacro,
         )
       : null;
-  final materialGeneratedClasses = <String>{};
-  final String? materialLocalizations = options.writeToFile || !options.cupertinoOnly
-      ? generateArbBasedLocalizationSubclasses(
-          localeToResources: materialLocaleToResources,
-          localeToResourceAttributes: materialLocaleToResourceAttributes,
-          generatedClassPrefix: 'MaterialLocalization',
-          baseClass: 'GlobalMaterialLocalizations',
-          generateHeader: generateMaterialHeader,
-          generateConstructor: generateMaterialConstructor,
-          factoryName: materialFactoryName,
-          factoryDeclaration: materialFactoryDeclaration,
-          callsFactoryWithConst: false,
-          factoryArguments: materialFactoryArguments,
-          supportedLanguagesConstant: materialSupportedLanguagesConstant,
-          supportedLanguagesDocMacro: materialSupportedLanguagesDocMacro,
-          deprecatedReplacementPackage: 'package:material_ui/material_ui.dart',
-          generatedClassNames: materialGeneratedClasses,
-        )
-      : null;
-  final cupertinoGeneratedClasses = <String>{};
-  final String? cupertinoLocalizations = options.writeToFile || !options.materialOnly
-      ? generateArbBasedLocalizationSubclasses(
-          localeToResources: cupertinoLocaleToResources,
-          localeToResourceAttributes: cupertinoLocaleToResourceAttributes,
-          generatedClassPrefix: 'CupertinoLocalization',
-          baseClass: 'GlobalCupertinoLocalizations',
-          generateHeader: generateCupertinoHeader,
-          generateConstructor: generateCupertinoConstructor,
-          factoryName: cupertinoFactoryName,
-          factoryDeclaration: cupertinoFactoryDeclaration,
-          callsFactoryWithConst: false,
-          factoryArguments: cupertinoFactoryArguments,
-          supportedLanguagesConstant: cupertinoSupportedLanguagesConstant,
-          supportedLanguagesDocMacro: cupertinoSupportedLanguagesDocMacro,
-          deprecatedReplacementPackage: 'package:cupertino_ui/cupertino_ui.dart',
-          generatedClassNames: cupertinoGeneratedClasses,
-        )
-      : null;
 
   if (options.writeToFile) {
     final widgetsLocalizationsFile = File(
       path.join(directory.path, 'generated_widgets_localizations.dart'),
     );
     widgetsLocalizationsFile.writeAsStringSync(widgetsLocalizations!, flush: true);
-    final materialLocalizationsFile = File(
-      path.join(directory.path, 'generated_material_localizations.dart'),
-    );
-    materialLocalizationsFile.writeAsStringSync(materialLocalizations!, flush: true);
-    final cupertinoLocalizationsFile = File(
-      path.join(directory.path, 'generated_cupertino_localizations.dart'),
-    );
-    cupertinoLocalizationsFile.writeAsStringSync(cupertinoLocalizations!, flush: true);
 
     final fixDataDir = Directory(path.join(directory.parent.parent.path, 'fix_data'));
     fixDataDir.createSync(recursive: true);
-    File(path.join(fixDataDir.path, 'fix_material_localizations.yaml')).writeAsStringSync(
-      generateLocalizationFixData(
-        baseClass: 'GlobalMaterialLocalizations',
-        supportedLanguagesConstant: materialSupportedLanguagesConstant,
-        factoryName: materialFactoryName,
-        generatedClassNames: materialGeneratedClasses,
-        replacementPackageUri: 'package:material_ui/material_ui.dart',
-      ),
-      flush: true,
-    );
-    File(path.join(fixDataDir.path, 'fix_cupertino_localizations.yaml')).writeAsStringSync(
-      generateLocalizationFixData(
-        baseClass: 'GlobalCupertinoLocalizations',
-        supportedLanguagesConstant: cupertinoSupportedLanguagesConstant,
-        factoryName: cupertinoFactoryName,
-        generatedClassNames: cupertinoGeneratedClasses,
-        replacementPackageUri: 'package:cupertino_ui/cupertino_ui.dart',
-      ),
-      flush: true,
-    );
   } else {
-    if (options.cupertinoOnly) {
-      stdout.write(cupertinoLocalizations);
-    } else if (options.materialOnly) {
-      stdout.write(materialLocalizations);
-    } else if (options.widgetsOnly) {
-      stdout.write(widgetsLocalizations);
-    } else {
-      stdout.write(widgetsLocalizations);
-      stdout.write(materialLocalizations);
-      stdout.write(cupertinoLocalizations);
-    }
+    stdout.write(widgetsLocalizations);
   }
-}
-
-String generateLocalizationFixData({
-  required String baseClass,
-  required String supportedLanguagesConstant,
-  required String factoryName,
-  required Set<String> generatedClassNames,
-  required String replacementPackageUri,
-}) {
-  final buffer = StringBuffer('''
-# Copyright 2014 The Flutter Authors. All rights reserved.
-# Use of this source code is governed by a BSD-style license that can be
-# found in the LICENSE file.
-
-# THIS FILE IS GENERATED. DO NOT EDIT BY HAND.
-#
-# This file is generated by:
-#   dart dev/tools/localization/bin/gen_localizations.dart --overwrite
-
-# For details regarding the *Flutter Fix* feature, see
-# https://flutter.dev/to/flutter-fix
-
-# Every fix must be tested. See the
-# flutter/packages/flutter_localizations/test_fixes/README.md file for
-# instructions on testing these data driven fixes.
-
-# For documentation about this file format, see
-# https://dart.dev/go/data-driven-fixes.
-
-version: 1
-transforms:
-  - title: "Migrate to '$replacementPackageUri'"
-    date: 2026-09-17
-    element:
-      uris: ['flutter_localizations.dart']
-      class: '$baseClass'
-    changes:
-      - kind: 'replacedBy'
-        newElement:
-          uris: ['$replacementPackageUri']
-          class: '$baseClass'
-
-  - title: "Migrate to '$replacementPackageUri'"
-    date: 2026-09-17
-    element:
-      uris: ['flutter_localizations.dart']
-      variable: '$supportedLanguagesConstant'
-    changes:
-      - kind: 'replacedBy'
-        newElement:
-          uris: ['$replacementPackageUri']
-          variable: '$supportedLanguagesConstant'
-
-  - title: "Migrate to '$replacementPackageUri'"
-    date: 2026-09-17
-    element:
-      uris: ['flutter_localizations.dart']
-      function: '$factoryName'
-    changes:
-      - kind: 'replacedBy'
-        newElement:
-          uris: ['$replacementPackageUri']
-          function: '$factoryName'
-''');
-
-  for (final className in generatedClassNames) {
-    buffer.write('''
-
-  - title: "Migrate to '$replacementPackageUri'"
-    date: 2026-09-17
-    element:
-      uris: ['flutter_localizations.dart']
-      class: '$className'
-    changes:
-      - kind: 'replacedBy'
-        newElement:
-          uris: ['$replacementPackageUri']
-          class: '$className'
-''');
-  }
-
-  return buffer.toString();
 }
