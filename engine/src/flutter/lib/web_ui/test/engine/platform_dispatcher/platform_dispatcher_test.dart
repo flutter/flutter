@@ -779,11 +779,25 @@ void testMain() {
     });
 
     group('findBrowserAlwaysUse24HourFormat', () {
-      test('defaults to false when no hour cycle is specified in languages', () {
+      test('defaults to false for 12-hour locale without hour cycle extension', () {
         EnginePlatformDispatcher.debugOverrideBrowserLanguages(['en-US']);
         addTearDown(() => EnginePlatformDispatcher.debugOverrideBrowserLanguages(null));
 
         expect(EnginePlatformDispatcher.findBrowserAlwaysUse24HourFormat(), isFalse);
+      });
+
+      test('detects 24-hour format for 24-hour locale without hour cycle extension', () {
+        EnginePlatformDispatcher.debugOverrideBrowserLanguages(['fr-FR']);
+        addTearDown(() => EnginePlatformDispatcher.debugOverrideBrowserLanguages(null));
+
+        expect(EnginePlatformDispatcher.findBrowserAlwaysUse24HourFormat(), isTrue);
+      });
+
+      test('skips invalid language tags and resolves valid subsequent locale', () {
+        EnginePlatformDispatcher.debugOverrideBrowserLanguages(['en-US@posix', 'fr-FR']);
+        addTearDown(() => EnginePlatformDispatcher.debugOverrideBrowserLanguages(null));
+
+        expect(EnginePlatformDispatcher.findBrowserAlwaysUse24HourFormat(), isTrue);
       });
 
       test('detects 24-hour format from language tag with hour cycle extension', () {

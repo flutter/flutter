@@ -1033,6 +1033,24 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
     if (languages != null && languages.isNotEmpty) {
       for (final String language in languages) {
         try {
+          final DomDateTimeFormatResolvedOptions resolvedOptions = DomDateTimeFormat(
+            language.toJS,
+            DomDateTimeFormatOptions(hour: 'numeric'),
+          ).resolvedOptions();
+          final bool? hour12 = resolvedOptions.hour12;
+          if (hour12 != null) {
+            return !hour12;
+          }
+          final String? hourCycle = resolvedOptions.hourCycle;
+          if (hourCycle == 'h23' || hourCycle == 'h24') {
+            return true;
+          } else if (hourCycle == 'h11' || hourCycle == 'h12') {
+            return false;
+          }
+        } catch (_) {
+          // Fall back to Intl.Locale if Intl.DateTimeFormat is unsupported or rejects the tag.
+        }
+        try {
           final domLocale = DomLocale(language);
           final String? hourCycle = domLocale.hourCycle;
           if (hourCycle == 'h23' || hourCycle == 'h24') {
