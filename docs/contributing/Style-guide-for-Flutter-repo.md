@@ -1784,8 +1784,8 @@ In the specific case of exposing a value from `dart:ui` via a callback, we expec
 
 ### Structure
 
-As per normal Dart conventions, a package (or framework layer) should have a single
-barrel import that reexports all of its public API.
+As per normal Dart conventions, a package should have a single barrel import
+that reexports all of its public API.
 
 > For example,
 > [rendering.dart](https://github.com/flutter/flutter/blob/main/packages/flutter/lib/rendering.dart)
@@ -1831,22 +1831,14 @@ Declarations in `lib/src/` annotated with `@internal` fall outside the public AP
 modifying, renaming, or removing them is not a breaking change (see
 [Tree Hygiene](Tree-hygiene.md#handling-breaking-changes)).
 
-#### Relationship to `@visibleForTesting` and `@Deprecated`
+#### Rules
 
-* `@internal` is for package-private declarations omitted or hidden from public barrel exports.
 * `@internal` APIs must be used internally. An `@internal` API that is referenced
   nowhere in the package's non-test code (outside `test/`, `integration_test/`, and other
-  test directories) should be removed. References from tests do not count as uses;
-  test-only access is what `@visibleForTesting` is for.
+  test directories) should be removed. References from tests do not count as uses.
 * `@internal` must not be used on APIs meant to be removed; use `@Deprecated` instead.
   Converting an existing public API to `@internal` must follow the standard deprecation
   policy first (see [Tree Hygiene](Tree-hygiene.md#handling-breaking-changes)).
-* `@visibleForTesting` remains discouraged on public declarations, because declarations
-  exported by a public barrel file remain reachable by external consumers without importing
-  `lib/src/` (see [Avoid using `@visibleForTesting`](#avoid-using-visiblefortesting)).
-
-#### Placement rules
-
 * `@internal` may only be applied to top-level declarations (classes, mixins, enums,
   extension types, typedefs, functions, and variables) inside `lib/src/`.
 * Every `@internal` declaration must include a comment (or `// TODO`) explaining why it
@@ -1855,22 +1847,12 @@ modifying, renaming, or removing them is not a breaking change (see
   declarations must be annotated with `@internal`.
 * When an `@internal` top-level declaration shares a file with public declarations,
   the public barrel file (such as `lib/<layer>.dart`) must exclude it with `hide` (for
-  example, `export 'src/widgets/foo.dart' hide InternalBar;`). Omitting `hide` in a public
-  barrel triggers [`invalid_export_of_internal_element`](https://dart.dev/tools/diagnostics/invalid_export_of_internal_element).
-  (`hide` is not required on intra-`src/` re-exports.)
+  example, `export 'src/widgets/foo.dart' hide InternalBar;`).
 * Do not apply `@internal` to instance members, constructors, or `static` members of a
-  publicly exported class or mixin:
-  * Instance members marked `@internal` can still be overridden or implemented by external
-    classes without warning, so changing them remains a breaking change.
-  * Unnamed `@internal` constructors can still be invoked via implicit `super()` in
-    external subclasses without warning.
-  * Named constructors are also disallowed to keep the rule uniform.
-  * `static` members can be replaced with `@internal` top-level functions or variables in
-    the same file.
-
-Instead of annotating a member or constructor, keep it library-private (`_`) and expose it
-via an `@internal` top-level function or variable declared in the same file and excluded
-from the public barrel file with `hide`:
+  publicly exported class or mixin. Instead, replace `static` members with `@internal`
+  top-level functions or variables in the same file, and keep instance members or
+  constructors library-private (`_`) and expose them via `@internal` top-level functions or
+  variables in the same file, excluded from the public barrel file with `hide`:
 
 ```dart
 // lib/src/widgets/route_state.dart
