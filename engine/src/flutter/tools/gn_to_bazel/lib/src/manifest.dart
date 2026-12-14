@@ -970,9 +970,10 @@ exports_files(
     // (hostOsCases: the .dylib names of the host's libraries).
     assume: hostOsCases,
     appendix: '''
+load("@engine_version//:version.bzl", "ENGINE_REALM", "ENGINE_VERSION")
 load("//build_defs/android:build_tools.bzl", "android_engine_artifacts")
 load("//build_defs/config:configuration.bzl", "in_configuration")
-load("//build_defs/dist:local_engine.bzl", "bundle_directory")
+load("//build_defs/dist:local_engine.bzl", "archive_checksum", "bundle_directory")
 load("//build_defs/dist:universal.bzl", "apple_universal")
 load("//build_defs/dist:zip_bundle.bzl", "zip_bundle")
 
@@ -1008,6 +1009,10 @@ bundle_directory(
             ":macos_gen_snapshot",
         ],
         "//conditions:default": [],
+    }),
+    files = select({
+        "@platforms//os:macos": {":macos_framework_checksum": "framework.zip.checksum.json"},
+        "//conditions:default": {},
     }),
     target_compatible_with = select({
         "@platforms//os:linux": [],
@@ -1269,6 +1274,34 @@ zip_bundle(
     }),
 )
 
+# The cache also records, on a Mac, the Swift package checksum of each
+# Darwin archive it has unpacked: <archive>.checksum.json beside the
+# archive's contents, with the URL it downloaded and what `swift package
+# compute-checksum` prints for the file, its SHA-256 (flutter_cache.dart,
+# SwiftPackageChecksumArtifact: framework.zip in darwin-x64*, artifacts.zip
+# in ios*). The content validation tests look for the file after `flutter
+# precache`. The facsimile lays it for the build's archive, with the URL the
+# tool would have had: the cache's bucket, the realm and the engine revision
+# the facsimile's stamps name (//bin/internal), the archive's path there.
+_ARCHIVE_URL_BASE = "https://storage.googleapis.com/" + (ENGINE_REALM + "/" if ENGINE_REALM else "") + "flutter_infra_release/flutter/" + ENGINE_VERSION
+
+[
+    archive_checksum(
+        name = archive + "_checksum",
+        archive = ":" + archive,
+        target_compatible_with = ["@platforms//os:macos"],
+        url_base = _ARCHIVE_URL_BASE,
+    )
+    for archive in [
+        "ios_artifacts",
+        "ios_artifacts_profile",
+        "ios_artifacts_release",
+        "macos_framework",
+        "macos_framework_profile",
+        "macos_framework_release",
+    ]
+]
+
 # The cache copies the repository's LICENSE into each iOS directory after
 # unpacking (EngineCachedArtifact.updateInner over getLicenseDirs) and
 # checks it is there before it trusts the directory (isUpToDateInner): the
@@ -1276,7 +1309,10 @@ zip_bundle(
 bundle_directory(
     name = "ios_engine_directory",
     bundles = [":ios_artifacts"],
-    files = {"//:LICENSE": "LICENSE"},
+    files = {
+        "//:LICENSE": "LICENSE",
+        ":ios_artifacts_checksum": "artifacts.zip.checksum.json",
+    },
     target_compatible_with = select({
         "@platforms//os:macos": [],
         "//conditions:default": ["@platforms//:incompatible"],
@@ -1300,7 +1336,10 @@ bundle_directory(
     bundle_directory(
         name = "ios_engine_%s_directory" % mode,
         bundles = [":ios_artifacts_" + mode],
-        files = {"//:LICENSE": "LICENSE"},
+        files = {
+            "//:LICENSE": "LICENSE",
+            ":ios_artifacts_%s_checksum" % mode: "artifacts.zip.checksum.json",
+        },
         target_compatible_with = select({
             "@platforms//os:macos": [],
             "//conditions:default": ["@platforms//:incompatible"],
@@ -1335,6 +1374,10 @@ bundle_directory(
         ],
         "//conditions:default": [],
     }),
+    files = select({
+        "@platforms//os:macos": {":macos_framework_profile_checksum": "framework.zip.checksum.json"},
+        "//conditions:default": {},
+    }),
     target_compatible_with = select({
         "@platforms//os:linux": [],
         "@platforms//os:macos": [],
@@ -1364,6 +1407,10 @@ bundle_directory(
             ":macos_gen_snapshot_release",
         ],
         "//conditions:default": [],
+    }),
+    files = select({
+        "@platforms//os:macos": {":macos_framework_release_checksum": "framework.zip.checksum.json"},
+        "//conditions:default": {},
     }),
     target_compatible_with = select({
         "@platforms//os:linux": [],
