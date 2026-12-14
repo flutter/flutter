@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 /// @docImport 'package:flutter/foundation.dart';
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/scheduler.dart';
 library;
 
@@ -43,7 +42,7 @@ class LicenseParagraph {
 }
 
 /// A license that covers part of the application's software or assets, to show
-/// in an interface such as the [LicensePage].
+/// in an interface such as the `LicensePage`.
 ///
 /// For optimal performance, [LicenseEntry] objects should only be created on
 /// demand in [LicenseEntryCollector] callbacks passed to
@@ -272,7 +271,7 @@ class LicenseEntryWithLineBreaks extends LicenseEntry {
 }
 
 /// A registry for packages to add licenses to, so that they can be displayed
-/// together in an interface such as the [LicensePage].
+/// together in an interface such as the `LicensePage`.
 ///
 /// Packages can register their licenses using [addLicense]. User interfaces
 /// that wish to show all the licenses can obtain them by calling [licenses].
@@ -292,11 +291,11 @@ class LicenseEntryWithLineBreaks extends LicenseEntry {
 ///
 /// See also:
 ///
-///  * [showAboutDialog], which shows a Material-style dialog with information
-///    about the application, including a button that shows a [LicensePage] that
+///  * `showAboutDialog`, which shows a Material-style dialog with information
+///    about the application, including a button that shows a `LicensePage` that
 ///    uses this API to select licenses to show.
-///  * [AboutListTile], which is a widget that can be added to a [Drawer]. When
-///    tapped it calls [showAboutDialog].
+///  * `AboutListTile`, which is a widget that can be added to a `Drawer`. When
+///    tapped it calls `showAboutDialog`.
 abstract final class LicenseRegistry {
   static List<LicenseEntryCollector>? _collectors;
 

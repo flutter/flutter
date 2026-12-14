@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'box_border.dart';
 library;
 
@@ -35,8 +33,8 @@ enum BorderStyle {
 /// [BorderSide.width] for a more involved explanation.
 ///
 /// {@tool snippet}
-/// This sample shows how [BorderSide] objects can be used in a [Container], via
-/// a [BoxDecoration] and a [Border], to decorate some [Text]. In this example,
+/// This sample shows how [BorderSide] objects can be used in a `Container`, via
+/// a `BoxDecoration` and a [Border], to decorate some `Text`. In this example,
 /// the text has a thick bar above it that is light blue, and a thick bar below
 /// it that is a darker shade of blue.
 ///
@@ -57,9 +55,9 @@ enum BorderStyle {
 /// See also:
 ///
 ///  * [Border], which uses [BorderSide] objects to represent its sides.
-///  * [BoxDecoration], which optionally takes a [Border] object.
-///  * [TableBorder], which is similar to [Border] but has two more sides
-///    ([TableBorder.horizontalInside] and [TableBorder.verticalInside]), both
+///  * `BoxDecoration`, which optionally takes a [Border] object.
+///  * `TableBorder`, which is similar to [Border] but has two more sides
+///    (`TableBorder.horizontalInside` and `TableBorder.verticalInside`), both
 ///    of which are also [BorderSide] objects.
 @immutable
 class BorderSide with Diagnosticable {
@@ -139,8 +137,8 @@ class BorderSide with Diagnosticable {
   ///
   /// When set to [strokeAlignInside], the stroke is drawn completely inside
   /// the widget. For [strokeAlignCenter] and [strokeAlignOutside], a property
-  /// such as [Container.clipBehavior] can be used in an outside widget to clip
-  /// it. If [Container.decoration] has a border, the container may incorporate
+  /// such as `Container.clipBehavior` can be used in an outside widget to clip
+  /// it. If `Container.decoration` has a border, the container may incorporate
   /// [width] as additional padding:
   /// - [strokeAlignInside] provides padding with full [width].
   /// - [strokeAlignCenter] provides padding with half [width].
@@ -202,8 +200,8 @@ class BorderSide with Diagnosticable {
   /// border at all, the zero factor is special-cased to instead change the
   /// style to [BorderStyle.none].
   ///
-  /// Values for `t` are usually obtained from an [Animation<double>], such as
-  /// an [AnimationController].
+  /// Values for `t` are usually obtained from an `Animation<double>`, such as
+  /// an `AnimationController`.
   BorderSide scale(double t) {
     return BorderSide(
       color: color,
@@ -352,17 +350,17 @@ class BorderSide with Diagnosticable {
 /// Base class for shape outlines.
 ///
 /// This class handles how to add multiple borders together. Subclasses define
-/// various shapes, like circles ([CircleBorder]), rounded rectangles
-/// ([RoundedRectangleBorder]), continuous rectangles
-/// ([ContinuousRectangleBorder]), or beveled rectangles
-/// ([BeveledRectangleBorder]).
+/// various shapes, like circles (`CircleBorder`), rounded rectangles
+/// (`RoundedRectangleBorder`), continuous rectangles
+/// (`ContinuousRectangleBorder`), or beveled rectangles
+/// (`BeveledRectangleBorder`).
 ///
 /// See also:
 ///
-///  * [ShapeDecoration], which can be used with [DecoratedBox] to show a shape.
-///  * [Material] (and many other widgets in the Material library), which takes
+///  * `ShapeDecoration`, which can be used with `DecoratedBox` to show a shape.
+///  * `Material` (and many other widgets in the Material library), which takes
 ///    a [ShapeBorder] to define its shape.
-///  * [NotchedShape], which describes a shape with a hole in it.
+///  * `NotchedShape`, which describes a shape with a hole in it.
 @immutable
 abstract class ShapeBorder {
   /// Abstract const constructor. This constructor enables subclasses to provide
@@ -375,12 +373,12 @@ abstract class ShapeBorder {
   /// as to avoid painting over any important part of the border. It is the
   /// amount by which additional borders will be inset before they are drawn.
   ///
-  /// This can be used, for example, with a [Padding] widget to inset a box by
+  /// This can be used, for example, with a `Padding` widget to inset a box by
   /// the size of these borders.
   ///
   /// Shapes that have a fixed ratio regardless of the area on which they are
   /// painted, or that change their rendering based on the size they are given
-  /// when painting (for instance [CircleBorder]), will not return valid
+  /// when painting (for instance `CircleBorder`), will not return valid
   /// [dimensions] information because they cannot know their eventual size when
   /// computing their [dimensions].
   EdgeInsetsGeometry get dimensions;
@@ -416,7 +414,7 @@ abstract class ShapeBorder {
   ///
   /// Typically this means scaling the width of the border's side, but it can
   /// also include scaling other artifacts of the border, e.g. the border radius
-  /// of a [RoundedRectangleBorder].
+  /// of a `RoundedRectangleBorder`.
   ///
   /// The `t` argument represents the multiplicand, or the position on the
   /// timeline for an interpolation from nothing to `this`, with 0.0 meaning
@@ -427,8 +425,8 @@ abstract class ShapeBorder {
   /// (they correspond to extrapolating the interpolation from this object to
   /// nothing, and going beyond nothing)
   ///
-  /// Values for `t` are usually obtained from an [Animation<double>], such as
-  /// an [AnimationController].
+  /// Values for `t` are usually obtained from an `Animation<double>`, such as
+  /// an `AnimationController`.
   ///
   /// See also:
   ///
@@ -455,10 +453,10 @@ abstract class ShapeBorder {
   /// timeline between `a` and `this`. The interpolation can be extrapolated
   /// beyond 0.0 and 1.0, so negative values and values greater than 1.0 are
   /// valid (and can easily be generated by curves such as
-  /// [Curves.elasticInOut]).
+  /// `Curves.elasticInOut`).
   ///
-  /// Values for `t` are usually obtained from an [Animation<double>], such as
-  /// an [AnimationController].
+  /// Values for `t` are usually obtained from an `Animation<double>`, such as
+  /// an `AnimationController`.
   ///
   /// Instead of calling this directly, use [ShapeBorder.lerp].
   @protected
@@ -487,10 +485,10 @@ abstract class ShapeBorder {
   /// meaning that the interpolation is at the relevant point on the timeline
   /// between `this` and `b`. The interpolation can be extrapolated beyond 0.0
   /// and 1.0, so negative values and values greater than 1.0 are valid (and can
-  /// easily be generated by curves such as [Curves.elasticInOut]).
+  /// easily be generated by curves such as `Curves.elasticInOut`).
   ///
-  /// Values for `t` are usually obtained from an [Animation<double>], such as
-  /// an [AnimationController].
+  /// Values for `t` are usually obtained from an `Animation<double>`, such as
+  /// an `AnimationController`.
   ///
   /// Instead of calling this directly, use [ShapeBorder.lerp].
   @protected
@@ -575,7 +573,7 @@ abstract class ShapeBorder {
   /// See also:
   ///
   ///  * [getOuterPath], which creates the path for the outer edge.
-  ///  * [ShapeDecoration.hitTest], which delegates to this method.
+  ///  * `ShapeDecoration.hitTest`, which delegates to this method.
   bool hitTest(Rect rect, Offset position, {TextDirection? textDirection}) {
     return getOuterPath(rect, textDirection: textDirection).contains(position);
   }
@@ -589,8 +587,8 @@ abstract class ShapeBorder {
   ///
   /// Subclasses are expected to implement this method when the [Canvas] API
   /// has a dedicated method to draw the relevant shape. For example,
-  /// [CircleBorder] uses this to call [Canvas.drawCircle], and
-  /// [RoundedRectangleBorder] uses this to call [Canvas.drawRRect].
+  /// `CircleBorder` uses this to call [Canvas.drawCircle], and
+  /// `RoundedRectangleBorder` uses this to call [Canvas.drawRRect].
   ///
   /// Subclasses that implement this must ensure that calling [paintInterior]
   /// is semantically equivalent to (i.e. renders the same pixels as) calling
@@ -624,7 +622,7 @@ abstract class ShapeBorder {
   /// ```
   ///
   /// When a shape can only be drawn using path, [preferPaintInterior] must
-  /// return false. In that case, classes such as [ShapeDecoration] will cache
+  /// return false. In that case, classes such as `ShapeDecoration` will cache
   /// the path from [getOuterPath] and call [Canvas.drawPath] directly.
   void paintInterior(Canvas canvas, Rect rect, Paint paint, {TextDirection? textDirection}) {
     assert(
@@ -639,7 +637,7 @@ abstract class ShapeBorder {
 
   /// Reports whether [paintInterior] is implemented.
   ///
-  /// Classes such as [ShapeDecoration] prefer to use [paintInterior] if this
+  /// Classes such as `ShapeDecoration` prefer to use [paintInterior] if this
   /// getter returns true. This is intended to enable faster painting; instead
   /// of computing a shape using [getOuterPath] and then drawing it using
   /// [Canvas.drawPath], the path can be drawn directly to the [Canvas] using
@@ -899,10 +897,10 @@ class _CompoundBorder extends ShapeBorder {
 ///
 /// See also:
 ///
-///  * [paintImage], which paints an image in a rectangle on a canvas.
+///  * `paintImage`, which paints an image in a rectangle on a canvas.
 ///  * [Border], which uses this function to paint its border when the border is
 ///    not uniform.
-///  * [BoxDecoration], which describes its border using the [Border] class.
+///  * `BoxDecoration`, which describes its border using the [Border] class.
 void paintBorder(
   Canvas canvas,
   Rect rect, {

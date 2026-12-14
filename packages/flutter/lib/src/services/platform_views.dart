@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'message_codecs.dart';
 library;
 
@@ -940,7 +938,7 @@ abstract class AndroidViewController extends PlatformViewController {
   /// to the local coordinate system for this box.
   ///
   /// This is required to convert a [PointerEvent] to an [AndroidMotionEvent].
-  /// It is typically provided by using [RenderBox.globalToLocal].
+  /// It is typically provided by using `RenderBox.globalToLocal`.
   PointTransformer get pointTransformer => _motionEventConverter.pointTransformer;
   set pointTransformer(PointTransformer transformer) {
     _motionEventConverter.pointTransformer = transformer;
@@ -1262,7 +1260,7 @@ class HybridAndroidViewController extends AndroidViewController {
 }
 
 /// Controls an Android view that is rendered as a texture.
-/// This is typically used by [AndroidView] to display a View in the Android view hierarchy.
+/// This is typically used by `AndroidView` to display a View in the Android view hierarchy.
 ///
 /// The platform view is created by calling [create] with an initial size.
 ///
@@ -1717,7 +1715,7 @@ class AppKitViewController extends DarwinPlatformViewController {
 
 /// An interface for controlling a single platform view.
 ///
-/// Used by [PlatformViewSurface] to interface with the platform view it embeds.
+/// Used by `PlatformViewSurface` to interface with the platform view it embeds.
 abstract class PlatformViewController {
   /// The viewId associated with this controller.
   ///

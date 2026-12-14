@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter_test/flutter_test.dart';
 ///
 /// @docImport 'framework.dart';
@@ -126,7 +125,7 @@ class ScrollController extends ChangeNotifier {
   /// {@tool dartpad}
   /// This sample shows how to apply a listener to the
   /// [ScrollPosition.isScrollingNotifier] using [ScrollController.onAttach].
-  /// This is used to change the [AppBar]'s color when scrolling is occurring.
+  /// This is used to change the `AppBar`'s color when scrolling is occurring.
   ///
   /// ** See code in examples/api/lib/widgets/scroll_position/scroll_controller_on_attach.0.dart **
   /// {@end-tool}
@@ -138,7 +137,7 @@ class ScrollController extends ChangeNotifier {
   /// This sample shows how to apply a listener to the
   /// [ScrollPosition.isScrollingNotifier] using [ScrollController.onAttach]
   /// & [ScrollController.onDetach].
-  /// This is used to change the [AppBar]'s color when scrolling is occurring.
+  /// This is used to change the `AppBar`'s color when scrolling is occurring.
   ///
   /// ** See code in examples/api/lib/widgets/scroll_position/scroll_controller_on_attach.0.dart **
   /// {@end-tool}

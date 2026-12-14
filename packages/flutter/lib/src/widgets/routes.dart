@@ -3,8 +3,6 @@
 // found in the LICENSE file.
 
 /// @docImport 'dart:ui';
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
 ///
 /// @docImport 'app.dart';
 /// @docImport 'form.dart';
@@ -649,7 +647,7 @@ abstract class TransitionRoute<T> extends OverlayRoute<T> implements PredictiveB
 ///
 /// See also:
 ///
-///  * [PredictiveBackPageTransitionsBuilder], which builds page transitions for
+///  * `PredictiveBackPageTransitionsBuilder`, which builds page transitions for
 ///    predictive back.
 abstract interface class PredictiveBackRoute {
   /// Whether this route is the top-most route on the navigator.
@@ -703,7 +701,7 @@ abstract interface class PredictiveBackRoute {
 ///
 /// * [LocalHistoryRoute], which manages a stack of local history entries.
 /// * [ModalRoute.addLocalHistoryEntry], which adds an entry to a route.
-/// * [showModalBottomSheet], which internally uses local history entries
+/// * `showModalBottomSheet`, which internally uses local history entries
 ///   to handle back button behavior.
 class LocalHistoryEntry {
   /// Creates an entry in the history of a [LocalHistoryRoute].
@@ -716,7 +714,7 @@ class LocalHistoryEntry {
 
   LocalHistoryRoute<dynamic>? _owner;
 
-  /// Whether an [AppBar] in the route this entry belongs to should
+  /// Whether an `AppBar` in the route this entry belongs to should
   /// automatically add a back button or close button.
   ///
   /// Defaults to true.
@@ -1626,7 +1624,7 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
   ///
   /// {@tool dartpad}
   /// This sample shows an app that uses the same transitions as the previous
-  /// sample, this time in a [MaterialApp.router].
+  /// sample, this time in a `MaterialApp.router`.
   ///
   /// ** See code in examples/api/lib/widgets/routes/flexible_route_transitions.1.dart **
   /// {@end-tool}
@@ -1987,7 +1985,7 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
   ///
   /// Typically this method is not overridden because applications usually
   /// don't create modal routes directly, they use higher level primitives
-  /// like [showDialog]. The scoped [WillPopCallback] list makes it possible
+  /// like `showDialog`. The scoped [WillPopCallback] list makes it possible
   /// for ModalRoute descendants to collectively define the value of [willPop].
   ///
   /// See also:
@@ -2019,7 +2017,7 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
   ///
   /// Typically this method is not overridden because applications usually
   /// don't create modal routes directly, they use higher level primitives
-  /// like [showDialog]. The scoped [PopEntry] list makes it possible for
+  /// like `showDialog`. The scoped [PopEntry] list makes it possible for
   /// ModalRoute descendants to collectively define the value of
   /// [popDisposition].
   ///
@@ -2161,7 +2159,7 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
   /// True if one or more [WillPopCallback] callbacks exist.
   ///
   /// This method is used to disable the horizontal swipe pop gesture supported
-  /// by [MaterialPageRoute] for [TargetPlatform.iOS] and
+  /// by `MaterialPageRoute` for [TargetPlatform.iOS] and
   /// [TargetPlatform.macOS]. If a pop might be vetoed, then the back gesture is
   /// disabled.
   ///
@@ -2249,7 +2247,7 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
   /// notified.
   bool get canPop => hasActiveRouteBelow || willHandlePopInternally;
 
-  /// Whether an [AppBar] in the route should automatically add a back button or
+  /// Whether an `AppBar` in the route should automatically add a back button or
   /// close button.
   ///
   /// This getter returns true if there is at least one active route below it,
@@ -2293,7 +2291,7 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
   ///
   /// See also:
   /// * [ModalBarrier], which is typically used to build a barrier.
-  /// * [ModalBottomSheetRoute], which overrides this method to build a
+  /// * `ModalBottomSheetRoute`, which overrides this method to build a
   ///   customized barrier.
   Widget buildModalBarrier() {
     Widget barrier;
@@ -2653,8 +2651,8 @@ abstract mixin class RouteAware {
 ///  * [DisplayFeatureSubScreen], which documents the specifics of how
 ///    [DisplayFeature]s can split the screen into sub-screens.
 ///  * [showGeneralDialog], which is a way to display a RawDialogRoute.
-///  * [showDialog], which is a way to display a DialogRoute.
-///  * [showCupertinoDialog], which displays an iOS-style dialog.
+///  * `showDialog`, which is a way to display a DialogRoute.
+///  * `showCupertinoDialog`, which displays an iOS-style dialog.
 class RawDialogRoute<T> extends PopupRoute<T> {
   /// A general dialog route which allows for customization of the dialog popup.
   RawDialogRoute({
@@ -2844,8 +2842,8 @@ class RawDialogRoute<T> extends PopupRoute<T> {
 ///
 ///  * [DisplayFeatureSubScreen], which documents the specifics of how
 ///    [DisplayFeature]s can split the screen into sub-screens.
-///  * [showDialog], which displays a Material-style dialog.
-///  * [showCupertinoDialog], which displays an iOS-style dialog.
+///  * `showDialog`, which displays a Material-style dialog.
+///  * `showCupertinoDialog`, which displays an iOS-style dialog.
 @awaitNotRequired
 Future<T?> showGeneralDialog<T extends Object?>({
   required BuildContext context,

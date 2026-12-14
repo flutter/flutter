@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -43,7 +40,7 @@ import 'text_selection_toolbar_anchors.dart';
 /// call [isSupported].
 ///
 /// {@tool dartpad}
-/// This example shows how to create a [TextField] that uses the system context
+/// This example shows how to create a `TextField` that uses the system context
 /// menu where supported and does not show a system notification when the user
 /// presses the "Paste" button.
 ///
@@ -137,7 +134,7 @@ class SystemContextMenu extends StatefulWidget {
   /// Currently [SystemContextMenu] is only supported with an active
   /// [TextInputConnection]. In cases where this isn't possible, such as in a
   /// read-only field, fall back to using a Flutter-rendered context menu like
-  /// [AdaptiveTextSelectionToolbar].
+  /// `AdaptiveTextSelectionToolbar`.
   ///
   /// See also:
   ///

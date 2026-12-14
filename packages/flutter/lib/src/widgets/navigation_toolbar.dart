@@ -2,10 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:math' as math;
 
 import 'basic.dart';
@@ -20,8 +16,8 @@ import 'framework.dart';
 /// reasonable size constraints while the [middle] widget occupies the remaining
 /// space in either a center aligned or start aligned fashion.
 ///
-/// Either directly use the themed app bars such as the Material [AppBar] or
-/// the iOS [CupertinoNavigationBar] or wrap this widget with more theming
+/// Either directly use the themed app bars such as the Material `AppBar` or
+/// the iOS `CupertinoNavigationBar` or wrap this widget with more theming
 /// specifications for your own custom app bar.
 class NavigationToolbar extends StatelessWidget {
   /// Creates a widget that lays out its children in a manner suitable for a

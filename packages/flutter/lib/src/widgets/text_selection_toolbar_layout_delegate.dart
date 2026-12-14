@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'basic.dart';
 library;
 
@@ -20,8 +17,8 @@ import 'package:flutter/rendering.dart';
 ///
 /// See also:
 ///
-///   * [TextSelectionToolbar], which uses this to position itself.
-///   * [CupertinoTextSelectionToolbar], which also uses this to position
+///   * `TextSelectionToolbar`, which uses this to position itself.
+///   * `CupertinoTextSelectionToolbar`, which also uses this to position
 ///     itself.
 class TextSelectionToolbarLayoutDelegate extends SingleChildLayoutDelegate {
   /// Creates an instance of TextSelectionToolbarLayoutDelegate.
@@ -46,7 +43,7 @@ class TextSelectionToolbarLayoutDelegate extends SingleChildLayoutDelegate {
   /// Whether or not the child should be considered to fit above anchorAbove.
   ///
   /// Typically used to force the child to be drawn at anchorAbove even when it
-  /// doesn't fit, such as when the Material [TextSelectionToolbar] draws an
+  /// doesn't fit, such as when the Material `TextSelectionToolbar` draws an
   /// open overflow menu.
   ///
   /// If not provided, it will be calculated.

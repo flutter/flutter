@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'text_selection.dart';
 library;
 
@@ -398,7 +396,7 @@ class MagnifierDecoration {
   ///
   /// See also:
   ///
-  ///  * [kElevationToShadow], which defines some shadows for Material design.
+  ///  * `kElevationToShadow`, which defines some shadows for Material design.
   ///    Those shadows use [BlurStyle.normal] and may need to be converted to
   ///    [BlurStyle.outer] for use with [MagnifierDecoration].
   final List<BoxShadow>? shadows;

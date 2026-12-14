@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'app.dart';
 /// @docImport 'context_menu_controller.dart';
 /// @docImport 'form.dart';
@@ -214,7 +211,7 @@ class _RenderCompositionCallback extends RenderProxyBox {
 /// needed. This will ensure we discard any resources used by the object.
 ///
 /// {@tool dartpad}
-/// This example creates a [TextField] with a [TextEditingController] whose
+/// This example creates a `TextField` with a [TextEditingController] whose
 /// change listener forces the entered text to be lower case and keeps the
 /// cursor at the end of the input.
 ///
@@ -223,7 +220,7 @@ class _RenderCompositionCallback extends RenderProxyBox {
 ///
 /// See also:
 ///
-///  * [TextField], which is a Material Design text field that can be controlled
+///  * `TextField`, which is a Material Design text field that can be controlled
 ///    with a [TextEditingController].
 ///  * [EditableText], which is a raw region of editable text that can be
 ///    controlled with a [TextEditingController].
@@ -245,7 +242,7 @@ class TextEditingController extends ValueNotifier<TextEditingValue> {
   /// text and the selection.
   ///
   /// {@tool dartpad}
-  /// This example creates a [TextField] with a [TextEditingController] whose
+  /// This example creates a `TextField` with a [TextEditingController] whose
   /// initial selection is empty (collapsed) and positioned at the beginning
   /// of the text (offset is 0).
   ///
@@ -624,7 +621,7 @@ class _DiscreteKeyFrameSimulation extends Simulation {
 ///
 /// The [EditableText] widget is a low-level widget that is intended as a
 /// building block for custom widget sets. For a complete user experience,
-/// consider using a [TextField] or [CupertinoTextField].
+/// consider using a `TextField` or `CupertinoTextField`.
 ///
 /// ## Handling User Input
 ///
@@ -675,7 +672,7 @@ class _DiscreteKeyFrameSimulation extends Simulation {
 /// selection. Removing the focus will allow it to be disposed.
 /// {@endtemplate}
 ///
-/// Rather than using this widget directly, consider using [TextField], which
+/// Rather than using this widget directly, consider using `TextField`, which
 /// is a full-featured, material-design text input field with placeholder text,
 /// labels, and [Form] integration.
 ///
@@ -796,7 +793,7 @@ class _DiscreteKeyFrameSimulation extends Simulation {
 ///
 /// ## Scrolling Considerations
 ///
-/// If this [EditableText] is not a descendant of [Scaffold] and is being used
+/// If this [EditableText] is not a descendant of `Scaffold` and is being used
 /// within a [Scrollable] or nested [Scrollable]s, consider placing a
 /// [ScrollNotificationObserver] above the root [Scrollable] that contains this
 /// [EditableText] to ensure proper scroll coordination for [EditableText] and
@@ -834,7 +831,7 @@ class _DiscreteKeyFrameSimulation extends Simulation {
 ///
 /// See also:
 ///
-///  * [TextField], which is a full-featured, material-design text input field
+///  * `TextField`, which is a full-featured, material-design text input field
 ///    with placeholder text, labels, and [Form] integration.
 class EditableText extends StatefulWidget {
   /// Creates a basic text input control.
@@ -1227,9 +1224,9 @@ class EditableText extends StatefulWidget {
 
   /// The color to use when painting the autocorrection Rect.
   ///
-  /// For [CupertinoTextField]s, the value is set to the ambient
-  /// [CupertinoThemeData.primaryColor] with 20% opacity. For [TextField]s, the
-  /// value is null on non-iOS platforms and the same color used in [CupertinoTextField]
+  /// For `CupertinoTextField`s, the value is set to the ambient
+  /// `CupertinoThemeData.primaryColor` with 20% opacity. For `TextField`s, the
+  /// value is null on non-iOS platforms and the same color used in `CupertinoTextField`
   /// on iOS.
   ///
   /// Currently the autocorrection Rect only appears on iOS.
@@ -1240,7 +1237,7 @@ class EditableText extends StatefulWidget {
   /// The color to use when painting the background cursor aligned with the text
   /// while rendering the floating cursor.
   ///
-  /// Typically this would be set to [CupertinoColors.inactiveGray].
+  /// Typically this would be set to `CupertinoColors.inactiveGray`.
   ///
   /// See also:
   ///
@@ -1268,8 +1265,8 @@ class EditableText extends StatefulWidget {
   /// input to grow and shrink between the indicated range.
   ///
   /// The full set of behaviors possible with [minLines] and [maxLines] are as
-  /// follows. These examples apply equally to [TextField], [TextFormField],
-  /// [CupertinoTextField], and [EditableText].
+  /// follows. These examples apply equally to `TextField`, `TextFormField`,
+  /// `CupertinoTextField`, and [EditableText].
   ///
   /// Input that occupies a single line and scrolls horizontally as needed.
   /// ```dart
@@ -1323,7 +1320,7 @@ class EditableText extends StatefulWidget {
   /// starting from [minLines].
   ///
   /// A few examples of behaviors possible with [minLines] and [maxLines] are as follows.
-  /// These apply equally to [TextField], [TextFormField], [CupertinoTextField],
+  /// These apply equally to `TextField`, `TextFormField`, `CupertinoTextField`,
   /// and [EditableText].
   ///
   /// Input that always occupies at least 2 lines and has an infinite max.
@@ -1392,9 +1389,9 @@ class EditableText extends StatefulWidget {
   /// If this property is null, this widget gets the selection color from the
   /// [DefaultSelectionStyle].
   ///
-  /// For [CupertinoTextField]s, the value is set to the ambient
-  /// [CupertinoThemeData.primaryColor] with 20% opacity. For [TextField]s, the
-  /// value is set to the ambient [TextSelectionThemeData.selectionColor].
+  /// For `CupertinoTextField`s, the value is set to the ambient
+  /// `CupertinoThemeData.primaryColor` with 20% opacity. For `TextField`s, the
+  /// value is set to the ambient `TextSelectionThemeData.selectionColor`.
   final Color? selectionColor;
 
   /// {@template flutter.widgets.editableText.selectionControls}
@@ -1409,12 +1406,12 @@ class EditableText extends StatefulWidget {
   ///
   /// See also:
   ///
-  ///  * [CupertinoTextField], which wraps an [EditableText] and which shows the
+  ///  * `CupertinoTextField`, which wraps an [EditableText] and which shows the
   ///    selection toolbar upon user events that are appropriate on the iOS
   ///    platform.
-  ///  * [TextField], a Material Design themed wrapper of [EditableText], which
+  ///  * `TextField`, a Material Design themed wrapper of [EditableText], which
   ///    shows the selection toolbar upon appropriate user events based on the
-  ///    user's platform set in [ThemeData.platform].
+  ///    user's platform set in `ThemeData.platform`.
   final TextSelectionControls? selectionControls;
 
   /// {@template flutter.widgets.editableText.keyboardType}
@@ -1599,7 +1596,7 @@ class EditableText extends StatefulWidget {
   ///
   /// {@tool dartpad}
   /// This example shows how to use a `TextFieldTapRegion` to wrap a set of
-  /// "spinner" buttons that increment and decrement a value in the [TextField]
+  /// "spinner" buttons that increment and decrement a value in the `TextField`
   /// without causing the text field to lose keyboard focus.
   ///
   /// This example includes a generic `SpinnerField<T>` class that you can copy
@@ -1839,7 +1836,7 @@ class EditableText extends StatefulWidget {
   ///
   /// On Android, Scribe gestures are detected outside of [EditableText],
   /// typically by [TextSelectionGestureDetectorBuilder]. This is handled
-  /// automatically in [TextField].
+  /// automatically in `TextField`.
   ///
   /// See also:
   ///
@@ -1924,7 +1921,7 @@ class EditableText extends StatefulWidget {
   ///   Autofill service. Enable the autofill service of your choice, and make
   ///   sure there are available credentials associated with your app.
   ///
-  /// Specifying [InputDecoration.hintText] may also help autofill services
+  /// Specifying `InputDecoration.hintText` may also help autofill services
   /// (like Samsung Pass) determine the expected content type of an input field,
   /// although this is typically not required when autofillHints are present.
   ///
@@ -1976,7 +1973,7 @@ class EditableText extends StatefulWidget {
   /// A [ScrollBehavior] that will be applied to this widget individually.
   ///
   /// Defaults to null, wherein the inherited [ScrollBehavior] is copied and
-  /// modified to alter the viewport decoration, like [Scrollbar]s.
+  /// modified to alter the viewport decoration, like `Scrollbar`s.
   ///
   /// [ScrollBehavior]s also provide [ScrollPhysics]. If an explicit
   /// [ScrollPhysics] is provided in [scrollPhysics], it will take precedence,
@@ -1985,7 +1982,7 @@ class EditableText extends StatefulWidget {
   /// {@endtemplate}
   ///
   /// The [ScrollBehavior] of the inherited [ScrollConfiguration] will be
-  /// modified by default to only apply a [Scrollbar] if [maxLines] is greater
+  /// modified by default to only apply a `Scrollbar` if [maxLines] is greater
   /// than 1.
   final ScrollBehavior? scrollBehavior;
 
@@ -2098,10 +2095,10 @@ class EditableText extends StatefulWidget {
   /// </callout-box>
   ///
   /// See also:
-  ///   * [AdaptiveTextSelectionToolbar], which builds the default text selection
+  ///   * `AdaptiveTextSelectionToolbar`, which builds the default text selection
   ///     toolbar for the current platform, but allows customization of the
   ///     buttons.
-  ///   * [AdaptiveTextSelectionToolbar.getAdaptiveButtons], which builds the
+  ///   * `AdaptiveTextSelectionToolbar.getAdaptiveButtons`, which builds the
   ///     button Widgets for the current platform given
   ///     [ContextMenuButtonItem]s.
   ///   * [BrowserContextMenu], which allows the browser's context menu on web
@@ -2190,10 +2187,10 @@ class EditableText extends StatefulWidget {
   ///   [ContextMenuButtonItem]s for a specific EditableText.
   /// * [SelectableRegion.getSelectableButtonItems], which performs a similar
   ///   role but for content that is selectable but not editable.
-  /// * [AdaptiveTextSelectionToolbar], which builds the toolbar itself, and can
+  /// * `AdaptiveTextSelectionToolbar`, which builds the toolbar itself, and can
   ///   take a list of [ContextMenuButtonItem]s with
-  ///   [AdaptiveTextSelectionToolbar.buttonItems].
-  /// * [AdaptiveTextSelectionToolbar.getAdaptiveButtons], which builds the button
+  ///   `AdaptiveTextSelectionToolbar.buttonItems`.
+  /// * `AdaptiveTextSelectionToolbar.getAdaptiveButtons`, which builds the button
   ///   Widgets for the current platform given [ContextMenuButtonItem]s.
   static List<ContextMenuButtonItem> getEditableButtonItems({
     required ClipboardStatus? clipboardStatus,
@@ -3069,7 +3066,7 @@ class EditableTextState extends State<EditableText>
   ///
   /// See also:
   ///
-  ///  * [SpellCheckSuggestionsToolbar], the Material style spell check
+  ///  * `SpellCheckSuggestionsToolbar`, the Material style spell check
   ///    suggestions toolbar that uses this method to render the correct
   ///    suggestions in the toolbar for a misspelled word.
   SuggestionSpan? findSuggestionSpanAtCursorIndex(int cursorIndex) {
@@ -3285,16 +3282,16 @@ class EditableTextState extends State<EditableText>
   ///
   /// * [EditableText.getEditableButtonItems], which performs a similar role,
   ///   but for any editable field, not just specifically EditableText.
-  /// * [SystemContextMenu.getDefaultItems], which performs a similar role, but
+  /// * `SystemContextMenu.getDefaultItems`, which performs a similar role, but
   ///   for the system-rendered context menu.
   /// * [SelectableRegionState.contextMenuButtonItems], which performs a similar
   ///   role but for content that is selectable but not editable.
   /// * [contextMenuAnchors], which provides the anchor points for the default
   ///   context menu.
-  /// * [AdaptiveTextSelectionToolbar], which builds the toolbar itself, and can
+  /// * `AdaptiveTextSelectionToolbar`, which builds the toolbar itself, and can
   ///   take a list of [ContextMenuButtonItem]s with
-  ///   [AdaptiveTextSelectionToolbar.buttonItems].
-  /// * [AdaptiveTextSelectionToolbar.getAdaptiveButtons], which builds the
+  ///   `AdaptiveTextSelectionToolbar.buttonItems`.
+  /// * `AdaptiveTextSelectionToolbar.getAdaptiveButtons`, which builds the
   ///   button Widgets for the current platform given [ContextMenuButtonItem]s.
   List<ContextMenuButtonItem> get contextMenuButtonItems {
     return buttonItemsForToolbarOptions() ??
@@ -6549,7 +6546,7 @@ class _ScribblePlaceholder extends WidgetSpan {
 /// See also:
 ///
 ///  * [String.runes], which deals with code points like this class.
-///  * [Characters], which deals with graphemes.
+///  * `Characters`, which deals with graphemes.
 ///  * [CharacterBoundary], which is a [TextBoundary] like this class, but whose
 ///    boundaries are graphemes instead of code points.
 class _CodePointBoundary extends TextBoundary {

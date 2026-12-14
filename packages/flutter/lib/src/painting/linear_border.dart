@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
@@ -28,7 +25,7 @@ import 'edge_insets.dart';
 /// 1.0.  The default is 0.0, which means centered, -1.0 means align on the
 /// "start" side, and 1.0 means align on the "end" side. The meaning of
 /// start and end depend on the current [TextDirection], see
-/// [Directionality].
+/// `Directionality`.
 @immutable
 class LinearBorderEdge {
   /// Defines one side of a [LinearBorder].
@@ -102,14 +99,14 @@ class LinearBorderEdge {
   }
 }
 
-/// An [OutlinedBorder] like [BoxBorder] that allows one to define a rectangular (box) border
+/// An [OutlinedBorder] like `BoxBorder` that allows one to define a rectangular (box) border
 /// in terms of zero to four [LinearBorderEdge]s, each of which is rendered as a single line.
 ///
 /// The color and width of each line are defined by [side]. When [LinearBorder] is used
-/// with a class whose border sides and shape are defined by a [ButtonStyle], then a non-null
-/// [ButtonStyle.side] will override the one specified here. For example the [LinearBorder]
-/// in the [TextButton] example below adds a red underline to the button. This is because
-/// TextButton's `side` parameter overrides the `side` property of its [ButtonStyle.shape].
+/// with a class whose border sides and shape are defined by a `ButtonStyle`, then a non-null
+/// `ButtonStyle.side` will override the one specified here. For example the [LinearBorder]
+/// in the `TextButton` example below adds a red underline to the button. This is because
+/// TextButton's `side` parameter overrides the `side` property of its `ButtonStyle.shape`.
 ///
 /// ```dart
 ///  TextButton(
@@ -125,7 +122,7 @@ class LinearBorderEdge {
 ///  )
 ///```
 ///
-/// This class resolves itself against the current [TextDirection] (see [Directionality]).
+/// This class resolves itself against the current [TextDirection] (see `Directionality`).
 /// Start and end values resolve to left and right for [TextDirection.ltr] and to
 /// right and left for [TextDirection.rtl].
 ///

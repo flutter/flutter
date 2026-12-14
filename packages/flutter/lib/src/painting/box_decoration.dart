@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -41,7 +38,7 @@ import 'image_provider.dart';
 ///
 /// {@tool snippet}
 ///
-/// The following applies a [BoxDecoration] to a [Container] widget to draw an
+/// The following applies a [BoxDecoration] to a `Container` widget to draw an
 /// [image] of an owl with a thick black [border] and rounded corners.
 ///
 /// ![](https://flutter.github.io/assets-for-api-docs/assets/painting/box_decoration.png)
@@ -65,18 +62,18 @@ import 'image_provider.dart';
 ///
 /// {@template flutter.painting.BoxDecoration.clip}
 /// The [shape] or the [borderRadius] won't clip the children of the
-/// decorated [Container]. If the clip is required, insert a clip widget
-/// (e.g., [ClipRect], [ClipRRect], [ClipPath]) as the child of the [Container].
+/// decorated `Container`. If the clip is required, insert a clip widget
+/// (e.g., `ClipRect`, `ClipRRect`, `ClipPath`) as the child of the `Container`.
 /// Be aware that clipping may be costly in terms of performance.
 /// {@endtemplate}
 ///
 /// See also:
 ///
-///  * [DecoratedBox] and [Container], widgets that can be configured with
+///  * `DecoratedBox` and `Container`, widgets that can be configured with
 ///    [BoxDecoration] objects.
-///  * [DecoratedSliver], a widget that can be configured with a [BoxDecoration]
+///  * `DecoratedSliver`, a widget that can be configured with a [BoxDecoration]
 ///   that is converted to render with slivers.
-///  * [CustomPaint], a widget that lets you draw arbitrary graphics.
+///  * `CustomPaint`, a widget that lets you draw arbitrary graphics.
 ///  * [Decoration], the base class which lets you define other decorations.
 class BoxDecoration extends Decoration {
   /// Creates a box decoration.
@@ -181,9 +178,9 @@ class BoxDecoration extends Decoration {
   ///
   /// See also:
   ///
-  ///  * [kElevationToShadow], for some predefined shadows used in Material
+  ///  * `kElevationToShadow`, for some predefined shadows used in Material
   ///    Design.
-  ///  * [PhysicalModel], a widget for showing shadows.
+  ///  * `PhysicalModel`, a widget for showing shadows.
   final List<BoxShadow>? boxShadow;
 
   /// A gradient to use when filling the box.
@@ -208,9 +205,9 @@ class BoxDecoration extends Decoration {
   ///
   /// The [shape] cannot be interpolated; animating between two [BoxDecoration]s
   /// with different [shape]s will result in a discontinuity in the rendering.
-  /// To interpolate between two shapes, consider using [ShapeDecoration] and
-  /// different [ShapeBorder]s; in particular, [CircleBorder] instead of
-  /// [BoxShape.circle] and [RoundedRectangleBorder] instead of
+  /// To interpolate between two shapes, consider using `ShapeDecoration` and
+  /// different [ShapeBorder]s; in particular, `CircleBorder` instead of
+  /// [BoxShape.circle] and `RoundedRectangleBorder` instead of
   /// [BoxShape.rectangle].
   ///
   /// {@macro flutter.painting.BoxDecoration.clip}
@@ -270,7 +267,7 @@ class BoxDecoration extends Decoration {
   /// Interpolates each parameter of the box decoration separately.
   ///
   /// The [shape] is not interpolated. To interpolate the shape, consider using
-  /// a [ShapeDecoration] with different border shapes.
+  /// a `ShapeDecoration` with different border shapes.
   ///
   /// If both values are null, this returns null. Otherwise, it returns a
   /// non-null value. If one of the values is null, then the result is obtained

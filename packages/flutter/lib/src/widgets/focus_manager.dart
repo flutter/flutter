@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/rendering.dart';
 ///
 /// @docImport 'debug.dart';
@@ -2031,7 +2030,7 @@ class FocusManager with DiagnosticableTreeMixin, ChangeNotifier {
   ///
   /// Typically, this is called automatically by the [FocusManager], but
   /// sometimes it is necessary to ensure that no focus changes are pending
-  /// before executing an action. For example, the [MenuAnchor] class uses this
+  /// before executing an action. For example, the `MenuAnchor` class uses this
   /// to make sure that the previous focus has been restored before executing a
   /// menu callback when a menu item is selected.
   ///

@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/scheduler.dart';
 library;
 
@@ -145,7 +144,7 @@ class _AnyWidgetStates with WidgetStatesConstraint {
 ///
 /// See also:
 ///
-///  * [MaterialState], the Material specific version of `WidgetState`.
+///  * `MaterialState`, the Material specific version of `WidgetState`.
 ///  * [WidgetStateProperty], an interface for objects that "resolve" to
 ///    different values depending on a widget's state.
 /// {@template flutter.widgets.WidgetStateProperty.implementations}
@@ -174,7 +173,7 @@ enum WidgetState with WidgetStatesConstraint {
   /// The state when the user navigates with the keyboard to a given widget.
   ///
   /// This can also sometimes be triggered when a widget is tapped. For example,
-  /// when a [TextField] is tapped, it becomes [focused].
+  /// when a `TextField` is tapped, it becomes [focused].
   ///
   /// See: https://material.io/design/interaction/states.html#focus.
   focused,
@@ -200,7 +199,7 @@ enum WidgetState with WidgetStatesConstraint {
 
   /// The state when this widget overlaps the content of a scrollable below.
   ///
-  /// Used by [AppBar] to indicate that the primary scrollable's
+  /// Used by `AppBar` to indicate that the primary scrollable's
   /// content has scrolled up and behind the app bar.
   scrolledUnder,
 
@@ -242,7 +241,7 @@ typedef WidgetPropertyResolver<T> = T Function(Set<WidgetState> states);
 /// [WidgetState.focused] and [WidgetState.hovered].
 ///
 /// [WidgetStateColor] should only be used with widgets that document
-/// their support, like [TimePickerThemeData.dayPeriodColor].
+/// their support, like `TimePickerThemeData.dayPeriodColor`.
 ///
 /// A [WidgetStateColor] can be created in one of the following ways:
 ///   1. Create a subclass of [WidgetStateColor] and implement the abstract `resolve` method.
@@ -331,9 +330,9 @@ class _WidgetStateColorMapper extends WidgetStateMapper<Color> implements Widget
 ///
 /// This kind of [MouseCursor] is useful when the set of interactive
 /// actions a widget supports varies with its state. For example, a
-/// mouse pointer hovering over a disabled [ListTile] should not
+/// mouse pointer hovering over a disabled `ListTile` should not
 /// display [SystemMouseCursors.click], since a disabled list tile
-/// doesn't respond to mouse clicks. [ListTile]'s default mouse cursor
+/// doesn't respond to mouse clicks. `ListTile`'s default mouse cursor
 /// is a [WidgetStateMouseCursor.clickable], which resolves to
 /// [SystemMouseCursors.basic] when the button is disabled.
 ///
@@ -669,7 +668,7 @@ abstract class WidgetStateOutlinedBorder extends OutlinedBorder
   /// callback.
   ///
   /// This constructor should only be used with widgets that support
-  /// [WidgetStateOutlinedBorder], such as [ChipThemeData.shape]
+  /// [WidgetStateOutlinedBorder], such as `ChipThemeData.shape`
   /// (if used as a regular [OutlinedBorder], it acts the same as
   /// an empty `RoundedRectangleBorder()` constructor).
   const factory WidgetStateOutlinedBorder.resolveWith(
@@ -680,7 +679,7 @@ abstract class WidgetStateOutlinedBorder extends OutlinedBorder
   ///
   /// {@macro flutter.widgets.WidgetStateProperty.fromMap}
   /// It should only be used with widgets that support
-  /// [WidgetStateOutlinedBorder], such as [ChipThemeData.shape]
+  /// [WidgetStateOutlinedBorder], such as `ChipThemeData.shape`
   /// (throws an error if used as a regular [OutlinedBorder]).
   ///
   /// Resolves to `null` if no keys match, deferring to the default value
@@ -720,7 +719,7 @@ class _WidgetOutlinedBorderMapper extends WidgetStateMapper<OutlinedBorder?>
 /// [WidgetState.focused] and [WidgetState.hovered].
 ///
 /// [WidgetStateTextStyle] should only be used with widgets that document
-/// their support, like [InputDecoration.labelStyle].
+/// their support, like `InputDecoration.labelStyle`.
 ///
 /// A [WidgetStateTextStyle] can be created in one of the following ways:
 ///   1. Create a subclass of [WidgetStateTextStyle] and implement the abstract `resolve` method.
@@ -780,20 +779,20 @@ class _WidgetTextStyleMapper extends WidgetStateMapper<TextStyle> implements Wid
 /// Widget state properties represent values that depend on a widget's "state".
 /// The state is encoded as a set of [WidgetState] values, like
 /// [WidgetState.focused], [WidgetState.hovered], [WidgetState.pressed]. For
-/// example the [InkWell.overlayColor] defines the color that fills the ink well
-/// when it's pressed (the "splash color"), focused, or hovered. The [InkWell]
+/// example the `InkWell.overlayColor` defines the color that fills the ink well
+/// when it's pressed (the "splash color"), focused, or hovered. The `InkWell`
 /// uses the overlay color's [resolve] method to compute the color for the
 /// ink well's current state.
 ///
-/// [ButtonStyle], which is used to configure the appearance of
-/// buttons like [TextButton], [ElevatedButton], and [OutlinedButton],
+/// `ButtonStyle`, which is used to configure the appearance of
+/// buttons like `TextButton`, `ElevatedButton`, and `OutlinedButton`,
 /// has many material state properties. The button widgets keep track
 /// of their current material state and [resolve] the button style's
 /// material state properties when their value is needed.
 ///
 /// {@tool dartpad}
 /// This example shows how the default text and icon color
-/// (the "foreground color") of a [TextButton] can be overridden with a
+/// (the "foreground color") of a `TextButton` can be overridden with a
 /// [WidgetStateProperty]. In this example, the button's text color will be
 /// colored differently depending on whether the button is pressed, hovered,
 /// or focused.
@@ -807,7 +806,7 @@ class _WidgetTextStyleMapper extends WidgetStateMapper<TextStyle> implements Wid
 /// equivalent, they need to either be `const` objects, or have overrides for
 /// [operator==] and [hashCode].
 ///
-/// This comes into play when, for instance, two [ThemeData] objects are being
+/// This comes into play when, for instance, two `ThemeData` objects are being
 /// compared for equality.
 ///
 /// For a concrete `WidgetStateProperty` object that supports stable
@@ -815,7 +814,7 @@ class _WidgetTextStyleMapper extends WidgetStateMapper<TextStyle> implements Wid
 ///
 /// See also:
 ///
-///  * [MaterialStateProperty], the Material specific version of
+///  * `MaterialStateProperty`, the Material specific version of
 ///    `WidgetStateProperty`.
 /// {@macro flutter.widgets.WidgetStateProperty.implementations}
 abstract class WidgetStateProperty<T> {
@@ -843,7 +842,7 @@ abstract class WidgetStateProperty<T> {
   /// [WidgetStateProperty], otherwise returns the value itself.
   ///
   /// This is useful for widgets that have parameters which can optionally be a
-  /// [WidgetStateProperty]. For example, [InkWell.mouseCursor] can be a
+  /// [WidgetStateProperty]. For example, `InkWell.mouseCursor` can be a
   /// [MouseCursor] or a [WidgetStateProperty<MouseCursor>].
   static T resolveAs<T>(T value, Set<WidgetState> states) {
     if (value is WidgetStateProperty<T>) {
@@ -885,7 +884,7 @@ abstract class WidgetStateProperty<T> {
 
   /// Returns a value of type `T` that depends on [states].
   ///
-  /// Widgets like [TextButton] and [ElevatedButton] apply this method to their
+  /// Widgets like `TextButton` and `ElevatedButton` apply this method to their
   /// current [WidgetState]s to compute colors and other visual parameters
   /// at build time.
   T resolve(Set<WidgetState> states);
@@ -1071,7 +1070,7 @@ class WidgetStateMapper<T> with Diagnosticable implements WidgetStateProperty<T>
 ///
 /// See also:
 ///
-///  * [MaterialStatePropertyAll], the Material specific version of
+///  * `MaterialStatePropertyAll`, the Material specific version of
 ///    `WidgetStatePropertyAll`.
 @immutable
 class WidgetStatePropertyAll<T> implements WidgetStateProperty<T> {
@@ -1109,7 +1108,7 @@ class WidgetStatePropertyAll<T> implements WidgetStateProperty<T> {
 ///
 /// Used by widgets that expose their internal state for the sake of
 /// extensions that add support for additional states. See
-/// [TextButton] for an example.
+/// `TextButton` for an example.
 ///
 /// The controller's [value] is its current set of states. Listeners
 /// are notified whenever the [value] changes. The [value] should only be
@@ -1135,7 +1134,7 @@ class WidgetStatePropertyAll<T> implements WidgetStateProperty<T> {
 ///
 /// See also:
 ///
-///  * [MaterialStatesController], the Material specific version of
+///  * `MaterialStatesController`, the Material specific version of
 ///    `WidgetStatesController`.
 class WidgetStatesController extends ValueNotifier<Set<WidgetState>> {
   /// Creates a WidgetStatesController.

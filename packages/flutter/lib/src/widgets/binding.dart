@@ -4,8 +4,6 @@
 
 /// @docImport 'dart:ui';
 /// @docImport 'package:flutter/animation.dart';
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter_test/flutter_test.dart';
 ///
 /// @docImport 'adapter.dart';
@@ -113,7 +111,7 @@ abstract mixin class WidgetsBindingObserver {
   ///
   /// Observers are expected to return true if they were able to handle the
   /// notification, for example by starting a predictive back animation, and
-  /// false otherwise. [PredictiveBackPageTransitionsBuilder] uses this
+  /// false otherwise. `PredictiveBackPageTransitionsBuilder` uses this
   /// mechanism to listen for predictive back gestures.
   ///
   /// If all observers indicate they are not handling this back gesture by
@@ -167,7 +165,7 @@ abstract mixin class WidgetsBindingObserver {
   ///
   /// See also:
   ///
-  ///  * [Scaffold] and [CupertinoPageScaffold] which use this callback to implement
+  ///  * `Scaffold` and `CupertinoPageScaffold` which use this callback to implement
   ///    iOS scroll-to-top.
   void handleStatusBarTap() {}
 
@@ -460,7 +458,6 @@ abstract mixin class WidgetsBindingObserver {
 /// [ViewAnchor] can be used to start a new non-rendering zone.
 ///
 // TODO(goderbauer): Include an example graph showcasing the different zones.
-///
 /// To figure out if an element is in a rendering zone it may walk up the tree
 /// calling [Element.debugExpectsRenderObjectForSlot] on its ancestors. If it
 /// reaches an element that returns false, it is in a non-rendering zone. If it

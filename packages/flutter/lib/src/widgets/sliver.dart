@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'animated_scroll_view.dart';
 /// @docImport 'container.dart';
 /// @docImport 'implicit_animations.dart';
@@ -260,7 +258,7 @@ class SliverList extends SliverMultiBoxAdaptorWidget {
   ///
   /// {@tool snippet}
   /// This example shows how to create a [SliverList] whose [Container] items
-  /// are separated by [Divider]s. The [SliverList] would be provided in
+  /// are separated by `Divider`s. The [SliverList] would be provided in
   /// [CustomScrollView.slivers].
   ///
   /// ```dart
@@ -1827,8 +1825,8 @@ class SliverCrossAxisGroup extends MultiChildRenderObjectWidget {
 /// {@tool dartpad}
 /// In this sample the [CustomScrollView] renders a [SliverMainAxisGroup] and a
 /// [SliverToBoxAdapter] with some content. The [SliverMainAxisGroup] renders a
-/// [SliverAppBar], [SliverList], and [SliverToBoxAdapter]. Notice that when the
-/// [SliverMainAxisGroup] goes out of view, so does the pinned [SliverAppBar].
+/// `SliverAppBar`, [SliverList], and [SliverToBoxAdapter]. Notice that when the
+/// [SliverMainAxisGroup] goes out of view, so does the pinned `SliverAppBar`.
 ///
 /// ** See code in examples/api/lib/widgets/sliver/sliver_main_axis_group.0.dart **
 /// {@end-tool}

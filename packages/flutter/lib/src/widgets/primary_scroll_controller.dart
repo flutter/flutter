@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/rendering.dart';
 /// @docImport 'package:flutter_test/flutter_test.dart';
 ///
@@ -42,7 +41,7 @@ const Set<TargetPlatform> _kMobilePlatforms = <TargetPlatform>{
 /// configured with [automaticallyInheritForPlatforms] and [scrollDirection].
 ///
 /// Inheriting this ScrollController can provide default behavior for scroll
-/// views in a subtree. For example, the [Scaffold] uses this mechanism to
+/// views in a subtree. For example, the `Scaffold` uses this mechanism to
 /// implement the scroll-to-top gesture on iOS.
 ///
 /// Another default behavior handled by the PrimaryScrollController is default

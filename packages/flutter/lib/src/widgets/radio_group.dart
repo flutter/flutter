@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'raw_radio.dart';
 library;
 
@@ -23,7 +20,7 @@ import 'shortcuts.dart';
 
 /// A group for radios.
 ///
-/// This widget treats all radios, such as [RawRadio], [Radio], [CupertinoRadio]
+/// This widget treats all radios, such as [RawRadio], `Radio`, `CupertinoRadio`
 /// in the sub tree with the same type T as a group. Radios with different types
 /// are not included in the group.
 ///

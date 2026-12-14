@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'binding.dart';
 /// @docImport 'widget_tester.dart';
 library;
@@ -534,7 +532,7 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   ///
   /// This value takes precedence over any text height specified at the
   /// application level. For example, at framework level, in the [TextStyle]
-  /// for [Text], [SelectableText], and [EditableText] widgets, this value
+  /// for [Text], `SelectableText`, and [EditableText] widgets, this value
   /// overrides the existing value of [TextStyle.height] and [StrutStyle.height].
   ///
   /// Returns null when no override has been set by the system.
@@ -587,7 +585,7 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   ///
   /// This value takes precedence over any text letter spacing specified at the
   /// application level. For example, at framework level, in the [TextStyle]
-  /// for [Text], [SelectableText], and [EditableText] widgets, this value
+  /// for [Text], `SelectableText`, and [EditableText] widgets, this value
   /// overrides the existing value of [TextStyle.letterSpacing].
   ///
   /// Returns null when no override has been set by the system.
@@ -639,7 +637,7 @@ class TestPlatformDispatcher implements PlatformDispatcher {
   ///
   /// This value takes precedence over any text word spacing specified at the
   /// application level. For example, at framework level, in the [TextStyle]
-  /// for [Text], [SelectableText], and [EditableText] widgets, this value
+  /// for [Text], `SelectableText`, and [EditableText] widgets, this value
   /// overrides the existing value of [TextStyle.wordSpacing].
   ///
   /// Returns null when no override has been set by the system.
@@ -1664,7 +1662,7 @@ class _UnsupportedDisplay implements TestDisplay {
 /// [SingletonFlutterWindow] that wraps another [SingletonFlutterWindow] and
 /// allows faking of some properties for testing purposes.
 ///
-/// Tests for certain widgets, e.g., [MaterialApp], might require faking certain
+/// Tests for certain widgets, e.g., `MaterialApp`, might require faking certain
 /// properties of a [SingletonFlutterWindow]. [TestWindow] facilitates the
 /// faking of these properties by overriding the properties of a real
 /// [SingletonFlutterWindow] with desired fake values. The binding used within

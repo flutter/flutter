@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'goldens.dart';
 /// @docImport 'widget_tester.dart';
 library;
@@ -64,7 +62,7 @@ class _AsyncImage {
 ///    file.
 ///
 /// {@tool snippet}
-/// The following example shows how to record an animation sheet of an [InkWell]
+/// The following example shows how to record an animation sheet of an `InkWell`
 /// being pressed then released.
 ///
 /// ```dart

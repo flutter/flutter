@@ -2,10 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -66,10 +62,10 @@ abstract class ParametricCurve<T> {
 /// See also:
 ///
 ///  * [Curves], a collection of common animation easing curves.
-///  * [CurveTween], which can be used to apply a [Curve] to an [Animation].
+///  * `CurveTween`, which can be used to apply a [Curve] to an `Animation`.
 ///  * [Canvas.drawArc], which draws an arc, and has nothing to do with easing
 ///    curves.
-///  * [Animatable], for a more flexible interface that maps fractions to
+///  * `Animatable`, for a more flexible interface that maps fractions to
 ///    arbitrary values.
 @immutable
 abstract class Curve extends ParametricCurve<double> {
@@ -98,7 +94,7 @@ abstract class Curve extends ParametricCurve<double> {
 
   /// Returns a new curve that is the reversed inversion of this one.
   ///
-  /// This is often useful with [CurvedAnimation.reverseCurve].
+  /// This is often useful with `CurvedAnimation.reverseCurve`.
   ///
   /// {@animation 464 192 https://flutter.github.io/assets-for-api-docs/assets/animation/curve_bounce_in.mp4}
   /// {@animation 464 192 https://flutter.github.io/assets-for-api-docs/assets/animation/curve_flipped.mp4}
@@ -106,8 +102,8 @@ abstract class Curve extends ParametricCurve<double> {
   /// See also:
   ///
   ///  * [FlippedCurve], the class that is used to implement this getter.
-  ///  * [ReverseAnimation], which reverses an [Animation] rather than a [Curve].
-  ///  * [CurvedAnimation], which can take a separate curve and reverse curve.
+  ///  * `ReverseAnimation`, which reverses an `Animation` rather than a [Curve].
+  ///  * `CurvedAnimation`, which can take a separate curve and reverse curve.
   Curve get flipped => FlippedCurve(this);
 }
 
@@ -1224,7 +1220,7 @@ class CatmullRomCurve extends Curve {
 ///
 /// This is the class used to implement the [flipped] getter on curves.
 ///
-/// This is often useful with [CurvedAnimation.reverseCurve].
+/// This is often useful with `CurvedAnimation.reverseCurve`.
 ///
 /// {@animation 464 192 https://flutter.github.io/assets-for-api-docs/assets/animation/curve_bounce_in.mp4}
 /// {@animation 464 192 https://flutter.github.io/assets-for-api-docs/assets/animation/curve_flipped.mp4}
@@ -1232,8 +1228,8 @@ class CatmullRomCurve extends Curve {
 /// See also:
 ///
 ///  * [Curve.flipped], which provides the [FlippedCurve] of a [Curve].
-///  * [ReverseAnimation], which reverses an [Animation] rather than a [Curve].
-///  * [CurvedAnimation], which can take a separate curve and reverse curve.
+///  * `ReverseAnimation`, which reverses an `Animation` rather than a [Curve].
+///  * `CurvedAnimation`, which can take a separate curve and reverse curve.
 class FlippedCurve extends Curve {
   /// Creates a flipped curve.
   const FlippedCurve(this.curve);
@@ -1463,7 +1459,7 @@ class ElasticInOutCurve extends Curve {
 ///
 ///  * [Curve], the interface implemented by the constants available from the
 ///    [Curves] class.
-///  * [Easing], for the Material animation curves.
+///  * `Easing`, for the Material animation curves.
 abstract final class Curves {
   /// A linear animation curve.
   ///
@@ -1495,7 +1491,7 @@ abstract final class Curves {
   /// A curve that starts slowly, speeds up very quickly, and then ends slowly.
   ///
   /// This curve is used by default to animate page transitions used by
-  /// [CupertinoPageRoute].
+  /// `CupertinoPageRoute`.
   ///
   /// It has been derived from plots of native iOS 16.3
   /// animation frames on iPhone 14 Pro Max.
@@ -1861,7 +1857,7 @@ abstract final class Curves {
   ///
   /// See also:
   ///
-  ///  * [Easing.legacy], the name for this curve in the Material specification.
+  ///  * `Easing.legacy`, the name for this curve in the Material specification.
   static const Cubic fastOutSlowIn = Cubic(0.4, 0.0, 0.2, 1.0);
 
   /// A cubic animation curve that starts quickly, slows down, and then ends

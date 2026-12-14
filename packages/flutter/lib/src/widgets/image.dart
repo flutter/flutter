@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'app.dart';
 /// @docImport 'fade_in_image.dart';
 /// @docImport 'icon.dart';
@@ -263,7 +261,7 @@ typedef ImageErrorWidgetBuilder = Widget Function(
 /// The following image formats are supported: {@macro dart.ui.imageFormats}
 ///
 /// To automatically perform pixel-density-aware asset resolution, specify the
-/// image using an [AssetImage] and make sure that a [MaterialApp], [WidgetsApp],
+/// image using an [AssetImage] and make sure that a `MaterialApp`, [WidgetsApp],
 /// or [MediaQuery] widget exists above the [Image] widget in the widget tree.
 ///
 /// The image is painted using [paintImage], which describes the meanings of the
@@ -344,9 +342,9 @@ typedef ImageErrorWidgetBuilder = Widget Function(
 /// See also:
 ///
 ///  * [Icon], which shows an image from a font.
-///  * [Ink.image], which is the preferred way to show an image in a
-///    material application (especially if the image is in a [Material] and will
-///    have an [InkWell] on top of it).
+///  * `Ink.image`, which is the preferred way to show an image in a
+///    material application (especially if the image is in a `Material` and will
+///    have an `InkWell` on top of it).
 ///  * [Image](dart-ui/Image-class.html), the class in the [dart:ui] library.
 ///  * Cookbook: [Display images from the internet](https://docs.flutter.dev/cookbook/images/network-image)
 ///  * Cookbook: [Fade in images with a placeholder](https://docs.flutter.dev/cookbook/images/fading-in-images)
@@ -907,7 +905,7 @@ class Image extends StatefulWidget {
   ///
   /// {@tool dartpad}
   /// The following sample uses [loadingBuilder] to show a
-  /// [CircularProgressIndicator] while an image loads over the network.
+  /// `CircularProgressIndicator` while an image loads over the network.
   ///
   /// ** See code in examples/api/lib/widgets/image/image.loading_builder.0.dart **
   /// {@end-tool}

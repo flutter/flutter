@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/semantics.dart';
 /// @docImport 'package:flutter/services.dart';
 ///
@@ -199,8 +197,8 @@ enum _MediaQueryAspect {
 ///
 /// See also:
 ///
-///  * [Scaffold], [SafeArea], [CupertinoTabScaffold], and
-///    [CupertinoPageScaffold], all of which are informed by [padding],
+///  * `Scaffold`, [SafeArea], `CupertinoTabScaffold`, and
+///    `CupertinoPageScaffold`, all of which are informed by [padding],
 ///    [viewPadding], and [viewInsets].
 @immutable
 class MediaQueryData {
@@ -626,10 +624,10 @@ class MediaQueryData {
   /// {@tool dartpad}
   /// For apps that might be deployed on Android Q devices with full gesture
   /// navigation enabled, use [systemGestureInsets] with [Padding]
-  /// to avoid having the left and right edges of the [Slider] from appearing
+  /// to avoid having the left and right edges of the `Slider` from appearing
   /// within the area reserved for system gesture navigation.
   ///
-  /// By default, [Slider]s expand to fill the available width, so this property
+  /// By default, `Slider`s expand to fill the available width, so this property
   /// is used to pad the left and right sides.
   ///
   /// ** See code in examples/api/lib/widgets/media_query/media_query_data.system_gesture_insets.0.dart **
@@ -705,9 +703,9 @@ class MediaQueryData {
   /// color palette to meet higher accessibility standards.
   ///
   /// Changing this value manually in a [MediaQuery] override will not
-  /// automatically trigger a theme change in [MaterialApp]. Instead, [MaterialApp]
-  /// uses this value to decide whether to use [MaterialApp.highContrastTheme]
-  /// or [MaterialApp.highContrastDarkTheme].
+  /// automatically trigger a theme change in `MaterialApp`. Instead, `MaterialApp`
+  /// uses this value to decide whether to use `MaterialApp.highContrastTheme`
+  /// or `MaterialApp.highContrastDarkTheme`.
 
   ///
   /// This flag is currently only updated on iOS devices running iOS 13+
@@ -857,7 +855,7 @@ class MediaQueryData {
   ///
   /// See also:
   ///
-  ///  * [Text], [SelectableText], and [EditableText], all of whose
+  ///  * `Text`, `SelectableText`, and `EditableText`, all of whose
   ///  [TextStyle.height] and [StrutStyle.height] are overridden by
   ///  [lineHeightScaleFactorOverride].
   final double? lineHeightScaleFactorOverride;
@@ -872,7 +870,7 @@ class MediaQueryData {
   ///
   /// See also:
   ///
-  ///  * [Text], [SelectableText], and [EditableText], all of whose
+  ///  * `Text`, `SelectableText`, and `EditableText`, all of whose
   ///  [TextStyle.letterSpacing] is overridden by [letterSpacingOverride].
   final double? letterSpacingOverride;
 
@@ -886,7 +884,7 @@ class MediaQueryData {
   ///
   /// See also:
   ///
-  ///  * [Text], [SelectableText], and [EditableText], all of whose
+  ///  * `Text`, `SelectableText`, and `EditableText`, all of whose
   ///  [TextStyle.wordSpacing] is overridden by [wordSpacingOverride].
   final double? wordSpacingOverride;
 

@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
@@ -47,7 +44,7 @@ import 'framework.dart';
 ///
 ///   * [MultiChildRenderObjectWidget], which configures a [RenderObject]
 ///     with a single list of children.
-///   * [ListTile], which uses [SlottedMultiChildRenderObjectWidget] in its
+///   * `ListTile`, which uses [SlottedMultiChildRenderObjectWidget] in its
 ///     internal (private) implementation.
 abstract class SlottedMultiChildRenderObjectWidget<SlotType, ChildType extends RenderObject>
     extends RenderObjectWidget

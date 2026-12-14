@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter_localizations/flutter_localizations.dart';
 ///
 /// @docImport 'app.dart';
@@ -110,7 +109,7 @@ Future<Map<Type, dynamic>> _loadAll(
 /// the object created by an individual delegate's [load] method.
 ///
 /// An example of a class used as the value of `T` here would be
-/// [MaterialLocalizations].
+/// `MaterialLocalizations`.
 abstract class LocalizationsDelegate<T> {
   /// Abstract const constructor. This constructor enables subclasses to provide
   /// const constructors so that they can be used in const expressions.
@@ -194,11 +193,11 @@ abstract class WidgetsLocalizations {
   /// list one space right in the list.
   String get reorderItemRight;
 
-  /// The semantics label used for [RawAutocomplete] when the options list goes
+  /// The semantics label used for `RawAutocomplete` when the options list goes
   /// from empty to non-empty.
   String get searchResultsFound => 'Search results found';
 
-  /// The semantics label used for [RawAutocomplete] when the options list goes
+  /// The semantics label used for `RawAutocomplete` when the options list goes
   /// from non-empty to empty.
   String get noResultsFound => 'No results found';
 
@@ -444,7 +443,7 @@ class _LocalizationsScope extends InheritedWidget {
 ///
 /// The [WidgetsApp] class creates a [Localizations] widget so most apps
 /// will not need to create one. The widget app's [Localizations] delegates can
-/// be initialized with [WidgetsApp.localizationsDelegates]. The [MaterialApp]
+/// be initialized with [WidgetsApp.localizationsDelegates]. The `MaterialApp`
 /// class also provides a `localizationsDelegates` parameter that's just
 /// passed along to the [WidgetsApp].
 ///
@@ -524,7 +523,7 @@ class Localizations extends StatefulWidget {
   ///
   /// To override the [Localizations.locale] or [Localizations.delegates] for an
   /// entire app, specify [WidgetsApp.locale] or [WidgetsApp.localizationsDelegates]
-  /// (or specify the same parameters for [MaterialApp]).
+  /// (or specify the same parameters for `MaterialApp`).
   factory Localizations.override({
     Key? key,
     required BuildContext context,

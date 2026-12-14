@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'text_selection_toolbar_layout_delegate.dart';
 library;
 
@@ -15,9 +12,9 @@ import 'package:flutter/rendering.dart';
 ///
 /// See also:
 ///
-///   * [desktopTextSelectionControls], which uses this to position
+///   * `desktopTextSelectionControls`, which uses this to position
 ///     itself.
-///   * [cupertinoDesktopTextSelectionControls], which uses this to position
+///   * `cupertinoDesktopTextSelectionControls`, which uses this to position
 ///     itself.
 ///   * [TextSelectionToolbarLayoutDelegate], which does a similar layout for
 ///     the mobile text selection toolbars.

@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'app.dart';
 /// @docImport 'basic.dart';
 library;
@@ -639,7 +636,7 @@ class SingleActivator with Diagnosticable, MenuSerializableShortcut implements S
 ///
 /// {@tool dartpad}
 /// In the following example, when a key combination results in a question mark,
-/// the [SnackBar] gets shown:
+/// the `SnackBar` gets shown:
 ///
 /// ** See code in examples/api/lib/widgets/shortcuts/character_activator.0.dart **
 /// {@end-tool}
@@ -1370,7 +1367,7 @@ class ShortcutRegistry with ChangeNotifier {
   /// throw an exception in debug mode.
   ///
   /// There is a default [ShortcutRegistrar] instance in [WidgetsApp], so if
-  /// [WidgetsApp], [MaterialApp] or [CupertinoApp] are used, an additional
+  /// [WidgetsApp], `MaterialApp` or `CupertinoApp` are used, an additional
   /// [ShortcutRegistrar] isn't needed.
   ///
   /// See also:
@@ -1404,7 +1401,7 @@ class ShortcutRegistry with ChangeNotifier {
   /// will return null.
   ///
   /// There is a default [ShortcutRegistrar] instance in [WidgetsApp], so if
-  /// [WidgetsApp], [MaterialApp] or [CupertinoApp] are used, an additional
+  /// [WidgetsApp], `MaterialApp` or `CupertinoApp` are used, an additional
   /// [ShortcutRegistrar] isn't needed.
   ///
   /// See also:

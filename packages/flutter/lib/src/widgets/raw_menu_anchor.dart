@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -907,9 +904,9 @@ class _RawMenuAnchorState extends State<RawMenuAnchor> with _RawMenuAnchorBaseMi
 /// {@end-tool}
 ///
 /// See also:
-/// * [MenuBar], which wraps this widget with standard layout and semantics and
+/// * `MenuBar`, which wraps this widget with standard layout and semantics and
 ///   focus management.
-/// * [MenuAnchor], a menu anchor that follows the Material Design guidelines.
+/// * `MenuAnchor`, a menu anchor that follows the Material Design guidelines.
 /// * [RawMenuAnchor], a widget that defines a region attached to a floating
 ///   submenu.
 class RawMenuAnchorGroup extends StatefulWidget {
@@ -1007,23 +1004,23 @@ class _RawMenuAnchorGroupState extends State<RawMenuAnchorGroup>
 }
 
 /// A controller used to manage a menu created by a subclass of [RawMenuAnchor],
-/// such as [MenuAnchor], [MenuBar], [SubmenuButton].
+/// such as `MenuAnchor`, `MenuBar`, `SubmenuButton`.
 ///
 /// A [MenuController] is used to control and interrogate a menu after it has
 /// been created, with methods such as [open] and [close], and state accessors
 /// like [isOpen].
 ///
 /// [MenuController.maybeOf] can be used to retrieve a controller from the
-/// [BuildContext] of a widget that is a descendant of a [MenuAnchor],
-/// [MenuBar], [SubmenuButton], or [RawMenuAnchor]. Doing so will not establish
+/// [BuildContext] of a widget that is a descendant of a `MenuAnchor`,
+/// `MenuBar`, `SubmenuButton`, or [RawMenuAnchor]. Doing so will not establish
 /// a dependency relationship.
 ///
 /// See also:
 ///
-/// * [MenuAnchor], a menu anchor that follows the Material Design guidelines.
-/// * [MenuBar], a widget that creates a menu bar that can take an optional
+/// * `MenuAnchor`, a menu anchor that follows the Material Design guidelines.
+/// * `MenuBar`, a widget that creates a menu bar that can take an optional
 ///   [MenuController].
-/// * [SubmenuButton], a widget that has a button that manages a submenu.
+/// * `SubmenuButton`, a widget that has a button that manages a submenu.
 /// * [RawMenuAnchor], a widget that defines a region that has submenu.
 class MenuController {
   // The anchor that this controller controls.
@@ -1041,8 +1038,8 @@ class MenuController {
   /// the coordinate space of the [RawMenuAnchor] that this controller is
   /// attached to.
   ///
-  /// If given, the `position` will override the [MenuAnchor.alignmentOffset]
-  /// given to the [MenuAnchor].
+  /// If given, the `position` will override the `MenuAnchor.alignmentOffset`
+  /// given to the `MenuAnchor`.
   ///
   /// If the menu's anchor point is scrolled by an ancestor, or the view changes
   /// size, then any open menu will automatically close.
@@ -1054,7 +1051,7 @@ class MenuController {
   /// Close the menu that this [MenuController] is associated with.
   ///
   /// Associating with a menu is done by passing a [MenuController] to a
-  /// [MenuAnchor], [RawMenuAnchor], or [RawMenuAnchorGroup].
+  /// `MenuAnchor`, [RawMenuAnchor], or [RawMenuAnchorGroup].
   ///
   /// If the menu's anchor point is scrolled by an ancestor, or the view changes
   /// size, then any open menu will automatically close.
@@ -1109,8 +1106,8 @@ class MenuController {
 ///
 /// See also:
 ///
-///  * [MenuAnchor], a material-themed widget that hosts a cascading submenu.
-///  * [MenuBar], a widget that defines a menu bar with cascading submenus.
+///  * `MenuAnchor`, a material-themed widget that hosts a cascading submenu.
+///  * `MenuBar`, a widget that defines a menu bar with cascading submenus.
 ///  * [RawMenuAnchor], a widget that hosts a cascading submenu.
 ///  * [MenuController], a controller used to manage menus created by a
 ///    [RawMenuAnchor].

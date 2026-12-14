@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/semantics.dart';
 ///
 /// @docImport 'actions.dart';
@@ -231,8 +229,8 @@ class Focus extends StatefulWidget {
   ///
   /// This is not the way to get text input in the manner of a text field: it
   /// leaves out support for input method editors, and doesn't support soft
-  /// keyboards in general. For text input, consider [TextField],
-  /// [EditableText], or [CupertinoTextField] instead, which do support these
+  /// keyboards in general. For text input, consider `TextField`,
+  /// [EditableText], or `CupertinoTextField` instead, which do support these
   /// things.
   FocusOnKeyEventCallback? get onKeyEvent => _onKeyEvent ?? focusNode?.onKeyEvent;
   final FocusOnKeyEventCallback? _onKeyEvent;
@@ -249,8 +247,8 @@ class Focus extends StatefulWidget {
   ///
   /// This is not the way to get text input in the manner of a text field: it
   /// leaves out support for input method editors, and doesn't support soft
-  /// keyboards in general. For text input, consider [TextField],
-  /// [EditableText], or [CupertinoTextField] instead, which do support these
+  /// keyboards in general. For text input, consider `TextField`,
+  /// [EditableText], or `CupertinoTextField` instead, which do support these
   /// things.
   @Deprecated(
     'Use onKeyEvent instead. '

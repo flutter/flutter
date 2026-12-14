@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'monodrag.dart';
 /// @docImport 'recognizer.dart';
 /// @docImport 'tap.dart';
@@ -111,7 +109,7 @@ class _CombiningGestureArenaMember extends GestureArenaMember {
 /// team members claims victory or there are no other competing gestures in the
 /// arena, the captain wins the arena, and all other team members lose.
 ///
-/// For example, [Slider] uses a team without a captain to support both a
+/// For example, `Slider` uses a team without a captain to support both a
 /// [HorizontalDragGestureRecognizer] and a [TapGestureRecognizer], but without
 /// the drag recognizer having to wait until the user has dragged outside the
 /// slop region of the tap gesture before triggering. Since they compete as a
@@ -123,14 +121,14 @@ class _CombiningGestureArenaMember extends GestureArenaMember {
 /// the horizontal nor vertical drag recognizers can claim victory) the tap
 /// recognizer still actually wins, despite being in the team.
 ///
-/// [AndroidView] uses a team with a captain to decide which gestures are
+/// `AndroidView` uses a team with a captain to decide which gestures are
 /// forwarded to the native view. For example if we want to forward taps and
 /// vertical scrolls to a native Android view, [TapGestureRecognizer]s and
 /// [VerticalDragGestureRecognizer] are added to a team with a captain (the
 /// captain is set to be a gesture recognizer that never explicitly claims the
 /// gesture).
 ///
-/// The captain allows [AndroidView] to know when any gestures in the team has
+/// The captain allows `AndroidView` to know when any gestures in the team has
 /// been recognized (or all other arena members are out), once the captain wins
 /// the gesture is forwarded to the Android view.
 ///

@@ -2,10 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:async';
 import 'dart:ui';
 
@@ -228,7 +224,7 @@ enum SystemUiMode {
 
 /// Specifies a preference for the style of the system overlays.
 ///
-/// Used by [AppBar.systemOverlayStyle] for declaratively setting the style of
+/// Used by `AppBar.systemOverlayStyle` for declaratively setting the style of
 /// the system overlays, and by [SystemChrome.setSystemUIOverlayStyle] for
 /// imperatively setting the style of the system overlays.
 @immutable
@@ -472,7 +468,7 @@ abstract final class SystemChrome {
   ///
   /// Android screens may choose to [letterbox](https://developer.android.com/guide/practices/enhanced-letterboxing)
   /// applications that lock orientation, particularly on larger screens. When
-  /// letterboxing occurs on Android, the [MediaQueryData.size] reports the
+  /// letterboxing occurs on Android, the `MediaQueryData.size` reports the
   /// letterboxed size, not the full screen size. Applications that make
   /// decisions about whether to lock orientation based on the screen size
   /// must use the `display` property of the current [FlutterView].
@@ -675,12 +671,12 @@ abstract final class SystemChrome {
   ///
   /// Call this API in code whose lifecycle matches that of the desired
   /// system UI styles. For instance, to change the system UI style on a new
-  /// page, consider calling when pushing/popping a new [PageRoute].
+  /// page, consider calling when pushing/popping a new `PageRoute`.
   ///
-  /// The [AppBar] widget automatically sets the system overlay style based on
-  /// its [AppBar.systemOverlayStyle], so configure that instead of calling this
-  /// method directly. Likewise, do the same for [CupertinoNavigationBar] via
-  /// [CupertinoNavigationBar.backgroundColor].
+  /// The `AppBar` widget automatically sets the system overlay style based on
+  /// its `AppBar.systemOverlayStyle`, so configure that instead of calling this
+  /// method directly. Likewise, do the same for `CupertinoNavigationBar` via
+  /// `CupertinoNavigationBar.backgroundColor`.
   ///
   /// If a particular style is not supported on the platform, selecting it will
   /// have no effect.
@@ -693,7 +689,7 @@ abstract final class SystemChrome {
   /// {@end-tool}
   ///
   /// For more complex control of the system overlay styles, consider using
-  /// an [AnnotatedRegion] widget instead of calling [setSystemUIOverlayStyle]
+  /// an `AnnotatedRegion` widget instead of calling [setSystemUIOverlayStyle]
   /// directly. This widget places a value directly into the layer tree where
   /// it can be hit-tested by the framework. On every frame, the framework will
   /// hit-test and select the annotated region it finds under the status and
@@ -739,9 +735,9 @@ abstract final class SystemChrome {
   ///
   /// See also:
   ///
-  ///  * [AppBar.systemOverlayStyle], a convenient property for declaratively setting
+  ///  * `AppBar.systemOverlayStyle`, a convenient property for declaratively setting
   ///    the style of the system overlays.
-  ///  * [AnnotatedRegion], the widget used to place a `SystemUiOverlayStyle` into
+  ///  * `AnnotatedRegion`, the widget used to place a `SystemUiOverlayStyle` into
   ///    the layer tree.
   static void setSystemUIOverlayStyle(SystemUiOverlayStyle style) {
     if (_pendingStyle != null) {

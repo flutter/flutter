@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/services.dart';
 ///
 /// @docImport 'text_selection.dart';
@@ -187,10 +186,10 @@ final class ContextMenuButtonKind {
 ///
 /// See also:
 ///
-///  * [AdaptiveTextSelectionToolbar], which can take a list of
+///  * `AdaptiveTextSelectionToolbar`, which can take a list of
 ///    ContextMenuButtonItems and create a platform-specific context menu with
 ///    the indicated buttons.
-///  * [IOSSystemContextMenuItem], which serves a similar role but for
+///  * `IOSSystemContextMenuItem`, which serves a similar role but for
 ///    system-drawn context menu items on iOS.
 @immutable
 class ContextMenuButtonItem {

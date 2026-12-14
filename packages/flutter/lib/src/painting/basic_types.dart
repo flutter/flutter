@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/rendering.dart';
 ///
 /// @docImport 'text_span.dart';
@@ -118,7 +117,7 @@ enum RenderComparison {
 ///
 /// The axis is always relative to the current coordinate space. This means, for
 /// example, that a [horizontal] axis might actually be diagonally from top
-/// right to bottom left, due to some local [Transform] applied to the scene.
+/// right to bottom left, due to some local `Transform` applied to the scene.
 ///
 /// See also:
 ///
@@ -156,7 +155,7 @@ Axis flipAxis(Axis direction) {
 
 /// A direction in which boxes flow vertically.
 ///
-/// This is used by the flex algorithm (e.g. [Column]) to decide in which
+/// This is used by the flex algorithm (e.g. `Column`) to decide in which
 /// direction to draw boxes.
 ///
 /// This is also used to disambiguate `start` and `end` values (e.g.
@@ -186,8 +185,8 @@ enum VerticalDirection {
 /// active scrolling direction, see [ScrollDirection].
 ///
 /// {@tool dartpad}
-/// This sample shows a [CustomScrollView], with [Radio] buttons in the
-/// [AppBar.bottom] that change the [AxisDirection] to illustrate different
+/// This sample shows a `CustomScrollView`, with `Radio` buttons in the
+/// `AppBar.bottom` that change the [AxisDirection] to illustrate different
 /// configurations.
 ///
 /// ** See code in examples/api/lib/painting/axis_direction/axis_direction.0.dart **
@@ -200,7 +199,7 @@ enum VerticalDirection {
 ///   * [GrowthDirection], the direction in which slivers and their content are
 ///     ordered, relative to the scroll offset axis as specified by
 ///     [AxisDirection].
-///   * [CustomScrollView.anchor], the relative position of the zero scroll
+///   * `CustomScrollView.anchor`, the relative position of the zero scroll
 ///     offset in a viewport and inflection point for [AxisDirection]s of the
 ///     same cardinal [Axis].
 ///   * [axisDirectionIsReversed], which returns whether traveling along the
@@ -213,7 +212,7 @@ enum AxisDirection {
   /// Alphabetical content with a [GrowthDirection.forward] would have the A at
   /// the bottom and the Z at the top.
   ///
-  /// For example, the behavior of a [ListView] with [ListView.reverse] set to
+  /// For example, the behavior of a `ListView` with `ListView.reverse` set to
   /// true would have this axis direction.
   ///
   /// See also:
@@ -230,7 +229,7 @@ enum AxisDirection {
   /// the left and the Z on the right. This is the ordinary reading order for a
   /// horizontal set of tabs in an English application, for example.
   ///
-  /// For example, the behavior of a [ListView] with [ListView.scrollDirection]
+  /// For example, the behavior of a `ListView` with `ListView.scrollDirection`
   /// set to [Axis.horizontal] would have this axis direction.
   ///
   /// See also:
@@ -247,7 +246,7 @@ enum AxisDirection {
   /// the top and the Z at the bottom. This is the ordinary reading order for a
   /// vertical list.
   ///
-  /// For example, the default behavior of a [ListView] would have this axis
+  /// For example, the default behavior of a `ListView` would have this axis
   /// direction.
   ///
   /// See also:
@@ -264,8 +263,8 @@ enum AxisDirection {
   /// the right and the Z at the left. This is the ordinary reading order for a
   /// horizontal set of tabs in a Hebrew application, for example.
   ///
-  /// For example, the behavior of a [ListView] with [ListView.scrollDirection]
-  /// set to [Axis.horizontal] and [ListView.reverse] set to true would have
+  /// For example, the behavior of a `ListView` with `ListView.scrollDirection`
+  /// set to [Axis.horizontal] and `ListView.reverse` set to true would have
   /// this axis direction.
   ///
   /// See also:

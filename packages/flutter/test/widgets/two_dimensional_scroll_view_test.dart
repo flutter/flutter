@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/src/gestures/monodrag.dart';
@@ -1021,7 +1018,7 @@ void main() {
 
 /// A simple container that can show an overlay on top of its child,
 /// used to simulate the effect of opening a drawer without depending
-/// on [Scaffold] from the Material library.
+/// on `Scaffold` from the Material library.
 class _DrawerLikeContainer extends StatefulWidget {
   const _DrawerLikeContainer({super.key, required this.child});
 

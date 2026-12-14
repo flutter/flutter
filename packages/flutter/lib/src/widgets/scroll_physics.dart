@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 /// @docImport 'dart:ui';
-/// @docImport 'package:flutter/material.dart';
 ///
 /// @docImport 'scroll_activity.dart';
 /// @docImport 'scroll_configuration.dart';
@@ -527,7 +526,7 @@ class ScrollPhysics {
   ///
   /// Paged scrollables that want to prevent selection gestures from revealing an
   /// adjacent page should override this to false in their [ScrollPhysics],
-  /// similar to [PageScrollPhysics] used by [PageView].
+  /// similar to `PageScrollPhysics` used by `PageView`.
   ///
   /// Defaults to true, or to the value of the [parent] physics when there is one.
   bool get allowSelectionEdgeScrolling => parent?.allowSelectionEdgeScrolling ?? true;
@@ -958,9 +957,9 @@ class BouncingScrollPhysics extends ScrollPhysics {
 ///    behavior.
 ///  * [GlowingOverscrollIndicator], which is used by [ScrollConfiguration] to
 ///    provide the glowing effect that is usually found with this clamping effect
-///    on Android. When using a [MaterialApp], the [GlowingOverscrollIndicator]'s
+///    on Android. When using a `MaterialApp`, the [GlowingOverscrollIndicator]'s
 ///    glow color is specified to use the overall theme's
-///    [ColorScheme.secondary] color.
+///    `ColorScheme.secondary` color.
 class ClampingScrollPhysics extends ScrollPhysics {
   /// Creates scroll physics that prevent the scroll offset from exceeding the
   /// bounds of the content.

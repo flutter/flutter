@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'app.dart';
 library;
 
@@ -331,7 +329,7 @@ class _BannerState extends State<Banner> {
 }
 
 /// Displays a [Banner] saying "DEBUG" when running in debug mode.
-/// [MaterialApp] builds one of these by default.
+/// `MaterialApp` builds one of these by default.
 ///
 /// Does nothing in release mode.
 class CheckedModeBanner extends StatelessWidget {

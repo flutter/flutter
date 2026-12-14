@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/rendering.dart';
 /// @docImport 'package:flutter/scheduler.dart';
 ///
@@ -140,7 +139,7 @@ bool debugProfileBuildsEnabled = false;
 ///
 /// A user-created [Widget] is any [Widget] that is constructed in the root
 /// library. Often [Widget]s contain child [Widget]s that are constructed in
-/// libraries (for example, a [TextButton] having a [RichText] child). Timeline
+/// libraries (for example, a `TextButton` having a [RichText] child). Timeline
 /// events for those children will be omitted with this flag. This works for any
 /// [Widget] not just ones declared in the root library.
 ///
@@ -276,7 +275,7 @@ bool debugItemsHaveDuplicateKeys(Iterable<Widget> items) {
 
 /// Asserts that the given context has a [Table] ancestor.
 ///
-/// Used by [TableRowInkWell] to make sure that it is only used in an appropriate context.
+/// Used by `TableRowInkWell` to make sure that it is only used in an appropriate context.
 ///
 /// To invoke this function, use the following pattern, typically in the
 /// relevant Widget's build method:

@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:math' as math;
 import 'dart:ui' as ui show lerpDouble;
 
@@ -26,15 +23,15 @@ const double _kDegToRad = math.pi / 180;
 /// A border that fits a star or polygon-shaped border within the rectangle of
 /// the widget it is applied to.
 ///
-/// Typically used with a [ShapeDecoration] to draw a polygonal or star shaped
+/// Typically used with a `ShapeDecoration` to draw a polygonal or star shaped
 /// border.
 ///
 /// {@tool dartpad}
 /// This example serves both as a usage example, as well as an explorer for
 /// determining the parameters to use with a [StarBorder]. The resulting code
-/// can be copied and pasted into your app. A [Container] is just one widget
-/// which takes a [ShapeBorder]. [Dialog]s, [OutlinedButton]s,
-/// [ElevatedButton]s, etc. all can be shaped with a [ShapeBorder].
+/// can be copied and pasted into your app. A `Container` is just one widget
+/// which takes a [ShapeBorder]. `Dialog`s, `OutlinedButton`s,
+/// `ElevatedButton`s, etc. all can be shaped with a [ShapeBorder].
 ///
 /// ** See code in examples/api/lib/painting/star_border/star_border.0.dart **
 /// {@end-tool}

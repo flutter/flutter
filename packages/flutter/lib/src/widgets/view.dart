@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'basic.dart';
 library;
 
@@ -55,7 +53,7 @@ bool _debugRenderViewRendersInto(RenderView? renderView, FlutterView view) {
 /// ([FlutterView.physicalSize]). Similarly, while [FlutterView.padding] conveys
 /// the information from the operating system, the [MediaQueryData.padding]
 /// attribute (obtained from [MediaQuery.paddingOf]) further adjusts this
-/// information to be aware of the context of the widget; e.g. the [Scaffold]
+/// information to be aware of the context of the widget; e.g. the `Scaffold`
 /// widget adjusts the values for its various children.
 ///
 /// Each [FlutterView] can be associated with at most one [View] or [RawView]

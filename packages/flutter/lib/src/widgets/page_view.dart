@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'single_child_scroll_view.dart';
 /// @docImport 'text.dart';
 library;
@@ -46,8 +44,8 @@ import 'viewport.dart';
 ///
 /// {@tool snippet}
 ///
-/// This widget introduces a [MaterialApp], [Scaffold] and [PageView] with two pages
-/// using the default constructor. Both pages contain an [ElevatedButton] allowing you
+/// This widget introduces a `MaterialApp`, `Scaffold` and [PageView] with two pages
+/// using the default constructor. Both pages contain an `ElevatedButton` allowing you
 /// to animate the [PageView] using a [PageController].
 ///
 /// ```dart
@@ -942,7 +940,7 @@ class PageView extends StatefulWidget {
   /// {@macro flutter.widgets.scrollable.scrollBehavior}
   ///
   /// The [ScrollBehavior] of the inherited [ScrollConfiguration] will be
-  /// modified by default to not apply a [Scrollbar].
+  /// modified by default to not apply a `Scrollbar`.
   final ScrollBehavior? scrollBehavior;
 
   /// Whether to add padding to both ends of the list.

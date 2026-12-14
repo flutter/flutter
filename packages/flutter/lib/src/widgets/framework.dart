@@ -5,7 +5,6 @@
 /// @docImport 'dart:ui';
 ///
 /// @docImport 'package:flutter/animation.dart';
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/widgets.dart';
 /// @docImport 'package:flutter_test/flutter_test.dart';
 library;
@@ -452,7 +451,7 @@ abstract class Widget extends DiagnosticableTree {
 ///    [InheritedWidget]s, consider refactoring the stateless widget into
 ///    multiple widgets, with the parts of the tree that change being pushed to
 ///    the leaves. For example instead of building a tree with four widgets, the
-///    inner-most widget depending on the [Theme], consider factoring out the
+///    inner-most widget depending on the `Theme`, consider factoring out the
 ///    part of the build function that builds the inner-most widget into its own
 ///    widget, so that only the inner-most widget needs to be rebuilt when the
 ///    theme changes.
@@ -1794,11 +1793,11 @@ abstract class ParentDataWidget<T extends ParentData> extends ProxyWidget {
 ///
 /// Occasionally, the inherited widget is an implementation detail of another
 /// class, and is therefore private. The `of` and `maybeOf` methods in that case
-/// are typically implemented on the public class instead. For example, [Theme]
+/// are typically implemented on the public class instead. For example, `Theme`
 /// is implemented as a [StatelessWidget] that builds a private inherited
-/// widget; [Theme.of] looks for that private inherited widget using
+/// widget; `Theme.of` looks for that private inherited widget using
 /// [BuildContext.dependOnInheritedWidgetOfExactType] and then returns the
-/// [ThemeData] inside it.
+/// `ThemeData` inside it.
 ///
 /// ## Calling the `of` or `maybeOf` methods
 ///
@@ -2229,7 +2228,7 @@ typedef ConditionalElementVisitor = bool Function(Element element);
 ///
 /// [BuildContext] objects are passed to [WidgetBuilder] functions (such as
 /// [StatelessWidget.build]), and are available from the [State.context] member.
-/// Some static functions (e.g. [showDialog], [Theme.of], and so forth) also
+/// Some static functions (e.g. `showDialog`, `Theme.of`, and so forth) also
 /// take build contexts so that they can act on behalf of the calling widget, or
 /// obtain data specifically for the given context.
 ///
@@ -2240,20 +2239,20 @@ typedef ConditionalElementVisitor = bool Function(Element element);
 /// In particular, this means that within a build method, the build context of
 /// the widget which has the build method is not the same as the build context
 /// of the widgets returned by the build method. This can lead to some tricky cases.
-/// For example, [Theme.of] looks for the nearest enclosing [Theme] of
-/// the given build context. If a build method for a widget Q includes a [Theme]
-/// within its returned widget tree, and attempts to use [Theme.of] passing its
-/// own context, the build method for Q will not find that [Theme] object. It
-/// will instead find whatever [Theme] was an ancestor to the widget Q. If the
+/// For example, `Theme.of` looks for the nearest enclosing `Theme` of
+/// the given build context. If a build method for a widget Q includes a `Theme`
+/// within its returned widget tree, and attempts to use `Theme.of` passing its
+/// own context, the build method for Q will not find that `Theme` object. It
+/// will instead find whatever `Theme` was an ancestor to the widget Q. If the
 /// build context for a subpart of the returned tree is needed, a [Builder]
 /// widget can be used: the build context passed to the [Builder.builder]
 /// callback will be that of the [Builder] itself.
 ///
-/// For example, in the following snippet, the [ScaffoldState.showBottomSheet]
-/// method is called on the [Scaffold] widget that the build method itself
+/// For example, in the following snippet, the `ScaffoldState.showBottomSheet`
+/// method is called on the `Scaffold` widget that the build method itself
 /// creates. If a [Builder] had not been used, and instead the `context`
-/// argument of the build method itself had been used, no [Scaffold] would have
-/// been found, and the [Scaffold.of] function would have returned null.
+/// argument of the build method itself had been used, no `Scaffold` would have
+/// been found, and the `Scaffold.of` function would have returned null.
 ///
 /// ```dart
 /// @override
@@ -2436,7 +2435,7 @@ abstract class BuildContext {
   ///
   /// {@template flutter.widgets.BuildContext.dependOnInheritedWidgetOfExactType}
   /// This is typically called implicitly from `of()` static methods, e.g.
-  /// [Theme.of].
+  /// `Theme.of`.
   ///
   /// This method should not be called from widget constructors or from
   /// [State.initState] methods. While calling this method effectively registers
@@ -2611,8 +2610,8 @@ abstract class BuildContext {
   /// In general, [dependOnInheritedWidgetOfExactType] is more appropriate for such
   /// cases. This method is useful only in esoteric cases where a widget needs
   /// to cause an ancestor to change its layout or paint behavior. For example,
-  /// it is used by [Material] so that [InkWell] widgets can trigger the ink
-  /// splash on the [Material]'s actual render object.
+  /// it is used by `Material` so that `InkWell` widgets can trigger the ink
+  /// splash on the `Material`'s actual render object.
   ///
   /// Calling this method is relatively expensive (O(N) in the depth of the
   /// tree). Only call this method if the distance from this widget to the
@@ -2697,7 +2696,7 @@ abstract class BuildContext {
   /// Adds a description of a specific type of widget missing from the current
   /// build context's ancestry tree.
   ///
-  /// You can find an example of using this method in [debugCheckHasMaterial].
+  /// You can find an example of using this method in `debugCheckHasMaterial`.
   List<DiagnosticsNode> describeMissingAncestor({required Type expectedAncestorType});
 
   /// Adds a description of the ownership chain from a specific [Element]
@@ -5794,7 +5793,7 @@ typedef NullableIndexedWidgetBuilder = Widget? Function(BuildContext context, in
 /// The child should typically be part of the returned widget tree.
 ///
 /// Used by [AnimatedBuilder.builder], [ListenableBuilder.builder],
-/// [WidgetsApp.builder], and [MaterialApp.builder].
+/// [WidgetsApp.builder], and `MaterialApp.builder`.
 ///
 /// See also:
 ///

@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'gesture_detector.dart';
 library;
 
@@ -228,11 +226,11 @@ class _RenderExclusiveMouseRegion extends RenderMouseRegion {
 ///
 /// See also:
 ///
-///   * [Tooltip], a Material-themed [RawTooltip].
+///   * `Tooltip`, a Material-themed [RawTooltip].
 ///
 /// {@tool dartpad}
 /// This example shows how [RawTooltip] can be shown manually with [TooltipTriggerMode.manual]
-/// by calling the [TooltipState.ensureTooltipVisible] function.
+/// by calling the `TooltipState.ensureTooltipVisible` function.
 ///
 /// ** See code in examples/api/lib/widgets/raw_tooltip/raw_tooltip.0.dart **
 /// {@end-tool}
@@ -277,7 +275,7 @@ class RawTooltip extends StatefulWidget {
   ///
   /// This animation can be used to create custom transitions for the tooltip,
   /// such as fading or scaling, by wrapping the tooltip's content in a
-  /// [FadeTransition] or [ScaleTransition] and using the provided `animation`.
+  /// `FadeTransition` or `ScaleTransition` and using the provided `animation`.
   ///
   /// The characteristics of the animation, such as its duration and curve, can
   /// be customized using the [RawTooltip.animationStyle] property.

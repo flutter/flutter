@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'animated_switcher.dart';
 /// @docImport 'implicit_animations.dart';
 library;
@@ -203,7 +201,7 @@ class AnimatedCrossFade extends StatefulWidget {
   /// constraints. This works well when the [AnimatedCrossFade] is in a position
   /// to change size and when the children are not flexible. However, if the
   /// children are less fussy about their sizes (for example a
-  /// [CircularProgressIndicator] inside a [Center]), or if the
+  /// `CircularProgressIndicator` inside a [Center]), or if the
   /// [AnimatedCrossFade] is being forced to a particular size, then it can
   /// result in the widgets jumping about when the cross-fade state is changed.
   final AnimatedCrossFadeBuilder layoutBuilder;
@@ -213,7 +211,7 @@ class AnimatedCrossFade extends StatefulWidget {
   ///
   /// Defaults to true. When it is false, the bottom widget in the cross-fade stack
   /// can remain in focus until the top widget requests focus. This is useful for
-  /// animating between different [TextField]s so the keyboard remains open during the
+  /// animating between different `TextField`s so the keyboard remains open during the
   /// cross-fade animation.
   final bool excludeBottomFocus;
 

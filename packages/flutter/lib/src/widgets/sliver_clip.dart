@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'scroll_view.dart';
 library;
 
@@ -20,7 +18,7 @@ export 'package:flutter/rendering.dart' show ClipOverlapBehavior;
 /// custom [clipper].
 ///
 /// This widget is particularly useful when used in a [CustomScrollView] with
-/// pinned slivers (like [SliverAppBar] with [SliverAppBar.pinned] set to true).
+/// pinned slivers (like `SliverAppBar` with `SliverAppBar.pinned` set to true).
 ///
 /// {@template flutter.widgets.sliver_clip.SliverClipRect.clipOverlap}
 /// The [clipOverlap] parameter controls how the clip reacts to the area that
@@ -38,7 +36,7 @@ export 'package:flutter/rendering.dart' show ClipOverlapBehavior;
 ///
 /// {@tool snippet}
 ///
-/// This example shows a [CustomScrollView] with a pinned [SliverAppBar] and a
+/// This example shows a [CustomScrollView] with a pinned `SliverAppBar` and a
 /// [SliverClipRect] wrapping a list. As the list scrolls up, the items are
 /// clipped so they don't appear behind the semi-transparent app bar.
 ///
@@ -159,7 +157,7 @@ class SliverClipRect extends SingleChildRenderObjectWidget {
 /// It can also clip based on a custom [clipper].
 ///
 /// This widget is particularly useful when used in a [CustomScrollView] with
-/// pinned slivers (like [SliverAppBar] with [SliverAppBar.pinned] set to true).
+/// pinned slivers (like `SliverAppBar` with `SliverAppBar.pinned` set to true).
 ///
 /// {@template flutter.widgets.sliver_clip.SliverClipRRect.clipOverlap}
 /// The [clipOverlap] parameter controls how the clip reacts to the area that
@@ -176,7 +174,7 @@ class SliverClipRect extends SingleChildRenderObjectWidget {
 ///
 /// {@tool snippet}
 ///
-/// This example shows a [CustomScrollView] with a pinned [SliverAppBar] and a
+/// This example shows a [CustomScrollView] with a pinned `SliverAppBar` and a
 /// [SliverClipRRect] wrapping a list. As items scroll behind the translucent
 /// app bar, they are clipped with rounded corners that stay visible thanks to
 /// [ClipOverlapBehavior.preserveShape].

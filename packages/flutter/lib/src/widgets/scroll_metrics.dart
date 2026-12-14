@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 /// @docImport 'dart:ui';
-/// @docImport 'package:flutter/material.dart';
 ///
 /// @docImport 'scroll_position.dart';
 /// @docImport 'scrollable.dart';
@@ -33,7 +32,7 @@ import 'package:flutter/rendering.dart';
 ///
 /// The above values are also exposed in terms of [extentBefore],
 /// [extentInside], and [extentAfter], which may be more useful for use cases
-/// such as scroll bars; for example, see [Scrollbar].
+/// such as scroll bars; for example, see `Scrollbar`.
 ///
 /// {@tool dartpad}
 /// This sample shows how a [ScrollMetricsNotification] is dispatched when
@@ -91,7 +90,7 @@ mixin ScrollMetrics {
   /// [minScrollExtent]. It can be infinity, if the scroll is unbounded.
   ///
   /// For scrollables that lazily construct their contents, such as
-  /// [ListView.builder], this value can be an estimate that changes as more
+  /// `ListView.builder`, this value can be an estimate that changes as more
   /// children are laid out.
   double get maxScrollExtent;
 

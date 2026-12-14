@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'app.dart';
 /// @docImport 'scroll_view.dart';
 library;
@@ -102,7 +99,7 @@ class RouteInformation {
   /// The state of the application in the [uri].
   ///
   /// The app can have different states even in the same location. For example,
-  /// the text inside a [TextField] or the scroll position in a [ScrollView].
+  /// the text inside a `TextField` or the scroll position in a [ScrollView].
   /// These widget states can be stored in the [state].
   ///
   /// On the web, this information is stored in the browser history when the
@@ -327,7 +324,7 @@ class RouterConfig<T> {
 ///
 /// * There are multiple router widgets in the application. Only one [Router]
 ///   widget should update the URL (typically the top-most one created by the
-///   [WidgetsApp.router], [MaterialApp.router], or [CupertinoApp.router]).
+///   [WidgetsApp.router], `MaterialApp.router`, or `CupertinoApp.router`).
 ///
 /// * The application does not need to implement in-app navigation using the
 ///   browser's back and forward buttons.
@@ -1169,7 +1166,7 @@ class ChildBackButtonDispatcher extends BackButtonDispatcher {
 ///
 /// In order to use this widget, there must be an ancestor [Router] widget in the tree
 /// that has a [RootBackButtonDispatcher]. e.g. The [Router] widget created by the
-/// [MaterialApp.router] has a built-in [RootBackButtonDispatcher] by default.
+/// `MaterialApp.router` has a built-in [RootBackButtonDispatcher] by default.
 ///
 /// It only applies to platforms that accept back button clicks, such as Android.
 ///

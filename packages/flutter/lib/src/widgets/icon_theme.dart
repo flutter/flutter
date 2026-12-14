@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'icon.dart';
 /// @docImport 'image_icon.dart';
 library;
@@ -51,10 +49,10 @@ class IconTheme extends InheritedTheme {
   /// are null get defaulted to the values specified on
   /// [IconThemeData.fallback].
   ///
-  /// The [Theme] widget from the `material` library introduces an [IconTheme]
-  /// widget set to the [ThemeData.iconTheme], so in a Material Design
+  /// The `Theme` widget from the `material` library introduces an [IconTheme]
+  /// widget set to the `ThemeData.iconTheme`, so in a Material Design
   /// application, this will typically default to the icon theme from the
-  /// ambient [Theme].
+  /// ambient `Theme`.
   ///
   /// Typical usage is as follows:
   ///

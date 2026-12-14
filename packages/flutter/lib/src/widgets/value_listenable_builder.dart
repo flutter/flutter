@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 /// @docImport 'package:flutter/animation.dart';
-/// @docImport 'package:flutter/material.dart';
 ///
 /// @docImport 'async.dart';
 /// @docImport 'notification_listener.dart';
@@ -52,7 +51,7 @@ typedef ValueWidgetBuilder<T> = Widget Function(BuildContext context, T value, W
 ///
 /// {@tool dartpad}
 /// This sample shows how you could use a [ValueListenableBuilder] instead of
-/// setting state on the whole [Scaffold] in a counter app.
+/// setting state on the whole `Scaffold` in a counter app.
 ///
 /// ** See code in examples/api/lib/widgets/value_listenable_builder/value_listenable_builder.0.dart **
 /// {@end-tool}

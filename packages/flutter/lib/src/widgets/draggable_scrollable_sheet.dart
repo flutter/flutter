@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter_test/flutter_test.dart';
 ///
 /// @docImport 'primary_scroll_controller.dart';
@@ -283,8 +282,8 @@ class DraggableScrollableController extends ChangeNotifier {
 ///
 /// {@tool dartpad}
 ///
-/// This is a sample widget which shows a [ListView] that has 25 [ListTile]s.
-/// It starts out as taking up half the body of the [Scaffold], and can be
+/// This is a sample widget which shows a [ListView] that has 25 `ListTile`s.
+/// It starts out as taking up half the body of the `Scaffold`, and can be
 /// dragged up to the full height of the scaffold or down to 25% of the height
 /// of the scaffold. Upon reaching full height, the list contents will be
 /// scrolled up or down, until they reach the top of the list again and the user
@@ -430,9 +429,9 @@ class DraggableScrollableSheet extends StatefulWidget {
 /// too late for that widget to call [State.setState]. Any attempt to adjust the
 /// build or layout based on an extent notification would result in a layout
 /// that lagged one frame behind, which is a poor user experience. Extent
-/// notifications are used primarily to drive animations. The [Scaffold] widget
+/// notifications are used primarily to drive animations. The `Scaffold` widget
 /// listens for extent notifications and responds by driving animations for the
-/// [FloatingActionButton] as the bottom sheet scrolls up.
+/// `FloatingActionButton` as the bottom sheet scrolls up.
 class DraggableScrollableNotification extends Notification with ViewportNotificationMixin {
   /// Creates a notification that the extent of a [DraggableScrollableSheet] has
   /// changed.
@@ -1057,7 +1056,7 @@ class _DraggableSheetBallisticScrollActivity extends ScrollActivity {
 /// A widget that can notify a descendent [DraggableScrollableSheet] that it
 /// should reset its position to the initial state.
 ///
-/// The [Scaffold] uses this widget to notify a persistent bottom sheet that
+/// The `Scaffold` uses this widget to notify a persistent bottom sheet that
 /// the user has tapped back if the sheet has started to cover more of the body
 /// than when at its initial position. This is important for users of assistive
 /// technology, where dragging may be difficult to communicate.

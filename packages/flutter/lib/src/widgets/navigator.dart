@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'app.dart';
 /// @docImport 'form.dart';
 /// @docImport 'pages.dart';
@@ -147,7 +144,7 @@ enum RoutePopDisposition {
 /// See [Navigator] for more explanation of how to use a [Route] with
 /// navigation, including code examples.
 ///
-/// See [MaterialPageRoute] for a route that replaces the entire screen with a
+/// See `MaterialPageRoute` for a route that replaces the entire screen with a
 /// platform-adaptive transition.
 ///
 /// A route can belong to a page if the [settings] are a subclass of [Page]. A
@@ -537,9 +534,9 @@ abstract class Route<T> extends _RoutePlaceholder {
   ///
   /// This is called by the [Navigator] whenever the
   /// [NavigatorState]'s [State.widget] changes (as in [State.didUpdateWidget]),
-  /// for example because the [MaterialApp] has been rebuilt. This
+  /// for example because the `MaterialApp` has been rebuilt. This
   /// ensures that routes that directly refer to the state of the
-  /// widget that built the [MaterialApp] will be notified when that
+  /// widget that built the `MaterialApp` will be notified when that
   /// widget rebuilds, since it would otherwise be difficult to notify
   /// the routes that state they depend on may have changed.
   ///
@@ -1324,18 +1321,18 @@ const TraversalEdgeBehavior kDefaultRouteDirectionalTraversalEdgeBehavior =
 /// such as Android, the system UI will provide a back button (outside the
 /// bounds of your application) that will allow the user to navigate back
 /// to earlier routes in your application's stack. On platforms that don't
-/// have this built-in navigation mechanism, the use of an [AppBar] (typically
-/// used in the [Scaffold.appBar] property) can automatically add a back
+/// have this built-in navigation mechanism, the use of an `AppBar` (typically
+/// used in the `Scaffold.appBar` property) can automatically add a back
 /// button for user navigation.
 ///
 /// ### Displaying a full-screen route
 ///
 /// Although you can create a navigator directly, it's most common to use the
 /// navigator created by the `Router` which itself is created and configured by
-/// a [WidgetsApp] or a [MaterialApp] widget. You can refer to that navigator
+/// a [WidgetsApp] or a `MaterialApp` widget. You can refer to that navigator
 /// with [Navigator.of].
 ///
-/// A [MaterialApp] is the simplest way to set things up. The [MaterialApp]'s
+/// A `MaterialApp` is the simplest way to set things up. The `MaterialApp`'s
 /// home becomes the route at the bottom of the [Navigator]'s stack. It is what
 /// you see when the app is launched.
 ///
@@ -1346,7 +1343,7 @@ const TraversalEdgeBehavior kDefaultRouteDirectionalTraversalEdgeBehavior =
 /// ```
 ///
 /// To push a new route on the stack you can create an instance of
-/// [MaterialPageRoute] with a builder function that creates whatever you
+/// `MaterialPageRoute` with a builder function that creates whatever you
 /// want to appear on the screen. For example:
 ///
 /// ```dart
@@ -1379,7 +1376,7 @@ const TraversalEdgeBehavior kDefaultRouteDirectionalTraversalEdgeBehavior =
 /// ```
 ///
 /// It usually isn't necessary to provide a widget that pops the Navigator
-/// in a route with a [Scaffold] because the Scaffold automatically adds a
+/// in a route with a `Scaffold` because the Scaffold automatically adds a
 /// 'back' button to its AppBar. Pressing the back button causes
 /// [Navigator.pop] to be called. On Android, pressing the system back
 /// button does the same thing.
@@ -1391,9 +1388,9 @@ const TraversalEdgeBehavior kDefaultRouteDirectionalTraversalEdgeBehavior =
 /// use a path-like structure (for example, '/a/b/c').
 /// The app's home page route is named '/' by default.
 ///
-/// The [MaterialApp] can be created
+/// The `MaterialApp` can be created
 /// with a [Map<String, WidgetBuilder>] which maps from a route's name to
-/// a builder function that will create it. The [MaterialApp] uses this
+/// a builder function that will create it. The `MaterialApp` uses this
 /// map to create a value for its navigator's [onGenerateRoute] callback.
 ///
 /// ```dart
@@ -1458,13 +1455,13 @@ const TraversalEdgeBehavior kDefaultRouteDirectionalTraversalEdgeBehavior =
 /// they block input to the widgets below.
 ///
 /// There are functions which create and show popup routes. For
-/// example: [showDialog], [showMenu], and [showModalBottomSheet]. These
+/// example: `showDialog`, `showMenu`, and `showModalBottomSheet`. These
 /// functions return their pushed route's Future as described above.
 /// Callers can await the returned value to take an action when the
 /// route is popped, or to discover the route's value.
 ///
-/// There are also widgets which create popup routes, like [PopupMenuButton] and
-/// [DropdownButton]. These widgets create internal subclasses of PopupRoute
+/// There are also widgets which create popup routes, like `PopupMenuButton` and
+/// `DropdownButton`. These widgets create internal subclasses of PopupRoute
 /// and use the Navigator's push and pop methods to show and dismiss them.
 ///
 /// ### Custom routes
@@ -1528,7 +1525,7 @@ const TraversalEdgeBehavior kDefaultRouteDirectionalTraversalEdgeBehavior =
 /// root [Navigator].
 ///
 /// In practice, the nested [Navigator]s for tabbed navigation sit in the
-/// [WidgetsApp] and [CupertinoTabView] widgets and do not need to be explicitly
+/// [WidgetsApp] and `CupertinoTabView` widgets and do not need to be explicitly
 /// created or managed.
 ///
 /// {@tool sample}
@@ -1798,7 +1795,7 @@ class Navigator extends StatefulWidget {
   /// single-entry history mode is requested using
   /// [SystemNavigator.selectSingleEntryHistory]. This means this property
   /// should not be used at the same time as [PlatformRouteInformationProvider]
-  /// is used with a [Router] (including when used with [MaterialApp.router],
+  /// is used with a [Router] (including when used with `MaterialApp.router`,
   /// for example).
   ///
   /// If there are multiple navigators in the widget tree, at most one of them

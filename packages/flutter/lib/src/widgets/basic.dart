@@ -3,8 +3,6 @@
 // found in the LICENSE file.
 
 /// @docImport 'dart:ui';
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/widgets.dart';
 library;
 
@@ -2002,7 +2000,7 @@ class CompositedTransformTarget extends SingleChildRenderObjectWidget {
 /// position is within the box that this widget's parent considers to be
 /// hittable. If the parent covers the screen, this is trivially achievable, so
 /// this widget is usually used as the root of an [OverlayEntry] in an app-wide
-/// [Overlay] (e.g. as created by the [MaterialApp] widget's [Navigator]).
+/// [Overlay] (e.g. as created by the `MaterialApp` widget's [Navigator]).
 ///
 /// {@template flutter.widgets.CompositedTransformFollower.overlayPortal}
 /// [CompositedTransformFollower] and [CompositedTransformTarget] are
@@ -2286,7 +2284,7 @@ class RotatedBox extends SingleChildRenderObjectWidget {
 ///
 /// {@tool snippet}
 ///
-/// This snippet creates "Hello World!" [Text] inside a [Card] that is indented
+/// This snippet creates "Hello World!" [Text] inside a `Card` that is indented
 /// by sixteen pixels in each direction.
 ///
 /// ![](https://flutter.github.io/assets-for-api-docs/assets/widgets/padding.png)
@@ -2727,7 +2725,7 @@ class CustomMultiChildLayout extends MultiChildRenderObjectWidget {
 ///
 /// {@tool snippet}
 ///
-/// This snippet makes the child widget (a [Card] with some [Text]) have the
+/// This snippet makes the child widget (a `Card` with some [Text]) have the
 /// exact size 200x300, parental constraints permitting:
 ///
 /// ```dart
@@ -2863,7 +2861,7 @@ class SizedBox extends SingleChildRenderObjectWidget {
 ///
 /// {@tool snippet}
 ///
-/// This snippet makes the child widget (a [Card] with some [Text]) fill the
+/// This snippet makes the child widget (a `Card` with some [Text]) fill the
 /// parent, by applying [BoxConstraints.expand] constraints:
 ///
 /// ```dart
@@ -2943,10 +2941,10 @@ class ConstrainedBox extends SingleChildRenderObjectWidget {
 ///
 /// {@tool snippet}
 ///
-/// In the following snippet, the [Card] is guaranteed to be at least as tall as
+/// In the following snippet, the `Card` is guaranteed to be at least as tall as
 /// its "natural" height. Unlike [UnconstrainedBox], it will become taller if
 /// its "natural" height is smaller than 40 px. If the [Container] isn't high
-/// enough to show the full content of the [Card], in debug mode a warning will
+/// enough to show the full content of the `Card`, in debug mode a warning will
 /// be given.
 ///
 /// ```dart
@@ -3622,7 +3620,7 @@ class SizedOverflowBox extends SingleChildRenderObjectWidget {
 /// This example shows a [FlutterLogo] widget when the `_offstage` member field
 /// is false, and hides it without any room in the parent when it is true. When
 /// offstage, this app displays a button to get the logo size, which will be
-/// displayed in a [SnackBar].
+/// displayed in a `SnackBar`.
 ///
 /// ** See code in examples/api/lib/widgets/basic/offstage.0.dart **
 /// {@end-tool}
@@ -4058,7 +4056,7 @@ class SliverPadding extends SingleChildRenderObjectWidget {
 ///    semantics in the semantics tree.
 ///  * [SemanticsDebugger], an overlay to help visualize the semantics tree. Can
 ///    be enabled using [WidgetsApp.showSemanticsDebugger],
-///    [MaterialApp.showSemanticsDebugger], or [CupertinoApp.showSemanticsDebugger].
+///    `MaterialApp.showSemanticsDebugger`, or `CupertinoApp.showSemanticsDebugger`.
 ///  * [MergeSemantics], a widget which marks a subtree as being a single node for
 ///    accessibility purposes.
 ///  * [ExcludeSemantics], a widget which excludes a subtree from the semantics tree
@@ -6108,7 +6106,7 @@ class Expanded extends Flexible {
 ///
 /// {@tool snippet}
 ///
-/// This example renders some [Chip]s representing four contacts in a [Wrap] so
+/// This example renders some `Chip`s representing four contacts in a [Wrap] so
 /// that they flow across lines as necessary.
 ///
 /// ```dart
@@ -6512,17 +6510,17 @@ class Flow extends MultiChildRenderObjectWidget {
 /// ## Selections
 ///
 /// To make this [RichText] Selectable, the [RichText] needs to be in the
-/// subtree of a [SelectionArea] or [SelectableRegion] and a
+/// subtree of a `SelectionArea` or [SelectableRegion] and a
 /// [SelectionRegistrar] needs to be assigned to the
 /// [RichText.selectionRegistrar]. One can use
 /// [SelectionContainer.maybeOf] to get the [SelectionRegistrar] from a context
-/// that is below the [SelectionArea] or [SelectableRegion] in the widget tree.
+/// that is below the `SelectionArea` or [SelectableRegion] in the widget tree.
 /// This enables users to select the text in [RichText]s with mice or touch
 /// events.
 ///
-/// If the same build method creates both the [SelectionArea] and the
+/// If the same build method creates both the `SelectionArea` and the
 /// [RichText], use a [Builder] so that [SelectionContainer.maybeOf] is called
-/// with a [BuildContext] below the [SelectionArea] in the widget tree.
+/// with a [BuildContext] below the `SelectionArea` in the widget tree.
 ///
 /// The [selectionColor] also needs to be set if the selection is enabled to
 /// draw the selection highlights.
@@ -7633,7 +7631,7 @@ class MouseRegion extends SingleChildRenderObjectWidget {
 /// separation points in applications. For instance, contents in Material Design
 /// drawers typically don't change while the drawer opens and closes, so
 /// repaints are automatically contained to regions inside or outside the drawer
-/// when using the [Drawer] widget during transitions.
+/// when using the `Drawer` widget during transitions.
 ///
 /// See also:
 ///
@@ -8019,7 +8017,7 @@ class Semantics extends _SemanticsBase {
 /// {@tool snippet}
 ///
 /// This snippet shows how to use [MergeSemantics] to merge the semantics of
-/// a [Checkbox] and [Text] widget.
+/// a `Checkbox` and [Text] widget.
 ///
 /// ```dart
 /// MergeSemantics(
@@ -8058,7 +8056,7 @@ class MergeSemantics extends SingleChildRenderObjectWidget {
 /// This is useful to hide widgets from accessibility tools that are painted
 /// behind a certain widget, e.g. an alert should usually disallow interaction
 /// with any widget located "behind" the alert (even when they are still
-/// partially visible). Similarly, an open [Drawer] blocks interactions with
+/// partially visible). Similarly, an open `Drawer` blocks interactions with
 /// any widget outside the drawer.
 ///
 /// See also:
@@ -8096,7 +8094,7 @@ class BlockSemantics extends SingleChildRenderObjectWidget {
 ///
 /// This can be used to hide descendant widgets that would otherwise be
 /// reported but that would only be confusing. For example, the
-/// material library's [Chip] widget hides the avatar since it is
+/// material library's `Chip` widget hides the avatar since it is
 /// redundant with the chip label.
 ///
 /// See also:
@@ -8256,11 +8254,11 @@ class KeyedSubtree extends StatelessWidget {
 /// creating a child directly without an intervening widget, is the
 /// extra [BuildContext] element that the additional widget adds. This
 /// is particularly noticeable when the tree contains an inherited
-/// widget that is referred to by a method like [Scaffold.of],
+/// widget that is referred to by a method like `Scaffold.of`,
 /// which visits the child widget's BuildContext ancestors.
 ///
 /// In the following example the button's `onPressed` callback is unable
-/// to find the enclosing [ScaffoldState] with [Scaffold.of]:
+/// to find the enclosing `ScaffoldState` with `Scaffold.of`:
 ///
 /// ```dart
 /// Widget build(BuildContext context) {
@@ -8280,7 +8278,7 @@ class KeyedSubtree extends StatelessWidget {
 /// ```
 ///
 /// A [Builder] widget introduces an additional [BuildContext] element
-/// and so the [Scaffold.of] method succeeds.
+/// and so the `Scaffold.of` method succeeds.
 ///
 /// ```dart
 /// Widget build(BuildContext context) {

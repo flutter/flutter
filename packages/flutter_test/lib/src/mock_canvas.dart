@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'matchers.dart';
 library;
 
@@ -460,7 +458,7 @@ abstract class PaintPattern {
   /// and any mismatches result in failure.
   ///
   /// In tests, shadows from framework features such as [BoxShadow] or
-  /// [Material] are disabled by default, and thus this predicate would not
+  /// `Material` are disabled by default, and thus this predicate would not
   /// match. The [debugDisableShadows] flag controls this.
   ///
   /// To introspect the Path object (as it stands after the painting has

@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'icon.dart';
 /// @docImport 'icon_theme.dart';
 library;
@@ -109,8 +106,8 @@ class IconThemeData with Diagnosticable {
   ///
   /// This method gives the ambient [IconThemeData] a chance to update itself,
   /// after it's been retrieved by [IconTheme.of], and before being returned as
-  /// the final result. For instance, [CupertinoIconThemeData] overrides this method
-  /// to resolve [color], in case [color] is a [CupertinoDynamicColor] and needs
+  /// the final result. For instance, `CupertinoIconThemeData` overrides this method
+  /// to resolve [color], in case [color] is a `CupertinoDynamicColor` and needs
   /// to be resolved against the given [BuildContext] before it can be used as a
   /// regular [Color].
   ///
@@ -118,8 +115,8 @@ class IconThemeData with Diagnosticable {
   ///
   /// See also:
   ///
-  ///  * [CupertinoIconThemeData.resolve] an implementation that resolves
-  ///    the color of [CupertinoIconThemeData] before returning.
+  ///  * `CupertinoIconThemeData.resolve` an implementation that resolves
+  ///    the color of `CupertinoIconThemeData` before returning.
   IconThemeData resolve(BuildContext context) => this;
 
   /// Whether all the properties (except shadows) of this object are non-null.
@@ -160,9 +157,9 @@ class IconThemeData with Diagnosticable {
 
   /// The default for [Icon.color].
   ///
-  /// In material apps, if there is a [Theme] without any [IconTheme]s
-  /// specified, icon colors default to white if [ThemeData.brightness] is dark
-  /// and black if [ThemeData.brightness] is light.
+  /// In material apps, if there is a `Theme` without any [IconTheme]s
+  /// specified, icon colors default to white if `ThemeData.brightness` is dark
+  /// and black if `ThemeData.brightness` is light.
   ///
   /// Otherwise, falls back to black.
   final Color? color;

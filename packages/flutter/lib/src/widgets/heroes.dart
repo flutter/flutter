@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'package:flutter/foundation.dart';
 
 import 'basic.dart';
@@ -24,7 +21,7 @@ import 'transitions.dart';
 ///
 /// This is typically used with a [HeroController] to provide an animation for
 /// [Hero] positions that looks nicer than a linear movement. For example, see
-/// [MaterialRectArcTween].
+/// `MaterialRectArcTween`.
 typedef CreateRectTween = Tween<Rect?> Function(Rect? begin, Rect? end);
 
 /// Signature for a function that builds a [Hero] placeholder widget given a
@@ -102,10 +99,10 @@ enum HeroFlightDirection {
 /// {@youtube 560 315 https://www.youtube.com/watch?v=Be9UH1kXFDw}
 ///
 /// {@tool dartpad}
-/// This sample shows a [Hero] used within a [ListTile].
+/// This sample shows a [Hero] used within a `ListTile`.
 ///
 /// Tapping on the Hero-wrapped rectangle triggers a hero
-/// animation as a new [MaterialPageRoute] is pushed. Both the size
+/// animation as a new `MaterialPageRoute` is pushed. Both the size
 /// and location of the rectangle animates.
 ///
 /// Both widgets use the same [Hero.tag].
@@ -138,7 +135,7 @@ enum HeroFlightDirection {
 /// is, by default, used to do the transition: when going from route A to route
 /// B, route B's hero's widget is placed over route A's hero's widget. Additionally,
 /// if the [Hero] subtree changes appearance based on an [InheritedWidget] (such
-/// as [MediaQuery] or [Theme]), then the hero animation may have discontinuity
+/// as [MediaQuery] or `Theme`), then the hero animation may have discontinuity
 /// at the start or the end of the animation because route A and route B provides
 /// different such [InheritedWidget]s. Consider providing a custom [flightShuttleBuilder]
 /// to ensure smooth transitions. The default [flightShuttleBuilder] interpolates
@@ -198,7 +195,7 @@ class Hero extends StatefulWidget {
   ///
   /// If this property is null, the default, then the value of
   /// [HeroController.createRectTween] is used. The [HeroController] created by
-  /// [MaterialApp] creates a [MaterialRectArcTween].
+  /// `MaterialApp` creates a `MaterialRectArcTween`.
   final CreateRectTween? createRectTween;
 
   /// The widget subtree that will "fly" from one route to another during a
@@ -825,7 +822,7 @@ class _HeroFlight {
 /// A [Navigator] observer that manages [Hero] transitions.
 ///
 /// An instance of [HeroController] should be used in [Navigator.observers].
-/// This is done automatically by [MaterialApp].
+/// This is done automatically by `MaterialApp`.
 class HeroController extends NavigatorObserver {
   /// Creates a hero controller with the given [RectTween] constructor if any.
   ///

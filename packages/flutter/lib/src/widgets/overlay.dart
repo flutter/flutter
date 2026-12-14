@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'app.dart';
 /// @docImport 'drag_target.dart';
 /// @docImport 'implicit_animations.dart';
@@ -106,7 +103,7 @@ extension type OverlayChildLayoutInfo._(
 ///  * [OverlayState], the current state of an Overlay.
 ///  * [WidgetsApp], a convenience widget that wraps a number of widgets that
 ///    are commonly required for an application.
-///  * [MaterialApp], a convenience widget that wraps a number of widgets that
+///  * `MaterialApp`, a convenience widget that wraps a number of widgets that
 ///    are commonly required for Material Design applications.
 class OverlayEntry implements Listenable {
   /// Creates an overlay entry.
@@ -445,8 +442,8 @@ class _OverlayEntryWidgetState extends State<_OverlayEntryWidget> {
 /// [OverlayEntry] objects.
 ///
 /// Although you can create an [Overlay] directly, it's most common to use the
-/// overlay created by the [Navigator] in a [WidgetsApp], [CupertinoApp] or a
-/// [MaterialApp]. The navigator uses its overlay to manage the visual
+/// overlay created by the [Navigator] in a [WidgetsApp], `CupertinoApp` or a
+/// `MaterialApp`. The navigator uses its overlay to manage the visual
 /// appearance of its routes.
 ///
 /// The [Overlay] widget uses a custom stack implementation, which is very
@@ -473,7 +470,7 @@ class _OverlayEntryWidgetState extends State<_OverlayEntryWidget> {
 /// have different sizes.
 ///
 /// {@tool dartpad}
-/// This example shows how to use the [Overlay] to highlight the [NavigationBar]
+/// This example shows how to use the [Overlay] to highlight the `NavigationBar`
 /// destination.
 ///
 /// ** See code in examples/api/lib/widgets/overlay/overlay.0.dart **
@@ -484,8 +481,8 @@ class _OverlayEntryWidgetState extends State<_OverlayEntryWidget> {
 ///  * [OverlayEntry], the class that is used for describing the overlay entries.
 ///  * [OverlayState], which is used to insert the entries into the overlay.
 ///  * [WidgetsApp], which inserts an [Overlay] widget indirectly via its [Navigator].
-///  * [MaterialApp], which inserts an [Overlay] widget indirectly via its [Navigator].
-///  * [CupertinoApp], which inserts an [Overlay] widget indirectly via its [Navigator].
+///  * `MaterialApp`, which inserts an [Overlay] widget indirectly via its [Navigator].
+///  * `CupertinoApp`, which inserts an [Overlay] widget indirectly via its [Navigator].
 ///  * [Stack], which allows directly displaying a stack of widgets.
 ///  * [Positioned], which the widget an entry builds can be, to position it
 ///    within the overlay the same way it positions a child of a [Stack].
@@ -496,8 +493,8 @@ class Overlay extends StatefulWidget {
   /// [OverlayState] is initialized.
   ///
   /// Rather than creating an overlay, consider using the overlay that is
-  /// created by the [Navigator] in a [WidgetsApp], [CupertinoApp], or a
-  /// [MaterialApp] for the application.
+  /// created by the [Navigator] in a [WidgetsApp], `CupertinoApp`, or a
+  /// `MaterialApp` for the application.
   const Overlay({
     super.key,
     this.initialEntries = const <OverlayEntry>[],
@@ -1831,7 +1828,7 @@ enum OverlayChildLocation {
 /// is called on the associated [controller]. The [OverlayPortal] uses
 /// [overlayChildBuilder] to build its overlay child and renders it on the
 /// specified [Overlay] as if it was inserted using an [OverlayEntry], while it
-/// can depend on the same set of [InheritedWidget]s (such as [Theme]) that this
+/// can depend on the same set of [InheritedWidget]s (such as `Theme`) that this
 /// widget can depend on.
 ///
 /// This widget requires an [Overlay] ancestor in the widget tree when its

@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/rendering.dart';
 ///
 /// @docImport 'live_text.dart';
@@ -50,9 +48,9 @@ export 'text_editing_delta.dart' show TextEditingDelta;
 ///
 /// See also:
 ///
-///  * [TextField.smartDashesType]
-///  * [CupertinoTextField.smartDashesType]
-///  * [EditableText.smartDashesType]
+///  * `TextField.smartDashesType`
+///  * `CupertinoTextField.smartDashesType`
+///  * `EditableText.smartDashesType`
 ///  * [SmartQuotesType]
 ///  * <https://developer.apple.com/documentation/uikit/uitextinputtraits>
 enum SmartDashesType {
@@ -73,9 +71,9 @@ enum SmartDashesType {
 ///
 /// See also:
 ///
-///  * [TextField.smartQuotesType]
-///  * [CupertinoTextField.smartQuotesType]
-///  * [EditableText.smartQuotesType]
+///  * `TextField.smartQuotesType`
+///  * `CupertinoTextField.smartQuotesType`
+///  * `EditableText.smartQuotesType`
 ///  * <https://developer.apple.com/documentation/uikit/uitextinputtraits>
 enum SmartQuotesType {
   /// Smart quotes is disabled.
@@ -311,7 +309,7 @@ class TextInputType {
 /// TextField. This behavior is not logically appropriate for a button that says
 /// "Emergency Call".
 ///
-/// See [EditableText] for more information about customizing action button
+/// See `EditableText` for more information about customizing action button
 /// behavior.
 ///
 /// Most [TextInputAction]s are supported equally by both Android and iOS.
@@ -326,13 +324,13 @@ class TextInputType {
 /// See also:
 ///
 ///  * [TextInput], which configures the platform's keyboard setup.
-///  * [EditableText], which invokes callbacks when the action button is pressed.
+///  * `EditableText`, which invokes callbacks when the action button is pressed.
 //
 // This class has been cloned to `flutter_driver/lib/src/common/action.dart` as `TextInputAction`,
 // and must be kept in sync.
 enum TextInputAction {
   /// Logical meaning: There is no relevant input action for the current input
-  /// source, e.g., [TextField].
+  /// source, e.g., `TextField`.
   ///
   /// Android: Corresponds to Android's "IME_ACTION_NONE". The keyboard setup
   /// is decided by the OS. The keyboard will likely show a return key.
@@ -395,7 +393,7 @@ enum TextInputAction {
   /// Logical meaning: The user is done with the current input source and wants
   /// to move to the next one.
   ///
-  /// Moves the focus to the next focusable item in the same [FocusScope].
+  /// Moves the focus to the next focusable item in the same `FocusScope`.
   ///
   /// Android: Corresponds to Android's "IME_ACTION_NEXT". The OS displays a
   /// button that represents moving forward, e.g., a right-facing arrow button.
@@ -405,9 +403,9 @@ enum TextInputAction {
   next,
 
   /// Logical meaning: The user wishes to return to the previous input source
-  /// in the group, e.g., a form with multiple [TextField]s.
+  /// in the group, e.g., a form with multiple `TextField`s.
   ///
-  /// Moves the focus to the previous focusable item in the same [FocusScope].
+  /// Moves the focus to the previous focusable item in the same `FocusScope`.
   ///
   /// Android: Corresponds to Android's "IME_ACTION_PREVIOUS". The OS displays a
   /// button that represents moving backward, e.g., a left-facing arrow button.
@@ -464,7 +462,7 @@ enum TextInputAction {
   emergencyCall,
 
   /// Logical meaning: Insert a newline character in the focused text input,
-  /// e.g., [TextField].
+  /// e.g., `TextField`.
   ///
   /// Android: Corresponds to Android's "IME_ACTION_NONE". The OS displays a
   /// button that represents a new line, e.g., a carriage return button.
@@ -561,7 +559,7 @@ class TextInputConfiguration {
   /// See also:
   ///
   /// * [FlutterView], which is the view that the ID points to.
-  /// * [View], which is a widget that wraps a [FlutterView].
+  /// * `View`, which is a widget that wraps a [FlutterView].
   final int? viewId;
 
   /// The type of information for which to optimize the text input control.
@@ -949,11 +947,11 @@ TextAffinity? _toTextAffinity(String? affinity) {
 /// has the same appearance as a normal cursor (a blue vertical bar).
 ///
 /// This feature works out-of-the-box with Flutter. Support is built into
-/// [EditableText].
+/// `EditableText`.
 ///
 /// See also:
 ///
-///  * [EditableText.backgroundCursorColor], which configures the color of the
+///  * `EditableText.backgroundCursorColor`, which configures the color of the
 ///    placeholder cursor while the floating cursor is being dragged.
 enum FloatingCursorDragState {
   /// A user has just activated a floating cursor by long pressing on the
@@ -1280,7 +1278,7 @@ mixin TextSelectionDelegate {
   ///
   /// See also:
   ///
-  /// * [EditableTextState.userUpdateTextEditingValue]: an implementation that
+  /// * `EditableTextState.userUpdateTextEditingValue`: an implementation that
   ///   applies additional pre-processing to the specified [value], before
   ///   updating the text editing state.
   void userUpdateTextEditingValue(TextEditingValue value, SelectionChangedCause cause);
@@ -1321,7 +1319,7 @@ mixin TextSelectionDelegate {
   ///
   /// See also:
   ///  * [LiveText], where the availability of Live Text input can be obtained.
-  ///  * [LiveTextInputStatusNotifier], where the status of Live Text can be listened to.
+  ///  * `LiveTextInputStatusNotifier`, where the status of Live Text can be listened to.
   bool get liveTextInputEnabled => false;
 
   /// Cut current selection to [Clipboard].
@@ -1359,7 +1357,7 @@ mixin TextSelectionDelegate {
 /// See also:
 ///
 ///  * [TextInput.attach]
-///  * [EditableText], a [TextInputClient] implementation.
+///  * `EditableText`, a [TextInputClient] implementation.
 ///  * [DeltaTextInputClient], a [TextInputClient] extension that receives
 ///    granular information from the platform's text input.
 mixin TextInputClient {
@@ -1374,7 +1372,7 @@ mixin TextInputClient {
   ///
   /// See also:
   ///
-  /// * [AutofillGroup], a widget that creates an [AutofillScope] for its
+  /// * `AutofillGroup`, a widget that creates an [AutofillScope] for its
   ///   descendent autofillable [TextInputClient]s.
   AutofillScope? get currentAutofillScope;
 
@@ -1690,7 +1688,7 @@ final class TextInputStyle with Diagnosticable {
 ///
 ///  * [TextInput.attach], a method used to establish a [TextInputConnection]
 ///    between the system's text input and a [TextInputClient].
-///  * [EditableText], a [TextInputClient] that connects to and interacts with
+///  * `EditableText`, a [TextInputClient] that connects to and interacts with
 ///    the system's text input using a [TextInputConnection].
 class TextInputConnection {
   TextInputConnection._(this._client) : _id = _nextId++;
@@ -1740,7 +1738,7 @@ class TextInputConnection {
   ///
   /// See also:
   ///
-  ///  * [EditableText], a [TextInputClient] that calls this method when focused.
+  ///  * `EditableText`, a [TextInputClient] that calls this method when focused.
   void requestAutofill() {
     assert(attached);
     TextInput._instance._requestAutofill();
@@ -1987,8 +1985,8 @@ void _reportError(
 ///
 /// See also:
 ///
-///  * [TextField], a widget in which the user may enter text.
-///  * [EditableText], a [TextInputClient] that connects to [TextInput] when it
+///  * `TextField`, a widget in which the user may enter text.
+///  * `EditableText`, a [TextInputClient] that connects to [TextInput] when it
 ///    wants to take user input from the keyboard.
 class TextInput {
   TextInput._() {
@@ -2455,12 +2453,12 @@ class TextInput {
   /// input for future use if `shouldSave` is true.
   ///
   /// Typically, this method should be called when the user has finalized their
-  /// input. For example, in a [Form], it's typically done immediately before or
+  /// input. For example, in a `Form`, it's typically done immediately before or
   /// after its content is submitted.
   ///
-  /// The topmost [AutofillGroup]s also call [finishAutofillContext]
+  /// The topmost `AutofillGroup`s also call [finishAutofillContext]
   /// automatically when they are disposed. The default behavior can be
-  /// overridden in [AutofillGroup.onDisposeAction].
+  /// overridden in `AutofillGroup.onDisposeAction`.
   ///
   /// {@template flutter.services.TextInput.finishAutofillContext}
   /// An autofill context is a collection of input fields that live in the
@@ -2470,10 +2468,10 @@ class TextInput {
   /// `shouldSave` set to true.
   ///
   /// Currently, there can only be at most one autofill context at any given
-  /// time. When any input field in an [AutofillGroup] requests for autofill
-  /// (which is done automatically when an autofillable [EditableText] gains
+  /// time. When any input field in an `AutofillGroup` requests for autofill
+  /// (which is done automatically when an autofillable `EditableText` gains
   /// focus), the current autofill context will merge the content of that
-  /// [AutofillGroup] into itself. When there isn't an existing autofill context,
+  /// `AutofillGroup` into itself. When there isn't an existing autofill context,
   /// one will be created to hold the newly added input fields from the group.
   ///
   /// Once added to an autofill context, an input field will stay in the context
@@ -2496,9 +2494,9 @@ class TextInput {
   ///
   /// See also:
   ///
-  /// * [EditableText.autofillHints] for autofill save troubleshooting tips.
-  /// * [AutofillGroup.onDisposeAction], a configurable action that runs when a
-  ///   topmost [AutofillGroup] is getting disposed.
+  /// * `EditableText.autofillHints` for autofill save troubleshooting tips.
+  /// * `AutofillGroup.onDisposeAction`, a configurable action that runs when a
+  ///   topmost `AutofillGroup` is getting disposed.
   static void finishAutofillContext({bool shouldSave = true}) {
     for (final TextInputControl control in TextInput._instance._inputControls) {
       control.finishAutofillContext(shouldSave: shouldSave);
@@ -2878,9 +2876,9 @@ class _PlatformTextInputControl with TextInputControl {
 ///
 /// See also:
 ///
-///  * [ContextMenuController], which controls Flutter-drawn context menus.
-///  * [SystemContextMenu], which wraps this functionality in a widget.
-///  * [MediaQuery.maybeSupportsShowingSystemContextMenu], which indicates
+///  * `ContextMenuController`, which controls Flutter-drawn context menus.
+///  * `SystemContextMenu`, which wraps this functionality in a widget.
+///  * `MediaQuery.maybeSupportsShowingSystemContextMenu`, which indicates
 ///    whether the system context menu is supported.
 class SystemContextMenuController with SystemContextMenuClient, Diagnosticable {
   /// Creates an instance of [SystemContextMenuController].
@@ -2911,7 +2909,7 @@ class SystemContextMenuController with SystemContextMenuClient, Diagnosticable {
   /// Null if [show] has not been called.
   Rect? _lastTargetRect;
 
-  /// The [IOSSystemContextMenuItem]s that were last given to [show].
+  /// The `IOSSystemContextMenuItem`s that were last given to [show].
   ///
   /// Null if [show] has not been called.
   List<IOSSystemContextMenuItemData>? _lastItems;
@@ -2960,7 +2958,7 @@ class SystemContextMenuController with SystemContextMenuClient, Diagnosticable {
   /// Shows the system context menu anchored on the given [Rect].
   ///
   /// Currently only supported on iOS 16.0 and later. Check
-  /// [MediaQuery.maybeSupportsShowingSystemContextMenu] before calling this.
+  /// `MediaQuery.maybeSupportsShowingSystemContextMenu` before calling this.
   ///
   /// The [Rect] represents what the context menu is pointing to. For example,
   /// for some text selection, this would be the selection [Rect].
@@ -2975,7 +2973,7 @@ class SystemContextMenuController with SystemContextMenuClient, Diagnosticable {
   /// See also:
   ///
   ///  * [hide], which hides the menu shown by this method.
-  ///  * [MediaQuery.supportsShowingSystemContextMenu], which indicates whether
+  ///  * `MediaQuery.supportsShowingSystemContextMenu`, which indicates whether
   ///    this method is supported on the current platform.
   @Deprecated(
     'Use showWithItems instead. '
@@ -3017,7 +3015,7 @@ class SystemContextMenuController with SystemContextMenuClient, Diagnosticable {
   /// buttons.
   ///
   /// Currently only supported on iOS 16.0 and later. Check
-  /// [MediaQuery.maybeSupportsShowingSystemContextMenu] before calling this.
+  /// `MediaQuery.maybeSupportsShowingSystemContextMenu` before calling this.
   ///
   /// The [Rect] represents what the context menu is pointing to. For example,
   /// for some text selection, this would be the selection [Rect].
@@ -3025,8 +3023,8 @@ class SystemContextMenuController with SystemContextMenuClient, Diagnosticable {
   /// `items` specifies the buttons that appear in the menu. The buttons that
   /// appear in the menu will be exactly as given and will not automatically
   /// update based on the state of the input field. See
-  /// [SystemContextMenu.getDefaultItems] for the default items for a given
-  /// [EditableTextState].
+  /// `SystemContextMenu.getDefaultItems` for the default items for a given
+  /// `EditableTextState`.
   ///
   /// Currently this system context menu is bound to text input. Using this
   /// without an active [TextInputConnection] will be a noop.
@@ -3038,7 +3036,7 @@ class SystemContextMenuController with SystemContextMenuClient, Diagnosticable {
   /// See also:
   ///
   ///  * [hide], which hides the menu shown by this method.
-  ///  * [MediaQuery.supportsShowingSystemContextMenu], which indicates whether
+  ///  * `MediaQuery.supportsShowingSystemContextMenu`, which indicates whether
   ///    this method is supported on the current platform.
   Future<void> showWithItems(Rect targetRect, List<IOSSystemContextMenuItemData> items) {
     assert(!_isDisposed);
@@ -3105,7 +3103,7 @@ class SystemContextMenuController with SystemContextMenuClient, Diagnosticable {
   /// See also:
   ///
   ///  * [show], which shows the menu hidden by this method.
-  ///  * [MediaQuery.supportsShowingSystemContextMenu], which indicates whether
+  ///  * `MediaQuery.supportsShowingSystemContextMenu`, which indicates whether
   ///    the system context menu is supported on the current platform.
   Future<void> hide() async {
     assert(!_isDisposed);
@@ -3154,9 +3152,9 @@ class SystemContextMenuController with SystemContextMenuClient, Diagnosticable {
 ///
 ///  * [SystemContextMenuController], which is used to show the system context
 ///    menu.
-///  * [IOSSystemContextMenuItem], which performs a similar role but at the widget
+///  * `IOSSystemContextMenuItem`, which performs a similar role but at the widget
 ///    level, where the titles can be replaced with default localized values.
-///  * [ContextMenuButtonItem], which performs a similar role for Flutter-drawn
+///  * `ContextMenuButtonItem`, which performs a similar role for Flutter-drawn
 ///    context menus.
 @immutable
 sealed class IOSSystemContextMenuItemData {
@@ -3200,7 +3198,7 @@ sealed class IOSSystemContextMenuItemData {
 ///
 ///  * [SystemContextMenuController], which is used to show the system context
 ///    menu.
-///  * [IOSSystemContextMenuItemCopy], which performs a similar role but at the
+///  * `IOSSystemContextMenuItemCopy`, which performs a similar role but at the
 ///    widget level.
 final class IOSSystemContextMenuItemDataCopy extends IOSSystemContextMenuItemData {
   /// Creates an instance of [IOSSystemContextMenuItemDataCopy].
@@ -3218,7 +3216,7 @@ final class IOSSystemContextMenuItemDataCopy extends IOSSystemContextMenuItemDat
 ///
 ///  * [SystemContextMenuController], which is used to show the system context
 ///    menu.
-///  * [IOSSystemContextMenuItemCut], which performs a similar role but at the
+///  * `IOSSystemContextMenuItemCut`, which performs a similar role but at the
 ///    widget level.
 final class IOSSystemContextMenuItemDataCut extends IOSSystemContextMenuItemData {
   /// Creates an instance of [IOSSystemContextMenuItemDataCut].
@@ -3236,7 +3234,7 @@ final class IOSSystemContextMenuItemDataCut extends IOSSystemContextMenuItemData
 ///
 ///  * [SystemContextMenuController], which is used to show the system context
 ///    menu.
-///  * [IOSSystemContextMenuItemPaste], which performs a similar role but at the
+///  * `IOSSystemContextMenuItemPaste`, which performs a similar role but at the
 ///    widget level.
 final class IOSSystemContextMenuItemDataPaste extends IOSSystemContextMenuItemData {
   /// Creates an instance of [IOSSystemContextMenuItemDataPaste].
@@ -3255,7 +3253,7 @@ final class IOSSystemContextMenuItemDataPaste extends IOSSystemContextMenuItemDa
 ///
 ///  * [SystemContextMenuController], which is used to show the system context
 ///    menu.
-///  * [IOSSystemContextMenuItemSelectAll], which performs a similar role but at
+///  * `IOSSystemContextMenuItemSelectAll`, which performs a similar role but at
 ///    the widget level.
 final class IOSSystemContextMenuItemDataSelectAll extends IOSSystemContextMenuItemData {
   /// Creates an instance of [IOSSystemContextMenuItemDataSelectAll].
@@ -3268,7 +3266,7 @@ final class IOSSystemContextMenuItemDataSelectAll extends IOSSystemContextMenuIt
 /// An [IOSSystemContextMenuItemData] for the system's built-in look up
 /// button.
 ///
-/// Must specify a [title], typically [WidgetsLocalizations.lookUpButtonLabel].
+/// Must specify a [title], typically `WidgetsLocalizations.lookUpButtonLabel`.
 ///
 /// The action is handled by the platform.
 ///
@@ -3276,7 +3274,7 @@ final class IOSSystemContextMenuItemDataSelectAll extends IOSSystemContextMenuIt
 ///
 ///  * [SystemContextMenuController], which is used to show the system context
 ///    menu.
-///  * [IOSSystemContextMenuItemLookUp], which performs a similar role but at the
+///  * `IOSSystemContextMenuItemLookUp`, which performs a similar role but at the
 ///    widget level, where the title can be replaced with a default localized
 ///    value.
 final class IOSSystemContextMenuItemDataLookUp extends IOSSystemContextMenuItemData
@@ -3301,7 +3299,7 @@ final class IOSSystemContextMenuItemDataLookUp extends IOSSystemContextMenuItemD
 /// button.
 ///
 /// Must specify a [title], typically
-/// [WidgetsLocalizations.searchWebButtonLabel].
+/// `WidgetsLocalizations.searchWebButtonLabel`.
 ///
 /// The action is handled by the platform.
 ///
@@ -3309,7 +3307,7 @@ final class IOSSystemContextMenuItemDataLookUp extends IOSSystemContextMenuItemD
 ///
 ///  * [SystemContextMenuController], which is used to show the system context
 ///    menu.
-///  * [IOSSystemContextMenuItemSearchWeb], which performs a similar role but at
+///  * `IOSSystemContextMenuItemSearchWeb`, which performs a similar role but at
 ///    the widget level, where the title can be replaced with a default localized
 ///    value.
 final class IOSSystemContextMenuItemDataSearchWeb extends IOSSystemContextMenuItemData
@@ -3333,7 +3331,7 @@ final class IOSSystemContextMenuItemDataSearchWeb extends IOSSystemContextMenuIt
 /// An [IOSSystemContextMenuItemData] for the system's built-in share button.
 ///
 /// Must specify a [title], typically
-/// [WidgetsLocalizations.shareButtonLabel].
+/// `WidgetsLocalizations.shareButtonLabel`.
 ///
 /// The action is handled by the platform.
 ///
@@ -3341,7 +3339,7 @@ final class IOSSystemContextMenuItemDataSearchWeb extends IOSSystemContextMenuIt
 ///
 ///  * [SystemContextMenuController], which is used to show the system context
 ///    menu.
-///  * [IOSSystemContextMenuItemShare], which performs a similar role but at
+///  * `IOSSystemContextMenuItemShare`, which performs a similar role but at
 ///    the widget level, where the title can be replaced with a default
 ///    localized value.
 final class IOSSystemContextMenuItemDataShare extends IOSSystemContextMenuItemData
@@ -3374,7 +3372,7 @@ final class IOSSystemContextMenuItemDataShare extends IOSSystemContextMenuItemDa
 ///
 /// See also:
 ///
-///  * [IOSSystemContextMenuItemLiveText], which performs a similar role but at the
+///  * `IOSSystemContextMenuItemLiveText`, which performs a similar role but at the
 ///    widget level.
 ///  * https://github.com/flutter/flutter/issues/169781
 final class IOSSystemContextMenuItemDataLiveText extends IOSSystemContextMenuItemData {
@@ -3395,7 +3393,7 @@ final class IOSSystemContextMenuItemDataLiveText extends IOSSystemContextMenuIte
 ///
 ///  * [SystemContextMenuController], which is used to show the system context
 ///    menu.
-///  * [IOSSystemContextMenuItemCustom], which performs a similar role but at the
+///  * `IOSSystemContextMenuItemCustom`, which performs a similar role but at the
 ///    widget level.
 final class IOSSystemContextMenuItemDataCustom extends IOSSystemContextMenuItemData
     with Diagnosticable {

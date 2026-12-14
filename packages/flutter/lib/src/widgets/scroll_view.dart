@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/widgets.dart';
 /// @docImport 'package:flutter_test/flutter_test.dart';
 library;
@@ -313,8 +311,8 @@ abstract class ScrollView extends StatelessWidget {
   /// [GrowthDirection.reverse].
   ///
   /// {@tool dartpad}
-  /// This sample shows a [CustomScrollView], with [Radio] buttons in the
-  /// [AppBar.bottom] that change the [AxisDirection] to illustrate different
+  /// This sample shows a [CustomScrollView], with `Radio` buttons in the
+  /// `AppBar.bottom` that change the [AxisDirection] to illustrate different
   /// configurations. The [CustomScrollView.anchor] and [CustomScrollView.center]
   /// properties are also set to have the 0 scroll offset positioned in the middle
   /// of the viewport, with [GrowthDirection.forward] and [GrowthDirection.reverse]
@@ -346,8 +344,8 @@ abstract class ScrollView extends StatelessWidget {
   ///
   /// <callout-box>
   ///
-  /// This sample shows a [CustomScrollView], with [Radio] buttons in the
-  /// [AppBar.bottom] that change the [AxisDirection] to illustrate different
+  /// This sample shows a [CustomScrollView], with `Radio` buttons in the
+  /// `AppBar.bottom` that change the [AxisDirection] to illustrate different
   /// configurations. The [CustomScrollView.anchor] and [CustomScrollView.center]
   /// properties are also set to have the 0 scroll offset positioned in the middle
   /// of the viewport, with [GrowthDirection.forward] and [GrowthDirection.reverse]
@@ -604,7 +602,7 @@ abstract class ScrollView extends StatelessWidget {
 /// represent lists, grids, and expanding headers. Widgets that use the box
 /// layout model can be included using a [SliverToBoxAdapter]. For example, to
 /// create a scroll view that contains an expanding app bar followed by a list
-/// and a grid, use a list of three slivers: [SliverAppBar], [SliverList], and
+/// and a grid, use a list of three slivers: `SliverAppBar`, [SliverList], and
 /// [SliverGrid].
 ///
 /// [Widget]s in these [slivers] must produce [RenderSliver] objects.
@@ -721,7 +719,7 @@ abstract class ScrollView extends StatelessWidget {
 ///  * [SliverGrid], which is a sliver that displays a 2D array of children.
 ///  * [SliverPadding], which is a sliver that adds blank space around another
 ///    sliver.
-///  * [SliverAppBar], which is a sliver that displays a header that can expand
+///  * `SliverAppBar`, which is a sliver that displays a header that can expand
 ///    and float as the scroll view scrolls.
 ///  * [ScrollNotification] and [NotificationListener], which can be used to watch
 ///    the scroll position without using a [ScrollController].
@@ -804,7 +802,7 @@ class CustomScrollView extends ScrollView {
   /// * [SliverFillViewport], a widget that lays a list of boxes out, each
   ///   being sized to fit the whole viewport.
   /// * [SliverPersistentHeader], a sliver that implements pinned and floating
-  ///   headers, e.g. used to implement [SliverAppBar].
+  ///   headers, e.g. used to implement `SliverAppBar`.
   /// * [SliverToBoxAdapter], a sliver that wraps a box widget.
   ///
   /// Examples of sliver variants of common box widgets include:
@@ -838,7 +836,7 @@ class CustomScrollView extends ScrollView {
   /// Typically, the simplest way to combine boxes into a sliver environment is
   /// to use a [SliverList] (maybe using a [ListView], which is a convenient
   /// combination of a [CustomScrollView] and a [SliverList]). In rare cases,
-  /// e.g. if a single [Divider] widget is needed between two [SliverGrid]s,
+  /// e.g. if a single `Divider` widget is needed between two [SliverGrid]s,
   /// a [SliverToBoxAdapter] can be used to wrap the box widgets.
   ///
   /// ## Performance considerations
@@ -864,11 +862,11 @@ class CustomScrollView extends ScrollView {
 /// A [ScrollView] that uses a single child layout model.
 ///
 /// {@template flutter.widgets.BoxScroll.scrollBehaviour}
-/// [ScrollView]s are often decorated with [Scrollbar]s and overscroll indicators,
+/// [ScrollView]s are often decorated with `Scrollbar`s and overscroll indicators,
 /// which are managed by the inherited [ScrollBehavior]. Placing a
 /// [ScrollConfiguration] above a ScrollView can modify these behaviors for that
 /// ScrollView, or can be managed app-wide by providing a ScrollBehavior to
-/// [MaterialApp.scrollBehavior] or [CupertinoApp.scrollBehavior].
+/// `MaterialApp.scrollBehavior` or `CupertinoApp.scrollBehavior`.
 /// {@endtemplate}
 ///
 /// See also:
@@ -1068,7 +1066,7 @@ abstract class BoxScrollView extends ScrollView {
 ///
 /// {@tool snippet}
 /// This example continues to build from our the previous ones, creating a
-/// similar list using [ListView.separated]. Here, a [Divider] is used as a
+/// similar list using [ListView.separated]. Here, a `Divider` is used as a
 /// separator.
 ///
 /// ![A ListView of 3 amber colored containers with sample text and a Divider
@@ -1166,7 +1164,7 @@ abstract class BoxScrollView extends ScrollView {
 ///
 /// If [ListView] is no longer sufficient, for example because the scroll view
 /// is to have both a list and a grid, or because the list is to be combined
-/// with a [SliverAppBar], etc, it is straight-forward to port code from using
+/// with a `SliverAppBar`, etc, it is straight-forward to port code from using
 /// [ListView] to using [CustomScrollView] directly.
 ///
 /// The [key], [scrollDirection], [reverse], [controller], [primary], [physics],
@@ -1195,7 +1193,7 @@ abstract class BoxScrollView extends ScrollView {
 /// [SliverSafeArea]s.
 ///
 /// Once code has been ported to use [CustomScrollView], other slivers, such as
-/// [SliverGrid] or [SliverAppBar], can be put in the [CustomScrollView.slivers]
+/// [SliverGrid] or `SliverAppBar`, can be put in the [CustomScrollView.slivers]
 /// list.
 ///
 /// {@tool snippet}
@@ -1272,11 +1270,11 @@ abstract class BoxScrollView extends ScrollView {
 ///
 /// [ListView] has no built-in notion of a selected item or items. For a small
 /// example of how a caller might wire up basic item selection, see
-/// [ListTile.selected].
+/// `ListTile.selected`.
 ///
 /// {@tool dartpad}
-/// This example shows a custom implementation of [ListTile] selection in a [ListView] or [GridView].
-/// Long press any [ListTile] to enable selection mode.
+/// This example shows a custom implementation of `ListTile` selection in a [ListView] or [GridView].
+/// Long press any `ListTile` to enable selection mode.
 ///
 /// ** See code in examples/api/lib/widgets/scroll_view/list_view.0.dart **
 /// {@end-tool}
@@ -1445,7 +1443,7 @@ class ListView extends BoxScrollView {
   /// will stop calling `itemBuilder`, even if it has yet to reach `itemCount`.
   /// By returning `null`, the [ScrollPosition.maxScrollExtent] will not be accurate
   /// unless the user has reached the end of the [ScrollView]. This can also cause the
-  /// [Scrollbar] to grow as the user scrolls.
+  /// `Scrollbar` to grow as the user scrolls.
   ///
   /// For more accurate [ScrollMetrics], consider specifying `itemCount`.
   /// {@endtemplate}
@@ -1556,8 +1554,8 @@ class ListView extends BoxScrollView {
   ///
   /// {@tool snippet}
   ///
-  /// This example shows how to create [ListView] whose [ListTile] list items
-  /// are separated by [Divider]s.
+  /// This example shows how to create [ListView] whose `ListTile` list items
+  /// are separated by `Divider`s.
   ///
   /// ```dart
   /// ListView.separated(
@@ -1848,7 +1846,7 @@ class ListView extends BoxScrollView {
 ///
 /// If [GridView] is no longer sufficient, for example because the scroll view
 /// is to have both a grid and a list, or because the grid is to be combined
-/// with a [SliverAppBar], etc, it is straight-forward to port code from using
+/// with a `SliverAppBar`, etc, it is straight-forward to port code from using
 /// [GridView] to using [CustomScrollView] directly.
 ///
 /// The [key], [scrollDirection], [reverse], [controller], [primary], [physics],
@@ -1879,7 +1877,7 @@ class ListView extends BoxScrollView {
 /// the [SliverGrid] instead be a child of the [SliverPadding].
 ///
 /// Once code has been ported to use [CustomScrollView], other slivers, such as
-/// [SliverList] or [SliverAppBar], can be put in the [CustomScrollView.slivers]
+/// [SliverList] or `SliverAppBar`, can be put in the [CustomScrollView.slivers]
 /// list.
 ///
 /// {@macro flutter.widgets.ScrollView.PageStorage}
@@ -1995,7 +1993,7 @@ class ListView extends BoxScrollView {
 /// This example shows a custom implementation of selection in list and grid views.
 /// Use the button in the top right (possibly hidden under the DEBUG banner) to toggle between
 /// [ListView] and [GridView].
-/// Long press any [ListTile] or [GridTile] to enable selection mode.
+/// Long press any `ListTile` or `GridTile` to enable selection mode.
 ///
 /// ** See code in examples/api/lib/widgets/scroll_view/list_view.0.dart **
 /// {@end-tool}

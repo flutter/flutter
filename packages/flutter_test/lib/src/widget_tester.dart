@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 /// @docImport 'package:fake_async/fake_async.dart';
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:matcher/matcher.dart';
 /// @docImport 'package:test_api/hooks.dart';
 library;
@@ -1108,7 +1107,7 @@ class WidgetTester extends WidgetController implements HitTestDispatcher, Ticker
   /// Returns the TestTextInput singleton.
   ///
   /// Typical app tests will not need to use this value. To add text to widgets
-  /// like [TextField] or [TextFormField], call [enterText].
+  /// like `TextField` or `TextFormField`, call [enterText].
   ///
   /// Some of the properties and methods on this value are only valid if the
   /// binding's [TestWidgetsFlutterBinding.registerTestTextInput] flag is set to
@@ -1126,8 +1125,8 @@ class WidgetTester extends WidgetController implements HitTestDispatcher, Ticker
   /// an [EditableText] descendant. For example `find.byType(TextField)`
   /// or `find.byType(TextFormField)`, or `find.byType(EditableText)`.
   ///
-  /// Tests that just need to add text to widgets like [TextField]
-  /// or [TextFormField] only need to call [enterText].
+  /// Tests that just need to add text to widgets like `TextField`
+  /// or `TextFormField` only need to call [enterText].
   Future<void> showKeyboard(FinderBase<Element> finder) async {
     var skipOffstage = true;
     if (finder is Finder) {

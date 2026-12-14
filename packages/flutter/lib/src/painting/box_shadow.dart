@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter_test/flutter_test.dart';
 library;
 
@@ -24,8 +23,8 @@ import 'debug.dart';
 /// See also:
 ///
 ///  * [Canvas.drawShadow], which is a more efficient way to draw shadows.
-///  * [PhysicalModel], a widget for showing shadows.
-///  * [kElevationToShadow], for some predefined shadows used in Material
+///  * `PhysicalModel`, a widget for showing shadows.
+///  * `kElevationToShadow`, for some predefined shadows used in Material
 ///    Design.
 ///  * [Shadow], which is the parent class that lacks [spreadRadius].
 @immutable

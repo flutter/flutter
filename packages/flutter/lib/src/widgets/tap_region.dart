@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'app.dart';
 /// @docImport 'gesture_detector.dart';
 library;
@@ -118,7 +115,7 @@ abstract class TapRegionRegistry {
 /// around the entire app. If the entire app isn't covered, then taps outside of
 /// the [TapRegionSurface] will be ignored and no [TapRegion.onTapOutside] or
 /// [TapRegion.onTapUpOutside] calls will be made for those events. The
-/// [WidgetsApp], [MaterialApp] and [CupertinoApp] automatically include a
+/// [WidgetsApp], `MaterialApp` and `CupertinoApp` automatically include a
 /// [TapRegionSurface] around their entire app.
 ///
 /// [TapRegionSurface] does not participate in the [gesture
@@ -182,8 +179,8 @@ typedef _ClassifiedTapRegions = ({
 /// typically around the entire app. If the entire app isn't covered, then taps
 /// outside of the [RenderTapRegionSurface] will be ignored and no
 /// [RenderTapRegion.onTapOutside] or [RenderTapRegion.onTapUpOutside] calls
-/// will be made for those events. The [WidgetsApp], [MaterialApp] and
-/// [CupertinoApp] automatically include a [RenderTapRegionSurface] around the
+/// will be made for those events. The [WidgetsApp], `MaterialApp` and
+/// `CupertinoApp` automatically include a [RenderTapRegionSurface] around the
 /// entire app.
 ///
 /// [RenderTapRegionSurface] does not participate in the [gesture
@@ -446,7 +443,7 @@ class _DummyTapRecognizer extends GestureArenaMember {
 ///
 /// If there is no [TapRegionSurface] ancestor, [TapRegion] will do nothing.
 ///
-/// [TapRegion] is aware of the [Route]s in the [Navigator], so that [onTapOutside]
+/// [TapRegion] is aware of the `Route`s in the `Navigator`, so that [onTapOutside]
 /// or [onTapUpOutside] isn't called after the user navigates to a different page.
 ///
 /// {@tool dartpad}
@@ -809,8 +806,8 @@ class RenderTapRegion extends RenderProxyBoxWithHitTestBehavior {
 }
 
 /// A [TapRegion] that adds its children to the tap region group for widgets
-/// based on the [EditableText] text editing widget, such as [TextField] and
-/// [CupertinoTextField].
+/// based on the [EditableText] text editing widget, such as `TextField` and
+/// `CupertinoTextField`.
 ///
 /// Widgets that are wrapped with a [TextFieldTapRegion] are considered to be
 /// part of a text field for purposes of unfocus behavior. So, when the user

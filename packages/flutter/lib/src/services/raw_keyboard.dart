@@ -2,10 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -307,8 +303,8 @@ abstract class RawKeyEventData with Diagnosticable {
   /// If you are looking for the character produced by a key event, use
   /// [RawKeyEvent.character] instead.
   ///
-  /// If you are composing text strings, use the [TextField] or
-  /// [CupertinoTextField] widgets, since those automatically handle many of the
+  /// If you are composing text strings, use the `TextField` or
+  /// `CupertinoTextField` widgets, since those automatically handle many of the
   /// complexities of managing keyboard input, like showing a soft keyboard or
   /// interacting with an input method editor (IME).
   /// {@endtemplate}
@@ -337,7 +333,7 @@ abstract class RawKeyEventData with Diagnosticable {
 ///
 /// This type of event has been deprecated, and will be removed at a future
 /// date. Instead of using this, use the [KeyEvent] class instead, which means
-/// you will use [Focus.onKeyEvent], [HardwareKeyboard] and [KeyboardListener]
+/// you will use `Focus.onKeyEvent`, [HardwareKeyboard] and `KeyboardListener`
 /// to get these events instead of the raw key event equivalents.
 ///
 /// Raw key events pass through as much information as possible from the
@@ -360,7 +356,7 @@ abstract class RawKeyEventData with Diagnosticable {
 /// * [RawKeyUpEvent], a specialization for events representing the user
 ///   releasing a key.
 /// * [RawKeyboard], which uses this interface to expose key data.
-/// * [RawKeyboardListener], a widget that listens for raw key events.
+/// * `RawKeyboardListener`, a widget that listens for raw key events.
 @Deprecated(
   'Use KeyEvent instead. '
   'This feature was deprecated after v3.18.0-2.0.pre.',
@@ -612,8 +608,8 @@ abstract class RawKeyEvent with Diagnosticable {
   /// If you are looking for the character produced by a key event, use
   /// [RawKeyEvent.character] instead.
   ///
-  /// If you are collecting text strings, use the [TextField] or
-  /// [CupertinoTextField] widgets, since those automatically handle many of the
+  /// If you are collecting text strings, use the `TextField` or
+  /// `CupertinoTextField` widgets, since those automatically handle many of the
   /// complexities of managing keyboard input, like showing a soft keyboard or
   /// interacting with an input method editor (IME).
   /// {@endtemplate}
@@ -635,7 +631,7 @@ abstract class RawKeyEvent with Diagnosticable {
   ///
   /// The [character] doesn't take into account edits by an input method editor
   /// (IME), or manage the visibility of the soft keyboard on touch devices. For
-  /// composing text, use the [TextField] or [CupertinoTextField] widgets, since
+  /// composing text, use the `TextField` or `CupertinoTextField` widgets, since
   /// those automatically handle many of the complexities of managing keyboard
   /// input.
   final String? character;
@@ -753,7 +749,7 @@ typedef RawKeyEventHandler = bool Function(RawKeyEvent event);
 ///
 ///  * [RawKeyDownEvent] and [RawKeyUpEvent], the classes used to describe
 ///    specific raw key events.
-///  * [RawKeyboardListener], a widget that listens for raw key events.
+///  * `RawKeyboardListener`, a widget that listens for raw key events.
 ///  * [SystemChannels.keyEvent], the low-level channel used for receiving events
 ///    from the system.
 ///  * [HardwareKeyboard], the recommended replacement.
@@ -784,8 +780,8 @@ class RawKeyboard {
   /// listeners are assumed to not handle the key event. These events will also
   /// be distributed to other listeners, and to the [keyEventHandler].
   ///
-  /// Most applications prefer to use the focus system (see [Focus] and
-  /// [FocusManager]) to receive key events to the focused control instead of
+  /// Most applications prefer to use the focus system (see `Focus` and
+  /// `FocusManager`) to receive key events to the focused control instead of
   /// this kind of passive listener.
   ///
   /// Listeners can be removed with [removeListener].
@@ -809,7 +805,7 @@ class RawKeyboard {
   /// [KeyEventManager.keyMessageHandler] to set custom global key event
   /// handler. Setting [keyEventHandler] will cause
   /// [KeyEventManager.keyMessageHandler] to be set with a converted handler.
-  /// If [KeyEventManager.keyMessageHandler] is set by [FocusManager] (the most
+  /// If [KeyEventManager.keyMessageHandler] is set by `FocusManager` (the most
   /// common situation), then the exact value of [keyEventHandler] is a dummy
   /// callback and must not be invoked.
   RawKeyEventHandler? get keyEventHandler {

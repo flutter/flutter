@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'package:flutter/rendering.dart';
 
 import 'framework.dart';
@@ -45,8 +42,8 @@ class SizeChangedLayoutNotification extends LayoutChangedNotification {
 /// To listen for the notification dispatched by this widget, use a
 /// [NotificationListener<SizeChangedLayoutNotification>].
 ///
-/// The [Material] class listens for [LayoutChangedNotification]s, including
-/// [SizeChangedLayoutNotification]s, to repaint [InkResponse] and [InkWell] ink
+/// The `Material` class listens for [LayoutChangedNotification]s, including
+/// [SizeChangedLayoutNotification]s, to repaint `InkResponse` and `InkWell` ink
 /// effects. When a widget is likely to change size, wrapping it in a
 /// [SizeChangedLayoutNotifier] will cause the ink effects to correctly repaint
 /// when the child changes size.

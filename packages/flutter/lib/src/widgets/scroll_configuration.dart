@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'list_wheel_scroll_view.dart';
 /// @docImport 'page_view.dart';
 /// @docImport 'scroll_position.dart';
@@ -58,7 +56,7 @@ enum AndroidOverscrollIndicator {
 /// default [ScrollPhysics] for [Scrollable]s that inherit this [ScrollConfiguration].
 /// Overriding [ScrollBehavior.buildOverscrollIndicator] can be used to add or change
 /// the default [GlowingOverscrollIndicator] decoration, while
-/// [ScrollBehavior.buildScrollbar] can be changed to modify the default [Scrollbar].
+/// [ScrollBehavior.buildScrollbar] can be changed to modify the default `Scrollbar`.
 ///
 /// When looking to easily toggle the default decorations, you can use
 /// [ScrollBehavior.copyWith] instead of creating your own [ScrollBehavior] class.

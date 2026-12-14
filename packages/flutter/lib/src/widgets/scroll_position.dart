@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'page_view.dart';
 /// @docImport 'scroll_controller.dart';
 /// @docImport 'scroll_notification_observer.dart';
@@ -95,7 +93,7 @@ enum ScrollPositionAlignmentPolicy {
 /// {@tool dartpad}
 /// This sample shows the difference between using a [ScrollController] or a
 /// [NotificationListener] of type [ScrollNotification] to listen to scrolling
-/// activities. Toggling the [Radio] button switches between the two.
+/// activities. Toggling the `Radio` button switches between the two.
 /// Using a [ScrollNotification] will provide details about the scrolling
 /// activity, along with the metrics of the [ScrollPosition], but not the scroll
 /// position object itself. By listening with a [ScrollController], the position
@@ -124,7 +122,7 @@ enum ScrollPositionAlignmentPolicy {
 /// {@tool dartpad}
 /// This sample shows how to apply a listener to the
 /// [ScrollPosition.isScrollingNotifier] using [ScrollController.onAttach].
-/// This is used to change the [AppBar]'s color when scrolling is occurring.
+/// This is used to change the `AppBar`'s color when scrolling is occurring.
 ///
 /// ** See code in examples/api/lib/widgets/scroll_position/scroll_controller_on_attach.0.dart **
 /// {@end-tool}
@@ -138,8 +136,8 @@ enum ScrollPositionAlignmentPolicy {
 ///
 /// When needing to access scrolling information from a context that is not an
 /// ancestor of the scrolling widget, use [ScrollNotificationObserver]. This is
-/// used by [AppBar] to create the scrolled under effect. Since [Scaffold.appBar]
-/// is a separate subtree from the [Scaffold.body], scroll notifications would
+/// used by `AppBar` to create the scrolled under effect. Since `Scaffold.appBar`
+/// is a separate subtree from the `Scaffold.body`, scroll notifications would
 /// not bubble up to the app bar. Use
 /// [ScrollNotificationObserverState.addListener] to listen to scroll
 /// notifications happening outside of the current context.
@@ -503,7 +501,7 @@ abstract class ScrollPosition extends ViewportOffset with ScrollMetrics {
   /// The stored value will be used by [restoreScrollOffset] when the
   /// [ScrollPosition] is recreated, in the case of the [Scrollable] being
   /// disposed then recreated in the same session. This might happen, for
-  /// instance, if a [ListView] is on one of the pages inside a [TabBarView],
+  /// instance, if a [ListView] is on one of the pages inside a `TabBarView`,
   /// and that page is displayed, then hidden, then displayed again.
   ///
   /// The default implementation writes the [pixels] using the nearest
@@ -521,7 +519,7 @@ abstract class ScrollPosition extends ViewportOffset with ScrollMetrics {
   /// The value is stored by [saveScrollOffset] when the scroll position
   /// changes, so that it can be restored in the case of the [Scrollable] being
   /// disposed then recreated in the same session. This might happen, for
-  /// instance, if a [ListView] is on one of the pages inside a [TabBarView],
+  /// instance, if a [ListView] is on one of the pages inside a `TabBarView`,
   /// and that page is displayed, then hidden, then displayed again.
   ///
   /// The default implementation reads the value from the nearest [PageStorage]

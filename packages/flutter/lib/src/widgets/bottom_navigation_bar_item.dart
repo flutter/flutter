@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'icon.dart';
 /// @docImport 'icon_theme.dart';
 /// @docImport 'image_icon.dart';
@@ -15,22 +12,22 @@ import 'dart:ui' show Color;
 
 import 'framework.dart';
 
-/// An interactive button within either material's [BottomNavigationBar]
-/// or the iOS themed [CupertinoTabBar] with an icon and title.
+/// An interactive button within either material's `BottomNavigationBar`
+/// or the iOS themed `CupertinoTabBar` with an icon and title.
 ///
 /// This class is rarely used in isolation. It is typically embedded in one of
 /// the bottom navigation widgets above.
 ///
 /// See also:
 ///
-///  * [BottomNavigationBar]
+///  * `BottomNavigationBar`
 ///  * <https://material.io/design/components/bottom-navigation.html>
-///  * [CupertinoTabBar]
+///  * `CupertinoTabBar`
 ///  * <https://developer.apple.com/design/human-interface-guidelines/tab-bars/>
 class BottomNavigationBarItem {
-  /// Creates an item that is used with [BottomNavigationBar.items].
+  /// Creates an item that is used with `BottomNavigationBar.items`.
   ///
-  /// The argument [icon] should not be null and the argument [label] should not be null when used in a Material Design's [BottomNavigationBar].
+  /// The argument [icon] should not be null and the argument [label] should not be null when used in a Material Design's `BottomNavigationBar`.
   const BottomNavigationBarItem({
     this.key,
     required this.icon,
@@ -59,13 +56,13 @@ class BottomNavigationBarItem {
   /// not selected.
   ///
   /// To make the bottom navigation bar more accessible, consider choosing an
-  /// icon with a stroked and filled version, such as [Icons.cloud] and
-  /// [Icons.cloud_queue]. [icon] should be set to the stroked version and
+  /// icon with a stroked and filled version, such as `Icons.cloud` and
+  /// `Icons.cloud_queue`. [icon] should be set to the stroked version and
   /// [activeIcon] to the filled version.
   ///
   /// If a particular icon doesn't have a stroked or filled version, then don't
   /// pair unrelated icons. Instead, make sure to use a
-  /// [BottomNavigationBarType.shifting].
+  /// `BottomNavigationBarType.shifting`.
   final Widget icon;
 
   /// An alternative icon displayed when this bottom navigation item is
@@ -84,14 +81,14 @@ class BottomNavigationBarItem {
   /// This will be used to create a [Text] widget to put in the bottom navigation bar.
   final String? label;
 
-  /// The color of the background radial animation for material [BottomNavigationBar].
+  /// The color of the background radial animation for material `BottomNavigationBar`.
   ///
-  /// If the navigation bar's type is [BottomNavigationBarType.shifting], then
+  /// If the navigation bar's type is `BottomNavigationBarType.shifting`, then
   /// the entire bar is flooded with the [backgroundColor] when this item is
-  /// tapped. This will override [BottomNavigationBar.backgroundColor].
+  /// tapped. This will override `BottomNavigationBar.backgroundColor`.
   ///
-  /// Not used for [CupertinoTabBar]. Control the invariant bar color directly
-  /// via [CupertinoTabBar.backgroundColor].
+  /// Not used for `CupertinoTabBar`. Control the invariant bar color directly
+  /// via `CupertinoTabBar.backgroundColor`.
   ///
   /// See also:
   ///
@@ -99,9 +96,9 @@ class BottomNavigationBarItem {
   ///    the icons themselves.
   final Color? backgroundColor;
 
-  /// The text to display in the [Tooltip] for this [BottomNavigationBarItem].
+  /// The text to display in the `Tooltip` for this [BottomNavigationBarItem].
   ///
-  /// A [Tooltip] will only appear on this item if [tooltip] is set to a non-empty string.
+  /// A `Tooltip` will only appear on this item if [tooltip] is set to a non-empty string.
   ///
   /// Defaults to null, in which case the tooltip is not shown.
   final String? tooltip;

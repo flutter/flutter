@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'box_decoration.dart';
 library;
 
@@ -19,7 +17,7 @@ import 'edge_insets.dart';
 
 /// The shape to use when rendering a [Border] or [BoxDecoration].
 ///
-/// Consider using [ShapeBorder] subclasses directly (with [ShapeDecoration]),
+/// Consider using [ShapeBorder] subclasses directly (with `ShapeDecoration`),
 /// instead of using [BoxShape] and [Border], if the shapes will need to be
 /// interpolated or animated. The [Border] class cannot interpolate between
 /// different shapes.
@@ -32,7 +30,7 @@ enum BoxShape {
   ///
   /// See also:
   ///
-  ///  * [RoundedRectangleBorder], the equivalent [ShapeBorder].
+  ///  * `RoundedRectangleBorder`, the equivalent [ShapeBorder].
   rectangle,
 
   /// A circle centered in the middle of the box into which the [Border] or
@@ -42,7 +40,7 @@ enum BoxShape {
   ///
   /// See also:
   ///
-  ///  * [CircleBorder], the equivalent [ShapeBorder].
+  ///  * `CircleBorder`, the equivalent [ShapeBorder].
   circle,
 
   // Don't add more, instead create a new ShapeBorder.
@@ -61,8 +59,8 @@ enum BoxShape {
 /// See also:
 ///
 ///  * [BorderSide], which is used to describe each side of the box.
-///  * [RoundedRectangleBorder], another way of describing a box's border.
-///  * [CircleBorder], another way of describing a circle border.
+///  * `RoundedRectangleBorder`, another way of describing a box's border.
+///  * `CircleBorder`, another way of describing a circle border.
 ///  * [BoxDecoration], which uses a [BoxBorder] to describe its borders.
 abstract class BoxBorder extends ShapeBorder {
   /// Abstract const constructor. This constructor enables subclasses to provide
@@ -127,7 +125,7 @@ abstract class BoxBorder extends ShapeBorder {
   /// A uniform border by definition has no text direction dependency and
   /// therefore could be expressed as a [Border], even if it is currently a
   /// [BorderDirectional]. A uniform border can also be expressed as a
-  /// [RoundedRectangleBorder].
+  /// `RoundedRectangleBorder`.
   bool get isUniform;
 
   // We override this to tighten the return value, so that callers can assume
@@ -420,8 +418,8 @@ abstract class BoxBorder extends ShapeBorder {
 ///
 ///  * [BoxDecoration], which uses this class to describe its edge decoration.
 ///  * [BorderSide], which is used to describe each side of the box.
-///  * [Theme], from the material layer, which can be queried to obtain appropriate colors
-///    to use for borders in a [MaterialApp], as shown in the "divider" sample above.
+///  * `Theme`, from the material layer, which can be queried to obtain appropriate colors
+///    to use for borders in a `MaterialApp`, as shown in the "divider" sample above.
 ///  * [paint], which explains the behavior of [BoxDecoration] parameters.
 ///  * <https://pub.dev/packages/non_uniform_border>, a package that implements
 ///    a Non-Uniform Border on ShapeBorder, which is used by Material Design
@@ -789,8 +787,8 @@ class Border extends BoxBorder {
 ///
 ///  * [BoxDecoration], which uses this class to describe its edge decoration.
 ///  * [BorderSide], which is used to describe each side of the box.
-///  * [Theme], from the material layer, which can be queried to obtain appropriate colors
-///    to use for borders in a [MaterialApp], as shown in the "divider" sample above.
+///  * `Theme`, from the material layer, which can be queried to obtain appropriate colors
+///    to use for borders in a `MaterialApp`, as shown in the "divider" sample above.
 ///  * <https://pub.dev/packages/non_uniform_border>, a package that implements
 ///    a Non-Uniform Border on ShapeBorder, which is used by Material Design
 ///    buttons and other widgets, under the "shape" field.

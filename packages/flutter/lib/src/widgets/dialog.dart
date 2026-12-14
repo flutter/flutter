@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'basic.dart';
 import 'debug.dart';
 import 'framework.dart';
@@ -28,7 +25,7 @@ typedef RawDialogRouteBuilder<T> = Route<T> Function(BuildContext context, Widge
 /// The parameter `builder` builds the content of the dialog.
 ///
 /// {@template flutter.widgets.showRawDialog.context}
-/// The `context` argument is used to look up the [Navigator] and [Theme] for
+/// The `context` argument is used to look up the [Navigator] and `Theme` for
 /// the dialog. It is only used when the method is called. Its corresponding
 /// widget can be safely removed from the tree before the dialog is closed.
 /// {@endtemplate}

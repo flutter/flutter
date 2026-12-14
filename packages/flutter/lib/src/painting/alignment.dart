@@ -2,10 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:ui' as ui show lerpDouble;
 
 import 'package:flutter/foundation.dart';
@@ -304,7 +300,7 @@ abstract class AlignmentGeometry {
 /// A variety of widgets use [Alignment] in their configuration, most
 /// notably:
 ///
-///  * [Align] positions a child according to an [Alignment].
+///  * `Align` positions a child according to an [Alignment].
 ///
 /// See also:
 ///
@@ -734,11 +730,11 @@ class _MixedAlignment extends AlignmentGeometry {
 ///
 /// See also:
 ///
-///  * [TextField.textAlignVertical], which is passed on to the [InputDecorator].
-///  * [CupertinoTextField.textAlignVertical], which behaves in the same way as
+///  * `TextField.textAlignVertical`, which is passed on to the `InputDecorator`.
+///  * `CupertinoTextField.textAlignVertical`, which behaves in the same way as
 ///    the parameter in TextField.
-///  * [InputDecorator.textAlignVertical], which defines the alignment of
-///    prefix, input, and suffix within an [InputDecorator].
+///  * `InputDecorator.textAlignVertical`, which defines the alignment of
+///    prefix, input, and suffix within an `InputDecorator`.
 class TextAlignVertical {
   /// Creates a TextAlignVertical from any y value between -1.0 and 1.0.
   const TextAlignVertical({required this.y}) : assert(y >= -1.0 && y <= 1.0);

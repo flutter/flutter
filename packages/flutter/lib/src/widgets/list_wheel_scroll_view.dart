@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'scroll_view.dart';
 /// @docImport 'viewport.dart';
 library;
@@ -739,7 +737,7 @@ class ListWheelScrollView extends StatefulWidget {
   /// {@macro flutter.widgets.scrollable.scrollBehavior}
   ///
   /// The [ScrollBehavior] of the inherited [ScrollConfiguration] will be
-  /// modified by default to not apply a [Scrollbar].
+  /// modified by default to not apply a `Scrollbar`.
   final ScrollBehavior? scrollBehavior;
 
   /// {@macro flutter.widgets.scrollable.dragStartBehavior}

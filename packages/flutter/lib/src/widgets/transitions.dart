@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/widgets.dart';
 library;
 
@@ -426,7 +425,7 @@ class RotationTransition extends MatrixTransition {
 ///
 /// {@tool dartpad}
 /// This code defines a widget that uses [SizeTransition] to change the size
-/// of [FlutterLogo] continually. It is built with a [Scaffold]
+/// of [FlutterLogo] continually. It is built with a `Scaffold`
 /// where the internal widget has space to change its size.
 ///
 /// ** See code in examples/api/lib/widgets/transitions/size_transition.0.dart **

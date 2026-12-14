@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'app.dart';
 /// @docImport 'image_icon.dart';
 library;
@@ -20,14 +18,14 @@ import 'icon_theme_data.dart';
 import 'media_query.dart';
 
 /// A graphical icon widget drawn with a glyph from a font described in
-/// an [IconData] such as material's predefined [IconData]s in [Icons].
+/// an [IconData] such as material's predefined [IconData]s in `Icons`.
 ///
 /// Icons are not interactive. For an interactive icon, consider material's
-/// [IconButton].
+/// `IconButton`.
 ///
 /// There must be an ambient [Directionality] widget when using [Icon].
 /// Typically this is introduced automatically by the [WidgetsApp] or
-/// [MaterialApp].
+/// `MaterialApp`.
 ///
 /// This widget assumes that the rendered icon is squared. Non-squared icons may
 /// render incorrectly.
@@ -67,8 +65,8 @@ import 'media_query.dart';
 ///
 /// See also:
 ///
-///  * [IconButton], for interactive icons.
-///  * [Icons], for the list of available Material Icons for use with this class.
+///  * `IconButton`, for interactive icons.
+///  * `Icons`, for the list of available Material Icons for use with this class.
 ///  * [IconTheme], which provides ambient configuration for icons.
 ///  * [ImageIcon], for showing icons from [AssetImage]s or other [ImageProvider]s.
 class Icon extends StatelessWidget {
@@ -92,7 +90,7 @@ class Icon extends StatelessWidget {
        assert(weight == null || (0.0 < weight)),
        assert(opticalSize == null || (0.0 < opticalSize));
 
-  /// The icon to display. The available icons are described in [Icons].
+  /// The icon to display. The available icons are described in `Icons`.
   ///
   /// The icon can be null, in which case the widget will render as an empty
   /// space of the specified [size].
@@ -104,9 +102,9 @@ class Icon extends StatelessWidget {
   ///
   /// Defaults to the nearest [IconTheme]'s [IconThemeData.size].
   ///
-  /// If this [Icon] is being placed inside an [IconButton], then use
-  /// [IconButton.iconSize] instead, so that the [IconButton] can make the splash
-  /// area the appropriate size as well. The [IconButton] uses an [IconTheme] to
+  /// If this [Icon] is being placed inside an `IconButton`, then use
+  /// `IconButton.iconSize` instead, so that the `IconButton` can make the splash
+  /// area the appropriate size as well. The `IconButton` uses an [IconTheme] to
   /// pass down the size to the [Icon].
   final double? size;
 

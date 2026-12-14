@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
@@ -16,7 +13,7 @@ import 'package:flutter/rendering.dart';
 ///
 /// See also:
 ///
-///  * [AdaptiveTextSelectionToolbar.anchors], which is of this type.
+///  * `AdaptiveTextSelectionToolbar.anchors`, which is of this type.
 @immutable
 class TextSelectionToolbarAnchors {
   /// Creates an instance of [TextSelectionToolbarAnchors] directly from the

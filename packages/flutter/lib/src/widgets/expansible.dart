@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'package:flutter/foundation.dart';
 
 import 'basic.dart';
@@ -221,12 +218,12 @@ class ExpansibleController extends ChangeNotifier {
 /// [AnimationController]. When the widget is expanded, the height of its body
 /// animates from 0 to its fully expanded height.
 ///
-/// This widget is typically used with [ListView] to create an "expand /
-/// collapse" list entry. When used with scrolling widgets like [ListView], a
+/// This widget is typically used with `ListView` to create an "expand /
+/// collapse" list entry. When used with scrolling widgets like `ListView`, a
 /// unique [PageStorageKey] must be specified as the [key], to enable the
 /// [Expansible] to save and restore its expanded state when it is scrolled
 /// in and out of view. The saved expansion state does not conflict with state
-/// saved by other kinds of widgets (such as the scroll offset of a [Scrollable]
+/// saved by other kinds of widgets (such as the scroll offset of a `Scrollable`
 /// in the body) that share the same [PageStorageKey] ancestors. It does
 /// conflict with other [Expansible]s that share them, such as a nested or
 /// sibling [Expansible] without a [PageStorageKey] of its own, so each
@@ -250,7 +247,7 @@ class ExpansibleController extends ChangeNotifier {
 ///
 /// See also:
 ///
-///  * [ExpansionTile], a Material-styled widget that expands and collapses.
+///  * `ExpansionTile`, a Material-styled widget that expands and collapses.
 class Expansible extends StatefulWidget {
   /// Creates an instance of [Expansible].
   const Expansible({

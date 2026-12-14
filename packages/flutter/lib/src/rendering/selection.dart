@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 /// @docImport 'package:flutter/gestures.dart';
-/// @docImport 'package:flutter/material.dart';
 library;
 
 import 'package:flutter/foundation.dart';
@@ -19,7 +18,7 @@ import 'object.dart';
 /// [SelectionHandler] or [Selectable] must return appropriate
 /// [SelectionResult]s after handling the events.
 ///
-/// This is used by the [SelectionContainer] to determine how a selection
+/// This is used by the `SelectionContainer` to determine how a selection
 /// expands across its [Selectable] children.
 enum SelectionResult {
   /// There is nothing left to select forward in this [Selectable], and further
@@ -65,7 +64,7 @@ enum SelectionResult {
 
 /// The abstract interface to handle [SelectionEvent]s.
 ///
-/// This interface is extended by [Selectable] and [SelectionContainerDelegate]
+/// This interface is extended by [Selectable] and `SelectionContainerDelegate`
 /// and is typically not used directly.
 ///
 /// {@template flutter.rendering.SelectionHandler}
@@ -130,9 +129,9 @@ class SelectedContentRange with Diagnosticable {
   /// The start of the selection relative to the start of the content.
   ///
   /// {@template flutter.rendering.selection.SelectedContentRange.selectionOffsets}
-  /// For example a [Text] widget's content is in the format of an [TextSpan] tree.
+  /// For example a `Text` widget's content is in the format of an [TextSpan] tree.
   ///
-  /// Take the [Text] widget and [TextSpan] tree below:
+  /// Take the `Text` widget and [TextSpan] tree below:
   ///
   /// {@tool snippet}
   /// ```dart
@@ -155,9 +154,9 @@ class SelectedContentRange with Diagnosticable {
   /// If we select from the beginning of 'world' to the end of the '.'
   /// at the end of the [TextSpan] tree, the [SelectedContentRange] from
   /// [SelectionHandler.getSelection] will be relative to the text of the
-  /// [TextSpan] tree, with [WidgetSpan] content being flattened. The [startOffset]
+  /// [TextSpan] tree, with `WidgetSpan` content being flattened. The [startOffset]
   /// will be 6, and [endOffset] will be 56. This takes into account the
-  /// length of the content in the [WidgetSpan], which is 19, making the overall
+  /// length of the content in the `WidgetSpan`, which is 19, making the overall
   /// length of the content 56.
   /// {@endtemplate}
   final int startOffset;
@@ -213,7 +212,7 @@ class SelectedContent with Diagnosticable {
   }
 }
 
-/// A mixin that can be selected by users when under a [SelectionArea] widget.
+/// A mixin that can be selected by users when under a `SelectionArea` widget.
 ///
 /// This object receives selection events and the [value] must reflect the
 /// current selection in this [Selectable]. The object must also notify its
@@ -223,7 +222,7 @@ class SelectedContent with Diagnosticable {
 ///
 /// In order to receive the selection event, the mixer needs to register
 /// itself to [SelectionRegistrar]s. Use
-/// [SelectionContainer.maybeOf] to get the selection registrar, and
+/// `SelectionContainer.maybeOf` to get the selection registrar, and
 /// mix the [SelectionRegistrant] to subscribe to the [SelectionRegistrar]
 /// automatically.
 ///
@@ -234,7 +233,7 @@ class SelectedContent with Diagnosticable {
 /// {@macro flutter.rendering.SelectionHandler}
 ///
 /// See also:
-///  * [SelectableRegion], which provides an overview of selection system.
+///  * `SelectableRegion`, which provides an overview of selection system.
 mixin Selectable implements SelectionHandler {
   /// {@macro flutter.rendering.RenderObject.getTransformTo}
   Matrix4 getTransformTo(RenderObject? ancestor);
@@ -511,7 +510,7 @@ class SelectParagraphSelectionEvent extends SelectionEvent {
 /// Only [TextGranularity.character] and [TextGranularity.word] are currently supported.
 ///
 /// This event is dispatched when the framework detects [TapDragStartDetails] in
-/// [SelectionArea]'s gesture recognizers for mouse devices, or the selection
+/// `SelectionArea`'s gesture recognizers for mouse devices, or the selection
 /// handles have been dragged to new locations.
 class SelectionEdgeUpdateEvent extends SelectionEvent {
   /// Creates a selection start edge update event.
@@ -668,17 +667,17 @@ class DirectionallyExtendSelectionEvent extends SelectionEvent {
 
 /// A registrar that keeps track of [Selectable]s in the subtree.
 ///
-/// A [Selectable] is only included in the [SelectableRegion] if they are
+/// A [Selectable] is only included in the `SelectableRegion` if they are
 /// registered with a [SelectionRegistrar]. Once a [Selectable] is registered,
 /// it will receive [SelectionEvent]s in
 /// [SelectionHandler.dispatchSelectionEvent].
 ///
-/// Use [SelectionContainer.maybeOf] to get the immediate [SelectionRegistrar]
+/// Use `SelectionContainer.maybeOf` to get the immediate [SelectionRegistrar]
 /// in the ancestor chain above the build context.
 ///
 /// See also:
-///  * [SelectableRegion], which provides an overview of the selection system.
-///  * [SelectionRegistrarScope], which hosts the [SelectionRegistrar] for the
+///  * `SelectableRegion`, which provides an overview of the selection system.
+///  * `SelectionRegistrarScope`, which hosts the [SelectionRegistrar] for the
 ///    subtree.
 ///  * [SelectionRegistrant], which auto registers the object with the mixin to
 ///    [SelectionRegistrar].

@@ -2,10 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'package:flutter/foundation.dart';
 
 import 'basic.dart';
@@ -42,8 +38,8 @@ typedef RadioBuilder = Widget Function(BuildContext context, ToggleableStateMixi
 ///
 /// See also:
 ///
-///  * [Radio], which uses this widget to build a Material styled radio button.
-///  * [CupertinoRadio], which uses this widget to build a Cupertino styled
+///  * `Radio`, which uses this widget to build a Material styled radio button.
+///  * `CupertinoRadio`, which uses this widget to build a Cupertino styled
 ///    radio button.
 class RawRadio<T> extends StatefulWidget {
   /// Creates a radio button.
@@ -154,8 +150,8 @@ class _RawRadioState<T> extends State<RawRadio<T>>
   ///
   /// if `selected` is false, nothing happens.
   ///
-  /// if `selected` is true, select this radio. i.e. [Radio.onChanged] is called
-  /// with [Radio.value]. This also updates the group value in [RadioGroup] if it
+  /// if `selected` is true, select this radio. i.e. `Radio.onChanged` is called
+  /// with `Radio.value`. This also updates the group value in [RadioGroup] if it
   /// is in use.
   ///
   /// if `selected` is null, unselect this radio. Same as `selected` is true

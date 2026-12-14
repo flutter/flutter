@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'overscroll_indicator.dart';
 /// @docImport 'viewport.dart';
 library;
@@ -30,7 +28,7 @@ export 'package:flutter/physics.dart' show Tolerance;
 /// like [ScrollBehavior] for decorating or enumerate the properties of combined
 /// Scrollables, such as [TwoDimensionalScrollable].
 ///
-/// Decorations like [GlowingOverscrollIndicator]s and [Scrollbar]s require
+/// Decorations like [GlowingOverscrollIndicator]s and `Scrollbar`s require
 /// information about the Scrollable in order to be initialized.
 @immutable
 class ScrollableDetails {
@@ -76,7 +74,7 @@ class ScrollableDetails {
 
   /// {@macro flutter.material.Material.clipBehavior}
   ///
-  /// This can be used by [MaterialScrollBehavior] to clip a
+  /// This can be used by `MaterialScrollBehavior` to clip a
   /// [StretchingOverscrollIndicator].
   ///
   /// This [Clip] does not affect the [Viewport.clipBehavior], but is rather

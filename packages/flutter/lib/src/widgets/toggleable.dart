@@ -2,10 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
@@ -27,8 +23,8 @@ const Duration _kReactionFadeDuration = Duration(milliseconds: 50);
 const Duration _kReactionAnimationDuration = Duration(milliseconds: 100);
 
 /// A mixin for [StatefulWidget]s that implement toggleable
-/// controls with toggle animations (e.g. [Switch]es, [CupertinoSwitch]es,
-/// [Checkbox]es, [CupertinoCheckbox]es, [Radio]s, and [CupertinoRadio]s).
+/// controls with toggle animations (e.g. `Switch`es, `CupertinoSwitch`es,
+/// `Checkbox`es, `CupertinoCheckbox`es, `Radio`s, and `CupertinoRadio`s).
 ///
 /// The mixin implements the logic for toggling the control (e.g. when tapped)
 /// and provides a series of animation controllers to transition the control

@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-library;
-
 import 'dart:math' as math;
 import 'dart:ui' as ui show BoxHeightStyle, BoxWidthStyle, LineMetrics, SemanticsInputType, TextBox;
 
@@ -875,7 +872,7 @@ class RenderEditable extends RenderBox
   /// The color to use when painting the cursor aligned to the text while
   /// rendering the floating cursor.
   ///
-  /// Typically this would be set to [CupertinoColors.inactiveGray].
+  /// Typically this would be set to `CupertinoColors.inactiveGray`.
   ///
   /// If this is null, the background cursor is not painted.
   ///
@@ -1151,7 +1148,7 @@ class RenderEditable extends RenderBox
   /// The [LayerLink] of start selection handle.
   ///
   /// [RenderEditable] is responsible for calculating the [Offset] of this
-  /// [LayerLink], which will be used as [CompositedTransformTarget] of start handle.
+  /// [LayerLink], which will be used as `CompositedTransformTarget` of start handle.
   LayerLink get startHandleLayerLink => _startHandleLayerLink;
   LayerLink _startHandleLayerLink;
   set startHandleLayerLink(LayerLink value) {
@@ -1165,7 +1162,7 @@ class RenderEditable extends RenderBox
   /// The [LayerLink] of end selection handle.
   ///
   /// [RenderEditable] is responsible for calculating the [Offset] of this
-  /// [LayerLink], which will be used as [CompositedTransformTarget] of end handle.
+  /// [LayerLink], which will be used as `CompositedTransformTarget` of end handle.
   LayerLink get endHandleLayerLink => _endHandleLayerLink;
   LayerLink _endHandleLayerLink;
   set endHandleLayerLink(LayerLink value) {
@@ -2096,10 +2093,10 @@ class RenderEditable extends RenderBox
   ///
   /// {@template flutter.rendering.RenderEditable.selectPosition}
   /// This method is mainly used to translate user inputs in global positions
-  /// into a [TextSelection]. When used in conjunction with a [EditableText],
-  /// the selection change is fed back into [TextEditingController.selection].
+  /// into a [TextSelection]. When used in conjunction with a `EditableText`,
+  /// the selection change is fed back into `TextEditingController.selection`.
   ///
-  /// If you have a [TextEditingController], it's generally easier to
+  /// If you have a `TextEditingController`, it's generally easier to
   /// programmatically manipulate its `value` or `selection` directly.
   /// {@endtemplate}
   void selectPosition({required SelectionChangedCause cause}) {

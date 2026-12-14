@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-///
 /// @docImport 'form.dart';
 /// @docImport 'navigator_pop_handler.dart';
 library;
@@ -41,12 +39,12 @@ typedef PopInvokedCallback = void Function(bool didPop);
 /// Android has a system back gesture that is a swipe inward from near the edge
 /// of the screen. It is recognized by Android before being passed to Flutter.
 /// iOS has a similar gesture that is recognized in Flutter by
-/// [CupertinoRouteTransitionMixin], not by iOS, and is therefore not a system
+/// `CupertinoRouteTransitionMixin`, not by iOS, and is therefore not a system
 /// back gesture.
 ///
 /// If [canPop] is false, then a system back gesture will not pop the route off
 /// of the enclosing [Navigator]. [onPopInvokedWithResult] will still be called, and
-/// `didPop` will be `false`. On iOS when using [CupertinoRouteTransitionMixin]
+/// `didPop` will be `false`. On iOS when using `CupertinoRouteTransitionMixin`
 /// with [canPop] set to false, no gesture will be detected at all, so
 /// [onPopInvokedWithResult] will not be called. Programmatically attempting pop
 /// navigation will also result in a call to [onPopInvokedWithResult], with `didPop`

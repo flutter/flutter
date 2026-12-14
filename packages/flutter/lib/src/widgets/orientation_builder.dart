@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'app.dart';
 library;
 
@@ -85,7 +83,7 @@ class OrientationBuilder extends StatelessWidget {
 /// {@end-tool}
 ///
 /// This widget requires a [MediaQuery] ancestor to obtain the orientation.
-/// Typically, this is provided by [MaterialApp] or [WidgetsApp].
+/// Typically, this is provided by `MaterialApp` or [WidgetsApp].
 ///
 /// See also:
 ///

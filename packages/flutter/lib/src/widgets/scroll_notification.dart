@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'overscroll_indicator.dart';
 /// @docImport 'scroll_activity.dart';
 /// @docImport 'scroll_controller.dart';
@@ -92,13 +90,13 @@ mixin ViewportElementMixin on NotifiableElementMixin {
 /// build or layout based on a scroll notification would result in a layout that
 /// lagged one frame behind, which is a poor user experience. Scroll
 /// notifications are therefore primarily useful for paint effects (since paint
-/// happens after layout). The [GlowingOverscrollIndicator] and [Scrollbar]
+/// happens after layout). The [GlowingOverscrollIndicator] and `Scrollbar`
 /// widgets are examples of paint effects that use scroll notifications.
 ///
 /// {@tool dartpad}
 /// This sample shows the difference between using a [ScrollController] or a
 /// [NotificationListener] of type [ScrollNotification] to listen to scrolling
-/// activities. Toggling the [Radio] button switches between the two.
+/// activities. Toggling the `Radio` button switches between the two.
 /// Using a [ScrollNotification] will provide details about the scrolling
 /// activity, along with the metrics of the [ScrollPosition], but not the scroll
 /// position object itself. By listening with a [ScrollController], the position
@@ -278,7 +276,6 @@ class OverscrollNotification extends ScrollNotification {
 ///
 /// ** See code in examples/api/lib/widgets/scroll_end_notification/scroll_end_notification.0.dart **
 /// {@end-tool}
-///
 ///
 /// {@tool dartpad}
 /// This example auto-scrolls one special "aligned item" sliver to

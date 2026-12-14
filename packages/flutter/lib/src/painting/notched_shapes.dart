@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:math' as math;
 
 import 'basic_types.dart';
@@ -13,8 +10,8 @@ import 'borders.dart';
 /// A shape with a notch in its outline.
 ///
 /// Typically used as the outline of a 'host' widget to make a notch that
-/// accommodates a 'guest' widget. e.g the [BottomAppBar] may have a notch to
-/// accommodate the [FloatingActionButton].
+/// accommodates a 'guest' widget. e.g the `BottomAppBar` may have a notch to
+/// accommodate the `FloatingActionButton`.
 ///
 /// See also:
 ///
@@ -38,7 +35,7 @@ abstract class NotchedShape {
 ///
 /// See also:
 ///
-///  * [CircleBorder], a [ShapeBorder] that describes a circle.
+///  * `CircleBorder`, a [ShapeBorder] that describes a circle.
 class CircularNotchedRectangle extends NotchedShape {
   /// Creates a [CircularNotchedRectangle].
   ///
@@ -144,9 +141,9 @@ class CircularNotchedRectangle extends NotchedShape {
 /// A [NotchedShape] created from [ShapeBorder]s.
 ///
 /// Two shapes can be provided. The [host] is the shape of the widget that
-/// uses the [NotchedShape] (typically a [BottomAppBar]). The [guest] is
+/// uses the [NotchedShape] (typically a `BottomAppBar`). The [guest] is
 /// subtracted from the [host] to create the notch (typically to make room
-/// for a [FloatingActionButton]).
+/// for a `FloatingActionButton`).
 class AutomaticNotchedShape extends NotchedShape {
   /// Creates a [NotchedShape] that is defined by two [ShapeBorder]s.
   ///
@@ -155,7 +152,7 @@ class AutomaticNotchedShape extends NotchedShape {
   const AutomaticNotchedShape(this.host, [this.guest]);
 
   /// The shape of the widget that uses the [NotchedShape] (typically a
-  /// [BottomAppBar]).
+  /// `BottomAppBar`).
   ///
   /// This shape cannot depend on the [TextDirection], as no text direction
   /// is available to [NotchedShape]s.

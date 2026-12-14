@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 /// @docImport 'dart:ui';
-/// @docImport 'package:flutter/material.dart';
 ///
 /// @docImport 'basic.dart';
 /// @docImport 'icon.dart';
@@ -13,7 +12,7 @@ import 'package:flutter/foundation.dart';
 
 /// A description of an icon fulfilled by a font glyph.
 ///
-/// See [Icons] for a number of predefined icons available for material
+/// See `Icons` for a number of predefined icons available for material
 /// design applications.
 ///
 /// In release builds, the Flutter tool will tree shake out of bundled fonts
@@ -25,7 +24,7 @@ final class IconData {
   /// Creates icon data.
   ///
   /// Rarely used directly. Instead, consider using one of the predefined icons
-  /// like the [Icons] collection.
+  /// like the `Icons` collection.
   ///
   /// The [fontFamily] argument is normally required when using custom icons.
   ///

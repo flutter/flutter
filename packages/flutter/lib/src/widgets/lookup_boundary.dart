@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'framework.dart';
 
 // Examples can assume:
@@ -53,19 +50,19 @@ import 'framework.dart';
 /// are also ancestors, which due to the anomaly may not be the case. At the
 /// point where the divergence in the two trees is introduced, a
 /// [LookupBoundary] can be used to hide that ancestor from the querying widget.
-/// The [ViewAnchor], for example, wraps its [ViewAnchor.view] child in a
+/// The `ViewAnchor`, for example, wraps its `ViewAnchor.view` child in a
 /// [LookupBoundary] because the [RenderObject] produced by that widget subtree
-/// is not attached to the render tree that the [ViewAnchor] itself belongs to.
+/// is not attached to the render tree that the `ViewAnchor` itself belongs to.
 ///
-/// As an example, [Material.of] relies on lookup boundaries to hide the
-/// [Material] widget from certain descendant button widget. Buttons reach out
-/// to their [Material] ancestor to draw ink splashes on its associated render
+/// As an example, `Material.of` relies on lookup boundaries to hide the
+/// `Material` widget from certain descendant button widget. Buttons reach out
+/// to their `Material` ancestor to draw ink splashes on its associated render
 /// object. This only produces the desired effect if the button render object
-/// is a descendant of the [Material] render object. If the element tree and
+/// is a descendant of the `Material` render object. If the element tree and
 /// the render tree are not in sync due to anomalies described above, this may
-/// not be the case. To avoid incorrect visuals, the [Material] relies on
+/// not be the case. To avoid incorrect visuals, the `Material` relies on
 /// lookup boundaries to hide itself from descendants in subtrees with such
-/// anomalies. Those subtrees are expected to introduce their own [Material]
+/// anomalies. Those subtrees are expected to introduce their own `Material`
 /// widget that buttons there can utilize without crossing a lookup boundary.
 class LookupBoundary extends InheritedWidget {
   /// Creates a [LookupBoundary].

@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'package:flutter/foundation.dart';
 
 import 'basic_types.dart';
@@ -30,7 +27,7 @@ import 'rounded_rectangle_border.dart';
 ///
 /// {@tool snippet}
 ///
-/// The following example uses the [Container] widget from the widgets layer to
+/// The following example uses the `Container` widget from the widgets layer to
 /// draw a white rectangle with a 24-pixel multicolor outline, with the text
 /// "RGB" inside it:
 ///
@@ -56,7 +53,7 @@ import 'rounded_rectangle_border.dart';
 ///
 /// See also:
 ///
-///  * [DecoratedBox] and [Container], widgets that can be configured with
+///  * `DecoratedBox` and `Container`, widgets that can be configured with
 ///    [ShapeDecoration] objects.
 ///  * [BoxDecoration], a similar [Decoration] that is optimized for rectangles
 ///    specifically.
@@ -143,9 +140,9 @@ class ShapeDecoration extends Decoration {
   ///
   /// See also:
   ///
-  ///  * [kElevationToShadow], for some predefined shadows used in Material
+  ///  * `kElevationToShadow`, for some predefined shadows used in Material
   ///    Design.
-  ///  * [PhysicalModel], a widget for showing shadows.
+  ///  * `PhysicalModel`, a widget for showing shadows.
   final List<BoxShadow>? shadows;
 
   /// The shape to fill the [color], [gradient], and [image] into and to cast as
@@ -165,10 +162,10 @@ class ShapeDecoration extends Decoration {
   /// [BoxPainter.paint method). The [BoxPainter] is obtained when
   /// [createBoxPainter] is called.
   ///
-  /// When a [ShapeDecoration] is used with a [Container] widget or a
-  /// [DecoratedBox] widget (which is what [Container] uses), the
+  /// When a [ShapeDecoration] is used with a `Container` widget or a
+  /// `DecoratedBox` widget (which is what `Container` uses), the
   /// [TextDirection] specified in the [ImageConfiguration] is obtained from the
-  /// ambient [Directionality], using [createLocalImageConfiguration].
+  /// ambient `Directionality`, using `createLocalImageConfiguration`.
   final ShapeBorder shape;
 
   /// The inset space occupied by the [shape]'s border.

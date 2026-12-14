@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/services.dart';
 library;
 
@@ -33,7 +32,7 @@ const Duration _kIOSAnnouncementDelayDuration = Duration(seconds: 1);
 // late BuildContext context;
 
 /// An optional container for grouping together multiple form field widgets
-/// (e.g. [TextField] widgets).
+/// (e.g. `TextField` widgets).
 ///
 /// Each individual form field should be wrapped in a [FormField] widget, with
 /// the [Form] widget as a common ancestor of all of those. Call methods on
@@ -43,8 +42,8 @@ const Duration _kIOSAnnouncementDelayDuration = Duration(seconds: 1);
 /// [Form] constructor and call [GlobalKey.currentState].
 ///
 /// {@tool dartpad}
-/// This example shows a [Form] with one [TextFormField] to enter an email
-/// address and an [ElevatedButton] to submit the form. A [GlobalKey] is used here
+/// This example shows a [Form] with one `TextFormField` to enter an email
+/// address and an `ElevatedButton` to submit the form. A [GlobalKey] is used here
 /// to identify the [Form] and validate input.
 ///
 /// ![](https://flutter.github.io/assets-for-api-docs/assets/widgets/form.png)
@@ -56,7 +55,7 @@ const Duration _kIOSAnnouncementDelayDuration = Duration(seconds: 1);
 ///
 ///  * [GlobalKey], a key that is unique across the entire app.
 ///  * [FormField], a single form field widget that maintains the current state.
-///  * [TextFormField], a convenience widget that wraps a [TextField] widget in a [FormField].
+///  * `TextFormField`, a convenience widget that wraps a `TextField` widget in a [FormField].
 class Form extends StatefulWidget {
   /// Creates a container for form fields.
   const Form({
@@ -479,7 +478,7 @@ typedef FormFieldValidator<T> = String? Function(T? value);
 /// See also:
 ///
 ///  * [FormField.errorBuilder], which is of this type, and passes the result error
-/// given by [TextFormField.validator].
+/// given by `TextFormField.validator`.
 typedef FormFieldErrorBuilder = Widget Function(BuildContext context, String errorText);
 
 /// Signature for being notified when a form field changes value.
@@ -512,7 +511,7 @@ typedef FormFieldBuilder<T> = Widget Function(FormFieldState<T> field);
 /// See also:
 ///
 ///  * [Form], which is the widget that aggregates the form fields.
-///  * [TextField], which is a commonly used form field for entering text.
+///  * `TextField`, which is a commonly used form field for entering text.
 class FormField<T> extends StatefulWidget {
   /// Creates a single form field.
   const FormField({
@@ -556,33 +555,33 @@ class FormField<T> extends StatefulWidget {
   ///
   /// See also:
   ///
-  /// * [InputDecoration.errorText], which is used to display error messages in the text
+  /// * `InputDecoration.errorText`, which is used to display error messages in the text
   /// field's decoration without effecting the field's state. When [forceErrorText] is
-  /// not null, it will override [InputDecoration.errorText] value.
+  /// not null, it will override `InputDecoration.errorText` value.
   final String? forceErrorText;
 
   /// An optional method that validates an input. Returns an error string to
   /// display if the input is invalid, or null otherwise.
   ///
   /// The returned value is exposed by the [FormFieldState.errorText] property.
-  /// The [TextFormField] uses this to override the [InputDecoration.errorText]
+  /// The `TextFormField` uses this to override the `InputDecoration.errorText`
   /// value.
   ///
   /// Alternating between error and normal state can cause the height of the
-  /// [TextFormField] to change if no other supporting text decoration is set on the
+  /// `TextFormField` to change if no other supporting text decoration is set on the
   /// field. To create a field whose height is fixed regardless of whether or
-  /// not an error is displayed, either wrap the  [TextFormField] in a fixed
-  /// height parent like [SizedBox], or set the [InputDecoration.helperText]
+  /// not an error is displayed, either wrap the  `TextFormField` in a fixed
+  /// height parent like [SizedBox], or set the `InputDecoration.helperText`
   /// parameter to a space.
   final FormFieldValidator<T>? validator;
 
   /// Function that returns the widget representing the error to display.
   ///
   /// It is passed the form field validator error string as input.
-  /// The resulting widget is passed to [InputDecoration.error].
+  /// The resulting widget is passed to `InputDecoration.error`.
   ///
   /// If null, the validator error string is passed to
-  /// [InputDecoration.errorText].
+  /// `InputDecoration.errorText`.
   final FormFieldErrorBuilder? errorBuilder;
 
   /// An optional value to initialize the form field to, or null otherwise.
@@ -743,7 +742,7 @@ class FormFieldState<T> extends State<FormField<T>> with RestorationMixin {
   }
 
   /// Updates this field's state to the new value. Useful for responding to
-  /// child widget changes, e.g. [Slider]'s [Slider.onChanged] argument.
+  /// child widget changes, e.g. `Slider`'s `Slider.onChanged` argument.
   ///
   /// Triggers the [Form.onChanged] callback and, if [Form.autovalidateMode] is
   /// [AutovalidateMode.always] or [AutovalidateMode.onUserInteraction],

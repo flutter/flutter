@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'heroes.dart';
 /// @docImport 'overlay.dart';
 /// @docImport 'view.dart';
@@ -266,7 +263,7 @@ typedef InitialRouteListFactory = List<Route<dynamic>> Function(String initialRo
 /// One of the primary roles that [WidgetsApp] provides is binding the system
 /// back button to popping the [Navigator] or quitting the application.
 ///
-/// It is used by both [MaterialApp] and [CupertinoApp] to implement base
+/// It is used by both `MaterialApp` and `CupertinoApp` to implement base
 /// functionality for an app.
 ///
 /// Find references to many of the widgets that [WidgetsApp] wraps in the "See
@@ -304,8 +301,8 @@ class WidgetsApp extends StatefulWidget {
   ///
   /// If [home] or [routes] are not null, the routing implementation needs to know how
   /// to appropriately build [PageRoute]s. This can be achieved by supplying the
-  /// [pageRouteBuilder] parameter. The [pageRouteBuilder] is used by [MaterialApp]
-  /// and [CupertinoApp] to create [MaterialPageRoute]s and [CupertinoPageRoute],
+  /// [pageRouteBuilder] parameter. The [pageRouteBuilder] is used by `MaterialApp`
+  /// and `CupertinoApp` to create `MaterialPageRoute`s and `CupertinoPageRoute`,
   /// respectively.
   ///
   /// The [builder] parameter is designed to provide the ability to wrap the visible
@@ -556,8 +553,8 @@ class WidgetsApp extends StatefulWidget {
   /// correctly animate between pages, and to represent the "return value" of
   /// a route (e.g. which button a user selected in a modal dialog).
   ///
-  /// This callback can be used, for example, to specify that a [MaterialPageRoute]
-  /// or a [CupertinoPageRoute] should be used for building page transitions.
+  /// This callback can be used, for example, to specify that a `MaterialPageRoute`
+  /// or a `CupertinoPageRoute` should be used for building page transitions.
   ///
   /// The [PageRouteFactory] type is generic, meaning the provided function must
   /// itself be generic. For example (with special emphasis on the `<T>` at the
@@ -658,7 +655,7 @@ class WidgetsApp extends StatefulWidget {
   /// normally, unless [initialRoute] is specified. It's also the route that's
   /// displayed if the [initialRoute] can't be displayed.
   ///
-  /// To be able to directly call [Theme.of], [MediaQuery.of], etc, in the code
+  /// To be able to directly call `Theme.of`, [MediaQuery.of], etc, in the code
   /// that sets the [home] argument in the constructor, you can use a [Builder]
   /// widget to get a [BuildContext].
   ///
@@ -941,7 +938,7 @@ class WidgetsApp extends StatefulWidget {
   ///
   /// See also:
   ///
-  ///  * [MaterialApp.localeListResolutionCallback], which sets the callback of the
+  ///  * `MaterialApp.localeListResolutionCallback`, which sets the callback of the
   ///    [WidgetsApp] it creates.
   ///  * [basicLocaleListResolution], the default locale resolution algorithm.
   final LocaleListResolutionCallback? localeListResolutionCallback;
@@ -957,7 +954,7 @@ class WidgetsApp extends StatefulWidget {
   ///
   /// See also:
   ///
-  ///  * [MaterialApp.localeResolutionCallback], which sets the callback of the
+  ///  * `MaterialApp.localeResolutionCallback`, which sets the callback of the
   ///    [WidgetsApp] it creates.
   ///  * [basicLocaleListResolution], the default locale resolution algorithm.
   final LocaleResolutionCallback? localeResolutionCallback;
@@ -1028,7 +1025,7 @@ class WidgetsApp extends StatefulWidget {
   ///
   /// See also:
   ///
-  ///  * [MaterialApp.supportedLocales], which sets the `supportedLocales`
+  ///  * `MaterialApp.supportedLocales`, which sets the `supportedLocales`
   ///    of the [WidgetsApp] it creates.
   ///  * [localeResolutionCallback], an app callback that resolves the app's locale
   ///    when the device's locale changes.
@@ -1057,7 +1054,7 @@ class WidgetsApp extends StatefulWidget {
 
   /// Builds the widget the [WidgetInspector] uses to exit selection mode.
   ///
-  /// This lets [MaterialApp] and [CupertinoApp] use an appropriately styled
+  /// This lets `MaterialApp` and `CupertinoApp` use an appropriately styled
   /// button for their design systems without requiring [WidgetInspector] to
   /// depend on the Material or Cupertino packages.
   final ExitWidgetSelectionButtonBuilder? exitWidgetSelectionButtonBuilder;
@@ -1065,7 +1062,7 @@ class WidgetsApp extends StatefulWidget {
   /// Builds the widget the [WidgetInspector] uses to move the exit selection
   /// mode button.
   ///
-  /// This lets [MaterialApp] and [CupertinoApp] use an appropriately styled
+  /// This lets `MaterialApp` and `CupertinoApp` use an appropriately styled
   /// button for their design systems without requiring [WidgetInspector] to
   /// depend on the Material or Cupertino packages.
   final MoveExitWidgetSelectionButtonBuilder? moveExitWidgetSelectionButtonBuilder;
@@ -1073,7 +1070,7 @@ class WidgetsApp extends StatefulWidget {
   /// Builds the widget the [WidgetInspector] uses to change the default
   /// behavior when tapping on widgets in the app.
   ///
-  /// This lets [MaterialApp] and [CupertinoApp] use an appropriately styled
+  /// This lets `MaterialApp` and `CupertinoApp` use an appropriately styled
   /// button for their design systems without requiring [WidgetInspector] to
   /// depend on the Material or Cupertino packages.
   final TapBehaviorButtonBuilder? tapBehaviorButtonBuilder;

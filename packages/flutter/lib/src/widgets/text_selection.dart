@@ -2,10 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -42,9 +38,9 @@ export 'package:flutter/services.dart' show TextSelectionDelegate;
 ///
 /// See also:
 ///
-///   * [TextSelectionToolbar.toolbarBuilder], which is of this type.
+///   * `TextSelectionToolbar.toolbarBuilder`, which is of this type.
 ///     type.
-///   * [CupertinoTextSelectionToolbar.toolbarBuilder], which is similar, but
+///   * `CupertinoTextSelectionToolbar.toolbarBuilder`, which is similar, but
 ///     for a Cupertino-style toolbar.
 typedef ToolbarBuilder = Widget Function(BuildContext context, Widget child);
 
@@ -92,7 +88,7 @@ class ToolbarItemsParentData extends ContainerBoxParentData<RenderBox> {
 ///
 /// See also:
 ///
-///  * [SelectionArea], which selects appropriate text selection controls
+///  * `SelectionArea`, which selects appropriate text selection controls
 ///    based on the current platform.
 abstract class TextSelectionControls {
   /// Builds a selection handle of the given `type`.
@@ -102,7 +98,7 @@ abstract class TextSelectionControls {
   ///
   /// The supplied [onTap] should be invoked when the handle is tapped, if such
   /// interaction is allowed. As a counterexample, the default selection handle
-  /// on iOS [cupertinoTextSelectionControls] does not call [onTap] at all,
+  /// on iOS `cupertinoTextSelectionControls` does not call [onTap] at all,
   /// since its handles are not meant to be tapped.
   Widget buildHandle(
     BuildContext context,
@@ -274,7 +270,7 @@ abstract class TextSelectionControls {
 /// not practical for production. For example, it provides no way for the user
 /// to interact with selections: no context menus on desktop, no toolbars or
 /// drag handles on mobile, etc. For production, consider using
-/// [MaterialTextSelectionControls] or creating a custom subclass of
+/// `MaterialTextSelectionControls` or creating a custom subclass of
 /// [TextSelectionControls].
 ///
 /// The [emptyTextSelectionControls] global variable has a
@@ -317,7 +313,7 @@ class EmptyTextSelectionControls extends TextSelectionControls {
 /// not practical for production. For example, it provides no way for the user
 /// to interact with selections: no context menus on desktop, no toolbars or
 /// drag handles on mobile, etc. For production, consider using
-/// [materialTextSelectionControls] or creating a custom subclass of
+/// `materialTextSelectionControls` or creating a custom subclass of
 /// [TextSelectionControls].
 final TextSelectionControls emptyTextSelectionControls = EmptyTextSelectionControls();
 
@@ -1559,9 +1555,9 @@ class SelectionOverlay {
   /// The [TextSelectionControls.buildHandle] implementation the text field
   /// uses decides where the handle's tap "hotspot" is, or whether the
   /// selection handle supports tap gestures at all. For instance,
-  /// [MaterialTextSelectionControls] calls [onSelectionHandleTapped] when the
+  /// `MaterialTextSelectionControls` calls [onSelectionHandleTapped] when the
   /// selection handle's "knob" is tapped, while
-  /// [CupertinoTextSelectionControls] builds a handle that's not sufficiently
+  /// `CupertinoTextSelectionControls` builds a handle that's not sufficiently
   /// large for tapping (as it's not meant to be tapped) so it does not call
   /// [onSelectionHandleTapped] even when tapped.
   /// {@endtemplate}
@@ -2192,8 +2188,8 @@ class _SelectionHandleOverlayState extends State<_SelectionHandleOverlay>
 ///
 /// See also:
 ///
-///  * [TextField], which implements this delegate for the Material text field.
-///  * [CupertinoTextField], which implements this delegate for the Cupertino
+///  * `TextField`, which implements this delegate for the Material text field.
+///  * `CupertinoTextField`, which implements this delegate for the Cupertino
 ///    text field.
 abstract class TextSelectionGestureDetectorBuilderDelegate {
   /// [GlobalKey] to the [EditableText] for which the
@@ -2227,9 +2223,9 @@ abstract class TextSelectionGestureDetectorBuilderDelegate {
 ///
 /// See also:
 ///
-///  * [TextField], which uses a subclass to implement the Material-specific
+///  * `TextField`, which uses a subclass to implement the Material-specific
 ///    gesture logic of an [EditableText].
-///  * [CupertinoTextField], which uses a subclass to implement the
+///  * `CupertinoTextField`, which uses a subclass to implement the
 ///    Cupertino-specific gesture logic of an [EditableText].
 class TextSelectionGestureDetectorBuilder {
   /// Creates a [TextSelectionGestureDetectorBuilder].
@@ -3450,8 +3446,8 @@ class TextSelectionGestureDetectorBuilder {
 ///
 /// See also:
 ///
-///  * [TextField], a Material text field which uses this gesture detector.
-///  * [CupertinoTextField], a Cupertino text field which uses this gesture
+///  * `TextField`, a Material text field which uses this gesture detector.
+///  * `CupertinoTextField`, a Cupertino text field which uses this gesture
 ///    detector.
 class TextSelectionGestureDetector extends StatefulWidget {
   /// Create a [TextSelectionGestureDetector].

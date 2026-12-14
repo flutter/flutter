@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-/// @docImport 'package:flutter/material.dart' as material;
 /// @docImport 'package:flutter_test/flutter_test.dart';
 ///
 /// @docImport 'editable_text.dart';
@@ -67,7 +65,7 @@ const double _kSelectableVerticalComparingThreshold = 3.0;
 /// A [SelectableRegion] widget requires configuration; in particular specific
 /// [selectionControls] must be provided.
 ///
-/// The [SelectionArea] widget from the [material] library configures a
+/// The `SelectionArea` widget from the `material` library configures a
 /// [SelectableRegion] in a platform-specific manner (e.g. using a Material
 /// toolbar on Android, a Cupertino toolbar on iOS), and it may therefore be
 /// simpler to use that widget rather than using [SelectableRegion] directly.
@@ -99,7 +97,7 @@ const double _kSelectableVerticalComparingThreshold = 3.0;
 /// themselves to the [SelectionRegistrar] from the
 /// [SelectionContainer.maybeOf] if they want to participate in the selection.
 /// The [BuildContext] used with [SelectionContainer.maybeOf] must be below the
-/// [SelectionContainer], [SelectableRegion], or [SelectionArea] that provides
+/// [SelectionContainer], [SelectableRegion], or `SelectionArea` that provides
 /// the registrar in the widget tree.
 ///
 /// An example selection tree will look like:
@@ -124,7 +122,6 @@ const double _kSelectableVerticalComparingThreshold = 3.0;
 /// ```
 /// {@end-tool}
 ///
-///
 ///               SelectionContainer
 ///               (SelectableRegion)
 ///                  /         \
@@ -140,7 +137,6 @@ const double _kSelectableVerticalComparingThreshold = 3.0;
 ///                            /           \
 ///                     Selectable        Selectable
 ///                     ("Item 0")         ("Item 1")
-///
 ///
 /// ## Making a widget selectable
 ///
@@ -226,9 +222,9 @@ const double _kSelectableVerticalComparingThreshold = 3.0;
 ///
 /// See also:
 ///
-///  * [SelectionArea], which creates a [SelectableRegion] with
+///  * `SelectionArea`, which creates a [SelectableRegion] with
 ///    platform-adaptive selection controls.
-///  * [SelectableText], which enables selection on a single run of text.
+///  * `SelectableText`, which enables selection on a single run of text.
 ///  * [SelectionHandler], which contains APIs to handle selection events from the
 ///    [SelectableRegion].
 ///  * [Selectable], which provides API to participate in the selection system.
@@ -257,7 +253,7 @@ class SelectableRegion extends StatefulWidget {
   ///
   /// By default, [SelectableRegion]'s [TextMagnifierConfiguration] is disabled.
   /// For a version of [SelectableRegion] that adapts automatically to the
-  /// current platform, consider [SelectionArea].
+  /// current platform, consider `SelectionArea`.
   ///
   /// {@macro flutter.widgets.magnifier.intro}
   final TextMagnifierConfiguration magnifierConfiguration;
@@ -295,10 +291,10 @@ class SelectableRegion extends StatefulWidget {
   ///   [ContextMenuButtonItem]s for a specific SelectableRegion.
   /// * [EditableText.getEditableButtonItems], which performs a similar role but
   ///   for content that is both selectable and editable.
-  /// * [AdaptiveTextSelectionToolbar], which builds the toolbar itself, and can
+  /// * `AdaptiveTextSelectionToolbar`, which builds the toolbar itself, and can
   ///   take a list of [ContextMenuButtonItem]s with
-  ///   [AdaptiveTextSelectionToolbar.buttonItems].
-  /// * [AdaptiveTextSelectionToolbar.getAdaptiveButtons], which builds the button
+  ///   `AdaptiveTextSelectionToolbar.buttonItems`.
+  /// * `AdaptiveTextSelectionToolbar.getAdaptiveButtons`, which builds the button
   ///   Widgets for the current platform given [ContextMenuButtonItem]s.
   static List<ContextMenuButtonItem> getSelectableButtonItems({
     required SelectionGeometry selectionGeometry,
@@ -1702,10 +1698,10 @@ class SelectableRegionState extends State<SelectableRegion>
   ///   but for content that is not just selectable but also editable.
   /// * [contextMenuAnchors], which provides the anchor points for the default
   ///   context menu.
-  /// * [AdaptiveTextSelectionToolbar], which builds the toolbar itself, and can
+  /// * `AdaptiveTextSelectionToolbar`, which builds the toolbar itself, and can
   ///   take a list of [ContextMenuButtonItem]s with
-  ///   [AdaptiveTextSelectionToolbar.buttonItems].
-  /// * [AdaptiveTextSelectionToolbar.getAdaptiveButtons], which builds the
+  ///   `AdaptiveTextSelectionToolbar.buttonItems`.
+  /// * `AdaptiveTextSelectionToolbar.getAdaptiveButtons`, which builds the
   ///   button Widgets for the current platform given [ContextMenuButtonItem]s.
   List<ContextMenuButtonItem> get contextMenuButtonItems {
     return SelectableRegion.getSelectableButtonItems(
@@ -3516,7 +3512,7 @@ final class _SelectableRegionSelectionStatusNotifier extends ChangeNotifier
 }
 
 /// Notifies its listeners when the selection under a [SelectableRegion] or
-/// [SelectionArea] is being changed or finalized.
+/// `SelectionArea` is being changed or finalized.
 ///
 /// Use [SelectableRegionSelectionStatusScope.maybeOf], to access the [ValueListenable] of type
 /// [SelectableRegionSelectionStatus] under a [SelectableRegion]. Its listeners
@@ -3538,7 +3534,7 @@ final class SelectableRegionSelectionStatusScope extends InheritedWidget {
 
   /// The closest instance of this class that encloses the given context.
   ///
-  /// If there is no enclosing [SelectableRegion] or [SelectionArea] widget, then null is
+  /// If there is no enclosing [SelectableRegion] or `SelectionArea` widget, then null is
   /// returned.
   ///
   /// Calling this method will create a dependency on the closest
@@ -3556,28 +3552,28 @@ final class SelectableRegionSelectionStatusScope extends InheritedWidget {
 }
 
 /// A [SelectionContainer] that allows the user to access the [SelectionDetails] and
-/// listen to selection changes for the child subtree it wraps under a [SelectionArea]
+/// listen to selection changes for the child subtree it wraps under a `SelectionArea`
 /// or [SelectableRegion].
 ///
 /// The selection updates are provided through the [selectionNotifier], to listen
 /// to these updates attach a listener through [SelectionListenerNotifier.addListener].
 ///
-/// This widget does not listen to selection changes of nested [SelectionArea]s
+/// This widget does not listen to selection changes of nested `SelectionArea`s
 /// or [SelectableRegion]s in its subtree because those widgets are self-contained
 /// and do not bubble up their selection. To listen to selection changes of a
-/// [SelectionArea] or [SelectableRegion] under this [SelectionListener], add
+/// `SelectionArea` or [SelectableRegion] under this [SelectionListener], add
 /// an additional [SelectionListener] under each one.
 ///
 /// {@tool dartpad}
 /// This example shows how to use [SelectionListener] to access the [SelectionDetails]
-/// under a [SelectionArea] or [SelectableRegion].
+/// under a `SelectionArea` or [SelectableRegion].
 ///
 /// ** See code in examples/api/lib/material/selection_area/selection_area.1.dart **
 /// {@end-tool}
 ///
 /// {@tool dartpad}
 /// This example shows how to color the active selection red under a
-/// [SelectionArea] or [SelectableRegion].
+/// `SelectionArea` or [SelectableRegion].
 ///
 /// ** See code in examples/api/lib/material/selection_area/selection_area.2.dart **
 /// {@end-tool}

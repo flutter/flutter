@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'nested_scroll_view.dart';
 /// @docImport 'scroll_configuration.dart';
 /// @docImport 'scroll_view.dart';
@@ -41,8 +39,8 @@ import 'transitions.dart';
 /// Created automatically by [ScrollBehavior.buildOverscrollIndicator] on platforms
 /// (e.g., Android) that commonly use this type of overscroll indication.
 ///
-/// In a [MaterialApp], the edge glow color is the overall theme's
-/// [ColorScheme.secondary] color.
+/// In a `MaterialApp`, the edge glow color is the overall theme's
+/// `ColorScheme.secondary` color.
 ///
 /// ## Customizing the Glow Position for Advanced Scroll Views
 ///
@@ -644,9 +642,9 @@ class _GlowingOverscrollIndicatorPainter extends CustomPainter {
 /// To prevent the indicator from showing the indication, call
 /// [OverscrollIndicatorNotification.disallowIndicator] on the notification.
 ///
-/// Created by [MaterialScrollBehavior.buildOverscrollIndicator] on platforms
+/// Created by `MaterialScrollBehavior.buildOverscrollIndicator` on platforms
 /// (e.g., Android) that commonly use this type of overscroll indication when
-/// [ThemeData.useMaterial3] is true. Otherwise, when [ThemeData.useMaterial3]
+/// `ThemeData.useMaterial3` is true. Otherwise, when `ThemeData.useMaterial3`
 /// is false, a [GlowingOverscrollIndicator] is used instead.
 ///
 /// See also:

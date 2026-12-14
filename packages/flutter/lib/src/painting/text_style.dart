@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:collection';
 import 'dart:ui'
     as ui
@@ -40,9 +37,9 @@ const _kTextStyleHeightNaNWarning = 'TextStyle.height must not be NaN.';
 /// ### Bold
 ///
 /// {@tool snippet}
-/// Here, a single line of text in a [Text] widget is given a specific style
-/// override. The style is mixed with the ambient [DefaultTextStyle] by the
-/// [Text] widget.
+/// Here, a single line of text in a `Text` widget is given a specific style
+/// override. The style is mixed with the ambient `DefaultTextStyle` by the
+/// `Text` widget.
 ///
 /// ![Applying the style in this way creates bold text.](https://flutter.github.io/assets-for-api-docs/assets/painting/text_style_bold.png)
 ///
@@ -57,8 +54,8 @@ const _kTextStyleHeightNaNWarning = 'TextStyle.height must not be NaN.';
 /// ### Italics
 ///
 /// {@tool snippet}
-/// As in the previous example, the [Text] widget is given a specific style
-/// override which is implicitly mixed with the ambient [DefaultTextStyle].
+/// As in the previous example, the `Text` widget is given a specific style
+/// override which is implicitly mixed with the ambient `DefaultTextStyle`.
 ///
 /// ![This results in italicized text.](https://flutter.github.io/assets-for-api-docs/assets/painting/text_style_italics.png)
 ///
@@ -73,11 +70,11 @@ const _kTextStyleHeightNaNWarning = 'TextStyle.height must not be NaN.';
 /// ### Opacity and Color
 ///
 /// Each line here is progressively more opaque. The base color is
-/// [Colors.black], and [Color.withValues] is used to create a
-/// derivative color with the desired opacity. The root [TextSpan] for this
-/// [RichText] widget is explicitly given the ambient [DefaultTextStyle], since
-/// [RichText] does not do that automatically. The inner [TextStyle] objects are
-/// implicitly mixed with the parent [TextSpan]'s [TextSpan.style].
+/// `Colors.black`, and [Color.withValues] is used to create a
+/// derivative color with the desired opacity. The root `TextSpan` for this
+/// `RichText` widget is explicitly given the ambient `DefaultTextStyle`, since
+/// `RichText` does not do that automatically. The inner [TextStyle] objects are
+/// implicitly mixed with the parent `TextSpan`'s `TextSpan.style`.
 ///
 /// If [color] is specified, [foreground] must be null and vice versa. [color] is
 /// treated as a shorthand for `Paint()..color = color`.
@@ -113,7 +110,7 @@ const _kTextStyleHeightNaNWarning = 'TextStyle.height must not be NaN.';
 /// ### Size
 ///
 /// {@tool snippet}
-/// In this example, the ambient [DefaultTextStyle] is explicitly manipulated to
+/// In this example, the ambient `DefaultTextStyle` is explicitly manipulated to
 /// obtain a [TextStyle] that doubles the default font size.
 ///
 /// ![This results in text that is twice as large as normal.](https://flutter.github.io/assets-for-api-docs/assets/painting/text_style_size.png)
@@ -205,8 +202,8 @@ const _kTextStyleHeightNaNWarning = 'TextStyle.height must not be NaN.';
 /// Styles can be combined. In this example, the misspelled word is drawn in
 /// black text and underlined with a wavy red line to indicate a spelling error.
 /// (The remainder is styled according to the Flutter default text styles, not
-/// the ambient [DefaultTextStyle], since no explicit style is given and
-/// [RichText] does not automatically use the ambient [DefaultTextStyle].)
+/// the ambient `DefaultTextStyle`, since no explicit style is given and
+/// `RichText` does not automatically use the ambient `DefaultTextStyle`.)
 ///
 /// ![](https://flutter.github.io/assets-for-api-docs/assets/painting/text_style_wavy_red_underline.png)
 ///
@@ -237,7 +234,7 @@ const _kTextStyleHeightNaNWarning = 'TextStyle.height must not be NaN.';
 ///
 /// {@tool snippet}
 /// To create bordered text, a [Paint] with [Paint.style] set to [PaintingStyle.stroke]
-/// should be provided as a [foreground] paint. The following example uses a [Stack]
+/// should be provided as a [foreground] paint. The following example uses a `Stack`
 /// to produce a stroke and fill effect.
 ///
 /// ![](https://flutter.github.io/assets-for-api-docs/assets/widgets/text_border.png)
@@ -273,7 +270,7 @@ const _kTextStyleHeightNaNWarning = 'TextStyle.height must not be NaN.';
 ///
 /// {@tool snippet}
 /// The [foreground] property also allows effects such as gradients to be
-/// applied to the text. Here we provide a [Paint] with a [Gradient]
+/// applied to the text. Here we provide a [Paint] with a `Gradient`
 /// shader.
 ///
 /// ![](https://flutter.github.io/assets-for-api-docs/assets/widgets/text_gradient.png)
@@ -440,7 +437,6 @@ const _kTextStyleHeightNaNWarning = 'TextStyle.height must not be NaN.';
 //
 // The implementation of these defaults can be found in:
 // /packages/flutter/lib/src/material/typography.dart
-///
 /// Since Flutter's font discovery for default fonts depends on the fonts present
 /// on the device, it is not safe to assume all default fonts will be available or
 /// consistent across devices.
@@ -455,12 +451,12 @@ const _kTextStyleHeightNaNWarning = 'TextStyle.height must not be NaN.';
 ///
 /// See also:
 ///
-///  * [Text], the widget for showing text in a single style.
-///  * [DefaultTextStyle], the widget that specifies the default text styles for
-///    [Text] widgets, configured using a [TextStyle].
-///  * [RichText], the widget for showing a paragraph of mix-style text.
-///  * [TextSpan], the class that wraps a [TextStyle] for the purposes of
-///    passing it to a [RichText].
+///  * `Text`, the widget for showing text in a single style.
+///  * `DefaultTextStyle`, the widget that specifies the default text styles for
+///    `Text` widgets, configured using a [TextStyle].
+///  * `RichText`, the widget for showing a paragraph of mix-style text.
+///  * `TextSpan`, the class that wraps a [TextStyle] for the purposes of
+///    passing it to a `RichText`.
 ///  * [TextStyle](https://api.flutter.dev/flutter/dart-ui/TextStyle-class.html), the class in the [dart:ui] library.
 ///  * Cookbook: [Use a custom font](https://docs.flutter.dev/cookbook/design/fonts)
 ///  * Cookbook: [Use themes to share colors and font styles](https://docs.flutter.dev/cookbook/design/themes)
@@ -522,9 +518,9 @@ class TextStyle with Diagnosticable {
   /// Otherwise, the combining is allowed, and the returned [TextStyle] inherits
   /// the [inherit] value from the method receiver.
   ///
-  /// This property does not affect the text style inheritance in an [InlineSpan]
-  /// tree: an [InlineSpan]'s text style is merged with that of an ancestor
-  /// [InlineSpan] if it has unspecified fields, regardless of its [inherit]
+  /// This property does not affect the text style inheritance in an `InlineSpan`
+  /// tree: an `InlineSpan`'s text style is merged with that of an ancestor
+  /// `InlineSpan` if it has unspecified fields, regardless of its [inherit]
   /// value.
   ///
   /// Properties that don't have explicit values or other default values to fall
@@ -646,13 +642,13 @@ class TextStyle with Diagnosticable {
 
   /// The height of this text span, as a multiple of the font size.
   ///
-  /// When [height] is [kTextHeightNone], the line height will be determined by
+  /// When [height] is `kTextHeightNone`, the line height will be determined by
   /// the font's metrics directly, which may differ from the fontSize. Otherwise
   /// the line height of the span of text will be a multiple of [fontSize],
   /// and be exactly `fontSize * height` logical pixels tall.
   ///
   /// For most fonts, setting [height] to 1.0 is not the same as setting height
-  /// to [kTextHeightNone] because the [fontSize] sets the height of the EM-square,
+  /// to `kTextHeightNone` because the [fontSize] sets the height of the EM-square,
   /// which is different than the font provided metrics for line height. The
   /// following diagram illustrates the difference between the font-metrics
   /// defined line height and the line height produced with `height: 1.0`
@@ -687,9 +683,9 @@ class TextStyle with Diagnosticable {
   /// The locale used to select region-specific glyphs.
   ///
   /// This property is rarely set. Typically the locale used to select
-  /// region-specific glyphs is defined by the text widget's [BuildContext]
-  /// using `Localizations.localeOf(context)`. For example [RichText] defines
-  /// its locale this way. However, a rich text widget's [TextSpan]s could
+  /// region-specific glyphs is defined by the text widget's `BuildContext`
+  /// using `Localizations.localeOf(context)`. For example `RichText` defines
+  /// its locale this way. However, a rich text widget's `TextSpan`s could
   /// specify text styles with different explicit locales in order to select
   /// different region-specific glyphs for each text span.
   final Locale? locale;
@@ -961,7 +957,7 @@ class TextStyle with Diagnosticable {
   /// [TextStyle] with a [FontWeight.w300].
   ///
   /// If the underlying values are null, then the corresponding factors and/or
-  /// deltas must not be specified. Additionally, if [height] is [kTextHeightNone]
+  /// deltas must not be specified. Additionally, if [height] is `kTextHeightNone`
   /// it will not be modified by this method.
   ///
   /// If [foreground] is specified on this object, then applying [color] here
@@ -1452,7 +1448,7 @@ class TextStyle with Diagnosticable {
   ///
   /// See also:
   ///
-  ///  * [TextSpan.compareTo], which does the same thing for entire [TextSpan]s.
+  ///  * `TextSpan.compareTo`, which does the same thing for entire `TextSpan`s.
   RenderComparison compareTo(TextStyle other) {
     if (identical(this, other)) {
       return RenderComparison.identical;

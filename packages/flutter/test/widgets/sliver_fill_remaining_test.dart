@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -16,7 +13,7 @@ import 'button_tester.dart';
 
 const Color _debugRed = Color(0xFFFF0000);
 
-/// Replicates Material's [VisualDensity] for use in these widget-layer tests.
+/// Replicates Material's `VisualDensity` for use in these widget-layer tests.
 enum _TestVisualDensity {
   standard(horizontal: 0.0, vertical: 0.0),
   compact(horizontal: -2.0, vertical: -2.0);
@@ -35,7 +32,7 @@ enum _TestVisualDensity {
 }
 
 /// Wraps [TestButton] in a [SizedBox] sized to match the default
-/// [ElevatedButton] dimensions on the active platform, preserving the
+/// `ElevatedButton` dimensions on the active platform, preserving the
 /// coordinate expectations of these layout tests.
 Widget _sizedTestButton({required Widget child, required VoidCallback onPressed}) {
   final _TestVisualDensity density = _TestVisualDensity.adaptivePlatformDensity;

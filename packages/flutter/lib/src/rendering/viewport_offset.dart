@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'sliver.dart';
 /// @docImport 'sliver_persistent_header.dart';
 /// @docImport 'viewport.dart';
@@ -13,7 +11,7 @@ import 'package:flutter/animation.dart';
 import 'package:flutter/foundation.dart';
 
 /// The direction of a scroll, relative to the positive scroll offset axis given
-/// by an [AxisDirection] and a [GrowthDirection].
+/// by an `AxisDirection` and a [GrowthDirection].
 ///
 /// This is similar to [GrowthDirection], but contrasts in that it has a third
 /// value, [idle], for the case where no scroll is occurring.
@@ -24,10 +22,10 @@ import 'package:flutter/foundation.dart';
 ///
 /// {@template flutter.rendering.ScrollDirection.sample}
 /// {@tool dartpad}
-/// This sample shows a [CustomScrollView], with [Radio] buttons in the
-/// [AppBar.bottom] that change the [AxisDirection] to illustrate different
-/// configurations. With a [NotificationListener] to listen to
-/// [UserScrollNotification]s, which occur when the [ScrollDirection] changes
+/// This sample shows a `CustomScrollView`, with `Radio` buttons in the
+/// `AppBar.bottom` that change the `AxisDirection` to illustrate different
+/// configurations. With a `NotificationListener` to listen to
+/// `UserScrollNotification`s, which occur when the [ScrollDirection] changes
 /// or stops.
 ///
 /// ** See code in examples/api/lib/rendering/scroll_direction/scroll_direction.0.dart **
@@ -36,12 +34,12 @@ import 'package:flutter/foundation.dart';
 ///
 /// See also:
 ///
-///  * [AxisDirection], which is a directional version of this enum (with values
+///  * `AxisDirection`, which is a directional version of this enum (with values
 ///    like left and right, rather than just horizontal).
 ///  * [GrowthDirection], the direction in which slivers and their content are
 ///    ordered, relative to the scroll offset axis as specified by
-///    [AxisDirection].
-///  * [UserScrollNotification], which will notify listeners when the
+///    `AxisDirection`.
+///  * `UserScrollNotification`, which will notify listeners when the
 ///    [ScrollDirection] changes.
 enum ScrollDirection {
   /// No scrolling is underway.
@@ -50,7 +48,7 @@ enum ScrollDirection {
   /// Scrolling is happening in the negative scroll offset direction.
   ///
   /// For example, for the [GrowthDirection.forward] part of a vertical
-  /// [AxisDirection.down] list, which is the default directional configuration
+  /// `AxisDirection.down` list, which is the default directional configuration
   /// of all scroll views, this means the content is going down, exposing
   /// earlier content as it approaches the zero position.
   ///
@@ -61,7 +59,7 @@ enum ScrollDirection {
   /// Scrolling is happening in the positive scroll offset direction.
   ///
   /// For example, for the [GrowthDirection.forward] part of a vertical
-  /// [AxisDirection.down] list, which is the default directional configuration
+  /// `AxisDirection.down` list, which is the default directional configuration
   /// of all scroll views, this means the content is moving up, exposing
   /// lower content.
   ///
@@ -94,7 +92,7 @@ ScrollDirection flipScrollDirection(ScrollDirection direction) {
 ///
 /// See also:
 ///
-///  * [ScrollPosition], which is a commonly used concrete subclass.
+///  * `ScrollPosition`, which is a commonly used concrete subclass.
 ///  * [RenderViewportBase], which is a render object that uses viewport
 ///    offsets.
 abstract class ViewportOffset extends ChangeNotifier {
@@ -223,7 +221,7 @@ abstract class ViewportOffset extends ChangeNotifier {
   ///
   /// If [animateTo] is called then [curve] defaults to [Curves.ease]. The
   /// [clamp] parameter is ignored by this stub implementation but subclasses
-  /// like [ScrollPosition] handle it by adjusting [to] to prevent over or
+  /// like `ScrollPosition` handle it by adjusting [to] to prevent over or
   /// underscroll.
   @awaitNotRequired
   Future<void> moveTo(double to, {Duration? duration, Curve? curve, bool? clamp}) {
@@ -239,7 +237,7 @@ abstract class ViewportOffset extends ChangeNotifier {
   /// the viewport's [RenderViewportBase.axisDirection].
   ///
   /// If the _user_ is not scrolling, this will return [ScrollDirection.idle]
-  /// even if there is (for example) a [ScrollActivity] currently animating the
+  /// even if there is (for example) a `ScrollActivity` currently animating the
   /// position.
   ///
   /// This is exposed in [SliverConstraints.userScrollDirection], which is used
@@ -252,9 +250,9 @@ abstract class ViewportOffset extends ChangeNotifier {
   ScrollDirection get userScrollDirection;
 
   /// Whether a viewport is allowed to change [pixels] implicitly to respond to
-  /// a call to [RenderObject.showOnScreen].
+  /// a call to `RenderObject.showOnScreen`.
   ///
-  /// [RenderObject.showOnScreen] is, for example, used to bring a text field
+  /// `RenderObject.showOnScreen` is, for example, used to bring a text field
   /// fully on screen after it has received focus. This property controls
   /// whether the viewport associated with this offset is allowed to change the
   /// offset's [pixels] value to fulfill such a request.
@@ -271,7 +269,7 @@ abstract class ViewportOffset extends ChangeNotifier {
   ///
   /// This method makes it easier for subclasses to coordinate to provide a
   /// high-quality [toString] implementation. The [toString] implementation on
-  /// the [State] base class calls [debugFillDescription] to collect useful
+  /// the `State` base class calls [debugFillDescription] to collect useful
   /// information from subclasses to incorporate into its return value.
   ///
   /// Implementations of this method should start with a call to the inherited

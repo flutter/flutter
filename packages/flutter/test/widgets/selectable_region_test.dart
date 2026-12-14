@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -52,7 +49,7 @@ const double _kTestHandleSize = 22.0;
 ///
 /// Does NOT mix in [TextSelectionHandleControls], so the toolbar goes through
 /// the deprecated [buildToolbar] path (matching how
-/// [materialTextSelectionControls] worked).
+/// `materialTextSelectionControls` worked).
 class _TestDraggableSelectionControls extends TextSelectionControls {
   @override
   Widget buildHandle(

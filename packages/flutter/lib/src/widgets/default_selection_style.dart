@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'editable_text.dart';
 /// @docImport 'text.dart';
 library;
@@ -23,7 +21,7 @@ import 'inherited_theme.dart';
 /// {@macro flutter.material.MaterialApp.defaultSelectionStyle}
 ///
 /// See also:
-///  * [TextSelectionTheme]: which also creates a [DefaultSelectionStyle] for
+///  * `TextSelectionTheme`: which also creates a [DefaultSelectionStyle] for
 ///    the subtree.
 class DefaultSelectionStyle extends InheritedTheme {
   /// Creates a default selection style widget that specifies the selection

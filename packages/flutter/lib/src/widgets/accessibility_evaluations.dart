@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'accessibility_inspector.dart';
 /// @docImport 'service_extensions.dart';
 library;
@@ -835,11 +833,11 @@ class _ContrastReport {
 
   const _ContrastReport._(this.lightColor, this.darkColor);
 
-  /// The most frequently occurring light color. Uses [Colors.transparent] if
+  /// The most frequently occurring light color. Uses `Colors.transparent` if
   /// the rectangle is empty.
   final Color lightColor;
 
-  /// The most frequently occurring dark color. Uses [Colors.transparent] if
+  /// The most frequently occurring dark color. Uses `Colors.transparent` if
   /// the rectangle is empty.
   final Color darkColor;
 

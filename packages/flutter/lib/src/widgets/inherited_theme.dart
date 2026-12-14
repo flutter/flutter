@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'framework.dart';
 
 // Examples can assume:
@@ -41,7 +38,7 @@ abstract class InheritedTheme extends InheritedWidget {
 
   /// Return a copy of this inherited theme with the specified [child].
   ///
-  /// This implementation for [TooltipTheme] is typical:
+  /// This implementation for `TooltipTheme` is typical:
   ///
   /// ```dart
   /// Widget wrap(BuildContext context, Widget child) {

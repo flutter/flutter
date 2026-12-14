@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'decorated_sliver.dart';
 /// @docImport 'implicit_animations.dart';
 /// @docImport 'transitions.dart';
@@ -52,8 +50,8 @@ import 'image.dart';
 ///
 /// See also:
 ///
-///  * [Ink], which paints a [Decoration] on a [Material], allowing
-///    [InkResponse] and [InkWell] splashes to paint over them.
+///  * `Ink`, which paints a [Decoration] on a `Material`, allowing
+///    `InkResponse` and `InkWell` splashes to paint over them.
 ///  * [DecoratedBoxTransition], the version of this class that animates on the
 ///    [decoration] property.
 ///  * [Decoration], which you can extend to provide other effects with
@@ -239,8 +237,8 @@ class DecoratedBox extends SingleChildRenderObjectWidget {
 ///  * [AnimatedContainer], a variant that smoothly animates the properties when
 ///    they change.
 ///  * [Border], which has a sample which uses [Container] heavily.
-///  * [Ink], which paints a [Decoration] on a [Material], allowing
-///    [InkResponse] and [InkWell] splashes to paint over them.
+///  * `Ink`, which paints a [Decoration] on a `Material`, allowing
+///    `InkResponse` and `InkWell` splashes to paint over them.
 ///  * Cookbook: [Animate the properties of a container](https://docs.flutter.dev/cookbook/animation/animated-container)
 ///  * The [catalog of layout widgets](https://docs.flutter.dev/ui/widgets/layout).
 class Container extends StatelessWidget {

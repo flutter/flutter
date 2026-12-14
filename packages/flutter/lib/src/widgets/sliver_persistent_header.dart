@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'nested_scroll_view.dart';
 /// @docImport 'scroll_view.dart';
 library;
@@ -89,7 +87,7 @@ abstract class SliverPersistentHeaderDelegate {
   /// triggered.
   ///
   /// This is only used for stretching headers (those with
-  /// [SliverAppBar.stretch] set to true).
+  /// `SliverAppBar.stretch` set to true).
   ///
   /// Defaults to null.
   OverScrollHeaderStretchConfiguration? get stretchConfiguration => null;
@@ -118,7 +116,7 @@ abstract class SliverPersistentHeaderDelegate {
 /// In the normal case of a [CustomScrollView] with no centered sliver, this
 /// sliver will vary its size when scrolled to the leading edge of the viewport.
 ///
-/// This is the layout primitive that [SliverAppBar] uses for its
+/// This is the layout primitive that `SliverAppBar` uses for its
 /// shrinking/growing effect.
 ///
 /// _To learn more about slivers, see [CustomScrollView.slivers]._

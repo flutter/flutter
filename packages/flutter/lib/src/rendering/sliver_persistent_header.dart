@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:math' as math;
 
 import 'package:flutter/animation.dart';
@@ -32,7 +29,7 @@ Rect? _trim(
 ///
 /// See also:
 ///
-///  * [SliverAppBar], which creates a header that can be stretched into an
+///  * `SliverAppBar`, which creates a header that can be stretched into an
 ///    overscroll area and trigger a callback function.
 class OverScrollHeaderStretchConfiguration {
   /// Creates an object that specifies how a stretched header may activate an
@@ -173,7 +170,7 @@ abstract class RenderSliverPersistentHeader extends RenderSliver
   ///
   /// See also:
   ///
-  ///  * [SliverAppBar], which creates a header that can stretched into an
+  ///  * `SliverAppBar`, which creates a header that can stretched into an
   ///    overscroll area and trigger a callback function.
   OverScrollHeaderStretchConfiguration? stretchConfiguration;
 
@@ -482,7 +479,7 @@ abstract class RenderSliverPinnedPersistentHeader extends RenderSliverPersistent
 ///  * [RenderSliverFloatingPersistentHeader.maybeStartSnapAnimation] and
 ///    [RenderSliverFloatingPersistentHeader.maybeStopSnapAnimation], which
 ///    start or stop the floating header's animation.
-///  * [SliverAppBar], which creates a header that can be pinned, floating,
+///  * `SliverAppBar`, which creates a header that can be pinned, floating,
 ///    and snapped into view via the corresponding parameters.
 class FloatingHeaderSnapConfiguration {
   /// Creates an object that specifies how a floating header is to be "snapped"
@@ -565,7 +562,7 @@ abstract class RenderSliverFloatingPersistentHeader extends RenderSliverPersiste
   ///  * [RenderSliverFloatingPersistentHeader.maybeStartSnapAnimation] and
   ///    [RenderSliverFloatingPersistentHeader.maybeStopSnapAnimation], which
   ///    start or stop the floating header's animation.
-  ///  * [SliverAppBar], which creates a header that can be pinned, floating,
+  ///  * `SliverAppBar`, which creates a header that can be pinned, floating,
   ///    and snapped into view via the corresponding parameters.
   FloatingHeaderSnapConfiguration? snapConfiguration;
 

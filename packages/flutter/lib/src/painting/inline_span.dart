@@ -4,8 +4,6 @@
 
 /// @docImport 'dart:ui';
 ///
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'placeholder_span.dart';
 library;
 
@@ -179,13 +177,13 @@ List<InlineSpanSemanticsInformation> combineSemanticsInfo(
 ///    filled with non-text content. [PlaceholderSpan] itself defines a
 ///    [PlaceholderAlignment] and a [TextBaseline]. To be useful,
 ///    [PlaceholderSpan] must be extended to define content. An instance of
-///    this is the [WidgetSpan] class in the widgets library.
-///  * The subclass [WidgetSpan] specifies embedded inline widgets.
+///    this is the `WidgetSpan` class in the widgets library.
+///  * The subclass `WidgetSpan` specifies embedded inline widgets.
 ///
 /// {@tool snippet}
 ///
 /// This example shows a tree of [InlineSpan]s that make a query asking for a
-/// name with a [TextField] embedded inline.
+/// name with a `TextField` embedded inline.
 ///
 /// ```dart
 /// Text.rich(
@@ -212,8 +210,8 @@ List<InlineSpanSemanticsInformation> combineSemanticsInfo(
 ///
 /// See also:
 ///
-///  * [Text], a widget for showing uniformly-styled text.
-///  * [RichText], a widget for finer control of text rendering.
+///  * `Text`, a widget for showing uniformly-styled text.
+///  * `RichText`, a widget for finer control of text rendering.
 ///  * [TextPainter], a class for painting [InlineSpan] objects on a [Canvas].
 @immutable
 abstract class InlineSpan extends DiagnosticableTree {
@@ -401,7 +399,7 @@ abstract class InlineSpan extends DiagnosticableTree {
   /// how much damage it will make to the rendering. The comparison is deep.
   ///
   /// Comparing [InlineSpan] objects of different types, for example, comparing
-  /// a [TextSpan] to a [WidgetSpan], always results in [RenderComparison.layout].
+  /// a [TextSpan] to a `WidgetSpan`, always results in [RenderComparison.layout].
   ///
   /// See also:
   ///

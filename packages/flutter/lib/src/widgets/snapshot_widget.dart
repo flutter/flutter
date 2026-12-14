@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -83,7 +80,7 @@ class SnapshotController extends ChangeNotifier {
 /// blurs. For a short animation, a widget that contains these expensive effects
 /// can be replaced with a snapshot of itself and manipulated instead.
 ///
-/// For example, the Android Q [ZoomPageTransitionsBuilder] uses a snapshot widget
+/// For example, the Android Q `ZoomPageTransitionsBuilder` uses a snapshot widget
 /// for the forward and entering route to avoid the expensive scale animation.
 /// This also has the effect of briefly pausing any animations on the page.
 ///

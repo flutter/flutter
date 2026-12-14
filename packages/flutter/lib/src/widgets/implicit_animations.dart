@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'animated_cross_fade.dart';
 /// @docImport 'animated_size.dart';
 /// @docImport 'animated_switcher.dart';
@@ -275,7 +273,7 @@ class TextStyleTween extends Tween<TextStyle> {
 ///    [Positioned].
 ///  * [AnimatedPositionedDirectional], which is an implicitly animated version
 ///    of [PositionedDirectional].
-///  * [AnimatedTheme], which is an implicitly animated version of [Theme].
+///  * `AnimatedTheme`, which is an implicitly animated version of `Theme`.
 ///  * [AnimatedCrossFade], which cross-fades between two given children and
 ///    animates itself between their sizes.
 ///  * [AnimatedSize], which automatically transitions its size over a given
@@ -1123,7 +1121,7 @@ class _AnimatedAlignState extends AnimatedWidgetBaseState<AnimatedAlign> {
 ///
 /// {@youtube 560 315 https://www.youtube.com/watch?v=hC3s2YdtWt8}
 ///
-/// Only works inside a [Stack] or an [Overlay]; see [Positioned] for the
+/// Only works inside a [Stack] or an `Overlay`; see [Positioned] for the
 /// exact restrictions.
 ///
 /// This widget is a good choice if the _size_ of the child would end up
@@ -1315,7 +1313,7 @@ class _AnimatedPositionedState extends AnimatedWidgetBaseState<AnimatedPositione
 /// The ambient [Directionality] is used to determine whether [start] is to the
 /// left or to the right.
 ///
-/// Only works inside a [Stack] or an [Overlay]; see [PositionedDirectional]
+/// Only works inside a [Stack] or an `Overlay`; see [PositionedDirectional]
 /// for the exact restrictions.
 ///
 /// This widget is a good choice if the _size_ of the child would end up
@@ -1476,7 +1474,7 @@ class _AnimatedPositionedDirectionalState
 /// {@tool snippet}
 ///
 /// This code defines a widget that uses [AnimatedScale] to change the size
-/// of [FlutterLogo] gradually to a new scale whenever the button is pressed.
+/// of `FlutterLogo` gradually to a new scale whenever the button is pressed.
 ///
 /// ```dart
 /// class LogoScale extends StatefulWidget {
@@ -1607,7 +1605,7 @@ class _AnimatedScaleState extends ImplicitlyAnimatedWidgetState<AnimatedScale> {
 ///
 /// {@tool snippet}
 ///
-/// This code defines a widget that uses [AnimatedRotation] to rotate a [FlutterLogo]
+/// This code defines a widget that uses [AnimatedRotation] to rotate a `FlutterLogo`
 /// gradually by an eighth of a turn (45 degrees) with each press of the button.
 ///
 /// ```dart
@@ -1742,7 +1740,7 @@ class _AnimatedRotationState extends ImplicitlyAnimatedWidgetState<AnimatedRotat
 /// translation of one quarter the width of the child.
 ///
 /// {@tool dartpad}
-/// This code defines a widget that uses [AnimatedSlide] to translate a [FlutterLogo]
+/// This code defines a widget that uses [AnimatedSlide] to translate a `FlutterLogo`
 /// up or down and right or left by dragging the X and Y axis sliders.
 ///
 /// ** See code in examples/api/lib/widgets/implicit_animations/animated_slide.0.dart **
@@ -1972,7 +1970,7 @@ class _AnimatedOpacityState extends ImplicitlyAnimatedWidgetState<AnimatedOpacit
 ///
 /// {@tool dartpad}
 /// Creates a [CustomScrollView] with a [SliverFixedExtentList] and a
-/// [FloatingActionButton]. Pressing the button animates the lists' opacity.
+/// `FloatingActionButton`. Pressing the button animates the lists' opacity.
 ///
 /// ** See code in examples/api/lib/widgets/implicit_animations/sliver_animated_opacity.0.dart **
 /// {@end-tool}
@@ -2226,7 +2224,7 @@ class _AnimatedDefaultTextStyleState extends AnimatedWidgetBaseState<AnimatedDef
 /// The [color] is animated if the [animateColor] property is set; otherwise,
 /// the color changes immediately at the start of the animation for the other
 /// two properties. This allows the color to be animated independently (e.g.
-/// because it is being driven by an [AnimatedTheme]).
+/// because it is being driven by an `AnimatedTheme`).
 ///
 /// The [shape] is not animated.
 ///

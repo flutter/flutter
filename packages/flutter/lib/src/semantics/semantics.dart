@@ -4,7 +4,6 @@
 
 /// @docImport 'dart:ui';
 ///
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/rendering.dart';
 /// @docImport 'package:flutter_test/flutter_test.dart';
 library;
@@ -123,7 +122,7 @@ typedef ChildSemanticsConfigurationsDelegate = ChildSemanticsConfigurationsResul
 ///
 /// Setting this property also blocks the reporting of keyboard focusability
 /// for the semantics node, but it does not affect the actual keyboard focus
-/// handled by [FocusNode].
+/// handled by `FocusNode`.
 enum AccessibilityFocusBlockType {
   /// Accessibility focus is **not blocked**.
   none,
@@ -1339,7 +1338,7 @@ class SemanticsData with Diagnosticable {
   ///
   /// See also:
   ///
-  ///  * [ScrollPosition.pixels], from where this value is usually taken.
+  ///  * `ScrollPosition.pixels`, from where this value is usually taken.
   final double? scrollPosition;
 
   /// Indicates the maximum in-range value for [scrollPosition] if the node is
@@ -1349,7 +1348,7 @@ class SemanticsData with Diagnosticable {
   ///
   /// See also:
   ///
-  ///  * [ScrollPosition.maxScrollExtent], from where this value is usually taken.
+  ///  * `ScrollPosition.maxScrollExtent`, from where this value is usually taken.
   final double? scrollExtentMax;
 
   /// Indicates the minimum in-range value for [scrollPosition] if the node is
@@ -1359,7 +1358,7 @@ class SemanticsData with Diagnosticable {
   ///
   /// See also:
   ///
-  ///  * [ScrollPosition.minScrollExtent], from where this value is usually taken.
+  ///  * `ScrollPosition.minScrollExtent`, from where this value is usually taken.
   final double? scrollExtentMin;
 
   /// The id of the platform view, whose semantics nodes will be added as
@@ -1371,8 +1370,8 @@ class SemanticsData with Diagnosticable {
   ///
   /// See also:
   ///
-  ///  * [AndroidView], which is the platform view for Android.
-  ///  * [UiKitView], which is the platform view for iOS.
+  ///  * `AndroidView`, which is the platform view for Android.
+  ///  * `UiKitView`, which is the platform view for iOS.
   final int? platformViewId;
 
   /// The maximum number of characters that can be entered into an editable
@@ -1875,7 +1874,7 @@ class SemanticsProperties extends DiagnosticableTree {
   /// or similar widget with a "checked" state, and what its current
   /// state is.
   ///
-  /// When the [Checkbox.value] of a tristate Checkbox is null,
+  /// When the `Checkbox.value` of a tristate Checkbox is null,
   /// indicating a mixed-state, this value shall be false, in which
   /// case, [mixed] will be true.
   ///
@@ -1886,7 +1885,7 @@ class SemanticsProperties extends DiagnosticableTree {
   /// or similar widget with a "half-checked" state or similar, and
   /// whether it is currently in this half-checked state.
   ///
-  /// This must be null when [Checkbox.tristate] is false, or
+  /// This must be null when `Checkbox.tristate` is false, or
   /// when the widget is not a checkbox. When a tristate
   /// checkbox is fully unchecked/checked, this value shall
   /// be false.
@@ -1897,7 +1896,7 @@ class SemanticsProperties extends DiagnosticableTree {
   /// If non-null, indicates that this subtree represents something
   /// that can be in an "expanded" or "collapsed" state.
   ///
-  /// For example, if a [SubmenuButton] is opened, this property
+  /// For example, if a `SubmenuButton` is opened, this property
   /// should be set to true; otherwise, this property should be
   /// false.
   final bool? expanded;
@@ -2065,7 +2064,7 @@ class SemanticsProperties extends DiagnosticableTree {
   /// Platforms may use this information to make polite announcements to the
   /// user to inform them of updates to this node.
   ///
-  /// An example of a live region is a [SnackBar] widget. On Android and iOS,
+  /// An example of a live region is a `SnackBar` widget. On Android and iOS,
   /// live region causes a polite announcement to be generated automatically,
   /// even if the widget does not have accessibility focus. This announcement
   /// may not be spoken if the OS accessibility services are already
@@ -2125,7 +2124,7 @@ class SemanticsProperties extends DiagnosticableTree {
   ///
   /// When set, this property implicitly forces the creation of a new
   /// [SemanticsNode] (equivalent to setting `container` to true in
-  /// [Semantics]). This ensures the identifier is always attached to its
+  /// `Semantics`). This ensures the identifier is always attached to its
   /// own node and is not merged into an ancestor.
   ///
   /// On Android, this is used for `AccessibilityNodeInfo.setViewIdResourceName`.
@@ -2144,7 +2143,7 @@ class SemanticsProperties extends DiagnosticableTree {
   ///
   /// This property is used to create a logical parent-child relationship between
   /// semantics nodes that may not be directly connected in the widget tree. It's
-  /// primarily used with [OverlayPortal] to ensure proper accessibility traversal
+  /// primarily used with `OverlayPortal` to ensure proper accessibility traversal
   /// order when overlay content needs to be semantically connected to its parent
   /// widget.
   ///
@@ -2167,7 +2166,7 @@ class SemanticsProperties extends DiagnosticableTree {
   ///
   /// This property is used to create a logical parent-child relationship between
   /// semantics nodes that may not be directly connected in the widget tree. It's
-  /// primarily used with [OverlayPortal] to ensure proper accessibility traversal
+  /// primarily used with `OverlayPortal` to ensure proper accessibility traversal
   /// order when overlay content needs to be semantically connected to its parent
   /// widget.
   ///
@@ -2185,7 +2184,7 @@ class SemanticsProperties extends DiagnosticableTree {
 
   /// Provides a textual description of the widget.
   ///
-  /// If a label is provided, there must either by an ambient [Directionality]
+  /// If a label is provided, there must either by an ambient `Directionality`
   /// or an explicit [textDirection] should be provided.
   ///
   /// Callers must not provide both [label] and [attributedLabel]. One or both
@@ -2201,7 +2200,7 @@ class SemanticsProperties extends DiagnosticableTree {
   /// Provides an [AttributedString] version of textual description of the widget.
   ///
   /// If a [attributedLabel] is provided, there must either by an ambient
-  /// [Directionality] or an explicit [textDirection] should be provided.
+  /// `Directionality` or an explicit [textDirection] should be provided.
   ///
   /// Callers must not provide both [label] and [attributedLabel]. One or both
   /// must be null.
@@ -2215,7 +2214,7 @@ class SemanticsProperties extends DiagnosticableTree {
 
   /// Provides a textual description of the value of the widget.
   ///
-  /// If a value is provided, there must either by an ambient [Directionality]
+  /// If a value is provided, there must either by an ambient `Directionality`
   /// or an explicit [textDirection] should be provided.
   ///
   /// Callers must not provide both [value] and [attributedValue], One or both
@@ -2232,7 +2231,7 @@ class SemanticsProperties extends DiagnosticableTree {
   /// of the widget.
   ///
   /// If a [attributedValue] is provided, there must either by an ambient
-  /// [Directionality] or an explicit [textDirection] should be provided.
+  /// `Directionality` or an explicit [textDirection] should be provided.
   ///
   /// Callers must not provide both [value] and [attributedValue], One or both
   /// must be null.
@@ -2248,7 +2247,7 @@ class SemanticsProperties extends DiagnosticableTree {
   /// [SemanticsAction.increase] action has been performed on this widget.
   ///
   /// If a value is provided, [onIncrease] must also be set and there must
-  /// either be an ambient [Directionality] or an explicit [textDirection]
+  /// either be an ambient `Directionality` or an explicit [textDirection]
   /// must be provided.
   ///
   /// Callers must not provide both [increasedValue] and
@@ -2266,7 +2265,7 @@ class SemanticsProperties extends DiagnosticableTree {
   /// a [SemanticsAction.increase] action has been performed on this widget.
   ///
   /// If a [attributedIncreasedValue] is provided, [onIncrease] must also be set
-  /// and there must either be an ambient [Directionality] or an explicit
+  /// and there must either be an ambient `Directionality` or an explicit
   /// [textDirection] must be provided.
   ///
   /// Callers must not provide both [increasedValue] and
@@ -2283,7 +2282,7 @@ class SemanticsProperties extends DiagnosticableTree {
   /// [SemanticsAction.decrease] action has been performed on this widget.
   ///
   /// If a value is provided, [onDecrease] must also be set and there must
-  /// either be an ambient [Directionality] or an explicit [textDirection]
+  /// either be an ambient `Directionality` or an explicit [textDirection]
   /// must be provided.
   ///
   /// Callers must not provide both [decreasedValue] and
@@ -2301,7 +2300,7 @@ class SemanticsProperties extends DiagnosticableTree {
   /// a [SemanticsAction.decrease] action has been performed on this widget.
   ///
   /// If a [attributedDecreasedValue] is provided, [onDecrease] must also be set
-  /// and there must either be an ambient [Directionality] or an explicit
+  /// and there must either be an ambient `Directionality` or an explicit
   /// [textDirection] must be provided.
   ///
   /// Callers must not provide both [decreasedValue] and
@@ -2317,7 +2316,7 @@ class SemanticsProperties extends DiagnosticableTree {
   /// Provides a brief textual description of the result of an action performed
   /// on the widget.
   ///
-  /// If a hint is provided, there must either be an ambient [Directionality]
+  /// If a hint is provided, there must either be an ambient `Directionality`
   /// or an explicit [textDirection] should be provided.
   ///
   /// Callers must not provide both [hint] and [attributedHint], One or both
@@ -2334,7 +2333,7 @@ class SemanticsProperties extends DiagnosticableTree {
   /// result of an action performed on the widget.
   ///
   /// If a [attributedHint] is provided, there must either by an ambient
-  /// [Directionality] or an explicit [textDirection] should be provided.
+  /// `Directionality` or an explicit [textDirection] should be provided.
   ///
   /// Callers must not provide both [hint] and [attributedHint], One or both
   /// must be null.
@@ -2353,7 +2352,7 @@ class SemanticsProperties extends DiagnosticableTree {
   /// `UIAccessibilityElement.accessibilityLabel`.
   ///
   /// If a [tooltip] is provided, there must either by an ambient
-  /// [Directionality] or an explicit [textDirection] should be provided.
+  /// `Directionality` or an explicit [textDirection] should be provided.
   final String? tooltip;
 
   /// The heading level in the document structure.
@@ -2399,7 +2398,7 @@ class SemanticsProperties extends DiagnosticableTree {
   /// The reading direction of the [label], [value], [increasedValue],
   /// [decreasedValue], and [hint].
   ///
-  /// Defaults to the ambient [Directionality].
+  /// Defaults to the ambient `Directionality`.
   final TextDirection? textDirection;
 
   /// Determines the position of this node among its siblings in the traversal
@@ -2641,7 +2640,7 @@ class SemanticsProperties extends DiagnosticableTree {
   ///    focus is removed from the node.
   ///  * [onFocus], which is invoked when the assistive technology requests that
   ///    the input focus is gained by a widget.
-  ///  * [FocusNode], [FocusScope], [FocusManager], which manage the input focus.
+  ///  * `FocusNode`, `FocusScope`, `FocusManager`, which manage the input focus.
   final VoidCallback? onDidGainAccessibilityFocus;
 
   /// The handler for [SemanticsAction.didLoseAccessibilityFocus].
@@ -2660,7 +2659,7 @@ class SemanticsProperties extends DiagnosticableTree {
   ///
   ///  * [onDidGainAccessibilityFocus], which is invoked when the node gains
   ///    accessibility focus.
-  ///  * [FocusNode], [FocusScope], [FocusManager], which manage the input focus.
+  ///  * `FocusNode`, `FocusScope`, `FocusManager`, which manage the input focus.
   final VoidCallback? onDidLoseAccessibilityFocus;
 
   /// {@template flutter.semantics.SemanticsProperties.onFocus}
@@ -2668,7 +2667,7 @@ class SemanticsProperties extends DiagnosticableTree {
   ///
   /// This handler is invoked when the assistive technology requests that the
   /// focusable widget corresponding to this semantics node gain input focus.
-  /// The [FocusNode] that manages the focus of the widget must gain focus. The
+  /// The `FocusNode` that manages the focus of the widget must gain focus. The
   /// widget must begin responding to relevant key events. For example:
   ///
   /// * Buttons must respond to tap/click events produced via keyboard shortcuts.
@@ -2743,8 +2742,8 @@ class SemanticsProperties extends DiagnosticableTree {
   ///
   /// {@template flutter.semantics.SemanticsProperties.controlsNodes}
   /// If a widget is controlling the visibility or content of another widget,
-  /// for example, [Tab]s control child visibilities of [TabBarView] or
-  /// [ExpansionTile] controls visibility of its expanded content, one must
+  /// for example, `Tab`s control child visibilities of `TabBarView` or
+  /// `ExpansionTile` controls visibility of its expanded content, one must
   /// assign a [SemanticsNode.identifier] to the content and also provide a set
   /// of identifiers including the content's identifier to this property.
   /// {@endtemplate}
@@ -3279,7 +3278,7 @@ class SemanticsNode with DiagnosticableTreeMixin {
 
   /// The real parent of this node in traversal order.
   ///
-  /// This is useful for an [OverlayPortal] or a similar scenario where the node's
+  /// This is useful for an `OverlayPortal` or a similar scenario where the node's
   /// hit-test parent (i.e., [parent]) and its traversal parent (i.e., [traversalParent])
   /// are different. If this node indicates an overlay portal child,
   /// [traversalParent] is its overlay portal parent node in traversal order.
@@ -3706,7 +3705,7 @@ class SemanticsNode with DiagnosticableTreeMixin {
   ///
   /// See also:
   ///
-  ///  * [ScrollPosition.pixels], from where this value is usually taken.
+  ///  * `ScrollPosition.pixels`, from where this value is usually taken.
   double? get scrollPosition => _scrollPosition;
   double? _scrollPosition;
 
@@ -3717,7 +3716,7 @@ class SemanticsNode with DiagnosticableTreeMixin {
   ///
   /// See also:
   ///
-  ///  * [ScrollPosition.maxScrollExtent], from where this value is usually taken.
+  ///  * `ScrollPosition.maxScrollExtent`, from where this value is usually taken.
   double? get scrollExtentMax => _scrollExtentMax;
   double? _scrollExtentMax;
 
@@ -3728,7 +3727,7 @@ class SemanticsNode with DiagnosticableTreeMixin {
   ///
   /// See also:
   ///
-  ///  * [ScrollPosition.minScrollExtent] from where this value is usually taken.
+  ///  * `ScrollPosition.minScrollExtent` from where this value is usually taken.
   double? get scrollExtentMin => _scrollExtentMin;
   double? _scrollExtentMin;
 
@@ -3741,8 +3740,8 @@ class SemanticsNode with DiagnosticableTreeMixin {
   ///
   /// See also:
   ///
-  ///  * [AndroidView], which is the platform view for Android.
-  ///  * [UiKitView], which is the platform view for iOS.
+  ///  * `AndroidView`, which is the platform view for Android.
+  ///  * `UiKitView`, which is the platform view for iOS.
   int? get platformViewId => _platformViewId;
   int? _platformViewId;
 
@@ -5610,11 +5609,11 @@ class SemanticsConfiguration {
   /// handler. Instead, Android will simulate a pointer down and up event at the
   /// center of the focused element. Those pointer events will get dispatched
   /// just like a regular tap with TalkBack disabled would: The events will get
-  /// processed by any [GestureDetector] listening for gestures in the center of
+  /// processed by any `GestureDetector` listening for gestures in the center of
   /// the focused element. Therefore, to ensure that [onTap] handlers work
-  /// properly on Android versions prior to Oreo, a [GestureDetector] with an
+  /// properly on Android versions prior to Oreo, a `GestureDetector` with an
   /// onTap handler should always be wrapping an element that defines a
-  /// semantic [onTap] handler. By default a [GestureDetector] will register its
+  /// semantic [onTap] handler. By default a `GestureDetector` will register its
   /// own semantic [onTap] handler that follows this principle.
   VoidCallback? get onTap => _onTap;
   VoidCallback? _onTap;
@@ -5966,7 +5965,7 @@ class SemanticsConfiguration {
   ///
   ///  * [onDidLoseAccessibilityFocus], which is invoked when the accessibility
   ///    focus is removed from the node.
-  ///  * [FocusNode], [FocusScope], [FocusManager], which manage the input focus.
+  ///  * `FocusNode`, `FocusScope`, `FocusManager`, which manage the input focus.
   VoidCallback? get onDidGainAccessibilityFocus => _onDidGainAccessibilityFocus;
   VoidCallback? _onDidGainAccessibilityFocus;
   set onDidGainAccessibilityFocus(VoidCallback? value) {
@@ -5990,7 +5989,7 @@ class SemanticsConfiguration {
   ///
   ///  * [onDidGainAccessibilityFocus], which is invoked when the node gains
   ///    accessibility focus.
-  ///  * [FocusNode], [FocusScope], [FocusManager], which manage the input focus.
+  ///  * `FocusNode`, `FocusScope`, `FocusManager`, which manage the input focus.
   VoidCallback? get onDidLoseAccessibilityFocus => _onDidLoseAccessibilityFocus;
   VoidCallback? _onDidLoseAccessibilityFocus;
   set onDidLoseAccessibilityFocus(VoidCallback? value) {
@@ -6490,7 +6489,7 @@ class SemanticsConfiguration {
   /// Platforms may use this information to make polite announcements to the
   /// user to inform them of updates to this node.
   ///
-  /// An example of a live region is a [SnackBar] widget. On Android and iOS,
+  /// An example of a live region is a `SnackBar` widget. On Android and iOS,
   /// live region causes a polite announcement to be generated automatically,
   /// even if the widget does not have accessibility focus. This announcement
   /// may not be spoken if the OS accessibility services are already
@@ -6518,8 +6517,8 @@ class SemanticsConfiguration {
   /// Whether the owning [RenderObject] is selected (true) or not (false).
   ///
   /// This is different from having accessibility focus. The element that is
-  /// accessibility focused may or may not be selected; e.g. a [ListTile] can have
-  /// accessibility focus but have its [ListTile.selected] property set to false,
+  /// accessibility focused may or may not be selected; e.g. a `ListTile` can have
+  /// accessibility focus but have its `ListTile.selected` property set to false,
   /// in which case it will not be flagged as selected.
   bool get isSelected => _flags.isSelected == Tristate.isTrue;
   set isSelected(bool value) {
@@ -6554,7 +6553,7 @@ class SemanticsConfiguration {
   /// the concept of being enabled/disabled.
   ///
   /// This property does not control whether semantics are enabled. If you wish to
-  /// disable semantics for a particular widget, you should use an [ExcludeSemantics]
+  /// disable semantics for a particular widget, you should use an `ExcludeSemantics`
   /// widget.
   bool? get isEnabled => _flags.isEnabled.toBoolOrNull();
   set isEnabled(bool? value) {
@@ -6614,7 +6613,7 @@ class SemanticsConfiguration {
   /// Whether the owning RenderObject corresponds to UI that allows the user to
   /// pick one of several mutually exclusive options.
   ///
-  /// For example, a [Radio] button is in a mutually exclusive group because
+  /// For example, a `Radio` button is in a mutually exclusive group because
   /// only one radio button in that group can be marked as [isChecked].
   bool get isInMutuallyExclusiveGroup => _flags.isInMutuallyExclusiveGroup;
   set isInMutuallyExclusiveGroup(bool value) {
@@ -6812,8 +6811,8 @@ class SemanticsConfiguration {
   /// Whether the platform can scroll the semantics node when the user attempts
   /// to move focus to an offscreen child.
   ///
-  /// For example, a [ListView] widget has implicit scrolling so that users can
-  /// easily move to the next visible set of children. A [TabBar] widget does
+  /// For example, a `ListView` widget has implicit scrolling so that users can
+  /// easily move to the next visible set of children. A `TabBar` widget does
   /// not have implicit scrolling, so that users can navigate into the tab
   /// body when reaching the end of the tab bar.
   bool get hasImplicitScrolling => _flags.hasImplicitScrolling;
@@ -6841,7 +6840,7 @@ class SemanticsConfiguration {
   ///
   /// See also:
   ///
-  ///  * [ScrollPosition.pixels], from where this value is usually taken.
+  ///  * `ScrollPosition.pixels`, from where this value is usually taken.
   double? get scrollPosition => _scrollPosition;
   double? _scrollPosition;
   set scrollPosition(double? value) {
@@ -6857,7 +6856,7 @@ class SemanticsConfiguration {
   ///
   /// See also:
   ///
-  ///  * [ScrollPosition.maxScrollExtent], from where this value is usually taken.
+  ///  * `ScrollPosition.maxScrollExtent`, from where this value is usually taken.
   double? get scrollExtentMax => _scrollExtentMax;
   double? _scrollExtentMax;
   set scrollExtentMax(double? value) {
@@ -6873,7 +6872,7 @@ class SemanticsConfiguration {
   ///
   /// See also:
   ///
-  ///  * [ScrollPosition.minScrollExtent], from where this value is usually taken.
+  ///  * `ScrollPosition.minScrollExtent`, from where this value is usually taken.
   double? get scrollExtentMin => _scrollExtentMin;
   double? _scrollExtentMin;
   set scrollExtentMin(double? value) {

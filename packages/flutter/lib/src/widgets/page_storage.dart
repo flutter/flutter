@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'routes.dart';
 /// @docImport 'scroll_controller.dart';
 /// @docImport 'scroll_position.dart';
@@ -151,7 +149,7 @@ class PageStorageBucket {
 ///
 /// [PageStorageKey] is used by [Scrollable] if [ScrollController.keepScrollOffset]
 /// is enabled to save their [ScrollPosition]s. When more than one scrollable
-/// ([ListView], [SingleChildScrollView], [TextField], etc.) appears within the
+/// ([ListView], [SingleChildScrollView], `TextField`, etc.) appears within the
 /// widget's closest ancestor [PageStorage] (such as within the same route), to
 /// save all of their positions independently, one must give each of them unique
 /// [PageStorageKey]s, or set the `keepScrollOffset` property of some such

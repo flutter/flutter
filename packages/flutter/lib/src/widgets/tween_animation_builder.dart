@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 /// @docImport 'package:flutter/foundation.dart';
-/// @docImport 'package:flutter/material.dart';
 ///
 /// @docImport 'animated_size.dart';
 /// @docImport 'transitions.dart';
@@ -70,7 +69,7 @@ import 'value_listenable_builder.dart';
 /// ## Example Code
 ///
 /// {@tool dartpad}
-/// This example shows an [IconButton] that "zooms" in when the widget first
+/// This example shows an `IconButton` that "zooms" in when the widget first
 /// builds (its size smoothly increases from 0 to 24) and whenever the button
 /// is pressed, it smoothly changes its size to the new target value of either
 /// 48 or 24.

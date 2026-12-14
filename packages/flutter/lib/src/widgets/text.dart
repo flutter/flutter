@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 /// @docImport 'package:flutter/gestures.dart';
-/// @docImport 'package:flutter/material.dart';
 ///
 /// @docImport 'editable_text.dart';
 /// @docImport 'gesture_detector.dart';
@@ -467,8 +466,8 @@ class DefaultTextHeightBehavior extends InheritedTheme {
 /// To make [Text] react to touch events, wrap it in a [GestureDetector] widget
 /// with a [GestureDetector.onTap] handler.
 ///
-/// In a Material Design application, consider using a [TextButton] instead, or
-/// if that isn't appropriate, at least using an [InkWell] instead of
+/// In a Material Design application, consider using a `TextButton` instead, or
+/// if that isn't appropriate, at least using an `InkWell` instead of
 /// [GestureDetector].
 ///
 /// To make sections of the text interactive, use [RichText] and specify a
@@ -478,8 +477,8 @@ class DefaultTextHeightBehavior extends InheritedTheme {
 /// ## Selection
 ///
 /// [Text] is not selectable by default. To make a [Text] selectable, one can
-/// wrap a subtree with a [SelectionArea] widget. To exclude a part of a subtree
-/// under [SelectionArea] from selection, one can also wrap that part of the
+/// wrap a subtree with a `SelectionArea` widget. To exclude a part of a subtree
+/// under `SelectionArea` from selection, one can also wrap that part of the
 /// subtree with [SelectionContainer.disabled].
 ///
 /// {@tool dartpad}
@@ -625,7 +624,7 @@ class Text extends StatelessWidget {
   ///
   /// It's rarely necessary to set this property. By default its value
   /// is inherited from the enclosing app with `Localizations.localeOf(context)`.
-  /// If the app did not choose its locale (see [Localizations.isDefaultLocale]),
+  /// If the app did not choose its locale (see `Localizations.isDefaultLocale`),
   /// no locale is used and the platform's default locale applies.
   ///
   /// See [RenderParagraph.locale] for more information.

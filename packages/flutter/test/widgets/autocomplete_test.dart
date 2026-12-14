@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -4291,9 +4288,9 @@ class _SpyFocusNode extends FocusNode {
   bool get hasListeners => super.hasListeners;
 }
 
-/// A simple tappable widget used as a replacement for [InkWell] in tests.
+/// A simple tappable widget used as a replacement for `InkWell` in tests.
 ///
-/// This provides the same tap handling behavior without requiring a [Material]
+/// This provides the same tap handling behavior without requiring a `Material`
 /// ancestor, and a minimum height matching [_kMinInteractiveDimension] to
 /// preserve sizing behavior in layout-sensitive tests.
 class _OptionTile extends StatelessWidget {

@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'safe_area.dart';
 library;
 
@@ -49,8 +46,8 @@ import 'media_query.dart';
 ///
 /// See also:
 ///
-///  * [showDialog], which is a way to display a [DialogRoute].
-///  * [showCupertinoDialog], which displays an iOS-style dialog.
+///  * `showDialog`, which is a way to display a `DialogRoute`.
+///  * `showCupertinoDialog`, which displays an iOS-style dialog.
 class DisplayFeatureSubScreen extends StatelessWidget {
   /// Creates a widget that positions its child so that it avoids display
   /// features.

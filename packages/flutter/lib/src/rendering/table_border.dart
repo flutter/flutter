@@ -2,15 +2,12 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' hide Border;
 
-/// Border specification for [Table] widgets.
+/// Border specification for `Table` widgets.
 ///
-/// This is like [Border], with the addition of two sides: the inner horizontal
+/// This is like `Border`, with the addition of two sides: the inner horizontal
 /// borders between rows and the inner vertical borders between columns.
 ///
 /// The sides are represented by [BorderSide] objects.
@@ -83,12 +80,12 @@ class TableBorder {
 
   /// The [BorderRadius] to use when painting the corners of this border.
   ///
-  /// It is also applied to [DataTable]'s [Material].
+  /// It is also applied to `DataTable`'s `Material`.
   final BorderRadius borderRadius;
 
   /// The widths of the sides of this border represented as an [EdgeInsets].
   ///
-  /// This can be used, for example, with a [Padding] widget to inset a box by
+  /// This can be used, for example, with a `Padding` widget to inset a box by
   /// the size of these borders.
   EdgeInsets get dimensions {
     return EdgeInsets.fromLTRB(left.width, top.width, right.width, bottom.width);
@@ -208,8 +205,8 @@ class TableBorder {
   /// equivalent to `this`), and other values meaning that the object should be
   /// multiplied by `t`. Negative values are treated like zero.
   ///
-  /// Values for `t` are usually obtained from an [Animation<double>], such as
-  /// an [AnimationController].
+  /// Values for `t` are usually obtained from an `Animation<double>`, such as
+  /// an `AnimationController`.
   ///
   /// See also:
   ///

@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'editable_text.dart';
 /// @docImport 'focus_scope.dart';
 library;
@@ -29,7 +27,7 @@ import 'text_editing_intents.dart';
 /// shortcut is triggered that would affect the state of the [value].
 ///
 /// The [child] must manage focus on the [focusNode]. For example, using a
-/// [TextField] or [Focus] widget.
+/// `TextField` or [Focus] widget.
 class UndoHistory<T> extends StatefulWidget {
   /// Creates an instance of [UndoHistory].
   const UndoHistory({
@@ -348,7 +346,7 @@ class UndoHistoryValue {
 /// history.
 ///
 /// {@tool dartpad}
-/// This example creates a [TextField] with an [UndoHistoryController]
+/// This example creates a `TextField` with an [UndoHistoryController]
 /// which provides undo and redo buttons.
 ///
 /// ** See code in examples/api/lib/widgets/undo_history/undo_history_controller.0.dart **

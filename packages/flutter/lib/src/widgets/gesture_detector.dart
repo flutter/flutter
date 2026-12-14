@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'container.dart';
 /// @docImport 'scrollable.dart';
 library;
@@ -137,7 +135,7 @@ class GestureRecognizerFactoryWithHandlers<T extends GestureRecognizer>
 /// See <http://flutter.dev/to/gestures> for additional information.
 ///
 /// Material design applications typically react to touches with ink splash
-/// effects. The [InkWell] class implements this effect and can be used in place
+/// effects. The `InkWell` class implements this effect and can be used in place
 /// of a [GestureDetector] for handling taps.
 ///
 /// {@tool dartpad}

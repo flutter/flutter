@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'container.dart';
 /// @docImport 'scroll_view.dart';
 library;
@@ -28,7 +26,6 @@ import 'image.dart';
 ///
 /// Commonly used with [BoxDecoration].
 ///
-///
 /// {@tool dartpad}
 /// This sample shows a radial gradient that draws a moon on a night sky:
 ///
@@ -39,8 +36,8 @@ import 'image.dart';
 /// This example demonstrates how the [CustomScrollView.clipBehavior]
 /// impacts a decorated sliver's appearance.
 ///
-/// The [Switch] determines whether clipping is enabled, and
-/// the [Slider] adjusts the height of window.
+/// The `Switch` determines whether clipping is enabled, and
+/// the `Slider` adjusts the height of window.
 ///
 /// ** See code in examples/api/lib/widgets/sliver/decorated_sliver.1.dart **
 /// {@end-tool}

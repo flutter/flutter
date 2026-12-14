@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter/rendering.dart';
 library;
 
@@ -159,12 +158,12 @@ abstract class MouseCursorSession {
 ///
 /// ## Using cursors
 ///
-/// A [MouseCursor] object is used by being assigned to a [MouseRegion] or
-/// another widget that exposes the [MouseRegion] API, such as
-/// [InkResponse.mouseCursor].
+/// A [MouseCursor] object is used by being assigned to a `MouseRegion` or
+/// another widget that exposes the `MouseRegion` API, such as
+/// `InkResponse.mouseCursor`.
 ///
 /// {@tool dartpad}
-/// This sample creates a rectangular region that is wrapped by a [MouseRegion]
+/// This sample creates a rectangular region that is wrapped by a `MouseRegion`
 /// with a system mouse cursor. The mouse pointer becomes an I-beam when
 /// hovering over the region.
 ///

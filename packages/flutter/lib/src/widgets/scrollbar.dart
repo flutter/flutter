@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter_test/flutter_test.dart';
 ///
 /// @docImport 'editable_text.dart';
@@ -86,9 +84,9 @@ enum ScrollbarOrientation {
 ///
 /// See also:
 ///
-///  * [Scrollbar] for a widget showing a scrollbar around a [Scrollable] in the
+///  * `Scrollbar` for a widget showing a scrollbar around a [Scrollable] in the
 ///    Material Design style.
-///  * [CupertinoScrollbar] for a widget showing a scrollbar around a
+///  * `CupertinoScrollbar` for a widget showing a scrollbar around a
 ///    [Scrollable] in the iOS style.
 class ScrollbarPainter extends ChangeNotifier implements CustomPainter {
   /// Creates a scrollbar with customizations given by construction arguments.
@@ -895,9 +893,9 @@ class ScrollbarPainter extends ChangeNotifier implements CustomPainter {
 /// This sample shows an app with two scrollables in the same route. Since by
 /// default, there is one [PrimaryScrollController] per route, and they both have a
 /// scroll direction of [Axis.vertical], they would both try to attach to that
-/// controller on mobile platforms. The [Scrollbar] cannot support multiple
+/// controller on mobile platforms. The `Scrollbar` cannot support multiple
 /// positions attached to the same controller, so one [ListView], and its
-/// [Scrollbar] have been provided a unique [ScrollController]. Desktop
+/// `Scrollbar` have been provided a unique [ScrollController]. Desktop
 /// platforms do not automatically attach to the PrimaryScrollController,
 /// requiring [ScrollView.primary] to be true instead in order to use the
 /// PrimaryScrollController.
@@ -934,7 +932,7 @@ class ScrollbarPainter extends ChangeNotifier implements CustomPainter {
 ///   * [ListWheelScrollView]
 ///   * [PageView]
 ///   * [NestedScrollView]
-///   * [DropdownButton]
+///   * `DropdownButton`
 ///
 /// Default Scrollbars can be disabled for the whole app by setting a
 /// [ScrollBehavior] with `scrollbars` set to false.
@@ -943,7 +941,6 @@ class ScrollbarPainter extends ChangeNotifier implements CustomPainter {
 ///
 // TODO(framework): Add unit tests to this code snippet.
 // https://github.com/flutter/flutter/issues/188530
-///
 /// ```dart
 /// MaterialApp(
 ///   scrollBehavior: const MaterialScrollBehavior()
@@ -1042,7 +1039,7 @@ class RawScrollbar extends StatefulWidget {
   ///
   /// The scrollbar will be stacked on top of this child. This child (and its
   /// subtree) should include a source of [ScrollNotification] notifications.
-  /// Typically a [Scrollbar] is created on desktop platforms by a
+  /// Typically a `Scrollbar` is created on desktop platforms by a
   /// [ScrollBehavior.buildScrollbar] method, in which case the child is usually
   /// the one provided as an argument to that method.
   ///
@@ -1194,8 +1191,8 @@ class RawScrollbar extends StatefulWidget {
   ///     a subtree.
   /// {@endtemplate}
   ///
-  /// Subclass [Scrollbar] can hide and show the scrollbar thumb in response to
-  /// [WidgetState]s by using [ScrollbarThemeData.thumbVisibility].
+  /// Subclass `Scrollbar` can hide and show the scrollbar thumb in response to
+  /// [WidgetState]s by using `ScrollbarThemeData.thumbVisibility`.
   final bool? thumbVisibility;
 
   /// The [OutlinedBorder] of the scrollbar's thumb.
@@ -1270,8 +1267,8 @@ class RawScrollbar extends StatefulWidget {
   /// Defaults to false when null.
   /// {@endtemplate}
   ///
-  /// Subclass [Scrollbar] can hide and show the scrollbar thumb in response to
-  /// [WidgetState]s by using [ScrollbarThemeData.trackVisibility].
+  /// Subclass `Scrollbar` can hide and show the scrollbar thumb in response to
+  /// [WidgetState]s by using `ScrollbarThemeData.trackVisibility`.
   final bool? trackVisibility;
 
   /// The [Radius] of the scrollbar track's rounded rectangle corners.
@@ -1326,7 +1323,7 @@ class RawScrollbar extends StatefulWidget {
   /// Whether the Scrollbar should be interactive and respond to dragging on the
   /// thumb, or tapping in the track area.
   ///
-  /// Does not apply to the [CupertinoScrollbar], which is always interactive to
+  /// Does not apply to the `CupertinoScrollbar`, which is always interactive to
   /// match native behavior. On Android, the scrollbar is not interactive by
   /// default.
   ///
@@ -1408,8 +1405,8 @@ class RawScrollbar extends StatefulWidget {
   RawScrollbarState<RawScrollbar> createState() => RawScrollbarState<RawScrollbar>();
 }
 
-/// The state for a [RawScrollbar] widget, also shared by the [Scrollbar] and
-/// [CupertinoScrollbar] widgets.
+/// The state for a [RawScrollbar] widget, also shared by the `Scrollbar` and
+/// `CupertinoScrollbar` widgets.
 ///
 /// Controls the animation that fades a scrollbar's thumb in and out of view.
 ///

@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:async';
 import 'dart:math' as math show max;
 
@@ -68,7 +65,7 @@ typedef AutocompleteOptionsViewBuilder<T extends Object> = Widget Function(
 );
 
 /// The type of the Autocomplete callback which returns the widget that
-/// contains the input [TextField] or [TextFormField].
+/// contains the input `TextField` or `TextFormField`.
 ///
 /// See also:
 ///
@@ -166,7 +163,7 @@ enum OptionsViewOpenDirection {
 ///
 /// See also:
 ///
-///  * [Autocomplete], which is a Material-styled implementation that is based
+///  * `Autocomplete`, which is a Material-styled implementation that is based
 /// on RawAutocomplete.
 class RawAutocomplete<T extends Object> extends StatefulWidget {
   /// Create an instance of RawAutocomplete.

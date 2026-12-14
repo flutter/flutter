@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'package:flutter/rendering.dart';
 
 import 'basic.dart';
@@ -18,10 +15,10 @@ import 'image.dart';
 ///
 /// See also:
 ///
-///  * [IconButton], for interactive icons.
+///  * `IconButton`, for interactive icons.
 ///  * [IconTheme], which provides ambient configuration for icons.
 ///  * [Icon], for icons based on glyphs from fonts instead of images.
-///  * [Icons], the library of Material Icons.
+///  * `Icons`, the library of Material Icons.
 class ImageIcon extends StatelessWidget {
   /// Creates an image icon.
   ///

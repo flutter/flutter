@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'proxy_box.dart';
 /// @docImport 'proxy_sliver.dart';
 /// @docImport 'sliver_fill.dart';
@@ -33,12 +31,12 @@ import 'viewport_offset.dart';
 /// Should return null if asked to build an item extent with a greater index than
 /// exists.
 ///
-/// Used by [ListView.itemExtentBuilder] and [SliverVariedExtentList.itemExtentBuilder].
+/// Used by `ListView.itemExtentBuilder` and `SliverVariedExtentList.itemExtentBuilder`.
 typedef ItemExtentBuilder = double? Function(int index, SliverLayoutDimensions dimensions);
 
 /// Relates the dimensions of the [RenderSliver] during layout.
 ///
-/// Used by [ListView.itemExtentBuilder] and [SliverVariedExtentList.itemExtentBuilder].
+/// Used by `ListView.itemExtentBuilder` and `SliverVariedExtentList.itemExtentBuilder`.
 @immutable
 class SliverLayoutDimensions {
   /// Constructs a [SliverLayoutDimensions] with the specified parameters.
@@ -105,18 +103,18 @@ class SliverLayoutDimensions {
 ///
 /// {@template flutter.rendering.GrowthDirection.sample}
 /// Most scroll views by default are ordered [GrowthDirection.forward].
-/// Changing the default values of [ScrollView.anchor],
-/// [ScrollView.center], or both, can configure a scroll view for
+/// Changing the default values of `ScrollView.anchor`,
+/// `ScrollView.center`, or both, can configure a scroll view for
 /// [GrowthDirection.reverse].
 ///
 /// {@tool dartpad}
-/// This sample shows a [CustomScrollView], with [Radio] buttons in the
-/// [AppBar.bottom] that change the [AxisDirection] to illustrate different
-/// configurations. The [CustomScrollView.anchor] and [CustomScrollView.center]
+/// This sample shows a `CustomScrollView`, with `Radio` buttons in the
+/// `AppBar.bottom` that change the [AxisDirection] to illustrate different
+/// configurations. The `CustomScrollView.anchor` and `CustomScrollView.center`
 /// properties are also set to have the 0 scroll offset positioned in the middle
 /// of the viewport, with [GrowthDirection.forward] and [GrowthDirection.reverse]
 /// illustrated on either side. The sliver that shares the
-/// [CustomScrollView.center] key is positioned at the [CustomScrollView.anchor].
+/// `CustomScrollView.center` key is positioned at the `CustomScrollView.anchor`.
 ///
 /// ** See code in examples/api/lib/rendering/growth_direction/growth_direction.0.dart **
 /// {@end-tool}
@@ -247,8 +245,8 @@ class SliverConstraints extends Constraints {
   /// increase.
   ///
   /// {@tool dartpad}
-  /// This sample shows a [CustomScrollView], with [Radio] buttons in the
-  /// [AppBar.bottom] that change the [AxisDirection] to illustrate different
+  /// This sample shows a `CustomScrollView`, with `Radio` buttons in the
+  /// `AppBar.bottom` that change the [AxisDirection] to illustrate different
   /// configurations.
   ///
   /// ** See code in examples/api/lib/painting/axis_direction/axis_direction.0.dart **
@@ -289,7 +287,7 @@ class SliverConstraints extends Constraints {
   /// positive [scrollOffset] direction.
   ///
   /// If the _user_ is not scrolling, this will return [ScrollDirection.idle]
-  /// even if there is (for example) a [ScrollActivity] currently animating the
+  /// even if there is (for example) a `ScrollActivity` currently animating the
   /// position.
   ///
   /// This is used by some slivers to determine how to react to a change in
@@ -337,7 +335,7 @@ class SliverConstraints extends Constraints {
   /// # Edge Cases
   ///
   /// [RenderSliver]s often lazily create their internal content as layout
-  /// occurs, e.g., [SliverList]. In this case, when [RenderSliver]s exceed the
+  /// occurs, e.g., `SliverList`. In this case, when [RenderSliver]s exceed the
   /// viewport, their children are built lazily, and the [RenderSliver] does not
   /// have enough information to estimate its total extent,
   /// [precedingScrollExtent] will be [double.infinity] for all [RenderSliver]s
@@ -852,9 +850,9 @@ class SliverGeometry with Diagnosticable {
   ///
   /// See also:
   ///
-  ///  * [SliverConstrainedCrossAxis] for an example of a sliver which takes up
+  ///  * `SliverConstrainedCrossAxis` for an example of a sliver which takes up
   ///    a smaller cross axis extent than the provided constraint.
-  ///  * [SliverCrossAxisGroup] for an example of a sliver which makes use of this
+  ///  * `SliverCrossAxisGroup` for an example of a sliver which makes use of this
   ///  [crossAxisExtent] to lay out their children.
   final double? crossAxisExtent;
 
@@ -1113,7 +1111,7 @@ class SliverPhysicalParentData extends ParentData {
 
   /// The [crossAxisFlex] factor to use for this sliver child.
   ///
-  /// If used outside of a [SliverCrossAxisGroup] widget, this value has no meaning.
+  /// If used outside of a `SliverCrossAxisGroup` widget, this value has no meaning.
   ///
   /// If null or zero, the child is inflexible and determines its own size in the cross axis.
   /// If non-zero, the amount of space the child can occupy in the cross axis is
@@ -1122,12 +1120,12 @@ class SliverPhysicalParentData extends ParentData {
   /// children consume all of the available cross axis space, flexible children
   /// receive zero extent.
   ///
-  /// This value is only used by the [SliverCrossAxisGroup] widget to determine
+  /// This value is only used by the `SliverCrossAxisGroup` widget to determine
   /// how to allocate its [SliverConstraints.crossAxisExtent] to its children.
   ///
   /// See also:
   ///
-  ///  * [SliverCrossAxisGroup], which lays out multiple slivers along the
+  ///  * `SliverCrossAxisGroup`, which lays out multiple slivers along the
   ///    cross axis direction.
   int? crossAxisFlex;
 
@@ -1194,7 +1192,7 @@ List<DiagnosticsNode> _debugCompareFloats(
 ///
 /// Slivers can change dimensions based on the changing constraints in a
 /// non-linear fashion, to achieve various scroll effects. For example, the
-/// various [RenderSliverPersistentHeader] subclasses, on which [SliverAppBar]
+/// various [RenderSliverPersistentHeader] subclasses, on which `SliverAppBar`
 /// is based, achieve effects such as staying visible despite the scroll offset,
 /// or reappearing at different offsets based on the user's scroll direction
 /// ([SliverConstraints.userScrollDirection]).
@@ -1296,7 +1294,7 @@ List<DiagnosticsNode> _debugCompareFloats(
 /// [RenderSliverList] and [RenderSliverGrid] override this method, but
 /// [RenderSliverToBoxAdapter] does not.
 ///
-/// This is used by, among other things, [Scrollable.ensureVisible].
+/// This is used by, among other things, `Scrollable.ensureVisible`.
 ///
 /// #### childMainAxisPosition
 ///
@@ -1317,7 +1315,7 @@ abstract class RenderSliver extends RenderObject {
   /// A [RenderSliver] should override this value to `true` to ensure
   /// its child is included in the semantics tree. For example if your
   /// sliver is under a [RenderViewport] you may want to wrap it with
-  /// a [SliverEnsureSemantics] to ensure that:
+  /// a `SliverEnsureSemantics` to ensure that:
   ///
   /// 1. It is still visited by [RenderViewportBase.visitChildrenForSemantics]
   /// regardless of its geometry. This includes cases where your sliver is outside

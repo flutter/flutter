@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'enum_util.dart';
 import 'message.dart';
 
@@ -46,7 +43,7 @@ class SendTextInputAction extends Command {
 // because importing is not allowed directly.
 enum TextInputAction {
   /// Logical meaning: There is no relevant input action for the current input
-  /// source, e.g., [TextField].
+  /// source, e.g., `TextField`.
   ///
   /// Android: Corresponds to Android's "IME_ACTION_NONE". The keyboard setup
   /// is decided by the OS. The keyboard will likely show a return key.
@@ -109,7 +106,7 @@ enum TextInputAction {
   /// Logical meaning: The user is done with the current input source and wants
   /// to move to the next one.
   ///
-  /// Moves the focus to the next focusable item in the same [FocusScope].
+  /// Moves the focus to the next focusable item in the same `FocusScope`.
   ///
   /// Android: Corresponds to Android's "IME_ACTION_NEXT". The OS displays a
   /// button that represents moving forward, e.g., a right-facing arrow button.
@@ -119,9 +116,9 @@ enum TextInputAction {
   next,
 
   /// Logical meaning: The user wishes to return to the previous input source
-  /// in the group, e.g., a form with multiple [TextField]s.
+  /// in the group, e.g., a form with multiple `TextField`s.
   ///
-  /// Moves the focus to the previous focusable item in the same [FocusScope].
+  /// Moves the focus to the previous focusable item in the same `FocusScope`.
   ///
   /// Android: Corresponds to Android's "IME_ACTION_PREVIOUS". The OS displays a
   /// button that represents moving backward, e.g., a left-facing arrow button.
@@ -178,7 +175,7 @@ enum TextInputAction {
   emergencyCall,
 
   /// Logical meaning: Insert a newline character in the focused text input,
-  /// e.g., [TextField].
+  /// e.g., `TextField`.
   ///
   /// Android: Corresponds to Android's "IME_ACTION_NONE". The OS displays a
   /// button that represents a new line, e.g., a carriage return button.

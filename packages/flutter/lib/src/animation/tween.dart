@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:ui' show Color, Rect, Size;
 
 import 'package:flutter/foundation.dart';
@@ -78,7 +75,7 @@ abstract class Animatable<T> {
   ///
   /// See also:
   ///
-  ///  * [AnimationController.drive], which does the same thing from the
+  ///  * `AnimationController.drive`, which does the same thing from the
   ///    opposite starting point.
   Animation<T> animate(Animation<double> parent) {
     return _AnimatedEvaluation<T>(parent, this);
@@ -167,7 +164,7 @@ class _ChainedEvaluation<T> extends Animatable<T> {
 ///
 /// {@tool snippet}
 ///
-/// Suppose `_controller` is an [AnimationController], and we want to create an
+/// Suppose `_controller` is an `AnimationController`, and we want to create an
 /// [Animation<Offset>] that is controlled by that controller, and save it in
 /// `_animation`. Here are two possible ways of expressing this:
 ///
@@ -193,7 +190,7 @@ class _ChainedEvaluation<T> extends Animatable<T> {
 /// In both cases, the `_animation` variable holds an object that, over the
 /// lifetime of the `_controller`'s animation, returns a value
 /// (`_animation.value`) that depicts a point along the line between the two
-/// offsets above. If we used a [MaterialPointArcTween] instead of a
+/// offsets above. If we used a `MaterialPointArcTween` instead of a
 /// [Tween<Offset>] in the code above, the points would follow a pleasing curve
 /// instead of a straight line, with no other changes necessary.
 ///
@@ -204,13 +201,13 @@ class _ChainedEvaluation<T> extends Animatable<T> {
 /// will immediately honor changes to that underlying [Tween] (though the
 /// listeners will only be triggered if the [Animation] is actively animating).
 /// This can be used to change an animation on the fly without having to
-/// recreate all the objects in the chain from the [AnimationController] to the
+/// recreate all the objects in the chain from the `AnimationController` to the
 /// final [Tween].
 ///
 /// If a [Tween]'s values are never changed, however, a further optimization can
 /// be applied: the object can be stored in a `static final` variable, so that
 /// the exact same instance is used whenever the [Tween] is needed. This is
-/// preferable to creating an identical [Tween] afresh each time a [State.build]
+/// preferable to creating an identical [Tween] afresh each time a `State.build`
 /// method is called, for example.
 ///
 /// ## Types with special considerations
@@ -239,8 +236,8 @@ class _ChainedEvaluation<T> extends Animatable<T> {
 /// In addition, some of the types that _do_ have suitable `+`, `-`, and `*`
 /// operators still have dedicated [Tween] subclasses that perform the
 /// interpolation in a more specialized manner. One such class is
-/// [MaterialPointArcTween], which is mentioned above. The [AlignmentTween], and
-/// [AlignmentGeometryTween], and [FractionalOffsetTween] are another group of
+/// `MaterialPointArcTween`, which is mentioned above. The `AlignmentTween`, and
+/// `AlignmentGeometryTween`, and `FractionalOffsetTween` are another group of
 /// [Tween]s that use dedicated `lerp` methods instead of merely relying on the
 /// operators (in particular, this allows them to handle null values in a more
 /// useful manner).
@@ -395,7 +392,7 @@ class ReverseTween<T extends Object?> extends Tween<T> {
 /// [Color.lerp].
 ///
 /// The values can be null, representing no color (which is distinct to
-/// transparent black, as represented by [Colors.transparent]).
+/// transparent black, as represented by `Colors.transparent`).
 ///
 /// See [Tween] for a discussion on how to use interpolation objects.
 class ColorTween extends Tween<Color?> {
@@ -404,9 +401,9 @@ class ColorTween extends Tween<Color?> {
   /// The [begin] and [end] properties may be null; the null value
   /// is treated as transparent.
   ///
-  /// We recommend that you do not pass [Colors.transparent] as [begin]
+  /// We recommend that you do not pass `Colors.transparent` as [begin]
   /// or [end] if you want the effect of fading in or out of transparent.
-  /// Instead prefer null. [Colors.transparent] refers to black transparent and
+  /// Instead prefer null. `Colors.transparent` refers to black transparent and
   /// thus will fade out of or into black which is likely unwanted.
   ColorTween({super.begin, super.end});
 
@@ -540,7 +537,7 @@ class ConstantTween<T> extends Tween<T> {
 /// {@tool snippet}
 ///
 /// The following code snippet shows how you can apply a curve to a linear
-/// animation produced by an [AnimationController] `controller`:
+/// animation produced by an `AnimationController` `controller`:
 ///
 /// ```dart
 /// final Animation<double> animation = _controller.drive(
@@ -552,8 +549,8 @@ class ConstantTween<T> extends Tween<T> {
 /// See also:
 ///
 ///  * [CurvedAnimation], for an alternative way of expressing the sample above.
-///  * [AnimationController], for examples of creating and disposing of an
-///    [AnimationController].
+///  * `AnimationController`, for examples of creating and disposing of an
+///    `AnimationController`.
 class CurveTween extends Animatable<double> {
   /// Creates a curve tween.
   CurveTween({required this.curve});

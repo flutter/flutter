@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'widget_tester.dart';
 library;
 
@@ -516,7 +514,7 @@ class CommonFinders {
   /// * [StandardComponentType], the enum that enumerates components that are
   ///   both common in user interfaces, but which also can vary slightly in
   ///   presentation across different platforms, locales, and devices.
-  /// * [BackButton], the Flutter Material widget that represents the back
+  /// * `BackButton`, the Flutter Material widget that represents the back
   ///   button.
   Finder backButton() {
     return byKey(StandardComponentType.backButton.key);
@@ -549,7 +547,7 @@ class CommonFinders {
   /// * [StandardComponentType], the enum that enumerates components that are
   ///   both common in user interfaces, but which also can vary slightly in
   ///   presentation across different platforms, locales, and devices.
-  /// * [CloseButton], the Flutter Material widget that represents a close
+  /// * `CloseButton`, the Flutter Material widget that represents a close
   ///   button.
   Finder closeButton() {
     return byKey(StandardComponentType.closeButton.key);
@@ -559,7 +557,7 @@ class CommonFinders {
   /// [RegExp.hasMatch] or string equality.
   ///
   /// The framework may combine semantics labels in certain scenarios, such as
-  /// when multiple [Text] widgets are in a [TextButton] widget. In such a
+  /// when multiple [Text] widgets are in a `TextButton` widget. In such a
   /// case, it may be preferable to match by regular expression. Consumers of
   /// this API __must not__ introduce unsuitable content into the semantics tree
   /// for the purposes of testing; in particular, you should prefer matching by

@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'page_storage.dart';
 /// @docImport 'page_view.dart';
 /// @docImport 'scroll_metrics.dart';
@@ -314,7 +312,7 @@ class Scrollable extends StatefulWidget {
   /// A [ScrollBehavior] that will be applied to this widget individually.
   ///
   /// Defaults to null, wherein the inherited [ScrollBehavior] is copied and
-  /// modified to alter the viewport decoration, like [Scrollbar]s.
+  /// modified to alter the viewport decoration, like `Scrollbar`s.
   ///
   /// [ScrollBehavior]s also provide [ScrollPhysics]. If an explicit
   /// [ScrollPhysics] is provided in [physics], it will take precedence,

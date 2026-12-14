@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:math' as math;
 
 import 'package:characters/characters.dart';
@@ -21,7 +18,7 @@ export 'text_input.dart' show TextEditingValue;
 
 /// Mechanisms for enforcing maximum length limits.
 ///
-/// This is used by [TextField] to specify how the [TextField.maxLength] should
+/// This is used by `TextField` to specify how the `TextField.maxLength` should
 /// be applied.
 ///
 /// {@template flutter.services.textFormatter.maxLengthEnforcement}
@@ -49,8 +46,8 @@ export 'text_input.dart' show TextEditingValue;
 ///
 /// See also:
 ///
-///  * [TextField.maxLengthEnforcement] which is used in conjunction with
-///    [TextField.maxLength] to limit the length of user input. [TextField] also
+///  * `TextField.maxLengthEnforcement` which is used in conjunction with
+///    `TextField.maxLength` to limit the length of user input. `TextField` also
 ///    provides a character counter to provide visual feedback.
 enum MaxLengthEnforcement {
   /// No enforcement applied to the editing value. It's possible to exceed the
@@ -67,7 +64,7 @@ enum MaxLengthEnforcement {
   truncateAfterCompositionEnds,
 }
 
-/// A [TextInputFormatter] can be optionally injected into an [EditableText]
+/// A [TextInputFormatter] can be optionally injected into an `EditableText`
 /// to provide as-you-type validation and formatting of the text being edited.
 ///
 /// Text modification should only be applied when text is being committed by the
@@ -86,7 +83,7 @@ enum MaxLengthEnforcement {
 ///
 /// See also:
 ///
-///  * [EditableText] on which the formatting apply.
+///  * `EditableText` on which the formatting apply.
 ///  * [FilteringTextInputFormatter], a provided formatter for filtering
 ///    characters.
 abstract class TextInputFormatter {
@@ -98,7 +95,7 @@ abstract class TextInputFormatter {
   const factory TextInputFormatter.withFunction(TextInputFormatFunction formatFunction) =
       _SimpleTextInputFormatter;
 
-  /// Called when text is being typed or cut/copy/pasted in the [EditableText].
+  /// Called when text is being typed or cut/copy/pasted in the `EditableText`.
   ///
   /// You can override the resulting text based on the previous text value and
   /// the incoming new text value.

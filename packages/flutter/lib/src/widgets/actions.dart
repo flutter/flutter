@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'app.dart';
 /// @docImport 'routes.dart';
 /// @docImport 'text_editing_intents.dart';
@@ -97,11 +94,11 @@ typedef ActionListenerCallback = void Function(Action<Intent> action);
 ///
 /// When using a leaf widget to build a more specialized widget, it's sometimes
 /// desirable to change the default handling of an [Intent] defined in the leaf
-/// widget. For instance, [TextField]'s [SelectAllTextIntent] by default selects
+/// widget. For instance, `TextField`'s [SelectAllTextIntent] by default selects
 /// the text it currently contains, but in a US phone number widget that
-/// consists of 3 different [TextField]s (area code, prefix and line number),
+/// consists of 3 different `TextField`s (area code, prefix and line number),
 /// [SelectAllTextIntent] should instead select the text within all 3
-/// [TextField]s.
+/// `TextField`s.
 ///
 /// An overridable [Action] is a special kind of [Action] created using the
 /// [Action.overridable] constructor. It has access to a default [Action], and a
@@ -112,8 +109,8 @@ typedef ActionListenerCallback = void Function(Action<Intent> action);
 /// a [BuildContext] to find a suitable override in its ancestor [Actions]
 /// widget. This can be used to provide a default implementation when creating a
 /// general purpose leaf widget, and later override it when building a more
-/// specialized widget using that leaf widget. Using the [TextField] example
-/// above, the [TextField] widget uses an overridable [Action] to provide a
+/// specialized widget using that leaf widget. Using the `TextField` example
+/// above, the `TextField` widget uses an overridable [Action] to provide a
 /// sensible default for [SelectAllTextIntent], while still allowing app
 /// developers to change that if they add an ancestor [Actions] widget that maps
 /// [SelectAllTextIntent] to a different [Action].
@@ -1158,8 +1155,8 @@ class _ActionsScope extends InheritedWidget {
 ///
 /// This example defines its own key binding for the `X` key, but in this case,
 /// there is also a default key binding for [ActivateAction] in the default key
-/// bindings created by [WidgetsApp] (the parent for [MaterialApp], and
-/// [CupertinoApp]), so the `ENTER` key will also activate the buttons.
+/// bindings created by [WidgetsApp] (the parent for `MaterialApp`, and
+/// `CupertinoApp`), so the `ENTER` key will also activate the buttons.
 ///
 /// ** See code in examples/api/lib/widgets/actions/focusable_action_detector.0.dart **
 /// {@end-tool}

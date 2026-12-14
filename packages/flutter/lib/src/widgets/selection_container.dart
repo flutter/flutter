@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'selectable_region.dart';
 library;
 
@@ -19,7 +17,7 @@ import 'framework.dart';
 ///
 /// The state of this container is a single selectable and will register
 /// itself to the [registrar] if provided. Otherwise, it will register to the
-/// [SelectionRegistrar] from the context. Consider using a [SelectionArea]
+/// [SelectionRegistrar] from the context. Consider using a `SelectionArea`
 /// widget to provide a root registrar.
 ///
 /// The containers handle the [SelectionEvent]s from the registered

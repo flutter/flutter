@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-///
 /// @docImport 'page_storage.dart';
 /// @docImport 'safe_area.dart';
 /// @docImport 'scrollable.dart';
@@ -33,7 +31,7 @@ import 'viewport.dart';
 /// Signature used by [NestedScrollView] for building its header.
 ///
 /// The `innerBoxIsScrolled` argument is typically used to control the
-/// [SliverAppBar.forceElevated] property to ensure that the app bar shows a
+/// `SliverAppBar.forceElevated` property to ensure that the app bar shows a
 /// shadow, since it would otherwise not necessarily be aware that it had
 /// content ostensibly below it.
 typedef NestedScrollViewHeaderSliversBuilder = List<Widget> Function(
@@ -47,29 +45,29 @@ typedef NestedScrollViewHeaderSliversBuilder = List<Widget> Function(
 /// {@youtube 560 315 https://www.youtube.com/watch?v=DeB2kyLfvfo}
 ///
 /// The most common use case for this widget is a scrollable view with a
-/// flexible [SliverAppBar] containing a [TabBar] in the header (built by
-/// [headerSliverBuilder]), and with a [TabBarView] in the [body], such that the
+/// flexible `SliverAppBar` containing a `TabBar` in the header (built by
+/// [headerSliverBuilder]), and with a `TabBarView` in the [body], such that the
 /// scrollable view's contents vary based on which tab is visible.
 ///
 /// ## Motivation
 ///
 /// In a normal [ScrollView], there is one set of slivers (the components of the
-/// scrolling view). If one of those slivers hosted a [TabBarView] which scrolls
+/// scrolling view). If one of those slivers hosted a `TabBarView` which scrolls
 /// in the opposite direction (e.g. allowing the user to swipe horizontally
 /// between the pages represented by the tabs, while the list scrolls
-/// vertically), then any list inside that [TabBarView] would not interact with
+/// vertically), then any list inside that `TabBarView` would not interact with
 /// the outer [ScrollView]. For example, flinging the inner list to scroll to
-/// the top would not cause a collapsed [SliverAppBar] in the outer [ScrollView]
+/// the top would not cause a collapsed `SliverAppBar` in the outer [ScrollView]
 /// to expand.
 ///
 /// [NestedScrollView] solves this problem by providing custom
 /// [ScrollController]s for the outer [ScrollView] and the inner [ScrollView]s
-/// (those inside the [TabBarView], hooking them together so that they appear,
+/// (those inside the `TabBarView`, hooking them together so that they appear,
 /// to the user, as one coherent scroll view.
 ///
 /// {@tool dartpad}
 /// This example shows a [NestedScrollView] whose header is the combination of a
-/// [TabBar] in a [SliverAppBar] and whose body is a [TabBarView]. It uses a
+/// `TabBar` in a `SliverAppBar` and whose body is a `TabBarView`. It uses a
 /// [SliverOverlapAbsorber]/[SliverOverlapInjector] pair to make the inner lists
 /// align correctly, and it uses [SafeArea] to avoid any horizontal disturbances
 /// (e.g. the "notch" on iOS when the phone is horizontal). In addition,
@@ -79,22 +77,22 @@ typedef NestedScrollViewHeaderSliversBuilder = List<Widget> Function(
 /// ** See code in examples/api/lib/widgets/nested_scroll_view/nested_scroll_view.0.dart **
 /// {@end-tool}
 ///
-/// ## [SliverAppBar]s with [NestedScrollView]s
+/// ## `SliverAppBar`s with [NestedScrollView]s
 ///
-/// Using a [SliverAppBar] in the outer scroll view, or [headerSliverBuilder],
+/// Using a `SliverAppBar` in the outer scroll view, or [headerSliverBuilder],
 /// of a [NestedScrollView] may require special configurations in order to work
 /// as it would if the outer and inner were one single scroll view, like a
 /// [CustomScrollView].
 ///
-/// ### Pinned [SliverAppBar]s
+/// ### Pinned `SliverAppBar`s
 ///
-/// A pinned [SliverAppBar] works in a [NestedScrollView] exactly as it would in
+/// A pinned `SliverAppBar` works in a [NestedScrollView] exactly as it would in
 /// another scroll view, like [CustomScrollView]. When using
-/// [SliverAppBar.pinned], the app bar remains visible at the top of the scroll
+/// `SliverAppBar.pinned`, the app bar remains visible at the top of the scroll
 /// view. The app bar can still expand and contract as the user scrolls, but it
 /// will remain visible rather than being scrolled out of view.
 ///
-/// This works naturally in a [NestedScrollView], as the pinned [SliverAppBar]
+/// This works naturally in a [NestedScrollView], as the pinned `SliverAppBar`
 /// is not expected to move in or out of the visible portion of the viewport.
 /// As the inner or outer [Scrollable]s are moved, the app bar persists as
 /// expected.
@@ -102,15 +100,15 @@ typedef NestedScrollViewHeaderSliversBuilder = List<Widget> Function(
 /// If the app bar is floating, pinned, and using an expanded height, follow the
 /// floating convention laid out below.
 ///
-/// ### Floating [SliverAppBar]s
+/// ### Floating `SliverAppBar`s
 ///
 /// When placed in the outer scrollable, or the [headerSliverBuilder],
-/// a [SliverAppBar] that floats, using [SliverAppBar.floating] will not be
+/// a `SliverAppBar` that floats, using `SliverAppBar.floating` will not be
 /// triggered to float over the inner scroll view, or [body], automatically.
 ///
 /// This is because a floating app bar uses the scroll offset of its own
 /// [Scrollable] to dictate the floating action. Being two separate inner and
-/// outer [Scrollable]s, a [SliverAppBar] in the outer header is not aware of
+/// outer [Scrollable]s, a `SliverAppBar` in the outer header is not aware of
 /// changes in the scroll offset of the inner body.
 ///
 /// In order to float the outer, use [NestedScrollView.floatHeaderSlivers]. When
@@ -124,17 +122,17 @@ typedef NestedScrollViewHeaderSliversBuilder = List<Widget> Function(
 ///
 /// {@tool dartpad}
 /// This simple example shows a [NestedScrollView] whose header contains a
-/// floating [SliverAppBar]. By using the [floatHeaderSlivers] property, the
+/// floating `SliverAppBar`. By using the [floatHeaderSlivers] property, the
 /// floating behavior is coordinated between the outer and inner [Scrollable]s,
 /// so it behaves as it would in a single scrollable.
 ///
 /// ** See code in examples/api/lib/widgets/nested_scroll_view/nested_scroll_view.1.dart **
 /// {@end-tool}
 ///
-/// ### Snapping [SliverAppBar]s
+/// ### Snapping `SliverAppBar`s
 ///
-/// Floating [SliverAppBar]s also have the option to perform a snapping animation.
-/// If [SliverAppBar.snap] is true, then a scroll that exposes the floating app
+/// Floating `SliverAppBar`s also have the option to perform a snapping animation.
+/// If `SliverAppBar.snap` is true, then a scroll that exposes the floating app
 /// bar will trigger an animation that slides the entire app bar into view.
 /// Similarly if a scroll dismisses the app bar, the animation will slide the
 /// app bar completely out of view.
@@ -144,18 +142,18 @@ typedef NestedScrollViewHeaderSliversBuilder = List<Widget> Function(
 /// [NestedScrollView.floatHeaderSlivers], the app bar will snap in and out
 /// without floating.
 ///
-/// The [SliverAppBar.snap] animation should be used in conjunction with the
+/// The `SliverAppBar.snap` animation should be used in conjunction with the
 /// [SliverOverlapAbsorber] and  [SliverOverlapInjector] widgets when
 /// implemented in a [NestedScrollView]. These widgets take any overlapping
-/// behavior of the [SliverAppBar] in the header and redirect it to the
+/// behavior of the `SliverAppBar` in the header and redirect it to the
 /// [SliverOverlapInjector] in the body. If it is missing, then it is possible
-/// for the nested "inner" scroll view below to end up under the [SliverAppBar]
+/// for the nested "inner" scroll view below to end up under the `SliverAppBar`
 /// even when the inner scroll view thinks it has not been scrolled.
 ///
 /// {@tool dartpad}
 /// This simple example shows a [NestedScrollView] whose header contains a
-/// snapping, floating [SliverAppBar]. _Without_ setting any additional flags,
-/// e.g [NestedScrollView.floatHeaderSlivers], the [SliverAppBar] will animate
+/// snapping, floating `SliverAppBar`. _Without_ setting any additional flags,
+/// e.g [NestedScrollView.floatHeaderSlivers], the `SliverAppBar` will animate
 /// in and out without floating. The [SliverOverlapAbsorber] and
 /// [SliverOverlapInjector] maintain the proper alignment between the two
 /// separate scroll views.
@@ -163,22 +161,22 @@ typedef NestedScrollViewHeaderSliversBuilder = List<Widget> Function(
 /// ** See code in examples/api/lib/widgets/nested_scroll_view/nested_scroll_view.2.dart **
 /// {@end-tool}
 ///
-/// ### Snapping and Floating [SliverAppBar]s
+/// ### Snapping and Floating `SliverAppBar`s
 ///
 // See https://github.com/flutter/flutter/issues/59189
 /// Currently, [NestedScrollView] does not support simultaneously floating and
-/// snapping the outer scrollable, e.g. when using [SliverAppBar.floating] &
-/// [SliverAppBar.snap] at the same time.
+/// snapping the outer scrollable, e.g. when using `SliverAppBar.floating` &
+/// `SliverAppBar.snap` at the same time.
 ///
-/// ### Stretching [SliverAppBar]s
+/// ### Stretching `SliverAppBar`s
 ///
 // See https://github.com/flutter/flutter/issues/54059
 /// Currently, [NestedScrollView] does not support stretching the outer
-/// scrollable, e.g. when using [SliverAppBar.stretch].
+/// scrollable, e.g. when using `SliverAppBar.stretch`.
 ///
 /// See also:
 ///
-///  * [SliverAppBar], for examples on different configurations like floating,
+///  * `SliverAppBar`, for examples on different configurations like floating,
 ///    pinned and snap behaviors.
 ///  * [SliverOverlapAbsorber], a sliver that wraps another, forcing its layout
 ///    extent to be treated as overlap.
@@ -280,12 +278,12 @@ class NestedScrollView extends StatefulWidget {
   /// A builder for any widgets that are to precede the inner scroll views (as
   /// given by [body]).
   ///
-  /// Typically this is used to create a [SliverAppBar] with a [TabBar].
+  /// Typically this is used to create a `SliverAppBar` with a `TabBar`.
   final NestedScrollViewHeaderSliversBuilder headerSliverBuilder;
 
   /// The widget to show inside the [NestedScrollView].
   ///
-  /// Typically this will be [TabBarView].
+  /// Typically this will be `TabBarView`.
   ///
   /// The [body] is built in a context that provides a [PrimaryScrollController]
   /// that interacts with the [NestedScrollView]'s scroll controller. Any
@@ -301,7 +299,7 @@ class NestedScrollView extends StatefulWidget {
   /// Whether or not the [NestedScrollView]'s coordinator should prioritize the
   /// outer scrollable over the inner when scrolling back.
   ///
-  /// This is useful for an outer scrollable containing a [SliverAppBar] that
+  /// This is useful for an outer scrollable containing a `SliverAppBar` that
   /// is expected to float.
   final bool floatHeaderSlivers;
 
@@ -321,7 +319,7 @@ class NestedScrollView extends StatefulWidget {
   /// {@macro flutter.widgets.scrollable.scrollBehavior}
   ///
   /// The [ScrollBehavior] of the inherited [ScrollConfiguration] will be
-  /// modified by default to not apply a [Scrollbar]. This is because the
+  /// modified by default to not apply a `Scrollbar`. This is because the
   /// NestedScrollView cannot assume the configuration of the outer and inner
   /// [Scrollable] widgets, particularly whether to treat them as one scrollable,
   /// or separate and desirous of unique behaviors.
@@ -1474,7 +1472,7 @@ class _NestedScrollPosition extends ScrollPosition implements ScrollActivityDele
   /// Corrects [pixels] back within `[minScrollExtent, maxScrollExtent]` if
   /// it is currently outside that range.
   ///
-  /// A header sliver's extent (e.g. a [SliverAppBar]'s `expandedHeight`) can
+  /// A header sliver's extent (e.g. a `SliverAppBar`'s `expandedHeight`) can
   /// change mid-fling, leaving this position transiently out of range for
   /// one frame until the next layout catches up.
   /// `RangeMaintainingScrollPhysics` intentionally skips its usual

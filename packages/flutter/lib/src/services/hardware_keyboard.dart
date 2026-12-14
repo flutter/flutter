@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/cupertino.dart';
-/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:flutter_test/flutter_test.dart';
 library;
 
@@ -175,8 +173,8 @@ abstract class KeyEvent with Diagnosticable {
   /// If you are looking for the character produced by a key event, use
   /// [KeyEvent.character] instead.
   ///
-  /// If you are collecting text strings, use the [TextField] or
-  /// [CupertinoTextField] widgets, since those automatically handle many of the
+  /// If you are collecting text strings, use the `TextField` or
+  /// `CupertinoTextField` widgets, since those automatically handle many of the
   /// complexities of managing keyboard input, like showing a soft keyboard or
   /// interacting with an input method editor (IME).
   /// {@endtemplate}
@@ -198,7 +196,7 @@ abstract class KeyEvent with Diagnosticable {
   ///
   /// The [character] doesn't take into account edits by an input method editor
   /// (IME), or manage the visibility of the soft keyboard on touch devices. For
-  /// composing text, use the [TextField] or [CupertinoTextField] widgets, since
+  /// composing text, use the `TextField` or `CupertinoTextField` widgets, since
   /// those automatically handle many of the complexities of managing keyboard
   /// input.
   ///
@@ -325,7 +323,7 @@ typedef KeyEventCallback = bool Function(KeyEvent event);
 ///
 /// To stay notified whenever keys are pressed, held, or released, add a
 /// handler with [addHandler]. To only be notified when a specific part of the
-/// app is focused, use a [Focus] widget's `onFocusChanged` attribute instead
+/// app is focused, use a `Focus` widget's `onFocusChanged` attribute instead
 /// of [addHandler]. Handlers should be removed with [removeHandler] when
 /// notification is no longer necessary, or when the handler is being disposed.
 ///
@@ -800,12 +798,12 @@ enum KeyDataTransitMode {
 /// handling each event in [KeyMessage.events].
 ///
 /// In advanced cases, a widget needs to process both streams at the same time.
-/// For example, [FocusNode] has an `onKey` that dispatches [RawKeyEvent]s and
+/// For example, `FocusNode` has an `onKey` that dispatches [RawKeyEvent]s and
 /// an `onKeyEvent` that dispatches [KeyEvent]s. To processes a [KeyMessage], it
 /// first calls `onKeyEvent` with each [KeyEvent] of [events], and then `onKey`
 /// with [rawEvent]. All callbacks are invoked regardless of their
-/// [KeyEventResult]. Their results are combined into the result of the node
-/// using [combineKeyEventResults].
+/// `KeyEventResult`. Their results are combined into the result of the node
+/// using `combineKeyEventResults`.
 ///
 /// ```dart
 /// // ignore: deprecated_member_use
@@ -849,7 +847,7 @@ class KeyMessage {
   /// See also:
   ///
   ///  * [HardwareKeyboard], which describes the regular event model.
-  ///  * [HardwareKeyboard.addHandler], [KeyboardListener], [Focus.onKeyEvent],
+  ///  * [HardwareKeyboard.addHandler], `KeyboardListener`, `Focus.onKeyEvent`,
   ///    where [KeyEvent]s are commonly used.
   final List<KeyEvent> events;
 
@@ -867,7 +865,7 @@ class KeyMessage {
   ///
   /// See also:
   ///
-  ///  * [RawKeyboard.addListener], [RawKeyboardListener], [Focus.onKey],
+  ///  * [RawKeyboard.addListener], `RawKeyboardListener`, `Focus.onKey`,
   ///    where [RawKeyEvent]s are commonly used.
   final RawKeyEvent? rawEvent;
 
@@ -915,10 +913,10 @@ typedef KeyMessageHandler = bool Function(KeyMessage message);
 /// * The "hardware key event" pathway receives messages from the
 ///   "flutter/keydata" message channel (embedder API
 ///   `FlutterEngineSendKeyEvent`) and dispatches [KeyEvent] to
-///   [HardwareKeyboard] and some methods such as [Focus.onKeyEvent].
+///   [HardwareKeyboard] and some methods such as `Focus.onKeyEvent`.
 /// * The deprecated "raw key event" pathway receives messages from the
 ///   "flutter/keyevent" message channel ([SystemChannels.keyEvent]) and
-///   dispatches [RawKeyEvent] to [RawKeyboard] and [Focus.onKey] as well as
+///   dispatches [RawKeyEvent] to [RawKeyboard] and `Focus.onKey` as well as
 ///   similar methods. This pathway will be removed at a future date.
 ///
 /// [KeyEventManager] resolves cross-platform compatibility of keyboard
@@ -961,7 +959,7 @@ class KeyEventManager {
   /// This handler is deprecated and will be removed. Use
   /// [HardwareKeyboard.addHandler]/[HardwareKeyboard.removeHandler] instead.
   ///
-  /// Typical applications use [WidgetsBinding], where this field is set by the
+  /// Typical applications use `WidgetsBinding`, where this field is set by the
   /// focus system (see `FocusManager`) on startup to a function that dispatches
   /// incoming events to the focus system, including `FocusNode.onKey`,
   /// `FocusNode.onKeyEvent`, and `Shortcuts`. In this case, the application
@@ -997,7 +995,7 @@ class KeyEventManager {
   /// See also:
   ///
   /// * [RawKeyboard.addListener], which adds a raw keyboard listener.
-  /// * [RawKeyboardListener], which is also implemented by adding a raw
+  /// * `RawKeyboardListener`, which is also implemented by adding a raw
   ///   keyboard listener.
   /// * [HardwareKeyboard.addHandler], which adds a hardware keyboard handler.
   ///

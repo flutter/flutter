@@ -2,9 +2,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-/// @docImport 'package:flutter/material.dart';
-library;
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -41,17 +38,17 @@ export 'dart:ui' show ImmutableBuffer;
 /// ```
 ///
 /// Rather than accessing the [rootBundle] global static directly, consider
-/// obtaining the [AssetBundle] for the current [BuildContext] using
-/// [DefaultAssetBundle.of]. This layer of indirection lets ancestor widgets
+/// obtaining the [AssetBundle] for the current `BuildContext` using
+/// `DefaultAssetBundle.of`. This layer of indirection lets ancestor widgets
 /// substitute a different [AssetBundle] (e.g., for testing or localization) at
 /// runtime rather than directly replying upon the [rootBundle] created at build
-/// time. For convenience, the [WidgetsApp] or [MaterialApp] widget at the top
-/// of the widget hierarchy configures the [DefaultAssetBundle] to be the
+/// time. For convenience, the `WidgetsApp` or `MaterialApp` widget at the top
+/// of the widget hierarchy configures the `DefaultAssetBundle` to be the
 /// [rootBundle].
 ///
 /// See also:
 ///
-///  * [DefaultAssetBundle]
+///  * `DefaultAssetBundle`
 ///  * [NetworkAssetBundle]
 ///  * [rootBundle]
 abstract class AssetBundle {
@@ -61,7 +58,7 @@ abstract class AssetBundle {
   ///
   /// The returned [ByteData] can be converted to a [Uint8List] (a list of bytes)
   /// using [Uint8List.sublistView]. Lists of bytes can be used with APIs that
-  /// accept [Uint8List] objects, such as [decodeImageFromList], as well as any
+  /// accept [Uint8List] objects, such as `decodeImageFromList`, as well as any
   /// API that accepts a [List<int>], such as [File.writeAsBytes] or
   /// [Utf8Codec.decode] (accessible via [utf8]).
   Future<ByteData> load(String key);
@@ -404,15 +401,15 @@ ErrorSummary _errorSummaryWithKey(String key) {
 /// ```
 ///
 /// Rather than using [rootBundle] directly, consider obtaining the
-/// [AssetBundle] for the current [BuildContext] using [DefaultAssetBundle.of].
+/// [AssetBundle] for the current `BuildContext` using `DefaultAssetBundle.of`.
 /// This layer of indirection lets ancestor widgets substitute a different
 /// [AssetBundle] at runtime (e.g., for testing or localization) rather than
 /// directly replying upon the [rootBundle] created at build time. For
-/// convenience, the [WidgetsApp] or [MaterialApp] widget at the top of the
-/// widget hierarchy configures the [DefaultAssetBundle] to be the [rootBundle].
+/// convenience, the `WidgetsApp` or `MaterialApp` widget at the top of the
+/// widget hierarchy configures the `DefaultAssetBundle` to be the [rootBundle].
 ///
 /// See also:
 ///
-///  * [DefaultAssetBundle]
+///  * `DefaultAssetBundle`
 ///  * [NetworkAssetBundle]
 final AssetBundle rootBundle = _initRootBundle();
