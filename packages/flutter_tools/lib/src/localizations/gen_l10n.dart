@@ -1702,10 +1702,15 @@ The plural cases must be one of "=0", "=1", "=2", "zero", "one", "two", "few", "
               }
             }
             final String count = identifier.value!;
+            // Without use-explicit-plural-values, emulate Intl.pluralLogic on
+            // top of package:intl4x so that switching backends does not change
+            // the output. With it, only ICU semantics apply: =N cases are exact
+            // checks and all other cases are left to the CLDR plural rules.
+            final bool emulatePluralLogic = useIntl4x && !useExplicitPluralValues;
             // Intl.pluralLogic falls back from a missing two case to the few
             // case before falling back to other. PluralRules.select falls back
             // to other directly, so pass the few case as the two case.
-            if (useIntl4x && !pluralCategoryExpressions.containsKey('two')) {
+            if (emulatePluralLogic && !pluralCategoryExpressions.containsKey('two')) {
               if (pluralCategoryExpressions['few'] case final String fewExpression) {
                 pluralLogicArgs['two'] = '      two: $fewExpression,';
               }
@@ -1716,7 +1721,7 @@ The plural cases must be one of "=0", "=1", "=2", "zero", "one", "two", "few", "
               // exact numbers 0, 1 and 2 before applying the CLDR plural rules.
               // package:intl4x PluralRules.select only applies the CLDR rules,
               // so emit the same checks to keep the output identical.
-              if (useIntl4x)
+              if (emulatePluralLogic)
                 for (final (int value, String category) in const <(int, String)>[
                   (0, 'zero'),
                   (1, 'one'),

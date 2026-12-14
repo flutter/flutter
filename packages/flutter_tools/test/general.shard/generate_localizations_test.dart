@@ -4078,6 +4078,36 @@ flutter:
       expect('count == 1'.allMatches(content), hasLength(1));
     });
 
+    test('leaves category cases to CLDR with use-explicit-plural-values', () {
+      const arb = '''
+{
+  "itemCount": "{count, plural, zero{No items} one{1 item} other{{count} items}}",
+  "@itemCount": {
+    "placeholders": {
+      "count": {}
+    }
+  },
+  "fileCount": "{count, plural, one{{count} file} few{{count} files (few)} other{{count} files}}",
+  "@fileCount": {
+    "placeholders": {
+      "count": {}
+    }
+  }
+}''';
+      setupLocalizations(
+        <String, String>{'en': arb},
+        useIntl4x: true,
+        useExplicitPluralValues: true,
+      );
+
+      final String content = getGeneratedFileContent(locale: 'en');
+      expect(content, isNot(contains('count == ')));
+      expect(content, isNot(contains('two:')));
+      expect(content, contains("zero: 'No items',"));
+      expect(content, contains(r"few: '$count files (few)',"));
+      expect('_cardinalRules.select('.allMatches(content), hasLength(2));
+    });
+
     test('falls back from a missing two case to the few case like Intl.pluralLogic', () {
       const arb = '''
 {
