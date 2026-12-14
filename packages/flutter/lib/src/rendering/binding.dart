@@ -102,6 +102,9 @@ mixin RendererBinding
   @protected
   @visibleForTesting
   void handleTextureFrameAvailable(int textureId) {
+    if (_textureFrameAvailableCallbacks.isEmpty) {
+      return;
+    }
     // Iterate a copy so handlers may add/remove themselves mid-dispatch.
     for (final callback in List<ui.TextureFrameAvailableCallback>.of(
       _textureFrameAvailableCallbacks,
