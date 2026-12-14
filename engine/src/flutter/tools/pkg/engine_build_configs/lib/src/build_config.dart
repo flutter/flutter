@@ -395,6 +395,11 @@ final class BuildNinja extends BuildConfigBase {
 final class PostsubmitOverrides extends BuildConfigBase {
   factory PostsubmitOverrides.fromJson(Map<String, Object?> map) {
     final errors = <String>[];
+    for (final key in map.keys) {
+      if (!_supportedKeys.contains(key)) {
+        errors.add('Unsupported field "$key" in postsubmit_overrides.');
+      }
+    }
     final List<String>? gn = stringListOfJson(map, 'gn', errors);
     final List<String>? droneDimensions = stringListOfJson(map, 'drone_dimensions', errors);
     if (droneDimensions != null) {
@@ -411,6 +416,8 @@ final class PostsubmitOverrides extends BuildConfigBase {
   PostsubmitOverrides._invalid(super.errors) : gn = <String>[], droneDimensions = <String>[];
 
   PostsubmitOverrides.empty() : gn = <String>[], droneDimensions = <String>[], super(null);
+
+  static const Set<String> _supportedKeys = <String>{'gn', 'drone_dimensions'};
 
   /// Override parameters to pass to `flutter/tools/gn` in postsubmit builds.
   final List<String> gn;
@@ -784,7 +791,8 @@ final class GlobalArchive extends BuildConfigBase {
 bool _canRunOn(List<String> droneDimensions, Platform platform) {
   String? os;
   for (final dimension in droneDimensions) {
-    os ??= switch (dimension.split('=')) {
+    final String baseDimension = dimension.split('@').first;
+    os ??= switch (baseDimension.split('=')) {
       ['os', 'Linux'] => Platform.linux,
       ['os', final String win] when win.startsWith('Windows') => Platform.windows,
       ['os', final String mac] when mac.startsWith('Mac') => Platform.macOS,
@@ -794,7 +802,7 @@ bool _canRunOn(List<String> droneDimensions, Platform platform) {
   return os == platform.operatingSystem;
 }
 
-final RegExp _droneDimensionPattern = RegExp(r'^[^=@]+=[^@]+(?:@(\d+))?$');
+final RegExp _droneDimensionPattern = RegExp(r'^[^\s=@|]+=[^\s=@|]+(?:\|[^\s=@|]+)*(?:@(\d+))?$');
 
 void _validateDroneDimensions(List<String> droneDimensions, List<String> errors) {
   for (final dimension in droneDimensions) {

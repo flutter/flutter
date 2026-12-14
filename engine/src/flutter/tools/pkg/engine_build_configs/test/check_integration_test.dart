@@ -258,6 +258,25 @@ void main() {
     expect(stderr.toString(), contains('valid strings are key=value[@expiration_secs]'));
   });
 
+  test('fails if postsubmit_overrides has an unsupported field', () {
+    addConfig('mac_ios_engine', [
+      {
+        'name': 'ci/ios_debug',
+        'postsubmit_overrides': {
+          'drone_dimension': <String>['cpu=arm64'],
+        },
+      },
+    ]);
+
+    run(['--engine-src-path=${tmpFlutterEngineSrc.path}'], allowFailure: true);
+
+    expect(stderr.toString(), contains('❌ All configuration files are valid'));
+    expect(
+      stderr.toString(),
+      contains('Unsupported field "drone_dimension" in postsubmit_overrides.'),
+    );
+  });
+
   test('passes when postsubmit_overrides has valid expiring drone_dimensions', () {
     addConfig('mac_ios_engine', [
       {

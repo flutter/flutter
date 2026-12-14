@@ -226,9 +226,10 @@ a dimension of `"os": "Debian|Ubuntu"` will resolve to use bots running either
 Debian or Ubuntu.
 
 A dimension value may include an optional `@<seconds>` expiration suffix (a
-positive multiple of 60). Repeating a key creates LUCI Swarming task slices.
-This lets a build target a fast-lane pool first and fall back to a slower,
-broader pool instead of queueing indefinitely.
+positive multiple of 60). Each distinct expiration creates a LUCI Swarming task
+slice; repeating a key without an expiration suffix only adds another required
+value (logical AND). This lets a build target a fast-lane pool first and fall
+back to a slower, broader pool instead of queueing indefinitely.
 
 During the expiration window, Buildbucket requires both the expiring dimension
 and any non-expiring dimensions (logical AND). After the timer expires (or
@@ -357,11 +358,16 @@ copy the relevant files to the FLUTTER\_LOGS\_DIR directory.
 
 #### postsubmit_overrides
 
-Used to override top level build properties for postsubmit environments (`prod` / `prod.shadow`). Currently `gn` and `drone_dimensions` overrides are supported.
+Used to override top level build properties for postsubmit environments (`prod` / `prod.shadow` LUCI buckets). Currently `gn` and `drone_dimensions` overrides are supported; each specified field replaces the entire top-level list rather than merging entries, so repeat every dimension (such as `os=`) that postsubmit builds still need.
 
 ```json
 {
    "name": "host_debug",
+   "drone_dimensions": [
+      "device_type=none",
+      "os=Mac-15.7|Mac-26.6",
+      "cpu=arm64"
+   ],
    "gn": [
       "--runtime-mode",
       "debug",
