@@ -16,9 +16,9 @@
 #include "flutter/display_list/effects/dl_image_filters.h"
 #include "flutter/fml/thread.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Headers/FlutterViewController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine+Test.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsTestHelper.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTouchInterceptingView+Test.h"
@@ -4230,38 +4230,6 @@ static UIGestureRecognizer* FindForwardingGestureRecognizer(UIView* view) {
   return pixel[3];
 }
 
-- (void)testHasFirstResponderInViewHierarchySubtree_viewItselfBecomesFirstResponder {
-  // For view to become the first responder, it must be a descendant of a UIWindow
-  UIWindow* window = [[UIWindow alloc] init];
-  UITextField* textField = [[UITextField alloc] init];
-  [window addSubview:textField];
-
-  [textField becomeFirstResponder];
-  XCTAssertTrue(textField.isFirstResponder);
-  XCTAssertTrue(textField.flt_hasFirstResponderInViewHierarchySubtree);
-  [textField resignFirstResponder];
-  XCTAssertFalse(textField.isFirstResponder);
-  XCTAssertFalse(textField.flt_hasFirstResponderInViewHierarchySubtree);
-}
-
-- (void)testHasFirstResponderInViewHierarchySubtree_descendantViewBecomesFirstResponder {
-  // For view to become the first responder, it must be a descendant of a UIWindow
-  UIWindow* window = [[UIWindow alloc] init];
-  UIView* view = [[UIView alloc] init];
-  UIView* childView = [[UIView alloc] init];
-  UITextField* textField = [[UITextField alloc] init];
-  [window addSubview:view];
-  [view addSubview:childView];
-  [childView addSubview:textField];
-
-  [textField becomeFirstResponder];
-  XCTAssertTrue(textField.isFirstResponder);
-  XCTAssertTrue(view.flt_hasFirstResponderInViewHierarchySubtree);
-  [textField resignFirstResponder];
-  XCTAssertFalse(textField.isFirstResponder);
-  XCTAssertFalse(view.flt_hasFirstResponderInViewHierarchySubtree);
-}
-
 - (void)testFlutterClippingMaskViewPoolReuseViewsAfterRecycle {
   FlutterClippingMaskViewPool* pool = [[FlutterClippingMaskViewPool alloc] initWithCapacity:2];
   FlutterClippingMaskView* view1 = [pool getMaskViewWithFrame:CGRectZero
@@ -5437,9 +5405,9 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [self createOverlayTestControllerWithFlutterView:flutterView];
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
-      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         engine.platformView->GetIosContext(),
-                                                         GetCurrentThreadTaskRunner());
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
 
   [self submitOverlayFrameWithEmbedder:embedder.get()
                            flutterView:flutterView
@@ -5466,9 +5434,9 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [self createOverlayTestControllerWithFlutterView:flutterView];
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
-      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         engine.platformView->GetIosContext(),
-                                                         GetCurrentThreadTaskRunner());
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
 
   // Submit a frame that paints a 30x30 point rect above the platform view.
   // Verify that an overlay that covers the rect is added above the platform view.
@@ -5513,9 +5481,9 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [self createOverlayTestControllerWithFlutterView:flutterView];
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
-      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         engine.platformView->GetIosContext(),
-                                                         GetCurrentThreadTaskRunner());
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
 
   // Verify that the overlay layer is the size of the Flutter view, and that setting its frame isn't
   // animated.
@@ -5552,9 +5520,9 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [self createOverlayTestControllerWithFlutterView:flutterView];
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
-      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         engine.platformView->GetIosContext(),
-                                                         GetCurrentThreadTaskRunner());
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
 
   // Verify that the overlay layer has the Flutter view's wide gamut pixel format and colour space.
   [self submitOverlayFrameWithEmbedder:embedder.get()
@@ -5574,9 +5542,9 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [self createOverlayTestControllerWithFlutterView:flutterView];
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
-      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         engine.platformView->GetIosContext(),
-                                                         GetCurrentThreadTaskRunner());
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
 
   // Verify that the overlay layer's scale is the frame's device pixel ratio, not the screen's.
   [self submitOverlayFrameWithEmbedder:embedder.get()
@@ -5660,7 +5628,8 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   fml::Thread rasterThread("raster");
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
       std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         ios_context, rasterThread.GetTaskRunner());
+                                                         ios_context, GetCurrentThreadTaskRunner(),
+                                                         rasterThread.GetTaskRunner());
   rasterThread.GetTaskRunner()->PostTask([&] {
     flutter::DlISize frameSize(500 * screenScale, 500 * screenScale);
     flutter::DlMatrix screenScaleMatrix =
@@ -5718,9 +5687,9 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [self createOverlayTestControllerWithFlutterView:flutterView];
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
-      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         engine.platformView->GetIosContext(),
-                                                         GetCurrentThreadTaskRunner());
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
 
   [self submitOverlayFrameWithEmbedder:embedder.get()
                            flutterView:flutterView
@@ -5751,9 +5720,9 @@ static FlutterView* CreateOverlayTestFlutterView(FlutterEngine* engine) {
   FlutterPlatformViewsController* flutterPlatformViewsController =
       [self createOverlayTestControllerWithFlutterView:nil];
   std::unique_ptr<flutter::ExternalViewEmbedder> embedder =
-      std::make_unique<flutter::IOSExternalViewEmbedder>(flutterPlatformViewsController,
-                                                         engine.platformView->GetIosContext(),
-                                                         GetCurrentThreadTaskRunner());
+      std::make_unique<flutter::IOSExternalViewEmbedder>(
+          flutterPlatformViewsController, engine.platformView->GetIosContext(),
+          GetCurrentThreadTaskRunner(), GetCurrentThreadTaskRunner());
 
   // Submit a frame that needs an overlay while there is no Flutter view.
   // Verify that neither the platform view nor the overlay is added to `flutterView`.

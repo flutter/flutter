@@ -111,6 +111,7 @@ void main() {
         isLocalEngineBuilder: () => artifacts.localEngineInfo != null,
         logger: logger,
         platform: platform,
+        processManager: FakeProcessManager.empty(),
         osUtils: os,
         projectFactory: FlutterProjectFactory(config: config, fileSystem: fs, logger: logger),
         pub: () => const ThrowingPub(),
