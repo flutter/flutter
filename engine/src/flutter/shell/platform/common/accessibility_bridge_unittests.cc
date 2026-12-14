@@ -77,6 +77,8 @@ TEST(AccessibilityBridgeTest, PublishesOnlyDefinedCustomActions) {
   auto bridge = std::make_shared<TestAccessibilityBridge>();
   FlutterSemanticsNode2 root = CreateSemanticsNode(0, "root");
   const int32_t ids[] = {7, 12, 3};
+  // A node can advertise both actions in its bitmask.
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
   root.actions = static_cast<FlutterSemanticsAction>(
       kFlutterSemanticsActionTap | kFlutterSemanticsActionCustomAction);
   root.custom_accessibility_actions_count = 3;
