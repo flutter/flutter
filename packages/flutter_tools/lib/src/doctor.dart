@@ -493,14 +493,6 @@ class Doctor {
             hangingIndent = 0;
             indent = 6;
           }
-          if (message.contextUrl != null) {
-            _logger.printStatus(
-              '🔨 ${message.contextUrl}',
-              hangingIndent: hangingIndent,
-              indent: indent,
-              emphasis: true,
-            );
-          }
         }
       }
       if (verbose) {
