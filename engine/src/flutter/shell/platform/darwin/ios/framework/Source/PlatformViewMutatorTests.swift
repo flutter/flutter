@@ -11,7 +11,6 @@ import UIKit
 private typealias PlatformViewLayer = FlutterPlatformViewLayer
 private typealias PlatformViewMutationInfo = FlutterPlatformViewMutationInfo
 private typealias TouchInterceptingView = FlutterTouchInterceptingView
-private typealias ClippingMaskView = FlutterClippingMaskView
 
 /// A platform view that returns a plain view.
 private final class FakePlatformView: NSObject, FlutterPlatformView {
