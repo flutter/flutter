@@ -41,6 +41,7 @@ class ExtensionManager {
     this._kernelCompiler,
     @visibleForTesting ExtensionUriSpawner? uriSpawner,
   }) : _discovery = discovery ?? ExtensionDiscovery(logger: _toolContext.logger),
+       _prompter = ExtensionTerminalPrompter(toolContext: _toolContext),
        _uriSpawner = uriSpawner ?? ExtensionConnection.spawnUri;
 
   final ToolContext _toolContext;
@@ -49,6 +50,7 @@ class ExtensionManager {
   final FeatureFlags _featureFlags;
   final ProjectExtensionFinder? _extensionFinder;
   final ExtensionKernelCompiler? _kernelCompiler;
+  final ExtensionTerminalPrompter _prompter;
   final ExtensionUriSpawner _uriSpawner;
 
   /// The active [HostPlatform].
@@ -74,6 +76,12 @@ class ExtensionManager {
   void disable() {
     assert(_initFuture == null, 'disable() cannot be called after initialization has started.');
     _isDisabled = true;
+  }
+
+  /// Marks this CLI invocation as running in `--machine` mode so interactive
+  /// terminal prompt RPCs from extensions fail fast.
+  void enableMachineMode() {
+    _prompter.enableMachineMode();
   }
 
   final _discoveredByPackageName = <String, DiscoveredProjectExtension>{};
@@ -405,20 +413,29 @@ class ExtensionManager {
         connection.capabilities.services.contains(ConfigurationExtension.serviceNamespace)
         ? ConfigurationExtensionClient(connection, logger: _logger)
         : null;
-    connection.registerRequestHandler(ToolExtensionService.getConfigurationValuesMethod, (
-      Map<String, Object?> _,
-    ) async {
-      if (configClient == null) {
-        return const <String, Object?>{};
-      }
-      final ToolContext(:Config config, :Platform platform) = _toolContext;
-      return ExtensionConfiguration.resolveConfigurationValues(
-        config: config,
-        environment: platform.environment,
-        extension: configClient,
-        extensionName: connection.extensionName,
+    connection
+      ..registerRequestHandler(ToolExtensionService.getConfigurationValuesMethod, (
+        Map<String, Object?> _,
+      ) async {
+        if (configClient == null) {
+          return const <String, Object?>{};
+        }
+        final ToolContext(:Config config, :Platform platform) = _toolContext;
+        return ExtensionConfiguration.resolveConfigurationValues(
+          config: config,
+          environment: platform.environment,
+          extension: configClient,
+          extensionName: connection.extensionName,
+        );
+      })
+      ..registerRequestHandler(
+        ToolExtensionService.promptForOptionMethod,
+        _prompter.handlePromptForOption,
+      )
+      ..registerRequestHandler(
+        ToolExtensionService.promptForInputMethod,
+        _prompter.handlePromptForInput,
       );
-    });
   }
 
   /// Active [DiagnosticsExtension] proxies for extensions supporting `'diagnostics'`.

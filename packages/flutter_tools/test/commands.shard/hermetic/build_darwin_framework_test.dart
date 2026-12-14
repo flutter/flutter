@@ -1876,12 +1876,13 @@ BuildIOSFrameworkCommand createBuildIOSFrameworkCommand({
         fileSystem: effectiveFileSystem,
         platform: effectivePlatform,
       );
+  final AppleContext effectiveAppleContext = appleContext ?? FakeAppleContext();
   return BuildIOSFrameworkCommand(
-    appleContext: appleContext ?? FakeAppleContext(),
-    buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
-    templateRenderer: const MustacheTemplateRenderer(),
-    context: TestFlutterCommandContext(
+    context: TestBuildCommandContext(
+      appleContext: effectiveAppleContext,
+      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
+      templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(
         artifacts: artifacts,
         flutterVersion: flutterVersion,
@@ -1927,12 +1928,13 @@ BuildMacOSFrameworkCommand createBuildMacOSFrameworkCommand({
         fileSystem: effectiveFileSystem,
         platform: effectivePlatform,
       );
+  final AppleContext effectiveAppleContext = appleContext ?? FakeAppleContext();
   return BuildMacOSFrameworkCommand(
-    appleContext: appleContext ?? FakeAppleContext(),
-    buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
     codesign: codesign ?? FakeDarwinAddToAppCodesigning(),
-    templateRenderer: const MustacheTemplateRenderer(),
-    context: TestFlutterCommandContext(
+    context: TestBuildCommandContext(
+      appleContext: effectiveAppleContext,
+      buildSystem: buildSystem ?? TestBuildSystem.all(BuildResult(success: true)),
+      templateRenderer: const MustacheTemplateRenderer(),
       toolContext: FakeToolContext(
         artifacts: artifacts,
         flutterVersion: flutterVersion,

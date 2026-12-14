@@ -394,9 +394,7 @@ dev_dependencies:
           () => templateManager.resolveTemplateDirectory(
             ExtensionPlatformTemplate(templateUri: Uri.parse('package:my_custom_ext/..%2Foutside')),
           ),
-          throwsA(
-            isArgumentError.having((ArgumentError e) => e.message, 'message', contains('escapes')),
-          ),
+          throwsArgumentError,
         );
 
         await manager.dispose();

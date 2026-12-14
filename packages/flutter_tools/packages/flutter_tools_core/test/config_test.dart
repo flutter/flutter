@@ -157,5 +157,91 @@ void main() {
         );
       },
     );
+
+    test('ConfigAction serializes and deserializes correctly', () {
+      const action = ConfigAction(
+        name: 'select-custom-signing-settings',
+        help: 'Select custom signing settings interactively.',
+        aliases: <String>['select-custom-signing-cert'],
+        settingsKeys: <String>['custom-signing-cert', 'custom-signing-profile'],
+      );
+
+      final Map<String, Object?> map = action.toMap();
+      expect(map[ConfigAction.nameKey], 'select-custom-signing-settings');
+      expect(map[ConfigAction.helpKey], 'Select custom signing settings interactively.');
+      expect(map[ConfigAction.aliasesKey], <String>['select-custom-signing-cert']);
+      expect(map[ConfigAction.settingsKeysKey], <String>[
+        'custom-signing-cert',
+        'custom-signing-profile',
+      ]);
+
+      final parsed = ConfigAction.fromJson(map);
+      expect(parsed, equals(action));
+      expect(parsed.hashCode, equals(action.hashCode));
+      expect(
+        parsed.toString(),
+        'ConfigAction(name: select-custom-signing-settings, help: Select custom signing settings interactively., '
+        'aliases: [select-custom-signing-cert], settingsKeys: [custom-signing-cert, custom-signing-profile])',
+      );
+
+      final List<ConfigAction> list = ConfigAction.listFromJson(<Object?>[map]);
+      expect(list, <ConfigAction>[action]);
+    });
+
+    test('ConfigAction.fromJson throws FormatException on invalid fields', () {
+      expect(
+        () => ConfigAction.fromJson(const <String, Object?>{ConfigAction.helpKey: 'Missing name'}),
+        throwsFormatException,
+      );
+      for (final invalidName in const <String>[
+        '',
+        '-leading-dash',
+        '--double-dash',
+        'has space',
+        'has=equals',
+        'has/slash',
+      ]) {
+        expect(
+          () => ConfigAction.fromJson(<String, Object?>{
+            ConfigAction.nameKey: invalidName,
+            ConfigAction.helpKey: 'Help',
+          }),
+          throwsFormatException,
+        );
+        expect(
+          () => ConfigAction.fromJson(<String, Object?>{
+            ConfigAction.nameKey: 'valid-action',
+            ConfigAction.helpKey: 'Help',
+            ConfigAction.aliasesKey: <String>[invalidName],
+          }),
+          throwsFormatException,
+        );
+      }
+      expect(
+        () => ConfigAction.fromJson(const <String, Object?>{
+          ConfigAction.nameKey: 'action',
+          ConfigAction.helpKey: 'Help',
+          ConfigAction.settingsKeysKey: <String>[''],
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ConfigAction.fromJson(const <String, Object?>{
+          ConfigAction.nameKey: 'action',
+          ConfigAction.helpKey: 'Help',
+          ConfigAction.aliasesKey: <Object?>[42],
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ConfigAction.fromJson(const <String, Object?>{
+          ConfigAction.nameKey: 'action',
+          ConfigAction.helpKey: 'Help',
+          ConfigAction.settingsKeysKey: <Object?>[42],
+        }),
+        throwsFormatException,
+      );
+      expect(() => ConfigAction.listFromJson(const <Object?>['not-a-map']), throwsFormatException);
+    });
   });
 }

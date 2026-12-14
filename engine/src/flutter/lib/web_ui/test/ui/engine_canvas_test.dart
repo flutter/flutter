@@ -144,6 +144,10 @@ Future<void> testMain() async {
       'drawImage': () => canvas.drawImage(image, const ui.Offset(double.nan, 0), shaderPaint),
       'drawImageRect': () =>
           canvas.drawImageRect(image, const ui.Rect.fromLTRB(0, 0, 4, 4), nanRect, shaderPaint),
+      'drawImageNine (NaN center)': () =>
+          canvas.drawImageNine(image, nanRect, const ui.Rect.fromLTRB(0, 0, 4, 4), shaderPaint),
+      'drawImageNine (NaN dst)': () =>
+          canvas.drawImageNine(image, const ui.Rect.fromLTRB(1, 1, 3, 3), nanRect, shaderPaint),
       'drawAtlas': () => canvas.drawAtlas(
         image,
         <ui.RSTransform>[ui.RSTransform(1, 0, 0, 0)],
@@ -347,10 +351,9 @@ Future<void> testMain() async {
     picture.dispose();
     atlas.dispose();
 
-    int pixelAt(int x, int y) => bytes.getUint32((y * 8 + x) * 4);
-    expect(pixelAt(0, 0), 0x00000000);
-    expect(pixelAt(2, 2), 0x00000000);
-    expect(pixelAt(6, 6), 0x00FF00FF);
+    expect(_pixelAt(bytes, 8, 0, 0), 0x00000000);
+    expect(_pixelAt(bytes, 8, 2, 2), 0x00000000);
+    expect(_pixelAt(bytes, 8, 6, 6), 0x00FF00FF);
   });
 
   test('empty points and atlases do not retain image sources', () async {
@@ -490,6 +493,143 @@ Future<void> testMain() async {
 
     picture.dispose();
   });
+
+  test('drawImageNine rounds fractional center coordinates to nearest integer', () async {
+    final ui.Image sourceImage = await _createConcentricRingsImage();
+
+    Future<ByteData> renderNineSlice(ui.Rect center) async {
+      final ui.Picture picture = drawPicture((ui.Canvas canvas) {
+        canvas.drawImageNine(
+          sourceImage,
+          center,
+          const ui.Rect.fromLTRB(0, 0, 16, 16),
+          ui.Paint()
+            ..filterQuality = ui.FilterQuality.none
+            ..isAntiAlias = false,
+        );
+      });
+      final ui.Image image = await picture.toImage(16, 16);
+      final ByteData bytes = (await image.toByteData())!;
+      image.dispose();
+      picture.dispose();
+      return bytes;
+    }
+
+    try {
+      // (1.6, 1.6, 6.4, 6.4) rounds to (2, 2, 6, 6): 2px fixed border on all sides
+      // (red + green) and the 4x4 inner region (blue ring + yellow core) stretched 3x.
+      final ByteData rounded2266 = await renderNineSlice(
+        const ui.Rect.fromLTRB(1.6, 1.6, 6.4, 6.4),
+      );
+      final ByteData expected2266 = await renderNineSlice(const ui.Rect.fromLTRB(2, 2, 6, 6));
+
+      expect(_pixelAt(rounded2266, 16, 0, 0), _redRgba);
+      expect(_pixelAt(rounded2266, 16, 1, 8), _greenRgba);
+      expect(_pixelAt(rounded2266, 16, 2, 8), _blueRgba);
+      expect(_pixelAt(rounded2266, 16, 13, 8), _blueRgba);
+      expect(_pixelAt(rounded2266, 16, 8, 8), _yellowRgba);
+      expect(Uint8List.sublistView(rounded2266), Uint8List.sublistView(expected2266));
+
+      // Halfway values (.5) round away from zero: (1.5, 1.5, 6.5, 6.5) -> (2, 2, 7, 7).
+      final ByteData roundedHalf = await renderNineSlice(
+        const ui.Rect.fromLTRB(1.5, 1.5, 6.5, 6.5),
+      );
+      final ByteData expected2277 = await renderNineSlice(const ui.Rect.fromLTRB(2, 2, 7, 7));
+
+      expect(_pixelAt(roundedHalf, 16, 2, 8), _blueRgba);
+      expect(_pixelAt(roundedHalf, 16, 13, 8), _greenRgba);
+      expect(Uint8List.sublistView(roundedHalf), Uint8List.sublistView(expected2277));
+    } finally {
+      sourceImage.dispose();
+    }
+  });
+
+  test('drawImageNine forwards rounded and saturated Int32List center rects to backend', () {
+    final backend = _RecordingDrawImageNineCanvas();
+    final canvas = EngineCanvas(backend);
+    final image = EngineImage(ForeignBackendImage(), 8, 8);
+    const dst = ui.Rect.fromLTRB(0, 0, 16, 16);
+    final paint = ui.Paint();
+
+    final cases = <({ui.Rect input, List<int> expected})>[
+      (input: const ui.Rect.fromLTRB(1.4, 1.5, 2.5, 3.6), expected: const <int>[1, 2, 3, 4]),
+      (input: const ui.Rect.fromLTRB(-1.5, -0.5, -0.4, -1.4), expected: const <int>[-2, -1, 0, -1]),
+      (input: ui.Rect.zero, expected: const <int>[0, 0, 0, 0]),
+      (input: const ui.Rect.fromLTRB(-0.0, -0.0, -0.0, -0.0), expected: const <int>[0, 0, 0, 0]),
+      (input: const ui.Rect.fromLTRB(3.6, 3.6, 4.4, 4.4), expected: const <int>[4, 4, 4, 4]),
+      (input: const ui.Rect.fromLTRB(6.4, 5.6, 1.6, 2.4), expected: const <int>[6, 6, 2, 2]),
+      (
+        input: const ui.Rect.fromLTRB(-2147483648.0, -2147483647.4, 2147483646.4, 2147483647.0),
+        expected: const <int>[-2147483648, -2147483647, 2147483646, 2147483647],
+      ),
+      (
+        input: const ui.Rect.fromLTRB(-2147483648.6, -2147483647.5, 2147483646.5, 2147483647.6),
+        expected: const <int>[-2147483648, -2147483648, 2147483647, 2147483647],
+      ),
+      (
+        input: const ui.Rect.fromLTRB(double.negativeInfinity, -1e20, double.infinity, 1e20),
+        expected: const <int>[-2147483648, -2147483648, 2147483647, 2147483647],
+      ),
+    ];
+
+    try {
+      for (final (:ui.Rect input, :List<int> expected) in cases) {
+        canvas.drawImageNine(image, input, dst, paint);
+        expect(backend.recordedCenters.last, orderedEquals(expected), reason: '$input');
+      }
+      // Every previously forwarded buffer retains its own values (no shared scratch aliasing).
+      expect(backend.recordedCenters, hasLength(cases.length));
+      for (var i = 0; i < cases.length; i++) {
+        expect(
+          backend.recordedCenters[i],
+          orderedEquals(cases[i].expected),
+          reason: 'call $i (${cases[i].input}) was overwritten by a later call',
+        );
+      }
+    } finally {
+      image.dispose();
+    }
+  });
+}
+
+const int _redRgba = 0xFF0000FF;
+const int _greenRgba = 0x00FF00FF;
+const int _blueRgba = 0x0000FFFF;
+const int _yellowRgba = 0xFFFF00FF;
+
+int _pixelAt(ByteData bytes, int width, int x, int y) => bytes.getUint32((y * width + x) * 4);
+
+/// Creates an 8x8 image with distinct 1px concentric rings:
+/// ring 0 (outer border) red, ring 1 green, ring 2 blue, and 2x2 core yellow.
+Future<ui.Image> _createConcentricRingsImage() async {
+  final ui.Picture sourcePicture = drawPicture((ui.Canvas canvas) {
+    final paint = ui.Paint()..isAntiAlias = false;
+    canvas.drawRect(const ui.Rect.fromLTRB(0, 0, 8, 8), paint..color = const ui.Color(0xFFFF0000));
+    canvas.drawRect(const ui.Rect.fromLTRB(1, 1, 7, 7), paint..color = const ui.Color(0xFF00FF00));
+    canvas.drawRect(const ui.Rect.fromLTRB(2, 2, 6, 6), paint..color = const ui.Color(0xFF0000FF));
+    canvas.drawRect(const ui.Rect.fromLTRB(3, 3, 5, 5), paint..color = const ui.Color(0xFFFFFF00));
+  });
+  final ui.Image sourceImage = await sourcePicture.toImage(8, 8);
+  sourcePicture.dispose();
+  return sourceImage;
+}
+
+class _RecordingDrawImageNineCanvas implements BackendCanvas {
+  final List<Int32List> recordedCenters = <Int32List>[];
+
+  @override
+  void drawImageNine(
+    BackendImage image,
+    Int32List center,
+    ui.Rect dst,
+    BackendPaint paint,
+    ui.FilterQuality filterQuality,
+  ) {
+    recordedCenters.add(center);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _ThrowingImageFilter extends EngineImageFilter {

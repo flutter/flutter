@@ -412,7 +412,7 @@ class MaterialApp extends StatefulWidget {
   /// version of the user interface can also be specified. [themeMode] will
   /// control which theme will be used if a [darkTheme] is provided.
   ///
-  /// The default value of this property is the value of [ThemeData.light()].
+  /// The default value of this property is the value of [ThemeData.light].
   ///
   /// See also:
   ///
@@ -434,7 +434,7 @@ class MaterialApp extends StatefulWidget {
   /// This theme should have a [ThemeData.brightness] set to [Brightness.dark].
   ///
   /// Uses [theme] instead when null. Defaults to the value of
-  /// [ThemeData.light()] when both [darkTheme] and [theme] are null.
+  /// [ThemeData.light] when both [darkTheme] and [theme] are null.
   ///
   /// See also:
   ///

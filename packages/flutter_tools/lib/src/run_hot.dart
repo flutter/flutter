@@ -278,7 +278,7 @@ class HotRunner extends ResidentRunner {
     bool needsFullRestart = true,
   }) async {
     if (_anyDeferredDevice) {
-      throwToolExit(
+      throw StateError(
         'Attaching to a device with a deferred service protocol connection is not yet supported.',
       );
     }

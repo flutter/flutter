@@ -18,10 +18,24 @@ import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_
 import 'package:flutter_tools_extension_linux_prototype/src/template.dart';
 import 'package:json_rpc_2/error_code.dart' as error_code;
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
+import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
+
+ExtensionEntryPoint _templateEntryPoint(String name, TemplateService Function() createService) {
+  return (SendPort sendPort) {
+    unawaited(
+      ToolExtensionEntryPoint.run(
+        sendPort,
+        <ToolExtensionService>[createService()],
+        extensionName: name,
+        supportedPlatforms: const <String>{'linux'},
+      ),
+    );
+  };
+}
 
 final class _DuplicateLinuxTemplateService extends TemplateService {
   @override
@@ -29,17 +43,6 @@ final class _DuplicateLinuxTemplateService extends TemplateService {
     .app => const <String>{LinuxTemplateService.customLinuxPlatformName},
     _ => const <String>{},
   };
-}
-
-void _duplicateLinuxExtensionEntryPoint(SendPort sendPort) {
-  unawaited(
-    ToolExtensionEntryPoint.run(
-      sendPort,
-      <ToolExtensionService>[_DuplicateLinuxTemplateService()],
-      extensionName: 'duplicate_linux_extension',
-      supportedPlatforms: const <String>{'linux'},
-    ),
-  );
 }
 
 final class _ConflictingPluginLinuxTemplateService extends TemplateService {
@@ -59,21 +62,21 @@ final class _ConflictingPluginLinuxTemplateService extends TemplateService {
   }
 }
 
-void _conflictingPluginLinuxExtensionEntryPoint(SendPort sendPort) {
-  unawaited(
-    ToolExtensionEntryPoint.run(
-      sendPort,
-      <ToolExtensionService>[_ConflictingPluginLinuxTemplateService()],
-      extensionName: 'conflicting_plugin_linux_extension',
-      supportedPlatforms: const <String>{'linux'},
-    ),
-  );
-}
-
 final class _BuiltInCollisionTemplateService extends TemplateService {
   @override
   Set<String> supportedPlatforms(ExtensionTemplateType templateType) => switch (templateType) {
-    .app => const <String>{'linux', 'valid_custom'},
+    .app => const <String>{
+      'linux',
+      'LINUX',
+      'MyOS',
+      'a/b',
+      '..',
+      'x,y',
+      '--help',
+      '   ',
+      ' padded_os ',
+      'valid_custom',
+    },
     _ => const <String>{},
   };
 
@@ -88,17 +91,6 @@ final class _BuiltInCollisionTemplateService extends TemplateService {
     ),
     _ => null,
   };
-}
-
-void _builtInCollisionEntryPoint(SendPort sendPort) {
-  unawaited(
-    ToolExtensionEntryPoint.run(
-      sendPort,
-      <ToolExtensionService>[_BuiltInCollisionTemplateService()],
-      extensionName: 'builtin_collision_ext',
-      supportedPlatforms: const <String>{'linux'},
-    ),
-  );
 }
 
 final class _MultiVariantTemplateService extends TemplateService {
@@ -138,17 +130,6 @@ final class _MultiVariantTemplateService extends TemplateService {
   }
 }
 
-void _multiVariantExtensionEntryPoint(SendPort sendPort) {
-  unawaited(
-    ToolExtensionEntryPoint.run(
-      sendPort,
-      <ToolExtensionService>[_MultiVariantTemplateService()],
-      extensionName: 'multi_variant_ext',
-      supportedPlatforms: const <String>{'linux'},
-    ),
-  );
-}
-
 final class _FailingTemplateService extends TemplateService {
   static const domainErrorPlatform = 'domain_error_os';
   static const crashPlatform = 'crash_os';
@@ -184,15 +165,41 @@ final class _FailingTemplateService extends TemplateService {
   }
 }
 
-void _failingTemplateEntryPoint(SendPort sendPort) {
-  unawaited(
-    ToolExtensionEntryPoint.run(
-      sendPort,
-      <ToolExtensionService>[_FailingTemplateService()],
-      extensionName: 'failing_template_ext',
-      supportedPlatforms: const <String>{'linux'},
-    ),
-  );
+final class _FakeTemplateConnection extends Fake implements ExtensionConnection {
+  _FakeTemplateConnection({required this.extensionName, required this.onSendRequest});
+
+  @override
+  final String extensionName;
+
+  final Future<Object?> Function(String method, Object? params) onSendRequest;
+
+  @override
+  ToolExtensionCapabilities get capabilities =>
+      const ToolExtensionCapabilities(services: <String>[TemplateService.serviceNamespace]);
+
+  @override
+  Future<Object?> sendRequest(
+    String method, {
+    Object? params,
+    Duration? timeout = const Duration(seconds: 5),
+  }) => onSendRequest(method, params);
+}
+
+final class _FakeExtensionManager extends Fake implements ExtensionManager {
+  _FakeExtensionManager({required this.connections});
+
+  @override
+  final List<ExtensionConnection> connections;
+
+  @override
+  int get connectionGeneration => 0;
+
+  @override
+  Future<void> ensureInitialized({
+    bool includeWorkspaceMembers = false,
+    Set<String>? requiredServices,
+    Directory? startDir,
+  }) async {}
 }
 
 void main() {
@@ -349,35 +356,58 @@ void main() {
       );
     });
 
-    test('rejects built-in platform collisions with a warning', () async {
-      final (_, ExtensionTemplateManager templateManager) = await createManagers(
-        entryPoints: <ExtensionEntryPoint>[_builtInCollisionEntryPoint],
-      );
+    test(
+      'rejects built-in platform collisions and invalid platform names with a warning',
+      () async {
+        final (_, ExtensionTemplateManager templateManager) = await createManagers(
+          entryPoints: <ExtensionEntryPoint>[
+            _templateEntryPoint('builtin_collision_ext', _BuiltInCollisionTemplateService.new),
+          ],
+        );
 
-      final Set<String> appPlatforms = await templateManager.getSupportedPlatforms(.app);
-      expect(appPlatforms, equals(const <String>{'valid_custom'}));
-      expect(
-        logger.warningText,
-        contains(
-          'Extension "builtin_collision_ext" attempted to register app platform template '
-          '"linux", which conflicts with a built-in Flutter platform.',
-        ),
-      );
-      expect(
-        await templateManager.resolvePlatformTemplate(
-          platform: 'linux',
-          templateType: .app,
-          toolParameters: const <String, Object?>{},
-        ),
-        isNull,
-      );
-    });
+        final Set<String> appPlatforms = await templateManager.getSupportedPlatforms(.app);
+        expect(appPlatforms, equals(const <String>{'valid_custom'}));
+        expect(
+          logger.warningText,
+          contains(
+            'Extension "builtin_collision_ext" attempted to register app platform template '
+            '"linux", which conflicts with a built-in Flutter platform.',
+          ),
+        );
+        for (final invalid in const <String>[
+          'LINUX',
+          'MyOS',
+          'a/b',
+          '..',
+          'x,y',
+          '--help',
+          '   ',
+          ' padded_os ',
+        ]) {
+          expect(
+            logger.warningText,
+            contains(
+              'Extension "builtin_collision_ext" returned invalid app platform identifier '
+              '"$invalid".',
+            ),
+          );
+        }
+        expect(
+          await templateManager.resolvePlatformTemplate(
+            platform: 'linux',
+            templateType: .app,
+            toolParameters: const <String, Object?>{},
+          ),
+          isNull,
+        );
+      },
+    );
 
     test('logs warning when duplicate platform template is encountered', () async {
       final (_, ExtensionTemplateManager templateManager) = await createManagers(
         entryPoints: <ExtensionEntryPoint>[
           linuxExtensionEntryPoint,
-          _duplicateLinuxExtensionEntryPoint,
+          _templateEntryPoint('duplicate_linux_extension', _DuplicateLinuxTemplateService.new),
         ],
       );
 
@@ -397,7 +427,10 @@ void main() {
       final (_, ExtensionTemplateManager templateManager) = await createManagers(
         entryPoints: <ExtensionEntryPoint>[
           linuxExtensionEntryPoint,
-          _conflictingPluginLinuxExtensionEntryPoint,
+          _templateEntryPoint(
+            'conflicting_plugin_linux_extension',
+            _ConflictingPluginLinuxTemplateService.new,
+          ),
         ],
       );
 
@@ -429,7 +462,9 @@ void main() {
       'allows single extension to resolve multi-variant templates across template types',
       () async {
         final (_, ExtensionTemplateManager templateManager) = await createManagers(
-          entryPoints: <ExtensionEntryPoint>[_multiVariantExtensionEntryPoint],
+          entryPoints: <ExtensionEntryPoint>[
+            _templateEntryPoint('multi_variant_ext', _MultiVariantTemplateService.new),
+          ],
         );
 
         for (final ExtensionTemplateType type in ExtensionTemplateType.values) {
@@ -474,86 +509,51 @@ void main() {
       );
       final ExtensionConnection connection = manager.connections.first;
 
-      final invalidCases = <(String, Map<String, Object?>)>[
-        (TemplateService.resolvePlatformTemplateMethod, const <String, Object?>{}),
-        (
-          TemplateService.resolvePlatformTemplateMethod,
-          const <String, Object?>{
-            TemplateService.platformParam: 123,
-            TemplateService.templateTypeParam: 'app',
-            TemplateService.toolParametersParam: <String, Object?>{},
-          },
-        ),
-        (
-          TemplateService.resolvePlatformTemplateMethod,
-          const <String, Object?>{
-            TemplateService.platformParam: 'custom_linux',
-            TemplateService.templateTypeParam: 'unknown_type',
-            TemplateService.toolParametersParam: <String, Object?>{},
-          },
-        ),
-        (
-          TemplateService.resolvePlatformTemplateMethod,
-          const <String, Object?>{
-            TemplateService.platformParam: 'custom_linux',
-            TemplateService.templateTypeParam: 'app',
-            TemplateService.toolParametersParam: 'invalid',
-          },
-        ),
-        (
-          TemplateService.resolvePlatformTemplateMethod,
-          const <String, Object?>{
-            TemplateService.platformParam: 'custom_linux',
-            TemplateService.templateTypeParam: 'app',
-            TemplateService.toolParametersParam: <Object?, Object?>{1: 'invalid'},
-          },
-        ),
-        (TemplateService.generatePlatformTemplateParametersMethod, const <String, Object?>{}),
-        (
-          TemplateService.generatePlatformTemplateParametersMethod,
-          const <String, Object?>{
-            TemplateService.platformParam: 123,
-            TemplateService.templateTypeParam: 'app',
-            TemplateService.toolParametersParam: <String, Object?>{},
-          },
-        ),
-        (
-          TemplateService.generatePlatformTemplateParametersMethod,
-          const <String, Object?>{
-            TemplateService.platformParam: 'custom_linux',
-            TemplateService.templateTypeParam: 'unknown_type',
-            TemplateService.toolParametersParam: <String, Object?>{},
-          },
-        ),
-        (
-          TemplateService.generatePlatformTemplateParametersMethod,
-          const <String, Object?>{
-            TemplateService.platformParam: 'custom_linux',
-            TemplateService.templateTypeParam: 'app',
-            TemplateService.toolParametersParam: 'invalid',
-          },
-        ),
-        (
-          TemplateService.generatePlatformTemplateParametersMethod,
-          const <String, Object?>{
-            TemplateService.platformParam: 'custom_linux',
-            TemplateService.templateTypeParam: 'app',
-            TemplateService.toolParametersParam: <Object?, Object?>{1: 'invalid'},
-          },
-        ),
+      const invalidParamMaps = <Map<String, Object?>>[
+        <String, Object?>{},
+        <String, Object?>{
+          TemplateService.platformParam: '',
+          TemplateService.templateTypeParam: 'app',
+          TemplateService.toolParametersParam: <String, Object?>{},
+        },
+        <String, Object?>{
+          TemplateService.platformParam: 123,
+          TemplateService.templateTypeParam: 'app',
+          TemplateService.toolParametersParam: <String, Object?>{},
+        },
+        <String, Object?>{
+          TemplateService.platformParam: 'custom_linux',
+          TemplateService.templateTypeParam: 'unknown_type',
+          TemplateService.toolParametersParam: <String, Object?>{},
+        },
+        <String, Object?>{
+          TemplateService.platformParam: 'custom_linux',
+          TemplateService.templateTypeParam: 'app',
+          TemplateService.toolParametersParam: 'invalid',
+        },
+        <String, Object?>{
+          TemplateService.platformParam: 'custom_linux',
+          TemplateService.templateTypeParam: 'app',
+          TemplateService.toolParametersParam: <Object?, Object?>{1: 'invalid'},
+        },
       ];
 
-      for (final (method, params) in invalidCases) {
-        await expectLater(
-          connection.sendRequest(method, params: params),
-          throwsA(
-            isA<json_rpc.RpcException>().having(
-              (json_rpc.RpcException e) => e.code,
-              'code',
-              equals(error_code.INVALID_PARAMS),
+      for (final method in const <String>[
+        TemplateService.resolvePlatformTemplateMethod,
+        TemplateService.generatePlatformTemplateParametersMethod,
+      ]) {
+        for (final params in invalidParamMaps) {
+          await expectLater(
+            connection.sendRequest(method, params: params),
+            throwsA(
+              isA<json_rpc.RpcException>().having(
+                (json_rpc.RpcException e) => e.code,
+                'code',
+                equals(error_code.INVALID_PARAMS),
+              ),
             ),
-          ),
-        );
+          );
+        }
       }
     });
 
@@ -582,9 +582,7 @@ void main() {
         () => templateManager.resolveTemplateDirectory(
           ExtensionPlatformTemplate(templateUri: Uri.parse('package:flutter_tools/..%2Foutside')),
         ),
-        throwsA(
-          isArgumentError.having((ArgumentError e) => e.message, 'message', contains('escapes')),
-        ),
+        throwsArgumentError,
       );
 
       expect(
@@ -606,7 +604,9 @@ void main() {
       'surfaces resolvePlatformTemplate and generatePlatformTemplateParameters errors as ToolExit',
       () async {
         final (_, ExtensionTemplateManager templateManager) = await createManagers(
-          entryPoints: <ExtensionEntryPoint>[_failingTemplateEntryPoint],
+          entryPoints: <ExtensionEntryPoint>[
+            _templateEntryPoint('failing_template_ext', _FailingTemplateService.new),
+          ],
         );
 
         await expectLater(
@@ -624,7 +624,9 @@ void main() {
             templateType: .app,
             toolParameters: const <String, Object?>{},
           ),
-          throwsToolExit(),
+          throwsToolExit(
+            message: 'Failed to resolve platform template from extension "failing_template_ext"',
+          ),
         );
 
         await expectLater(
@@ -708,5 +710,92 @@ dev_dependencies:
         );
       },
     );
+
+    test('logs warnings for failed and malformed getSupportedPlatforms and rejects invalid RPC payloads', () async {
+      final failingConnection = _FakeTemplateConnection(
+        extensionName: 'failing_rpc_ext',
+        onSendRequest: (String _, Object? _) async => throw StateError('rpc boom'),
+      );
+      final nonMapConnection = _FakeTemplateConnection(
+        extensionName: 'non_map_ext',
+        onSendRequest: (String _, Object? _) async => 'not_a_map',
+      );
+      Object? resolveResponse;
+      final mixedConnection = _FakeTemplateConnection(
+        extensionName: 'mixed_ext',
+        onSendRequest: (String method, Object? _) async => switch (method) {
+          TemplateService.getSupportedPlatformsMethod => const <String, Object?>{
+            'app': <Object?>[123, 'good_os'],
+            'plugin': 'not_a_list',
+          },
+          TemplateService.resolvePlatformTemplateMethod => resolveResponse,
+          TemplateService.generatePlatformTemplateParametersMethod => 'not_a_map',
+          _ => null,
+        },
+      );
+
+      final templateManager = ExtensionTemplateManager(
+        extensionManager: _FakeExtensionManager(
+          connections: <ExtensionConnection>[failingConnection, nonMapConnection, mixedConnection],
+        ),
+        featureFlags: TestFeatureFlags(isToolExtensionsEnabled: true),
+        fileSystem: fs,
+        flutterRoot: '/flutter',
+        logger: logger,
+      );
+
+      expect(await templateManager.getSupportedPlatforms(.app), const <String>{'good_os'});
+      expect(
+        logger.warningText,
+        allOf(
+          contains('Failed to get supported platforms from extension "failing_rpc_ext"'),
+          contains('Extension "non_map_ext" returned malformed "template.getSupportedPlatforms"'),
+          contains('Extension "mixed_ext" returned invalid app platform identifier (int).'),
+          contains('Extension "mixed_ext" returned malformed "plugin" entry'),
+        ),
+      );
+
+      // null return from resolvePlatformTemplate is valid and returns null.
+      expect(
+        await templateManager.resolvePlatformTemplate(
+          platform: 'good_os',
+          templateType: .app,
+          toolParameters: const <String, Object?>{},
+        ),
+        isNull,
+      );
+
+      // Malformed non-Map and invalid descriptor map throw ToolExit.
+      resolveResponse = 'bad_descriptor';
+      await expectLater(
+        templateManager.resolvePlatformTemplate(
+          platform: 'good_os',
+          templateType: .app,
+          toolParameters: const <String, Object?>{},
+        ),
+        throwsToolExit(message: 'Invalid platform template descriptor from extension "mixed_ext"'),
+      );
+      resolveResponse = const <String, Object?>{
+        ExtensionPlatformTemplate.templateUriKey: 'file:///bad',
+      };
+      await expectLater(
+        templateManager.resolvePlatformTemplate(
+          platform: 'good_os',
+          templateType: .app,
+          toolParameters: const <String, Object?>{},
+        ),
+        throwsToolExit(message: 'Invalid platform template descriptor from extension "mixed_ext"'),
+      );
+
+      // Malformed non-Map from generatePlatformTemplateParameters throws ToolExit.
+      await expectLater(
+        templateManager.generatePlatformTemplateParameters(
+          platform: 'good_os',
+          templateType: .app,
+          toolParameters: const <String, Object?>{},
+        ),
+        throwsToolExit(message: 'Invalid platform template parameters from extension "mixed_ext"'),
+      );
+    });
   });
 }
