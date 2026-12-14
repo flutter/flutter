@@ -17,7 +17,7 @@ extension on PipelineOwner {
 void main() {
   final RendererBinding binding = RenderingFlutterBinding.ensureInitialized();
 
-  _TextureScene buildScene({required int textureId}) {
+  _TextureScene buildScene({required int textureId, bool freeze = false}) {
     final flutterView = FakeFlutterView(viewId: _nextViewId++);
     final renderView = RenderView(view: flutterView);
     final owner = PipelineOwner(
@@ -31,7 +31,7 @@ void main() {
     binding.addRenderView(renderView);
     renderView.prepareInitialFrame();
 
-    final textureBox = TextureBox(textureId: textureId);
+    final textureBox = TextureBox(textureId: textureId, freeze: freeze);
     renderView.child = RenderConstrainedBox(
       additionalConstraints: const BoxConstraints.tightFor(width: 100, height: 100),
       child: textureBox,
@@ -171,6 +171,49 @@ void main() {
     expect(visualUpdateRequested, isTrue);
   });
 
+  test('TextureBox ignores texture frames when freeze is true', () {
+    final _TextureScene scene = buildScene(textureId: 42, freeze: true);
+    addTearDown(() => tearDownScene(scene.renderView));
+
+    expect(scene.owner.needsPaint, isFalse);
+    expect(scene.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
+
+    binding.handleTextureFrameAvailable(42);
+    expect(scene.owner.needsPaint, isFalse);
+    expect(scene.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
+
+    scene.textureBox.freeze = false;
+    binding.handleBeginFrame(Duration.zero);
+    binding.handleDrawFrame();
+    expect(scene.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
+
+    binding.handleTextureFrameAvailable(42);
+    expect(scene.owner.needsPaint, isFalse);
+    expect(scene.renderView.needsCompositeFrame, isTrue);
+    expect(binding.hasScheduledFrame, isFalse);
+  });
+
+  test('TextureBox unregisters texture frame callback on detach', () {
+    final _TextureScene scene = buildScene(textureId: 42);
+    addTearDown(() => tearDownScene(scene.renderView));
+
+    scene.renderView.child = null;
+    binding.handleBeginFrame(Duration.zero);
+    binding.handleDrawFrame();
+    expect(scene.textureBox.attached, isFalse);
+    expect(scene.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
+
+    binding.handleTextureFrameAvailable(42);
+    expect(scene.textureBox.debugNeedsPaint, isFalse);
+    expect(scene.owner.needsPaint, isFalse);
+    expect(scene.renderView.needsCompositeFrame, isFalse);
+    expect(binding.hasScheduledFrame, isFalse);
+  });
+
   test('addTextureFrameAvailableCallback / removeTextureFrameAvailableCallback', () {
     final received = <int>[];
     void handler(int id) => received.add(id);
@@ -191,6 +234,11 @@ void main() {
     final owner = PipelineOwner()..rootNode = renderView;
     binding.rootPipelineOwner.adoptChild(owner);
     binding.addRenderView(renderView);
+    addTearDown(() {
+      binding.removeRenderView(renderView);
+      binding.rootPipelineOwner.dropChild(owner);
+      owner.rootNode = null;
+    });
     renderView.prepareInitialFrame();
 
     expect(owner.needsPaint, isTrue);
@@ -205,10 +253,6 @@ void main() {
     binding.handleBeginFrame(Duration.zero);
     binding.handleDrawFrame();
     expect(owner.needsPaint, isFalse);
-
-    binding.removeRenderView(renderView);
-    binding.rootPipelineOwner.dropChild(owner);
-    owner.rootNode = null;
   });
 }
 
