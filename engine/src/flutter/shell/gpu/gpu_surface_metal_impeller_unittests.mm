@@ -8,8 +8,10 @@
 #include "flutter/display_list/dl_builder.h"
 #include "flutter/display_list/dl_color.h"
 #include "flutter/display_list/dl_paint.h"
+#include "flutter/display_list/geometry/dl_geometry_types.h"
 #include "flutter/shell/common/snapshot_controller_impeller.h"
 #include "flutter/shell/gpu/gpu_surface_metal_impeller.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "impeller/display_list/aiks_context.h"
 #include "impeller/entity/mtl/entity_shaders.h"
@@ -163,32 +165,31 @@ TEST(GPUSurfaceMetalImpeller, CreatesImpellerCaptureScope) {
 }
 #endif  // IMPELLER_DEBUG
 
-class TestSnapshotDelegate : public SnapshotController::Delegate {
+class MockSnapshotDelegate : public SnapshotController::Delegate {
  public:
-  explicit TestSnapshotDelegate(std::shared_ptr<impeller::AiksContext> aiks_context)
-      : aiks_context_(std::move(aiks_context)) {}
-
-  const std::unique_ptr<Surface>& GetSurface() const override { return null_surface_; }
-  bool IsAiksContextInitialized() const override { return aiks_context_ != nullptr; }
-  std::shared_ptr<impeller::AiksContext> GetAiksContext() const override { return aiks_context_; }
-  const std::unique_ptr<SnapshotSurfaceProducer>& GetSnapshotSurfaceProducer() const override {
-    return null_producer_;
-  }
-  std::shared_ptr<const fml::SyncSwitch> GetIsGpuDisabledSyncSwitch() const override {
-    return sync_switch_;
-  }
-
- private:
-  std::shared_ptr<impeller::AiksContext> aiks_context_;
-  std::unique_ptr<Surface> null_surface_;
-  std::unique_ptr<SnapshotSurfaceProducer> null_producer_;
-  std::shared_ptr<fml::SyncSwitch> sync_switch_ = std::make_shared<fml::SyncSwitch>(false);
+  MOCK_METHOD(const std::unique_ptr<Surface>&, GetSurface, (), (const, override));
+  MOCK_METHOD(bool, IsAiksContextInitialized, (), (const, override));
+  MOCK_METHOD(std::shared_ptr<impeller::AiksContext>, GetAiksContext, (), (const, override));
+  MOCK_METHOD(const std::unique_ptr<SnapshotSurfaceProducer>&,
+              GetSnapshotSurfaceProducer,
+              (),
+              (const, override));
+  MOCK_METHOD(std::shared_ptr<const fml::SyncSwitch>,
+              GetIsGpuDisabledSyncSwitch,
+              (),
+              (const, override));
 };
 
 TEST(SnapshotControllerImpeller, MakeImpellerSnapshotSyncRecyclesHostBuffer) {
   auto context = CreateImpellerContext();
   auto aiks_context = std::make_shared<impeller::AiksContext>(context, nullptr);
-  TestSnapshotDelegate delegate(aiks_context);
+  std::unique_ptr<Surface> null_surface;
+  std::unique_ptr<SnapshotSurfaceProducer> null_producer;
+  ::testing::NiceMock<MockSnapshotDelegate> delegate;
+  ON_CALL(delegate, GetSurface()).WillByDefault(::testing::ReturnRef(null_surface));
+  ON_CALL(delegate, GetSnapshotSurfaceProducer())
+      .WillByDefault(::testing::ReturnRef(null_producer));
+  ON_CALL(delegate, GetAiksContext()).WillByDefault(::testing::Return(aiks_context));
   auto controller = std::make_unique<SnapshotControllerImpeller>(delegate);
 
   DisplayListBuilder builder;
@@ -200,9 +201,9 @@ TEST(SnapshotControllerImpeller, MakeImpellerSnapshotSyncRecyclesHostBuffer) {
   auto display_list = builder.Build();
 
   for (int i = 0; i < 100; ++i) {
-    auto texture =
-        controller->MakeImpellerSnapshotSync([&](impeller::AiksContext*) { return display_list; },
-                                             DlISize(100, 100), SnapshotPixelFormat::kDontCare);
+    auto texture = controller->MakeImpellerSnapshotSync(
+        [&display_list](impeller::AiksContext*) { return display_list; }, DlISize(100, 100),
+        SnapshotPixelFormat::kDontCare);
     ASSERT_NE(texture, nullptr);
   }
 
