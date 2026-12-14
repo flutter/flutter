@@ -299,12 +299,12 @@ void fl_view_accessible_handle_update_semantics(
     FlutterSemanticsNode2* node = update->nodes[i];
     FlAccessibleNode* atk_node = get_node(self, node);
 
-    fl_accessible_node_set_flags(atk_node, node->flags2);
-    fl_accessible_node_set_actions(atk_node, node->actions);
-    // Checked before the name is updated, as it compares against the old name.
     if (is_live_region_change(atk_node, node)) {
       fl_view_accessible_send_announcement(self, node->label, FALSE);
     }
+
+    fl_accessible_node_set_flags(atk_node, node->flags2);
+    fl_accessible_node_set_actions(atk_node, node->actions);
     fl_accessible_node_set_name(atk_node, node->label);
     fl_accessible_node_set_extents(
         atk_node, node->rect.left + node->transform.transX,
