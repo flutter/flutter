@@ -22,6 +22,7 @@
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner+FML.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFakeKeyEvents.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterIOSPointerEvent.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPluginAppLifeCycleDelegate_internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSharedApplication.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTextInputPlugin.h"
@@ -382,10 +383,10 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 - (void)goToApplicationLifecycle:(nonnull NSString*)state;
 
 - (void)addInternalPlugins;
-- (flutter::PointerData)generatePointerDataForFake;
+- (FlutterIOSPointerEvent)generatePointerEventForFake;
 - (void)dispatchTouches:(NSSet*)touches
-    pointerDataChangeOverride:(flutter::PointerData::Change*)changeOverride
-                        event:(UIEvent*)event;
+    pointerPhaseOverride:(FlutterPointerPhase*)phaseOverride
+                   event:(UIEvent*)event;
 - (void)sharedSetupWithProject:(nullable FlutterDartProject*)project
                   initialRoute:(nullable NSString*)initialRoute;
 - (void)applicationBecameActive:(NSNotification*)notification;
@@ -2383,8 +2384,8 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
 
   // The mouse position within panGestureRecognizer should be checked
   [[mockPanGestureRecognizer verify] locationInView:[OCMArg any]];
-  [[[self.mockEngine verify] ignoringNonObjectArgs]
-      dispatchPointerDataPacket:std::make_unique<flutter::PointerDataPacket>(0)];
+  FlutterIOSPointerEvent dummyEvent{};
+  [[[self.mockEngine verify] ignoringNonObjectArgs] dispatchPointerEvents:&dummyEvent count:1];
 }
 
 // Verify stylus and touch-geometry fields.
@@ -2420,7 +2421,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   OCMStub([fakeTouch altitudeAngle]).andReturn(altitudeAngle);
   OCMStub([fakeTouch azimuthAngleInView:[OCMArg any]]).andReturn(azimuthAngle);
 
-  [vc dispatchTouches:[NSSet setWithObject:fakeTouch] pointerDataChangeOverride:nullptr event:nil];
+  [vc dispatchTouches:[NSSet setWithObject:fakeTouch] pointerPhaseOverride:nullptr event:nil];
 
   const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
   XCTAssertEqual(captured.size(), 1u);
@@ -2464,7 +2465,7 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   OCMStub([flatTouch altitudeAngle]).andReturn(0.0);
   OCMStub([flatTouch azimuthAngleInView:[OCMArg any]]).andReturn(M_PI_2);
 
-  [vc dispatchTouches:[NSSet setWithObject:flatTouch] pointerDataChangeOverride:nullptr event:nil];
+  [vc dispatchTouches:[NSSet setWithObject:flatTouch] pointerPhaseOverride:nullptr event:nil];
 
   id perpendicularTouch = OCMPartialMock([[UITouch alloc] init]);
   [perpendicularTouch setPhase:UITouchPhaseBegan];
@@ -2472,8 +2473,8 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
   OCMStub([perpendicularTouch azimuthAngleInView:[OCMArg any]]).andReturn(0.0);
 
   [vc dispatchTouches:[NSSet setWithObject:perpendicularTouch]
-      pointerDataChangeOverride:nullptr
-                          event:nil];
+      pointerPhaseOverride:nullptr
+                     event:nil];
 
   const double tolerance = 1e-6;
   const std::vector<flutter::PointerData>& captured = [engine capturedPointerData];
@@ -2496,12 +2497,12 @@ extern NSNotificationName const FlutterViewControllerWillDealloc;
                                                                      bundle:nil];
   XCTAssertNotNil(vc);
 
-  flutter::PointerData pointer_data = [vc generatePointerDataForFake];
+  FlutterIOSPointerEvent pointer_event = [vc generatePointerEventForFake];
   int64_t current_micros = [[NSProcessInfo processInfo] systemUptime] * 1000 * 1000;
-  int64_t interval_micros = current_micros - pointer_data.time_stamp;
+  int64_t interval_micros = current_micros - static_cast<int64_t>(pointer_event.base.timestamp);
   const int64_t tolerance_millis = 2;
   XCTAssertTrue(interval_micros / 1000 < tolerance_millis,
-                @"PointerData.time_stamp should be equal to NSProcessInfo.systemUptime");
+                @"FlutterPointerEvent.timestamp should be equal to NSProcessInfo.systemUptime");
 }
 
 - (void)testSplashScreenViewCanSetNil {
