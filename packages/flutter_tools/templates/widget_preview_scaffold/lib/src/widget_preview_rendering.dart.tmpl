@@ -6,6 +6,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+// Required to provide a default brightness-matched Theme for previewed widgets
+// that still import package:flutter/material.dart.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as legacy_material show Theme, ThemeData;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widget_previews.dart';
@@ -707,11 +711,22 @@ class WidgetPreviewTheming extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final themeData = theme;
-    if (themeData == null) {
-      return child;
-    }
-    return themeData.apply(context, child);
+    final Brightness brightness = MediaQuery.platformBrightnessOf(context);
+    final PreviewThemeData? themeData = theme;
+    return legacy_material.Theme(
+      data: legacy_material.ThemeData(brightness: brightness),
+      child: Theme(
+        data: ThemeData(brightness: brightness),
+        // Use a Builder so PreviewThemeData.apply sees the base themes rather
+        // than the scaffold's IDE theme.
+        child: themeData == null
+            ? child
+            : Builder(
+                builder: (BuildContext context) =>
+                    themeData.apply(context, child),
+              ),
+      ),
+    );
   }
 }
 
@@ -765,13 +780,17 @@ class WidgetPreviewMediaQueryOverride extends StatelessWidget {
       );
     }
 
-    var size = Size(
-      preview.size?.width ?? mediaQueryData.size.width,
-      preview.size?.height ?? mediaQueryData.size.height,
-    );
-
-    if (preview.size != null) {
-      mediaQueryData = mediaQueryData.copyWith(size: size);
+    if (preview.size case final Size previewSize) {
+      mediaQueryData = mediaQueryData.copyWith(
+        size: Size(
+          previewSize.width.isFinite
+              ? previewSize.width
+              : mediaQueryData.size.width,
+          previewSize.height.isFinite
+              ? previewSize.height
+              : mediaQueryData.size.height,
+        ),
+      );
     }
 
     return mediaQueryData;

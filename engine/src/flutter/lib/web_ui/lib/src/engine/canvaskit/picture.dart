@@ -15,6 +15,7 @@ import 'canvaskit_api.dart';
 import 'image.dart';
 import 'renderer.dart';
 import 'surface.dart';
+import 'util.dart';
 
 /// The CanvasKit [BackendPicture], wrapping an [SkPicture].
 class CkPicture implements BackendPicture {
@@ -35,35 +36,49 @@ class CkPicture implements BackendPicture {
 
   @override
   BackendImage toImageSync(int width, int height, ui.TargetPixelFormat targetFormat) {
-    final CkSurface surface = CanvasKitRenderer.instance.pictureToImageSurface;
-    surface.setSize(BitmapSize(width, height));
-    final SkSurface skiaSurface = surface.skSurface!;
+    try {
+      final CkSurface surface = CanvasKitRenderer.instance.pictureToImageSurface;
+      surface.setSize(BitmapSize(width, height));
+      final SkSurface? skiaSurface = surface.skSurface;
+      if (skiaSurface == null) {
+        throw StateError('Failed to create SkSurface for picture-to-image conversion.');
+      }
 
-    final canvas = CkCanvas(skiaSurface.getCanvas());
-    canvas.clear(const ui.Color(0x00000000));
-    canvas.drawPicture(this);
-    final SkImage skImage = skiaSurface.makeImageSnapshot();
+      final canvas = CkCanvas(skiaSurface.getCanvas());
+      canvas.clear(const ui.Color(0x00000000));
+      canvas.drawPicture(this);
+      final SkImage? skImage = skiaSurface.makeImageSnapshot();
+      if (skImage == null) {
+        throw StateError('Unable to create image snapshot from SkSurface.');
+      }
 
-    // TODO(hterkelsen): This is a hack to get the pixels from the SkImage.
-    // We should be able to do this without creating a new image. This is
-    // a workaround for a bug in CanvasKit.
-    final imageInfo = SkImageInfo(
-      alphaType: canvasKit.AlphaType.Premul,
-      colorType: canvasKit.ColorType.RGBA_8888,
-      colorSpace: SkColorSpaceSRGB,
-      width: width.toDouble(),
-      height: height.toDouble(),
-    );
-    final Uint8List? pixels = skImage.readPixels(0, 0, imageInfo);
-    skImage.delete();
-    if (pixels == null) {
-      throw StateError('Unable to convert read pixels from SkImage.');
+      // TODO(hterkelsen): This is a hack to get the pixels from the SkImage.
+      // We should be able to do this without creating a new image. This is
+      // a workaround for a bug in CanvasKit.
+      final imageInfo = SkImageInfo(
+        alphaType: canvasKit.AlphaType.Premul,
+        colorType: canvasKit.ColorType.RGBA_8888,
+        colorSpace: SkColorSpaceSRGB,
+        width: width.toDouble(),
+        height: height.toDouble(),
+      );
+      final Uint8List? pixels;
+      try {
+        pixels = skImage.readPixels(0, 0, imageInfo);
+      } finally {
+        skImage.delete();
+      }
+      if (pixels == null) {
+        throw StateError('Unable to convert read pixels from SkImage.');
+      }
+      final SkImage? rasterImage = canvasKit.MakeImage(imageInfo, pixels, 4 * width);
+      if (rasterImage == null) {
+        throw StateError('Unable to convert image pixels into SkImage.');
+      }
+      return CkImageDelegate(rasterImage);
+    } catch (error, stackTrace) {
+      rethrowOrWrapJsError(error, stackTrace, 'Failed to render picture to image');
     }
-    final SkImage? rasterImage = canvasKit.MakeImage(imageInfo, pixels, 4 * width);
-    if (rasterImage == null) {
-      throw StateError('Unable to convert image pixels into SkImage.');
-    }
-    return CkImageDelegate(rasterImage);
   }
 
   @override

@@ -381,7 +381,7 @@ void main() {
 
           await project.ensureReadyForPlatformSpecificTooling(
             plistParser: FakePlistParser(),
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+            templateLocator: const TemplateLocator(flutterRoot: ''),
             templateRenderer: const MustacheTemplateRenderer(),
             toolContext: FakeToolContext(
               cache: FakeCache(olderThanToolsStamp: true)
@@ -412,7 +412,7 @@ void main() {
 
           await project.ensureReadyForPlatformSpecificTooling(
             plistParser: FakePlistParser(),
-            templatePathProvider: const TemplatePathProvider(flutterRoot: ''),
+            templateLocator: const TemplateLocator(flutterRoot: ''),
             templateRenderer: const MustacheTemplateRenderer(),
             toolContext: FakeToolContext(
               cache: FakeCache(olderThanToolsStamp: true)

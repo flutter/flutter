@@ -2,9 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-@testable import InternalFlutterSwift
 import QuartzCore
 import Testing
+
+@testable import InternalFlutterSwift
 
 // A current-thread `TaskRunner` posts to the current thread's `fml::MessageLoop`, which is backed by
 // the thread's run loop. `@MainActor` binds the runner to the main thread, whose run loop the test
@@ -43,5 +44,21 @@ struct TaskRunnerTests {
     let taskRunner = TaskRunnerTestHelper.makeCurrentThreadTaskRunner()
 
     #expect(taskRunner.runsTasksOnCurrentThread())
+  }
+
+  /// Verifies that a runner with its own thread is deallocated once released, and that it runs its
+  /// pending tasks and joins the thread when it is.
+  @Test func threadTaskRunnerJoinsItsThreadWhenDeallocated() {
+    weak var weakTaskRunner: TaskRunner?
+    var ranPendingTask = false
+
+    autoreleasepool {
+      let taskRunner = TaskRunnerTestHelper.makeTaskRunner(withLabel: "TaskRunnerTests")
+      weakTaskRunner = taskRunner
+      taskRunner.postTask { ranPendingTask = true }
+    }
+
+    #expect(weakTaskRunner == nil)
+    #expect(ranPendingTask)
   }
 }

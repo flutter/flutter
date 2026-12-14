@@ -373,13 +373,15 @@ class Layer {
     auto cull_rect =
         impeller::Rect::MakeSize(impeller_target->GetRenderTargetSize());
 
-    impeller::RenderToTarget(aiks_context->GetContentContext(),     //
-                             *impeller_target,                      //
-                             display_list,                          //
-                             cull_rect,                             //
-                             /*reset_host_buffer=*/frame_boundary,  //
-                             /*is_onscreen=*/false                  //
-    );
+    if (impeller::RenderToTarget(aiks_context->GetContentContext(),     //
+                                 *impeller_target,                      //
+                                 display_list,                          //
+                                 cull_rect,                             //
+                                 /*reset_host_buffer=*/frame_boundary,  //
+                                 /*is_onscreen=*/false                  //
+                                 )) {
+      render_target_->DidRender();
+    }
   }
 #endif  // IMPELLER_SUPPORTS_RENDERING
 
