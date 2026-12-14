@@ -56,14 +56,19 @@ TEST_F(FlAccessibleNodeTest, SetName) {
   EXPECT_STREQ(atk_object_get_name(ATK_OBJECT(node)), "test");
 }
 
+static void name_changed_cb(AtkObject* object,
+                            AtkPropertyValues* values,
+                            int* count) {
+  (*count)++;
+}
+
 // Checks name changes are notified.
 TEST_F(FlAccessibleNodeTest, NameChanged) {
   g_autoptr(FlAccessibleNode) node = fl_accessible_node_new(engine, 123, 0);
 
   int changed_count = 0;
-  g_signal_connect_swapped(node, "property-change::accessible-name",
-                           G_CALLBACK(+[](int* count) { (*count)++; }),
-                           &changed_count);
+  g_signal_connect(node, "property-change::accessible-name",
+                   G_CALLBACK(name_changed_cb), &changed_count);
 
   fl_accessible_node_set_name(node, "1 item");
   EXPECT_EQ(changed_count, 0);
