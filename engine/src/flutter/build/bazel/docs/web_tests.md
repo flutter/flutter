@@ -313,9 +313,12 @@ them after a merge ("Screenshots for Flutter Gold", below), with the
 `goldctl` the recipe installs for it as for felt's steps. Firefox's step is
 the browser's only run: felt's own `Linux run firefox suites` ran beside it
 for its first three presubmits and is gone from the builder file since.
-Chrome's runs beside felt's own three steps for the browser, which stay
-until it has run on the bots. Safari's suites are felt's own run alone,
-over the bundles those builds compile.
+felt's three steps for Chrome ran beside Chrome's for its first two and are
+gone too, but for one suite: `Linux run chrome WebParagraph suite` is
+felt's run of `chrome-dart2js-webparagraph-ui`, whose `paragraph_test`
+takes the screenshots the build compares with nothing (`no_gold`, below),
+so that Gold still sees them. Safari's suites are felt's own run alone. The
+file's builds compile the bundles of the suites felt runs.
 
 ## Screenshots: compared with Flutter Gold's baselines
 

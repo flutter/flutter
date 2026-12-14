@@ -360,9 +360,9 @@ the test for real, and so does the command from `engine/src`.
   Bazel outputs, so the Bazel builds keep their tests local to the
   builder's drone. Two global tests are the Bazel build's own, since they
   need no build directory: the web engine's Chrome and Firefox suites
-  (`linux_web_engine_test.json`'s `Linux run chrome suites under Bazel`,
-  beside felt's own runs of them, and `Linux run firefox suites under
-  Bazel`, in place of felt's) are each one `bazel_ci.py test` task on a
+  (`linux_web_engine_test.json`'s `Linux run chrome suites under Bazel`
+  and `Linux run firefox suites under Bazel`, in place of felt's own runs
+  of them but for one Chrome suite) are each one `bazel_ci.py test` task on a
   tester drone (above; `docs/web_tests.md`, "On CI").
 - Remote execution on a Linux bot, and no state between builds on the bot
   itself (the recipe clobbers the checkout; a named cache for Bazel's
