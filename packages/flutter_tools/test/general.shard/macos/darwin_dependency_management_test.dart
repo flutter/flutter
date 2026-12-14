@@ -1243,8 +1243,8 @@ flutter:
 
       expect(
         logger.warningText,
-        'Swift Package Manager does not support ephemeral modules. Please convert to a standard '
-        'iOS application. Migrating to a standard app will make it incompatible with legacy '
+        'Swift Package Manager does not support ephemeral modules. Please convert to use a standard '
+        'iOS project. Migrating to a standard project will make it incompatible with legacy '
         'CocoaPods integration\n'
         '$kConvertIOSEphemeralModule\n'
         "  3. If you've already integrated your Flutter module into your iOS app, you must also "

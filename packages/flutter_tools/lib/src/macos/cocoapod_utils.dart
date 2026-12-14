@@ -66,8 +66,9 @@ Future<void> processPodsIfNeeded(
     return;
   }
 
-  // If forcing the use of only CocoaPods, but the project is using Swift
-  // Package Manager, print a warning that CocoaPods will be used.
+  // If forcing the use of only CocoaPods (this is used for "flutter build ios/macos-framework",
+  // which do not support SwiftPM), but the project is using SwiftPM, print a warning that
+  // CocoaPods will be used.
   if (forceCocoaPodsOnly && xcodeProject.usesSwiftPackageManager) {
     logger.printWarning(
       'Swift Package Manager does not support this command. '

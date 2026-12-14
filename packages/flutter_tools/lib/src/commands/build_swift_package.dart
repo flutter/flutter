@@ -175,8 +175,8 @@ class BuildSwiftPackage extends BuildSubCommand {
     if (_targetPlatform == .ios && project.ios.isEphemeralModule) {
       logger.printWarning(
         "When integrating into a native app with Swift Package Manager, it's recommended to "
-        'convert the ephemeral iOS module into a standard iOS app. Migrating to a standard app '
-        'will make it incompatible with legacy CocoaPods integration.\n\n'
+        'convert the ephemeral iOS module to use a standard iOS project. Migrating to a standard '
+        'project will make it incompatible with legacy CocoaPods integration.\n\n'
         '$kConvertIOSEphemeralModule',
       );
     }

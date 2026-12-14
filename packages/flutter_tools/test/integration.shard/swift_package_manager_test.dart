@@ -450,11 +450,12 @@ void main() {
       );
 
       const expectedEphemeralModuleWarning =
-          'Swift Package Manager does not support ephemeral modules. Please convert to a standard '
-          'iOS application. Migrating to a standard app will make it incompatible with legacy '
+          'Swift Package Manager does not support ephemeral modules. Please convert to use a standard '
+          'iOS project. Migrating to a standard project will make it incompatible with legacy '
           'CocoaPods integration\n'
-          'To convert this project to a standard iOS app:\n'
-          '1. Set "iosEphemeral: false" under "flutter: module:" in the pubspec.yaml:\n'
+          'To convert this project to use a standard iOS project:\n'
+          '1. In pubspec.yaml, set "iosEphemeral: false" under "flutter: module:"\n'
+          '(or remove the "module" section entirely if not targeting Android):\n'
           '2. Run "flutter create ." in the project root.\n'
           "3. If you've already integrated your Flutter module into your iOS app, you must also "
           'migrate to SwiftPM integration:\n'
