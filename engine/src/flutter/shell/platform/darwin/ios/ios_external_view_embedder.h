@@ -21,16 +21,31 @@ class IOSExternalViewEmbedder : public ExternalViewEmbedder {
   IOSExternalViewEmbedder(
       __weak FlutterPlatformViewsController* platform_views_controller,
       const std::shared_ptr<IOSContext>& context,
+      fml::RefPtr<fml::TaskRunner> platform_task_runner,
       fml::RefPtr<fml::TaskRunner> raster_task_runner);
 
   // |ExternalViewEmbedder|
   virtual ~IOSExternalViewEmbedder() override;
 
  private:
+  // The platform views controller.
+  //
+  // Only accessed on the platform thread, except:
+  // * `CreateMissingOverlays` calls `flutterViewPixelFormat` on the raster
+  //   thread.
+  // * `SubmitFrame` reads this pointer on the raster thread to pass the
+  //   controller to the tasks it posts to the platform thread.
   __weak FlutterPlatformViewsController* platform_views_controller_;
+
+  // The context that the overlay layers' surfaces are created with.
+  //
+  // Only accessed from the raster thread.
   std::shared_ptr<IOSContext> ios_context_;
 
-  // The task runner of the raster thread, which `layer_pool_` is only used on.
+  // The platform thread task runner.
+  fml::RefPtr<fml::TaskRunner> platform_task_runner_;
+
+  // The raster thread task runner.
   fml::RefPtr<fml::TaskRunner> raster_task_runner_;
 
   // A pool of overlay layers that are reused across frames.

@@ -13,8 +13,8 @@ import UIKit
 /// platform views and the overlay views that display Flutter content above them to the Flutter view,
 /// and orders them by the frame's composition order.
 ///
-/// This class is main-actor isolated. `IOSExternalViewEmbedder` also reads `taskRunner` and calls
-/// `flutterViewPixelFormat()` on the raster thread; both are nonisolated.
+/// This class is main-actor isolated. `IOSExternalViewEmbedder` also calls `flutterViewPixelFormat()`
+/// on the raster thread, which is nonisolated.
 @MainActor
 @objc(FlutterPlatformViewsController)
 final class PlatformViewsController: NSObject {
@@ -49,12 +49,6 @@ final class PlatformViewsController: NSObject {
       clippingView.addSubview(view)
     }
   }
-
-  /// The task runner used to post rendering tasks to the platform thread.
-  ///
-  /// `FlutterEngine` sets this once, when it creates its shell. `IOSExternalViewEmbedder` reads it
-  /// on the raster thread to post frames to the platform thread.
-  @objc nonisolated(unsafe) var taskRunner: TaskRunner?
 
   /// The flutter view controller.
   @objc weak var flutterViewController: (UIViewController & FlutterViewResponder)?
@@ -381,21 +375,17 @@ final class PlatformViewsController: NSObject {
   /// raster thread and is cleared in `IOSExternalViewEmbedder::PrepareFlutterView` at the start of
   /// the next frame.
   @objc func reset() {
-    // `platformViews` must only be modified on the platform thread.
-    taskRunner?.runNowOrPostTask { [self] in
-      MainActor.assumeIsolated {
-        for info in platformViews.values {
-          info.rootView.removeFromSuperview()
-        }
-        platformViews.removeAll()
-        previousCompositionOrderIds.removeAll()
-
-        // Discard any pending disposals, since their views were removed above.
-        // If we don't do this, `present(_:)` would incorrectly dispose a view created with the same
-        // ID after the hot restart.
-        viewsToDispose.removeAll()
-      }
+    assert(Thread.isMainThread)
+    for info in platformViews.values {
+      info.rootView.removeFromSuperview()
     }
+    platformViews.removeAll()
+    previousCompositionOrderIds.removeAll()
+
+    // Discard any pending disposals, since their views were removed above.
+    // If we don't do this, `present(_:)` would incorrectly dispose a view created with the same ID
+    // after the hot restart.
+    viewsToDispose.removeAll()
   }
 
   // MARK: - Frames

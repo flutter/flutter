@@ -231,7 +231,6 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
   XCTAssertNotEqual(shell.threadHost, nullptr);
   XCTAssertTrue([shell.threadLabel hasPrefix:@"foo."]);
   XCTAssertEqual(delegate.recreateCount, 1u);
-  XCTAssertNotNil(delegate.platformViewsController.taskRunner);
   XCTAssertFalse(shell.isShellRunning);
   XCTAssertEqual(shell.platformView, nullptr);
   XCTAssertNil(shell.platformTaskRunner);
@@ -373,7 +372,6 @@ flutter::TaskRunners MakeTaskRunners(FlutterShell* shell) {
   XCTAssertEqual(child.threadHost, parent.threadHost);
   XCTAssertEqualObjects(child.threadLabel, parent.threadLabel);
   XCTAssertEqual(childDelegate.recreateCount, 1u);
-  XCTAssertNotNil(childDelegate.platformViewsController.taskRunner);
   XCTAssertFalse(child.isShellRunning);
 
   [child adoptShell:std::move(spawned)];
