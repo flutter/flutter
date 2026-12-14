@@ -63,6 +63,7 @@ public class SurfaceHolderCallbackCompat implements SurfaceHolder.Callback2 {
     @Override
     public void onResume() {
       if (flutterRenderer != null) {
+        flutterRenderer.removeIsDisplayingFlutterUiListener(alphaCallback);
         flutterRenderer.addIsDisplayingFlutterUiListener(alphaCallback);
       }
     }
@@ -92,8 +93,11 @@ public class SurfaceHolderCallbackCompat implements SurfaceHolder.Callback2 {
         @Override
         public void onFlutterUiDisplayed() {
           Log.v(TAG, "onFlutterUiDisplayed()");
-          // Now that a frame is ready to display, take this SurfaceView from transparent to opaque.
-          flutterSurfaceView.setAlpha(1.0f);
+          // Take this SurfaceView from transparent to opaque unless Hybrid Composition is hiding
+          // it.
+          if (!flutterSurfaceView.isHiddenForHybridComposition()) {
+            flutterSurfaceView.setAlpha(1.0f);
+          }
 
           if (flutterRenderer != null) {
             flutterRenderer.removeIsDisplayingFlutterUiListener(this);

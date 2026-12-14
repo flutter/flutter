@@ -8,10 +8,12 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include <android/hardware_buffer_jni.h>
+#include "flutter/fml/memory/weak_ptr.h"
 #include "flutter/fml/platform/android/scoped_java_ref.h"
 #include "flutter/lib/ui/window/platform_message.h"
 #include "flutter/shell/common/platform_view.h"
@@ -22,9 +24,12 @@
 #include "flutter/shell/platform/android/platform_view_android_delegate/platform_view_android_delegate.h"
 #include "flutter/shell/platform/android/surface/android_native_window.h"
 #include "flutter/shell/platform/android/surface/android_surface.h"
+#include "flutter/shell/platform/android/surface/deferred_root_surface.h"
 #include "shell/platform/android/image_external_texture.h"
 
 namespace flutter {
+
+class AndroidExternalViewEmbedderWrapper;
 
 class AndroidSurfaceFactoryImpl : public AndroidSurfaceFactory {
  public:
@@ -132,6 +137,10 @@ class PlatformViewAndroid final : public PlatformView {
   /// @brief Whether the SurfaceControl based swapchain is enabled and active.
   bool IsSurfaceControlEnabled() const;
 
+  void UpdateHybridCompositionState(bool hc_views_alive,
+                                    bool synchronize_to_native_view_hierarchy,
+                                    bool root_surface_transparent);
+
   // |PlatformView|
   void SetupImpellerContext() override;
 
@@ -144,6 +153,13 @@ class PlatformViewAndroid final : public PlatformView {
 
   std::unique_ptr<AndroidSurface> android_surface_;
   std::shared_ptr<PlatformMessageHandlerAndroid> platform_message_handler_;
+  const std::shared_ptr<HybridCompositionState> hc_state_ =
+      std::make_shared<HybridCompositionState>();
+  const std::shared_ptr<std::optional<fml::WeakPtr<DeferredRootSurface>>>
+      deferred_root_surface_slot_ =
+          std::make_shared<std::optional<fml::WeakPtr<DeferredRootSurface>>>();
+  std::weak_ptr<AndroidExternalViewEmbedderWrapper>
+      external_view_embedder_wrapper_;
   // Incremented on the platform thread in NotifyCreated, NotifyDestroyed, and
   // the destructor so deferred raster tasks from a superseded or destroyed
   // surface are skipped. Shared with those tasks because a resize task can

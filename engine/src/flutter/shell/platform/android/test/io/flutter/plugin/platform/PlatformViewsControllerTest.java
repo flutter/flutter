@@ -33,7 +33,6 @@ import io.flutter.embedding.android.FlutterView;
 import io.flutter.embedding.android.MotionEventTracker;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.embedding.engine.FlutterJNI;
-import io.flutter.embedding.engine.FlutterOverlaySurface;
 import io.flutter.embedding.engine.dart.DartExecutor;
 import io.flutter.embedding.engine.mutatorsstack.FlutterMutatorView;
 import io.flutter.embedding.engine.mutatorsstack.FlutterMutatorsStack;
@@ -51,6 +50,7 @@ import io.flutter.plugin.common.StandardMethodCodec;
 import io.flutter.plugin.localization.LocalizationPlugin;
 import io.flutter.view.TextureRegistry;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -1502,32 +1502,32 @@ public class PlatformViewsControllerTest {
         ShadowFlutterJNI.class,
         ShadowPlatformTaskQueue.class
       })
-  public void onEndFrame_destroysOverlaySurfaceAfterFrameOnFlutterSurfaceView() {
+  public void onHybridFrame_displaysBackgroundPlatformViewAndOverlay_andReleasesOnExit() {
     final PlatformViewsController platformViewsController = new PlatformViewsController();
-
     final int platformViewId = 0;
-    assertNull(platformViewsController.getPlatformViewById(platformViewId));
+    final int overlaySurfaceId = 1;
 
     final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
     final PlatformView platformView = mock(PlatformView.class);
     when(platformView.getView()).thenReturn(mock(View.class));
     when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
-
     platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
 
     final FlutterJNI jni = new FlutterJNI();
     jni.attachToNative();
     platformViewsController.setFlutterJNI(jni);
-    attach(jni, platformViewsController);
+    final FlutterView flutterView = attach(jni, platformViewsController);
 
-    jni.onFirstFrame();
-
-    // Simulate create call from the framework.
     createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
+    assertTrue(ShadowFlutterJNI.lastHcViewsAlive);
 
-    // Produce a frame that displays a platform view and an overlay surface.
-    platformViewsController.onBeginFrame();
-    platformViewsController.onDisplayPlatformView(
+    final Image bgImage = mock(Image.class);
+    final Runnable bgRelease = mock(Runnable.class);
+    final Image overlayImage = mock(Image.class);
+    final Runnable overlayRelease = mock(Runnable.class);
+
+    platformViewsController.onBeginHybridFrame(bgImage, bgRelease);
+    platformViewsController.onDisplayHybridPlatformView(
         platformViewId,
         /* x=*/ 0,
         /* y=*/ 0,
@@ -1536,65 +1536,42 @@ public class PlatformViewsControllerTest {
         /* viewWidth=*/ 10,
         /* viewHeight=*/ 10,
         /* mutatorsStack=*/ new FlutterMutatorsStack());
+    platformViewsController.onDisplayHybridOverlaySurface(
+        overlaySurfaceId,
+        /* x=*/ 0,
+        /* y=*/ 0,
+        /* width=*/ 10,
+        /* height=*/ 10,
+        overlayImage,
+        overlayRelease);
+    platformViewsController.onEndHybridFrame(
+        /* isExitFrame=*/ false, /* removeBackgroundAfterTraversal=*/ false);
 
-    final PlatformOverlayView overlayImageView = mock(PlatformOverlayView.class);
-    when(overlayImageView.acquireLatestImage()).thenReturn(true);
+    final HybridLayerView bgView = flutterView.getHybridCompositionBackgroundView();
+    assertNotNull(bgView);
+    assertTrue(flutterView.indexOfChild(bgView) != -1);
+    assertEquals(1, platformViewsController.getHybridOverlayViews().size());
+    final HybridLayerView overlayView =
+        platformViewsController.getHybridOverlayViews().get(overlaySurfaceId);
+    assertNotNull(overlayView);
+    assertTrue(flutterView.indexOfChild(overlayView) != -1);
+    assertEquals(
+        View.VISIBLE,
+        platformViewsController.getPlatformViewParent(platformViewId).getVisibility());
 
-    final FlutterOverlaySurface overlaySurface =
-        platformViewsController.createOverlaySurface(overlayImageView);
-    platformViewsController.onDisplayOverlaySurface(
-        overlaySurface.getId(), /* x=*/ 0, /* y=*/ 0, /* width=*/ 10, /* height=*/ 10);
+    // Exit frame without background image immediately removes background, overlay, and hides PV.
+    platformViewsController.onBeginHybridFrame(null, null);
+    platformViewsController.onEndHybridFrame(
+        /* isExitFrame=*/ true, /* removeBackgroundAfterTraversal=*/ false);
 
-    platformViewsController.onEndFrame();
-
-    // Simulate first frame from the framework.
-    jni.onFirstFrame();
-
-    verify(overlayImageView, never()).detachFromRenderer();
-
-    // Produce a frame that doesn't display platform views.
-    platformViewsController.onBeginFrame();
-    platformViewsController.onEndFrame();
-
-    shadowMainLooper().idle();
-    verify(overlayImageView, times(1)).detachFromRenderer();
-  }
-
-  @Test
-  @Config(shadows = {ShadowFlutterSurfaceView.class, ShadowFlutterJNI.class})
-  public void onEndFrame_removesPlatformView() {
-    final PlatformViewsController platformViewsController = new PlatformViewsController();
-
-    final int platformViewId = 0;
-    assertNull(platformViewsController.getPlatformViewById(platformViewId));
-
-    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
-    final PlatformView platformView = mock(PlatformView.class);
-    final View androidView = mock(View.class);
-    when(platformView.getView()).thenReturn(androidView);
-    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
-
-    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
-
-    final FlutterJNI jni = new FlutterJNI();
-    jni.attachToNative();
-    platformViewsController.setFlutterJNI(jni);
-    attach(jni, platformViewsController);
-
-    jni.onFirstFrame();
-
-    // Simulate create call from the framework.
-    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
-
-    // Simulate first frame from the framework.
-    jni.onFirstFrame();
-    platformViewsController.onBeginFrame();
-
-    platformViewsController.onEndFrame();
-    verify(androidView, never()).setVisibility(View.GONE);
-
-    final ViewParent parentView = mock(ViewParent.class);
-    when(androidView.getParent()).thenReturn(parentView);
+    assertNull(flutterView.getHybridCompositionBackgroundView());
+    assertEquals(-1, flutterView.indexOfChild(bgView));
+    assertEquals(0, platformViewsController.getHybridOverlayViews().size());
+    assertEquals(-1, flutterView.indexOfChild(overlayView));
+    assertEquals(
+        View.GONE, platformViewsController.getPlatformViewParent(platformViewId).getVisibility());
+    verify(bgRelease, times(1)).run();
+    verify(overlayRelease, times(1)).run();
   }
 
   @Test
@@ -1604,76 +1581,54 @@ public class PlatformViewsControllerTest {
         ShadowFlutterJNI.class,
         ShadowPlatformTaskQueue.class
       })
-  public void onEndFrame_removesPlatformViewParent() {
+  public void onHybridFrame_disposeRemovesPlatformViewParentAndClearsHcAlive() {
     final PlatformViewsController platformViewsController = new PlatformViewsController();
-
     final int platformViewId = 0;
-    assertNull(platformViewsController.getPlatformViewById(platformViewId));
 
     final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
     final PlatformView platformView = mock(PlatformView.class);
-    final View androidView = mock(View.class);
-    when(platformView.getView()).thenReturn(androidView);
+    when(platformView.getView()).thenReturn(mock(View.class));
     when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
-
     platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
 
     final FlutterJNI jni = new FlutterJNI();
     jni.attachToNative();
     platformViewsController.setFlutterJNI(jni);
-
     final FlutterView flutterView = attach(jni, platformViewsController);
 
-    jni.onFirstFrame();
-
-    // Simulate create call from the framework.
     createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
     assertTrue(platformViewsController.initializePlatformViewIfNeeded(platformViewId));
     assertEquals(2, flutterView.getChildCount());
+    assertTrue(ShadowFlutterJNI.lastHcViewsAlive);
 
-    // Simulate first frame from the framework.
-    jni.onFirstFrame();
-    platformViewsController.onBeginFrame();
-    platformViewsController.onEndFrame();
-
-    // Simulate dispose call from the framework.
     disposePlatformView(jni, platformViewsController, platformViewId);
     assertEquals(1, flutterView.getChildCount());
+    assertFalse(ShadowFlutterJNI.lastHcViewsAlive);
   }
 
   @Test
-  @Config(
-      shadows = {
-        ShadowFlutterSurfaceView.class,
-        ShadowFlutterJNI.class,
-        ShadowPlatformTaskQueue.class
-      })
-  public void detach_destroysOverlaySurfaces() {
+  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
+  public void onHybridFrame_whenSynchronizeDisabled_syncsFlagAndSkipsBackgroundLayer() {
     final PlatformViewsController platformViewsController = new PlatformViewsController();
-
     final int platformViewId = 0;
-    assertNull(platformViewsController.getPlatformViewById(platformViewId));
 
     final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
     final PlatformView platformView = mock(PlatformView.class);
     when(platformView.getView()).thenReturn(mock(View.class));
     when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
-
     platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
 
     final FlutterJNI jni = new FlutterJNI();
     jni.attachToNative();
     platformViewsController.setFlutterJNI(jni);
-    attach(jni, platformViewsController);
+    final FlutterView flutterView = attach(jni, platformViewsController);
 
-    jni.onFirstFrame();
+    synchronizeToNativeViewHierarchy(jni, platformViewsController, false);
+    assertFalse(ShadowFlutterJNI.lastSynchronizeToNativeViewHierarchy);
 
-    // Simulate create call from the framework.
     createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
-
-    // Produce a frame that displays a platform view and an overlay surface.
-    platformViewsController.onBeginFrame();
-    platformViewsController.onDisplayPlatformView(
+    platformViewsController.onBeginHybridFrame(null, null);
+    platformViewsController.onDisplayHybridPlatformView(
         platformViewId,
         /* x=*/ 0,
         /* y=*/ 0,
@@ -1682,134 +1637,251 @@ public class PlatformViewsControllerTest {
         /* viewWidth=*/ 10,
         /* viewHeight=*/ 10,
         /* mutatorsStack=*/ new FlutterMutatorsStack());
+    platformViewsController.onEndHybridFrame(
+        /* isExitFrame=*/ false, /* removeBackgroundAfterTraversal=*/ true);
 
-    final PlatformOverlayView overlayImageView = mock(PlatformOverlayView.class);
-    when(overlayImageView.acquireLatestImage()).thenReturn(true);
-
-    final FlutterOverlaySurface overlaySurface =
-        platformViewsController.createOverlaySurface(overlayImageView);
-    // This is OK.
-    platformViewsController.onDisplayOverlaySurface(
-        overlaySurface.getId(), /* x=*/ 0, /* y=*/ 0, /* width=*/ 10, /* height=*/ 10);
-
-    platformViewsController.detach();
-
-    verify(overlayImageView, times(1)).closeImageReader();
-    verify(overlayImageView, times(1)).detachFromRenderer();
+    assertNull(flutterView.getHybridCompositionBackgroundView());
+    assertEquals(2, flutterView.getChildCount());
+    assertTrue(flutterView.getChildAt(1) instanceof FlutterMutatorView);
+    disposePlatformView(jni, platformViewsController, platformViewId);
   }
 
   @Test
   @Config(shadows = {ShadowFlutterSurfaceView.class, ShadowFlutterJNI.class})
-  public void detachFromView_removesAndDestroysOverlayViews() {
+  public void detachFromViewAndTeardown_releaseHybridViewsAndImages() {
     final PlatformViewsController platformViewsController = new PlatformViewsController();
-
-    final int platformViewId = 0;
-    assertNull(platformViewsController.getPlatformViewById(platformViewId));
-
-    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
-    final PlatformView platformView = mock(PlatformView.class);
-    when(platformView.getView()).thenReturn(mock(View.class));
-    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
-
-    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
-
     final FlutterJNI jni = new FlutterJNI();
     jni.attachToNative();
     platformViewsController.setFlutterJNI(jni);
-    attach(jni, platformViewsController);
+    final FlutterView flutterView = attach(jni, platformViewsController);
 
-    final FlutterView flutterView = mock(FlutterView.class);
-    platformViewsController.attachToView(flutterView);
+    final Image bgImage = mock(Image.class);
+    final Runnable bgRelease = mock(Runnable.class);
+    final Image overlayImage = mock(Image.class);
+    final Runnable overlayRelease = mock(Runnable.class);
 
-    final PlatformOverlayView overlayImageView = mock(PlatformOverlayView.class);
-    when(overlayImageView.acquireLatestImage()).thenReturn(true);
+    platformViewsController.onBeginHybridFrame(bgImage, bgRelease);
+    platformViewsController.onDisplayHybridOverlaySurface(
+        /* id=*/ 2,
+        /* x=*/ 0,
+        /* y=*/ 0,
+        /* width=*/ 10,
+        /* height=*/ 10,
+        overlayImage,
+        overlayRelease);
+    platformViewsController.onEndHybridFrame(
+        /* isExitFrame=*/ false, /* removeBackgroundAfterTraversal=*/ false);
 
-    final FlutterOverlaySurface overlaySurface =
-        platformViewsController.createOverlaySurface(overlayImageView);
+    // Deferred teardown (surfaceDestroyed path) hides immediately and removes on next looper tick.
+    platformViewsController.teardownHybridCompositionViews(false);
+    verify(bgRelease, times(1)).run();
+    verify(overlayRelease, times(1)).run();
+    assertEquals(View.GONE, platformViewsController.getHybridOverlayViews().get(2).getVisibility());
 
-    platformViewsController.onDisplayOverlaySurface(
-        overlaySurface.getId(), /* x=*/ 0, /* y=*/ 0, /* width=*/ 10, /* height=*/ 10);
+    shadowMainLooper().idle();
+    assertEquals(0, platformViewsController.getHybridOverlayViews().size());
+    assertNull(flutterView.getHybridCompositionBackgroundView());
 
+    // After detachFromView(), incoming images are released immediately without leaking.
     platformViewsController.detachFromView();
-
-    verify(overlayImageView, times(1)).closeImageReader();
-    verify(overlayImageView, times(1)).detachFromRenderer();
-    verify(flutterView, times(1)).removeView(overlayImageView);
+    final Runnable detachedBgRelease = mock(Runnable.class);
+    final Runnable detachedOverlayRelease = mock(Runnable.class);
+    platformViewsController.onBeginHybridFrame(mock(Image.class), detachedBgRelease);
+    platformViewsController.onDisplayHybridOverlaySurface(
+        /* id=*/ 3,
+        /* x=*/ 0,
+        /* y=*/ 0,
+        /* width=*/ 10,
+        /* height=*/ 10,
+        mock(Image.class),
+        detachedOverlayRelease);
+    verify(detachedBgRelease, times(1)).run();
+    verify(detachedOverlayRelease, times(1)).run();
   }
 
   @Test
-  @Config(shadows = {ShadowFlutterSurfaceView.class, ShadowFlutterJNI.class})
-  public void destroyOverlaySurfaces_doesNotThrowIfFlutterViewIsDetached() {
+  @Config(
+      shadows = {
+        ShadowSurfaceViewWithLifecycle.class,
+        ShadowFlutterJNIWithSurfaceLifecycle.class,
+        ShadowPlatformTaskQueue.class
+      })
+  public void surfaceDestroyed_keepsHybridCompositionFrameUntilNextPacket() {
     final PlatformViewsController platformViewsController = new PlatformViewsController();
-
     final int platformViewId = 0;
-    assertNull(platformViewsController.getPlatformViewById(platformViewId));
+    final int overlaySurfaceId = 1;
 
     final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
     final PlatformView platformView = mock(PlatformView.class);
     when(platformView.getView()).thenReturn(mock(View.class));
     when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
-
     platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
 
     final FlutterJNI jni = new FlutterJNI();
     jni.attachToNative();
+    // FlutterEngine does this; it is how surface events on FlutterJNI reach the controller.
+    jni.setPlatformViewsController(platformViewsController);
     platformViewsController.setFlutterJNI(jni);
-    attach(jni, platformViewsController);
+    final FlutterView flutterView = attach(jni, platformViewsController);
+    final FlutterSurfaceView rootSurface = (FlutterSurfaceView) flutterView.getChildAt(0);
+    final ShadowSurfaceViewWithLifecycle.LifecycleSurfaceHolder holder =
+        (ShadowSurfaceViewWithLifecycle.LifecycleSurfaceHolder) rootSurface.getHolder();
 
-    final FlutterView flutterView = mock(FlutterView.class);
-    platformViewsController.attachToView(flutterView);
+    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
 
-    final PlatformOverlayView overlayImageView = mock(PlatformOverlayView.class);
-    when(overlayImageView.acquireLatestImage()).thenReturn(true);
+    final Runnable bgRelease = mock(Runnable.class);
+    final Runnable overlayRelease = mock(Runnable.class);
+    platformViewsController.onBeginHybridFrame(mock(Image.class), bgRelease);
+    platformViewsController.onDisplayHybridPlatformView(
+        platformViewId,
+        /* x=*/ 0,
+        /* y=*/ 0,
+        /* width=*/ 10,
+        /* height=*/ 10,
+        /* viewWidth=*/ 10,
+        /* viewHeight=*/ 10,
+        /* mutatorsStack=*/ new FlutterMutatorsStack());
+    platformViewsController.onDisplayHybridOverlaySurface(
+        overlaySurfaceId,
+        /* x=*/ 0,
+        /* y=*/ 0,
+        /* width=*/ 10,
+        /* height=*/ 10,
+        mock(Image.class),
+        overlayRelease);
+    platformViewsController.onEndHybridFrame(
+        /* isExitFrame=*/ false, /* removeBackgroundAfterTraversal=*/ false);
 
-    final FlutterOverlaySurface overlaySurface =
-        platformViewsController.createOverlaySurface(overlayImageView);
+    final HybridLayerView bgView = flutterView.getHybridCompositionBackgroundView();
+    final HybridLayerView overlayView =
+        platformViewsController.getHybridOverlayViews().get(overlaySurfaceId);
+    final View platformViewParent = platformViewsController.getPlatformViewParent(platformViewId);
+    assertNotNull(bgView);
+    assertNotNull(overlayView);
+    assertEquals(0.0f, rootSurface.getAlpha(), 0.0f);
 
-    platformViewsController.onDisplayOverlaySurface(
-        overlaySurface.getId(), /* x=*/ 0, /* y=*/ 0, /* width=*/ 10, /* height=*/ 10);
+    // The app goes to the background: Android destroys the SurfaceView's surface.
+    holder.destroySurface();
+    shadowMainLooper().idle();
 
-    platformViewsController.detachFromView();
+    // The window's first draw after the surface comes back happens before the engine's first
+    // frame reaches the UI thread, so everything that frame needs must still be in place.
+    assertSame(bgView, flutterView.getHybridCompositionBackgroundView());
+    assertTrue(flutterView.indexOfChild(bgView) != -1);
+    assertEquals(View.VISIBLE, bgView.getVisibility());
+    assertTrue(flutterView.indexOfChild(overlayView) != -1);
+    assertEquals(View.VISIBLE, overlayView.getVisibility());
+    assertEquals(View.VISIBLE, platformViewParent.getVisibility());
+    assertEquals(0.0f, rootSurface.getAlpha(), 0.0f);
+    verify(bgRelease, never()).run();
+    verify(overlayRelease, never()).run();
 
-    platformViewsController.destroyOverlaySurfaces();
-    verify(overlayImageView, times(1)).closeImageReader();
-    verify(overlayImageView, times(1)).detachFromRenderer();
+    // The app returns: a new surface, then the next packet replaces the retained frame.
+    holder.createSurface();
+    final Runnable nextBgRelease = mock(Runnable.class);
+    final Runnable nextOverlayRelease = mock(Runnable.class);
+    platformViewsController.onBeginHybridFrame(mock(Image.class), nextBgRelease);
+    platformViewsController.onDisplayHybridPlatformView(
+        platformViewId,
+        /* x=*/ 0,
+        /* y=*/ 0,
+        /* width=*/ 10,
+        /* height=*/ 10,
+        /* viewWidth=*/ 10,
+        /* viewHeight=*/ 10,
+        /* mutatorsStack=*/ new FlutterMutatorsStack());
+    platformViewsController.onDisplayHybridOverlaySurface(
+        overlaySurfaceId,
+        /* x=*/ 0,
+        /* y=*/ 0,
+        /* width=*/ 10,
+        /* height=*/ 10,
+        mock(Image.class),
+        nextOverlayRelease);
+    platformViewsController.onEndHybridFrame(
+        /* isExitFrame=*/ false, /* removeBackgroundAfterTraversal=*/ false);
+
+    assertSame(bgView, flutterView.getHybridCompositionBackgroundView());
+    assertSame(overlayView, platformViewsController.getHybridOverlayViews().get(overlaySurfaceId));
+    assertEquals(View.VISIBLE, platformViewParent.getVisibility());
+    assertEquals(0.0f, rootSurface.getAlpha(), 0.0f);
+    verify(bgRelease, times(1)).run();
+    verify(overlayRelease, times(1)).run();
+    verify(nextBgRelease, never()).run();
+    verify(nextOverlayRelease, never()).run();
   }
 
   @Test
-  @Config(shadows = {ShadowFlutterSurfaceView.class, ShadowFlutterJNI.class})
-  public void destroyOverlaySurfaces_doesNotRemoveOverlayView() {
+  @Config(
+      shadows = {
+        ShadowSurfaceViewWithLifecycle.class,
+        ShadowFlutterJNIWithSurfaceLifecycle.class,
+        ShadowPlatformTaskQueue.class
+      })
+  public void surfaceRecreated_exitPacketRemovesRetainedHybridCompositionFrame() {
     final PlatformViewsController platformViewsController = new PlatformViewsController();
-
     final int platformViewId = 0;
-    assertNull(platformViewsController.getPlatformViewById(platformViewId));
+    final int overlaySurfaceId = 1;
 
     final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
     final PlatformView platformView = mock(PlatformView.class);
     when(platformView.getView()).thenReturn(mock(View.class));
     when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
-
     platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
 
     final FlutterJNI jni = new FlutterJNI();
     jni.attachToNative();
+    jni.setPlatformViewsController(platformViewsController);
     platformViewsController.setFlutterJNI(jni);
-    attach(jni, platformViewsController);
+    final FlutterView flutterView = attach(jni, platformViewsController);
+    final FlutterSurfaceView rootSurface = (FlutterSurfaceView) flutterView.getChildAt(0);
+    final ShadowSurfaceViewWithLifecycle.LifecycleSurfaceHolder holder =
+        (ShadowSurfaceViewWithLifecycle.LifecycleSurfaceHolder) rootSurface.getHolder();
 
-    final FlutterView flutterView = mock(FlutterView.class);
-    platformViewsController.attachToView(flutterView);
+    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
 
-    final PlatformOverlayView overlayImageView = mock(PlatformOverlayView.class);
-    when(overlayImageView.acquireLatestImage()).thenReturn(true);
+    final Runnable bgRelease = mock(Runnable.class);
+    final Runnable overlayRelease = mock(Runnable.class);
+    platformViewsController.onBeginHybridFrame(mock(Image.class), bgRelease);
+    platformViewsController.onDisplayHybridPlatformView(
+        platformViewId,
+        /* x=*/ 0,
+        /* y=*/ 0,
+        /* width=*/ 10,
+        /* height=*/ 10,
+        /* viewWidth=*/ 10,
+        /* viewHeight=*/ 10,
+        /* mutatorsStack=*/ new FlutterMutatorsStack());
+    platformViewsController.onDisplayHybridOverlaySurface(
+        overlaySurfaceId,
+        /* x=*/ 0,
+        /* y=*/ 0,
+        /* width=*/ 10,
+        /* height=*/ 10,
+        mock(Image.class),
+        overlayRelease);
+    platformViewsController.onEndHybridFrame(
+        /* isExitFrame=*/ false, /* removeBackgroundAfterTraversal=*/ false);
+    final HybridLayerView bgView = flutterView.getHybridCompositionBackgroundView();
+    assertNotNull(bgView);
 
-    final FlutterOverlaySurface overlaySurface =
-        platformViewsController.createOverlaySurface(overlayImageView);
+    holder.destroySurface();
+    shadowMainLooper().idle();
+    holder.createSurface();
 
-    platformViewsController.onDisplayOverlaySurface(
-        overlaySurface.getId(), /* x=*/ 0, /* y=*/ 0, /* width=*/ 10, /* height=*/ 10);
+    // The first frame on the new surface has no platform view: the engine ends the session.
+    platformViewsController.onBeginHybridFrame(null, null);
+    platformViewsController.onEndHybridFrame(
+        /* isExitFrame=*/ true, /* removeBackgroundAfterTraversal=*/ false);
 
-    platformViewsController.destroyOverlaySurfaces();
-    verify(flutterView, never()).removeView(overlayImageView);
+    assertNull(flutterView.getHybridCompositionBackgroundView());
+    assertEquals(-1, flutterView.indexOfChild(bgView));
+    assertEquals(0, platformViewsController.getHybridOverlayViews().size());
+    assertEquals(
+        View.GONE, platformViewsController.getPlatformViewParent(platformViewId).getVisibility());
+    assertEquals(1.0f, rootSurface.getAlpha(), 0.0f);
+    verify(bgRelease, times(1)).run();
+    verify(overlayRelease, times(1)).run();
   }
 
   @Test
@@ -1817,102 +1889,6 @@ public class PlatformViewsControllerTest {
     final PlatformViewsController platformViewsController = new PlatformViewsController();
     boolean shouldProxying = platformViewsController.checkInputConnectionProxy(null);
     assertFalse(shouldProxying);
-  }
-
-  @Test
-  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
-  public void convertPlatformViewRenderSurfaceAsDefault() {
-    final PlatformViewsController platformViewsController = new PlatformViewsController();
-
-    final int platformViewId = 0;
-    assertNull(platformViewsController.getPlatformViewById(platformViewId));
-
-    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
-    final PlatformView platformView = mock(PlatformView.class);
-    final View androidView = mock(View.class);
-    when(platformView.getView()).thenReturn(androidView);
-    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
-
-    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
-
-    final FlutterJNI jni = new FlutterJNI();
-    jni.attachToNative();
-    platformViewsController.setFlutterJNI(jni);
-    final FlutterView flutterView = attach(jni, platformViewsController);
-
-    jni.onFirstFrame();
-
-    // Simulate create call from the framework.
-    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
-
-    // Produce a frame that displays a platform view and an overlay surface.
-    platformViewsController.onBeginFrame();
-    platformViewsController.onDisplayPlatformView(
-        platformViewId,
-        /* x=*/ 0,
-        /* y=*/ 0,
-        /* width=*/ 10,
-        /* height=*/ 10,
-        /* viewWidth=*/ 10,
-        /* viewHeight=*/ 10,
-        /* mutatorsStack=*/ new FlutterMutatorsStack());
-
-    assertEquals(3, flutterView.getChildCount());
-
-    final View view = flutterView.getChildAt(1);
-    assertTrue(view instanceof FlutterImageView);
-
-    // Simulate dispose call from the framework.
-    disposePlatformView(jni, platformViewsController, platformViewId);
-  }
-
-  @Test
-  @Config(shadows = {ShadowFlutterJNI.class, ShadowPlatformTaskQueue.class})
-  public void dontConverRenderSurfaceWhenFlagIsTrue() {
-    final PlatformViewsController platformViewsController = new PlatformViewsController();
-
-    final int platformViewId = 0;
-    assertNull(platformViewsController.getPlatformViewById(platformViewId));
-
-    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
-    final PlatformView platformView = mock(PlatformView.class);
-    final View androidView = mock(View.class);
-    when(platformView.getView()).thenReturn(androidView);
-    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
-
-    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
-
-    final FlutterJNI jni = new FlutterJNI();
-    jni.attachToNative();
-    platformViewsController.setFlutterJNI(jni);
-    final FlutterView flutterView = attach(jni, platformViewsController);
-
-    jni.onFirstFrame();
-
-    // Simulate setting render surface conversion flag.
-    synchronizeToNativeViewHierarchy(jni, platformViewsController, false);
-
-    // Simulate create call from the framework.
-    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
-
-    // Produce a frame that displays a platform view and an overlay surface.
-    platformViewsController.onBeginFrame();
-    platformViewsController.onDisplayPlatformView(
-        platformViewId,
-        /* x=*/ 0,
-        /* y=*/ 0,
-        /* width=*/ 10,
-        /* height=*/ 10,
-        /* viewWidth=*/ 10,
-        /* viewHeight=*/ 10,
-        /* mutatorsStack=*/ new FlutterMutatorsStack());
-
-    assertEquals(2, flutterView.getChildCount());
-    assertFalse(flutterView.getChildAt(0) instanceof PlatformOverlayView);
-    assertTrue(flutterView.getChildAt(1) instanceof FlutterMutatorView);
-
-    // Simulate dispose call from the framework.
-    disposePlatformView(jni, platformViewsController, platformViewId);
   }
 
   @Test
@@ -1946,75 +1922,6 @@ public class PlatformViewsControllerTest {
     FlutterView newFlutterView = mock(FlutterView.class);
     platformViewsController.attachToView(newFlutterView);
     verify(newFlutterView, times(1)).addView(any(PlatformViewWrapper.class));
-  }
-
-  @Config(
-      shadows = {
-        ShadowFlutterSurfaceView.class,
-        ShadowFlutterJNI.class,
-        ShadowPlatformTaskQueue.class
-      })
-  public void revertImageViewAndRemoveImageView() {
-    final PlatformViewsController platformViewsController = new PlatformViewsController();
-
-    final int platformViewId = 0;
-    assertNull(platformViewsController.getPlatformViewById(platformViewId));
-
-    final PlatformViewFactory viewFactory = mock(PlatformViewFactory.class);
-    final PlatformView platformView = mock(PlatformView.class);
-    final View androidView = mock(View.class);
-    when(platformView.getView()).thenReturn(androidView);
-    when(viewFactory.create(any(), eq(platformViewId), any())).thenReturn(platformView);
-
-    platformViewsController.getRegistry().registerViewFactory("testType", viewFactory);
-
-    final FlutterJNI jni = new FlutterJNI();
-    jni.attachToNative();
-    platformViewsController.setFlutterJNI(jni);
-
-    final FlutterView flutterView = attach(jni, platformViewsController);
-
-    jni.onFirstFrame();
-
-    // Simulate create call from the framework.
-    createPlatformView(jni, platformViewsController, platformViewId, "testType", /* hybrid=*/ true);
-
-    // The simulation creates an Overlay on top of the PlatformView
-    // This is going to be called `flutterView.convertToImageView`
-    platformViewsController.createOverlaySurface();
-    platformViewsController.onDisplayOverlaySurface(platformViewId, 0, 0, 10, 10);
-
-    // This will contain three views: Background ImageView、PlatformView、Overlay ImageView
-    assertEquals(3, flutterView.getChildCount());
-
-    FlutterImageView imageView = flutterView.getCurrentImageSurface();
-
-    // Make sure the ImageView is inside the current FlutterView.
-    assertNotNull(imageView);
-    assertTrue(flutterView.indexOfChild(imageView) != -1);
-
-    // Make sure the overlayView is inside the current FlutterView
-    assertTrue(platformViewsController.getOverlayLayerViews().size() != 0);
-    PlatformOverlayView overlayView = platformViewsController.getOverlayLayerViews().get(0);
-    assertNotNull(overlayView);
-    assertTrue(flutterView.indexOfChild(overlayView) != -1);
-
-    // Simulate in a new frame, there's no PlatformView, which is called
-    // `flutterView.revertImageView`. And register a `FlutterUiDisplayListener` callback.
-    // During callback execution it will invoke `flutterImageView.detachFromRenderer()`.
-    platformViewsController.onBeginFrame();
-    platformViewsController.onEndFrame();
-
-    // Invoke all registered `FlutterUiDisplayListener` callback
-    jni.onFirstFrame();
-
-    assertNull(flutterView.getCurrentImageSurface());
-
-    // Make sure the background ImageVIew is not in the FlutterView
-    assertEquals(-1, flutterView.indexOfChild(imageView));
-
-    // Make sure the overlay ImageVIew is not in the FlutterView
-    assertEquals(-1, flutterView.indexOfChild(overlayView));
   }
 
   @Test
@@ -2551,8 +2458,21 @@ public class PlatformViewsControllerTest {
   @Implements(FlutterJNI.class)
   public static class ShadowFlutterJNI {
     private static SparseArray<ByteBuffer> replies = new SparseArray<>();
+    static boolean lastHcViewsAlive = false;
+    static boolean lastSynchronizeToNativeViewHierarchy = true;
+    static boolean lastRootSurfaceTransparent = false;
 
     public ShadowFlutterJNI() {}
+
+    @Implementation
+    public void updateHybridCompositionState(
+        boolean hcViewsAlive,
+        boolean synchronizeToNativeViewHierarchy,
+        boolean rootSurfaceTransparent) {
+      lastHcViewsAlive = hcViewsAlive;
+      lastSynchronizeToNativeViewHierarchy = synchronizeToNativeViewHierarchy;
+      lastRootSurfaceTransparent = rootSurfaceTransparent;
+    }
 
     @Implementation
     public boolean getIsSoftwareRenderingEnabled() {
@@ -2628,6 +2548,108 @@ public class PlatformViewsControllerTest {
     }
 
     public ShadowFlutterSurfaceView() {}
+
+    @Implementation
+    public SurfaceHolder getHolder() {
+      return holder;
+    }
+  }
+
+  /**
+   * Like {@link ShadowFlutterJNI}, but runs the real {@link FlutterJNI#onSurfaceCreated} and {@link
+   * FlutterJNI#onSurfaceDestroyed} and stubs only the native calls beneath them.
+   */
+  @Implements(FlutterJNI.class)
+  public static class ShadowFlutterJNIWithSurfaceLifecycle {
+    public ShadowFlutterJNIWithSurfaceLifecycle() {}
+
+    @Implementation
+    public void updateHybridCompositionState(
+        boolean hcViewsAlive,
+        boolean synchronizeToNativeViewHierarchy,
+        boolean rootSurfaceTransparent) {}
+
+    @Implementation
+    public boolean getIsSoftwareRenderingEnabled() {
+      return false;
+    }
+
+    @Implementation
+    public long performNativeAttach(FlutterJNI flutterJNI) {
+      return 1;
+    }
+
+    @Implementation
+    public void dispatchPlatformMessage(
+        String channel, ByteBuffer message, int position, int responseId) {}
+
+    @Implementation
+    protected void nativeSurfaceCreated(long nativeShellHolderId, Surface surface) {}
+
+    @Implementation
+    protected void nativeSurfaceDestroyed(long nativeShellHolderId) {}
+
+    @Implementation
+    public void setViewportMetrics(
+        float devicePixelRatio,
+        int physicalWidth,
+        int physicalHeight,
+        int physicalPaddingTop,
+        int physicalPaddingRight,
+        int physicalPaddingBottom,
+        int physicalPaddingLeft,
+        int physicalViewInsetTop,
+        int physicalViewInsetRight,
+        int physicalViewInsetBottom,
+        int physicalViewInsetLeft,
+        int systemGestureInsetTop,
+        int systemGestureInsetRight,
+        int systemGestureInsetBottom,
+        int systemGestureInsetLeft,
+        int physicalTouchSlop,
+        int[] displayFeaturesBounds,
+        int[] displayFeaturesType,
+        int[] displayFeaturesState) {}
+
+    @Implementation
+    public void invokePlatformMessageResponseCallback(
+        int responseId, ByteBuffer message, int position) {}
+  }
+
+  /** A {@link SurfaceView} shadow whose surface a test can destroy and create again. */
+  @Implements(SurfaceView.class)
+  public static class ShadowSurfaceViewWithLifecycle extends ShadowSurfaceView {
+    private final LifecycleSurfaceHolder holder = new LifecycleSurfaceHolder();
+
+    public static class LifecycleSurfaceHolder extends ShadowSurfaceView.FakeSurfaceHolder {
+      private final Surface surface = mock(Surface.class);
+      private final List<SurfaceHolder.Callback> callbacks = new ArrayList<>();
+
+      @Override
+      public Surface getSurface() {
+        return surface;
+      }
+
+      @Override
+      public void addCallback(SurfaceHolder.Callback callback) {
+        callbacks.add(callback);
+        callback.surfaceCreated(this);
+      }
+
+      void destroySurface() {
+        for (SurfaceHolder.Callback callback : callbacks) {
+          callback.surfaceDestroyed(this);
+        }
+      }
+
+      void createSurface() {
+        for (SurfaceHolder.Callback callback : callbacks) {
+          callback.surfaceCreated(this);
+        }
+      }
+    }
+
+    public ShadowSurfaceViewWithLifecycle() {}
 
     @Implementation
     public SurfaceHolder getHolder() {
