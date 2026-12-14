@@ -1039,6 +1039,9 @@ void Shell::OnPlatformViewCreated(std::unique_ptr<Surface> surface) {
 
   auto ui_task = [engine = engine_->GetWeakPtr()] {
     if (engine) {
+      // A new surface was created, so force all views to redraw even if no
+      // render objects are dirty.
+      engine->MarkAllViewsNeedRender();
       engine->ScheduleFrame();
     }
   };

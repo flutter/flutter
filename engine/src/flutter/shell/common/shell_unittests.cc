@@ -6112,6 +6112,37 @@ TEST_F(ShellTest, SpawnedShellSharesThreadMergerWhenParentSetupIsDeferred) {
 #endif  // OS_FUCHSIA
 }
 
+TEST_F(ShellTest, OnPlatformViewCreatedMarksAllViewsNeedRender) {
+  Settings settings = CreateSettingsForFixture();
+  TaskRunners task_runners = GetTaskRunnersForFixture();
+  fml::AutoResetWaitableEvent ready_latch;
+  fml::AutoResetWaitableEvent mark_latch;
+  std::string message;
+
+  AddFfiNativeCallback("NotifyNative",
+                       CREATE_FFI_LAMBDA([&]() { ready_latch.Signal(); }));
+  AddFfiNativeCallback("NotifyMessage", CREATE_FFI_LAMBDA([&](Dart_Handle arg) {
+                         message =
+                             tonic::DartConverter<std::string>::FromDart(arg);
+                         mark_latch.Signal();
+                       }));
+
+  std::unique_ptr<Shell> shell = CreateShell(settings, task_runners);
+  ASSERT_TRUE(shell->IsSetup());
+
+  auto configuration = RunConfiguration::InferFromSettings(settings);
+  configuration.SetEntrypoint("testMarkAllViewsNeedRender");
+  RunEngine(shell.get(), std::move(configuration));
+  ready_latch.Wait();
+
+  PlatformViewNotifyCreated(shell.get());
+  mark_latch.Wait();
+  EXPECT_EQ(message, "markAllViewsNeedRender");
+
+  PlatformViewNotifyDestroyed(shell.get());
+  DestroyShell(std::move(shell), task_runners);
+}
+
 }  // namespace testing
 }  // namespace flutter
 
