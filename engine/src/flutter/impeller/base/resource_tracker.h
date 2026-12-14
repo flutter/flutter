@@ -9,6 +9,9 @@
 #include <shared_mutex>
 #include <unordered_map>
 
+#include "flutter/fml/logging.h"
+#include "impeller/base/thread.h"
+
 namespace impeller {
 
 // -----------------------------------------------------------------------------
@@ -21,7 +24,10 @@ class ResourceTracker final {
   using InvalidateFn = void (*)(void*);
 
   ResourceTracker() = default;
-  ~ResourceTracker() = default;
+  ~ResourceTracker() {
+    Lock lock(map_mutex_);
+    FML_DCHECK(resources_.empty());
+  }
 
   /// Acquire a shared lifecycle lock. Callers performing allocations,
   /// destructions, or operations that must not race with `Shutdown()` hold
@@ -38,15 +44,21 @@ class ResourceTracker final {
   /// Must be called while holding `LockShared()` after confirming
   /// `!IsShutdown()`.
   void Register(void* key, InvalidateFn invalidate_fn) {
-    std::scoped_lock lock(map_mutex_);
-    resources_.emplace(key, invalidate_fn);
+    FML_DCHECK(key != nullptr);
+    FML_DCHECK(invalidate_fn != nullptr);
+    FML_DCHECK(!is_shutdown_);
+    Lock lock(map_mutex_);
+    const bool inserted = resources_.emplace(key, invalidate_fn).second;
+    FML_DCHECK(inserted);
   }
 
   /// Unregister a live resource payload. Must be called while holding
   /// `LockShared()` after confirming `!IsShutdown()`.
   void Unregister(void* key) {
-    std::scoped_lock lock(map_mutex_);
-    resources_.erase(key);
+    FML_DCHECK(!is_shutdown_);
+    Lock lock(map_mutex_);
+    size_t erased = resources_.erase(key);
+    FML_DCHECK(erased == 1u);
   }
 
   /// Mark the tracker shut down and invalidate all remaining live resources.
@@ -61,7 +73,7 @@ class ResourceTracker final {
     is_shutdown_ = true;
     std::unordered_map<void*, InvalidateFn> to_invalidate;
     {
-      std::scoped_lock map_lock(map_mutex_);
+      Lock map_lock(map_mutex_);
       to_invalidate.swap(resources_);
     }
     for (const auto& [key, invalidate_fn] : to_invalidate) {
@@ -72,8 +84,9 @@ class ResourceTracker final {
 
  private:
   mutable std::shared_mutex lifecycle_mutex_;
-  std::mutex map_mutex_;
-  std::unordered_map<void*, InvalidateFn> resources_;
+  Mutex map_mutex_;
+  std::unordered_map<void*, InvalidateFn> resources_
+      IPLR_GUARDED_BY(map_mutex_);
   bool is_shutdown_ = false;
 
   ResourceTracker(const ResourceTracker&) = delete;

@@ -52,6 +52,10 @@ DeviceBufferVK::DeviceBufferVK(DeviceBufferDescriptor desc,
 DeviceBufferVK::~DeviceBufferVK() = default;
 
 uint8_t* DeviceBufferVK::OnGetContents() const {
+  auto lock = LockIfValid();
+  if (!lock) {
+    return nullptr;
+  }
   return static_cast<uint8_t*>(resource_->info.pMappedData);
 }
 
@@ -72,7 +76,7 @@ bool DeviceBufferVK::OnCopyHostBuffer(const uint8_t* source,
   if (!lock) {
     return false;
   }
-  uint8_t* dest = OnGetContents();
+  uint8_t* dest = static_cast<uint8_t*>(resource_->info.pMappedData);
 
   if (!dest) {
     return false;

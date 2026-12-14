@@ -3,6 +3,9 @@
 // found in the LICENSE file.
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
+#include <vector>
 
 #include "flutter/testing/testing.h"  // IWYU pragma: keep
 #include "gtest/gtest.h"
@@ -523,6 +526,71 @@ TEST(AllocatorVKTest, SharedObjectReleasesHandleAfterDeviceIsDestroyed) {
   shared_framebuffer.reset();
   EXPECT_EQ(std::find(called->begin(), called->end(), "vkDestroyFramebuffer"),
             called->end());
+}
+
+TEST(AllocatorVKTest,
+     ConcurrentAllocationsAndDestructionsDuringAllocatorInvalidate) {
+  auto context = MockVulkanContextBuilder().Build();
+  ASSERT_TRUE(context);
+  auto allocator = context->GetResourceAllocator();
+  ASSERT_TRUE(allocator);
+  std::weak_ptr<DeviceHolderVK> device_holder_weak = context->GetDeviceHolder();
+
+  std::atomic<bool> stop{false};
+  std::atomic<int> ready_workers{0};
+  std::vector<std::thread> workers;
+  constexpr int kWorkerCount = 4;
+  workers.reserve(kWorkerCount);
+  for (int i = 0; i < kWorkerCount; ++i) {
+    workers.emplace_back([allocator, &stop, &ready_workers]() {
+      TextureDescriptor tex_desc;
+      tex_desc.format = PixelFormat::kR8G8B8A8UNormInt;
+      tex_desc.size = {16, 16};
+      tex_desc.usage = TextureUsage::kShaderRead;
+      tex_desc.storage_mode = StorageMode::kDevicePrivate;
+
+      DeviceBufferDescriptor buf_desc;
+      buf_desc.size = 256;
+      buf_desc.storage_mode = StorageMode::kHostVisible;
+
+      bool signaled_ready = false;
+      while (!stop.load(std::memory_order_relaxed)) {
+        auto texture = allocator->CreateTexture(tex_desc);
+        auto buffer = allocator->CreateBuffer(buf_desc);
+        if (buffer) {
+          buffer->OnGetContents();
+        }
+        if (!signaled_ready) {
+          signaled_ready = true;
+          ready_workers.fetch_add(1, std::memory_order_release);
+        }
+        // Explicitly release some resources before shutdown and let others
+        // race with AllocatorVK::Invalidate().
+        texture.reset();
+        buffer.reset();
+      }
+    });
+  }
+
+  // Wait until every worker has completed at least one allocation before
+  // triggering teardown concurrently.
+  while (ready_workers.load(std::memory_order_acquire) < kWorkerCount) {
+    std::this_thread::yield();
+  }
+  context->Shutdown();
+  context.reset();
+  stop.store(true, std::memory_order_relaxed);
+  for (auto& worker : workers) {
+    worker.join();
+  }
+
+  EXPECT_TRUE(device_holder_weak.expired());
+  TextureDescriptor post_desc;
+  post_desc.format = PixelFormat::kR8G8B8A8UNormInt;
+  post_desc.size = {16, 16};
+  post_desc.usage = TextureUsage::kShaderRead;
+  post_desc.storage_mode = StorageMode::kDevicePrivate;
+  EXPECT_EQ(allocator->CreateTexture(post_desc), nullptr);
 }
 
 }  // namespace testing
