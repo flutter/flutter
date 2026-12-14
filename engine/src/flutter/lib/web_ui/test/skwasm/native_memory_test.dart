@@ -369,11 +369,14 @@ void testMain() {
       typeface.dispose();
       expect(_liveTypefaceCount(), baseline);
 
+      expect(() => typeface.handle, throwsA(isA<AssertionError>()));
       expect(() => typeface.familyName, throwsA(isA<AssertionError>()));
+      final int stringsBefore = _liveStringCount();
       expect(
         () => skwasmRenderer.skwasmFontCollection.registerTypeface(typeface, 'DisposedFamily'),
         throwsA(isA<AssertionError>()),
       );
+      expect(_liveStringCount(), stringsBefore);
 
       expect(
         await skwasmRenderer.fontCollection.loadFontFromBytes(
@@ -401,6 +404,7 @@ void testMain() {
         // Disposing the parent leaves its copied child alive and copyable.
         defaultStyle.dispose();
         expect(_liveTextStyleCount(), baseline + 1);
+        expect(() => defaultStyle.handle, throwsA(isA<AssertionError>()));
         expect(defaultStyle.copy, throwsA(isA<AssertionError>()));
 
         childCopy = copiedStyle.copy();
@@ -412,6 +416,7 @@ void testMain() {
         // Second dispose must be a no-op and not underflow the native counter.
         copiedStyle.dispose();
         expect(_liveTextStyleCount(), baseline + 1);
+        expect(() => copiedStyle!.handle, throwsA(isA<AssertionError>()));
         expect(copiedStyle.copy, throwsA(isA<AssertionError>()));
         expect(mockFinalizer.attachHistory, isEmpty);
       } finally {

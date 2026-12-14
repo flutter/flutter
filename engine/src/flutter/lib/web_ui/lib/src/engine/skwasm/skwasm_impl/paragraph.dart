@@ -240,18 +240,22 @@ void _withScopedFontList(
 
 /// A wrapper for a native Skwasm text style handle.
 class SkwasmNativeTextStyle {
-  SkwasmNativeTextStyle(this.handle);
+  SkwasmNativeTextStyle(this._handle);
 
   /// Creates a native text style initialized with default Skia values.
   factory SkwasmNativeTextStyle.defaultTextStyle() => SkwasmNativeTextStyle(textStyleCreate());
 
-  /// The native pointer to the text style inside the Skwasm module.
-  final TextStyleHandle handle;
+  final TextStyleHandle _handle;
   bool _isDisposed = false;
+
+  /// The native pointer to the text style inside the Skwasm module.
+  TextStyleHandle get handle {
+    assert(!_isDisposed);
+    return _handle;
+  }
 
   /// Returns a newly allocated native copy of this text style.
   SkwasmNativeTextStyle copy() {
-    assert(!_isDisposed);
     return SkwasmNativeTextStyle(textStyleCopy(handle));
   }
 
@@ -263,7 +267,7 @@ class SkwasmNativeTextStyle {
       return;
     }
     _isDisposed = true;
-    textStyleDispose(handle);
+    textStyleDispose(_handle);
   }
 }
 

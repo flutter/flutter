@@ -13,15 +13,19 @@ import 'package:ui/src/engine/skwasm/skwasm_impl.dart';
 ///
 /// Ownership is synchronous; callers must invoke [dispose] when finished.
 class SkwasmTypeface implements BackendTypeface {
-  SkwasmTypeface(this.handle);
+  SkwasmTypeface(this._handle);
+
+  final TypefaceHandle _handle;
+  bool _isDisposed = false;
 
   /// The native pointer to the Skia typeface inside the Skwasm module.
-  final TypefaceHandle handle;
-  bool _isDisposed = false;
+  TypefaceHandle get handle {
+    assert(!_isDisposed);
+    return _handle;
+  }
 
   @override
   String get familyName {
-    assert(!_isDisposed);
     final SkStringHandle familyNameHandle = typefaceGetFamilyName(handle);
     try {
       return skStringToDartString(familyNameHandle);
@@ -36,7 +40,7 @@ class SkwasmTypeface implements BackendTypeface {
       return;
     }
     _isDisposed = true;
-    typefaceDispose(handle);
+    typefaceDispose(_handle);
   }
 }
 
@@ -86,10 +90,9 @@ class SkwasmFontCollection implements BackendFontCollection {
 
   @override
   void registerTypeface(BackendTypeface typeface, String family) {
-    final skwasmTypeface = typeface as SkwasmTypeface;
-    assert(!skwasmTypeface._isDisposed);
+    final TypefaceHandle typefaceHandle = (typeface as SkwasmTypeface).handle;
     final SkStringHandle familyHandle = skStringFromDartString(family);
-    fontCollectionRegisterTypeface(handle, skwasmTypeface.handle, familyHandle);
+    fontCollectionRegisterTypeface(handle, typefaceHandle, familyHandle);
     skStringFree(familyHandle);
     // Paragraphs laid out before this registration may have cached a fallback
     // for this family.
